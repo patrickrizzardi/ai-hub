@@ -1,3 +1,4 @@
+import type { Transaction } from 'sequelize';
 import Session from '../../database/models/Session';
 import { HubToolError } from '../claude/tools/contract';
 import type { HubOps, PausedBelow, ResumedBelow } from '../claude/tools/contract';
@@ -7,7 +8,7 @@ import { hubSettings } from '../settings/hubSettings';
 import { reachable } from './hubOps';
 import { reservePlaces } from './places';
 import type { HubContext } from './hubOps';
-import { ownedSession, publishSessionUpdated, sessionsBelow } from './sessions';
+import { ownedSession, publishSessionUpdated } from './sessions';
 import { heldCount, holdDeliveries, isPaused, releaseDeliveries, runningTurn } from './turns';
 import type { Released } from './turns';
 
@@ -19,8 +20,8 @@ import type { Released } from './turns';
  * (hubOps.ts mayAddress).
  *
  * pause_agent and resume_agent go down the tree the way stop_agent does (stop.ts): pausing a
- * session pauses every session below it, at any depth (sessions.ts sessionsBelow, which follows the
- * current parent links, so a hand-off's successor is below what its predecessor was), each through
+ * session pauses every session below it, at any depth (pauseBelow, which follows the current parent
+ * links, so a hand-off's successor is below what its predecessor was), each through
  * the same path as a pause of its own. The sessions pausedBelow paused are listed. Which pause holds
  * a session is its stored `pausedBy` (migration 119): null for a session paused on its own (its
  * owner's pause, or the direct target of a pause_agent), the root's id for one a cascade paused. A
@@ -32,7 +33,8 @@ import type { Released } from './turns';
  *
  * A session a paused session dispatches or consults while it finishes its last run is created
  * paused (heldByPausedParent), under the same root, with its first message held; the root's resume
- * starts it. A hand-off's successor inherits the pause and the markers that named its predecessor
+ * starts it. The parent's pause write and the child's insert serialize on the parent's row lock, so
+ * no child is created unpaused after the cascade has read its parent's children. A hand-off's successor inherits the pause and the markers that named its predecessor
  * (handOff.ts).
  *
  * The pause is the session's stored flag (migration 43), mirrored in process memory where every
@@ -94,37 +96,54 @@ export const pauseSession = async (
   return { already };
 };
 
+// The ids of the sessions whose parent is `parentId`, as the table holds them now.
+const childIdsOf = async (userId: number, parentId: string): Promise<Array<string>> =>
+  (await Session.findAll({ attributes: ['id'], where: { userId, parentSessionId: parentId } })).map(
+    ({ id }) => id,
+  );
+
 /*
  * Pauses every session below `rootId` that is not paused yet, held by the root (see the header);
- * the ids it paused. The walk is repeated until a pass finds nothing new, since a session still
- * finishing its run can dispatch another while the first pass goes on. O(passes * tree size) time.
+ * the ids it paused. The walk goes top-down, and a session's children are read only after its own
+ * paused flag is written, which takes the row lock a child's insert holds on its parent
+ * (heldByPausedParent): a child committed before the write is in the read, and one created after it
+ * reads the flag and is born paused. So one pass leaves no session unpaused, and none is repeated.
+ * A session found paused already is not written, its children are born paused, and the walk still
+ * goes below it. O(tree size) queries, O(tree size) memory.
  */
 const pauseBelow = async (userId: number, rootId: string): Promise<Array<string>> => {
   const seen = new Set<string>([rootId]);
   const paused: Array<string> = [];
-  for (;;) {
-    const fresh = (await sessionsBelow(userId, rootId)).filter((id) => !seen.has(id));
-    if (fresh.length === 0) return paused;
-    for (const id of fresh) {
+  const parents = [rootId];
+  for (let parentId = parents.shift(); parentId !== undefined; parentId = parents.shift()) {
+    for (const id of await childIdsOf(userId, parentId)) {
+      if (seen.has(id)) continue;
       seen.add(id);
       const { already } = await pauseSession(userId, id, rootId);
       if (!already) paused.push(id);
+      parents.push(id);
     }
   }
+  return paused;
 };
 
 /*
  * The pause a session created now under `parentId` is held by, or null when the parent is not
  * paused: the parent's own root when a cascade holds it, else the parent itself. The new session is
- * written paused with that marker and holds its first message (dispatch.ts startSession).
+ * written paused with that marker and holds its first message (newSession.ts, dispatch.ts). The
+ * parent's row is read FOR UPDATE inside the transaction that inserts the child, which serializes
+ * the child's creation with the parent's pause write (pauseBelow).
  */
 export const heldByPausedParent = async (
   userId: number,
   parentId: string,
+  transaction: Transaction,
 ): Promise<string | null> => {
   const parent = await Session.findOne({
     where: { id: parentId, userId },
     attributes: ['id', 'paused', 'pausedBy'],
+    transaction,
+    lock: transaction.LOCK.UPDATE,
   });
   if (parent === null || !parent.paused) return null;
   return parent.pausedBy ?? parent.id;

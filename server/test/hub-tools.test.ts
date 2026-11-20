@@ -3851,6 +3851,68 @@ describe('pausing down the tree', () => {
     release('cdp-m');
   });
 
+  // High tier (state machine; a race between a pause and a creation). Bug caught: a child created
+  // while its parent's pause write is in flight read the parent as not paused and was stored
+  // unpaused, after the cascade's last pass, so it ran and was killed mid-step by a restart drain.
+  // The parent's row is locked by a transaction of the test, the pause write waits behind it, and the
+  // dispatch is started after that: the child is created only once the pause has written.
+  test('a child created while its parent is being paused is born paused and resumes with the root', async () => {
+    const t = await tree('rac');
+    const { sequelize } = await import('../database/models');
+    const { default: Session } = await import('../database/models/Session');
+    const { Client } = await import('pg');
+    const { pauseSession } = await import('../modules/sessions/pause');
+    // the test pool holds three connections, all three in use while the two statements wait, so
+    // the waiting is watched over a connection of its own
+    const { host, port, username, password, database } = sequelize.config;
+    const watcher = new Client({ host, port: Number(port), user: username, password, database });
+    await watcher.connect();
+    const lockWaiters = async (count: number): Promise<void> => {
+      for (let tries = 0; ; tries += 1) {
+        const { rows } = await watcher.query<{ waiting: number }>(
+          `SELECT count(*)::int AS "waiting" FROM pg_stat_activity
+           WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+        );
+        if ((rows[0]?.waiting ?? 0) >= count) return;
+        if (tries > 1000) throw new Error(`fewer than ${count} statements wait on the row lock`);
+        await Bun.sleep(2);
+      }
+    };
+    const holder = await sequelize.transaction();
+    await Session.findOne({
+      where: { id: t.leadId },
+      attributes: ['id'],
+      transaction: holder,
+      lock: holder.LOCK.UPDATE,
+    });
+    const pausing = pauseSession(t.w.user, t.leadId);
+    await lockWaiters(1);
+    const dispatching = t.leadCall('dispatch_agent', {
+      agentId: t.tester,
+      projectId: t.w.alpha,
+      text: 'born in the race',
+    });
+    await lockWaiters(2);
+    await holder.commit();
+    await pausing;
+    const answer = textOf(await dispatching);
+    const bornId = /^sessionId: (\S+)\nThis agent was created paused/.exec(answer)?.[1] ?? '';
+    expect(bornId).not.toBe('');
+    const row = await Session.findByPk(bornId);
+    expect([row?.paused, row?.pausedBy]).toEqual([true, t.leadId]);
+    await watcher.end();
+    await h.api(t.w.user, 'GET', '/api/v1/health');
+    expect(runsOf(bornId)).toHaveLength(0);
+
+    release('rac-l');
+    await until(() => (t.leadRun.finished ? true : undefined));
+    expect(textOf(await t.managerCall('resume_agent', { sessionId: t.leadId }))).toContain(
+      `- ${bornId}: resumed; its 1 message started a new run.`,
+    );
+    expect((await until(() => runsOf(bornId)[0])).prompt).toBe('born in the race');
+    release('rac-m');
+  });
+
   // High tier (data integrity: ownership of a pause). Bug caught: the successor of a paused session
   // running, or not paused under the same root; the sessions the old session's pause held left
   // marked with the retired id, so a resume aimed at the successor wakes nothing.
