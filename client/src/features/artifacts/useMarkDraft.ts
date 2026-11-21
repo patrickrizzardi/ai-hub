@@ -73,7 +73,9 @@ export const useMarkDraft = ({
     }
     const found = globalThis.document
       .elementsFromPoint(box.left - MARKDOWN_BLEED + point.x, box.top + point.y)
-      .find((element) => documentRef.current?.contains(element) && !(element instanceof SVGElement));
+      .find(
+        (element) => documentRef.current?.contains(element) && !(element instanceof SVGElement),
+      );
     return found === undefined ? NOTHING : describeElement(found);
   };
 

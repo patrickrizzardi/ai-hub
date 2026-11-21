@@ -91,6 +91,7 @@ const Body = ({ shape, pen }: { readonly shape: MarkShape; readonly pen: Pen }):
     }
     case 'freehand':
       return <Stroke pen={pen}>{(look) => <path {...look} d={pathOf(shape.points)} />}</Stroke>;
+    case 'pin':
     default: {
       const [tip] = shape.points;
       const point = tip ?? { x: box.left, y: box.top };

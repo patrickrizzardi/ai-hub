@@ -10,32 +10,33 @@ import { shapeNames } from '../logic/marks';
 import type { ElementReport } from './ArtifactFrame';
 import { MarkBadge } from './Atoms';
 
-/** What the mark points at, as the page reported it. */
-const PointsAt = ({ element }: { readonly element: ElementReport | null }): ReactElement => {
-  let found: ReactElement;
+/** The selector and text snippet the page reported, or why there are none. */
+const found = (element: ElementReport | null): ReactElement => {
   if (element === null) {
-    found = <span>Looking for the element…</span>;
-  } else if (element.selector === null) {
-    found = <span>Nothing the page reported at this spot.</span>;
-  } else {
-    found = (
-      <>
-        <code title={element.selector} className="truncate font-mono text-meta text-prose">
-          {element.selector}
-        </code>
-        {element.snippet === null || element.snippet === '' ? null : (
-          <code className="truncate font-mono text-meta text-prose">“{element.snippet}”</code>
-        )}
-      </>
-    );
+    return <span>Looking for the element…</span>;
+  }
+  if (element.selector === null) {
+    return <span>Nothing the page reported at this spot.</span>;
   }
   return (
-    <div className="grid gap-[3px] text-small text-dim">
-      Points at
-      {found}
-    </div>
+    <>
+      <code title={element.selector} className="truncate font-mono text-meta text-prose">
+        {element.selector}
+      </code>
+      {element.snippet === null || element.snippet === '' ? null : (
+        <code className="truncate font-mono text-meta text-prose">“{element.snippet}”</code>
+      )}
+    </>
   );
 };
+
+/** What the mark points at, as the page reported it. */
+const PointsAt = ({ element }: { readonly element: ElementReport | null }): ReactElement => (
+  <div className="grid gap-[3px] text-small text-dim">
+    Points at
+    {found(element)}
+  </div>
+);
 
 interface CommentPopoverProps {
   readonly number: number;

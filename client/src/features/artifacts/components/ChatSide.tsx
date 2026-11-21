@@ -40,6 +40,25 @@ interface ChatSideProps {
   readonly onDraftChange: (draft: string) => void;
 }
 
+const waitingBody = (sessionId: string | null, failure: string | null): ReactElement | string => {
+  if (sessionId === null) {
+    return 'No session to chat with yet. Pick one above.';
+  }
+  if (failure === null) {
+    return (
+      <span role="status" className="flex items-center gap-2">
+        <Spinner size={13} label="Loading the chat…" />
+        Loading the chat…
+      </span>
+    );
+  }
+  return (
+    <InlineNotice tone="warn" boxed>
+      The session could not be opened: {failure}
+    </InlineNotice>
+  );
+};
+
 /** Why there is no chat to show yet: nothing picked, still loading, or the session would not open. */
 const Waiting = ({
   sessionId,
@@ -47,26 +66,11 @@ const Waiting = ({
 }: {
   readonly sessionId: string | null;
   readonly failure: string | null;
-}): ReactElement => {
-  let body: ReactElement | string;
-  if (sessionId === null) {
-    body = 'No session to chat with yet. Pick one above.';
-  } else if (failure === null) {
-    body = (
-      <span role="status" className="flex items-center gap-2">
-        <Spinner size={13} label="Loading the chat…" />
-        Loading the chat…
-      </span>
-    );
-  } else {
-    body = (
-      <InlineNotice tone="warn" boxed>
-        The session could not be opened: {failure}
-      </InlineNotice>
-    );
-  }
-  return <div className="grid flex-1 content-start gap-2 p-4 text-ui text-dim">{body}</div>;
-};
+}): ReactElement => (
+  <div className="grid flex-1 content-start gap-2 p-4 text-ui text-dim">
+    {waitingBody(sessionId, failure)}
+  </div>
+);
 
 /** The picked session's conversation, or what it waits for. */
 const Transcript = ({
