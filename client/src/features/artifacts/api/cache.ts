@@ -11,10 +11,12 @@ import type { ArtifactDetail, ArtifactMark, ArtifactRow } from './types';
  * viewer reads its artifact again, since the push carries no content.
  */
 
+// Under the library's prefix, as the editor's keys are: the library socket carries the artifact
+// pushes, so its re-read after a gap re-reads the list and an open viewer too.
 export const artifactKeys = {
-  all: ['artifacts'] as const,
-  list: ['artifacts', 'list'] as const,
-  detail: (id: string) => ['artifacts', 'detail', id] as const,
+  all: ['library', 'artifacts'] as const,
+  list: ['library', 'artifacts', 'list'] as const,
+  detail: (id: string) => ['library', 'artifacts', 'detail', id] as const,
 };
 
 /** The row laid over the list in place of the one with its id (an older write never wins), or added. */
