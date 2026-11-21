@@ -93,22 +93,15 @@ const reporterScript = `(${installReporter.toString()})(${describeElement.toStri
 const headStart = `<meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}"><script>${reporterScript}</script>`;
 
 /**
- * Puts the policy and the reporter first in the page's `<head>`, making the head (and the html
- * element) when the page has none, after a doctype when it has one, so nothing the agent wrote
- * runs before the policy. O(n) time and memory in the page's length.
+ * Puts the policy and the reporter at the very start of the page, after a leading doctype only, so
+ * nothing the agent wrote is parsed before them. The HTML parser makes the html and head elements
+ * itself when it meets the meta, and ignores the agent's own `<head>` tag after it. Searching for
+ * the agent's `<head>` instead is not safe: script before it, or a `<head>` inside a comment or a
+ * string, puts the policy after agent code or out of the head. O(n) time and memory in the page's
+ * length.
  */
 export const guardArtifactHtml = (html: string): string => {
-  const head = /<head(?:\s[^>]*)?>/i.exec(html);
-  if (head !== null) {
-    const end = head.index + head[0].length;
-    return html.slice(0, end) + headStart + html.slice(end);
-  }
-  const root = /<html(?:\s[^>]*)?>/i.exec(html);
-  if (root !== null) {
-    const end = root.index + root[0].length;
-    return `${html.slice(0, end)}<head>${headStart}</head>${html.slice(end)}`;
-  }
   const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
   const end = doctype === null ? 0 : doctype[0].length;
-  return `${html.slice(0, end)}<head>${headStart}</head>${html.slice(end)}`;
+  return html.slice(0, end) + headStart + html.slice(end);
 };
