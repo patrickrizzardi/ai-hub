@@ -3,10 +3,10 @@ import * as v from 'valibot';
 /*
  * How the artifacts module reports a refusal: as a value, never thrown across its boundary (every
  * exported function answers an ArtifactResult). `kind` is what the transport maps to a status
- * (transport/errors.ts): 'notFound' (404) covers an artifact or mark that does not exist and one
+ * (transport/errors.ts): 'notFound' (404) covers an artifact, board, frame or mark that does not exist and one
  * that belongs to someone else, which are indistinguishable on purpose; 'invalid' (400) a body or
  * query that is malformed, naming each failing field in `issues`; 'conflict' (409) a mark that
- * was already sent to an agent; 'failed' (500) a database error the user cannot act on, with the
+ * was already sent to an agent, or an artifact that already sits on the board; 'failed' (500) a database error the user cannot act on, with the
  * original in `cause` for the transport to log, never to show. The agent tools show `message` and
  * the issues to the agent.
  */
@@ -41,6 +41,11 @@ export const fail = <T>(error: ArtifactError): ArtifactResult<T> => ({ ok: false
 export const noSuchArtifact = (): ArtifactError =>
   new ArtifactError('No such artifact', 'notFound');
 
+export const noSuchBoard = (): ArtifactError => new ArtifactError('No such board', 'notFound');
+
+export const noSuchFrame = (): ArtifactError =>
+  new ArtifactError('That artifact is not a frame of this board', 'notFound');
+
 export const noSuchMark = (): ArtifactError => new ArtifactError('No such mark', 'notFound');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -49,6 +54,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // malformed uuid with an error of its own, which would read as a failure.
 export const checkArtifactId = (id: string): void => {
   if (!UUID.test(id)) throw noSuchArtifact();
+};
+
+// The same for a board id.
+export const checkBoardId = (id: string): void => {
+  if (!UUID.test(id)) throw noSuchBoard();
 };
 
 export const invalidField = (path: string, message: string): ArtifactError =>

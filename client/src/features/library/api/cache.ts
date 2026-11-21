@@ -235,6 +235,8 @@ const elsewhereKinds = [
   // the server and SSH access pages own their rows (not built yet; they reload over GET)
   'sshAccess',
   'server',
+  // the boards (shared/validation/ArtifactBoard.ts) have no client yet; the frontend takes this out
+  'artifactBoard',
 ] as const;
 
 type ElsewhereKind = (typeof elsewhereKinds)[number];

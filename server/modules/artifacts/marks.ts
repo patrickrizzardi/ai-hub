@@ -1,6 +1,8 @@
 import { Op } from 'sequelize';
 import { sequelize } from '../../database/models';
 import Artifact from '../../database/models/Artifact';
+import ArtifactBoard from '../../database/models/ArtifactBoard';
+import ArtifactBoardFrame from '../../database/models/ArtifactBoardFrame';
 import ArtifactMark from '../../database/models/ArtifactMark';
 import { ArtifactMarkInputSchema } from '../../../shared/validation/Artifact';
 import type { ArtifactMarkView } from '../../../shared/validation/Artifact';
@@ -9,8 +11,10 @@ import {
   ArtifactError,
   attempt,
   checkArtifactId,
+  checkBoardId,
   invalidField,
   noSuchArtifact,
+  noSuchBoard,
   noSuchMark,
   parseInput,
 } from './errors';
@@ -151,6 +155,78 @@ export const claimUnsentMarks = async (
         artifact: { id: artifact.id, title: artifact.title, latestVersion: artifact.latestVersion },
         marks,
       };
+    }),
+  );
+
+/*
+ * claimUnsentMarks for every frame's artifact of a board, in one transaction: a message to
+ * `sessionId` takes all of them or none. Answers one entry per artifact that has unsent marks, in
+ * the order the frames were placed, each as claimUnsentMarks answers; a board with no unsent marks
+ * gives an empty list. A board that is not the user's is a 'notFound'. O(marks) time and memory.
+ */
+export const claimUnsentMarksOfBoard = async (
+  userId: number,
+  boardId: string,
+  sessionId: string,
+): Promise<
+  ArtifactResult<
+    Array<{
+      artifact: { id: string; title: string; latestVersion: number };
+      marks: Array<ArtifactMarkView>;
+    }>
+  >
+> =>
+  attempt(async () =>
+    sequelize.transaction(async (transaction) => {
+      checkBoardId(boardId);
+      const board = await ArtifactBoard.findOne({ where: { id: boardId, userId }, transaction });
+      if (board === null) throw noSuchBoard();
+      const frames = await ArtifactBoardFrame.findAll({
+        where: { boardId },
+        order: [
+          ['createdAt', 'ASC'],
+          ['artifactId', 'ASC'],
+        ],
+        transaction,
+      });
+      const artifacts = await Artifact.findAll({
+        where: { id: { [Op.in]: frames.map((frame) => frame.artifactId) }, userId },
+        transaction,
+      });
+      const rows = await ArtifactMark.findAll({
+        where: {
+          artifactId: { [Op.in]: artifacts.map((artifact) => artifact.id) },
+          sentAt: { [Op.is]: null },
+        },
+        order: [['number', 'ASC']],
+        lock: transaction.LOCK.UPDATE,
+        transaction,
+      });
+      const sentAt = new Date();
+      const marksByArtifact = new Map<string, Array<ArtifactMarkView>>();
+      for (const row of rows) {
+        const sent = await row.update({ sentAt, sentSessionId: sessionId }, { transaction });
+        marksByArtifact.set(row.artifactId, [
+          ...(marksByArtifact.get(row.artifactId) ?? []),
+          viewOfMark(sent),
+        ]);
+      }
+      const artifactById = new Map(artifacts.map((artifact) => [artifact.id, artifact]));
+      return frames.flatMap((frame) => {
+        const artifact = artifactById.get(frame.artifactId);
+        const marks = marksByArtifact.get(frame.artifactId);
+        if (artifact === undefined || marks === undefined) return [];
+        return [
+          {
+            artifact: {
+              id: artifact.id,
+              title: artifact.title,
+              latestVersion: artifact.latestVersion,
+            },
+            marks,
+          },
+        ];
+      });
     }),
   );
 
