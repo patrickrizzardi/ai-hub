@@ -21,6 +21,8 @@ const LINK_ID = new RegExp(`(?:^|/)artifacts/(${UUID_PATTERN})/?(?:[?#].*)?$`, '
  */
 export const artifactIdOf = (reference: string): string | null => {
   const text = reference.trim();
+  // a link or an id is one word; a sentence that mentions one is not a reference
+  if (/\s/.test(text)) return null;
   if (BARE_ID.test(text)) return text.toLowerCase();
   const found = LINK_ID.exec(text);
   return found?.[1]?.toLowerCase() ?? null;
@@ -57,8 +59,9 @@ export const formatMark = (mark: ArtifactMarkView): string => {
   if (mark.elementSnippet !== null && mark.elementSnippet !== '') {
     lines.push(`  Snippet: ${JSON.stringify(mark.elementSnippet)}`);
   }
-  if (mark.comment.trim() !== '')
+  if (mark.comment.trim() !== '') {
     lines.push(`  Comment: ${indentContinuation(mark.comment.trim())}`);
+  }
   return lines.join('\n');
 };
 

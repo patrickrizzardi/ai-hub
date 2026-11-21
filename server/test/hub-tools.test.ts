@@ -2549,7 +2549,7 @@ describe('library changes wait for the owner', () => {
     );
     expect(pushed.row).toEqual(after);
     expect((await h.api(w.user, 'GET', `/api/v1/agents/${reviewer}`)).json.grantedHubTools).toEqual(
-      ['mcp__hub__ask_agent', ...alwaysOnHubTools],
+      ['mcp__hub__ask_agent', ...alwaysOnHubTools].toSorted(),
     );
     expect(await toldOf(run.sessionId, `Your change ${id} to the org chart`)).toContain(
       'was approved and applied. This message is from the hub',
