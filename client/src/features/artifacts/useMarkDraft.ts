@@ -76,7 +76,8 @@ export const useMarkDraft = ({
       .find(
         (element) => documentRef.current?.contains(element) && !(element instanceof SVGElement),
       );
-    return found === undefined ? NOTHING : describeElement(found);
+    const root = found?.closest('[data-artifact-root]') ?? undefined;
+    return found === undefined ? NOTHING : describeElement(found, root);
   };
 
   const draw = async (shape: MarkShape): Promise<void> => {

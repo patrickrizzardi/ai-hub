@@ -55,7 +55,9 @@ export const ViewerStage = ({
   return (
     <div ref={canvasRef} className="relative min-h-0 flex-1 overflow-auto p-5 max-sm:p-0">
       <div ref={documentRef} className="relative mx-auto max-w-[760px] px-2 pt-2 pb-10 max-sm:px-3">
-        <Markdown source={artifact.content} />
+        <div data-artifact-root>
+          <Markdown source={artifact.content} />
+        </div>
         {overlay('top-0 -left-6 h-full w-[calc(100%+3rem)]')}
         {popover}
       </div>

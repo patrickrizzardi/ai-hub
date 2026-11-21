@@ -15,7 +15,7 @@ export interface ElementDescription {
  * O(d * s) time for an element d levels deep with s siblings per level (d is capped at 6, so it is
  * O(s)), O(1) memory besides the answer.
  */
-export const describeElement = (element: Element): ElementDescription => {
+export const describeElement = (element: Element, root?: Element): ElementDescription => {
   const SELECTOR_MAX = 1000;
   const SNIPPET_MAX = 200;
   const DEPTH_MAX = 6;
@@ -41,7 +41,9 @@ export const describeElement = (element: Element): ElementDescription => {
 
   const parts: Array<string> = [];
   let node: Element | null = element;
-  while (node !== null && parts.length < DEPTH_MAX) {
+  // `root` ends the climb: a Markdown artifact is drawn inside the hub's page, and the hub's own
+  // elements above the artifact's must not reach the agent as if they were part of it
+  while (node !== null && node !== root && parts.length < DEPTH_MAX) {
     const { part, unique } = partOf(node);
     parts.unshift(part);
     if (unique || node.tagName === 'BODY' || node.tagName === 'HTML') {
@@ -50,5 +52,5 @@ export const describeElement = (element: Element): ElementDescription => {
     node = node.parentElement;
   }
   const snippet = element.textContent.replace(/\s+/g, ' ').trim().slice(0, SNIPPET_MAX);
-  return { selector: parts.join(' > ').slice(0, SELECTOR_MAX), snippet };
+  return { selector: parts.join(' > ').slice(0, SELECTOR_MAX) || ':root', snippet };
 };

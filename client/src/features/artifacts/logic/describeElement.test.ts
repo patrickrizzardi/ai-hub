@@ -33,3 +33,11 @@ test('cuts the snippet to 200 characters and ignores an unsafe id', () => {
   expect(described.snippet.length).toBe(200);
   expect(described.selector).toBe('body > p');
 });
+
+// Bug: a Markdown artifact's mark named the hub's own layout divs as its element. Tier: High (parser of the page).
+test('stops at the given root so the page around the artifact is not named', () => {
+  build('<main class="hub"><div id="artifact"><p>First</p><p>Second</p></div></main>');
+  const root = document.querySelector('#artifact') as Element;
+  const second = document.querySelectorAll('p')[1];
+  expect(describeElement(second as Element, root).selector).toBe('p:nth-of-type(2)');
+});
