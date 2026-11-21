@@ -81,6 +81,13 @@
   --color-crit-mark: rgb(255 120 124 / 0.4);
   --color-vc-modified: #e2c08d; /* a file changed and not committed, the colour VS Code marks it */
   --color-on-crit: #fff; /* text on a solid crit fill */
+  /* the markup pen (docs/mockups/artifacts.html): the one hue the hub never uses, so a mark on an
+     artifact never reads as part of it or as a hub status */
+  --color-mark: #ff5cc8;
+  --color-mark-soft: rgb(255 92 200 / 0.14);
+  --color-mark-edge: rgb(255 92 200 / 0.45);
+  --color-on-mark: #1a0614;
+  --color-halo: rgb(10 11 13 / 0.85); /* the dark stroke under every pen stroke */
   --color-tip: #20252b;
   --color-scrim: rgb(0 0 0 / 0.55);
   /* images in a chat (docs/mockups/chat-images.html) */

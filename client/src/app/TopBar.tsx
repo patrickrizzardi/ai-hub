@@ -26,6 +26,7 @@ export const navSections: ReadonlyArray<NavSection> = [
   { to: '/inbox', label: 'Inbox', icon: 'inbox' },
   { to: '/lessons', label: 'Lessons', icon: 'lessons' },
   { to: '/notes', label: 'Notes', icon: 'notes' },
+  { to: '/artifacts', label: 'Artifacts', icon: 'art' },
   { to: '/sessions', label: 'Sessions', icon: 'session' },
   { to: '/library', label: 'Library', icon: 'library' },
   { to: '/org', label: 'Org', icon: 'org' },

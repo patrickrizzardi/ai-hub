@@ -1,0 +1,297 @@
+import type { PointerEvent, ReactElement } from 'react';
+import { useRef, useState } from 'react';
+
+import { cx } from '@/lib/cx';
+
+import type { MarkShape } from '../api/types';
+import type { MarkTool, Point } from '../logic/marks';
+import { badgeOf, boxOf, shapeFromDrag, STROKE_STEP } from '../logic/marks';
+
+/** One mark as the overlay draws it. */
+export interface DrawnMark {
+  readonly key: string;
+  readonly number: number;
+  readonly shape: MarkShape;
+  /** The version tag of a mark from an earlier version ("v2"); null for this version's. */
+  readonly earlierTag: string | null;
+  readonly selected: boolean;
+  /** Not saved yet: dotted. */
+  readonly draft: boolean;
+}
+
+const ARROWHEAD = 13;
+const ARROWHEAD_SPREAD = 2.6;
+const MIN_RADIUS = 6;
+
+/** The attributes one pass of the pen puts on a shape. */
+interface PenLook {
+  readonly className: string;
+  readonly strokeWidth: number;
+  readonly strokeDasharray?: string;
+}
+
+/** How a mark's pen is drawn: its width, and a dash for a mark that is dimmed or not saved yet. */
+interface Pen {
+  readonly width: number;
+  readonly dash: string | undefined;
+}
+
+/** Pen over its dark halo, so a stroke holds on a white page and on a dark one. */
+const Stroke = ({
+  pen,
+  children,
+}: {
+  readonly pen: Pen;
+  readonly children: (look: PenLook) => ReactElement;
+}): ReactElement => (
+  <>
+    {children({
+      className: 'fill-none stroke-halo [stroke-linecap:round] [stroke-linejoin:round]',
+      strokeWidth: 6,
+    })}
+    {children({
+      className: 'fill-none stroke-mark [stroke-linecap:round] [stroke-linejoin:round]',
+      strokeWidth: pen.width,
+      ...(pen.dash === undefined ? {} : { strokeDasharray: pen.dash }),
+    })}
+  </>
+);
+
+const pathOf = (points: ReadonlyArray<Point>): string =>
+  points.map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x} ${point.y}`).join(' ');
+
+const Body = ({ shape, pen }: { readonly shape: MarkShape; readonly pen: Pen }): ReactElement => {
+  const box = boxOf(shape.points);
+  switch (shape.type) {
+    case 'circle': {
+      const rx = Math.max((box.right - box.left) / 2, MIN_RADIUS);
+      const ry = Math.max((box.bottom - box.top) / 2, MIN_RADIUS);
+      return (
+        <Stroke pen={pen}>
+          {(look) => (
+            <ellipse
+              {...look}
+              cx={(box.left + box.right) / 2}
+              cy={(box.top + box.bottom) / 2}
+              rx={rx}
+              ry={ry}
+            />
+          )}
+        </Stroke>
+      );
+    }
+    case 'arrow': {
+      const tail = shape.points[0] ?? { x: box.left, y: box.top };
+      const head = shape.points.at(-1) ?? tail;
+      const angle = Math.atan2(head.y - tail.y, head.x - tail.x);
+      const wing = (turn: number): string =>
+        `${head.x + ARROWHEAD * Math.cos(angle + turn)} ${head.y + ARROWHEAD * Math.sin(angle + turn)}`;
+      const d = `M${tail.x} ${tail.y} L${head.x} ${head.y} M${wing(ARROWHEAD_SPREAD)} L${head.x} ${head.y} L${wing(-ARROWHEAD_SPREAD)}`;
+      return <Stroke pen={pen}>{(look) => <path {...look} d={d} />}</Stroke>;
+    }
+    case 'freehand':
+      return <Stroke pen={pen}>{(look) => <path {...look} d={pathOf(shape.points)} />}</Stroke>;
+    case 'pin': {
+      const [tip] = shape.points;
+      const point = tip ?? { x: box.left, y: box.top };
+      const d = `M${point.x} ${point.y} l-6 -9 h12 z`;
+      return (
+        <>
+          <path d={d} className="fill-mark stroke-halo stroke-2 [stroke-linejoin:round]" />
+          <path d={d} className="fill-mark" />
+        </>
+      );
+    }
+  }
+};
+
+const Badge = ({
+  mark,
+  onSelect,
+}: {
+  readonly mark: DrawnMark;
+  readonly onSelect: (key: string) => void;
+}): ReactElement => {
+  const at = badgeOf(mark.shape);
+  return (
+    <g
+      role="button"
+      tabIndex={-1}
+      aria-label={`Mark ${mark.number}`}
+      className="pointer-events-auto cursor-pointer"
+      onPointerDown={(event) => event.stopPropagation()}
+      onClick={() => onSelect(mark.key)}
+    >
+      {mark.selected ? (
+        <circle cx={at.x} cy={at.y} r={14} className="fill-none stroke-mark stroke-2" />
+      ) : null}
+      <circle cx={at.x} cy={at.y} r={10.5} className="fill-mark stroke-halo stroke-2" />
+      <text
+        x={at.x}
+        y={at.y + 0.5}
+        textAnchor="middle"
+        dominantBaseline="central"
+        className="fill-on-mark font-mono text-[11px] font-bold"
+      >
+        {mark.number}
+      </text>
+      {mark.earlierTag === null ? null : (
+        <>
+          <rect x={at.x + 13} y={at.y - 8} width={24} height={16} rx={2} className="fill-halo" />
+          <text
+            x={at.x + 16}
+            y={at.y}
+            dominantBaseline="central"
+            className="fill-mark font-mono text-[10px] font-semibold"
+          >
+            {mark.earlierTag}
+          </text>
+        </>
+      )}
+    </g>
+  );
+};
+
+interface MarkOverlayProps {
+  readonly marks: ReadonlyArray<DrawnMark>;
+  /** Interact lets every pointer through to the artifact; a pen tool takes it. */
+  readonly tool: MarkTool;
+  /** The artifact's scroll inside the overlay's box, so a mark at document pixels lines up. */
+  readonly scroll: Point;
+  /** A mark was just drawn and waits for its comment: another stroke starts nothing. */
+  readonly locked: boolean;
+  readonly onShape: (shape: MarkShape) => void;
+  readonly onSelect: (key: string) => void;
+  /** The pointer went down on the overlay while locked: the open comment is dropped. */
+  readonly onLockedPointer: () => void;
+  /** Wheel over the overlay, for an artifact that scrolls inside its own frame. */
+  readonly onWheel?: (x: number, y: number) => void;
+  readonly className?: string;
+}
+
+/**
+ * The marks over an artifact, drawn at the artifact's own pixels. With Interact the overlay ignores
+ * the pointer (only a mark's number badge is clickable), so clicks, typing, scrolling and hovers
+ * reach the artifact; a pen tool takes the pointer and turns a drag into a mark.
+ */
+export const MarkOverlay = ({
+  marks,
+  tool,
+  scroll,
+  locked,
+  onShape,
+  onSelect,
+  onLockedPointer,
+  onWheel,
+  className,
+}: MarkOverlayProps): ReactElement => {
+  const svg = useRef<SVGSVGElement>(null);
+  const points = useRef<Array<Point>>([]);
+  const [live, setLive] = useState<MarkShape | null>(null);
+  const drawing = tool !== 'interact';
+
+  const pointOf = (event: PointerEvent): Point => {
+    const box = svg.current?.getBoundingClientRect();
+    return {
+      x: event.clientX - (box?.left ?? 0) + scroll.x,
+      y: event.clientY - (box?.top ?? 0) + scroll.y,
+    };
+  };
+
+  const draw = (): MarkShape | null => {
+    if (tool === 'interact') {
+      return null;
+    }
+    const [first] = points.current;
+    return first === undefined ? null : { type: tool, points: [...points.current] };
+  };
+
+  const onPointerDown = (event: PointerEvent<SVGSVGElement>): void => {
+    if (!drawing || event.button !== 0) {
+      return;
+    }
+    if (locked) {
+      onLockedPointer();
+      return;
+    }
+    event.currentTarget.setPointerCapture(event.pointerId);
+    points.current = [pointOf(event)];
+    setLive(draw());
+  };
+  const onPointerMove = (event: PointerEvent<SVGSVGElement>): void => {
+    const [first] = points.current;
+    if (first === undefined || tool === 'interact') {
+      return;
+    }
+    const next = pointOf(event);
+    if (tool === 'freehand') {
+      const last = points.current.at(-1) ?? first;
+      if (Math.hypot(next.x - last.x, next.y - last.y) >= STROKE_STEP) {
+        points.current.push(next);
+      }
+    } else {
+      points.current = [first, next];
+    }
+    setLive(draw());
+  };
+  const finish = (event: PointerEvent<SVGSVGElement>, cancelled: boolean): void => {
+    if (points.current.length === 0 || tool === 'interact') {
+      return;
+    }
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    const shape = cancelled ? null : shapeFromDrag(tool, points.current);
+    points.current = [];
+    setLive(null);
+    if (shape !== null) {
+      onShape(shape);
+    }
+  };
+
+  const drawn: ReadonlyArray<DrawnMark> =
+    live === null
+      ? marks
+      : [
+          ...marks,
+          { key: 'live', number: 0, shape: live, earlierTag: null, selected: false, draft: true },
+        ];
+
+  return (
+    <svg
+      ref={svg}
+      aria-hidden={drawing ? undefined : true}
+      role={drawing ? 'application' : undefined}
+      aria-label={drawing ? 'Drawing surface for marks' : undefined}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={(event) => finish(event, false)}
+      onPointerCancel={(event) => finish(event, true)}
+      onWheel={(event) => {
+        if (drawing && onWheel !== undefined) {
+          onWheel(event.deltaX, event.deltaY);
+        }
+      }}
+      className={cx(
+        'absolute overflow-visible',
+        drawing ? 'cursor-crosshair touch-none' : 'pointer-events-none',
+        className,
+      )}
+    >
+      <g transform={`translate(${-scroll.x} ${-scroll.y})`}>
+        {drawn.map((mark) => (
+          <g key={mark.key} className={cx(mark.earlierTag !== null && 'opacity-50')}>
+            <Body
+              shape={mark.shape}
+              pen={{
+                width: mark.selected ? 3.5 : 2.5,
+                dash: mark.draft ? '2 5' : mark.earlierTag === null ? undefined : '6 5',
+              }}
+            />
+            {mark.key === 'live' ? null : <Badge mark={mark} onSelect={onSelect} />}
+          </g>
+        ))}
+      </g>
+    </svg>
+  );
+};

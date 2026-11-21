@@ -29,9 +29,15 @@ export interface SessionActions {
   readonly busy: (sessionId: string) => boolean;
   /**
    * Sends `text` with `images` (finished uploads) attached; false when the socket was down, so the
-   * caller keeps the draft and its images.
+   * caller keeps the draft and its images. With `artifactId` the hub appends that artifact's unsent
+   * marks to the message.
    */
-  readonly send: (sessionId: string, text: string, images?: ReadonlyArray<SessionImage>) => boolean;
+  readonly send: (
+    sessionId: string,
+    text: string,
+    images: ReadonlyArray<SessionImage> | undefined,
+    artifactId?: string,
+  ) => boolean;
   /**
    * Force send for a queued message: an interrupt with no text, which stops the step and carries
    * every queued message to the agent once. The message is already with the server, so its text is
@@ -78,6 +84,8 @@ interface SessionActionsInput {
    * that draft is still the open one.
    */
   readonly draftId: number | null;
+  /** Called when the hub answers a send, accepted or refused. */
+  readonly onAnswered?: () => void;
 }
 
 /**
@@ -90,6 +98,7 @@ export const useSessionActions = ({
   follow,
   entries,
   draftId,
+  onAnswered,
 }: SessionActionsInput): SessionActions => {
   const [problem, setProblem] = useState<string | null>(null);
   const [start, setStart] = useState<(StartState & { readonly owner: number }) | null>(null);
@@ -110,6 +119,7 @@ export const useSessionActions = ({
   const socket = useSessionSocket({
     store,
     follow,
+    onAnswered,
     onRefused: (message, send) => {
       setProblem(message);
       if (send !== null && send.images.length > 0) {
@@ -141,10 +151,14 @@ export const useSessionActions = ({
     },
     busy,
     starting,
-    send: (sessionId, text, images = []) => {
+    send: (sessionId, text, sentImages, artifactId) => {
+      const images = sentImages ?? [];
       const waiting = busy(sessionId) || held(sessionId);
       const imageIds = images.map((image) => image.id);
-      const frame = imageIds.length === 0 ? {} : { imageIds };
+      const frame = {
+        ...(imageIds.length === 0 ? {} : { imageIds }),
+        ...(artifactId === undefined ? {} : { artifactId }),
+      };
       if (!socket.send({ type: 'send', sessionId, text, ...frame })) {
         setProblem(notConnected);
         return false;

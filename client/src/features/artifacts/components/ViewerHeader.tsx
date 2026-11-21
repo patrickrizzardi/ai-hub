@@ -1,0 +1,97 @@
+import type { ReactElement } from 'react';
+import { Link } from 'react-router';
+
+import { Icon } from '@/components/ui/Icon';
+import { cx } from '@/lib/cx';
+
+import type { ArtifactDetail } from '../api/types';
+import { KindChip } from './Atoms';
+
+/** Today's time, else the day: "14:27" or "20 Nov". */
+const whenText = (iso: string): string => {
+  const at = new Date(iso);
+  return at.toDateString() === new Date().toDateString()
+    ? at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : at.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+};
+
+interface ViewerHeaderProps {
+  readonly artifact: ArtifactDetail;
+  readonly project: string | null;
+  readonly agent: string;
+  /** The agent pushed a new version a moment ago. */
+  readonly live: boolean;
+}
+
+/**
+ * The viewer's bar: back to the list, the title, what it is, its version and, for an HTML one,
+ * that it runs sandboxed. After an agent's update the version chip turns cyan and says so for a
+ * few seconds (the chip keeps the new number, so nothing depends on catching the cue).
+ */
+export const ViewerHeader = ({
+  artifact,
+  project,
+  agent,
+  live,
+}: ViewerHeaderProps): ReactElement => (
+  <div className="flex h-12 flex-none items-center gap-2.5 border-b border-line-solid bg-rail pr-3.5 pl-2.5 max-sm:gap-1.5 max-sm:pr-2 max-sm:pl-1">
+    <Link
+      to="/artifacts"
+      aria-label="Back to Artifacts"
+      className="inline-flex items-center gap-1 rounded-control px-2 py-1.5 text-ui whitespace-nowrap text-dim no-underline hover:bg-surface-2 hover:text-fg"
+    >
+      <Icon name="left" size={14} />
+      <span className="max-sm:hidden">Artifacts</span>
+    </Link>
+    <span aria-hidden="true" className="h-5 w-px flex-none bg-line-strong max-sm:hidden" />
+    <h1
+      title={artifact.title}
+      className="m-0 min-w-0 truncate text-body leading-[1.2] font-semibold"
+    >
+      {artifact.title}
+    </h1>
+    <span className="flex flex-none items-center gap-1.5">
+      <span className="flex items-center gap-1.5 max-sm:hidden">
+        <KindChip kind={artifact.kind} />
+        {project === null ? null : (
+          <span className="rounded-chip bg-surface-2 px-[7px] py-1 text-small leading-none font-medium text-dim ring-1 ring-line ring-inset">
+            {project}
+          </span>
+        )}
+      </span>
+      <span
+        title={`Version ${artifact.version}, latest`}
+        className={cx(
+          'rounded-chip px-[7px] py-1 font-mono text-small leading-none font-medium ring-1 ring-inset',
+          live ? 'bg-acc-soft text-acc ring-acc-edge' : 'bg-surface-2 text-fg ring-line',
+        )}
+      >
+        v{artifact.version}
+        <span className="max-sm:hidden"> · latest</span>
+      </span>
+      {live ? (
+        <span
+          role="status"
+          className="inline-flex items-center gap-1.5 text-small whitespace-nowrap text-acc"
+        >
+          <span aria-hidden="true" className="size-[7px] animate-pulse-dot rounded-round bg-acc" />
+          <span className="max-sm:hidden">Updated live · just now</span>
+          <span className="sm:hidden">Updated</span>
+        </span>
+      ) : null}
+    </span>
+    <span className="flex-1" />
+    <span className="text-small whitespace-nowrap text-dim max-sm:hidden">
+      Made by {agent} · updated {whenText(artifact.updatedAt)}
+    </span>
+    {artifact.kind === 'html' ? (
+      <span
+        title="Runs in a sandboxed frame: its scripts cannot read the hub’s cookies or call its API."
+        className="inline-flex items-center gap-[5px] text-small whitespace-nowrap text-dim max-sm:hidden"
+      >
+        <Icon name="lock" size={13} />
+        Sandboxed
+      </span>
+    ) : null}
+  </div>
+);

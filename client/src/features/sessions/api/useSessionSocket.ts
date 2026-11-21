@@ -162,6 +162,8 @@ interface SessionSocketOptions {
    * session of the refused send and the images the hub gave back, which are free to send again.
    */
   readonly onRefused?: ((message: string, send: RefusedSend | null) => void) | undefined;
+  /** The hub answered a send, accepted or refused (the artifact viewer reads its marks again). */
+  readonly onAnswered?: (() => void) | undefined;
   /** A hub message went from one session to another (the org chart animates it on its line). */
   readonly onFlow?: ((message: FlowMessage) => void) | undefined;
 }
@@ -178,6 +180,7 @@ export const useSessionSocket = ({
   store,
   follow,
   onRefused,
+  onAnswered,
   onFlow,
 }: SessionSocketOptions): SessionSocket => {
   const client = useQueryClient();
@@ -206,6 +209,7 @@ export const useSessionSocket = ({
 
   /** The hub's answer to a send: to the start when that is the oldest send, else to its bubble. */
   const onReply = (frame: Extract<Frame, { kind: 'sent' | 'refused' }>): void => {
+    onAnswered?.();
     const start = takeStart();
     if (frame.kind === 'sent') {
       if (start === null) {

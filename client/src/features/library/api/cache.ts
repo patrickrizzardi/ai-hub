@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import type { WorktreeView } from '@shared/validation/Worktree';
 
+import { swapArtifact } from '../../artifacts/api/cache';
 import { applyBoardPush } from '../../board/api/cache';
 import { swapEditor } from '../../editor/api/cache';
 import { applyPushedEntry } from '../../inbox/api/cache';
@@ -234,8 +235,6 @@ const elsewhereKinds = [
   // the server and SSH access pages own their rows (not built yet; they reload over GET)
   'sshAccess',
   'server',
-  // the Artifacts page owns its rows (not built yet; the viewer reloads over GET)
-  'artifact',
 ] as const;
 
 type ElsewhereKind = (typeof elsewhereKinds)[number];
@@ -281,6 +280,10 @@ export const applyRowUpdated = async (client: QueryClient, message: RowUpdated):
     case 'editor':
       // the Projects page's Editor section; its page holds this socket, so no socket of its own
       swapEditor(client, message.row);
+      break;
+    case 'artifact':
+      // the Artifacts page's list; an open viewer of it reads the artifact again
+      swapArtifact(client, message.row);
       break;
     case 'libraryChange':
       // the Inbox owns the requests agents propose; every socket hands them over so none misses one
