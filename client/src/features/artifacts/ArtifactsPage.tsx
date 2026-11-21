@@ -9,6 +9,7 @@ import { Icon } from '@/components/ui/Icon';
 import { SearchBox } from '@/components/ui/SearchBox';
 import { SortableTableHeader } from '@/components/ui/SortableTableHeader';
 import { Spinner } from '@/components/ui/Spinner';
+import { inBackground } from '@/lib/background';
 import { useNow } from '@/lib/clock';
 import { cx } from '@/lib/cx';
 import { formatAgo } from '@/lib/duration';
@@ -35,6 +36,19 @@ const columns: ReadonlyArray<{ label: string; key: string; end?: true }> = [
   { label: 'Version', key: 'version', end: true },
   { label: 'Updated', key: 'updated', end: true },
 ];
+
+const filterNameOf = (
+  filter: ProjectFilter,
+  projects: ReadonlyArray<{ readonly id: number; readonly name: string }>,
+): string => {
+  if (filter === 'all') {
+    return '';
+  }
+  if (filter === 'none') {
+    return 'No project';
+  }
+  return projects.find((project) => project.id === filter)?.name ?? 'this project';
+};
 
 /** Under a day it reads as how long ago; after that, as the date. */
 const updatedText = (iso: string, now: number): string => {
@@ -104,12 +118,7 @@ export const ArtifactsPage = (): ReactElement => {
   }));
   const loading = artifacts.isPending;
   const shown = visibleRows(rows, filter, query, sort);
-  const filterName =
-    filter === 'all'
-      ? ''
-      : filter === 'none'
-        ? 'No project'
-        : (projects.data?.find((project) => project.id === filter)?.name ?? 'this project');
+  const filterName = filterNameOf(filter, projects.data ?? []);
 
   const chips: ReadonlyArray<{ value: ProjectFilter; label: string }> = [
     { value: 'all', label: 'All' },
@@ -118,7 +127,7 @@ export const ArtifactsPage = (): ReactElement => {
   ];
 
   const open = (id: string): void => {
-    void navigate(`/artifacts/${id}`);
+    inBackground(Promise.resolve(navigate(`/artifacts/${id}`)));
   };
 
   const body = ((): ReactElement => {

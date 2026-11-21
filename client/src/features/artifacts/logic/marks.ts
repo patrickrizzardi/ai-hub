@@ -106,24 +106,22 @@ export const anchorOf = (shape: MarkShape): Point => {
 export const badgeOf = (shape: MarkShape): Point => {
   const box = boxOf(shape.points);
   const first = shape.points[0] ?? { x: box.left, y: box.top };
-  switch (shape.type) {
-    case 'circle': {
-      const rx = (box.right - box.left) / 2;
-      const ry = (box.bottom - box.top) / 2;
-      return {
-        x: (box.left + box.right) / 2 + rx * 0.72,
-        y: (box.top + box.bottom) / 2 - ry * 0.72,
-      };
-    }
-    case 'arrow':
-      return { x: first.x + 4, y: first.y - 12 };
-    case 'freehand': {
-      const end = shape.points.at(-1) ?? first;
-      return { x: end.x + 14, y: end.y - 10 };
-    }
-    case 'pin':
-      return { x: first.x, y: first.y - 22 };
+  if (shape.type === 'circle') {
+    const rx = (box.right - box.left) / 2;
+    const ry = (box.bottom - box.top) / 2;
+    return {
+      x: (box.left + box.right) / 2 + rx * 0.72,
+      y: (box.top + box.bottom) / 2 - ry * 0.72,
+    };
   }
+  if (shape.type === 'arrow') {
+    return { x: first.x + 4, y: first.y - 12 };
+  }
+  if (shape.type === 'freehand') {
+    const end = shape.points.at(-1) ?? first;
+    return { x: end.x + 14, y: end.y - 10 };
+  }
+  return { x: first.x, y: first.y - 22 };
 };
 
 /** The marks still to go to an agent, oldest first. */

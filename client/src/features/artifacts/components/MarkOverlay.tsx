@@ -91,7 +91,7 @@ const Body = ({ shape, pen }: { readonly shape: MarkShape; readonly pen: Pen }):
     }
     case 'freehand':
       return <Stroke pen={pen}>{(look) => <path {...look} d={pathOf(shape.points)} />}</Stroke>;
-    case 'pin': {
+    default: {
       const [tip] = shape.points;
       const point = tip ?? { x: box.left, y: box.top };
       const d = `M${point.x} ${point.y} l-6 -9 h12 z`;
@@ -103,6 +103,14 @@ const Body = ({ shape, pen }: { readonly shape: MarkShape; readonly pen: Pen }):
       );
     }
   }
+};
+
+/** Dotted while a mark is not saved, dashed once it belongs to an earlier version, else solid. */
+const dashOf = (mark: DrawnMark): string | undefined => {
+  if (mark.draft) {
+    return '2 5';
+  }
+  return mark.earlierTag === null ? undefined : '6 5';
 };
 
 const Badge = ({
@@ -285,7 +293,7 @@ export const MarkOverlay = ({
               shape={mark.shape}
               pen={{
                 width: mark.selected ? 3.5 : 2.5,
-                dash: mark.draft ? '2 5' : mark.earlierTag === null ? undefined : '6 5',
+                dash: dashOf(mark),
               }}
             />
             {mark.key === 'live' ? null : <Badge mark={mark} onSelect={onSelect} />}

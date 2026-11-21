@@ -10,6 +10,33 @@ import { shapeNames } from '../logic/marks';
 import type { ElementReport } from './ArtifactFrame';
 import { MarkBadge } from './Atoms';
 
+/** What the mark points at, as the page reported it. */
+const PointsAt = ({ element }: { readonly element: ElementReport | null }): ReactElement => {
+  let found: ReactElement;
+  if (element === null) {
+    found = <span>Looking for the element…</span>;
+  } else if (element.selector === null) {
+    found = <span>Nothing the page reported at this spot.</span>;
+  } else {
+    found = (
+      <>
+        <code title={element.selector} className="truncate font-mono text-meta text-prose">
+          {element.selector}
+        </code>
+        {element.snippet === null || element.snippet === '' ? null : (
+          <code className="truncate font-mono text-meta text-prose">“{element.snippet}”</code>
+        )}
+      </>
+    );
+  }
+  return (
+    <div className="grid gap-[3px] text-small text-dim">
+      Points at
+      {found}
+    </div>
+  );
+};
+
 interface CommentPopoverProps {
   readonly number: number;
   readonly shape: MarkShape['type'];
@@ -84,23 +111,7 @@ export const CommentPopover = ({
         aria-label={`Comment for mark ${number}`}
         className="min-h-[72px] w-full resize-none rounded-control border-0 bg-surface p-2.5 text-ui leading-[1.45] text-fg ring-1 ring-acc-edge outline-none ring-inset"
       />
-      <div className="grid gap-[3px] text-small text-dim">
-        Points at
-        {element === null ? (
-          <span>Looking for the element…</span>
-        ) : element.selector === null ? (
-          <span>Nothing the page reported at this spot.</span>
-        ) : (
-          <>
-            <code title={element.selector} className="truncate font-mono text-meta text-prose">
-              {element.selector}
-            </code>
-            {element.snippet === null || element.snippet === '' ? null : (
-              <code className="truncate font-mono text-meta text-prose">“{element.snippet}”</code>
-            )}
-          </>
-        )}
-      </div>
+      <PointsAt element={element} />
       {problem === null ? null : (
         <p role="alert" className="m-0 text-small text-crit">
           {problem}

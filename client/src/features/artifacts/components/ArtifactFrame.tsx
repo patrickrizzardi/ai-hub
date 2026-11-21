@@ -104,7 +104,7 @@ export const ArtifactFrame = ({
       frame.current?.contentWindow?.postMessage(message, '*');
     };
     bridgeRef.current = {
-      elementAt: async (x, y) =>
+      elementAt: async (x, y): Promise<ElementReport | null> =>
         new Promise((resolve) => {
           const id = nextId.current;
           nextId.current += 1;
@@ -118,8 +118,8 @@ export const ArtifactFrame = ({
           });
           send({ type: 'elementAt', x, y, id });
         }),
-      scrollBy: (x, y) => send({ type: 'scrollBy', x, y }),
-      scrollTo: (x, y) => send({ type: 'scrollTo', x, y }),
+      scrollBy: (x, y): void => send({ type: 'scrollBy', x, y }),
+      scrollTo: (x, y): void => send({ type: 'scrollTo', x, y }),
     };
     return (): void => {
       bridgeRef.current = null;

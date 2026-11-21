@@ -40,6 +40,67 @@ interface ChatSideProps {
   readonly onDraftChange: (draft: string) => void;
 }
 
+/** Why there is no chat to show yet: nothing picked, still loading, or the session would not open. */
+const Waiting = ({
+  sessionId,
+  failure,
+}: {
+  readonly sessionId: string | null;
+  readonly failure: string | null;
+}): ReactElement => {
+  let body: ReactElement | string;
+  if (sessionId === null) {
+    body = 'No session to chat with yet. Pick one above.';
+  } else if (failure === null) {
+    body = (
+      <span role="status" className="flex items-center gap-2">
+        <Spinner size={13} label="Loading the chat…" />
+        Loading the chat…
+      </span>
+    );
+  } else {
+    body = (
+      <InlineNotice tone="warn" boxed>
+        The session could not be opened: {failure}
+      </InlineNotice>
+    );
+  }
+  return <div className="grid flex-1 content-start gap-2 p-4 text-ui text-dim">{body}</div>;
+};
+
+/** The picked session's conversation, or what it waits for. */
+const Transcript = ({
+  sessionId,
+  open,
+  store,
+  actions,
+  agentName,
+}: {
+  readonly sessionId: string | null;
+  readonly open: OpenSession;
+  readonly store: LiveStore;
+  readonly actions: SessionActions;
+  readonly agentName: (session: SessionView) => string;
+}): ReactElement => {
+  const { session, entries } = open;
+  if (session === undefined || entries === undefined) {
+    return <Waiting sessionId={sessionId} failure={open.failure} />;
+  }
+  return (
+    <SessionStream
+      key={session.id}
+      session={session}
+      tree={entries}
+      store={store}
+      agentName={agentName}
+      compact
+      selectedAgentId={session.id}
+      onSelectAgent={() => undefined}
+      onForceSend={(item) => actions.forceSend(session.id, item)}
+    />
+  );
+};
+
 /**
  * The right panel (docs/mockups/artifacts.html): the session to chat with, the Chat and Marks
  * tabs, and the composer. Marks not yet sent go with the next message to whichever session is
@@ -81,7 +142,7 @@ export const ChatSide = ({
   const send = (): void => {
     if (
       session !== undefined &&
-      actions.send(session.id, draft, [], unsent.length > 0 ? artifactId : undefined)
+      actions.send(session.id, draft, undefined, unsent.length > 0 ? artifactId : undefined)
     ) {
       onDraftChange('');
     }
@@ -137,32 +198,13 @@ export const ChatSide = ({
           selectedId={selectedMarkId}
           onSelect={onSelectMark}
         />
-      ) : session === undefined || open.entries === undefined ? (
-        <div className="grid flex-1 content-start gap-2 p-4 text-ui text-dim">
-          {sessionId === null ? (
-            'No session to chat with yet. Pick one above.'
-          ) : open.failure === null ? (
-            <span role="status" className="flex items-center gap-2">
-              <Spinner size={13} label="Loading the chat…" />
-              Loading the chat…
-            </span>
-          ) : (
-            <InlineNotice tone="warn" boxed>
-              The session could not be opened: {open.failure}
-            </InlineNotice>
-          )}
-        </div>
       ) : (
-        <SessionStream
-          key={session.id}
-          session={session}
-          tree={open.entries}
+        <Transcript
+          sessionId={sessionId}
+          open={open}
           store={store}
+          actions={actions}
           agentName={agentName}
-          compact
-          selectedAgentId={session.id}
-          onSelectAgent={() => undefined}
-          onForceSend={(item) => actions.forceSend(session.id, item)}
         />
       )}
       <div className="grid flex-none gap-2 border-t border-line pt-2.5">
@@ -216,7 +258,7 @@ export const ChatSide = ({
             blockedReason={
               blocked === null && draft.trim() === '' ? 'Write a message first.' : blocked
             }
-            {...(active && session !== undefined ? { onStop: () => actions.stop(session.id) } : {})}
+            {...(active ? { onStop: () => actions.stop(session.id) } : {})}
             stopLabel="Stop"
           />
         </div>
