@@ -2,6 +2,7 @@ import type { SessionImage } from '../../../shared/validation/SessionImage';
 import type { HubCaller, HubOps, OpsMadeElsewhere } from '../claude/tools/contract';
 import type { HubToolLimits } from '../claude/tools/settings';
 import { agentsOps } from './hubAgents';
+import { artifactOps } from './hubArtifacts';
 import { boardOps } from './hubBoard';
 import { gitOps } from './hubGit';
 import { handOffOps } from './hubHandOff';
@@ -42,6 +43,7 @@ export const opsMadeElsewhere = (
   ...planOps(caller, limits),
   ...projectOps(caller),
   ...imageOps(caller, added),
+  ...artifactOps(caller),
   ...handOffOps(caller),
   ...ownerQuestionOps(caller, limits),
   ...gitOps(caller, limits, move),

@@ -234,6 +234,8 @@ const elsewhereKinds = [
   // the server and SSH access pages own their rows (not built yet; they reload over GET)
   'sshAccess',
   'server',
+  // the Artifacts page owns its rows (not built yet; the viewer reloads over GET)
+  'artifact',
 ] as const;
 
 type ElsewhereKind = (typeof elsewhereKinds)[number];

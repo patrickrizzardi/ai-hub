@@ -79,6 +79,9 @@ export const hubTools = [
   'mcp__hub__agent_status',
   'mcp__hub__answer_agent',
   'mcp__hub__archive_plan',
+  'mcp__hub__artifact_create',
+  'mcp__hub__artifact_read',
+  'mcp__hub__artifact_update',
   'mcp__hub__ask_agent',
   'mcp__hub__ask_user_question',
   'mcp__hub__change_project',
@@ -262,7 +265,9 @@ export const attachedHubTools = [
 ] as const satisfies ReadonlyArray<HubToolName>;
 
 /*
- * The hub tools every agent has, whatever its tool list, its seat or its org lines say: share_image,
+ * The hub tools every agent has, whatever its tool list, its seat or its org lines say: the three
+ * artifact tools (artifact_create, artifact_update, artifact_read: any agent of the user reads and
+ * updates any artifact of the user, modules/artifacts/), share_image,
  * which shows the owner an image in the session's chat, forward_image, which passes an image in the
  * session on to the agent that dispatched it or to the owner's main chat (sessions/hubForward.ts), hand_off, which hands the session's own work
  * to a fresh successor (sessions/hubHandOff.ts), and the note tools (create_note,
@@ -274,6 +279,9 @@ export const attachedHubTools = [
  * only reads and writes the calling agent's own notes and the audience's.
  */
 export const alwaysOnHubTools = [
+  'mcp__hub__artifact_create',
+  'mcp__hub__artifact_read',
+  'mcp__hub__artifact_update',
   'mcp__hub__create_note',
   'mcp__hub__delete_note',
   'mcp__hub__forward_image',

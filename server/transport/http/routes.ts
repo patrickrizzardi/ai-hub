@@ -1,6 +1,7 @@
 import type { YinzerFlow } from 'yinzerflow';
 import { registerAccountRoutes } from './accounts';
 import { registerAgentRoutes } from './agents';
+import { registerArtifactRoutes } from './artifacts';
 import { registerAuthRoutes } from './auth';
 import type { AuthRouteOptions } from './auth';
 import { registerBoardRoutes } from './board';
@@ -42,6 +43,7 @@ export const registerRoutes = (app: YinzerFlow, auth: AuthRouteOptions): void =>
     registerRuleRoutes(api);
     registerRunbookRoutes(api);
     registerNoteRoutes(api);
+    registerArtifactRoutes(api);
     registerNoteCleanupRoutes(api);
     registerRoleRoutes(api);
     registerToolRoutes(api);

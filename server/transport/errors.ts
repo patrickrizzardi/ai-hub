@@ -2,6 +2,7 @@ import { httpStatusCode } from 'yinzerflow';
 import type { InternalHttpStatusCode } from 'yinzerflow';
 import * as v from 'valibot';
 import type { ErrorResponseBody } from '../../shared/validation/ErrorResponse';
+import { ArtifactError } from '../modules/artifacts/errors';
 import { AuthError } from '../modules/auth/errors';
 import { BoardError } from '../modules/board/errors';
 import { EditorError } from '../modules/editor/errors';
@@ -20,7 +21,7 @@ import { ToolchainsError } from '../modules/toolchains/errors';
 /*
  * What a failed request answers with, registered through the library's onError (app.ts). A handler
  * just throws; this decides the status and the body. Only messages written to be shown (ValiError
- * issues, AuthError, LibraryError, NoteError, BoardError, GitError, SecretsError, ServicesError, ToolchainsError, ServersError, EditorError, ImageError, HostAccessError, QuestionError) reach the client: anything else is logged by onError and
+ * issues, AuthError, LibraryError, NoteError, BoardError, GitError, SecretsError, ServicesError, ToolchainsError, ServersError, EditorError, ImageError, HostAccessError, ArtifactError, QuestionError) reach the client: anything else is logged by onError and
  * answered with a fixed text, so a stack trace, a SQL error or a file path never leaves the server.
  */
 
@@ -41,6 +42,12 @@ const boardStatus: Record<BoardError['kind'], InternalHttpStatusCode> = {
 };
 
 const noteStatus: Record<Exclude<NoteError['kind'], 'failed'>, InternalHttpStatusCode> = {
+  notFound: httpStatusCode.notFound,
+  invalid: httpStatusCode.badRequest,
+  conflict: httpStatusCode.conflict,
+};
+
+const artifactStatus: Record<Exclude<ArtifactError['kind'], 'failed'>, InternalHttpStatusCode> = {
   notFound: httpStatusCode.notFound,
   invalid: httpStatusCode.badRequest,
   conflict: httpStatusCode.conflict,
@@ -162,6 +169,18 @@ const hostAccessResponse = (error: HostAccessError): ErrorResponse =>
         },
       };
 
+// A 'failed' ArtifactError never reaches here: the route throws the error it holds instead.
+const artifactResponse = (error: ArtifactError): ErrorResponse =>
+  error.kind === 'failed'
+    ? { status: httpStatusCode.internalServerError, body: { error: 'Something went wrong' } }
+    : {
+        status: artifactStatus[error.kind],
+        body: {
+          error: error.message,
+          ...(error.issues.length === 0 ? {} : { issues: [...error.issues] }),
+        },
+      };
+
 // The answers for the toolchains, servers, editor, image, host access and question refusals, and the fixed
 // text for anything else; split from toErrorResponse to keep each function within the lint limit.
 const laterModulesResponse = (error: unknown): ErrorResponse => {
@@ -184,6 +203,7 @@ const laterModulesResponse = (error: unknown): ErrorResponse => {
     return { status: imageStatus[error.kind], body: { error: error.message } };
   }
   if (error instanceof HostAccessError) return hostAccessResponse(error);
+  if (error instanceof ArtifactError) return artifactResponse(error);
   if (error instanceof QuestionError) return questionResponse(error);
   return { status: httpStatusCode.internalServerError, body: { error: 'Something went wrong' } };
 };
@@ -271,4 +291,5 @@ export const isExpectedError = (error: unknown): boolean =>
   error instanceof EditorError ||
   error instanceof ImageError ||
   error instanceof HostAccessError ||
+  error instanceof ArtifactError ||
   error instanceof QuestionError;
