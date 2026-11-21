@@ -97,7 +97,6 @@ const Transcript = ({
       tree={entries}
       store={store}
       agentName={agentName}
-      compact
       selectedAgentId={session.id}
       onSelectAgent={() => undefined}
       onForceSend={(item) => actions.forceSend(session.id, item)}

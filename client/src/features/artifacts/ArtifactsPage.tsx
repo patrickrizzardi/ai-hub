@@ -205,7 +205,7 @@ export const ArtifactsPage = (): ReactElement => {
                   sort={sort}
                   onSortChange={setSort}
                   {...(column.end === true ? { align: 'end' as const } : {})}
-                  className="sticky top-0 border-b border-line-solid bg-rail px-3.5 py-2.5 text-small font-medium"
+                  className="sticky top-0 border-b border-line-solid bg-rail px-3.5 py-2.5 text-left text-small font-medium"
                 />
               ))}
             </tr>
