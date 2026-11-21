@@ -3,6 +3,8 @@ import { createBrowserRouter, Navigate } from 'react-router';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { AccountPage } from '@/features/auth/AccountPage';
 import { withSignIn } from '@/features/auth/routes';
+import { ArtifactsPage } from '@/features/artifacts/ArtifactsPage';
+import { ArtifactViewerPage } from '@/features/artifacts/ArtifactViewerPage';
 import { BoardPage } from '@/features/board/BoardPage';
 import { HubPage } from '@/features/hub/HubPage';
 import { InboxPage } from '@/features/inbox/InboxPage';
@@ -34,6 +36,8 @@ export const router = createBrowserRouter(
       { path: 'notes', element: <NotesPage /> },
       // the Budget and How notes work tabs; the open note is ?note=ID
       { path: 'notes/:section', element: <NotesPage /> },
+      { path: 'artifacts', element: <ArtifactsPage /> },
+      { path: 'artifacts/:artifactId', element: <ArtifactViewerPage /> },
       { path: 'sessions', element: <SessionsPage /> },
       { path: 'library', element: <LibraryPage /> },
       { path: 'org', element: <OrgPage /> },

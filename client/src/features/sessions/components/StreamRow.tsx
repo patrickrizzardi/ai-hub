@@ -18,6 +18,7 @@ import { useNow } from '@/lib/clock';
 import { cx } from '@/lib/cx';
 import { formatCallTime, formatUsdMicros } from '@/lib/duration';
 
+import { ArtifactLinkCards } from '../../artifacts/components/ArtifactLinkCards';
 import { useTranscript } from '../api/queries';
 import { useAnswerQuestion } from '../api/questions';
 import type { SessionTreeEntry } from '../api/types';
@@ -294,9 +295,12 @@ const partBody = (
   switch (part.kind) {
     case 'interim': {
       const line = (
-        <InterimLine>
-          <span className="whitespace-pre-line">{part.text}</span>
-        </InterimLine>
+        <>
+          <InterimLine>
+            <span className="whitespace-pre-line">{part.text}</span>
+          </InterimLine>
+          <ArtifactLinkCards text={part.text} />
+        </>
       );
       return compact ? (
         <Folded
@@ -313,13 +317,16 @@ const partBody = (
     }
     case 'final': {
       const answer = (
-        <FinalAnswer
-          source={part.text}
-          streaming={part.streaming}
-          {...(part.stats === undefined
-            ? {}
-            : { duration: formatCallTime(part.stats.durationMs), tokens: part.stats.tokens })}
-        />
+        <>
+          <FinalAnswer
+            source={part.text}
+            streaming={part.streaming}
+            {...(part.stats === undefined
+              ? {}
+              : { duration: formatCallTime(part.stats.durationMs), tokens: part.stats.tokens })}
+          />
+          <ArtifactLinkCards text={part.text} />
+        </>
       );
       return compact ? (
         <Folded
@@ -403,16 +410,19 @@ const bodyOf = (props: StreamRowProps): ReactElement => {
   const { entry } = row;
   const who = entry.undelivered ? `${entry.who} · not delivered` : entry.who;
   const message = (
-    <UserMessage
-      source={entry.text}
-      who={who}
-      whoTip={entry.whoTip}
-      undelivered={entry.undelivered}
-      fill={compact}
-      {...(entry.images.length === 0
-        ? {}
-        : { attachments: <ImageSet images={entry.images} align="end" /> })}
-    />
+    <>
+      <UserMessage
+        source={entry.text}
+        who={who}
+        whoTip={entry.whoTip}
+        undelivered={entry.undelivered}
+        fill={compact}
+        {...(entry.images.length === 0
+          ? {}
+          : { attachments: <ImageSet images={entry.images} align="end" /> })}
+      />
+      <ArtifactLinkCards text={entry.text} align="end" />
+    </>
   );
   const preview =
     entry.text.trim() === '' && entry.images.length > 0

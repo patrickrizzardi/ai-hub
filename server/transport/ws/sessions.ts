@@ -3,6 +3,8 @@ import type { YinzerFlow } from 'yinzerflow';
 import { ClientMessageSchema } from '../../../shared/validation/Socket';
 import type { ClientMessage, ServerMessage } from '../../../shared/validation/Socket';
 import type { SessionEvent } from '../../../shared/validation/SessionEvent';
+import { ArtifactError } from '../../modules/artifacts/errors';
+import { withArtifactMarks } from '../../modules/artifacts/send';
 import { TurnError } from '../../modules/claude/runError';
 import { ImageError } from '../../modules/images/errors';
 import { freedImagesOf } from '../../modules/images/send';
@@ -69,7 +71,12 @@ const reply = (ws: WsSocket, message: ServerMessage): void => {
 // fixed text, so SQL, paths and stack traces never leave the server.
 const publicMessage = (error: unknown): string => {
   if (error instanceof v.ValiError || error instanceof SyntaxError) return 'Invalid message';
-  if (error instanceof LibraryError || error instanceof TurnError || error instanceof ImageError) {
+  if (
+    error instanceof LibraryError ||
+    error instanceof TurnError ||
+    error instanceof ImageError ||
+    (error instanceof ArtifactError && error.kind !== 'failed')
+  ) {
     return error.message;
   }
   log.error('websocket message failed', error);
@@ -148,6 +155,24 @@ const follow = (
   return sessionEmit(app, sessionId);
 };
 
+type SendMessage = Extract<ClientMessage, { type: 'send' }>;
+
+// The send's text with the unsent marks of the artifact it names appended, taken in one
+// transaction (modules/artifacts/send.ts); the text as it is, and a giveBack that does nothing,
+// when it names none. Marks go with a message to a session that has started, so a send that names
+// an artifact and no session is refused.
+const withMarksOf = async (
+  userId: number,
+  message: SendMessage,
+): Promise<{ text: string; giveBack: () => Promise<void> }> => {
+  const text = message.text ?? '';
+  if (message.artifactId === undefined) return { text, giveBack: async () => Promise.resolve() };
+  if (message.sessionId === undefined) {
+    throw new ArtifactError('Marks go with a message to a session that has started', 'invalid');
+  }
+  return withArtifactMarks(userId, message.artifactId, message.sessionId, text);
+};
+
 const handle = async (app: YinzerFlow, ws: WsSocket, message: ClientMessage): Promise<void> => {
   const { userId } = ws.data;
   switch (message.type) {
@@ -176,22 +201,29 @@ const handle = async (app: YinzerFlow, ws: WsSocket, message: ClientMessage): Pr
         follow(app, ws, sessionId);
       // the schema lets text be missing only on an interrupt, which has no message of its own, and
       // empty on a message of images alone
-      const { text = '', skipRelevance = false, interrupt = false, imageIds = [] } = message;
+      const { skipRelevance = false, interrupt = false, imageIds = [] } = message;
+      const marked = await withMarksOf(userId, message);
+      const { text } = marked;
       // the sender alone is told the message was accepted: the session's events go to the channel
       const onSent: Sent = ({ sessionId, id }) => {
         reply(ws, { type: 'sent', sessionId, id });
       };
       if (message.sessionId !== undefined) {
-        await dispatch({
-          userId,
-          sessionId: message.sessionId,
-          text,
-          imageIds,
-          skipRelevance,
-          interrupt,
-          onSent,
-          attach,
-        });
+        try {
+          await dispatch({
+            userId,
+            sessionId: message.sessionId,
+            text,
+            imageIds,
+            skipRelevance,
+            interrupt,
+            onSent,
+            attach,
+          });
+        } catch (error) {
+          await marked.giveBack();
+          throw error;
+        }
       } else if (imageIds.length > 0) {
         reply(ws, {
           type: 'error',

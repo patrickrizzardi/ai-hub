@@ -22,6 +22,7 @@ const SendEntries = {
   agentId: v.optional(IdSchema),
   projectId: v.optional(IdSchema),
   skipRelevance: v.optional(v.boolean()),
+  artifactId: v.optional(SessionIdSchema),
   imageIds: v.optional(
     v.pipe(
       v.array(SessionIdSchema),
@@ -71,6 +72,12 @@ const SendSchema = v.variant('interrupt', [
  *            finished uploads of this session not yet sent with a message (SessionImage.ts).
  *            With images, `text` may be empty, and the message is the images alone. A send naming
  *            an image that is not such an upload is refused whole.
+ *            `artifactId` (an artifact's uuid, Artifact.ts; needs a sessionId) attaches every unsent
+ *            mark of that artifact to the message: the hub appends them to the text the agent
+ *            reads as structured text (modules/artifacts/format.ts) and marks them sent to this
+ *            session, in one transaction; a message that is refused gives them back. An artifact
+ *            that is not the user's, or no unsent marks, change nothing: no marks, no error for
+ *            the second; the first is an `error`.
  *            Each accepted send with text or images is answered with one `sent` message (below), to
  *            this connection only.
  * cancel     stops the session's running turn; nothing happens when none is running

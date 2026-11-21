@@ -215,6 +215,37 @@ const paths = {
       <path d="M20 4v5h-5" />
     </>
   ),
+  // artifacts and the markup tools (docs/mockups/artifacts.html)
+  art: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M3 8h18M8 14.5l3 2.5 5-6" />
+    </>
+  ),
+  html: <path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 6l-3 12" />,
+  markdown: (
+    <>
+      <rect x="2.5" y="5" width="19" height="14" rx="2" />
+      <path d="M6 15V9l3 3 3-3v6M16 9v6M14 13l2 2 2-2" />
+    </>
+  ),
+  pointer: <path d="M5 3l14 7-6 2-2 6z" />,
+  circle: <ellipse cx="12" cy="12" rx="9" ry="6.5" />,
+  arrow: <path d="M5 19L19 5M10 5h9v9" />,
+  freehand: <path d="M3 16c3-6 5-8 7-5s3 6 6 2 3-7 5-6" />,
+  pin: (
+    <>
+      <path d="M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11z" />
+      <path d="M9 10h6" />
+    </>
+  ),
+  eye: (
+    <>
+      <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" />
+      <circle cx="12" cy="12" r="3" />
+    </>
+  ),
+  trash: <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />,
 } as const;
 
 export type IconName = keyof typeof paths;

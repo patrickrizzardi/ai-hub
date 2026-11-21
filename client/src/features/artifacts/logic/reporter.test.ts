@@ -1,0 +1,33 @@
+import { expect, test } from 'bun:test';
+
+import { ARTIFACT_CSP, guardArtifactHtml } from './reporter';
+
+const policy = `<meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}">`;
+
+// Bug: agent script runs before the policy, or the guard is dropped for a page with no <head>.
+// Tier: High (untrusted input, security).
+test('goes first in the page, after a leading doctype only', () => {
+  const guarded = guardArtifactHtml(
+    '<!doctype html><html><head><title>x</title><script>evil()</script></head><body></body></html>',
+  );
+  expect(guarded.startsWith('<!doctype html>' + policy)).toBe(true);
+  expect(guardArtifactHtml('<html lang="en"><body>hi</body></html>').startsWith(policy)).toBe(true);
+  expect(guardArtifactHtml('<p>hi</p>').startsWith(policy)).toBe(true);
+});
+
+test('agent script or a <head> in a comment before the real head cannot get ahead of it', () => {
+  const scriptFirst = guardArtifactHtml('<script>evil()</script><html><head></head></html>');
+  expect(scriptFirst.startsWith(policy)).toBe(true);
+  const commentFirst = guardArtifactHtml(
+    '<!-- <head> --><html><head></head><script>evil()</script>',
+  );
+  expect(commentFirst.startsWith(policy)).toBe(true);
+});
+
+test('the policy closes the network and never allows a form or a frame', () => {
+  expect(ARTIFACT_CSP).toContain("connect-src 'none'");
+  expect(ARTIFACT_CSP).toContain("form-action 'none'");
+  expect(ARTIFACT_CSP).toContain("frame-src 'none'");
+  expect(ARTIFACT_CSP).toContain("base-uri 'none'");
+  expect(ARTIFACT_CSP).toContain("default-src 'none'");
+});

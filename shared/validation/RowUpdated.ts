@@ -1,6 +1,7 @@
 import * as v from 'valibot';
 import { AccountViewSchema } from './Account';
 import { AgentListViewSchema } from './Agent';
+import { ArtifactSchema } from './Artifact';
 import {
   BoardPlanViewSchema,
   TaskTodoRemovedSchema,
@@ -213,6 +214,9 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
     kind: v.literal('question'),
     row: SessionQuestionViewSchema,
   }),
+  // an artifact an agent created or updated (Artifact.ts ArtifactView, the list row, with its
+  // latestVersion), to its owner: an open viewer reloads the artifact over GET
+  v.object({ type: v.literal('rowUpdated'), kind: v.literal('artifact'), row: ArtifactSchema }),
 ]);
 
 export type RowUpdatedMessage = v.InferOutput<typeof RowUpdatedMessageSchema>;
