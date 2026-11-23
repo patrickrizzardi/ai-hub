@@ -1,20 +1,19 @@
 import { Op } from 'sequelize';
 import { sequelize } from '../../database/models';
 import Artifact from '../../database/models/Artifact';
-import ArtifactBoard from '../../database/models/ArtifactBoard';
-import ArtifactBoardFrame from '../../database/models/ArtifactBoardFrame';
 import ArtifactMark from '../../database/models/ArtifactMark';
 import { ArtifactMarkInputSchema } from '../../../shared/validation/Artifact';
 import type { ArtifactMarkView } from '../../../shared/validation/Artifact';
+import { frameExistsAt, frameNamesOf } from './frames';
+import type { FrameNames } from './frames';
 import { viewOfMark } from './artifacts';
 import {
   ArtifactError,
   attempt,
   checkArtifactId,
-  checkBoardId,
   invalidField,
   noSuchArtifact,
-  noSuchBoard,
+  noSuchFrame,
   noSuchMark,
   parseInput,
 } from './errors';
@@ -23,7 +22,7 @@ import type { ArtifactResult } from './errors';
 /*
  * The marks the owner draws on an artifact (shared/validation/Artifact.ts). Every function takes
  * the user and answers an ArtifactResult, as artifacts.ts does. A mark is written once, pinned to
- * the version it was drawn on, and is unsent until the owner's next chat message that names the
+ * the version and the frame it was drawn on, and is unsent until the owner's next chat message that names the
  * artifact takes it (claimUnsentMarks); a mark already sent cannot be deleted, since the agent has
  * read it.
  */
@@ -37,7 +36,7 @@ export const createMark = async (
 ): Promise<ArtifactResult<ArtifactMarkView>> => {
   const parsed = parseInput(ArtifactMarkInputSchema, body);
   if (!parsed.ok) return parsed;
-  const { version, shape, comment, elementSelector, elementSnippet } = parsed.value;
+  const { version, frameId, shape, comment, elementSelector, elementSnippet } = parsed.value;
   return attempt(async () =>
     sequelize.transaction(async (transaction) => {
       checkArtifactId(artifactId);
@@ -50,6 +49,9 @@ export const createMark = async (
       if (version > artifact.latestVersion) {
         throw invalidField('version', `This artifact has versions 1 to ${artifact.latestVersion}`);
       }
+      if (!(await frameExistsAt(artifactId, frameId, version, transaction))) {
+        throw noSuchFrame(`No frame ${frameId} in this artifact at version ${version}`);
+      }
       const last = (await ArtifactMark.max('number', {
         where: { artifactId },
         transaction,
@@ -57,6 +59,7 @@ export const createMark = async (
       const row = await ArtifactMark.create(
         {
           artifactId,
+          frameId,
           userId,
           number: (last ?? 0) + 1,
           version,
@@ -122,7 +125,8 @@ export const listMarks = async (
  * Takes every unsent mark of the artifact for a message to `sessionId`: one transaction selects them
  * with their rows locked and sets sentAt and sentSessionId, so a mark goes with exactly one
  * message however many are sent at once. Answers the artifact's title and latest version (for the
- * block's header) and the marks as they now are, oldest first; none is an empty list.
+ * block's header), the marks as they now are, oldest first (none is an empty list), and the frames'
+ * names the block groups them by.
  */
 export const claimUnsentMarks = async (
   userId: number,
@@ -132,6 +136,7 @@ export const claimUnsentMarks = async (
   ArtifactResult<{
     artifact: { id: string; title: string; latestVersion: number };
     marks: Array<ArtifactMarkView>;
+    frameNames: FrameNames;
   }>
 > =>
   attempt(async () =>
@@ -154,79 +159,8 @@ export const claimUnsentMarks = async (
       return {
         artifact: { id: artifact.id, title: artifact.title, latestVersion: artifact.latestVersion },
         marks,
+        frameNames: await frameNamesOf(artifactId, transaction),
       };
-    }),
-  );
-
-/*
- * claimUnsentMarks for every frame's artifact of a board, in one transaction: a message to
- * `sessionId` takes all of them or none. Answers one entry per artifact that has unsent marks, in
- * the order the frames were placed, each as claimUnsentMarks answers; a board with no unsent marks
- * gives an empty list. A board that is not the user's is a 'notFound'. O(marks) time and memory.
- */
-export const claimUnsentMarksOfBoard = async (
-  userId: number,
-  boardId: string,
-  sessionId: string,
-): Promise<
-  ArtifactResult<
-    Array<{
-      artifact: { id: string; title: string; latestVersion: number };
-      marks: Array<ArtifactMarkView>;
-    }>
-  >
-> =>
-  attempt(async () =>
-    sequelize.transaction(async (transaction) => {
-      checkBoardId(boardId);
-      const board = await ArtifactBoard.findOne({ where: { id: boardId, userId }, transaction });
-      if (board === null) throw noSuchBoard();
-      const frames = await ArtifactBoardFrame.findAll({
-        where: { boardId },
-        order: [
-          ['createdAt', 'ASC'],
-          ['artifactId', 'ASC'],
-        ],
-        transaction,
-      });
-      const artifacts = await Artifact.findAll({
-        where: { id: { [Op.in]: frames.map((frame) => frame.artifactId) }, userId },
-        transaction,
-      });
-      const rows = await ArtifactMark.findAll({
-        where: {
-          artifactId: { [Op.in]: artifacts.map((artifact) => artifact.id) },
-          sentAt: { [Op.is]: null },
-        },
-        order: [['number', 'ASC']],
-        lock: transaction.LOCK.UPDATE,
-        transaction,
-      });
-      const sentAt = new Date();
-      const marksByArtifact = new Map<string, Array<ArtifactMarkView>>();
-      for (const row of rows) {
-        const sent = await row.update({ sentAt, sentSessionId: sessionId }, { transaction });
-        marksByArtifact.set(row.artifactId, [
-          ...(marksByArtifact.get(row.artifactId) ?? []),
-          viewOfMark(sent),
-        ]);
-      }
-      const artifactById = new Map(artifacts.map((artifact) => [artifact.id, artifact]));
-      return frames.flatMap((frame) => {
-        const artifact = artifactById.get(frame.artifactId);
-        const marks = marksByArtifact.get(frame.artifactId);
-        if (artifact === undefined || marks === undefined) return [];
-        return [
-          {
-            artifact: {
-              id: artifact.id,
-              title: artifact.title,
-              latestVersion: artifact.latestVersion,
-            },
-            marks,
-          },
-        ];
-      });
     }),
   );
 

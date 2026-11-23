@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { artifactIdsIn, boardIdsIn } from './links';
+import { artifactIdsIn } from './links';
 
 const first = '3f2b1c9e-0a4d-4e6f-8b7a-1c2d3e4f5a6b';
 const second = '9d8c7b6a-5f4e-4d3c-a2b1-0f9e8d7c6b5a';
@@ -30,14 +30,15 @@ test('ignores a path that is not the hub artifact address', () => {
 
 const board = '0a1b2c3d-1111-4222-8333-444455556666';
 
-// Bug: a board link shows no card, or is taken for an artifact. Tier: High (parser).
-test('finds a board link, bare or after the hub origin, each board once', () => {
+// Bug: a link to a migrated board shows no card. Tier: High (parser).
+test('reads the old board address as the artifact it became, bare or after the hub origin', () => {
   expect(
-    boardIdsIn(`see /artifacts/boards/${board} and https://hub.local/artifacts/boards/${board}`),
-  ).toEqual([board]);
+    artifactIdsIn(
+      `see /artifacts/boards/${board} and https://hub.local/artifacts/boards/${board} and /artifacts/${first}`,
+    ),
+  ).toEqual([board, first]);
 });
 
-test('keeps board links and artifact links apart', () => {
-  expect(artifactIdsIn(`/artifacts/boards/${board}`)).toEqual([]);
-  expect(boardIdsIn(`/artifacts/${board}`)).toEqual([]);
+test('ignores a board path nested in another path', () => {
+  expect(artifactIdsIn(`/projects/artifacts/boards/${board}`)).toEqual([]);
 });

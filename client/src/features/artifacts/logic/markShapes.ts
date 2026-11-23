@@ -1,22 +1,27 @@
-import type { ArtifactDetail } from '../api/types';
+import type { ArtifactMark } from '../api/types';
 import type { DrawnMark } from '../components/MarkOverlay';
 import type { EarlierMarks } from '../components/MarkToolbar';
 import type { Draft } from '../useMarkDraft';
 
-/** The marks to draw: all, or only the current version's when earlier ones are hidden. */
+/** One frame's marks to draw: all, or only the current version's when earlier ones are hidden. */
 export const markShapes = (
-  artifact: ArtifactDetail,
-  earlier: EarlierMarks,
-  selectedId: number | null,
+  shown: {
+    readonly marks: ReadonlyArray<ArtifactMark>;
+    /** The artifact's version; marks from before it are earlier ones. */
+    readonly version: number;
+    readonly earlier: EarlierMarks;
+    readonly selectedId: number | null;
+  },
   drawing: { readonly draft: Draft | null; readonly nextNumber: number },
 ): Array<DrawnMark> => {
-  const drawn: Array<DrawnMark> = artifact.marks
-    .filter((mark) => earlier === 'dim' || mark.version >= artifact.version)
+  const { marks, version, earlier, selectedId } = shown;
+  const drawn: Array<DrawnMark> = marks
+    .filter((mark) => earlier === 'dim' || mark.version >= version)
     .map((mark) => ({
       key: String(mark.id),
       number: mark.number,
       shape: mark.shape,
-      earlierTag: mark.version < artifact.version ? `v${mark.version}` : null,
+      earlierTag: mark.version < version ? `v${mark.version}` : null,
       selected: mark.id === selectedId,
       draft: false,
     }));

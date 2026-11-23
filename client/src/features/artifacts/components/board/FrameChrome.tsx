@@ -3,7 +3,7 @@ import type { PointerEvent, ReactElement } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { cx } from '@/lib/cx';
 
-import type { BoardFrame } from '../../api/boardTypes';
+import type { ArtifactFrame } from '../../api/types';
 import type { Corner, Placement } from '../../logic/boardView';
 import { tagBox } from '../../logic/boardView';
 import { MarkBadge } from '../Atoms';
@@ -17,17 +17,13 @@ const corners: ReadonlyArray<{ corner: Corner; left: boolean; top: boolean }> = 
 ];
 
 interface FrameChromeProps {
-  readonly frame: BoardFrame;
+  readonly frame: ArtifactFrame;
   /** The frame's rectangle on screen. */
   readonly rect: Placement;
-  readonly zoom: number;
   readonly canvasWidth: number;
   /** The world size shown in the readout while selected. */
   readonly size: { readonly width: number; readonly height: number };
-  readonly version: number;
   readonly selected: boolean;
-  /** An agent pushed a new version a moment ago. */
-  readonly live: boolean;
   readonly unsent: number;
   /** Moving and resizing are desktop only. */
   readonly editable: boolean;
@@ -38,33 +34,29 @@ interface FrameChromeProps {
 
 /**
  * What sits over a frame at screen size whatever the zoom (docs/mockups/artifact-boards.html): its
- * name tag, which is also the drag handle, and, once selected, the outline, four corner handles and
- * the size readout.
+ * label tag, which is also the drag handle, and, once selected, the outline, four corner handles
+ * (they change the frame's width; its height is its page's) and the size readout.
  */
 export const FrameChrome = ({
   frame,
   rect,
-  zoom,
   canvasWidth,
   size,
-  version,
   selected,
-  live,
   unsent,
   editable,
   onSelect,
   onMoveStart,
   onResizeStart,
 }: FrameChromeProps): ReactElement => {
-  const tag = tagBox(rect, canvasWidth, zoom);
-  const { artifact } = frame;
+  const tag = tagBox(rect, canvasWidth);
   return (
     <>
       {tag.hidden ? null : (
         <div
           role="button"
           tabIndex={0}
-          title={`${artifact.title} · v${version}`}
+          title={frame.label}
           aria-pressed={selected}
           onPointerDown={(event) => {
             if (event.button !== 0) {
@@ -88,22 +80,8 @@ export const FrameChrome = ({
             selected ? 'text-acc' : 'text-dim hover:text-fg',
           )}
         >
-          <Icon name={artifact.kind === 'html' ? 'html' : 'markdown'} size={13} />
-          <span className="min-w-0 truncate">{artifact.title}</span>
-          {tag.narrow ? null : (
-            <span className={cx('flex-none font-mono', selected ? 'text-acc' : 'text-dim')}>
-              v{version}
-            </span>
-          )}
-          {live && !tag.narrow ? (
-            <span className="inline-flex flex-none items-center gap-[5px] text-acc">
-              <span
-                aria-hidden="true"
-                className="size-[7px] animate-pulse-dot rounded-round bg-acc"
-              />
-              Updated live
-            </span>
-          ) : null}
+          <Icon name={frame.kind === 'html' ? 'html' : 'markdown'} size={13} />
+          <span className="min-w-0 truncate">{frame.label}</span>
           {unsent > 0 ? (
             <span className="ml-auto inline-flex flex-none items-center gap-[5px] text-mark">
               <MarkBadge number={unsent} />

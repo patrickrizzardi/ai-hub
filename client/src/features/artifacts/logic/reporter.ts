@@ -6,12 +6,16 @@ import { describeElement } from './describeElement';
  * only, so it has no cookies, no storage and no way into the hub; the policy closes the network too
  * (the page cannot fetch, post a form, load a frame or change the base address).
  *
+ * The page is shown at its whole height inside the hub's canvas, so nothing in the frame scrolls:
+ * the page's root never scrolls (`html` overflow is hidden), and the wheel, which a sandboxed frame
+ * never lets reach the hub's window, is forwarded to the canvas instead.
+ *
  * The reporter answers the hub, which is its only reader:
- *   hub -> page: {type:'elementAt', x, y, id}      point in the frame's own viewport
- *                {type:'scrollBy', x, y}           forwarded wheel while a pen tool holds the pointer
- *                {type:'scrollTo', x, y}           show a mark
+ *   hub -> page: {type:'elementAt', x, y, id}      point in the frame's own viewport, which is the page
  *   page -> hub: {type:'element', id, selector, snippet}   (selector and snippet null when nothing is there)
- *                {type:'metrics', scrollX, scrollY, width, height}   on load, scroll and resize
+ *                {type:'metrics', width, height, viewportHeight}   the whole page's size and the frame's
+ *                height when it measured; from load on, on growth and resize
+ *                {type:'wheel', x, y, deltaX, deltaY, deltaMode, ctrlKey, metaKey}   a wheel turn, for the canvas
  */
 export const ARTIFACT_CSP = [
   "default-src 'none'",
@@ -30,15 +34,19 @@ const installReporter = (
   describe: (element: Element) => { selector: string; snippet: string },
 ): void => {
   const hub = window.parent;
+  // Not before the page has loaded: the reporter runs in the head, where the page is only as tall
+  // as the frame, and a first size that small would make Fit all fit a page that is not there yet.
   const report = (): void => {
+    if (document.readyState !== 'complete') {
+      return;
+    }
     const root = document.documentElement;
     hub.postMessage(
       {
         type: 'metrics',
-        scrollX: window.scrollX,
-        scrollY: window.scrollY,
         width: root.scrollWidth,
         height: root.scrollHeight,
+        viewportHeight: window.innerHeight,
       },
       '*',
     );
@@ -74,23 +82,42 @@ const installReporter = (
         },
         '*',
       );
-    } else if (message['type'] === 'scrollBy') {
-      window.scrollBy(x, y);
-    } else if (message['type'] === 'scrollTo') {
-      window.scrollTo(x, y);
     }
   });
-  window.addEventListener('scroll', reportSoon, { passive: true });
+  // not passive: a Ctrl or ⌘ wheel (a trackpad pinch) would zoom the whole hub page otherwise
+  window.addEventListener(
+    'wheel',
+    (event: WheelEvent) => {
+      event.preventDefault();
+      hub.postMessage(
+        {
+          type: 'wheel',
+          x: event.clientX,
+          y: event.clientY,
+          deltaX: event.deltaX,
+          deltaY: event.deltaY,
+          deltaMode: event.deltaMode,
+          ctrlKey: event.ctrlKey,
+          metaKey: event.metaKey,
+        },
+        '*',
+      );
+    },
+    { passive: false },
+  );
   window.addEventListener('resize', reportSoon);
   window.addEventListener('load', report);
   new ResizeObserver(reportSoon).observe(document.documentElement);
-  report();
 };
 
 /** The reporter as the `<script>` the frame runs. */
 const reporterScript = `(${installReporter.toString()})(${describeElement.toString()});`;
 
-const headStart = `<meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}"><script>${reporterScript}</script>`;
+// The page never scrolls inside its frame: the frame is as tall as the page, and a page wider than
+// its frame is cut rather than given a scrollbar. `!important` so the page's own rules cannot undo it.
+const NO_SCROLL_STYLE = '<style>html{overflow:hidden !important}</style>';
+
+const headStart = `<meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}">${NO_SCROLL_STYLE}<script>${reporterScript}</script>`;
 
 /**
  * Puts the policy and the reporter at the very start of the page, after a leading doctype only, so

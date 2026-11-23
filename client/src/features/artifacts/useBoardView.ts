@@ -2,7 +2,8 @@ import type { RefObject } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { Placement, Size, Viewport } from './logic/boardView';
-import { fitAll, fitFrame, openAtFrame, zoomAround } from './logic/boardView';
+import { fitAll, fitFrame, openAtFrame, revealViewport, zoomAround } from './logic/boardView';
+import type { Point } from './logic/marks';
 
 /** One step of the + and − keys and buttons. */
 export const ZOOM_STEP = 1.25;
@@ -17,14 +18,18 @@ export interface BoardView {
   readonly zoomTo100: () => void;
   readonly fitAllFrames: () => void;
   readonly zoomToFrame: (id: string) => void;
+  /** Brings a world point to the canvas's centre, zoomed in enough to read the page there. */
+  readonly revealPoint: (point: Point) => void;
 }
 
 /**
- * The board's viewport: where the world sits on the canvas and how big the canvas is. It opens on
- * Fit all once the canvas has a size and the board a frame (a phone opens on the first frame).
+ * The canvas's viewport: where the world sits on the canvas and how big the canvas is. It opens on
+ * Fit all once the canvas has a size and every frame's page has reported its height, so the fit
+ * holds whole pages (a phone opens on the first frame).
  */
 export const useBoardView = (
   frames: ReadonlyArray<Placement & { readonly id: string }>,
+  measured: boolean,
   narrow: boolean,
 ): BoardView => {
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -49,12 +54,12 @@ export const useBoardView = (
 
   useEffect(() => {
     const [first] = frames;
-    if (opened.current || canvas.width === 0 || first === undefined) {
+    if (opened.current || !measured || canvas.width === 0 || first === undefined) {
       return;
     }
     opened.current = true;
     setView(narrow ? openAtFrame(first, canvas) : fitAll(frames, canvas));
-  }, [frames, canvas, narrow]);
+  }, [frames, measured, canvas, narrow]);
 
   const zoomBy = useCallback((factor: number, anchor?: { x: number; y: number }): void => {
     const { canvas: size } = latest.current;
@@ -80,6 +85,9 @@ export const useBoardView = (
       () => setView(fitAll(latest.current.frames, latest.current.canvas)),
       [],
     ),
+    revealPoint: useCallback((point: Point) => {
+      setView((held) => revealViewport(held, point, latest.current.canvas));
+    }, []),
     zoomToFrame: useCallback((id: string) => {
       const frame = latest.current.frames.find((candidate) => candidate.id === id);
       if (frame !== undefined) {

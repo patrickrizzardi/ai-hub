@@ -16,8 +16,10 @@ const stillStarting =
 const notConnected =
   'The hub is not connected, so nothing was sent. What you wrote is still in the box.';
 
-/** Where the hub takes unsent marks from on a send: one artifact's, or every frame of a board. */
-export type MarkSource = { readonly artifactId: string } | { readonly boardId: string };
+/** Where the hub takes unsent marks from on a send: every frame of one artifact. */
+export interface MarkSource {
+  readonly artifactId: string;
+}
 
 /** The start panel's one send in flight, and why the last one was refused. */
 export interface StartState {
@@ -32,8 +34,8 @@ export interface SessionActions {
   readonly busy: (sessionId: string) => boolean;
   /**
    * Sends `text` with `images` (finished uploads) attached; false when the socket was down, so the
-   * caller keeps the draft and its images. With `marksFrom` the hub appends the unsent marks of that
-   * artifact, or of every frame of that board, to the message.
+   * caller keeps the draft and its images. With `marksFrom` the hub appends the unsent marks of every
+   * frame of that artifact, grouped by frame label, to the message.
    */
   readonly send: (
     sessionId: string,

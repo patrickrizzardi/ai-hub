@@ -12,8 +12,6 @@ import type { LiveStore } from '../../sessions/logic/liveStore';
 import { useLiveSession } from '../../sessions/logic/liveStore';
 import type { MarkSource, SessionActions } from '../../sessions/useSessionActions';
 import type { SessionView } from '../../sessions/api/types';
-import type { ArtifactMark } from '../api/types';
-import { MarkBadge } from './Atoms';
 import { SessionPicker } from './SessionPicker';
 
 export type SideTab = 'chat' | 'marks';
@@ -26,8 +24,6 @@ interface ChatSideProps {
   readonly marksPanel: ReactNode;
   /** What the strip above the composer says about the marks that will go; shown with unsent marks. */
   readonly strip: ReactNode;
-  /** Shown above the conversation on the Chat tab (an empty board's capability text and starters). */
-  readonly intro?: ReactNode;
   readonly tab: SideTab;
   readonly onTab: (tab: SideTab) => void;
   readonly sessions: ReadonlyArray<SessionView>;
@@ -118,7 +114,6 @@ export const ChatSide = ({
   unsentMarks,
   marksPanel,
   strip,
-  intro,
   tab,
   onTab,
   sessions,
@@ -201,7 +196,6 @@ export const ChatSide = ({
         marksPanel
       ) : (
         <>
-          {intro}
           <Transcript
             sessionId={sessionId}
             open={open}
@@ -243,52 +237,6 @@ export const ChatSide = ({
           />
         </div>
       </div>
-    </>
-  );
-};
-
-interface UnsentStripProps {
-  readonly marks: ReadonlyArray<ArtifactMark>;
-  readonly version: number;
-  readonly onSelectMark: (id: number) => void;
-  readonly onTab: (tab: SideTab) => void;
-}
-
-/** One artifact's unsent marks as badges, with how many go and the version they were made on. */
-export const UnsentStrip = ({
-  marks,
-  version,
-  onSelectMark,
-  onTab,
-}: UnsentStripProps): ReactElement => {
-  const unsent = marks.filter((mark) => mark.sentAt === null);
-  return (
-    <>
-      <span className="inline-flex gap-1">
-        {unsent.map((mark) => (
-          <button
-            key={mark.id}
-            type="button"
-            title={`Show mark ${mark.number}`}
-            aria-label={`Show mark ${mark.number}`}
-            onClick={() => {
-              onSelectMark(mark.id);
-              onTab('marks');
-            }}
-            className="cursor-pointer rounded-[10px] border-0 bg-transparent p-0"
-          >
-            <MarkBadge number={mark.number} />
-          </button>
-        ))}
-      </span>
-      <b className="font-medium">
-        {unsent.length} {unsent.length === 1 ? 'mark' : 'marks'} will be attached
-      </b>
-      {unsent.some((mark) => mark.version < version) ? (
-        <span className="ml-auto text-small text-dim">
-          made on v{Math.min(...unsent.map((mark) => mark.version))}
-        </span>
-      ) : null}
     </>
   );
 };

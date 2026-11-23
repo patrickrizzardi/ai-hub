@@ -165,49 +165,39 @@ interface MarkOverlayProps {
   readonly marks: ReadonlyArray<DrawnMark>;
   /** Interact lets every pointer through to the artifact; a pen tool takes it. */
   readonly tool: MarkTool;
-  /** The artifact's scroll inside the overlay's box, so a mark at document pixels lines up. */
-  readonly scroll: Point;
   /** A mark was just drawn and waits for its comment: another stroke starts nothing. */
   readonly locked: boolean;
   readonly onShape: (shape: MarkShape) => void;
   readonly onSelect: (key: string) => void;
   /** The pointer went down on the overlay while locked: the open comment is dropped. */
   readonly onLockedPointer: () => void;
-  /** Wheel over the overlay, for an artifact that scrolls inside its own frame. */
-  readonly onWheel?: (x: number, y: number) => void;
   /**
-   * Screen px per page px: 1 on the artifact's own page, the board's zoom on a frame. Marks are
-   * stored in page px and drawn here at screen size, so pen width and badges stay the same size at
-   * any zoom while the points move with it.
+   * Screen px per page px: the canvas's zoom. Marks are stored in page px and drawn here at screen
+   * size, so pen width and badges stay the same size at any zoom while the points move with it.
    */
-  readonly scale?: number;
+  readonly scale: number;
   readonly className?: string;
   readonly style?: CSSProperties;
 }
 
-const scaleShape = (shape: MarkShape, scale: number): MarkShape =>
-  scale === 1
-    ? shape
-    : {
-        ...shape,
-        points: shape.points.map((point) => ({ x: point.x * scale, y: point.y * scale })),
-      };
+const scaleShape = (shape: MarkShape, scale: number): MarkShape => ({
+  ...shape,
+  points: shape.points.map((point) => ({ x: point.x * scale, y: point.y * scale })),
+});
 
 /**
- * The marks over an artifact, drawn at the artifact's own pixels. With Interact the overlay ignores
+ * The marks over one frame, drawn at the frame's page pixels scaled by the zoom. With Interact the overlay ignores
  * the pointer (only a mark's number badge is clickable), so clicks, typing, scrolling and hovers
  * reach the artifact; a pen tool takes the pointer and turns a drag into a mark.
  */
 export const MarkOverlay = ({
   marks,
   tool,
-  scroll,
   locked,
   onShape,
   onSelect,
   onLockedPointer,
-  onWheel,
-  scale = 1,
+  scale,
   className,
   style,
 }: MarkOverlayProps): ReactElement => {
@@ -219,8 +209,8 @@ export const MarkOverlay = ({
   const pointOf = (event: PointerEvent): Point => {
     const box = svg.current?.getBoundingClientRect();
     return {
-      x: (event.clientX - (box?.left ?? 0)) / scale + scroll.x,
-      y: (event.clientY - (box?.top ?? 0)) / scale + scroll.y,
+      x: (event.clientX - (box?.left ?? 0)) / scale,
+      y: (event.clientY - (box?.top ?? 0)) / scale,
     };
   };
 
@@ -293,19 +283,14 @@ export const MarkOverlay = ({
       onPointerMove={onPointerMove}
       onPointerUp={(event) => finish(event, false)}
       onPointerCancel={(event) => finish(event, true)}
-      onWheel={(event) => {
-        if (drawing && onWheel !== undefined) {
-          onWheel(event.deltaX, event.deltaY);
-        }
-      }}
       style={style}
       className={cx(
         'absolute overflow-visible',
-        drawing ? 'cursor-crosshair touch-none' : 'pointer-events-none',
+        drawing ? 'pointer-events-auto cursor-crosshair touch-none' : 'pointer-events-none',
         className,
       )}
     >
-      <g transform={`translate(${-scroll.x * scale} ${-scroll.y * scale})`}>
+      <g>
         {drawn.map((placed) => {
           const mark = { ...placed, shape: scaleShape(placed.shape, scale) };
           return (

@@ -1,16 +1,16 @@
+import type { ArtifactFrameLayout } from '@shared/validation/Artifact';
 import type { PointerEvent } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type { BoardFrame } from './api/boardTypes';
-import type { Corner, Placement, Viewport } from './logic/boardView';
-import { resizeByCorner } from './logic/boardView';
+import type { ArtifactFrame } from './api/types';
+import type { Corner, Viewport, WheelInput } from './logic/boardView';
+import { resizeByCorner, wheelEffect } from './logic/boardView';
+import type { Point } from './logic/marks';
 import type { BoardView } from './useBoardView';
 import { ZOOM_STEP } from './useBoardView';
 
 /** A drag shorter than this many screen px is a click on the name tag, not a move. */
 const DRAG_START_PX = 3;
-/** Ctrl or ⌘ with the wheel (and a trackpad pinch) zooms by this much per delta px. */
-const WHEEL_ZOOM_RATE = 0.01;
 
 const isTyping = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement &&
@@ -85,34 +85,45 @@ export const useCanvasKeys = ({
 
 /**
  * The wheel over the canvas: Ctrl/⌘ (and a trackpad pinch) zooms around the pointer; otherwise it
- * pans, unless it is over a live page, which scrolls itself.
+ * pans. It never scrolls a frame. A sandboxed page's wheel never reaches this window, so the page's
+ * reporter forwards it, and the returned function applies it the same way (`anchor` is a point of
+ * the canvas, in its own px).
  */
-export const useCanvasWheel = (view: BoardView): void => {
+export const useCanvasWheel = (view: BoardView): ((input: WheelInput, anchor: Point) => void) => {
   const { canvasRef, zoomBy, panBy } = view;
+  const applyWheel = useCallback(
+    (input: WheelInput, anchor: Point): void => {
+      const effect = wheelEffect(input);
+      if (effect.kind === 'zoom') {
+        zoomBy(effect.factor, anchor);
+      } else {
+        panBy(effect.dx, effect.dy);
+      }
+    },
+    [zoomBy, panBy],
+  );
   useEffect(() => {
     const element = canvasRef.current;
     if (element === null) {
       return undefined;
     }
     const onWheel = (event: WheelEvent): void => {
-      if (event.ctrlKey || event.metaKey) {
-        event.preventDefault();
-        const box = element.getBoundingClientRect();
-        zoomBy(Math.exp(-event.deltaY * WHEEL_ZOOM_RATE), {
-          x: event.clientX - box.left,
-          y: event.clientY - box.top,
-        });
-        return;
-      }
-      if (event.target instanceof Element && event.target.closest('[data-live-frame]') !== null) {
-        return;
-      }
       event.preventDefault();
-      panBy(-event.deltaX, -event.deltaY);
+      const box = element.getBoundingClientRect();
+      applyWheel(
+        {
+          deltaX: event.deltaX,
+          deltaY: event.deltaY,
+          deltaMode: event.deltaMode,
+          zoomGesture: event.ctrlKey || event.metaKey,
+        },
+        { x: event.clientX - box.left, y: event.clientY - box.top },
+      );
     };
     element.addEventListener('wheel', onWheel, { passive: false });
     return (): void => element.removeEventListener('wheel', onWheel);
-  }, [canvasRef, zoomBy, panBy]);
+  }, [canvasRef, applyWheel]);
+  return applyWheel;
 };
 
 export interface CanvasPointer {
@@ -137,10 +148,7 @@ export const useCanvasPointer = (
   return {
     panning,
     onPointerDown: (event) => {
-      const onEmpty =
-        event.target === event.currentTarget ||
-        spaceHeld ||
-        (event.target instanceof Element && event.target.closest('[data-placeholder]') !== null);
+      const onEmpty = event.target === event.currentTarget || spaceHeld;
       if (!onEmpty || (event.button !== 0 && event.button !== 1)) {
         return;
       }
@@ -184,8 +192,8 @@ export const useCanvasPointer = (
 };
 
 type Gesture =
-  | { readonly kind: 'move'; readonly start: Placement; moved: boolean }
-  | { readonly kind: 'resize'; readonly corner: Corner; readonly start: Placement };
+  | { readonly kind: 'move'; readonly start: ArtifactFrameLayout; moved: boolean }
+  | { readonly kind: 'resize'; readonly corner: Corner; readonly start: ArtifactFrameLayout };
 
 interface ActiveGesture {
   readonly id: string;
@@ -195,25 +203,26 @@ interface ActiveGesture {
 }
 
 export interface FrameGestures {
-  /** Frames being dragged or held at their dropped place until the hub answers. */
-  readonly dragged: Readonly<Record<string, Placement>>;
+  /** Frames being dragged or held at their dropped layout until the hub answers. */
+  readonly dragged: Readonly<Record<string, ArtifactFrameLayout>>;
   readonly active: boolean;
-  readonly startMove: (frame: BoardFrame, event: PointerEvent) => void;
-  readonly startResize: (frame: BoardFrame, corner: Corner, event: PointerEvent) => void;
+  readonly startMove: (frame: ArtifactFrame, event: PointerEvent) => void;
+  readonly startResize: (frame: ArtifactFrame, corner: Corner, event: PointerEvent) => void;
 }
 
 /**
- * Chief's move (drag the name tag) and resize (drag a corner) of a frame. The frame follows the
- * pointer; the drop sends one placement through `onPlace`, and the dropped place holds until `settled`
- * says the hub answered, so an agent's update arriving meanwhile cannot snap it back.
+ * The owner's move (drag the name tag) and resize (drag a corner, which changes the width only: a
+ * frame has no height) of a frame. The frame follows the pointer; the drop sends one layout through
+ * `onPlace`, and the dropped layout holds until `settled` says the hub answered, so an agent's
+ * update arriving meanwhile cannot snap it back.
  */
 export const useFrameGestures = (
-  frames: ReadonlyArray<BoardFrame>,
+  frames: ReadonlyArray<ArtifactFrame>,
   viewport: Viewport,
-  onPlace: (frame: BoardFrame, placement: Placement, settled: () => void) => void,
+  onPlace: (frame: ArtifactFrame, layout: ArtifactFrameLayout, settled: () => void) => void,
 ): FrameGestures => {
   const [gesture, setGesture] = useState<ActiveGesture | null>(null);
-  const [dragged, setDragged] = useState<Record<string, Placement>>({});
+  const [dragged, setDragged] = useState<Record<string, ArtifactFrameLayout>>({});
   const latest = useRef({ dragged, zoom: viewport.zoom });
   latest.current = { dragged, zoom: viewport.zoom };
 
@@ -228,7 +237,7 @@ export const useFrameGestures = (
       const dx = (event.clientX - gesture.startX) / zoom;
       const dy = (event.clientY - gesture.startY) / zoom;
       if (how.kind === 'resize') {
-        setDragged((held) => ({ ...held, [id]: resizeByCorner(how.start, how.corner, dx, dy) }));
+        setDragged((held) => ({ ...held, [id]: resizeByCorner(how.start, how.corner, dx) }));
         return;
       }
       if (!how.moved && Math.hypot(dx, dy) * zoom < DRAG_START_PX) {
@@ -242,17 +251,16 @@ export const useFrameGestures = (
     };
     const onUp = (): void => {
       setGesture(null);
-      const target = frames.find((frame) => frame.artifact.id === id);
+      const target = frames.find((frame) => frame.id === id);
       const dropped = latest.current.dragged[id];
       if (target === undefined || dropped === undefined || (how.kind === 'move' && !how.moved)) {
         forget();
         return;
       }
-      const rounded: Placement = {
+      const rounded: ArtifactFrameLayout = {
         x: Math.round(dropped.x),
         y: Math.round(dropped.y),
         width: Math.round(dropped.width),
-        height: Math.round(dropped.height),
       };
       setDragged((held) => ({ ...held, [id]: rounded }));
       onPlace(target, rounded, forget);
@@ -267,26 +275,21 @@ export const useFrameGestures = (
     };
   }, [gesture, frames, onPlace]);
 
-  const startOf = (frame: BoardFrame): Placement =>
-    dragged[frame.artifact.id] ?? {
-      x: frame.x,
-      y: frame.y,
-      width: frame.width,
-      height: frame.height,
-    };
+  const startOf = (frame: ArtifactFrame): ArtifactFrameLayout =>
+    dragged[frame.id] ?? { x: frame.x, y: frame.y, width: frame.width };
   return {
     dragged,
     active: gesture !== null,
     startMove: (frame, event) =>
       setGesture({
-        id: frame.artifact.id,
+        id: frame.id,
         startX: event.clientX,
         startY: event.clientY,
         how: { kind: 'move', start: startOf(frame), moved: false },
       }),
     startResize: (frame, corner, event) =>
       setGesture({
-        id: frame.artifact.id,
+        id: frame.id,
         startX: event.clientX,
         startY: event.clientY,
         how: { kind: 'resize', corner, start: startOf(frame) },
