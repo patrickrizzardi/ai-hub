@@ -158,14 +158,21 @@ export interface NewFrameInput {
 }
 
 // Inserts a frame and its first revision, at `layout` and `position`, as a revision of `version`.
-const insertFrame = async (
-  artifact: { id: string; userId: number },
-  frame: NewFrameInput,
-  layout: ArtifactFrameLayout,
-  position: number,
-  version: number,
-  transaction: Transaction,
-): Promise<FrameState> => {
+const insertFrame = async ({
+  artifact,
+  frame,
+  layout,
+  position,
+  version,
+  transaction,
+}: {
+  artifact: { id: string; userId: number };
+  frame: NewFrameInput;
+  layout: ArtifactFrameLayout;
+  position: number;
+  version: number;
+  transaction: Transaction;
+}): Promise<FrameState> => {
   const row = await ArtifactFrame.create(
     { artifactId: artifact.id, userId: artifact.userId, ...layout, position },
     { transaction },
@@ -232,7 +239,16 @@ export const createArtifact = async (
           placed,
           frame.width === undefined ? {} : { width: frame.width },
         );
-        placed.push(await insertFrame(artifact, frame, layout, placed.length, 1, transaction));
+        placed.push(
+          await insertFrame({
+            artifact,
+            frame,
+            layout,
+            position: placed.length,
+            version: 1,
+            transaction,
+          }),
+        );
       }
       const summaries = await summariesAtLatest([artifact.id], transaction);
       return {
@@ -249,7 +265,7 @@ export const createArtifact = async (
   return result;
 };
 
-const AtLeastOne = <T extends Record<string, unknown>>(
+const atLeastOne = <T extends Record<string, unknown>>(
   keys: ReadonlyArray<keyof T>,
   message: string,
 ): v.CheckAction<T, string> =>
@@ -278,7 +294,7 @@ const UpdateSchema = v.strictObject({
             label: v.optional(ArtifactFrameLabelSchema),
             content: v.optional(ArtifactContentSchema),
           }),
-          AtLeastOne(['label', 'content'], 'Give at least one of label, content'),
+          atLeastOne(['label', 'content'], 'Give at least one of label, content'),
         ),
       ),
       v.maxLength(ARTIFACT_FRAME_CALL_MAX),
@@ -290,7 +306,7 @@ const UpdateSchema = v.strictObject({
       v.array(
         v.pipe(
           v.strictObject({ frame: FrameIdSchema, ...ArtifactPartialLayoutSchema.entries }),
-          AtLeastOne(['x', 'y', 'width'], 'Give at least one of x, y, width'),
+          atLeastOne(['x', 'y', 'width'], 'Give at least one of x, y, width'),
         ),
       ),
       v.maxLength(ARTIFACT_FRAME_CALL_MAX),
@@ -438,14 +454,14 @@ export const updateArtifact = async (
           ...(entry.y === undefined ? {} : { y: entry.y }),
           ...(entry.width === undefined ? {} : { width: entry.width }),
         });
-        const added = await insertFrame(
+        const added = await insertFrame({
           artifact,
-          entry,
+          frame: entry,
           layout,
-          nextPosition,
+          position: nextPosition,
           version,
           transaction,
-        );
+        });
         nextPosition += 1;
         revised.add(added.id);
         state.set(added.id, added);

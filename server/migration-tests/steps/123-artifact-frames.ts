@@ -10,7 +10,8 @@ import type { Step } from '../step';
  *
  * The seed is what the hub held after 122: three artifacts (A: html with two versions and a mark on
  * its second; B: markdown with one version and a mark; C: html with two versions), a board holding
- * C at x 900 and B at x 100 with a width of 200 (under the new 320 minimum), and an empty board.
+ * C at x 900 and B at x 100 with a width of 200 (under the new 320 minimum), and an empty board
+ * (it gets one markdown frame, "(empty board)", labelled with its title).
  * The up gives each artifact one frame with a revision per version; turns each board into an
  * artifact with the board's id (frames ordered by x, each holding its member's latest version),
  * archives B and C, and drops the two board tables.
@@ -207,7 +208,18 @@ const step: Step = {
     expect(boardFrames.map((frame) => frame['width'])).toEqual([320, 1280]);
     expect(boardFrames.map((frame) => frame['kind'])).toEqual(['markdown', 'html']);
     expect(boardFrames.map((frame) => frame['content'])).toEqual(['# B', '<h1>C two</h1>']);
-    expect((await framesOf(db, emptyBoard)).length).toBe(0);
+    // an empty board gets one markdown frame labelled with its title
+    expect(await framesOf(db, emptyBoard)).toMatchObject([
+      {
+        x: 0,
+        y: 0,
+        width: 1280,
+        position: 0,
+        label: 'Empty board',
+        kind: 'markdown',
+        content: '(empty board)',
+      },
+    ]);
     expect(
       await db.count(
         `SELECT count(*)::int AS "n" FROM "artifactVersions" WHERE "artifactId" = $1`,
