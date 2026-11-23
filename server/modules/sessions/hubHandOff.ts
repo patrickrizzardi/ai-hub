@@ -15,7 +15,7 @@ import { runningTurn } from './turns';
  * The step ends the way worktree_create's does (hubGitContext.ts moveSoon): on a zero-delay timer,
  * so the handler has returned and its answer is on its way, and only if that same turn is still
  * running, since a turn the owner stopped needs nothing more. It cancels the turn and sends nothing:
- * moveSession's message to the old id would bring the retired session back (dispatch.ts), and the
+ * moveSession's message to the old id is wasted on a session that is handing off, and the
  * successor already runs. A hand-off whose successor was made but whose first run failed to start
  * stands, so its step ends too; a refusal that made no hand-off leaves the step running.
  *

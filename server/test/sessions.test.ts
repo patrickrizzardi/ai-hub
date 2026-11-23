@@ -2767,6 +2767,19 @@ describe('renaming and retiring a session', () => {
     );
     expect([(await view()).retired, (await view()).title]).toEqual([false, 'Billing export fix']);
   });
+
+  // Medium tier (a contract between modules). Bug caught (card #696): every continued message, a
+  // dispatched agent's report included, cleared `retired`, so a session the owner retired to clear
+  // his list kept coming back; only the owner's own message revives it.
+  test('a hub message to a retired session leaves it retired', async () => {
+    await h.api(owner.user, 'PATCH', `/api/v1/sessions/${sessionId}`, { retired: true });
+    const turnsEnded = (): number => socket.received.filter((m) => m.type === 'turnEnd').length;
+    const endedBefore = turnsEnded();
+    const { sendHubMessage } = await import('../modules/sessions/dispatch');
+    await sendHubMessage(owner.user, sessionId, 'report from a dispatched agent', null);
+    await socket.next((m) => m.type === 'turnEnd' && turnsEnded() > endedBefore);
+    expect((await view()).retired).toBe(true);
+  });
 });
 
 describe('asking a session to hand off', () => {

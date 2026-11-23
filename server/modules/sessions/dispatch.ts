@@ -215,6 +215,9 @@ export type DispatchInput = DispatchTarget & {
   skipRelevance?: boolean;
   // true stops the running turn and delivers the message at once (see the header)
   interrupt?: boolean;
+  // a continued session only: true for the owner's own message, which brings a retired session back
+  // (sessionEdit.ts); absent for a hub or agent message, which leaves it retired
+  revive?: boolean;
   // told the message's id once it is handed over (see the header)
   onSent?: Sent;
   // the session that sent the message (see the header); absent for the owner's or the hub's own
@@ -547,6 +550,7 @@ const continueSession = async (
     mode,
     skipRelevance = false,
     interrupt = false,
+    revive = false,
     onSent,
     fromSessionId,
     attach,
@@ -567,8 +571,10 @@ const continueSession = async (
       await session.update({ mode });
       publishSessionUpdated(userId, session.id);
     }
-    // a message to a retired session brings it back (sessionEdit.ts); updatedAt stays the last activity
-    if (session.retired) {
+    // only the owner's own message brings a retired session back (sessionEdit.ts); a hub or agent
+    // message leaves it retired, or a report would repopulate a list the owner cleared. updatedAt
+    // stays the last activity
+    if (revive && session.retired) {
       await Session.update({ retired: false }, { where: { id: session.id, userId }, silent: true });
       publishSessionUpdated(userId, session.id);
     }
