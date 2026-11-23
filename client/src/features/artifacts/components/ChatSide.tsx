@@ -26,6 +26,8 @@ interface ChatSideProps {
   readonly marksPanel: ReactNode;
   /** What the strip above the composer says about the marks that will go; shown with unsent marks. */
   readonly strip: ReactNode;
+  /** Shown above the conversation on the Chat tab (an empty board's capability text and starters). */
+  readonly intro?: ReactNode;
   readonly tab: SideTab;
   readonly onTab: (tab: SideTab) => void;
   readonly sessions: ReadonlyArray<SessionView>;
@@ -116,6 +118,7 @@ export const ChatSide = ({
   unsentMarks,
   marksPanel,
   strip,
+  intro,
   tab,
   onTab,
   sessions,
@@ -197,13 +200,16 @@ export const ChatSide = ({
       {tab === 'marks' ? (
         marksPanel
       ) : (
-        <Transcript
-          sessionId={sessionId}
-          open={open}
-          store={store}
-          actions={actions}
-          agentName={agentName}
-        />
+        <>
+          {intro}
+          <Transcript
+            sessionId={sessionId}
+            open={open}
+            store={store}
+            actions={actions}
+            agentName={agentName}
+          />
+        </>
       )}
       <div className="grid flex-none gap-2 border-t border-line pt-2.5">
         {unsentMarks === 0 ? null : (

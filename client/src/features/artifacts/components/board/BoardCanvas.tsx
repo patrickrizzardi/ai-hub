@@ -118,7 +118,10 @@ export const BoardCanvas = ({
     onEscape: dropSelection,
   });
   useCanvasWheel(boardView);
-  const pointer = useCanvasPointer(boardView, spaceHeld, () => onSelectFrame(null));
+  // Phone (mockup, Phone): with Interact one finger pans and two pinch, even over a live page, so
+  // the canvas takes the touch instead of the page inside the frame.
+  const touchPans = narrow && tool === 'interact';
+  const pointer = useCanvasPointer(boardView, spaceHeld || touchPans, () => onSelectFrame(null));
 
   const placed = board.frames.map((frame) => ({
     frame,
@@ -130,7 +133,7 @@ export const BoardCanvas = ({
     canvas,
   );
 
-  const shielded = spaceHeld || modifierHeld || gestures.active || pointer.panning;
+  const shielded = spaceHeld || touchPans || modifierHeld || gestures.active || pointer.panning;
   const empty = board.frames.length === 0;
   let cursor = 'cursor-default';
   if (pointer.panning) {

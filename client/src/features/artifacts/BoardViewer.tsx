@@ -14,6 +14,7 @@ import { useMoveFrame } from './api/boardQueries';
 import type { ArtifactDetail } from './api/types';
 import { useArtifactNames } from './components/Atoms';
 import { BoardCanvas } from './components/board/BoardCanvas';
+import { BoardStarters } from './components/board/BoardStarters';
 import { BoardHeader } from './components/board/BoardHeader';
 import type { FrameHandle } from './components/board/FrameBody';
 import type { FrameMarks } from './components/board/BoardMarks';
@@ -182,6 +183,7 @@ export const BoardViewer = ({ board }: BoardViewerProps): ReactElement => {
           }}
         />
       }
+      intro={board.frames.length === 0 ? <BoardStarters onPick={setText} /> : undefined}
       strip={
         <BoardUnsentStrip
           groups={groups}
