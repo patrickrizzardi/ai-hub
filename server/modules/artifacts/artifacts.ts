@@ -68,7 +68,8 @@ import type { FrameState, FrameSummary } from './frames';
 // Who wrote a version: the running tool call's session and agent.
 export interface ArtifactActor {
   userId: number;
-  sessionId: string;
+  // null for a write that no session made (scripts/seed-artifact.ts)
+  sessionId: string | null;
   agentId: number | null;
 }
 
@@ -336,8 +337,8 @@ const contentOfFrame = async (
  * removes makes exactly one new version (every frame it changes gets one revision of it); a new
  * title or a move alone makes none. An update names a frame by id and changes its label or content,
  * never its kind; a frame can be updated once per call, and a removed one is no longer there to
- * update or move. Removing the last frame is refused (adding one in the same call first keeps the
- * artifact whole). Answers the artifact, its version and the frames present at it.
+ * update or move. Removing the last frame is refused, judged after the adds, so removing
+ * every frame and adding new ones in one call is allowed. Answers the artifact, its version and the frames present at it.
  * O(changes * frames) time.
  */
 export const updateArtifact = async (
@@ -414,9 +415,6 @@ export const updateArtifact = async (
         await writeRevision(frame, { label: frame.label, kind: null, content: null });
         state.delete(frameId);
       }
-      if (remove.length > 0 && state.size === 0) {
-        throw invalidField('remove', 'Removing the last frame is refused: an artifact keeps one');
-      }
 
       for (const [index, entry] of update.entries()) {
         const frame = present(`update.${index}.frame`, entry.frame);
@@ -451,6 +449,10 @@ export const updateArtifact = async (
         nextPosition += 1;
         revised.add(added.id);
         state.set(added.id, added);
+      }
+
+      if (remove.length > 0 && state.size === 0) {
+        throw invalidField('remove', 'Removing the last frame is refused: an artifact keeps one');
       }
 
       for (const [index, entry] of move.entries()) {
