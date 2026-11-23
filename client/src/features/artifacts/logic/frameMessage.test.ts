@@ -7,10 +7,13 @@ import { parseFrameMessage } from './frameMessage';
 // Tier: High (untrusted input).
 describe('parseFrameMessage', () => {
   it('takes the page size', () => {
-    expect(parseFrameMessage({ type: 'metrics', width: 1280, height: 5400 })).toEqual({
+    expect(
+      parseFrameMessage({ type: 'metrics', width: 1280, height: 5400, viewportHeight: 1 }),
+    ).toEqual({
       type: 'metrics',
       width: 1280,
       height: 5400,
+      viewportHeight: 1,
     });
   });
 
@@ -19,6 +22,7 @@ describe('parseFrameMessage', () => {
     expect(parseFrameMessage({ type: 'metrics', width: '1280', height: 100 })).toBeNull();
     expect(parseFrameMessage({ type: 'metrics', width: 100, height: Infinity })).toBeNull();
     expect(parseFrameMessage({ type: 'metrics', width: 100 })).toBeNull();
+    expect(parseFrameMessage({ type: 'metrics', width: 100, height: 50 })).toBeNull();
   });
 
   it('takes a wheel turn and reads Ctrl or ⌘ as a zoom gesture', () => {

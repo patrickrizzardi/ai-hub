@@ -11,7 +11,7 @@ import { artifactKeys } from './api/cache';
 import { useMoveFrame } from './api/queries';
 import type { ArtifactDetail, ArtifactFrame } from './api/types';
 import { useArtifactNames } from './components/Atoms';
-import { BoardCanvas, DEFAULT_FRAME_HEIGHT } from './components/board/BoardCanvas';
+import { BoardCanvas } from './components/board/BoardCanvas';
 import { BoardHeader } from './components/board/BoardHeader';
 import type { FrameMarks } from './components/board/BoardMarks';
 import { BoardMarksList, BoardUnsentStrip } from './components/board/BoardMarks';
@@ -22,6 +22,7 @@ import { MarkToolbar } from './components/MarkToolbar';
 import { PhoneChat } from './components/PhoneChat';
 import { badgeOf } from './logic/marks';
 import type { MarkTool } from './logic/marks';
+import { PROBE_HEIGHT } from './logic/pageHeight';
 import { useBoardView } from './useBoardView';
 import { useLiveCue } from './useLiveCue';
 import { useSessionChat } from './useSessionChat';
@@ -68,7 +69,7 @@ export const BoardViewer = ({ artifact }: BoardViewerProps): ReactElement => {
         x: frame.x,
         y: frame.y,
         width: frame.width,
-        height: heights[frame.id] ?? DEFAULT_FRAME_HEIGHT,
+        height: heights[frame.id] ?? PROBE_HEIGHT,
       })),
     [frames, heights],
   );

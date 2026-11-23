@@ -8,6 +8,7 @@ import type { ArtifactDetail, ArtifactFrame, ArtifactMark } from '../../api/type
 import { DETAIL_ZOOM_MIN } from '../../logic/boardView';
 import type { Placement, Viewport, WheelInput } from '../../logic/boardView';
 import type { PageSize, PageWheel } from '../../logic/frameMessage';
+import { readPage, startProbing } from '../../logic/pageHeight';
 import { markShapes } from '../../logic/markShapes';
 import type { MarkTool, Point } from '../../logic/marks';
 import { anchorOf } from '../../logic/marks';
@@ -167,6 +168,21 @@ export const LiveFrame = ({
     return (): void => observer.disconnect();
   }, [isHtml, frame.id, onHeight]);
 
+  // a page is measured at the probe height (logic/pageHeight.ts): back to it when its layout
+  // changes, a new document or a new stored width, but not on the first run, which is at the probe
+  const pageHeight = useRef(startProbing());
+  const probed = useRef(false);
+  useEffect(() => {
+    if (!isHtml) {
+      return;
+    }
+    if (probed.current) {
+      pageHeight.current = startProbing();
+      onHeight(frame.id, pageHeight.current.height);
+    }
+    probed.current = true;
+  }, [isHtml, frame.id, frame.content, frame.width, onHeight]);
+
   const rect = {
     x: placement.x * zoom + view.x,
     y: placement.y * zoom + view.y,
@@ -198,7 +214,13 @@ export const LiveFrame = ({
 
   const pageWheel = (wheel: PageWheel): void =>
     onWheel(wheel, { x: rect.x + wheel.x * zoom, y: rect.y + wheel.y * zoom });
-  const pageSized = (size: PageSize): void => onHeight(frame.id, Math.ceil(size.height));
+  const pageSized = (size: PageSize): void => {
+    const next = readPage(pageHeight.current, size);
+    if (next !== pageHeight.current) {
+      pageHeight.current = next;
+      onHeight(frame.id, next.height);
+    }
+  };
 
   return (
     <>

@@ -7,6 +7,7 @@ import { Icon } from '@/components/ui/Icon';
 import type { ArtifactDetail, ArtifactFrame } from '../../api/types';
 import { screenRect } from '../../logic/boardView';
 import type { MarkTool } from '../../logic/marks';
+import { PROBE_HEIGHT } from '../../logic/pageHeight';
 import type { BoardView } from '../../useBoardView';
 import { ZOOM_STEP } from '../../useBoardView';
 import {
@@ -46,9 +47,6 @@ interface BoardCanvasProps {
     settled: () => void,
   ) => void;
 }
-
-/** A frame's height before its page has reported one. */
-export const DEFAULT_FRAME_HEIGHT = 800;
 
 /**
  * The pan-and-zoom canvas (docs/mockups/artifact-boards.html, screen 2). Frames sit at their stored
@@ -133,7 +131,7 @@ export const BoardCanvas = ({
           x: layout.x,
           y: layout.y,
           width: layout.width,
-          height: heights[frame.id] ?? DEFAULT_FRAME_HEIGHT,
+          height: heights[frame.id] ?? PROBE_HEIGHT,
         };
         const frameMarks = marks.filter((mark) => mark.frameId === frame.id);
         const rect = screenRect(placement, view);

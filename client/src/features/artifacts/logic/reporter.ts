@@ -13,7 +13,8 @@ import { describeElement } from './describeElement';
  * The reporter answers the hub, which is its only reader:
  *   hub -> page: {type:'elementAt', x, y, id}      point in the frame's own viewport, which is the page
  *   page -> hub: {type:'element', id, selector, snippet}   (selector and snippet null when nothing is there)
- *                {type:'metrics', width, height}   the whole page's size; from load on, on growth and resize
+ *                {type:'metrics', width, height, viewportHeight}   the whole page's size and the frame's
+ *                height when it measured; from load on, on growth and resize
  *                {type:'wheel', x, y, deltaX, deltaY, deltaMode, ctrlKey, metaKey}   a wheel turn, for the canvas
  */
 export const ARTIFACT_CSP = [
@@ -45,6 +46,7 @@ const installReporter = (
         type: 'metrics',
         width: root.scrollWidth,
         height: root.scrollHeight,
+        viewportHeight: window.innerHeight,
       },
       '*',
     );

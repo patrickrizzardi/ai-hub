@@ -38,33 +38,30 @@ describe('zoomAround', () => {
   });
 });
 
-// Bug: Fit all cuts off a tall page or leaves a frame out because heights are ignored.
-// Tier: Medium (what the card's exit test checks).
+// Bug: Fit all shrinks the row to the tallest page, so a row of tall pages is a thin strip, or a
+// frame is left out of the width. Tier: Medium (what the card's exit test checks).
 describe('fitAll', () => {
-  it('centres the frames and never zooms in past 100%', () => {
+  it('centres a small row and never zooms in past 100%', () => {
     const fit = fitAll([{ x: 0, y: 0, width: 200, height: 200 }], { width: 1000, height: 800 });
     expect(fit.zoom).toBe(1);
     expect(fit.x).toBe(400);
-    expect(fit.y).toBe(300);
+    expect(fit.y).toBe(56);
   });
 
-  it('holds three side-by-side frames of different measured heights, the tallest whole', () => {
+  it('fits the row of three to the canvas width whatever the heights, from the top', () => {
     const canvas = { width: 1000, height: 700 };
     const row: Array<Placement> = [
-      { x: 0, y: 0, width: 1280, height: 3000 },
+      { x: 0, y: 0, width: 1280, height: 300 },
       { x: 1360, y: 0, width: 1280, height: 6200 },
       { x: 2720, y: 0, width: 1280, height: 4100 },
     ];
     const fit = fitAll(row, canvas);
-    for (const placement of row) {
-      const rect = screenRect(placement, fit);
-      expect(rect.x).toBeGreaterThanOrEqual(0);
-      expect(rect.y).toBeGreaterThanOrEqual(0);
-      expect(rect.x + rect.width).toBeLessThanOrEqual(canvas.width);
-      expect(rect.y + rect.height).toBeLessThanOrEqual(canvas.height);
-    }
-    // the tallest page sets the zoom: (700 - 2 * 56) / 6200
-    expect(fit.zoom).toBeCloseTo(588 / 6200, 6);
+    const first = screenRect(row[0] as Placement, fit);
+    const last = screenRect(row[2] as Placement, fit);
+    expect(first.x).toBeCloseTo(24, 6);
+    expect(last.x + last.width).toBeCloseTo(canvas.width - 24, 6);
+    expect(first.y).toBe(56);
+    expect(fit.zoom).toBeCloseTo(952 / 4000, 6);
   });
 });
 

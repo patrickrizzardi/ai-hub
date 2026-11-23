@@ -27,6 +27,8 @@ export const TAG_VISIBLE_MIN = 90;
 /** Under this frame width on screen, a name tag keeps only its icon, title and counts. */
 export const TAG_NARROW = 220;
 const FIT_PADDING = 56;
+/** The margin left and right of the row when Fit all fits its width. */
+const FIT_SIDE_MARGIN = 24;
 
 export interface Viewport {
   /** Where the world's origin sits on screen, in px. */
@@ -94,10 +96,22 @@ export const boundsOf = (placements: ReadonlyArray<Placement>): Placement | null
   return { x: left, y: top, width: right - left, height: bottom - top };
 };
 
-/** Fit all: every frame in view. Room for the name tags is the padding. */
+/**
+ * Fit all: the row's whole width across the canvas with a small margin, the top of the frames
+ * under the name tags. The frames' heights do not count: a tall page runs off the bottom and the
+ * owner pans down to it. Never zooms in past 100%.
+ */
 export const fitAll = (placements: ReadonlyArray<Placement>, canvas: Size): Viewport => {
   const box = boundsOf(placements);
-  return box === null ? { x: 0, y: 0, zoom: 1 } : fitBox(box, canvas, 1);
+  if (box === null) {
+    return { x: 0, y: 0, zoom: 1 };
+  }
+  const zoom = clampZoom(Math.min(1, (canvas.width - FIT_SIDE_MARGIN * 2) / box.width));
+  return {
+    zoom,
+    x: (canvas.width - box.width * zoom) / 2 - box.x * zoom,
+    y: FIT_PADDING - box.y * zoom,
+  };
 };
 
 /** Zoom to frame: one frame fills the canvas (it may zoom in past 100%). */

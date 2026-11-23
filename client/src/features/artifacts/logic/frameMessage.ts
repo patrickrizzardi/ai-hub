@@ -7,10 +7,12 @@
 const SELECTOR_MAX = 1_000;
 const SNIPPET_MAX = 200;
 
-/** The size of the frame's whole page, in the page's own pixels. */
+/** The size of the frame's whole page, in the page's own pixels, and how tall the page's viewport was. */
 export interface PageSize {
   readonly width: number;
   readonly height: number;
+  /** The frame's height when the page measured itself: a page sized in `vh` reads that back as its height. */
+  readonly viewportHeight: number;
 }
 
 /** A wheel turn inside the page, at a point of the page's own viewport. */
@@ -50,7 +52,10 @@ export const parseFrameMessage = (data: unknown): FrameMessage | null => {
     case 'metrics': {
       const width = finite(message['width']);
       const height = finite(message['height']);
-      return width === null || height === null ? null : { type: 'metrics', width, height };
+      const viewportHeight = finite(message['viewportHeight']);
+      return width === null || height === null || viewportHeight === null
+        ? null
+        : { type: 'metrics', width, height, viewportHeight };
     }
     case 'element': {
       const id = finite(message['id']);
