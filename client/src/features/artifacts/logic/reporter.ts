@@ -13,7 +13,7 @@ import { describeElement } from './describeElement';
  * The reporter answers the hub, which is its only reader:
  *   hub -> page: {type:'elementAt', x, y, id}      point in the frame's own viewport, which is the page
  *   page -> hub: {type:'element', id, selector, snippet}   (selector and snippet null when nothing is there)
- *                {type:'metrics', width, height}   the whole page's size; on load, growth and resize
+ *                {type:'metrics', width, height}   the whole page's size; from load on, on growth and resize
  *                {type:'wheel', x, y, deltaX, deltaY, deltaMode, ctrlKey, metaKey}   a wheel turn, for the canvas
  */
 export const ARTIFACT_CSP = [
@@ -33,7 +33,12 @@ const installReporter = (
   describe: (element: Element) => { selector: string; snippet: string },
 ): void => {
   const hub = window.parent;
+  // Not before the page has loaded: the reporter runs in the head, where the page is only as tall
+  // as the frame, and a first size that small would make Fit all fit a page that is not there yet.
   const report = (): void => {
+    if (document.readyState !== 'complete') {
+      return;
+    }
     const root = document.documentElement;
     hub.postMessage(
       {
@@ -101,7 +106,6 @@ const installReporter = (
   window.addEventListener('resize', reportSoon);
   window.addEventListener('load', report);
   new ResizeObserver(reportSoon).observe(document.documentElement);
-  report();
 };
 
 /** The reporter as the `<script>` the frame runs. */

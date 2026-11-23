@@ -286,7 +286,7 @@ export const MarkOverlay = ({
       style={style}
       className={cx(
         'absolute overflow-visible',
-        drawing ? 'cursor-crosshair touch-none' : 'pointer-events-none',
+        drawing ? 'pointer-events-auto cursor-crosshair touch-none' : 'pointer-events-none',
         className,
       )}
     >

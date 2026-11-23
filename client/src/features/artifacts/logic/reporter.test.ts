@@ -50,3 +50,9 @@ test('the reporter forwards the wheel and reports the whole page, with no scroll
   expect(guarded).not.toContain('scrollX');
   expect(guarded).not.toContain('scrollBy');
 });
+
+// Bug: the first size is the page as it is while parsing, as tall as the frame, so Fit all fits too
+// little. Tier: Medium.
+test('the reporter sends no size before the page has loaded', () => {
+  expect(guardArtifactHtml('<p>hi</p>')).toMatch(/readyState\s*!==\s*["']complete["']/);
+});
