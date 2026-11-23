@@ -5,6 +5,7 @@ import type { MarkShape } from '../../../shared/validation/Artifact';
 export interface ArtifactMarkRow {
   id: number;
   artifactId: string;
+  frameId: string;
   userId: number;
   number: number;
   version: number;
@@ -23,6 +24,7 @@ export default class ArtifactMark
 {
   declare readonly id: number;
   declare readonly artifactId: string;
+  declare readonly frameId: string;
   declare readonly userId: number;
   declare readonly number: number;
   declare readonly version: number;
@@ -39,6 +41,7 @@ ArtifactMark.init(
   {
     id: { type: DataTypes.BIGINT, autoIncrement: true, primaryKey: true },
     artifactId: { type: DataTypes.UUID, allowNull: false },
+    frameId: { type: DataTypes.UUID, allowNull: false },
     userId: { type: DataTypes.BIGINT, allowNull: false },
     number: { type: DataTypes.INTEGER, allowNull: false },
     version: { type: DataTypes.INTEGER, allowNull: false },
