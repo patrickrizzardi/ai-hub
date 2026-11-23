@@ -2,27 +2,30 @@ import type { ReactElement } from 'react';
 
 import { Icon } from '@/components/ui/Icon';
 
-import type { BoardFrame } from '../../api/boardTypes';
-import type { ArtifactMark } from '../../api/types';
+import type { ArtifactFrame, ArtifactMark } from '../../api/types';
 import { MarkBadge } from '../Atoms';
-import { Row } from '../MarksList';
+import { Row } from '../MarkRow';
 
-/** One frame with the marks its artifact holds, for the strip and the Marks tab. */
+/** One frame with the marks drawn on it, for the strip and the Marks tab. */
 export interface FrameMarks {
-  readonly frame: BoardFrame;
-  readonly version: number;
+  readonly frame: ArtifactFrame;
   readonly marks: ReadonlyArray<ArtifactMark>;
 }
 
 interface PickProps {
-  readonly onSelectMark: (artifactId: string, markId: number) => void;
+  readonly onSelectMark: (frameId: string, markId: number) => void;
 }
 
 /** The strip above the composer: the unsent marks, one pink-outlined group per frame. */
 export const BoardUnsentStrip = ({
   groups,
+  version,
   onSelectMark,
-}: PickProps & { readonly groups: ReadonlyArray<FrameMarks> }): ReactElement => {
+}: PickProps & {
+  readonly groups: ReadonlyArray<FrameMarks>;
+  /** The artifact's version the frames are shown at. */
+  readonly version: number;
+}): ReactElement => {
   const withUnsent = groups
     .map((group) => ({ ...group, marks: group.marks.filter((mark) => mark.sentAt === null) }))
     .filter((group) => group.marks.length > 0);
@@ -35,17 +38,17 @@ export const BoardUnsentStrip = ({
       </b>
       {withUnsent.map((group) => (
         <span
-          key={group.frame.artifact.id}
-          title={`${group.frame.artifact.title} · v${group.version}`}
+          key={group.frame.id}
+          title={group.frame.label}
           className="inline-flex max-w-full items-center gap-1 rounded-chip py-0.5 pr-1 pl-[7px] text-small text-fg ring-1 ring-mark-edge ring-inset"
         >
-          <span className="max-w-[170px] truncate">{group.frame.artifact.title}</span>
+          <span className="max-w-[170px] truncate">{group.frame.label}</span>
           {group.marks.map((mark) => (
             <button
               key={mark.id}
               type="button"
-              aria-label={`Show mark ${mark.number} on ${group.frame.artifact.title}`}
-              onClick={() => onSelectMark(group.frame.artifact.id, mark.id)}
+              aria-label={`Show mark ${mark.number} on ${group.frame.label}`}
+              onClick={() => onSelectMark(group.frame.id, mark.id)}
               className="cursor-pointer rounded-[10px] border-0 bg-transparent p-0"
             >
               <MarkBadge number={mark.number} />
@@ -53,20 +56,29 @@ export const BoardUnsentStrip = ({
           ))}
         </span>
       ))}
+      {withUnsent.some((group) => group.marks.some((mark) => mark.version < version)) ? (
+        <span className="ml-auto text-small text-dim">
+          earliest made on v
+          {Math.min(...withUnsent.flatMap((group) => group.marks.map((mark) => mark.version)))}
+        </span>
+      ) : null}
     </>
   );
 };
 
-/** The Marks tab of a board: a group per frame that has marks, in board order, with its Zoom to frame. */
+/** The Marks tab: a group per frame that has marks, in canvas order, with its Zoom to frame. */
 export const BoardMarksList = ({
   groups,
+  version,
   selected,
   onSelectMark,
   onZoomToFrame,
 }: PickProps & {
   readonly groups: ReadonlyArray<FrameMarks>;
-  readonly selected: { readonly artifactId: string; readonly markId: number } | null;
-  readonly onZoomToFrame: (artifactId: string) => void;
+  /** The artifact's version the frames are shown at; marks from before it are earlier ones. */
+  readonly version: number;
+  readonly selected: { readonly frameId: string; readonly markId: number } | null;
+  readonly onZoomToFrame: (frameId: string) => void;
 }): ReactElement => {
   const marked = groups.filter((group) => group.marks.length > 0);
   const bare = groups.filter((group) => group.marks.length === 0);
@@ -74,22 +86,21 @@ export const BoardMarksList = ({
     <div className="min-h-0 flex-1 overflow-auto">
       {marked.length === 0 ? (
         <div className="grid gap-1.5 px-4 py-6 text-ui text-dim">
-          No marks on this board yet. Pick a tool above and draw on any frame.
+          No marks on this artifact yet. Pick a tool above and draw on any frame.
         </div>
       ) : null}
       {marked.map((group) => {
-        const { artifact } = group.frame;
+        const { frame } = group;
         return (
-          <section key={artifact.id}>
+          <section key={frame.id}>
             <header className="sticky top-0 z-[1] flex items-center gap-2 border-b border-line bg-rail px-3.5 py-2 text-small text-dim">
-              <Icon name={artifact.kind === 'html' ? 'html' : 'markdown'} size={13} />
-              <b className="min-w-0 truncate font-medium text-fg" title={artifact.title}>
-                {artifact.title}
+              <Icon name={frame.kind === 'html' ? 'html' : 'markdown'} size={13} />
+              <b className="min-w-0 truncate font-medium text-fg" title={frame.label}>
+                {frame.label}
               </b>
-              <span className="font-mono">v{group.version}</span>
               <button
                 type="button"
-                onClick={() => onZoomToFrame(artifact.id)}
+                onClick={() => onZoomToFrame(frame.id)}
                 className="ml-auto cursor-pointer border-0 bg-transparent p-0 text-small whitespace-nowrap text-acc hover:underline"
               >
                 Zoom to frame
@@ -99,9 +110,9 @@ export const BoardMarksList = ({
               <Row
                 key={mark.id}
                 mark={mark}
-                earlier={mark.version < group.version}
-                selected={selected?.artifactId === artifact.id && selected.markId === mark.id}
-                onSelect={(markId) => onSelectMark(artifact.id, markId)}
+                earlier={mark.version < version}
+                selected={selected?.frameId === frame.id && selected.markId === mark.id}
+                onSelect={(markId) => onSelectMark(frame.id, markId)}
               />
             ))}
           </section>
@@ -109,7 +120,7 @@ export const BoardMarksList = ({
       })}
       {bare.length === 0 || marked.length === 0 ? null : (
         <p className="m-0 px-3.5 py-3 text-small text-dim">
-          No marks on {bare.map((group) => group.frame.artifact.title).join(', ')}.
+          No marks on {bare.map((group) => group.frame.label).join(', ')}.
         </p>
       )}
     </div>

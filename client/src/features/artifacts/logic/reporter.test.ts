@@ -31,3 +31,22 @@ test('the policy closes the network and never allows a form or a frame', () => {
   expect(ARTIFACT_CSP).toContain("base-uri 'none'");
   expect(ARTIFACT_CSP).toContain("default-src 'none'");
 });
+
+// Bug: a page scrolls or shows a scrollbar inside its frame, which is as tall as the page; or the
+// wheel never reaches the canvas. Tier: Medium (what the card's exit test checks).
+test('the page never scrolls inside its frame, whatever its own css says', () => {
+  const guarded = guardArtifactHtml('<p>hi</p>');
+  expect(guarded).toContain('html{overflow:hidden !important}');
+  // after the policy, before the reporter and everything the agent wrote
+  expect(guarded.indexOf('overflow:hidden')).toBeGreaterThan(guarded.indexOf(policy));
+  expect(guarded.indexOf('overflow:hidden')).toBeLessThan(guarded.indexOf('<script>'));
+});
+
+test('the reporter forwards the wheel and reports the whole page, with no scroll offsets', () => {
+  const guarded = guardArtifactHtml('<p>hi</p>');
+  // the script's quotes are whatever the build wrote
+  expect(guarded).toMatch(/type: ["']wheel["']/);
+  expect(guarded).toMatch(/type: ["']metrics["']/);
+  expect(guarded).not.toContain('scrollX');
+  expect(guarded).not.toContain('scrollBy');
+});

@@ -1,22 +1,18 @@
-import { useQueries, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
+import type { ArtifactFrameLayout } from '@shared/validation/Artifact';
 import type { ReactElement } from 'react';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import { inBackground } from '@/lib/background';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 
-import { useRequest } from '../library/api/http';
 import { artifactKeys } from './api/cache';
-import type { ArtifactBoard, BoardFrame } from './api/boardTypes';
-import { artifactDetailOptions } from './api/queries';
-import { useMoveFrame } from './api/boardQueries';
-import type { ArtifactDetail } from './api/types';
+import { useMoveFrame } from './api/queries';
+import type { ArtifactDetail, ArtifactFrame } from './api/types';
 import { useArtifactNames } from './components/Atoms';
-import { BoardCanvas } from './components/board/BoardCanvas';
-import { BoardStarters } from './components/board/BoardStarters';
+import { BoardCanvas, DEFAULT_FRAME_HEIGHT } from './components/board/BoardCanvas';
 import { BoardHeader } from './components/board/BoardHeader';
-import type { FrameHandle } from './components/board/FrameBody';
 import type { FrameMarks } from './components/board/BoardMarks';
 import { BoardMarksList, BoardUnsentStrip } from './components/board/BoardMarks';
 import type { SideTab } from './components/ChatSide';
@@ -24,29 +20,28 @@ import { ChatSide } from './components/ChatSide';
 import type { EarlierMarks } from './components/MarkToolbar';
 import { MarkToolbar } from './components/MarkToolbar';
 import { PhoneChat } from './components/PhoneChat';
-import type { Placement } from './logic/boardView';
+import { badgeOf } from './logic/marks';
 import type { MarkTool } from './logic/marks';
-import { revealMark } from './reveal';
 import { useBoardView } from './useBoardView';
-import { useLiveCues } from './useLiveCue';
+import { useLiveCue } from './useLiveCue';
 import { useSessionChat } from './useSessionChat';
 import { useToolKeys } from './useToolKeys';
 
 const doNothing = (): void => undefined;
 
 interface BoardViewerProps {
-  readonly board: ArtifactBoard;
+  readonly artifact: ArtifactDetail;
 }
 
 /**
- * The board (docs/mockups/artifact-boards.html, screen 2): the canvas of frames, the markup bar and
- * the one chat panel. Every frame's artifact is read for its content and marks; a mark belongs to
- * its frame's artifact and the version it was drawn on, and one send attaches every frame's unsent
- * marks (the chat's `boardId`).
+ * The artifact's canvas (docs/mockups/artifact-boards.html, screen 2): its frames side by side,
+ * each as tall as its page, the markup bar and the one chat panel. A mark belongs to its frame and
+ * the version it was drawn on, and one send attaches every frame's unsent marks (the chat's
+ * `artifactId`). An artifact with one frame is a canvas with one frame.
  */
-export const BoardViewer = ({ board }: BoardViewerProps): ReactElement => {
+export const BoardViewer = ({ artifact }: BoardViewerProps): ReactElement => {
+  const { frames, marks } = artifact;
   const names = useArtifactNames();
-  const request = useRequest();
   const client = useQueryClient();
   const wide = useMediaQuery('(min-width: 1024px)');
   const narrow = useMediaQuery('(max-width: 639px)');
@@ -54,113 +49,77 @@ export const BoardViewer = ({ board }: BoardViewerProps): ReactElement => {
   const [earlier, setEarlier] = useState<EarlierMarks>('dim');
   const [selectedFrameId, setSelectedFrameId] = useState<string | null>(null);
   const [selectedMark, setSelectedMark] = useState<{
-    artifactId: string;
+    frameId: string;
     markId: number;
   } | null>(null);
   const [tab, setTab] = useState<SideTab>('chat');
   const [sheet, setSheet] = useState(false);
   const [text, setText] = useState('');
-  const bridges = useRef(new Map<string, FrameHandle>());
-  const moveFrame = useMoveFrame(board.id);
+  const [heights, setHeights] = useState<Readonly<Record<string, number>>>({});
+  const moveFrame = useMoveFrame(artifact.id);
 
-  const results = useQueries({
-    queries: board.frames.map((frame) => artifactDetailOptions(request, frame.artifact.id)),
-  });
-  const details = useMemo(() => {
-    const byId = new Map<string, ArtifactDetail | undefined>();
-    board.frames.forEach((frame, index) => byId.set(frame.artifact.id, results[index]?.data));
-    return byId;
-    // `results` is a fresh array each render; its data identities are what change
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [board.frames, ...results.map((result) => result.data)]);
-  const failed = useMemo(
-    () =>
-      new Set(
-        board.frames
-          .filter((_frame, index) => results[index]?.isError === true)
-          .map((frame) => frame.artifact.id),
-      ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [board.frames, ...results.map((result) => result.isError)],
-  );
-
+  const onHeight = useCallback((frameId: string, height: number): void => {
+    setHeights((held) => (held[frameId] === height ? held : { ...held, [frameId]: height }));
+  }, []);
   const placements = useMemo(
-    () => board.frames.map((frame) => ({ id: frame.artifact.id, ...frame })),
-    [board.frames],
+    () =>
+      frames.map((frame) => ({
+        id: frame.id,
+        x: frame.x,
+        y: frame.y,
+        width: frame.width,
+        height: heights[frame.id] ?? DEFAULT_FRAME_HEIGHT,
+      })),
+    [frames, heights],
   );
-  const boardView = useBoardView(placements, narrow);
-  const liveIds = useLiveCues(
-    Object.fromEntries(
-      board.frames.map((frame) => [
-        frame.artifact.id,
-        details.get(frame.artifact.id)?.version ?? frame.artifact.latestVersion,
-      ]),
-    ),
-  );
+  const measured = frames.every((frame) => heights[frame.id] !== undefined);
+  const boardView = useBoardView(placements, measured, narrow);
+  const live = useLiveCue(artifact.version);
 
-  const chat = useSessionChat(board.createdBySessionId, () => {
-    for (const frame of board.frames) {
-      inBackground(client.invalidateQueries({ queryKey: artifactKeys.detail(frame.artifact.id) }));
-    }
-  });
+  const chat = useSessionChat(artifact.createdBySessionId, () =>
+    inBackground(client.invalidateQueries({ queryKey: artifactKeys.detail(artifact.id) })),
+  );
   useToolKeys(setTool, doNothing);
 
-  const groups: Array<FrameMarks> = board.frames.map((frame) => {
-    const detail = details.get(frame.artifact.id);
-    return {
-      frame,
-      version: detail?.version ?? frame.artifact.latestVersion,
-      marks: detail?.marks ?? [],
-    };
-  });
-  const allMarks = groups.flatMap((group) => group.marks);
-  const unsent = allMarks.filter((mark) => mark.sentAt === null).length;
-  const earlierCount = groups.reduce(
-    (total, group) => total + group.marks.filter((mark) => mark.version < group.version).length,
-    0,
-  );
+  const groups: Array<FrameMarks> = frames.map((frame) => ({
+    frame,
+    marks: marks.filter((mark) => mark.frameId === frame.id),
+  }));
+  const unsent = marks.filter((mark) => mark.sentAt === null).length;
+  const earlierCount = marks.filter((mark) => mark.version < artifact.version).length;
 
   const place = useCallback(
-    (frame: BoardFrame, placement: Placement, settled: () => void): void => {
+    (frame: ArtifactFrame, layout: ArtifactFrameLayout, settled: () => void): void => {
       const patch = {
-        ...(placement.x === frame.x ? {} : { x: placement.x }),
-        ...(placement.y === frame.y ? {} : { y: placement.y }),
-        ...(placement.width === frame.width ? {} : { width: placement.width }),
-        ...(placement.height === frame.height ? {} : { height: placement.height }),
+        ...(layout.x === frame.x ? {} : { x: layout.x }),
+        ...(layout.y === frame.y ? {} : { y: layout.y }),
+        ...(layout.width === frame.width ? {} : { width: layout.width }),
       };
       if (Object.keys(patch).length === 0) {
         settled();
         return;
       }
-      moveFrame.mutate({ artifactId: frame.artifact.id, placement: patch }, { onSettled: settled });
+      moveFrame.mutate({ frameId: frame.id, layout: patch }, { onSettled: settled });
     },
     // `mutate` is stable
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [moveFrame.mutate],
   );
 
-  const selectMark = (artifactId: string, markId: number): void => {
-    setSelectedMark({ artifactId, markId });
-    setSelectedFrameId(artifactId);
-    boardView.zoomToFrame(artifactId);
-    const mark = details.get(artifactId)?.marks.find((candidate) => candidate.id === markId);
-    const handle = bridges.current.get(artifactId);
-    const artifact = details.get(artifactId);
-    if (mark !== undefined && handle !== undefined && artifact !== undefined) {
-      revealMark(
-        {
-          kind: artifact.kind,
-          bridge: handle.bridge,
-          canvasRef: handle.scroller,
-          documentRef: handle.documentRef,
-        },
-        mark,
-      );
+  // Nothing scrolls inside a frame: showing a mark moves the canvas to it
+  const selectMark = (frameId: string, markId: number): void => {
+    setSelectedMark({ frameId, markId });
+    setSelectedFrameId(frameId);
+    const mark = marks.find((candidate) => candidate.id === markId);
+    const placement = placements.find((candidate) => candidate.id === frameId);
+    if (mark !== undefined && placement !== undefined) {
+      const at = badgeOf(mark.shape);
+      boardView.revealPoint({ x: placement.x + at.x, y: placement.y + at.y });
     }
     setSheet(false);
   };
-  const markDrawn = (artifactId: string, markId: number): void => {
-    setSelectedMark({ artifactId, markId });
+  const markDrawn = (frameId: string, markId: number): void => {
+    setSelectedMark({ frameId, markId });
     setTab('marks');
   };
 
@@ -169,26 +128,27 @@ export const BoardViewer = ({ board }: BoardViewerProps): ReactElement => {
 
   const side = (
     <ChatSide
-      source={{ boardId: board.id }}
-      totalMarks={allMarks.length}
+      source={{ artifactId: artifact.id }}
+      totalMarks={marks.length}
       unsentMarks={unsent}
       marksPanel={
         <BoardMarksList
           groups={groups}
+          version={artifact.version}
           selected={selectedMark}
           onSelectMark={selectMark}
-          onZoomToFrame={(artifactId) => {
-            setSelectedFrameId(artifactId);
-            boardView.zoomToFrame(artifactId);
+          onZoomToFrame={(frameId) => {
+            setSelectedFrameId(frameId);
+            boardView.zoomToFrame(frameId);
           }}
         />
       }
-      intro={board.frames.length === 0 ? <BoardStarters onPick={setText} /> : undefined}
       strip={
         <BoardUnsentStrip
           groups={groups}
-          onSelectMark={(artifactId, markId) => {
-            selectMark(artifactId, markId);
+          version={artifact.version}
+          onSelectMark={(frameId, markId) => {
+            selectMark(frameId, markId);
             setTab('marks');
           }}
         />
@@ -214,11 +174,13 @@ export const BoardViewer = ({ board }: BoardViewerProps): ReactElement => {
   return (
     <div className="relative flex h-full min-h-0 flex-col bg-region">
       <BoardHeader
-        title={board.title}
-        frameCount={board.frames.length}
-        project={names.projectName(board.projectId)}
-        agent={names.agentName(board.createdByAgentId)}
-        updatedAt={board.updatedAt}
+        title={artifact.title}
+        frameCount={frames.length}
+        version={artifact.version}
+        project={names.projectName(artifact.projectId)}
+        agent={names.agentName(artifact.createdByAgentId)}
+        updatedAt={artifact.updatedAt}
+        live={live}
       />
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col bg-region">
@@ -228,9 +190,9 @@ export const BoardViewer = ({ board }: BoardViewerProps): ReactElement => {
             earlier={earlier}
             onEarlier={setEarlier}
             earlierCount={earlierCount}
-            total={allMarks.length}
+            total={marks.length}
             unsent={unsent}
-            disabled={board.frames.length === 0}
+            disabled={frames.length === 0}
           />
           {moveFrame.isError ? (
             <div className="px-3 pt-2">
@@ -240,21 +202,19 @@ export const BoardViewer = ({ board }: BoardViewerProps): ReactElement => {
             </div>
           ) : null}
           <BoardCanvas
-            board={board}
-            details={details}
-            failed={failed}
+            artifact={artifact}
+            heights={heights}
             boardView={boardView}
             tool={tool}
             earlier={earlier}
             selectedFrameId={selectedFrameId}
             selectedMark={selectedMark}
             narrow={narrow}
-            liveIds={liveIds}
-            bridges={bridges}
             onSelectFrame={setSelectedFrameId}
+            onHeight={onHeight}
             onMarkSaved={markDrawn}
-            onMarkSelect={(artifactId, markId) => {
-              setSelectedMark({ artifactId, markId });
+            onMarkSelect={(frameId, markId) => {
+              setSelectedMark({ frameId, markId });
               setTab('marks');
             }}
             onPlace={place}

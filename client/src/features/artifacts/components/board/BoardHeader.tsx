@@ -2,36 +2,52 @@ import type { ReactElement } from 'react';
 import { Link } from 'react-router';
 
 import { Icon } from '@/components/ui/Icon';
+import { cx } from '@/lib/cx';
 
-import { whenText } from '../ViewerHeader';
+/** Today's time, else the day: "14:27" or "20 Nov". */
+const whenText = (iso: string): string => {
+  const at = new Date(iso);
+  return at.toDateString() === new Date().toDateString()
+    ? at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : at.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+};
 
 interface BoardHeaderProps {
   readonly title: string;
   readonly frameCount: number;
+  readonly version: number;
   readonly project: string | null;
   readonly agent: string;
   readonly updatedAt: string;
+  /** The agent pushed a new version a moment ago. */
+  readonly live: boolean;
 }
 
 const chip =
   'rounded-chip bg-surface-2 px-[7px] py-1 text-small leading-none font-medium text-dim ring-1 ring-line ring-inset';
 
-/** The board's bar: back to Boards, the title, how many frames, the project and who made it. A board has no version. */
+/**
+ * The canvas's bar: back to the list, the title, how many frames, the version and the project, and
+ * who made it. After an agent's update the version chip turns cyan and says so for a few seconds
+ * (the chip keeps the new number, so nothing depends on catching the cue).
+ */
 export const BoardHeader = ({
   title,
   frameCount,
+  version,
   project,
   agent,
   updatedAt,
+  live,
 }: BoardHeaderProps): ReactElement => (
   <div className="flex h-12 flex-none items-center gap-2.5 border-b border-line-solid bg-rail pr-3.5 pl-2.5 max-sm:gap-1.5 max-sm:pr-2 max-sm:pl-1">
     <Link
-      to="/artifacts/boards"
-      aria-label="Back to Boards"
+      to="/artifacts"
+      aria-label="Back to Artifacts"
       className="inline-flex items-center gap-1 rounded-control px-2 py-1.5 text-ui whitespace-nowrap text-dim no-underline hover:bg-surface-2 hover:text-fg"
     >
       <Icon name="left" size={14} />
-      <span className="max-sm:hidden">Boards</span>
+      <span className="max-sm:hidden">Artifacts</span>
     </Link>
     <span aria-hidden="true" className="h-5 w-px flex-none bg-line-strong max-sm:hidden" />
     <h1 title={title} className="m-0 min-w-0 truncate text-body leading-[1.2] font-semibold">
@@ -42,10 +58,37 @@ export const BoardHeader = ({
         {frameCount} {frameCount === 1 ? 'frame' : 'frames'}
       </span>
       {project === null ? null : <span className={`${chip} max-sm:hidden`}>{project}</span>}
+      <span
+        title={`Version ${version}, latest`}
+        className={cx(
+          'rounded-chip px-[7px] py-1 font-mono text-small leading-none font-medium ring-1 ring-inset',
+          live ? 'bg-acc-soft text-acc ring-acc-edge' : 'bg-surface-2 text-fg ring-line',
+        )}
+      >
+        v{version}
+        <span className="max-sm:hidden"> · latest</span>
+      </span>
+      {live ? (
+        <span
+          role="status"
+          className="inline-flex items-center gap-1.5 text-small whitespace-nowrap text-acc"
+        >
+          <span aria-hidden="true" className="size-[7px] animate-pulse-dot rounded-round bg-acc" />
+          <span className="max-sm:hidden">Updated live · just now</span>
+          <span className="sm:hidden">Updated</span>
+        </span>
+      ) : null}
     </span>
     <span className="flex-1" />
     <span className="text-small whitespace-nowrap text-dim max-sm:hidden">
-      Made by {agent} · edited {whenText(updatedAt)}
+      Made by {agent} · updated {whenText(updatedAt)}
+    </span>
+    <span
+      title="Runs in sandboxed frames: their scripts cannot read the hub’s cookies or call its API."
+      className="inline-flex items-center gap-[5px] text-small whitespace-nowrap text-dim max-sm:hidden"
+    >
+      <Icon name="lock" size={13} />
+      Sandboxed
     </span>
   </div>
 );

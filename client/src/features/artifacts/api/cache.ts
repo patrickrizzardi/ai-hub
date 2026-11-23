@@ -2,29 +2,34 @@ import type { QueryClient } from '@tanstack/react-query';
 
 import { inBackground } from '@/lib/background';
 
-import { layArtifactIntoBoards } from './boardCache';
 import type { ArtifactDetail, ArtifactMark, ArtifactRow } from './types';
 
 /*
- * The Artifacts feature's cache. The list is every artifact (GET /artifacts, no content); the page
- * filters it in the browser. An open viewer holds one artifact's detail (GET /artifacts/:id). An
- * agent's create or update arrives as a "row updated" push: the list swaps the row in, and an open
- * viewer reads its artifact again, since the push carries no content.
+ * The Artifacts feature's cache. The list is every unarchived artifact (GET /artifacts, no
+ * content); the page filters it in the browser. An open canvas holds one artifact's detail
+ * (GET /artifacts/:id). An agent's create or update arrives as a "row updated" push: the list swaps
+ * the row in, and an open canvas reads its artifact again, since the push carries no content.
  */
 
 // Under the library's prefix, as the editor's keys are: the library socket carries the artifact
-// pushes, so its re-read after a gap re-reads the list and an open viewer too.
+// pushes, so its re-read after a gap re-reads the list and an open canvas too.
 export const artifactKeys = {
   all: ['library', 'artifacts'] as const,
   list: ['library', 'artifacts', 'list'] as const,
   detail: (id: string) => ['library', 'artifacts', 'detail', id] as const,
 };
 
-/** The row laid over the list in place of the one with its id (an older write never wins), or added. */
+/**
+ * The row laid over the list in place of the one with its id (an older write never wins), or added.
+ * An archived row leaves the list.
+ */
 export const layArtifact = (
   list: ReadonlyArray<ArtifactRow>,
   row: ArtifactRow,
 ): Array<ArtifactRow> => {
+  if (row.archivedAt !== null) {
+    return list.filter((item) => item.id !== row.id);
+  }
   const held = list.find((item) => item.id === row.id);
   if (held === undefined) {
     return [...list, row];
@@ -34,13 +39,19 @@ export const layArtifact = (
     : [...list];
 };
 
-/** An artifact an agent made or changed: into the list, and an open viewer of it reads it again. */
+/** An artifact an agent made or changed: into the list, and an open canvas of it reads it again. */
 export const swapArtifact = (client: QueryClient, row: ArtifactRow): void => {
   client.setQueryData<Array<ArtifactRow>>(artifactKeys.list, (list) =>
     list === undefined ? undefined : layArtifact(list, row),
   );
-  layArtifactIntoBoards(client, row);
   inBackground(client.invalidateQueries({ queryKey: artifactKeys.detail(row.id) }));
+};
+
+/** The detail the hub answered a frame move with, in place of the one held unless that is newer. */
+export const swapDetail = (client: QueryClient, detail: ArtifactDetail): void => {
+  client.setQueryData<ArtifactDetail>(artifactKeys.detail(detail.id), (held) =>
+    held !== undefined && held.version > detail.version ? held : detail,
+  );
 };
 
 /** A mark the hub saved, laid into the open artifact's marks (a mark already held is replaced). */

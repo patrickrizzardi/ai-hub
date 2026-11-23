@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, Navigate, useParams } from 'react-router';
 
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -7,7 +7,7 @@ import { Icon } from '@/components/ui/Icon';
 import { Spinner } from '@/components/ui/Spinner';
 
 import { useAllSessions } from '../sessions/api/queries';
-import { ArtifactViewer } from './ArtifactViewer';
+import { BoardViewer } from './BoardViewer';
 import { useArtifact, useArtifacts } from './api/queries';
 import { useLibrarySocket } from '../library/api/useLibrarySocket';
 
@@ -24,7 +24,13 @@ const BackBar = ({ children }: { readonly children?: ReactElement }): ReactEleme
   </div>
 );
 
-/** /artifacts/:artifactId: loads the artifact, then hands it to the viewer. */
+/** /artifacts/boards/:artifactId, the old board address: a migrated board kept its id as the artifact's. */
+export const BoardLinkRedirect = (): ReactElement => {
+  const { artifactId = '' } = useParams();
+  return <Navigate to={`/artifacts/${artifactId}`} replace />;
+};
+
+/** /artifacts/:artifactId: loads the artifact, then opens its canvas. */
 export const ArtifactViewerPage = (): ReactElement => {
   useLibrarySocket();
   const { artifactId = '' } = useParams();
@@ -90,5 +96,5 @@ export const ArtifactViewerPage = (): ReactElement => {
       </div>
     );
   }
-  return <ArtifactViewer key={artifact.data.id} artifact={artifact.data} />;
+  return <BoardViewer key={artifact.data.id} artifact={artifact.data} />;
 };

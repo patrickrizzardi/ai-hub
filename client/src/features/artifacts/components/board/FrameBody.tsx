@@ -1,21 +1,20 @@
-import type { ReactElement, RefObject } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import type { ReactElement } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 
-import { Icon } from '@/components/ui/Icon';
 import { Markdown } from '@/components/ui/Markdown';
 import { cx } from '@/lib/cx';
 
-import type { BoardFrame } from '../../api/boardTypes';
-import type { ArtifactDetail } from '../../api/types';
+import type { ArtifactDetail, ArtifactFrame, ArtifactMark } from '../../api/types';
 import { DETAIL_ZOOM_MIN } from '../../logic/boardView';
-import type { Placement, Viewport } from '../../logic/boardView';
+import type { Placement, Viewport, WheelInput } from '../../logic/boardView';
+import type { PageSize, PageWheel } from '../../logic/frameMessage';
 import { markShapes } from '../../logic/markShapes';
 import type { MarkTool, Point } from '../../logic/marks';
 import { anchorOf } from '../../logic/marks';
 import type { MarkDraftState } from '../../useMarkDraft';
 import { MARKDOWN_BLEED, useMarkDraft } from '../../useMarkDraft';
-import type { FrameBridge, FrameMetrics } from '../ArtifactFrame';
-import { ArtifactFrame } from '../ArtifactFrame';
+import type { FrameBridge } from '../ArtifactFrame';
+import { ArtifactFrame as HtmlFrame } from '../ArtifactFrame';
 import { CommentPopover } from '../CommentPopover';
 import { MarkOverlay } from '../MarkOverlay';
 import type { EarlierMarks } from '../MarkToolbar';
@@ -25,64 +24,12 @@ const MARKDOWN_COLUMN = 760;
 const POPOVER_WIDTH = 336;
 const POPOVER_HEIGHT = 240;
 
-const hatch =
-  'repeating-linear-gradient(135deg, transparent 0 22px, rgba(255,255,255,0.025) 22px 44px)';
-
-interface PlaceholderProps {
-  readonly frame: BoardFrame;
-  readonly rect: Placement;
-  readonly placement: Placement;
-  readonly zoom: number;
-  readonly version: number;
-  /** "loads when on screen" off screen; "loading…" while an on-screen frame's page is fetched; or why it failed. */
-  readonly status: string;
-}
-
-/**
- * A frame that is not running a live page: surface colour with faint hatching, its kind icon, its
- * title and its version, drawn at the frame's own size and scaled with the board.
- */
-export const PlaceholderFrame = ({
-  frame,
-  rect,
-  placement,
-  zoom,
-  version,
-  status,
-}: PlaceholderProps): ReactElement => (
-  <div
-    data-placeholder
-    style={{
-      left: rect.x,
-      top: rect.y,
-      width: placement.width,
-      height: placement.height,
-      transform: `scale(${zoom})`,
-      backgroundImage: hatch,
-    }}
-    className="absolute origin-top-left overflow-hidden bg-surface shadow-[inset_0_0_0_1px_var(--color-line-strong)]"
-  >
-    <div className="grid content-start justify-items-start gap-[18px] p-14 text-dim">
-      <Icon name={frame.artifact.kind === 'html' ? 'html' : 'markdown'} size={64} />
-      <b className="max-w-[80%] text-[40px] leading-[1.2] font-medium text-prose">
-        {frame.artifact.title}
-      </b>
-      <span className="font-mono text-[30px] leading-[1.2]">
-        v{version} · {status}
-      </span>
-    </div>
-  </div>
-);
-
-/** What the board keeps of a live frame, to scroll it to a mark. */
-export interface FrameHandle {
-  readonly bridge: RefObject<FrameBridge | null>;
-  readonly scroller: RefObject<HTMLDivElement | null>;
-  readonly documentRef: RefObject<HTMLDivElement | null>;
-}
-
 interface LiveFrameProps {
   readonly artifact: ArtifactDetail;
+  readonly frame: ArtifactFrame;
+  /** This frame's marks, every version. */
+  readonly marks: ReadonlyArray<ArtifactMark>;
+  /** Where the frame sits in the world, and the height its page measured. */
   readonly placement: Placement;
   readonly view: Viewport;
   readonly canvas: { readonly width: number; readonly height: number };
@@ -94,35 +41,30 @@ interface LiveFrameProps {
   /** The pointer goes to the canvas (Space or Ctrl held, or a drag under way), not the page. */
   readonly shielded: boolean;
   readonly narrow: boolean;
-  readonly onDrafting: (artifactId: string, discard: (() => void) | null) => void;
+  /** The page's whole height, in page px, on load and whenever it changes. */
+  readonly onHeight: (frameId: string, height: number) => void;
+  /** A wheel turn over the page, as the canvas takes it; the anchor is in the canvas's own px. */
+  readonly onWheel: (input: WheelInput, anchor: Point) => void;
+  readonly onDrafting: (frameId: string, discard: (() => void) | null) => void;
   readonly onLockedPointer: () => void;
-  readonly onMarkSaved: (artifactId: string, markId: number) => void;
-  readonly onMarkSelect: (artifactId: string, markId: number) => void;
-  readonly register: (artifactId: string, handle: FrameHandle | null) => void;
+  readonly onMarkSaved: (frameId: string, markId: number) => void;
+  readonly onMarkSelect: (frameId: string, markId: number) => void;
 }
 
 /** Where the comment box sits beside its mark on the canvas, kept inside the canvas. */
 const popoverAt = ({
   at,
   origin,
-  scroll,
   zoom,
   canvas,
 }: {
   readonly at: Point;
   readonly origin: Point;
-  readonly scroll: Point;
   readonly zoom: number;
   readonly canvas: { readonly width: number; readonly height: number };
 }): { left: number; top: number } => ({
-  left: Math.max(
-    8,
-    Math.min(origin.x + (at.x - scroll.x) * zoom + 40, canvas.width - POPOVER_WIDTH),
-  ),
-  top: Math.max(
-    8,
-    Math.min(origin.y + (at.y - scroll.y) * zoom - 40, canvas.height - POPOVER_HEIGHT),
-  ),
+  left: Math.max(8, Math.min(origin.x + at.x * zoom + 40, canvas.width - POPOVER_WIDTH)),
+  top: Math.max(8, Math.min(origin.y + at.y * zoom - 40, canvas.height - POPOVER_HEIGHT)),
 });
 
 const Popover = ({
@@ -162,13 +104,18 @@ const Popover = ({
 };
 
 /**
- * A frame on screen: the artifact's page at the frame's own size, scaled by the zoom, with its marks
- * in a screen-space layer over it. A mark's page point maps through the frame's placement and the
- * zoom (screen = (frame.x + page.x) * zoom + pan); the overlay does the scaling so the pen and the
- * badges keep their size. Marks of a frame hang on the overlay's own box, clipped to the frame.
+ * One frame on the canvas: its page at the frame's width and its whole measured height, scaled by
+ * the zoom, with its marks in a screen-space layer over it. Nothing scrolls inside it, so a mark's
+ * page point maps through the frame's placement and the zoom (screen = (frame.x + page.x) * zoom +
+ * pan); the overlay does the scaling so the pen and the badges keep their size. A Markdown frame's
+ * marks hang on the overlay's own box, the reading column plus its bleed, clipped to the frame.
+ * An HTML frame reports its page's height through the sandbox bridge; a Markdown frame is measured
+ * here. Both are drawn at every zoom: only the marks hide below DETAIL_ZOOM_MIN.
  */
 export const LiveFrame = ({
   artifact,
+  frame,
+  marks,
   placement,
   view,
   canvas,
@@ -178,42 +125,47 @@ export const LiveFrame = ({
   locked,
   shielded,
   narrow,
+  onHeight,
+  onWheel,
   onDrafting,
   onLockedPointer,
   onMarkSaved,
   onMarkSelect,
-  register,
 }: LiveFrameProps): ReactElement => {
   const { zoom } = view;
-  const isHtml = artifact.kind === 'html';
-  const [metrics, setMetrics] = useState<FrameMetrics | null>(null);
-  const [scrollTop, setScrollTop] = useState(0);
+  const isHtml = frame.kind === 'html';
   const bridge = useRef<FrameBridge | null>(null);
-  const scroller = useRef<HTMLDivElement>(null);
   const documentRef = useRef<HTMLDivElement>(null);
-  const scroll: Point = isHtml
-    ? { x: metrics?.scrollX ?? 0, y: metrics?.scrollY ?? 0 }
-    : { x: 0, y: scrollTop };
+  const contentRef = useRef<HTMLDivElement>(null);
   const marking = useMarkDraft({
     artifact,
+    frame,
     bridge,
     documentRef,
-    scroll,
     scale: zoom,
-    onSaved: (markId) => onMarkSaved(artifact.id, markId),
+    onSaved: (markId) => onMarkSaved(frame.id, markId),
   });
 
   const drafting = marking.draft !== null;
   const discardRef = useRef(marking.discard);
   discardRef.current = marking.discard;
   useEffect(() => {
-    onDrafting(artifact.id, drafting ? (): void => discardRef.current() : null);
-    return (): void => onDrafting(artifact.id, null);
-  }, [artifact.id, drafting, onDrafting]);
-  useEffect(() => {
-    register(artifact.id, { bridge, scroller, documentRef });
-    return (): void => register(artifact.id, null);
-  }, [artifact.id, register]);
+    onDrafting(frame.id, drafting ? (): void => discardRef.current() : null);
+    return (): void => onDrafting(frame.id, null);
+  }, [frame.id, drafting, onDrafting]);
+
+  // a Markdown frame is as tall as its content: measured here, again whenever it changes
+  useLayoutEffect(() => {
+    const content = contentRef.current;
+    if (isHtml || content === null) {
+      return undefined;
+    }
+    const measure = (): void => onHeight(frame.id, Math.ceil(content.offsetHeight));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(content);
+    return (): void => observer.disconnect();
+  }, [isHtml, frame.id, onHeight]);
 
   const rect = {
     x: placement.x * zoom + view.x,
@@ -237,15 +189,20 @@ export const LiveFrame = ({
     y: rect.y,
   };
   const drawn =
-    zoom < DETAIL_ZOOM_MIN ? [] : markShapes(artifact, earlier, selectedMarkId, marking);
-  const scrollMarkdown = (_x: number, y: number): void => {
-    scroller.current?.scrollBy({ top: y });
-  };
+    zoom < DETAIL_ZOOM_MIN
+      ? []
+      : markShapes(
+          { marks, version: artifact.version, earlier, selectedId: selectedMarkId },
+          marking,
+        );
+
+  const pageWheel = (wheel: PageWheel): void =>
+    onWheel(wheel, { x: rect.x + wheel.x * zoom, y: rect.y + wheel.y * zoom });
+  const pageSized = (size: PageSize): void => onHeight(frame.id, Math.ceil(size.height));
 
   return (
     <>
       <div
-        data-live-frame
         style={{
           left: rect.x,
           top: rect.y,
@@ -259,25 +216,24 @@ export const LiveFrame = ({
         )}
       >
         {isHtml ? (
-          <ArtifactFrame
-            html={artifact.content}
-            title={artifact.title}
+          <HtmlFrame
+            html={frame.content}
+            title={frame.label}
             bridgeRef={bridge}
-            onMetrics={setMetrics}
+            onMetrics={pageSized}
+            onWheel={pageWheel}
           />
         ) : (
-          <div
-            ref={scroller}
-            onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
-            className="size-full [scrollbar-width:none] overflow-y-auto bg-region"
-          >
-            <div
-              ref={documentRef}
-              style={{ width: documentWidth, marginLeft: documentLeft }}
-              className="relative px-2 pt-2 pb-10"
-            >
-              <div data-artifact-root>
-                <Markdown source={artifact.content} />
+          <div className="size-full bg-region">
+            <div ref={contentRef}>
+              <div
+                ref={documentRef}
+                style={{ width: documentWidth, marginLeft: documentLeft }}
+                className="relative px-2 pt-2 pb-10"
+              >
+                <div data-artifact-root>
+                  <Markdown source={frame.content} />
+                </div>
               </div>
             </div>
           </div>
@@ -285,20 +241,17 @@ export const LiveFrame = ({
       </div>
       {zoom < DETAIL_ZOOM_MIN ? null : (
         <div
-          data-live-frame
           style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}
           className="pointer-events-none absolute z-[1] overflow-hidden"
         >
           <MarkOverlay
             marks={drawn}
             tool={tool}
-            scroll={scroll}
             scale={zoom}
             locked={locked}
             onShape={marking.draw}
-            onSelect={(key) => key !== 'draft' && onMarkSelect(artifact.id, Number(key))}
+            onSelect={(key) => key !== 'draft' && onMarkSelect(frame.id, Number(key))}
             onLockedPointer={onLockedPointer}
-            onWheel={isHtml ? (x, y) => bridge.current?.scrollBy(x, y) : scrollMarkdown}
             style={overlayBox}
           />
         </div>
@@ -310,7 +263,6 @@ export const LiveFrame = ({
           position={popoverAt({
             at: anchorOf(marking.draft.shape),
             origin: overlayOrigin,
-            scroll,
             zoom,
             canvas,
           })}
