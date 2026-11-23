@@ -1,5 +1,7 @@
 # Artifact boards: mockup notes
 
+> **Changed by card #693:** an artifact is now one canvas of labelled frames. There is no Boards switch, board list or board entity, and no `artifact_board_*` tool: `artifact_create` takes the frames, `artifact_update` adds, edits and removes them, and `artifact_read` returns them with the marks grouped by frame. The canvas, frame chrome, zoom and marking design below still apply; the Boards view, the board-making tools and the "No boards yet" state do not.
+
 Mockup: `docs/mockups/artifact-boards.html` (card #669). Pick a state from the strip at the top. The Width buttons switch to 400 px, and the Phone buttons open or close the chat sheet. A state also opens from the address, e.g. `artifact-boards.html?s=marking&w=phone`. The canvas is live: drag empty canvas to pan, Ctrl/⌘ + wheel to zoom, drag a frame's name to move it, drag a selected frame's corner to resize. Every agent, project, artifact, board, time and comment in it is **sample** data.
 
 It extends #666 (`docs/mockups/artifacts.md`, approved). The header, markup bar, pink pen, marks, comment popover, chat panel, session picker, composer and phone sheet are #666's, unchanged unless a section below says otherwise.
@@ -39,7 +41,7 @@ Without colour and type, the board is the standard canvas-tool template (Figma, 
 - The lede and the search box change with the view ("Search board titles and agents").
 - **Project chips** as on the Artifacts view, counting boards.
 - **Table columns:** Title (one line, full title in the tooltip), Project ("No project" dimmed), Frames (right-aligned, mono; 0 dimmed), Made by, Updated (relative under a day, then a date). Every column sorts; the default is Updated, newest first. A click anywhere on a row opens the board.
-- **No boards yet:** what a board is, the tools that make one (`artifact_board_create`, `artifact_create` with a board), an example request, and "Open a chat" (ghost).
+- **No boards yet:** what a board is, the tools that make one (`artifact_create` with several frames), an example request, and "Open a chat" (ghost).
 - Loading, load failed and "filter has none" are the Artifacts view's states with "boards" for "artifacts" (not drawn again).
 - **Phone:** two-line rows (title up to two lines, then "6 frames" chip, project, agent, time).
 
