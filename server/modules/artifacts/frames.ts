@@ -3,8 +3,7 @@ import type { Transaction } from 'sequelize';
 import { sequelize } from '../../database/models';
 import ArtifactFrame from '../../database/models/ArtifactFrame';
 import ArtifactFrameRevision from '../../database/models/ArtifactFrameRevision';
-import type { ArtifactKind } from '../../../shared/validation/Artifact';
-import type { ArtifactFrameView } from '../../../shared/validation/Artifact';
+import type { ArtifactKind, ArtifactFrameView } from '../../../shared/validation/Artifact';
 
 /*
  * The reads of an artifact's frames at a version (shared/validation/Artifact.ts): frame F at

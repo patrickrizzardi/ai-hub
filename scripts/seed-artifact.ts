@@ -63,7 +63,7 @@ const userId = await userIdOf();
 const made = await createArtifact(
   { userId, sessionId: null, agentId: null },
   {
-    title: values.title ?? 'Pause-all: three variants',
+    title: values.title,
     projectId: values.project === undefined ? null : Number(values.project),
     frames: [
       {
@@ -87,11 +87,11 @@ const made = await createArtifact(
     ],
   },
 );
-if (!made.ok) {
-  console.error(made.error.message, made.error.issues);
-  process.exitCode = 1;
-} else {
+if (made.ok) {
   console.log(`Created ${made.value.artifact.id}: ${artifactLink(made.value.artifact.id)}`);
   for (const frame of made.value.frames) console.log(`  frame ${frame.id} ${frame.label}`);
+} else {
+  console.error(made.error.message, made.error.issues);
+  process.exitCode = 1;
 }
 await sequelize.close();

@@ -29,8 +29,9 @@ import { sequelize } from '../models';
  *     frame's label is its member artifact's title; its content and kind are the member's latest
  *     version. The Chief Architect decided that member artifacts are not merged: each is archived
  *     (`archivedAt` = the time of the migration) with its rows, versions and marks kept.
- *  3. artifactBoardFrames and artifactBoards are dropped. An empty board becomes an artifact with
- *     no frame.
+ *     A board with no frame gets one markdown frame labelled with the board's title and holding
+ *     "(empty board)", so an artifact always has a frame.
+ *  3. artifactBoardFrames and artifactBoards are dropped.
  *
  * Every key carries userId (as in 121 and 122), so the database refuses a row across users.
  *
@@ -185,6 +186,24 @@ export const up = async (transaction: Transaction): Promise<void> => {
      INSERT INTO "artifactFrameRevisions"
        ("frameId", "version", "artifactId", "userId", "label", "kind", "content")
      SELECT "frameId", 1, "boardId", "userId", "label", "kind", "content" FROM "placed"`,
+  );
+
+  // a board with no frame still gets one, so an artifact always has a frame: markdown, labelled with
+  // the board's title
+  await run(
+    transaction,
+    `WITH "empty" AS (
+       SELECT b."id" AS "boardId", b."userId", b."title", gen_random_uuid() AS "frameId"
+         FROM "artifactBoards" b
+        WHERE NOT EXISTS (SELECT 1 FROM "artifactBoardFrames" bf WHERE bf."boardId" = b."id")
+     ), "frames" AS (
+       INSERT INTO "artifactFrames" ("id", "artifactId", "userId", "x", "y", "width", "position")
+       SELECT "frameId", "boardId", "userId", 0, 0, 1280, 0 FROM "empty"
+       RETURNING "id"
+     )
+     INSERT INTO "artifactFrameRevisions"
+       ("frameId", "version", "artifactId", "userId", "label", "kind", "content")
+     SELECT "frameId", 1, "boardId", "userId", "title", 'markdown', '(empty board)' FROM "empty"`,
   );
 
   // 3. the boards are artifacts now
