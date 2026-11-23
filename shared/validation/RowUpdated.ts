@@ -17,6 +17,7 @@ import { LibraryChangeEntrySchema } from './LibraryChange';
 import { NoteViewSchema } from './Note';
 import { NoteCleanupViewSchema } from './NoteCleanup';
 import { OrgChartViewSchema } from './Org';
+import { PauseAllStateSchema } from './PauseAll';
 import { PlanLimitsSchema } from './PlanLimits';
 import { ProjectSchema } from './Project';
 import { RoleSchema } from './Role';
@@ -225,6 +226,13 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
     type: v.literal('rowUpdated'),
     kind: v.literal('artifactBoard'),
     row: ArtifactBoardSchema,
+  }),
+  // the owner's pause of every session, after Pause all or Resume all (PauseAll.ts PauseAllState, the
+  // row GET /api/v1/pause-all answers with), to its owner
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('pauseAll'),
+    row: PauseAllStateSchema,
   }),
 ]);
 

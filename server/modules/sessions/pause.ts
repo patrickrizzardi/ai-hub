@@ -6,6 +6,7 @@ import { seatCapsOf } from '../org/reach';
 import type { SeatCap } from '../org/reach';
 import { hubSettings } from '../settings/hubSettings';
 import { reachable } from './hubOps';
+import { restoreAllPauses } from './pauseAll';
 import { reservePlaces } from './places';
 import type { HubContext } from './hubOps';
 import { ownedSession, publishSessionUpdated } from './sessions';
@@ -49,6 +50,10 @@ import type { Released } from './turns';
  * the session's last activity. Every pause and resume, the repeats included, then pushes the
  * session's row to the owner's clients (sessions.ts publishSessionUpdated).
  *
+ * The owner's pause of every session at once (pauseAll.ts) is separate: it holds a session beside its
+ * own pause, and a resume here ends only the session's own, handing nothing over while the owner-wide
+ * pause stands (turns.ts releaseDeliveries).
+ *
  * A resume that hands the held messages to a new run is that run's start, so through resume_agent
  * it takes a place under the user's width limit and the seat's cap the way a dispatch does
  * (hubOps.ts); the owner's own resume, like the owner's own sends, is not limited.
@@ -90,7 +95,7 @@ export const pauseSession = async (
     const was = isPaused(session.id);
     if (was && heldBy !== undefined) return true;
     await writePaused(userId, session.id, true, heldBy ?? null);
-    holdDeliveries(session.id);
+    holdDeliveries(session.id, userId);
     return was;
   });
   if (!already || heldBy === undefined) publishSessionUpdated(userId, session.id);
@@ -199,8 +204,11 @@ const resumeHeldBy = async (
 
 // Mirrors every stored pause before the hub answers anything (main.ts); how many it found.
 export const restorePauses = async (): Promise<number> => {
-  const paused = await Session.findAll({ where: { paused: true }, attributes: ['id'] });
-  for (const session of paused) holdDeliveries(session.id);
+  const paused = await Session.findAll({ where: { paused: true }, attributes: ['id', 'userId'] });
+  for (const session of paused) {
+    if (session.userId !== null) holdDeliveries(session.id, session.userId);
+  }
+  await restoreAllPauses();
   return paused.length;
 };
 
