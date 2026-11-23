@@ -81,12 +81,15 @@ export const BoardCanvas = ({
   const [drafting, setDrafting] = useState<ReadonlySet<string>>(new Set());
   const discards = useRef(new Map<string, () => void>());
   const registerDrafting = useCallback((artifactId: string, discard: (() => void) | null): void => {
+    const had = discards.current.has(artifactId);
     if (discard === null) {
       discards.current.delete(artifactId);
     } else {
       discards.current.set(artifactId, discard);
     }
-    setDrafting(new Set(discards.current.keys()));
+    if (had !== (discard !== null)) {
+      setDrafting(new Set(discards.current.keys()));
+    }
   }, []);
   const discardAll = useCallback((): void => {
     for (const discard of [...discards.current.values()]) {

@@ -204,11 +204,12 @@ export const LiveFrame = ({
   });
 
   const drafting = marking.draft !== null;
-  const { discard } = marking;
+  const discardRef = useRef(marking.discard);
+  discardRef.current = marking.discard;
   useEffect(() => {
-    onDrafting(artifact.id, drafting ? discard : null);
+    onDrafting(artifact.id, drafting ? (): void => discardRef.current() : null);
     return (): void => onDrafting(artifact.id, null);
-  }, [artifact.id, drafting, discard, onDrafting]);
+  }, [artifact.id, drafting, onDrafting]);
   useEffect(() => {
     register(artifact.id, { bridge, scroller, documentRef });
     return (): void => register(artifact.id, null);
