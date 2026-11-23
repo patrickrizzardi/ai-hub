@@ -8,7 +8,7 @@ import type { ArtifactDetail } from '../api/types';
 import { KindChip } from './Atoms';
 
 /** Today's time, else the day: "14:27" or "20 Nov". */
-const whenText = (iso: string): string => {
+export const whenText = (iso: string): string => {
   const at = new Date(iso);
   return at.toDateString() === new Date().toDateString()
     ? at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })

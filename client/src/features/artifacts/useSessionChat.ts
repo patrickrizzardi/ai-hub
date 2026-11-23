@@ -1,7 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-
-import { inBackground } from '@/lib/background';
 
 import { useAllSessions } from '../sessions/api/queries';
 import type { SessionView } from '../sessions/api/types';
@@ -11,7 +8,6 @@ import type { OpenSession } from '../sessions/useOpenSession';
 import { useOpenSession } from '../sessions/useOpenSession';
 import type { SessionActions } from '../sessions/useSessionActions';
 import { useSessionActions } from '../sessions/useSessionActions';
-import { artifactKeys } from './api/cache';
 
 export interface SessionChat {
   readonly sessions: ReadonlyArray<SessionView>;
@@ -29,14 +25,14 @@ const recency = (session: SessionView): number =>
   Date.parse(session.lastRunAt ?? session.updatedAt);
 
 /**
- * The session the viewer chats with, and the socket that sends to it. Reading the artifact again
- * when the hub answers a send is how the marks that went with the message turn to "Sent".
+ * The session the viewer chats with, and the socket that sends to it. `onAnswered` runs when the hub
+ * answers a send: the viewer reads its artifact (or a board its frames' artifacts) again, which is
+ * how the marks that went with the message turn to "Sent".
  */
 export const useSessionChat = (
-  artifactId: string,
   createdBySessionId: string | null,
+  onAnswered: () => void,
 ): SessionChat => {
-  const client = useQueryClient();
   const [picked, setPicked] = useState<string | null>(null);
   const [store] = useState(createLiveStore);
   const every = useAllSessions().data ?? [];
@@ -51,8 +47,7 @@ export const useSessionChat = (
     follow: open.follow,
     entries: open.entries,
     draftId: null,
-    onAnswered: () =>
-      inBackground(client.invalidateQueries({ queryKey: artifactKeys.detail(artifactId) })),
+    onAnswered,
   });
   return { sessions: every, madeBy, sessionId, pick: setPicked, open, store, actions };
 };

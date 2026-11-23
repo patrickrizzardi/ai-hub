@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 
 import { inBackground } from '@/lib/background';
 
+import { layArtifactIntoBoards } from './boardCache';
 import type { ArtifactDetail, ArtifactMark, ArtifactRow } from './types';
 
 /*
@@ -38,6 +39,7 @@ export const swapArtifact = (client: QueryClient, row: ArtifactRow): void => {
   client.setQueryData<Array<ArtifactRow>>(artifactKeys.list, (list) =>
     list === undefined ? undefined : layArtifact(list, row),
   );
+  layArtifactIntoBoards(client, row);
   inBackground(client.invalidateQueries({ queryKey: artifactKeys.detail(row.id) }));
 };
 

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { ArtifactMarkView } from '../../../shared/validation/Artifact';
-import { artifactIdOf, artifactLink, formatMarks } from './format';
+import { artifactBoardLink } from '../../../shared/validation/ArtifactBoard';
+import { artifactIdOf, artifactLink, boardIdOf, formatMarks, isBoardLink } from './format';
 
 const ID = '3f2b8c1e-5d4a-4b7e-9c10-2a6f8d0e1b34';
 
@@ -90,5 +91,30 @@ describe('formatMarks', () => {
       ].join('\n'),
     );
     expect(formatMarks(artifact, [])).toBe('');
+  });
+});
+
+describe('boardIdOf and isBoardLink', () => {
+  // High tier (parser). Bug caught: a board link read as an artifact id (so artifact_read would
+  // look up the wrong table), a link with a host, query or upper case not read back to its id, an
+  // artifact link read as a board, or text that merely contains a link read as one.
+  test('reads a board link, with a host, a query or in upper case, and a bare id', () => {
+    expect(boardIdOf(artifactBoardLink(ID))).toBe(ID);
+    expect(boardIdOf(`https://hub.example/artifacts/boards/${ID.toUpperCase()}?x=1#y`)).toBe(ID);
+    expect(boardIdOf(ID)).toBe(ID);
+  });
+
+  test('does not read an artifact link, or a sentence, as a board', () => {
+    expect(boardIdOf(artifactLink(ID))).toBeNull();
+    expect(boardIdOf(`see /artifacts/boards/${ID} please`)).toBeNull();
+    expect(boardIdOf('/artifacts/boards/not-an-id')).toBeNull();
+  });
+
+  test('a board link is never read as an artifact id', () => {
+    expect(artifactIdOf(artifactBoardLink(ID))).toBeNull();
+    expect(isBoardLink(artifactBoardLink(ID))).toBe(true);
+    expect(isBoardLink(`https://hub.example/artifacts/boards/${ID}`)).toBe(true);
+    expect(isBoardLink(artifactLink(ID))).toBe(false);
+    expect(isBoardLink(ID)).toBe(false);
   });
 });

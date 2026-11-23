@@ -28,6 +28,27 @@ export const artifactIdOf = (reference: string): string | null => {
   return found?.[1]?.toLowerCase() ?? null;
 };
 
+const BOARD_LINK_ID = new RegExp(`(?:^|/)artifacts/boards/(${UUID_PATTERN})/?(?:[?#].*)?$`, 'i');
+
+/*
+ * The board id a tool was given: a bare id, or a link ending /artifacts/boards/<id> (the path, or
+ * the path after a host, with an optional query or fragment). Lowercased. Null for anything else.
+ * O(n) time over the text, O(1) memory.
+ */
+export const boardIdOf = (reference: string): string | null => {
+  const text = reference.trim();
+  if (/\s/.test(text)) return null;
+  if (BARE_ID.test(text)) return text.toLowerCase();
+  return BOARD_LINK_ID.exec(text)?.[1]?.toLowerCase() ?? null;
+};
+
+// True for a link to a board (not a bare id, which could be either kind), so artifact_read can
+// tell the agent which tool reads it.
+export const isBoardLink = (reference: string): boolean => {
+  const text = reference.trim();
+  return !/\s/.test(text) && BOARD_LINK_ID.test(text);
+};
+
 const round = (value: number): number => Math.round(value);
 
 const pointText = (point: { x: number; y: number }): string =>

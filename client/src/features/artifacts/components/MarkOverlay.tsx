@@ -1,4 +1,4 @@
-import type { PointerEvent, ReactElement } from 'react';
+import type { CSSProperties, PointerEvent, ReactElement } from 'react';
 import { useRef, useState } from 'react';
 
 import { cx } from '@/lib/cx';
@@ -175,8 +175,23 @@ interface MarkOverlayProps {
   readonly onLockedPointer: () => void;
   /** Wheel over the overlay, for an artifact that scrolls inside its own frame. */
   readonly onWheel?: (x: number, y: number) => void;
+  /**
+   * Screen px per page px: 1 on the artifact's own page, the board's zoom on a frame. Marks are
+   * stored in page px and drawn here at screen size, so pen width and badges stay the same size at
+   * any zoom while the points move with it.
+   */
+  readonly scale?: number;
   readonly className?: string;
+  readonly style?: CSSProperties;
 }
+
+const scaleShape = (shape: MarkShape, scale: number): MarkShape =>
+  scale === 1
+    ? shape
+    : {
+        ...shape,
+        points: shape.points.map((point) => ({ x: point.x * scale, y: point.y * scale })),
+      };
 
 /**
  * The marks over an artifact, drawn at the artifact's own pixels. With Interact the overlay ignores
@@ -192,7 +207,9 @@ export const MarkOverlay = ({
   onSelect,
   onLockedPointer,
   onWheel,
+  scale = 1,
   className,
+  style,
 }: MarkOverlayProps): ReactElement => {
   const svg = useRef<SVGSVGElement>(null);
   const points = useRef<Array<Point>>([]);
@@ -202,8 +219,8 @@ export const MarkOverlay = ({
   const pointOf = (event: PointerEvent): Point => {
     const box = svg.current?.getBoundingClientRect();
     return {
-      x: event.clientX - (box?.left ?? 0) + scroll.x,
-      y: event.clientY - (box?.top ?? 0) + scroll.y,
+      x: (event.clientX - (box?.left ?? 0)) / scale + scroll.x,
+      y: (event.clientY - (box?.top ?? 0)) / scale + scroll.y,
     };
   };
 
@@ -281,25 +298,29 @@ export const MarkOverlay = ({
           onWheel(event.deltaX, event.deltaY);
         }
       }}
+      style={style}
       className={cx(
         'absolute overflow-visible',
         drawing ? 'cursor-crosshair touch-none' : 'pointer-events-none',
         className,
       )}
     >
-      <g transform={`translate(${-scroll.x} ${-scroll.y})`}>
-        {drawn.map((mark) => (
-          <g key={mark.key} className={cx(mark.earlierTag !== null && 'opacity-50')}>
-            <Body
-              shape={mark.shape}
-              pen={{
-                width: mark.selected ? 3.5 : 2.5,
-                dash: dashOf(mark),
-              }}
-            />
-            {mark.key === 'live' ? null : <Badge mark={mark} onSelect={onSelect} />}
-          </g>
-        ))}
+      <g transform={`translate(${-scroll.x * scale} ${-scroll.y * scale})`}>
+        {drawn.map((placed) => {
+          const mark = { ...placed, shape: scaleShape(placed.shape, scale) };
+          return (
+            <g key={mark.key} className={cx(mark.earlierTag !== null && 'opacity-50')}>
+              <Body
+                shape={mark.shape}
+                pen={{
+                  width: mark.selected ? 3.5 : 2.5,
+                  dash: dashOf(mark),
+                }}
+              />
+              {mark.key === 'live' ? null : <Badge mark={mark} onSelect={onSelect} />}
+            </g>
+          );
+        })}
       </g>
     </svg>
   );

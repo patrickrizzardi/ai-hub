@@ -16,6 +16,9 @@ const stillStarting =
 const notConnected =
   'The hub is not connected, so nothing was sent. What you wrote is still in the box.';
 
+/** Where the hub takes unsent marks from on a send: one artifact's, or every frame of a board. */
+export type MarkSource = { readonly artifactId: string } | { readonly boardId: string };
+
 /** The start panel's one send in flight, and why the last one was refused. */
 export interface StartState {
   readonly pending: boolean;
@@ -29,14 +32,14 @@ export interface SessionActions {
   readonly busy: (sessionId: string) => boolean;
   /**
    * Sends `text` with `images` (finished uploads) attached; false when the socket was down, so the
-   * caller keeps the draft and its images. With `artifactId` the hub appends that artifact's unsent
-   * marks to the message.
+   * caller keeps the draft and its images. With `marksFrom` the hub appends the unsent marks of that
+   * artifact, or of every frame of that board, to the message.
    */
   readonly send: (
     sessionId: string,
     text: string,
     images: ReadonlyArray<SessionImage> | undefined,
-    artifactId?: string,
+    marksFrom?: MarkSource,
   ) => boolean;
   /**
    * Force send for a queued message: an interrupt with no text, which stops the step and carries
@@ -151,13 +154,13 @@ export const useSessionActions = ({
     },
     busy,
     starting,
-    send: (sessionId, text, sentImages, artifactId) => {
+    send: (sessionId, text, sentImages, marksFrom) => {
       const images = sentImages ?? [];
       const waiting = busy(sessionId) || held(sessionId);
       const imageIds = images.map((image) => image.id);
       const frame = {
         ...(imageIds.length === 0 ? {} : { imageIds }),
-        ...(artifactId === undefined ? {} : { artifactId }),
+        ...marksFrom,
       };
       if (!socket.send({ type: 'send', sessionId, text, ...frame })) {
         setProblem(notConnected);

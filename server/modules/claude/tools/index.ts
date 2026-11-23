@@ -7,7 +7,14 @@ import type {
 import type { HubToolName } from '../../../../shared/validation/Claude';
 import { readAarPackTool, submitAarTool } from './aar';
 import { agentStatusTool } from './agentStatus';
-import { artifactCreateTool, artifactReadTool, artifactUpdateTool } from './artifacts';
+import {
+  artifactBoardCreateTool,
+  artifactBoardFramesTool,
+  artifactBoardReadTool,
+  artifactCreateTool,
+  artifactReadTool,
+  artifactUpdateTool,
+} from './artifacts';
 import { answerAgentTool, askAgentTool } from './askAgent';
 import { askUserQuestionTool } from './askUserQuestion';
 import { changeProjectTool } from './changeProject';
@@ -155,6 +162,9 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__agent_status: (ops) => asMember(agentStatusTool(ops)),
   mcp__hub__answer_agent: (ops) => asMember(answerAgentTool(ops)),
   mcp__hub__archive_plan: (ops) => asMember(archivePlanTool(ops)),
+  mcp__hub__artifact_board_create: (ops) => asMember(artifactBoardCreateTool(ops)),
+  mcp__hub__artifact_board_frames: (ops) => asMember(artifactBoardFramesTool(ops)),
+  mcp__hub__artifact_board_read: (ops) => asMember(artifactBoardReadTool(ops)),
   mcp__hub__artifact_create: (ops) => asMember(artifactCreateTool(ops)),
   mcp__hub__artifact_read: (ops) => asMember(artifactReadTool(ops)),
   mcp__hub__artifact_update: (ops) => asMember(artifactUpdateTool(ops)),
@@ -323,6 +333,9 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       artifactCreate: notForUse,
       artifactUpdate: notForUse,
       artifactRead: notForUse,
+      artifactBoardCreate: notForUse,
+      artifactBoardFrames: notForUse,
+      artifactBoardRead: notForUse,
       forwardImage: notForUse,
       handOff: notForUse,
       proposeLibraryChange: notForUse,

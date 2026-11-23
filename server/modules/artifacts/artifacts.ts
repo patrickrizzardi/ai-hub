@@ -20,7 +20,9 @@ import type {
   ArtifactView,
 } from '../../../shared/validation/Artifact';
 import * as v from 'valibot';
+import type { PartialPlacement } from '../../../shared/validation/ArtifactBoard';
 import { publishRowUpdated } from '../library/rowUpdated';
+import { addFrame, lockBoard } from './boardFrames';
 import { attempt, checkArtifactId, invalidField, noSuchArtifact, parseInput } from './errors';
 import type { ArtifactResult } from './errors';
 
@@ -84,7 +86,7 @@ const CreateSchema = v.object({
 });
 
 // projectId null is no project; the project must be the user's own.
-const checkProject = async (userId: number, projectId: number | null): Promise<void> => {
+export const checkProject = async (userId: number, projectId: number | null): Promise<void> => {
   if (projectId === null) return;
   const project = await Project.findOne({ attributes: ['id'], where: { id: projectId, userId } });
   if (project === null) throw invalidField('projectId', 'No such project');
@@ -96,7 +98,15 @@ const checkProject = async (userId: number, projectId: number | null): Promise<v
  */
 export const createArtifact = async (
   actor: ArtifactActor,
-  input: { title: string; kind: ArtifactKind; content: string; projectId: number | null },
+  input: {
+    title: string;
+    kind: ArtifactKind;
+    content: string;
+    projectId: number | null;
+    // a board of the user to place the new artifact on, in the same transaction: a board that does
+    // not exist refuses the whole create. The caller publishes the board (boards.ts publishBoard).
+    placeOn?: { boardId: string; placement: PartialPlacement };
+  },
 ): Promise<ArtifactResult<ArtifactView>> => {
   const parsed = parseInput(CreateSchema, input);
   if (!parsed.ok) return parsed;
@@ -127,6 +137,10 @@ export const createArtifact = async (
         },
         { transaction },
       );
+      if (input.placeOn !== undefined) {
+        const board = await lockBoard(actor.userId, input.placeOn.boardId, transaction);
+        await addFrame(board, artifact.id, input.placeOn.placement, transaction);
+      }
       return viewOfArtifact(artifact);
     });
   });

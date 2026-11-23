@@ -1,4 +1,5 @@
 import type { SortState } from '@/lib/sort';
+import { formatAgo } from '@/lib/duration';
 import { compareCells } from '@/lib/sort';
 
 import type { ArtifactRow } from '../api/types';
@@ -76,3 +77,24 @@ export const visibleRows = (
 /** How many rows each project filter holds, before the search. */
 export const countFor = (rows: ReadonlyArray<ListRow>, filter: ProjectFilter): number =>
   rows.filter((row) => matchesProject(row, filter)).length;
+
+export const filterNameOf = (
+  filter: ProjectFilter,
+  projects: ReadonlyArray<{ readonly id: number; readonly name: string }>,
+): string => {
+  if (filter === 'all') {
+    return '';
+  }
+  if (filter === 'none') {
+    return 'No project';
+  }
+  return projects.find((project) => project.id === filter)?.name ?? 'this project';
+};
+
+/** Under a day it reads as how long ago; after that, as the date. */
+export const updatedText = (iso: string, now: number): string => {
+  const ago = now - Date.parse(iso);
+  return ago < 86_400_000
+    ? formatAgo(ago)
+    : new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+};

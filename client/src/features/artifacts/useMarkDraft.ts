@@ -33,6 +33,8 @@ interface MarkDraftInput {
   readonly scroll: Point;
   /** A mark was saved: it becomes the selected one. */
   readonly onSaved: (markId: number) => void;
+  /** Screen px per page px, for an artifact shown scaled (a board's frame); 1 when not. */
+  readonly scale?: number;
 }
 
 export interface MarkDraftState {
@@ -58,6 +60,7 @@ export const useMarkDraft = ({
   documentRef,
   scroll,
   onSaved,
+  scale = 1,
 }: MarkDraftInput): MarkDraftState => {
   const [draft, setDraft] = useState<Draft | null>(null);
   const addMark = useAddMark(artifact.id);
@@ -72,7 +75,7 @@ export const useMarkDraft = ({
       return NOTHING;
     }
     const found = globalThis.document
-      .elementsFromPoint(box.left - MARKDOWN_BLEED + point.x, box.top + point.y)
+      .elementsFromPoint(box.left + (point.x - MARKDOWN_BLEED) * scale, box.top + point.y * scale)
       .find(
         (element) => documentRef.current?.contains(element) && !(element instanceof SVGElement),
       );
