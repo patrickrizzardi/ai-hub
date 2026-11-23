@@ -94,16 +94,16 @@ Without colour and type, the board is the standard canvas-tool template (Figma, 
 
 ## States drawn
 
-| State | Strip button |
-|---|---|
-| Board list | Board list |
-| No boards yet | No boards yet |
-| Board with 6 frames, fit all, one live update, unsent marks on 3 frames | 6 frames, fit all |
-| Frame selected (handles, size readout) | Frame selected |
-| A frame being marked (popover) | Marking a frame |
-| Marks grouped by frame | Marks tab |
-| Frame coming on screen as a placeholder | Panned: frame loading |
-| Empty board with starters | Empty board |
+| State                                                                   | Strip button          |
+| ----------------------------------------------------------------------- | --------------------- |
+| Board list                                                              | Board list            |
+| No boards yet                                                           | No boards yet         |
+| Board with 6 frames, fit all, one live update, unsent marks on 3 frames | 6 frames, fit all     |
+| Frame selected (handles, size readout)                                  | Frame selected        |
+| A frame being marked (popover)                                          | Marking a frame       |
+| Marks grouped by frame                                                  | Marks tab             |
+| Frame coming on screen as a placeholder                                 | Panned: frame loading |
+| Empty board with starters                                               | Empty board           |
 
 Hover, focus and pressed states are #666's. Board loading and board not found are #666's viewer states with "board" for "artifact" (not drawn again).
 

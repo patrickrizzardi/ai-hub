@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 
 import { Composer } from '@/components/ui/Composer';
 import { Icon } from '@/components/ui/Icon';
@@ -10,21 +10,22 @@ import type { OpenSession } from '../../sessions/useOpenSession';
 import { SessionStream } from '../../sessions/components/SessionStream';
 import type { LiveStore } from '../../sessions/logic/liveStore';
 import { useLiveSession } from '../../sessions/logic/liveStore';
-import type { SessionActions } from '../../sessions/useSessionActions';
+import type { MarkSource, SessionActions } from '../../sessions/useSessionActions';
 import type { SessionView } from '../../sessions/api/types';
 import type { ArtifactMark } from '../api/types';
 import { MarkBadge } from './Atoms';
-import { MarksList } from './MarksList';
 import { SessionPicker } from './SessionPicker';
 
 export type SideTab = 'chat' | 'marks';
 
 interface ChatSideProps {
-  readonly artifactId: string;
-  readonly version: number;
-  readonly marks: ReadonlyArray<ArtifactMark>;
-  readonly selectedMarkId: number | null;
-  readonly onSelectMark: (id: number) => void;
+  readonly source: MarkSource;
+  readonly totalMarks: number;
+  readonly unsentMarks: number;
+  /** The Marks tab's body. */
+  readonly marksPanel: ReactNode;
+  /** What the strip above the composer says about the marks that will go; shown with unsent marks. */
+  readonly strip: ReactNode;
   readonly tab: SideTab;
   readonly onTab: (tab: SideTab) => void;
   readonly sessions: ReadonlyArray<SessionView>;
@@ -110,11 +111,11 @@ const Transcript = ({
  * picked: the composer passes the artifact's id and the hub appends them.
  */
 export const ChatSide = ({
-  artifactId,
-  version,
-  marks,
-  selectedMarkId,
-  onSelectMark,
+  source,
+  totalMarks,
+  unsentMarks,
+  marksPanel,
+  strip,
   tab,
   onTab,
   sessions,
@@ -131,7 +132,6 @@ export const ChatSide = ({
 }: ChatSideProps): ReactElement => {
   const { session } = open;
   const live = useLiveSession(store, sessionId);
-  const unsent = marks.filter((mark) => mark.sentAt === null);
   const name = session === undefined ? 'the agent' : agentName(session);
   const active = session !== undefined && (actions.busy(session.id) || live.open);
 
@@ -145,7 +145,7 @@ export const ChatSide = ({
   const send = (): void => {
     if (
       session !== undefined &&
-      actions.send(session.id, draft, undefined, unsent.length > 0 ? artifactId : undefined)
+      actions.send(session.id, draft, undefined, unsentMarks > 0 ? source : undefined)
     ) {
       onDraftChange('');
     }
@@ -185,9 +185,9 @@ export const ChatSide = ({
             {entry.label}
             {entry.id === 'marks' ? (
               <>
-                <em className="font-mono text-small text-dim not-italic">{marks.length}</em>
-                {unsent.length > 0 ? (
-                  <span className="text-small text-mark">{unsent.length} not sent</span>
+                <em className="font-mono text-small text-dim not-italic">{totalMarks}</em>
+                {unsentMarks > 0 ? (
+                  <span className="text-small text-mark">{unsentMarks} not sent</span>
                 ) : null}
               </>
             ) : null}
@@ -195,12 +195,7 @@ export const ChatSide = ({
         ))}
       </div>
       {tab === 'marks' ? (
-        <MarksList
-          marks={marks}
-          version={version}
-          selectedId={selectedMarkId}
-          onSelect={onSelectMark}
-        />
+        marksPanel
       ) : (
         <Transcript
           sessionId={sessionId}
@@ -211,36 +206,12 @@ export const ChatSide = ({
         />
       )}
       <div className="grid flex-none gap-2 border-t border-line pt-2.5">
-        {unsent.length === 0 ? null : (
+        {unsentMarks === 0 ? null : (
           <div
             role="status"
             className="mx-3 flex flex-wrap items-center gap-1.5 rounded-control bg-mark-soft px-[9px] py-[7px] text-label text-prose ring-1 ring-mark-edge ring-inset"
           >
-            <span className="inline-flex gap-1">
-              {unsent.map((mark) => (
-                <button
-                  key={mark.id}
-                  type="button"
-                  title={`Show mark ${mark.number}`}
-                  aria-label={`Show mark ${mark.number}`}
-                  onClick={() => {
-                    onSelectMark(mark.id);
-                    onTab('marks');
-                  }}
-                  className="cursor-pointer rounded-[10px] border-0 bg-transparent p-0"
-                >
-                  <MarkBadge number={mark.number} />
-                </button>
-              ))}
-            </span>
-            <b className="font-medium">
-              {unsent.length} {unsent.length === 1 ? 'mark' : 'marks'} will be attached
-            </b>
-            {unsent.some((mark) => mark.version < version) ? (
-              <span className="ml-auto text-small text-dim">
-                made on v{Math.min(...unsent.map((mark) => mark.version))}
-              </span>
-            ) : null}
+            {strip}
           </div>
         )}
         {actions.problem === null ? null : (
@@ -266,6 +237,52 @@ export const ChatSide = ({
           />
         </div>
       </div>
+    </>
+  );
+};
+
+interface UnsentStripProps {
+  readonly marks: ReadonlyArray<ArtifactMark>;
+  readonly version: number;
+  readonly onSelectMark: (id: number) => void;
+  readonly onTab: (tab: SideTab) => void;
+}
+
+/** One artifact's unsent marks as badges, with how many go and the version they were made on. */
+export const UnsentStrip = ({
+  marks,
+  version,
+  onSelectMark,
+  onTab,
+}: UnsentStripProps): ReactElement => {
+  const unsent = marks.filter((mark) => mark.sentAt === null);
+  return (
+    <>
+      <span className="inline-flex gap-1">
+        {unsent.map((mark) => (
+          <button
+            key={mark.id}
+            type="button"
+            title={`Show mark ${mark.number}`}
+            aria-label={`Show mark ${mark.number}`}
+            onClick={() => {
+              onSelectMark(mark.id);
+              onTab('marks');
+            }}
+            className="cursor-pointer rounded-[10px] border-0 bg-transparent p-0"
+          >
+            <MarkBadge number={mark.number} />
+          </button>
+        ))}
+      </span>
+      <b className="font-medium">
+        {unsent.length} {unsent.length === 1 ? 'mark' : 'marks'} will be attached
+      </b>
+      {unsent.some((mark) => mark.version < version) ? (
+        <span className="ml-auto text-small text-dim">
+          made on v{Math.min(...unsent.map((mark) => mark.version))}
+        </span>
+      ) : null}
     </>
   );
 };

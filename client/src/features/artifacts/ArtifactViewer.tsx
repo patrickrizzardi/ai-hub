@@ -1,13 +1,15 @@
 import type { ReactElement } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 
+import { artifactKeys } from './api/cache';
 import type { ArtifactDetail } from './api/types';
 import type { FrameBridge, FrameMetrics } from './components/ArtifactFrame';
 import { useArtifactNames } from './components/Atoms';
 import type { SideTab } from './components/ChatSide';
-import { ChatSide } from './components/ChatSide';
+import { ChatSide, UnsentStrip } from './components/ChatSide';
+import { MarksList } from './components/MarksList';
 import { CommentPopover } from './components/CommentPopover';
-import type { DrawnMark } from './components/MarkOverlay';
 import { MarkOverlay } from './components/MarkOverlay';
 import type { EarlierMarks } from './components/MarkToolbar';
 import { MarkToolbar } from './components/MarkToolbar';
@@ -15,6 +17,7 @@ import { PhoneChat } from './components/PhoneChat';
 import { ViewerHeader } from './components/ViewerHeader';
 import { ViewerStage } from './components/ViewerStage';
 import type { MarkTool, Point } from './logic/marks';
+import { markShapes } from './logic/markShapes';
 import { anchorOf, unsentOf } from './logic/marks';
 import { revealMark } from './reveal';
 import type { Draft, MarkDraftState } from './useMarkDraft';
@@ -22,39 +25,10 @@ import { MARKDOWN_BLEED, useMarkDraft } from './useMarkDraft';
 import { useLiveCue } from './useLiveCue';
 import { useSessionChat } from './useSessionChat';
 import { useToolKeys } from './useToolKeys';
+import { inBackground } from '@/lib/background';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 
 const NO_SCROLL: Point = { x: 0, y: 0 };
-
-/** The marks to draw: all, or only the current version's when earlier ones are hidden. */
-const markShapes = (
-  artifact: ArtifactDetail,
-  earlier: EarlierMarks,
-  selectedId: number | null,
-  drawing: { readonly draft: Draft | null; readonly nextNumber: number },
-): Array<DrawnMark> => {
-  const drawn: Array<DrawnMark> = artifact.marks
-    .filter((mark) => earlier === 'dim' || mark.version >= artifact.version)
-    .map((mark) => ({
-      key: String(mark.id),
-      number: mark.number,
-      shape: mark.shape,
-      earlierTag: mark.version < artifact.version ? `v${mark.version}` : null,
-      selected: mark.id === selectedId,
-      draft: false,
-    }));
-  if (drawing.draft !== null) {
-    drawn.push({
-      key: 'draft',
-      number: drawing.nextNumber,
-      shape: drawing.draft.shape,
-      earlierTag: null,
-      selected: false,
-      draft: true,
-    });
-  }
-  return drawn;
-};
 
 /** Where the comment box sits beside its mark, clamped inside the artifact's box. */
 const popoverPlace = (
@@ -131,7 +105,10 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
   const bridge = useRef<FrameBridge | null>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const documentRef = useRef<HTMLDivElement>(null);
-  const chat = useSessionChat(artifact.id, artifact.createdBySessionId);
+  const client = useQueryClient();
+  const chat = useSessionChat(artifact.createdBySessionId, () =>
+    inBackground(client.invalidateQueries({ queryKey: artifactKeys.detail(artifact.id) })),
+  );
 
   const { marks } = artifact;
   const unsent = unsentOf(marks);
@@ -183,11 +160,25 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
 
   const side = (
     <ChatSide
-      artifactId={artifact.id}
-      version={artifact.version}
-      marks={marks}
-      selectedMarkId={selectedId}
-      onSelectMark={selectMark}
+      source={{ artifactId: artifact.id }}
+      totalMarks={marks.length}
+      unsentMarks={unsent.length}
+      marksPanel={
+        <MarksList
+          marks={marks}
+          version={artifact.version}
+          selectedId={selectedId}
+          onSelect={selectMark}
+        />
+      }
+      strip={
+        <UnsentStrip
+          marks={marks}
+          version={artifact.version}
+          onSelectMark={selectMark}
+          onTab={setTab}
+        />
+      }
       tab={tab}
       onTab={setTab}
       sessions={chat.sessions}

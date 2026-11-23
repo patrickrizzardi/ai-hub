@@ -10,7 +10,7 @@ import { MarkBadge } from './Atoms';
 const sentAt = (iso: string): string =>
   new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-const Row = ({
+export const Row = ({
   mark,
   earlier,
   selected,

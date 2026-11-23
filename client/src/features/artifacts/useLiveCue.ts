@@ -19,3 +19,44 @@ export const useLiveCue = (version: number): boolean => {
   }, [version]);
   return live;
 };
+
+/**
+ * The ids whose version went up an agent's update ago (within LIVE_CUE_MS), for a set of frames.
+ * O(n) time per change, where n is the frame count.
+ */
+export const useLiveCues = (versions: Readonly<Record<string, number>>): ReadonlySet<string> => {
+  const previous = useRef<Readonly<Record<string, number>> | null>(null);
+  const [live, setLive] = useState<ReadonlySet<string>>(new Set());
+  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  useEffect(() => {
+    const before = previous.current;
+    previous.current = versions;
+    if (before === null) {
+      return;
+    }
+    for (const [id, version] of Object.entries(versions)) {
+      const held = before[id];
+      if (held === undefined || version <= held) {
+        continue;
+      }
+      setLive((current) => new Set(current).add(id));
+      clearTimeout(timers.current.get(id));
+      timers.current.set(
+        id,
+        setTimeout(() => {
+          setLive((current) => new Set([...current].filter((other) => other !== id)));
+          timers.current.delete(id);
+        }, LIVE_CUE_MS),
+      );
+    }
+  }, [versions]);
+  useEffect(
+    () => (): void => {
+      for (const timer of timers.current.values()) {
+        clearTimeout(timer);
+      }
+    },
+    [],
+  );
+  return live;
+};

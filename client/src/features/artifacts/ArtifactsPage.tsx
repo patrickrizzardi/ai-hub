@@ -12,15 +12,23 @@ import { Spinner } from '@/components/ui/Spinner';
 import { inBackground } from '@/lib/background';
 import { useNow } from '@/lib/clock';
 import { cx } from '@/lib/cx';
-import { formatAgo } from '@/lib/duration';
 import type { SortState } from '@/lib/sort';
 
 import { useProjects } from '../library/api/queries';
 import { useLibrarySocket } from '../library/api/useLibrarySocket';
+import { useBoards } from './api/boardQueries';
 import { useArtifacts } from './api/queries';
 import { AgentRing, KindChip, useArtifactNames } from './components/Atoms';
+import { PageHead } from './components/PageHead';
 import type { ListRow, ProjectFilter } from './logic/list';
-import { countFor, defaultSort, sortKinds, visibleRows } from './logic/list';
+import {
+  countFor,
+  defaultSort,
+  filterNameOf,
+  sortKinds,
+  updatedText,
+  visibleRows,
+} from './logic/list';
 
 /*
  * The Artifacts page (docs/mockups/artifacts.html, screen 1): every artifact an agent made, a
@@ -36,27 +44,6 @@ const columns: ReadonlyArray<{ label: string; key: string; end?: true }> = [
   { label: 'Version', key: 'version', end: true },
   { label: 'Updated', key: 'updated', end: true },
 ];
-
-const filterNameOf = (
-  filter: ProjectFilter,
-  projects: ReadonlyArray<{ readonly id: number; readonly name: string }>,
-): string => {
-  if (filter === 'all') {
-    return '';
-  }
-  if (filter === 'none') {
-    return 'No project';
-  }
-  return projects.find((project) => project.id === filter)?.name ?? 'this project';
-};
-
-/** Under a day it reads as how long ago; after that, as the date. */
-const updatedText = (iso: string, now: number): string => {
-  const ago = now - Date.parse(iso);
-  return ago < 86_400_000
-    ? formatAgo(ago)
-    : new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-};
 
 const SkeletonRows = (): ReactElement => (
   <tbody aria-hidden="true">
@@ -78,33 +65,12 @@ const SkeletonRows = (): ReactElement => (
   </tbody>
 );
 
-const Header = ({
-  count,
-  search,
-}: {
-  readonly count: number | null;
-  readonly search: ReactElement;
-}): ReactElement => (
-  <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 border-b border-line bg-region px-5 pt-3.5 pb-3 max-sm:px-4">
-    <h1 className="m-0 flex items-baseline gap-2 text-heading font-semibold">
-      Artifacts
-      {count === null ? null : (
-        <span className="font-mono text-ui font-medium text-dim">{count}</span>
-      )}
-    </h1>
-    <p className="m-0 min-w-[240px] flex-1 text-ui leading-normal text-dim max-sm:order-3 max-sm:basis-full">
-      Pages and documents your agents made with <span className="font-mono">artifact_create</span>.
-      Open one to mark it up and talk to the agent about it.
-    </p>
-    {search}
-  </div>
-);
-
 export const ArtifactsPage = (): ReactElement => {
   useLibrarySocket();
   const navigate = useNavigate();
   const now = useNow();
   const artifacts = useArtifacts();
+  const boards = useBoards();
   const projects = useProjects();
   const names = useArtifactNames();
   const [filter, setFilter] = useState<ProjectFilter>('all');
@@ -283,8 +249,12 @@ export const ArtifactsPage = (): ReactElement => {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-region">
-      <Header
-        count={loading || artifacts.isError ? null : rows.length}
+      <PageHead
+        view="artifacts"
+        counts={{
+          artifacts: loading || artifacts.isError ? null : rows.length,
+          boards: boards.data?.length ?? null,
+        }}
         search={
           <SearchBox
             value={query}

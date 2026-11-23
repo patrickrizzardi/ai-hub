@@ -16,10 +16,12 @@ interface MarkToolbarProps {
   readonly earlierCount: number;
   readonly total: number;
   readonly unsent: number;
+  /** An empty board has nothing to mark: the tools are off. */
+  readonly disabled?: boolean;
 }
 
 const segment =
-  'inline-flex min-h-7 cursor-pointer items-center gap-1.5 rounded-chip border-0 px-2.5 py-1.5 text-ui font-medium whitespace-nowrap max-sm:size-10 max-sm:justify-center max-sm:p-0';
+  'inline-flex min-h-7 cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 items-center gap-1.5 rounded-chip border-0 px-2.5 py-1.5 text-ui font-medium whitespace-nowrap max-sm:size-10 max-sm:justify-center max-sm:p-0';
 
 /** The segmented look of the mockup: pressed is the raised fill with a hairline, its icon cyan. */
 const pressedLook = (pressed: boolean): string =>
@@ -40,6 +42,7 @@ export const MarkToolbar = ({
   earlierCount,
   total,
   unsent,
+  disabled = false,
 }: MarkToolbarProps): ReactElement => (
   <div className="flex flex-none flex-wrap items-center gap-2.5 border-b border-line px-3 py-2 max-sm:flex-nowrap max-sm:gap-1.5 max-sm:px-2 max-sm:py-1.5">
     <div
@@ -52,6 +55,7 @@ export const MarkToolbar = ({
           key={info.tool}
           type="button"
           aria-pressed={tool === info.tool}
+          disabled={disabled}
           aria-label={`${info.label} (${info.key})`}
           title={`${info.label} (${info.key})`}
           onClick={() => onTool(info.tool)}

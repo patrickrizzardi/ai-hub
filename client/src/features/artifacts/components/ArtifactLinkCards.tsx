@@ -4,8 +4,9 @@ import { Link } from 'react-router';
 import { Icon } from '@/components/ui/Icon';
 import { cx } from '@/lib/cx';
 
+import { useBoards } from '../api/boardQueries';
 import { useArtifacts } from '../api/queries';
-import { artifactIdsIn } from '../logic/links';
+import { artifactIdsIn, boardIdsIn } from '../logic/links';
 import { useArtifactNames } from './Atoms';
 
 const cardBase =
@@ -15,7 +16,7 @@ const Tile = ({
   icon,
   dim,
 }: {
-  readonly icon: 'html' | 'markdown' | 'warn';
+  readonly icon: 'html' | 'markdown' | 'layers' | 'warn';
   readonly dim: boolean;
 }): ReactElement => (
   <span
@@ -82,9 +83,64 @@ const LinkCard = ({ id }: { readonly id: string }): ReactElement => {
   );
 };
 
+/** One board link as a card under the message: "Board · 6 frames · project", or "not found". */
+const BoardLinkCard = ({ id }: { readonly id: string }): ReactElement => {
+  const boards = useBoards();
+  const names = useArtifactNames();
+  const board = boards.data?.find((row) => row.id === id);
+  if (boards.isPending) {
+    return (
+      <div role="status" className={cx(cardBase, 'text-dim')}>
+        <Tile icon="layers" dim />
+        <span className="text-ui">Loading board…</span>
+        <span />
+      </div>
+    );
+  }
+  if (board === undefined) {
+    return (
+      <div role="note" className={cx(cardBase, 'text-dim')}>
+        <Tile icon="warn" dim />
+        <span className="grid gap-0.5">
+          <b className="text-row font-medium">Board not found</b>
+          <small className="text-small">
+            No board has id <span className="font-mono">{id}</span>. It may never have existed.
+          </small>
+        </span>
+        <span />
+      </div>
+    );
+  }
+  return (
+    <Link
+      to={`/artifacts/boards/${board.id}`}
+      title={`Open ${board.title} as a board`}
+      className={cx(cardBase, 'hover:bg-surface-2 hover:ring-acc-edge')}
+    >
+      <Tile icon="layers" dim={false} />
+      <span className="grid min-w-0 gap-0.5">
+        <b className="truncate text-row font-medium">{board.title}</b>
+        <small className="flex flex-wrap gap-x-1.5 text-small text-dim">
+          <span>Board</span>
+          <span>·</span>
+          <span className="font-mono">
+            {board.frameCount} {board.frameCount === 1 ? 'frame' : 'frames'}
+          </span>
+          <span>·</span>
+          <span>{names.projectName(board.projectId) ?? 'No project'}</span>
+        </small>
+      </span>
+      <span className="inline-flex items-center gap-1 text-label whitespace-nowrap text-acc">
+        Open
+        <Icon name="right" size={14} />
+      </span>
+    </Link>
+  );
+};
+
 /**
- * A card for each artifact a chat message links to (/artifacts/<id>, with or without the hub's
- * origin), under the message that holds the link, which stays as text. A user's message aligns its
+ * A card for each artifact (/artifacts/<id>) and board (/artifacts/boards/<id>) a chat message
+ * links to, with or without the hub's origin, under the message that holds the link, which stays as text. A user's message aligns its
  * cards right, as the bubble is; an agent's aligns them left.
  */
 export const ArtifactLinkCards = ({
@@ -95,13 +151,17 @@ export const ArtifactLinkCards = ({
   readonly align?: 'start' | 'end';
 }): ReactElement | null => {
   const ids = artifactIdsIn(text);
-  if (ids.length === 0) {
+  const boardIds = boardIdsIn(text);
+  if (ids.length === 0 && boardIds.length === 0) {
     return null;
   }
   return (
     <div className={cx('mt-2 grid gap-2', align === 'end' ? 'justify-items-end' : 'pl-6')}>
       {ids.map((id) => (
         <LinkCard key={id} id={id} />
+      ))}
+      {boardIds.map((id) => (
+        <BoardLinkCard key={id} id={id} />
       ))}
     </div>
   );

@@ -17,3 +17,22 @@ export const artifactIdsIn = (text: string): Array<string> => {
   }
   return [...ids];
 };
+
+/*
+ * A board's link is /artifacts/boards/<uuid> (shared/validation/ArtifactBoard.ts), matched on the
+ * same terms as an artifact's.
+ */
+const BOARD_LINK =
+  /(?<![\w/.-])(?:https?:\/\/[^\s/<>()"'`]+)?\/artifacts\/boards\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?![\w-])/gi;
+
+/** The board ids a message links to, lower-cased, each once, in the order they first appear. O(n) time. */
+export const boardIdsIn = (text: string): Array<string> => {
+  const ids = new Set<string>();
+  for (const match of text.matchAll(BOARD_LINK)) {
+    const [, id] = match;
+    if (id !== undefined) {
+      ids.add(id.toLowerCase());
+    }
+  }
+  return [...ids];
+};
