@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"/><title>Mockup · Pause all — B</title>
+<!-- Card #265. Self-rendering mockup: the script below writes the page (same markup as a static file). Sample data throughout. -->
+</head><body><script>
+
+const PAUSE = (c='currentColor',s=12)=>`<svg width="${s}" height="${s}" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="1.5" width="2.8" height="9" rx=".6" fill="${c}"/><rect x="7.2" y="1.5" width="2.8" height="9" rx=".6" fill="${c}"/></svg>`;
+const PLAY = (c='currentColor',s=12)=>`<svg width="${s}" height="${s}" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.6v8.8L10.2 6z" fill="${c}"/></svg>`;
+const SPIN = `<svg class="spin" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke-width="2.5" role="img" aria-label="Running"><circle cx="12" cy="12" r="9" stroke="#1f2328"/><path d="M12 3a9 9 0 0 1 9 9" stroke="#4fd1ff" stroke-linecap="round"/></svg>`;
+
+const CSS = `:root{--bg:#0a0b0d;--region:#0c0d0f;--rail:#0e1013;--panel:#131619;--surface-2:#171a1e;--hover:#1c2025;--s3:#1d2126;--line:rgb(255 255 255/.07);--line-solid:#1f2328;--fg:#eceef0;--prose:#c3c8ce;--dim:#8b9199;--faint:#5d636b;--acc:#4fd1ff;--acc-2:#9fe6ff;--acc-soft:rgb(79 209 255/.12);--ok:#3ecf8e;--ok-soft:rgb(62 207 142/.1);--warn:#f5a524;--warn-soft:rgb(245 165 36/.12);--warn-edge:rgb(245 165 36/.45);--warn-hair:rgb(245 165 36/.3);--warn-wash:rgb(245 165 36/.08);--on-warn:#1c1102;--crit:#f2555a;--tip:#20252b;
+--f-body:'Geist','Liberation Sans',Arial,system-ui,sans-serif;--f-mono:'Geist Mono','DejaVu Sans Mono',ui-monospace,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:#050607;color:var(--fg);font:14px/1.5 var(--f-body)}
+.sheet{padding:28px 32px 56px;display:grid;gap:34px;width:max-content}
+.sheet>header h1{margin:0 0 6px;font-size:20px;font-weight:600}
+.sheet>header p{margin:0 0 4px;color:var(--dim);font-size:13px;max-width:120ch}
+.sheet>header p b{color:var(--fg);font-weight:500}
+.state{display:grid;gap:10px}
+.state>h2{margin:0;font-size:15px;font-weight:600}.state>h2 span{color:var(--dim);font-weight:400;font-size:13px;margin-left:8px}
+.row2{display:flex;gap:28px;align-items:flex-start}
+.callout{font:12px/1.45 var(--f-mono);color:var(--dim);max-width:1280px}
+.callout b{color:var(--warn);font-weight:500}
+/* shell */
+.app{width:1280px;height:462px;background:var(--region);border:1px solid var(--line-solid);display:flex;flex-direction:column;overflow:hidden;position:relative}
+.app.phone{width:400px;height:440px}
+.tb{display:flex;align-items:stretch;gap:16px;background:var(--rail);padding:0 12px 0 16px;height:44px;flex:none;border-bottom:1px solid var(--line-solid);position:relative}
+.logo{display:grid;place-items:center;width:22px}.logo i{width:18px;height:18px;border-radius:3px;background:linear-gradient(135deg,#4fd1ff,#2f7fa6);display:block}
+.nav{display:flex;gap:2px;margin-right:auto;min-width:0;overflow:hidden}
+.nav a{display:flex;align-items:center;gap:6px;padding:0 11px;font-size:13px;font-weight:500;color:var(--dim);white-space:nowrap;text-decoration:none}
+.nav a.on{background:var(--hover);color:var(--fg);box-shadow:inset 0 -2px 0 var(--acc)}
+.cnt{background:var(--warn-soft);color:var(--warn);border-radius:2px;font:500 11px/1 var(--f-mono);padding:3px 5px}
+.meters{display:flex;align-items:center;gap:16px}
+.m{display:grid;gap:4px;font:11px/1 var(--f-mono);color:var(--dim)}.m b{color:var(--fg);font-weight:500}
+.m i{display:block;width:64px;height:3px;background:var(--s3);border-radius:2px}.m i s{display:block;height:3px;background:var(--acc);border-radius:2px}
+.ib{display:grid;place-items:center;width:28px;height:28px;align-self:center;border-radius:3px;color:var(--dim)}
+.av{align-self:center;width:26px;height:26px;border-radius:9999px;background:#2a3038;display:grid;place-items:center;font-size:11px;font-weight:600}
+/* buttons */
+.btn{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 11px;border-radius:3px;font:500 12.5px/1 var(--f-body);white-space:nowrap;align-self:center;cursor:pointer;border:1px solid transparent}
+.btn.sec{background:var(--surface-2);color:var(--fg);border-color:rgb(255 255 255/.14)}
+.btn.sec svg{color:var(--dim)}
+.btn.warn{background:var(--warn);color:var(--on-warn);font-weight:600}
+.btn.out{background:transparent;color:var(--warn);border-color:var(--warn-edge)}
+.btn.sm{height:24px;padding:0 9px;font-size:12px}
+.btn.hov.sec{background:var(--hover);border-color:rgb(255 255 255/.24)}
+.btn.foc{outline:2px solid var(--acc);outline-offset:2px}
+.btn.prs{transform:translateY(1px);filter:brightness(.9)}
+.tipb{position:absolute;z-index:9;width:300px;background:var(--tip);border-radius:3px;padding:8px 10px;font-size:12.5px;line-height:1.45;box-shadow:inset 0 0 0 1px var(--line),0 12px 30px rgb(0 0 0/.5)}
+.ring{outline:2px dashed #ff5cc8;outline-offset:4px;border-radius:4px}
+/* body */
+.body{flex:1;display:flex;min-height:0}
+.pane{width:540px;flex:none;background:var(--rail);border-right:1px solid var(--line-solid);display:flex;flex-direction:column}
+.ph{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px 10px}
+.ph h3{margin:0;font-size:13px;font-weight:500;color:var(--dim)}
+.acts{display:flex;gap:6px}
+.badge{display:inline-flex;align-items:center;gap:6px;border-radius:2px;padding:5px 9px;font-size:12px;line-height:1;font-weight:500;white-space:nowrap}
+.badge.ok{background:var(--ok-soft);color:var(--ok)}.badge.warn{background:var(--warn-soft);color:var(--warn)}.badge.mute{background:var(--s3);color:var(--dim)}
+.tree{padding:6px 0;border-top:1px solid var(--line)}
+.r{margin:0 8px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:10px;row-gap:5px;border-radius:3px;padding:8px 10px;position:relative}
+.r.d1{margin-left:26px}.r.d2{margin-left:44px}
+.r.sel{background:var(--hover);box-shadow:inset 2px 0 0 var(--acc);border-radius:0 3px 3px 0}
+.r.done{opacity:.55}
+.lead{display:grid;place-items:center;width:12px;height:12px;color:var(--warn)}
+.title{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:14px;line-height:1.2;font-weight:500}
+.title b{font-weight:600;margin-right:8px}.task{color:var(--dim);font-weight:400}
+.trail{justify-self:end;display:flex;gap:6px;align-items:center;font:11.5px/1 var(--f-mono);color:var(--dim)}
+.step{grid-column:2/-1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:12px/1.25 var(--f-mono)}
+.t-run{color:var(--acc-2)}.t-hold{color:var(--warn)}.t-done{color:var(--faint)}.t-own{color:var(--dim)}
+.wc{background:var(--warn-soft);color:var(--warn);border-radius:2px;font:500 11px/1 var(--f-mono);padding:4px 6px;white-space:nowrap}
+.wc.mute{background:var(--s3);color:var(--dim)}
+.dot{display:inline-block;border-radius:9999px;width:7px;height:7px}.dot.ok{background:var(--ok)}
+.spin{animation:s .8s linear infinite}@keyframes s{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+.conv{flex:1;padding:18px 22px;display:grid;align-content:start;gap:12px;color:var(--prose);font-size:13.5px;min-width:0}
+.conv .who{font-size:12px;color:var(--dim);font-family:var(--f-mono)}
+.bub{justify-self:end;max-width:70%;background:rgb(79 209 255/.09);border:1px solid rgb(79 209 255/.16);border-radius:3px;padding:8px 11px;color:var(--fg)}
+.bub.q{border-style:dashed;border-color:rgb(245 165 36/.45);background:var(--warn-wash)}
+.bub small{display:block;font:11px/1.3 var(--f-mono);color:var(--warn);margin-top:4px}
+.ln{height:9px;border-radius:2px;background:var(--s3)}
+.toast{position:absolute;right:16px;bottom:16px;background:var(--surface-2);border:1px solid rgb(255 255 255/.14);border-radius:3px;padding:10px 12px;font-size:13px;display:flex;gap:10px;align-items:center;box-shadow:0 12px 30px rgb(0 0 0/.5)}
+.toast .x{color:var(--dim);font-size:15px}
+/* board stub */
+.board{flex:1;display:flex;gap:12px;padding:16px}
+.col{flex:1;display:grid;align-content:start;gap:8px}.col h4{margin:0 0 4px;font:500 12px/1 var(--f-body);color:var(--dim)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:3px;padding:10px;display:grid;gap:7px;font-size:12.5px}
+.card .ln{width:70%}
+`;
+
+const navs=['Hub','Board','Inbox','Lessons','Notes','Artifacts','Sessions','Library','Org','Projects','Usage','Settings'];
+const nav=(on,extra={})=>`<nav class="nav">${navs.map(n=>`<a class="${n===on?'on':''}">${n}${n==='Inbox'?' <span class="cnt">2</span>':''}${extra[n]||''}</a>`).join('')}</nav>`;
+const meters=`<div class="meters"><span class="m">context <b>41%</b><i><s style="width:41%"></s></i></span><span class="m">5h <b>62%</b><i><s style="width:62%"></s></i></span><span class="m">week <b>38%</b><i><s style="width:38%"></s></i></span></div>`;
+const chat=`<span class="ib"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/></svg></span>`;
+const av=`<span class="av">PK</span>`;
+
+// sessions (sample data)
+const agents=[
+ {n:'Chief of Staff',t:'Route Chief’s requests',d:0,run:'▸ Waiting on 1 agent',clk:'41:12',w:2},
+ {n:'Software Architect',t:'Plan the Pause all build',d:1,run:'▸ Waiting on 2 agents',clk:'18:40',w:3,sel:1},
+ {n:'Backend Engineer',t:'Owner-wide pause flag and message hold',d:2,run:'▸ Running bun run test (server)',clk:'9:05',w:4},
+ {n:'UI/UX Designer',t:'Pause all mockups, three versions',d:2,run:'▸ Writing docs/mockups/pause-all-b.html',clk:'6:31',w:3},
+ {n:'Front End Fixer',t:'Focus ring on tree rows',d:2,own:1,w:1},
+ {n:'Research Writer',t:'Agent-pause patterns in CI tools',d:1,done:1},
+];
+// mode: run | held | resumed
+const row=(a,mode)=>{
+ const cls=`r d${a.d}${a.sel?' sel':''}${a.done?' done':''}`;
+ if(a.done) return `<div class="${cls}"><span class="lead"><span class="dot ok"></span></span><span class="title"><b>${a.n}</b><span class="task">${a.t}</span></span><span class="trail">22m ago</span><span class="step t-done">Done · 22m ago</span></div>`;
+ if(a.own) return `<div class="${cls}"><span class="lead" title="Paused">${PAUSE('var(--dim)',11)}</span><span class="title"><b>${a.n}</b><span class="task">${a.t}</span></span><span class="trail"><span class="wc mute">${a.w} waiting</span><button class="btn sec sm">Resume</button></span><span class="step t-own">‖ Paused on its own · stays paused after Resume all</span></div>`;
+ if(mode==='held') return `<div class="${cls}"><span class="lead" title="Held by Pause all">${PAUSE('var(--warn)',11)}</span><span class="title"><b>${a.n}</b><span class="task">${a.t}</span></span><span class="trail"><span class="wc">${a.w} waiting</span></span><span class="step t-hold">‖ Held by Pause all · step stopped at 14:02</span></div>`;
+ if(mode==='resumed') return `<div class="${cls}"><span class="lead">${SPIN}</span><span class="title"><b>${a.n}</b><span class="task">${a.t}</span></span><span class="trail">0:02</span><span class="step t-run">▸ Reading ${a.w} delivered message${a.w>1?'s':''}</span></div>`;
+ return `<div class="${cls}"><span class="lead">${SPIN}</span><span class="title"><b>${a.n}</b><span class="task">${a.t}</span></span><span class="trail">${a.clk}</span><span class="step t-run">${a.run}</span></div>`;
+};
+const paneHead=(mode)=> mode==='held'
+ ? `<div class="ph"><h3>Agents</h3><span class="acts"><span class="badge warn">${PAUSE('var(--warn)',10)} 5 paused</span><span class="badge mute">14 messages waiting</span></span></div>`
+ : `<div class="ph"><h3>Agents</h3><span class="acts"><span class="badge ok"><span class="dot ok"></span>4 running</span><span class="badge mute">1 paused</span></span></div>`;
+const conv=(mode)=>`<div class="conv"><span class="who">Software Architect · ${mode==='held'?'held':'running'}</span><div class="ln" style="width:80%"></div><div class="ln" style="width:64%"></div><div class="ln" style="width:72%"></div>
+${mode==='held'?`<div class="bub q">Also cover the phone width, please.<small>‖ Waiting · delivered when you resume all</small></div>`:mode==='resumed'?`<div class="bub">Also cover the phone width, please.<small style="color:var(--dim)">Delivered 14:09</small></div>`:`<div class="ln" style="width:58%"></div>`}</div>`;
+const sessions=(mode)=>`<div class="body"><section class="pane">${paneHead(mode)}<div class="tree">${agents.map(a=>row(a,mode)).join('')}</div></section>${conv(mode)}</div>`;
+const board=()=>`<div class="body"><div class="board">${['Queued','In progress','Needs review','Done'].map((c,i)=>`<div class="col"><h4>${c}</h4>${Array.from({length:3-(i%2)},()=>`<div class="card"><div class="ln"></div><div class="ln" style="width:45%"></div></div>`).join('')}</div>`).join('')}</div></div>`;
+
+const TIP_PAUSE='Stops every agent’s current step now. No agent starts a new run; messages to and from agents wait in order until Resume all.';
+const TIP_RESUME='Delivers the 14 waiting messages, in order; agents carry on. Agents you paused one by one stay paused.';
+
+// ---------- versions ----------
+const V={
+B:{
+ title:'Pause all — B: Tinted top bar, control by the logo',
+ lead:'The control sits first in the top bar, right after the logo, as the hub’s master switch. While paused, the <b>whole top bar turns amber-tinted</b> with an amber bottom edge and reads “Paused · 14 waiting” beside <b>Resume all</b>; the browser tab title gains “‖ Paused”. No extra banner row, so no page loses height.',
+ shell(mode,page,opts={}){
+  const held=mode==='held';
+  const ctl = held
+   ? `<span style="display:flex;align-items:center;gap:10px"><button class="btn warn ${opts.ring?'ring':''}">${PLAY('var(--on-warn)',11)}Resume all</button><span style="font-size:12.5px;color:var(--warn);font-weight:600;white-space:nowrap">Paused <span style="color:var(--prose);font-weight:400">since 14:02 · 14 waiting</span></span></span>`
+   : `<button class="btn sec ${opts.hov?'hov':''} ${opts.ring?'ring':''}">${PAUSE('currentColor',11)}Pause all</button>`;
+  const tb = held?'background:#1d1608;border-bottom:2px solid var(--warn);box-shadow:inset 0 0 0 9999px rgb(245 165 36/.03)':'';
+  const tip = opts.tip?`<div class="tipb" style="left:40px;top:48px">${opts.tip}</div>`:'';
+  return `<div class="app"><div style="font:11px var(--f-mono);color:var(--faint);padding:4px 10px;background:#08090a;border-bottom:1px solid var(--line-solid)">tab: <span style="color:var(--dim)">${held?'‖ Paused · ':''}${page} · AI Hub</span></div><header class="tb" style="${tb}"><span class="logo"><i></i></span>${ctl}<span style="width:1px;background:${held?'var(--warn-hair)':'var(--line-solid)'};margin:10px 0"></span>${nav(page)}${meters}${chat}${av}${tip}</header>${page==='Board'?board():sessions(mode)}${opts.toast||''}</div>`;
+ },
+ phone(mode){
+  const held=mode==='held';
+  return `<div class="app phone"><header class="tb" style="gap:10px;${held?'background:#1d1608;border-bottom:2px solid var(--warn)':''}"><span class="logo"><i></i></span>${held?`<button class="btn warn sm">${PLAY('var(--on-warn)',10)}Resume all</button><span style="align-self:center;font-size:12px;color:var(--warn);font-weight:600">Paused · 14</span>`:`<button class="btn sec sm">${PAUSE('currentColor',10)}Pause all</button>`}<span style="margin-left:auto"></span>${av}</header><div class="tb" style="height:38px;border-bottom:1px solid var(--line-solid)"><nav class="nav"><a>Hub</a><a class="on">Sessions</a><a>Board</a><a>Inbox <span class="cnt">2</span></a></nav></div>${phoneRows(mode)}</div>`;
+ }
+}};
+function phoneRows(mode){
+ return `<div class="tree" style="border-top:0">${agents.slice(0,5).map(a=>row({...a,d:0,sel:0},mode)).join('').replaceAll('class="task"','class="task" style="display:none"').replace(/ · step stopped at 14:02/g,'').replace(' · stays paused after Resume all','')}</div>`;
+}
+
+const toast=`<div class="toast">${PLAY('var(--ok)',11)}<span>Resumed · 13 messages delivered in order. Front End Fixer stays paused.</span><span class="x" aria-label="Dismiss">×</span></div>`;
+
+const k='B';
+{
+ const v=V[k];
+ const html=`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Mockup · ${v.title}</title>
+<!-- Card #265. Hub shell from client/src/app/TopBar.tsx, agent rows from docs/mockups/agents-panel-filter.html, tokens from client/src/styles/index.css (Arc Graphite). All agent names, tasks, times and counts are sample data. The pink dashed ring only marks where the button sits; it is not part of the design. -->
+<style>${CSS}</style></head><body><main class="sheet">
+<header><h1>${v.title}</h1><p>${v.lead}</p>
+<p>Shared by all three versions: one click each way, no confirm. Held rows show an amber ‖ glyph, “Held by Pause all” and their waiting-message count; a session paused on its own keeps the grey ‖ and its own Resume, and stays paused after Resume all. Sample data throughout.</p></header>
+
+<section class="state"><h2>1 · Running: where the button sits <span>Sessions page. Hover shows the tooltip; pink ring = annotation only.</span></h2>
+${v.shell('run','Sessions',{hov:1,ring:1,tip:TIP_PAUSE})}
+<p class="callout">One click → state 2 at once (no dialog). Always enabled: with nothing running it still stops new runs from starting. Focus: 2px cyan ring, 2px offset.</p></section>
+
+<section class="state"><h2>2 · Paused: right after the click <span>Every running step stopped; each held row shows its waiting messages.</span></h2>
+${v.shell('held','Sessions',{tip:TIP_RESUME.replace('14','14')})}
+<p class="callout">Held rows: amber ‖ + “Held by Pause all” (text, not colour alone) + <b>N waiting</b>. A message you send to a held agent shows dashed with “Waiting · delivered when you resume all”.</p></section>
+
+<section class="state"><h2>3 · Paused, seen from another page <span>Board: the hub-wide indicator follows you everywhere.</span></h2>
+${v.shell('held','Board',{ring:1})}</section>
+
+<section class="state"><h2>4 · Resume all: the state right after <span>One click. Waiting messages delivered in order; agents carry on.</span></h2>
+${v.shell('resumed','Sessions',{toast})}
+<p class="callout">The indicator goes at once; the button reads Pause all again. Toast (one line, dismissible, auto-dismiss 6 s) is a courtesy only: the rows already show the delivered messages. Front End Fixer, paused on its own before, stays paused.</p></section>
+
+<section class="state"><h2>Phone, 400 px <span>Running and paused.</span></h2>
+<div class="row2">${v.phone('run')}${v.phone('held')}</div></section>
+</main></body></html>`;
+document.open();document.write(html);document.close();
+}
+</script></body></html>
