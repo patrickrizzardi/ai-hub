@@ -25,7 +25,8 @@
     "**/*.spec.ts",
     "**/*.test.ts",
     "**/*.md",
-    "docs/**"
+    "docs/**",
+    ".claude/**"
   ],
   "rules": {
     "no-array-constructor": "error",

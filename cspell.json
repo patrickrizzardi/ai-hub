@@ -25,6 +25,7 @@
   "words": [
     "acked", // a send the hub answered with its `sent` ack (sessions socket)
     "acks",
+    "stdc", // libstdc++ and lib32stdc++6, the C++ runtime packages the Dockerfile installs
     "nids", // the note ids ("n12") the relevance picker answers with (relevance/haikuPicker.ts)
     "unimportable", // a repository rule file the hub cannot take in (rulesSync conflict kind)
     "bwrap", // bubblewrap's binary name (confine.ts, compose.yml)
@@ -131,6 +132,8 @@
     "*.test.ts.snap",
     // Design mockups: throwaway HTML whose CSS class names are shorthand (srow, hudw), not words.
     "docs/mockups/**",
+    // Agent working files (plans, rules, scripts), not product code.
+    ".claude/**",
     "cspell.json"
   ],
   /**
