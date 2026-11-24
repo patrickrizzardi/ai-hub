@@ -187,7 +187,7 @@ const followInMemory = (
 ): Array<ReturnType<typeof moveQuestions>[number]> => {
   const { successorId, childIds } = made;
   // before the successor's first message, which then waits for the resume (turns.ts)
-  if (made.paused) holdDeliveries(successorId);
+  if (made.paused) holdDeliveries(successorId, userId);
   const dispatcher = dispatcherOf(old.id);
   if (dispatcher !== undefined) reportTo(successorId, dispatcher);
   for (const childId of childIds) {

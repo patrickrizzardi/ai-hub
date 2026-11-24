@@ -16,6 +16,7 @@ import { LibraryChangeEntrySchema } from './LibraryChange';
 import { NoteViewSchema } from './Note';
 import { NoteCleanupViewSchema } from './NoteCleanup';
 import { OrgChartViewSchema } from './Org';
+import { PauseAllStateSchema } from './PauseAll';
 import { PlanLimitsSchema } from './PlanLimits';
 import { ProjectSchema } from './Project';
 import { RoleSchema } from './Role';
@@ -218,6 +219,13 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
   // ArtifactView, the list row, with its latestVersion and frameCount), to its owner: an open
   // viewer reloads the artifact over GET
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('artifact'), row: ArtifactSchema }),
+  // the owner's pause of every session, after Pause all or Resume all (PauseAll.ts PauseAllState, the
+  // row GET /api/v1/pause-all answers with), to its owner
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('pauseAll'),
+    row: PauseAllStateSchema,
+  }),
 ]);
 
 export type RowUpdatedMessage = v.InferOutput<typeof RowUpdatedMessageSchema>;

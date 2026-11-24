@@ -11,7 +11,6 @@ import { Composer } from '@/components/ui/Composer';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import { PanelHeader } from '@/components/ui/Panel';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
-import { StatusDot } from '@/components/ui/StatusDot';
 import { clamp } from '@/lib/clamp';
 import { useNow } from '@/lib/clock';
 import { formatUsdMicros } from '@/lib/duration';
@@ -22,6 +21,9 @@ import type { AgentFilter } from '../logic/filterTree';
 import { filterTree, hasMatch, readFilter, visibleNodes, writeFilter } from '../logic/filterTree';
 import type { LiveStore } from '../logic/liveStore';
 import { useLiveSession } from '../logic/liveStore';
+import { usePauseAll } from '../../pauseAll/api/pauseAll';
+import { PaneRunBadges } from '../../pauseAll/components/PaneRunBadges';
+import { rowPauseOf } from '../../pauseAll/logic/pauseView';
 import { useHandingOffSinceOf, useHandOffRequest } from '../handOffState';
 import { clockOf, contextLabel, contextOf, treeNodes } from '../logic/present';
 import { HandOffControl, HandOffFailure } from './HandOffControl';
@@ -241,13 +243,18 @@ export const AgentPane = ({
   const live = useLiveSession(store, selected?.id ?? null);
   const handOff = useHandOffRequest(selected ?? root);
   const handingOffSince = useHandingOffSinceOf();
+  const { data: pauseAll } = usePauseAll();
   if (selected === undefined) {
     return <></>;
   }
 
   const roles = filterTree(tree, filter);
   const nodes: ReadonlyArray<AgentNode> = visibleNodes(
-    treeNodes(tree, now, agentName, { liveOf: (id) => store.get()[id], handingOffSince }),
+    treeNodes(tree, now, agentName, {
+      liveOf: (id) => store.get()[id],
+      handingOffSince,
+      pauseOf: (id) => rowPauseOf(pauseAll, id),
+    }),
     roles,
   );
   const running = tree.filter((entry) => entry.state !== 'idle' && !entry.asking).length;
@@ -263,10 +270,7 @@ export const AgentPane = ({
         title="Agents"
         action={
           <span className="flex gap-1.5">
-            <Badge tone="ok">
-              <StatusDot status="ok" label="running" />
-              {running} running
-            </Badge>
+            <PaneRunBadges running={running} state={pauseAll} />
             {asking > 0 ? <Badge tone="warn">{asking} waiting for an answer</Badge> : null}
           </span>
         }
@@ -285,7 +289,12 @@ export const AgentPane = ({
       </div>
       <div ref={halves} className="flex min-h-0 flex-1 flex-col">
         <div className="min-h-0 flex-none overflow-auto" style={{ flexBasis: `${split}%` }}>
-          <AgentTree nodes={nodes} selectedId={selected.id} onSelect={onSelect} />
+          <AgentTree
+            nodes={nodes}
+            selectedId={selected.id}
+            onSelect={onSelect}
+            onResume={onResume}
+          />
           {filter !== 'all' && !hasMatch(roles) ? (
             <p className="px-4 py-3 text-ui text-dim">{emptyFilterLines[filter]}</p>
           ) : null}

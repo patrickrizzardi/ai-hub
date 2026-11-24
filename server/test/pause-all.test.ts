@@ -1,0 +1,251 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import type { Turn, TurnResult } from '../modules/claude/execute';
+import type { StartTurn } from '../modules/sessions/turns';
+import { startScratchDatabase } from './harness';
+import type { ScratchDatabase } from './harness';
+
+/*
+ * The owner's Pause all and Resume all (modules/sessions/pauseAll.ts) over the real turns module and
+ * a scratch database, with a stand-in for the agent runner. High tier (it decides whether an agent
+ * may run): the running turn is interrupted, nothing starts while the pause stands, everything for
+ * a session is held in order, and Resume all hands it over once, leaving a session paused on its own
+ * paused. Run with the compose stack up: see harness.ts.
+ */
+
+let db: ScratchDatabase;
+let turns: typeof import('../modules/sessions/turns');
+let pauseAllModule: typeof import('../modules/sessions/pauseAll');
+let pauseModule: typeof import('../modules/sessions/pause');
+let Session: typeof import('../database/models/Session').default;
+let userId: number;
+let otherUserId: number;
+let accountId: number;
+let otherAccountId: number;
+
+beforeAll(async () => {
+  db = await startScratchDatabase();
+  const { default: User } = await import('../database/models/User');
+  const { default: Account } = await import('../database/models/Account');
+  userId = (await User.create({ email: 'pa@test.local', password: 'unused', name: 'P' })).id;
+  otherUserId = (await User.create({ email: 'pb@test.local', password: 'unused', name: 'Q' })).id;
+  accountId = (await Account.create({ userId, name: 'Claude', weeklyReset: new Date() })).id;
+  otherAccountId = (
+    await Account.create({ userId: otherUserId, name: 'Claude', weeklyReset: new Date() })
+  ).id;
+  ({ default: Session } = await import('../database/models/Session'));
+  turns = await import('../modules/sessions/turns');
+  pauseAllModule = await import('../modules/sessions/pauseAll');
+  pauseModule = await import('../modules/sessions/pause');
+});
+
+afterAll(async () => {
+  await db.stop();
+});
+
+const newSession = async (): Promise<string> => {
+  const id = crypto.randomUUID();
+  await Session.create({ id, accountId, userId });
+  return id;
+};
+
+const result = (overrides: Partial<TurnResult> = {}): TurnResult => ({
+  blocks: [],
+  resultUuid: crypto.randomUUID(),
+  isError: false,
+  cancelled: false,
+  terminalReason: null,
+  turnUsd: 0,
+  totalUsd: 0,
+  tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  durationMs: 0,
+  contextUsed: null,
+  contextMax: 200_000,
+  undelivered: [],
+  systemPrompt: [],
+  contextNudgeTokens: 0,
+  contextNudged: false,
+  stalled: false,
+  failure: null,
+  ...overrides,
+});
+
+// A turn that ends cancelled, with `undelivered` left, when it is cancelled; the sent texts record
+// what was folded into it.
+const fakeTurn = (undelivered: TurnResult['undelivered'] = []): Turn => {
+  const { promise, resolve } = Promise.withResolvers<TurnResult>();
+  return {
+    send: () => null,
+    cancel: () => {
+      resolve(result({ cancelled: true, undelivered }));
+    },
+    done: promise,
+  };
+};
+
+// A starter that records the first message of each turn it starts, and starts `make()`'s turn.
+const recorder = (
+  make: () => Turn = () => fakeTurn(),
+): { start: StartTurn; prompts: Array<unknown> } => {
+  const prompts: Array<unknown> = [];
+  return {
+    prompts,
+    start: (prompt) => {
+      prompts.push(prompt);
+      return make();
+    },
+  };
+};
+
+const deliverTo = (sessionId: string, text: string, start: StartTurn, owner = userId): void => {
+  turns.deliver({ sessionId, userId: owner, agentId: 1 }, text, start, true);
+};
+
+describe('Pause all', () => {
+  // Bug caught: a run left going after Pause all (the agent runs two more turns), a message that
+  // starts a run while paused, a resume that starts several runs or drops a message or its order.
+  test('interrupts the running turn, holds everything in order, and Resume all starts one run', async () => {
+    const sessionId = await newSession();
+    const run = recorder(() => fakeTurn([{ id: crypto.randomUUID(), text: 'left over' }]));
+    deliverTo(sessionId, 'first', run.start);
+    const state = await pauseAllModule.pauseAll(userId);
+    expect(state).toMatchObject({ allPaused: true, toStop: 1, running: 0, held: 1 });
+    // the Sessions page's row: held by the pause, one message waiting, its step was cut
+    expect(state.sessions).toEqual([{ sessionId, stopping: false, waiting: 1, cut: true }]);
+    expect(turns.runningTurn(sessionId)).toBeUndefined();
+    deliverTo(sessionId, 'second', run.start);
+    deliverTo(sessionId, 'third', run.start);
+    expect(run.prompts).toHaveLength(1);
+    expect(turns.heldCount(sessionId)).toBe(3);
+    const resumed = await pauseAllModule.resumeAll(userId);
+    expect(resumed).toMatchObject({
+      allPaused: false,
+      pausedAt: null,
+      toStop: 0,
+      held: 0,
+      sessions: [],
+    });
+    expect(run.prompts).toHaveLength(2);
+    const blocks = run.prompts[1] as Array<string>;
+    expect(blocks.length).toBe(5);
+    expect(blocks[0]).toContain('The owner paused all agents');
+    expect(blocks.slice(1)).toEqual([
+      'left over',
+      expect.stringContaining('Carry on from where you stopped'),
+      'second',
+      'third',
+    ]);
+  });
+
+  // Bug caught: a message sent while the pause is still stopping the run (the turn is still open,
+  // so it is held) landing ahead of what the stopped run left, and of the note, so the agent reads
+  // the later message first.
+  test('a message sent while the run is being stopped is held after what the run left', async () => {
+    const sessionId = await newSession();
+    const run = recorder(() => fakeTurn([{ id: crypto.randomUUID(), text: 'left over' }]));
+    deliverTo(sessionId, 'first', run.start);
+    // the first push of the pause comes while the run is still open, before it is interrupted
+    const { setRowUpdatePublisher } = await import('../modules/library/rowUpdated');
+    let sent = false;
+    setRowUpdatePublisher((pushUser, message) => {
+      if (sent || pushUser !== userId || message.type !== 'rowUpdated') return;
+      if (message.kind !== 'pauseAll') return;
+      sent = true;
+      deliverTo(sessionId, 'sent while stopping', run.start);
+    });
+    await pauseAllModule.pauseAll(userId);
+    setRowUpdatePublisher(() => undefined);
+    expect(sent).toBe(true);
+    await pauseAllModule.resumeAll(userId);
+    const blocks = run.prompts[1] as Array<string>;
+    expect(blocks[0]).toContain('The owner paused all agents');
+    expect(blocks.slice(1)).toEqual([
+      'left over',
+      expect.stringContaining('Carry on from where you stopped'),
+      'sent while stopping',
+    ]);
+  });
+
+  // Bug caught: the bar's count only arriving with the final answer, so "Pausing… N of M stopped"
+  // could not rise live: every step of the pause must be pushed, first with nothing stopped yet.
+  test('pushes the state when the pause begins and as each run ends', async () => {
+    const { setRowUpdatePublisher } = await import('../modules/library/rowUpdated');
+    const pushed: Array<{
+      toStop: number;
+      running: number;
+      stoppingIds: Array<string>;
+    }> = [];
+    setRowUpdatePublisher((pushUser, message) => {
+      if (pushUser === userId && message.type === 'rowUpdated' && message.kind === 'pauseAll') {
+        pushed.push({
+          toStop: message.row.toStop,
+          running: message.row.running,
+          stoppingIds: message.row.sessions
+            .filter((entry) => entry.stopping)
+            .map((entry) => entry.sessionId),
+        });
+      }
+    });
+    const first = await newSession();
+    const second = await newSession();
+    const run = recorder();
+    deliverTo(first, 'one', run.start);
+    deliverTo(second, 'two', run.start);
+    // earlier tests may have left runs open: they are stopped too
+    const open = turns.runningCount(userId);
+    await pauseAllModule.pauseAll(userId);
+    setRowUpdatePublisher(() => undefined);
+    await pauseAllModule.resumeAll(userId);
+    // every run still open when the pause began is a row reading "Stopping", until it has ended
+    expect(pushed[0]?.stoppingIds).toEqual(expect.arrayContaining([first, second]));
+    expect(pushed[0]).toMatchObject({ toStop: open, running: open });
+    expect(pushed.at(-1)).toMatchObject({ toStop: open, running: 0, stoppingIds: [] });
+    expect(pushed.every((state) => state.toStop === open)).toBe(true);
+  });
+
+  // Bug caught: a session made while paused starting its first run; a held queue left behind by
+  // Resume all.
+  test('a session reached for the first time under the pause is held, and Resume all starts it', async () => {
+    await pauseAllModule.pauseAll(userId);
+    const sessionId = await newSession();
+    const run = recorder();
+    deliverTo(sessionId, 'hello', run.start);
+    expect(run.prompts).toHaveLength(0);
+    expect(turns.heldCount(sessionId)).toBe(1);
+    await pauseAllModule.resumeAll(userId);
+    expect(run.prompts).toEqual(['hello']);
+    expect(turns.heldCount(sessionId)).toBe(0);
+  });
+
+  // Bug caught: Resume all (or an agent's resume_agent during Pause all) releasing a session that
+  // was paused on its own.
+  test('a session paused on its own stays paused through Resume all, and resume_agent releases nothing under Pause all', async () => {
+    const own = await newSession();
+    const other = await newSession();
+    const run = recorder();
+    await pauseModule.pauseSession(userId, own);
+    await pauseAllModule.pauseAll(userId);
+    deliverTo(own, 'for own', run.start);
+    deliverTo(other, 'for other', run.start);
+    // an agent's resume under the owner-wide pause
+    expect(await pauseModule.resumeSession(userId, other)).toMatchObject({ count: 0 });
+    expect(run.prompts).toHaveLength(0);
+    await pauseAllModule.resumeAll(userId);
+    expect(run.prompts).toEqual(['for other']);
+    expect(turns.isPaused(own)).toBe(true);
+    expect(turns.heldCount(own)).toBe(1);
+    expect(await pauseModule.resumeSession(userId, own)).toMatchObject({ count: 1, started: true });
+    expect(run.prompts).toEqual(['for other', 'for own']);
+  });
+
+  // Bug caught: the pause reaching another user's sessions.
+  test("holds only the pressing user's sessions", async () => {
+    await pauseAllModule.pauseAll(userId);
+    const run = recorder();
+    const strangerSession = crypto.randomUUID();
+    await Session.create({ id: strangerSession, accountId: otherAccountId, userId: otherUserId });
+    deliverTo(strangerSession, 'not yours', run.start, otherUserId);
+    expect(run.prompts).toEqual(['not yours']);
+    expect(await pauseAllModule.findPauseAll(otherUserId)).toMatchObject({ allPaused: false });
+    await pauseAllModule.resumeAll(userId);
+  });
+});

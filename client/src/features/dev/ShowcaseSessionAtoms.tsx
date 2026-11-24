@@ -196,7 +196,12 @@ const AgentPaneSection = (): ReactElement => {
   return (
     <Section title="Agent pane: dispatch tree, breadcrumb, thinking and tool events with their output, approval">
       <div className="flex h-[900px] w-full max-w-[540px] flex-col overflow-hidden bg-rail">
-        <AgentTree nodes={agents} selectedId={selected} onSelect={setSelected} />
+        <AgentTree
+          nodes={agents}
+          selectedId={selected}
+          onSelect={setSelected}
+          onResume={setSelected}
+        />
         <div className="px-4 pt-3 pb-1.5">
           <Breadcrumb
             items={path.map((label, index) => ({

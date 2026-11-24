@@ -492,7 +492,7 @@ const startSession = async (
     },
     adopted !== undefined,
   );
-  if (pausedBy !== null) holdDeliveries(id);
+  if (pausedBy !== null) holdDeliveries(id, userId);
   const made =
     projectId === null
       ? null

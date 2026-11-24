@@ -23,6 +23,10 @@ export interface NextTurn {
   emit: Emit;
   onSent: OnSent | undefined;
   from: string | null;
+  // the hub's note put before what the cut-short turn left, in place of the one for a new message
+  note?: string;
+  // hold the new turn's message ahead of what the session already holds (turns.ts Delivery.ahead)
+  ahead?: boolean;
 }
 
 /*
@@ -35,7 +39,18 @@ export interface NextTurn {
  */
 export const startInterrupted = (
   { cancelled, undelivered, unopened }: StoppedTurn,
-  { sessionId, userId, agentId, text, start, emit, onSent, from }: NextTurn,
+  {
+    sessionId,
+    userId,
+    agentId,
+    text,
+    start,
+    emit,
+    onSent,
+    from,
+    note = INTERRUPT_NOTE_BLOCK,
+    ahead = false,
+  }: NextTurn,
 ): 'started' | 'stopped' => {
   const cut = cancelled && unopened === undefined;
   if (cut) emit({ type: 'turnInterrupted', sessionId });
@@ -47,7 +62,7 @@ export const startInterrupted = (
   if (text === null && unopened === undefined && undelivered.length === 0) return 'stopped';
   const opening = unopened === undefined ? [] : [unopened.prompt].flat();
   const texts = [
-    ...(cut ? [INTERRUPT_NOTE_BLOCK] : []),
+    ...(cut ? [note] : []),
     ...opening,
     ...undelivered.map((message) => message.text),
     ...(text === null ? [] : [text]),
@@ -59,6 +74,7 @@ export const startInterrupted = (
       userId,
       agentId,
       onSent,
+      ahead,
       from: text === null ? (carriedFrom.at(-1) ?? null) : from,
     },
     texts.length === 1 && typeof only === 'string' ? only : texts,
