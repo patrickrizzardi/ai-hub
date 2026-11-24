@@ -21,6 +21,14 @@ afterAll(async () => {
 
 const shape = { type: 'pin', points: [{ x: 5, y: 6 }] };
 
+// A real sessions row owned by the user: artifactMarks.sentSessionId has a composite foreign key to it
+const newSession = async (userId: number): Promise<string> => {
+  const { default: Session } = await import('../database/models/Session');
+  const id = crypto.randomUUID();
+  await Session.create({ id, accountId: await h.newAccount(userId), userId });
+  return id;
+};
+
 const setup = async () => {
   const { createArtifact, updateArtifact } = await import('../modules/artifacts/artifacts');
   const { createMark } = await import('../modules/artifacts/marks');
@@ -55,6 +63,7 @@ const setup = async () => {
     second,
     mark,
     send: withArtifactMarks,
+    newSession: async () => newSession(userId),
     update: async (changes: unknown) => updateArtifact(actor, made.value.artifact.id, changes),
   };
 };
@@ -64,7 +73,7 @@ describe('withArtifactMarks', () => {
     const world = await setup();
     await world.mark(world.second?.id, 1, 'wider');
     await world.mark(world.first?.id, 1, 'smaller');
-    const sent = await world.send(world.userId, world.id, crypto.randomUUID(), 'Please fix');
+    const sent = await world.send(world.userId, world.id, await world.newSession(), 'Please fix');
     expect(sent.text.startsWith('Please fix\n\n[Artifact marks: "Pause all"')).toBe(true);
     // canvas order: frame A's group before frame B's, whatever the marking order
     const labelA = sent.text.indexOf('"A: top bar"');
@@ -73,7 +82,12 @@ describe('withArtifactMarks', () => {
     expect(labelB).toBeGreaterThan(labelA);
     expect(sent.text).toContain('Comment: smaller');
     expect(sent.text).not.toContain('"C: footer"');
-    const again = await world.send(world.userId, world.id, crypto.randomUUID(), 'Anything else');
+    const again = await world.send(
+      world.userId,
+      world.id,
+      await world.newSession(),
+      'Anything else',
+    );
     expect(again.text).toBe('Anything else');
   });
 
@@ -86,7 +100,7 @@ describe('withArtifactMarks', () => {
     expect(updated.ok).toBe(true);
     await world.mark(world.first?.id, 2, 'new note');
     expect(old.version).toBe(1);
-    const sent = await world.send(world.userId, world.id, crypto.randomUUID(), '');
+    const sent = await world.send(world.userId, world.id, await world.newSession(), '');
     expect(sent.text).toContain('latest version 2');
     expect(sent.text).toContain('"A: renamed"');
     expect(sent.text).toContain('on version 1');
@@ -97,13 +111,13 @@ describe('withArtifactMarks', () => {
   test('giveBack returns the marks to the next send, and another user gets nothing', async () => {
     const world = await setup();
     await world.mark(world.first?.id, 1, 'keep me');
-    const sessionId = crypto.randomUUID();
+    const sessionId = await world.newSession();
     const refused = await world.send(world.userId, world.id, sessionId, 'x');
     expect(refused.text).toContain('keep me');
     await refused.giveBack();
-    const retried = await world.send(world.userId, world.id, crypto.randomUUID(), 'x');
+    const retried = await world.send(world.userId, world.id, await world.newSession(), 'x');
     expect(retried.text).toContain('keep me');
     const stranger = await h.newUser();
-    await expect(world.send(stranger, world.id, crypto.randomUUID(), 'x')).rejects.toThrow();
+    await expect(world.send(stranger, world.id, await newSession(stranger), 'x')).rejects.toThrow();
   });
 });

@@ -3,14 +3,17 @@ import type { Transaction } from 'sequelize';
 import { sequelize } from '../../database/models';
 import ArtifactFrame from '../../database/models/ArtifactFrame';
 import ArtifactFrameRevision from '../../database/models/ArtifactFrameRevision';
+import { FRAME_WIDTH_DEFAULT } from '../../../shared/validation/Artifact';
 import type { ArtifactKind, ArtifactFrameView } from '../../../shared/validation/Artifact';
 
 /*
  * The reads of an artifact's frames at a version (shared/validation/Artifact.ts): frame F at
  * version N is F's newest revision with version <= N, and F is absent at N when it has none or that
- * revision is a removal. A frame's layout (x, y, width) is current-only, so it is read from the
- * frame row whatever the version. The writes are in artifacts.ts, inside its transactions.
+ * revision is a removal. The writes are in artifacts.ts, inside its transactions.
  */
+
+// What a new frame's layout column holds: the page width the side-by-side view draws the frame at.
+export const NEW_FRAME_LAYOUT = { width: FRAME_WIDTH_DEFAULT } as const;
 
 const optionsOf = (transaction: Transaction | undefined): { transaction?: Transaction } =>
   transaction === undefined ? {} : { transaction };
@@ -23,8 +26,8 @@ const newestRevision = (versionBind: string): string =>
       ORDER BY "version" DESC LIMIT 1) r ON NOT r."removed"`;
 
 /*
- * The frames present at `version`, in canvas order, with that version's label, kind and content and
- * the current layout. O(frames * log revisions) time with one index lookup per frame; O(frames
+ * The frames present at `version`, in tab order, with that version's label, kind and content.
+ * O(frames * log revisions) time with one index lookup per frame; O(frames
  * content) memory.
  */
 export const framesAt = async (
@@ -33,7 +36,7 @@ export const framesAt = async (
   transaction?: Transaction,
 ): Promise<Array<ArtifactFrameView>> =>
   sequelize.query<ArtifactFrameView>(
-    `SELECT f."id", r."label", r."kind", r."content", f."x", f."y", f."width", f."position"
+    `SELECT f."id", r."label", r."kind", r."content", f."width", f."position"
        FROM "artifactFrames" f ${newestRevision('$2')}
       WHERE f."artifactId" = $1 ORDER BY f."position"`,
     { bind: [artifactId, version], type: QueryTypes.SELECT, ...optionsOf(transaction) },
@@ -42,14 +45,14 @@ export const framesAt = async (
 // A frame present at a version without its content: what a write needs to know about it.
 export type FrameState = Omit<ArtifactFrameView, 'content'>;
 
-// The frames present at `version` without content, in canvas order. O(frames * log revisions) time.
+// The frames present at `version` without content, in tab order. O(frames * log revisions) time.
 export const frameStatesAt = async (
   artifactId: string,
   version: number,
   transaction?: Transaction,
 ): Promise<Array<FrameState>> =>
   sequelize.query<FrameState>(
-    `SELECT f."id", r."label", r."kind", f."x", f."y", f."width", f."position"
+    `SELECT f."id", r."label", r."kind", f."width", f."position"
        FROM "artifactFrames" f ${newestRevision('$2')}
       WHERE f."artifactId" = $1 ORDER BY f."position"`,
     { bind: [artifactId, version], type: QueryTypes.SELECT, ...optionsOf(transaction) },
@@ -112,7 +115,7 @@ export const frameExistsAt = async (
 
 /*
  * A frame's name as the owner's marks saw it: its label in the newest revision at or before a
- * version, and its place in the canvas order. A frame the artifact has no row for is unknown.
+ * version, and its place in the tab order. A frame the artifact has no row for is unknown.
  */
 export interface FrameNames {
   // the frame's order from 0; Infinity for an unknown frame, so it sorts last

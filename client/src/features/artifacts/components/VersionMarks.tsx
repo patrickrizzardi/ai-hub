@@ -2,12 +2,13 @@ import type { ReactElement } from 'react';
 
 import { Icon } from '@/components/ui/Icon';
 
-import type { ArtifactFrame, ArtifactMark } from '../../api/types';
-import { MarkBadge } from '../Atoms';
-import { Row } from '../MarkRow';
+import type { ArtifactFrame, ArtifactMark } from '../api/types';
+import { letterOf } from '../logic/versions';
+import { MarkBadge } from './Atoms';
+import { Row } from './MarkRow';
 
-/** One frame with the marks drawn on it, for the strip and the Marks tab. */
-export interface FrameMarks {
+/** One version (an artifact's frame) with the marks drawn on it, for the strip and the Marks tab. */
+export interface VersionMarks {
   readonly frame: ArtifactFrame;
   readonly marks: ReadonlyArray<ArtifactMark>;
 }
@@ -16,13 +17,23 @@ interface PickProps {
   readonly onSelectMark: (frameId: string, markId: number) => void;
 }
 
-/** The strip above the composer: the unsent marks, one pink-outlined group per frame. */
-export const BoardUnsentStrip = ({
+/** What a version is called in the strip: its letter when its label has one, else the label. */
+const shortName = (frame: ArtifactFrame, name: string): string =>
+  letterOf(name).letter ?? frame.label;
+
+/**
+ * The strip above the composer: the unsent marks, one pink-outlined group per version, so the agent
+ * gets them grouped as the owner sees them.
+ */
+export const UnsentStrip = ({
   groups,
+  names,
   version,
   onSelectMark,
 }: PickProps & {
-  readonly groups: ReadonlyArray<FrameMarks>;
+  readonly groups: ReadonlyArray<VersionMarks>;
+  /** Each frame's label as the version row shows it, by frame id. */
+  readonly names: Readonly<Record<string, string>>;
   /** The artifact's version the frames are shown at. */
   readonly version: number;
 }): ReactElement => {
@@ -32,30 +43,32 @@ export const BoardUnsentStrip = ({
   const count = withUnsent.reduce((total, group) => total + group.marks.length, 0);
   return (
     <>
-      <b className="w-full font-medium">
-        {count} {count === 1 ? 'mark' : 'marks'} from {withUnsent.length}{' '}
-        {withUnsent.length === 1 ? 'frame' : 'frames'} will be attached
+      <b className="font-medium">
+        {count} {count === 1 ? 'mark' : 'marks'} will be attached
       </b>
-      {withUnsent.map((group) => (
-        <span
-          key={group.frame.id}
-          title={group.frame.label}
-          className="inline-flex max-w-full items-center gap-1 rounded-chip py-0.5 pr-1 pl-[7px] text-small text-fg ring-1 ring-mark-edge ring-inset"
-        >
-          <span className="max-w-[170px] truncate">{group.frame.label}</span>
-          {group.marks.map((mark) => (
-            <button
-              key={mark.id}
-              type="button"
-              aria-label={`Show mark ${mark.number} on ${group.frame.label}`}
-              onClick={() => onSelectMark(group.frame.id, mark.id)}
-              className="cursor-pointer rounded-[10px] border-0 bg-transparent p-0"
-            >
-              <MarkBadge number={mark.number} />
-            </button>
-          ))}
-        </span>
-      ))}
+      {withUnsent.map((group) => {
+        const name = shortName(group.frame, names[group.frame.id] ?? group.frame.label);
+        return (
+          <span
+            key={group.frame.id}
+            title={group.frame.label}
+            className="inline-flex max-w-full items-center gap-1 rounded-chip py-0.5 pr-1 pl-[7px] text-small text-fg ring-1 ring-mark-edge ring-inset"
+          >
+            <span className="max-w-[170px] truncate font-mono font-semibold">{name}</span>
+            {group.marks.map((mark) => (
+              <button
+                key={mark.id}
+                type="button"
+                aria-label={`Show mark ${mark.number} on ${group.frame.label}`}
+                onClick={() => onSelectMark(group.frame.id, mark.id)}
+                className="cursor-pointer rounded-[10px] border-0 bg-transparent p-0"
+              >
+                <MarkBadge number={mark.number} />
+              </button>
+            ))}
+          </span>
+        );
+      })}
       {withUnsent.some((group) => group.marks.some((mark) => mark.version < version)) ? (
         <span className="ml-auto text-small text-dim">
           earliest made on v
@@ -66,19 +79,19 @@ export const BoardUnsentStrip = ({
   );
 };
 
-/** The Marks tab: a group per frame that has marks, in canvas order, with its Zoom to frame. */
-export const BoardMarksList = ({
+/** The Marks tab: a group per version that has marks, in tab order, with its Open version. */
+export const MarksList = ({
   groups,
   version,
   selected,
   onSelectMark,
-  onZoomToFrame,
+  onOpenVersion,
 }: PickProps & {
-  readonly groups: ReadonlyArray<FrameMarks>;
+  readonly groups: ReadonlyArray<VersionMarks>;
   /** The artifact's version the frames are shown at; marks from before it are earlier ones. */
   readonly version: number;
   readonly selected: { readonly frameId: string; readonly markId: number } | null;
-  readonly onZoomToFrame: (frameId: string) => void;
+  readonly onOpenVersion: (frameId: string) => void;
 }): ReactElement => {
   const marked = groups.filter((group) => group.marks.length > 0);
   const bare = groups.filter((group) => group.marks.length === 0);
@@ -86,7 +99,7 @@ export const BoardMarksList = ({
     <div className="min-h-0 flex-1 overflow-auto">
       {marked.length === 0 ? (
         <div className="grid gap-1.5 px-4 py-6 text-ui text-dim">
-          No marks on this artifact yet. Pick a tool above and draw on any frame.
+          No marks on this artifact yet. Pick a tool above and draw on any version.
         </div>
       ) : null}
       {marked.map((group) => {
@@ -100,10 +113,10 @@ export const BoardMarksList = ({
               </b>
               <button
                 type="button"
-                onClick={() => onZoomToFrame(frame.id)}
+                onClick={() => onOpenVersion(frame.id)}
                 className="ml-auto cursor-pointer border-0 bg-transparent p-0 text-small whitespace-nowrap text-acc hover:underline"
               >
-                Zoom to frame
+                Open version
               </button>
             </header>
             {group.marks.map((mark) => (

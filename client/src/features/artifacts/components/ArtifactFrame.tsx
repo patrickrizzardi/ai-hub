@@ -1,7 +1,9 @@
-import type { ReactElement, RefObject } from 'react';
+import type { CSSProperties, ReactElement, RefObject } from 'react';
 import { useEffect, useMemo, useRef } from 'react';
 
-import type { PageSize, PageWheel } from '../logic/frameMessage';
+import { cx } from '@/lib/cx';
+
+import type { PageScroll } from '../logic/frameMessage';
 import { parseFrameMessage } from '../logic/frameMessage';
 import { guardArtifactHtml } from '../logic/reporter';
 
@@ -13,8 +15,10 @@ export interface ElementReport {
 
 /** What the viewer asks of the sandboxed page. */
 export interface FrameBridge {
-  /** The element at a point of the page; null when the page did not answer in time. */
+  /** The element at a point of the frame's viewport; null when the page did not answer in time. */
   readonly elementAt: (x: number, y: number) => Promise<ElementReport | null>;
+  readonly scrollBy: (x: number, y: number) => void;
+  readonly scrollTo: (x: number, y: number) => void;
 }
 
 /** How long the page has to name an element before the mark is saved without one. */
@@ -24,15 +28,16 @@ interface ArtifactFrameProps {
   readonly html: string;
   readonly title: string;
   readonly bridgeRef: RefObject<FrameBridge | null>;
-  /** The size of the page, on load and whenever it grows. */
-  readonly onMetrics: (size: PageSize) => void;
-  /** A wheel turn over the page: a sandboxed page never lets it reach the hub's window. */
-  readonly onWheel: (wheel: PageWheel) => void;
+  /** Where the page is scrolled, on load and whenever it changes. */
+  readonly onScroll: (scroll: PageScroll) => void;
+  /** The frame's box: the viewer's area in Tabs, the page-sized box a Side by side column scales. */
+  readonly className?: string;
+  readonly style?: CSSProperties;
 }
 
 /**
- * One HTML frame of an artifact in a sandboxed iframe, as tall as its page (the parent sizes it from
- * `onMetrics`), so it never scrolls. `sandbox="allow-scripts"` and nothing else: no
+ * One HTML frame of an artifact in a sandboxed iframe of a fixed size; the page scrolls inside it
+ * and reports where (`onScroll`). `sandbox="allow-scripts"` and nothing else: no
  * same-origin (so no cookies, storage or API of the hub), no popups, no top navigation, no forms.
  * The page gets the policy and the reporter first in its head (logic/reporter.ts). Messages are
  * taken only from this frame's own window, and their content is read as plain text and numbers,
@@ -42,16 +47,15 @@ export const ArtifactFrame = ({
   html,
   title,
   bridgeRef,
-  onMetrics,
-  onWheel,
+  onScroll,
+  className = 'size-full',
+  style,
 }: ArtifactFrameProps): ReactElement => {
   const frame = useRef<HTMLIFrameElement>(null);
   const waiting = useRef(new Map<number, (report: ElementReport | null) => void>());
   const nextId = useRef(1);
-  const latestMetrics = useRef(onMetrics);
-  latestMetrics.current = onMetrics;
-  const latestWheel = useRef(onWheel);
-  latestWheel.current = onWheel;
+  const latestScroll = useRef(onScroll);
+  latestScroll.current = onScroll;
   const document = useMemo(() => guardArtifactHtml(html), [html]);
 
   useEffect(() => {
@@ -64,10 +68,8 @@ export const ArtifactFrame = ({
       if (message === null) {
         return;
       }
-      if (message.type === 'metrics') {
-        latestMetrics.current(message);
-      } else if (message.type === 'wheel') {
-        latestWheel.current(message);
+      if (message.type === 'scroll') {
+        latestScroll.current(message);
       } else {
         const settle = waiting.current.get(message.id);
         if (settle !== undefined) {
@@ -100,6 +102,8 @@ export const ArtifactFrame = ({
           });
           send({ type: 'elementAt', x, y, id });
         }),
+      scrollBy: (x, y): void => send({ type: 'scrollBy', x, y }),
+      scrollTo: (x, y): void => send({ type: 'scrollTo', x, y }),
     };
     return (): void => {
       bridgeRef.current = null;
@@ -112,7 +116,8 @@ export const ArtifactFrame = ({
       title={title}
       sandbox="allow-scripts"
       srcDoc={document}
-      className="bg-white block size-full border-0"
+      style={style}
+      className={cx('bg-white block border-0', className)}
     />
   );
 };

@@ -20,7 +20,7 @@ export const PageHead = ({ count, search }: PageHeadProps): ReactElement => (
     </h1>
     <p className="m-0 min-w-[240px] flex-1 text-ui leading-normal text-dim max-sm:order-3 max-sm:basis-full">
       Pages and documents your agents made with <span className="font-mono">artifact_create</span>,
-      each a canvas of labelled frames. Open one to mark it up and talk to the agent about it.
+      each with labelled versions. Open one to mark it up and talk to the agent about it.
     </p>
     {search}
   </div>

@@ -4,6 +4,9 @@ import { Link } from 'react-router';
 import { Icon } from '@/components/ui/Icon';
 import { cx } from '@/lib/cx';
 
+import type { ArtifactDetail } from '../api/types';
+import { KindChip } from './Atoms';
+
 /** Today's time, else the day: "14:27" or "20 Nov". */
 const whenText = (iso: string): string => {
   const at = new Date(iso);
@@ -12,34 +15,25 @@ const whenText = (iso: string): string => {
     : at.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 };
 
-interface BoardHeaderProps {
-  readonly title: string;
-  readonly frameCount: number;
-  readonly version: number;
+interface ViewerHeaderProps {
+  readonly artifact: ArtifactDetail;
   readonly project: string | null;
   readonly agent: string;
-  readonly updatedAt: string;
   /** The agent pushed a new version a moment ago. */
   readonly live: boolean;
 }
 
-const chip =
-  'rounded-chip bg-surface-2 px-[7px] py-1 text-small leading-none font-medium text-dim ring-1 ring-line ring-inset';
-
 /**
- * The canvas's bar: back to the list, the title, how many frames, the version and the project, and
- * who made it. After an agent's update the version chip turns cyan and says so for a few seconds
- * (the chip keeps the new number, so nothing depends on catching the cue).
+ * The viewer's bar (docs/mockups/artifact-tabs.html): back to the list, the title, what it is, its
+ * version and the project, and who made it. After an agent's update the version chip turns cyan and
+ * says so for a few seconds (the chip keeps the new number, so nothing depends on catching the cue).
  */
-export const BoardHeader = ({
-  title,
-  frameCount,
-  version,
+export const ViewerHeader = ({
+  artifact,
   project,
   agent,
-  updatedAt,
   live,
-}: BoardHeaderProps): ReactElement => (
+}: ViewerHeaderProps): ReactElement => (
   <div className="flex h-12 flex-none items-center gap-2.5 border-b border-line-solid bg-rail pr-3.5 pl-2.5 max-sm:gap-1.5 max-sm:pr-2 max-sm:pl-1">
     <Link
       to="/artifacts"
@@ -50,22 +44,31 @@ export const BoardHeader = ({
       <span className="max-sm:hidden">Artifacts</span>
     </Link>
     <span aria-hidden="true" className="h-5 w-px flex-none bg-line-strong max-sm:hidden" />
-    <h1 title={title} className="m-0 min-w-0 truncate text-body leading-[1.2] font-semibold">
-      {title}
+    <h1
+      title={artifact.title}
+      className="m-0 min-w-0 truncate text-body leading-[1.2] font-semibold"
+    >
+      {artifact.title}
     </h1>
     <span className="flex flex-none items-center gap-1.5">
-      <span className={`${chip} font-mono`}>
-        {frameCount} {frameCount === 1 ? 'frame' : 'frames'}
+      <span className="flex items-center gap-1.5 max-sm:hidden">
+        {artifact.kinds.map((kind) => (
+          <KindChip key={kind} kind={kind} />
+        ))}
+        {project === null ? null : (
+          <span className="rounded-chip bg-surface-2 px-[7px] py-1 text-small leading-none font-medium text-dim ring-1 ring-line ring-inset">
+            {project}
+          </span>
+        )}
       </span>
-      {project === null ? null : <span className={`${chip} max-sm:hidden`}>{project}</span>}
       <span
-        title={`Version ${version}, latest`}
+        title={`Version ${artifact.version}, latest`}
         className={cx(
           'rounded-chip px-[7px] py-1 font-mono text-small leading-none font-medium ring-1 ring-inset',
           live ? 'bg-acc-soft text-acc ring-acc-edge' : 'bg-surface-2 text-fg ring-line',
         )}
       >
-        v{version}
+        v{artifact.version}
         <span className="max-sm:hidden"> · latest</span>
       </span>
       {live ? (
@@ -81,14 +84,16 @@ export const BoardHeader = ({
     </span>
     <span className="flex-1" />
     <span className="text-small whitespace-nowrap text-dim max-sm:hidden">
-      Made by {agent} · updated {whenText(updatedAt)}
+      Made by {agent} · updated {whenText(artifact.updatedAt)}
     </span>
-    <span
-      title="Runs in sandboxed frames: their scripts cannot read the hub’s cookies or call its API."
-      className="inline-flex items-center gap-[5px] text-small whitespace-nowrap text-dim max-sm:hidden"
-    >
-      <Icon name="lock" size={13} />
-      Sandboxed
-    </span>
+    {artifact.kinds.includes('html') ? (
+      <span
+        title="Runs in a sandboxed frame: its scripts cannot read the hub’s cookies or call its API."
+        className="inline-flex items-center gap-[5px] text-small whitespace-nowrap text-dim max-sm:hidden"
+      >
+        <Icon name="lock" size={13} />
+        Sandboxed
+      </span>
+    ) : null}
   </div>
 );

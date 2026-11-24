@@ -4,16 +4,15 @@ import type { ArtifactKind } from '../../../../shared/validation/Artifact';
  * The ops behind the artifact tools (artifacts.ts; sessions/hubArtifacts.ts), part of HubOps
  * (contract.ts), each bound to the calling session: create files an artifact under the caller's
  * session's project unless told another, update saves the next version of any artifact of the
- * caller's user (or only moves frames or renames it), read answers the artifact's frames with their
+ * caller's user (or only renames it), read answers the artifact's frames with their
  * marks. A refusal is a HubToolError the agent reads.
  */
 
-// A frame to make: `width` left out is the default, laid out by the module.
+// A frame to make.
 export interface NewFrameRequest {
   label: string;
   kind: ArtifactKind;
   content: string;
-  width?: number | undefined;
 }
 
 // `projectId` on a create is undefined for "the caller's session's project", null for no project, or a project id.
@@ -26,21 +25,12 @@ export interface ArtifactCreateRequest {
 export interface ArtifactUpdateRequest {
   artifact: string;
   title?: string | undefined;
-  add?:
-    ReadonlyArray<NewFrameRequest & { x?: number | undefined; y?: number | undefined }> | undefined;
+  add?: ReadonlyArray<NewFrameRequest> | undefined;
   // `frame` is a frame's id
   update?:
     | ReadonlyArray<{ frame: string; label?: string | undefined; content?: string | undefined }>
     | undefined;
   remove?: ReadonlyArray<string> | undefined;
-  move?:
-    | ReadonlyArray<{
-        frame: string;
-        x?: number | undefined;
-        y?: number | undefined;
-        width?: number | undefined;
-      }>
-    | undefined;
 }
 
 export interface ArtifactReadRequest {
@@ -72,6 +62,7 @@ export interface ArtifactReadAnswer {
     id: string;
     label: string;
     kind: ArtifactKind;
+    // the page width the side-by-side view draws the frame at
     width: number;
     content: string;
   }>;

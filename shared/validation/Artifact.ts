@@ -2,14 +2,13 @@ import * as v from 'valibot';
 import { IdSchema } from './IdList';
 
 /*
- * Artifacts (migrations 121 and 123; server/modules/artifacts/): one artifact is one canvas of
- * labelled frames an agent made, each frame an HTML or markdown page. The artifact keeps every
+ * Artifacts (migrations 121 and 123; server/modules/artifacts/): one artifact is a set of
+ * labelled frames an agent made, each frame an HTML or markdown page (the viewer calls them
+ * versions and shows them as tabs or side by side). The artifact keeps every
  * version it has had and the marks the owner drew on its frames. A frame's content lives in
  * revisions: one per version in which that frame changed. Frame F at version N is F's newest
  * revision with version <= N; it is absent at N when it has none or that revision is a removal.
- * An artifact with one frame is a canvas with one frame. A frame's layout (x, y, width) is
- * current-only: moving a frame or changing its width never makes a version. A frame has no
- * height: the client measures the page and draws it full height. Every agent of the user may read
+ * Frame `position` is the tab order. Every agent of the user may read
  * and update any of the user's artifacts (the always-on hub tools artifact_create, artifact_update
  * and artifact_read, Claude.ts alwaysOnHubTools); the owner sees them all. An artifact of another
  * user answers 404 like a missing one. The link is `/artifacts/<id>`.
@@ -19,18 +18,15 @@ import { IdSchema } from './IdList';
  *                                           edit first; with no projectId, every project and none
  *   GET    /artifacts/:id?version=N         ArtifactDetailView: the row, `version` (the latest when
  *                                           left out), `versions`, `frames` as of that version
- *                                           (content included, layout current) and every mark of
+ *                                           (content included) and every mark of
  *                                           every version, oldest first. An archived artifact is
  *                                           readable here.
- *   PATCH  /artifacts/:id/frames/:frameId   ArtifactDetailView (the latest version); the owner's
- *                                           drag (x, y) and resize (width); ArtifactFramePatchSchema;
- *                                           makes no version; a frame of another artifact is 404
  *   POST   /artifacts/:id/marks             201 ArtifactMarkView; ArtifactMarkInputSchema; the frame
  *                                           must exist at the mark's version, else 404
  *   DELETE /artifacts/:id/marks/:markId     200 ArtifactMarkView, the deleted mark; a mark already
  *                                           sent to an agent answers 409
  * Socket: rowUpdated kind `artifact` (ArtifactView, with its latestVersion) when an agent creates
- * or updates an artifact and when a frame is patched; an open viewer reloads over GET. The owner's
+ * or updates an artifact; an open viewer reloads over GET. The owner's
  * chat message that carries `artifactId` (Socket.ts) takes the artifact's unsent marks, listed
  * grouped by frame label.
  *
@@ -48,15 +44,11 @@ export type MarkShapeType = (typeof markShapeTypes)[number];
 // The content of one frame in one version, in bytes of UTF-8 (the database checks the same bound).
 export const ARTIFACT_CONTENT_MAX_BYTES = 2 * 1024 * 1024;
 export const ARTIFACT_TITLE_MAX = 200;
-export const FRAME_LABEL_MAX = 200;
-// A frame's width in canvas px (px at zoom 1); it has no height, the client measures the page.
-export const FRAME_WIDTH_MIN = 320;
-export const FRAME_WIDTH_MAX = 10_000;
+// The page width a new frame is drawn at in the side-by-side view, in CSS px.
 export const FRAME_WIDTH_DEFAULT = 1280;
-// the space between a frame and the one placed after it
-export const FRAME_GAP = 80;
-// the most frames one artifact_create call makes, or one artifact_update call adds, updates,
-// removes or moves, each
+export const FRAME_LABEL_MAX = 200;
+// the most frames one artifact_create call makes, or one artifact_update call adds, updates or
+// removes, each
 export const ARTIFACT_FRAME_CALL_MAX = 50;
 export const MARK_POINTS_MAX = 5000;
 export const MARK_COMMENT_MAX = 5000;
@@ -90,92 +82,20 @@ export const ArtifactFrameLabelSchema = v.pipe(
   v.maxLength(FRAME_LABEL_MAX, `A label can be at most ${FRAME_LABEL_MAX} characters`),
 );
 
-const CoordinateSchema = v.pipe(v.number(), v.finite('Must be a finite number'));
-
-export const ArtifactFrameWidthSchema = v.pipe(
-  v.number(),
-  v.finite('Must be a finite number'),
-  v.minValue(FRAME_WIDTH_MIN, `Must be at least ${FRAME_WIDTH_MIN}`),
-  v.maxValue(FRAME_WIDTH_MAX, `Must be at most ${FRAME_WIDTH_MAX}`),
-);
-
-// A frame's current layout, in canvas units: x and y are its top-left corner, any finite number,
-// negative included.
-export const ArtifactFrameLayoutSchema = v.object({
-  x: CoordinateSchema,
-  y: CoordinateSchema,
-  width: ArtifactFrameWidthSchema,
-});
-
-export type ArtifactFrameLayout = v.InferOutput<typeof ArtifactFrameLayoutSchema>;
-
-// A frame as of one version of its artifact: that version's label, kind and content, and the
-// current layout.
+// A frame as of one version of its artifact: that version's label, kind and content, and the page
+// width the side-by-side view draws it at (FRAME_WIDTH_DEFAULT; only frames migration 123 took
+// from a board have another).
 export const ArtifactFrameSchema = v.object({
   id: v.pipe(v.string(), v.uuid()),
   label: v.string(),
   kind: ArtifactKindSchema,
   content: v.string(),
-  ...ArtifactFrameLayoutSchema.entries,
-  // the frame's order on the canvas, from 0
+  width: v.number(),
+  // the frame's tab order, from 0
   position: v.number(),
 });
 
 export type ArtifactFrameView = v.InferOutput<typeof ArtifactFrameSchema>;
-
-// A layout that names only what it changes; the rest keeps its value, or is placed on add.
-export const ArtifactPartialLayoutSchema = v.strictObject({
-  x: v.optional(CoordinateSchema),
-  y: v.optional(CoordinateSchema),
-  width: v.optional(ArtifactFrameWidthSchema),
-});
-
-export type ArtifactPartialLayout = v.InferOutput<typeof ArtifactPartialLayoutSchema>;
-
-// The owner's drag or resize (PATCH /artifacts/:id/frames/:frameId): at least one field.
-export const ArtifactFramePatchSchema = v.pipe(
-  ArtifactPartialLayoutSchema,
-  v.check(
-    (patch) => Object.values(patch).some((value) => value !== undefined),
-    'Give at least one of x, y, width',
-  ),
-);
-
-export type ArtifactFramePatch = v.InferOutput<typeof ArtifactFramePatchSchema>;
-
-/*
- * Where a new frame goes: right of the rightmost frame with FRAME_GAP between, level with it, at
- * the default width; (0, 0) on an empty canvas. Fields the caller gives win over the automatic
- * ones, each on its own, so `{ width: 400 }` is auto-placed and 400 wide. O(n) time over the
- * frames, O(1) memory.
- */
-export const placeNewFrame = (
-  frames: ReadonlyArray<ArtifactFrameLayout>,
-  wanted: ArtifactPartialLayout = {},
-): ArtifactFrameLayout => {
-  const rightmost = frames.reduce<ArtifactFrameLayout | undefined>(
-    (furthest, frame) =>
-      furthest === undefined || frame.x + frame.width > furthest.x + furthest.width
-        ? frame
-        : furthest,
-    undefined,
-  );
-  return {
-    x: wanted.x ?? (rightmost === undefined ? 0 : rightmost.x + rightmost.width + FRAME_GAP),
-    y: wanted.y ?? rightmost?.y ?? 0,
-    width: wanted.width ?? FRAME_WIDTH_DEFAULT,
-  };
-};
-
-// A frame's layout with a patch's fields over it.
-export const patchFrameLayout = (
-  current: ArtifactFrameLayout,
-  patch: ArtifactPartialLayout,
-): ArtifactFrameLayout => ({
-  x: patch.x ?? current.x,
-  y: patch.y ?? current.y,
-  width: patch.width ?? current.width,
-});
 
 export const ArtifactSchema = v.object({
   id: v.pipe(v.string(), v.uuid()),
@@ -263,7 +183,7 @@ export const ArtifactDetailSchema = v.object({
   ...ArtifactSchema.entries,
   // the version `frames` are as of
   version: v.number(),
-  // the frames present at `version`, in canvas order
+  // the frames present at `version`, in tab order
   frames: v.array(ArtifactFrameSchema),
   versions: v.array(ArtifactVersionEntrySchema),
   marks: v.array(ArtifactMarkSchema),

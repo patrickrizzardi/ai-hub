@@ -7,7 +7,7 @@ import { artifactLink } from '../server/modules/artifacts/format';
 
 /*
  * Puts a 3-frame artifact on a dev hub through createArtifact, the module artifact_create calls
- * (so the rows, the layout and the rowUpdated push are the real ones; no SQL):
+ * (so the rows and the rowUpdated push are the real ones; no SQL):
  *
  *   bun scripts/seed-artifact.ts [--user <id>] [--project <id>] [--title <text>]
  *                                [--email <email> --password <password>]
@@ -15,8 +15,8 @@ import { artifactLink } from '../server/modules/artifacts/format';
  * It uses the database the server environment names (POSTGRES_HOST, POSTGRES_DB, ...) and prints
  * which one first. Run `bun run migrate` there first. --user defaults to the only user; with more
  * than one it refuses and lists them. On an empty database, --email and --password sign that
- * user up first (the same signUp the sign-up page calls), so a fresh dev hub can be logged into. The frames are three tall pages of different heights, so the
- * canvas has something to fit: a short one, a medium one and a long one (about 3000 px).
+ * user up first (the same signUp the sign-up page calls), so a fresh dev hub can be logged into. The frames are three pages of different heights, so each tab
+ * and column has something to scroll: a short one, a medium one and a long one (about 3000 px).
  * O(1) time and memory in the frame count (3).
  */
 
@@ -70,19 +70,16 @@ const made = await createArtifact(
         label: 'A: top-bar button',
         kind: 'html',
         content: page('Variant A', '#2563eb', 2),
-        width: 1280,
       },
       {
         label: 'B: sidebar button',
         kind: 'html',
         content: page('Variant B', '#059669', 6),
-        width: 1280,
       },
       {
         label: 'C: floating button',
         kind: 'html',
         content: page('Variant C', '#b45309', 14),
-        width: 1280,
       },
     ],
   },

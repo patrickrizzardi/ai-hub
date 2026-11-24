@@ -5,8 +5,8 @@ import type { Harness } from './harness';
 /*
  * The artifact flow through the real HTTP layer and a real database (transport/http/artifacts.ts,
  * modules/artifacts/). Medium tier: one flow test, since each step reads what the one before wrote.
- * Bug caught: a multi-frame artifact listed with the wrong frame count or read without its frames'
- * layout, a frame move that makes a version or reads as a move of nothing, a mark accepted on a
+ * Bug caught: a multi-frame artifact listed with the wrong frame count or read with its frames in
+ * the wrong order, a mark accepted on a
  * frame that is not the artifact's or did not exist at the mark's version, an archived artifact
  * shown in the list or refused by id, and another user's artifact readable.
  */
@@ -25,7 +25,7 @@ afterAll(async () => {
 const shape = { type: 'pin', points: [{ x: 5, y: 6 }] };
 
 describe('the artifact flow', () => {
-  test('create, read, move a frame, mark it, and hide an archived artifact', async () => {
+  test('create, read, mark a frame, and hide an archived artifact', async () => {
     const [{ createArtifact, updateArtifact }, { default: Artifact }] = await Promise.all([
       import('../modules/artifacts/artifacts'),
       import('../database/models/Artifact'),
@@ -37,7 +37,7 @@ describe('the artifact flow', () => {
       projectId: null,
       frames: [
         { label: 'A', kind: 'html', content: '<h1>A</h1>' },
-        { label: 'B', kind: 'markdown', content: '# B', width: 600 },
+        { label: 'B', kind: 'markdown', content: '# B' },
         { label: 'C', kind: 'html', content: '<h1>C</h1>' },
       ],
     });
@@ -56,44 +56,17 @@ describe('the artifact flow', () => {
       archivedAt: null,
     });
 
-    // the detail has the frames laid out left to right, 80 px apart, at y 0
+    // the detail has the frames in the order they were made, which is the tab order
     const detail = await h.api(owner, 'GET', `${api}/artifacts/${id}`);
     expect(detail.status).toBe(200);
     expect(detail.json.version).toBe(1);
     expect(detail.json.frames).toMatchObject([
-      { id: frameA, label: 'A', kind: 'html', x: 0, y: 0, width: 1280, position: 0 },
-      { id: frameB, label: 'B', kind: 'markdown', x: 1360, y: 0, width: 600, position: 1 },
-      { id: frameC, label: 'C', kind: 'html', x: 2040, y: 0, width: 1280, position: 2 },
+      { id: frameA, label: 'A', kind: 'html', width: 1280, position: 0 },
+      { id: frameB, label: 'B', kind: 'markdown', position: 1 },
+      { id: frameC, label: 'C', kind: 'html', position: 2 },
     ]);
     expect(detail.json.marks).toEqual([]);
     expect((await h.api(stranger, 'GET', `${api}/artifacts/${id}`)).status).toBe(404);
-
-    // a frame move changes the layout and makes no version
-    const moved = await h.api(owner, 'PATCH', `${api}/artifacts/${id}/frames/${frameB}`, {
-      x: -50,
-      width: 700,
-    });
-    expect(moved.status).toBe(200);
-    expect(moved.json.latestVersion).toBe(1);
-    expect(moved.json.versions).toHaveLength(1);
-    expect(moved.json.frames[1]).toMatchObject({ id: frameB, x: -50, y: 0, width: 700 });
-    expect(
-      (await h.api(owner, 'PATCH', `${api}/artifacts/${id}/frames/${frameB}`, {})).status,
-    ).toBe(400);
-    expect(
-      (await h.api(owner, 'PATCH', `${api}/artifacts/${id}/frames/${frameB}`, { width: 100 }))
-        .status,
-    ).toBe(400);
-    expect(
-      (
-        await h.api(owner, 'PATCH', `${api}/artifacts/${id}/frames/${crypto.randomUUID()}`, {
-          x: 1,
-        })
-      ).status,
-    ).toBe(404);
-    expect(
-      (await h.api(stranger, 'PATCH', `${api}/artifacts/${id}/frames/${frameB}`, { x: 1 })).status,
-    ).toBe(404);
 
     // a mark names a frame of the artifact that exists at its version
     const marked = await h.api(owner, 'POST', `${api}/artifacts/${id}/marks`, {

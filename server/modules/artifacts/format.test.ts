@@ -7,7 +7,7 @@ const ID = '3f2b8c1e-5d4a-4b7e-9c10-2a6f8d0e1b34';
 const FRAME_A = '11111111-1111-4111-8111-111111111111';
 const FRAME_B = '22222222-2222-4222-8222-222222222222';
 
-// A is first on the canvas; B was called "B: old" until version 3.
+// A is the first tab; B was called "B: old" until version 3.
 const frameNames: FrameNames = {
   positionOf: (frameId) => (frameId === FRAME_A ? 0 : frameId === FRAME_B ? 1 : Infinity),
   labelAt: (frameId, version) =>
@@ -73,7 +73,7 @@ describe('formatMarks', () => {
   // High tier (the text an agent acts on). Bug caught: a circle's box taken from the first and
   // last points instead of every point, a field shown when it is empty, a quote in the title or
   // snippet breaking the line, a comment's second line escaping its entry, no block for no marks
-  // being anything but empty, marks of two frames mixed in one list, groups out of canvas order,
+  // being anything but empty, marks of two frames mixed in one list, groups out of tab order,
   // or a frame shown under a label it did not have when the mark was drawn.
   test('formats one block with a group per frame and an entry per mark', () => {
     const text = formatMarks(

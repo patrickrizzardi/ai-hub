@@ -47,6 +47,7 @@ export const SessionPicker = ({
   const now = useNow();
   const root = useRef<HTMLDivElement>(null);
   const labelId = useId();
+  const buttonId = useId();
   const picked = sessions.find((session) => session.id === value);
   const maker = sessions.find((session) => session.id === madeBy);
 
@@ -132,9 +133,11 @@ export const SessionPicker = ({
       </span>
       <button
         type="button"
+        id={buttonId}
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-labelledby={labelId}
+        // the name holds the visible text (WCAG 2.5.3): the label, then the picked session
+        aria-labelledby={`${labelId} ${buttonId}`}
         onClick={() => setOpen(!open)}
         className="ring-field flex h-[34px] min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-control border-0 bg-surface px-2.5 text-left text-ui text-fg ring-1 ring-inset hover:bg-surface-2"
       >

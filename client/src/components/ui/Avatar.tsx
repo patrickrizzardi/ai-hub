@@ -24,14 +24,20 @@ export const Avatar = ({ name }: { readonly name?: string }): ReactElement => (
 
 /**
  * The avatar as a button, such as the one that opens the account menu: a hairline on hover, a cyan
- * edge while what it opens is open, and a round focus ring. The caller names it (`aria-label`); the
- * initials are only its face.
+ * edge while what it opens is open, and a round focus ring. Its name is the visible initials then
+ * `hiddenLabel`, so the name holds the visible text (WCAG 2.5.3 Label in Name); an `aria-label`
+ * would replace the initials in the name.
  */
 export const AvatarButton = ({
   name,
+  hiddenLabel,
   className,
   ...rest
-}: ComponentProps<'button'> & { readonly name: string }): ReactElement => (
+}: ComponentProps<'button'> & {
+  readonly name: string;
+  /** What the button is and does, read after the initials: "Account menu, Grace Hopper". */
+  readonly hiddenLabel: string;
+}): ReactElement => (
   <button
     type="button"
     className={cx(
@@ -44,6 +50,7 @@ export const AvatarButton = ({
     )}
     {...rest}
   >
-    <span aria-hidden="true">{initialsOf(name)}</span>
+    <span>{initialsOf(name)}</span>
+    <span className="sr-only">{` ${hiddenLabel}`}</span>
   </button>
 );
