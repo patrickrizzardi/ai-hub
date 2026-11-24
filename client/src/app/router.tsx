@@ -4,9 +4,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { AccountPage } from '@/features/auth/AccountPage';
 import { withSignIn } from '@/features/auth/routes';
 import { ArtifactsPage } from '@/features/artifacts/ArtifactsPage';
-import { ArtifactBoardPage } from '@/features/artifacts/ArtifactBoardPage';
-import { ArtifactViewerPage } from '@/features/artifacts/ArtifactViewerPage';
-import { BoardsPage } from '@/features/artifacts/BoardsPage';
+import { ArtifactViewerPage, BoardLinkRedirect } from '@/features/artifacts/ArtifactViewerPage';
 import { BoardPage } from '@/features/board/BoardPage';
 import { HubPage } from '@/features/hub/HubPage';
 import { InboxPage } from '@/features/inbox/InboxPage';
@@ -39,8 +37,9 @@ export const router = createBrowserRouter(
       // the Budget and How notes work tabs; the open note is ?note=ID
       { path: 'notes/:section', element: <NotesPage /> },
       { path: 'artifacts', element: <ArtifactsPage /> },
-      { path: 'artifacts/boards', element: <BoardsPage /> },
-      { path: 'artifacts/boards/:boardId', element: <ArtifactBoardPage /> },
+      // boards are gone: a migrated board kept its id as the artifact's
+      { path: 'artifacts/boards', element: <Navigate to="/artifacts" replace /> },
+      { path: 'artifacts/boards/:artifactId', element: <BoardLinkRedirect /> },
       { path: 'artifacts/:artifactId', element: <ArtifactViewerPage /> },
       { path: 'sessions', element: <SessionsPage /> },
       { path: 'library', element: <LibraryPage /> },

@@ -2,28 +2,37 @@ import * as v from 'valibot';
 import { IdSchema } from './IdList';
 
 /*
- * Artifacts (migration 121; server/modules/artifacts/): an HTML or markdown mockup an agent made,
- * kept in the database with every version it has had, and the marks the owner drew on it. Every
- * agent of the user may read and update any of the user's artifacts (the always-on hub tools
- * artifact_create, artifact_update and artifact_read, Claude.ts alwaysOnHubTools); the owner sees
- * them all. An artifact of another user answers 404 like a missing one.
+ * Artifacts (migrations 121 and 123; server/modules/artifacts/): one artifact is a set of
+ * labelled frames an agent made, each frame an HTML or markdown page (the viewer calls them
+ * versions and shows them as tabs or side by side). The artifact keeps every
+ * version it has had and the marks the owner drew on its frames. A frame's content lives in
+ * revisions: one per version in which that frame changed. Frame F at version N is F's newest
+ * revision with version <= N; it is absent at N when it has none or that revision is a removal.
+ * Frame `position` is the tab order. Every agent of the user may read
+ * and update any of the user's artifacts (the always-on hub tools artifact_create, artifact_update
+ * and artifact_read, Claude.ts alwaysOnHubTools); the owner sees them all. An artifact of another
+ * user answers 404 like a missing one. The link is `/artifacts/<id>`.
  *
  * Routes, under /api/v1, for the owner only:
- *   GET    /artifacts?projectId=<id>|none   ArtifactView[] (no content), newest edit first; with no
- *                                           projectId, every project and none
- *   GET    /artifacts/:id?version=N         ArtifactDetailView: the row, that version's content
- *                                           (the latest when version is left out), the list of
- *                                           versions and every mark of every version, oldest first
- *   POST   /artifacts/:id/marks             201 ArtifactMarkView; ArtifactMarkInputSchema
+ *   GET    /artifacts?projectId=<id>|none   ArtifactView[] (no content), unarchived only, newest
+ *                                           edit first; with no projectId, every project and none
+ *   GET    /artifacts/:id?version=N         ArtifactDetailView: the row, `version` (the latest when
+ *                                           left out), `versions`, `frames` as of that version
+ *                                           (content included) and every mark of
+ *                                           every version, oldest first. An archived artifact is
+ *                                           readable here.
+ *   POST   /artifacts/:id/marks             201 ArtifactMarkView; ArtifactMarkInputSchema; the frame
+ *                                           must exist at the mark's version, else 404
  *   DELETE /artifacts/:id/marks/:markId     200 ArtifactMarkView, the deleted mark; a mark already
  *                                           sent to an agent answers 409
  * Socket: rowUpdated kind `artifact` (ArtifactView, with its latestVersion) when an agent creates
- * or updates an artifact; an open viewer reloads over GET. The owner's chat message that carries
- * `artifactId` (Socket.ts) takes the artifact's unsent marks.
+ * or updates an artifact; an open viewer reloads over GET. The owner's
+ * chat message that carries `artifactId` (Socket.ts) takes the artifact's unsent marks, listed
+ * grouped by frame label.
  *
- * Coordinates of a mark are in pixels of the artifact's own document (the iframe's page, not the
- * hub window), so a mark lands on the same spot whatever the viewer's size. A mark stays pinned to
- * `version`, the version it was drawn on.
+ * Coordinates of a mark are in pixels of its frame's own document (the iframe's page, not the hub
+ * window), so a mark lands on the same spot whatever the viewer's size. A mark stays pinned to
+ * `version`, the version it was drawn on, and to `frameId`.
  */
 
 export const artifactKinds = ['html', 'markdown'] as const;
@@ -32,9 +41,15 @@ export type ArtifactKind = (typeof artifactKinds)[number];
 export const markShapeTypes = ['circle', 'arrow', 'freehand', 'pin'] as const;
 export type MarkShapeType = (typeof markShapeTypes)[number];
 
-// The content of one version, in bytes of UTF-8 (the database checks the same bound).
+// The content of one frame in one version, in bytes of UTF-8 (the database checks the same bound).
 export const ARTIFACT_CONTENT_MAX_BYTES = 2 * 1024 * 1024;
 export const ARTIFACT_TITLE_MAX = 200;
+// The page width a new frame is drawn at in the side-by-side view, in CSS px.
+export const FRAME_WIDTH_DEFAULT = 1280;
+export const FRAME_LABEL_MAX = 200;
+// the most frames one artifact_create call makes, or one artifact_update call adds, updates or
+// removes, each
+export const ARTIFACT_FRAME_CALL_MAX = 50;
 export const MARK_POINTS_MAX = 5000;
 export const MARK_COMMENT_MAX = 5000;
 export const MARK_SELECTOR_MAX = 1000;
@@ -60,17 +75,44 @@ export const ArtifactContentSchema = v.pipe(
   ),
 );
 
+export const ArtifactFrameLabelSchema = v.pipe(
+  v.string(),
+  v.trim(),
+  v.minLength(1, 'A label is required'),
+  v.maxLength(FRAME_LABEL_MAX, `A label can be at most ${FRAME_LABEL_MAX} characters`),
+);
+
+// A frame as of one version of its artifact: that version's label, kind and content, and the page
+// width the side-by-side view draws it at (FRAME_WIDTH_DEFAULT; only frames migration 123 took
+// from a board have another).
+export const ArtifactFrameSchema = v.object({
+  id: v.pipe(v.string(), v.uuid()),
+  label: v.string(),
+  kind: ArtifactKindSchema,
+  content: v.string(),
+  width: v.number(),
+  // the frame's tab order, from 0
+  position: v.number(),
+});
+
+export type ArtifactFrameView = v.InferOutput<typeof ArtifactFrameSchema>;
+
 export const ArtifactSchema = v.object({
   id: v.pipe(v.string(), v.uuid()),
   userId: v.number(),
   // null for an artifact with no project
   projectId: v.nullable(v.number()),
   title: v.string(),
-  kind: ArtifactKindSchema,
   // who made it; null once that session or agent is deleted
   createdBySessionId: v.nullable(v.string()),
   createdByAgentId: v.nullable(v.number()),
   latestVersion: v.number(),
+  // the frames present at latestVersion, and their distinct kinds (for a list icon), sorted
+  frameCount: v.number(),
+  kinds: v.array(ArtifactKindSchema),
+  // an archived artifact is hidden from the list and still readable by id; migration 123 archives
+  // the artifacts that sat on a board
+  archivedAt: v.nullable(v.date()),
   createdAt: v.date(),
   updatedAt: v.date(),
 });
@@ -98,6 +140,8 @@ const trimmedSnippet = v.pipe(
 export const ArtifactMarkInputSchema = v.object({
   // the version the mark was drawn on
   version: IdSchema,
+  // the frame it was drawn on; it must exist at `version`
+  frameId: v.pipe(v.string(), v.uuid()),
   shape: MarkShapeSchema,
   comment: v.optional(v.pipe(v.string(), v.maxLength(MARK_COMMENT_MAX)), ''),
   elementSelector: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(MARK_SELECTOR_MAX)))),
@@ -109,6 +153,8 @@ export type ArtifactMarkInput = v.InferOutput<typeof ArtifactMarkInputSchema>;
 export const ArtifactMarkSchema = v.object({
   id: v.number(),
   artifactId: v.string(),
+  // the frame the mark was drawn on, pinned like `version`
+  frameId: v.pipe(v.string(), v.uuid()),
   // counts the artifact's marks from 1 and is never reused; the "Mark 3" an agent reads
   number: v.number(),
   version: v.number(),
@@ -135,9 +181,10 @@ export type ArtifactVersionEntry = v.InferOutput<typeof ArtifactVersionEntrySche
 
 export const ArtifactDetailSchema = v.object({
   ...ArtifactSchema.entries,
-  // the version `content` is
+  // the version `frames` are as of
   version: v.number(),
-  content: v.string(),
+  // the frames present at `version`, in tab order
+  frames: v.array(ArtifactFrameSchema),
   versions: v.array(ArtifactVersionEntrySchema),
   marks: v.array(ArtifactMarkSchema),
 });

@@ -633,7 +633,12 @@
         display: block;
         height: 10px;
         border-radius: 2px;
-        background: linear-gradient(90deg, var(--surface2) 0, var(--hover) 50%, var(--surface2) 100%);
+        background: linear-gradient(
+          90deg,
+          var(--surface2) 0,
+          var(--hover) 50%,
+          var(--surface2) 100%
+        );
         background-size: 200% 100%;
         animation: shimmer 1.4s linear infinite;
       }
@@ -928,7 +933,9 @@
         width: 320px;
         background: var(--surface2);
         border-radius: var(--r);
-        box-shadow: inset 0 0 0 1px var(--border2), 0 12px 32px rgba(0, 0, 0, 0.5);
+        box-shadow:
+          inset 0 0 0 1px var(--border2),
+          0 12px 32px rgba(0, 0, 0, 0.5);
         padding: 12px;
         display: grid;
         gap: 10px;
@@ -1049,7 +1056,9 @@
         right: 12px;
         background: var(--surface2);
         border-radius: var(--r);
-        box-shadow: inset 0 0 0 1px var(--border2), 0 12px 32px rgba(0, 0, 0, 0.5);
+        box-shadow:
+          inset 0 0 0 1px var(--border2),
+          0 12px 32px rgba(0, 0, 0, 0.5);
         padding: 8px;
         z-index: 6;
         display: grid;
@@ -1768,39 +1777,96 @@
   <body>
     <svg width="0" height="0" style="position: absolute" aria-hidden="true">
       <defs>
-        <symbol id="i-hub" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><circle cx="12" cy="12" r="8" /></symbol>
-        <symbol id="i-board" viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1" /><rect x="10" y="4" width="5" height="10" rx="1" /><rect x="17" y="4" width="4" height="13" rx="1" /></symbol>
-        <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13l3-8h12l3 8v6H3z" /><path d="M3 13h5l1 3h6l1-3h5" /></symbol>
-        <symbol id="i-lessons" viewBox="0 0 24 24"><path d="M4 5h7a2 2 0 012 2v13a2 2 0 00-2-2H4zM20 5h-7a2 2 0 00-2 2v13a2 2 0 012-2h7z" /></symbol>
-        <symbol id="i-notes" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z" /><path d="M14 3v5h5M9 13h7M9 17h5" /></symbol>
-        <symbol id="i-art" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 8h18" /><path d="M8 14.5l3 2.5 5-6" /></symbol>
+        <symbol id="i-hub" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="3" />
+          <circle cx="12" cy="12" r="8" />
+        </symbol>
+        <symbol id="i-board" viewBox="0 0 24 24">
+          <rect x="3" y="4" width="5" height="16" rx="1" />
+          <rect x="10" y="4" width="5" height="10" rx="1" />
+          <rect x="17" y="4" width="4" height="13" rx="1" />
+        </symbol>
+        <symbol id="i-inbox" viewBox="0 0 24 24">
+          <path d="M3 13l3-8h12l3 8v6H3z" />
+          <path d="M3 13h5l1 3h6l1-3h5" />
+        </symbol>
+        <symbol id="i-lessons" viewBox="0 0 24 24">
+          <path d="M4 5h7a2 2 0 012 2v13a2 2 0 00-2-2H4zM20 5h-7a2 2 0 00-2 2v13a2 2 0 012-2h7z" />
+        </symbol>
+        <symbol id="i-notes" viewBox="0 0 24 24">
+          <path d="M6 3h9l4 4v14H6z" />
+          <path d="M14 3v5h5M9 13h7M9 17h5" />
+        </symbol>
+        <symbol id="i-art" viewBox="0 0 24 24">
+          <rect x="3" y="4" width="18" height="16" rx="2" />
+          <path d="M3 8h18" />
+          <path d="M8 14.5l3 2.5 5-6" />
+        </symbol>
         <symbol id="i-session" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z" /></symbol>
-        <symbol id="i-lib" viewBox="0 0 24 24"><path d="M5 4h4v16H5zM10 4h4v16h-4zM15.5 5l3.5-1 3 15-3.5 1z" /></symbol>
-        <symbol id="i-org" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="5" rx="1" /><rect x="3" y="16" width="6" height="5" rx="1" /><rect x="15" y="16" width="6" height="5" rx="1" /><path d="M12 8v4M6 16v-4h12v4" /></symbol>
+        <symbol id="i-lib" viewBox="0 0 24 24">
+          <path d="M5 4h4v16H5zM10 4h4v16h-4zM15.5 5l3.5-1 3 15-3.5 1z" />
+        </symbol>
+        <symbol id="i-org" viewBox="0 0 24 24">
+          <rect x="9" y="3" width="6" height="5" rx="1" />
+          <rect x="3" y="16" width="6" height="5" rx="1" />
+          <rect x="15" y="16" width="6" height="5" rx="1" />
+          <path d="M12 8v4M6 16v-4h12v4" />
+        </symbol>
         <symbol id="i-proj" viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v11H3z" /></symbol>
-        <symbol id="i-usage" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></symbol>
-        <symbol id="i-set" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2" /></symbol>
-        <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></symbol>
-        <symbol id="i-html" viewBox="0 0 24 24"><path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 6l-3 12" /></symbol>
-        <symbol id="i-md" viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="2" /><path d="M6 15V9l3 3 3-3v6M16 9v6M14 13l2 2 2-2" /></symbol>
+        <symbol id="i-usage" viewBox="0 0 24 24">
+          <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
+        </symbol>
+        <symbol id="i-set" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2" />
+        </symbol>
+        <symbol id="i-search" viewBox="0 0 24 24">
+          <circle cx="11" cy="11" r="7" />
+          <path d="M20 20l-4-4" />
+        </symbol>
+        <symbol id="i-html" viewBox="0 0 24 24">
+          <path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 6l-3 12" />
+        </symbol>
+        <symbol id="i-md" viewBox="0 0 24 24">
+          <rect x="2.5" y="5" width="19" height="14" rx="2" />
+          <path d="M6 15V9l3 3 3-3v6M16 9v6M14 13l2 2 2-2" />
+        </symbol>
         <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" /></symbol>
         <symbol id="i-sortd" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6" /></symbol>
         <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></symbol>
         <symbol id="i-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></symbol>
         <symbol id="i-sel" viewBox="0 0 24 24"><path d="M5 3l14 7-6 2-2 6z" /></symbol>
-        <symbol id="i-circle" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="6.5" /></symbol>
+        <symbol id="i-circle" viewBox="0 0 24 24">
+          <ellipse cx="12" cy="12" rx="9" ry="6.5" />
+        </symbol>
         <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 19L19 5M10 5h9v9" /></symbol>
-        <symbol id="i-free" viewBox="0 0 24 24"><path d="M3 16c3-6 5-8 7-5s3 6 6 2 3-7 5-6" /></symbol>
-        <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-7-6-7-11a7 7 0 0114 0c0 5-7 11-7 11z" /><path d="M9 10h6" /></symbol>
+        <symbol id="i-free" viewBox="0 0 24 24">
+          <path d="M3 16c3-6 5-8 7-5s3 6 6 2 3-7 5-6" />
+        </symbol>
+        <symbol id="i-pin" viewBox="0 0 24 24">
+          <path d="M12 21s-7-6-7-11a7 7 0 0114 0c0 5-7 11-7 11z" />
+          <path d="M9 10h6" />
+        </symbol>
         <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10" /></symbol>
-        <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v6M12 16.5v.5" /></symbol>
-        <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 018 0v3" /></symbol>
+        <symbol id="i-alert" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 7v6M12 16.5v.5" />
+        </symbol>
+        <symbol id="i-lock" viewBox="0 0 24 24">
+          <rect x="5" y="11" width="14" height="9" rx="2" />
+          <path d="M8 11V8a4 4 0 018 0v3" />
+        </symbol>
         <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-3-6z" /></symbol>
         <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z" /></symbol>
         <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></symbol>
-        <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></symbol>
+        <symbol id="i-eye" viewBox="0 0 24 24">
+          <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" />
+          <circle cx="12" cy="12" r="3" />
+        </symbol>
         <symbol id="i-retry" viewBox="0 0 24 24"><path d="M20 11a8 8 0 10-2 6M20 4v7h-7" /></symbol>
-        <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></symbol>
+        <symbol id="i-trash" viewBox="0 0 24 24">
+          <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
+        </symbol>
       </defs>
     </svg>
 
@@ -1838,10 +1904,24 @@
     <section class="design" aria-label="Design notes">
       <h2>Mockup notes (full notes in docs/mockups/artifacts.md)</h2>
       <ul>
-        <li>Artifacts is a top-bar section after Notes. The list is a sortable table filtered by project chips (All, No project, each project) and a search box.</li>
-        <li>The viewer: header with version and the live cue; markup toolbar; the artifact (HTML in a sandboxed iframe, Markdown in the hub's renderer) under a mark overlay; a 400 px panel with Chat and Marks tabs, bound to a session picked at its top.</li>
-        <li>The ownable element is the <b>pink pen</b>: one hue the hub palette does not use, drawn over a dark halo, and the same numbered badge on the artifact, in the marks list and in the composer's "3 marks will be attached" strip.</li>
-        <li>Marks from an older version stay pinned to it: dashed, half strength, tagged with their version. "Earlier marks: Dimmed / Hidden" in the toolbar.</li>
+        <li>
+          Artifacts is a top-bar section after Notes. The list is a sortable table filtered by
+          project chips (All, No project, each project) and a search box.
+        </li>
+        <li>
+          The viewer: header with version and the live cue; markup toolbar; the artifact (HTML in a
+          sandboxed iframe, Markdown in the hub's renderer) under a mark overlay; a 400 px panel
+          with Chat and Marks tabs, bound to a session picked at its top.
+        </li>
+        <li>
+          The ownable element is the <b>pink pen</b>: one hue the hub palette does not use, drawn
+          over a dark halo, and the same numbered badge on the artifact, in the marks list and in
+          the composer's "3 marks will be attached" strip.
+        </li>
+        <li>
+          Marks from an older version stay pinned to it: dashed, half strength, tagged with their
+          version. "Earlier marks: Dimmed / Hidden" in the toolbar.
+        </li>
         <li>Every agent, project, artifact, time and comment here is sample data.</li>
       </ul>
     </section>
@@ -1853,10 +1933,20 @@
           return document.getElementById(id);
         };
         var ic = function (n, cls) {
-          return '<svg class="i' + (cls ? ' ' + cls : '') + '" aria-hidden="true"><use href="#i-' + n + '"/></svg>';
+          return (
+            '<svg class="i' +
+            (cls ? ' ' + cls : '') +
+            '" aria-hidden="true"><use href="#i-' +
+            n +
+            '"/></svg>'
+          );
         };
         var esc = function (s) {
-          return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+          return String(s)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
         };
         var initials = function (n) {
           return n
@@ -1872,9 +1962,33 @@
         /* ---------- sample data: now is Sat 21 Nov 2026, 14:31 ---------- */
         var PROJECTS = ['ai-hub', 'tidewater', 'marketing-site'];
         var ARTS = [
-          { t: 'Tidewater pricing page, draft', k: 'html', p: 'tidewater', a: 'UI/UX Designer', v: 3, u: '4 min ago', o: 1 },
-          { t: 'Artifacts viewer mockup', k: 'html', p: 'ai-hub', a: 'UI/UX Designer', v: 1, u: '22 min ago', o: 2 },
-          { t: 'Release notes 0.14', k: 'md', p: 'ai-hub', a: 'Software Architect', v: 2, u: '1 h ago', o: 3 },
+          {
+            t: 'Tidewater pricing page, draft',
+            k: 'html',
+            p: 'tidewater',
+            a: 'UI/UX Designer',
+            v: 3,
+            u: '4 min ago',
+            o: 1,
+          },
+          {
+            t: 'Artifacts viewer mockup',
+            k: 'html',
+            p: 'ai-hub',
+            a: 'UI/UX Designer',
+            v: 1,
+            u: '22 min ago',
+            o: 2,
+          },
+          {
+            t: 'Release notes 0.14',
+            k: 'md',
+            p: 'ai-hub',
+            a: 'Software Architect',
+            v: 2,
+            u: '1 h ago',
+            o: 3,
+          },
           {
             t: 'Q4 tide-station coverage: harbours north of Cape Flattery with under three years of continuous gauge data',
             k: 'md',
@@ -1884,24 +1998,126 @@
             u: 'Yesterday 17:40',
             o: 4,
           },
-          { t: 'Onboarding email sequence', k: 'md', p: 'marketing-site', a: 'Marketing Director', v: 4, u: 'Yesterday 11:02', o: 5 },
-          { t: 'Board column colours study', k: 'html', p: '', a: 'UI/UX Designer', v: 1, u: '18 Nov', o: 6 },
-          { t: 'Harbour picker prototype', k: 'html', p: 'tidewater', a: 'Frontend Engineer', v: 12, u: '17 Nov', o: 7 },
-          { t: 'Migration rehearsal report, 0013', k: 'md', p: 'ai-hub', a: 'Backend Engineer', v: 1, u: '15 Nov', o: 8 },
-          { t: 'Weekly spend summary', k: 'md', p: '', a: 'Chief of Staff', v: 3, u: '14 Nov', o: 9 },
+          {
+            t: 'Onboarding email sequence',
+            k: 'md',
+            p: 'marketing-site',
+            a: 'Marketing Director',
+            v: 4,
+            u: 'Yesterday 11:02',
+            o: 5,
+          },
+          {
+            t: 'Board column colours study',
+            k: 'html',
+            p: '',
+            a: 'UI/UX Designer',
+            v: 1,
+            u: '18 Nov',
+            o: 6,
+          },
+          {
+            t: 'Harbour picker prototype',
+            k: 'html',
+            p: 'tidewater',
+            a: 'Frontend Engineer',
+            v: 12,
+            u: '17 Nov',
+            o: 7,
+          },
+          {
+            t: 'Migration rehearsal report, 0013',
+            k: 'md',
+            p: 'ai-hub',
+            a: 'Backend Engineer',
+            v: 1,
+            u: '15 Nov',
+            o: 8,
+          },
+          {
+            t: 'Weekly spend summary',
+            k: 'md',
+            p: '',
+            a: 'Chief of Staff',
+            v: 3,
+            u: '14 Nov',
+            o: 9,
+          },
         ];
         /* Marks on the Tidewater pricing draft. el: a data-el inside the artifact; sel/snip: what the
            iframe reports back by postMessage. */
         var MARKS = [
-          { n: 1, k: 'circle', el: 'h', v: 2, sent: '13:48', c: 'Headline is two lines on desktop. Cut it to one.', sel: 'section.hero > h2', snip: 'Tide tables for every harbour you sail' },
-          { n: 2, k: 'pin', el: 'blog', v: 2, sent: '13:48', c: 'Drop the Blog link until we have posts.', sel: 'nav > a:nth-child(4)', snip: 'Blog' },
-          { n: 3, k: 'arrow', el: 'p2', v: 3, sent: '14:12', c: 'Make Skipper the highlighted plan, it is the one we want people on.', sel: 'section#pricing .plan:nth-child(2) .price', snip: '$9 / month' },
-          { n: 4, k: 'circle', el: 'cta3', v: 3, sent: '', c: 'Label should say what happens: "Start Harbourmaster trial".', sel: 'section#pricing .plan:nth-child(3) a.cta', snip: 'Choose' },
-          { n: 5, k: 'free', el: 'q2', v: 3, sent: '', c: 'This answer says 10 harbours, the Free card says 3. Pick one.', sel: '.faq details:nth-child(2) summary', snip: 'How many harbours can I follow?' },
-          { n: 6, k: 'pin', el: 'credit', v: 3, sent: '', c: 'Credit the NOAA tide data here, it is a licence condition.', sel: 'footer > span', snip: '© 2026 Tidewater Labs' },
+          {
+            n: 1,
+            k: 'circle',
+            el: 'h',
+            v: 2,
+            sent: '13:48',
+            c: 'Headline is two lines on desktop. Cut it to one.',
+            sel: 'section.hero > h2',
+            snip: 'Tide tables for every harbour you sail',
+          },
+          {
+            n: 2,
+            k: 'pin',
+            el: 'blog',
+            v: 2,
+            sent: '13:48',
+            c: 'Drop the Blog link until we have posts.',
+            sel: 'nav > a:nth-child(4)',
+            snip: 'Blog',
+          },
+          {
+            n: 3,
+            k: 'arrow',
+            el: 'p2',
+            v: 3,
+            sent: '14:12',
+            c: 'Make Skipper the highlighted plan, it is the one we want people on.',
+            sel: 'section#pricing .plan:nth-child(2) .price',
+            snip: '$9 / month',
+          },
+          {
+            n: 4,
+            k: 'circle',
+            el: 'cta3',
+            v: 3,
+            sent: '',
+            c: 'Label should say what happens: "Start Harbourmaster trial".',
+            sel: 'section#pricing .plan:nth-child(3) a.cta',
+            snip: 'Choose',
+          },
+          {
+            n: 5,
+            k: 'free',
+            el: 'q2',
+            v: 3,
+            sent: '',
+            c: 'This answer says 10 harbours, the Free card says 3. Pick one.',
+            sel: '.faq details:nth-child(2) summary',
+            snip: 'How many harbours can I follow?',
+          },
+          {
+            n: 6,
+            k: 'pin',
+            el: 'credit',
+            v: 3,
+            sent: '',
+            c: 'Credit the NOAA tide data here, it is a licence condition.',
+            sel: 'footer > span',
+            snip: '© 2026 Tidewater Labs',
+          },
         ];
 
-        var S = { s: 'vchat', w: 'desk', sheet: false, tool: 'sel', earlier: 'dim', proj: 'all', sel: 0 };
+        var S = {
+          s: 'vchat',
+          w: 'desk',
+          sheet: false,
+          tool: 'sel',
+          earlier: 'dim',
+          proj: 'all',
+          sel: 0,
+        };
 
         /* ---------- top bar ---------- */
         function topbar(on) {
@@ -1924,7 +2140,13 @@
             items
               .map(function (it) {
                 return (
-                  '<a' + (it[0] === on ? ' class="on" aria-current="page"' : '') + '>' + ic(it[0]) + it[1] + (it[2] ? '<em>' + it[2] + '</em>' : '') + '</a>'
+                  '<a' +
+                  (it[0] === on ? ' class="on" aria-current="page"' : '') +
+                  '>' +
+                  ic(it[0]) +
+                  it[1] +
+                  (it[2] ? '<em>' + it[2] + '</em>' : '') +
+                  '</a>'
                 );
               })
               .join('') +
@@ -1933,10 +2155,18 @@
         }
 
         function kindChip(k) {
-          return k === 'html' ? '<span class="chip">' + ic('html') + 'HTML</span>' : '<span class="chip">' + ic('md') + 'Markdown</span>';
+          return k === 'html'
+            ? '<span class="chip">' + ic('html') + 'HTML</span>'
+            : '<span class="chip">' + ic('md') + 'Markdown</span>';
         }
         function agent(a) {
-          return '<span class="agent"><span class="ring" aria-hidden="true">' + initials(a) + '</span>' + esc(a) + '</span>';
+          return (
+            '<span class="agent"><span class="ring" aria-hidden="true">' +
+            initials(a) +
+            '</span>' +
+            esc(a) +
+            '</span>'
+          );
         }
 
         /* ---------- Artifacts page ---------- */
@@ -1956,22 +2186,35 @@
             '<div class="pagehead"><h1>Artifacts' +
             (n != null ? '<span>' + n + '</span>' : '') +
             '</h1><p class="lede">Pages and documents your agents made with <span class="mono">artifact_create</span>. Open one to mark it up and talk to the agent about it.</p>' +
-            '<label class="field">' + ic('search') + '<input placeholder="Search titles and agents" aria-label="Search artifacts" /></label></div>'
+            '<label class="field">' +
+            ic('search') +
+            '<input placeholder="Search titles and agents" aria-label="Search artifacts" /></label></div>'
           );
         }
         function fbar(active, c, disabled) {
-          var defs = [['all', 'All', c.all], ['none', 'No project', c.none]].concat(
+          var defs = [
+            ['all', 'All', c.all],
+            ['none', 'No project', c.none],
+          ].concat(
             PROJECTS.map(function (p) {
               return [p, p, c[p]];
-            })
+            }),
           );
           return (
             '<div class="fbar" role="group" aria-label="Project"><span class="lab">Project</span>' +
             defs
               .map(function (d) {
                 return (
-                  '<button class="chipf" data-proj="' + d[0] + '" aria-pressed="' + (active === d[0]) + '"' + (disabled ? ' disabled' : '') + '>' + esc(d[1]) +
-                  (d[2] != null ? '<em>' + d[2] + '</em>' : '') + '</button>'
+                  '<button class="chipf" data-proj="' +
+                  d[0] +
+                  '" aria-pressed="' +
+                  (active === d[0]) +
+                  '"' +
+                  (disabled ? ' disabled' : '') +
+                  '>' +
+                  esc(d[1]) +
+                  (d[2] != null ? '<em>' + d[2] + '</em>' : '') +
+                  '</button>'
                 );
               })
               .join('') +
@@ -1992,7 +2235,14 @@
             cols
               .map(function (c) {
                 return (
-                  '<th class="' + c[1] + '"' + (c[2] ? ' aria-sort="descending"' : '') + '><button>' + c[0] + (c[2] ? ic('sortd') : '') + '</button></th>'
+                  '<th class="' +
+                  c[1] +
+                  '"' +
+                  (c[2] ? ' aria-sort="descending"' : '') +
+                  '><button>' +
+                  c[0] +
+                  (c[2] ? ic('sortd') : '') +
+                  '</button></th>'
                 );
               })
               .join('') +
@@ -2008,28 +2258,47 @@
             var rows = '';
             for (var i = 0; i < 8; i++)
               rows +=
-                '<tr><td class="t"><span class="sk" style="width:' + (40 + ((i * 17) % 45)) + '%"></span></td><td><span class="sk" style="width:60px"></span></td><td><span class="sk" style="width:70px"></span></td><td><span class="sk" style="width:110px"></span></td><td class="r"><span class="sk" style="width:24px;margin-left:auto"></span></td><td class="r"><span class="sk" style="width:70px;margin-left:auto"></span></td></tr>';
+                '<tr><td class="t"><span class="sk" style="width:' +
+                (40 + ((i * 17) % 45)) +
+                '%"></span></td><td><span class="sk" style="width:60px"></span></td><td><span class="sk" style="width:70px"></span></td><td><span class="sk" style="width:110px"></span></td><td class="r"><span class="sk" style="width:24px;margin-left:auto"></span></td><td class="r"><span class="sk" style="width:70px;margin-left:auto"></span></td></tr>';
             return (
-              head(null) + fbar('all', { all: null, none: null, 'ai-hub': null, tidewater: null, 'marketing-site': null }, true) +
+              head(null) +
+              fbar(
+                'all',
+                { all: null, none: null, 'ai-hub': null, tidewater: null, 'marketing-site': null },
+                true,
+              ) +
               '<div class="loadline" role="status"><span class="spin" aria-hidden="true"></span>Loading artifacts…</div>' +
-              '<div class="listwrap">' + (phone ? '<ul class="plist">' + skPhone() + '</ul>' : '<table class="al">' + thead() + '<tbody>' + rows + '</tbody></table>') + '</div>'
+              '<div class="listwrap">' +
+              (phone
+                ? '<ul class="plist">' + skPhone() + '</ul>'
+                : '<table class="al">' + thead() + '<tbody>' + rows + '</tbody></table>') +
+              '</div>'
             );
           }
           if (s === 'error') {
             return (
               head(null) +
-              '<div class="listwrap"><div class="state" role="alert"><span class="ico crit">' + ic('alert') + '</span><h2>Artifacts could not be loaded</h2>' +
+              '<div class="listwrap"><div class="state" role="alert"><span class="ico crit">' +
+              ic('alert') +
+              '</span><h2>Artifacts could not be loaded</h2>' +
               '<p>The hub did not answer (HTTP 502). Nothing is lost: artifacts are kept in the hub’s database. Try again in a moment.</p>' +
-              '<div class="acts"><button class="btn">' + ic('retry') + 'Try again</button></div></div></div>'
+              '<div class="acts"><button class="btn">' +
+              ic('retry') +
+              'Try again</button></div></div></div>'
             );
           }
           if (s === 'empty') {
             return (
               head(0) +
-              '<div class="listwrap"><div class="state"><span class="ico">' + ic('art') + '</span><h2>No artifacts yet</h2>' +
+              '<div class="listwrap"><div class="state"><span class="ico">' +
+              ic('art') +
+              '</span><h2>No artifacts yet</h2>' +
               '<p>When an agent makes a mockup, report or page with <code>artifact_create</code>, it appears here with its project, its maker and every version.</p>' +
               '<p>Ask for one in any chat, for example “Draft the pricing page as an artifact”.</p>' +
-              '<div class="acts"><button class="btn ghost">' + ic('chat') + 'Open a chat</button></div></div></div>'
+              '<div class="acts"><button class="btn ghost">' +
+              ic('chat') +
+              'Open a chat</button></div></div></div>'
             );
           }
           var list = ARTS.filter(function (a) {
@@ -2050,20 +2319,50 @@
               list
                 .map(function (a) {
                   return (
-                    '<li><a data-open="' + a.k + '"><span class="pt">' + esc(a.t) + '</span><span class="pm">' + kindChip(a.k) + '<span>' + (a.p ? esc(a.p) : 'No project') + '</span><span>' + esc(a.a) +
-                    '</span><span class="mono">v' + a.v + '</span><span>' + a.u + '</span></span></a></li>'
+                    '<li><a data-open="' +
+                    a.k +
+                    '"><span class="pt">' +
+                    esc(a.t) +
+                    '</span><span class="pm">' +
+                    kindChip(a.k) +
+                    '<span>' +
+                    (a.p ? esc(a.p) : 'No project') +
+                    '</span><span>' +
+                    esc(a.a) +
+                    '</span><span class="mono">v' +
+                    a.v +
+                    '</span><span>' +
+                    a.u +
+                    '</span></span></a></li>'
                   );
                 })
                 .join('') +
               '</ul>';
           } else {
             body =
-              '<table class="al">' + thead() + '<tbody>' +
+              '<table class="al">' +
+              thead() +
+              '<tbody>' +
               list
                 .map(function (a) {
                   return (
-                    '<tr class="row" data-open="' + a.k + '"><td class="t"><a title="' + esc(a.t) + '">' + esc(a.t) + '</a></td><td>' + kindChip(a.k) + '</td><td' + (a.p ? '>' + esc(a.p) : ' class="noproj">No project') +
-                    '</td><td>' + agent(a.a) + '</td><td class="r mono">v' + a.v + '</td><td class="r">' + a.u + '</td></tr>'
+                    '<tr class="row" data-open="' +
+                    a.k +
+                    '"><td class="t"><a title="' +
+                    esc(a.t) +
+                    '">' +
+                    esc(a.t) +
+                    '</a></td><td>' +
+                    kindChip(a.k) +
+                    '</td><td' +
+                    (a.p ? '>' + esc(a.p) : ' class="noproj">No project') +
+                    '</td><td>' +
+                    agent(a.a) +
+                    '</td><td class="r mono">v' +
+                    a.v +
+                    '</td><td class="r">' +
+                    a.u +
+                    '</td></tr>'
                   );
                 })
                 .join('') +
@@ -2074,7 +2373,10 @@
         function skPhone() {
           var o = '';
           for (var i = 0; i < 7; i++)
-            o += '<li><a><span class="sk" style="width:' + (55 + ((i * 13) % 35)) + '%;height:12px"></span><span class="sk" style="width:70%"></span></a></li>';
+            o +=
+              '<li><a><span class="sk" style="width:' +
+              (55 + ((i * 13) % 35)) +
+              '%;height:12px"></span><span class="sk" style="width:70%"></span></a></li>';
           return o;
         }
 
@@ -2082,11 +2384,19 @@
         function artHtml(v4) {
           return (
             '<div class="art" id="art">' +
-            '<nav><span class="lg">Tidewater</span><span>Harbours</span><span>Pricing</span>' + (v4 ? '' : '') + '<span>Support</span></nav>' +
+            '<nav><span class="lg">Tidewater</span><span>Harbours</span><span>Pricing</span>' +
+            (v4 ? '' : '') +
+            '<span>Support</span></nav>' +
             '<section class="hero"><h2 data-el="h">Tide tables for every harbour</h2><p>Predicted and observed tides, currents and weather for 2,400 stations, on your phone and offline at sea.</p></section>' +
             '<section class="plans" id="pricing">' +
             '<div class="plan"><h3>Free</h3><span class="price">$0</span><ul><li>3 harbours</li><li>7-day tide tables</li></ul><span class="cta o">Start free</span></div>' +
-            '<div class="plan"' + (v4 ? ' style="box-shadow:0 0 0 2px #0d4a6b"' : '') + '><h3>Skipper' + (v4 ? ' · Most chosen' : '') + '</h3><span class="price" data-el="p2">$9 <small>/ month</small></span><ul><li>25 harbours</li><li>Currents and wind</li><li>Offline charts</li></ul><span class="cta' + (v4 ? '' : ' o') + '">Choose Skipper</span></div>' +
+            '<div class="plan"' +
+            (v4 ? ' style="box-shadow:0 0 0 2px #0d4a6b"' : '') +
+            '><h3>Skipper' +
+            (v4 ? ' · Most chosen' : '') +
+            '</h3><span class="price" data-el="p2">$9 <small>/ month</small></span><ul><li>25 harbours</li><li>Currents and wind</li><li>Offline charts</li></ul><span class="cta' +
+            (v4 ? '' : ' o') +
+            '">Choose Skipper</span></div>' +
             '<div class="plan"><h3>Harbourmaster</h3><span class="price">$29 <small>/ month</small></span><ul><li>Unlimited harbours</li><li>Fleet sharing</li><li>API access</li></ul><span class="cta" data-el="cta3">Choose</span></div>' +
             '</section>' +
             '<section class="faq"><h4>Questions</h4><div><span class="q">Can I cancel any time?</span><p>Yes. Your plan runs to the end of the month you paid for.</p></div>' +
@@ -2097,7 +2407,10 @@
         }
         /* the blog link only exists on v2; on v3 it was removed, so mark 2 points at where it was (nav end) */
         function anchorRect(page, el) {
-          var target = el === 'blog' ? page.querySelector('.art nav span:last-child') : page.querySelector('[data-el="' + el + '"]');
+          var target =
+            el === 'blog'
+              ? page.querySelector('.art nav span:last-child')
+              : page.querySelector('[data-el="' + el + '"]');
           if (!target) return null;
           var pr = page.getBoundingClientRect();
           var r = target.getBoundingClientRect();
@@ -2106,9 +2419,35 @@
           return { x: x, y: y, w: r.width, h: r.height };
         }
         function badge(x, y, n, vtag) {
-          var o = '<circle class="badge-ring" cx="' + x + '" cy="' + y + '" r="14"/><circle class="bdg" cx="' + x + '" cy="' + y + '" r="10.5"/><text class="bdg-t" x="' + x + '" y="' + (y + 0.5) + '">' + n + '</text>';
+          var o =
+            '<circle class="badge-ring" cx="' +
+            x +
+            '" cy="' +
+            y +
+            '" r="14"/><circle class="bdg" cx="' +
+            x +
+            '" cy="' +
+            y +
+            '" r="10.5"/><text class="bdg-t" x="' +
+            x +
+            '" y="' +
+            (y + 0.5) +
+            '">' +
+            n +
+            '</text>';
           if (vtag) {
-            o += '<rect class="vtag" x="' + (x + 13) + '" y="' + (y - 8) + '" width="22" height="16" rx="2"/><text class="vtag-t" x="' + (x + 16) + '" y="' + y + '">' + vtag + '</text>';
+            o +=
+              '<rect class="vtag" x="' +
+              (x + 13) +
+              '" y="' +
+              (y - 8) +
+              '" width="22" height="16" rx="2"/><text class="vtag-t" x="' +
+              (x + 16) +
+              '" y="' +
+              y +
+              '">' +
+              vtag +
+              '</text>';
           }
           return o;
         }
@@ -2125,7 +2464,24 @@
               cy = r.y + r.h / 2,
               rx = r.w / 2 + 16,
               ry = r.h / 2 + 12;
-            o += '<ellipse class="halo" cx="' + cx + '" cy="' + cy + '" rx="' + rx + '" ry="' + ry + '"/><ellipse class="pen" cx="' + cx + '" cy="' + cy + '" rx="' + rx + '" ry="' + ry + '"/>';
+            o +=
+              '<ellipse class="halo" cx="' +
+              cx +
+              '" cy="' +
+              cy +
+              '" rx="' +
+              rx +
+              '" ry="' +
+              ry +
+              '"/><ellipse class="pen" cx="' +
+              cx +
+              '" cy="' +
+              cy +
+              '" rx="' +
+              rx +
+              '" ry="' +
+              ry +
+              '"/>';
             o += badge(cx + rx * 0.72, cy - ry * 0.72, m.n, vtag);
           } else if (m.k === 'arrow') {
             var ex = r.x + r.w + 8,
@@ -2136,18 +2492,41 @@
               a1 = ang + 2.6,
               a2 = ang - 2.6;
             o += both('M' + sx + ' ' + sy + ' L' + ex + ' ' + ey);
-            o += both('M' + (ex + 13 * Math.cos(a1)) + ' ' + (ey + 13 * Math.sin(a1)) + ' L' + ex + ' ' + ey + ' L' + (ex + 13 * Math.cos(a2)) + ' ' + (ey + 13 * Math.sin(a2)));
+            o += both(
+              'M' +
+                (ex + 13 * Math.cos(a1)) +
+                ' ' +
+                (ey + 13 * Math.sin(a1)) +
+                ' L' +
+                ex +
+                ' ' +
+                ey +
+                ' L' +
+                (ex + 13 * Math.cos(a2)) +
+                ' ' +
+                (ey + 13 * Math.sin(a2)),
+            );
             o += badge(sx + 4, sy - 8, m.n, vtag);
           } else if (m.k === 'free') {
             var y0 = r.y + r.h + 5,
               d = 'M' + (r.x - 4) + ' ' + y0;
-            for (var x = r.x + 10; x <= r.x + r.w + 6; x += 14) d += ' Q' + (x - 7) + ' ' + (y0 + ((x / 14) % 2 ? 5 : -4)) + ' ' + x + ' ' + (y0 + 1);
+            for (var x = r.x + 10; x <= r.x + r.w + 6; x += 14)
+              d += ' Q' + (x - 7) + ' ' + (y0 + ((x / 14) % 2 ? 5 : -4)) + ' ' + x + ' ' + (y0 + 1);
             o += both(d);
             o += badge(r.x + r.w + 22, y0 - 4, m.n, vtag);
           } else if (m.k === 'pin') {
             var px = r.x + r.w + 62 > (phone ? 400 : 900) ? r.x - 16 : r.x + r.w + 16,
               py = r.y + r.h / 2 - 14;
-            o += '<path class="halo" d="M' + px + ' ' + (py + 22) + ' l-6 -9 h12 z"/><path d="M' + px + ' ' + (py + 22) + ' l-6 -9 h12 z" fill="var(--mark)"/>';
+            o +=
+              '<path class="halo" d="M' +
+              px +
+              ' ' +
+              (py + 22) +
+              ' l-6 -9 h12 z"/><path d="M' +
+              px +
+              ' ' +
+              (py + 22) +
+              ' l-6 -9 h12 z" fill="var(--mark)"/>';
             o += badge(px, py, m.n, vtag);
           }
           return o + '</g>';
@@ -2167,7 +2546,12 @@
               var r0 = page.querySelector('.faq h4');
               var pr = page.getBoundingClientRect(),
                 rr = r0.getBoundingClientRect();
-              out += shape(m, { x: rr.left - pr.left, y: rr.top - pr.top, w: rr.width, h: rr.height }, cur, phone);
+              out += shape(
+                m,
+                { x: rr.left - pr.left, y: rr.top - pr.top, w: rr.width, h: rr.height },
+                cur,
+                phone,
+              );
               return;
             }
             var r = anchorRect(page, m.el);
@@ -2183,7 +2567,10 @@
           }
           if (S.s === 'vtyping') {
             var hq = page.querySelector('.faq h4');
-            page.closest('.canvas').scrollTop = hq.getBoundingClientRect().top - page.getBoundingClientRect().top - (phone ? 220 : 320);
+            page.closest('.canvas').scrollTop =
+              hq.getBoundingClientRect().top -
+              page.getBoundingClientRect().top -
+              (phone ? 220 : 320);
           }
           document.querySelectorAll('.chat').forEach(function (c) {
             c.scrollTop = c.scrollHeight;
@@ -2195,14 +2582,43 @@
           var phone = S.w === 'phone';
           var live = o.live;
           return (
-            '<div class="vhead"><a class="back" aria-label="Back to Artifacts">' + ic('back') + (phone ? '' : 'Artifacts') + '</a>' + (phone ? '' : '<span class="sep" aria-hidden="true"></span>') +
-            '<h1 title="' + esc(o.t) + '">' + esc(o.t) + '</h1><span class="meta">' +
+            '<div class="vhead"><a class="back" aria-label="Back to Artifacts">' +
+            ic('back') +
+            (phone ? '' : 'Artifacts') +
+            '</a>' +
+            (phone ? '' : '<span class="sep" aria-hidden="true"></span>') +
+            '<h1 title="' +
+            esc(o.t) +
+            '">' +
+            esc(o.t) +
+            '</h1><span class="meta">' +
             (phone ? '' : kindChip(o.k) + '<span class="chip">' + esc(o.p) + '</span>') +
-            '<span class="chip ver' + (live ? ' live' : '') + '" title="' + (live ? 'Version 4, pushed by UI/UX Designer at 14:31' : 'Version 3, latest') + '">v' + o.v + (phone ? '' : ' · latest') + '</span>' +
-            (live ? '<span class="livecue" role="status"><span class="dot" aria-hidden="true"></span>' + (phone ? 'Updated' : 'Updated live · just now') + '</span>' : '') +
+            '<span class="chip ver' +
+            (live ? ' live' : '') +
+            '" title="' +
+            (live ? 'Version 4, pushed by UI/UX Designer at 14:31' : 'Version 3, latest') +
+            '">v' +
+            o.v +
+            (phone ? '' : ' · latest') +
             '</span>' +
-            (phone ? '' : '<span style="flex:1"></span><span class="by">Made by ' + (o.k === 'md' ? 'Research Writer · updated yesterday 17:40' : 'UI/UX Designer · updated ' + (live ? '14:31' : '14:27')) + '</span>' +
-                  (o.k === 'md' ? '' : '<span class="sbox" title="Runs in a sandboxed frame: its scripts cannot read the hub’s cookies or call its API.">' + ic('lock') + 'Sandboxed</span>')) +
+            (live
+              ? '<span class="livecue" role="status"><span class="dot" aria-hidden="true"></span>' +
+                (phone ? 'Updated' : 'Updated live · just now') +
+                '</span>'
+              : '') +
+            '</span>' +
+            (phone
+              ? ''
+              : '<span style="flex:1"></span><span class="by">Made by ' +
+                (o.k === 'md'
+                  ? 'Research Writer · updated yesterday 17:40'
+                  : 'UI/UX Designer · updated ' + (live ? '14:31' : '14:27')) +
+                '</span>' +
+                (o.k === 'md'
+                  ? ''
+                  : '<span class="sbox" title="Runs in a sandboxed frame: its scripts cannot read the hub’s cookies or call its API.">' +
+                    ic('lock') +
+                    'Sandboxed</span>')) +
             '</div>'
           );
         }
@@ -2227,15 +2643,45 @@
             t
               .map(function (x) {
                 return (
-                  '<button data-tool="' + x[0] + '" aria-pressed="' + (S.tool === x[0]) + '" aria-label="' + x[1] + ' (' + x[2] + ')" title="' + x[1] + ' (' + x[2] + ')">' + ic(x[0]) + '<span class="tl">' + x[1] + '</span><kbd>' + x[2] + '</kbd></button>'
+                  '<button data-tool="' +
+                  x[0] +
+                  '" aria-pressed="' +
+                  (S.tool === x[0]) +
+                  '" aria-label="' +
+                  x[1] +
+                  ' (' +
+                  x[2] +
+                  ')" title="' +
+                  x[1] +
+                  ' (' +
+                  x[2] +
+                  ')">' +
+                  ic(x[0]) +
+                  '<span class="tl">' +
+                  x[1] +
+                  '</span><kbd>' +
+                  x[2] +
+                  '</kbd></button>'
                 );
               })
               .join('') +
             '</div>' +
             (md || phone
               ? ''
-              : '<span class="lab">Earlier marks</span><div class="seg" role="group" aria-label="Marks from earlier versions"><button data-earlier="dim" aria-pressed="' + (S.earlier === 'dim') + '">Dimmed <em class="mono" style="font-style:normal;color:var(--dim)">' + older + '</em></button><button data-earlier="hide" aria-pressed="' + (S.earlier === 'hide') + '">Hidden</button></div>') +
-            (md || phone ? '' : '<span class="count"><b class="mono">' + MARKS.length + '</b> marks · <span class="unsent">' + unsent + ' not sent</span></span>') +
+              : '<span class="lab">Earlier marks</span><div class="seg" role="group" aria-label="Marks from earlier versions"><button data-earlier="dim" aria-pressed="' +
+                (S.earlier === 'dim') +
+                '">Dimmed <em class="mono" style="font-style:normal;color:var(--dim)">' +
+                older +
+                '</em></button><button data-earlier="hide" aria-pressed="' +
+                (S.earlier === 'hide') +
+                '">Hidden</button></div>') +
+            (md || phone
+              ? ''
+              : '<span class="count"><b class="mono">' +
+                MARKS.length +
+                '</b> marks · <span class="unsent">' +
+                unsent +
+                ' not sent</span></span>') +
             '</div>'
           );
         }
@@ -2244,61 +2690,138 @@
           var ids = MARKS.filter(function (m) {
             return !m.sent;
           }).map(function (m) {
-            return '<button class="mk" data-jump="' + m.n + '" title="Show mark ' + m.n + '">' + m.n + '</button>';
+            return (
+              '<button class="mk" data-jump="' +
+              m.n +
+              '" title="Show mark ' +
+              m.n +
+              '">' +
+              m.n +
+              '</button>'
+            );
           });
           return (
-            '<div class="attach" role="status"><span class="mks">' + ids.join('') + '</span><b style="font-weight:500">' + n + ' marks will be attached</b>' +
-            (S.s === 'vlive' ? '<span class="why">made on v3</span>' : '') + '</div>'
+            '<div class="attach" role="status"><span class="mks">' +
+            ids.join('') +
+            '</span><b style="font-weight:500">' +
+            n +
+            ' marks will be attached</b>' +
+            (S.s === 'vlive' ? '<span class="why">made on v3</span>' : '') +
+            '</div>'
           );
         }
         function composer(o) {
           o = o || {};
-          var n = o.noMarks ? 0 : MARKS.filter(function (m) {
-            return !m.sent;
-          }).length;
+          var n = o.noMarks
+            ? 0
+            : MARKS.filter(function (m) {
+                return !m.sent;
+              }).length;
           return (
-            '<div class="composer">' + attachStrip(n) +
-            '<div class="cbox' + (o.typed ? ' typed' : '') + '" role="textbox" aria-label="Message" contenteditable="true">' + (o.typed ? esc(o.typed) : 'Message UI/UX Designer…') + '</div>' +
-            '<div class="cfoot"><span>Ctrl+Enter to send</span><span class="sp"></span><button class="btn">' + ic('send') + 'Send</button></div></div>'
+            '<div class="composer">' +
+            attachStrip(n) +
+            '<div class="cbox' +
+            (o.typed ? ' typed' : '') +
+            '" role="textbox" aria-label="Message" contenteditable="true">' +
+            (o.typed ? esc(o.typed) : 'Message UI/UX Designer…') +
+            '</div>' +
+            '<div class="cfoot"><span>Ctrl+Enter to send</span><span class="sp"></span><button class="btn">' +
+            ic('send') +
+            'Send</button></div></div>'
           );
         }
         function artCard(o) {
           if (o.gone)
             return (
-              '<div class="acard gone" role="note"><span class="ai">' + ic('alert') + '</span><span><b>Artifact not found</b><small>No artifact has id <span class="mono">a_9f2c</span>. It may never have existed.</small></span><span></span></div>'
+              '<div class="acard gone" role="note"><span class="ai">' +
+              ic('alert') +
+              '</span><span><b>Artifact not found</b><small>No artifact has id <span class="mono">a_9f2c</span>. It may never have existed.</small></span><span></span></div>'
             );
           return (
-            '<a class="acard" data-open="' + o.k + '" title="Open ' + esc(o.t) + ' in the viewer"><span class="ai">' + ic(o.k) + '</span><span style="min-width:0"><b>' + esc(o.t) + '</b><small><span>' + (o.k === 'html' ? 'HTML' : 'Markdown') +
-            '</span><span>·</span><span class="mono">v' + o.v + '</span><span>·</span><span>' + esc(o.p) + '</span></small></span><span class="go">Open' + ic('right') + '</span></a>'
+            '<a class="acard" data-open="' +
+            o.k +
+            '" title="Open ' +
+            esc(o.t) +
+            ' in the viewer"><span class="ai">' +
+            ic(o.k) +
+            '</span><span style="min-width:0"><b>' +
+            esc(o.t) +
+            '</b><small><span>' +
+            (o.k === 'html' ? 'HTML' : 'Markdown') +
+            '</span><span>·</span><span class="mono">v' +
+            o.v +
+            '</span><span>·</span><span>' +
+            esc(o.p) +
+            '</span></small></span><span class="go">Open' +
+            ic('right') +
+            '</span></a>'
           );
         }
         function you(t, txt, marks) {
           return (
-            '<div class="msg you"><div class="who">You<time>' + t + '</time></div><div class="bubble">' + esc(txt) + '</div>' +
+            '<div class="msg you"><div class="who">You<time>' +
+            t +
+            '</time></div><div class="bubble">' +
+            esc(txt) +
+            '</div>' +
             (marks
-              ? '<div class="attached">' + marks.length + (marks.length === 1 ? ' mark attached ' : ' marks attached ') + marks.map(function (n) {
-                  return '<button class="mk old" data-jump="' + n + '" title="Show mark ' + n + '">' + n + '</button>';
-                }).join('') + '</div>'
+              ? '<div class="attached">' +
+                marks.length +
+                (marks.length === 1 ? ' mark attached ' : ' marks attached ') +
+                marks
+                  .map(function (n) {
+                    return (
+                      '<button class="mk old" data-jump="' +
+                      n +
+                      '" title="Show mark ' +
+                      n +
+                      '">' +
+                      n +
+                      '</button>'
+                    );
+                  })
+                  .join('') +
+                '</div>'
               : '') +
             '</div>'
           );
         }
         function agentMsg(t, html) {
           return (
-            '<div class="msg"><div class="who"><span class="ring" aria-hidden="true">UD</span>UI/UX Designer<time>' + t + '</time></div><div class="say">' + html + '</div></div>'
+            '<div class="msg"><div class="who"><span class="ring" aria-hidden="true">UD</span>UI/UX Designer<time>' +
+            t +
+            '</time></div><div class="say">' +
+            html +
+            '</div></div>'
           );
         }
         function transcript() {
           var live = S.s === 'vlive';
           return (
             '<div class="chat" aria-label="Chat with UI/UX Designer">' +
-            agentMsg('13:31', '<p>First draft of the Tidewater pricing page is up.</p>' + artCard({ t: 'Tidewater pricing page, draft', k: 'html', v: 1, p: 'tidewater' })) +
+            agentMsg(
+              '13:31',
+              '<p>First draft of the Tidewater pricing page is up.</p>' +
+                artCard({ t: 'Tidewater pricing page, draft', k: 'html', v: 1, p: 'tidewater' }),
+            ) +
             you('13:48', 'Closer. Two things on the top of the page.', [1, 2]) +
             agentMsg('13:55', '<p>v2 → v3: headline cut to one line, Blog link removed.</p>') +
             you('14:12', 'And the middle plan:', [3]) +
-            agentMsg('14:13', '<p>Got it. I’ll wait for the rest of your marks before the next version.</p>') +
+            agentMsg(
+              '14:13',
+              '<p>Got it. I’ll wait for the rest of your marks before the next version.</p>',
+            ) +
             (live
-              ? agentMsg('14:31', '<p>Pushed v4: Skipper is the highlighted plan now.</p>' + artCard({ t: 'Tidewater pricing page, draft', k: 'html', v: 4, p: 'tidewater' }))
+              ? agentMsg(
+                  '14:31',
+                  '<p>Pushed v4: Skipper is the highlighted plan now.</p>' +
+                    artCard({
+                      t: 'Tidewater pricing page, draft',
+                      k: 'html',
+                      v: 4,
+                      p: 'tidewater',
+                    }),
+                )
               : '') +
             '</div>'
           );
@@ -2308,11 +2831,38 @@
           var row = function (m) {
             var old = m.v < cur;
             return (
-              '<button class="mrow' + (old ? ' old' : '') + (S.sel === m.n ? ' sel' : '') + '" data-jump="' + m.n + '"><span class="mk' + (old ? ' old' : '') + '">' + m.n + '</span><span class="mtext">' + esc(m.c) + '</span>' +
-              '<span class="mmeta"><span class="vpill' + (old ? ' old' : '') + '" title="' + (old ? 'Made on an earlier version' : 'Made on this version') + '">v' + m.v + '</span>' +
-              (m.sent ? '<span class="sent">' + ic('check') + 'Sent ' + m.sent + '</span>' : '<span class="unsent">Not sent</span>') +
-              '<span>' + ({ circle: 'Circle', arrow: 'Arrow', free: 'Freehand', pin: 'Comment' })[m.k] + '</span></span>' +
-              '<span class="mmeta"><code title="' + esc(m.sel) + '">' + esc(m.sel) + '</code></span><span class="mmeta" style="color:var(--prose)">“' + esc(m.snip) + '”</span></button>'
+              '<button class="mrow' +
+              (old ? ' old' : '') +
+              (S.sel === m.n ? ' sel' : '') +
+              '" data-jump="' +
+              m.n +
+              '"><span class="mk' +
+              (old ? ' old' : '') +
+              '">' +
+              m.n +
+              '</span><span class="mtext">' +
+              esc(m.c) +
+              '</span>' +
+              '<span class="mmeta"><span class="vpill' +
+              (old ? ' old' : '') +
+              '" title="' +
+              (old ? 'Made on an earlier version' : 'Made on this version') +
+              '">v' +
+              m.v +
+              '</span>' +
+              (m.sent
+                ? '<span class="sent">' + ic('check') + 'Sent ' + m.sent + '</span>'
+                : '<span class="unsent">Not sent</span>') +
+              '<span>' +
+              { circle: 'Circle', arrow: 'Arrow', free: 'Freehand', pin: 'Comment' }[m.k] +
+              '</span></span>' +
+              '<span class="mmeta"><code title="' +
+              esc(m.sel) +
+              '">' +
+              esc(m.sel) +
+              '</code></span><span class="mmeta" style="color:var(--prose)">“' +
+              esc(m.snip) +
+              '”</span></button>'
             );
           };
           var curM = MARKS.filter(function (m) {
@@ -2323,27 +2873,76 @@
             });
           return (
             '<div class="mlist">' +
-            (curM.length ? '<div class="mgrp"><b>On v' + cur + '</b> · this version</div>' + curM.map(row).join('') : '<div class="mgrp"><b>On v' + cur + '</b> · this version</div><div class="mempty">No marks on v' + cur + ' yet. Pick a tool above and draw on the artifact.</div>') +
-            '<div class="mgrp"><b>Earlier versions</b> · pinned where they were made</div>' + oldM.map(row).join('') +
+            (curM.length
+              ? '<div class="mgrp"><b>On v' +
+                cur +
+                '</b> · this version</div>' +
+                curM.map(row).join('')
+              : '<div class="mgrp"><b>On v' +
+                cur +
+                '</b> · this version</div><div class="mempty">No marks on v' +
+                cur +
+                ' yet. Pick a tool above and draw on the artifact.</div>') +
+            '<div class="mgrp"><b>Earlier versions</b> · pinned where they were made</div>' +
+            oldM.map(row).join('') +
             '</div>'
           );
         }
         function picker(open, md) {
           var o =
-            '<div class="sess"><span class="lab" id="sesslab">Chat with</span><button class="picker" aria-haspopup="listbox" aria-expanded="' + !!open + '" aria-labelledby="sesslab">' + (md ? '<span class="ring" aria-hidden="true">RW</span><span class="nm">Research Writer <small>· Coverage report</small></span>' : '<span class="ring" aria-hidden="true">UD</span><span class="nm">UI/UX Designer <small>· Tidewater pricing</small></span>') + '<span class="tag">Made this</span>' + ic('down') + '</button></div>';
+            '<div class="sess"><span class="lab" id="sesslab">Chat with</span><button class="picker" aria-haspopup="listbox" aria-expanded="' +
+            !!open +
+            '" aria-labelledby="sesslab">' +
+            (md
+              ? '<span class="ring" aria-hidden="true">RW</span><span class="nm">Research Writer <small>· Coverage report</small></span>'
+              : '<span class="ring" aria-hidden="true">UD</span><span class="nm">UI/UX Designer <small>· Tidewater pricing</small></span>') +
+            '<span class="tag">Made this</span>' +
+            ic('down') +
+            '</button></div>';
           if (!open) return o;
           var opt = function (ini, nm, sub, st, sel, tag) {
             return (
-              '<button class="opt" role="option" aria-selected="' + !!sel + '"><span class="ring" aria-hidden="true">' + ini + '</span><span>' + nm + (tag ? ' <span class="tag" style="font-size:11px;color:var(--dim);box-shadow:inset 0 0 0 1px var(--border2);border-radius:2px;padding:1px 4px">' + tag + '</span>' : '') +
-              '</span><span class="st' + (st === 'Working' ? ' run' : '') + '"><span class="dot"></span>' + st + '</span><small>' + sub + '</small></button>'
+              '<button class="opt" role="option" aria-selected="' +
+              !!sel +
+              '"><span class="ring" aria-hidden="true">' +
+              ini +
+              '</span><span>' +
+              nm +
+              (tag
+                ? ' <span class="tag" style="font-size:11px;color:var(--dim);box-shadow:inset 0 0 0 1px var(--border2);border-radius:2px;padding:1px 4px">' +
+                  tag +
+                  '</span>'
+                : '') +
+              '</span><span class="st' +
+              (st === 'Working' ? ' run' : '') +
+              '"><span class="dot"></span>' +
+              st +
+              '</span><small>' +
+              sub +
+              '</small></button>'
             );
           };
           return (
             o +
-            '<div class="menu" role="listbox" aria-label="Session to chat with"><label class="field">' + ic('search') + '<input placeholder="Search sessions" aria-label="Search sessions" /></label>' +
-            '<div class="grp">Made this artifact</div>' + opt('UD', 'UI/UX Designer', 'Tidewater pricing · tidewater · 14:13', 'Idle', true, 'Default') +
+            '<div class="menu" role="listbox" aria-label="Session to chat with"><label class="field">' +
+            ic('search') +
+            '<input placeholder="Search sessions" aria-label="Search sessions" /></label>' +
+            '<div class="grp">Made this artifact</div>' +
+            opt(
+              'UD',
+              'UI/UX Designer',
+              'Tidewater pricing · tidewater · 14:13',
+              'Idle',
+              true,
+              'Default',
+            ) +
             '<div class="grp">Recent sessions</div>' +
-            opt('SA', 'Software Architect', 'Card #712 pricing build · tidewater · 14:29', 'Working') +
+            opt(
+              'SA',
+              'Software Architect',
+              'Card #712 pricing build · tidewater · 14:29',
+              'Working',
+            ) +
             opt('FE', 'Frontend Engineer', 'Harbour picker · tidewater · 12:05', 'Idle') +
             opt('PR', 'Quick chat', 'No agent · no project · 11:40', 'Idle') +
             '<div class="note">Unsent marks go with your next message to whichever session you pick.</div></div>'
@@ -2357,17 +2956,46 @@
           }).length;
           return (
             picker(S.s === 'vpicker', o.md) +
-            '<div class="tabs" role="tablist"><button role="tab" data-tab="chat" aria-selected="' + (tab === 'chat') + '">' + ic('chat') + 'Chat</button><button role="tab" data-tab="marks" aria-selected="' + (tab === 'marks') + '">Marks <em>' + (o.md ? 0 : MARKS.length) + '</em>' +
-            (o.md ? '' : '<span class="unsent" style="font-size:12px">' + unsent + ' not sent</span>') + '</button></div>' +
+            '<div class="tabs" role="tablist"><button role="tab" data-tab="chat" aria-selected="' +
+            (tab === 'chat') +
+            '">' +
+            ic('chat') +
+            'Chat</button><button role="tab" data-tab="marks" aria-selected="' +
+            (tab === 'marks') +
+            '">Marks <em>' +
+            (o.md ? 0 : MARKS.length) +
+            '</em>' +
+            (o.md
+              ? ''
+              : '<span class="unsent" style="font-size:12px">' + unsent + ' not sent</span>') +
+            '</button></div>' +
             (tab === 'marks' ? marksList() : o.md ? mdChat() : transcript()) +
-            (o.md ? composer({ noMarks: true }).replace('Message UI/UX Designer…', 'Message Research Writer…') : composer({ typed: S.s === 'vtyping' ? '' : S.s === 'vchat' ? 'These three, then I think it’s ready for Chief.' : '' }))
+            (o.md
+              ? composer({ noMarks: true }).replace(
+                  'Message UI/UX Designer…',
+                  'Message Research Writer…',
+                )
+              : composer({
+                  typed:
+                    S.s === 'vtyping'
+                      ? ''
+                      : S.s === 'vchat'
+                        ? 'These three, then I think it’s ready for Chief.'
+                        : '',
+                }))
           );
         }
         function mdChat() {
           return (
             '<div class="chat">' +
             '<div class="msg"><div class="who"><span class="ring" aria-hidden="true">RW</span>Research Writer<time>Yesterday 17:40</time></div><div class="say"><p>v5 of the coverage report: added the Neah Bay gap and a table per region.</p>' +
-            artCard({ t: 'Q4 tide-station coverage: harbours north of Cape Flattery…', k: 'md', v: 5, p: 'tidewater' }) + '</div></div></div>'
+            artCard({
+              t: 'Q4 tide-station coverage: harbours north of Cape Flattery…',
+              k: 'md',
+              v: 5,
+              p: 'tidewater',
+            }) +
+            '</div></div></div>'
           );
         }
         function mdDoc() {
@@ -2390,49 +3018,109 @@
             phone = S.w === 'phone';
           if (s === 'vloading') {
             return (
-              '<div class="vhead"><a class="back">' + ic('back') + (phone ? '' : 'Artifacts') + '</a><span class="sk" style="width:220px;height:12px"></span></div>' +
+              '<div class="vhead"><a class="back">' +
+              ic('back') +
+              (phone ? '' : 'Artifacts') +
+              '</a><span class="sk" style="width:220px;height:12px"></span></div>' +
               '<div class="vbody"><div class="vmain"><div class="loadline" role="status"><span class="spin" aria-hidden="true"></span>Loading “Tidewater pricing page, draft”…</div><div class="canvas"><div class="sheetpage" style="height:640px;background:var(--surface)"></div></div></div>' +
-              (phone ? '' : '<aside class="side"><div class="loadline" role="status"><span class="spin" aria-hidden="true"></span>Loading the chat…</div></aside>') + '</div>'
+              (phone
+                ? ''
+                : '<aside class="side"><div class="loadline" role="status"><span class="spin" aria-hidden="true"></span>Loading the chat…</div></aside>') +
+              '</div>'
             );
           }
           if (s === 'vgone') {
             return (
-              '<div class="vhead"><a class="back">' + ic('back') + 'Artifacts</a></div>' +
-              '<div class="listwrap"><div class="state"><span class="ico">' + ic('alert') + '</span><h2>This artifact does not exist</h2><p>No artifact has the id <code>a_9f2c</code>. The link may be mistyped, or point to another hub.</p>' +
-              '<div class="acts"><button class="btn ghost">' + ic('back') + 'Back to Artifacts</button></div></div></div>'
+              '<div class="vhead"><a class="back">' +
+              ic('back') +
+              'Artifacts</a></div>' +
+              '<div class="listwrap"><div class="state"><span class="ico">' +
+              ic('alert') +
+              '</span><h2>This artifact does not exist</h2><p>No artifact has the id <code>a_9f2c</code>. The link may be mistyped, or point to another hub.</p>' +
+              '<div class="acts"><button class="btn ghost">' +
+              ic('back') +
+              'Back to Artifacts</button></div></div></div>'
             );
           }
           var md = s === 'vmd';
           var live = s === 'vlive';
           var o = md
-            ? { t: 'Q4 tide-station coverage: harbours north of Cape Flattery with under three years of continuous gauge data', k: 'md', p: 'tidewater', v: 5 }
-            : { t: 'Tidewater pricing page, draft', k: 'html', p: 'tidewater', v: live ? 4 : 3, live: live };
+            ? {
+                t: 'Q4 tide-station coverage: harbours north of Cape Flattery with under three years of continuous gauge data',
+                k: 'md',
+                p: 'tidewater',
+                v: 5,
+              }
+            : {
+                t: 'Tidewater pricing page, draft',
+                k: 'html',
+                p: 'tidewater',
+                v: live ? 4 : 3,
+                live: live,
+              };
           var popover = '';
           if (s === 'vtyping') {
             popover =
-              '<div class="pop' + (phone ? ' phonepop' : '') + '" role="dialog" aria-label="Comment on mark 7"><div class="ph"><span class="mk">7</span>New circle<span class="on">on v3</span></div>' +
+              '<div class="pop' +
+              (phone ? ' phonepop' : '') +
+              '" role="dialog" aria-label="Comment on mark 7"><div class="ph"><span class="mk">7</span>New circle<span class="on">on v3</span></div>' +
               '<textarea class="ta" aria-label="Comment for mark 7" autofocus>Too much space above the FAQ, close the gap</textarea>' +
               '<div class="el">Points at<code>section.faq > h4</code><code style="color:var(--prose)">“Questions”</code></div>' +
-              '<div class="pf"><span class="hint">Ctrl+Enter saves</span><button class="btn quiet">' + ic('trash') + 'Discard</button><button class="btn">Save mark</button></div></div>';
+              '<div class="pf"><span class="hint">Ctrl+Enter saves</span><button class="btn quiet">' +
+              ic('trash') +
+              'Discard</button><button class="btn">Save mark</button></div></div>';
           }
           var main =
-            '<div class="vmain">' + toolbar(md) + '<div class="canvas"' + (phone && s === 'vtyping' ? ' style="padding-bottom:250px"' : '') + '>' +
-            (md ? mdDoc() : '<div class="sheetpage' + (S.tool !== 'sel' ? ' tool-mark' : '') + '">' + artHtml(live) + '<svg class="ovl" aria-hidden="true"></svg>' + (phone ? '' : popover) + '</div>') +
-            '</div>' + (phone ? popover : '') + '</div>';
+            '<div class="vmain">' +
+            toolbar(md) +
+            '<div class="canvas"' +
+            (phone && s === 'vtyping' ? ' style="padding-bottom:250px"' : '') +
+            '>' +
+            (md
+              ? mdDoc()
+              : '<div class="sheetpage' +
+                (S.tool !== 'sel' ? ' tool-mark' : '') +
+                '">' +
+                artHtml(live) +
+                '<svg class="ovl" aria-hidden="true"></svg>' +
+                (phone ? '' : popover) +
+                '</div>') +
+            '</div>' +
+            (phone ? popover : '') +
+            '</div>';
           if (phone) {
             var unsent = MARKS.filter(function (m) {
               return !m.sent;
             }).length;
             return (
-              vhead(o) + '<div class="vbody">' + main + '</div>' +
-              '<div class="chatbar"><button class="btn ghost" data-sheet="1" aria-expanded="' + S.sheet + '">' + ic('chat') + 'Chat with UI/UX Designer' +
-              (md ? '' : '<span class="n"><span class="mk">' + unsent + '</span>to attach</span>') + '</button></div>' +
+              vhead(o) +
+              '<div class="vbody">' +
+              main +
+              '</div>' +
+              '<div class="chatbar"><button class="btn ghost" data-sheet="1" aria-expanded="' +
+              S.sheet +
+              '">' +
+              ic('chat') +
+              'Chat with UI/UX Designer' +
+              (md ? '' : '<span class="n"><span class="mk">' + unsent + '</span>to attach</span>') +
+              '</button></div>' +
               (S.sheet
-                ? '<div class="sheetscrim" data-sheet="0"></div><div class="sheet" role="dialog" aria-label="Chat"><div class="grab"><b>Chat</b><button class="btn quiet" data-sheet="0" aria-label="Close chat">' + ic('x') + '</button></div>' + side({ md: md }) + '</div>'
+                ? '<div class="sheetscrim" data-sheet="0"></div><div class="sheet" role="dialog" aria-label="Chat"><div class="grab"><b>Chat</b><button class="btn quiet" data-sheet="0" aria-label="Close chat">' +
+                  ic('x') +
+                  '</button></div>' +
+                  side({ md: md }) +
+                  '</div>'
                 : '')
             );
           }
-          return vhead(o) + '<div class="vbody">' + main + '<aside class="side" aria-label="Chat and marks">' + side({ md: md }) + '</aside></div>';
+          return (
+            vhead(o) +
+            '<div class="vbody">' +
+            main +
+            '<aside class="side" aria-label="Chat and marks">' +
+            side({ md: md }) +
+            '</aside></div>'
+          );
         }
 
         /* ---------- link card in a Sessions chat ---------- */
@@ -2440,14 +3128,28 @@
           return (
             '<div class="sesshead"><span class="ring" aria-hidden="true">SA</span><b>Software Architect</b><span>Card #712 pricing build · tidewater</span></div>' +
             '<div class="sesswrap"><div class="chat">' +
-            you('14:20', 'Build the pricing page from this, Chief signed it off: https://hub.local/artifacts/a_71b3') +
-            '<div class="msg you" style="margin-top:-12px">' + artCard({ t: 'Tidewater pricing page, draft', k: 'html', v: 3, p: 'tidewater' }) + '</div>' +
-            '<div class="msg"><div class="who"><span class="ring" aria-hidden="true">SA</span>Software Architect<time>14:21</time></div><div class="say"><p class="narr">' + ic('eye') + 'Read artifact “Tidewater pricing page, draft” (v3, 6 marks, 3 not sent)</p>' +
+            you(
+              '14:20',
+              'Build the pricing page from this, Chief signed it off: https://hub.local/artifacts/a_71b3',
+            ) +
+            '<div class="msg you" style="margin-top:-12px">' +
+            artCard({ t: 'Tidewater pricing page, draft', k: 'html', v: 3, p: 'tidewater' }) +
+            '</div>' +
+            '<div class="msg"><div class="who"><span class="ring" aria-hidden="true">SA</span>Software Architect<time>14:21</time></div><div class="say"><p class="narr">' +
+            ic('eye') +
+            'Read artifact “Tidewater pricing page, draft” (v3, 6 marks, 3 not sent)</p>' +
             '<p>Read it. I’ll brief the Frontend Engineer to build v3; your three unsent marks are still open on it, so I’ll leave those parts until the Designer’s next version.</p></div></div>' +
             you('14:24', 'Old link from last week: https://hub.local/artifacts/a_9f2c') +
-            '<div class="msg you" style="margin-top:-12px">' + artCard({ gone: true }) + '</div>' +
+            '<div class="msg you" style="margin-top:-12px">' +
+            artCard({ gone: true }) +
+            '</div>' +
             '</div></div>' +
-            '<div style="border-top:1px solid var(--border);background:var(--rail)"><div style="max-width:760px;margin:0 auto">' + composer({ noMarks: true }).replace('Message UI/UX Designer…', 'Message Software Architect…') + '</div></div>'
+            '<div style="border-top:1px solid var(--border);background:var(--rail)"><div style="max-width:760px;margin:0 auto">' +
+            composer({ noMarks: true }).replace(
+              'Message UI/UX Designer…',
+              'Message Software Architect…',
+            ) +
+            '</div></div>'
           );
         }
 
@@ -2473,7 +3175,9 @@
           requestAnimationFrame(drawMarks);
         }
         document.addEventListener('click', function (e) {
-          var t = e.target.closest('[data-s],[data-w],[data-sheet],[data-tool],[data-earlier],[data-proj],[data-jump],[data-tab],[data-open],.picker');
+          var t = e.target.closest(
+            '[data-s],[data-w],[data-sheet],[data-tool],[data-earlier],[data-proj],[data-jump],[data-tab],[data-open],.picker',
+          );
           if (!t) return;
           if (t.hasAttribute('data-s')) {
             S.s = t.getAttribute('data-s');
@@ -2489,8 +3193,10 @@
           } else if (t.hasAttribute('data-jump')) {
             S.sel = +t.getAttribute('data-jump');
             if (S.s !== 'vmarks' && S.s !== 'vlive') S.s = 'vmarks';
-          } else if (t.hasAttribute('data-tab')) S.s = t.getAttribute('data-tab') === 'marks' ? 'vmarks' : 'vchat';
-          else if (t.hasAttribute('data-open')) S.s = t.getAttribute('data-open') === 'md' ? 'vmd' : 'vchat';
+          } else if (t.hasAttribute('data-tab'))
+            S.s = t.getAttribute('data-tab') === 'marks' ? 'vmarks' : 'vchat';
+          else if (t.hasAttribute('data-open'))
+            S.s = t.getAttribute('data-open') === 'md' ? 'vmd' : 'vchat';
           else if (t.classList.contains('picker')) S.s = S.s === 'vpicker' ? 'vchat' : 'vpicker';
           render();
         });
@@ -2504,7 +3210,6 @@
         if (document.fonts && document.fonts.ready) document.fonts.ready.then(drawMarks);
         render();
       })();
-
     </script>
   </body>
 </html>

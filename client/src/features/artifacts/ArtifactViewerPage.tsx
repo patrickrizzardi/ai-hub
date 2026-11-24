@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, Navigate, useParams } from 'react-router';
 
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -24,7 +24,13 @@ const BackBar = ({ children }: { readonly children?: ReactElement }): ReactEleme
   </div>
 );
 
-/** /artifacts/:artifactId: loads the artifact, then hands it to the viewer. */
+/** /artifacts/boards/:artifactId, the old board address: a migrated board kept its id as the artifact's. */
+export const BoardLinkRedirect = (): ReactElement => {
+  const { artifactId = '' } = useParams();
+  return <Navigate to={`/artifacts/${artifactId}`} replace />;
+};
+
+/** /artifacts/:artifactId: loads the artifact, then opens its viewer. */
 export const ArtifactViewerPage = (): ReactElement => {
   useLibrarySocket();
   const { artifactId = '' } = useParams();

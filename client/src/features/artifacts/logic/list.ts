@@ -20,7 +20,9 @@ const cellOf = (row: ListRow, key: string): number | string => {
     case 'title':
       return row.artifact.title;
     case 'kind':
-      return row.artifact.kind;
+      return row.artifact.kinds.join(' ');
+    case 'frames':
+      return row.artifact.frameCount;
     case 'project':
       return row.project ?? '';
     case 'agent':
@@ -35,6 +37,7 @@ const cellOf = (row: ListRow, key: string): number | string => {
 export const sortKinds: Record<string, 'number' | 'text'> = {
   title: 'text',
   kind: 'text',
+  frames: 'number',
   project: 'text',
   agent: 'text',
   version: 'number',

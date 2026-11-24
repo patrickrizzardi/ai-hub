@@ -8,7 +8,7 @@ import type { ArtifactDetail } from '../api/types';
 import { KindChip } from './Atoms';
 
 /** Today's time, else the day: "14:27" or "20 Nov". */
-export const whenText = (iso: string): string => {
+const whenText = (iso: string): string => {
   const at = new Date(iso);
   return at.toDateString() === new Date().toDateString()
     ? at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -24,9 +24,9 @@ interface ViewerHeaderProps {
 }
 
 /**
- * The viewer's bar: back to the list, the title, what it is, its version and, for an HTML one,
- * that it runs sandboxed. After an agent's update the version chip turns cyan and says so for a
- * few seconds (the chip keeps the new number, so nothing depends on catching the cue).
+ * The viewer's bar (docs/mockups/artifact-tabs.html): back to the list, the title, what it is, its
+ * version and the project, and who made it. After an agent's update the version chip turns cyan and
+ * says so for a few seconds (the chip keeps the new number, so nothing depends on catching the cue).
  */
 export const ViewerHeader = ({
   artifact,
@@ -52,7 +52,9 @@ export const ViewerHeader = ({
     </h1>
     <span className="flex flex-none items-center gap-1.5">
       <span className="flex items-center gap-1.5 max-sm:hidden">
-        <KindChip kind={artifact.kind} />
+        {artifact.kinds.map((kind) => (
+          <KindChip key={kind} kind={kind} />
+        ))}
         {project === null ? null : (
           <span className="rounded-chip bg-surface-2 px-[7px] py-1 text-small leading-none font-medium text-dim ring-1 ring-line ring-inset">
             {project}
@@ -84,7 +86,7 @@ export const ViewerHeader = ({
     <span className="text-small whitespace-nowrap text-dim max-sm:hidden">
       Made by {agent} · updated {whenText(artifact.updatedAt)}
     </span>
-    {artifact.kind === 'html' ? (
+    {artifact.kinds.includes('html') ? (
       <span
         title="Runs in a sandboxed frame: its scripts cannot read the hub’s cookies or call its API."
         className="inline-flex items-center gap-[5px] text-small whitespace-nowrap text-dim max-sm:hidden"

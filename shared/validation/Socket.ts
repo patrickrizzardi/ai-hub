@@ -23,7 +23,6 @@ const SendEntries = {
   projectId: v.optional(IdSchema),
   skipRelevance: v.optional(v.boolean()),
   artifactId: v.optional(SessionIdSchema),
-  boardId: v.optional(SessionIdSchema),
   imageIds: v.optional(
     v.pipe(
       v.array(SessionIdSchema),
@@ -78,12 +77,7 @@ const SendSchema = v.variant('interrupt', [
  *            reads as structured text (modules/artifacts/format.ts) and marks them sent to this
  *            session, in one transaction; a message that is refused gives them back. An artifact
  *            that is not the user's, or no unsent marks, change nothing: no marks, no error for
- *            the second; the first is an `error`.
- *            `boardId` (an artifact board's uuid, ArtifactBoard.ts; needs a sessionId, and not
- *            together with `artifactId`) does the same for every frame's artifact of the board: all
- *            their unsent marks are taken in one transaction and appended grouped by artifact, one
- *            block per artifact naming its title, id, link and latest version; a message that is
- *            refused gives them all back. A board that is not the user's is an `error`.
+ *            the second; the first is an `error`. The marks are listed grouped by frame label.
  *            Each accepted send with text or images is answered with one `sent` message (below), to
  *            this connection only.
  * cancel     stops the session's running turn; nothing happens when none is running
@@ -136,11 +130,6 @@ export const ClientMessageSchema = v.pipe(
       message.text !== '' ||
       (message.imageIds?.length ?? 0) > 0,
     'A message cannot be empty',
-  ),
-  v.check(
-    (message) =>
-      message.type !== 'send' || message.boardId === undefined || message.artifactId === undefined,
-    'A message carries the marks of an artifact or of a board, not both',
   ),
 );
 

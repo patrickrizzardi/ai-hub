@@ -41,8 +41,7 @@ export const useCanvasWheel = (camera: Camera): void => {
         setView(
           zoomAt(
             v,
-            event.clientX - box.left,
-            event.clientY - box.top,
+            { x: event.clientX - box.left, y: event.clientY - box.top },
             v.k * Math.exp(-dy * 0.0022),
           ),
         );

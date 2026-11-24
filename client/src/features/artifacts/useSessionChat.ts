@@ -26,7 +26,7 @@ const recency = (session: SessionView): number =>
 
 /**
  * The session the viewer chats with, and the socket that sends to it. `onAnswered` runs when the hub
- * answers a send: the viewer reads its artifact (or a board its frames' artifacts) again, which is
+ * answers a send: the viewer reads its artifact again, which is
  * how the marks that went with the message turn to "Sent".
  */
 export const useSessionChat = (

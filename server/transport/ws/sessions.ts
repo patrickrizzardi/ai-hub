@@ -4,7 +4,7 @@ import { ClientMessageSchema } from '../../../shared/validation/Socket';
 import type { ClientMessage, ServerMessage } from '../../../shared/validation/Socket';
 import type { SessionEvent } from '../../../shared/validation/SessionEvent';
 import { ArtifactError } from '../../modules/artifacts/errors';
-import { withArtifactMarks, withBoardMarks } from '../../modules/artifacts/send';
+import { withArtifactMarks } from '../../modules/artifacts/send';
 import { TurnError } from '../../modules/claude/runError';
 import { ImageError } from '../../modules/images/errors';
 import { freedImagesOf } from '../../modules/images/send';
@@ -157,7 +157,7 @@ const follow = (
 
 type SendMessage = Extract<ClientMessage, { type: 'send' }>;
 
-// The send's text with the unsent marks of the artifact (or of every frame of the board) it names appended, taken in one
+// The send's text with the unsent marks of the artifact it names appended, taken in one
 // transaction (modules/artifacts/send.ts); the text as it is, and a giveBack that does nothing,
 // when it names none. Marks go with a message to a session that has started, so a send that names
 // an artifact and no session is refused.
@@ -166,15 +166,13 @@ const withMarksOf = async (
   message: SendMessage,
 ): Promise<{ text: string; giveBack: () => Promise<void> }> => {
   const text = message.text ?? '';
-  const { artifactId, boardId, sessionId } = message;
-  if (artifactId === undefined && boardId === undefined) {
+  const { artifactId, sessionId } = message;
+  if (artifactId === undefined) {
     return { text, giveBack: async () => Promise.resolve() };
   }
   if (sessionId === undefined) {
     throw new ArtifactError('Marks go with a message to a session that has started', 'invalid');
   }
-  if (boardId !== undefined) return withBoardMarks(userId, boardId, sessionId, text);
-  if (artifactId === undefined) throw new TypeError('unreachable: an artifact or a board is named');
   return withArtifactMarks(userId, artifactId, sessionId, text);
 };
 
@@ -222,6 +220,7 @@ const handle = async (app: YinzerFlow, ws: WsSocket, message: ClientMessage): Pr
             imageIds,
             skipRelevance,
             interrupt,
+            revive: true,
             onSent,
             attach,
           });

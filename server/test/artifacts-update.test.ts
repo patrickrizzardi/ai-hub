@@ -1,0 +1,173 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { startHarness } from './harness';
+import type { Harness } from './harness';
+
+/*
+ * The update operation's rules (modules/artifacts/artifacts.ts updateArtifact) on a real database.
+ * High tier: this is what versions, frames and marks stand on. Bug caught: a refused call that
+ * leaves half its changes, a call that makes zero or two versions, a title that makes a
+ * version, the last frame removed, one frame given two revisions in a version, a label-only update
+ * losing the content, and a frame at version N read from the wrong revision.
+ */
+
+let h: Harness;
+
+beforeAll(async () => {
+  h = await startHarness();
+});
+
+afterAll(async () => {
+  await h.stop();
+});
+
+const html = (name: string): string => `<h1>${name}</h1>`;
+
+const setup = async (frameLabels: Array<string>) => {
+  const { createArtifact, getArtifact, updateArtifact } =
+    await import('../modules/artifacts/artifacts');
+  const userId = await h.newUser();
+  const actor = { userId, sessionId: null, agentId: null };
+  const made = await createArtifact(actor, {
+    title: 'Original',
+    projectId: null,
+    frames: frameLabels.map((label) => ({ label, kind: 'html' as const, content: html(label) })),
+  });
+  if (!made.ok) throw made.error;
+  const { id } = made.value.artifact;
+  const update = async (changes: unknown) => updateArtifact(actor, id, changes);
+  const read = async (version?: number) => {
+    const detail = await getArtifact(
+      userId,
+      id,
+      version === undefined ? {} : { version: String(version) },
+    );
+    if (!detail.ok) throw detail.error;
+    return detail.value;
+  };
+  return { id, userId, frames: made.value.frames, update, read };
+};
+
+describe('updateArtifact', () => {
+  test('one call that adds, updates and removes makes exactly one version', async () => {
+    const { frames, update, read } = await setup(['A', 'B', 'C']);
+    const [a, b] = frames;
+    const result = await update({
+      remove: [b?.id],
+      update: [{ frame: a?.id, content: html('A2') }],
+      add: [{ label: 'D', kind: 'markdown', content: '# D' }],
+    });
+    expect(result.ok).toBe(true);
+    const detail = await read();
+    expect(detail.latestVersion).toBe(2);
+    expect(detail.versions.map((entry) => entry.version)).toEqual([1, 2]);
+    expect(detail.frames.map((frame) => [frame.label, frame.content])).toEqual([
+      ['A', html('A2')],
+      ['C', html('C')],
+      ['D', '# D'],
+    ]);
+  });
+
+  test('a title alone makes no version', async () => {
+    const { update, read } = await setup(['A', 'B']);
+    expect((await update({ title: 'Renamed' })).ok).toBe(true);
+    const detail = await read(1);
+    expect(detail).toMatchObject({ title: 'Renamed', latestVersion: 1 });
+    expect(detail.versions).toHaveLength(1);
+  });
+
+  test('a refused call changes nothing', async () => {
+    const { frames, update, read } = await setup(['A', 'B']);
+    const [a] = frames;
+    const refused = await update({
+      title: 'Never',
+      update: [{ frame: a?.id, content: html('changed') }],
+      add: [{ label: 'New', kind: 'html', content: html('new') }],
+      remove: [crypto.randomUUID()],
+    });
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.error.kind).toBe('invalid');
+    const detail = await read();
+    expect(detail).toMatchObject({ title: 'Original', latestVersion: 1 });
+    expect(detail.frames.map((frame) => [frame.label, frame.content])).toEqual([
+      ['A', html('A')],
+      ['B', html('B')],
+    ]);
+  });
+
+  test('a call with nothing to change, or a frame updated twice, is refused', async () => {
+    const { frames, update, read } = await setup(['A', 'B']);
+    const [a] = frames;
+    expect((await update({})).ok).toBe(false);
+    expect((await update({ update: [{ frame: a?.id }] })).ok).toBe(false);
+    expect(
+      (
+        await update({
+          update: [
+            { frame: a?.id, label: 'One' },
+            { frame: a?.id, label: 'Two' },
+          ],
+        })
+      ).ok,
+    ).toBe(false);
+    expect((await read()).latestVersion).toBe(1);
+  });
+
+  test('the last frame cannot be removed, but all can be replaced in one call', async () => {
+    const { frames, update, read } = await setup(['Only']);
+    const [only] = frames;
+    const refused = await update({ remove: [only?.id] });
+    expect(refused.ok).toBe(false);
+    expect((await read()).frames).toHaveLength(1);
+    expect((await read()).latestVersion).toBe(1);
+
+    const replaced = await update({
+      remove: [only?.id],
+      add: [{ label: 'New', kind: 'html', content: html('New') }],
+    });
+    expect(replaced.ok).toBe(true);
+    const detail = await read();
+    expect(detail.latestVersion).toBe(2);
+    expect(detail.frames.map((frame) => frame.label)).toEqual(['New']);
+  });
+
+  test('a removed frame cannot be updated, and a label-only update keeps the content', async () => {
+    const { frames, update, read } = await setup(['A', 'B']);
+    const [a, b] = frames;
+    expect((await update({ remove: [b?.id] })).ok).toBe(true);
+    expect((await update({ update: [{ frame: b?.id, label: 'X' }] })).ok).toBe(false);
+    expect((await update({ update: [{ frame: a?.id, label: 'A renamed' }] })).ok).toBe(true);
+    const detail = await read();
+    expect(detail.latestVersion).toBe(3);
+    expect(detail.frames.map((frame) => [frame.label, frame.content])).toEqual([
+      ['A renamed', html('A')],
+    ]);
+  });
+
+  test('every version reads its own frames, labels and content', async () => {
+    const { frames, update, read } = await setup(['A', 'B']);
+    const [a, b] = frames;
+    expect(
+      (await update({ update: [{ frame: a?.id, label: 'A v2', content: html('A2') }] })).ok,
+    ).toBe(true);
+    expect((await update({ remove: [b?.id] })).ok).toBe(true);
+    expect((await update({ add: [{ label: 'C', kind: 'html', content: html('C') }] })).ok).toBe(
+      true,
+    );
+    const view = async (version: number): Promise<Array<[string, string]>> =>
+      (await read(version)).frames.map((frame) => [frame.label, frame.content]);
+    expect(await view(1)).toEqual([
+      ['A', html('A')],
+      ['B', html('B')],
+    ]);
+    expect(await view(2)).toEqual([
+      ['A v2', html('A2')],
+      ['B', html('B')],
+    ]);
+    expect(await view(3)).toEqual([['A v2', html('A2')]]);
+    expect(await view(4)).toEqual([
+      ['A v2', html('A2')],
+      ['C', html('C')],
+    ]);
+    expect((await read(4)).frames.map((frame) => frame.position)).toEqual([0, 2]);
+  });
+});

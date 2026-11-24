@@ -2,7 +2,6 @@ import * as v from 'valibot';
 import { AccountViewSchema } from './Account';
 import { AgentListViewSchema } from './Agent';
 import { ArtifactSchema } from './Artifact';
-import { ArtifactBoardSchema } from './ArtifactBoard';
 import {
   BoardPlanViewSchema,
   TaskTodoRemovedSchema,
@@ -216,17 +215,10 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
     kind: v.literal('question'),
     row: SessionQuestionViewSchema,
   }),
-  // an artifact an agent created or updated (Artifact.ts ArtifactView, the list row, with its
-  // latestVersion), to its owner: an open viewer reloads the artifact over GET
+  // an artifact an agent created or updated, or whose frame the owner moved or resized (Artifact.ts
+  // ArtifactView, the list row, with its latestVersion and frameCount), to its owner: an open
+  // viewer reloads the artifact over GET
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('artifact'), row: ArtifactSchema }),
-  // an artifact board that was created, or whose frames or title changed (ArtifactBoard.ts
-  // ArtifactBoardView, the row GET /api/v1/artifact-boards/:id answers with, frames included), to
-  // its owner: a frame added, moved, resized or removed, by an agent's tool or by the owner
-  v.object({
-    type: v.literal('rowUpdated'),
-    kind: v.literal('artifactBoard'),
-    row: ArtifactBoardSchema,
-  }),
   // the owner's pause of every session, after Pause all or Resume all (PauseAll.ts PauseAllState, the
   // row GET /api/v1/pause-all answers with), to its owner
   v.object({

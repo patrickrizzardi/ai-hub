@@ -80,7 +80,7 @@ export const sendLesson = async (
     const sessionId = await dispatch({
       userId,
       ...('sessionId' in send.target
-        ? { sessionId: send.target.sessionId }
+        ? { sessionId: send.target.sessionId, revive: true }
         : {
             agentId: send.target.agentId,
             projectId: send.target.projectId,

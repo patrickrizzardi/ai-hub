@@ -1,4 +1,5 @@
 import type { ArtifactMarkView, MarkShape } from '../../../shared/validation/Artifact';
+import type { FrameNames } from './frames';
 
 /*
  * The text forms of an artifact: its link, the id read back out of a link, and the marks as the
@@ -12,11 +13,12 @@ export const artifactLink = (artifactId: string): string => `/artifacts/${artifa
 
 const UUID_PATTERN = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const BARE_ID = new RegExp(`^${UUID_PATTERN}$`, 'i');
-const LINK_ID = new RegExp(`(?:^|/)artifacts/(${UUID_PATTERN})/?(?:[?#].*)?$`, 'i');
+// A board's old link, /artifacts/boards/<id>, names the artifact that board became (same id).
+const LINK_ID = new RegExp(`(?:^|/)artifacts/(?:boards/)?(${UUID_PATTERN})/?(?:[?#].*)?$`, 'i');
 
 /*
- * The artifact id a tool was given: a bare id, or a link ending /artifacts/<id> (the path, or the
- * path after a host, with an optional query or fragment). Lowercased, since ids are stored so.
+ * The artifact id a tool was given: a bare id, or a link ending /artifacts/<id> or the old
+ * /artifacts/boards/<id> (the path, or the path after a host, with an optional query or fragment). Lowercased, since ids are stored so.
  * Null for anything else. O(n) time over the text, O(1) memory.
  */
 export const artifactIdOf = (reference: string): string | null => {
@@ -28,33 +30,12 @@ export const artifactIdOf = (reference: string): string | null => {
   return found?.[1]?.toLowerCase() ?? null;
 };
 
-const BOARD_LINK_ID = new RegExp(`(?:^|/)artifacts/boards/(${UUID_PATTERN})/?(?:[?#].*)?$`, 'i');
-
-/*
- * The board id a tool was given: a bare id, or a link ending /artifacts/boards/<id> (the path, or
- * the path after a host, with an optional query or fragment). Lowercased. Null for anything else.
- * O(n) time over the text, O(1) memory.
- */
-export const boardIdOf = (reference: string): string | null => {
-  const text = reference.trim();
-  if (/\s/.test(text)) return null;
-  if (BARE_ID.test(text)) return text.toLowerCase();
-  return BOARD_LINK_ID.exec(text)?.[1]?.toLowerCase() ?? null;
-};
-
-// True for a link to a board (not a bare id, which could be either kind), so artifact_read can
-// tell the agent which tool reads it.
-export const isBoardLink = (reference: string): boolean => {
-  const text = reference.trim();
-  return !/\s/.test(text) && BOARD_LINK_ID.test(text);
-};
-
 const round = (value: number): number => Math.round(value);
 
 const pointText = (point: { x: number; y: number }): string =>
   `(${round(point.x)},${round(point.y)})`;
 
-// Where a mark is, in the artifact document's pixels: a pin its point, an arrow its tail to its
+// Where a mark is, in its frame's document pixels: a pin its point, an arrow its tail to its
 // head, a circle or freehand stroke the box around its points.
 export const shapePlace = (shape: MarkShape): string => {
   const [first] = shape.points;
@@ -88,14 +69,34 @@ export const formatMark = (mark: ArtifactMarkView): string => {
 
 /*
  * The marks as one block: a header naming the artifact, its link and its latest version, then one
- * entry per mark in the order given. No marks give an empty string, so a caller appends nothing.
- * O(m) time and memory over the marks.
+ * group per frame, in tab order, headed by the frame's label as the marks saw it (its label at
+ * the version of the group's newest mark) and its id, with that frame's marks in the order given.
+ * A mark of a frame the artifact has no record of (which the database forbids) is grouped under its
+ * id alone. No marks give an empty string, so a caller appends nothing. O(m log m) time and O(m)
+ * memory over the marks.
  */
 export const formatMarks = (
   artifact: { id: string; title: string; latestVersion: number },
   marks: ReadonlyArray<ArtifactMarkView>,
+  frameNames: FrameNames,
 ): string => {
   if (marks.length === 0) return '';
+  const marksByFrame = new Map<string, Array<ArtifactMarkView>>();
+  for (const mark of marks) {
+    marksByFrame.set(mark.frameId, [...(marksByFrame.get(mark.frameId) ?? []), mark]);
+  }
+  const groups = [...marksByFrame.entries()].toSorted(
+    ([first], [second]) => frameNames.positionOf(first) - frameNames.positionOf(second),
+  );
   const header = `[Artifact marks: ${JSON.stringify(artifact.title)} ${artifactLink(artifact.id)}, latest version ${artifact.latestVersion}]`;
-  return [header, ...marks.map(formatMark)].join('\n');
+  return [
+    header,
+    ...groups.flatMap(([frameId, frameMarks]) => {
+      const newest = frameMarks.reduce((latest, mark) => Math.max(latest, mark.version), 0);
+      const label = frameNames.labelAt(frameId, newest);
+      const name =
+        label === null ? `Frame ${frameId}` : `Frame ${JSON.stringify(label)} (${frameId})`;
+      return [`${name}:`, ...frameMarks.map(formatMark)];
+    }),
+  ].join('\n');
 };

@@ -1,20 +1,16 @@
-import type { ReactElement, RefObject } from 'react';
+import type { CSSProperties, ReactElement, RefObject } from 'react';
 import { useEffect, useMemo, useRef } from 'react';
 
+import { cx } from '@/lib/cx';
+
+import type { PageScroll } from '../logic/frameMessage';
+import { parseFrameMessage } from '../logic/frameMessage';
 import { guardArtifactHtml } from '../logic/reporter';
 
 /** What the page under a point is: a selector that finds it again and the start of its text. */
 export interface ElementReport {
   readonly selector: string | null;
   readonly snippet: string | null;
-}
-
-/** The frame's scroll position and the size of its page, in the page's own pixels. */
-export interface FrameMetrics {
-  readonly scrollX: number;
-  readonly scrollY: number;
-  readonly width: number;
-  readonly height: number;
 }
 
 /** What the viewer asks of the sandboxed page. */
@@ -27,24 +23,21 @@ export interface FrameBridge {
 
 /** How long the page has to name an element before the mark is saved without one. */
 const ANSWER_WAIT_MS = 1_000;
-const SELECTOR_MAX = 1_000;
-const SNIPPET_MAX = 200;
-
-const textOrNull = (value: unknown, max: number): string | null =>
-  typeof value === 'string' ? value.slice(0, max) : null;
-
-const finite = (value: unknown): number | null =>
-  typeof value === 'number' && Number.isFinite(value) ? value : null;
 
 interface ArtifactFrameProps {
   readonly html: string;
   readonly title: string;
   readonly bridgeRef: RefObject<FrameBridge | null>;
-  readonly onMetrics: (metrics: FrameMetrics) => void;
+  /** Where the page is scrolled, on load and whenever it changes. */
+  readonly onScroll: (scroll: PageScroll) => void;
+  /** The frame's box: the viewer's area in Tabs, the page-sized box a Side by side column scales. */
+  readonly className?: string;
+  readonly style?: CSSProperties;
 }
 
 /**
- * An HTML artifact in a sandboxed frame. `sandbox="allow-scripts"` and nothing else: no
+ * One HTML frame of an artifact in a sandboxed iframe of a fixed size; the page scrolls inside it
+ * and reports where (`onScroll`). `sandbox="allow-scripts"` and nothing else: no
  * same-origin (so no cookies, storage or API of the hub), no popups, no top navigation, no forms.
  * The page gets the policy and the reporter first in its head (logic/reporter.ts). Messages are
  * taken only from this frame's own window, and their content is read as plain text and numbers,
@@ -54,13 +47,15 @@ export const ArtifactFrame = ({
   html,
   title,
   bridgeRef,
-  onMetrics,
+  onScroll,
+  className = 'size-full',
+  style,
 }: ArtifactFrameProps): ReactElement => {
   const frame = useRef<HTMLIFrameElement>(null);
   const waiting = useRef(new Map<number, (report: ElementReport | null) => void>());
   const nextId = useRef(1);
-  const latestMetrics = useRef(onMetrics);
-  latestMetrics.current = onMetrics;
+  const latestScroll = useRef(onScroll);
+  latestScroll.current = onScroll;
   const document = useMemo(() => guardArtifactHtml(html), [html]);
 
   useEffect(() => {
@@ -69,28 +64,17 @@ export const ArtifactFrame = ({
       if (target === null || target === undefined || event.source !== target) {
         return;
       }
-      const data: unknown = event.data;
-      if (typeof data !== 'object' || data === null) {
+      const message = parseFrameMessage(event.data);
+      if (message === null) {
         return;
       }
-      const message = data as Record<string, unknown>;
-      if (message['type'] === 'metrics') {
-        const scrollX = finite(message['scrollX']);
-        const scrollY = finite(message['scrollY']);
-        const width = finite(message['width']);
-        const height = finite(message['height']);
-        if (scrollX !== null && scrollY !== null && width !== null && height !== null) {
-          latestMetrics.current({ scrollX, scrollY, width, height });
-        }
-      } else if (message['type'] === 'element') {
-        const id = finite(message['id']);
-        const settle = id === null ? undefined : waiting.current.get(id);
-        if (id !== null && settle !== undefined) {
-          waiting.current.delete(id);
-          settle({
-            selector: textOrNull(message['selector'], SELECTOR_MAX),
-            snippet: textOrNull(message['snippet'], SNIPPET_MAX),
-          });
+      if (message.type === 'scroll') {
+        latestScroll.current(message);
+      } else {
+        const settle = waiting.current.get(message.id);
+        if (settle !== undefined) {
+          waiting.current.delete(message.id);
+          settle({ selector: message.selector, snippet: message.snippet });
         }
       }
     };
@@ -132,7 +116,8 @@ export const ArtifactFrame = ({
       title={title}
       sandbox="allow-scripts"
       srcDoc={document}
-      className="bg-white block size-full border-0"
+      style={style}
+      className={cx('bg-white block border-0', className)}
     />
   );
 };

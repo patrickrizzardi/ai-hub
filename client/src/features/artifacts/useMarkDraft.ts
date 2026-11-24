@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { inBackground } from '@/lib/background';
 
 import { useAddMark } from './api/queries';
-import type { ArtifactDetail, MarkShape } from './api/types';
+import type { ArtifactDetail, ArtifactFrame, MarkShape } from './api/types';
 import type { ElementReport, FrameBridge } from './components/ArtifactFrame';
 import { describeElement } from './logic/describeElement';
 import type { Point } from './logic/marks';
@@ -26,15 +26,17 @@ export interface Draft {
 
 interface MarkDraftInput {
   readonly artifact: ArtifactDetail;
+  /** The frame the marks are drawn on. */
+  readonly frame: ArtifactFrame;
   readonly bridge: RefObject<FrameBridge | null>;
-  /** The element the artifact is drawn in, for a Markdown artifact's element lookup. */
+  /** The element a Markdown frame is drawn in, for its element lookup. */
   readonly documentRef: RefObject<HTMLDivElement | null>;
-  /** The frame's scroll, which a point is moved by to reach the frame's own viewport. */
-  readonly scroll: Point;
   /** A mark was saved: it becomes the selected one. */
   readonly onSaved: (markId: number) => void;
-  /** Screen px per page px, for an artifact shown scaled (a board's frame); 1 when not. */
-  readonly scale?: number;
+  /** Screen px per page px: 1 in Tabs, the column's scale in Side by side. */
+  readonly scale: number;
+  /** Where an HTML page is scrolled, in page px: the element lookup asks in the frame's viewport. */
+  readonly pageScroll: Point;
 }
 
 export interface MarkDraftState {
@@ -50,25 +52,29 @@ export interface MarkDraftState {
 }
 
 /**
- * Drawing a mark: the shape waits for a comment, the element under it is looked up (asked of the
- * sandboxed page for HTML, read from the hub's own page for Markdown), and a saved mark goes to
- * the hub with the version it was drawn on. A mark cannot be saved without a comment.
+ * Drawing a mark on one frame: the shape waits for a comment, the element under it is looked up
+ * (asked of the sandboxed page for HTML, read from the hub's own page for Markdown), and a saved
+ * mark goes to the hub with the version and the frame it was drawn on. A mark's point is page pixels
+ * (the page scrolls inside its frame, so the HTML lookup subtracts the scroll). A mark cannot be saved without a comment.
  */
 export const useMarkDraft = ({
   artifact,
+  frame,
   bridge,
   documentRef,
-  scroll,
   onSaved,
-  scale = 1,
+  scale,
+  pageScroll,
 }: MarkDraftInput): MarkDraftState => {
   const [draft, setDraft] = useState<Draft | null>(null);
   const addMark = useAddMark(artifact.id);
   const nextNumber = Math.max(0, ...artifact.marks.map((mark) => mark.number)) + 1;
 
   const elementAt = async (point: Point): Promise<ElementReport> => {
-    if (artifact.kind === 'html') {
-      return (await bridge.current?.elementAt(point.x - scroll.x, point.y - scroll.y)) ?? NOTHING;
+    if (frame.kind === 'html') {
+      return (
+        (await bridge.current?.elementAt(point.x - pageScroll.x, point.y - pageScroll.y)) ?? NOTHING
+      );
     }
     const box = documentRef.current?.getBoundingClientRect();
     if (box === undefined) {
@@ -97,6 +103,7 @@ export const useMarkDraft = ({
     addMark.mutate(
       {
         version: draft.version,
+        frameId: frame.id,
         shape: draft.shape,
         comment,
         elementSelector: draft.element?.selector ?? null,

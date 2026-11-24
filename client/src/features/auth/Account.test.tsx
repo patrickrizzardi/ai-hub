@@ -120,7 +120,7 @@ test('the account menu opens from the avatar, moves with the arrows, closes on E
   const { app, router } = renderAuthApp(server.transport, '/hub');
   render(app);
 
-  const avatar = await screen.findByRole('button', { name: 'Account menu, Grace Hopper' });
+  const avatar = await screen.findByRole('button', { name: /Account menu, Grace Hopper$/ });
   expect([avatar.getAttribute('aria-haspopup'), avatar.getAttribute('aria-expanded')]).toEqual([
     'menu',
     'false',
@@ -159,7 +159,7 @@ test('the account menu opens from the avatar, moves with the arrows, closes on E
   expect(router.state.location.pathname).toBe('/settings/account');
   expect(screen.queryByRole('menu')).toBeNull();
 
-  await user.click(screen.getByRole('button', { name: 'Account menu, Grace Hopper' }));
+  await user.click(screen.getByRole('button', { name: /Account menu, Grace Hopper$/ }));
   const release = server.holdNext('/auth/logout');
   await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
   await screen.findByRole('menuitem', { name: 'Signing out…' });

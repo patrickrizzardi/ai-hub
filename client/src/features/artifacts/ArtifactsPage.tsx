@@ -16,7 +16,6 @@ import type { SortState } from '@/lib/sort';
 
 import { useProjects } from '../library/api/queries';
 import { useLibrarySocket } from '../library/api/useLibrarySocket';
-import { useBoards } from './api/boardQueries';
 import { useArtifacts } from './api/queries';
 import { AgentRing, KindChip, useArtifactNames } from './components/Atoms';
 import { PageHead } from './components/PageHead';
@@ -31,14 +30,16 @@ import {
 } from './logic/list';
 
 /*
- * The Artifacts page (docs/mockups/artifacts.html, screen 1): every artifact an agent made, a
- * sortable table filtered by project chips and a search over title and agent. A click anywhere on
- * a row opens the viewer. Agents make artifacts (artifact_create), so there is no New button.
+ * The Artifacts page (docs/mockups/artifacts.html, screen 1): every artifact an agent made, one row
+ * each, a sortable table filtered by project chips and a search over title and agent. A click
+ * anywhere on a row opens the artifact's viewer. Agents make artifacts (artifact_create), so there
+ * is no New button.
  */
 
 const columns: ReadonlyArray<{ label: string; key: string; end?: true }> = [
   { label: 'Title', key: 'title' },
   { label: 'Kind', key: 'kind' },
+  { label: 'Frames', key: 'frames', end: true },
   { label: 'Project', key: 'project' },
   { label: 'Made by', key: 'agent' },
   { label: 'Version', key: 'version', end: true },
@@ -70,7 +71,6 @@ export const ArtifactsPage = (): ReactElement => {
   const navigate = useNavigate();
   const now = useNow();
   const artifacts = useArtifacts();
-  const boards = useBoards();
   const projects = useProjects();
   const names = useArtifactNames();
   const [filter, setFilter] = useState<ProjectFilter>('all');
@@ -197,7 +197,14 @@ export const ArtifactsPage = (): ReactElement => {
                     </Link>
                   </td>
                   <td className="border-b border-line px-3.5">
-                    <KindChip kind={artifact.kind} />
+                    <span className="inline-flex gap-1.5">
+                      {artifact.kinds.map((kind) => (
+                        <KindChip key={kind} kind={kind} />
+                      ))}
+                    </span>
+                  </td>
+                  <td className="border-b border-line px-3.5 text-right font-mono whitespace-nowrap text-prose">
+                    {artifact.frameCount}
                   </td>
                   <td
                     className={cx(
@@ -233,7 +240,12 @@ export const ArtifactsPage = (): ReactElement => {
               >
                 <span className="line-clamp-2 text-body font-medium">{artifact.title}</span>
                 <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-small text-dim">
-                  <KindChip kind={artifact.kind} />
+                  {artifact.kinds.map((kind) => (
+                    <KindChip key={kind} kind={kind} />
+                  ))}
+                  <span className="font-mono">
+                    {artifact.frameCount} {artifact.frameCount === 1 ? 'frame' : 'frames'}
+                  </span>
                   <span>{project ?? 'No project'}</span>
                   <span>{agent}</span>
                   <span className="font-mono">v{artifact.latestVersion}</span>
@@ -250,11 +262,7 @@ export const ArtifactsPage = (): ReactElement => {
   return (
     <div className="flex h-full min-h-0 flex-col bg-region">
       <PageHead
-        view="artifacts"
-        counts={{
-          artifacts: loading || artifacts.isError ? null : rows.length,
-          boards: boards.data?.length ?? null,
-        }}
+        count={loading || artifacts.isError ? null : rows.length}
         search={
           <SearchBox
             value={query}

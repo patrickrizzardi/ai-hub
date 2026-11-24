@@ -1,7 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 import type { WorktreeView } from '@shared/validation/Worktree';
 
-import { swapBoard } from '../../artifacts/api/boardCache';
 import { swapArtifact } from '../../artifacts/api/cache';
 import { applyBoardPush } from '../../board/api/cache';
 import { swapEditor } from '../../editor/api/cache';
@@ -285,12 +284,8 @@ export const applyRowUpdated = async (client: QueryClient, message: RowUpdated):
       swapEditor(client, message.row);
       break;
     case 'artifact':
-      // the Artifacts page's list; an open viewer of it reads the artifact again
+      // the Artifacts page's list; an open canvas of it reads the artifact again
       swapArtifact(client, message.row);
-      break;
-    case 'artifactBoard':
-      // the Boards list and an open board: the push carries the whole board
-      swapBoard(client, message.row);
       break;
     case 'libraryChange':
       // the Inbox owns the requests agents propose; every socket hands them over so none misses one

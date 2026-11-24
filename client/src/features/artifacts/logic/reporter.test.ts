@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { Window } from 'happy-dom';
 
 import { ARTIFACT_CSP, guardArtifactHtml } from './reporter';
 
@@ -30,4 +31,56 @@ test('the policy closes the network and never allows a form or a frame', () => {
   expect(ARTIFACT_CSP).toContain("frame-src 'none'");
   expect(ARTIFACT_CSP).toContain("base-uri 'none'");
   expect(ARTIFACT_CSP).toContain("default-src 'none'");
+});
+
+/** Runs the reporter the way a frame does, in a DOM of its own whose parent is the test. */
+const runReporter = (): {
+  readonly page: Window;
+  readonly scrolls: () => ReadonlyArray<unknown>;
+} => {
+  const page = new Window({ url: 'http://localhost/' });
+  const posted: unknown[] = [];
+  // the reporter posts to window.parent; the test is that parent
+  Object.defineProperty(page, 'parent', {
+    value: { postMessage: (data: unknown) => posted.push(data) },
+  });
+  Object.defineProperty(page, 'requestAnimationFrame', {
+    value: (callback: FrameRequestCallback): number => {
+      callback(0);
+      return 0;
+    },
+  });
+  const script = /<script>([\s\S]*)<\/script>/.exec(guardArtifactHtml('<p>hi</p>'))?.[1];
+  if (script === undefined) {
+    throw new Error('the guarded page has no reporter script');
+  }
+  page.eval(script);
+  return {
+    page,
+    scrolls: () => posted.filter((data) => (data as { type?: string }).type === 'scroll'),
+  };
+};
+
+test('the reporter sends the scroll position and no page size', () => {
+  const { scrolls } = runReporter();
+  expect(scrolls()).toEqual([{ type: 'scroll', scrollX: 0, scrollY: 0 }]);
+  const guarded = guardArtifactHtml('<p>hi</p>');
+  expect(guarded).not.toMatch(/type: ["']metrics["']/);
+  expect(guarded).not.toMatch(/type: ["']wheel["']/);
+});
+
+// Bug: a self-rendering page (its script ends with document.open(); document.write(html);
+// document.close()) lost the reporter's scroll listeners, so a mark drawn after the page scrolled
+// landed at the wrong place on the page. Tier: High (a mark's position is how the owner's feedback
+// is read).
+test('a page that rewrites itself with document.open() still reports its scroll', async () => {
+  const { page, scrolls } = runReporter();
+  const before = scrolls().length;
+  page.document.open();
+  page.document.write('<!doctype html><html><body><div>rendered by script</div></body></html>');
+  page.document.close();
+  await page.happyDOM.waitUntilComplete();
+  // what a browser that follows the HTML spec does to the page's window and document on open()
+  page.dispatchEvent(new page.Event('scroll'));
+  expect(scrolls().length).toBeGreaterThan(before);
 });

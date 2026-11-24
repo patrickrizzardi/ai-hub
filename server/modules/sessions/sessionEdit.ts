@@ -8,7 +8,7 @@ import { findSession, ownedSession, publishSessionUpdated } from './sessions';
  * The owner's edit of their own session (PATCH /api/v1/sessions/:id): a new name, and setting it
  * aside (retired) or bringing it back. Both are the owner's bookkeeping and nothing else reads
  * them: a retired session keeps its runs, its place in the org's trees and its reports, and the
- * next message sent to it clears the flag (dispatch.ts). The name is what later turns run under
+ * owner's next message to it clears the flag (dispatch.ts revive), where a hub or agent message leaves it. The name is what later turns run under
  * (dispatch.ts continueSession reads it from the row). The write leaves updatedAt alone, since
  * updatedAt is the session's last activity, and the fresh view is pushed to the owner's clients
  * (sessions.ts publishSessionUpdated) as well as answered. An invalid body throws ValiError (400).

@@ -1,182 +1,150 @@
-import type { ReactElement } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import type { ReactElement } from 'react';
+import { useCallback, useId, useMemo, useRef, useState } from 'react';
 
-import { artifactKeys } from './api/cache';
-import type { ArtifactDetail } from './api/types';
-import type { FrameBridge, FrameMetrics } from './components/ArtifactFrame';
-import { useArtifactNames } from './components/Atoms';
-import type { SideTab } from './components/ChatSide';
-import { ChatSide, UnsentStrip } from './components/ChatSide';
-import { MarksList } from './components/MarksList';
-import { CommentPopover } from './components/CommentPopover';
-import { MarkOverlay } from './components/MarkOverlay';
-import type { EarlierMarks } from './components/MarkToolbar';
-import { MarkToolbar } from './components/MarkToolbar';
-import { PhoneChat } from './components/PhoneChat';
-import { ViewerHeader } from './components/ViewerHeader';
-import { ViewerStage } from './components/ViewerStage';
-import type { MarkTool, Point } from './logic/marks';
-import { markShapes } from './logic/markShapes';
-import { anchorOf, unsentOf } from './logic/marks';
-import { revealMark } from './reveal';
-import type { Draft, MarkDraftState } from './useMarkDraft';
-import { MARKDOWN_BLEED, useMarkDraft } from './useMarkDraft';
-import { useLiveCue } from './useLiveCue';
-import { useSessionChat } from './useSessionChat';
-import { useToolKeys } from './useToolKeys';
 import { inBackground } from '@/lib/background';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 
-const NO_SCROLL: Point = { x: 0, y: 0 };
-
-/** Where the comment box sits beside its mark, clamped inside the artifact's box. */
-const popoverPlace = (
-  draft: Draft,
-  kind: ArtifactDetail['kind'],
-  scroll: Point,
-): { left: string; top: string } => {
-  const at = anchorOf(draft.shape);
-  const bleed = kind === 'markdown' ? MARKDOWN_BLEED : 0;
-  return {
-    left: `clamp(8px, ${at.x - scroll.x + 40 - bleed}px, calc(100% - 336px))`,
-    top: `max(8px, ${at.y - scroll.y - 40}px)`,
-  };
-};
-
-interface PopoverProps {
-  readonly marking: MarkDraftState;
-  readonly narrow: boolean;
-  readonly kind: ArtifactDetail['kind'];
-  readonly scroll: Point;
-}
-
-/** The comment box of a mark just drawn: beside the mark, or docked above the chat bar on a phone. */
-const MarkPopover = ({ marking, narrow, kind, scroll }: PopoverProps): ReactElement | null => {
-  const { draft } = marking;
-  if (draft === null) {
-    return null;
-  }
-  const box = (
-    <CommentPopover
-      key={`${draft.shape.type}-${draft.shape.points.length}-${draft.shape.points[0]?.x}`}
-      number={marking.nextNumber}
-      shape={draft.shape.type}
-      version={draft.version}
-      element={draft.element}
-      saving={marking.saving}
-      problem={marking.problem}
-      onSave={marking.save}
-      onDiscard={marking.discard}
-      className={narrow ? 'fixed inset-x-2 bottom-[72px] !w-auto' : ''}
-    />
-  );
-  return narrow ? (
-    box
-  ) : (
-    <div className="absolute z-[5]" style={popoverPlace(draft, kind, scroll)}>
-      {box}
-    </div>
-  );
-};
+import { artifactKeys } from './api/cache';
+import type { ArtifactDetail } from './api/types';
+import { useArtifactNames } from './components/Atoms';
+import type { SideTab } from './components/ChatSide';
+import { ChatSide } from './components/ChatSide';
+import type { Reveal } from './components/FramePane';
+import type { EarlierMarks } from './components/MarkToolbar';
+import { MarkToolbar } from './components/MarkToolbar';
+import { PhoneChat } from './components/PhoneChat';
+import { VersionRow } from './components/VersionRow';
+import type { ViewMode } from './components/VersionRow';
+import type { VersionMarks } from './components/VersionMarks';
+import { MarksList, UnsentStrip } from './components/VersionMarks';
+import { ViewerHeader } from './components/ViewerHeader';
+import { SideStage, TabsStage } from './components/ViewerStage';
+import type { MarkTool } from './logic/marks';
+import { splitLabels } from './logic/versions';
+import { useLiveCue } from './useLiveCue';
+import { useSessionChat } from './useSessionChat';
+import { useToolKeys } from './useToolKeys';
 
 interface ArtifactViewerProps {
   readonly artifact: ArtifactDetail;
 }
 
+interface SelectedMark {
+  readonly frameId: string;
+  readonly markId: number;
+}
+
 /**
- * The viewer (docs/mockups/artifacts.html, screen 2): the artifact, the markup bar and overlay, and
- * the chat and marks panel. The artifact is the latest version; marks stay pinned to the version
- * they were made on. Coordinates of a mark are the artifact document's own pixels, with the frame's
- * scroll added, so a mark lines up whatever the window size or scroll.
+ * The artifact (docs/mockups/artifact-tabs.html): its frames, shown as versions in a fixed-height
+ * area where each page scrolls inside, as tabs (the default) or side by side; the markup bar; and
+ * the one chat panel, which collapses while Side by side is on so the columns get its width. A mark
+ * belongs to its frame and the version it was drawn on, and one send attaches every version's
+ * unsent marks (the chat's `artifactId`). An artifact with one frame has no version row.
  */
 export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement => {
+  const { frames, marks } = artifact;
   const names = useArtifactNames();
+  const client = useQueryClient();
   const wide = useMediaQuery('(min-width: 1024px)');
   const narrow = useMediaQuery('(max-width: 639px)');
-  const live = useLiveCue(artifact.version);
+  const panelId = useId();
   const [tool, setTool] = useState<MarkTool>('interact');
   const [earlier, setEarlier] = useState<EarlierMarks>('dim');
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [wantedView, setWantedView] = useState<ViewMode>('tabs');
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  const [selectedMark, setSelectedMark] = useState<SelectedMark | null>(null);
+  const [reveal, setReveal] = useState<Reveal | null>(null);
   const [tab, setTab] = useState<SideTab>('chat');
   const [sheet, setSheet] = useState(false);
   const [text, setText] = useState('');
-  const [metrics, setMetrics] = useState<FrameMetrics | null>(null);
-  const bridge = useRef<FrameBridge | null>(null);
-  const canvasRef = useRef<HTMLDivElement>(null);
-  const documentRef = useRef<HTMLDivElement>(null);
-  const client = useQueryClient();
+  const [drafting, setDrafting] = useState<string | null>(null);
+  const discards = useRef(new Map<string, () => void>());
+  const live = useLiveCue(artifact.version);
+
+  // The version in front: the one picked, else the first. A version an agent removed falls back to the first.
+  const activeFrame = frames.find((frame) => frame.id === pickedId) ?? frames[0];
+  const view: ViewMode = narrow || frames.length < 2 ? 'tabs' : wantedView;
+  const sideBySide = view === 'side';
+
   const chat = useSessionChat(artifact.createdBySessionId, () =>
     inBackground(client.invalidateQueries({ queryKey: artifactKeys.detail(artifact.id) })),
   );
 
-  const { marks } = artifact;
-  const unsent = unsentOf(marks);
-  const scroll: Point =
-    artifact.kind === 'html' && metrics !== null
-      ? { x: metrics.scrollX, y: metrics.scrollY }
-      : NO_SCROLL;
-  const marking = useMarkDraft({
-    artifact,
-    bridge,
-    documentRef,
-    scroll,
-    onSaved: setSelectedId,
-  });
-  useToolKeys(setTool, marking.discard);
+  const onDrafting = useCallback((frameId: string, discard: (() => void) | null): void => {
+    if (discard === null) {
+      discards.current.delete(frameId);
+      setDrafting((held) => (held === frameId ? null : held));
+    } else {
+      discards.current.set(frameId, discard);
+      setDrafting(frameId);
+    }
+  }, []);
+  const discardDraft = useCallback((): void => {
+    for (const discard of discards.current.values()) {
+      discard();
+    }
+  }, []);
+  useToolKeys(setTool, discardDraft);
+
+  const labels = useMemo(() => splitLabels(frames.map((frame) => frame.label)), [frames]);
+  const nameById = useMemo(
+    () =>
+      Object.fromEntries(
+        frames.map((frame, index) => [frame.id, labels.names[index] ?? frame.label]),
+      ),
+    [frames, labels],
+  );
+  const groups: Array<VersionMarks> = frames.map((frame) => ({
+    frame,
+    marks: marks.filter((mark) => mark.frameId === frame.id),
+  }));
+  const unsentByFrame = Object.fromEntries(
+    groups.map((group) => [
+      group.frame.id,
+      group.marks.filter((mark) => mark.sentAt === null).length,
+    ]),
+  );
+  const unsent = marks.filter((mark) => mark.sentAt === null).length;
+  const earlierCount = marks.filter((mark) => mark.version < artifact.version).length;
+
+  const showMark = (frameId: string, markId: number): void => {
+    setSelectedMark({ frameId, markId });
+    setPickedId(frameId);
+    setReveal((held) => ({ markId, nonce: (held?.nonce ?? 0) + 1 }));
+    setSheet(false);
+  };
+  const markDrawn = (frameId: string, markId: number): void => {
+    setSelectedMark({ frameId, markId });
+    setTab('marks');
+  };
 
   const agentName =
     chat.open.session === undefined ? null : names.agentName(chat.open.session.agentId);
-  const selectMark = (markId: number): void => {
-    setSelectedId(markId);
-    const mark = marks.find((candidate) => candidate.id === markId);
-    if (mark !== undefined) {
-      revealMark({ kind: artifact.kind, bridge, canvasRef, documentRef }, mark);
-    }
-    setSheet(false);
-  };
-  const selectOnArtifact = (key: string): void => {
-    if (key !== 'draft') {
-      setSelectedId(Number(key));
-      setTab('marks');
-    }
-  };
-
-  const overlay = (className: string): ReactElement => (
-    <MarkOverlay
-      marks={markShapes(artifact, earlier, selectedId, marking)}
-      tool={tool}
-      scroll={scroll}
-      locked={marking.draft !== null}
-      onShape={marking.draw}
-      onSelect={selectOnArtifact}
-      onLockedPointer={marking.discard}
-      {...(artifact.kind === 'html'
-        ? { onWheel: (x: number, y: number) => bridge.current?.scrollBy(x, y) }
-        : {})}
-      className={className}
-    />
-  );
 
   const side = (
     <ChatSide
       source={{ artifactId: artifact.id }}
       totalMarks={marks.length}
-      unsentMarks={unsent.length}
+      unsentMarks={unsent}
       marksPanel={
         <MarksList
-          marks={marks}
+          groups={groups}
           version={artifact.version}
-          selectedId={selectedId}
-          onSelect={selectMark}
+          selected={selectedMark}
+          onSelectMark={showMark}
+          onOpenVersion={setPickedId}
         />
       }
       strip={
         <UnsentStrip
-          marks={marks}
+          groups={groups}
+          names={nameById}
           version={artifact.version}
-          onSelectMark={selectMark}
-          onTab={setTab}
+          onSelectMark={(frameId, markId) => {
+            showMark(frameId, markId);
+            setTab('marks');
+          }}
         />
       }
       tab={tab}
@@ -197,6 +165,23 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
     />
   );
 
+  const shared = {
+    artifact,
+    tool,
+    earlier,
+    selectedMark,
+    reveal,
+    locked: drafting !== null,
+    narrow,
+    onDrafting,
+    onLockedPointer: discardDraft,
+    onMarkSaved: markDrawn,
+    onMarkSelect: (frameId: string, markId: number): void => {
+      setSelectedMark({ frameId, markId });
+      setTab('marks');
+    },
+  };
+
   return (
     <div className="relative flex h-full min-h-0 flex-col bg-region">
       <ViewerHeader
@@ -212,23 +197,47 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
             onTool={setTool}
             earlier={earlier}
             onEarlier={setEarlier}
-            earlierCount={marks.filter((mark) => mark.version < artifact.version).length}
+            earlierCount={earlierCount}
             total={marks.length}
-            unsent={unsent.length}
+            unsent={unsent}
+            disabled={activeFrame === undefined}
           />
-          <ViewerStage
-            artifact={artifact}
-            bridge={bridge}
-            documentRef={documentRef}
-            canvasRef={canvasRef}
-            onMetrics={setMetrics}
-            overlay={overlay}
-            popover={
-              <MarkPopover marking={marking} narrow={narrow} kind={artifact.kind} scroll={scroll} />
-            }
-          />
+          {activeFrame === undefined ? null : (
+            <>
+              <VersionRow
+                frames={frames}
+                activeId={activeFrame.id}
+                view={view}
+                unsentByFrame={unsentByFrame}
+                onPick={setPickedId}
+                onView={setWantedView}
+                sideOffered={!narrow}
+                panelId={panelId}
+              />
+              {sideBySide ? (
+                <SideStage
+                  shared={shared}
+                  frames={frames}
+                  names={nameById}
+                  activeId={activeFrame.id}
+                  unsentByFrame={unsentByFrame}
+                  onActivate={setPickedId}
+                />
+              ) : (
+                <TabsStage
+                  shared={shared}
+                  frame={activeFrame}
+                  panel={
+                    frames.length < 2
+                      ? null
+                      : { id: panelId, labelledBy: `${panelId}-tab-${activeFrame.id}` }
+                  }
+                />
+              )}
+            </>
+          )}
         </div>
-        {wide ? (
+        {wide && !sideBySide ? (
           <aside
             aria-label="Chat and marks"
             className="flex min-h-0 w-[400px] flex-none flex-col border-l border-line-solid bg-rail"
@@ -242,7 +251,7 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
           open={sheet}
           onOpenChange={setSheet}
           chatName={agentName ?? 'the agent'}
-          unsent={unsent.length}
+          unsent={unsent}
         >
           {side}
         </PhoneChat>

@@ -49,7 +49,7 @@ const AccountMenu = ({ account }: { readonly account: AccountMenuState }): React
       align="end"
       width="w-[248px]"
       plain
-      trigger={<AvatarButton name={account.name} aria-label={`Account menu, ${account.name}`} />}
+      trigger={<AvatarButton name={account.name} hiddenLabel={`Account menu, ${account.name}`} />}
       header={
         <div className="grid gap-[3px] px-2 pt-2 pb-[9px]">
           <b className="truncate text-row leading-[1.3] font-medium text-fg">{account.name}</b>

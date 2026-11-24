@@ -1,65 +1,180 @@
-import type { ReactElement, ReactNode, RefObject } from 'react';
+import type { ReactElement } from 'react';
+import { useRef } from 'react';
 
-import { Markdown } from '@/components/ui/Markdown';
+import { cx } from '@/lib/cx';
+import { useElementSize } from '@/lib/useElementSize';
 
-import type { ArtifactDetail } from '../api/types';
-import type { FrameBridge, FrameMetrics } from './ArtifactFrame';
-import { ArtifactFrame } from './ArtifactFrame';
+import type { ArtifactDetail, ArtifactFrame } from '../api/types';
+import { COLUMN_MIN_WIDTH, fitScale } from '../logic/versions';
+import { FramePane } from './FramePane';
+import type { Reveal } from './FramePane';
+import { UnsentCount, VersionName } from './VersionRow';
 
-interface ViewerStageProps {
+/** What both views pass to every pane. */
+export interface PaneProps {
   readonly artifact: ArtifactDetail;
-  readonly bridge: RefObject<FrameBridge | null>;
-  /** The element the artifact is drawn in; marks are measured from it. */
-  readonly documentRef: RefObject<HTMLDivElement | null>;
-  /** The scrolling area of a Markdown artifact. */
-  readonly canvasRef: RefObject<HTMLDivElement | null>;
-  readonly onMetrics: (metrics: FrameMetrics) => void;
-  /** The marks overlay, given the classes that place it over the artifact's own box. */
-  readonly overlay: (className: string) => ReactElement;
-  /** The comment box of a mark just drawn. */
-  readonly popover: ReactNode;
+  readonly tool: Parameters<typeof FramePane>[0]['tool'];
+  readonly earlier: Parameters<typeof FramePane>[0]['earlier'];
+  readonly selectedMark: { readonly frameId: string; readonly markId: number } | null;
+  readonly reveal: Reveal | null;
+  readonly locked: boolean;
+  readonly narrow: boolean;
+  readonly onDrafting: Parameters<typeof FramePane>[0]['onDrafting'];
+  readonly onLockedPointer: () => void;
+  readonly onMarkSaved: (frameId: string, markId: number) => void;
+  readonly onMarkSelect: (frameId: string, markId: number) => void;
+}
+
+const paneOf = (
+  shared: PaneProps,
+  frame: ArtifactFrame,
+  box: { readonly width: number; readonly height: number },
+  scale: number,
+): ReactElement => (
+  <FramePane
+    key={frame.id}
+    artifact={shared.artifact}
+    frame={frame}
+    marks={shared.artifact.marks.filter((mark) => mark.frameId === frame.id)}
+    box={box}
+    scale={scale}
+    tool={shared.tool}
+    earlier={shared.earlier}
+    selectedMarkId={shared.selectedMark?.frameId === frame.id ? shared.selectedMark.markId : null}
+    reveal={shared.reveal}
+    locked={shared.locked}
+    narrow={shared.narrow}
+    onDrafting={shared.onDrafting}
+    onLockedPointer={shared.onLockedPointer}
+    onMarkSaved={shared.onMarkSaved}
+    onMarkSelect={shared.onMarkSelect}
+  />
+);
+
+interface TabsStageProps {
+  readonly shared: PaneProps;
+  readonly frame: ArtifactFrame;
+  /** Present when the artifact has tabs: the tab panel's id and the tab that labels it. */
+  readonly panel: { readonly id: string; readonly labelledBy: string } | null;
+}
+
+/** Tabs: the selected version fills the viewer at the viewer's width and scrolls inside. */
+export const TabsStage = ({ shared, frame, panel }: TabsStageProps): ReactElement => {
+  const area = useRef<HTMLDivElement>(null);
+  const box = useElementSize(area);
+  return (
+    <div
+      ref={area}
+      {...(panel === null
+        ? {}
+        : { role: 'tabpanel', id: panel.id, 'aria-labelledby': panel.labelledBy })}
+      className="relative min-h-0 flex-1 bg-bg"
+    >
+      {paneOf(shared, frame, box, 1)}
+    </div>
+  );
+};
+
+interface ColumnProps {
+  readonly shared: PaneProps;
+  readonly frame: ArtifactFrame;
+  readonly name: string;
+  readonly pageWidth: number;
+  readonly active: boolean;
+  readonly unsent: number;
+  readonly onActivate: (frameId: string) => void;
+}
+
+const Column = ({
+  shared,
+  frame,
+  name,
+  pageWidth,
+  active,
+  unsent,
+  onActivate,
+}: ColumnProps): ReactElement => {
+  const body = useRef<HTMLDivElement>(null);
+  const box = useElementSize(body);
+  const scale = fitScale(box.width, pageWidth);
+  return (
+    <section
+      aria-label={frame.label}
+      style={{ minWidth: COLUMN_MIN_WIDTH }}
+      className="flex min-w-0 flex-1 basis-[320px] flex-col"
+    >
+      <button
+        type="button"
+        aria-pressed={active}
+        title={frame.label}
+        onClick={() => onActivate(frame.id)}
+        className={cx(
+          'flex h-8 w-full flex-none cursor-pointer items-center gap-2 rounded-t-control border border-b-0 bg-surface px-2 text-left text-ui whitespace-nowrap',
+          active
+            ? 'border-acc-edge text-fg shadow-[inset_0_2px_0_var(--color-acc)]'
+            : 'border-line-strong text-prose',
+        )}
+      >
+        <VersionName name={name} />
+        <UnsentCount count={unsent} />
+        {scale === null ? null : (
+          <span className="ml-auto flex-none font-mono text-micro leading-none font-medium text-dim">
+            {Math.round(scale * 100)}%
+          </span>
+        )}
+      </button>
+      <div
+        ref={body}
+        className={cx(
+          'relative min-h-0 flex-1 overflow-hidden rounded-b-control border bg-black',
+          active ? 'border-acc-edge' : 'border-line-strong',
+        )}
+      >
+        {scale === null ? null : paneOf(shared, frame, box, scale)}
+      </div>
+    </section>
+  );
+};
+
+interface SideStageProps {
+  readonly shared: PaneProps;
+  readonly frames: ReadonlyArray<ArtifactFrame>;
+  /** Each frame's label as the version row shows it, by frame id. */
+  readonly names: Readonly<Record<string, string>>;
+  readonly activeId: string;
+  readonly unsentByFrame: Readonly<Record<string, number>>;
+  readonly onActivate: (frameId: string) => void;
 }
 
 /**
- * The artifact itself, with the overlay on top. HTML fills the area in its sandboxed frame and
- * scrolls inside it; Markdown is the hub's renderer in a reading column that scrolls with the page.
+ * Side by side: equal columns, each page drawn at the widest version's width and scaled to fit its
+ * column, so every column shares one scale and the versions compare like for like. Each column
+ * scrolls on its own; columns keep COLUMN_MIN_WIDTH and the row scrolls sideways past what fits.
  */
-export const ViewerStage = ({
-  artifact,
-  bridge,
-  documentRef,
-  canvasRef,
-  onMetrics,
-  overlay,
-  popover,
-}: ViewerStageProps): ReactElement => {
-  if (artifact.kind === 'html') {
-    return (
-      <div className="relative min-h-0 flex-1 p-5 max-sm:p-0">
-        <div
-          ref={documentRef}
-          className="relative size-full overflow-hidden rounded-control ring-1 ring-line-strong max-sm:rounded-none max-sm:ring-0"
-        >
-          <ArtifactFrame
-            html={artifact.content}
-            title={artifact.title}
-            bridgeRef={bridge}
-            onMetrics={onMetrics}
-          />
-          {overlay('inset-0 size-full')}
-          {popover}
-        </div>
-      </div>
-    );
-  }
+export const SideStage = ({
+  shared,
+  frames,
+  names,
+  activeId,
+  unsentByFrame,
+  onActivate,
+}: SideStageProps): ReactElement => {
+  const pageWidth = Math.max(...frames.map((frame) => frame.width));
   return (
-    <div ref={canvasRef} className="relative min-h-0 flex-1 overflow-auto p-5 max-sm:p-0">
-      <div ref={documentRef} className="relative mx-auto max-w-[760px] px-2 pt-2 pb-10 max-sm:px-3">
-        <div data-artifact-root>
-          <Markdown source={artifact.content} />
-        </div>
-        {overlay('top-0 -left-6 h-full w-[calc(100%+3rem)]')}
-        {popover}
+    <div className="relative min-h-0 flex-1 overflow-x-auto overflow-y-hidden bg-bg">
+      <div className="flex h-full min-w-min gap-3 p-3">
+        {frames.map((frame) => (
+          <Column
+            key={frame.id}
+            shared={shared}
+            frame={frame}
+            name={names[frame.id] ?? frame.label}
+            pageWidth={pageWidth}
+            active={frame.id === activeId}
+            unsent={unsentByFrame[frame.id] ?? 0}
+            onActivate={onActivate}
+          />
+        ))}
       </div>
     </div>
   );

@@ -17,12 +17,13 @@ import { idParam } from './params';
  */
 
 export const registerArtifactRoutes = (api: RouteGroup): void => {
-  // ?projectId=<id>|none; no projectId lists every artifact. Rows carry no content.
+  // ?projectId=<id>|none; no projectId lists every artifact that is not archived. Rows carry no
+  // content.
   api.get('/artifacts', async (ctx: AuthedContext) =>
     unwrapArtifact(await listArtifacts(ctx.state.userId, ctx.request.query)),
   );
 
-  // ?version=N, the latest when left out
+  // ?version=N, the latest when left out; an archived artifact is readable
   api.get('/artifacts/:id', async (ctx: AuthedContext) =>
     unwrapArtifact(
       await getArtifact(ctx.state.userId, ctx.request.params?.['id'] ?? '', ctx.request.query),

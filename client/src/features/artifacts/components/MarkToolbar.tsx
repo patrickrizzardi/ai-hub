@@ -16,7 +16,7 @@ interface MarkToolbarProps {
   readonly earlierCount: number;
   readonly total: number;
   readonly unsent: number;
-  /** An empty board has nothing to mark: the tools are off. */
+  /** An artifact with no version has nothing to mark: the tools are off. */
   readonly disabled?: boolean;
 }
 
@@ -32,7 +32,7 @@ const pressedLook = (pressed: boolean): string =>
 /**
  * The markup bar above the artifact (docs/mockups/artifacts.html). Interact (V) is the default and
  * lets the pointer through to the artifact; Circle (O), Arrow (A), Freehand (F) and Comment (C)
- * draw. The rest of the row is the earlier-versions switch and the mark counts.
+ * draw. The rest of the row is the earlier-versions switch (only once an earlier version has marks) and the mark counts.
  */
 export const MarkToolbar = ({
   tool,
@@ -56,40 +56,44 @@ export const MarkToolbar = ({
           type="button"
           aria-pressed={tool === info.tool}
           disabled={disabled}
-          aria-label={`${info.label} (${info.key})`}
+          aria-keyshortcuts={info.key}
           title={`${info.label} (${info.key})`}
           onClick={() => onTool(info.tool)}
           className={cx(segment, pressedLook(tool === info.tool), 'group')}
         >
           <Icon name={info.icon} size={14} className={tool === info.tool ? 'text-acc' : ''} />
-          <span className="max-sm:hidden">{info.label}</span>
+          <span className="max-sm:sr-only">{info.label}</span>
           <kbd className="rounded-chip px-1 py-0.5 font-mono text-micro text-dim ring-1 ring-line ring-inset max-sm:hidden">
             {info.key}
           </kbd>
         </button>
       ))}
     </div>
-    <span className="text-small whitespace-nowrap text-dim max-sm:hidden">Earlier marks</span>
-    <div
-      role="group"
-      aria-label="Marks from earlier versions"
-      className="inline-flex gap-0.5 rounded-control bg-surface p-0.5 ring-1 ring-line ring-inset max-sm:hidden"
-    >
-      {(['dim', 'hide'] as const).map((mode) => (
-        <button
-          key={mode}
-          type="button"
-          aria-pressed={earlier === mode}
-          onClick={() => onEarlier(mode)}
-          className={cx(segment, pressedLook(earlier === mode))}
+    {earlierCount === 0 ? null : (
+      <>
+        <span className="text-small whitespace-nowrap text-dim max-sm:hidden">Earlier marks</span>
+        <div
+          role="group"
+          aria-label="Marks from earlier versions"
+          className="inline-flex gap-0.5 rounded-control bg-surface p-0.5 ring-1 ring-line ring-inset max-sm:hidden"
         >
-          {mode === 'dim' ? 'Dimmed' : 'Hidden'}
-          {mode === 'dim' ? (
-            <em className="font-mono text-small text-dim not-italic">{earlierCount}</em>
-          ) : null}
-        </button>
-      ))}
-    </div>
+          {(['dim', 'hide'] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              aria-pressed={earlier === mode}
+              onClick={() => onEarlier(mode)}
+              className={cx(segment, pressedLook(earlier === mode))}
+            >
+              {mode === 'dim' ? 'Dimmed' : 'Hidden'}
+              {mode === 'dim' ? (
+                <em className="font-mono text-small text-dim not-italic">{earlierCount}</em>
+              ) : null}
+            </button>
+          ))}
+        </div>
+      </>
+    )}
     <span className="ml-auto inline-flex items-center gap-1.5 text-small whitespace-nowrap text-dim max-sm:hidden">
       <b className="font-mono font-medium text-fg">{total}</b> {total === 1 ? 'mark' : 'marks'} ·{' '}
       <span className="text-mark">{unsent} not sent</span>

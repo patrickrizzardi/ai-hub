@@ -230,6 +230,20 @@ const paths = {
     </>
   ),
   pointer: <path d="M5 3l14 7-6 2-2 6z" />,
+  // an artifact's versions as tabs, or side by side (docs/mockups/artifact-tabs.html)
+  tabs: (
+    <>
+      <rect x="3" y="7" width="18" height="13" rx="1.5" />
+      <path d="M3 7V5.5A1.5 1.5 0 014.5 4H10v3" />
+    </>
+  ),
+  columns: (
+    <>
+      <rect x="3" y="4" width="5" height="16" rx="1" />
+      <rect x="9.5" y="4" width="5" height="16" rx="1" />
+      <rect x="16" y="4" width="5" height="16" rx="1" />
+    </>
+  ),
   circle: <ellipse cx="12" cy="12" rx="9" ry="6.5" />,
   arrow: <path d="M5 19L19 5M10 5h9v9" />,
   freehand: <path d="M3 16c3-6 5-8 7-5s3 6 6 2 3-7 5-6" />,
