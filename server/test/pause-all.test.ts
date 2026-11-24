@@ -109,13 +109,21 @@ describe('Pause all', () => {
     deliverTo(sessionId, 'first', run.start);
     const state = await pauseAllModule.pauseAll(userId);
     expect(state).toMatchObject({ allPaused: true, toStop: 1, running: 0, held: 1 });
+    // the Sessions page's row: held by the pause, one message waiting, its step was cut
+    expect(state.sessions).toEqual([{ sessionId, stopping: false, waiting: 1, cut: true }]);
     expect(turns.runningTurn(sessionId)).toBeUndefined();
     deliverTo(sessionId, 'second', run.start);
     deliverTo(sessionId, 'third', run.start);
     expect(run.prompts).toHaveLength(1);
     expect(turns.heldCount(sessionId)).toBe(3);
     const resumed = await pauseAllModule.resumeAll(userId);
-    expect(resumed).toMatchObject({ allPaused: false, pausedAt: null, toStop: 0, held: 0 });
+    expect(resumed).toMatchObject({
+      allPaused: false,
+      pausedAt: null,
+      toStop: 0,
+      held: 0,
+      sessions: [],
+    });
     expect(run.prompts).toHaveLength(2);
     const blocks = run.prompts[1] as Array<string>;
     expect(blocks.length).toBe(5);
@@ -132,10 +140,20 @@ describe('Pause all', () => {
   // could not rise live: every step of the pause must be pushed, first with nothing stopped yet.
   test('pushes the state when the pause begins and as each run ends', async () => {
     const { setRowUpdatePublisher } = await import('../modules/library/rowUpdated');
-    const pushed: Array<{ toStop: number; running: number }> = [];
+    const pushed: Array<{
+      toStop: number;
+      running: number;
+      stoppingIds: Array<string>;
+    }> = [];
     setRowUpdatePublisher((pushUser, message) => {
       if (pushUser === userId && message.type === 'rowUpdated' && message.kind === 'pauseAll') {
-        pushed.push({ toStop: message.row.toStop, running: message.row.running });
+        pushed.push({
+          toStop: message.row.toStop,
+          running: message.row.running,
+          stoppingIds: message.row.sessions
+            .filter((entry) => entry.stopping)
+            .map((entry) => entry.sessionId),
+        });
       }
     });
     const first = await newSession();
@@ -148,8 +166,10 @@ describe('Pause all', () => {
     await pauseAllModule.pauseAll(userId);
     setRowUpdatePublisher(() => undefined);
     await pauseAllModule.resumeAll(userId);
-    expect(pushed[0]).toEqual({ toStop: open, running: open });
-    expect(pushed.at(-1)).toEqual({ toStop: open, running: 0 });
+    // every run still open when the pause began is a row reading "Stopping", until it has ended
+    expect(pushed[0]?.stoppingIds).toEqual(expect.arrayContaining([first, second]));
+    expect(pushed[0]).toMatchObject({ toStop: open, running: open });
+    expect(pushed.at(-1)).toMatchObject({ toStop: open, running: 0, stoppingIds: [] });
     expect(pushed.every((state) => state.toStop === open)).toBe(true);
   });
 

@@ -22,14 +22,27 @@ import * as v from 'valibot';
  *               as the interrupted runs end, and the answer of Pause all waits for that; the state
  *               is also pushed as each run starts or ends
  *  - held       how many messages the user's sessions hold in all, whichever pause holds them
+ *  - sessions   while allPaused, each session still being stopped (stopping true) and each one held only
+ *               by this pause, for the Sessions page's rows: waiting is how many messages it holds,
+ *               cut whether this pause interrupted a running step of it. A session paused on its
+ *               own is not listed once stopped; its own pause shows it. The agents that start on
+ *               Resume all are the listed sessions with something waiting
  *  - pausedOwn  how many of the user's sessions are paused on their own, which Resume all leaves paused
  */
+const PauseAllSessionSchema = v.object({
+  sessionId: v.pipe(v.string(), v.uuid()),
+  stopping: v.boolean(),
+  waiting: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  cut: v.boolean(),
+});
+
 export const PauseAllStateSchema = v.object({
   allPaused: v.boolean(),
   pausedAt: v.nullable(v.string()),
   toStop: v.pipe(v.number(), v.integer(), v.minValue(0)),
   running: v.pipe(v.number(), v.integer(), v.minValue(0)),
   held: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  sessions: v.array(PauseAllSessionSchema),
   pausedOwn: v.pipe(v.number(), v.integer(), v.minValue(0)),
 });
 

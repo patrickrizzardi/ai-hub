@@ -249,6 +249,16 @@ export const heldCountOf = (userId: number): number => {
   return total;
 };
 
+// The user's sessions held only by the owner-wide pause (not also paused on their own), each with how
+// many messages it holds, in the order they were first held (pauseAll.ts). O(held sessions) time.
+export const heldByPauseAll = (userId: number): Array<{ sessionId: string; waiting: number }> => {
+  const held: Array<{ sessionId: string; waiting: number }> = [];
+  for (const [sessionId, hold] of holding) {
+    if (hold.userId === userId && !hold.own) held.push({ sessionId, waiting: hold.held.length });
+  }
+  return held;
+};
+
 // How many of the user's sessions are paused on their own (pause.ts), the owner-wide pause aside.
 export const pausedOwnCountOf = (userId: number): number => {
   let total = 0;

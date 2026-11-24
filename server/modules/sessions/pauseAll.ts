@@ -5,6 +5,7 @@ import { hasListener, publishRowUpdated } from '../library/rowUpdated';
 import { hubAttachOf } from './hubAttach';
 import { startInterrupted } from './startInterrupted';
 import {
+  heldByPauseAll,
   heldCountOf,
   holdAllDeliveries,
   onCountsChange,
@@ -58,6 +59,36 @@ const order = new Map<number, Promise<unknown>>();
 // `running` it gives the bar's "N of M stopped": M is this, N is M minus what still runs.
 const toStopByUser = new Map<number, number>();
 
+// The sessions whose running step this Pause all interrupted, per user, gone once the pause ends:
+// their rows read "step stopped at <time>".
+const interruptedByUser = new Map<number, Set<string>>();
+
+const endPauseProgress = (userId: number): void => {
+  toStopByUser.delete(userId);
+  interruptedByUser.delete(userId);
+};
+
+// Each session the pause is still stopping or holds, for the Sessions page's rows. O(sessions) time.
+const sessionsOf = (userId: number): PauseAllState['sessions'] => {
+  if (!pausedAll(userId)) return [];
+  const cut = interruptedByUser.get(userId) ?? new Set<string>();
+  const stopping = runningSessionIds(userId).map((sessionId) => ({
+    sessionId,
+    stopping: true,
+    waiting: 0,
+    cut: true,
+  }));
+  const stoppingIds = new Set(stopping.map((entry) => entry.sessionId));
+  const held = heldByPauseAll(userId)
+    .filter((entry) => !stoppingIds.has(entry.sessionId))
+    .map((entry) => ({
+      ...entry,
+      stopping: false,
+      cut: cut.has(entry.sessionId),
+    }));
+  return [...stopping, ...held];
+};
+
 const inUserOrder = async <T>(userId: number, work: () => Promise<T>): Promise<T> => {
   const result = (order.get(userId) ?? Promise.resolve()).catch(() => undefined).then(work);
   order.set(userId, result);
@@ -79,6 +110,7 @@ export const findPauseAll = async (userId: number): Promise<PauseAllState> => ({
   toStop: pausedAll(userId) ? (toStopByUser.get(userId) ?? 0) : 0,
   running: runningCount(userId),
   held: heldCountOf(userId),
+  sessions: sessionsOf(userId),
   pausedOwn: pausedOwnCountOf(userId),
 });
 
@@ -94,6 +126,9 @@ const interruptForPause = async (sessionId: string): Promise<boolean> => {
   const starter = runningStarter(sessionId);
   const stopping = stopTurn(sessionId);
   if (starter === undefined || stopping === null) return false;
+  const interrupted = interruptedByUser.get(starter.owner.userId) ?? new Set<string>();
+  interrupted.add(sessionId);
+  interruptedByUser.set(starter.owner.userId, interrupted);
   const stopped = await stopping;
   const cut = stopped.cancelled && stopped.unopened === undefined;
   startInterrupted(stopped, {
@@ -126,7 +161,7 @@ export const pauseAll = async (userId: number): Promise<PauseAllState> =>
     } catch (error) {
       if (!was) {
         resumeAllDeliveries(userId);
-        toStopByUser.delete(userId);
+        endPauseProgress(userId);
       }
       throw error;
     }
@@ -161,7 +196,7 @@ export const resumeAll = async (userId: number): Promise<PauseAllState> =>
       replacements: { userId },
     });
     resumeAllDeliveries(userId);
-    toStopByUser.delete(userId);
+    endPauseProgress(userId);
     return publishState(userId);
   });
 
