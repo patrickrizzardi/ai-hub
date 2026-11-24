@@ -7,7 +7,7 @@ import { Icon } from '@/components/ui/Icon';
 import { Spinner } from '@/components/ui/Spinner';
 
 import { useAllSessions } from '../sessions/api/queries';
-import { BoardViewer } from './BoardViewer';
+import { ArtifactViewer } from './ArtifactViewer';
 import { useArtifact, useArtifacts } from './api/queries';
 import { useLibrarySocket } from '../library/api/useLibrarySocket';
 
@@ -30,7 +30,7 @@ export const BoardLinkRedirect = (): ReactElement => {
   return <Navigate to={`/artifacts/${artifactId}`} replace />;
 };
 
-/** /artifacts/:artifactId: loads the artifact, then opens its canvas. */
+/** /artifacts/:artifactId: loads the artifact, then opens its viewer. */
 export const ArtifactViewerPage = (): ReactElement => {
   useLibrarySocket();
   const { artifactId = '' } = useParams();
@@ -96,5 +96,5 @@ export const ArtifactViewerPage = (): ReactElement => {
       </div>
     );
   }
-  return <BoardViewer key={artifact.data.id} artifact={artifact.data} />;
+  return <ArtifactViewer key={artifact.data.id} artifact={artifact.data} />;
 };

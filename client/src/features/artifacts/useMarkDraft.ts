@@ -33,7 +33,7 @@ interface MarkDraftInput {
   readonly documentRef: RefObject<HTMLDivElement | null>;
   /** A mark was saved: it becomes the selected one. */
   readonly onSaved: (markId: number) => void;
-  /** Screen px per page px: the canvas's zoom. */
+  /** Screen px per page px: 1 in Tabs, the column's scale in Side by side. */
   readonly scale: number;
 }
 

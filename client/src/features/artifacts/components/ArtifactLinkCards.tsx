@@ -29,7 +29,7 @@ const Tile = ({
   </span>
 );
 
-/** An artifact with several frames shows the canvas icon; one with a single frame, its kind's. */
+/** An artifact with several versions shows the layers icon; one with a single version, its kind's. */
 const tileIcon = (artifact: ArtifactRow): 'html' | 'markdown' | 'layers' => {
   if (artifact.frameCount > 1) {
     return 'layers';
@@ -81,7 +81,7 @@ const LinkCard = ({ id }: { readonly id: string }): ReactElement => {
           </span>
           <span>·</span>
           <span className="font-mono">
-            {artifact.frameCount} {artifact.frameCount === 1 ? 'frame' : 'frames'}
+            {artifact.frameCount} {artifact.frameCount === 1 ? 'version' : 'versions'}
           </span>
           <span>·</span>
           <span className="font-mono">v{artifact.latestVersion}</span>

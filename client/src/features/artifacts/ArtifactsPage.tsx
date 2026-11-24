@@ -32,7 +32,7 @@ import {
 /*
  * The Artifacts page (docs/mockups/artifacts.html, screen 1): every artifact an agent made, one row
  * each, a sortable table filtered by project chips and a search over title and agent. A click
- * anywhere on a row opens the artifact's canvas. Agents make artifacts (artifact_create), so there
+ * anywhere on a row opens the artifact's viewer. Agents make artifacts (artifact_create), so there
  * is no New button.
  */
 

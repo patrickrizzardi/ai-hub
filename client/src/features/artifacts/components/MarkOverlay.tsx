@@ -171,9 +171,14 @@ interface MarkOverlayProps {
   readonly onSelect: (key: string) => void;
   /** The pointer went down on the overlay while locked: the open comment is dropped. */
   readonly onLockedPointer: () => void;
+  /** The page's scroll in the overlay's box, in page px, so a mark at page pixels lines up. */
+  readonly scroll: Point;
+  /** Wheel over the overlay while a pen tool holds the pointer: the page scrolls instead. */
+  readonly onWheel: (deltaX: number, deltaY: number) => void;
   /**
-   * Screen px per page px: the canvas's zoom. Marks are stored in page px and drawn here at screen
-   * size, so pen width and badges stay the same size at any zoom while the points move with it.
+   * Screen px per page px: 1 in Tabs, the column's scale in Side by side. Marks are stored in page
+   * px and drawn here at screen size, so pen width and badges stay the same size at any scale
+   * while the points move with it.
    */
   readonly scale: number;
   readonly className?: string;
@@ -186,7 +191,7 @@ const scaleShape = (shape: MarkShape, scale: number): MarkShape => ({
 });
 
 /**
- * The marks over one frame, drawn at the frame's page pixels scaled by the zoom. With Interact the overlay ignores
+ * The marks over one frame, drawn at the frame's page pixels scaled to the column. With Interact the overlay ignores
  * the pointer (only a mark's number badge is clickable), so clicks, typing, scrolling and hovers
  * reach the artifact; a pen tool takes the pointer and turns a drag into a mark.
  */
@@ -197,6 +202,8 @@ export const MarkOverlay = ({
   onShape,
   onSelect,
   onLockedPointer,
+  scroll,
+  onWheel,
   scale,
   className,
   style,
@@ -209,8 +216,8 @@ export const MarkOverlay = ({
   const pointOf = (event: PointerEvent): Point => {
     const box = svg.current?.getBoundingClientRect();
     return {
-      x: (event.clientX - (box?.left ?? 0)) / scale,
-      y: (event.clientY - (box?.top ?? 0)) / scale,
+      x: (event.clientX - (box?.left ?? 0)) / scale + scroll.x,
+      y: (event.clientY - (box?.top ?? 0)) / scale + scroll.y,
     };
   };
 
@@ -283,6 +290,11 @@ export const MarkOverlay = ({
       onPointerMove={onPointerMove}
       onPointerUp={(event) => finish(event, false)}
       onPointerCancel={(event) => finish(event, true)}
+      onWheel={(event) => {
+        if (drawing) {
+          onWheel(event.deltaX, event.deltaY);
+        }
+      }}
       style={style}
       className={cx(
         'absolute overflow-visible',
@@ -290,7 +302,7 @@ export const MarkOverlay = ({
         className,
       )}
     >
-      <g>
+      <g transform={`translate(${-scroll.x * scale} ${-scroll.y * scale})`}>
         {drawn.map((placed) => {
           const mark = { ...placed, shape: scaleShape(placed.shape, scale) };
           return (

@@ -6,13 +6,13 @@ import type { ArtifactDetail, ArtifactMark, ArtifactRow } from './types';
 
 /*
  * The Artifacts feature's cache. The list is every unarchived artifact (GET /artifacts, no
- * content); the page filters it in the browser. An open canvas holds one artifact's detail
+ * content); the page filters it in the browser. An open viewer holds one artifact's detail
  * (GET /artifacts/:id). An agent's create or update arrives as a "row updated" push: the list swaps
- * the row in, and an open canvas reads its artifact again, since the push carries no content.
+ * the row in, and an open viewer reads its artifact again, since the push carries no content.
  */
 
 // Under the library's prefix, as the editor's keys are: the library socket carries the artifact
-// pushes, so its re-read after a gap re-reads the list and an open canvas too.
+// pushes, so its re-read after a gap re-reads the list and an open viewer too.
 export const artifactKeys = {
   all: ['library', 'artifacts'] as const,
   list: ['library', 'artifacts', 'list'] as const,
@@ -39,19 +39,12 @@ export const layArtifact = (
     : [...list];
 };
 
-/** An artifact an agent made or changed: into the list, and an open canvas of it reads it again. */
+/** An artifact an agent made or changed: into the list, and an open viewer of it reads it again. */
 export const swapArtifact = (client: QueryClient, row: ArtifactRow): void => {
   client.setQueryData<Array<ArtifactRow>>(artifactKeys.list, (list) =>
     list === undefined ? undefined : layArtifact(list, row),
   );
   inBackground(client.invalidateQueries({ queryKey: artifactKeys.detail(row.id) }));
-};
-
-/** The detail the hub answered a frame move with, in place of the one held unless that is newer. */
-export const swapDetail = (client: QueryClient, detail: ArtifactDetail): void => {
-  client.setQueryData<ArtifactDetail>(artifactKeys.detail(detail.id), (held) =>
-    held !== undefined && held.version > detail.version ? held : detail,
-  );
 };
 
 /** A mark the hub saved, laid into the open artifact's marks (a mark already held is replaced). */

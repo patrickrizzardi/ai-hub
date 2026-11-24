@@ -3,14 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
-import { artifactKeys, swapDetail, swapMark } from './cache';
-import type {
-  ArtifactDetail,
-  ArtifactFramePatch,
-  ArtifactMark,
-  ArtifactMarkInput,
-  ArtifactRow,
-} from './types';
+import { artifactKeys, swapMark } from './cache';
+import type { ArtifactDetail, ArtifactMark, ArtifactMarkInput, ArtifactRow } from './types';
 
 /* The Artifacts reads and writes. Paths follow shared/validation/Artifact.ts. */
 
@@ -34,25 +28,7 @@ export const useArtifact = (id: string): UseQueryResult<ArtifactDetail, ApiError
   });
 };
 
-export interface FrameMove {
-  readonly frameId: string;
-  readonly layout: ArtifactFramePatch;
-}
-
-/** The owner's drop of a drag or resize (PATCH …/frames/:frameId); the answer, the full detail, is swapped in. */
-export const useMoveFrame = (
-  artifactId: string,
-): UseMutationResult<ArtifactDetail, ApiError, FrameMove> => {
-  const request = useRequest();
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ frameId, layout }) =>
-      request<ArtifactDetail>('PATCH', `/artifacts/${artifactId}/frames/${frameId}`, layout),
-    onSuccess: (detail) => swapDetail(client, detail),
-  });
-};
-
-/** Saves a mark on one of an artifact's frames (POST /artifacts/:id/marks); the answer is laid into the canvas's marks. */
+/** Saves a mark on one of an artifact's frames (POST /artifacts/:id/marks); the answer is laid into the open artifact's marks. */
 export const useAddMark = (
   artifactId: string,
 ): UseMutationResult<ArtifactMark, ApiError, ArtifactMarkInput> => {

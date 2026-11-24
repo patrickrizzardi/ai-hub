@@ -7,34 +7,20 @@
 const SELECTOR_MAX = 1_000;
 const SNIPPET_MAX = 200;
 
-/** The size of the frame's whole page, in the page's own pixels, and how tall the page's viewport was. */
-export interface PageSize {
-  readonly width: number;
-  readonly height: number;
-  /** The frame's height when the page measured itself: a page sized in `vh` reads that back as its height. */
-  readonly viewportHeight: number;
-}
-
-/** A wheel turn inside the page, at a point of the page's own viewport. */
-export interface PageWheel {
-  readonly x: number;
-  readonly y: number;
-  readonly deltaX: number;
-  readonly deltaY: number;
-  /** 0 pixels, 1 lines, 2 pages (WheelEvent.deltaMode). */
-  readonly deltaMode: number;
-  readonly zoomGesture: boolean;
+/** Where the page is scrolled, in the page's own pixels. */
+export interface PageScroll {
+  readonly scrollX: number;
+  readonly scrollY: number;
 }
 
 export type FrameMessage =
-  | ({ readonly type: 'metrics' } & PageSize)
+  | ({ readonly type: 'scroll' } & PageScroll)
   | {
       readonly type: 'element';
       readonly id: number;
       readonly selector: string | null;
       readonly snippet: string | null;
-    }
-  | ({ readonly type: 'wheel' } & PageWheel);
+    };
 
 const finite = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) ? value : null;
@@ -49,13 +35,10 @@ export const parseFrameMessage = (data: unknown): FrameMessage | null => {
   }
   const message = data as Record<string, unknown>;
   switch (message['type']) {
-    case 'metrics': {
-      const width = finite(message['width']);
-      const height = finite(message['height']);
-      const viewportHeight = finite(message['viewportHeight']);
-      return width === null || height === null || viewportHeight === null
-        ? null
-        : { type: 'metrics', width, height, viewportHeight };
+    case 'scroll': {
+      const scrollX = finite(message['scrollX']);
+      const scrollY = finite(message['scrollY']);
+      return scrollX === null || scrollY === null ? null : { type: 'scroll', scrollX, scrollY };
     }
     case 'element': {
       const id = finite(message['id']);
@@ -67,25 +50,6 @@ export const parseFrameMessage = (data: unknown): FrameMessage | null => {
             selector: textOrNull(message['selector'], SELECTOR_MAX),
             snippet: textOrNull(message['snippet'], SNIPPET_MAX),
           };
-    }
-    case 'wheel': {
-      const x = finite(message['x']);
-      const y = finite(message['y']);
-      const deltaX = finite(message['deltaX']);
-      const deltaY = finite(message['deltaY']);
-      const deltaMode = finite(message['deltaMode']);
-      if (x === null || y === null || deltaX === null || deltaY === null || deltaMode === null) {
-        return null;
-      }
-      return {
-        type: 'wheel',
-        x,
-        y,
-        deltaX,
-        deltaY,
-        deltaMode,
-        zoomGesture: message['ctrlKey'] === true || message['metaKey'] === true,
-      };
     }
     default:
       return null;

@@ -1,5 +1,5 @@
 /*
- * An artifact's link is the path /artifacts/<uuid> (its canvas's own address). A board's old link,
+ * An artifact's link is the path /artifacts/<uuid> (its viewer's own address). A board's old link,
  * /artifacts/boards/<uuid>, is one too: a migrated board kept its id as its artifact's. In a chat
  * message it may stand alone or follow the hub's origin (https://hub.local/artifacts/<uuid>). The
  * match must start at a word edge, so "/projects/artifacts/<uuid>" and "x/artifacts/<uuid>" are not
