@@ -180,11 +180,13 @@ export interface TreeLookups {
   readonly pauseOf?: (id: string) => RowPause | null;
 }
 
-/** A row Pause all is stopping or holds: its status and step line, which take over from the run's. */
+/** A row Pause all stops or holds, or the owner paused: its status and step line, which take over from the run's. */
 const pauseStatusAndStep = (
   paused: RowPause,
 ): { readonly status: AgentStatus; readonly step: string } =>
-  paused.stopping
+  paused.own
+    ? { status: 'paused', step: '‖ Paused on its own · stays paused after Resume all' }
+    : paused.stopping
     ? { status: 'stopping', step: '◌ Stopping · ending its current step' }
     : {
         status: 'held',
@@ -228,7 +230,9 @@ export const treeNodes = (
     const runningChildren = tree.filter(
       (other) => other.parentSessionId === entry.id && other.state !== 'idle',
     ).length;
-    const paused = entry.replacedBySessionId === null ? pauseOf(entry.id) : null;
+    const pauseRow = entry.replacedBySessionId === null ? pauseOf(entry.id) : null;
+    // a session paused on its own whose run is still closing is still working: its row says so
+    const paused = pauseRow?.own === true && entry.pause !== 'paused' ? null : pauseRow;
     return {
       id: entry.id,
       depth: Math.min(depth, 2) as 0 | 1 | 2,
@@ -242,7 +246,9 @@ export const treeNodes = (
           })
         : pauseStatusAndStep(paused)),
       elapsed: clockOf(entry, now),
-      ...(paused === null || paused.stopping ? {} : { waiting: paused.waiting }),
+      ...(paused === null || paused.stopping
+        ? {}
+        : { waiting: paused.waiting, ...(paused.own ? { pausedOwn: true } : {}) }),
     };
   });
 

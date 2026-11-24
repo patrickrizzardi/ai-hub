@@ -26,8 +26,13 @@ export const pauseCountsOf = (state: PauseAllState | undefined): PauseCounts => 
   };
 };
 
-/** How a session's row reads while Pause all stands; null for a session it neither stops nor holds. */
+/**
+ * How a session's row reads: paused on its own (whether or not Pause all stands), or, while Pause all
+ * stands, stopped or held by it; null for any other session.
+ */
 export interface RowPause {
+  /** The owner paused this session on its own: Resume all leaves it paused, and its row has its own Resume. */
+  readonly own: boolean;
   readonly stopping: boolean;
   readonly waiting: number;
   /** When the step it interrupted stopped, ISO text; null when no step of it was cut. */
@@ -38,10 +43,16 @@ export const rowPauseOf = (
   state: PauseAllState | undefined,
   sessionId: string,
 ): RowPause | null => {
-  if (state === undefined || !state.allPaused) return null;
+  if (state === undefined) return null;
+  const own = state.ownPaused.find((entry) => entry.sessionId === sessionId);
+  if (own !== undefined) {
+    return { own: true, stopping: false, waiting: own.waiting, stoppedAt: null };
+  }
+  if (!state.allPaused) return null;
   const session = state.sessions.find((entry) => entry.sessionId === sessionId);
   if (session === undefined) return null;
   return {
+    own: false,
     stopping: session.stopping,
     waiting: session.waiting,
     stoppedAt: session.cut ? state.pausedAt : null,

@@ -263,12 +263,18 @@ export const heldByPauseAll = (userId: number): Array<{ sessionId: string; waiti
   return held;
 };
 
-// How many of the user's sessions are paused on their own (pause.ts), the owner-wide pause aside.
-export const pausedOwnCountOf = (userId: number): number => {
-  let total = 0;
-  for (const hold of holding.values()) if (hold.userId === userId && hold.own) total += 1;
-  return total;
+// The user's sessions paused on their own (pause.ts), the owner-wide pause aside, each with how many
+// messages it holds. O(held sessions) time.
+export const heldByOwnPause = (userId: number): Array<{ sessionId: string; waiting: number }> => {
+  const held: Array<{ sessionId: string; waiting: number }> = [];
+  for (const [sessionId, hold] of holding) {
+    if (hold.userId === userId && hold.own) held.push({ sessionId, waiting: hold.held.length });
+  }
+  return held;
 };
+
+// How many of the user's sessions are paused on their own.
+export const pausedOwnCountOf = (userId: number): number => heldByOwnPause(userId).length;
 
 // From now on the session's messages are held on its own account (see the header); nothing when
 // they already are.

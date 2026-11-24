@@ -12,6 +12,7 @@ const state = (overrides: Partial<PauseAllState> = {}): PauseAllState => ({
   held: 0,
   sessions: [],
   pausedOwn: 0,
+  ownPaused: [],
   ...overrides,
 });
 

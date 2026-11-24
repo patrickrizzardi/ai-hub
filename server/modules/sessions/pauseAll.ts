@@ -5,6 +5,7 @@ import { hasListener, publishRowUpdated } from '../library/rowUpdated';
 import { hubAttachOf } from './hubAttach';
 import { startInterrupted } from './startInterrupted';
 import {
+  heldByOwnPause,
   heldByPauseAll,
   heldCountOf,
   holdAllDeliveries,
@@ -112,6 +113,7 @@ export const findPauseAll = async (userId: number): Promise<PauseAllState> => ({
   held: heldCountOf(userId),
   sessions: sessionsOf(userId),
   pausedOwn: pausedOwnCountOf(userId),
+  ownPaused: heldByOwnPause(userId),
 });
 
 const publishState = async (userId: number): Promise<PauseAllState> => {

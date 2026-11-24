@@ -4,6 +4,7 @@ import { cx } from '@/lib/cx';
 
 import type { AgentStatus } from './AgentStatus';
 import { Badge } from './Badge';
+import { Button } from './Button';
 import { AgentStatusMark, stepTones } from './AgentStatus';
 import { ListBox, ListItem } from './ListItem';
 
@@ -20,12 +21,40 @@ export interface AgentNode {
   readonly elapsed: string;
   /** Messages a held agent holds until Resume all; shown as a chip in place of the clock. */
   readonly waiting?: number;
+  /** Paused on its own: its chip is grey and the row carries its own Resume. */
+  readonly pausedOwn?: boolean;
   /**
    * An ancestor of a row the panel's filter keeps, shown only so the tree holds together: dimmed,
    * its name alone, still selectable.
    */
   readonly context?: boolean;
 }
+
+/**
+ * The Resume of a row paused on its own (Pause all frame C). The row is an option of a listbox,
+ * whose arrow keys and Enter already open the agent; this button is the pointer's shortcut to the
+ * same Resume the agent's header carries, so it is left out of the tab order.
+ */
+const OwnResume = ({
+  name,
+  onResume,
+}: {
+  readonly name: string;
+  readonly onResume: () => void;
+}): ReactElement => (
+  <Button
+    variant="secondary"
+    size="sm"
+    tabIndex={-1}
+    aria-label={`Resume ${name}`}
+    onClick={(event) => {
+      event.stopPropagation();
+      onResume();
+    }}
+  >
+    Resume
+  </Button>
+);
 
 /**
  * The dispatch tree: every agent and the ones it dispatched, parent first, each with its status
@@ -36,10 +65,13 @@ export const AgentTree = ({
   nodes,
   selectedId,
   onSelect,
+  onResume,
 }: {
   readonly nodes: ReadonlyArray<AgentNode>;
   readonly selectedId: string;
   readonly onSelect: (id: string) => void;
+  /** Resumes a row paused on its own; the row's Resume button calls it. */
+  readonly onResume: (id: string) => void;
 }): ReactElement => (
   <div className="min-h-0 py-1.5">
     <ListBox aria-label="Agents">
@@ -72,9 +104,19 @@ export const AgentTree = ({
               node.waiting === undefined ? (
                 node.elapsed
               ) : (
-                <Badge tone="warn" size="sm" mono className="px-1.5 py-1">
-                  {node.waiting} waiting
-                </Badge>
+                <span className="flex items-center gap-1.5">
+                  <Badge
+                    tone={node.pausedOwn === true ? 'neutral' : 'warn'}
+                    size="sm"
+                    mono
+                    className="px-1.5 py-1"
+                  >
+                    {node.waiting} waiting
+                  </Badge>
+                  {node.pausedOwn === true ? (
+                    <OwnResume name={node.name} onResume={() => onResume(node.id)} />
+                  ) : null}
+                </span>
               )
             }
             meta={

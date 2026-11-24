@@ -28,7 +28,15 @@ import * as v from 'valibot';
  *               own is not listed once stopped; its own pause shows it. The agents that start on
  *               Resume all are the listed sessions with something waiting
  *  - pausedOwn  how many of the user's sessions are paused on their own, which Resume all leaves paused
+ *  - ownPaused  those sessions, each with how many messages it holds (waiting), for their rows on the
+ *               Sessions page; held, in all, counts these messages too. Filled whether or not
+ *               allPaused is true
  */
+const OwnPausedSessionSchema = v.object({
+  sessionId: v.pipe(v.string(), v.uuid()),
+  waiting: v.pipe(v.number(), v.integer(), v.minValue(0)),
+});
+
 const PauseAllSessionSchema = v.object({
   sessionId: v.pipe(v.string(), v.uuid()),
   stopping: v.boolean(),
@@ -44,6 +52,7 @@ export const PauseAllStateSchema = v.object({
   held: v.pipe(v.number(), v.integer(), v.minValue(0)),
   sessions: v.array(PauseAllSessionSchema),
   pausedOwn: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  ownPaused: v.array(OwnPausedSessionSchema),
 });
 
 export type PauseAllState = v.InferOutput<typeof PauseAllStateSchema>;

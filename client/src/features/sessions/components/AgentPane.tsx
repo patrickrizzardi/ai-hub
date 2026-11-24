@@ -289,7 +289,12 @@ export const AgentPane = ({
       </div>
       <div ref={halves} className="flex min-h-0 flex-1 flex-col">
         <div className="min-h-0 flex-none overflow-auto" style={{ flexBasis: `${split}%` }}>
-          <AgentTree nodes={nodes} selectedId={selected.id} onSelect={onSelect} />
+          <AgentTree
+            nodes={nodes}
+            selectedId={selected.id}
+            onSelect={onSelect}
+            onResume={onResume}
+          />
           {filter !== 'all' && !hasMatch(roles) ? (
             <p className="px-4 py-3 text-ui text-dim">{emptyFilterLines[filter]}</p>
           ) : null}

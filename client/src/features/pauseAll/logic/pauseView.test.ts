@@ -7,6 +7,7 @@ import { pauseCountsOf, rowPauseOf } from './pauseView';
 const first = '11111111-1111-4111-8111-111111111111';
 const second = '22222222-2222-4222-8222-222222222222';
 const third = '33333333-3333-4333-8333-333333333333';
+const fourth = '44444444-4444-4444-8444-444444444444';
 
 const paused: PauseAllState = {
   allPaused: true,
@@ -14,7 +15,8 @@ const paused: PauseAllState = {
   toStop: 3,
   running: 1,
   held: 2,
-  pausedOwn: 0,
+  pausedOwn: 1,
+  ownPaused: [{ sessionId: fourth, waiting: 1 }],
   sessions: [
     { sessionId: first, stopping: false, waiting: 2, cut: true },
     { sessionId: second, stopping: false, waiting: 0, cut: false },
@@ -33,10 +35,19 @@ test('counts stopping, held and starting agents from the session list', () => {
 // behind after Resume all.
 test('reads a row from the list: stopped time only when its step was cut, nothing once resumed', () => {
   expect(rowPauseOf(paused, first)).toEqual({
+    own: false,
     stopping: false,
     waiting: 2,
     stoppedAt: paused.pausedAt,
   });
   expect(rowPauseOf(paused, second)?.stoppedAt).toBeNull();
   expect(rowPauseOf({ ...paused, allPaused: false, sessions: [] }, first)).toBeNull();
+});
+
+// Bug: the row of a session the owner paused on its own reading as held by Pause all (so it looks
+// like Resume all will start it), or losing its own Resume once Pause all ends.
+test('reads a session paused on its own as its own, with or without Pause all', () => {
+  const own = { own: true, stopping: false, waiting: 1, stoppedAt: null };
+  expect(rowPauseOf(paused, fourth)).toEqual(own);
+  expect(rowPauseOf({ ...paused, allPaused: false, sessions: [] }, fourth)).toEqual(own);
 });
