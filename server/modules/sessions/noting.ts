@@ -2,6 +2,7 @@ import type { SessionEvent } from '../../../shared/validation/SessionEvent';
 import { noteMessageDelivered } from './questions';
 import { noteActivity } from './reports';
 import { senderOf, userWords } from './transcript';
+import { noteToolResult, noteToolUse } from './toolCalls';
 import { takeWords } from './turns';
 
 export type Emit = (event: SessionEvent) => void;
@@ -22,7 +23,8 @@ const withWords = (
 // message may be a question an agent asked it (questions.ts). A delivered message goes out with its
 // words, so a page that did not send it shows it as the model takes it; those words are the
 // message as it was handed over, so they are scrubbed of the user's secret values (`redact`,
-// secrets/redact.ts) like the rest of the turn's events.
+// secrets/redact.ts) like the rest of the turn's events. The tool calls a turn opens and closes are
+// noted too, for what the session is doing now (toolCalls.ts).
 export const noting =
   (emit: Emit, redact: (event: SessionEvent) => SessionEvent): Emit =>
   (event) => {
@@ -31,6 +33,12 @@ export const noting =
       noteMessageDelivered(event.id);
       emit(redact(withWords(event)));
       return;
+    }
+    if (event.type === 'toolUse') {
+      const { id, name, label, startedAt } = event;
+      noteToolUse(event.sessionId, { id, name, label, startedAt });
+    } else if (event.type === 'toolResult') {
+      noteToolResult(event.sessionId, event.id);
     }
     emit(event);
   };

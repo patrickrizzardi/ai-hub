@@ -62,6 +62,13 @@ export const markWaiting = (sessionId: string, reason: WaitReason): (() => void)
 
 const isWaiting = (sessionId: string): boolean => waits.has(sessionId);
 
+// What this process knows of a session right now, with no read of the runs table: a turn is running
+// or it is not; running turns that wait are waiting (controlsPreview.ts).
+export const liveStateOf = (sessionId: string, turnRuns: boolean): SessionState => {
+  if (!turnRuns) return 'idle';
+  return isWaiting(sessionId) ? 'waiting' : 'running';
+};
+
 export const isWaitingFor = (sessionId: string, reason: WaitReason): boolean =>
   waits.get(sessionId)?.has(reason) === true;
 

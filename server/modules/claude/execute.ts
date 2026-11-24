@@ -182,6 +182,9 @@ export type { Message, TurnPrompt } from './turnInput';
 export interface Turn {
   send: (message: Message, id?: UUID) => string | null;
   cancel: () => void;
+  // how many pushed messages the model has not started on yet (what a cancel would drop); a turn
+  // that cannot say (a test's stand-in) has none
+  pending?: () => number;
   done: Promise<TurnResult>;
 }
 
@@ -692,5 +695,5 @@ export const startTurn = (
     return id;
   };
 
-  return { send, cancel: control.cancel, done: run() };
+  return { send, cancel: control.cancel, pending: () => pending.size, done: run() };
 };

@@ -14,7 +14,11 @@ import * as v from 'valibot';
  * `pauseAll` rowUpdated (shared/validation/RowUpdated.ts); GET returns it on page load and after a
  * reconnect.
  *
- *  - allPaused  true while the owner-wide pause is in force
+ *  - allPaused  true while the owner-wide hold is in force, from Pause all or Stop all
+ *  - kind       'pause' (Pause all: each run's running tool call finishes, then it is held, nothing
+ *               lost) or 'stop' (Stop all: every run interrupted now); null while allPaused is
+ *               false. Stop all while Pause all holds changes it to 'stop'. Kill all ends the hold
+ *               (allPaused false, nothing waits); see shared/validation/AgentControls.ts
  *  - pausedAt   when Pause all was pressed, ISO text; null while allPaused is false
  *  - toStop     how many runs were open when this Pause all began; 0 while allPaused is false. The
  *               bar reads "toStop - running of toStop stopped" from it and `running`
@@ -22,12 +26,14 @@ import * as v from 'valibot';
  *               as the interrupted runs end, and the answer of Pause all waits for that; the state
  *               is also pushed as each run starts or ends
  *  - held       how many messages the user's sessions hold in all, whichever pause holds them
- *  - sessions   while allPaused, each session still being stopped (stopping true) and each one held only
+ *  - sessions   while allPaused, each session still being stopped or pausing (stopping true) and each one held only
  *               by this pause, for the Sessions page's rows: waiting is how many messages it holds,
  *               cut whether this pause interrupted a running step of it. A session paused on its
  *               own is not listed once stopped; its own pause shows it. The agents that start on
  *               Resume all are the listed sessions with something waiting
- *  - pausedOwn  how many of the user's sessions are paused on their own, which Resume all leaves paused
+ *  - pausedOwn  how many of the user's sessions are held on their own (a per-agent hold of the owner's,
+ *               or an agent's), not counting retired sessions; Resume all releases the owner's and
+ *               leaves an agent's
  *  - ownPaused  those sessions, each with how many messages it holds (waiting), for their rows on the
  *               Sessions page; held, in all, counts these messages too. Filled whether or not
  *               allPaused is true
@@ -35,6 +41,10 @@ import * as v from 'valibot';
 const OwnPausedSessionSchema = v.object({
   sessionId: v.pipe(v.string(), v.uuid()),
   waiting: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  // the owner's hold stands on it (Resume all releases it) rather than an agent's alone (it stays)
+  owner: v.boolean(),
+  // the hold came from a Stop, so its step was cut
+  stopped: v.boolean(),
 });
 
 const PauseAllSessionSchema = v.object({
@@ -46,6 +56,7 @@ const PauseAllSessionSchema = v.object({
 
 export const PauseAllStateSchema = v.object({
   allPaused: v.boolean(),
+  kind: v.nullable(v.picklist(['pause', 'stop'])),
   pausedAt: v.nullable(v.string()),
   toStop: v.pipe(v.number(), v.integer(), v.minValue(0)),
   running: v.pipe(v.number(), v.integer(), v.minValue(0)),
