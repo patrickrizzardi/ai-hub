@@ -13,20 +13,13 @@ import {
   ARTIFACT_FRAME_CALL_MAX,
   ArtifactContentSchema,
   ArtifactFrameLabelSchema,
-  ArtifactFramePatchSchema,
-  ArtifactFrameWidthSchema,
   ArtifactKindSchema,
   ArtifactListQuerySchema,
-  ArtifactPartialLayoutSchema,
   ArtifactReadQuerySchema,
   ArtifactTitleSchema,
-  patchFrameLayout,
-  placeNewFrame,
 } from '../../../shared/validation/Artifact';
 import type {
   ArtifactDetailView,
-  ArtifactFrameLayout,
-  ArtifactFramePatch,
   ArtifactKind,
   ArtifactMarkView,
   ArtifactView,
@@ -35,33 +28,31 @@ import { publishRowUpdated } from '../library/rowUpdated';
 import {
   attempt,
   checkArtifactId,
-  checkFrameId,
   invalidField,
   noSuchArtifact,
   noSuchFrame,
   parseInput,
 } from './errors';
 import type { ArtifactResult } from './errors';
-import { frameExistsAt, framesAt, frameStatesAt, summariesAtLatest } from './frames';
+import { NEW_FRAME_LAYOUT, framesAt, frameStatesAt, summariesAtLatest } from './frames';
 import type { FrameState, FrameSummary } from './frames';
 
 /*
- * A user's artifacts (shared/validation/Artifact.ts): create, update (a new version), read, list
- * and the owner's frame moves. Every function takes the user and filters on it, so an artifact of
+ * A user's artifacts (shared/validation/Artifact.ts): create, update (a new version), read and
+ * list. Every function takes the user and filters on it, so an artifact of
  * someone else is a 'notFound', the same as one that does not exist, and every function answers an
  * ArtifactResult (errors.ts): nothing is thrown past this module. Input is validated where it
  * enters, with an issue naming the field: the title, each frame's label, kind and content (at most
- * 2 MB) and width.
+ * 2 MB).
  *
- * An artifact is a canvas of frames. A version is the state of every frame: an update that adds,
+ * An artifact is a set of labelled frames, shown to the owner as tabs or side by side. A version is the state of every frame: an update that adds,
  * edits or removes a frame inserts version latestVersion + 1 and, for each frame that changed, one
- * revision of it (frames.ts says how a frame at a version is read). A move, a width change or a new
- * title makes no version. Every write locks the artifact's row, so two updates at once get two
+ * revision of it (frames.ts says how a frame at a version is read). A new title makes no version. Every write locks the artifact's row, so two updates at once get two
  * versions and a version is never overwritten.
  *
  * Who writes is `actor`: the session and agent of the tool call, kept on the artifact (its maker)
  * and on each version. Any agent of the user may update any artifact of the user. Every create,
- * update and frame move publishes the fresh row to the owner's open clients as a 'rowUpdated'
+ * and update publishes the fresh row to the owner's open clients as a 'rowUpdated'
  * artifact message, which an open viewer answers by reloading.
  */
 
@@ -131,7 +122,6 @@ const NewFrameEntries = {
   label: ArtifactFrameLabelSchema,
   kind: ArtifactKindSchema,
   content: ArtifactContentSchema,
-  width: v.optional(ArtifactFrameWidthSchema),
 };
 
 const CreateSchema = v.object({
@@ -154,27 +144,24 @@ export interface NewFrameInput {
   label: string;
   kind: ArtifactKind;
   content: string;
-  width?: number | undefined;
 }
 
-// Inserts a frame and its first revision, at `layout` and `position`, as a revision of `version`.
+// Inserts a frame and its first revision, at `position`, as a revision of `version`.
 const insertFrame = async ({
   artifact,
   frame,
-  layout,
   position,
   version,
   transaction,
 }: {
   artifact: { id: string; userId: number };
   frame: NewFrameInput;
-  layout: ArtifactFrameLayout;
   position: number;
   version: number;
   transaction: Transaction;
 }): Promise<FrameState> => {
   const row = await ArtifactFrame.create(
-    { artifactId: artifact.id, userId: artifact.userId, ...layout, position },
+    { artifactId: artifact.id, userId: artifact.userId, ...NEW_FRAME_LAYOUT, position },
     { transaction },
   );
   await ArtifactFrameRevision.create(
@@ -190,13 +177,18 @@ const insertFrame = async ({
     },
     { transaction },
   );
-  return { id: row.id, label: frame.label, kind: frame.kind, ...layout, position };
+  return {
+    id: row.id,
+    label: frame.label,
+    kind: frame.kind,
+    width: NEW_FRAME_LAYOUT.width,
+    position,
+  };
 };
 
 /*
- * Makes an artifact with version 1 and its frames, laid out left to right at y 0 with FRAME_GAP
- * between (each at its own width or the default), and answers it. `projectId` null is none.
- * O(frames^2) time for the layout (at most 50 frames), O(content) memory.
+ * Makes an artifact with version 1 and its frames, in the order given, and answers it. `projectId`
+ * null is none. O(frames) time, O(content) memory.
  */
 export const createArtifact = async (
   actor: ArtifactActor,
@@ -235,19 +227,8 @@ export const createArtifact = async (
       );
       const placed: Array<FrameState> = [];
       for (const frame of frames) {
-        const layout = placeNewFrame(
-          placed,
-          frame.width === undefined ? {} : { width: frame.width },
-        );
         placed.push(
-          await insertFrame({
-            artifact,
-            frame,
-            layout,
-            position: placed.length,
-            version: 1,
-            transaction,
-          }),
+          await insertFrame({ artifact, frame, position: placed.length, version: 1, transaction }),
         );
       }
       const summaries = await summariesAtLatest([artifact.id], transaction);
@@ -274,16 +255,7 @@ const atLeastOne = <T extends Record<string, unknown>>(
 const UpdateSchema = v.strictObject({
   title: v.optional(ArtifactTitleSchema),
   add: v.optional(
-    v.pipe(
-      v.array(
-        v.strictObject({
-          ...NewFrameEntries,
-          x: v.optional(ArtifactPartialLayoutSchema.entries.x),
-          y: v.optional(ArtifactPartialLayoutSchema.entries.y),
-        }),
-      ),
-      v.maxLength(ARTIFACT_FRAME_CALL_MAX),
-    ),
+    v.pipe(v.array(v.strictObject(NewFrameEntries)), v.maxLength(ARTIFACT_FRAME_CALL_MAX)),
   ),
   update: v.optional(
     v.pipe(
@@ -301,17 +273,6 @@ const UpdateSchema = v.strictObject({
     ),
   ),
   remove: v.optional(v.pipe(v.array(FrameIdSchema), v.maxLength(ARTIFACT_FRAME_CALL_MAX))),
-  move: v.optional(
-    v.pipe(
-      v.array(
-        v.pipe(
-          v.strictObject({ frame: FrameIdSchema, ...ArtifactPartialLayoutSchema.entries }),
-          atLeastOne(['x', 'y', 'width'], 'Give at least one of x, y, width'),
-        ),
-      ),
-      v.maxLength(ARTIFACT_FRAME_CALL_MAX),
-    ),
-  ),
 });
 
 const lockArtifact = async (
@@ -349,11 +310,11 @@ const contentOfFrame = async (
 
 /*
  * The agent's edits in one transaction, so a refusal anywhere leaves the artifact as it was. They
- * apply in the order remove, update, add, move, each list in order. A call that adds, updates or
+ * apply in the order remove, update, add, each list in order. A call that adds, updates or
  * removes makes exactly one new version (every frame it changes gets one revision of it); a new
- * title or a move alone makes none. An update names a frame by id and changes its label or content,
+ * title alone makes none. An update names a frame by id and changes its label or content,
  * never its kind; a frame can be updated once per call, and a removed one is no longer there to
- * update or move. Removing the last frame is refused, judged after the adds, so removing
+ * update. Removing the last frame is refused, judged after the adds, so removing
  * every frame and adding new ones in one call is allowed. Answers the artifact, its version and the frames present at it.
  * O(changes * frames) time.
  */
@@ -364,11 +325,11 @@ export const updateArtifact = async (
 ): Promise<ArtifactResult<ArtifactWritten>> => {
   const parsed = parseInput(UpdateSchema, input);
   if (!parsed.ok) return parsed;
-  const { title, add = [], update = [], remove = [], move = [] } = parsed.value;
-  if (title === undefined && add.length + update.length + remove.length + move.length === 0) {
+  const { title, add = [], update = [], remove = [] } = parsed.value;
+  if (title === undefined && add.length + update.length + remove.length === 0) {
     return {
       ok: false,
-      error: invalidField('', 'Give at least one of title, add, update, remove, move'),
+      error: invalidField('', 'Give at least one of title, add, update, remove'),
     };
   }
   const result = await attempt(async () =>
@@ -449,15 +410,9 @@ export const updateArtifact = async (
 
       let nextPosition = frameRows.reduce((last, row) => Math.max(last, row.position), -1) + 1;
       for (const entry of add) {
-        const layout = placeNewFrame([...state.values()], {
-          ...(entry.x === undefined ? {} : { x: entry.x }),
-          ...(entry.y === undefined ? {} : { y: entry.y }),
-          ...(entry.width === undefined ? {} : { width: entry.width }),
-        });
         const added = await insertFrame({
           artifact,
           frame: entry,
-          layout,
           position: nextPosition,
           version,
           transaction,
@@ -469,17 +424,6 @@ export const updateArtifact = async (
 
       if (remove.length > 0 && state.size === 0) {
         throw invalidField('remove', 'Removing the last frame is refused: an artifact keeps one');
-      }
-
-      for (const [index, entry] of move.entries()) {
-        const frame = present(`move.${index}.frame`, entry.frame);
-        const { frame: _frame, ...patch } = entry;
-        const layout = patchFrameLayout(frame, patch);
-        await ArtifactFrame.update(layout, {
-          where: { id: frame.id, artifactId: artifact.id },
-          transaction,
-        });
-        state.set(frame.id, { ...frame, ...layout });
       }
 
       const saved = await artifact.update(
@@ -598,57 +542,4 @@ export const getArtifact = async (
     if (artifact === null) throw noSuchArtifact();
     return detailOf(artifact, parsed.value.version, options);
   });
-};
-
-// The list row inside a detail.
-const viewOfDetail = (detail: ArtifactDetailView): ArtifactView => ({
-  id: detail.id,
-  userId: detail.userId,
-  projectId: detail.projectId,
-  title: detail.title,
-  createdBySessionId: detail.createdBySessionId,
-  createdByAgentId: detail.createdByAgentId,
-  latestVersion: detail.latestVersion,
-  frameCount: detail.frameCount,
-  kinds: detail.kinds,
-  archivedAt: detail.archivedAt,
-  createdAt: detail.createdAt,
-  updatedAt: detail.updatedAt,
-});
-
-/*
- * The owner's drag or resize of one frame: the fields in `body` change, the rest stay. It makes no
- * version; it raises the artifact's updatedAt and publishes the row. The frame must be one the
- * artifact has at its latest version. Answers the latest detail, as GET does.
- */
-export const patchFrame = async (
-  userId: number,
-  artifactId: string,
-  frameId: string,
-  body: unknown,
-): Promise<ArtifactResult<ArtifactDetailView>> => {
-  const parsed = parseInput(ArtifactFramePatchSchema, body);
-  if (!parsed.ok) return parsed;
-  const patch: ArtifactFramePatch = parsed.value;
-  const result = await attempt(async () =>
-    sequelize.transaction(async (transaction) => {
-      const artifact = await lockArtifact(userId, artifactId, transaction);
-      checkFrameId(frameId);
-      const frame = await ArtifactFrame.findOne({
-        where: { id: frameId, artifactId: artifact.id },
-        transaction,
-      });
-      if (
-        frame === null ||
-        !(await frameExistsAt(artifact.id, frame.id, artifact.latestVersion, transaction))
-      ) {
-        throw noSuchFrame();
-      }
-      await frame.update(patchFrameLayout(frame, patch), { transaction });
-      const saved = await artifact.update({ updatedAt: new Date() }, { transaction });
-      return detailOf(saved, undefined, {}, transaction);
-    }),
-  );
-  if (result.ok) publishArtifact(viewOfDetail(result.value));
-  return result;
 };

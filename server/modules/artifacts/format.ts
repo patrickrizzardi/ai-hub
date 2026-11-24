@@ -69,7 +69,7 @@ export const formatMark = (mark: ArtifactMarkView): string => {
 
 /*
  * The marks as one block: a header naming the artifact, its link and its latest version, then one
- * group per frame, in canvas order, headed by the frame's label as the marks saw it (its label at
+ * group per frame, in tab order, headed by the frame's label as the marks saw it (its label at
  * the version of the group's newest mark) and its id, with that frame's marks in the order given.
  * A mark of a frame the artifact has no record of (which the database forbids) is grouped under its
  * id alone. No marks give an empty string, so a caller appends nothing. O(m log m) time and O(m)

@@ -54,11 +54,6 @@ export const checkArtifactId = (id: string): void => {
   if (!UUID.test(id)) throw noSuchArtifact();
 };
 
-// The same for a frame id, which is not the artifact's own so its refusal is a missing frame.
-export const checkFrameId = (id: string): void => {
-  if (!UUID.test(id)) throw noSuchFrame();
-};
-
 export const invalidField = (path: string, message: string): ArtifactError =>
   new ArtifactError('Invalid input', 'invalid', { issues: [{ path, message }] });
 

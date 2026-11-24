@@ -5,7 +5,7 @@ import type { Harness } from './harness';
 /*
  * The update operation's rules (modules/artifacts/artifacts.ts updateArtifact) on a real database.
  * High tier: this is what versions, frames and marks stand on. Bug caught: a refused call that
- * leaves half its changes, a call that makes zero or two versions, a title or a move that makes a
+ * leaves half its changes, a call that makes zero or two versions, a title that makes a
  * version, the last frame removed, one frame given two revisions in a version, a label-only update
  * losing the content, and a frame at version N read from the wrong revision.
  */
@@ -67,15 +67,12 @@ describe('updateArtifact', () => {
     ]);
   });
 
-  test('a title or a move alone makes no version, and a move shows at every version', async () => {
-    const { frames, update, read } = await setup(['A', 'B']);
-    const [a] = frames;
+  test('a title alone makes no version', async () => {
+    const { update, read } = await setup(['A', 'B']);
     expect((await update({ title: 'Renamed' })).ok).toBe(true);
-    expect((await update({ move: [{ frame: a?.id, x: 40, width: 500 }] })).ok).toBe(true);
     const detail = await read(1);
     expect(detail).toMatchObject({ title: 'Renamed', latestVersion: 1 });
     expect(detail.versions).toHaveLength(1);
-    expect(detail.frames[0]).toMatchObject({ id: a?.id, x: 40, width: 500 });
   });
 
   test('a refused call changes nothing', async () => {
@@ -85,16 +82,15 @@ describe('updateArtifact', () => {
       title: 'Never',
       update: [{ frame: a?.id, content: html('changed') }],
       add: [{ label: 'New', kind: 'html', content: html('new') }],
-      move: [{ frame: a?.id, x: 99 }],
       remove: [crypto.randomUUID()],
     });
     expect(refused.ok).toBe(false);
     if (!refused.ok) expect(refused.error.kind).toBe('invalid');
     const detail = await read();
     expect(detail).toMatchObject({ title: 'Original', latestVersion: 1 });
-    expect(detail.frames.map((frame) => [frame.label, frame.content, frame.x])).toEqual([
-      ['A', html('A'), 0],
-      ['B', html('B'), 1360],
+    expect(detail.frames.map((frame) => [frame.label, frame.content])).toEqual([
+      ['A', html('A')],
+      ['B', html('B')],
     ]);
   });
 
@@ -134,12 +130,11 @@ describe('updateArtifact', () => {
     expect(detail.frames.map((frame) => frame.label)).toEqual(['New']);
   });
 
-  test('a removed frame cannot be updated or moved, and a label-only update keeps the content', async () => {
+  test('a removed frame cannot be updated, and a label-only update keeps the content', async () => {
     const { frames, update, read } = await setup(['A', 'B']);
     const [a, b] = frames;
     expect((await update({ remove: [b?.id] })).ok).toBe(true);
     expect((await update({ update: [{ frame: b?.id, label: 'X' }] })).ok).toBe(false);
-    expect((await update({ move: [{ frame: b?.id, x: 1 }] })).ok).toBe(false);
     expect((await update({ update: [{ frame: a?.id, label: 'A renamed' }] })).ok).toBe(true);
     const detail = await read();
     expect(detail.latestVersion).toBe(3);

@@ -1,6 +1,6 @@
 import type { RouteGroup } from 'yinzerflow';
 import { httpStatusCode } from 'yinzerflow';
-import { getArtifact, listArtifacts, patchFrame } from '../../modules/artifacts/artifacts';
+import { getArtifact, listArtifacts } from '../../modules/artifacts/artifacts';
 import { unwrapArtifact } from '../../modules/artifacts/errors';
 import { createMark, deleteMark } from '../../modules/artifacts/marks';
 import type { AuthedContext } from '../hooks/auth';
@@ -13,8 +13,7 @@ import { idParam } from './params';
  * throws for onError to turn into a response (transport/errors.ts). The user id goes into every
  * module call, so an artifact that belongs to someone else is a 404. Artifacts are made and
  * updated by agents' tools, never here; their pushes reach the owner as 'rowUpdated' messages. A
- * mark returns its full row, which the client swaps in with no refetch. The owner's frame drag or
- * resize (PATCH) answers the full detail and makes no version.
+ * mark returns its full row, which the client swaps in with no refetch.
  */
 
 export const registerArtifactRoutes = (api: RouteGroup): void => {
@@ -28,18 +27,6 @@ export const registerArtifactRoutes = (api: RouteGroup): void => {
   api.get('/artifacts/:id', async (ctx: AuthedContext) =>
     unwrapArtifact(
       await getArtifact(ctx.state.userId, ctx.request.params?.['id'] ?? '', ctx.request.query),
-    ),
-  );
-
-  // {x?, y?, width?}, at least one; answers the latest detail
-  api.patch('/artifacts/:id/frames/:frameId', async (ctx: AuthedContext) =>
-    unwrapArtifact(
-      await patchFrame(
-        ctx.state.userId,
-        ctx.request.params?.['id'] ?? '',
-        ctx.request.params?.['frameId'] ?? '',
-        ctx.request.body,
-      ),
     ),
   );
 
