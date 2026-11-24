@@ -41,44 +41,44 @@ Builder: in `settingGroups`, `numbers` becomes `waitTimeoutSeconds, runNudgeSeco
 
 This is a `NumberSetting` with no Off switch: the spec does not allow 0.
 
-| Part | Value |
-| --- | --- |
-| Label | `Max turns` |
+| Part        | Value                                                                                                          |
+| ----------- | -------------------------------------------------------------------------------------------------------------- |
+| Label       | `Max turns`                                                                                                    |
 | Description | `The most turns one run may take, for every agent. A run that reaches it is stopped and fails with max_turns.` |
-| Unit | `turns`. It shows under the value in In force, like `tokens`. |
-| Field label | `Stop after` |
-| Spec | default 50, min 1, max 200. `zeroAllowed` false. |
-| Rule line | `Allowed 1 to 200` (from `allowedRange`) |
-| Refusal | The hub's own text: `Must be a whole number from 1 to 200`. |
+| Unit        | `turns`. It shows under the value in In force, like `tokens`.                                                  |
+| Field label | `Stop after`                                                                                                   |
+| Spec        | default 50, min 1, max 200. `zeroAllowed` false.                                                               |
+| Rule line   | `Allowed 1 to 200` (from `allowedRange`)                                                                       |
+| Refusal     | The hub's own text: `Must be a whole number from 1 to 200`.                                                    |
 
 ## Row 2: refusal (on or off)
 
 This is a two-option choice row, built like `ChoiceSetting`. The editor strip holds the framed, wide `SegmentedControl` (On | Off) that number rows already use for their Off switch, in place of a Select.
 
-| Part | Value |
-| --- | --- |
-| Label | `Refuse continuing workers past the context limit` |
+| Part        | Value                                                                                                                                                                                                                                                                                                                             |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Label       | `Refuse continuing workers past the context limit`                                                                                                                                                                                                                                                                                |
 | Description | `When on, a worker's session (its agent dispatches no one) that has passed the Nudge a large context size can't be continued: a dispatch to it is refused, and the dispatcher is told to start a fresh agent instead. A lead's session (its agent has delegate lines in the org chart) still continues. When off, both continue.` |
-| In force | `On` or `Off`, 15 px medium, Geist (not mono). It has no second line. |
-| Default | Off. Source line: `Built in`. When stored: `Saved here · built-in Off`. |
-| Strip | Segments `On`, `Off` (`aria-label` = the label). Change line `Off → On · stored here once saved`, or `Still in force: Off` when unchanged. Rule line `On refuses workers only; leads still continue`. Then Cancel and Save. |
+| In force    | `On` or `Off`, 15 px medium, Geist (not mono). It has no second line.                                                                                                                                                                                                                                                             |
+| Default     | Off. Source line: `Built in`. When stored: `Saved here · built-in Off`.                                                                                                                                                                                                                                                           |
+| Strip       | Segments `On`, `Off` (`aria-label` = the label). Change line `Off → On · stored here once saved`, or `Still in force: Off` when unchanged. Rule line `On refuses workers only; leads still continue`. Then Cancel and Save.                                                                                                       |
 
 Assumption: the setting is a choice with the options on and off, alongside `taskDependencyGate`, so it gets the same stored, environment and default ledger as every row. The env name is for the backend to choose (suggested: `HUB_REFUSE_WORKERS_PAST_CONTEXT`). The Environment state then follows the existing pattern and is not drawn.
 
 ## States
 
-| State | Drawn | Notes |
-| --- | --- | --- |
-| Default | 1 | Both rows built in: 50, Off. The header count becomes 11 settings. |
-| Stored value | 2 | 80 and On, with a Stored chip and Use default. |
-| Editing | 3 | Both strips open, the header reads "2 edits not saved", and In force is unchanged. |
-| Invalid number error | 4 | 250 refused. The text stays, the row says Not saved, and the error sits under the field (`role="alert"`, `aria-invalid`). The on/off row has no error state, since both values are valid. |
-| Saving | 5 | Controls are `aria-disabled` at 50%, the field is read-only, and focus stays put. This is the existing `EditorStrip` behaviour. |
-| Hover | n/a | Unchanged component styles. A static mockup cannot show it. |
-| Focus | 1, 2, 3, 5 | Edit (secondary), Use default (ghost), field, chosen segment, Save (accent). Ring: 2 px #4fd1ff, offset 1 px. |
-| Disabled | n/a | No control is disabled. Save stays enabled, and the hub refuses out-of-range values. |
-| Loading, empty | n/a | These are page-level, and unchanged. |
-| Success | n/a | A save closes the strip and moves In force and Source, as on every row (state 2 shows the result). |
+| State                | Drawn      | Notes                                                                                                                                                                                     |
+| -------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Default              | 1          | Both rows built in: 50, Off. The header count becomes 11 settings.                                                                                                                        |
+| Stored value         | 2          | 80 and On, with a Stored chip and Use default.                                                                                                                                            |
+| Editing              | 3          | Both strips open, the header reads "2 edits not saved", and In force is unchanged.                                                                                                        |
+| Invalid number error | 4          | 250 refused. The text stays, the row says Not saved, and the error sits under the field (`role="alert"`, `aria-invalid`). The on/off row has no error state, since both values are valid. |
+| Saving               | 5          | Controls are `aria-disabled` at 50%, the field is read-only, and focus stays put. This is the existing `EditorStrip` behaviour.                                                           |
+| Hover                | n/a        | Unchanged component styles. A static mockup cannot show it.                                                                                                                               |
+| Focus                | 1, 2, 3, 5 | Edit (secondary), Use default (ghost), field, chosen segment, Save (accent). Ring: 2 px #4fd1ff, offset 1 px.                                                                             |
+| Disabled             | n/a        | No control is disabled. Save stays enabled, and the hub refuses out-of-range values.                                                                                                      |
+| Loading, empty       | n/a        | These are page-level, and unchanged.                                                                                                                                                      |
+| Success              | n/a        | A save closes the strip and moves In force and Source, as on every row (state 2 shows the result).                                                                                        |
 
 **Validation:** the same as every number row. The client checks only that the input is a number. The range is checked on Save, by the hub's refusal. Nothing is checked while typing.
 
@@ -86,15 +86,15 @@ Assumption: the setting is a choice with the options on and off, alongside `task
 
 ## Contrast (WCAG 2.2 AA)
 
-| Text | Background | Ratio |
-| --- | --- | --- |
-| Dim text #8b9199 | ledger #131619 | 5.71:1 |
-| Dim text #8b9199 | editing row #161f24 (#131619 + 5% #4fd1ff) | 5.26:1 |
-| Error #f2555a | editing row #161f24 | 4.96:1 |
-| Prose #c3c8ce | editing row #161f24 | 9.93:1 |
-| "Editing" #4fd1ff | editing row #161f24 | 9.47:1 |
-| Save label #04131a | accent #4fd1ff | 10.69:1 |
-| Focus ring #4fd1ff | panel #131619 | 10.29:1 |
+| Text               | Background                                 | Ratio   |
+| ------------------ | ------------------------------------------ | ------- |
+| Dim text #8b9199   | ledger #131619                             | 5.71:1  |
+| Dim text #8b9199   | editing row #161f24 (#131619 + 5% #4fd1ff) | 5.26:1  |
+| Error #f2555a      | editing row #161f24                        | 4.96:1  |
+| Prose #c3c8ce      | editing row #161f24                        | 9.93:1  |
+| "Editing" #4fd1ff  | editing row #161f24                        | 9.47:1  |
+| Save label #04131a | accent #4fd1ff                             | 10.69:1 |
+| Focus ring #4fd1ff | panel #131619                              | 10.29:1 |
 
 ## Phone (400 px)
 
