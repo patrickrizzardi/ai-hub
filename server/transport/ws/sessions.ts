@@ -252,6 +252,10 @@ const handle = async (app: YinzerFlow, ws: WsSocket, message: ClientMessage): Pr
       }
       return;
     }
+    case 'controlsWatch':
+    case 'controlsUnwatch':
+      // filled in with the controls module (next commit)
+      return;
     case 'ping':
       reply(ws, { type: 'pong' });
       return;

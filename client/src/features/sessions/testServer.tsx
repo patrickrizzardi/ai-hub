@@ -72,6 +72,7 @@ export const sessionEntry = (
   asking: false,
   askingOwner: false,
   pause: 'none',
+  hold: null,
   handedTo: null,
   verifiesTaskId: null,
   retired: false,

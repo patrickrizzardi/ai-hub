@@ -30,6 +30,10 @@ export default class Session
   declare readonly mode: SessionMode;
   declare readonly paused: boolean;
   declare readonly pausedBy: string | null;
+  declare readonly ownerHold: boolean;
+  declare readonly agentHold: boolean;
+  declare readonly pausedByAgentId: number | null;
+  declare readonly holdStopped: boolean;
   declare readonly handedOver: boolean;
   declare readonly noProject: boolean;
   declare readonly retired: boolean;
@@ -138,6 +142,28 @@ Session.init(
     pausedBy: {
       type: DataTypes.UUID,
       allowNull: true,
+    },
+    // Who holds the session (migration 126, sessions/pause.ts): the owner's hold, an agent's hold, the
+    // agent that set it, and whether a Stop set it. `paused` is true while either hold stands. A
+    // view reads its `hold` from them and never shows them as they are.
+    ownerHold: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+    },
+    agentHold: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+    },
+    pausedByAgentId: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+    },
+    holdStopped: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
     },
     // Set while the owner has handed the session to the session its parent names (migration 44,
     // sessions/handover.ts); a view reads its `handedTo` from it and never shows it as it is.

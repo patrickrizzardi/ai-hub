@@ -26,6 +26,7 @@ const session = (id: string, over: Partial<SessionView>): SessionView => ({
   asking: false,
   askingOwner: false,
   pause: 'none',
+  hold: null,
   handedTo: null,
   verifiesTaskId: null,
   noProject: false,

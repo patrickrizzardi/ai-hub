@@ -24,6 +24,7 @@ const session = (id: number, parent: number | null, title: string): SessionView 
   asking: false,
   askingOwner: false,
   pause: 'none',
+  hold: null,
   handedTo: null,
   verifiesTaskId: null,
   noProject: false,

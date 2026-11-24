@@ -1,5 +1,6 @@
 import type { Optional } from '../utils/Optional';
 import * as v from 'valibot';
+import { SessionHoldSchema } from './AgentControls';
 import { hubTools } from './Claude';
 import { LineContextBlockSchema } from './ContextBreakdown';
 import { RunOutcomeSchema } from './Run';
@@ -87,6 +88,13 @@ export const SessionSchema = v.object({
   // server/modules/sessions/pause.ts); null while it is paused on its own and while it is not paused.
   // Never sent to a client.
   pausedBy: v.nullable(v.pipe(v.string(), v.uuid())),
+  // Who holds the session (migration 126, server/modules/sessions/pause.ts); never sent to a client
+  // as they are: a view carries `hold` (SessionViewSchema below). `paused` is true while either
+  // hold stands.
+  ownerHold: v.boolean(),
+  agentHold: v.boolean(),
+  pausedByAgentId: v.nullable(v.pipe(v.number(), v.integer())),
+  holdStopped: v.boolean(),
   // Set while the owner has handed the session to the session parentSessionId names (migration 44,
   // server/modules/sessions/handover.ts). Never sent to a client as it is: a view carries
   // `handedTo`, read from it (SessionViewSchema below).
@@ -131,6 +139,10 @@ export type SessionCreationAttributes = Optional<
   | 'mode'
   | 'paused'
   | 'pausedBy'
+  | 'ownerHold'
+  | 'agentHold'
+  | 'pausedByAgentId'
+  | 'holdStopped'
   | 'handedOver'
   | 'noProject'
   | 'retired'
@@ -183,6 +195,9 @@ export type SessionCreationAttributes = Optional<
  *                 Read from the stored pause (migration 43) and whether a run is open, so a session
  *                 whose run closes while it is paused goes from pausing straight to paused. The
  *                 pause survives a hub restart; what was held does not
+ *  - hold        who holds the session (AgentControls.ts SessionHold): the owner, an agent
+ *                 (agentId), or both; whether a Stop set it. null while `pause` is none, and always
+ *                 for a retired session: retiring a session clears its hold
  *  - handedTo     the session the owner handed this one to (POST /sessions/:id/handover), while it
  *                 is handed over; null otherwise, a session an agent dispatched included. While it is
  *                 set it equals parentSessionId: the receiver is the session's dispatcher, reaches it
@@ -245,6 +260,10 @@ export const SessionViewSchema = v.object({
     'sentForTaskId',
     'paused',
     'pausedBy',
+    'ownerHold',
+    'agentHold',
+    'pausedByAgentId',
+    'holdStopped',
     'handedOver',
     'contextNudgedAt',
     'createdAt',
@@ -254,6 +273,7 @@ export const SessionViewSchema = v.object({
   updatedAt: v.string(),
   state: SessionStateSchema,
   pause: SessionPauseSchema,
+  hold: v.nullable(SessionHoldSchema),
   handedTo: v.nullable(v.pipe(v.string(), v.uuid())),
   verifiesTaskId: v.nullable(v.number()),
   lastOutcome: v.nullable(RunOutcomeSchema),
