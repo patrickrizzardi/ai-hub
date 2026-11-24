@@ -13,6 +13,7 @@ import { cancelTurn } from '../../modules/sessions/cancelTurn';
 import { dispatch } from '../../modules/sessions/dispatch';
 import type { Sent } from '../../modules/sessions/dispatch';
 import { pauseSession, resumeSession } from '../../modules/sessions/pause';
+import { handleControlsMessage, unwatchControls } from './controlsWatch';
 import { NO_SUCH_SESSION, ownedSessionIds } from '../../modules/sessions/sessions';
 import { log } from '../log';
 import { isOpen, registerWsRoute } from './register';
@@ -176,28 +177,32 @@ const withMarksOf = async (
   return withArtifactMarks(userId, artifactId, sessionId, text);
 };
 
+// Joins every one of the user's sessions among `sessionIds` and answers as shared/validation/Socket.ts
+// says: the user's ids are joined whatever the others are.
+const subscribe = async (ws: WsSocket, sessionIds: ReadonlyArray<string>): Promise<void> => {
+  const owned = await ownedSessionIds(ws.data.userId, sessionIds);
+  for (const sessionId of owned) join(ws, sessionId);
+  if (owned.length > 0) reply(ws, { type: 'subscribed', sessionIds: owned });
+  if (owned.length < new Set(sessionIds).size) {
+    reply(ws, { type: 'error', message: NO_SUCH_SESSION });
+  }
+};
+
 const handle = async (app: YinzerFlow, ws: WsSocket, message: ClientMessage): Promise<void> => {
   const { userId } = ws.data;
   switch (message.type) {
-    case 'subscribe': {
-      // the user's ids are joined whatever the others are (shared/validation/Socket.ts)
-      const owned = await ownedSessionIds(userId, message.sessionIds);
-      for (const sessionId of owned) join(ws, sessionId);
-      if (owned.length > 0) reply(ws, { type: 'subscribed', sessionIds: owned });
-      if (owned.length < new Set(message.sessionIds).size) {
-        reply(ws, { type: 'error', message: NO_SUCH_SESSION });
-      }
+    case 'subscribe':
+      await subscribe(ws, message.sessionIds);
       return;
-    }
     case 'cancel':
       await cancelTurn(userId, message.sessionId);
       return;
     // answered by the session's pushed row, not by a reply (shared/validation/Socket.ts)
     case 'pause':
-      await pauseSession(userId, message.sessionId);
+      await pauseSession(userId, message.sessionId, { by: 'owner' });
       return;
     case 'resume':
-      await resumeSession(userId, message.sessionId);
+      await resumeSession(userId, message.sessionId, 'owner');
       return;
     case 'send': {
       const attach = (sessionId: string): ((event: SessionEvent) => void) =>
@@ -254,7 +259,7 @@ const handle = async (app: YinzerFlow, ws: WsSocket, message: ClientMessage): Pr
     }
     case 'controlsWatch':
     case 'controlsUnwatch':
-      // filled in with the controls module (next commit)
+      await handleControlsMessage(ws, message);
       return;
     case 'ping':
       reply(ws, { type: 'pong' });
@@ -284,6 +289,7 @@ export const registerSessionSocket = (app: YinzerFlow, allowedOrigins: Array<str
       close: (ws) => {
         const own = connections.get(ws.data.userId);
         own?.delete(ws);
+        unwatchControls(ws);
         if (own?.size === 0) connections.delete(ws.data.userId);
       },
       message: async (ws, data) => {

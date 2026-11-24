@@ -83,7 +83,8 @@ const SendSchema = v.variant('interrupt', [
  *            Each accepted send with text or images is answered with one `sent` message (below), to
  *            this connection only.
  * cancel     stops the session's running turn; nothing happens when none is running
- * pause      pauses the session: a turn that is running carries on to its closing reply, and after
+ * pause      pauses the session with the owner's hold (AgentControls.ts; only the owner releases it,
+ *            by resume here, his per-agent Resume or Resume all): a turn that is running carries on to its closing reply, and after
  *            it the session takes nothing new until it is resumed. Every message sent to it
  *            meanwhile, from this client or from anywhere else, is accepted as usual (a send gets
  *            its `sent`) and held, in order. Its `id` is the one the message keeps: when the session

@@ -16,6 +16,7 @@ import { restoreHandovers } from './modules/sessions/handover';
 import { endChatHolds } from './modules/library/changes';
 import { endOpenQuestions } from './modules/sessions/ownerQuestions';
 import { restorePauses } from './modules/sessions/pause';
+import { restoreAllPauses } from './modules/sessions/pauseAll';
 import { reconcileRuns } from './modules/sessions/runLog';
 import { startDetachedCollection } from './modules/sessions/sshJobs';
 import { activeKeyring } from './modules/secrets/crypto';
@@ -87,6 +88,7 @@ if (!interrupted.ok) {
 await sweepScratch();
 // and a session paused before the restart stays paused (modules/sessions/pause.ts)
 await restorePauses();
+await restoreAllPauses();
 // and a session handed over before it reports to its receiver (modules/sessions/handover.ts)
 await restoreHandovers();
 // and the toolchain installs and removals a stopped hub left half done in the cache's staging
