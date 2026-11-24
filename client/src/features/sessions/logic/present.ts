@@ -183,15 +183,25 @@ export interface TreeLookups {
 /** A row Pause all stops or holds, or the owner paused: its status and step line, which take over from the run's. */
 const pauseStatusAndStep = (
   paused: RowPause,
-): { readonly status: AgentStatus; readonly step: string } =>
-  paused.own
-    ? { status: 'paused', step: '‖ Paused on its own · stays paused after Resume all' }
-    : paused.stopping
-    ? { status: 'stopping', step: '◌ Stopping · ending its current step' }
-    : {
-        status: 'held',
-        step: `‖ Held by Pause all${paused.stoppedAt === null ? '' : ` · step stopped at ${timeOfDay(paused.stoppedAt)}`}`,
-      };
+): { readonly status: AgentStatus; readonly step: string; readonly stepDetail?: string } => {
+  if (paused.own) {
+    return {
+      status: 'paused',
+      step: '‖ Paused on its own',
+      stepDetail: ' · stays paused after Resume all',
+    };
+  }
+  if (paused.stopping) {
+    return { status: 'stopping', step: '◌ Stopping · ending its current step' };
+  }
+  return {
+    status: 'held',
+    step: '‖ Held by Pause all',
+    ...(paused.stoppedAt === null
+      ? {}
+      : { stepDetail: ` · step stopped at ${timeOfDay(paused.stoppedAt)}` }),
+  };
+};
 
 /** A row's status and step line: a hand-off in progress, or finished, takes over from the run's. */
 const statusAndStep = (

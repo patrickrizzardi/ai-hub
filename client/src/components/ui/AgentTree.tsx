@@ -17,6 +17,8 @@ export interface AgentNode {
   readonly status: AgentStatus;
   /** Its current step: "▸ Reading client/state/sessions.ts". */
   readonly step: string;
+  /** What follows the step on a wide screen and is dropped on a phone: " · stays paused after Resume all". */
+  readonly stepDetail?: string;
   /** "3:41". */
   readonly elapsed: string;
   /** Messages a held agent holds until Resume all; shown as a chip in place of the clock. */
@@ -122,6 +124,9 @@ export const AgentTree = ({
             meta={
               <span className={cx('font-mono text-small', stepTones[node.status])}>
                 {node.step}
+                {node.stepDetail === undefined ? null : (
+                  <span className="max-sm:hidden">{node.stepDetail}</span>
+                )}
               </span>
             }
           />
