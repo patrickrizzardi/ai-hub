@@ -136,6 +136,35 @@ describe('Pause all', () => {
     ]);
   });
 
+  // Bug caught: a message sent while the pause is still stopping the run (the turn is still open,
+  // so it is held) landing ahead of what the stopped run left, and of the note, so the agent reads
+  // the later message first.
+  test('a message sent while the run is being stopped is held after what the run left', async () => {
+    const sessionId = await newSession();
+    const run = recorder(() => fakeTurn([{ id: crypto.randomUUID(), text: 'left over' }]));
+    deliverTo(sessionId, 'first', run.start);
+    // the first push of the pause comes while the run is still open, before it is interrupted
+    const { setRowUpdatePublisher } = await import('../modules/library/rowUpdated');
+    let sent = false;
+    setRowUpdatePublisher((pushUser, message) => {
+      if (sent || pushUser !== userId || message.type !== 'rowUpdated') return;
+      if (message.kind !== 'pauseAll') return;
+      sent = true;
+      deliverTo(sessionId, 'sent while stopping', run.start);
+    });
+    await pauseAllModule.pauseAll(userId);
+    setRowUpdatePublisher(() => undefined);
+    expect(sent).toBe(true);
+    await pauseAllModule.resumeAll(userId);
+    const blocks = run.prompts[1] as Array<string>;
+    expect(blocks[0]).toContain('The owner paused all agents');
+    expect(blocks.slice(1)).toEqual([
+      'left over',
+      expect.stringContaining('Carry on from where you stopped'),
+      'sent while stopping',
+    ]);
+  });
+
   // Bug caught: the bar's count only arriving with the final answer, so "Pausing… N of M stopped"
   // could not rise live: every step of the pause must be pushed, first with nothing stopped yet.
   test('pushes the state when the pause begins and as each run ends', async () => {

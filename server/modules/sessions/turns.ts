@@ -161,6 +161,9 @@ export interface Delivery extends Owned {
   onSent?: OnSent | undefined;
   from?: string | null | undefined;
   id?: string | undefined;
+  // held ahead of what the session already holds, not behind it: what a stopped turn left is older
+  // than anything held while it was being stopped (pauseAll.ts)
+  ahead?: boolean | undefined;
 }
 
 /*
@@ -210,8 +213,9 @@ const holdOf = (sessionId: string, userId: number): Hold | undefined => {
   return made;
 };
 
-const keep = (hold: Hold, message: Held, next: NextStart): string => {
-  hold.held.push(message);
+const keep = (hold: Hold, message: Held, next: NextStart, ahead = false): string => {
+  if (ahead) hold.held.unshift(message);
+  else hold.held.push(message);
   hold.next = { ...next, resume: (hold.next?.resume ?? true) && next.resume };
   countsChanged(hold.userId);
   return message.id;
@@ -414,7 +418,7 @@ export const holdNudge = (sessionId: string, text: string): boolean => {
 };
 
 const register = (
-  { sessionId, userId, agentId, onSent, from = null, id: kept }: Delivery,
+  { sessionId, userId, agentId, onSent, from = null, id: kept, ahead }: Delivery,
   start: StartTurn,
   { prompt, resume, carried }: Opening,
 ): void => {
@@ -425,6 +429,7 @@ const register = (
       hold,
       { id: kept ?? crypto.randomUUID(), prompt, carried, from },
       { start, owner: { sessionId, userId, agentId }, resume },
+      ahead,
     );
     onSent?.(heldId);
     return;

@@ -139,6 +139,7 @@ const interruptForPause = async (sessionId: string): Promise<boolean> => {
     onSent: undefined,
     from: null,
     note: PAUSE_NOTE_BLOCK,
+    ahead: true,
   });
   return true;
 };

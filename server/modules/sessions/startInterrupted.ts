@@ -25,6 +25,8 @@ export interface NextTurn {
   from: string | null;
   // the hub's note put before what the cut-short turn left, in place of the one for a new message
   note?: string;
+  // hold the new turn's message ahead of what the session already holds (turns.ts Delivery.ahead)
+  ahead?: boolean;
 }
 
 /*
@@ -47,6 +49,7 @@ export const startInterrupted = (
     onSent,
     from,
     note = INTERRUPT_NOTE_BLOCK,
+    ahead = false,
   }: NextTurn,
 ): 'started' | 'stopped' => {
   const cut = cancelled && unopened === undefined;
@@ -71,6 +74,7 @@ export const startInterrupted = (
       userId,
       agentId,
       onSent,
+      ahead,
       from: text === null ? (carriedFrom.at(-1) ?? null) : from,
     },
     texts.length === 1 && typeof only === 'string' ? only : texts,
