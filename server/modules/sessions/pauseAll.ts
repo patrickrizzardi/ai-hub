@@ -30,7 +30,7 @@ import { PROMPT_TAGS } from '../claude/promptTags';
  * is not cut short and gets no note.
  *
  * The pause is held in process memory (turns.ts) where every delivery checks it, and stored in
- * users.allPausedAt (migration 123) so a restart comes back paused (restoreAllPauses). Memory is set
+ * users.allPausedAt (migration 124) so a restart comes back paused (restoreAllPauses). Memory is set
  * first and synchronously, so nothing starts while the write is awaited; a failed write undoes it.
  * Pauses and resumes of one user run one at a time. Resume all is the owner's own, so it takes no
  * place under the width limit or a seat's cap, like the owner's own sends.

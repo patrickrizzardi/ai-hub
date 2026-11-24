@@ -3,7 +3,7 @@ import { newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
- * Migration 123 (users.allPausedAt, the owner's pause of every session). High tier (migration; it
+ * Migration 124 (users.allPausedAt, the owner's pause of every session). High tier (migration; it
  * decides whether a user's sessions may run): a user from before it reads as not paused, the time is
  * stored and read back, and the down drops the column and leaves the user.
  */

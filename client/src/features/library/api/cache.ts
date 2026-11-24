@@ -236,6 +236,8 @@ const elsewhereKinds = [
   // the server and SSH access pages own their rows (not built yet; they reload over GET)
   'sshAccess',
   'server',
+  // the pause-all control owns its state (not built yet; it reloads over GET /pause-all)
+  'pauseAll',
 ] as const;
 
 type ElsewhereKind = (typeof elsewhereKinds)[number];
