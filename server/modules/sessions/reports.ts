@@ -18,7 +18,7 @@ import type { TurnEnded } from './turns';
  * without running anything since its last report owes nothing.
  *
  * The report goes to one place, in this order:
- *  1. every wait_for_agents or stop_agent call waiting on the session (awaitReport) takes it;
+ *  1. every wait_for_agents or kill_agent call waiting on the session (awaitReport) takes it;
  *  2. otherwise the session's dispatcher, the one that sent it its latest message through the
  *     dispatch tool (reportTo), gets it as a hub message (sessions/hubMessage.ts), which the
  *     dispatcher's ops deliver, unless the session holds a task board card (accepted by it and

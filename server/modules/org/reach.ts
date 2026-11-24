@@ -275,7 +275,7 @@ const boardGrantsOf = async (userId: number, agentId: number): Promise<Array<Tas
  * The hub tools the agent is granted, in hubTools order, from three sources. Its seat's own direct
  * lines grant by the shared rule (shared/utils/orgChart.ts toolsGrantedByLines, which the Inbox's
  * account of an org change reads too): the tools of a dispatcher (dispatch_agent, list_agents,
- * wait_for_agents, agent_status, stop_agent, pause_agent, resume_agent, answer_agent) for a seat
+ * wait_for_agents, agent_status, pause_agent, stop_agent, kill_agent, resume_agent, answer_agent) for a seat
  * with delegate lines out, ask_agent for one with a delegate line in, consult_agent for one with a
  * consult line at either end, and the union for a seat with several; none for no seat, or a seat
  * with no lines.

@@ -12,7 +12,7 @@ import type { TurnEnded } from './turns';
  * turns.ts opens a row for every run it starts and closes it from the one place every run's end
  * passes through, the settling of the run's `done`. That covers every way a run ends: its result
  * (finished, or failed with an error result), a rejection (a failure, or the stall watchdog's kill),
- * a cancel (the user's or stop_agent's, a cancel held until the first message started, and one that
+ * a cancel (the user's or kill_agent's, a cancel held until the first message started, and one that
  * had to kill the process), an interrupt and a stall. `done` settles once, so each row is closed
  * once; the close also only touches a row still open. A run is never recorded for a message sent
  * into a running run, since that starts no run.

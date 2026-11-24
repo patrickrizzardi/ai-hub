@@ -249,20 +249,29 @@ const CUSTOM: Record<
     label: 'Org Status',
     description: 'Checks how a dispatched agent is doing',
   },
+  mcp__hub__kill_agent: {
+    category: 'hub',
+    label: 'Org Kill',
+    description:
+      'Kills a dispatched agent and every agent below it: their runs and unread messages are dropped, no report goes up',
+  },
   mcp__hub__stop_agent: {
     category: 'hub',
     label: 'Org Stop',
-    description: 'Stops a dispatched agent and every agent below it',
+    description:
+      'Interrupts a dispatched agent and every agent below it now and holds them; what waits is kept',
   },
   mcp__hub__pause_agent: {
     category: 'hub',
     label: 'Org Pause',
-    description: 'Holds a dispatched agent and every agent below it after their current runs',
+    description:
+      'Holds a dispatched agent and every agent below it once their running tool call finishes, losing nothing',
   },
   mcp__hub__resume_agent: {
     category: 'hub',
     label: 'Org Resume',
-    description: 'Lets a paused agent, and the agents below it that its pause held, run again',
+    description:
+      'Releases an agent hold on a dispatched agent and the agents below it; an owner hold stands',
   },
   mcp__hub__answer_agent: {
     category: 'hub',

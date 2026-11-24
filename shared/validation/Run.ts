@@ -14,7 +14,7 @@ import { queryNumber } from './queryNumber';
  *                   finished     the agent wrote its closing reply
  *                   failed       an error ended it; `error` says what, in the words the client's
  *                                error event carried, and a hub restart mid-run closes it this way
- *                   stopped      a cancel stopped it: the user's, or stop_agent
+ *                   stopped      a cancel stopped it: the user's, or kill_agent
  *                   interrupted  an interrupt stopped it to start the next run
  *                   stalled      the hub's stall watchdog stopped it
  *  - error          for a failed run only: a short message safe to show, never internals

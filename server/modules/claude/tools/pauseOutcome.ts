@@ -1,6 +1,7 @@
 import type { SessionPause } from '../../../../shared/validation/Session';
 
-// What pause_agent and resume_agent answer (pauseAgent.ts, sessions/pause.ts); contract.ts re-exports them.
+// What pause_agent, stop_agent and resume_agent answer (pauseAgent.ts, stopAgent.ts, sessions/pause.ts);
+// contract.ts re-exports them.
 
 // A session below a paused one that the pause paused too, and whether its run is still going.
 export interface PausedBelow {
@@ -8,8 +9,9 @@ export interface PausedBelow {
   pause: Exclude<SessionPause, 'none'>;
 }
 
-// A pause: whether the session was paused already, and whether its run is still going (pausing);
-// and every session below it, at any depth, that this call paused (one already paused is left as it
+// A pause or a stop: whether the session was held already, and whether its run is still going (pausing:
+// a pause waits for the running tool call; a stop answers once the run has been interrupted); and every
+// session below it, at any depth, that this call paused (one already paused is left as it
 // was and not listed).
 export interface PauseOutcome {
   sessionId: string;
@@ -22,18 +24,20 @@ export interface PauseOutcome {
 // they started a new run (else they went into the run still going); or left paused because no
 // place under the user's width limit or its seat's cap was free for the run its held messages start.
 export type ResumedBelow =
-  | { sessionId: string; state: 'resumed'; held: number; started: boolean }
+  | { sessionId: string; state: 'resumed'; held: number; started: boolean; heldByOwner: boolean }
   | { sessionId: string; state: 'noPlace'; held: number; reason: string };
 
 // A resume: of a session that was not paused (nothing done to it), or how many held messages it
 // handed over and whether they started a new run (else they went into the run still going); and
-// the sessions below it that its own pause held, which are resumed with it.
+// the sessions below it that its own pause held, which are resumed with it. heldByOwner: the owner's
+// hold still holds the session, so nothing started and it stays held until he releases it.
 export type ResumeOutcome =
-  | { sessionId: string; state: 'notPaused'; below: Array<ResumedBelow> }
+  | { sessionId: string; state: 'notPaused'; heldByOwner: boolean; below: Array<ResumedBelow> }
   | {
       sessionId: string;
       state: 'resumed';
       held: number;
       started: boolean;
+      heldByOwner: boolean;
       below: Array<ResumedBelow>;
     };

@@ -108,7 +108,7 @@ const delegateBlock = async ({ userId, agentId }: Seat): Promise<BlockText | nul
       'Start one with dispatch_agent, giving its agentId. Call list_agents to see which agents you ' +
         "can dispatch and each one's projects before you dispatch; an agent with no projects listed " +
         'can still be started with no project. Send it a follow-up with dispatch_agent ' +
-        'and its sessionId. Use wait_for_agents, agent_status, stop_agent, pause_agent and ' +
+        'and its sessionId. Use wait_for_agents, agent_status, pause_agent, stop_agent, kill_agent and ' +
         'resume_agent on the agents you started yourself. You can dispatch no other agent, and ' +
         'these tools reach no agent you did not start yourself.',
     ].join('\n'),

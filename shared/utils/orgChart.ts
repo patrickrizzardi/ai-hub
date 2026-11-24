@@ -211,6 +211,7 @@ export const DISPATCHER_TOOLS: ReadonlyArray<HubToolName> = [
   'mcp__hub__list_agents',
   'mcp__hub__wait_for_agents',
   'mcp__hub__agent_status',
+  'mcp__hub__kill_agent',
   'mcp__hub__stop_agent',
   'mcp__hub__pause_agent',
   'mcp__hub__resume_agent',

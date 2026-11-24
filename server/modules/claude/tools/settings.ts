@@ -16,7 +16,7 @@ export const WAIT_MARGIN_MS = 3_000;
 export interface HubToolLimits {
   // the CLI's cap on one hub tool call
   toolTimeoutMs: number;
-  // the longest a hub tool that waits (wait_for_agents, stop_agent, ask_agent, ask_user_question,
+  // the longest a hub tool that waits (wait_for_agents, kill_agent, ask_agent, ask_user_question,
   // wait_for_checks, services_start) blocks before it answers with what is still going on
   waitMs: number;
 }

@@ -46,14 +46,14 @@ export interface ToolTyping {
 
 /*
  * The hub tools whose result is another agent's words, which a person reads whole: wait_for_agents
- * and stop_agent hand back a dispatched agent's report (its closing reply, server/modules/claude/
+ * and kill_agent hand back a dispatched agent's report (its closing reply, server/modules/claude/
  * tools/contract.ts reportText), ask_agent the answer its dispatcher wrote. The 2,048-character cut
  * suits machine output (a test log, a file) and would cut such a reply off before its end, where an
  * agent puts its done / not-done checklist. They are hub tool names the server owns, never input.
  */
 export const REPLY_TOOLS: ReadonlyArray<HubToolName> = [
   'mcp__hub__ask_agent',
-  'mcp__hub__stop_agent',
+  'mcp__hub__kill_agent',
   'mcp__hub__wait_for_agents',
 ];
 

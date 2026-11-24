@@ -23,8 +23,8 @@ const inputSchema = {
 
 const pauseText: Record<StatusEntry['pause'], string> = {
   none: '',
-  pausing: ', pausing: it holds after this run until you resume it with resume_agent',
-  paused: ', paused: it takes no new message until you resume it with resume_agent',
+  pausing: ', pausing: it holds once its running tool call ends, until it is resumed',
+  paused: ', paused: it takes no new message until it is resumed',
 };
 
 const entryText = (entry: StatusEntry, now: number): string => {
