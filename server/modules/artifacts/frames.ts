@@ -12,12 +12,8 @@ import type { ArtifactKind, ArtifactFrameView } from '../../../shared/validation
  * revision is a removal. The writes are in artifacts.ts, inside its transactions.
  */
 
-/*
- * What a new frame's layout columns hold (migration 123 made x, y and width NOT NULL). Only width
- * is read: it is the page width the side-by-side view draws the frame at. x and y are unused since
- * the viewer dropped the canvas; a later migration may drop them.
- */
-export const NEW_FRAME_LAYOUT = { x: 0, y: 0, width: FRAME_WIDTH_DEFAULT } as const;
+// What a new frame's layout column holds: the page width the side-by-side view draws the frame at.
+export const NEW_FRAME_LAYOUT = { width: FRAME_WIDTH_DEFAULT } as const;
 
 const optionsOf = (transaction: Transaction | undefined): { transaction?: Transaction } =>
   transaction === undefined ? {} : { transaction };
