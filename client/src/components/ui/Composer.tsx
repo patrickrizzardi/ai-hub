@@ -137,9 +137,8 @@ const KeyHint = ({
 }): ReactElement => (
   <span
     className={cx(
-      'flex items-center gap-1 text-small leading-none whitespace-nowrap',
-      // text-faint is 3.14:1 on the rail; the artifact viewer's chat panel needs 4.5:1
-      variant === 'panel' ? 'text-dim' : 'text-faint',
+      // text-dim, not text-faint (3.14:1 on the rail; the hint is normal text and needs 4.5:1)
+      'flex items-center gap-1 text-small leading-none whitespace-nowrap text-dim',
       // the form's bar has room, so its hint stays; the others need the room for their buttons
       variant !== 'panel' && 'max-sm:hidden',
       // beside four chips, Stop and Send the hint needs a box wider than the centre column
