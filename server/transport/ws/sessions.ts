@@ -220,6 +220,7 @@ const handle = async (app: YinzerFlow, ws: WsSocket, message: ClientMessage): Pr
             imageIds,
             skipRelevance,
             interrupt,
+            revive: true,
             onSent,
             attach,
           });
