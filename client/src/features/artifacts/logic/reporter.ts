@@ -12,6 +12,7 @@ import { describeElement } from './describeElement';
  *
  * The reporter answers the hub, which is its only reader:
  *   hub -> page: {type:'elementAt', x, y, id}      point in the frame's own viewport, which is the page
+ *                {type:'measure'}                  asks for a 'metrics' now (logic/sizeRequest.ts)
  *   page -> hub: {type:'element', id, selector, snippet}   (selector and snippet null when nothing is there)
  *                {type:'metrics', width, height, viewportHeight}   the whole page's size and the frame's
  *                height when it measured; from load on, on growth and resize, and again after the
@@ -62,11 +63,16 @@ const installReporter = (
       });
     }
   };
-  const answerElementAt = (event: MessageEvent): void => {
+  const answerHub = (event: MessageEvent): void => {
     if (event.source !== hub || typeof event.data !== 'object' || event.data === null) {
       return;
     }
     const message = event.data as Record<string, unknown>;
+    // the hub asks for the size when the frame loads, and again until the first answer
+    if (message['type'] === 'measure') {
+      report();
+      return;
+    }
     const { x, y } = message;
     if (typeof x !== 'number' || typeof y !== 'number') {
       return;
@@ -118,7 +124,7 @@ const installReporter = (
     listeners?.abort();
     listeners = new AbortController();
     const { signal } = listeners;
-    window.addEventListener('message', answerElementAt, { signal });
+    window.addEventListener('message', answerHub, { signal });
     // not passive: a Ctrl or ⌘ wheel (a trackpad pinch) would zoom the whole hub page otherwise
     window.addEventListener('wheel', forwardWheel, { passive: false, signal });
     window.addEventListener('resize', reportSoon, { signal });

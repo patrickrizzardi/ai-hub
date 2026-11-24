@@ -111,3 +111,23 @@ test('a page that rewrites itself with document.open() still gets its size repor
   expect(watched().includes(page.document.documentElement)).toBe(true);
   expect(page.document.documentElement).not.toBe(rootBefore);
 });
+
+// Bug: the page's one load-time size report was lost, and the page never sent another, so its frame
+// stayed at the probe height. Tier: High (the frame's height is how any HTML page is shown).
+test('the reporter answers the hub asking for the size with the page size', async () => {
+  const { page, metrics } = runReporter();
+  await page.happyDOM.waitUntilComplete();
+  const before = metrics().length;
+  page.dispatchEvent(
+    new page.MessageEvent('message', { data: { type: 'measure' }, source: page.parent }),
+  );
+  expect(metrics().length).toBe(before + 1);
+});
+
+test('the reporter ignores a request that does not come from the hub', async () => {
+  const { page, metrics } = runReporter();
+  await page.happyDOM.waitUntilComplete();
+  const before = metrics().length;
+  page.dispatchEvent(new page.MessageEvent('message', { data: { type: 'measure' }, source: page }));
+  expect(metrics().length).toBe(before);
+});

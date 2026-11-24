@@ -1,9 +1,10 @@
 import type { ReactElement, RefObject } from 'react';
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 
 import type { PageSize, PageWheel } from '../logic/frameMessage';
 import { parseFrameMessage } from '../logic/frameMessage';
 import { guardArtifactHtml } from '../logic/reporter';
+import { askUntilAnswered } from '../logic/sizeRequest';
 
 /** What the page under a point is: a selector that finds it again and the start of its text. */
 export interface ElementReport {
@@ -53,8 +54,29 @@ export const ArtifactFrame = ({
   const latestWheel = useRef(onWheel);
   latestWheel.current = onWheel;
   const document = useMemo(() => guardArtifactHtml(html), [html]);
+  // whether the page has sent a size since its document last changed; the asks stop once it has
+  const answered = useRef(false);
+  const stopAsking = useRef<(() => void) | null>(null);
+  // Asks the page for its size now and again a few times (logic/sizeRequest.ts): a page that
+  // rewrites itself sends its load-time size once, and a lost one would leave the frame at 1 px.
+  const askForSize = useCallback((): void => {
+    stopAsking.current?.();
+    stopAsking.current = askUntilAnswered({
+      // a srcdoc frame has an opaque origin, so "*" is the only target the browser accepts
+      ask: () => frame.current?.contentWindow?.postMessage({ type: 'measure' }, '*'),
+      answered: () => answered.current,
+    });
+  }, []);
 
   useEffect(() => {
+    answered.current = false;
+    askForSize();
+    return (): void => stopAsking.current?.();
+  }, [document, askForSize]);
+
+  // the listener goes on before the browser can run the frame's first task: a layout effect, not a
+  // passive one, which could wait behind a busy main thread while the page loads and reports
+  useLayoutEffect(() => {
     const onMessage = (event: MessageEvent): void => {
       const target = frame.current?.contentWindow;
       if (target === null || target === undefined || event.source !== target) {
@@ -65,6 +87,7 @@ export const ArtifactFrame = ({
         return;
       }
       if (message.type === 'metrics') {
+        answered.current = true;
         latestMetrics.current(message);
       } else if (message.type === 'wheel') {
         latestWheel.current(message);
@@ -112,6 +135,7 @@ export const ArtifactFrame = ({
       title={title}
       sandbox="allow-scripts"
       srcDoc={document}
+      onLoad={askForSize}
       className="bg-white block size-full border-0"
     />
   );
