@@ -1,6 +1,6 @@
 FROM oven/bun:1.4.4
 
-# cspell:words lzstd ltinfo lxml libpolly libzstd libncurses libxml libtinfo libstdc llvm libc libgbm libllvm libz mesa gallium libnspr libnss libatk libdbus libxcomposite libxdamage libxext libxfixes libx libxrandr libxcb libasound libatspi libxkbcommon libgl libsm libegl unsquashfs EEVEE
+# cspell:words lzstd ltinfo lxml libpolly libclang libzstd libncurses libxml libtinfo libstdc llvm libc libgbm libllvm libz mesa gallium libnspr libnss libatk libdbus libxcomposite libxdamage libxext libxfixes libx libxrandr libxcb libasound libatspi libxkbcommon libgl libsm libegl unsquashfs EEVEE
 
 # openssh-client is host access's transport (server/modules/hostAccess): the stock ssh programs, run
 # as child processes by the hub. They are moved out of /usr/bin into /opt/hub-ssh right after the
@@ -57,17 +57,23 @@ RUN --mount=type=bind,source=docker/imagemagick-policy-check.sh,target=/policy-c
   sh /policy-check.sh
 
 # LLVM 18 for builds against llvm-sys 181: Debian 13's own
-# llvm-18-dev, clang-18 and libpolly-18-dev, which link libtinfo.so.6 (the image has no libtinfo5,
-# which LLVM's release archives need). The dev packages bring the static link's -lz -lzstd -ltinfo
+# llvm-18-dev, clang-18, libclang-rt-18-dev and libpolly-18-dev, which link libtinfo.so.6 (the image
+# has no libtinfo5, which LLVM's release archives need). The dev packages bring the static link's -lz -lzstd -ltinfo
 # -lxml2 and libz3 (`llvm-config --link-static --system-libs`) and libstdc++.so
-# (libstdc++-14-dev, clang-18's dependency); the image's gcc has no g++, so it had none. Adds 757 MiB
-# installed (37 packages, the Installed-Size of trixie's Packages index) and 122 MiB to download.
+# (libstdc++-14-dev, clang-18's dependency); the image's gcc has no g++, so it had none.
+# libclang-rt-18-dev is the compiler-rt runtime clang's sanitizers link (-fsanitize=address, the
+# other sanitizers, the fuzzer, profile and builtins), under /usr/lib/llvm-18/lib/clang/18/lib/linux.
+# Adds 814 MiB installed (41 packages, the Installed-Size of trixie's Packages index) and 129 MiB
+# to download. libclang-rt-18-dev alone is 43,376 kB installed; on amd64 it also depends on
+# lib32stdc++6, libc6-i386 and lib32gcc-s1 (the 32-bit runtime, 15,297 kB installed), so the
+# sanitizer runtime adds 57 MiB installed (58,673 kB) and 6.6 MiB to download.
 # LLVM_SYS_181_PREFIX=/usr/lib/llvm-18 is not an ENV here: an agent's environment holds only the
 # hub's PATH and HOME (modules/claude/settings.ts cliEnv), so the Rust toolchain's launch sets it
 # (modules/toolchains/definitions/rust.ts).
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
-    llvm-18-dev clang-18 libpolly-18-dev zlib1g-dev libzstd-dev libncurses-dev libxml2-dev \
+    llvm-18-dev clang-18 libclang-rt-18-dev libpolly-18-dev zlib1g-dev libzstd-dev libncurses-dev \
+    libxml2-dev \
   && rm -rf /var/lib/apt/lists/*
 
 # Where project workspaces live (PROJECTS_ROOT, modules/projects/workspace.ts), where sessions'
