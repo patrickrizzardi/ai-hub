@@ -56,13 +56,13 @@ export const MarkToolbar = ({
           type="button"
           aria-pressed={tool === info.tool}
           disabled={disabled}
-          aria-label={`${info.label} (${info.key})`}
+          aria-keyshortcuts={info.key}
           title={`${info.label} (${info.key})`}
           onClick={() => onTool(info.tool)}
           className={cx(segment, pressedLook(tool === info.tool), 'group')}
         >
           <Icon name={info.icon} size={14} className={tool === info.tool ? 'text-acc' : ''} />
-          <span className="max-sm:hidden">{info.label}</span>
+          <span className="max-sm:sr-only">{info.label}</span>
           <kbd className="rounded-chip px-1 py-0.5 font-mono text-micro text-dim ring-1 ring-line ring-inset max-sm:hidden">
             {info.key}
           </kbd>

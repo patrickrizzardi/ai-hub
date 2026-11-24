@@ -196,7 +196,7 @@ const drawCircleAndSave = async (
   user: ReturnType<typeof userEvent.setup>,
   mark: CircleMark,
 ): Promise<void> => {
-  await user.click(screen.getByRole('button', { name: 'Circle (O)' }));
+  await user.click(screen.getByRole('button', { name: /^Circle/ }));
   drag(mark.findSurface(), mark.from, mark.to);
   await user.type(await screen.findByRole('textbox', { name: mark.commentLabel }), mark.comment);
   await user.click(screen.getByRole('button', { name: /^Save/ }));
