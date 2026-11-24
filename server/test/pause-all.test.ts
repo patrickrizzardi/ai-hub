@@ -108,14 +108,14 @@ describe('Pause all', () => {
     const run = recorder(() => fakeTurn([{ id: crypto.randomUUID(), text: 'left over' }]));
     deliverTo(sessionId, 'first', run.start);
     const state = await pauseAllModule.pauseAll(userId);
-    expect(state).toMatchObject({ allPaused: true, running: 0, held: 1 });
+    expect(state).toMatchObject({ allPaused: true, toStop: 1, running: 0, held: 1 });
     expect(turns.runningTurn(sessionId)).toBeUndefined();
     deliverTo(sessionId, 'second', run.start);
     deliverTo(sessionId, 'third', run.start);
     expect(run.prompts).toHaveLength(1);
     expect(turns.heldCount(sessionId)).toBe(3);
     const resumed = await pauseAllModule.resumeAll(userId);
-    expect(resumed).toMatchObject({ allPaused: false, pausedAt: null, held: 0 });
+    expect(resumed).toMatchObject({ allPaused: false, pausedAt: null, toStop: 0, held: 0 });
     expect(run.prompts).toHaveLength(2);
     const blocks = run.prompts[1] as Array<string>;
     expect(blocks.length).toBe(5);
@@ -126,6 +126,31 @@ describe('Pause all', () => {
       'second',
       'third',
     ]);
+  });
+
+  // Bug caught: the bar's count only arriving with the final answer, so "Pausing… N of M stopped"
+  // could not rise live: every step of the pause must be pushed, first with nothing stopped yet.
+  test('pushes the state when the pause begins and as each run ends', async () => {
+    const { setRowUpdatePublisher } = await import('../modules/library/rowUpdated');
+    const pushed: Array<{ toStop: number; running: number }> = [];
+    setRowUpdatePublisher((pushUser, message) => {
+      if (pushUser === userId && message.type === 'rowUpdated' && message.kind === 'pauseAll') {
+        pushed.push({ toStop: message.row.toStop, running: message.row.running });
+      }
+    });
+    const first = await newSession();
+    const second = await newSession();
+    const run = recorder();
+    deliverTo(first, 'one', run.start);
+    deliverTo(second, 'two', run.start);
+    // earlier tests may have left runs open: they are stopped too
+    const open = turns.runningCount(userId);
+    await pauseAllModule.pauseAll(userId);
+    setRowUpdatePublisher(() => undefined);
+    await pauseAllModule.resumeAll(userId);
+    expect(pushed[0]).toEqual({ toStop: open, running: open });
+    expect(pushed.at(-1)).toEqual({ toStop: open, running: 0 });
+    expect(pushed.every((state) => state.toStop === open)).toBe(true);
   });
 
   // Bug caught: a session made while paused starting its first run; a held queue left behind by

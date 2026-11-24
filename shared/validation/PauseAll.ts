@@ -16,15 +16,21 @@ import * as v from 'valibot';
  *
  *  - allPaused  true while the owner-wide pause is in force
  *  - pausedAt   when Pause all was pressed, ISO text; null while allPaused is false
- *  - running    how many of the user's sessions still have a run open: right after Pause all this is
- *               0 once every interrupted run has ended, which the answer waits for
+ *  - toStop     how many runs were open when this Pause all began; 0 while allPaused is false. The
+ *               bar reads "toStop - running of toStop stopped" from it and `running`
+ *  - running    how many of the user's sessions still have a run open: while allPaused it falls to 0
+ *               as the interrupted runs end, and the answer of Pause all waits for that; the state
+ *               is also pushed as each run starts or ends
  *  - held       how many messages the user's sessions hold in all, whichever pause holds them
+ *  - pausedOwn  how many of the user's sessions are paused on their own, which Resume all leaves paused
  */
 export const PauseAllStateSchema = v.object({
   allPaused: v.boolean(),
   pausedAt: v.nullable(v.string()),
+  toStop: v.pipe(v.number(), v.integer(), v.minValue(0)),
   running: v.pipe(v.number(), v.integer(), v.minValue(0)),
   held: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  pausedOwn: v.pipe(v.number(), v.integer(), v.minValue(0)),
 });
 
 export type PauseAllState = v.InferOutput<typeof PauseAllStateSchema>;

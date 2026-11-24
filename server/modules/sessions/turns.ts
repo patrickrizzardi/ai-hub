@@ -124,6 +124,19 @@ export const onSettled = (listener: SettleListener): void => {
   settleListeners.add(listener);
 };
 
+// The user whose count of running turns or held messages just changed (pauseAll.ts pushes it).
+type CountListener = (userId: number) => void;
+
+const countListeners = new Set<CountListener>();
+
+export const onCountsChange = (listener: CountListener): void => {
+  countListeners.add(listener);
+};
+
+const countsChanged = (userId: number): void => {
+  for (const listener of countListeners) listener(userId);
+};
+
 // Starts a turn of the session with this first message: resume false only for a session's very
 // first turn, which creates its transcript. carried: the ids of earlier messages the first message
 // holds, reported delivered when it starts (claude/execute.ts). runId: the id the turn's run is
@@ -200,6 +213,7 @@ const holdOf = (sessionId: string, userId: number): Hold | undefined => {
 const keep = (hold: Hold, message: Held, next: NextStart): string => {
   hold.held.push(message);
   hold.next = { ...next, resume: (hold.next?.resume ?? true) && next.resume };
+  countsChanged(hold.userId);
   return message.id;
 };
 
@@ -235,12 +249,20 @@ export const heldCountOf = (userId: number): number => {
   return total;
 };
 
+// How many of the user's sessions are paused on their own (pause.ts), the owner-wide pause aside.
+export const pausedOwnCountOf = (userId: number): number => {
+  let total = 0;
+  for (const hold of holding.values()) if (hold.userId === userId && hold.own) total += 1;
+  return total;
+};
+
 // From now on the session's messages are held on its own account (see the header); nothing when
 // they already are.
 export const holdDeliveries = (sessionId: string, userId: number): void => {
   const hold = holding.get(sessionId);
   if (hold === undefined) holding.set(sessionId, { held: [], next: null, userId, own: true });
   else hold.own = true;
+  countsChanged(userId);
 };
 
 // From now on every session of the user takes nothing new (pauseAll.ts); nothing when it already so.
@@ -408,6 +430,7 @@ const register = (
   onSent?.(openingId);
   const turn = start(prompt, resume, carried, { runId, openingId });
   running.set(sessionId, { turn, userId, agentId, noted, said, start });
+  countsChanged(userId);
   noteOpening(sessionId, {
     id: openingId,
     blocks: (typeof prompt === 'string' ? [prompt] : prompt).map(textOf),
@@ -422,6 +445,7 @@ const register = (
     if (running.get(sessionId)?.turn === turn) {
       running.delete(sessionId);
       sessionIdle({ sessionId, userId, agentId });
+      countsChanged(userId);
     }
   };
   const ended = (
@@ -548,6 +572,7 @@ const sendHeld = (entry: Running, message: Held): boolean => {
 
 const handOver = (sessionId: string, hold: Hold): Released => {
   holding.delete(sessionId);
+  countsChanged(hold.userId);
   const count = hold.held.length;
   if (hold.next === null || count === 0) return { count, started: false };
   const entry = running.get(sessionId);

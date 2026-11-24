@@ -1,13 +1,15 @@
 import { QueryTypes } from 'sequelize';
 import type { PauseAllState } from '../../../shared/validation/PauseAll';
 import { sequelize } from '../../database/models';
-import { publishRowUpdated } from '../library/rowUpdated';
+import { hasListener, publishRowUpdated } from '../library/rowUpdated';
 import { hubAttachOf } from './hubAttach';
 import { startInterrupted } from './startInterrupted';
 import {
   heldCountOf,
   holdAllDeliveries,
+  onCountsChange,
   pausedAll,
+  pausedOwnCountOf,
   resumeAllDeliveries,
   runningCount,
   runningSessionIds,
@@ -52,6 +54,10 @@ const CARRY_ON_TEXT =
 
 const order = new Map<number, Promise<unknown>>();
 
+// How many runs were open when this Pause all began, per user, gone once the pause ends. With
+// `running` it gives the bar's "N of M stopped": M is this, N is M minus what still runs.
+const toStopByUser = new Map<number, number>();
+
 const inUserOrder = async <T>(userId: number, work: () => Promise<T>): Promise<T> => {
   const result = (order.get(userId) ?? Promise.resolve()).catch(() => undefined).then(work);
   order.set(userId, result);
@@ -70,8 +76,10 @@ const timeOf = async (userId: number): Promise<Date | null> => {
 export const findPauseAll = async (userId: number): Promise<PauseAllState> => ({
   allPaused: pausedAll(userId),
   pausedAt: pausedAll(userId) ? ((await timeOf(userId))?.toISOString() ?? null) : null,
+  toStop: pausedAll(userId) ? (toStopByUser.get(userId) ?? 0) : 0,
   running: runningCount(userId),
   held: heldCountOf(userId),
+  pausedOwn: pausedOwnCountOf(userId),
 });
 
 const publishState = async (userId: number): Promise<PauseAllState> => {
@@ -109,16 +117,27 @@ export const pauseAll = async (userId: number): Promise<PauseAllState> =>
   inUserOrder(userId, async () => {
     const was = pausedAll(userId);
     holdAllDeliveries(userId);
+    if (!was) toStopByUser.set(userId, runningCount(userId));
     try {
       await sequelize.query(
         `UPDATE "users" SET "allPausedAt" = COALESCE("allPausedAt", now()) WHERE "id" = :userId`,
         { replacements: { userId } },
       );
     } catch (error) {
-      if (!was) resumeAllDeliveries(userId);
+      if (!was) {
+        resumeAllDeliveries(userId);
+        toStopByUser.delete(userId);
+      }
       throw error;
     }
-    const outcomes = await Promise.allSettled(runningSessionIds(userId).map(interruptForPause));
+    // the client's bar counts up from here: every run that is open now is one to stop
+    await publishState(userId);
+    const outcomes = await Promise.allSettled(
+      runningSessionIds(userId).map(async (sessionId) => {
+        await interruptForPause(sessionId);
+        await publishState(userId);
+      }),
+    );
     const failed = outcomes.filter((outcome) => outcome.status === 'rejected');
     if (failed.length > 0) {
       console.error(`Interrupting ${failed.length} sessions for Pause all failed`, failed);
@@ -142,8 +161,28 @@ export const resumeAll = async (userId: number): Promise<PauseAllState> =>
       replacements: { userId },
     });
     resumeAllDeliveries(userId);
+    toStopByUser.delete(userId);
     return publishState(userId);
   });
+
+/*
+ * Runs starting and ending and messages being held change the counts the bar shows (running,
+ * held), so they are pushed too, coalesced per user into one push a moment later: a burst of agents
+ * starting or ending is one push. Nothing is read while the user has no client open.
+ */
+const COUNT_PUSH_DELAY_MS = 200;
+const pushScheduled = new Set<number>();
+
+onCountsChange((userId) => {
+  if (pushScheduled.has(userId) || !hasListener(userId)) return;
+  pushScheduled.add(userId);
+  setTimeout(() => {
+    pushScheduled.delete(userId);
+    publishState(userId).catch((error: unknown) => {
+      console.error('Pushing the Pause all counts failed', error);
+    });
+  }, COUNT_PUSH_DELAY_MS).unref();
+});
 
 // Mirrors every stored owner-wide pause before the hub answers anything (pause.ts restorePauses).
 export const restoreAllPauses = async (): Promise<void> => {
