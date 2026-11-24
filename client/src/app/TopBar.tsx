@@ -11,6 +11,7 @@ import { LogoMark } from '@/components/ui/LogoMark';
 import { Menu } from '@/components/ui/Menu';
 import { cx } from '@/lib/cx';
 
+import { PauseGlyph } from '../features/pauseAll/components/glyphs';
 import type { AccountMenuState } from '../features/auth/useAccountMenu';
 
 export interface NavSection {
@@ -77,6 +78,8 @@ interface TopBarProps {
   readonly meters?: ReactNode;
   /** How many items wait in a section, by its `to`: shown as a count beside its name. */
   readonly counts?: Readonly<Record<string, number>>;
+  /** How many messages Pause all holds, by section `to`: a ‖ count beside its name. */
+  readonly held?: Readonly<Record<string, number>>;
   readonly chatOpen?: boolean;
   /** The signed-in user: the avatar shows their initials and opens the account menu. */
   readonly account?: AccountMenuState;
@@ -91,6 +94,7 @@ interface TopBarProps {
 export const TopBar = ({
   meters,
   counts = {},
+  held = {},
   chatOpen = false,
   onChatClick,
   account,
@@ -100,11 +104,15 @@ export const TopBar = ({
     <nav aria-label="Sections" className="mr-auto flex min-w-0 gap-0.5 overflow-x-auto">
       {navSections.map((section) => {
         const count = counts[section.to] ?? 0;
+        const heldCount = held[section.to] ?? 0;
         return (
           <NavLink
             key={section.to}
             to={section.to}
             {...(count > 0 ? { 'aria-label': `${section.label}, ${count} waiting` } : {})}
+            {...(heldCount > 0
+              ? { 'aria-label': `${section.label}, ${heldCount} messages held by Pause all` }
+              : {})}
             className={({ isActive }) =>
               cx(
                 'flex items-center gap-[7px] px-3.5 text-ui leading-none font-medium whitespace-nowrap @max-[1400px]:px-[11px]',
@@ -125,6 +133,12 @@ export const TopBar = ({
                 {count > 0 ? (
                   <Badge tone="warn" size="sm" mono className="px-[5px]">
                     {count}
+                  </Badge>
+                ) : null}
+                {heldCount > 0 ? (
+                  <Badge tone="warn" size="sm" mono className="gap-[3px] px-[5px]">
+                    <PauseGlyph size={8} />
+                    {heldCount}
                   </Badge>
                 ) : null}
               </>

@@ -4,6 +4,8 @@ import { formatAgo, formatElapsed } from '@/lib/duration';
 import { formatTokens } from '@/lib/tokens';
 
 import type { SessionTreeEntry, SessionView } from '../api/types';
+import type { RowPause } from '../../pauseAll/logic/pauseView';
+import { timeOfDay } from '../../pauseAll/logic/pauseView';
 import type { LiveSession } from './live';
 import { openTool, toolCalls } from './tools';
 
@@ -174,7 +176,20 @@ export interface TreeLookups {
   readonly liveOf: (id: string) => LiveSession | undefined;
   /** When the hub accepted this session's hand-off while it is still on its way; else null. */
   readonly handingOffSince?: (session: SessionView) => number | null;
+  /** What Pause all makes of this session's row while it stands; null for a session it leaves be. */
+  readonly pauseOf?: (id: string) => RowPause | null;
 }
+
+/** A row Pause all is stopping or holds: its status and step line, which take over from the run's. */
+const pauseStatusAndStep = (
+  paused: RowPause,
+): { readonly status: AgentStatus; readonly step: string } =>
+  paused.stopping
+    ? { status: 'stopping', step: '◌ Stopping · ending its current step' }
+    : {
+        status: 'held',
+        step: `‖ Held by Pause all${paused.stoppedAt === null ? '' : ` · step stopped at ${timeOfDay(paused.stoppedAt)}`}`,
+      };
 
 /** A row's status and step line: a hand-off in progress, or finished, takes over from the run's. */
 const statusAndStep = (
@@ -207,23 +222,27 @@ export const treeNodes = (
   tree: ReadonlyArray<SessionView>,
   now: number,
   nameOf: (session: SessionView) => string,
-  { liveOf, handingOffSince = () => null }: TreeLookups,
+  { liveOf, handingOffSince = () => null, pauseOf = () => null }: TreeLookups,
 ): Array<AgentNode> =>
   drawOrder(tree).map(({ entry, depth }) => {
     const runningChildren = tree.filter(
       (other) => other.parentSessionId === entry.id && other.state !== 'idle',
     ).length;
+    const paused = entry.replacedBySessionId === null ? pauseOf(entry.id) : null;
     return {
       id: entry.id,
       depth: Math.min(depth, 2) as 0 | 1 | 2,
       name: nameOf(entry),
       task: entry.title ?? 'Untitled session',
-      ...statusAndStep(entry, now, {
-        live: liveOf(entry.id),
-        runningChildren,
-        handOffStart: handingOffSince(entry),
-      }),
+      ...(paused === null
+        ? statusAndStep(entry, now, {
+            live: liveOf(entry.id),
+            runningChildren,
+            handOffStart: handingOffSince(entry),
+          })
+        : pauseStatusAndStep(paused)),
       elapsed: clockOf(entry, now),
+      ...(paused === null || paused.stopping ? {} : { waiting: paused.waiting }),
     };
   });
 

@@ -9,6 +9,8 @@ import type { PauseAllState } from '@shared/validation/PauseAll';
 
 import { usePauseAll, usePauseAllNow, useResumeAllNow, useStillStopping } from '../api/pauseAll';
 import { useAgents } from '../../library/api/queries';
+import { pauseCountsOf, timeOfDay } from '../logic/pauseView';
+import { PauseGlyph, PlayGlyph } from './glyphs';
 import { barPhaseOf, stopProgressOf } from '../logic/barPhase';
 
 /*
@@ -17,19 +19,6 @@ import { barPhaseOf, stopProgressOf } from '../logic/barPhase';
  * confirm. Four faces: running (rail colour, counts), pausing (pale amber, "N of M stopped"),
  * paused (solid amber, only once every run has really stopped) and resuming (rail colour, spinner).
  */
-
-const PauseGlyph = ({ size }: { readonly size: number }): ReactElement => (
-  <svg width={size} height={size} viewBox="0 0 12 12" aria-hidden="true" className="flex-none">
-    <rect x="2" y="1.5" width="2.8" height="9" rx=".6" fill="currentColor" />
-    <rect x="7.2" y="1.5" width="2.8" height="9" rx=".6" fill="currentColor" />
-  </svg>
-);
-
-const PlayGlyph = ({ size }: { readonly size: number }): ReactElement => (
-  <svg width={size} height={size} viewBox="0 0 12 12" aria-hidden="true" className="flex-none">
-    <path d="M3 1.6v8.8L10.2 6z" fill="currentColor" />
-  </svg>
-);
 
 const barShape =
   'flex min-h-8 items-center gap-3 pr-1.5 pl-3.5 max-sm:min-h-11 max-sm:gap-2 max-sm:pr-2 max-sm:pl-3';
@@ -41,15 +30,6 @@ const tipResume = (waiting: number): string =>
   `${waiting === 0 ? 'Lets agents start again' : `Delivers the ${waiting} waiting message${waiting === 1 ? '' : 's'}, in order; agents carry on`}. Agents you paused one by one stay paused.`;
 
 const plural = (count: number, one: string): string => `${count} ${one}${count === 1 ? '' : 's'}`;
-
-const timeOfDay = (iso: string | null): string | null =>
-  iso === null
-    ? null
-    : new Date(iso).toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
-        hourCycle: 'h23',
-      });
 
 const Count = ({ children }: { readonly children: ReactNode }): ReactElement => (
   <b className="font-medium text-fg">{children}</b>
@@ -155,7 +135,8 @@ const PausedBar = ({
   readonly onResume: () => void;
   readonly failure: string | null;
 }): ReactElement => {
-  const since = timeOfDay(state.pausedAt);
+  const since = state.pausedAt === null ? null : timeOfDay(state.pausedAt);
+  const { held } = pauseCountsOf(state);
   return (
     <footer
       aria-label="All agents paused"
@@ -169,7 +150,7 @@ const PausedBar = ({
         {failure ?? (
           <>
             {since === null ? '' : `since ${since} · `}
-            {plural(state.held, 'message')} waiting
+            {held} held · {plural(state.held, 'message')} waiting
             {state.pausedOwn === 0 ? '' : ` · ${state.pausedOwn} paused on its own`}
           </>
         )}
@@ -190,29 +171,34 @@ const PausedBar = ({
   );
 };
 
-const ResumingBar = ({ held }: { readonly held: number }): ReactElement => (
-  <footer
-    role="status"
-    aria-live="polite"
-    className={cx(barShape, 'border-t border-line-solid bg-rail text-label text-fg')}
-  >
-    <Spinner size={12} label="Resuming" />
-    <b className="font-semibold whitespace-nowrap">Resuming…</b>
-    <span className="truncate font-mono text-meta text-dim max-sm:hidden">
-      {held === 0 ? 'starting agents' : `delivering ${plural(held, 'waiting message')} in order`}
-    </span>
-    <span className="hidden font-mono text-meta whitespace-nowrap text-dim max-sm:inline">
-      {plural(held, 'message')}
-    </span>
-    <span className="ml-auto" />
-    <BusyButton label="Resuming, no second click needed">
-      <span className="contents max-sm:hidden">
-        <PlayGlyph size={10} />
+const ResumingBar = ({ state }: { readonly state: PauseAllState | undefined }): ReactElement => {
+  const held = state?.held ?? 0;
+  const { starting } = pauseCountsOf(state);
+  return (
+    <footer
+      role="status"
+      aria-live="polite"
+      className={cx(barShape, 'border-t border-line-solid bg-rail text-label text-fg')}
+    >
+      <Spinner size={12} label="Resuming" />
+      <b className="font-semibold whitespace-nowrap">Resuming…</b>
+      <span className="truncate font-mono text-meta text-dim max-sm:hidden">
+        {held === 0 ? '' : `delivering ${plural(held, 'waiting message')} in order · `}
+        {plural(starting, 'agent')} starting
       </span>
-      Resuming…
-    </BusyButton>
-  </footer>
-);
+      <span className="hidden font-mono text-meta whitespace-nowrap text-dim max-sm:inline">
+        {plural(held, 'message')}
+      </span>
+      <span className="ml-auto" />
+      <BusyButton label="Resuming, no second click needed">
+        <span className="contents max-sm:hidden">
+          <PlayGlyph size={10} />
+        </span>
+        Resuming…
+      </BusyButton>
+    </footer>
+  );
+};
 
 /** The bar of the hub's frame: one per page, under the work area. */
 export const PauseAllBar = (): ReactElement => {
@@ -233,7 +219,7 @@ export const PauseAllBar = (): ReactElement => {
     return <PausingBar state={state} />;
   }
   if (phase === 'resuming') {
-    return <ResumingBar held={state?.held ?? 0} />;
+    return <ResumingBar state={state} />;
   }
   if (phase === 'paused' && state !== undefined) {
     return <PausedBar state={state} onResume={clickResume} failure={failureText} />;

@@ -3,6 +3,7 @@ import type { ReactElement } from 'react';
 import { cx } from '@/lib/cx';
 
 import type { AgentStatus } from './AgentStatus';
+import { Badge } from './Badge';
 import { AgentStatusMark, stepTones } from './AgentStatus';
 import { ListBox, ListItem } from './ListItem';
 
@@ -17,6 +18,8 @@ export interface AgentNode {
   readonly step: string;
   /** "3:41". */
   readonly elapsed: string;
+  /** Messages a held agent holds until Resume all; shown as a chip in place of the clock. */
+  readonly waiting?: number;
   /**
    * An ancestor of a row the panel's filter keeps, shown only so the tree holds together: dimmed,
    * its name alone, still selectable.
@@ -65,7 +68,15 @@ export const AgentTree = ({
                 <span className="font-normal text-dim">{node.task}</span>
               </>
             }
-            trailing={node.elapsed}
+            trailing={
+              node.waiting === undefined ? (
+                node.elapsed
+              ) : (
+                <Badge tone="warn" size="sm" mono className="px-1.5 py-1">
+                  {node.waiting} waiting
+                </Badge>
+              )
+            }
             meta={
               <span className={cx('font-mono text-small', stepTones[node.status])}>
                 {node.step}

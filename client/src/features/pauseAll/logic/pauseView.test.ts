@@ -1,0 +1,42 @@
+import { expect, test } from 'bun:test';
+
+import type { PauseAllState } from '@shared/validation/PauseAll';
+
+import { pauseCountsOf, rowPauseOf } from './pauseView';
+
+const first = '11111111-1111-4111-8111-111111111111';
+const second = '22222222-2222-4222-8222-222222222222';
+const third = '33333333-3333-4333-8333-333333333333';
+
+const paused: PauseAllState = {
+  allPaused: true,
+  pausedAt: '2026-11-24T14:02:00.000Z',
+  toStop: 3,
+  running: 1,
+  held: 2,
+  pausedOwn: 0,
+  sessions: [
+    { sessionId: first, stopping: false, waiting: 2, cut: true },
+    { sessionId: second, stopping: false, waiting: 0, cut: false },
+    { sessionId: third, stopping: true, waiting: 0, cut: true },
+  ],
+};
+
+// Bug: the bar and the pane header counting a session that is still stopping as held, or promising to
+// start an agent with nothing waiting on Resume all. Tier: Low (display counts), named by the card.
+test('counts stopping, held and starting agents from the session list', () => {
+  expect(pauseCountsOf(paused)).toEqual({ stopping: 1, held: 2, starting: 1 });
+  expect(pauseCountsOf(undefined)).toEqual({ stopping: 0, held: 0, starting: 0 });
+});
+
+// Bug: a row reading "step stopped at" for a session whose step was never cut, or a held row left
+// behind after Resume all.
+test('reads a row from the list: stopped time only when its step was cut, nothing once resumed', () => {
+  expect(rowPauseOf(paused, first)).toEqual({
+    stopping: false,
+    waiting: 2,
+    stoppedAt: paused.pausedAt,
+  });
+  expect(rowPauseOf(paused, second)?.stoppedAt).toBeNull();
+  expect(rowPauseOf({ ...paused, allPaused: false, sessions: [] }, first)).toBeNull();
+});
