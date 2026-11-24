@@ -119,7 +119,7 @@ export const useCanvasCamera = ({ items, initialView, onViewChange }: CameraOpti
     (cx: number, cy: number, factor: number | 'reset'): void => {
       const v = viewRef.current;
       stopFly();
-      setView(zoomAt(v, cx, cy, factor === 'reset' ? 1 : v.k * factor));
+      setView(zoomAt(v, { x: cx, y: cy }, factor === 'reset' ? 1 : v.k * factor));
     },
     [setView, stopFly],
   );

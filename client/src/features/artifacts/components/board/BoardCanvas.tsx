@@ -185,7 +185,7 @@ export const BoardCanvas = ({
         </div>
       ) : null}
       <ZoomControls
-        zoom={view.zoom}
+        zoom={view.k}
         empty={empty}
         frameSelected={selectedFrameId !== null}
         onFitAll={fitAllFrames}

@@ -2,8 +2,10 @@ import type { ArtifactFrameLayout } from '@shared/validation/Artifact';
 import type { PointerEvent } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import type { View } from '@/components/canvas/view';
+
 import type { ArtifactFrame } from './api/types';
-import type { Corner, Viewport, WheelInput } from './logic/boardView';
+import type { Corner, WheelInput } from './logic/boardView';
 import { resizeByCorner, wheelEffect } from './logic/boardView';
 import type { Point } from './logic/marks';
 import type { BoardView } from './useBoardView';
@@ -218,13 +220,13 @@ export interface FrameGestures {
  */
 export const useFrameGestures = (
   frames: ReadonlyArray<ArtifactFrame>,
-  viewport: Viewport,
+  viewport: View,
   onPlace: (frame: ArtifactFrame, layout: ArtifactFrameLayout, settled: () => void) => void,
 ): FrameGestures => {
   const [gesture, setGesture] = useState<ActiveGesture | null>(null);
   const [dragged, setDragged] = useState<Record<string, ArtifactFrameLayout>>({});
-  const latest = useRef({ dragged, zoom: viewport.zoom });
-  latest.current = { dragged, zoom: viewport.zoom };
+  const latest = useRef({ dragged, zoom: viewport.k });
+  latest.current = { dragged, zoom: viewport.k };
 
   useEffect(() => {
     if (gesture === null) {
