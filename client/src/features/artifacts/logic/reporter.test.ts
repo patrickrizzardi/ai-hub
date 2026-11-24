@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { Window } from 'happy-dom';
 
 import { ARTIFACT_CSP, guardArtifactHtml } from './reporter';
 
@@ -55,4 +56,58 @@ test('the reporter forwards the wheel and reports the whole page, with no scroll
 // little. Tier: Medium.
 test('the reporter sends no size before the page has loaded', () => {
   expect(guardArtifactHtml('<p>hi</p>')).toMatch(/readyState\s*!==\s*["']complete["']/);
+});
+
+/** Runs the reporter the way a frame does, in a DOM of its own whose parent is the test. */
+const runReporter = (): {
+  readonly page: Window;
+  readonly metrics: () => ReadonlyArray<unknown>;
+  readonly watched: () => ReadonlyArray<unknown>;
+} => {
+  const page = new Window({ url: 'http://localhost/' });
+  const posted: unknown[] = [];
+  const watchedRoots: unknown[] = [];
+  // the reporter posts to window.parent; the test is that parent
+  Object.defineProperty(page, 'parent', {
+    value: { postMessage: (data: unknown) => posted.push(data) },
+  });
+  Object.defineProperty(page, 'ResizeObserver', {
+    value: class {
+      public observe = (target: unknown): number => watchedRoots.push(target);
+      public disconnect = (): void => undefined;
+    },
+  });
+  Object.defineProperty(page, 'requestAnimationFrame', {
+    value: (callback: FrameRequestCallback): number => {
+      callback(0);
+      return 0;
+    },
+  });
+  const script = /<script>([\s\S]*)<\/script>/.exec(guardArtifactHtml('<p>hi</p>'))?.[1];
+  if (script === undefined) {
+    throw new Error('the guarded page has no reporter script');
+  }
+  page.eval(script);
+  return {
+    page,
+    metrics: () => posted.filter((data) => (data as { type?: string }).type === 'metrics'),
+    watched: () => watchedRoots,
+  };
+};
+
+// Bug: a self-rendering page (its script ends with document.open(); document.write(html);
+// document.close()) lost the reporter, so its frame never reported a size and stayed at the probe
+// height. Tier: High (the frame's height is how the page is shown at all).
+test('a page that rewrites itself with document.open() still gets its size reported', async () => {
+  const { page, metrics, watched } = runReporter();
+  const rootBefore = page.document.documentElement;
+  page.document.open();
+  page.document.write('<!doctype html><html><body><div>rendered by script</div></body></html>');
+  page.document.close();
+  await page.happyDOM.waitUntilComplete();
+  // what a browser that follows the HTML spec does to the page's window and document on open()
+  page.dispatchEvent(new page.Event('load'));
+  expect(metrics().length).toBeGreaterThan(0);
+  expect(watched().includes(page.document.documentElement)).toBe(true);
+  expect(page.document.documentElement).not.toBe(rootBefore);
 });

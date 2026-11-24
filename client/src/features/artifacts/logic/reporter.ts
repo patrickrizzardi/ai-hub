@@ -14,7 +14,8 @@ import { describeElement } from './describeElement';
  *   hub -> page: {type:'elementAt', x, y, id}      point in the frame's own viewport, which is the page
  *   page -> hub: {type:'element', id, selector, snippet}   (selector and snippet null when nothing is there)
  *                {type:'metrics', width, height, viewportHeight}   the whole page's size and the frame's
- *                height when it measured; from load on, on growth and resize
+ *                height when it measured; from load on, on growth and resize, and again after the
+ *                page rewrites itself with document.open()
  *                {type:'wheel', x, y, deltaX, deltaY, deltaMode, ctrlKey, metaKey}   a wheel turn, for the canvas
  */
 export const ARTIFACT_CSP = [
@@ -61,7 +62,7 @@ const installReporter = (
       });
     }
   };
-  window.addEventListener('message', (event: MessageEvent) => {
+  const answerElementAt = (event: MessageEvent): void => {
     if (event.source !== hub || typeof event.data !== 'object' || event.data === null) {
       return;
     }
@@ -83,31 +84,60 @@ const installReporter = (
         '*',
       );
     }
-  });
-  // not passive: a Ctrl or ⌘ wheel (a trackpad pinch) would zoom the whole hub page otherwise
-  window.addEventListener(
-    'wheel',
-    (event: WheelEvent) => {
-      event.preventDefault();
-      hub.postMessage(
-        {
-          type: 'wheel',
-          x: event.clientX,
-          y: event.clientY,
-          deltaX: event.deltaX,
-          deltaY: event.deltaY,
-          deltaMode: event.deltaMode,
-          ctrlKey: event.ctrlKey,
-          metaKey: event.metaKey,
-        },
-        '*',
-      );
-    },
-    { passive: false },
-  );
-  window.addEventListener('resize', reportSoon);
-  window.addEventListener('load', report);
-  new ResizeObserver(reportSoon).observe(document.documentElement);
+  };
+  const forwardWheel = (event: WheelEvent): void => {
+    event.preventDefault();
+    hub.postMessage(
+      {
+        type: 'wheel',
+        x: event.clientX,
+        y: event.clientY,
+        deltaX: event.deltaX,
+        deltaY: event.deltaY,
+        deltaMode: event.deltaMode,
+        ctrlKey: event.ctrlKey,
+        metaKey: event.metaKey,
+      },
+      '*',
+    );
+  };
+  const sizeObserver = new ResizeObserver(reportSoon);
+  // the page's root can be a new element (see `attach`), so the observer is pointed at it again
+  const watchRoot = (): void => {
+    sizeObserver.disconnect();
+    // `documentElement` is typed as always there, but between open() and the first write it is not
+    const root = document.querySelector('html');
+    if (root !== null) {
+      sizeObserver.observe(root);
+    }
+    report();
+  };
+  let listeners: AbortController | null = null;
+  // Safe to run again: it takes the earlier listeners off before it adds its own.
+  const attach = (): void => {
+    listeners?.abort();
+    listeners = new AbortController();
+    const { signal } = listeners;
+    window.addEventListener('message', answerElementAt, { signal });
+    // not passive: a Ctrl or ⌘ wheel (a trackpad pinch) would zoom the whole hub page otherwise
+    window.addEventListener('wheel', forwardWheel, { passive: false, signal });
+    window.addEventListener('resize', reportSoon, { signal });
+    window.addEventListener('load', watchRoot, { signal });
+    // a page that is still loading when its size is first asked for is asked again when it is done
+    document.addEventListener('readystatechange', report, { signal });
+    watchRoot();
+  };
+  attach();
+  // A self-rendering page ends with `document.open(); document.write(html); document.close()`. That
+  // replaces the page's root element, which leaves the size observer watching an element that is no
+  // longer in the document, and a browser that follows the HTML spec also erases every listener on the
+  // window and document. Left alone the frame would never report again and stay at its probe height.
+  const openDocument = document.open.bind(document);
+  document.open = ((...args: [] | [string, string]): Document | WindowProxy => {
+    const opened = Reflect.apply(openDocument, document, args) as Document | WindowProxy;
+    attach();
+    return opened;
+  }) as typeof document.open;
 };
 
 /** The reporter as the `<script>` the frame runs. */
