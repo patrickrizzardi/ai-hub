@@ -12,6 +12,7 @@ import { useAgents } from '../../library/api/queries';
 import { pauseCountsOf, timeOfDay } from '../logic/pauseView';
 import { PauseGlyph, PlayGlyph } from './glyphs';
 import { barPhaseOf, stopProgressOf } from '../logic/barPhase';
+import { useKeepBarFocus } from '../logic/useKeepBarFocus';
 
 /*
  * The status bar along the bottom of every page (Pause all, frame C of the approved mockup): the
@@ -62,6 +63,7 @@ const RunningBar = ({
   readonly onPause: () => void;
 }): ReactElement => (
   <footer
+    data-pause-bar
     aria-label="Hub run state"
     className={cx(barShape, 'border-t border-line-solid bg-rail text-meta text-dim')}
   >
@@ -98,6 +100,7 @@ const PausingBar = ({ state }: { readonly state: PauseAllState | undefined }): R
     .map((agent) => agent.name);
   return (
     <footer
+      data-pause-bar
       role="status"
       aria-live="polite"
       className={cx(
@@ -139,6 +142,7 @@ const PausedBar = ({
   const { held } = pauseCountsOf(state);
   return (
     <footer
+      data-pause-bar
       aria-label="All agents paused"
       className={cx(barShape, 'bg-warn text-label text-on-warn')}
     >
@@ -161,7 +165,7 @@ const PausedBar = ({
         <button
           type="button"
           onClick={onResume}
-          className="inline-flex h-6 items-center gap-[7px] rounded-control bg-on-warn px-[11px] text-label font-semibold whitespace-nowrap text-warn max-sm:h-8"
+          className="inline-flex h-6 items-center gap-[7px] rounded-control bg-on-warn px-[11px] text-label font-semibold whitespace-nowrap text-warn focus-visible:outline-on-warn max-sm:h-8"
         >
           <PlayGlyph size={10} />
           Resume all
@@ -176,6 +180,7 @@ const ResumingBar = ({ state }: { readonly state: PauseAllState | undefined }): 
   const { starting } = pauseCountsOf(state);
   return (
     <footer
+      data-pause-bar
       role="status"
       aria-live="polite"
       className={cx(barShape, 'border-t border-line-solid bg-rail text-label text-fg')}
@@ -210,6 +215,7 @@ export const PauseAllBar = (): ReactElement => {
     pauseRequested: pause.isPending,
     resumeRequested: resume.isPending,
   });
+  useKeepBarFocus(phase);
   const failure = pause.error ?? resume.error;
   const failureText = failure === null ? null : `Failed: ${failure.message}`;
   const clickPause = (): void => pause.mutate(undefined);
