@@ -24,7 +24,7 @@ export const useKeepBarFocus = (phase: string): void => {
     };
     document.addEventListener('focusin', noteFocus);
     document.addEventListener('pointerdown', noteClick);
-    return () => {
+    return (): void => {
       document.removeEventListener('focusin', noteFocus);
       document.removeEventListener('pointerdown', noteClick);
     };
