@@ -536,10 +536,11 @@
         <h1>Settings: two new rows (card #460)</h1>
         <p>
           The Settings page as built, with two rows added to <b>Timeouts and nudges</b>:
-          <b>Max turns</b> (a number) and <b>Refuse continuing workers past the context limit</b>
-          (on or off), the latter directly under <b>Nudge a large context</b>. Both use the
-          existing ledger row, editor strip, Save and Cancel. The other groups (Capacity, Prompt
-          cache, Worktrees, Agent notes, Board) are unchanged and not drawn.
+          <b>Max turns</b> (a number) and
+          <b>Refuse continuing workers past the context limit</b> (on or off), the latter directly
+          under <b>Nudge a large context</b>. Both use the existing ledger row, editor strip, Save
+          and Cancel. The other groups (Capacity, Prompt cache, Worktrees, Agent notes, Board) are
+          unchanged and not drawn.
         </p>
         <p>
           New rows carry a <span class="new-mark">NEW</span> marker in this mockup only; it is not
@@ -558,8 +559,8 @@
             <div>
               <h2>Settings</h2>
               <p>
-                Hub-wide limits every agent runs under. A saved change applies the next time the
-                hub uses the setting.
+                Hub-wide limits every agent runs under. A saved change applies the next time the hub
+                uses the setting.
               </p>
             </div>
             <div class="counts" role="status">
@@ -744,8 +745,8 @@
         </div>
         <p class="anno">
           Focus ring shown on "Edit Max turns": 2 px #4fd1ff, offset 1 px, on #131619 (panel).
-          Surfaces: region #0c0d0f · ledger #131619 · group head #111316 · editing row #131619 +
-          5% #4fd1ff.
+          Surfaces: region #0c0d0f · ledger #131619 · group head #111316 · editing row #131619 + 5%
+          #4fd1ff.
         </p>
       </section>
 
@@ -759,7 +760,11 @@
         </div>
         <div class="ledger" role="table" aria-label="Hub settings, stored">
           <div class="group" role="row"><span role="rowheader">Timeouts and nudges</span></div>
-          <div class="row" role="row" style="color: var(--dim); font-size: 12.5px; padding: 8px 16px">
+          <div
+            class="row"
+            role="row"
+            style="color: var(--dim); font-size: 12.5px; padding: 8px 16px"
+          >
             … Longest tool wait, Nudge a long run, Stop a stalled run as above …
           </div>
           <div class="row" role="row" aria-label="Max turns">
@@ -767,8 +772,8 @@
               <div role="cell">
                 <div class="label">Max turns</div>
                 <div class="desc">
-                  The most turns one run may take, for every agent. A run that reaches it is
-                  stopped and fails with max_turns.
+                  The most turns one run may take, for every agent. A run that reaches it is stopped
+                  and fails with max_turns.
                 </div>
               </div>
               <div role="cell">
@@ -790,8 +795,8 @@
               <div role="cell">
                 <div class="label">Nudge a large context</div>
                 <div class="desc">
-                  At this context size, the hub asks the agent, once per session, to finish its
-                  step and report.
+                  At this context size, the hub asks the agent, once per session, to finish its step
+                  and report.
                 </div>
               </div>
               <div role="cell">
@@ -904,7 +909,11 @@
                 </div>
               </div>
             </div>
-            <div class="row" role="row" style="color: var(--dim); font-size: 12.5px; padding: 8px 16px">
+            <div
+              class="row"
+              role="row"
+              style="color: var(--dim); font-size: 12.5px; padding: 8px 16px"
+            >
               … Nudge a large context, unchanged …
             </div>
             <div
@@ -978,8 +987,8 @@
               <div role="cell">
                 <div class="label">Max turns</div>
                 <div class="desc">
-                  The most turns one run may take, for every agent. A run that reaches it is
-                  stopped and fails with max_turns.
+                  The most turns one run may take, for every agent. A run that reaches it is stopped
+                  and fails with max_turns.
                 </div>
               </div>
               <div role="cell">
@@ -1044,8 +1053,8 @@
               <div role="cell">
                 <div class="label">Max turns</div>
                 <div class="desc">
-                  The most turns one run may take, for every agent. A run that reaches it is
-                  stopped and fails with max_turns.
+                  The most turns one run may take, for every agent. A run that reaches it is stopped
+                  and fails with max_turns.
                 </div>
               </div>
               <div role="cell">
@@ -1135,8 +1144,8 @@
         </div>
         <p class="anno">
           Focus ring on the solid accent surface (Save, #4fd1ff): the ring is the same cyan, so it
-          shows by its 1 px offset gap against the row. Unavailable controls at 50% opacity, as
-          the Button component draws aria-disabled.
+          shows by its 1 px offset gap against the row. Unavailable controls at 50% opacity, as the
+          Button component draws aria-disabled.
         </p>
       </section>
 
@@ -1167,7 +1176,10 @@
                       <span class="badge b-default">Default</span><span>Built in · turns</span>
                     </div>
                     <div class="pbtns" style="justify-content: flex-end">
-                      <button class="btn btn-secondary pbtn" style="flex: 0 0 auto; min-width: 64px">
+                      <button
+                        class="btn btn-secondary pbtn"
+                        style="flex: 0 0 auto; min-width: 64px"
+                      >
                         Edit</button
                       ><span class="size">64×44</span>
                     </div>
@@ -1185,7 +1197,8 @@
                       both continue.
                     </div>
                     <div class="srcline">
-                      <span class="badge b-stored">Stored</span><span>Saved here · built-in Off</span>
+                      <span class="badge b-stored">Stored</span
+                      ><span>Saved here · built-in Off</span>
                     </div>
                     <div class="pbtns">
                       <button
@@ -1195,7 +1208,9 @@
                         Use default</button
                       ><button class="btn btn-secondary pbtn">Edit</button>
                     </div>
-                    <div style="grid-column: 1/-1"><span class="size" style="margin: 0">each 44 px tall</span></div>
+                    <div style="grid-column: 1/-1">
+                      <span class="size" style="margin: 0">each 44 px tall</span>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1262,7 +1277,11 @@
                     </div>
                   </div>
                   <div class="strip">
-                    <div class="seg" role="radiogroup" aria-label="Refuse continuing workers past the context limit">
+                    <div
+                      class="seg"
+                      role="radiogroup"
+                      aria-label="Refuse continuing workers past the context limit"
+                    >
                       <button role="radio" aria-checked="true" class="ring">On</button
                       ><button role="radio" aria-checked="false">Off</button>
                     </div>

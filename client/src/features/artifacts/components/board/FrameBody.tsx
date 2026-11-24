@@ -1,12 +1,13 @@
 import type { ReactElement } from 'react';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
+import type { View } from '@/components/canvas/view';
 import { Markdown } from '@/components/ui/Markdown';
 import { cx } from '@/lib/cx';
 
 import type { ArtifactDetail, ArtifactFrame, ArtifactMark } from '../../api/types';
 import { DETAIL_ZOOM_MIN } from '../../logic/boardView';
-import type { Placement, Viewport, WheelInput } from '../../logic/boardView';
+import type { Placement, WheelInput } from '../../logic/boardView';
 import type { PageSize, PageWheel } from '../../logic/frameMessage';
 import { readPage, startProbing } from '../../logic/pageHeight';
 import { markShapes } from '../../logic/markShapes';
@@ -32,7 +33,7 @@ interface LiveFrameProps {
   readonly marks: ReadonlyArray<ArtifactMark>;
   /** Where the frame sits in the world, and the height its page measured. */
   readonly placement: Placement;
-  readonly view: Viewport;
+  readonly view: View;
   readonly canvas: { readonly width: number; readonly height: number };
   readonly tool: MarkTool;
   readonly earlier: EarlierMarks;
@@ -133,7 +134,7 @@ export const LiveFrame = ({
   onMarkSaved,
   onMarkSelect,
 }: LiveFrameProps): ReactElement => {
-  const { zoom } = view;
+  const { k: zoom } = view;
   const isHtml = frame.kind === 'html';
   const bridge = useRef<FrameBridge | null>(null);
   const documentRef = useRef<HTMLDivElement>(null);

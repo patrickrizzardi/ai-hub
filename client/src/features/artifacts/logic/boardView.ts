@@ -1,18 +1,21 @@
 import type { ArtifactFrameLayout } from '@shared/validation/Artifact';
 import { FRAME_WIDTH_MAX, FRAME_WIDTH_MIN } from '@shared/validation/Artifact';
 
+import type { FitOptions, Rect, View, ZoomLimits } from '@/components/canvas/view';
+import { boundsOf, clampZoom, fitView, zoomAt } from '@/components/canvas/view';
+
 import type { Point } from './marks';
 
 /*
- * The canvas's geometry, all pure. A canvas point is "world" px (the layout the server stores, plus
- * each page's measured height); the viewport says where the world sits on screen: screen = world *
- * zoom + pan. Nothing scrolls inside a frame, so a mark's page point is in its frame's own page px
+ * The canvas's geometry, all pure. The camera itself (View, zoomAt, fitView, boundsOf) is the one in
+ * components/canvas/view.ts, shared with the org chart canvases; this file holds what is the artifact
+ * canvas's own. A canvas point is "world" px (the layout the server stores, plus each page's
+ * measured height); the view says where the world sits on screen: screen = world * k + pan. Nothing scrolls inside a frame, so a mark's page point is in its frame's own page px
  * and screen = (frame.x + page.x) * zoom + pan.
  */
 
 // tall pages need a long way out: a 10,000 px page fits a 700 px canvas at 5%
-export const ZOOM_MIN = 0.02;
-export const ZOOM_MAX = 4;
+export const ARTIFACT_ZOOM: ZoomLimits = { min: 0.02, max: 4 };
 /** Below this zoom the marks hide: they are unreadable at that size and would cover the page. */
 export const DETAIL_ZOOM_MIN = 0.15;
 /** Showing a mark zooms in to at least this, so its page can be read. */
@@ -27,15 +30,9 @@ export const TAG_VISIBLE_MIN = 90;
 /** Under this frame width on screen, a name tag keeps only its icon, title and counts. */
 export const TAG_NARROW = 220;
 const FIT_PADDING = 56;
+const FRAME_FIT: FitOptions = { pad: FIT_PADDING, maxK: ARTIFACT_ZOOM.max, limits: ARTIFACT_ZOOM };
 /** The margin left and right of the row when Fit all fits its width. */
 const FIT_SIDE_MARGIN = 24;
-
-export interface Viewport {
-  /** Where the world's origin sits on screen, in px. */
-  readonly x: number;
-  readonly y: number;
-  readonly zoom: number;
-}
 
 /** A frame's box in the world: its stored layout and the height its page measured. */
 export interface Placement extends ArtifactFrameLayout {
@@ -49,85 +46,59 @@ export interface Size {
 
 export type Corner = 'nw' | 'ne' | 'sw' | 'se';
 
-export const clampZoom = (zoom: number): number => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom));
+const artifactZoom = (k: number): number => clampZoom(k, ARTIFACT_ZOOM);
 
 /** A frame's rectangle on screen. */
-export const screenRect = (placement: Placement, view: Viewport): Placement => ({
-  x: placement.x * view.zoom + view.x,
-  y: placement.y * view.zoom + view.y,
-  width: placement.width * view.zoom,
-  height: placement.height * view.zoom,
+export const screenRect = (placement: Placement, view: View): Placement => ({
+  x: placement.x * view.k + view.x,
+  y: placement.y * view.k + view.y,
+  width: placement.width * view.k,
+  height: placement.height * view.k,
 });
 
-/** The viewport with its zoom changed to `zoom` and the world point under `anchor` kept still. */
-export const zoomAround = (view: Viewport, zoom: number, anchor: Point): Viewport => {
-  const next = clampZoom(zoom);
-  const worldX = (anchor.x - view.x) / view.zoom;
-  const worldY = (anchor.y - view.y) / view.zoom;
-  return { zoom: next, x: anchor.x - worldX * next, y: anchor.y - worldY * next };
-};
+/** The view with its zoom changed to `k` and the screen point `anchor` keeping its world point. */
+export const zoomAround = (view: View, k: number, anchor: Point): View =>
+  zoomAt(view, anchor, k, ARTIFACT_ZOOM);
 
-/** The viewport that shows `box` whole, centred, never larger than `maxZoom`. */
-const fitBox = (box: Placement, canvas: Size, maxZoom: number): Viewport => {
-  const zoom = clampZoom(
-    Math.min(
-      maxZoom,
-      (canvas.width - FIT_PADDING * 2) / box.width,
-      (canvas.height - FIT_PADDING * 2) / box.height,
-    ),
-  );
-  return {
-    zoom,
-    x: (canvas.width - box.width * zoom) / 2 - box.x * zoom,
-    y: (canvas.height - box.height * zoom) / 2 - box.y * zoom,
-  };
-};
-
-/** The box around the placements; null for none. */
-export const boundsOf = (placements: ReadonlyArray<Placement>): Placement | null => {
-  const [first] = placements;
-  if (first === undefined) {
-    return null;
-  }
-  const left = Math.min(...placements.map((placement) => placement.x));
-  const top = Math.min(...placements.map((placement) => placement.y));
-  const right = Math.max(...placements.map((placement) => placement.x + placement.width));
-  const bottom = Math.max(...placements.map((placement) => placement.y + placement.height));
-  return { x: left, y: top, width: right - left, height: bottom - top };
-};
+const worldRect = (placement: Placement): Rect => ({
+  x: placement.x,
+  y: placement.y,
+  w: placement.width,
+  h: placement.height,
+});
 
 /**
  * Fit all: the row's whole width across the canvas with a small margin, the top of the frames
  * under the name tags. The frames' heights do not count: a tall page runs off the bottom and the
  * owner pans down to it. Never zooms in past 100%.
  */
-export const fitAll = (placements: ReadonlyArray<Placement>, canvas: Size): Viewport => {
-  const box = boundsOf(placements);
+export const fitAll = (placements: ReadonlyArray<Placement>, canvas: Size): View => {
+  const box = boundsOf(placements.map(worldRect));
   if (box === null) {
-    return { x: 0, y: 0, zoom: 1 };
+    return { x: 0, y: 0, k: 1 };
   }
-  const zoom = clampZoom(Math.min(1, (canvas.width - FIT_SIDE_MARGIN * 2) / box.width));
+  const k = artifactZoom(Math.min(1, (canvas.width - FIT_SIDE_MARGIN * 2) / box.w));
   return {
-    zoom,
-    x: (canvas.width - box.width * zoom) / 2 - box.x * zoom,
-    y: FIT_PADDING - box.y * zoom,
+    k,
+    x: (canvas.width - box.w * k) / 2 - box.x * k,
+    y: FIT_PADDING - box.y * k,
   };
 };
 
 /** Zoom to frame: one frame fills the canvas (it may zoom in past 100%). */
-export const fitFrame = (placement: Placement, canvas: Size): Viewport =>
-  fitBox(placement, canvas, ZOOM_MAX);
+export const fitFrame = (placement: Placement, canvas: Size): View =>
+  fitView(worldRect(placement), { w: canvas.width, h: canvas.height }, FRAME_FIT);
 
-/** The viewport with the world point `point` at the canvas's centre, zoomed in to at least REVEAL_ZOOM_MIN. */
-export const revealViewport = (view: Viewport, point: Point, canvas: Size): Viewport => {
-  const zoom = clampZoom(Math.max(view.zoom, REVEAL_ZOOM_MIN));
-  return { zoom, x: canvas.width / 2 - point.x * zoom, y: canvas.height / 2 - point.y * zoom };
+/** The view with the world point `point` at the canvas's centre, zoomed in to at least REVEAL_ZOOM_MIN. */
+export const revealViewport = (view: View, point: Point, canvas: Size): View => {
+  const k = artifactZoom(Math.max(view.k, REVEAL_ZOOM_MIN));
+  return { k, x: canvas.width / 2 - point.x * k, y: canvas.height / 2 - point.y * k };
 };
 
 /** The phone's opening view: the first frame at the canvas width, its top-left corner at the top-left. */
-export const openAtFrame = (placement: Placement, canvas: Size): Viewport => {
-  const zoom = clampZoom((canvas.width - 16) / placement.width);
-  return { zoom, x: 8 - placement.x * zoom, y: 32 - placement.y * zoom };
+export const openAtFrame = (placement: Placement, canvas: Size): View => {
+  const k = artifactZoom((canvas.width - 16) / placement.width);
+  return { k, x: 8 - placement.x * k, y: 32 - placement.y * k };
 };
 
 export interface TagBox {

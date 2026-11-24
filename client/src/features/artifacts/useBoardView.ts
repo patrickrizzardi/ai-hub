@@ -1,7 +1,9 @@
 import type { RefObject } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type { Placement, Size, Viewport } from './logic/boardView';
+import type { View } from '@/components/canvas/view';
+
+import type { Placement, Size } from './logic/boardView';
 import { fitAll, fitFrame, openAtFrame, revealViewport, zoomAround } from './logic/boardView';
 import type { Point } from './logic/marks';
 
@@ -10,7 +12,7 @@ export const ZOOM_STEP = 1.25;
 
 export interface BoardView {
   readonly canvasRef: RefObject<HTMLDivElement | null>;
-  readonly view: Viewport;
+  readonly view: View;
   readonly canvas: Size;
   readonly panBy: (dx: number, dy: number) => void;
   /** Zooms by a factor around a screen point (the pointer, a pinch's centre); the canvas centre by default. */
@@ -34,7 +36,7 @@ export const useBoardView = (
 ): BoardView => {
   const canvasRef = useRef<HTMLDivElement>(null);
   const [canvas, setCanvas] = useState<Size>({ width: 0, height: 0 });
-  const [view, setView] = useState<Viewport>({ x: 0, y: 0, zoom: 1 });
+  const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 });
   const opened = useRef(false);
   const latest = useRef({ frames, canvas });
   latest.current = { frames, canvas };
@@ -64,7 +66,7 @@ export const useBoardView = (
   const zoomBy = useCallback((factor: number, anchor?: { x: number; y: number }): void => {
     const { canvas: size } = latest.current;
     setView((held) =>
-      zoomAround(held, held.zoom * factor, anchor ?? { x: size.width / 2, y: size.height / 2 }),
+      zoomAround(held, held.k * factor, anchor ?? { x: size.width / 2, y: size.height / 2 }),
     );
   }, []);
 

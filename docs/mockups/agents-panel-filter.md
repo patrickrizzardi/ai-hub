@@ -20,34 +20,34 @@ Chief watches a growing dispatch tree and wants to see only what is still going 
 
 ## Placement and parts
 
-| Part | Spec |
-| --- | --- |
-| Header | `PanelHeader` unchanged: "Agents", the green "N running" badge, the warn "N waiting for an answer" badge. |
-| Filter row | New row directly under `PanelHeader`, `px-4 pb-2`, left-aligned. Not in the header's `action` slot: at the pane's narrowest desktop width (380 px) title + three segments + both badges do not fit on one line. |
-| Control | `SegmentedControl` with `look="segments"`, **not** `framed` (the component reserves framed for view switches; this is a filter), `aria-label="Show agents"`, default `activation` (arrows move the choice). Segments: `all` "All", `running` "Running", `done` "Done". |
-| Tips | `tip` on Running: "Not settled yet: working, waiting for an answer or approval, pausing or paused." On Done: "No longer working: finished, failed, stopped, interrupted or stalled." Both labels can be read two ways (the record: anything that could be read two ways carries a tooltip). |
-| Tree | `AgentTree` as today, fed the filtered nodes. Matching rows render exactly as under All. |
-| Context row | `ListItem` with `dimmed`, `leading` = the row's real `AgentStatusMark`, `title` = name only (no task), no `meta`, no `trailing`. Still selectable. |
-| Empty line | Under the root row, the pane's `Note` text style (`px-4 py-3 text-ui text-dim`), no border, no `EmptyState` (too large for a half pane). |
-| Lower half | Unchanged. |
+| Part        | Spec                                                                                                                                                                                                                                                                                        |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Header      | `PanelHeader` unchanged: "Agents", the green "N running" badge, the warn "N waiting for an answer" badge.                                                                                                                                                                                   |
+| Filter row  | New row directly under `PanelHeader`, `px-4 pb-2`, left-aligned. Not in the header's `action` slot: at the pane's narrowest desktop width (380 px) title + three segments + both badges do not fit on one line.                                                                             |
+| Control     | `SegmentedControl` with `look="segments"`, **not** `framed` (the component reserves framed for view switches; this is a filter), `aria-label="Show agents"`, default `activation` (arrows move the choice). Segments: `all` "All", `running` "Running", `done` "Done".                      |
+| Tips        | `tip` on Running: "Not settled yet: working, waiting for an answer or approval, pausing or paused." On Done: "No longer working: finished, failed, stopped, interrupted or stalled." Both labels can be read two ways (the record: anything that could be read two ways carries a tooltip). |
+| Tree        | `AgentTree` as today, fed the filtered nodes. Matching rows render exactly as under All.                                                                                                                                                                                                    |
+| Context row | `ListItem` with `dimmed`, `leading` = the row's real `AgentStatusMark`, `title` = name only (no task), no `meta`, no `trailing`. Still selectable.                                                                                                                                          |
+| Empty line  | Under the root row, the pane's `Note` text style (`px-4 py-3 text-ui text-dim`), no border, no `EmptyState` (too large for a half pane).                                                                                                                                                    |
+| Lower half  | Unchanged.                                                                                                                                                                                                                                                                                  |
 
 `AgentNode` needs one flag, e.g. `context: boolean`, and `AgentTree` renders the context-row variant when it is set.
 
 ## 1. State mapping (architect's ruling, checked against `present.ts`)
 
-| Entry | `agentStatus` today | Step line today | Filter |
-| --- | --- | --- | --- |
-| state running, pause none | running | ▸ tool / Thinking / Working | **Running** |
-| state waiting (on its agents, CI) | running | ▸ Waiting on N agents | **Running** |
-| `asking` (asked its dispatcher; state waiting) | waiting | ? Asked a question… | **Running** |
-| `askingOwner` (asked Chief; state waiting) | waiting | ? Asked you a question… | **Running** |
-| pause `pausing` (state running or waiting) | running | as running | **Running** |
-| pause `paused` (state idle) | done or failed, by outcome | **"Done · 6m ago"** etc. | **Running** |
-| mode brief, idle, outcome finished | waiting | ⏸ Back brief ready, waiting for approval | **Running** |
-| idle, pause none, outcome finished | done | Done · 17m ago | **Done** |
-| idle, pause none, outcome stopped / interrupted | done | Stopped / Interrupted · … | **Done** |
-| idle, pause none, outcome failed / stalled | failed | Failed / Stalled… | **Done** |
-| idle, pause none, outcome null (never ran) | done | Not run yet | **All only** |
+| Entry                                           | `agentStatus` today        | Step line today                          | Filter       |
+| ----------------------------------------------- | -------------------------- | ---------------------------------------- | ------------ |
+| state running, pause none                       | running                    | ▸ tool / Thinking / Working              | **Running**  |
+| state waiting (on its agents, CI)               | running                    | ▸ Waiting on N agents                    | **Running**  |
+| `asking` (asked its dispatcher; state waiting)  | waiting                    | ? Asked a question…                      | **Running**  |
+| `askingOwner` (asked Chief; state waiting)      | waiting                    | ? Asked you a question…                  | **Running**  |
+| pause `pausing` (state running or waiting)      | running                    | as running                               | **Running**  |
+| pause `paused` (state idle)                     | done or failed, by outcome | **"Done · 6m ago"** etc.                 | **Running**  |
+| mode brief, idle, outcome finished              | waiting                    | ⏸ Back brief ready, waiting for approval | **Running**  |
+| idle, pause none, outcome finished              | done                       | Done · 17m ago                           | **Done**     |
+| idle, pause none, outcome stopped / interrupted | done                       | Stopped / Interrupted · …                | **Done**     |
+| idle, pause none, outcome failed / stalled      | failed                     | Failed / Stalled…                        | **Done**     |
+| idle, pause none, outcome null (never ran)      | done                       | Not run yet                              | **All only** |
 
 As a predicate: `done = state === 'idle' && pause === 'none' && lastOutcome !== null && !(mode === 'brief' && lastOutcome === 'finished')`; `running = !done && !(state === 'idle' && pause === 'none' && lastOutcome === null)`.
 
@@ -82,15 +82,15 @@ The badge stays as it is.
 
 ## States
 
-| State | Where |
-| --- | --- |
-| Default (All) | Frame 1, identical to today plus the filter row |
-| Running / Done chosen | Frames 2, 3 |
-| Hover (segment + tip) | Frame 3, Done |
-| Focus | Frame 4, Running: the global `:focus-visible` 2 px cyan ring, 10.79:1 on the rail |
-| Active | The chosen segment's raised fill (`bg-hover`, fg text 14.08:1) |
-| Empty | Frames 4, 5 |
-| Narrow | Frame 6 (380 px, narrowest desktop pane), frame 7 (400 px phone, pane full width) |
+| State                    | Where                                                                                   |
+| ------------------------ | --------------------------------------------------------------------------------------- |
+| Default (All)            | Frame 1, identical to today plus the filter row                                         |
+| Running / Done chosen    | Frames 2, 3                                                                             |
+| Hover (segment + tip)    | Frame 3, Done                                                                           |
+| Focus                    | Frame 4, Running: the global `:focus-visible` 2 px cyan ring, 10.79:1 on the rail       |
+| Active                   | The chosen segment's raised fill (`bg-hover`, fg text 14.08:1)                          |
+| Empty                    | Frames 4, 5                                                                             |
+| Narrow                   | Frame 6 (380 px, narrowest desktop pane), frame 7 (400 px phone, pane full width)       |
 | Disabled, loading, error | n/a: the filter works on the tree already loaded; the pane renders nothing until it is. |
 
 Keyboard: Tab reaches the chosen segment, arrows move the choice, Tab moves on to the tree list.

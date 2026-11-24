@@ -1,19 +1,19 @@
 import { describe, expect, it } from 'bun:test';
 
-import type { Placement, Viewport } from './boardView';
+import type { View } from '@/components/canvas/view';
+
+import type { Placement } from './boardView';
 import {
-  clampZoom,
   fitAll,
   resizeByCorner,
   revealViewport,
   screenRect,
   tagBox,
   wheelEffect,
-  zoomAround,
 } from './boardView';
 
 const frame: Placement = { x: 400, y: -200, width: 1280, height: 800 };
-const view: Viewport = { x: 120, y: 60, zoom: 0.5 };
+const view: View = { x: 120, y: 60, k: 0.5 };
 
 // Bug: a mark lands off its spot because page px do not map to screen px the way the overlay draws
 // them. Tier: Medium (pure geometry the marks stand on).
@@ -23,27 +23,12 @@ describe('screenRect', () => {
   });
 });
 
-describe('zoomAround', () => {
-  it('keeps the world point under the pointer still', () => {
-    const anchor = { x: 300, y: 200 };
-    const worldBefore = { x: (anchor.x - view.x) / view.zoom, y: (anchor.y - view.y) / view.zoom };
-    const after = zoomAround(view, 2, anchor);
-    expect((anchor.x - after.x) / after.zoom).toBeCloseTo(worldBefore.x, 6);
-    expect((anchor.y - after.y) / after.zoom).toBeCloseTo(worldBefore.y, 6);
-  });
-
-  it('stops at 2% and 400%, so a very tall page can be fitted', () => {
-    expect(zoomAround(view, 0.0001, { x: 0, y: 0 }).zoom).toBe(0.02);
-    expect(zoomAround(view, 99, { x: 0, y: 0 }).zoom).toBe(4);
-  });
-});
-
 // Bug: Fit all shrinks the row to the tallest page, so a row of tall pages is a thin strip, or a
 // frame is left out of the width. Tier: Medium (what the card's exit test checks).
 describe('fitAll', () => {
   it('centres a small row and never zooms in past 100%', () => {
     const fit = fitAll([{ x: 0, y: 0, width: 200, height: 200 }], { width: 1000, height: 800 });
-    expect(fit.zoom).toBe(1);
+    expect(fit.k).toBe(1);
     expect(fit.x).toBe(400);
     expect(fit.y).toBe(56);
   });
@@ -61,7 +46,7 @@ describe('fitAll', () => {
     expect(first.x).toBeCloseTo(24, 6);
     expect(last.x + last.width).toBeCloseTo(canvas.width - 24, 6);
     expect(first.y).toBe(56);
-    expect(fit.zoom).toBeCloseTo(952 / 4000, 6);
+    expect(fit.k).toBeCloseTo(952 / 4000, 6);
   });
 });
 
@@ -69,14 +54,14 @@ describe('revealViewport', () => {
   const canvas = { width: 1000, height: 700 };
 
   it('puts the world point at the canvas centre', () => {
-    const shown = revealViewport({ x: 0, y: 0, zoom: 1 }, { x: 900, y: 4200 }, canvas);
-    expect(900 * shown.zoom + shown.x).toBeCloseTo(500, 6);
-    expect(4200 * shown.zoom + shown.y).toBeCloseTo(350, 6);
+    const shown = revealViewport({ x: 0, y: 0, k: 1 }, { x: 900, y: 4200 }, canvas);
+    expect(900 * shown.k + shown.x).toBeCloseTo(500, 6);
+    expect(4200 * shown.k + shown.y).toBeCloseTo(350, 6);
   });
 
   it('zooms in to 50% from further out, and keeps a zoom already past it', () => {
-    expect(revealViewport({ x: 0, y: 0, zoom: 0.1 }, { x: 0, y: 0 }, canvas).zoom).toBe(0.5);
-    expect(revealViewport({ x: 0, y: 0, zoom: 2 }, { x: 0, y: 0 }, canvas).zoom).toBe(2);
+    expect(revealViewport({ x: 0, y: 0, k: 0.1 }, { x: 0, y: 0 }, canvas).k).toBe(0.5);
+    expect(revealViewport({ x: 0, y: 0, k: 2 }, { x: 0, y: 0 }, canvas).k).toBe(2);
   });
 });
 
@@ -114,13 +99,6 @@ describe('resizeByCorner', () => {
   it('clamps to 320 and 10000 and pins the far edge', () => {
     expect(resizeByCorner(start, 'nw', 5000)).toEqual({ x: 1060, y: 100, width: 320 });
     expect(resizeByCorner(start, 'se', 99999)).toMatchObject({ width: 10000 });
-  });
-});
-
-describe('clampZoom', () => {
-  it('keeps a zoom between the bounds', () => {
-    expect(clampZoom(1)).toBe(1);
-    expect(clampZoom(0)).toBe(0.02);
   });
 });
 

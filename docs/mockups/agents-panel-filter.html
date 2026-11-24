@@ -1,77 +1,1138 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>Mockup · Agents panel filter: All / Running / Done (card #512)</title>
-<!--
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mockup · Agents panel filter: All / Running / Done (card #512)</title>
+    <!--
   Extends the session page's Agents panel (client/src/features/sessions/components/AgentPane.tsx).
   Panel width from SessionsPage.tsx columnsOf: 540px (no project) or clamp(380px,38%,540px); full width below lg.
   Tokens are the hub's own (client/src/styles/index.css, Arc Graphite). Notes: agents-panel-filter.md.
   Every agent name, task and time shown is sample data.
 -->
-<style>:root{--bg:#0a0b0d;--rail:#0e1013;--surface-2:#171a1e;--hover:#1c2025;--line:rgb(255 255 255/.07);--line-solid:#1f2328;--fg:#eceef0;--dim:#8b9199;--faint:#5d636b;--acc:#4fd1ff;--acc-2:#9fe6ff;--ok:#3ecf8e;--ok-soft:rgb(62 207 142/.1);--warn:#f5a524;--warn-soft:rgb(245 165 36/.12);--crit:#f2555a;--tip:#20252b;
---f-body:'Geist','Liberation Sans',Arial,system-ui,sans-serif;--f-mono:'Geist Mono','DejaVu Sans Mono',ui-monospace,monospace}
-*{box-sizing:border-box}
-body{margin:0;background:#050607;color:var(--fg);font:14px/1.5 var(--f-body)}
-.sheet{padding:28px 32px 48px;display:grid;gap:36px;width:max-content}
-.sheet>header h1{margin:0 0 6px;font-size:18px;font-weight:600}
-.sheet>header p{margin:0;color:var(--dim);font-size:13px;max-width:110ch}
-.state{display:grid;gap:12px}.state>h2{margin:0;font-size:16px;font-weight:600}.state>h2 span{color:var(--dim);font-weight:400;font-size:13px;margin-left:8px}
-.frames{display:flex;gap:28px;align-items:flex-start}
-figure{margin:0}figcaption{font:12px/1.4 var(--f-mono);color:var(--dim);margin-bottom:6px;max-width:540px}
-.pane{background:var(--rail);border:1px solid var(--line-solid);display:flex;flex-direction:column;position:relative}
-/* PanelHeader, unchanged */
-.ph{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px 10px}
-.ph h2{margin:0;font-size:13px;line-height:1.2;font-weight:500;color:var(--dim)}
-.acts{display:flex;gap:6px}
-.badge{display:inline-flex;align-items:center;gap:6px;border-radius:2px;padding:5px 9px;font-size:12px;line-height:1;font-weight:500;white-space:nowrap}
-.badge.ok{background:var(--ok-soft);color:var(--ok)}.badge.warn{background:var(--warn-soft);color:var(--warn)}
-/* NEW: the filter row under the header: SegmentedControl look="segments", not framed */
-.filt{position:relative;padding:0 16px 8px}
-.segs{display:inline-flex;gap:2px}
-.seg{border:0;border-radius:3px;padding:6px 10px;font:500 12.5px/1 var(--f-body);white-space:nowrap;background:transparent;color:var(--dim);cursor:pointer}
-.seg.on{background:var(--hover);color:var(--fg)}
-.seg.hov:not(.on){background:var(--surface-2);color:var(--fg)}
-.seg.foc{outline:2px solid var(--acc);outline-offset:1px}
-.tip{position:absolute;left:186px;top:-4px;width:300px;z-index:5;max-width:300px;border-radius:3px;background:var(--tip);padding:8px 10px;font-size:12.5px;line-height:1.45;color:var(--fg);box-shadow:inset 0 0 0 1px var(--line)}
-/* AgentTree rows (ListItem) */
-.tree{padding:6px 0;border-top:1px solid var(--line)}
-.row{margin-right:8px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:10px;row-gap:5px;border-radius:3px;padding:9px 10px;position:relative;cursor:pointer}
-.row:hover{background:var(--surface-2)}
-.row.d0{margin-left:8px}.row.d1{margin-left:26px}.row.d2{margin-left:44px}
-.row.d1::before,.row.d2::before{content:'';position:absolute;top:-4px;left:-10px;height:22px;width:8px;border-left:1px solid var(--line-solid);border-bottom:1px solid var(--line-solid);border-bottom-left-radius:3px}
-.row.sel{border-top-left-radius:0;border-bottom-left-radius:0;background:var(--hover);box-shadow:inset 2px 0 0 var(--acc)}
-.row.dim{opacity:.55}
-.lead{display:grid;place-items:center;width:12px;height:12px}
-.title{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:14px;line-height:1.2;font-weight:500}
-.title b{font-weight:600;margin-right:8px}.task{color:var(--dim);font-weight:400}
-.clock{justify-self:end;font:11.5px/1 var(--f-mono);color:var(--dim)}
-.step{grid-column:2/-1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:12px/1.25 var(--f-mono)}
-.t-run{color:var(--acc-2)}.t-wait{color:var(--warn)}.t-done{color:var(--faint)}.t-fail{color:var(--crit)}
-/* NEW: context row = ListItem dimmed, title = name only, no meta, no trailing */
-.row.ctx{opacity:.55;padding-top:7px;padding-bottom:7px}
-.dot{display:inline-block;border-radius:9999px;width:7px;height:7px}.dot.sm{width:6px;height:6px}
-.dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}.dot.crit{background:var(--crit)}
-.pulse{animation:p 2s ease-in-out infinite}@keyframes p{50%{opacity:.35}}
-.spin{animation:s .8s linear infinite}@keyframes s{to{transform:rotate(360deg)}}
-@media (prefers-reduced-motion:reduce){.pulse,.spin{animation:none}}
-/* NEW: empty line, the pane's Note text style */
-.empty{margin:0;padding:12px 16px;font-size:13px;line-height:1.4;color:var(--dim)}
-/* lower half, unchanged, abbreviated */
-.grip{height:10px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);display:grid;place-items:center}.grip span{width:32px;height:3px;border-radius:2px;background:var(--line-solid)}
-.crumb{padding:12px 16px 6px;font-size:13px;display:flex;gap:6px;align-items:center}.crumb .dimtxt{color:var(--dim)}.crumb .sep{color:var(--faint)}.crumb .open{margin-left:auto;color:var(--dim);font-size:12.5px}
-.meta{padding:0 16px 12px;border-bottom:1px solid var(--line);font:12px var(--f-mono);color:var(--dim)}.meta b{color:var(--fg);font-weight:500}
-.stream{padding:16px;color:var(--faint);font-size:12px;height:56px}
-</style></head><body><main class="sheet">
-<header><h1>Agents panel filter · All / Running / Done</h1>
-<p>One tree, three filters, at the panel’s real width (540 px). Running = not settled yet (working, waiting, asking, pausing, paused, back brief awaiting approval). Done = no longer working, whatever the outcome. A row that does not match but has a matching row below it stays as a one-line muted <i>context row</i>. Sample data.</p></header>
-<section class="state"><h2>The three filters <span>same tree · selected: Chief Architect</span></h2><div class="frames">
-<figure class="fr"><figcaption>1 · All (default) — today’s tree, unchanged</figcaption><section class="pane" style="width:540px" aria-label="Agents"><header class="ph"><h2>Agents</h2><span class="acts"><span class="badge ok"><span class="dot ok sm pulse"></span>3 running</span><span class="badge warn">1 waiting for an answer</span></span></header><div class="filt"><div class="segs" role="radiogroup" aria-label="Show agents"><button class="seg on" role="radio" aria-checked="true" tabindex="0">All</button><button class="seg" role="radio" aria-checked="false" tabindex="-1">Running</button><button class="seg" role="radio" aria-checked="false" tabindex="-1">Done</button></div></div><div class="tree" role="listbox" aria-label="Agents"><div class="row d0" role="option" aria-selected="false"><span class="lead"><svg class="spin" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke-width="2.5" role="status" aria-label="Running"><circle cx="12" cy="12" r="9" stroke="#1f2328"/><path d="M12 3a9 9 0 0 1 9 9" stroke="#4fd1ff" stroke-linecap="round"/></svg></span><span class="title"><b>Chief of Staff</b><span class="task">Route Chief’s requests</span></span><span class="clock">14:52</span><span class="step t-run">▸ Waiting on 1 agent</span></div><div class="row d1 sel" role="option" aria-selected="true"><span class="lead"><span class="dot warn pulse" title="Waiting for an answer"></span></span><span class="title"><b>Chief Architect</b><span class="task">Agents panel filter: All / Running / Done</span></span><span class="clock">12:08</span><span class="step t-wait">? Asked a question, waiting for an answer</span></div><div class="row d2" role="option" aria-selected="false"><span class="lead"><svg class="spin" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke-width="2.5" role="status" aria-label="Running"><circle cx="12" cy="12" r="9" stroke="#1f2328"/><path d="M12 3a9 9 0 0 1 9 9" stroke="#4fd1ff" stroke-linecap="round"/></svg></span><span class="title"><b>Software Architect</b><span class="task">Plan the filter build and its tests</span></span><span class="clock">9:31</span><span class="step t-run">▸ Waiting on 1 agent</span></div><div class="row d2" role="option" aria-selected="false"><span class="lead"><svg class="spin" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke-width="2.5" role="status" aria-label="Running"><circle cx="12" cy="12" r="9" stroke="#1f2328"/><path d="M12 3a9 9 0 0 1 9 9" stroke="#4fd1ff" stroke-linecap="round"/></svg></span><span class="title"><b>Backend Engineer</b><span class="task">Filter the session tree by settled state</span></span><span class="clock">3:41</span><span class="step t-run">▸ Reading client/src/features/sessions/logic/present.ts</span></div><div class="row d2" role="option" aria-selected="false"><span class="lead"><span class="dot crit" title="Ended without finishing"></span></span><span class="title"><b>Backend Engineer</b><span class="task">Session list query for archived sessions</span></span><span class="clock">9m ago</span><span class="step t-fail">Failed · 9m ago</span></div><div class="row d2 dim" role="option" aria-selected="false"><span class="lead"><span class="dot ok" title="Done"></span></span><span class="title"><b>UI/UX Designer</b><span class="task">Mockup: agents panel filter</span></span><span class="clock">17m ago</span><span class="step t-done">Done · 17m ago</span></div><div class="row d1 dim" role="option" aria-selected="false"><span class="lead"><span class="dot ok" title="Done"></span></span><span class="title"><b>Frontend Engineer</b><span class="task">Polish the session list rows</span></span><span class="clock">22m ago</span><span class="step t-done">Done · 22m ago</span></div><div class="row d2 dim" role="option" aria-selected="false"><span class="lead"><span class="dot ok" title="Done"></span></span><span class="title"><b>Front End Fixer</b><span class="task">Fix the focus ring on tree rows</span></span><span class="clock">6m ago</span><span class="step t-done">Done · 6m ago</span></div><div class="row d1 dim" role="option" aria-selected="false"><span class="lead"><span class="dot ok" title="Done"></span></span><span class="title"><b>Product Manager</b><span class="task">Scope gate: filter on the Agents panel</span></span><span class="clock">31m ago</span><span class="step t-done">Done · 31m ago</span></div></div><div class="grip"><span></span></div><div class="crumb"><span class="dimtxt">Chief of Staff</span> <span class="sep">›</span> <b>Chief Architect</b><span class="open">Open full ›</span></div><div class="meta">12:08 &nbsp; context <b>41% · 82k / 200k</b> &nbsp; cost <b>$1.84</b> &nbsp; runs <b>3</b></div><div class="stream">… the selected agent’s work, unchanged …</div></section></figure>
-<figure class="fr"><figcaption>2 · Running — Front End Fixer is paused (see notes)</figcaption><section class="pane" style="width:540px" aria-label="Agents"><header class="ph"><h2>Agents</h2><span class="acts"><span class="badge ok"><span class="dot ok sm pulse"></span>3 running</span><span class="badge warn">1 waiting for an answer</span></span></header><div class="filt"><div class="segs" role="radiogroup" aria-label="Show agents"><button class="seg" role="radio" aria-checked="false" tabindex="-1">All</button><button class="seg on" role="radio" aria-checked="true" tabindex="0">Running</button><button class="seg" role="radio" aria-checked="false" tabindex="-1">Done</button></div></div><div class="tree" role="listbox" aria-label="Agents"><div class="row d0" role="option" aria-selected="false"><span class="lead"><svg class="spin" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke-width="2.5" role="status" aria-label="Running"><circle cx="12" cy="12" r="9" stroke="#1f2328"/><path d="M12 3a9 9 0 0 1 9 9" stroke="#4fd1ff" stroke-linecap="round"/></svg></span><span class="title"><b>Chief of Staff</b><span class="task">Route Chief’s requests</span></span><span class="clock">14:52</span><span class="step t-run">▸ Waiting on 1 agent</span></div><div class="row d1 sel" role="option" aria-selected="true"><span class="lead"><span class="dot warn pulse" title="Waiting for an answer"></span></span><span class="title"><b>Chief Architect</b><span class="task">Agents panel filter: All / Running / Done</span></span><span class="clock">12:08</span><span class="step t-wait">? Asked a question, waiting for an answer</span></div><div class="row d2" role="option" aria-selected="false"><span class="lead"><svg class="spin" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke-width="2.5" role="status" aria-label="Running"><circle cx="12" cy="12" r="9" stroke="#1f2328"/><path d="M12 3a9 9 0 0 1 9 9" stroke="#4fd1ff" stroke-linecap="round"/></svg></span><span class="title"><b>Software Architect</b><span class="task">Plan the filter build and its tests</span></span><span class="clock">9:31</span><span class="step t-run">▸ Waiting on 1 agent</span></div><div class="row d2" role="option" aria-selected="false"><span class="lead"><svg class="spin" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke-width="2.5" role="status" aria-label="Running"><circle cx="12" cy="12" r="9" stroke="#1f2328"/><path d="M12 3a9 9 0 0 1 9 9" stroke="#4fd1ff" stroke-linecap="round"/></svg></span><span class="title"><b>Backend Engineer</b><span class="task">Filter the session tree by settled state</span></span><span class="clock">3:41</span><span class="step t-run">▸ Reading client/src/features/sessions/logic/present.ts</span></div><div class="row d1 ctx" role="option" aria-selected="false" title="Shown so the tree reads: it does not match the filter"><span class="lead"><span class="dot ok" title="Done"></span></span><span class="title"><b>Frontend Engineer</b></span><span class="clock"></span></div><div class="row d2 dim" role="option" aria-selected="false"><span class="lead"><span class="dot ok" title="Done"></span></span><span class="title"><b>Front End Fixer</b><span class="task">Fix the focus ring on tree rows</span></span><span class="clock">6m ago</span><span class="step t-done">Done · 6m ago</span></div></div><div class="grip"><span></span></div><div class="crumb"><span class="dimtxt">Chief of Staff</span> <span class="sep">›</span> <b>Chief Architect</b><span class="open">Open full ›</span></div><div class="meta">12:08 &nbsp; context <b>41% · 82k / 200k</b> &nbsp; cost <b>$1.84</b> &nbsp; runs <b>3</b></div><div class="stream">… the selected agent’s work, unchanged …</div></section></figure>
-<figure class="fr"><figcaption>3 · Done — 3 context rows; tip on hover</figcaption><section class="pane" style="width:540px" aria-label="Agents"><header class="ph"><h2>Agents</h2><span class="acts"><span class="badge ok"><span class="dot ok sm pulse"></span>3 running</span><span class="badge warn">1 waiting for an answer</span></span></header><div class="filt"><div class="segs" role="radiogroup" aria-label="Show agents"><button class="seg" role="radio" aria-checked="false" tabindex="-1">All</button><button class="seg" role="radio" aria-checked="false" tabindex="-1">Running</button><button class="seg on hov" role="radio" aria-checked="true" tabindex="0">Done</button></div><div class="tip">No longer working: finished, failed, stopped, interrupted or stalled.</div></div><div class="tree" role="listbox" aria-label="Agents"><div class="row d0 ctx" role="option" aria-selected="false" title="Shown so the tree reads: it does not match the filter"><span class="lead"><svg class="spin" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke-width="2.5" role="status" aria-label="Running"><circle cx="12" cy="12" r="9" stroke="#1f2328"/><path d="M12 3a9 9 0 0 1 9 9" stroke="#4fd1ff" stroke-linecap="round"/></svg></span><span class="title"><b>Chief of Staff</b></span><span class="clock"></span></div><div class="row d1 sel ctx" role="option" aria-selected="true" title="Shown so the tree reads: it does not match the filter"><span class="lead"><span class="dot warn pulse" title="Waiting for an answer"></span></span><span class="title"><b>Chief Architect</b></span><span class="clock"></span></div><div class="row d2 ctx" role="option" aria-selected="false" title="Shown so the tree reads: it does not match the filter"><span class="lead"><svg class="spin" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke-width="2.5" role="status" aria-label="Running"><circle cx="12" cy="12" r="9" stroke="#1f2328"/><path d="M12 3a9 9 0 0 1 9 9" stroke="#4fd1ff" stroke-linecap="round"/></svg></span><span class="title"><b>Software Architect</b></span><span class="clock"></span></div><div class="row d2" role="option" aria-selected="false"><span class="lead"><span class="dot crit" title="Ended without finishing"></span></span><span class="title"><b>Backend Engineer</b><span class="task">Session list query for archived sessions</span></span><span class="clock">9m ago</span><span class="step t-fail">Failed · 9m ago</span></div><div class="row d2 dim" role="option" aria-selected="false"><span class="lead"><span class="dot ok" title="Done"></span></span><span class="title"><b>UI/UX Designer</b><span class="task">Mockup: agents panel filter</span></span><span class="clock">17m ago</span><span class="step t-done">Done · 17m ago</span></div><div class="row d1 dim" role="option" aria-selected="false"><span class="lead"><span class="dot ok" title="Done"></span></span><span class="title"><b>Frontend Engineer</b><span class="task">Polish the session list rows</span></span><span class="clock">22m ago</span><span class="step t-done">Done · 22m ago</span></div><div class="row d1 dim" role="option" aria-selected="false"><span class="lead"><span class="dot ok" title="Done"></span></span><span class="title"><b>Product Manager</b><span class="task">Scope gate: filter on the Agents panel</span></span><span class="clock">31m ago</span><span class="step t-done">Done · 31m ago</span></div></div><div class="grip"><span></span></div><div class="crumb"><span class="dimtxt">Chief of Staff</span> <span class="sep">›</span> <b>Chief Architect</b><span class="open">Open full ›</span></div><div class="meta">12:08 &nbsp; context <b>41% · 82k / 200k</b> &nbsp; cost <b>$1.84</b> &nbsp; runs <b>3</b></div><div class="stream">… the selected agent’s work, unchanged …</div></section></figure>
-</div></section>
-<section class="state"><h2>Empty results and narrow widths <span>root always shows</span></h2><div class="frames">
-<figure class="fr"><figcaption>4 · Running, nothing running (Chief’s screenshot case)</figcaption><section class="pane" style="width:540px" aria-label="Agents"><header class="ph"><h2>Agents</h2><span class="acts"><span class="badge ok"><span class="dot ok sm pulse"></span>0 running</span></span></header><div class="filt"><div class="segs" role="radiogroup" aria-label="Show agents"><button class="seg" role="radio" aria-checked="false" tabindex="-1">All</button><button class="seg on foc" role="radio" aria-checked="true" tabindex="0">Running</button><button class="seg" role="radio" aria-checked="false" tabindex="-1">Done</button></div></div><div class="tree" role="listbox" aria-label="Agents"><div class="row d0 sel ctx" role="option" aria-selected="true" title="Shown so the tree reads: it does not match the filter"><span class="lead"><span class="dot ok" title="Done"></span></span><span class="title"><b>Chief of Staff</b></span><span class="clock"></span></div><p class="empty">Nothing is running. Choose All to see every agent.</p></div></section></figure>
-<figure class="fr"><figcaption>5 · Done, nothing finished yet</figcaption><section class="pane" style="width:540px" aria-label="Agents"><header class="ph"><h2>Agents</h2><span class="acts"><span class="badge ok"><span class="dot ok sm pulse"></span>2 running</span></span></header><div class="filt"><div class="segs" role="radiogroup" aria-label="Show agents"><button class="seg" role="radio" aria-checked="false" tabindex="-1">All</button><button class="seg" role="radio" aria-checked="false" tabindex="-1">Running</button><button class="seg on" role="radio" aria-checked="true" tabindex="0">Done</button></div></div><div class="tree" role="listbox" aria-label="Agents"><div class="row d0 sel ctx" role="option" aria-selected="true" title="Shown so the tree reads: it does not match the filter"><span class="lead"><svg class="spin" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke-width="2.5" role="status" aria-label="Running"><circle cx="12" cy="12" r="9" stroke="#1f2328"/><path d="M12 3a9 9 0 0 1 9 9" stroke="#4fd1ff" stroke-linecap="round"/></svg></span><span class="title"><b>Chief of Staff</b></span><span class="clock"></span></div><p class="empty">Nothing has finished yet. Choose All to see every agent.</p></div></section></figure>
-<figure class="fr"><figcaption>6 · Narrowest desktop width, 380 px · Running</figcaption><section class="pane" style="width:380px" aria-label="Agents"><header class="ph"><h2>Agents</h2><span class="acts"><span class="badge ok"><span class="dot ok sm pulse"></span>3 running</span><span class="badge warn">1 waiting for an answer</span></span></header><div class="filt"><div class="segs" role="radiogroup" aria-label="Show agents"><button class="seg" role="radio" aria-checked="false" tabindex="-1">All</button><button class="seg on" role="radio" aria-checked="true" tabindex="0">Running</button><button class="seg" role="radio" aria-checked="false" tabindex="-1">Done</button></div></div><div class="tree" role="listbox" aria-label="Agents"><div class="row d0" role="option" aria-selected="false"><span class="lead"><svg class="spin" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke-width="2.5" role="status" aria-label="Running"><circle cx="12" cy="12" r="9" stroke="#1f2328"/><path d="M12 3a9 9 0 0 1 9 9" stroke="#4fd1ff" stroke-linecap="round"/></svg></span><span class="title"><b>Chief of Staff</b><span class="task">Route Chief’s requests</span></span><span class="clock">14:52</span><span class="step t-run">▸ Waiting on 1 agent</span></div><div class="row d1 sel" role="option" aria-selected="true"><span class="lead"><span class="dot warn pulse" title="Waiting for an answer"></span></span><span class="title"><b>Chief Architect</b><span class="task">Agents panel filter: All / Running / Done</span></span><span class="clock">12:08</span><span class="step t-wait">? Asked a question, waiting for an answer</span></div><div class="row d2" role="option" aria-selected="false"><span class="lead"><svg class="spin" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke-width="2.5" role="status" aria-label="Running"><circle cx="12" cy="12" r="9" stroke="#1f2328"/><path d="M12 3a9 9 0 0 1 9 9" stroke="#4fd1ff" stroke-linecap="round"/></svg></span><span class="title"><b>Software Architect</b><span class="task">Plan the filter build and its tests</span></span><span class="clock">9:31</span><span class="step t-run">▸ Waiting on 1 agent</span></div><div class="row d2" role="option" aria-selected="false"><span class="lead"><svg class="spin" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke-width="2.5" role="status" aria-label="Running"><circle cx="12" cy="12" r="9" stroke="#1f2328"/><path d="M12 3a9 9 0 0 1 9 9" stroke="#4fd1ff" stroke-linecap="round"/></svg></span><span class="title"><b>Backend Engineer</b><span class="task">Filter the session tree by settled state</span></span><span class="clock">3:41</span><span class="step t-run">▸ Reading client/src/features/sessions/logic/present.ts</span></div><div class="row d1 ctx" role="option" aria-selected="false" title="Shown so the tree reads: it does not match the filter"><span class="lead"><span class="dot ok" title="Done"></span></span><span class="title"><b>Frontend Engineer</b></span><span class="clock"></span></div><div class="row d2 dim" role="option" aria-selected="false"><span class="lead"><span class="dot ok" title="Done"></span></span><span class="title"><b>Front End Fixer</b><span class="task">Fix the focus ring on tree rows</span></span><span class="clock">6m ago</span><span class="step t-done">Done · 6m ago</span></div></div></section></figure>
-<figure class="fr"><figcaption>7 · Phone, 400 px (pane full width) · Done</figcaption><section class="pane" style="width:400px" aria-label="Agents"><header class="ph"><h2>Agents</h2><span class="acts"><span class="badge ok"><span class="dot ok sm pulse"></span>3 running</span><span class="badge warn">1 waiting for an answer</span></span></header><div class="filt"><div class="segs" role="radiogroup" aria-label="Show agents"><button class="seg" role="radio" aria-checked="false" tabindex="-1">All</button><button class="seg" role="radio" aria-checked="false" tabindex="-1">Running</button><button class="seg on" role="radio" aria-checked="true" tabindex="0">Done</button></div></div><div class="tree" role="listbox" aria-label="Agents"><div class="row d0 ctx" role="option" aria-selected="false" title="Shown so the tree reads: it does not match the filter"><span class="lead"><svg class="spin" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke-width="2.5" role="status" aria-label="Running"><circle cx="12" cy="12" r="9" stroke="#1f2328"/><path d="M12 3a9 9 0 0 1 9 9" stroke="#4fd1ff" stroke-linecap="round"/></svg></span><span class="title"><b>Chief of Staff</b></span><span class="clock"></span></div><div class="row d1 sel ctx" role="option" aria-selected="true" title="Shown so the tree reads: it does not match the filter"><span class="lead"><span class="dot warn pulse" title="Waiting for an answer"></span></span><span class="title"><b>Chief Architect</b></span><span class="clock"></span></div><div class="row d2 ctx" role="option" aria-selected="false" title="Shown so the tree reads: it does not match the filter"><span class="lead"><svg class="spin" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke-width="2.5" role="status" aria-label="Running"><circle cx="12" cy="12" r="9" stroke="#1f2328"/><path d="M12 3a9 9 0 0 1 9 9" stroke="#4fd1ff" stroke-linecap="round"/></svg></span><span class="title"><b>Software Architect</b></span><span class="clock"></span></div><div class="row d2" role="option" aria-selected="false"><span class="lead"><span class="dot crit" title="Ended without finishing"></span></span><span class="title"><b>Backend Engineer</b><span class="task">Session list query for archived sessions</span></span><span class="clock">9m ago</span><span class="step t-fail">Failed · 9m ago</span></div><div class="row d2 dim" role="option" aria-selected="false"><span class="lead"><span class="dot ok" title="Done"></span></span><span class="title"><b>UI/UX Designer</b><span class="task">Mockup: agents panel filter</span></span><span class="clock">17m ago</span><span class="step t-done">Done · 17m ago</span></div><div class="row d1 dim" role="option" aria-selected="false"><span class="lead"><span class="dot ok" title="Done"></span></span><span class="title"><b>Frontend Engineer</b><span class="task">Polish the session list rows</span></span><span class="clock">22m ago</span><span class="step t-done">Done · 22m ago</span></div><div class="row d1 dim" role="option" aria-selected="false"><span class="lead"><span class="dot ok" title="Done"></span></span><span class="title"><b>Product Manager</b><span class="task">Scope gate: filter on the Agents panel</span></span><span class="clock">31m ago</span><span class="step t-done">Done · 31m ago</span></div></div></section></figure>
-</div></section>
-</main></body></html>
+    <style>
+      :root {
+        --bg: #0a0b0d;
+        --rail: #0e1013;
+        --surface-2: #171a1e;
+        --hover: #1c2025;
+        --line: rgb(255 255 255/0.07);
+        --line-solid: #1f2328;
+        --fg: #eceef0;
+        --dim: #8b9199;
+        --faint: #5d636b;
+        --acc: #4fd1ff;
+        --acc-2: #9fe6ff;
+        --ok: #3ecf8e;
+        --ok-soft: rgb(62 207 142/0.1);
+        --warn: #f5a524;
+        --warn-soft: rgb(245 165 36/0.12);
+        --crit: #f2555a;
+        --tip: #20252b;
+        --f-body: 'Geist', 'Liberation Sans', Arial, system-ui, sans-serif;
+        --f-mono: 'Geist Mono', 'DejaVu Sans Mono', ui-monospace, monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #050607;
+        color: var(--fg);
+        font: 14px/1.5 var(--f-body);
+      }
+      .sheet {
+        padding: 28px 32px 48px;
+        display: grid;
+        gap: 36px;
+        width: max-content;
+      }
+      .sheet > header h1 {
+        margin: 0 0 6px;
+        font-size: 18px;
+        font-weight: 600;
+      }
+      .sheet > header p {
+        margin: 0;
+        color: var(--dim);
+        font-size: 13px;
+        max-width: 110ch;
+      }
+      .state {
+        display: grid;
+        gap: 12px;
+      }
+      .state > h2 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 600;
+      }
+      .state > h2 span {
+        color: var(--dim);
+        font-weight: 400;
+        font-size: 13px;
+        margin-left: 8px;
+      }
+      .frames {
+        display: flex;
+        gap: 28px;
+        align-items: flex-start;
+      }
+      figure {
+        margin: 0;
+      }
+      figcaption {
+        font: 12px/1.4 var(--f-mono);
+        color: var(--dim);
+        margin-bottom: 6px;
+        max-width: 540px;
+      }
+      .pane {
+        background: var(--rail);
+        border: 1px solid var(--line-solid);
+        display: flex;
+        flex-direction: column;
+        position: relative;
+      }
+      /* PanelHeader, unchanged */
+      .ph {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 14px 16px 10px;
+      }
+      .ph h2 {
+        margin: 0;
+        font-size: 13px;
+        line-height: 1.2;
+        font-weight: 500;
+        color: var(--dim);
+      }
+      .acts {
+        display: flex;
+        gap: 6px;
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        border-radius: 2px;
+        padding: 5px 9px;
+        font-size: 12px;
+        line-height: 1;
+        font-weight: 500;
+        white-space: nowrap;
+      }
+      .badge.ok {
+        background: var(--ok-soft);
+        color: var(--ok);
+      }
+      .badge.warn {
+        background: var(--warn-soft);
+        color: var(--warn);
+      }
+      /* NEW: the filter row under the header: SegmentedControl look="segments", not framed */
+      .filt {
+        position: relative;
+        padding: 0 16px 8px;
+      }
+      .segs {
+        display: inline-flex;
+        gap: 2px;
+      }
+      .seg {
+        border: 0;
+        border-radius: 3px;
+        padding: 6px 10px;
+        font: 500 12.5px/1 var(--f-body);
+        white-space: nowrap;
+        background: transparent;
+        color: var(--dim);
+        cursor: pointer;
+      }
+      .seg.on {
+        background: var(--hover);
+        color: var(--fg);
+      }
+      .seg.hov:not(.on) {
+        background: var(--surface-2);
+        color: var(--fg);
+      }
+      .seg.foc {
+        outline: 2px solid var(--acc);
+        outline-offset: 1px;
+      }
+      .tip {
+        position: absolute;
+        left: 186px;
+        top: -4px;
+        width: 300px;
+        z-index: 5;
+        max-width: 300px;
+        border-radius: 3px;
+        background: var(--tip);
+        padding: 8px 10px;
+        font-size: 12.5px;
+        line-height: 1.45;
+        color: var(--fg);
+        box-shadow: inset 0 0 0 1px var(--line);
+      }
+      /* AgentTree rows (ListItem) */
+      .tree {
+        padding: 6px 0;
+        border-top: 1px solid var(--line);
+      }
+      .row {
+        margin-right: 8px;
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        align-items: center;
+        column-gap: 10px;
+        row-gap: 5px;
+        border-radius: 3px;
+        padding: 9px 10px;
+        position: relative;
+        cursor: pointer;
+      }
+      .row:hover {
+        background: var(--surface-2);
+      }
+      .row.d0 {
+        margin-left: 8px;
+      }
+      .row.d1 {
+        margin-left: 26px;
+      }
+      .row.d2 {
+        margin-left: 44px;
+      }
+      .row.d1::before,
+      .row.d2::before {
+        content: '';
+        position: absolute;
+        top: -4px;
+        left: -10px;
+        height: 22px;
+        width: 8px;
+        border-left: 1px solid var(--line-solid);
+        border-bottom: 1px solid var(--line-solid);
+        border-bottom-left-radius: 3px;
+      }
+      .row.sel {
+        border-top-left-radius: 0;
+        border-bottom-left-radius: 0;
+        background: var(--hover);
+        box-shadow: inset 2px 0 0 var(--acc);
+      }
+      .row.dim {
+        opacity: 0.55;
+      }
+      .lead {
+        display: grid;
+        place-items: center;
+        width: 12px;
+        height: 12px;
+      }
+      .title {
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        font-size: 14px;
+        line-height: 1.2;
+        font-weight: 500;
+      }
+      .title b {
+        font-weight: 600;
+        margin-right: 8px;
+      }
+      .task {
+        color: var(--dim);
+        font-weight: 400;
+      }
+      .clock {
+        justify-self: end;
+        font: 11.5px/1 var(--f-mono);
+        color: var(--dim);
+      }
+      .step {
+        grid-column: 2/-1;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        font: 12px/1.25 var(--f-mono);
+      }
+      .t-run {
+        color: var(--acc-2);
+      }
+      .t-wait {
+        color: var(--warn);
+      }
+      .t-done {
+        color: var(--faint);
+      }
+      .t-fail {
+        color: var(--crit);
+      }
+      /* NEW: context row = ListItem dimmed, title = name only, no meta, no trailing */
+      .row.ctx {
+        opacity: 0.55;
+        padding-top: 7px;
+        padding-bottom: 7px;
+      }
+      .dot {
+        display: inline-block;
+        border-radius: 9999px;
+        width: 7px;
+        height: 7px;
+      }
+      .dot.sm {
+        width: 6px;
+        height: 6px;
+      }
+      .dot.ok {
+        background: var(--ok);
+      }
+      .dot.warn {
+        background: var(--warn);
+      }
+      .dot.crit {
+        background: var(--crit);
+      }
+      .pulse {
+        animation: p 2s ease-in-out infinite;
+      }
+      @keyframes p {
+        50% {
+          opacity: 0.35;
+        }
+      }
+      .spin {
+        animation: s 0.8s linear infinite;
+      }
+      @keyframes s {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .pulse,
+        .spin {
+          animation: none;
+        }
+      }
+      /* NEW: empty line, the pane's Note text style */
+      .empty {
+        margin: 0;
+        padding: 12px 16px;
+        font-size: 13px;
+        line-height: 1.4;
+        color: var(--dim);
+      }
+      /* lower half, unchanged, abbreviated */
+      .grip {
+        height: 10px;
+        border-top: 1px solid var(--line);
+        border-bottom: 1px solid var(--line);
+        display: grid;
+        place-items: center;
+      }
+      .grip span {
+        width: 32px;
+        height: 3px;
+        border-radius: 2px;
+        background: var(--line-solid);
+      }
+      .crumb {
+        padding: 12px 16px 6px;
+        font-size: 13px;
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .crumb .dimtxt {
+        color: var(--dim);
+      }
+      .crumb .sep {
+        color: var(--faint);
+      }
+      .crumb .open {
+        margin-left: auto;
+        color: var(--dim);
+        font-size: 12.5px;
+      }
+      .meta {
+        padding: 0 16px 12px;
+        border-bottom: 1px solid var(--line);
+        font: 12px var(--f-mono);
+        color: var(--dim);
+      }
+      .meta b {
+        color: var(--fg);
+        font-weight: 500;
+      }
+      .stream {
+        padding: 16px;
+        color: var(--faint);
+        font-size: 12px;
+        height: 56px;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="sheet">
+      <header>
+        <h1>Agents panel filter · All / Running / Done</h1>
+        <p>
+          One tree, three filters, at the panel’s real width (540 px). Running = not settled yet
+          (working, waiting, asking, pausing, paused, back brief awaiting approval). Done = no
+          longer working, whatever the outcome. A row that does not match but has a matching row
+          below it stays as a one-line muted <i>context row</i>. Sample data.
+        </p>
+      </header>
+      <section class="state">
+        <h2>The three filters <span>same tree · selected: Chief Architect</span></h2>
+        <div class="frames">
+          <figure class="fr">
+            <figcaption>1 · All (default) — today’s tree, unchanged</figcaption>
+            <section class="pane" style="width: 540px" aria-label="Agents">
+              <header class="ph">
+                <h2>Agents</h2>
+                <span class="acts"
+                  ><span class="badge ok"><span class="dot ok sm pulse"></span>3 running</span
+                  ><span class="badge warn">1 waiting for an answer</span></span
+                >
+              </header>
+              <div class="filt">
+                <div class="segs" role="radiogroup" aria-label="Show agents">
+                  <button class="seg on" role="radio" aria-checked="true" tabindex="0">All</button
+                  ><button class="seg" role="radio" aria-checked="false" tabindex="-1">
+                    Running</button
+                  ><button class="seg" role="radio" aria-checked="false" tabindex="-1">Done</button>
+                </div>
+              </div>
+              <div class="tree" role="listbox" aria-label="Agents">
+                <div class="row d0" role="option" aria-selected="false">
+                  <span class="lead"
+                    ><svg
+                      class="spin"
+                      viewBox="0 0 24 24"
+                      width="12"
+                      height="12"
+                      fill="none"
+                      stroke-width="2.5"
+                      role="status"
+                      aria-label="Running"
+                    >
+                      <circle cx="12" cy="12" r="9" stroke="#1f2328" />
+                      <path
+                        d="M12 3a9 9 0 0 1 9 9"
+                        stroke="#4fd1ff"
+                        stroke-linecap="round"
+                      /></svg></span
+                  ><span class="title"
+                    ><b>Chief of Staff</b><span class="task">Route Chief’s requests</span></span
+                  ><span class="clock">14:52</span
+                  ><span class="step t-run">▸ Waiting on 1 agent</span>
+                </div>
+                <div class="row d1 sel" role="option" aria-selected="true">
+                  <span class="lead"
+                    ><span class="dot warn pulse" title="Waiting for an answer"></span></span
+                  ><span class="title"
+                    ><b>Chief Architect</b
+                    ><span class="task">Agents panel filter: All / Running / Done</span></span
+                  ><span class="clock">12:08</span
+                  ><span class="step t-wait">? Asked a question, waiting for an answer</span>
+                </div>
+                <div class="row d2" role="option" aria-selected="false">
+                  <span class="lead"
+                    ><svg
+                      class="spin"
+                      viewBox="0 0 24 24"
+                      width="12"
+                      height="12"
+                      fill="none"
+                      stroke-width="2.5"
+                      role="status"
+                      aria-label="Running"
+                    >
+                      <circle cx="12" cy="12" r="9" stroke="#1f2328" />
+                      <path
+                        d="M12 3a9 9 0 0 1 9 9"
+                        stroke="#4fd1ff"
+                        stroke-linecap="round"
+                      /></svg></span
+                  ><span class="title"
+                    ><b>Software Architect</b
+                    ><span class="task">Plan the filter build and its tests</span></span
+                  ><span class="clock">9:31</span
+                  ><span class="step t-run">▸ Waiting on 1 agent</span>
+                </div>
+                <div class="row d2" role="option" aria-selected="false">
+                  <span class="lead"
+                    ><svg
+                      class="spin"
+                      viewBox="0 0 24 24"
+                      width="12"
+                      height="12"
+                      fill="none"
+                      stroke-width="2.5"
+                      role="status"
+                      aria-label="Running"
+                    >
+                      <circle cx="12" cy="12" r="9" stroke="#1f2328" />
+                      <path
+                        d="M12 3a9 9 0 0 1 9 9"
+                        stroke="#4fd1ff"
+                        stroke-linecap="round"
+                      /></svg></span
+                  ><span class="title"
+                    ><b>Backend Engineer</b
+                    ><span class="task">Filter the session tree by settled state</span></span
+                  ><span class="clock">3:41</span
+                  ><span class="step t-run"
+                    >▸ Reading client/src/features/sessions/logic/present.ts</span
+                  >
+                </div>
+                <div class="row d2" role="option" aria-selected="false">
+                  <span class="lead"
+                    ><span class="dot crit" title="Ended without finishing"></span></span
+                  ><span class="title"
+                    ><b>Backend Engineer</b
+                    ><span class="task">Session list query for archived sessions</span></span
+                  ><span class="clock">9m ago</span><span class="step t-fail">Failed · 9m ago</span>
+                </div>
+                <div class="row d2 dim" role="option" aria-selected="false">
+                  <span class="lead"><span class="dot ok" title="Done"></span></span
+                  ><span class="title"
+                    ><b>UI/UX Designer</b
+                    ><span class="task">Mockup: agents panel filter</span></span
+                  ><span class="clock">17m ago</span><span class="step t-done">Done · 17m ago</span>
+                </div>
+                <div class="row d1 dim" role="option" aria-selected="false">
+                  <span class="lead"><span class="dot ok" title="Done"></span></span
+                  ><span class="title"
+                    ><b>Frontend Engineer</b
+                    ><span class="task">Polish the session list rows</span></span
+                  ><span class="clock">22m ago</span><span class="step t-done">Done · 22m ago</span>
+                </div>
+                <div class="row d2 dim" role="option" aria-selected="false">
+                  <span class="lead"><span class="dot ok" title="Done"></span></span
+                  ><span class="title"
+                    ><b>Front End Fixer</b
+                    ><span class="task">Fix the focus ring on tree rows</span></span
+                  ><span class="clock">6m ago</span><span class="step t-done">Done · 6m ago</span>
+                </div>
+                <div class="row d1 dim" role="option" aria-selected="false">
+                  <span class="lead"><span class="dot ok" title="Done"></span></span
+                  ><span class="title"
+                    ><b>Product Manager</b
+                    ><span class="task">Scope gate: filter on the Agents panel</span></span
+                  ><span class="clock">31m ago</span><span class="step t-done">Done · 31m ago</span>
+                </div>
+              </div>
+              <div class="grip"><span></span></div>
+              <div class="crumb">
+                <span class="dimtxt">Chief of Staff</span> <span class="sep">›</span>
+                <b>Chief Architect</b><span class="open">Open full ›</span>
+              </div>
+              <div class="meta">
+                12:08 &nbsp; context <b>41% · 82k / 200k</b> &nbsp; cost <b>$1.84</b> &nbsp; runs
+                <b>3</b>
+              </div>
+              <div class="stream">… the selected agent’s work, unchanged …</div>
+            </section>
+          </figure>
+          <figure class="fr">
+            <figcaption>2 · Running — Front End Fixer is paused (see notes)</figcaption>
+            <section class="pane" style="width: 540px" aria-label="Agents">
+              <header class="ph">
+                <h2>Agents</h2>
+                <span class="acts"
+                  ><span class="badge ok"><span class="dot ok sm pulse"></span>3 running</span
+                  ><span class="badge warn">1 waiting for an answer</span></span
+                >
+              </header>
+              <div class="filt">
+                <div class="segs" role="radiogroup" aria-label="Show agents">
+                  <button class="seg" role="radio" aria-checked="false" tabindex="-1">All</button
+                  ><button class="seg on" role="radio" aria-checked="true" tabindex="0">
+                    Running</button
+                  ><button class="seg" role="radio" aria-checked="false" tabindex="-1">Done</button>
+                </div>
+              </div>
+              <div class="tree" role="listbox" aria-label="Agents">
+                <div class="row d0" role="option" aria-selected="false">
+                  <span class="lead"
+                    ><svg
+                      class="spin"
+                      viewBox="0 0 24 24"
+                      width="12"
+                      height="12"
+                      fill="none"
+                      stroke-width="2.5"
+                      role="status"
+                      aria-label="Running"
+                    >
+                      <circle cx="12" cy="12" r="9" stroke="#1f2328" />
+                      <path
+                        d="M12 3a9 9 0 0 1 9 9"
+                        stroke="#4fd1ff"
+                        stroke-linecap="round"
+                      /></svg></span
+                  ><span class="title"
+                    ><b>Chief of Staff</b><span class="task">Route Chief’s requests</span></span
+                  ><span class="clock">14:52</span
+                  ><span class="step t-run">▸ Waiting on 1 agent</span>
+                </div>
+                <div class="row d1 sel" role="option" aria-selected="true">
+                  <span class="lead"
+                    ><span class="dot warn pulse" title="Waiting for an answer"></span></span
+                  ><span class="title"
+                    ><b>Chief Architect</b
+                    ><span class="task">Agents panel filter: All / Running / Done</span></span
+                  ><span class="clock">12:08</span
+                  ><span class="step t-wait">? Asked a question, waiting for an answer</span>
+                </div>
+                <div class="row d2" role="option" aria-selected="false">
+                  <span class="lead"
+                    ><svg
+                      class="spin"
+                      viewBox="0 0 24 24"
+                      width="12"
+                      height="12"
+                      fill="none"
+                      stroke-width="2.5"
+                      role="status"
+                      aria-label="Running"
+                    >
+                      <circle cx="12" cy="12" r="9" stroke="#1f2328" />
+                      <path
+                        d="M12 3a9 9 0 0 1 9 9"
+                        stroke="#4fd1ff"
+                        stroke-linecap="round"
+                      /></svg></span
+                  ><span class="title"
+                    ><b>Software Architect</b
+                    ><span class="task">Plan the filter build and its tests</span></span
+                  ><span class="clock">9:31</span
+                  ><span class="step t-run">▸ Waiting on 1 agent</span>
+                </div>
+                <div class="row d2" role="option" aria-selected="false">
+                  <span class="lead"
+                    ><svg
+                      class="spin"
+                      viewBox="0 0 24 24"
+                      width="12"
+                      height="12"
+                      fill="none"
+                      stroke-width="2.5"
+                      role="status"
+                      aria-label="Running"
+                    >
+                      <circle cx="12" cy="12" r="9" stroke="#1f2328" />
+                      <path
+                        d="M12 3a9 9 0 0 1 9 9"
+                        stroke="#4fd1ff"
+                        stroke-linecap="round"
+                      /></svg></span
+                  ><span class="title"
+                    ><b>Backend Engineer</b
+                    ><span class="task">Filter the session tree by settled state</span></span
+                  ><span class="clock">3:41</span
+                  ><span class="step t-run"
+                    >▸ Reading client/src/features/sessions/logic/present.ts</span
+                  >
+                </div>
+                <div
+                  class="row d1 ctx"
+                  role="option"
+                  aria-selected="false"
+                  title="Shown so the tree reads: it does not match the filter"
+                >
+                  <span class="lead"><span class="dot ok" title="Done"></span></span
+                  ><span class="title"><b>Frontend Engineer</b></span
+                  ><span class="clock"></span>
+                </div>
+                <div class="row d2 dim" role="option" aria-selected="false">
+                  <span class="lead"><span class="dot ok" title="Done"></span></span
+                  ><span class="title"
+                    ><b>Front End Fixer</b
+                    ><span class="task">Fix the focus ring on tree rows</span></span
+                  ><span class="clock">6m ago</span><span class="step t-done">Done · 6m ago</span>
+                </div>
+              </div>
+              <div class="grip"><span></span></div>
+              <div class="crumb">
+                <span class="dimtxt">Chief of Staff</span> <span class="sep">›</span>
+                <b>Chief Architect</b><span class="open">Open full ›</span>
+              </div>
+              <div class="meta">
+                12:08 &nbsp; context <b>41% · 82k / 200k</b> &nbsp; cost <b>$1.84</b> &nbsp; runs
+                <b>3</b>
+              </div>
+              <div class="stream">… the selected agent’s work, unchanged …</div>
+            </section>
+          </figure>
+          <figure class="fr">
+            <figcaption>3 · Done — 3 context rows; tip on hover</figcaption>
+            <section class="pane" style="width: 540px" aria-label="Agents">
+              <header class="ph">
+                <h2>Agents</h2>
+                <span class="acts"
+                  ><span class="badge ok"><span class="dot ok sm pulse"></span>3 running</span
+                  ><span class="badge warn">1 waiting for an answer</span></span
+                >
+              </header>
+              <div class="filt">
+                <div class="segs" role="radiogroup" aria-label="Show agents">
+                  <button class="seg" role="radio" aria-checked="false" tabindex="-1">All</button
+                  ><button class="seg" role="radio" aria-checked="false" tabindex="-1">
+                    Running</button
+                  ><button class="seg on hov" role="radio" aria-checked="true" tabindex="0">
+                    Done
+                  </button>
+                </div>
+                <div class="tip">
+                  No longer working: finished, failed, stopped, interrupted or stalled.
+                </div>
+              </div>
+              <div class="tree" role="listbox" aria-label="Agents">
+                <div
+                  class="row d0 ctx"
+                  role="option"
+                  aria-selected="false"
+                  title="Shown so the tree reads: it does not match the filter"
+                >
+                  <span class="lead"
+                    ><svg
+                      class="spin"
+                      viewBox="0 0 24 24"
+                      width="12"
+                      height="12"
+                      fill="none"
+                      stroke-width="2.5"
+                      role="status"
+                      aria-label="Running"
+                    >
+                      <circle cx="12" cy="12" r="9" stroke="#1f2328" />
+                      <path
+                        d="M12 3a9 9 0 0 1 9 9"
+                        stroke="#4fd1ff"
+                        stroke-linecap="round"
+                      /></svg></span
+                  ><span class="title"><b>Chief of Staff</b></span
+                  ><span class="clock"></span>
+                </div>
+                <div
+                  class="row d1 sel ctx"
+                  role="option"
+                  aria-selected="true"
+                  title="Shown so the tree reads: it does not match the filter"
+                >
+                  <span class="lead"
+                    ><span class="dot warn pulse" title="Waiting for an answer"></span></span
+                  ><span class="title"><b>Chief Architect</b></span
+                  ><span class="clock"></span>
+                </div>
+                <div
+                  class="row d2 ctx"
+                  role="option"
+                  aria-selected="false"
+                  title="Shown so the tree reads: it does not match the filter"
+                >
+                  <span class="lead"
+                    ><svg
+                      class="spin"
+                      viewBox="0 0 24 24"
+                      width="12"
+                      height="12"
+                      fill="none"
+                      stroke-width="2.5"
+                      role="status"
+                      aria-label="Running"
+                    >
+                      <circle cx="12" cy="12" r="9" stroke="#1f2328" />
+                      <path
+                        d="M12 3a9 9 0 0 1 9 9"
+                        stroke="#4fd1ff"
+                        stroke-linecap="round"
+                      /></svg></span
+                  ><span class="title"><b>Software Architect</b></span
+                  ><span class="clock"></span>
+                </div>
+                <div class="row d2" role="option" aria-selected="false">
+                  <span class="lead"
+                    ><span class="dot crit" title="Ended without finishing"></span></span
+                  ><span class="title"
+                    ><b>Backend Engineer</b
+                    ><span class="task">Session list query for archived sessions</span></span
+                  ><span class="clock">9m ago</span><span class="step t-fail">Failed · 9m ago</span>
+                </div>
+                <div class="row d2 dim" role="option" aria-selected="false">
+                  <span class="lead"><span class="dot ok" title="Done"></span></span
+                  ><span class="title"
+                    ><b>UI/UX Designer</b
+                    ><span class="task">Mockup: agents panel filter</span></span
+                  ><span class="clock">17m ago</span><span class="step t-done">Done · 17m ago</span>
+                </div>
+                <div class="row d1 dim" role="option" aria-selected="false">
+                  <span class="lead"><span class="dot ok" title="Done"></span></span
+                  ><span class="title"
+                    ><b>Frontend Engineer</b
+                    ><span class="task">Polish the session list rows</span></span
+                  ><span class="clock">22m ago</span><span class="step t-done">Done · 22m ago</span>
+                </div>
+                <div class="row d1 dim" role="option" aria-selected="false">
+                  <span class="lead"><span class="dot ok" title="Done"></span></span
+                  ><span class="title"
+                    ><b>Product Manager</b
+                    ><span class="task">Scope gate: filter on the Agents panel</span></span
+                  ><span class="clock">31m ago</span><span class="step t-done">Done · 31m ago</span>
+                </div>
+              </div>
+              <div class="grip"><span></span></div>
+              <div class="crumb">
+                <span class="dimtxt">Chief of Staff</span> <span class="sep">›</span>
+                <b>Chief Architect</b><span class="open">Open full ›</span>
+              </div>
+              <div class="meta">
+                12:08 &nbsp; context <b>41% · 82k / 200k</b> &nbsp; cost <b>$1.84</b> &nbsp; runs
+                <b>3</b>
+              </div>
+              <div class="stream">… the selected agent’s work, unchanged …</div>
+            </section>
+          </figure>
+        </div>
+      </section>
+      <section class="state">
+        <h2>Empty results and narrow widths <span>root always shows</span></h2>
+        <div class="frames">
+          <figure class="fr">
+            <figcaption>4 · Running, nothing running (Chief’s screenshot case)</figcaption>
+            <section class="pane" style="width: 540px" aria-label="Agents">
+              <header class="ph">
+                <h2>Agents</h2>
+                <span class="acts"
+                  ><span class="badge ok"
+                    ><span class="dot ok sm pulse"></span>0 running</span
+                  ></span
+                >
+              </header>
+              <div class="filt">
+                <div class="segs" role="radiogroup" aria-label="Show agents">
+                  <button class="seg" role="radio" aria-checked="false" tabindex="-1">All</button
+                  ><button class="seg on foc" role="radio" aria-checked="true" tabindex="0">
+                    Running</button
+                  ><button class="seg" role="radio" aria-checked="false" tabindex="-1">Done</button>
+                </div>
+              </div>
+              <div class="tree" role="listbox" aria-label="Agents">
+                <div
+                  class="row d0 sel ctx"
+                  role="option"
+                  aria-selected="true"
+                  title="Shown so the tree reads: it does not match the filter"
+                >
+                  <span class="lead"><span class="dot ok" title="Done"></span></span
+                  ><span class="title"><b>Chief of Staff</b></span
+                  ><span class="clock"></span>
+                </div>
+                <p class="empty">Nothing is running. Choose All to see every agent.</p>
+              </div>
+            </section>
+          </figure>
+          <figure class="fr">
+            <figcaption>5 · Done, nothing finished yet</figcaption>
+            <section class="pane" style="width: 540px" aria-label="Agents">
+              <header class="ph">
+                <h2>Agents</h2>
+                <span class="acts"
+                  ><span class="badge ok"
+                    ><span class="dot ok sm pulse"></span>2 running</span
+                  ></span
+                >
+              </header>
+              <div class="filt">
+                <div class="segs" role="radiogroup" aria-label="Show agents">
+                  <button class="seg" role="radio" aria-checked="false" tabindex="-1">All</button
+                  ><button class="seg" role="radio" aria-checked="false" tabindex="-1">
+                    Running</button
+                  ><button class="seg on" role="radio" aria-checked="true" tabindex="0">
+                    Done
+                  </button>
+                </div>
+              </div>
+              <div class="tree" role="listbox" aria-label="Agents">
+                <div
+                  class="row d0 sel ctx"
+                  role="option"
+                  aria-selected="true"
+                  title="Shown so the tree reads: it does not match the filter"
+                >
+                  <span class="lead"
+                    ><svg
+                      class="spin"
+                      viewBox="0 0 24 24"
+                      width="12"
+                      height="12"
+                      fill="none"
+                      stroke-width="2.5"
+                      role="status"
+                      aria-label="Running"
+                    >
+                      <circle cx="12" cy="12" r="9" stroke="#1f2328" />
+                      <path
+                        d="M12 3a9 9 0 0 1 9 9"
+                        stroke="#4fd1ff"
+                        stroke-linecap="round"
+                      /></svg></span
+                  ><span class="title"><b>Chief of Staff</b></span
+                  ><span class="clock"></span>
+                </div>
+                <p class="empty">Nothing has finished yet. Choose All to see every agent.</p>
+              </div>
+            </section>
+          </figure>
+          <figure class="fr">
+            <figcaption>6 · Narrowest desktop width, 380 px · Running</figcaption>
+            <section class="pane" style="width: 380px" aria-label="Agents">
+              <header class="ph">
+                <h2>Agents</h2>
+                <span class="acts"
+                  ><span class="badge ok"><span class="dot ok sm pulse"></span>3 running</span
+                  ><span class="badge warn">1 waiting for an answer</span></span
+                >
+              </header>
+              <div class="filt">
+                <div class="segs" role="radiogroup" aria-label="Show agents">
+                  <button class="seg" role="radio" aria-checked="false" tabindex="-1">All</button
+                  ><button class="seg on" role="radio" aria-checked="true" tabindex="0">
+                    Running</button
+                  ><button class="seg" role="radio" aria-checked="false" tabindex="-1">Done</button>
+                </div>
+              </div>
+              <div class="tree" role="listbox" aria-label="Agents">
+                <div class="row d0" role="option" aria-selected="false">
+                  <span class="lead"
+                    ><svg
+                      class="spin"
+                      viewBox="0 0 24 24"
+                      width="12"
+                      height="12"
+                      fill="none"
+                      stroke-width="2.5"
+                      role="status"
+                      aria-label="Running"
+                    >
+                      <circle cx="12" cy="12" r="9" stroke="#1f2328" />
+                      <path
+                        d="M12 3a9 9 0 0 1 9 9"
+                        stroke="#4fd1ff"
+                        stroke-linecap="round"
+                      /></svg></span
+                  ><span class="title"
+                    ><b>Chief of Staff</b><span class="task">Route Chief’s requests</span></span
+                  ><span class="clock">14:52</span
+                  ><span class="step t-run">▸ Waiting on 1 agent</span>
+                </div>
+                <div class="row d1 sel" role="option" aria-selected="true">
+                  <span class="lead"
+                    ><span class="dot warn pulse" title="Waiting for an answer"></span></span
+                  ><span class="title"
+                    ><b>Chief Architect</b
+                    ><span class="task">Agents panel filter: All / Running / Done</span></span
+                  ><span class="clock">12:08</span
+                  ><span class="step t-wait">? Asked a question, waiting for an answer</span>
+                </div>
+                <div class="row d2" role="option" aria-selected="false">
+                  <span class="lead"
+                    ><svg
+                      class="spin"
+                      viewBox="0 0 24 24"
+                      width="12"
+                      height="12"
+                      fill="none"
+                      stroke-width="2.5"
+                      role="status"
+                      aria-label="Running"
+                    >
+                      <circle cx="12" cy="12" r="9" stroke="#1f2328" />
+                      <path
+                        d="M12 3a9 9 0 0 1 9 9"
+                        stroke="#4fd1ff"
+                        stroke-linecap="round"
+                      /></svg></span
+                  ><span class="title"
+                    ><b>Software Architect</b
+                    ><span class="task">Plan the filter build and its tests</span></span
+                  ><span class="clock">9:31</span
+                  ><span class="step t-run">▸ Waiting on 1 agent</span>
+                </div>
+                <div class="row d2" role="option" aria-selected="false">
+                  <span class="lead"
+                    ><svg
+                      class="spin"
+                      viewBox="0 0 24 24"
+                      width="12"
+                      height="12"
+                      fill="none"
+                      stroke-width="2.5"
+                      role="status"
+                      aria-label="Running"
+                    >
+                      <circle cx="12" cy="12" r="9" stroke="#1f2328" />
+                      <path
+                        d="M12 3a9 9 0 0 1 9 9"
+                        stroke="#4fd1ff"
+                        stroke-linecap="round"
+                      /></svg></span
+                  ><span class="title"
+                    ><b>Backend Engineer</b
+                    ><span class="task">Filter the session tree by settled state</span></span
+                  ><span class="clock">3:41</span
+                  ><span class="step t-run"
+                    >▸ Reading client/src/features/sessions/logic/present.ts</span
+                  >
+                </div>
+                <div
+                  class="row d1 ctx"
+                  role="option"
+                  aria-selected="false"
+                  title="Shown so the tree reads: it does not match the filter"
+                >
+                  <span class="lead"><span class="dot ok" title="Done"></span></span
+                  ><span class="title"><b>Frontend Engineer</b></span
+                  ><span class="clock"></span>
+                </div>
+                <div class="row d2 dim" role="option" aria-selected="false">
+                  <span class="lead"><span class="dot ok" title="Done"></span></span
+                  ><span class="title"
+                    ><b>Front End Fixer</b
+                    ><span class="task">Fix the focus ring on tree rows</span></span
+                  ><span class="clock">6m ago</span><span class="step t-done">Done · 6m ago</span>
+                </div>
+              </div>
+            </section>
+          </figure>
+          <figure class="fr">
+            <figcaption>7 · Phone, 400 px (pane full width) · Done</figcaption>
+            <section class="pane" style="width: 400px" aria-label="Agents">
+              <header class="ph">
+                <h2>Agents</h2>
+                <span class="acts"
+                  ><span class="badge ok"><span class="dot ok sm pulse"></span>3 running</span
+                  ><span class="badge warn">1 waiting for an answer</span></span
+                >
+              </header>
+              <div class="filt">
+                <div class="segs" role="radiogroup" aria-label="Show agents">
+                  <button class="seg" role="radio" aria-checked="false" tabindex="-1">All</button
+                  ><button class="seg" role="radio" aria-checked="false" tabindex="-1">
+                    Running</button
+                  ><button class="seg on" role="radio" aria-checked="true" tabindex="0">
+                    Done
+                  </button>
+                </div>
+              </div>
+              <div class="tree" role="listbox" aria-label="Agents">
+                <div
+                  class="row d0 ctx"
+                  role="option"
+                  aria-selected="false"
+                  title="Shown so the tree reads: it does not match the filter"
+                >
+                  <span class="lead"
+                    ><svg
+                      class="spin"
+                      viewBox="0 0 24 24"
+                      width="12"
+                      height="12"
+                      fill="none"
+                      stroke-width="2.5"
+                      role="status"
+                      aria-label="Running"
+                    >
+                      <circle cx="12" cy="12" r="9" stroke="#1f2328" />
+                      <path
+                        d="M12 3a9 9 0 0 1 9 9"
+                        stroke="#4fd1ff"
+                        stroke-linecap="round"
+                      /></svg></span
+                  ><span class="title"><b>Chief of Staff</b></span
+                  ><span class="clock"></span>
+                </div>
+                <div
+                  class="row d1 sel ctx"
+                  role="option"
+                  aria-selected="true"
+                  title="Shown so the tree reads: it does not match the filter"
+                >
+                  <span class="lead"
+                    ><span class="dot warn pulse" title="Waiting for an answer"></span></span
+                  ><span class="title"><b>Chief Architect</b></span
+                  ><span class="clock"></span>
+                </div>
+                <div
+                  class="row d2 ctx"
+                  role="option"
+                  aria-selected="false"
+                  title="Shown so the tree reads: it does not match the filter"
+                >
+                  <span class="lead"
+                    ><svg
+                      class="spin"
+                      viewBox="0 0 24 24"
+                      width="12"
+                      height="12"
+                      fill="none"
+                      stroke-width="2.5"
+                      role="status"
+                      aria-label="Running"
+                    >
+                      <circle cx="12" cy="12" r="9" stroke="#1f2328" />
+                      <path
+                        d="M12 3a9 9 0 0 1 9 9"
+                        stroke="#4fd1ff"
+                        stroke-linecap="round"
+                      /></svg></span
+                  ><span class="title"><b>Software Architect</b></span
+                  ><span class="clock"></span>
+                </div>
+                <div class="row d2" role="option" aria-selected="false">
+                  <span class="lead"
+                    ><span class="dot crit" title="Ended without finishing"></span></span
+                  ><span class="title"
+                    ><b>Backend Engineer</b
+                    ><span class="task">Session list query for archived sessions</span></span
+                  ><span class="clock">9m ago</span><span class="step t-fail">Failed · 9m ago</span>
+                </div>
+                <div class="row d2 dim" role="option" aria-selected="false">
+                  <span class="lead"><span class="dot ok" title="Done"></span></span
+                  ><span class="title"
+                    ><b>UI/UX Designer</b
+                    ><span class="task">Mockup: agents panel filter</span></span
+                  ><span class="clock">17m ago</span><span class="step t-done">Done · 17m ago</span>
+                </div>
+                <div class="row d1 dim" role="option" aria-selected="false">
+                  <span class="lead"><span class="dot ok" title="Done"></span></span
+                  ><span class="title"
+                    ><b>Frontend Engineer</b
+                    ><span class="task">Polish the session list rows</span></span
+                  ><span class="clock">22m ago</span><span class="step t-done">Done · 22m ago</span>
+                </div>
+                <div class="row d1 dim" role="option" aria-selected="false">
+                  <span class="lead"><span class="dot ok" title="Done"></span></span
+                  ><span class="title"
+                    ><b>Product Manager</b
+                    ><span class="task">Scope gate: filter on the Agents panel</span></span
+                  ><span class="clock">31m ago</span><span class="step t-done">Done · 31m ago</span>
+                </div>
+              </div>
+            </section>
+          </figure>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

@@ -19,10 +19,17 @@ export interface Size {
   readonly h: number;
 }
 
-export const K_MIN = 0.25;
-export const K_MAX = 2;
+/** How far a canvas may zoom out and in (1 is 100%). Each canvas passes its own. */
+export interface ZoomLimits {
+  readonly min: number;
+  readonly max: number;
+}
 
-export const clampZoom = (k: number): number => clamp(k, K_MIN, K_MAX);
+/** The org chart canvases' limits; the artifact canvas passes wider ones for tall pages. */
+export const CHART_ZOOM: ZoomLimits = { min: 0.25, max: 2 };
+
+export const clampZoom = (k: number, limits: ZoomLimits = CHART_ZOOM): number =>
+  clamp(k, limits.min, limits.max);
 
 /** The world rectangle the screen shows. */
 export const viewRect = (view: View, size: Size): Rect => ({
@@ -32,23 +39,40 @@ export const viewRect = (view: View, size: Size): Rect => ({
   h: size.h / view.k,
 });
 
-/** Zoom to `nextK`, keeping the world point under screen point (cx, cy) where it is. */
-export const zoomAt = (view: View, cx: number, cy: number, nextK: number): View => {
-  const k = clampZoom(nextK);
-  const wx = (cx - view.x) / view.k;
-  const wy = (cy - view.y) / view.k;
-  return { x: cx - wx * k, y: cy - wy * k, k };
+/** Zoom to `nextK`, keeping the world point under the screen point `at` where it is. */
+export const zoomAt = (
+  view: View,
+  at: { readonly x: number; readonly y: number },
+  nextK: number,
+  limits: ZoomLimits = CHART_ZOOM,
+): View => {
+  const k = clampZoom(nextK, limits);
+  const wx = (at.x - view.x) / view.k;
+  const wy = (at.y - view.y) / view.k;
+  return { x: at.x - wx * k, y: at.y - wy * k, k };
 };
 
-/** The view that shows all of `bounds` with 64px around it, never zoomed in past 100%. */
-export const fitView = (bounds: Rect | null, size: Size): View => {
+/** How `fitView` frames: the space kept around the bounds, the zoom it never exceeds, the limits. */
+export interface FitOptions {
+  readonly pad: number;
+  readonly maxK: number;
+  readonly limits: ZoomLimits;
+}
+
+export const CHART_FIT: FitOptions = { pad: 64, maxK: 1, limits: CHART_ZOOM };
+
+/** The view that shows all of `bounds`, centred, with `pad` px around it and never zoomed in past `maxK`. */
+export const fitView = (
+  bounds: Rect | null,
+  size: Size,
+  { pad, maxK, limits }: FitOptions = CHART_FIT,
+): View => {
   if (bounds === null || size.w === 0) {
     return { x: 0, y: 0, k: 1 };
   }
-  const pad = 64;
   const bw = Math.max(1, bounds.w);
   const bh = Math.max(1, bounds.h);
-  const k = clamp(Math.min((size.w - pad * 2) / bw, (size.h - pad * 2) / bh, 1), K_MIN, K_MAX);
+  const k = clampZoom(Math.min((size.w - pad * 2) / bw, (size.h - pad * 2) / bh, maxK), limits);
   return { x: (size.w - bw * k) / 2 - bounds.x * k, y: (size.h - bh * k) / 2 - bounds.y * k, k };
 };
 

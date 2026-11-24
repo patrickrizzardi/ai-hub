@@ -114,6 +114,7 @@ The Artifacts page is the hub's standard sortable table (as in Usage and Notes),
   - the selector (mono) and the snippet in quotes.
 
   A click selects the mark on the artifact.
+
 - **States:** Loading (a header skeleton, then "Loading “title”…" in the main area and "Loading the chat…" in the panel, named by what loads). Not found ("This artifact does not exist", the id, and Back to Artifacts; the top bar stays).
 
 **Phone (400 px):**
