@@ -111,6 +111,7 @@ export const FramePane = ({
     bridge,
     documentRef,
     scale,
+    pageScroll: { x: htmlScroll.scrollX, y: htmlScroll.scrollY },
     onSaved: (markId) => onMarkSaved(frame.id, markId),
   });
 

@@ -35,6 +35,8 @@ interface MarkDraftInput {
   readonly onSaved: (markId: number) => void;
   /** Screen px per page px: 1 in Tabs, the column's scale in Side by side. */
   readonly scale: number;
+  /** Where an HTML page is scrolled, in page px: the element lookup asks in the frame's viewport. */
+  readonly pageScroll: Point;
 }
 
 export interface MarkDraftState {
@@ -52,8 +54,8 @@ export interface MarkDraftState {
 /**
  * Drawing a mark on one frame: the shape waits for a comment, the element under it is looked up
  * (asked of the sandboxed page for HTML, read from the hub's own page for Markdown), and a saved
- * mark goes to the hub with the version and the frame it was drawn on. Nothing scrolls inside a
- * frame, so a mark's point is page pixels as it is. A mark cannot be saved without a comment.
+ * mark goes to the hub with the version and the frame it was drawn on. A mark's point is page pixels
+ * (the page scrolls inside its frame, so the HTML lookup subtracts the scroll). A mark cannot be saved without a comment.
  */
 export const useMarkDraft = ({
   artifact,
@@ -62,6 +64,7 @@ export const useMarkDraft = ({
   documentRef,
   onSaved,
   scale,
+  pageScroll,
 }: MarkDraftInput): MarkDraftState => {
   const [draft, setDraft] = useState<Draft | null>(null);
   const addMark = useAddMark(artifact.id);
@@ -69,7 +72,9 @@ export const useMarkDraft = ({
 
   const elementAt = async (point: Point): Promise<ElementReport> => {
     if (frame.kind === 'html') {
-      return (await bridge.current?.elementAt(point.x, point.y)) ?? NOTHING;
+      return (
+        (await bridge.current?.elementAt(point.x - pageScroll.x, point.y - pageScroll.y)) ?? NOTHING
+      );
     }
     const box = documentRef.current?.getBoundingClientRect();
     if (box === undefined) {
