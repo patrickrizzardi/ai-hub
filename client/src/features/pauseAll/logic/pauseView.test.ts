@@ -11,12 +11,13 @@ const fourth = '44444444-4444-4444-8444-444444444444';
 
 const paused: PauseAllState = {
   allPaused: true,
+  kind: 'stop',
   pausedAt: '2026-11-24T14:02:00.000Z',
   toStop: 3,
   running: 1,
   held: 2,
   pausedOwn: 1,
-  ownPaused: [{ sessionId: fourth, waiting: 1 }],
+  ownPaused: [{ sessionId: fourth, waiting: 1, owner: true, stopped: false }],
   sessions: [
     { sessionId: first, stopping: false, waiting: 2, cut: true },
     { sessionId: second, stopping: false, waiting: 0, cut: false },
