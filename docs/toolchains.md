@@ -678,13 +678,13 @@ shell, since the shell's git can only read the repository the hub owns. Every in
 the project picks no version of is listed as available, not attached, with its installed versions
 and the instruction to ask the owner to attach it (through the dispatching agent, if there is one),
 so a project with no picks gets the block too; a session with no project gets none. The agent's context breakdown is worked out per agent, not per launch, so it does not count
+this block.
 
 An agent with the `Bash` tool also gets a `shell-waiting` block (`platformPrompt.ts` `SHELL_WAITING_NOTE`):
 Monitor is not available, so wait in the foreground, or in an `until <check>; do sleep 2; done`
 loop. The time limit of one Bash call is the hub's `waitTimeoutSeconds`: the run's environment sets
 the CLI's `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS` to it when the run starts
 (`server/modules/claude/bashTimeout.ts`).
-this block.
 
 ## Endpoints
 
