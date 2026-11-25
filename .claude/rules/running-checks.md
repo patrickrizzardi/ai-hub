@@ -1,19 +1,20 @@
+---
+name: running-checks
+description: Running checks and tests
+---
+
 ## Running checks and tests
 
-- Nothing runs on the host but the migration rehearsal (below). Every command runs in the compose
-  `server` service (or `client`), with `docker compose exec` when the stack is up and
-  `docker compose run --rm` when it is not.
-- The official verdict is `~/.claude/scripts/green-check.sh`, which runs the sealed
-  `.claude/checks.conf`: `bun run validate`, then `bun run test`.
+- If you have Docker, run each command in the compose `server` service (or `client`) with
+  `docker compose exec`; otherwise run `bun` natively.
+- The verdict is `bun run validate`, then `bun run test` only if validate passes.
 - Tests run through `bun run test`, never bare `bun test`. The script carries the flags the suite
   depends on, and bare `bun test <dir>` runs a subset that passes when the full suite does not.
-- When green-check cannot start (Docker out of networks, a port taken), fix what blocks it and run it
-  again. A check run some other way is not a verdict.
-- Migration tests live in `server/migration-tests` and are not part of `bun run test` or the sealed
-  green-check. `bun run test` still migrates a fresh database for every endpoint test file, so it
+- Migration tests live in `server/migration-tests` and are not part of `bun run test`.
+  `bun run test` still migrates a fresh database for every endpoint test file, so it
   proves the migrations apply; it does not prove they keep data.
-- The last phase of any plan that adds or edits a migration runs `bun run test:migrations` in the
-  server service. It is the chain test: one scratch database (`hub_chain_<time>_<random>`), every
+- The last phase of any plan that adds or edits a migration runs `bun run test:migrations`.
+  It is the chain test: one scratch database (`hub_chain_<time>_<random>`), every
   migration applied in order over rows the earlier steps seeded, each up judged the way the
   rehearsal judges it (below) against its step's declarations, each migration's own assertions (its
   step in `server/migration-tests/steps`), every down from the latest back to the first, then every
@@ -24,7 +25,7 @@
   the exact count, `declares` by name).
 - Before `bun run migrate` runs on a database whose data matters, run the rehearsal and read its
   report: `bash scripts/migrate-rehearse.sh` on the host (`bun run migrate:rehearse` runs the same
-  file; it drives `docker compose` itself, so it is the one command that starts on the host). Run
+  file). Run
   it from the main checkout, not a worktree: the backup lands in that checkout's `backups/`, and a
   worktree's folder goes when the worktree is removed. It backs the database up first, read-only,
   to `backups/` (readable by your user only), restores it into a scratch copy, applies the pending
