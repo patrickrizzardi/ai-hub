@@ -18,7 +18,8 @@ import { compareVersions } from './versionOrder';
  *
  * Preparing a launch, in order:
  *  1. The project's picks, read from the hub's own record (projectToolchains); the project id is the
- *     session row's, never anything the agent supplies. A project with none touches nothing else.
+ *     session row's, never anything the agent supplies. A project with none holds and installs
+ *     nothing, and is only told which installed toolchains it could ask the owner to attach.
  *  2. A hold on every picked version, before anything else (state.ts): a removal of the version's
  *     files is refused from then on, and one that passed its check just before queues ahead of the
  *     install below, which then puts the version back. Once the installs are answered, the holds of
@@ -72,10 +73,20 @@ export interface MissingToolchain {
   reason: string;
 }
 
+// An installed toolchain the launch's project does not pick, for the prompt to offer.
+export interface UnattachedToolchain {
+  label: string;
+  // the installed versions, newest first
+  versions: Array<string>;
+}
+
 export interface LaunchToolchains {
   // in catalog order
   mounted: Array<MountedToolchain>;
   missing: Array<MissingToolchain>;
+  // every toolchain with an installed version that the project picks no version of, in catalog
+  // order; empty for a session with no project
+  unattached: Array<UnattachedToolchain>;
   // ends every hold the launch took, once; never throws
   release: () => void;
 }
@@ -83,6 +94,7 @@ export interface LaunchToolchains {
 export const NO_TOOLCHAINS: LaunchToolchains = {
   mounted: [],
   missing: [],
+  unattached: [],
   release: () => undefined,
 };
 
@@ -167,6 +179,27 @@ const reasonOf = (outcome: Exclude<Outcome, { installed: string }>, waitMs: numb
 };
 
 /*
+ * The catalog's toolchains that hold an installed version and that none of `pickedNames` names, read
+ * from the same registry and install states the launch installs from. O(toolchains x versions on
+ * disk) time and memory: one folder listing and one state read per version.
+ */
+const unattachedOf = (
+  ctx: Toolchains,
+  pickedNames: ReadonlySet<string>,
+): Array<UnattachedToolchain> => {
+  const unattached: Array<UnattachedToolchain> = [];
+  for (const definition of ctx.registry.list()) {
+    if (pickedNames.has(definition.name)) continue;
+    const versions = ctx.states
+      .onDisk(definition)
+      .filter((version) => ctx.states.stateOf(definition, version).state === 'installed')
+      .sort((a, b) => compareVersions(b, a));
+    if (versions.length > 0) unattached.push({ label: definition.label, versions });
+  }
+  return unattached;
+};
+
+/*
  * The toolchains for one launch of session `sessionId` in `projectId` (null for a session with no
  * project, which gets none), as the header says. `writable` is false for a launch whose folder is
  * mounted read-only. A Stop (`signal`) ends the wait at once: the holds are released and the abort's
@@ -193,8 +226,15 @@ export const prepareLaunchToolchains = async (
     where: { projectId },
     attributes: ['toolchain', 'version'],
   });
-  if (picks.length === 0) return NO_TOOLCHAINS;
   const ctx = given ?? toolchains();
+  if (picks.length === 0) {
+    return {
+      mounted: [],
+      missing: [],
+      unattached: unattachedOf(ctx, new Set()),
+      release: () => undefined,
+    };
+  }
   // one per known pick, in order
   let holds: Array<Hold> = [];
   let released = false;
@@ -259,7 +299,8 @@ export const prepareLaunchToolchains = async (
       }
       mounted.push({ definition, versions, projectCache });
     }
-    return { mounted, missing, release };
+    const pickedNames = new Set(picks.map(({ toolchain }) => toolchain));
+    return { mounted, missing, unattached: unattachedOf(ctx, pickedNames), release };
   } catch (error) {
     release();
     throw error;
