@@ -50,7 +50,7 @@ export const PREDECESSOR_HANDOFF_HEADER =
 export const handoffText = ({ state, remaining, traps }: Handoff, header: string): string =>
   [
     header,
-    `State (branch, head SHA, pushed or not, uncommitted work, verified and unverified):\n${state}`,
-    `Remaining (the work left to do):\n${remaining}`,
+    `State (branch, head SHA, pushed or not, uncommitted work, verified and unverified, jobs run with their results and where their output is):\n${state}`,
+    `Remaining (the work left to do, including any job that has not run to its end):\n${remaining}`,
     `Traps (pitfalls already hit or known):\n${traps}`,
   ].join('\n\n');

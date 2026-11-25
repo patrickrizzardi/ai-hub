@@ -369,20 +369,27 @@ export const WAKE_UP_FIXED_TEXT = hubBlock(WAKE_UP_INTRO, WAKE_UP_GUIDANCE);
  * breakdown, and a transcript flags it as the hub's like any hub message.
  */
 export const RUN_NUDGE_TEXT =
-  'This run has been going for a long time. Finish the step you are on, then stop and reply with a short checklist: the items you have done and the items you have not done. Nothing else, and start no new work. This message is from the hub, not from the user.';
+  'This run has been going for a long time. Finish the step you are on, then stop and reply with a short checklist: the items you have done and the items you have not done. A job you started and are waiting for is part of the step you are on: wait for it and record its result before you stop, since every process you started ends with this run. Nothing else, and start no new work. This message is from the hub, not from the user.';
 
+// Guidance, not an order: the agent finishes its work first. Every run is its own sandbox, so what
+// it started ends with the run and its /tmp and HOME go (claude/confine.ts, sandbox/bwrap.ts); a
+// job still running at hand-off was lost and rerun from zero, which is why the text names it.
 export const CONTEXT_NUDGE_TEXT = [
-  'Your context has grown large. Finish the step you are on, then call the hand_off tool instead of replying with a checklist, so a fresh agent can carry on. Give it three fields:',
-  '1. state: branch, head SHA, pushed or not, uncommitted work, and what is verified and what is not.',
-  '2. remaining: the work left to do.',
+  'Your context has grown large. This is guidance, not an order to stop: do not hand off in the middle of work.',
+  'If the rest of your task is small enough to finish in the context you have left, finish it and reply as usual; no hand-off is needed.',
+  'Otherwise hand off at the first safe point, not before. A safe point is when the step you are on is finished, no edit is half-made, no command or job of yours is still running, and every job’s result is recorded where a fresh session can find it (committed, in an artifact or on the card). Every process you started ends with this run (background, nohup and setsid ones too) and your /tmp and HOME are removed, so a job still running when you hand off is lost and starts again from zero.',
+  'At that point call the hand_off tool instead of replying with a checklist, so a fresh agent can carry on. Give it three fields:',
+  '1. state: branch, head SHA, pushed or not, uncommitted work, what is verified and what is not, and each job you ran with its result and where its output is.',
+  '2. remaining: the work left to do, including any job that has not run to its end.',
   '3. traps: the pitfalls you hit or know of that the next agent must avoid.',
-  'Leave out what the card, the plan or git already hold. A fresh session of you then takes over your worktree, the agents you dispatched, your open questions and your board cards, and starts from your handoff; the hub ends this step when the call returns. Start no new work. This message is from the hub, not from the user.',
+  'Leave out what the card, the plan or git already hold. A fresh session of you then takes over your worktree, the agents you dispatched, your open questions and your board cards, and starts from your handoff; the hub ends this step when the call returns. Start no work you cannot finish before the hand-off. This message is from the hub, not from the user.',
 ].join('\n');
 
 // Sent by requestHandOff (sessions/handOff.ts) to a session that should now hand its work to a
-// fresh successor with the hand_off tool.
+// fresh successor with the hand_off tool. It stays immediate: the owner's Hand off button promises
+// about a minute, so it does not wait for a safe point.
 export const HAND_OFF_NOW_TEXT = hubBlock(
-  'Hand your work off now: call the hand_off tool with your state (branch, head SHA, pushed or not, uncommitted work, verified and unverified), what remains and the traps you know of, then stop. A fresh session takes over your worktree, the agents you dispatched, your open questions and your board cards, and carries on from your handoff. This message is from the hub, not from the user.',
+  'Hand your work off now: call the hand_off tool with your state (branch, head SHA, pushed or not, uncommitted work, verified and unverified, and each job you ran with its result and where its output is), what remains and the traps you know of, then stop. A job still running is lost when this run ends, so name it in remaining for the next session to rerun. A fresh session takes over your worktree, the agents you dispatched, your open questions and your board cards, and carries on from your handoff. This message is from the hub, not from the user.',
 );
 
 export const RUN_NUDGE_MESSAGE = hubBlock(RUN_NUDGE_TEXT);

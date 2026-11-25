@@ -14,9 +14,9 @@ import type { HubOps } from './contract';
  */
 
 export const HAND_OFF_DESCRIPTION = [
-  "Hand your work to a fresh session of you and end this step. Use it when the hub asks you to hand off (your context has grown large), or when your context is too full to go on well. It answers with the successor's session id; the hub then stops your current step, so finish what you are doing first, call this last, and write nothing after it.",
-  'What moves to the successor: your git worktree (the same folder and branch, uncommitted changes and untracked and ignored files kept), the agents you dispatched (they now report to the successor, and nothing running is stopped), the questions other agents asked you with ask_agent that are still open (the successor answers them), your watches, and the board cards you hold (accepted, inProgress). The successor is the same agent in the same project and mode, in the same place in the org chart, under the same dispatcher. It starts with your handoff as its first message and nothing else from this session: it does not see your conversation, so the three fields must hold what it needs. This session is retired; a message or wait aimed at its id is refused with the successor named.',
-  `state is the branch, the head SHA, whether it is pushed, the uncommitted work, and what is verified and what is not; remaining is the work left to do; traps are the pitfalls already hit or known. Each is a non-empty text of up to ${HANDOFF_FIELD_MAX} characters. Leave out what the card, the plan or git already hold.`,
+  "Hand your work to a fresh session of you and end this step. Use it only when your context is too full to finish your task, and only at a safe point: the step you are on is finished, no edit is half-made, no command or job of yours is still running, and every job's result is recorded where a fresh session can find it (committed, in an artifact or on the card). Every process you started ends with this run (background, nohup and setsid ones too) and your /tmp and HOME are removed, so a job still running when you hand off is lost and starts again from zero. The hub's context nudge is guidance, not an order to hand off at once; if you can finish your task, finish it and reply instead. It answers with the successor's session id; the hub then stops your current step, so call this last and write nothing after it.",
+  'What moves to the successor: your git worktree (the same folder and branch, uncommitted changes and untracked and ignored files kept), the agents you dispatched (they now report to the successor, and nothing running is stopped), the questions other agents asked you with ask_agent that are still open (the successor answers them), your watches, and the board cards you hold (accepted, inProgress). The successor is the same agent in the same project and mode, in the same place in the org chart, under the same dispatcher. It starts with your handoff as its first message and nothing else from this session: it does not see your conversation, so the three fields must hold what it needs. This session is retired; a message or wait aimed at its id is refused with the successor named. What does not move: the processes you started and your /tmp and HOME, which end with this step.',
+  `state is the branch, the head SHA, whether it is pushed, the uncommitted work, what is verified and what is not, and each job you ran, with its result and where its output is; remaining is the work left to do, including any job that has not run to its end; traps are the pitfalls already hit or known. Each is a non-empty text of up to ${HANDOFF_FIELD_MAX} characters. Leave out what the card, the plan or git already hold.`,
   'Refused, and nothing is handed off, when: a field is missing, empty or over its limit (the refusal names the field, such as traps); this session was already handed off (the refusal names the successor); it is retired; it is a consult session; its agent no longer exists; it is inside a wait_for_agents (the reports it waits for would be owed to a session that no longer waits, so end the wait first); or it is already being handed off. If the successor was made but its first run failed to start, the refusal says so and names the successor: the hand-off stands, this step still ends, and a message to the successor starts it.',
 ].join('\n\n');
 
@@ -25,12 +25,14 @@ const inputSchema = {
     .string()
     .optional()
     .describe(
-      `The branch, the head SHA, whether it is pushed, the uncommitted work, and what is verified and what is not. Required, 1 to ${HANDOFF_FIELD_MAX} characters`,
+      `The branch, the head SHA, whether it is pushed, the uncommitted work, what is verified and what is not, and each job you ran, with its result and where its output is. Required, 1 to ${HANDOFF_FIELD_MAX} characters`,
     ),
   remaining: z
     .string()
     .optional()
-    .describe(`The work left to do. Required, 1 to ${HANDOFF_FIELD_MAX} characters`),
+    .describe(
+      `The work left to do, including any job that has not run to its end. Required, 1 to ${HANDOFF_FIELD_MAX} characters`,
+    ),
   traps: z
     .string()
     .optional()

@@ -2882,8 +2882,8 @@ describe('a replacement dispatch taking over the worktree of the session it repl
     expect(run.prompt.startsWith('GATE ho-new carry on\n\n')).toBe(true);
     const sections = [
       'Handoff from the agent that dispatched you',
-      `State (branch, head SHA, pushed or not, uncommitted work, verified and unverified):\n${handoff.state}`,
-      `Remaining (the work left to do):\n${handoff.remaining}`,
+      `State (branch, head SHA, pushed or not, uncommitted work, verified and unverified, jobs run with their results and where their output is):\n${handoff.state}`,
+      `Remaining (the work left to do, including any job that has not run to its end):\n${handoff.remaining}`,
       `Traps (pitfalls already hit or known):\n${handoff.traps}`,
     ];
     for (const section of sections) expect(run.prompt).toContain(section);
@@ -5330,6 +5330,24 @@ describe('handing a session off to a successor', () => {
     for (const field of ['state:', 'remaining:', 'traps:'])
       expect(CONTEXT_NUDGE_TEXT).toContain(field);
     expect(CONTEXT_NUDGE_TEXT).not.toContain('Not done:');
+  });
+
+  // Medium tier. Bug caught: agents handing off the moment a nudge arrived, with detached jobs
+  // still running; every process ends with its run, so the jobs were lost and rerun from zero.
+  test('the nudge and hand_off say to hand off only at a safe point and to keep job results', async () => {
+    const { CONTEXT_NUDGE_TEXT, HAND_OFF_NOW_TEXT } =
+      await import('../modules/sessions/hubMessage');
+    const { HAND_OFF_DESCRIPTION } = await import('../modules/claude/tools/handOff');
+    expect(CONTEXT_NUDGE_TEXT).toContain('do not hand off in the middle of work');
+    expect(CONTEXT_NUDGE_TEXT).toContain('safe point');
+    expect(CONTEXT_NUDGE_TEXT).toContain('Every process you started ends with this run');
+    expect(CONTEXT_NUDGE_TEXT).toContain('each job you ran with its result');
+    expect(HAND_OFF_DESCRIPTION).toContain('only at a safe point');
+    expect(HAND_OFF_DESCRIPTION).toContain('not an order to hand off at once');
+    expect(HAND_OFF_DESCRIPTION).toContain(
+      'What does not move: the processes you started and your /tmp and HOME',
+    );
+    expect(HAND_OFF_NOW_TEXT).toContain('name it in remaining');
   });
 });
 
