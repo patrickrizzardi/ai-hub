@@ -156,7 +156,8 @@ export interface HoldHow {
  * Holds the user's session on `setter`'s account (see the header); whether that hold stood already.
  * An agent's hold set directly clears any marker; with `how.root`, the root of a cascade, a session
  * that carries an agent hold already is left untouched, its marker included, and answers already.
- * A Stop marks the hold as a stop, and a hold that was a stop stays one.
+ * A Stop marks the hold as a stop, and a hold that was a stop stays one. A Stop landing on a hold that
+ * stood as a Pause changes it, so that answers not already.
  */
 export const pauseSession = async (
   userId: number,
@@ -171,6 +172,7 @@ export const pauseSession = async (
     if (was && how.root !== undefined) return true;
     const flags = placeHold(stored.flags, setter.by);
     const agent = setter.by === 'agent';
+    const upgradedToStop = how.stopped === true && !stored.stopped;
     await writeHold(userId, session.id, {
       flags,
       root: agent ? (how.root ?? null) : stored.root,
@@ -178,7 +180,7 @@ export const pauseSession = async (
       stopped: stored.stopped || how.stopped === true,
     });
     holdDeliveries(session.id, userId, setter.by);
-    return was;
+    return was && !upgradedToStop;
   });
   if (!already || how.root === undefined) publishSessionUpdated(userId, session.id);
   return { already };
