@@ -9,9 +9,13 @@ import { sequelize } from '../models';
  * root of its cascade in `pausedBy`, migration 119), released by that agent, any lead above it or the
  * owner; pausedByAgentId is the agent that set it; holdStopped says the hold came from a Stop.
  *
- * Existing rows: every session paused before this migration reads as an agent hold with no recorded
- * agent, whatever paused it, since the hub never wrote who did: the owner can release it, and so
- * can a lead, which is what every earlier pause allowed. None starts as an owner hold.
+ * Existing rows: every session paused before this migration becomes an owner hold, `agentHold` stays
+ * false. The hub never wrote who paused: a null `pausedBy` is either the owner's pause or the direct
+ * target of a pause_agent, and a cascade marker can name a root the owner paused (a session born
+ * under an owner-paused parent carries the parent as its root). Reading old holds as agent holds
+ * would let any lead's resume_agent release a pause the owner set, and the owner has many old
+ * per-agent pauses; reading them as owner holds costs only that the owner releases an old
+ * pause_agent hold himself. `pausedBy` is left as it is, so the down loses nothing.
  *
  * A retired session loses its pause (a retired session is set aside, and the owner's bar counted
  * them as paused): `paused`, `pausedBy` and the new flags are cleared for every retired session. That
@@ -31,7 +35,7 @@ export const up = async (transaction: Transaction): Promise<void> => {
     { transaction },
   );
   await sequelize.query(
-    `UPDATE "sessions" SET "agentHold" = true WHERE "paused" AND NOT "retired"`,
+    `UPDATE "sessions" SET "ownerHold" = true WHERE "paused" AND NOT "retired"`,
     { transaction },
   );
   await sequelize.query(

@@ -4,9 +4,10 @@ import type { Step } from '../step';
 
 /*
  * Migration 126 (who holds a session: ownerHold, agentHold, pausedByAgentId, holdStopped). High
- * tier (migration; it decides who may release a hold): a session paused before it reads as an agent
- * hold with no agent and no owner hold; a session not paused has no hold; a retired session loses its
- * pause (declared: `paused` and `pausedBy` are rewritten on purpose); the flags are stored and read
+ * tier (migration; it decides who may release a hold): a session paused before it reads as an owner
+ * hold (the old data cannot tell the owner's pause from an agent's, and an agent must not release
+ * the owner's) with no agent hold and no agent; a session not paused has no hold; a retired session
+ * loses its pause (declared: `paused` and `pausedBy` are rewritten on purpose); the flags are stored and read
  * back; and the down drops the four columns and leaves `paused` and `pausedBy` alone.
  */
 
@@ -46,34 +47,41 @@ const step: Step = {
     ]);
   },
 
-  // Bug caught: an existing pause turned into an owner hold (a lead's resume_agent could not release
-  // it); an existing pause losing its flag; a retired session still counted as paused; a flag not
+  // Bug caught: an existing pause turned into an agent hold (any lead's resume_agent could release a
+  // pause the owner set); an existing pause losing its flag or its cascade marker; a retired session still counted as paused; a flag not
   // stored as written.
   afterUp: async (db) => {
-    const noRecord = { ownerHold: false, pausedByAgentId: null, holdStopped: false };
+    const oldPause = {
+      ownerHold: true,
+      agentHold: false,
+      pausedByAgentId: null,
+      holdStopped: false,
+    };
+    const noHold = {
+      ownerHold: false,
+      agentHold: false,
+      pausedByAgentId: null,
+      holdStopped: false,
+    };
     expect(await db.one(holdOf, [fixture.paused])).toEqual({
       paused: true,
       pausedBy: null,
-      agentHold: true,
-      ...noRecord,
+      ...oldPause,
     });
     expect(await db.one(holdOf, [fixture.cascaded])).toEqual({
       paused: true,
       pausedBy: fixture.root,
-      agentHold: true,
-      ...noRecord,
+      ...oldPause,
     });
     expect(await db.one(holdOf, [fixture.idle])).toEqual({
       paused: false,
       pausedBy: null,
-      agentHold: false,
-      ...noRecord,
+      ...noHold,
     });
     expect(await db.one(holdOf, [fixture.retiredPaused])).toEqual({
       paused: false,
       pausedBy: null,
-      agentHold: false,
-      ...noRecord,
+      ...noHold,
     });
     await db.probe(async (queries) => {
       await queries.rows(
