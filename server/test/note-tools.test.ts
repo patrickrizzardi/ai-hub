@@ -532,7 +532,7 @@ describe('ownership and audience', () => {
 
     const refused = await ungranted.call('read_archived_notes');
     expect(refused).toMatchObject({ error: true });
-    expect(refused.text).toContain('no longer attached');
+    expect(refused.text).toContain('no longer available');
     const listed = await granted.call('read_archived_notes');
     expect(listed.text).toContain(`Note ${mine} `);
     expect(listed.text).not.toContain(`Note ${theirs} `);

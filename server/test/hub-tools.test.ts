@@ -777,39 +777,39 @@ describe('which hub tools an agent is served', () => {
     expect(refused.map((answer) => [answer.isError, textOf(answer)])).toEqual(
       Array(2).fill([
         true,
-        'View refused: view_org is no longer attached to your agent, so it shows nothing. The owner can attach it again on your Tools tab.',
+        'View refused: view_org is no longer available to your agent, so it shows nothing. If you still need it, ask the owner to give it back to you.',
       ]),
     );
     const readRefused = await call('read_rule', {});
     expect([readRefused.isError, textOf(readRefused)]).toEqual([
       true,
-      'Read refused: read_rule is no longer attached to your agent, so it shows nothing. The owner can attach it again on your Tools tab.',
+      'Read refused: read_rule is no longer available to your agent, so it shows nothing. If you still need it, ask the owner to give it back to you.',
     ]);
     const listRefused = await call('list_projects', {});
     expect([listRefused.isError, textOf(listRefused)]).toEqual([
       true,
-      'Read refused: list_projects is no longer attached to your agent, so it shows nothing. The owner can attach it again on your Tools tab.',
+      'Read refused: list_projects is no longer available to your agent, so it shows nothing. If you still need it, ask the owner to give it back to you.',
     ]);
     const moveRefused = await call('change_project', { projectId: w.alpha });
     expect([moveRefused.isError, textOf(moveRefused)]).toEqual([
       true,
-      'Move refused: change_project is no longer attached to your agent, so it moves nothing. The owner can attach it again on your Tools tab.',
+      'Move refused: change_project is no longer available to your agent, so it moves nothing. If you still need it, ask the owner to give it back to you.',
     ]);
     const servicesRefused = [await call('services_status', {}), await call('services_start', {})];
     expect(servicesRefused.map((answer) => [answer.isError, textOf(answer)])).toEqual([
       [
         true,
-        'Services status refused: services_status is no longer attached to your agent, so it shows nothing. The owner can attach it again on your Tools tab.',
+        'Services status refused: services_status is no longer available to your agent, so it shows nothing. If you still need it, ask the owner to give it back to you.',
       ],
       [
         true,
-        'Services not started: services_start is no longer attached to your agent, so it starts nothing. The owner can attach it again on your Tools tab.',
+        'Services not started: services_start is no longer available to your agent, so it starts nothing. If you still need it, ask the owner to give it back to you.',
       ],
     ]);
     const writeRefused = await call('write_rule', { ...proposal, name: 'House two' });
     expect([writeRefused.isError, textOf(writeRefused)]).toEqual([
       true,
-      'Proposal refused: write_rule is no longer attached to your agent, so it submits nothing. The owner can attach it again on your Tools tab.',
+      'Proposal refused: write_rule is no longer available to your agent, so it submits nothing. If you still need it, ask the owner to give it back to you.',
     ]);
     const pending = await h.api(w.user, 'GET', '/api/v1/library-changes');
     expect(pending.json.map((change: { targetName: string }) => change.targetName)).toEqual([
