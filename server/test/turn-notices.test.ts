@@ -428,10 +428,10 @@ describe("a run's API requests", () => {
         init(SONNET_5_5),
         ...step(undefined, 0, 100, 10),
         ...step(SONNET_5_5, 100, 10, 5),
-        result({}),
+        result({ modelUsage: { [SONNET_5_5]: used() } }),
       ];
       await run('hello', { userId, id }, options, { emit: () => undefined }).done;
-      const logged = error.mock.calls.map((call) => String(call[0]));
+      const logged = error.mock.calls.map((call) => call.map(String).join(' '));
       expect(logged.some((line) => line.includes('RequestWithoutModelError'))).toBe(true);
       expect(logged.join(' ')).not.toContain('invalid undefined value');
       const rows = await SessionRequest.findAll({ where: { sessionId: id } });
