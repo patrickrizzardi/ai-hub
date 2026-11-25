@@ -603,22 +603,6 @@ definition.ts`) fails its start like any other, and the failed start's stop ends
 - **Trigger** — Any UserPromptSubmit hook (or other hook on a user message) added to an agent's
   run options.
 
-## Each relevance pick spawns a CLI process
-
-- **What** — `haikuPicker.ts` calls the SDK's `query()` per message, which spawns a CLI process each
-  time: about 0.7 s of the 1.4 to 2.5 s a pick took in the spike. A warm `startup()` handle kept per
-  process would save about 0.4 s a pick. Not built. The first pick in a process is the slowest: in
-  the eval run (`bun run eval:relevance`) it hit the 2.5 s cap and missed its rule, while the rest
-  took 1.4 to 1.9 s.
-- **Why deferred** — The pick runs while a running turn keeps working, and a new turn's first answer
-  takes seconds anyway; a warm handle needs a pool, recovery when the process dies, and its own
-  measurement of whether the cache still reads.
-- **Cost later** — About 0.4 s on every message that has RELEVANCE rules to pick from, and an
-  occasional timeout (no rules for that message) on the first pick after a restart.
-- **Trigger** — The tracker showing a timeout rate above a few percent, or a p95 latency the owner
-  calls too slow. Fired once already: the cap went from 2.5 s to 4 s for it (`git log
---grep="raise the picker's cap"`), and the warm handle is still unbuilt.
-
 ## The relevance picker sees one message, never the conversation
 
 - **What** — By design the picker is shown only the message being sent and the rules' names and

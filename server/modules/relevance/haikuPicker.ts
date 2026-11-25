@@ -1,12 +1,12 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { query } from '@anthropic-ai/claude-agent-sdk';
 import type { SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
 import * as v from 'valibot';
 import { cliSettings, withToken } from '../claude/settings';
 import { escapePromptText } from '../notes/promptText';
 import { PickFailure } from './picker';
+import { resultOnCli } from './warmPool';
 import type {
   IndexedNote,
   IndexedRule,
@@ -30,9 +30,11 @@ import type {
  * What the model answers is untrusted: parsePick keeps only ids from the closed list it was given,
  * each once, at most MAX_PICKS, and anything that is not that JSON is a failure, never a guess.
  *
- * Each call spawns a CLI process (about 0.7 s of the 1.4 to 2.5 s a call took in the spike; see
- * .claude/plans/parked.md). Its folder is an empty directory of its own, made once per process and
- * removed when the process ends, so nothing in a project or the hub's tree is in its context.
+ * A call needs a CLI process, about 0.7 s of the 1.4 to 2.5 s a call took in the spike and much more
+ * on a loaded host. warmPool.ts keeps one booted ahead per (token, system prompt), so a call
+ * usually only sends its message; this file keeps the prompt, the options and the parsing. The
+ * CLI's folder is an empty directory of its own, made once per process and removed when the process
+ * ends, so nothing in a project or the hub's tree is in its context.
  */
 
 // How long a message waits for a pick before it goes out with none. The spike's calls took 1.4 to
@@ -278,61 +280,49 @@ const pick = async (
   { token, notes }: PickCall,
 ): Promise<PickAnswer> => {
   // the session's Claude token; this process runs no tool, so it travels in the CLI's environment
-  const env = withToken(await token());
-  const abortController = new AbortController();
-  const stop = (): void => {
-    abortController.abort();
-  };
-  if (signal.aborted) stop();
-  signal.addEventListener('abort', stop, { once: true });
-  const response = query({
+  const claudeToken = await token();
+  const systemPrompt = pickerSystemPrompt(rules, notes);
+  const m = await resultOnCli({
+    token: claudeToken,
+    systemPrompt,
     prompt: `<message>\n${message}\n</message>`,
+    signal,
     options: {
       model: PICKER_MODEL,
-      systemPrompt: pickerSystemPrompt(rules, notes),
       tools: [],
       maxTurns: 1,
       effort: 'low',
       settingSources: [],
       settings: cliSettings,
       skills: [],
-      env,
+      env: withToken(claudeToken),
       cwd: pickerFolder(),
       title: TITLE,
       persistSession: false,
-      abortController,
     },
   });
-  try {
-    for await (const m of response) {
-      if (m.type !== 'result') continue;
-      const { model, usage } = usageOf(m);
-      if (m.subtype !== 'success') {
-        throw new PickFailure(`The pick ended ${m.subtype}`, model, usage);
-      }
-      const knownRules = rules.map((rule) => rule.id);
-      if (notes.length === 0) {
-        const ruleIds = parsePick(m.result, knownRules);
-        if (ruleIds === null) {
-          throw new PickFailure('The pick was not {"rules":[...]}', model, usage);
-        }
-        return { ruleIds, model, usage };
-      }
-      const picked = parsePickWithNotes(
-        m.result,
-        knownRules,
-        notes.map((note) => note.id),
-      );
-      if (picked === null) {
-        throw new PickFailure('The pick was not {"rules":[...],"notes":[...]}', model, usage);
-      }
-      return { ...picked, model, usage };
-    }
-    throw new PickFailure('The pick ended without a result', null, null);
-  } finally {
-    signal.removeEventListener('abort', stop);
-    response.close();
+  if (m === null) throw new PickFailure('The pick ended without a result', null, null);
+  const { model, usage } = usageOf(m);
+  if (m.subtype !== 'success') {
+    throw new PickFailure(`The pick ended ${m.subtype}`, model, usage);
   }
+  const knownRules = rules.map((rule) => rule.id);
+  if (notes.length === 0) {
+    const ruleIds = parsePick(m.result, knownRules);
+    if (ruleIds === null) {
+      throw new PickFailure('The pick was not {"rules":[...]}', model, usage);
+    }
+    return { ruleIds, model, usage };
+  }
+  const picked = parsePickWithNotes(
+    m.result,
+    knownRules,
+    notes.map((note) => note.id),
+  );
+  if (picked === null) {
+    throw new PickFailure('The pick was not {"rules":[...],"notes":[...]}', model, usage);
+  }
+  return { ...picked, model, usage };
 };
 
 export const haikuPicker: RulePicker = {
