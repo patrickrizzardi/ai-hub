@@ -49,6 +49,11 @@ const BUILTIN: Record<(typeof claudeTools)[number], Entry> = {
   Glob: { category: 'files', label: 'Glob', description: 'Finds files by name pattern' },
   Grep: { category: 'files', label: 'Grep', description: 'Searches file contents' },
   Bash: { category: 'shell', label: 'Bash', description: 'Runs a shell command in the workspace' },
+  Monitor: {
+    category: 'shell',
+    label: 'Monitor',
+    description: 'Watches a command in the background and reports each line it prints',
+  },
   WebFetch: {
     category: 'web',
     label: 'WebFetch',

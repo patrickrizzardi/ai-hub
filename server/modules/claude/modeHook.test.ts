@@ -30,6 +30,8 @@ const cases: Array<[string, () => SessionMode, string, string]> = [
   ['consult greps', () => 'consult', 'Grep', 'none'],
   ['consult globs', () => 'consult', 'Glob', 'none'],
   ['consult runs a command', () => 'consult', 'Bash', 'deny'],
+  ['consult watches a command', () => 'consult', 'Monitor', 'deny'],
+  ['brief watches a command', () => 'brief', 'Monitor', 'deny'],
   ['consult writes', () => 'consult', 'Write', 'deny'],
   ['consult edits', () => 'consult', 'Edit', 'deny'],
   ['consult edits a notebook', () => 'consult', 'NotebookEdit', 'deny'],

@@ -16,6 +16,7 @@ export const claudeTools = [
   'Edit',
   'Glob',
   'Grep',
+  'Monitor',
   'NotebookEdit',
   'Read',
   'TodoWrite',
