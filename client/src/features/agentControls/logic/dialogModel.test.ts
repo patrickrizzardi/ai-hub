@@ -12,6 +12,7 @@ import {
   stopPrimaryLabel,
   stopPrimaryShort,
   trackRows,
+  waitingOnCount,
 } from './dialogModel';
 
 const sessionFor = (id: number, over: Partial<ControlsSession> = {}): ControlsSession => ({
@@ -138,4 +139,43 @@ test('runningForMs reads the call clock on the server time and never goes negati
   const skew = 5_000;
   expect(runningForMs(startedAt, serverNow + skew, skew)).toBe(102_000);
   expect(runningForMs(startedAt, Date.parse(startedAt) - 9_000, 0)).toBe(0);
+});
+
+// Bug: an agent blocked in wait_for_agents listed as a Stop row with a "Let this finish" box and an
+// "its wait" loss, and counted as a running step Kill drops. It has nothing running.
+const waiting = sessionFor(12, {
+  state: 'waiting',
+  toolCall: {
+    id: 'w',
+    name: 'mcp__hub__wait_for_agents',
+    label: '',
+    startedAt: '2026-11-24T14:00:00.000Z',
+  },
+  unreadMessages: 2,
+});
+
+test('a waiting agent is not a Stop row: it is "also held", with nothing to let finish', () => {
+  const rows = rowsOf(backend, waiting);
+  expect(rows.map((row) => row.session.agentId)).toEqual([44]);
+  expect(alsoHeldOf([backend, waiting], rows).map((session) => session.agentId)).toEqual([12]);
+  const kept = trackRows(rows, [backend, waiting]);
+  expect(kept.map((row) => row.session.agentId)).toEqual([44]);
+});
+
+test('Kill lists a waiting agent for its unread messages only: no step, no running count, no let-through', () => {
+  expect(killChips(waiting, false).map((chip) => chip.text)).toEqual(['2 unread']);
+  const totals = killTotals([backend, waiting], new Set([waiting.sessionId, backend.sessionId]));
+  expect(totals.runningSteps).toBe(1);
+  expect(totals.after).toBe(1);
+  const killRows = [backend, waiting].map((session) => ({ session, finished: false }));
+  expect(letFinishIds(killRows, new Set([waiting.sessionId]))).toEqual([]);
+});
+
+test('waitingOnCount counts the agents a waiting session dispatched that still work', () => {
+  const child = (id: number, state: ControlsSession['state']): ControlsSession =>
+    sessionFor(id, { state, parentSessionId: waiting.sessionId });
+  expect(
+    waitingOnCount([waiting, child(60, 'running'), child(61, 'running'), child(62, 'idle')], waiting),
+  ).toBe(2);
+  expect(waitingOnCount([waiting], waiting)).toBe(0);
 });

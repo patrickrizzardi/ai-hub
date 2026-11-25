@@ -14,6 +14,7 @@ import {
   stopCounts,
   stopPrimaryLabel,
   stopPrimaryShort,
+  waitingOnCount,
 } from '../logic/dialogModel';
 import {
   alsoHeldText,
@@ -161,7 +162,9 @@ export const StopDialog = ({ scope, open, onOpenChange }: StopDialogProps): Reac
       {held.length === 0 ? null : (
         <p className="m-0 border-b border-line px-[18px] py-2.5 text-label text-dim">
           <b className="font-medium text-prose">Also held, nothing running: </b>
-          {alsoHeldText(held, names.agentName, names.agentLabel)}
+          {alsoHeldText(held, names.agentName, names.agentLabel, (session) =>
+            waitingOnCount(preview?.sessions ?? [], session),
+          )}
         </p>
       )}
     </ControlsSheet>

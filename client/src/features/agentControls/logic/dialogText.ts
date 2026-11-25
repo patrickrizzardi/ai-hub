@@ -47,18 +47,33 @@ export const stopSummary = (allFinished: boolean, now: number, after: number): s
   return `Interrupts ${now} now${after > 0 ? ` · lets ${after} finish first` : ''}`;
 };
 
-/** Stop's "Also held, nothing running": each agent, and who held it. */
+const lowerFirst = (text: string): string => `${text.charAt(0).toLowerCase()}${text.slice(1)}`;
+
+/** "waiting on 3 agents", or "waiting" when it waits on an answer. */
+export const waitingText = (waitingOn: number): string =>
+  waitingOn === 0 ? 'waiting' : `waiting on ${plural(waitingOn, 'agent')}`;
+
+/**
+ * Stop's "Also held, nothing running": each agent and what holds it back: "Lead Agent #12 (waiting on
+ * 3 agents) · Fixer #52 stays paused by Lead Agent #12 and stays paused after Resume all". An agent
+ * you hold reads "(paused by you)". `waitingOn` counts the agents a waiting session waits on.
+ */
 export const alsoHeldText = (
   held: ReadonlyArray<ControlsSession>,
   agentName: (agentId: number) => string,
   agentLabel: AgentLabel,
+  waitingOn: (session: ControlsSession) => number,
 ): string =>
   held
     .map((session) => {
       const label = `${agentName(session.agentId)} #${session.agentId}`;
-      return session.hold === null
-        ? label
-        : `${label} (${holdTitle(session.hold, agentLabel).toLowerCase()})`;
+      if (session.hold === null) {
+        return session.state === 'waiting' ? `${label} (${waitingText(waitingOn(session))})` : label;
+      }
+      const title = lowerFirst(holdTitle(session.hold, agentLabel));
+      return session.hold.owner
+        ? `${label} (${title})`
+        : `${label} stays ${title} and stays paused after Resume all`;
     })
     .join(' · ');
 

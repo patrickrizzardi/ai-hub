@@ -12,7 +12,21 @@ export interface TrackedRow {
   readonly finished: boolean;
 }
 
-const isActive = (session: ControlsSession): boolean => session.state !== 'idle';
+// Running means a step to cut: an agent blocked in wait_for_agents or on an answer (state waiting) has
+// nothing running, so Stop leaves it to "Also held" and Kill lists it with nothing to cut.
+const isActive = (session: ControlsSession): boolean => session.state === 'running';
+
+/**
+ * How many agents a waiting session waits on: the sessions of the preview it dispatched that still
+ * work. Zero when it waits on an answer or its dispatches are not in the preview.
+ */
+export const waitingOnCount = (
+  sessions: ReadonlyArray<ControlsSession>,
+  waiting: ControlsSession,
+): number =>
+  sessions.filter(
+    (candidate) => candidate.parentSessionId === waiting.sessionId && candidate.state !== 'idle',
+  ).length;
 
 /**
  * The Stop dialog's rows after a new preview. A row stays where it was when its agent ends its turn
@@ -37,7 +51,7 @@ export const trackRows = (
   return [...kept, ...added];
 };
 
-/** Held or idle sessions the Stop dialog does not list as rows: "Also held, nothing running". */
+/** Held, waiting or idle sessions the Stop dialog does not list as rows: "Also held, nothing running". */
 export const alsoHeldOf = (
   sessions: ReadonlyArray<ControlsSession>,
   rows: ReadonlyArray<TrackedRow>,
@@ -48,7 +62,7 @@ export const alsoHeldOf = (
 
 /** A row's "Let this finish" applies only while it has a tool call open and its turn has not ended. */
 export const canLetFinish = (row: TrackedRow): boolean =>
-  !row.finished && row.session.toolCall !== null;
+  !row.finished && row.session.state === 'running' && row.session.toolCall !== null;
 
 /** The ids to send as letFinish: the ticked rows that can still be let through. */
 export const letFinishIds = (
@@ -112,8 +126,10 @@ export const killTotals = (
   runningSteps: sessions.filter(isActive).length,
   unreadMessages: sessions.reduce((sum, session) => sum + session.unreadMessages, 0),
   reports: sessions.reduce((sum, session) => sum + session.pendingReports, 0),
-  after: sessions.filter((session) => session.toolCall !== null && ticked.has(session.sessionId))
-    .length,
+  after: sessions.filter(
+    (session) =>
+      session.state === 'running' && session.toolCall !== null && ticked.has(session.sessionId),
+  ).length,
 });
 
 export interface LossChip {
@@ -126,9 +142,9 @@ const readTools = new Set(['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch']);
 
 /** What interrupting this tool call (or, with none open, the model's step) would lose. */
 const stepLoss = (session: ControlsSession): string | null => {
+  if (session.state === 'waiting') return null;
   const name = session.toolCall?.name ?? null;
   if (name === null) return session.state === 'running' ? 'the reply it is writing' : null;
-  if (session.state === 'waiting') return 'its wait';
   if (name === 'Bash') return 'partial command output';
   if (editTools.has(name)) return 'the edit, if not yet written';
   if (readTools.has(name)) return 'the result so far';

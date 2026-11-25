@@ -12,7 +12,9 @@ import {
   killChips,
   runningForMs,
   stopChips,
+  waitingOnCount,
 } from '../logic/dialogModel';
+import { waitingText } from '../logic/dialogText';
 import { holdTitle } from '../logic/holds';
 
 /* The columns of the approved table; on a phone each row is a card of the same cells. */
@@ -82,6 +84,7 @@ export const ControlsRows = ({
   const tickedLetable = letable.filter((row) => ticked.has(row.session.sessionId));
   const allState = tickAllStateOf(tickedLetable.length, letable.length);
   const lostHead = verb === 'stop' ? 'Lost if stopped now' : 'Lost if killed';
+  const sessions = rows.map((row) => row.session);
   return (
     <div role="table" aria-label={verb === 'stop' ? 'Agents to stop' : 'Agents to kill'}>
       <div
@@ -127,6 +130,7 @@ export const ControlsRows = ({
             now={now}
             skew={skew}
             names={names}
+            waitingOn={waitingOnCount(sessions, row.session)}
           />
         ))}
       </div>
@@ -136,18 +140,36 @@ export const ControlsRows = ({
 
 const idleLabelOf = (session: TrackedRow['session']): string => {
   if (session.state === 'running') return 'Writing its reply';
-  if (session.state === 'waiting') return 'Waiting';
   return session.hold === null ? 'Idle' : 'Held';
 };
 
+/** A hub tool reads by its own name: "wait_for_agents", not the CLI's "mcp__hub__wait_for_agents". */
+const toolNameOf = (name: string): string => name.replace(/^mcp__hub__/, '');
+
+const capitalised = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+
 /** What the agent runs now: its tool call (a new one flashes), or why it has none. */
-const CallCell = ({ row }: { readonly row: TrackedRow }): ReactElement => {
+const CallCell = ({
+  row,
+  waitingOn,
+}: {
+  readonly row: TrackedRow;
+  readonly waitingOn: number;
+}): ReactElement => {
   const { session, finished } = row;
   const { toolCall } = session;
   if (finished) {
     return (
       <span className="font-mono text-small text-dim">
         Finished its turn · nothing to interrupt
+      </span>
+    );
+  }
+  if (session.state === 'waiting') {
+    // blocked in wait_for_agents or on an answer: nothing is running, whatever call is open
+    return (
+      <span className="font-mono text-small leading-[1.4] text-dim">
+        {capitalised(waitingText(waitingOn))}
       </span>
     );
   }
@@ -161,7 +183,7 @@ const CallCell = ({ row }: { readonly row: TrackedRow }): ReactElement => {
       key={toolCall.id}
       className="block animate-control-fresh font-mono text-small leading-[1.4] break-words text-acc-2 motion-reduce:animate-none"
     >
-      <span className="font-medium text-fg">{toolCall.name}</span>
+      <span className="font-medium text-fg">{toolNameOf(toolCall.name)}</span>
       {toolCall.label === '' ? '' : ` · ${toolCall.label}`}
     </span>
   );
@@ -238,6 +260,7 @@ const Row = ({
   now,
   skew,
   names,
+  waitingOn,
 }: {
   readonly verb: 'stop' | 'kill';
   readonly row: TrackedRow;
@@ -246,11 +269,14 @@ const Row = ({
   readonly now: number;
   readonly skew: number;
   readonly names: ControlNames;
+  /** For a waiting agent: how many agents it waits on. */
+  readonly waitingOn: number;
 }): ReactElement => {
   const { session, finished } = row;
   const { toolCall } = session;
   const startedAt = toolCall?.startedAt ?? session.runStartedAt;
-  const elapsed = startedAt === null ? null : runningForMs(startedAt, now, skew);
+  const elapsed =
+    startedAt === null || session.state === 'waiting' ? null : runningForMs(startedAt, now, skew);
   const letting = ticked && canLetFinish(row);
   const chips = verb === 'stop' ? stopChips(session, letting) : killChips(session, letting);
   const lead = verb === 'kill' && session.pendingReports > 0 ? names.leadLabelOf(session) : null;
@@ -276,7 +302,7 @@ const Row = ({
         )}
       </span>
       <span role="cell" className="grid min-w-0 gap-1 max-sm:col-span-full max-sm:row-start-2">
-        <CallCell row={row} />
+        <CallCell row={row} waitingOn={waitingOn} />
         {letting ? (
           <span className="text-small text-acc-2">
             {verb === 'stop'
