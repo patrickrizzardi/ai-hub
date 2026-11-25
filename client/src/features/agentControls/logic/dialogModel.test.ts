@@ -175,7 +175,10 @@ test('waitingOnCount counts the agents a waiting session dispatched that still w
   const child = (id: number, state: ControlsSession['state']): ControlsSession =>
     sessionFor(id, { state, parentSessionId: waiting.sessionId });
   expect(
-    waitingOnCount([waiting, child(60, 'running'), child(61, 'running'), child(62, 'idle')], waiting),
+    waitingOnCount(
+      [waiting, child(60, 'running'), child(61, 'running'), child(62, 'idle')],
+      waiting,
+    ),
   ).toBe(2);
   expect(waitingOnCount([waiting], waiting)).toBe(0);
 });

@@ -18,7 +18,7 @@ export const KillToast = (): ReactElement => {
   useEffect(() => {
     if (noticeId === undefined) return undefined;
     const timer = setTimeout(dismissKillNotice, DISMISS_AFTER_MS);
-    return () => {
+    return (): void => {
       clearTimeout(timer);
     };
   }, [noticeId]);

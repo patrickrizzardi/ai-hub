@@ -68,7 +68,9 @@ export const alsoHeldText = (
     .map((session) => {
       const label = `${agentName(session.agentId)} #${session.agentId}`;
       if (session.hold === null) {
-        return session.state === 'waiting' ? `${label} (${waitingText(waitingOn(session))})` : label;
+        return session.state === 'waiting'
+          ? `${label} (${waitingText(waitingOn(session))})`
+          : label;
       }
       const title = lowerFirst(holdTitle(session.hold, agentLabel));
       return session.hold.owner
