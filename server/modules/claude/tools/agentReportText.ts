@@ -51,7 +51,7 @@ export const contextNoteText = (
 ): string =>
   [
     `Hub note on session ${sessionId}: its context is ${count(tokens)} of ${count(window)} tokens.`,
-    'If the next job needs what it already holds, send to this sessionId; otherwise dispatch a fresh agent, whose text must hold everything it needs.',
+    'This note is information, not a request to replace the session. If the next job needs what it already holds, send to this sessionId; otherwise dispatch a fresh agent, whose text must hold everything it needs. Nothing a session started is still running between its runs (every process ends with its run), so a job longer than one run must be sent as steps that each finish inside one run, to this session or a fresh one.',
     ...(nudged
       ? [
           'During this run the hub asked it to hand its work off with hand_off because its context had grown large (the hub asks once per session, so sending to this sessionId again will not repeat it). If it did, the session was handed off and its work, the agents it dispatched included, now belongs to its successor; if it replied instead, the closing reply above is a wrap-up and not necessarily the answer to your task, and the task may be unfinished.',
