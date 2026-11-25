@@ -164,7 +164,7 @@ const notices = (events: Array<SessionEvent>): Array<SessionEvent> =>
 // One model step as the stream shows it: its start with the input and cache counts, its end with
 // the final output count.
 const step = (
-  model: string,
+  model: string | undefined,
   cacheRead: number,
   cacheWrite: number,
   output: number,
@@ -424,10 +424,12 @@ describe("a run's API requests", () => {
     const { default: SessionRequest } = await import('../database/models/SessionRequest');
     const id = crypto.randomUUID();
     try {
-      const modelless = step(SONNET_5_5, 0, 100, 10);
-      const start = modelless[0]?.event as { message: Record<string, unknown> };
-      delete start.message.model;
-      streamed = [init(SONNET_5_5), ...modelless, ...step(SONNET_5_5, 100, 10, 5), result({})];
+      streamed = [
+        init(SONNET_5_5),
+        ...step(undefined, 0, 100, 10),
+        ...step(SONNET_5_5, 100, 10, 5),
+        result({}),
+      ];
       await run('hello', { userId, id }, options, { emit: () => undefined }).done;
       const logged = error.mock.calls.map((call) => String(call[0]));
       expect(logged.some((line) => line.includes('RequestWithoutModelError'))).toBe(true);
