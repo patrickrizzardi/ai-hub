@@ -1,6 +1,6 @@
 import { CLOSING_REPLY_MARKER, REPLY_TOOLS } from '@shared/validation/ToolEvent';
 
-import type { TranscriptEntry } from '../api/types';
+import type { SessionView, TranscriptEntry } from '../api/types';
 import type { LiveSession } from './live';
 
 /*
@@ -144,6 +144,19 @@ export const isOpen = (call: ToolCall, active: boolean): boolean =>
 /** The latest running call: what the agent is doing now, when it is doing a tool. */
 export const openTool = (calls: ReadonlyArray<ToolCall>, active: boolean): ToolCall | null =>
   [...calls].reverse().find((call) => isOpen(call, active)) ?? null;
+
+/**
+ * Whether the agent is in a step Force send can stop: a tool call the page sees running, or a run
+ * the server says is blocked in a hub tool (state `waiting`: wait_for_agents, ask_agent,
+ * wait_for_checks, ask_user_question). The server's state is the second source because the call
+ * itself reaches the page by two routes (the live events and the stored transcript), and a call
+ * neither has yet shown (a page opened mid-wait) or the transcript reads as over would hide the
+ * button while the agent sits in a call the server can stop (its abort signal ends the wait).
+ */
+export const hasStoppableStep = (
+  session: Pick<SessionView, 'state'>,
+  tool: ToolCall | null,
+): boolean => tool !== null || session.state === 'waiting';
 
 /**
  * A call's name and what it was called on, for the row: the tool's name (a hub tool without its
