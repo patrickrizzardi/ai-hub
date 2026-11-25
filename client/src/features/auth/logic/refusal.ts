@@ -1,4 +1,4 @@
-import { ApiError } from '../../library/api/http';
+import { ApiError, UNREACHABLE_MESSAGE } from '../../library/api/http';
 
 /*
  * What a refused sign-in or sign-up shows, and where. A 400 carries one issue per failing field
@@ -15,7 +15,7 @@ export interface Refusal<Field extends string> {
 }
 
 /** What the browser shows when it could not reach the hub at all. */
-export const UNREACHABLE = 'Could not reach the hub. Check your connection and try again.';
+export const UNREACHABLE = UNREACHABLE_MESSAGE;
 
 export const refusalOf = <Field extends string>(
   error: unknown,

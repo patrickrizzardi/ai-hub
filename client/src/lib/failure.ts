@@ -78,22 +78,24 @@ export interface Failure {
  */
 export const describeFailure = (error: unknown): Failure => {
   const http = httpFailureOf(error);
+  // fetch rejects with a TypeError when the connection fails, before the request or after the hub
+  // committed it: either way no answer came back, so nothing is confirmed. The shared request
+  // helper passes that on as an ApiError of status 0 (an HTTP answer has 100 to 599), read by shape.
+  if (error instanceof TypeError || http?.status === 0) {
+    return {
+      kind: 'unreachable',
+      unconfirmed: true,
+      message:
+        'The connection dropped before the hub answered, so this is not confirmed: it may or may not have gone through. Check before trying again.',
+    };
+  }
   if (http === null) {
-    // fetch rejects with a TypeError when the connection fails, before the request or after the hub
-    // committed it: either way no answer came back, so nothing is confirmed
-    return error instanceof TypeError
-      ? {
-          kind: 'unreachable',
-          unconfirmed: true,
-          message:
-            'The connection dropped before the hub answered, so this is not confirmed: it may or may not have gone through. Check before trying again.',
-        }
-      : {
-          kind: 'unknown',
-          unconfirmed: true,
-          message:
-            'The hub’s answer could not be read, so this is not confirmed: it may or may not have gone through. Check before trying again.',
-        };
+    return {
+      kind: 'unknown',
+      unconfirmed: true,
+      message:
+        'The hub’s answer could not be read, so this is not confirmed: it may or may not have gone through. Check before trying again.',
+    };
   }
   if (http.status >= 500) {
     return {
