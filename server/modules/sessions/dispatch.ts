@@ -474,7 +474,7 @@ const startSession = async (
   // a session a paused one dispatches is created paused, under the same root, decided from the
   // parent's row under a lock in the insert's own transaction (newSession.ts, pause.ts), and its
   // first message waits for the resume; an adopted row (hand-off) already carries its own pause
-  const pausedBy = await storeNewSession(
+  const inheritedHold = await storeNewSession(
     {
       id,
       accountId,
@@ -492,7 +492,8 @@ const startSession = async (
     },
     adopted !== undefined,
   );
-  if (pausedBy !== null) holdDeliveries(id, userId);
+  if (inheritedHold?.flags.owner === true) holdDeliveries(id, userId, 'owner');
+  if (inheritedHold?.flags.agent === true) holdDeliveries(id, userId, 'agent');
   const made =
     projectId === null
       ? null

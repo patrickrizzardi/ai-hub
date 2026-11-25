@@ -50,6 +50,7 @@ import {
 } from './notes';
 import { notesCleanupTool } from './notesCleanup';
 import { listProjectsTool } from './listProjects';
+import { killAgentTool } from './killAgent';
 import { pauseAgentTool, resumeAgentTool } from './pauseAgent';
 import { readAgentTool } from './readAgent';
 import { readRoleTool } from './readRole';
@@ -175,6 +176,7 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__update_note: (ops) => asMember(updateNoteTool(ops)),
   mcp__hub__dispatch_agent: (ops) => asMember(dispatchAgentTool(ops)),
   mcp__hub__edit_plan: (ops) => asMember(editPlanTool(ops)),
+  mcp__hub__kill_agent: (ops) => asMember(killAgentTool(ops)),
   mcp__hub__list_agents: (ops) => asMember(listAgentsTool(ops)),
   mcp__hub__list_projects: (ops) => asMember(listProjectsTool(ops)),
   mcp__hub__move_task: (ops) => asMember(moveTaskTool(ops)),
@@ -300,6 +302,7 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       wait: notForUse,
       status: notForUse,
       agents: notForUse,
+      kill: notForUse,
       stop: notForUse,
       pause: notForUse,
       resume: notForUse,

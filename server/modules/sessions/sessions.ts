@@ -12,7 +12,7 @@ import { effectiveAccounts } from './account';
 import type { EffectiveAccount } from './account';
 import { isAsking } from './questions';
 import { onRunChange } from './runLog';
-import { markWaiting, pauseOf, runActivity } from './runState';
+import { holdOf, markWaiting, pauseOf, runActivity } from './runState';
 import type { RunActivity, WaitReason } from './runState';
 
 /*
@@ -71,7 +71,8 @@ const toView = (
   updatedAt: session.updatedAt.toISOString(),
   state: activity.state,
   // read from the same state as `state`, so the two never disagree within one row
-  pause: pauseOf(session.paused, activity.state !== 'idle'),
+  pause: pauseOf(session.paused && !session.retired, activity.state !== 'idle'),
+  hold: holdOf(session),
   // a parent the owner set by handing the session over, never a dispatcher (handover.ts)
   handedTo: session.handedOver ? session.parentSessionId : null,
   // a verifier has no parent on purpose, so "no parent" does not mean the owner started it

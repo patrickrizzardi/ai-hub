@@ -55,7 +55,7 @@ import { watchVerifiers } from './verifiers';
  * inProgress and untouched since the ask, the hub moves that card to blocked (blockedBy lead,
  * board/moves.ts blockUnfinished), which wakes the card's watchers like any move. A settle holding
  * nothing forgets the session's asks. A stop beats the gate, and so does a pause: a settle whose last
- * run was stopped (the owner's cancel, stop_agent, an interrupt that ended it) or of a paused session
+ * run was stopped (the owner's cancel, kill_agent, an interrupt that ended it) or of a paused session
  * asks nothing and blocks nothing, and forgets the session's asks, so the gate starts over at the
  * next normal settle. A settle that ran nothing is no settle here either. When the ask or the block
  * fails, the settle's report, spared until then, goes to the dispatcher after all (reports.ts), so it

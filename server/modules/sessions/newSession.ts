@@ -2,6 +2,7 @@ import Session from '../../database/models/Session';
 import { sequelize } from '../../database/models';
 import type { SessionCreationAttributes } from '../../../shared/validation/Session';
 import { heldByPausedParent } from './pause';
+import type { InheritedHold } from './pause';
 
 /*
  * Writes a new session's row as its first message is dispatched (dispatch.ts startSession): created,
@@ -10,24 +11,38 @@ import { heldByPausedParent } from './pause';
  * has been told), which is all the rest of the row that dispatch works out. A new row's pause is
  * decided from the parent's row, read under a row lock in the same transaction as the insert, so a
  * pause of the parent writes before the child is read for the cascade or after it is created paused
- * (pause.ts). Answers the pause marker the row was written with, null when it is not paused. O(1)
- * time and memory.
+ * (pause.ts). Answers the holds the row was written with (the owner's, the agent's with its root and
+ * agent, a Stop's mark), null when it is not paused. O(1) time and memory.
  */
 export const storeNewSession = async (
-  row: Omit<SessionCreationAttributes, 'paused' | 'pausedBy'> &
+  row: Omit<
+    SessionCreationAttributes,
+    'paused' | 'pausedBy' | 'ownerHold' | 'agentHold' | 'pausedByAgentId' | 'holdStopped'
+  > &
     Required<
       Pick<SessionCreationAttributes, 'lineContext' | 'grantedHubTools' | 'deliveredLibrary'>
     > & { id: string; userId: number },
   adopted: boolean,
-): Promise<string | null> => {
+): Promise<InheritedHold | null> => {
   if (!adopted) {
     return sequelize.transaction(async (transaction) => {
-      const pausedBy =
+      const inherited =
         row.parentSessionId === null || row.parentSessionId === undefined
           ? null
           : await heldByPausedParent(row.userId, row.parentSessionId, transaction);
-      await Session.create({ ...row, paused: pausedBy !== null, pausedBy }, { transaction });
-      return pausedBy;
+      await Session.create(
+        {
+          ...row,
+          paused: inherited !== null,
+          pausedBy: inherited?.root ?? null,
+          ownerHold: inherited?.flags.owner ?? false,
+          agentHold: inherited?.flags.agent ?? false,
+          pausedByAgentId: inherited?.agentId ?? null,
+          holdStopped: inherited?.stopped ?? false,
+        },
+        { transaction },
+      );
+      return inherited;
     });
   }
   const { lineContext, grantedHubTools, deliveredLibrary, id } = row;

@@ -361,9 +361,6 @@ export const SessionsPage = ({ projectId, talk, onTalked }: SessionsPageProps): 
               selectedId={selectedAgentId}
               onSelect={pick}
               onSend={(id, text) => actions.send(id, text, undefined)}
-              onStop={actions.stop}
-              onPause={actions.pause}
-              onResume={actions.resume}
               onForceSend={actions.forceSend}
             />
           )}

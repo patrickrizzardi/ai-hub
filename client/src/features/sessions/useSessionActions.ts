@@ -51,13 +51,6 @@ export interface SessionActions {
   readonly forceSend: (sessionId: string, item: QueuedItem) => void;
   /** Cancels the session's running turn. */
   readonly stop: (sessionId: string) => void;
-  /**
-   * Pauses the session: its turn carries on to the closing reply, then it holds every new message.
-   * There is no reply: its pushed row says `pausing`, then `paused`.
-   */
-  readonly pause: (sessionId: string) => void;
-  /** Resumes a paused or pausing session; its pushed row says `none` again. */
-  readonly resume: (sessionId: string) => void;
   /** Where the start panel's send stands. */
   readonly starting: StartState;
   /**
@@ -94,7 +87,7 @@ interface SessionActionsInput {
 }
 
 /**
- * The page's socket and what it does over it: send, stop, force send, pause, resume and starting
+ * The page's socket and what it does over it: send, stop, force send and starting
  * a session, with the live state updated alongside. A refusal from the server and a send with no connection both show as the
  * `problem`.
  */
@@ -191,16 +184,6 @@ export const useSessionActions = ({
       if (socket.send({ type: 'cancel', sessionId })) {
         store.dispatch({ type: 'cancelled', sessionId, at: Date.now() });
       } else {
-        setProblem(notConnected);
-      }
-    },
-    pause: (sessionId) => {
-      if (!socket.send({ type: 'pause', sessionId })) {
-        setProblem(notConnected);
-      }
-    },
-    resume: (sessionId) => {
-      if (!socket.send({ type: 'resume', sessionId })) {
         setProblem(notConnected);
       }
     },

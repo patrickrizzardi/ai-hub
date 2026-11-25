@@ -21,7 +21,7 @@ import { servicesOps } from './hubServices';
 import { sshOps } from './hubSsh';
 import { sshAccessRequestOps } from './sshAccessRequests';
 import { pauseOps } from './pause';
-import { stopOps } from './stop';
+import { killOps } from './kill';
 
 // Every hub op hubOps.ts leaves to the files that make them (claude/tools/contract.ts
 // OpsMadeElsewhere), bound to the calling session; the type fails the build when one is missing.
@@ -35,7 +35,7 @@ export const opsMadeElsewhere = (
 ): Pick<HubOps, OpsMadeElsewhere> => ({
   ...agentsOps(caller),
   ...pauseOps(caller),
-  ...stopOps(caller, limits),
+  ...killOps(caller, limits),
   ...orgOps(caller),
   ...libraryOps(caller),
   ...libraryWriteOps(caller),

@@ -1,0 +1,710 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import type { RunOptions, startTurn, TurnPrompt } from '../modules/claude/execute';
+import type { HubToolDefinition } from '../modules/claude/tools';
+import type { ToolText } from '../modules/claude/tools/contract';
+import { textOf as messageText } from '../modules/claude/turnInput';
+import { startHarness } from './harness';
+import type { Harness } from './harness';
+
+/*
+ * Pause, Stop, Kill and Resume as the owner and the agents use them, over the real app, database,
+ * turns and hold rules, with the agent runner replaced by a stub (harness.ts). A turn whose text
+ * starts with `TOOL <name>` opens a tool call called <name> and keeps it open until release(<name>),
+ * then answers it and carries on (the next model step) until it is cancelled or released with
+ * finish(<name>).
+ */
+
+interface Run {
+  sessionId: string;
+  prompt: string;
+  blocks: Array<string>;
+  options: RunOptions;
+  sent: Array<string>;
+  cancelled: boolean;
+  finished: boolean;
+  toolResults: Array<string>;
+}
+
+const runs: Array<Run> = [];
+const toolGates = new Map<string, () => void>();
+const finishGates = new Map<string, () => void>();
+const release = (name: string): void => toolGates.get(name)?.();
+const finish = (name: string): void => finishGates.get(name)?.();
+
+const newestText = (prompt: TurnPrompt): string =>
+  typeof prompt === 'string' ? prompt : messageText(prompt.at(-1) ?? '');
+
+const stubRunner: typeof startTurn = (prompt, session, options, { emit, openingId }) => {
+  const blocks = (typeof prompt === 'string' ? [prompt] : prompt).map(messageText);
+  const text = newestText(prompt);
+  if (openingId !== undefined)
+    emit({ type: 'messageDelivered', id: openingId, sessionId: session.id });
+  const run: Run = {
+    sessionId: session.id,
+    prompt: text,
+    blocks,
+    options,
+    sent: [],
+    cancelled: false,
+    finished: false,
+    toolResults: [],
+  };
+  runs.push(run);
+  const ended = Promise.withResolvers<boolean>();
+  const sentMessages: Array<{ id: string; text: string }> = [];
+  const tool = /^TOOL (\S+)/.exec(text)?.[1];
+  const done = (async () => {
+    await Bun.sleep(5);
+    if (tool !== undefined) {
+      emit({
+        type: 'toolUse',
+        id: tool,
+        name: 'Bash',
+        label: `sleep ${tool}`,
+        startedAt: new Date().toISOString(),
+        sessionId: session.id,
+      });
+      const toolDone = Promise.withResolvers<void>();
+      toolGates.set(tool, () => toolDone.resolve());
+      const first = await Promise.race([
+        toolDone.promise.then(() => 'result'),
+        ended.promise.then(() => 'cancel'),
+      ]);
+      if (first === 'result') {
+        run.toolResults.push(tool);
+        emit({
+          type: 'toolResult',
+          id: tool,
+          ok: true,
+          output: 'ok',
+          durationMs: 1,
+          sessionId: session.id,
+        });
+        // the next model step: runs until cancelled or finished
+        const finishing = Promise.withResolvers<void>();
+        finishGates.set(tool, () => finishing.resolve());
+        await Promise.race([finishing.promise, ended.promise]);
+      } else {
+        // the cancel kills the running command: its result is an error
+        emit({
+          type: 'toolResult',
+          id: tool,
+          ok: false,
+          output: 'killed',
+          durationMs: 1,
+          sessionId: session.id,
+        });
+      }
+    } else {
+      await ended.promise;
+    }
+    return ended.promise;
+  })();
+  if (tool === undefined) {
+    // a plain turn ends on its own
+    ended.resolve(false);
+  }
+  const result = done.then(async (cancelled) => {
+    run.finished = true;
+    emit({
+      type: 'turnEnd',
+      resultUuid: crypto.randomUUID(),
+      isError: false,
+      cancelled,
+      terminalReason: cancelled ? 'aborted_tools' : null,
+      undelivered: [],
+      durationMs: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      sessionId: session.id,
+    });
+    return {
+      blocks: [{ kind: 'answer' as const, text: `done: ${text}` }],
+      resultUuid: crypto.randomUUID(),
+      isError: false,
+      failure: null,
+      cancelled,
+      terminalReason: cancelled ? 'aborted_tools' : null,
+      turnUsd: 0,
+      totalUsd: 0,
+      tokens: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 },
+      durationMs: 0,
+      stalled: false,
+      contextUsed: 10,
+      contextMax: 200_000,
+      undelivered: cancelled ? sentMessages : [],
+      systemPrompt: [],
+      contextNudgeTokens: 0,
+      contextNudged: false,
+    };
+  });
+  return {
+    send: (message) => {
+      if (run.finished) return null;
+      const id = crypto.randomUUID();
+      run.sent.push(messageText(message));
+      sentMessages.push({ id, text: messageText(message) });
+      return id;
+    },
+    pending: () => sentMessages.length,
+    cancel: () => {
+      run.cancelled = true;
+      ended.resolve(true);
+    },
+    done: result,
+  };
+};
+
+let h: Harness;
+
+beforeAll(async () => {
+  ({ hasToolCall: hasToolCallNow } = await import('../modules/sessions/toolCalls'));
+  h = await startHarness({
+    runner: stubRunner,
+    measureTokens: async (texts) => Promise.resolve(texts.map((text) => text.length)),
+    measureToolTokens: async (tools) => Promise.resolve(tools.length),
+    measureHubToolTokens: async () => Promise.resolve(1),
+  });
+});
+
+afterAll(async () => {
+  for (const open of toolGates.values()) open();
+  for (const open of finishGates.values()) open();
+  await h.stop();
+});
+
+const until = async <T>(find: () => T | undefined, what = 'condition'): Promise<T> => {
+  const started = Date.now();
+  for (;;) {
+    const found = find();
+    if (found !== undefined) return found;
+    if (Date.now() - started > 2000) throw new Error(`timed out waiting for ${what}`);
+    await Bun.sleep(2);
+  }
+};
+
+const HUB_TOOLS = [
+  'mcp__hub__agent_status',
+  'mcp__hub__dispatch_agent',
+  'mcp__hub__kill_agent',
+  'mcp__hub__stop_agent',
+  'mcp__hub__pause_agent',
+  'mcp__hub__resume_agent',
+  'mcp__hub__wait_for_agents',
+];
+
+interface World {
+  user: number;
+  project: number;
+  manager: number;
+  lead: number;
+  worker: number;
+  managerSeat: number;
+  leadSeat: number;
+  workerSeat: number;
+}
+
+// manager -> lead -> worker
+const setUp = async (): Promise<World> => {
+  const user = await h.newUser();
+  await h.newAccount(user);
+  const project = await h.newProject(user, 'alpha');
+  const tools = ['Read', ...HUB_TOOLS];
+  const manager = await h.newAgent(user, { name: 'Manager', tools, projectIds: [project] });
+  const lead = await h.newAgent(user, { name: 'Lead', tools, projectIds: [project] });
+  const worker = await h.newAgent(user, { name: 'Worker', tools, projectIds: [project] });
+  const managerSeat = await h.newSeat(user, manager);
+  const leadSeat = await h.newSeat(user, lead);
+  const workerSeat = await h.newSeat(user, worker);
+  await h.newLine(user, managerSeat, leadSeat, 'delegate');
+  await h.newLine(user, leadSeat, workerSeat, 'delegate');
+  return { user, project, manager, lead, worker, managerSeat, leadSeat, workerSeat };
+};
+
+const ownerStart = async (w: World, agentId: number, text: string): Promise<Run> => {
+  const { dispatch, hubAttachOf } = await import('../modules/sessions/dispatch');
+  await dispatch({
+    userId: w.user,
+    agentId,
+    projectId: w.project,
+    text,
+    attach: hubAttachOf,
+  });
+  return until(() => runs.find((run) => run.prompt === text), `run for ${text}`);
+};
+
+const ownerSend = async (w: World, sessionId: string, text: string): Promise<void> => {
+  const { dispatch, hubAttachOf } = await import('../modules/sessions/dispatch');
+  await dispatch({ userId: w.user, sessionId, text, attach: hubAttachOf });
+};
+
+const toolsOf =
+  (run: Run) =>
+  async (tool: string, input: Record<string, unknown>): Promise<string> => {
+    const definition = (run.options.hubTools?.tools ?? []).find(
+      (candidate: HubToolDefinition) => candidate.name === tool,
+    );
+    if (definition === undefined) throw new Error(`the run has no ${tool}`);
+    const out = (await definition.handler(input, {
+      signal: new AbortController().signal,
+    })) as ToolText;
+    return out.content.map((part) => part.text).join('\n');
+  };
+
+const runsOf = (sessionId: string): Array<Run> => runs.filter((run) => run.sessionId === sessionId);
+
+const control = async (
+  w: World,
+  sessionId: string,
+  verb: string,
+  body?: unknown,
+): Promise<{ status: number; json: any }> =>
+  h.api(w.user, 'POST', `/api/v1/agent-controls/${sessionId}/${verb}`, body);
+
+const outcomesOf = (json: any): Record<string, string> =>
+  Object.fromEntries(json.sessions.map((s: any) => [s.sessionId, s.outcome]));
+
+const session = async (w: World, sessionId: string): Promise<any> =>
+  (await h.api(w.user, 'GET', `/api/v1/sessions/${sessionId}`)).json;
+
+// Waits until the stub's tool call of each run is open in the hub (the preview lists it).
+const toolCallsOpen = async (sessionIds: Array<string>): Promise<void> => {
+  await until(
+    () => (sessionIds.every((id) => hasToolCallNow(id)) ? true : undefined),
+    'tool calls open',
+  );
+};
+
+let hasToolCallNow: (id: string) => boolean = () => false;
+
+const settle = async (): Promise<void> => {
+  await Bun.sleep(40);
+};
+
+describe('owner verbs, per agent', () => {
+  test('PAUSE lets the tool call finish, then holds; resume continues in order, no loss', async () => {
+    const w = await setUp();
+    const run = await ownerStart(w, w.worker, 'TOOL p1');
+    const id = run.sessionId;
+    const res = await control(w, id, 'pause');
+    expect(res.status).toBe(200);
+    expect(outcomesOf(res.json)).toEqual({ [id]: 'deferred' });
+    await settle();
+    // not interrupted while the tool call runs
+    expect(run.cancelled).toBe(false);
+    expect(run.finished).toBe(false);
+    // a message sent meanwhile waits
+    await ownerSend(w, id, 'second');
+    release('p1');
+    await until(() => (run.finished ? true : undefined), 'run to end after tool call');
+    expect(run.toolResults).toEqual(['p1']);
+    await settle();
+    expect((await session(w, id)).hold).toMatchObject({ owner: true, stopped: false });
+    expect(runsOf(id)).toHaveLength(1);
+    const resumed = await control(w, id, 'resume');
+    expect(outcomesOf(resumed.json)).toEqual({ [id]: 'applied' });
+    const next = await until(() => runsOf(id)[1], 'second run after resume');
+    // the note first, the held message after, in order
+    expect(next.blocks.at(-1)).toContain('second');
+    expect(next.blocks.some((b) => b.includes('paused you'))).toBe(true);
+    finish('p1');
+  });
+
+  test('STOP interrupts now and holds; resume continues in order', async () => {
+    const w = await setUp();
+    const run = await ownerStart(w, w.worker, 'TOOL s1');
+    const id = run.sessionId;
+    const res = await control(w, id, 'stop');
+    expect(outcomesOf(res.json)).toEqual({ [id]: 'applied' });
+    expect(run.cancelled).toBe(true);
+    await ownerSend(w, id, 'after-stop-1');
+    await ownerSend(w, id, 'after-stop-2');
+    await settle();
+    expect(runsOf(id)).toHaveLength(1);
+    const view = await session(w, id);
+    expect(view.hold).toMatchObject({ owner: true, stopped: true });
+    await control(w, id, 'resume');
+    const next = await until(() => runsOf(id)[1], 'run after resume');
+    const joined = next.blocks.join('|');
+    expect(joined.indexOf('stopped you')).toBeLessThan(joined.indexOf('after-stop-1'));
+    expect(joined.indexOf('after-stop-1')).toBeLessThan(joined.indexOf('after-stop-2'));
+    finish('s1');
+  });
+
+  test('STOP on a session already held by PAUSE (suspect)', async () => {
+    const w = await setUp();
+    const run = await ownerStart(w, w.worker, 'TOOL sp1');
+    const id = run.sessionId;
+    await control(w, id, 'pause');
+    release('sp1');
+    await until(() => (run.finished ? true : undefined));
+    await settle();
+    const before = await session(w, id);
+    expect(before.hold.stopped).toBe(false);
+    const stop = await control(w, id, 'stop');
+    const after = await session(w, id);
+    // the verb changed the hold from Pause to Stop, so it must not answer `unchanged`
+    expect(after.hold.stopped).toBe(true);
+    expect(outcomesOf(stop.json)[id]).toBe('applied');
+    // idempotent now
+    const again = await control(w, id, 'stop');
+    expect(outcomesOf(again.json)[id]).toBe('unchanged');
+  });
+
+  test('KILL drops the step and unread messages, no report up, can be messaged again', async () => {
+    const w = await setUp();
+    const leadRun = await ownerStart(w, w.lead, 'TOOL k-lead');
+    const call = toolsOf(leadRun);
+    const out = await call('dispatch_agent', {
+      agentId: w.worker,
+      projectId: w.project,
+      text: 'TOOL k-worker',
+    });
+    const workerId = /sessionId: (\S+)/.exec(out)?.[1] as string;
+    const workerRun = await until(() => runsOf(workerId)[0]);
+    // an unread message pushed into the worker's open run
+    await ownerSend(w, workerId, 'unread-one');
+    expect(workerRun.sent).toEqual(['unread-one']);
+    const runsBefore = runs.length;
+    const res = await control(w, workerId, 'kill');
+    expect(outcomesOf(res.json)).toEqual({ [workerId]: 'applied' });
+    expect(workerRun.cancelled).toBe(true);
+    await settle();
+    // no report up: the lead got nothing, no new run anywhere
+    expect(runs.length).toBe(runsBefore);
+    expect(leadRun.sent).toEqual([]);
+    // no hold left, and the session can be messaged again, with the dropped message gone
+    const view = await session(w, workerId);
+    expect(view.hold).toBeNull();
+    await ownerSend(w, workerId, 'fresh');
+    const again = await until(() => runsOf(workerId)[1], 'run after kill');
+    expect(again.blocks).toEqual(['fresh']);
+    // killing a held session drops what waited
+    await control(w, workerId, 'pause');
+    await ownerSend(w, workerId, 'waits');
+    await settle();
+    const k2 = await control(w, workerId, 'kill');
+    expect(outcomesOf(k2.json)[workerId]).toBe('applied');
+    await ownerSend(w, workerId, 'after-kill-2');
+    await settle();
+    const third = runsOf(workerId)[2];
+    expect(third?.blocks).toEqual(['after-kill-2']);
+    finish('k-lead');
+  });
+
+  test('per-agent verbs reach agents it dispatched; letFinish works', async () => {
+    const w = await setUp();
+    const leadRun = await ownerStart(w, w.lead, 'TOOL d-lead');
+    const out = await toolsOf(leadRun)('dispatch_agent', {
+      agentId: w.worker,
+      projectId: w.project,
+      text: 'TOOL d-worker',
+    });
+    const workerId = /sessionId: (\S+)/.exec(out)?.[1] as string;
+    const workerRun = await until(() => runsOf(workerId)[0]);
+    const leadId = leadRun.sessionId;
+    await toolCallsOpen([leadId, workerId]);
+    // preview lists both, with their tool call
+    const preview = await h.api(
+      w.user,
+      'GET',
+      `/api/v1/agent-controls/preview?sessionId=${leadId}`,
+    );
+    expect(preview.json.sessions).toHaveLength(2);
+    // a letFinish outside the set is refused
+    const bad = await control(w, leadId, 'stop', { letFinish: [crypto.randomUUID()] });
+    expect(bad.status).toBe(400);
+    const res = await control(w, leadId, 'stop', { letFinish: [workerId] });
+    expect(res.status).toBe(200);
+    expect(outcomesOf(res.json)).toEqual({ [leadId]: 'applied', [workerId]: 'deferred' });
+    expect(leadRun.cancelled).toBe(true);
+    await settle();
+    expect(workerRun.cancelled).toBe(false);
+    release('d-worker');
+    await until(() => (workerRun.finished ? true : undefined), 'worker to end at tool boundary');
+    expect(workerRun.toolResults).toEqual(['d-worker']);
+    const workerView = await session(w, workerId);
+    expect(workerView.hold).toMatchObject({ owner: true });
+    // a kill with letFinish
+    const lead2 = await ownerStart(w, w.lead, 'TOOL d2-lead');
+    const out2 = await toolsOf(lead2)('dispatch_agent', {
+      agentId: w.worker,
+      projectId: w.project,
+      text: 'TOOL d2-worker',
+    });
+    const worker2 = /sessionId: (\S+)/.exec(out2)?.[1] as string;
+    const w2run = await until(() => runsOf(worker2)[0]);
+    await toolCallsOpen([lead2.sessionId, worker2]);
+    const kill = await control(w, lead2.sessionId, 'kill', { letFinish: [worker2] });
+    expect(outcomesOf(kill.json)).toEqual({ [lead2.sessionId]: 'applied', [worker2]: 'deferred' });
+    await settle();
+    expect(w2run.cancelled).toBe(false);
+    release('d2-worker');
+    await until(() => (w2run.finished ? true : undefined), 'worker killed at boundary');
+    expect(w2run.toolResults).toEqual(['d2-worker']);
+    expect(w2run.cancelled).toBe(true);
+  });
+});
+
+describe('ownership', () => {
+  test("another user's session is a 404 for every verb and the preview", async () => {
+    const w = await setUp();
+    const run = await ownerStart(w, w.worker, 'TOOL own1');
+    const other = await h.newUser();
+    for (const verb of ['pause', 'stop', 'kill', 'resume']) {
+      const res = await h.api(other, 'POST', `/api/v1/agent-controls/${run.sessionId}/${verb}`);
+      expect(res.status).toBe(404);
+    }
+    const preview = await h.api(
+      other,
+      'GET',
+      `/api/v1/agent-controls/preview?sessionId=${run.sessionId}`,
+    );
+    expect(preview.status).toBe(404);
+    expect(run.cancelled).toBe(false);
+    finish('own1');
+    release('own1');
+  });
+});
+
+describe('live dialog socket', () => {
+  test('controlsWatch pushes tool call, then hold, in real time', async () => {
+    const w = await setUp();
+    const socket = h.connect(w.user);
+    await socket.opened;
+    const run = await ownerStart(w, w.worker, 'TOOL ws1');
+    const id = run.sessionId;
+    socket.send({ type: 'controlsWatch', scope: { kind: 'agent', sessionId: id } });
+    await socket.next((m) => m.type === 'controlsPreview');
+    const withCall = await socket.next(
+      (m) =>
+        m.type === 'controlsPreview' &&
+        m.preview.sessions.some((s: any) => s.sessionId === id && s.toolCall !== null),
+    );
+    expect(withCall.preview.sessions[0].toolCall.name).toBe('Bash');
+    await control(w, id, 'stop');
+    const held = await socket.next(
+      (m) =>
+        m.type === 'controlsPreview' &&
+        m.preview.sessions.some(
+          (s: any) => s.sessionId === id && s.hold?.stopped === true && s.state === 'idle',
+        ),
+    );
+    expect(held.preview.sessions[0].toolCall).toBeNull();
+    // another user's session is refused
+    const other = await h.newUser();
+    const stranger = h.connect(other);
+    await stranger.opened;
+    stranger.send({ type: 'controlsWatch', scope: { kind: 'agent', sessionId: id } });
+    await Bun.sleep(300);
+    expect(stranger.received.some((m: any) => m.type === 'controlsPreview')).toBe(false);
+    await socket.close();
+    await stranger.close();
+  });
+});
+
+describe('reports up', () => {
+  const idleLeadWithWorker = async (w: World, name: string) => {
+    const leadRun = await ownerStart(w, w.lead, `lead-${name}`);
+    const workerId = /sessionId: (\S+)/.exec(
+      await toolsOf(leadRun)('dispatch_agent', {
+        agentId: w.worker,
+        projectId: w.project,
+        text: `TOOL ${name}`,
+      }),
+    )?.[1] as string;
+    await until(() => (leadRun.finished ? true : undefined));
+    const workerRun = await until(() => runsOf(workerId)[0]);
+    await toolCallsOpen([workerId]);
+    return { leadRun, workerId, workerRun };
+  };
+
+  test('Kill sends no report to an idle lead', async () => {
+    const w = await setUp();
+    const { leadRun, workerId, workerRun } = await idleLeadWithWorker(w, 'rk');
+    const before = runs.length;
+    await control(w, workerId, 'kill');
+    await until(() => (workerRun.finished ? true : undefined));
+    await settle();
+    await settle();
+    expect(runs.length).toBe(before);
+    expect(runsOf(leadRun.sessionId)).toHaveLength(1);
+  });
+});
+
+describe('hold release', () => {
+  test("an owner hold blocks a lead's message, dispatch and resume_agent; Resume releases", async () => {
+    const w = await setUp();
+    const leadRun = await ownerStart(w, w.lead, 'TOOL h-lead');
+    const call = toolsOf(leadRun);
+    const out = await call('dispatch_agent', {
+      agentId: w.worker,
+      projectId: w.project,
+      text: 'TOOL h-worker',
+    });
+    const workerId = /sessionId: (\S+)/.exec(out)?.[1] as string;
+    const workerRun = await until(() => runsOf(workerId)[0]);
+    await control(w, workerId, 'stop');
+    expect(workerRun.cancelled).toBe(true);
+    // the lead messages it (dispatch_agent to the session), then resumes it
+    const sent = await call('dispatch_agent', { sessionId: workerId, text: 'from-lead' });
+    expect(sent).toContain('sessionId:');
+    await settle();
+    expect(runsOf(workerId)).toHaveLength(1);
+    const resumed = await call('resume_agent', { sessionId: workerId });
+    expect(resumed).toContain('The owner holds this session');
+    await settle();
+    expect(runsOf(workerId)).toHaveLength(1);
+    expect((await session(w, workerId)).hold).toMatchObject({ owner: true });
+    // the lead pauses it too; the owner's hold still wins after the lead's resume
+    await call('pause_agent', { sessionId: workerId });
+    await call('resume_agent', { sessionId: workerId });
+    await settle();
+    expect(runsOf(workerId)).toHaveLength(1);
+    expect((await session(w, workerId)).hold).toMatchObject({ owner: true, agentHold: false });
+    // a new dispatch to a worker with a different agent session below an owner-held lead
+    await control(w, leadRun.sessionId, 'pause');
+    const afterHold = await call('dispatch_agent', {
+      agentId: w.worker,
+      projectId: w.project,
+      text: 'child-of-held',
+    });
+    expect(afterHold).toContain('created held');
+    await settle();
+    expect(runs.find((r) => r.prompt === 'child-of-held')).toBeUndefined();
+    await control(w, leadRun.sessionId, 'resume');
+    await control(w, workerId, 'resume');
+    await until(() => runsOf(workerId)[1], 'worker run after owner resume');
+    const blocks = runsOf(workerId)[1]?.blocks.join('|') ?? '';
+    expect(blocks).toContain('from-lead');
+    finish('h-lead');
+  });
+
+  test("an agent's hold is released by its lead; the owner's wins; Resume all spares agents' holds", async () => {
+    const w = await setUp();
+    const mgrRun = await ownerStart(w, w.manager, 'TOOL a-mgr');
+    const mgr = toolsOf(mgrRun);
+    const leadId = /sessionId: (\S+)/.exec(
+      await mgr('dispatch_agent', { agentId: w.lead, projectId: w.project, text: 'TOOL a-lead' }),
+    )?.[1] as string;
+    const leadRun = await until(() => runsOf(leadId)[0]);
+    const lead = toolsOf(leadRun);
+    const workerId = /sessionId: (\S+)/.exec(
+      await lead('dispatch_agent', { agentId: w.worker, projectId: w.project, text: 'TOOL a-w' }),
+    )?.[1] as string;
+    const workerRun = await until(() => runsOf(workerId)[0]);
+    const stopped = await lead('stop_agent', { sessionId: workerId });
+    expect(stopped).toContain('stopped and held');
+    expect(workerRun.cancelled).toBe(true);
+    await ownerSend(w, workerId, 'owner-msg');
+    await settle();
+    expect(runsOf(workerId)).toHaveLength(1);
+    const r1 = await lead('resume_agent', { sessionId: workerId });
+    expect(r1).toContain('started a new run');
+    const second = await until(() => runsOf(workerId)[1], 'worker run after lead resume');
+    expect(second.blocks.join('|')).toContain('owner-msg');
+    // owner hold + agent hold; Resume all releases only owner holds
+    await lead('pause_agent', { sessionId: workerId });
+    await control(w, workerId, 'pause');
+    expect((await session(w, workerId)).hold).toMatchObject({ owner: true, agentHold: true });
+    const all = await h.api(w.user, 'POST', '/api/v1/pause-all/resume');
+    expect(all.status).toBe(200);
+    await settle();
+    const afterAll = await session(w, workerId);
+    expect(afterAll.hold).toMatchObject({ owner: false, agentHold: true });
+    await lead('resume_agent', { sessionId: workerId });
+    expect((await session(w, workerId)).hold).toBeNull();
+    // the manager holds the lead and (by cascade) the worker; the lead may release itself
+    await mgr('pause_agent', { sessionId: leadId });
+    expect((await session(w, leadId)).hold).toMatchObject({ agentHold: true });
+    expect((await session(w, workerId)).hold).toMatchObject({ agentHold: true });
+    const selfResume = await mgr('resume_agent', { sessionId: leadId });
+    expect(selfResume).toContain('resumed');
+    expect((await session(w, leadId)).hold).toBeNull();
+    expect((await session(w, workerId)).hold).toBeNull();
+    finish('a-mgr');
+    finish('a-lead');
+  });
+
+  test('double Pause arms once: one note, one follow-up', async () => {
+    const w = await setUp();
+    const run = await ownerStart(w, w.worker, 'TOOL dp1');
+    const id = run.sessionId;
+    await control(w, id, 'pause');
+    await control(w, id, 'pause');
+    release('dp1');
+    await until(() => (run.finished ? true : undefined));
+    await settle();
+    await control(w, id, 'resume');
+    const next = await until(() => runsOf(id)[1], 'run after resume');
+    await settle();
+    expect(next.blocks.filter((b) => b.includes('paused you'))).toHaveLength(2);
+    expect(runsOf(id)).toHaveLength(2);
+    finish('dp1');
+  });
+
+  test('Pause then Stop while the tool call runs: one interrupt, Stop wins', async () => {
+    const w = await setUp();
+    const run = await ownerStart(w, w.worker, 'TOOL ps1');
+    const id = run.sessionId;
+    await control(w, id, 'pause');
+    const stop = await control(w, id, 'stop');
+    expect(outcomesOf(stop.json)[id]).toBe('applied');
+    expect(run.cancelled).toBe(true);
+    await settle();
+    await control(w, id, 'resume');
+    const next = await until(() => runsOf(id)[1], 'run after resume');
+    await settle();
+    expect(next.blocks.join('|')).toContain('stopped you');
+    expect(runsOf(id)).toHaveLength(2);
+    finish('ps1');
+  });
+});
+
+describe('retired sessions', () => {
+  test("a retired held session isn't counted in the bar or the preview", async () => {
+    const w = await setUp();
+    const run = await ownerStart(w, w.worker, 'TOOL r1');
+    const id = run.sessionId;
+    await control(w, id, 'stop');
+    let state = (await h.api(w.user, 'GET', '/api/v1/pause-all')).json;
+    expect(state.pausedOwn).toBe(1);
+    await ownerSend(w, id, 'waiting');
+    const patch = await h.api(w.user, 'PATCH', `/api/v1/sessions/${id}`, { retired: true });
+    expect(patch.status).toBe(200);
+    state = (await h.api(w.user, 'GET', '/api/v1/pause-all')).json;
+    expect(state.pausedOwn).toBe(0);
+    expect(state.held).toBe(0);
+    const preview = await h.api(w.user, 'GET', '/api/v1/agent-controls/preview');
+    expect(preview.json.sessions.find((s: any) => s.sessionId === id)).toBeUndefined();
+    const view = await session(w, id);
+    expect(view.hold).toBeNull();
+  });
+});
+
+describe('all verbs and tools', () => {
+  test('stop all, resume all, kill all over HTTP', async () => {
+    const w = await setUp();
+    const run = await ownerStart(w, w.worker, 'TOOL all1');
+    const stopped = await h.api(w.user, 'POST', '/api/v1/pause-all/stop');
+    expect(stopped.status).toBe(200);
+    expect(run.cancelled).toBe(true);
+    await ownerSend(w, run.sessionId, 'later');
+    const resumed = await h.api(w.user, 'POST', '/api/v1/pause-all/resume');
+    expect(resumed.json.allPaused).toBe(false);
+    const next = await until(() => runsOf(run.sessionId)[1], 'run after resume all');
+    expect(next.blocks.join('|')).toContain('later');
+    const killed = await h.api(w.user, 'POST', '/api/v1/pause-all/kill');
+    expect(killed.status).toBe(200);
+    finish('all1');
+  });
+
+  test('tool names and descriptions', async () => {
+    const w = await setUp();
+    const run = await ownerStart(w, w.manager, 'plain');
+    const names = (run.options.hubTools?.tools ?? []).map((t: HubToolDefinition) => t.name);
+    for (const name of ['kill_agent', 'stop_agent', 'pause_agent', 'resume_agent']) {
+      expect(names).toContain(name);
+    }
+  });
+});

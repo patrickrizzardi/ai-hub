@@ -72,6 +72,7 @@ export const sessionEntry = (
   asking: false,
   askingOwner: false,
   pause: 'none',
+  hold: null,
   handedTo: null,
   verifiesTaskId: null,
   retired: false,
@@ -481,6 +482,14 @@ export const fakeSessionsServer = (
     if (imageAnswer !== undefined) {
       requests.push({ method, path });
       return imageAnswer;
+    }
+    const control = /^\/agent-controls\/([^/]+)\/(pause|stop|kill|resume)$/.exec(path);
+    if (control !== null && method === 'POST') {
+      requests.push({ method, path });
+      return json({
+        verb: control[2],
+        sessions: [{ sessionId: control[1], outcome: 'applied' }],
+      });
     }
     const questionAnswer = questionRoute(questions, path, method, init?.body);
     if (questionAnswer !== undefined) {

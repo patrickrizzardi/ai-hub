@@ -1,4 +1,7 @@
+import type { SessionHold } from '@shared/validation/AgentControls';
 import type { PauseAllState } from '@shared/validation/PauseAll';
+
+import type { AgentLabel } from '../../agentControls/logic/holds';
 
 /*
  * What the Sessions page and the bar read off the owner-wide pause (shared/validation/PauseAll.ts).
@@ -66,3 +69,42 @@ export const timeOfDay = (iso: string): string =>
 /** The messages Pause all holds, once every run has stopped; 0 before then and when nothing is paused. */
 export const heldMessagesOf = (state: PauseAllState | undefined): number =>
   state !== undefined && state.allPaused && state.running === 0 ? state.held : 0;
+
+/** The left side of the bar at rest: running, paused (every single hold but Stop's), stopped, waiting. */
+export interface BarCounts {
+  readonly running: number;
+  readonly paused: number;
+  readonly stopped: number;
+  readonly waiting: number;
+}
+
+export const barCountsOf = (state: PauseAllState | undefined): BarCounts => {
+  if (state === undefined) return { running: 0, paused: 0, stopped: 0, waiting: 0 };
+  const stopped = state.ownPaused.filter((entry) => entry.stopped).length;
+  return {
+    running: state.running,
+    paused: state.pausedOwn - stopped,
+    stopped,
+    waiting: state.held,
+  };
+};
+
+/**
+ * Who set the holds an agent put on sessions of its own (not the owner's): each agent once, as the
+ * session's own hold records it. A hold from before the hub recorded who set it reads "an agent".
+ * `holdOf` gives a session's hold, or null when the session is not loaded.
+ */
+export const agentHoldSetters = (
+  state: PauseAllState,
+  holdOf: (sessionId: string) => SessionHold | null,
+  agentLabel: AgentLabel,
+): Array<string> => [
+  ...new Set(
+    state.ownPaused
+      .filter((entry) => !entry.owner)
+      .map((entry) => {
+        const hold = holdOf(entry.sessionId);
+        return hold === null || hold.agentId === null ? 'an agent' : agentLabel(hold.agentId);
+      }),
+  ),
+];

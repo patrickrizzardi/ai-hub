@@ -6,6 +6,7 @@ import { barPhaseOf, stopProgressOf } from './barPhase';
 
 const state = (overrides: Partial<PauseAllState> = {}): PauseAllState => ({
   allPaused: false,
+  kind: null,
   pausedAt: null,
   toStop: 0,
   running: 0,

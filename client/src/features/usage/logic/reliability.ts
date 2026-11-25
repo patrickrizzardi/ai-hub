@@ -59,7 +59,7 @@ const outcomes = [
   ['finished', 'Finished', 'The agent wrote its closing reply'],
   ['failed', 'Failed', 'An error ended it'],
   ['stalled', 'Stalled', 'The hub’s stall watchdog stopped it'],
-  ['stopped', 'Stopped', 'A cancel stopped it: yours, or stop_agent'],
+  ['stopped', 'Stopped', 'A cancel stopped it: yours, or kill_agent'],
   ['interrupted', 'Interrupted', 'An interrupt stopped it to start the next run'],
 ] as const;
 

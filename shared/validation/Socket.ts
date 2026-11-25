@@ -1,4 +1,6 @@
 import * as v from 'valibot';
+import { ControlsScopeSchema } from './AgentControls';
+import type { ControlsPreview } from './AgentControls';
 import type { RowUpdatedMessage } from './RowUpdated';
 import type { SessionEvent } from './SessionEvent';
 import { IMAGES_PER_MESSAGE } from './SessionImage';
@@ -81,7 +83,8 @@ const SendSchema = v.variant('interrupt', [
  *            Each accepted send with text or images is answered with one `sent` message (below), to
  *            this connection only.
  * cancel     stops the session's running turn; nothing happens when none is running
- * pause      pauses the session: a turn that is running carries on to its closing reply, and after
+ * pause      pauses the session with the owner's hold (AgentControls.ts; only the owner releases it,
+ *            by resume here, his per-agent Resume or Resume all): a turn that is running carries on to its closing reply, and after
  *            it the session takes nothing new until it is resumed. Every message sent to it
  *            meanwhile, from this client or from anywhere else, is accepted as usual (a send gets
  *            its `sent`) and held, in order. Its `id` is the one the message keeps: when the session
@@ -105,6 +108,12 @@ const SendSchema = v.variant('interrupt', [
  *            joined. Events sent while the client was away are not replayed: the client reloads the
  *            conversation over REST (GET /api/v1/sessions/:id/messages, see Transcript.ts), which
  *            carries the words and the tool calls, not the other live events.
+ * controlsWatch   follows the live data of a Stop or Kill dialog (AgentControls.ts): `scope` is
+ *            {kind:'all'} or {kind:'agent', sessionId}; the server answers with a `controlsPreview`
+ *            at once and again on every change in the set, until controlsUnwatch, a new
+ *            controlsWatch (it replaces the old one) or the connection closes. A session that is
+ *            not the user's is an `error`
+ * controlsUnwatch  ends the connection's watch; nothing happens when it has none
  * ping       answered with pong, for a client that wants to check the connection is alive
  */
 export const ClientMessageSchema = v.pipe(
@@ -121,6 +130,8 @@ export const ClientMessageSchema = v.pipe(
         v.maxLength(SUBSCRIBE_BATCH_MAX),
       ),
     }),
+    v.object({ type: v.literal('controlsWatch'), scope: ControlsScopeSchema }),
+    v.object({ type: v.literal('controlsUnwatch') }),
     v.object({ type: v.literal('ping') }),
   ]),
   v.check(
@@ -214,6 +225,8 @@ export type SentMessage = v.InferOutput<typeof SentMessageSchema>;
  *             the row's owner, whatever session it follows.
  * flow        a hub message went from one session to another (FlowMessage above). Sent like
  *             rowUpdated, to every connection of the owner, with no subscribe.
+ * controlsPreview  the live data of the connection's controlsWatch (AgentControls.ts), to that
+ *             connection only
  */
 export type ServerMessage =
   | SessionEvent
@@ -222,4 +235,5 @@ export type ServerMessage =
   | SentMessage
   | { type: 'subscribed'; sessionIds: Array<string> }
   | { type: 'pong' }
+  | { type: 'controlsPreview'; preview: ControlsPreview }
   | { type: 'error'; message: string; freedImageIds?: Array<string> };

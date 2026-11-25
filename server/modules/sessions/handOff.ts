@@ -8,6 +8,7 @@ import { liveWorktreeOf } from '../worktrees/store';
 import { sendHubMessage, dispatch, hubAttachOf } from './dispatch';
 import type { ChildPlace } from './childStart';
 import { moveHandovers, receiverDispatcher } from './handover';
+import type { HoldFlags } from './holdRules';
 import { holdDeliveries } from './turns';
 import { HAND_OFF_NOW_TEXT, questionMessage } from './hubMessage';
 import { markDelivered, moveQuestions } from './questions';
@@ -35,7 +36,7 @@ import { takeOverWorktree } from './worktreeHandoff';
  * every child's parentSessionId (a session the owner handed over to the old one included), the
  * watches and the held cards (the successor's acceptedSessionId), the sessions its pause held (their
  * pausedBy, pause.ts), and retires the old session with replacedBySessionId. A paused session's
- * successor is created paused the same way (paused and pausedBy copied from the old row, read under a
+ * successor is created held the same way (the holds and pausedBy copied from the old row, read under a
  * lock so a pause landing meanwhile waits for the commit), and holds its first message. Anything that fails rolls the lot back. Only after the commit does the
  * process's memory follow, each step synchronous: the old session's dispatcher is the successor's
  * (reports.ts), each child's pending report is owed to the successor (the way handover.ts does), the
@@ -86,8 +87,8 @@ const childIdsOf = async (userId: number, parentId: string): Promise<Array<strin
 
 interface Made {
   successorId: string;
-  // the old session was paused when the transfer was written; the successor is paused the same way
-  paused: boolean;
+  // the holds the old session carried when the transfer was written; the successor carries the same
+  holds: HoldFlags;
   childIds: Array<string>;
   place: ChildPlace | null;
   firstMessage: string;
@@ -102,11 +103,19 @@ const transfer = async (old: Session, userId: number, handoff: Handoff): Promise
     // locked, so a pause landing meanwhile waits for the commit and finds the successor
     const pauseNow = await Session.findOne({
       where: { id: old.id, userId },
-      attributes: ['paused', 'pausedBy'],
+      attributes: [
+        'paused',
+        'pausedBy',
+        'ownerHold',
+        'agentHold',
+        'pausedByAgentId',
+        'holdStopped',
+      ],
       transaction,
       lock: transaction.LOCK.UPDATE,
     });
-    const paused = pauseNow?.paused ?? old.paused;
+    const held = pauseNow ?? old;
+    const { paused } = held;
     const pausedBy = pauseNow?.pausedBy ?? null;
     await Session.create(
       {
@@ -127,6 +136,10 @@ const transfer = async (old: Session, userId: number, handoff: Handoff): Promise
         mode: old.mode,
         paused,
         pausedBy,
+        ownerHold: held.ownerHold,
+        agentHold: held.agentHold,
+        pausedByAgentId: held.pausedByAgentId,
+        holdStopped: held.holdStopped,
       },
       { transaction },
     );
@@ -162,7 +175,7 @@ const transfer = async (old: Session, userId: number, handoff: Handoff): Promise
     );
     return {
       successorId,
-      paused,
+      holds: { owner: held.ownerHold, agent: held.agentHold },
       childIds,
       place:
         taken === null
@@ -187,7 +200,8 @@ const followInMemory = (
 ): Array<ReturnType<typeof moveQuestions>[number]> => {
   const { successorId, childIds } = made;
   // before the successor's first message, which then waits for the resume (turns.ts)
-  if (made.paused) holdDeliveries(successorId, userId);
+  if (made.holds.owner) holdDeliveries(successorId, userId, 'owner');
+  if (made.holds.agent) holdDeliveries(successorId, userId, 'agent');
   const dispatcher = dispatcherOf(old.id);
   if (dispatcher !== undefined) reportTo(successorId, dispatcher);
   for (const childId of childIds) {

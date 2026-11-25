@@ -111,6 +111,7 @@ export const hubTools = [
   'mcp__hub__issue_create',
   'mcp__hub__issue_list',
   'mcp__hub__issue_read',
+  'mcp__hub__kill_agent',
   'mcp__hub__list_agents',
   'mcp__hub__list_notes',
   'mcp__hub__list_projects',

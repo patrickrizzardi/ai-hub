@@ -71,6 +71,7 @@ export const sessionRow = (
   asking: false,
   askingOwner: false,
   pause: 'none',
+  hold: null,
   handedTo: null,
   verifiesTaskId: null,
   noProject: over.projectId === null,

@@ -14,6 +14,7 @@ import type { SessionTreeEntry, SessionView } from '../api/types';
 import type { LiveStore } from '../logic/liveStore';
 import { useLiveSession } from '../logic/liveStore';
 import { contextLabel, contextOf } from '../logic/present';
+import { openTool, toolCalls, toolWords } from '../logic/tools';
 import { readyImages, sendHold } from '../logic/upload';
 import { useHandingOffSince } from '../handOffState';
 import { useAttachments } from '../useAttachments';
@@ -22,7 +23,6 @@ import { AttachmentChips } from './AttachmentChips';
 import { ContinuedIn, HAND_OFF_HOLD_NOTE, HandedOffNotice } from './HandOffControl';
 import { ImagesButton } from './ImagesButton';
 import { ImageViewerProvider } from './ImageViewer';
-import { PauseControls } from './PauseControls';
 import { SessionHeader } from './SessionHeader';
 import { SessionAccessRequests } from '../../hostAccess/components/SessionAccessRequests';
 import { SessionStream } from './SessionStream';
@@ -75,6 +75,8 @@ export const Conversation = ({
   const draft = drafts[session.id] ?? '';
   const handingOff = useHandingOffSince(session) !== null;
   const fill = contextOf(session, live);
+  const runningCall = openTool(toolCalls([], live), true);
+  const openToolName = runningCall === null ? null : toolWords(runningCall).name;
   const below = tree.filter((entry) => entry.id !== session.id && entry.state !== 'idle').length;
 
   const attachments = useAttachments();
@@ -160,6 +162,7 @@ export const Conversation = ({
           handedToName={handedToName}
           known={known}
           contextText={fill === null ? null : contextLabel(fill)}
+          openToolName={openToolName}
           {...(listed.length === 0
             ? {}
             : { images: <ImagesButton count={listed.length} unseen={unseen} /> })}
@@ -232,16 +235,6 @@ export const Conversation = ({
               : {})}
             dropping={dropping}
             dropDetail="PNG, JPG, GIF or WebP, up to 10 MB each"
-            {...(actions.busy(session.id) ? { onStop: () => actions.stop(session.id) } : {})}
-            actions={
-              <PauseControls
-                session={session}
-                active={session.state !== 'idle' || live.open}
-                onPause={() => actions.pause(session.id)}
-                onResume={() => actions.resume(session.id)}
-                size="md"
-              />
-            }
             chips={
               <>
                 <Badge tone="accent">{name}</Badge>

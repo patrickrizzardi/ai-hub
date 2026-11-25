@@ -5,11 +5,11 @@ import { startScratchDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
 
 /*
- * The owner's Pause all and Resume all (modules/sessions/pauseAll.ts) over the real turns module and
- * a scratch database, with a stand-in for the agent runner. High tier (it decides whether an agent
- * may run): the running turn is interrupted, nothing starts while the pause stands, everything for
- * a session is held in order, and Resume all hands it over once, leaving a session paused on its own
- * paused. Run with the compose stack up: see harness.ts.
+ * The owner's Stop all, Pause all and Resume all (modules/sessions/pauseAll.ts) over the real turns
+ * module and a scratch database, with a stand-in for the agent runner. High tier (it decides whether
+ * an agent may run): Stop all interrupts the running turn, Pause all ends it at its tool call's end,
+ * nothing starts while either stands, everything for a session is held in order, and Resume all hands
+ * it over once, leaving a session an agent holds held. Run with the compose stack up: see harness.ts.
  */
 
 let db: ScratchDatabase;
@@ -100,15 +100,15 @@ const deliverTo = (sessionId: string, text: string, start: StartTurn, owner = us
   turns.deliver({ sessionId, userId: owner, agentId: 1 }, text, start, true);
 };
 
-describe('Pause all', () => {
-  // Bug caught: a run left going after Pause all (the agent runs two more turns), a message that
+describe('Stop all and Pause all', () => {
+  // Bug caught: a run left going after Stop all (the agent runs two more turns), a message that
   // starts a run while paused, a resume that starts several runs or drops a message or its order.
-  test('interrupts the running turn, holds everything in order, and Resume all starts one run', async () => {
+  test('Stop all interrupts the running turn, holds everything in order, and Resume all starts one run', async () => {
     const sessionId = await newSession();
     const run = recorder(() => fakeTurn([{ id: crypto.randomUUID(), text: 'left over' }]));
     deliverTo(sessionId, 'first', run.start);
-    const state = await pauseAllModule.pauseAll(userId);
-    expect(state).toMatchObject({ allPaused: true, toStop: 1, running: 0, held: 1 });
+    const state = await pauseAllModule.stopAll(userId);
+    expect(state).toMatchObject({ allPaused: true, kind: 'stop', toStop: 1, running: 0, held: 1 });
     // the Sessions page's row: held by the pause, one message waiting, its step was cut
     expect(state.sessions).toEqual([{ sessionId, stopping: false, waiting: 1, cut: true }]);
     expect(turns.runningTurn(sessionId)).toBeUndefined();
@@ -127,7 +127,7 @@ describe('Pause all', () => {
     expect(run.prompts).toHaveLength(2);
     const blocks = run.prompts[1] as Array<string>;
     expect(blocks.length).toBe(5);
-    expect(blocks[0]).toContain('The owner paused all agents');
+    expect(blocks[0]).toContain('The owner stopped you');
     expect(blocks.slice(1)).toEqual([
       'left over',
       expect.stringContaining('Carry on from where you stopped'),
@@ -152,12 +152,12 @@ describe('Pause all', () => {
       sent = true;
       deliverTo(sessionId, 'sent while stopping', run.start);
     });
-    await pauseAllModule.pauseAll(userId);
+    await pauseAllModule.stopAll(userId);
     setRowUpdatePublisher(() => undefined);
     expect(sent).toBe(true);
     await pauseAllModule.resumeAll(userId);
     const blocks = run.prompts[1] as Array<string>;
-    expect(blocks[0]).toContain('The owner paused all agents');
+    expect(blocks[0]).toContain('The owner stopped you');
     expect(blocks.slice(1)).toEqual([
       'left over',
       expect.stringContaining('Carry on from where you stopped'),
@@ -192,7 +192,7 @@ describe('Pause all', () => {
     deliverTo(second, 'two', run.start);
     // earlier tests may have left runs open: they are stopped too
     const open = turns.runningCount(userId);
-    await pauseAllModule.pauseAll(userId);
+    await pauseAllModule.stopAll(userId);
     setRowUpdatePublisher(() => undefined);
     await pauseAllModule.resumeAll(userId);
     // every run still open when the pause began is a row reading "Stopping", until it has ended
@@ -217,29 +217,77 @@ describe('Pause all', () => {
   });
 
   // Bug caught: Resume all (or an agent's resume_agent during Pause all) releasing a session that
-  // was paused on its own.
-  test('a session paused on its own stays paused through Resume all, and resume_agent releases nothing under Pause all', async () => {
+  // an agent held on its own.
+  test('a session an agent holds stays held through Resume all, and resume_agent releases nothing under Pause all', async () => {
     const own = await newSession();
     const other = await newSession();
     const run = recorder();
-    await pauseModule.pauseSession(userId, own);
+    await pauseModule.pauseSession(userId, own, { by: 'agent', agentId: 1 });
     await pauseAllModule.pauseAll(userId);
     deliverTo(own, 'for own', run.start);
     deliverTo(other, 'for other', run.start);
     // an agent's resume under the owner-wide pause
-    expect(await pauseModule.resumeSession(userId, other)).toMatchObject({ count: 0 });
+    expect(await pauseModule.resumeSession(userId, other, 'agent')).toMatchObject({ count: 0 });
     expect(run.prompts).toHaveLength(0);
     await pauseAllModule.resumeAll(userId);
     expect(run.prompts).toEqual(['for other']);
     expect(turns.isPaused(own)).toBe(true);
     expect(turns.heldCount(own)).toBe(1);
-    expect(await pauseModule.resumeSession(userId, own)).toMatchObject({ count: 1, started: true });
+    expect(await pauseModule.resumeSession(userId, own, 'agent')).toMatchObject({
+      count: 1,
+      started: true,
+    });
     expect(run.prompts).toEqual(['for other', 'for own']);
+  });
+
+  // Bug caught: Resume all leaving the owner's own per-agent hold in place, so the agent stays held
+  // after the owner pressed Resume all; or releasing it while the owner-wide hold still stood.
+  test("Resume all releases the owner's own per-agent hold too", async () => {
+    const own = await newSession();
+    const run = recorder();
+    await pauseModule.pauseSession(userId, own, { by: 'owner' });
+    deliverTo(own, 'for own', run.start);
+    // a lead's resume does not start a session the owner holds
+    expect(await pauseModule.resumeSession(userId, own, 'agent')).toMatchObject({
+      wasPaused: false,
+      stillHeldByOwner: true,
+    });
+    expect(run.prompts).toHaveLength(0);
+    await pauseAllModule.resumeAll(userId);
+    expect(run.prompts).toEqual(['for own']);
+    expect(turns.isPaused(own)).toBe(false);
+  });
+
+  // Bug caught: Pause all cutting a running tool call short, or never holding the run it let finish.
+  test('Pause all lets the running tool call finish, then ends the run held, nothing cut', async () => {
+    const sessionId = await newSession();
+    const run = recorder(() => fakeTurn([{ id: crypto.randomUUID(), text: 'left over' }]));
+    deliverTo(sessionId, 'first', run.start);
+    const toolCalls = await import('../modules/sessions/toolCalls');
+    toolCalls.noteToolUse(sessionId, {
+      id: 'call-1',
+      name: 'Bash',
+      label: 'sleep',
+      startedAt: new Date().toISOString(),
+    });
+    // earlier tests leave runs open: they are armed too, and none is cut
+    const open = turns.runningCount(userId);
+    const state = await pauseAllModule.pauseAll(userId);
+    // armed, not cut: the turn still runs and the state says Pause
+    expect(state).toMatchObject({ allPaused: true, kind: 'pause', running: open });
+    expect(turns.runningTurn(sessionId)).toBeDefined();
+    toolCalls.noteToolResult(sessionId, 'call-1');
+    await Bun.sleep(50);
+    expect(turns.runningTurn(sessionId)).toBeUndefined();
+    await pauseAllModule.resumeAll(userId);
+    const blocks = run.prompts[1] as Array<string>;
+    expect(blocks[0]).toContain('The owner paused you');
+    expect(blocks).toContain('left over');
   });
 
   // Bug caught: the pause reaching another user's sessions.
   test("holds only the pressing user's sessions", async () => {
-    await pauseAllModule.pauseAll(userId);
+    await pauseAllModule.stopAll(userId);
     const run = recorder();
     const strangerSession = crypto.randomUUID();
     await Session.create({ id: strangerSession, accountId: otherAccountId, userId: otherUserId });

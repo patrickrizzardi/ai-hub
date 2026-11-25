@@ -4,10 +4,12 @@ import { formatAgo, formatElapsed } from '@/lib/duration';
 import { formatTokens } from '@/lib/tokens';
 
 import type { SessionTreeEntry, SessionView } from '../api/types';
+import type { AgentLabel } from '../../agentControls/logic/holds';
+import { holdRowLine } from '../../agentControls/logic/holds';
 import type { RowPause } from '../../pauseAll/logic/pauseView';
 import { timeOfDay } from '../../pauseAll/logic/pauseView';
 import type { LiveSession } from './live';
-import { openTool, toolCalls } from './tools';
+import { openTool, toolCalls, toolWords } from './tools';
 
 /*
  * How a session row reads on screen: its status, its current-step line and its clock. All of it
@@ -178,6 +180,8 @@ export interface TreeLookups {
   readonly handingOffSince?: (session: SessionView) => number | null;
   /** What Pause all makes of this session's row while it stands; null for a session it leaves be. */
   readonly pauseOf?: (id: string) => RowPause | null;
+  /** "Planner #31", for a hold an agent set. */
+  readonly agentLabel?: AgentLabel;
 }
 
 /** A row Pause all stops or holds, or the owner paused: its status and step line, which take over from the run's. */
@@ -185,11 +189,8 @@ const pauseStatusAndStep = (
   paused: RowPause,
 ): { readonly status: AgentStatus; readonly step: string; readonly stepDetail?: string } => {
   if (paused.own) {
-    return {
-      status: 'paused',
-      step: '‖ Paused on its own',
-      stepDetail: ' · stays paused after Resume all',
-    };
+    // a hold from before the hub recorded who set it
+    return { status: 'paused', step: '‖ Paused', stepDetail: ' · stays paused after Resume all' };
   }
   if (paused.stopping) {
     return { status: 'stopping', step: '◌ Stopping · ending its current step' };
@@ -201,6 +202,49 @@ const pauseStatusAndStep = (
       ? {}
       : { stepDetail: ` · step stopped at ${timeOfDay(paused.stoppedAt)}` }),
   };
+};
+
+/**
+ * A row held by a per-agent Pause or Stop, from the session's own hold (SessionView.hold): who set it
+ * and who can release it. Yours reads amber, with its glyph (‖ paused, ■ stopped); an agent's reads dim.
+ */
+const holdStatusAndStep = (
+  hold: NonNullable<SessionView['hold']>,
+  agentLabel: AgentLabel,
+): { readonly status: AgentStatus; readonly step: string } => {
+  const yoursStatus = hold.stopped ? 'stopped' : 'held';
+  return {
+    status: hold.owner ? yoursStatus : 'paused',
+    step: `${hold.stopped ? '■' : '‖'} ${holdRowLine(hold, agentLabel)}`,
+  };
+};
+
+/** What a pausing session is waiting for: its open tool call's name, else "its tool call". */
+const pausingFor = (live: LiveSession | undefined): string => {
+  const call = live === undefined ? null : openTool(toolCalls([], live), true);
+  return call === null ? 'its tool call' : toolWords(call).name;
+};
+
+/**
+ * The row of a session held or being held by its own per-agent Pause or Stop: a hold shows who set
+ * it, a Pause still waiting on its tool call shows what it waits for. A replaced session has neither.
+ */
+const ownHoldStatusAndStep = (
+  entry: SessionView,
+  agentLabel: AgentLabel,
+  live: LiveSession | undefined,
+): { readonly status: AgentStatus; readonly step: string } | null => {
+  if (entry.replacedBySessionId !== null) return null;
+  if (entry.pause === 'paused' && entry.hold !== null) {
+    return holdStatusAndStep(entry.hold, agentLabel);
+  }
+  if (entry.pause === 'pausing') {
+    return {
+      status: 'stopping',
+      step: `◌ Pausing · waiting for ${pausingFor(live)}`,
+    };
+  }
+  return null;
 };
 
 /** A row's status and step line: a hand-off in progress, or finished, takes over from the run's. */
@@ -234,7 +278,12 @@ export const treeNodes = (
   tree: ReadonlyArray<SessionView>,
   now: number,
   nameOf: (session: SessionView) => string,
-  { liveOf, handingOffSince = () => null, pauseOf = () => null }: TreeLookups,
+  {
+    liveOf,
+    handingOffSince = () => null,
+    pauseOf = () => null,
+    agentLabel = (agentId) => `agent #${agentId}`,
+  }: TreeLookups,
 ): Array<AgentNode> =>
   drawOrder(tree).map(({ entry, depth }) => {
     const runningChildren = tree.filter(
@@ -243,22 +292,28 @@ export const treeNodes = (
     const pauseRow = entry.replacedBySessionId === null ? pauseOf(entry.id) : null;
     // a session paused on its own whose run is still closing is still working: its row says so
     const paused = pauseRow?.own === true && entry.pause !== 'paused' ? null : pauseRow;
+    // a per-agent Pause or Stop, from the session's own row: who set it and who can release it
+    const ownHoldRow = ownHoldStatusAndStep(entry, agentLabel, liveOf(entry.id));
     return {
       id: entry.id,
       depth: Math.min(depth, 2) as 0 | 1 | 2,
       name: nameOf(entry),
       task: entry.title ?? 'Untitled session',
-      ...(paused === null
-        ? statusAndStep(entry, now, {
-            live: liveOf(entry.id),
-            runningChildren,
-            handOffStart: handingOffSince(entry),
-          })
-        : pauseStatusAndStep(paused)),
+      ...(ownHoldRow ??
+        (paused === null
+          ? statusAndStep(entry, now, {
+              live: liveOf(entry.id),
+              runningChildren,
+              handOffStart: handingOffSince(entry),
+            })
+          : pauseStatusAndStep(paused))),
       elapsed: clockOf(entry, now),
       ...(paused === null || paused.stopping
         ? {}
-        : { waiting: paused.waiting, ...(paused.own ? { pausedOwn: true } : {}) }),
+        : {
+            waiting: paused.waiting,
+            ...(paused.own && entry.hold !== null && !entry.hold.owner ? { agentHold: true } : {}),
+          }),
     };
   });
 

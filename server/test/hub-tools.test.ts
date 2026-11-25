@@ -221,6 +221,7 @@ afterEach(async () => {
 const HUB_TOOLS = [
   'mcp__hub__agent_status',
   'mcp__hub__dispatch_agent',
+  'mcp__hub__kill_agent',
   'mcp__hub__stop_agent',
   'mcp__hub__wait_for_agents',
 ];
@@ -417,7 +418,7 @@ describe('what the org chart lets a dispatcher reach', () => {
       `Session ${leadSession}: pausing.`,
     );
     expect(textOf(await call('agent_status', { sessionIds: [leadSession] }))).toContain(
-      ', pausing: it holds after this run',
+      ', pausing: it holds once its running tool call ends',
     );
     // the pause went down to the tester, which the resume wakes with it
     expect(textOf(await call('resume_agent', { sessionId: leadSession }))).toBe(
@@ -436,6 +437,7 @@ describe('what the org chart lets a dispatcher reach', () => {
       for (const [tool, input] of [
         ['wait_for_agents', { sessionIds: [target] }],
         ['agent_status', { sessionIds: [target] }],
+        ['kill_agent', { sessionId: target }],
         ['stop_agent', { sessionId: target }],
         ['pause_agent', { sessionId: target }],
         ['resume_agent', { sessionId: target }],
@@ -620,6 +622,7 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__agent_status',
       'mcp__hub__answer_agent',
       'mcp__hub__dispatch_agent',
+      'mcp__hub__kill_agent',
       'mcp__hub__list_agents',
       'mcp__hub__pause_agent',
       'mcp__hub__resume_agent',
@@ -3210,11 +3213,11 @@ describe('getting the results back', () => {
       await call('dispatch_agent', { sessionId: child, text: 'GATE idle-d again' }),
     );
     expect(doomed).toBe(child);
-    const stopped = textOf(await call('stop_agent', { sessionId: child }));
+    const stopped = textOf(await call('kill_agent', { sessionId: child }));
     expect(stopped).toContain(`Session ${child}: stopped before it finished.`);
     expect(runs.find((run) => run.prompt === 'GATE idle-d again')?.cancelled).toBe(true);
-    expect(textOf(await call('stop_agent', { sessionId: child }))).toBe(
-      `Session ${child}: not running, nothing to stop.`,
+    expect(textOf(await call('kill_agent', { sessionId: child }))).toBe(
+      `Session ${child}: not running, nothing to kill.`,
     );
     // one wake-up run in all: the stopped child's result went to stop_agent only
     expect(runs.filter((run) => run.sessionId === manager.sessionId)).toHaveLength(2);
@@ -3307,9 +3310,9 @@ describe('getting the results back', () => {
     const { w, manager, lead, leadId, worker, workerId } = await threeLevels('scA');
     release('scA-l');
     await until(() => (lead.finished ? true : undefined));
-    const answer = textOf(await toolsOf(manager)('stop_agent', { sessionId: leadId }));
-    expect(answer).toContain(`Session ${leadId}: not running, nothing to stop.`);
-    expect(answer).toContain(`Also stopped below it: ${workerId}.`);
+    const answer = textOf(await toolsOf(manager)('kill_agent', { sessionId: leadId }));
+    expect(answer).toContain(`Session ${leadId}: not running, nothing to kill.`);
+    expect(answer).toContain(`Also killed below it: ${workerId}.`);
     expect(worker.cancelled).toBe(true);
     await h.api(w.user, 'GET', '/api/v1/health');
     // the lead was not started again by the worker's stopped result
@@ -3323,9 +3326,9 @@ describe('getting the results back', () => {
   // sent to the manager on top of the stop's answer.
   test('stopping a running lead stops the worker below it too, and only the stop hears of either', async () => {
     const { w, manager, lead, leadId, worker, workerId } = await threeLevels('scB');
-    const answer = textOf(await toolsOf(manager)('stop_agent', { sessionId: leadId }));
+    const answer = textOf(await toolsOf(manager)('kill_agent', { sessionId: leadId }));
     expect(answer).toContain(`Session ${leadId}: stopped before it finished.`);
-    expect(answer).toContain(`Also stopped below it: ${workerId}.`);
+    expect(answer).toContain(`Also killed below it: ${workerId}.`);
     expect([lead.cancelled, worker.cancelled]).toEqual([true, true]);
     await h.api(w.user, 'GET', '/api/v1/health');
     expect(runs.filter((run) => run.sessionId === leadId)).toHaveLength(1);
@@ -3806,7 +3809,7 @@ describe('pausing down the tree', () => {
         text: 'born paused',
       }),
     );
-    const bornId = /^sessionId: (\S+)\nThis agent was created paused/.exec(answer)?.[1] ?? '';
+    const bornId = /^sessionId: (\S+)\nThis agent was created held/.exec(answer)?.[1] ?? '';
     expect(bornId).not.toBe('');
     await h.api(t.w.user, 'GET', '/api/v1/health');
     expect(runsOf(bornId)).toHaveLength(0);
@@ -3863,7 +3866,7 @@ describe('pausing down the tree', () => {
       transaction: holder,
       lock: holder.LOCK.UPDATE,
     });
-    const pausing = pauseSession(t.w.user, t.leadId);
+    const pausing = pauseSession(t.w.user, t.leadId, { by: 'agent', agentId: 1 });
     await lockWaiters(1);
     const dispatching = t.leadCall('dispatch_agent', {
       agentId: t.tester,
@@ -3874,7 +3877,7 @@ describe('pausing down the tree', () => {
     await holder.commit();
     await pausing;
     const answer = textOf(await dispatching);
-    const bornId = /^sessionId: (\S+)\nThis agent was created paused/.exec(answer)?.[1] ?? '';
+    const bornId = /^sessionId: (\S+)\nThis agent was created held/.exec(answer)?.[1] ?? '';
     expect(bornId).not.toBe('');
     const row = await Session.findByPk(bornId);
     expect([row?.paused, row?.pausedBy]).toEqual([true, t.leadId]);
@@ -3919,7 +3922,7 @@ describe('pausing down the tree', () => {
       attributes: ['id', 'agentId'],
     });
     expect(held.map(({ id }) => id)).toEqual([testerId]);
-    await pauseSession(t.w.user, testerId);
+    await pauseSession(t.w.user, testerId, { by: 'agent', agentId: 1 });
     expect(await resumeHeld(t.w.user, t.leadId, held)).toEqual([]);
     const row = await Session.findByPk(testerId);
     expect([row?.paused, row?.pausedBy, heldCount(testerId)]).toEqual([true, null, 1]);
@@ -4139,13 +4142,13 @@ describe("the hub tools in an agent's context breakdown", () => {
     expect(items.find((item) => item.kind === 'hubTools')?.tokens).toBe(
       777 + HUB_TOOLS_REQUEST_TOKENS,
     );
-    // each set is measured once per process, so the dispatcher's eight and the always-on tools,
+    // each set is measured once per process, so the dispatcher's nine and the always-on tools,
     // which every agent has, may have been measured by an earlier test, beside other sets of the
     // same size
     expect(
       measuredHubTools.some(
         (set) =>
-          set.length === 8 + alwaysOnHubTools.length && set.includes(DISPATCH_AGENT_DESCRIPTION),
+          set.length === 9 + alwaysOnHubTools.length && set.includes(DISPATCH_AGENT_DESCRIPTION),
       ),
     ).toBe(true);
     expect(perUse.map((item) => item.kind)).toEqual([

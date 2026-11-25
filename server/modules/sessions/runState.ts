@@ -1,5 +1,7 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
+import type Session from '../../database/models/Session';
+import type { SessionHold } from '../../../shared/validation/AgentControls';
 import type { RunOutcome } from '../../../shared/validation/Run';
 import type { SessionPause, SessionState } from '../../../shared/validation/Session';
 import { hasUnclosedRun, hasUnrecordedRun, opensLanded } from './runLog';
@@ -60,6 +62,13 @@ export const markWaiting = (sessionId: string, reason: WaitReason): (() => void)
 
 const isWaiting = (sessionId: string): boolean => waits.has(sessionId);
 
+// What this process knows of a session right now, with no read of the runs table: a turn is running
+// or it is not; running turns that wait are waiting (controlsPreview.ts).
+export const liveStateOf = (sessionId: string, turnRuns: boolean): SessionState => {
+  if (!turnRuns) return 'idle';
+  return isWaiting(sessionId) ? 'waiting' : 'running';
+};
+
 export const isWaitingFor = (sessionId: string, reason: WaitReason): boolean =>
   waits.get(sessionId)?.has(reason) === true;
 
@@ -98,6 +107,23 @@ export const pauseOf = (paused: boolean, runOpen: boolean): SessionPause => {
   if (!paused) return 'none';
   return runOpen ? 'pausing' : 'paused';
 };
+
+// The holds a session row carries (shared/validation/AgentControls.ts SessionHold); null while
+// nothing holds it, and for a retired session, which has no pause (migration 126).
+export const holdOf = (
+  session: Pick<
+    Session,
+    'paused' | 'retired' | 'ownerHold' | 'agentHold' | 'pausedByAgentId' | 'holdStopped'
+  >,
+): SessionHold | null =>
+  session.paused && !session.retired
+    ? {
+        owner: session.ownerHold,
+        agentHold: session.agentHold,
+        agentId: session.pausedByAgentId,
+        stopped: session.holdStopped,
+      }
+    : null;
 
 const stateOf = (sessionId: string): SessionState => {
   if (!hasUnclosedRun(sessionId)) return 'idle';

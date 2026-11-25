@@ -215,16 +215,16 @@ export type ProjectMove =
 
 // A session below the one stopped (at any depth) whose run was running and was stopped with it:
 // ended is false when the stop was sent but the run had not ended by the time the call had to answer.
-export interface StoppedBelow {
+export interface KilledBelow {
   sessionId: string;
   ended: boolean;
 }
 
-export type StopOutcome =
-  | { sessionId: string; state: 'notRunning'; below: Array<StoppedBelow> }
-  | { sessionId: string; state: 'stopped'; report: AgentReport; below: Array<StoppedBelow> }
+export type KillOutcome =
+  | { sessionId: string; state: 'notRunning'; below: Array<KilledBelow> }
+  | { sessionId: string; state: 'stopped'; report: AgentReport; below: Array<KilledBelow> }
   // the stop was sent but the run had not ended by the time the call had to answer
-  | { sessionId: string; state: 'stopping'; below: Array<StoppedBelow> };
+  | { sessionId: string; state: 'stopping'; below: Array<KilledBelow> };
 
 // A seat of the caller's user's org chart, by its agent (view_org).
 export interface OrgSeatEntry {
@@ -496,8 +496,12 @@ export interface HubOps
   status: (sessionIds: Array<string> | undefined) => Promise<Array<StatusEntry>>;
   // the agents the caller's seat may dispatch, by name, with their projects
   agents: () => Promise<Array<DispatchTargetEntry>>;
-  stop: (sessionId: string, signal: AbortSignal | undefined) => Promise<StopOutcome>;
-  // holds the session after its current run, or releases what it held (sessions/pause.ts)
+  // kill_agent: cancels the session's run and those below it, dropping what they had unread (sessions/kill.ts)
+  kill: (sessionId: string, signal: AbortSignal | undefined) => Promise<KillOutcome>;
+  // stop_agent: interrupts the session's run and those below it now and holds them (sessions/pause.ts)
+  stop: (sessionId: string) => Promise<PauseOutcome>;
+  // pause_agent: holds the session after its running tool call; resume_agent releases the agent's
+  // hold (sessions/pause.ts)
   pause: (sessionId: string) => Promise<PauseOutcome>;
   resume: (sessionId: string) => Promise<ResumeOutcome>;
   // asks the session that dispatched the caller, and answers once it is answered or the cap runs out
@@ -632,7 +636,7 @@ export interface HubOps
 }
 
 // The ops sessions/hubOps.ts leaves to the files that make them: the dispatchable agents
-// (hubAgents.ts), pause and resume (pause.ts), stop (stop.ts), a question to the owner (ownerQuestions.ts),
+// (hubAgents.ts), pause, stop and resume (pause.ts), kill (kill.ts), a question to the owner (ownerQuestions.ts),
 // the org chart (hubOrg.ts), the library reads roles and projects (hubLibrary.ts), the library change
 // proposals (hubLibraryWrite.ts), the task board (hubBoard.ts), guided planning (hubPlan.ts), the session's own project (hubProject.ts), its
 // git worktree and GitHub repository (hubGit.ts), its project's services (hubServices.ts), its servers over SSH (hubSsh.ts), its code (hubRecon.ts), its notes (hubNotes.ts).
@@ -641,6 +645,7 @@ export type OpsMadeElsewhere =
   | 'pause'
   | 'resume'
   | 'stop'
+  | 'kill'
   | 'orgChart'
   | 'orgAgent'
   | 'libraryAgents'

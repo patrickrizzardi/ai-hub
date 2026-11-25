@@ -523,18 +523,19 @@ test('Pause holds the session, a message sent while held waits with no Force sen
   // running: Pause is offered; nothing to resume
   expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Pause' }));
-  expect(server.socket.sent.at(-1)).toEqual({ type: 'pause', sessionId: rootId });
+  expect(server.requests.at(-1)?.path).toBe(`/agent-controls/${rootId}/pause`);
 
-  // pausing: the turn is still closing; the control says so and Resume cancels the pause
+  // pausing: the turn is still closing; the control says so and Stop now is offered
   await server.socket.push({
     type: 'rowUpdated',
     kind: 'session',
     row: sessionEntry(rootId, { pause: 'pausing' }),
   });
   const pausing = screen.getByRole('button', { name: 'Pausing…' });
-  expect(pausing.getAttribute('aria-disabled')).toBe('true');
+  expect((pausing as HTMLButtonElement).disabled).toBe(true);
   expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
-  expect(screen.getByRole('button', { name: 'Resume' })).toBeDefined();
+  // while pausing, Stop now cuts the running call short
+  expect(screen.getByRole('button', { name: 'Stop now' })).toBeDefined();
 
   // a message sent now is held, and the running call offers no Force send for it
   act(() => {
@@ -566,7 +567,7 @@ test('Pause holds the session, a message sent while held waits with no Force sen
 
   // Resume: the pushed row clears the pause and the hub reports each held message by its id
   await user.click(screen.getByRole('button', { name: 'Resume' }));
-  expect(server.socket.sent.at(-1)).toEqual({ type: 'resume', sessionId: rootId });
+  expect(server.requests.at(-1)?.path).toBe(`/agent-controls/${rootId}/resume`);
   await server.socket.pushAll([
     {
       type: 'rowUpdated',
@@ -582,12 +583,14 @@ test('Pause holds the session, a message sent while held waits with no Force sen
   expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Pause' })).toBeDefined();
 
-  // idle and not paused: there is no turn to hold after, so neither control is drawn
+  // idle and not paused: Pause still holds the next message, Stop and Kill have nothing to act on
   await server.socket.pushAll([
     turnEnd,
     { type: 'rowUpdated', kind: 'session', row: sessionEntry(rootId, { state: 'idle' }) },
   ]);
-  expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Pause' })).toBeDefined();
+  expect(screen.getByRole('button', { name: 'Stop' }).getAttribute('aria-disabled')).toBe('true');
+  expect(screen.getByRole('button', { name: 'Kill' }).getAttribute('aria-disabled')).toBe('true');
   expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull();
 });
 

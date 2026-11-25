@@ -1,51 +1,37 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { reportText } from './agentReportText';
-import { failure, signalOf, toolText } from './contract';
-import type { HubOps, StopOutcome } from './contract';
+import { failure, toolText } from './contract';
+import type { HubOps, PauseOutcome } from './contract';
+import { belowPausedText } from './pauseAgent';
 
 /*
- * stop_agent: cancel a dispatched session's current run outright, the same cancel the user's own
- * stop uses (sessions/turns.ts), and answer with how it ended. It also stops every session below it,
- * at any depth (sessions/hubOps.ts createStop), and lists them. The stop's report goes to this call
- * and is not also sent as a hub message.
+ * stop_agent: interrupt a dispatched session's current step now and hold it (sessions/pause.ts), and
+ * every session below it, down the tree the way kill_agent does. What waits is kept and delivered in
+ * order on resume_agent. kill_agent drops the work; pause_agent interrupts nothing.
  */
 
-export const STOP_AGENT_DESCRIPTION =
-  "Stop the current run of an agent you dispatched or consulted, outright, and the runs of every agent below it, at any depth: the ones it dispatched, the ones those dispatched, and so on. Their running commands are killed and messages they have not read yet are dropped, and none of them reports to the agent above it, so nothing below is woken by a result from a session stopped under it. Use it when the work is no longer wanted at all; to change its direction instead, send a new message with dispatch_agent and interrupt. A command killed part-way can leave half-finished changes. It waits for the runs to end, up to the hub's wait limit, and answers with how the agent ended and its closing reply (with the hub's note on its context size when that is large, as wait_for_agents gives it), then lists the sessions below it that it stopped; if the agent's own run has not ended by then it says so, and its result reaches you as a <hub-message>. An agent not running is left as it is, but the agents below it that are running are still stopped. The sessions stay: you can send to them again later, and a stopped agent that you message does not know why it stopped unless you tell it.";
+export const STOP_AGENT_DESCRIPTION = [
+  "Stop an agent you dispatched or consulted, and every agent below it at any depth (the agents it dispatched, the ones those dispatched, and so on), the way kill_agent reaches them, and hold them. Each one's running step is interrupted now: a command that is running is killed part-way and may leave half-finished changes, and text the agent was still writing is lost. Unlike kill_agent, nothing else is dropped: what the agent had not read yet, and anything sent to it afterwards (your own messages and the hub's included), waits in order. When it is resumed with resume_agent, the agent is told it was stopped mid-step and to check the state before it carries on. The runs' reports are not sent to the agents above them; the answer is the result.",
+  "It waits until each interrupted run has ended, then lists the agent and each agent below it that this call held, as paused. An agent below that carries your hold already is left as it was and not listed. A hold the owner set on an agent is never released by you. Use pause_agent to hold with no loss (the running tool call finishes first), kill_agent to end the work; to change an agent's direction instead, send a new message with dispatch_agent and interrupt.",
+  'An agent dispatched or consulted by a held agent, while that agent finishes, is created held too and starts when the hold on its dispatcher is released.',
+  'Resume with resume_agent on the agent you stopped: it also resumes the agents below it that this hold held.',
+].join('\n\n');
 
 const inputSchema = {
-  sessionId: z.string().describe('The session to stop'),
+  sessionId: z.string().describe('The session to stop: an agent you dispatched or consulted'),
 };
 
-const belowText = (below: StopOutcome['below']): string => {
-  const ended = below.filter((one) => one.ended).map((one) => one.sessionId);
-  const pending = below.filter((one) => !one.ended).map((one) => one.sessionId);
-  return [
-    ended.length === 0 ? '' : `Also stopped below it: ${ended.join(', ')}.`,
-    pending.length === 0
-      ? ''
-      : `Stop sent to these below it, not ended yet (check with agent_status): ${pending.join(', ')}.`,
-  ]
-    .filter((line) => line !== '')
-    .join('\n');
+const stopText = ({ sessionId, already, below }: PauseOutcome): string => {
+  const rest = belowPausedText(below);
+  return already
+    ? `Session ${sessionId}: already held; it was interrupted if it was running, and nothing else changed.${rest}`
+    : `Session ${sessionId}: stopped and held. Its running step was interrupted if it had one; what it had not read, and anything sent to it meanwhile, waits until you resume it with resume_agent.${rest}`;
 };
-
-const ownText = (outcome: StopOutcome): string => {
-  if (outcome.state === 'stopped') return reportText(outcome.report);
-  if (outcome.state === 'stopping') {
-    return `Session ${outcome.sessionId}: the stop was sent, but its run had not ended yet. Check it with agent_status.`;
-  }
-  return `Session ${outcome.sessionId}: not running, nothing to stop.`;
-};
-
-const outcomeText = (outcome: StopOutcome): string =>
-  [ownText(outcome), belowText(outcome.below)].filter((part) => part !== '').join('\n');
 
 export const stopAgentTool = (ops: HubOps): ReturnType<typeof tool<typeof inputSchema>> =>
-  tool('stop_agent', STOP_AGENT_DESCRIPTION, inputSchema, async ({ sessionId }, extra) => {
+  tool('stop_agent', STOP_AGENT_DESCRIPTION, inputSchema, async ({ sessionId }) => {
     try {
-      return toolText(outcomeText(await ops.stop(sessionId, signalOf(extra))));
+      return toolText(stopText(await ops.stop(sessionId)));
     } catch (error) {
       return failure('Stop refused', error);
     }
