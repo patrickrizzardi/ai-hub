@@ -268,6 +268,29 @@ describe("what reaches the agent's sandbox", () => {
   });
 });
 
+describe("the agent's Bash time limit", () => {
+  // Bug caught: the CLI's own 2-minute Bash default and 10-minute cap left in force (the setting
+  // not reaching the CLI's environment), so a foreground wait the prompt tells the agent to run is
+  // killed long before the hub's waitTimeoutSeconds, or a change to the setting not applying from
+  // the next run.
+  test("carries both of the CLI's Bash limits from the waitTimeoutSeconds in force", async () => {
+    const { updateHubSettings } = await import('../modules/settings/hubSettings');
+    const limits = async (): Promise<Array<string | undefined>> => {
+      await turnIn(world.lone, world.scratch);
+      const { env } = await launched(world.scratch);
+      return [env.get('BASH_DEFAULT_TIMEOUT_MS'), env.get('BASH_MAX_TIMEOUT_MS')];
+    };
+    try {
+      await updateHubSettings({ waitTimeoutSeconds: 90 });
+      expect(await limits()).toEqual(['90000', '90000']);
+      await updateHubSettings({ waitTimeoutSeconds: 600 });
+      expect(await limits()).toEqual(['600000', '600000']);
+    } finally {
+      await updateHubSettings({ waitTimeoutSeconds: null });
+    }
+  });
+});
+
 describe('what goes wrong at the start of a turn', () => {
   // High tier (secrets). Bug caught: a project secret that will not open (sealed with a key this
   // hub no longer holds, or damaged) failing every turn of the project as "The run failed", with
