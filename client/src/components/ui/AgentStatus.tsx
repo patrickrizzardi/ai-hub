@@ -12,11 +12,13 @@ export type AgentStatus =
   | 'waiting'
   | 'done'
   | 'failed'
-  /** Pause all is ending its current step. */
+  /** Pause all or Stop all is ending its current step; so is a Pause waiting on a tool call. */
   | 'stopping'
-  /** Pause all stopped it; it holds what reaches it until Resume all. */
+  /** You paused it, or Pause all did; it holds what reaches it until you resume it. */
   | 'held'
-  /** The owner paused this session on its own; Resume all leaves it paused. */
+  /** You stopped it mid-step (Stop, or Stop all); it holds what reaches it until you resume it. */
+  | 'stopped'
+  /** An agent paused or stopped it; Resume all leaves it held. */
   | 'paused';
 
 /** The colour of an agent's current-step line: cyan while working, amber waiting, faint when done. */
@@ -27,6 +29,7 @@ export const stepTones: Record<AgentStatus, string> = {
   failed: 'text-crit',
   stopping: 'text-warn',
   held: 'text-warn',
+  stopped: 'text-warn',
   paused: 'text-dim',
 };
 
@@ -44,13 +47,27 @@ const PauseMark = ({
   </svg>
 );
 
+/** The filled square of a row you stopped mid-step. */
+const StopMark = ({
+  label,
+  tone,
+}: {
+  readonly label: string;
+  readonly tone: string;
+}): ReactElement => (
+  <svg width="11" height="11" viewBox="0 0 12 12" role="img" aria-label={label}>
+    <rect x="2" y="2" width="8" height="8" rx="1" className={tone} />
+  </svg>
+);
+
 const marks: Record<AgentStatus, ReactElement> = {
   running: <Spinner size={12} label="Running" />,
   waiting: <StatusDot status="warn" pulse size="md" label="Waiting for an answer" />,
   done: <StatusDot status="ok" pulse={false} size="md" label="Done" />,
   failed: <StatusDot status="crit" pulse={false} size="md" label="Ended without finishing" />,
   stopping: <Spinner size={12} tone="warn" label="Stopping" />,
-  held: <PauseMark label="Held by Pause all" tone="fill-warn" />,
+  held: <PauseMark label="Held" tone="fill-warn" />,
+  stopped: <StopMark label="Stopped" tone="fill-warn" />,
   paused: <PauseMark label="Paused" tone="fill-dim" />,
 };
 

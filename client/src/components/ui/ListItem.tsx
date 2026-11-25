@@ -192,7 +192,7 @@ export const ListItem = ({
       }}
       style={share === null ? undefined : progressEdge(share)}
       className={cx(
-        'mr-2 grid cursor-pointer items-center gap-x-2.5 gap-y-[5px] rounded-control px-2.5 pt-[9px]',
+        'group/row mr-2 grid cursor-pointer items-center gap-x-2.5 gap-y-[5px] rounded-control px-2.5 pt-[9px]',
         hasLead ? 'grid-cols-[auto_minmax(0,1fr)_auto]' : 'grid-cols-[minmax(0,1fr)_auto]',
         share === null ? 'pb-[9px]' : 'rounded-b-none pb-2.5',
         selected

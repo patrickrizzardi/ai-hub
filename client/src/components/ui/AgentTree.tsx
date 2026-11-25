@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 
 import { cx } from '@/lib/cx';
 
@@ -23,8 +23,8 @@ export interface AgentNode {
   readonly elapsed: string;
   /** Messages a held agent holds until Resume all; shown as a chip in place of the clock. */
   readonly waiting?: number;
-  /** Paused on its own: its chip is grey and the row carries its own Resume. */
-  readonly pausedOwn?: boolean;
+  /** Held by an agent's own pause or stop (not yours): its chip is grey, and Resume all leaves it held. */
+  readonly agentHold?: boolean;
   /**
    * An ancestor of a row the panel's filter keeps, shown only so the tree holds together: dimmed,
    * its name alone, still selectable.
@@ -59,6 +59,58 @@ const OwnResume = ({
 );
 
 /**
+ * What a row shows at its right: its clock, or the chip of the messages it holds, with the row's
+ * controls. A row with controls swaps its clock for them on hover and while it is selected.
+ */
+const trailingOf = (
+  node: AgentNode,
+  selected: boolean,
+  onResume: (id: string) => void,
+  controls: ReactNode,
+): ReactNode => {
+  const hasControls = controls !== null && controls !== undefined;
+  if (node.waiting === undefined) {
+    if (!hasControls) return node.elapsed;
+    return (
+      <span className="relative grid justify-items-end">
+        <span
+          className={cx(
+            'col-start-1 row-start-1',
+            selected ? 'invisible' : 'group-hover/row:invisible',
+          )}
+        >
+          {node.elapsed}
+        </span>
+        <span
+          className={cx(
+            'col-start-1 row-start-1 flex items-center',
+            selected ? '' : 'invisible group-hover/row:visible',
+          )}
+        >
+          {controls}
+        </span>
+      </span>
+    );
+  }
+  return (
+    <span className="flex items-center gap-1.5">
+      <Badge
+        tone={node.agentHold === true ? 'neutral' : 'warn'}
+        size="sm"
+        mono
+        className="px-1.5 py-1"
+      >
+        {node.waiting} waiting
+      </Badge>
+      {hasControls ? controls : null}
+      {!hasControls && node.agentHold === true ? (
+        <OwnResume name={node.name} onResume={() => onResume(node.id)} />
+      ) : null}
+    </span>
+  );
+};
+
+/**
  * The dispatch tree: every agent and the ones it dispatched, parent first, each with its status
  * and current step. A finished agent stays in the list, dimmed. It is a ListBox, so the arrow keys
  * move through it and Enter opens the highlighted agent. It takes the height its parent gives it.
@@ -68,12 +120,18 @@ export const AgentTree = ({
   selectedId,
   onSelect,
   onResume,
+  controlsOf,
 }: {
   readonly nodes: ReadonlyArray<AgentNode>;
   readonly selectedId: string;
   readonly onSelect: (id: string) => void;
   /** Resumes a row paused on its own; the row's Resume button calls it. */
   readonly onResume: (id: string) => void;
+  /**
+   * The row's own controls, or null for a row with none. At rest the row shows its clock; on hover, or
+   * selected, the controls replace it. A held row's controls stay in place of its Resume.
+   */
+  readonly controlsOf?: (node: AgentNode) => ReactNode;
 }): ReactElement => (
   <div className="min-h-0 py-1.5">
     <ListBox aria-label="Agents">
@@ -102,25 +160,7 @@ export const AgentTree = ({
                 <span className="font-normal text-dim">{node.task}</span>
               </>
             }
-            trailing={
-              node.waiting === undefined ? (
-                node.elapsed
-              ) : (
-                <span className="flex items-center gap-1.5">
-                  <Badge
-                    tone={node.pausedOwn === true ? 'neutral' : 'warn'}
-                    size="sm"
-                    mono
-                    className="px-1.5 py-1"
-                  >
-                    {node.waiting} waiting
-                  </Badge>
-                  {node.pausedOwn === true ? (
-                    <OwnResume name={node.name} onResume={() => onResume(node.id)} />
-                  ) : null}
-                </span>
-              )
-            }
+            trailing={trailingOf(node, node.id === selectedId, onResume, controlsOf?.(node))}
             meta={
               <span className={cx('font-mono text-small', stepTones[node.status])}>
                 {node.step}
