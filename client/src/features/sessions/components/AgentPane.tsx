@@ -21,13 +21,17 @@ import type { AgentFilter } from '../logic/filterTree';
 import { filterTree, hasMatch, readFilter, visibleNodes, writeFilter } from '../logic/filterTree';
 import type { LiveStore } from '../logic/liveStore';
 import { useLiveSession } from '../logic/liveStore';
+import { useAgentControl } from '../../agentControls/api/agentControls';
+import { useControlNames } from '../../agentControls/api/useControlNames';
+import { AgentVerbs } from '../../agentControls/components/AgentVerbs';
+import { useAgentVerbDialog } from '../../agentControls/components/AgentVerbDialog';
+import { RowVerbs } from '../../agentControls/components/RowVerbs';
 import { usePauseAll } from '../../pauseAll/api/pauseAll';
 import { PaneRunBadges } from '../../pauseAll/components/PaneRunBadges';
 import { rowPauseOf } from '../../pauseAll/logic/pauseView';
 import { useHandingOffSinceOf, useHandOffRequest } from '../handOffState';
 import { clockOf, contextLabel, contextOf, treeNodes } from '../logic/present';
 import { HandOffControl, HandOffFailure } from './HandOffControl';
-import { PauseControls } from './PauseControls';
 import { SessionStream } from './SessionStream';
 
 interface AgentPaneProps {
@@ -40,9 +44,6 @@ interface AgentPaneProps {
   readonly onSelect: (id: string) => void;
   /** Sends `text` to the session; false when it could not be sent, so the draft stays. */
   readonly onSend: (sessionId: string, text: string) => boolean;
-  readonly onStop: (sessionId: string) => void;
-  readonly onPause: (sessionId: string) => void;
-  readonly onResume: (sessionId: string) => void;
   readonly onForceSend: (sessionId: string, item: QueuedItem) => void;
 }
 
@@ -156,7 +157,7 @@ const Note = ({ children }: { readonly children: string }): ReactElement => (
 );
 
 /**
- * The foot of the pane: the selected agent's own message box with Pause and Stop. The conductor
+ * The foot of the pane: the selected agent's own message box, with that agent's Pause, Stop and Kill. The conductor
  * (the session itself) and a finished agent show a note in its place.
  */
 const PaneFoot = ({
@@ -167,9 +168,6 @@ const PaneFoot = ({
   draft,
   onDraftChange,
   onSend,
-  onStop,
-  onPause,
-  onResume,
 }: {
   readonly session: SessionView;
   readonly agent: string;
@@ -178,9 +176,6 @@ const PaneFoot = ({
   readonly draft: string;
   readonly onDraftChange: (draft: string) => void;
   readonly onSend: () => void;
-  readonly onStop: () => void;
-  readonly onPause: () => void;
-  readonly onResume: () => void;
 }): ReactElement => {
   if (isRoot) {
     return <Note>This is your main chat. Message it from the box in the middle.</Note>;
@@ -199,17 +194,7 @@ const PaneFoot = ({
       value={draft}
       onValueChange={onDraftChange}
       onSend={onSend}
-      {...(active ? { onStop } : {})}
-      stopLabel="Stop"
-      actions={
-        <PauseControls
-          session={session}
-          active={active}
-          onPause={onPause}
-          onResume={onResume}
-          size="sm"
-        />
-      }
+      actions={<AgentVerbs session={session} active={active} />}
     />
   );
 };
@@ -227,9 +212,6 @@ export const AgentPane = ({
   selectedId,
   onSelect,
   onSend,
-  onStop,
-  onPause,
-  onResume,
   onForceSend,
 }: AgentPaneProps): ReactElement => {
   const [, setParams] = useSearchParams();
@@ -244,6 +226,9 @@ export const AgentPane = ({
   const handOff = useHandOffRequest(selected ?? root);
   const handingOffSince = useHandingOffSinceOf();
   const { data: pauseAll } = usePauseAll();
+  const names = useControlNames();
+  const resume = useAgentControl('resume');
+  const rowDialog = useAgentVerbDialog();
   if (selected === undefined) {
     return <></>;
   }
@@ -254,6 +239,7 @@ export const AgentPane = ({
       liveOf: (id) => store.get()[id],
       handingOffSince,
       pauseOf: (id) => rowPauseOf(pauseAll, id),
+      agentLabel: names.agentLabel,
     }),
     roles,
   );
@@ -266,6 +252,7 @@ export const AgentPane = ({
 
   return (
     <>
+      {rowDialog.dialog}
       <PanelHeader
         title="Agents"
         action={
@@ -293,7 +280,17 @@ export const AgentPane = ({
             nodes={nodes}
             selectedId={selected.id}
             onSelect={onSelect}
-            onResume={onResume}
+            onResume={(id) => resume.mutate({ sessionId: id })}
+            controlsOf={(node) => {
+              const entry = tree.find((candidate) => candidate.id === node.id);
+              return entry === undefined ? null : (
+                <RowVerbs
+                  session={entry}
+                  active={entry.state !== 'idle' || (store.get()[entry.id]?.open ?? false)}
+                  onOpen={rowDialog.open}
+                />
+              );
+            }}
           />
           {filter !== 'all' && !hasMatch(roles) ? (
             <p className="px-4 py-3 text-ui text-dim">{emptyFilterLines[filter]}</p>
@@ -383,9 +380,6 @@ export const AgentPane = ({
                 setDrafts({ ...drafts, [selected.id]: '' });
               }
             }}
-            onStop={() => onStop(selected.id)}
-            onPause={() => onPause(selected.id)}
-            onResume={() => onResume(selected.id)}
           />
         </div>
       </div>

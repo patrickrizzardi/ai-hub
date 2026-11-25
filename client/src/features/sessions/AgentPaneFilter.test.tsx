@@ -114,9 +114,6 @@ const renderPane = (agents: ReadonlyArray<Agent>): RenderResult => {
           selectedId={rootId}
           onSelect={noop}
           onSend={() => true}
-          onStop={noop}
-          onPause={noop}
-          onResume={noop}
           onForceSend={noop}
         />
       </HandOffProvider>
