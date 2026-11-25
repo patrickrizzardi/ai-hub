@@ -13,6 +13,7 @@ import type { PauseAllState } from '@shared/validation/PauseAll';
 import { useAllControl, useControlsWatch } from '../../agentControls/api/agentControls';
 import { useControlNames } from '../../agentControls/api/useControlNames';
 import { KillDialog } from '../../agentControls/components/KillDialog';
+import { KillToast } from '../../agentControls/components/KillToast';
 import { StopDialog } from '../../agentControls/components/StopDialog';
 import { runningForMs } from '../../agentControls/logic/dialogModel';
 import { useAllSessions } from '../../sessions/api/queries';
@@ -429,6 +430,7 @@ export const PauseAllBar = (): ReactElement => {
   return (
     <>
       {barOf()}
+      <KillToast />
       {dialog === 'stop' ? (
         <StopDialog
           scope={{ kind: 'all' }}

@@ -18,6 +18,7 @@ import {
   plural,
   targetLabelOf,
 } from '../logic/dialogText';
+import { killedText, showKillNotice } from '../logic/killNotice';
 import { useControlsDialog } from '../logic/useControlsDialog';
 import { KillGlyph, WarnGlyph } from '../../pauseAll/components/glyphs';
 import { ControlsRows } from './ControlsRows';
@@ -77,7 +78,13 @@ export const KillDialog = ({ scope, open, onOpenChange }: KillDialogProps): Reac
   const totals = killTotals(sessions, ticked);
   const pending = killAll.isPending || killOne.isPending;
   const failure = killAll.error ?? killOne.error;
-  const onDone = { onSuccess: (): void => onOpenChange(false) };
+  // what the notice says is what the dialog listed at the click, not what the server found since
+  const onDone = {
+    onSuccess: (): void => {
+      showKillNotice(killedText(totals.agents, totals.unreadMessages));
+      onOpenChange(false);
+    },
+  };
 
   const killNow = (): void => {
     const letFinish = letFinishIds(rows, ticked);
