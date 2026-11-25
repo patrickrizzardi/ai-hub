@@ -379,8 +379,8 @@ export const CONTEXT_NUDGE_TEXT = [
   'If the rest of your task is small enough to finish in the context you have left, finish it and reply as usual; no hand-off is needed.',
   'Otherwise hand off at the first safe point, not before. A safe point is when the step you are on is finished, no edit is half-made, no command or job of yours is still running, and every job’s result is recorded where a fresh session can find it (committed, in an artifact or on the card). Every process you started ends with this run (background, nohup and setsid ones too) and your /tmp and HOME are removed, so a job still running when you hand off is lost and starts again from zero.',
   'At that point call the hand_off tool instead of replying with a checklist, so a fresh agent can carry on. Give it three fields:',
-  '1. state: branch, head SHA, pushed or not, uncommitted work, what is verified and what is not, and each job you ran with its result and where its output is.',
-  '2. remaining: the work left to do, including any job that has not run to its end.',
+  '1. state: branch, head SHA, pushed or not, uncommitted work, what is verified and what is not, and each job you ran with its result and where its output is. Give every id in full (artifacts, cards, sessions, commits, change requests), never a shortened prefix. List anything waiting on someone else (the owner’s approvals, questions to your lead, other agents’ work), each with its id and what it waits for.',
+  '2. remaining: the work left to do, including any job that has not run to its end, what the task is for and what proves it done, from your brief. Quote word for word any owner’s or dispatcher’s words that decide it, because the successor never sees the brief.',
   '3. traps: the pitfalls you hit or know of that the next agent must avoid.',
   'Leave out what the card, the plan or git already hold. A fresh session of you then takes over your worktree, the agents you dispatched, your open questions and your board cards, and starts from your handoff; the hub ends this step when the call returns. Start no work you cannot finish before the hand-off. This message is from the hub, not from the user.',
 ].join('\n');
@@ -389,7 +389,7 @@ export const CONTEXT_NUDGE_TEXT = [
 // fresh successor with the hand_off tool. It stays immediate: the owner's Hand off button promises
 // about a minute, so it does not wait for a safe point.
 export const HAND_OFF_NOW_TEXT = hubBlock(
-  'Hand your work off now: call the hand_off tool with your state (branch, head SHA, pushed or not, uncommitted work, verified and unverified, and each job you ran with its result and where its output is), what remains and the traps you know of, then stop. A job still running is lost when this run ends, so name it in remaining for the next session to rerun. A fresh session takes over your worktree, the agents you dispatched, your open questions and your board cards, and carries on from your handoff. This message is from the hub, not from the user.',
+  'Hand your work off now: call the hand_off tool with your state (branch, head SHA, pushed or not, uncommitted work, verified and unverified, each job you ran with its result and where its output is, every id in full and never a shortened prefix, and anything waiting on someone else with its id and what it waits for), what remains (including what the task is for and what proves it done, with any owner’s or dispatcher’s deciding words quoted word for word, because the successor never sees the brief) and the traps you know of, then stop. A job still running is lost when this run ends, so name it in remaining for the next session to rerun. A fresh session takes over your worktree, the agents you dispatched, your open questions and your board cards, and carries on from your handoff. This message is from the hub, not from the user.',
 );
 
 export const RUN_NUDGE_MESSAGE = hubBlock(RUN_NUDGE_TEXT);
