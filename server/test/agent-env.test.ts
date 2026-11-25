@@ -269,10 +269,10 @@ describe("what reaches the agent's sandbox", () => {
 });
 
 describe("the agent's Bash time limit", () => {
-  // Bug caught: the CLI's own 2-minute Bash default and 10-minute cap left in force (the setting
-  // not reaching the CLI's environment), so a foreground wait the prompt tells the agent to run is
-  // killed long before the hub's waitTimeoutSeconds, or a change to the setting not applying from
-  // the next run.
+  // Medium tier (a feature). Bug caught: the CLI's own 2-minute Bash default and 10-minute cap
+  // left in force (the setting not reaching the CLI's environment), so a foreground wait the prompt
+  // tells the agent to run is killed long before the hub's waitTimeoutSeconds, or a change to the
+  // setting not applying from the next run.
   test("carries both of the CLI's Bash limits from the waitTimeoutSeconds in force", async () => {
     const { updateHubSettings } = await import('../modules/settings/hubSettings');
     const limits = async (): Promise<Array<string | undefined>> => {
