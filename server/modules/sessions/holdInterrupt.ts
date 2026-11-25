@@ -32,13 +32,10 @@ const noteOf = (verb: HoldVerb, by: Holder): string =>
 const carryOnOf = (verb: HoldVerb, by: Holder): string =>
   `${WHO[by]} ${verb === 'stop' ? 'stopped' : 'paused'} you while you were in the middle of a step, and has now resumed you. Carry on from where you stopped.`;
 
-/*
- * Interrupts the session's running turn (nothing when none runs), holding what it left; true when a
- * turn was running. `onStopping` is called synchronously once the stop is under way, before the
- * turn has ended, so a caller can show the session as being stopped. Resolves once the turn has
- * ended and the follow-up is registered into the hold.
- */
-export const interruptAndHold = async (
+const interrupting = new Map<string, Promise<boolean>>();
+
+// The interrupt itself; interruptAndHold shares one per session.
+const interrupt = async (
   sessionId: string,
   verb: HoldVerb,
   by: Holder,
@@ -61,6 +58,31 @@ export const interruptAndHold = async (
     ahead: true,
   });
   return true;
+};
+
+/*
+ * Interrupts the session's running turn (nothing when none runs), holding what it left; true when a
+ * turn was running. `onStopping` is called synchronously once the stop is under way, before the
+ * turn has ended, so a caller can show the session as being stopped. Resolves once the turn has
+ * ended and the follow-up is registered into the hold.
+ */
+export const interruptAndHold = async (
+  sessionId: string,
+  verb: HoldVerb,
+  by: Holder,
+  onStopping?: () => void,
+): Promise<boolean> => {
+  // A second request for a turn already being interrupted (a repeated press, a Pause on an agent
+  // and on the lead above it) joins the first, so the turn is cut and its follow-up registered once.
+  const underway = interrupting.get(sessionId);
+  if (underway !== undefined) return underway;
+  const work = interrupt(sessionId, verb, by, onStopping);
+  const settled = (): void => {
+    interrupting.delete(sessionId);
+  };
+  interrupting.set(sessionId, work);
+  work.then(settled, settled);
+  return work;
 };
 
 /*
