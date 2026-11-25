@@ -414,6 +414,30 @@ describe("a run's API requests", () => {
       warn.mockRestore();
     }
   });
+
+  // Medium tier. Bug caught (card #260): a message_start with no model reached
+  // SessionRequest.findOne({ where: { sessionId, model: undefined } }), which Sequelize rejects
+  // ("WHERE parameter model has invalid undefined value"), surfacing as a background error; it
+  // is now rejected at entry with a named error, and the request after it is still recorded.
+  test('rejects a request that starts with no model by name and records the next one', async () => {
+    const error = spyOn(console, 'error').mockImplementation(() => undefined);
+    const { default: SessionRequest } = await import('../database/models/SessionRequest');
+    const id = crypto.randomUUID();
+    try {
+      const modelless = step(SONNET_5_5, 0, 100, 10);
+      const start = modelless[0]?.event as { message: Record<string, unknown> };
+      delete start.message.model;
+      streamed = [init(SONNET_5_5), ...modelless, ...step(SONNET_5_5, 100, 10, 5), result({})];
+      await run('hello', { userId, id }, options, { emit: () => undefined }).done;
+      const logged = error.mock.calls.map((call) => String(call[0]));
+      expect(logged.some((line) => line.includes('RequestWithoutModelError'))).toBe(true);
+      expect(logged.join(' ')).not.toContain('invalid undefined value');
+      const rows = await SessionRequest.findAll({ where: { sessionId: id } });
+      expect(rows.map((row) => [row.requestIndex, row.model])).toEqual([[0, SONNET_5_5]]);
+    } finally {
+      error.mockRestore();
+    }
+  });
 });
 
 describe('the messages a turn reports delivered', () => {

@@ -22,7 +22,9 @@ import type { Earlier, MissAlarm, PriorRequest } from './cacheMiss';
  *
  * Writes go one after another, in the background, so reading the stream never waits on the
  * database, and nothing here can fail the run: a write or lookup that fails is logged with the
- * session id and dropped. finish() writes what is left and waits for the writes, then returns the
+ * session id and dropped. A message_start with no model (the stream's type promises one, the wire
+ * does not) is rejected where it enters, with RequestWithoutModelError, logged the same way and not
+ * recorded: a row needs its model, and the lookups of the earlier request are keyed on it. finish() writes what is left and waits for the writes, then returns the
  * run's cacheMiss notice, if it owes one.
  */
 
@@ -57,6 +59,15 @@ interface Reading {
   cacheCreationTokens: number;
   cacheCreation5mTokens: number | null;
   cacheCreation1hTokens: number | null;
+}
+
+export class RequestWithoutModelError extends Error {
+  constructor(sessionId: string, requestIndex: number) {
+    super(
+      `Session ${sessionId}: request ${requestIndex} started with no model in its message_start, so it is not recorded`,
+    );
+    this.name = 'RequestWithoutModelError';
+  }
 }
 
 const priorOf = (row: SessionRequest | Reading): PriorRequest => ({
@@ -168,11 +179,17 @@ export const createRequestLog = ({
   const handle: RequestLog['handle'] = (event) => {
     if (event.type === 'message_start') {
       flush();
+      // the SDK types model as a string; a stream that omits it is untrusted input, rejected here
+      const model: unknown = event.message.model;
+      if (typeof model !== 'string' || model === '') {
+        console.error(new RequestWithoutModelError(sessionId, count));
+        return;
+      }
       const u = event.message.usage;
       open = {
         requestIndex: count,
         at: new Date(),
-        model: event.message.model,
+        model,
         cliVersion,
         compacted,
         inputTokens: u.input_tokens,
