@@ -245,7 +245,7 @@ const LetCell = ({
         </span>
       </label>
     ) : (
-      <span aria-hidden="true" className="text-dim">
+      <span aria-hidden="true" className="text-dim max-sm:hidden">
         —
       </span>
     )}
