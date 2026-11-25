@@ -2882,8 +2882,8 @@ describe('a replacement dispatch taking over the worktree of the session it repl
     expect(run.prompt.startsWith('GATE ho-new carry on\n\n')).toBe(true);
     const sections = [
       'Handoff from the agent that dispatched you',
-      `State (branch, head SHA, pushed or not, uncommitted work, verified and unverified, jobs run with their results and where their output is):\n${handoff.state}`,
-      `Remaining (the work left to do, including any job that has not run to its end):\n${handoff.remaining}`,
+      `State (branch, head SHA, pushed or not, uncommitted work, verified and unverified, jobs run with their results and where their output is, every id in full, what waits on someone else):\n${handoff.state}`,
+      `Remaining (the work left to do, including any job that has not run to its end, what the task is for and what proves it done, the deciding words quoted):\n${handoff.remaining}`,
       `Traps (pitfalls already hit or known):\n${handoff.traps}`,
     ];
     for (const section of sections) expect(run.prompt).toContain(section);
@@ -5334,6 +5334,20 @@ describe('handing a session off to a successor', () => {
 
   // Medium tier. Bug caught: agents handing off the moment a nudge arrived, with detached jobs
   // still running; every process ends with its run, so the jobs were lost and rerun from zero.
+  // Medium tier. Bug caught (audit of 87 hand-offs): successors lacking the brief and the owner's
+  // words, given 8-char ids artifact_read refuses, and unaware of approvals waiting on the owner.
+  test('the nudge and hand_off ask for full ids, what waits on others and the brief quoted', async () => {
+    const { CONTEXT_NUDGE_TEXT } = await import('../modules/sessions/hubMessage');
+    const { HAND_OFF_DESCRIPTION } = await import('../modules/claude/tools/handOff');
+    for (const text of [CONTEXT_NUDGE_TEXT, HAND_OFF_DESCRIPTION]) {
+      expect(text).toContain('never a shortened prefix');
+      expect(text).toContain('waiting on someone else');
+      expect(text).toContain('what proves it done');
+      expect(text).toContain('word for word');
+      expect(text).toContain('never sees the brief');
+    }
+  });
+
   test('the nudge and hand_off say to hand off only at a safe point and to keep job results', async () => {
     const { CONTEXT_NUDGE_TEXT, HAND_OFF_NOW_TEXT } =
       await import('../modules/sessions/hubMessage');
