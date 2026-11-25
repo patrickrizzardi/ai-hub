@@ -36,8 +36,9 @@ import type {
  */
 
 // How long a message waits for a pick before it goes out with none. The spike's calls took 1.4 to
-// 2.5 s; at a 2.5 s cap, 46% of 758 live calls timed out, so the cap is 4 s.
-export const PICKER_TIMEOUT_MS = 4_000;
+// 2.5 s; 46% of 758 live calls timed out at a 2.5 s cap and about half still did at 4 s, so the
+// cap is 10 s (Chief's call).
+export const PICKER_TIMEOUT_MS = 10_000;
 
 // The most rules one message can bring, however many the model names.
 export const MAX_PICKS = 5;
