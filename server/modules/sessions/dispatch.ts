@@ -21,7 +21,7 @@ import { resolveLaunchProject } from '../projects/launch';
 import { sessionPlace } from './sessionPlace';
 import { checkChildStart, makeChildPlace } from './childStart';
 import type { Adopted } from './childStart';
-import { storeNewSession } from './newSession';
+import { sessionTitle, storeNewSession } from './newSession';
 import type { ChildWorktree } from './childWorktree';
 import type { Replaced } from './replacementHandoff';
 import { scratchPath } from '../projects/workspace';
@@ -211,6 +211,9 @@ export type DispatchInput = DispatchTarget & {
   adopted?: Adopted; // a new session only: its row exists (handOff.ts), so it is updated
   // a new session only: the card it was sent for (sessions.sentForTaskId); the caller checked it saw it
   sentForTaskId?: number;
+  // a new session only: the dispatch_agent text as given, kept as sessions.originalBrief for a
+  // hand-off's successor (handOff.ts); absent for a session no agent dispatched
+  brief?: string;
   // true sends the message without running the relevance picker (relevance.ts)
   skipRelevance?: boolean;
   // true stops the running turn and delivers the message at once (see the header)
@@ -224,13 +227,6 @@ export type DispatchInput = DispatchTarget & {
   fromSessionId?: string;
   attach: (sessionId: string) => Emit;
 };
-
-const TITLE_LENGTH = 80;
-
-// A session's title, made from the message that starts it: whitespace collapsed to single spaces,
-// cut to TITLE_LENGTH characters (whole code points, so no character is split in half).
-export const sessionTitle = (text: string): string =>
-  Array.from(text.replaceAll(/\s+/g, ' ').trim()).slice(0, TITLE_LENGTH).join('').trimEnd();
 
 interface Handover {
   userId: number;
@@ -434,6 +430,7 @@ const startSession = async (
     worktree,
     replaces,
     sentForTaskId,
+    brief,
     adopted,
   }: DispatchInput & { agentId: number; projectId: number | null },
   runner: Runner,
@@ -485,6 +482,7 @@ const startSession = async (
       title,
       parentSessionId: parentSessionId ?? null,
       sentForTaskId: sentForTaskId ?? null,
+      originalBrief: brief ?? null,
       lineContext,
       grantedHubTools: granted,
       deliveredLibrary: toDelivered(items),

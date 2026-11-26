@@ -112,6 +112,11 @@ export const SessionSchema = v.object({
   // server/modules/sessions/handOff.ts); the old session is retired and a wait or message to it is
   // answered "handed off to <this id>". Null for every other session.
   replacedBySessionId: v.nullable(v.pipe(v.string(), v.uuid())),
+  // The text of the dispatch_agent call that started the session, exactly as given; a hand-off
+  // copies it to the successor, whose first message carries it (migration 128,
+  // server/modules/sessions/handOff.ts). Null for a session the owner started and for rows from
+  // before the migration. Never sent to a client (SessionViewSchema below leaves it out).
+  originalBrief: v.nullable(v.string()),
   // When the hub first nudged the session's agent because its context had grown large (migration
   // 61, server/modules/claude/execute.ts); null until it has. The nudge goes at most once per
   // session. Never sent to a client (SessionViewSchema below leaves it out).
@@ -147,6 +152,7 @@ export type SessionCreationAttributes = Optional<
   | 'noProject'
   | 'retired'
   | 'replacedBySessionId'
+  | 'originalBrief'
   | 'contextNudgedAt'
   | 'createdAt'
   | 'updatedAt'
@@ -265,6 +271,7 @@ export const SessionViewSchema = v.object({
     'pausedByAgentId',
     'holdStopped',
     'handedOver',
+    'originalBrief',
     'contextNudgedAt',
     'createdAt',
     'updatedAt',
