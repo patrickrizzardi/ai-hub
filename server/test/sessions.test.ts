@@ -2215,7 +2215,8 @@ describe("a session's transcript", () => {
 
   // Medium tier (an endpoint), with the authorization negative. Bug caught: a transcript that
   // drops stored thinking (so a reload or a finished agent's pane shows none), shows a blank one, or
-  // numbers it out of its row's order, shows the hub's appended rules or its interrupt note as the user's own words (a rules block in
+  // numbers it out of its row's order (an entry of thinking, text and a call comes back in that
+  // order, not with its words ahead of its thinking), shows the hub's appended rules or its interrupt note as the user's own words (a rules block in
   // the middle of an interrupt's message included), or a hub message (the report of a dispatched
   // session) as something the user typed, loses the interrupted or mid-turn marker or the order,
   // lists a tool result's text, the CLI's bookkeeping or its interruption marker as words, leaves a
@@ -2251,9 +2252,10 @@ describe("a session's transcript", () => {
         fromHub: false,
         from: { kind: 'user' },
       },
+      { type: 'thinking', index: 1, text: 'List the files first.', timestamp: at(2) },
       {
         type: 'message',
-        index: 1,
+        index: 2,
         role: 'assistant',
         text: 'Listing.',
         timestamp: at(2),
@@ -2262,7 +2264,6 @@ describe("a session's transcript", () => {
         interrupted: false,
         fromHub: false,
       },
-      { type: 'thinking', index: 2, text: 'List the files first.', timestamp: at(2) },
       { type: 'toolUse', index: 3, id: 't1', name: 'Bash', label: 'ls', startedAt: at(2) },
       {
         type: 'toolResult',

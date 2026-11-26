@@ -35,7 +35,7 @@ import { loadRedactor } from '../secrets/userRedactor';
 import { afterHubBlock, withoutHubMessage } from './hubMessage';
 import { withoutInterruptNote } from './interruptNote';
 import { ownedSession } from './sessions';
-import { BLOCKS_CTE, labelInput, storedCte } from './transcriptSql';
+import { BLOCKS_CTE, labelInput, ORDERED_BLOCKS_PATH, storedCte } from './transcriptSql';
 
 /*
  * What a session's conversation said and did, read from the transcript the SDK mirrors into sessionMessages
@@ -60,8 +60,9 @@ import { BLOCKS_CTE, labelInput, storedCte } from './transcriptSql';
  * text is a thinking entry, its text whole: the live thinking event is not cut, the CLI stores
  * thinking as the model's summary (claude/settings.ts, display `summarized`; the longest seen is
  * about 10k characters), and a reload that showed less than the live view would lose the thing it
- * is read for. Within one entry its words come before its thinking and tool blocks, and those keep
- * their order; the CLI writes one block per entry, so this ordering rarely applies.
+ * is read for. Within one entry its text, thinking and tool blocks come out in the order the entry holds
+ * them (a message sorts at its first text block, among the ordered blocks of transcriptSql.ts); the
+ * CLI writes one block per entry, so that ordering rarely matters.
  *
  * The "stored" and "blocks" CTEs and the label's input fields are in transcriptSql.ts, which the
  * tool-call capture (usageStats/toolCapture.ts) reads the same rows with.
@@ -144,7 +145,15 @@ WITH ${storedCte()}, "entries" AS (
       WHEN jsonb_typeof("payload"->'message'->'content') = 'string'
         THEN jsonb_build_array("payload"->'message'->'content')
       ELSE jsonb_path_query_array("payload"->'message'->'content', '$[*] ? (@.type == "text").text')
-    END AS "texts"
+    END AS "texts",
+    -- where the entry's first text block stands among its ordered blocks (BLOCKS_CTE's ord), so the
+    -- message sorts among the entry's thinking and tool blocks in the order the entry holds them
+    CASE WHEN jsonb_typeof("payload"->'message'->'content') = 'array' THEN (
+      SELECT min("t"."position")
+      FROM jsonb_array_elements(jsonb_path_query_array("payload"->'message'->'content', '${ORDERED_BLOCKS_PATH}'))
+        WITH ORDINALITY AS "t"("block", "position")
+      WHERE "t"."block"->>'type' = 'text'
+    ) END AS "textOrd"
   FROM "stored"
   WHERE ("type" IN ('user', 'assistant')
          OR ("type" = 'attachment'
@@ -179,7 +188,7 @@ WITH ${storedCte()}, "entries" AS (
   FROM "blocks"
   WHERE "type" = 'user' AND "kind" = 'tool_result'
 ), "items" AS (
-  SELECT "id", 0::bigint AS "ord", 0 AS "sub", 'message' AS "kind", "role", "midTurn", "texts", "timestamp",
+  SELECT "id", COALESCE("textOrd", 0)::bigint AS "ord", 0 AS "sub", 'message' AS "kind", "role", "midTurn", "texts", "timestamp",
     "fromSessionId", "origin", "isCompactSummary", NULL::text AS "toolId", NULL::text AS "name", NULL::jsonb AS "input",
     NULL::text AS "cwd", NULL::boolean AS "isError", NULL::text AS "output",
     NULL::text AS "childSessionId", NULL::text AS "useTimestamp", NULL::text AS "useName",
