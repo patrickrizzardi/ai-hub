@@ -244,7 +244,7 @@ export type AgentListView = v.InferOutput<typeof AgentListViewSchema>;
 // Computed on each read and never stored, so the list endpoint leaves them out. `roles` are the
 // agent's roles in the order the library groups use (by name, ignoring case). `grantedHubTools` are
 // the hub tools it is granted: by its org chart lines, plus the attach-granted ones named in `tools`
-// (attachedHubTools), plus the board tools its boardScope and boardGrants hold (Board.ts
+// (attachedHubTools), plus the board tools its boardScope, boardGrants and boardAdmin hold (Board.ts
 // boardHeldTools, which says which setting holds each); any other hub tool named in `tools` grants
 // nothing. A rule's or runbook's
 // token count arriving later (a rowUpdated message) changes figures here, so a client showing an
