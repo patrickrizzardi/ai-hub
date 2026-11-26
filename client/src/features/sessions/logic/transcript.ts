@@ -26,14 +26,13 @@ import { dispatchTool, isOpen, mergedToolCalls, questionTool } from './tools';
  */
 
 export type Part =
-  /** Mid-turn narration: an answer block that something else followed. */
+  /** Narration: a text block of a turn that has not ended, or one an ended turn did not close with. */
   | { kind: 'interim'; key: string; text: string }
-  /** The turn's last block: the answer. `streaming` while the turn is still writing it. */
+  /** The last text block of a turn that has ended: the answer. */
   | {
       kind: 'final';
       key: string;
       text: string;
-      streaming: boolean;
       /** The turn's time and tokens; only a turn seen live carries them. */
       stats?: { durationMs: number; tokens: number };
     }
@@ -468,6 +467,39 @@ const partOf = (atom: Atom, linked: Set<string>): Part | null => {
 };
 
 /**
+ * A turn that has ended, with its last text block as its answer, whatever follows it (a call, a
+ * result, thinking, a card, a notice, images): the agent's own last words are what it told you.
+ * Text written after a later call takes over, and the earlier one stays narration. Position among
+ * its texts is all a stored transcript offers: its entries carry no stop reason. A turn that is
+ * still running has no answer yet, so none of its text switches look while it runs (see the
+ * caller). O(parts) time, O(parts) memory: one reverse scan and one copy.
+ */
+const withAnswer = (entry: Extract<Entry, { kind: 'agent' }>): Entry => {
+  const last = [...entry.parts].reverse().find((part) => part.kind === 'interim');
+  if (last === undefined) {
+    return entry;
+  }
+  // a turn's figures go to the answer they were measured for: another turn's answer gets none
+  const stats =
+    entry.stats?.finalText.trim() === last.text.trim()
+      ? { durationMs: entry.stats.durationMs, tokens: entry.stats.tokens }
+      : undefined;
+  return {
+    ...entry,
+    parts: entry.parts.map((part) =>
+      part === last
+        ? {
+            kind: 'final',
+            key: last.key,
+            text: last.text,
+            ...(stats === undefined ? {} : { stats }),
+          }
+        : part,
+    ),
+  };
+};
+
+/**
  * The chat, top to bottom: your messages and the agent's turns, with cards where dispatches
  * happened and where the agent asked you something.
  */
@@ -543,39 +575,11 @@ export const assembleTranscript = ({
     }
   }
 
-  // the last text block of an agent's turn is its answer, whatever follows it (a call, a result,
-  // thinking, a card, a notice, images): the agent's own last words are what it told you. An answer
-  // followed by a call stays the answer, so it does not flip as the call arrives; a text written
-  // after that call takes over, and the earlier one becomes narration. A turn still writing has
-  // not finished it. Position among its texts is all a stored transcript offers: its entries carry
-  // no stop reason.
   return entries.map((entry, position) => {
     if (entry.kind !== 'agent') {
       return entry;
     }
-    const last = [...entry.parts].reverse().find((part) => part.kind === 'interim');
-    if (last === undefined) {
-      return entry;
-    }
-    const streaming = live.open && position === entries.length - 1;
-    // a turn's figures go to the answer they were measured for: another turn's answer gets none
-    const stats =
-      entry.stats?.finalText.trim() === last.text.trim()
-        ? { durationMs: entry.stats.durationMs, tokens: entry.stats.tokens }
-        : undefined;
-    return {
-      ...entry,
-      parts: entry.parts.map((part) =>
-        part === last
-          ? {
-              kind: 'final',
-              key: last.key,
-              text: last.text,
-              streaming,
-              ...(stats === undefined ? {} : { stats }),
-            }
-          : part,
-      ),
-    };
+    const running = (active || live.open) && position === entries.length - 1;
+    return running ? entry : withAnswer(entry);
   });
 };

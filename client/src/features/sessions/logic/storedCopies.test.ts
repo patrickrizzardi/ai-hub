@@ -128,13 +128,17 @@ const events: ReadonlyArray<LiveAction> = [
   streamed({ type: 'answer', block: 2, text: 'All **done**.' }),
 ];
 
-const turnShape = (stored: ReadonlyArray<TranscriptEntry>, live: LiveSession): string => {
+const turnShape = (
+  stored: ReadonlyArray<TranscriptEntry>,
+  live: LiveSession,
+  active: boolean,
+): string => {
   const [, turn] = assembleTranscript({
     messages: [...stored],
     live,
     children: [],
     questions: [],
-    active: true,
+    active,
     senderName: () => 'Agent',
   });
   return turn?.kind === 'agent' ? turn.parts.map((part) => part.kind).join(' ') : 'no turn';
@@ -143,7 +147,7 @@ const turnShape = (stored: ReadonlyArray<TranscriptEntry>, live: LiveSession): s
 const liveFrom = (first: number, last: number): LiveSession =>
   events.slice(first, last).reduce(liveReducer, {})['s1'] ?? emptyLive;
 
-// Bug: after thinking and tool calls, a turn's answer shows as unformatted narration under its Thinking row when the page read the transcript mid-turn (opened or reloaded while the agent ran, or reconnected), and whether it did depended on how the read and the live stream interleaved. Tier: High (the transcript's merge of stored and live entries, over every interleaving of a reload).
+// Bug: after thinking and tool calls, a block is drawn twice or dropped when the page read the transcript mid-turn (opened or reloaded while the agent ran, or reconnected), depending on how the read and the live stream interleaved. The turn runs, so its last text is narration (B); a turn that is over shows it as the answer. Tier: High (the transcript's merge of stored and live entries, over every interleaving of a reload).
 test.each([
   // stored up to entry, live events from the first to the last (exclusive)
   { name: 'all of it stored, the live copy began at the thinking', stored: 6, from: 0, to: 5 },
@@ -158,10 +162,16 @@ test.each([
   },
   { name: 'stored to the tool result, the live copy began after it', stored: 4, from: 3, to: 5 },
   { name: 'stored to the tool result, the live copy began at the tool', stored: 4, from: 1, to: 5 },
-  { name: 'nothing live, as after a reload when the turn is over', stored: 6, from: 0, to: 0 },
+  { name: 'nothing live, a reload of a turn still running', stored: 6, from: 0, to: 0 },
 ])('a page that read the transcript mid-turn: $name', ({ stored, from, to }) => {
   const read = Array.from({ length: stored }, (_, index) => entry(index));
-  expect(turnShape(read, liveFrom(from, to))).toBe('thinking tool thinking final');
+  expect(turnShape(read, liveFrom(from, to), true)).toBe('thinking tool thinking interim');
+});
+
+// Bug: the same stored turn, read after it is over, shows no answer, or draws a block twice. Tier: High (the answer is chosen once the turn has ended).
+test('nothing live, as after a reload when the turn is over: the last text is the answer', () => {
+  const read = Array.from({ length: 6 }, (_, index) => entry(index));
+  expect(turnShape(read, emptyLive, false)).toBe('thinking tool thinking final');
 });
 
 // Bug: a turn you just sent drops its first words because the previous turn's last words, in the transcript, are the same ("Done."). Tier: High (the seam is matched only for a live copy that began mid-turn).
@@ -203,5 +213,5 @@ test("a turn you sent keeps its words even when they repeat the previous turn's 
     entries.map((each) =>
       each.kind === 'user' ? 'user' : each.parts.map((part) => part.kind).join(' '),
     ),
-  ).toEqual(['user', 'final', 'user', 'final']);
+  ).toEqual(['user', 'final', 'user', 'interim']);
 });

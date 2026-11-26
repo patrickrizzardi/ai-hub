@@ -59,9 +59,9 @@ test.each([
     same: false,
   },
   {
-    name: 'an answer that finished streaming',
-    a: part({ kind: 'final', key: 'm3', text: 'Done', streaming: true }),
-    b: part({ kind: 'final', key: 'm3', text: 'Done', streaming: false }),
+    name: 'an answer that has its turn’s figures now',
+    a: part({ kind: 'final', key: 'm3', text: 'Done' }),
+    b: part({ kind: 'final', key: 'm3', text: 'Done', stats: { durationMs: 5_000, tokens: 30 } }),
     same: false,
   },
 ])('sameRow: $name', ({ a, b, same }) => {

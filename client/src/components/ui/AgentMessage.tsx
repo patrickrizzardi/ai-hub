@@ -1,5 +1,7 @@
 import type { ReactElement, ReactNode } from 'react';
 
+import { Markdown } from './Markdown';
+
 /** The head of an agent's turn: its name over a cyan ring mark. */
 export const AgentName = ({ name }: { readonly name: string }): ReactElement => (
   <span className="flex items-center gap-2 text-small leading-none font-semibold text-fg">
@@ -15,7 +17,7 @@ export const AgentName = ({ name }: { readonly name: string }): ReactElement => 
 
 /**
  * An agent's turn: its name over a cyan ring mark, then what it said, unboxed on the left. The
- * children are its narration (`InterimLine`), dispatch cards and `FinalAnswer`. Place it in a grid
+ * children are its narration (`Narration`), dispatch cards and `FinalAnswer`. Place it in a grid
  * column, the way the transcript lays out its messages.
  */
 export const AgentMessage = ({
@@ -38,5 +40,16 @@ export const InterimLine = ({ children }: { readonly children: ReactNode }): Rea
       ↳
     </span>
     <span className="min-w-0">{children}</span>
+  </div>
+);
+
+/**
+ * Narration: the agent's text between tool calls, drawn as markdown at body size with a grey rule
+ * on its left. It sits close to the answer in size, so the rule, the missing footer and its place
+ * above the answer are what mark it as not the answer.
+ */
+export const Narration = ({ source }: { readonly source: string }): ReactElement => (
+  <div className="ml-6 min-w-0 border-0 border-l-2 border-solid border-line-strong py-px pl-3">
+    <Markdown source={source} size="narration" />
   </div>
 );

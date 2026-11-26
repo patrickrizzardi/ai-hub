@@ -116,7 +116,6 @@ const sameQuestion = (a: Extract<Part, { kind: 'question' }>, b: Part): boolean 
 const sameAnswer = (a: Extract<Part, { kind: 'final' }>, b: Part): boolean =>
   b.kind === 'final' &&
   a.text === b.text &&
-  a.streaming === b.streaming &&
   a.stats?.durationMs === b.stats?.durationMs &&
   a.stats?.tokens === b.stats?.tokens;
 
