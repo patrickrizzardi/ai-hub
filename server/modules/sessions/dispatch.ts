@@ -21,7 +21,7 @@ import { resolveLaunchProject } from '../projects/launch';
 import { sessionPlace } from './sessionPlace';
 import { checkChildStart, makeChildPlace } from './childStart';
 import type { Adopted } from './childStart';
-import { storeNewSession } from './newSession';
+import { sessionTitle, storeNewSession } from './newSession';
 import type { ChildWorktree } from './childWorktree';
 import type { Replaced } from './replacementHandoff';
 import { scratchPath } from '../projects/workspace';
@@ -224,13 +224,6 @@ export type DispatchInput = DispatchTarget & {
   fromSessionId?: string;
   attach: (sessionId: string) => Emit;
 };
-
-const TITLE_LENGTH = 80;
-
-// A session's title, made from the message that starts it: whitespace collapsed to single spaces,
-// cut to TITLE_LENGTH characters (whole code points, so no character is split in half).
-export const sessionTitle = (text: string): string =>
-  Array.from(text.replaceAll(/\s+/g, ' ').trim()).slice(0, TITLE_LENGTH).join('').trimEnd();
 
 interface Handover {
   userId: number;
