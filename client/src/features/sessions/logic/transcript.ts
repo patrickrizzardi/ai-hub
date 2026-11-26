@@ -6,6 +6,8 @@ import { assertNever } from '@/lib/assertNever';
 import type { Sender, SessionTreeEntry, TranscriptEntry } from '../api/types';
 import type { CutState, LiveSession } from './live';
 import type { ToolCall } from './tools';
+import type { Block } from './storedCopies';
+import { storedCopyCount } from './storedCopies';
 import { dispatchTool, isOpen, mergedToolCalls, questionTool } from './tools';
 
 /*
@@ -274,6 +276,42 @@ const interleave = (stored: ReadonlyArray<Atom>, live: ReadonlyArray<Atom>): Arr
   return result;
 };
 
+/** The words an atom holds when it is a thinking or an answer block, else null. */
+const blockOf = (atom: Atom): Block | null => {
+  const { body } = atom;
+  if (body.kind === 'thinking') {
+    return { kind: 'thinking', text: body.text };
+  }
+  return body.kind === 'say' ? { kind: 'say', text: body.text } : null;
+};
+
+/**
+ * The live atoms without the blocks the stored transcript already holds. A page that opened (or
+ * reconnected) while a turn ran read the transcript, which holds the turn's finished blocks as it
+ * runs, after its live copy had begun: the first live blocks are then the last stored ones, and
+ * drawn twice the stored answer is not the turn's last block, so it reads as narration. Only a
+ * live copy that begins with words can share them: one that begins with your message saw the whole
+ * turn, and a kept answer (stopped or discarded) is not in the transcript.
+ */
+const withoutStoredCopies = (
+  stored: ReadonlyArray<Atom>,
+  live: ReadonlyArray<Atom>,
+): Array<Atom> => {
+  const firstUser = live.findIndex((atom) => atom.body.kind === 'user');
+  const head = (firstUser === -1 ? live : live.slice(0, firstUser)).filter(
+    (atom) => atom.anchor === undefined && !(atom.body.kind === 'say' && atom.body.cut !== null),
+  );
+  const liveBlocks = head.flatMap((atom) => blockOf(atom) ?? []);
+  const lastUser = stored.map((atom) => atom.body.kind).lastIndexOf('user');
+  const storedBlocks = stored.slice(lastUser + 1).flatMap((atom) => blockOf(atom) ?? []);
+  const copies = storedCopyCount(storedBlocks, liveBlocks);
+  if (copies === 0) {
+    return [...live];
+  }
+  const held = new Set(head.filter((atom) => blockOf(atom) !== null).slice(0, copies));
+  return live.filter((atom) => !held.has(atom));
+};
+
 /** The dispatch call a card placed by creation time stands in for: one that already answered. */
 const cardCall = (childId: string): ToolCall => ({
   id: `card-${childId}`,
@@ -453,7 +491,7 @@ export const assembleTranscript = ({
     const call = calls.get(atom.body.call.id) ?? atom.body.call;
     return held.has(call.id) ? [] : [{ ...atom, body: { kind: 'tool', call } }];
   });
-  const atoms = interleave(stored, fresh);
+  const atoms = interleave(stored, withoutStoredCopies(stored, fresh));
   // a dispatch call still in progress may be about to claim a session
   const claiming = atoms.some(
     (atom) =>
@@ -505,16 +543,18 @@ export const assembleTranscript = ({
     }
   }
 
-  // the last block of an agent's turn is its answer (a notice or images after it do not change
-  // that); a turn still writing has not finished it
+  // the last text block of an agent's turn is its answer, whatever follows it (a call, a result,
+  // thinking, a card, a notice, images): the agent's own last words are what it told you. An answer
+  // followed by a call stays the answer, so it does not flip as the call arrives; a text written
+  // after that call takes over, and the earlier one becomes narration. A turn still writing has
+  // not finished it. Position among its texts is all a stored transcript offers: its entries carry
+  // no stop reason.
   return entries.map((entry, position) => {
     if (entry.kind !== 'agent') {
       return entry;
     }
-    const last = [...entry.parts]
-      .reverse()
-      .find((part) => part.kind !== 'notice' && part.kind !== 'images');
-    if (last?.kind !== 'interim') {
+    const last = [...entry.parts].reverse().find((part) => part.kind === 'interim');
+    if (last === undefined) {
       return entry;
     }
     const streaming = live.open && position === entries.length - 1;

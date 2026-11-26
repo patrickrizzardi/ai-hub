@@ -1,0 +1,207 @@
+import { expect, test } from 'bun:test';
+
+import type { SessionEvent, TranscriptEntry } from '../api/types';
+import type { LiveAction, LiveSession } from './live';
+import { emptyLive, liveReducer } from './live';
+import type { Block } from './storedCopies';
+import { storedCopyCount } from './storedCopies';
+import { assembleTranscript } from './transcript';
+
+const thinking = (text: string): Block => ({ kind: 'thinking', text });
+const say = (text: string): Block => ({ kind: 'say', text });
+
+// Bug: a page that reads the transcript mid-turn draws a block twice (its stored copy and its live one), or drops a live block the transcript does not hold. Tier: High (the seam between the two sources is a pure function).
+test.each([
+  {
+    name: 'the live copy began after everything stored',
+    stored: [thinking('plan'), say('narration')],
+    live: [thinking('check'), say('answer')],
+    copies: 0,
+  },
+  {
+    name: 'the live copy shares its first block with the last stored one',
+    stored: [thinking('plan'), thinking('check'), say('answer')],
+    live: [thinking('check'), say('answer')],
+    copies: 2,
+  },
+  {
+    name: 'the live copy joined its first block mid-way, so it is only the end of the stored one',
+    stored: [thinking('plan'), say('Final answer, written whole')],
+    live: [say('written whole')],
+    copies: 1,
+  },
+  {
+    name: 'only the first live block may be a fragment: a later block must say the same thing',
+    stored: [thinking('plan'), say('Final answer')],
+    live: [thinking('plan'), say('answer')],
+    copies: 0,
+  },
+  {
+    name: 'a block of another kind with the same words is not a copy',
+    stored: [thinking('done')],
+    live: [say('done')],
+    copies: 0,
+  },
+  {
+    name: 'live blocks past the stored ones stay: only the head is shared',
+    stored: [thinking('plan'), say('step one')],
+    live: [say('step one'), thinking('next'), say('step two')],
+    copies: 1,
+  },
+  {
+    name: 'a live block with no words matches nothing',
+    stored: [say('answer')],
+    live: [say('  ')],
+    copies: 0,
+  },
+  {
+    name: 'nothing live, or nothing stored',
+    stored: [],
+    live: [say('answer')],
+    copies: 0,
+  },
+])('$name', ({ stored, live, copies }) => {
+  expect(storedCopyCount(stored, live)).toBe(copies);
+});
+
+const entry = (index: number): TranscriptEntry => {
+  const turn: Array<TranscriptEntry> = [
+    {
+      type: 'message',
+      index: 0,
+      role: 'user',
+      text: 'go',
+      timestamp: '2026-11-26T10:00:00Z',
+      midTurn: false,
+      rulesAdded: false,
+      interrupted: false,
+      fromHub: false,
+    },
+    { type: 'thinking', index: 1, text: 'Plan it.', timestamp: '2026-11-26T10:00:01Z' },
+    {
+      type: 'toolUse',
+      index: 2,
+      id: 'call-1',
+      name: 'Bash',
+      label: 'ls',
+      startedAt: '2026-11-26T10:00:02Z',
+    },
+    { type: 'toolResult', index: 3, id: 'call-1', ok: true, output: 'files', durationMs: 5 },
+    { type: 'thinking', index: 4, text: 'Write it up.', timestamp: '2026-11-26T10:00:05Z' },
+    {
+      type: 'message',
+      index: 5,
+      role: 'assistant',
+      text: 'All **done**.',
+      timestamp: '2026-11-26T10:00:06Z',
+      midTurn: false,
+      rulesAdded: false,
+      interrupted: false,
+      fromHub: false,
+    },
+  ];
+  const held = turn[index];
+  if (held === undefined) {
+    throw new Error(`no stored entry ${index}`);
+  }
+  return held;
+};
+
+const streamed = (event: Record<string, unknown>): LiveAction => ({
+  type: 'event',
+  event: { ...event, sessionId: 's1' } as SessionEvent,
+  at: 1_000,
+});
+
+/** The socket's events for the turn above, in the order the server sends them. */
+const events: ReadonlyArray<LiveAction> = [
+  streamed({ type: 'thinking', block: 0, text: 'Plan it.' }),
+  streamed({
+    type: 'toolUse',
+    id: 'call-1',
+    name: 'Bash',
+    label: 'ls',
+    startedAt: '2026-11-26T10:00:02Z',
+  }),
+  streamed({ type: 'toolResult', id: 'call-1', ok: true, output: 'files', durationMs: 5 }),
+  streamed({ type: 'thinking', block: 1, text: 'Write it up.' }),
+  streamed({ type: 'answer', block: 2, text: 'All **done**.' }),
+];
+
+const turnShape = (stored: ReadonlyArray<TranscriptEntry>, live: LiveSession): string => {
+  const [, turn] = assembleTranscript({
+    messages: [...stored],
+    live,
+    children: [],
+    questions: [],
+    active: true,
+    senderName: () => 'Agent',
+  });
+  return turn?.kind === 'agent' ? turn.parts.map((part) => part.kind).join(' ') : 'no turn';
+};
+
+const liveFrom = (first: number, last: number): LiveSession =>
+  events.slice(first, last).reduce(liveReducer, {})['s1'] ?? emptyLive;
+
+// Bug: after thinking and tool calls, a turn's answer shows as unformatted narration under its Thinking row when the page read the transcript mid-turn (opened or reloaded while the agent ran, or reconnected), and whether it did depended on how the read and the live stream interleaved. Tier: High (the transcript's merge of stored and live entries, over every interleaving of a reload).
+test.each([
+  // stored up to entry, live events from the first to the last (exclusive)
+  { name: 'all of it stored, the live copy began at the thinking', stored: 6, from: 0, to: 5 },
+  { name: 'all of it stored, the live copy began at the last thinking', stored: 6, from: 3, to: 5 },
+  { name: 'all of it stored, the live copy holds only the answer', stored: 6, from: 4, to: 5 },
+  { name: 'the answer not stored yet, the live copy has it whole', stored: 5, from: 3, to: 5 },
+  {
+    name: 'the answer not stored yet, the live copy began at the answer',
+    stored: 5,
+    from: 4,
+    to: 5,
+  },
+  { name: 'stored to the tool result, the live copy began after it', stored: 4, from: 3, to: 5 },
+  { name: 'stored to the tool result, the live copy began at the tool', stored: 4, from: 1, to: 5 },
+  { name: 'nothing live, as after a reload when the turn is over', stored: 6, from: 0, to: 0 },
+])('a page that read the transcript mid-turn: $name', ({ stored, from, to }) => {
+  const read = Array.from({ length: stored }, (_, index) => entry(index));
+  expect(turnShape(read, liveFrom(from, to))).toBe('thinking tool thinking final');
+});
+
+// Bug: a turn you just sent drops its first words because the previous turn's last words, in the transcript, are the same ("Done."). Tier: High (the seam is matched only for a live copy that began mid-turn).
+test("a turn you sent keeps its words even when they repeat the previous turn's last ones", () => {
+  const previous: Array<TranscriptEntry> = [
+    { ...entry(0), index: 0 },
+    {
+      type: 'message',
+      index: 1,
+      role: 'assistant',
+      text: 'Done.',
+      timestamp: '2026-11-26T09:00:00Z',
+      midTurn: false,
+      rulesAdded: false,
+      interrupted: false,
+      fromHub: false,
+    },
+  ];
+  const sent: LiveAction = {
+    type: 'sent',
+    sessionId: 's1',
+    text: 'again',
+    busy: false,
+    at: 0,
+    order: 1,
+  };
+  const live =
+    [sent, streamed({ type: 'answer', block: 0, text: 'Done.' })].reduce(liveReducer, {})['s1'] ??
+    emptyLive;
+  const entries = assembleTranscript({
+    messages: previous,
+    live,
+    children: [],
+    questions: [],
+    active: true,
+    senderName: () => 'Agent',
+  });
+  expect(
+    entries.map((each) =>
+      each.kind === 'user' ? 'user' : each.parts.map((part) => part.kind).join(' '),
+    ),
+  ).toEqual(['user', 'final', 'user', 'final']);
+});

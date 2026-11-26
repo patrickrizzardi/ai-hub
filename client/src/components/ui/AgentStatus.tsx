@@ -14,7 +14,7 @@ export type AgentStatus =
   | 'failed'
   /** Pause all or Stop all is ending its current step; so is a Pause waiting on a tool call. */
   | 'stopping'
-  /** You paused it, or Pause all did; it holds what reaches it until you resume it. */
+  /** You paused it, or Pause all did (it was running then); it holds what reaches it until you resume it. */
   | 'held'
   /** You stopped it mid-step (Stop, or Stop all); it holds what reaches it until you resume it. */
   | 'stopped'

@@ -16,10 +16,12 @@ import * as v from 'valibot';
  *           messaged again; nothing waits
  *
  * A per-agent verb acts on that agent and every agent below it (the ones it dispatched, at any
- * depth). The "all" verbs act on every session of the user.
+ * depth). Kill all acts on every session of the user; Pause all and Stop all act on the sessions that
+ * have a run open when they are pressed and leave every other session alone.
  *
  * Who set a hold (SessionHold). The owner's hold (the owner's per-agent button, or an "all" button)
- * holds every message, dispatch and hub message for the session too, and only the owner releases
+ * holds every message, dispatch and hub message for the session too (Pause all's and Stop all's cover only
+ * the sessions that were running when pressed), and only the owner releases
  * it: a lead's message, dispatch or resume_agent never starts the agent. An agent's hold (a lead's
  * pause_agent or stop_agent) is released by that agent, any lead above it, or the owner. A session
  * can carry both; then it stays held until the owner releases his. Resume all releases only the
@@ -34,7 +36,7 @@ import * as v from 'valibot';
  *      letFinish that is not in the target set)
  *  GET  /api/v1/agent-controls/preview?sessionId=<uuid>   the live dialog's data (ControlsPreview)
  *      for that agent and the agents below it; with no sessionId, for all the user's sessions
- *  POST /api/v1/pause-all/pause    all agents: Pause (PauseAllState.ts), no body
+ *  POST /api/v1/pause-all/pause    the running agents: Pause (PauseAllState.ts), no body
  *  POST /api/v1/pause-all/stop     all agents: Stop,  body ControlRequest
  *  POST /api/v1/pause-all/kill     all agents: Kill,  body ControlRequest
  *  POST /api/v1/pause-all/resume   releases the owner's holds on every session; an agent's hold stays
