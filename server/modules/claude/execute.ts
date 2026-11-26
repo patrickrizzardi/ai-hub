@@ -186,10 +186,11 @@ export interface Turn {
   // how many pushed messages the model has not started on yet (what a cancel would drop); a turn
   // that cannot say (a test's stand-in) has none
   pending?: () => number;
-  // the thinking or answer block being written and its text so far, as a blockSnapshot event for
-  // `sessionId`, scrubbed as the live events are; null when no block is open or it has sent no
-  // text yet. A turn that cannot say (a test's stand-in) has none. O(length of the open block).
-  openBlockSnapshot?: () => SessionEvent | null;
+  // every thinking or answer block of the turn so far that has sent text, oldest first, as
+  // blockSnapshot events for `sessionId`, scrubbed as the live events are; empty when the stream
+  // has not started or has sent no text. A turn that cannot say (a test's stand-in) has none.
+  // O(length of the turn's text).
+  blockSnapshots?: () => Array<SessionEvent>;
   done: Promise<TurnResult>;
 }
 
@@ -706,21 +707,17 @@ export const startTurn = (
     return id;
   };
 
-  const openBlockSnapshot = (): SessionEvent | null => {
-    const open = stream?.openBlock() ?? null;
-    if (open === null) return null;
-    const { kind, block, text } = open;
-    return {
-      ...redactor.value({ type: 'blockSnapshot', kind, block, text }),
+  const blockSnapshots = (): Array<SessionEvent> =>
+    (stream?.snapshot() ?? []).map((block) => ({
+      ...redactor.value({ type: 'blockSnapshot' as const, ...block }),
       sessionId: session.id,
-    };
-  };
+    }));
 
   return {
     send,
     cancel: control.cancel,
     pending: () => pending.size,
-    openBlockSnapshot,
+    blockSnapshots,
     done: run(),
   };
 };

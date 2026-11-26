@@ -27,17 +27,20 @@ export interface BlockStream {
   handle: (e: SDKPartialAssistantMessage['event']) => void;
   // ends the open block, sending what its redaction still held; for the end of the turn
   close: () => void;
-  // the block being streamed and the text of it already sent, null between blocks and while the
-  // open block has sent nothing yet. The text is exactly the concatenation of the deltas emitted
-  // for that block, so it carries nothing the live events did not.
-  openBlock: () => OpenBlock | null;
+  // every block of the turn so far that has sent text, oldest first, each with the text sent for
+  // it: the closed ones whole, the open one up to now. The text is exactly the concatenation of the
+  // deltas emitted for that block, so it carries nothing the live events did not. O(length of the
+  // turn's text) time and memory: it copies every block.
+  snapshot: () => Array<BlockSoFar>;
 }
 
-export interface OpenBlock {
+export interface BlockSoFar {
   kind: TurnBlock['kind'];
   // the `block` number the block's live events carry
   block: number;
   text: string;
+  // the block is still being written, so more deltas follow
+  open: boolean;
 }
 
 /*
@@ -87,9 +90,11 @@ export const createBlockStream = (emit: Emit, redactor: Redactor): BlockStream =
       }
     }
   };
-  const openBlock: BlockStream['openBlock'] = () =>
-    open === null || open.block.text === ''
-      ? null
-      : { kind: open.block.kind, block: open.id, text: open.block.text };
-  return { blocks, handle, close, openBlock };
+  const snapshot: BlockStream['snapshot'] = () =>
+    blocks.flatMap((block, id) =>
+      block.text === ''
+        ? []
+        : [{ kind: block.kind, block: id, text: block.text, open: open?.block === block }],
+    );
+  return { blocks, handle, close, snapshot };
 };

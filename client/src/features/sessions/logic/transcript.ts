@@ -89,6 +89,8 @@ interface Atom {
         who: string;
         whoTip: string;
         undelivered: boolean;
+        /** A stored message the model got inside a running turn, which does not start one. */
+        midTurn?: boolean;
       }
     | { kind: 'say'; text: string; cut: CutState | null }
     | { kind: 'image'; image: SessionImage }
@@ -187,6 +189,7 @@ const storedAtom = (
       images: entry.images ?? [],
       ...senderOf(entry, senderName),
       undelivered: false,
+      midTurn: entry.midTurn,
     },
   };
 };
@@ -307,8 +310,12 @@ const withoutStoredCopies = (
     (atom) => atom.anchor === undefined && !(atom.body.kind === 'say' && atom.body.cut !== null),
   );
   const liveBlocks = head.flatMap((atom) => blockOf(atom) ?? []);
-  const lastUser = stored.map((atom) => atom.body.kind).lastIndexOf('user');
-  const storedBlocks = stored.slice(lastUser + 1).flatMap((atom) => blockOf(atom) ?? []);
+  // the stored blocks of the turn in progress: after the message that started it, one sent into
+  // the turn (midTurn) not counting
+  const turnStart = stored
+    .map((atom) => atom.body.kind === 'user' && atom.body.midTurn !== true)
+    .lastIndexOf(true);
+  const storedBlocks = stored.slice(turnStart + 1).flatMap((atom) => blockOf(atom) ?? []);
   const copies = storedCopyCount(storedBlocks, liveBlocks);
   if (copies === 0) {
     return [...live];
