@@ -11,6 +11,7 @@ import { freedImagesOf } from '../../modules/images/send';
 import { LibraryError } from '../../modules/library/errors';
 import { cancelTurn } from '../../modules/sessions/cancelTurn';
 import { dispatch } from '../../modules/sessions/dispatch';
+import { runningTurn } from '../../modules/sessions/turns';
 import type { Sent } from '../../modules/sessions/dispatch';
 import { pauseSession, resumeSession } from '../../modules/sessions/pause';
 import { handleControlsMessage, unwatchControls } from './controlsWatch';
@@ -178,10 +179,16 @@ const withMarksOf = async (
 };
 
 // Joins every one of the user's sessions among `sessionIds` and answers as shared/validation/Socket.ts
-// says: the user's ids are joined whatever the others are.
+// says: the user's ids are joined whatever the others are. A session whose turn is mid-block also
+// gets that block's text so far (blockSnapshot, SessionEvent.ts), sent to this connection alone in
+// the same synchronous run as its join, so no delta falls between the snapshot and the channel.
 const subscribe = async (ws: WsSocket, sessionIds: ReadonlyArray<string>): Promise<void> => {
   const owned = await ownedSessionIds(ws.data.userId, sessionIds);
-  for (const sessionId of owned) join(ws, sessionId);
+  for (const sessionId of owned) {
+    join(ws, sessionId);
+    const snapshot = runningTurn(sessionId)?.openBlockSnapshot?.() ?? null;
+    if (snapshot !== null) ws.send(JSON.stringify(snapshot));
+  }
   if (owned.length > 0) reply(ws, { type: 'subscribed', sessionIds: owned });
   if (owned.length < new Set(sessionIds).size) {
     reply(ws, { type: 'error', message: NO_SUCH_SESSION });

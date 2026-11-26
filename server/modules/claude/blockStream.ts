@@ -27,6 +27,17 @@ export interface BlockStream {
   handle: (e: SDKPartialAssistantMessage['event']) => void;
   // ends the open block, sending what its redaction still held; for the end of the turn
   close: () => void;
+  // the block being streamed and the text of it already sent, null between blocks and while the
+  // open block has sent nothing yet. The text is exactly the concatenation of the deltas emitted
+  // for that block, so it carries nothing the live events did not.
+  openBlock: () => OpenBlock | null;
+}
+
+export interface OpenBlock {
+  kind: TurnBlock['kind'];
+  // the `block` number the block's live events carry
+  block: number;
+  text: string;
 }
 
 /*
@@ -76,5 +87,9 @@ export const createBlockStream = (emit: Emit, redactor: Redactor): BlockStream =
       }
     }
   };
-  return { blocks, handle, close };
+  const openBlock: BlockStream['openBlock'] = () =>
+    open === null || open.block.text === ''
+      ? null
+      : { kind: open.block.kind, block: open.id, text: open.block.text };
+  return { blocks, handle, close, openBlock };
 };
