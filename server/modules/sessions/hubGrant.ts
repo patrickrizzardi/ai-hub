@@ -69,6 +69,7 @@ const BOARD_HELD_TOOLS: ReadonlyArray<AttachedTool> = [
   'mcp__hub__move_task',
   'mcp__hub__read_board',
   'mcp__hub__read_task',
+  'mcp__hub__update_task',
 ];
 
 const refusedBy = (tool: AttachedTool): string => {

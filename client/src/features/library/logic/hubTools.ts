@@ -1,5 +1,6 @@
 import { hubToolGrantPath } from '@shared/validation/Claude';
 import type { Tool, ToolGroup } from '@shared/validation/ToolCatalog';
+import type { BoardToolReason } from '@shared/validation/Board';
 
 /** Why a line-granted hub tool's box cannot be ticked here: the org chart's lines grant it, nothing else does. */
 export const hubToolLockTip =
@@ -30,7 +31,7 @@ export const toolDetail = (tool: Tool): string | undefined =>
   tool.label === tool.name ? undefined : tool.name;
 
 /** The hub tools the agent's board settings hold, by tool name, and which setting holds each. */
-export type HeldTools = ReadonlyMap<string, 'scope' | 'grants'>;
+export type HeldTools = ReadonlyMap<string, BoardToolReason>;
 
 /**
  * Whether an agent has the tool: a line-granted hub tool when the org lines grant it, a

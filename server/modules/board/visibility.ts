@@ -11,7 +11,8 @@ import { BoardError } from './errors';
 
 /*
  * Which cards an agent sees (.claude/plans/board-contract.md, "Visibility"). An agent whose
- * boardScope is `all` sees every card of its user. With `reach` it sees:
+ * boardScope is `all`, or that the owner made a board admin (agents.boardAdmin, which assigns and
+ * edits any card, permission.ts), sees every card of its user. With `reach` it sees:
  *  - the cards assigned to it, and the cards those depend on (direct dependencies);
  *  - the cards assigned to the agents its seat delegates to (org/reach.ts delegateReach);
  *  - the cards in a status it holds a boardGrants row on;
@@ -35,7 +36,7 @@ export interface Sighted {
   reports: ReadonlySet<number>;
   // the statuses it holds a grant on
   granted: ReadonlySet<TaskStatus>;
-  // the cards it sees; with boardScope all, every card
+  // the cards it sees; with boardScope all or boardAdmin, every card
   ids: ReadonlySet<number>;
 }
 
@@ -60,7 +61,7 @@ export const sightOf = async (
   sessionId?: string,
 ): Promise<Sighted> => {
   const [agent, reach, grants, cards, sentFor] = await Promise.all([
-    Agent.findOne({ attributes: ['boardScope'], where: { id: agentId, userId } }),
+    Agent.findOne({ attributes: ['boardScope', 'boardAdmin'], where: { id: agentId, userId } }),
     delegateReach(userId, agentId),
     BoardGrant.findAll({ where: { userId, agentId } }),
     Task.findAll({ attributes: ['id', 'status', 'assignedAgentId'], where: { userId } }),
@@ -68,7 +69,7 @@ export const sightOf = async (
   ]);
   const reports = new Set(reach.targets.map((target) => target.agentId));
   const granted = new Set(grants.map((grant) => grant.status));
-  if (agent?.boardScope === 'all') {
+  if (agent?.boardScope === 'all' || agent?.boardAdmin === true) {
     return { reports, granted, ids: new Set(cards.map((card) => card.id)) };
   }
   const own = cards.filter((card) => card.assignedAgentId === agentId).map((card) => card.id);

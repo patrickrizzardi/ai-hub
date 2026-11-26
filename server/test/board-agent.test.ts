@@ -49,6 +49,8 @@ interface World {
   // hold a grant on queued and on blocked
   queuedGrant: Seated;
   blockedGrant: Seated;
+  // the owner made it a board admin; it has no seat and no delegate line
+  admin: Seated;
 }
 
 let w: World;
@@ -73,19 +75,20 @@ beforeAll(async () => {
   const { default: Session } = await import('../database/models/Session');
   const user = await h.newUser();
   const accountId = await h.newAccount(user);
-  const agent = async (name: string): Promise<Seated> => {
+  const agent = async (name: string, boardAdmin = false): Promise<Seated> => {
     const row = await Agent.create({
       userId: user,
       name,
       definition: name,
       defaultModel: 'haiku',
       defaultEffort: 'low',
+      boardAdmin,
     });
     const session = crypto.randomUUID();
     await Session.create({ id: session, accountId, userId: user, agentId: row.id });
     return { id: row.id, session };
   };
-  const [worker, lead, otherLead, stranger, triage, reviewer, queuedGrant, blockedGrant] =
+  const [worker, lead, otherLead, stranger, triage, reviewer, queuedGrant, blockedGrant, admin] =
     await Promise.all([
       agent('Worker'),
       agent('Lead'),
@@ -95,6 +98,7 @@ beforeAll(async () => {
       agent('Reviewer'),
       agent('QueuedGrant'),
       agent('BlockedGrant'),
+      agent('Admin', true),
     ]);
   const worker2 = crypto.randomUUID();
   await Session.create({ id: worker2, accountId, userId: user, agentId: worker.id });
@@ -133,6 +137,7 @@ beforeAll(async () => {
     reviewer,
     queuedGrant,
     blockedGrant,
+    admin,
   };
 });
 
@@ -804,6 +809,139 @@ describe('assigning and depending', () => {
   });
 });
 
+describe('a board admin', () => {
+  type Outcome = 'allowed' | 'refused' | 'notFound';
+
+  const dependsOnOf = async (id: number): Promise<Array<number>> => {
+    const { default: TaskDependency } = await import('../database/models/TaskDependency');
+    return (await TaskDependency.findAll({ where: { taskId: id } }))
+      .map((row) => row.dependsOnId)
+      .sort((a, b) => a - b);
+  };
+
+  const assigneeOf = async (id: number): Promise<number | null> => {
+    const { default: Task } = await import('../database/models/Task');
+    return (await Task.findByPk(id))?.assignedAgentId ?? null;
+  };
+
+  // High tier (permissions). Bug caught: the lead-line checks still binding an admin (the exit
+  // check: a card reassigned to another agent plus a dependency edit, by an agent that leads
+  // nobody); or the same calls opening to an agent that is no admin (a grant holder that sees the
+  // card, or a stranger that does not). One row per caller and call; the card is the worker's,
+  // which neither the admin nor the grant holder leads.
+  test.each<
+    [
+      name: string,
+      who: keyof Pick<World, 'admin' | 'triage' | 'stranger'>,
+      fields: (dependency: number) => Parameters<Tasks['updateTaskAsAgent']>[3]['fields'],
+      expected: Outcome,
+    ]
+  >([
+    [
+      'admin reassigns to an agent it does not lead',
+      'admin',
+      () => ({ assignedAgentId: w.otherLead.id }),
+      'allowed',
+    ],
+    ['admin unassigns', 'admin', () => ({ assignedAgentId: null }), 'allowed'],
+    [
+      'admin changes the dependencies',
+      'admin',
+      (dependency) => ({ dependsOn: [dependency] }),
+      'allowed',
+    ],
+    ['admin edits the title', 'admin', () => ({ title: 'renamed' }), 'allowed'],
+    [
+      'admin cannot name a card that does not exist',
+      'admin',
+      () => ({ dependsOn: [999_999_999] }),
+      'notFound',
+    ],
+    [
+      'a grant holder that sees the card cannot reassign it',
+      'triage',
+      () => ({ assignedAgentId: w.otherLead.id }),
+      'refused',
+    ],
+    [
+      'a grant holder that sees the card cannot change its dependencies',
+      'triage',
+      (dependency) => ({ dependsOn: [dependency] }),
+      'refused',
+    ],
+    [
+      'a stranger that does not see the card finds none',
+      'stranger',
+      () => ({ assignedAgentId: w.otherLead.id }),
+      'notFound',
+    ],
+  ])('%s', async (_name, who, fields, expected) => {
+    const dependency = await cardAt('backlog', w.stranger);
+    const card = await cardAt('backlog', w.worker);
+    const outcome = await attempt(
+      tasks.updateTaskAsAgent(w.user, actorOf(w[who]), card.id, {
+        fields: fields(dependency.id),
+        todos: {},
+      }),
+    );
+    expect(outcome).toBe(expected);
+    if (expected !== 'allowed') {
+      expect(await assigneeOf(card.id)).toBe(w.worker.id);
+      expect(await dependsOnOf(card.id)).toEqual([]);
+    }
+  });
+
+  // Bug caught: the admin's assign power missing on create, where the check runs with no card yet.
+  test('an admin creates a card assigned to any agent, depending on a card it did not make', async () => {
+    const dependency = await cardAt('backlog', w.stranger);
+    const made = await tasks.createTask(w.user, actorOf(w.admin), {
+      title: 'made',
+      assignedAgentId: w.worker.id,
+      dependsOn: [dependency.id],
+    });
+    expect(made.assignedAgentId).toBe(w.worker.id);
+    expect(await dependsOnOf(made.id)).toEqual([dependency.id]);
+  });
+
+  // Bug caught: "any card" without sight, so assertSees refuses the admin's call as "not found", or
+  // the board it reads leaves a card out.
+  test('an admin sees every card', async () => {
+    const unrelated = await cardAt('inProgress', w.stranger);
+    const read = await reads.readTaskAs(w.user, w.admin.id, unrelated.id);
+    expect(read.task.id).toBe(unrelated.id);
+    expect(
+      (await reads.readBoardAs(w.user, w.admin.id, {})).tasks.map((task) => task.id),
+    ).toContain(unrelated.id);
+  });
+
+  // Bug caught: board admin read as a move power, so an admin starts a card for another agent,
+  // releases one that waits on the owner, or moves a card it leads nothing of.
+  test.each<[string, () => Promise<unknown>]>([
+    [
+      'accept_task on a queued card assigned to someone else',
+      async () => moves.acceptTask(w.user, actorOf(w.admin), (await queuedCard()).id),
+    ],
+    [
+      'a move of a card it does not lead',
+      async () => moveBy(w.admin, await cardAt('inProgress', w.worker), 'needsReview'),
+    ],
+    [
+      'a move out of blocked of a card that waits on Patrick',
+      async () => {
+        const blocked = await moves.moveTask(
+          w.user,
+          actorOf(w.worker),
+          (await cardAt('inProgress')).id,
+          { to: 'blocked', reason: 'needs a call', blockedBy: 'patrick' },
+        );
+        return moveBy(w.admin, blocked, 'queued');
+      },
+    ],
+  ])('an admin is refused %s', async (_name, attemptMove) => {
+    expect(await attempt(attemptMove())).toBe('refused');
+  });
+});
+
 describe('what an agent sees', () => {
   // Bug caught: the reach scope leaking a card outside its own, its dependencies, its reports', its
   // grants' and its own creations, `all` hiding one, or a hidden card answering differently from a
@@ -987,6 +1125,52 @@ describe("a plan held for the owner's approval", () => {
     });
     expect(await refusal(moved)).toContain('only the owner moves a card off it');
   });
+});
+
+describe("a board admin and a plan held for the owner's approval", () => {
+  // Every plan belongs to a project (migration 93).
+  const heldPlan = async (approval: 'pending' | 'rejected'): Promise<{ card: number }> => {
+    const { default: BoardPlan } = await import('../database/models/BoardPlan');
+    const { default: Task } = await import('../database/models/Task');
+    const plan = await BoardPlan.create({
+      userId: w.user,
+      projectId: await h.newProject(w.user, 'admin held plans'),
+      title: 'Plan',
+      status: 'queued',
+      approval,
+    });
+    const card = await Task.create({
+      userId: w.user,
+      title: 'card',
+      status: 'queued',
+      assignedAgentId: w.admin.id,
+      planId: plan.id,
+    });
+    return { card: card.id };
+  };
+
+  // High tier (permissions). Bug caught: board admin read as a way past the owner's plan approval:
+  // an admin taking a card off a held plan (pending or rejected) to start it unapproved, or starting
+  // a held card assigned to itself.
+  test.each(['pending', 'rejected'] as const)(
+    'an admin cannot move a card off a %s plan, nor accept it',
+    async (approval) => {
+      const { card } = await heldPlan(approval);
+      const off = tasks.updateTaskAsAgent(w.user, actorOf(w.admin), card, {
+        fields: { planId: null },
+        todos: {},
+      });
+      await expect(off).rejects.toMatchObject({
+        kind: 'conflict',
+        message: expect.stringContaining('only the owner moves a card off it'),
+      });
+      const start = moves.acceptTask(w.user, actorOf(w.admin), card);
+      await expect(start).rejects.toMatchObject({
+        kind: 'conflict',
+        message: expect.stringContaining(approval === 'pending' ? 'awaits' : 'was rejected'),
+      });
+    },
+  );
 });
 
 describe('another user', () => {
