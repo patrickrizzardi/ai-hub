@@ -9,7 +9,8 @@ import { shortSha } from '../git/git';
 import type { HubCaller } from '../claude/tools/contract';
 import type { WorktreeState } from '../git/repoGit';
 import { proposeChange } from '../library/changes';
-import { issuesText, LibraryError } from '../library/errors';
+import { LibraryError } from '../library/errors';
+import { issuesText } from '../validation/issueText';
 import { loadRedactor } from '../secrets/userRedactor';
 import { fencedText } from '../worktrees/errors';
 import { leavesWorktree, runGitAction } from '../worktrees/gated';
@@ -203,7 +204,7 @@ export const gitContext = (
       const text = fencedText(error, fence);
       if (text !== null) throw new HubToolError(redactor.text(noted(text)));
       if (error instanceof LibraryError) throw new HubToolError(redactor.text(error.message));
-      if (error instanceof v.ValiError) throw new HubToolError(issuesText(error));
+      if (error instanceof v.ValiError) throw new HubToolError(issuesText(error.issues));
       throw error;
     }
   };

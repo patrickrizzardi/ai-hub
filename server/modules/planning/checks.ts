@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { issuesText } from '../validation/issueText';
 import {
   AreasAnswerSchema,
   HardToUndoAnswerSchema,
@@ -167,12 +168,9 @@ export type CheckContext = PlanContext;
 
 export type Checked = { answer: unknown } | { refused: string };
 
-const issuesText = (issues: ReadonlyArray<v.BaseIssue<unknown>>): string =>
-  issues.map((issue) => `${v.getDotPath(issue) ?? 'answer'}: ${issue.message}`).join('; ');
-
 const parsed = <T>(schema: v.GenericSchema<unknown, T>, answer: unknown): T | Checked => {
   const result = v.safeParse(schema, answer);
-  return result.success ? result.output : { refused: issuesText(result.issues) };
+  return result.success ? result.output : { refused: issuesText(result.issues, 'answer') };
 };
 
 const isChecked = (value: unknown): value is Checked =>
@@ -703,6 +701,6 @@ export const checkAnswer = async (
   raw: unknown,
 ): Promise<Checked> => {
   const shaped = v.safeParse(question.schema, raw);
-  if (!shaped.success) return { refused: issuesText(shaped.issues) };
+  if (!shaped.success) return { refused: issuesText(shaped.issues, 'answer') };
   return CHECKS[question.check](ctx, shaped.output, question);
 };

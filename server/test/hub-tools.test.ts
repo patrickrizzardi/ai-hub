@@ -5288,7 +5288,7 @@ describe('handing a session off to a successor', () => {
   // High tier (untrusted input). Bug caught: a missing, empty, blank, over-long or unknown field
   // handed off with a half-made successor, or refused without naming the field.
   test.each([
-    ['a missing traps', { state: 'a', remaining: 'b' }, 'traps: '],
+    ['a missing traps', { state: 'a', remaining: 'b' }, 'traps: missing (required)'],
     ['an empty remaining', { state: 'a', remaining: '', traps: 'c' }, 'remaining: '],
     ['a blank state', { state: '   ', remaining: 'b', traps: 'c' }, 'state: '],
     ['an over-long traps', { state: 'a', remaining: 'b', traps: 'x'.repeat(100_000) }, 'traps: '],
@@ -5298,6 +5298,7 @@ describe('handing a session off to a successor', () => {
     const result = await toolsOf(run)('hand_off', input);
     expect(result.isError).toBe(true);
     expect(textOf(result)).toStartWith(`Hand-off refused: ${field}`);
+    expect(textOf(result)).not.toContain('received undefined');
     const { default: Session } = await import('../database/models/Session');
     expect(await Session.count({ where: { userId: w.user } })).toBe(1);
     expect(run.cancelled).toBe(false);

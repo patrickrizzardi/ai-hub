@@ -6,7 +6,8 @@ import type {
 import { HubToolError } from '../claude/tools/contract';
 import type { HubCaller, HubOps } from '../claude/tools/contract';
 import { proposeChange, proposeDelete } from '../library/changes';
-import { issuesText, LibraryError } from '../library/errors';
+import { LibraryError } from '../library/errors';
+import { issuesText } from '../validation/issueText';
 import { stillGranted } from './hubGrant';
 
 /*
@@ -49,7 +50,7 @@ const DELETE_TOOL: Record<LibraryDeletableKind, Parameters<typeof stillGranted>[
 // A refusal from the library in the words the agent reads; anything else is not the agent's to see.
 export const asToolError = (error: unknown): unknown => {
   if (error instanceof LibraryError) return new HubToolError(error.message);
-  if (error instanceof v.ValiError) return new HubToolError(issuesText(error));
+  if (error instanceof v.ValiError) return new HubToolError(issuesText(error.issues));
   return error;
 };
 

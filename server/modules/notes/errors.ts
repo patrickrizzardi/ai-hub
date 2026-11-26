@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { issueText } from '../validation/issueText';
 import type { NoteView } from '../../../shared/validation/Note';
 import type { NoteCleanupView } from '../../../shared/validation/NoteCleanup';
 
@@ -54,7 +55,7 @@ export const invalidField = (path: string, message: string): NoteError =>
 // A schema's refusal as a 400's list of issues, each by its dotted path.
 export const invalidInput = (issues: ReadonlyArray<v.BaseIssue<unknown>>): NoteError =>
   new NoteError('Invalid input', 'invalid', {
-    issues: issues.map((issue) => ({ path: v.getDotPath(issue) ?? '', message: issue.message })),
+    issues: issues.map((issue) => ({ path: v.getDotPath(issue) ?? '', message: issueText(issue) })),
   });
 
 /*

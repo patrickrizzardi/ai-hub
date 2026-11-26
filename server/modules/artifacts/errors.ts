@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { issueText } from '../validation/issueText';
 
 /*
  * How the artifacts module reports a refusal: as a value, never thrown across its boundary (every
@@ -60,7 +61,7 @@ export const invalidField = (path: string, message: string): ArtifactError =>
 // A schema's refusal as a 400's list of issues, each by its dotted path.
 export const invalidInput = (issues: ReadonlyArray<v.BaseIssue<unknown>>): ArtifactError =>
   new ArtifactError('Invalid input', 'invalid', {
-    issues: issues.map((issue) => ({ path: v.getDotPath(issue) ?? '', message: issue.message })),
+    issues: issues.map((issue) => ({ path: v.getDotPath(issue) ?? '', message: issueText(issue) })),
   });
 
 // Parses input through a schema and answers the output, or the refusal naming each failing field.

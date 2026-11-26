@@ -23,7 +23,7 @@ import { assertSees } from '../board/visibility';
 import { applyDefaultWatch, heldCards, unwatchAs, watchAs } from '../board/watches';
 import { HubToolError } from '../claude/tools/contract';
 import type { HubCaller, HubOps } from '../claude/tools/contract';
-import { issuesText } from '../library/errors';
+import { issuesText } from '../validation/issueText';
 import { understandingMessage } from './hubMessage';
 import { stillGranted } from './hubGrant';
 
@@ -75,7 +75,7 @@ const asToolError = (error: unknown, withNotes = false): unknown => {
         : error.message,
     );
   }
-  if (error instanceof v.ValiError) return new HubToolError(issuesText(error));
+  if (error instanceof v.ValiError) return new HubToolError(issuesText(error.issues));
   return error;
 };
 

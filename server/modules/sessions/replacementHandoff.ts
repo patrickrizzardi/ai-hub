@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { issuesText } from '../validation/issueText';
 import { TEXT_MAX, Text } from '../../../shared/planning/answers';
 
 /*
@@ -14,9 +15,6 @@ export const HANDOFF_FIELD_MAX = TEXT_MAX;
 export const HandoffSchema = v.strictObject({ state: Text, remaining: Text, traps: Text });
 
 export type Handoff = v.InferOutput<typeof HandoffSchema>;
-
-const issuesText = (issues: ReadonlyArray<v.BaseIssue<unknown>>): string =>
-  issues.map((issue) => `${v.getDotPath(issue) ?? 'handoff'}: ${issue.message}`).join('; ');
 
 // The session a new one replaces and what its dispatcher says it left: neither without the other.
 export interface Replaced {
@@ -35,7 +33,7 @@ export const parseHandoff = (given: unknown): { handoff: Handoff } | { refused: 
   }
   const result = v.safeParse(v.object({ handoff: HandoffSchema }), { handoff: given });
   if (result.success) return { handoff: result.output.handoff };
-  return { refused: issuesText(result.issues) };
+  return { refused: issuesText(result.issues, 'handoff') };
 };
 
 // The headers of the handoff text: whose words it is depends on who wrote it. A replacement
