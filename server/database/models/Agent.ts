@@ -22,6 +22,7 @@ export default class Agent
   declare readonly defaultWatch: AgentAttributes['defaultWatch'];
   declare readonly boardScope: AgentAttributes['boardScope'];
   declare readonly verifierLens: string | null;
+  declare readonly boardAdmin: boolean;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
 }
@@ -96,6 +97,12 @@ Agent.init(
     verifierLens: {
       type: DataTypes.TEXT,
       allowNull: true,
+    },
+    // the board admin switch (migration 127); the owner sets it
+    boardAdmin: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
     },
     createdAt: {
       allowNull: false,

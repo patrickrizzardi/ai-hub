@@ -47,6 +47,10 @@ export const AgentSchema = v.object({
   // agent usable as a verifier of finished cards (server/modules/board/verify.ts); null for an agent
   // that is no verifier. Set by the owner only, like the two above.
   verifierLens: v.nullable(v.string()),
+  // the board admin switch (migration 127): on, the agent assigns any card to any agent, edits any
+  // card and sees every card (server/modules/board/permission.ts). Set by the owner only, like the
+  // settings above, and not even proposable: a library change request cannot carry it.
+  boardAdmin: v.boolean(),
   createdAt: v.date(),
   updatedAt: v.date(),
 });
@@ -130,6 +134,10 @@ const agentEntries = {
 // boardGrants rows, the ones PUT /board/grants lists for every agent at once). Left out it keeps the
 // rows, [] clears them, and a list replaces this agent's rows only, in the same transaction as the
 // agent. A library change request never carries it: only the owner sets it.
+//
+// `boardAdmin` is the board admin switch (migration 127): left out it keeps the stored value. Only
+// this route takes it: a library change request never carries it (changeKinds.ts agentFields keeps
+// to the fields the request may set), and an agent created through one starts with it off.
 const agentUpdateEntries = {
   ...agentEntries,
   description: v.optional(v.nullable(LibraryDescriptionSchema)),
@@ -137,6 +145,7 @@ const agentUpdateEntries = {
   boardScope: v.optional(v.picklist(boardScopes)),
   verifierLens: v.optional(v.nullable(VerifierLensSchema)),
   boardGrants: v.optional(AgentBoardGrantsSchema),
+  boardAdmin: v.optional(v.boolean()),
   roleIds: IdListSchema,
   ruleIds: IdListSchema,
   runbookIds: IdListSchema,
@@ -265,6 +274,7 @@ export type AgentCreationAttributes = Optional<
   | 'defaultWatch'
   | 'boardScope'
   | 'verifierLens'
+  | 'boardAdmin'
   | 'createdAt'
   | 'updatedAt'
 >;
