@@ -76,12 +76,6 @@ interface Atom {
   /** When it was written, for placing cards; only stored messages carry a server time. */
   readonly ms: number | null;
   readonly anchor?: number | undefined;
-  /**
-   * The page placed this by time, not the agent in its sequence (a card for a session no dispatch
-   * call names, a question no call names). It sits where the clock puts it and says nothing about
-   * which block of the turn is the answer.
-   */
-  readonly placed?: true;
   readonly body:
     | {
         kind: 'user';
@@ -358,7 +352,6 @@ const placeCards = (atoms: Array<Atom>, children: ReadonlyArray<SessionTreeEntry
     atoms.splice(at, 0, {
       key: `card-${child.id}`,
       ms: null,
-      placed: true,
       body: { kind: 'tool', call: cardCall(child.id) },
     });
   }
@@ -416,7 +409,6 @@ const placeQuestions = (
     const atom: Atom = {
       key: `question-${question.id}`,
       ms: null,
-      placed: true,
       body: { kind: 'question', question },
     };
     if (question.state === 'open') {
@@ -514,7 +506,6 @@ export const assembleTranscript = ({
 
   const entries: Array<Entry> = [];
   const linked = new Set<string>();
-  const placedKeys = new Set(atoms.flatMap((atom) => (atom.placed === true ? [atom.key] : [])));
   for (const atom of atoms) {
     if (atom.body.kind === 'user') {
       entries.push({
@@ -552,20 +543,18 @@ export const assembleTranscript = ({
     }
   }
 
-  // the last block of an agent's turn is its answer, among what the agent itself wrote and did: a
-  // notice, images, or a card the page placed by time (a child's, which can be created after the
-  // answer and still be running) do not change that; a turn still writing has not finished it.
-  // Position is all a stored transcript offers: its entries carry no stop reason.
+  // the last text block of an agent's turn is its answer, whatever follows it (a call, a result,
+  // thinking, a card, a notice, images): the agent's own last words are what it told you. An answer
+  // followed by a call stays the answer, so it does not flip as the call arrives; a text written
+  // after that call takes over, and the earlier one becomes narration. A turn still writing has
+  // not finished it. Position among its texts is all a stored transcript offers: its entries carry
+  // no stop reason.
   return entries.map((entry, position) => {
     if (entry.kind !== 'agent') {
       return entry;
     }
-    const last = [...entry.parts]
-      .reverse()
-      .find(
-        (part) => part.kind !== 'notice' && part.kind !== 'images' && !placedKeys.has(part.key),
-      );
-    if (last?.kind !== 'interim') {
+    const last = [...entry.parts].reverse().find((part) => part.kind === 'interim');
+    if (last === undefined) {
       return entry;
     }
     const streaming = live.open && position === entries.length - 1;

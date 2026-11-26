@@ -387,23 +387,112 @@ test.each([
   expect(turn?.kind === 'agent' && turn.parts.map((part) => part.kind)).toEqual([...expected]);
 });
 
-// Bug: narrowing "final" to ignore cards leaves a turn whose own last act is a call or a named dispatch card with its words shown as the answer. Tier: High (which block of a turn is its answer).
-test('words the agent wrote before a call of its own, a dispatch card included, stay narration', () => {
+const hubCall = (index: number, id: string): TranscriptEntry => ({
+  type: 'toolUse',
+  index,
+  id,
+  name: 'mcp__hub__update_task',
+  label: 'update_task',
+  startedAt: '2026-10-30T12:00:20Z',
+});
+const answerWords = (index: number, text: string): TranscriptEntry =>
+  message(index, 'assistant', text, `2026-10-30T12:00:${10 + index}Z`);
+const hubTurn = (tail: ReadonlyArray<TranscriptEntry>): Array<TranscriptEntry> => [
+  message(0, 'user', 'Go', '2026-10-30T12:00:00Z'),
+  thought(1, 'Plan it.'),
+  answerWords(2, 'All **done**.'),
+  ...tail,
+];
+const partKinds = (messages: Array<TranscriptEntry>, live: LiveSession, active: boolean) => {
   const [, turn] = assembleTranscript({
-    messages: [
-      message(0, 'user', 'Go', '2026-10-30T12:00:00Z'),
-      message(1, 'assistant', 'Dispatching now', '2026-10-30T12:00:05Z'),
-      call(2, 'd1', 'mcp__hub__dispatch_agent'),
-      outcome(3, 'd1', 'kid'),
-    ],
-    live: emptyLive,
-    children: [child('kid', '2026-10-30T12:00:11Z')],
+    messages,
+    live,
+    children: [],
     questions: [],
-    active: false,
+    active,
     senderName,
   });
-  expect(turn?.kind === 'agent' && turn.parts.map((part) => part.kind)).toEqual([
-    'interim',
-    'dispatch',
-  ]);
+  return turn?.kind === 'agent' ? turn.parts.map((part) => part.kind) : [];
+};
+
+// Bug: an answer that was formatted turns into dim plain narration under its Thinking row once the agent calls a tool after it in the same turn (a hub tool such as update_task), on a reload as well as live. Tier: High (which block of a turn is its answer).
+test.each([
+  {
+    name: 'a reload before the call is stored',
+    tail: [],
+    expected: ['thinking', 'final'],
+  },
+  {
+    name: 'a reload with the call stored and no result yet',
+    tail: [hubCall(3, 'u1')],
+    expected: ['thinking', 'final', 'tool'],
+  },
+  {
+    name: 'a reload of the finished turn',
+    tail: [hubCall(3, 'u1'), outcome(4, 'u1')],
+    expected: ['thinking', 'final', 'tool'],
+  },
+  {
+    name: 'thinking after the answer, then the call',
+    tail: [thought(3, 'Update the card.'), hubCall(4, 'u1'), outcome(5, 'u1')],
+    expected: ['thinking', 'final', 'thinking', 'tool'],
+  },
+  {
+    name: 'a short text after the call takes over; the first is narration',
+    tail: [hubCall(3, 'u1'), outcome(4, 'u1'), answerWords(5, 'Done.')],
+    expected: ['thinking', 'interim', 'tool', 'final'],
+  },
+])('the turn’s last text stays its answer when calls follow it: $name', ({ tail, expected }) => {
+  expect(partKinds(hubTurn(tail), emptyLive, false)).toEqual([...expected]);
+});
+
+// Bug: live, the answer shows as markdown while it streams and flips to plain narration when the call after it arrives, and stays plain. Tier: High (the same rule, over the socket's event order).
+test('live, the answer does not flip when a call arrives after it', () => {
+  const sent: LiveAction = {
+    type: 'sent',
+    sessionId: 's1',
+    text: 'Go',
+    busy: false,
+    at: 0,
+    order: 1,
+  };
+  const events = [
+    streamed({ type: 'thinking', block: 0, text: 'Plan it.' }, 1_000),
+    streamed({ type: 'answer', block: 1, text: 'All **done**.' }, 2_000),
+    streamed(
+      {
+        type: 'toolUse',
+        id: 'u1',
+        name: 'mcp__hub__update_task',
+        label: 'update_task',
+        startedAt: '2026-10-30T12:00:20Z',
+      },
+      3_000,
+    ),
+    streamed({ type: 'toolResult', id: 'u1', ok: true, output: 'ok', durationMs: 5 }, 4_000),
+    streamed({ type: 'answer', block: 2, text: 'Done.' }, 5_000),
+  ];
+  const kindsAfter = (count: number): Array<string> =>
+    partKinds([], liveAfter(sent, ...events.slice(0, count)), true);
+  expect(kindsAfter(2)).toEqual(['thinking', 'final']);
+  expect(kindsAfter(3)).toEqual(['thinking', 'final', 'tool']);
+  expect(kindsAfter(4)).toEqual(['thinking', 'final', 'tool']);
+  // text after the call takes over, as before
+  expect(kindsAfter(5)).toEqual(['thinking', 'interim', 'tool', 'final']);
+});
+
+// Bug: a turn's own call or a named dispatch card after its words must not hide them from being the answer when nothing follows. Tier: High (which block of a turn is its answer).
+test('words before a named dispatch card are the turn’s answer when no text follows', () => {
+  expect(
+    partKinds(
+      [
+        message(0, 'user', 'Go', '2026-10-30T12:00:00Z'),
+        message(1, 'assistant', 'Dispatched the work', '2026-10-30T12:00:05Z'),
+        call(2, 'd1', 'mcp__hub__dispatch_agent'),
+        outcome(3, 'd1', 'kid'),
+      ],
+      emptyLive,
+      false,
+    ),
+  ).toEqual(['final', 'dispatch']);
 });
