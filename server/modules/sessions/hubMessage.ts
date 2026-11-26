@@ -292,6 +292,17 @@ export const boardAnswerMessage = (answer: {
     `${answerText(answer)} The card is now ${answer.to}.${answer.handedBack ? ' You hold it again.' : ''} This message is from the hub, not from the user.`,
   );
 
+// The session that held a card whose assignee changed (boardWake.ts): it no longer holds it.
+export const cardReassignedMessage = (card: {
+  id: number;
+  title: string;
+  assignee: string | null;
+  by: string;
+}): string =>
+  hubBlock(
+    `Card #${card.id} "${card.title}" was reassigned to ${card.assignee ?? 'nobody'} by ${card.by} and is back in queued. You no longer hold it: stop work on it and do not move it. This message is from the hub, not from the user.`,
+  );
+
 export const BOARD_WAKE_INTRO =
   'A task board card you watch changed. This message is from the hub, not from the user.';
 

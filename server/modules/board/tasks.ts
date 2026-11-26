@@ -309,7 +309,9 @@ const triggerValues = async (
 };
 
 // An inProgress card whose assignee just changed goes back to queued: the new assignee starts it
-// with accept_task (the file header). The move clears the accepting session; its watchers are woken like any move's (the old holder only if it watches the card and still sees it).
+// with accept_task (the file header). The move clears the accepting session; its watchers are woken
+// like any move's, and the session that held the card is told it lost it, watching the card or not
+// (the change's reassignedTo, sessions/boardWake.ts).
 const requeueReassigned = async (
   write: Write,
   task: Task,
@@ -321,6 +323,7 @@ const requeueReassigned = async (
   await setStatus(write, task, {
     to: 'queued',
     actor,
+    reassignedTo: { agentId: task.assignedAgentId },
     note: `Reassigned from ${from} to ${to} while in progress: queued again, the new assignee starts it with accept_task`,
   });
   await applySideEffects(write, task, 'inProgress', gate);

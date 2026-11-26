@@ -62,6 +62,10 @@ export type BoardChange = { taskId: number; title: string; planId: number | null
       // the owner answering a wait on them: the session that blocked the card, when it still
       // exists, and whether the card was handed back to it (moves.ts)
       answers: Answer | null;
+      // set when the move is the requeue of a card whose assignee changed (tasks.ts
+      // requeueReassigned): the new assignee, null for nobody. The session that held the card is
+      // told it lost it (sessions/boardWake.ts), watching the card or not.
+      reassignedTo: { agentId: number | null } | null;
     }
   | { kind: 'flagged'; dependencyId: number; dependencyStatus: TaskStatus }
 );
@@ -274,6 +278,8 @@ export interface StatusChange {
   acceptedSessionId?: string;
   // the owner's answer to a wait on them (moves.ts askerOf)
   answers?: Answer;
+  // the card's assignee changed while it was inProgress; the new assignee (tasks.ts requeueReassigned)
+  reassignedTo?: { agentId: number | null };
   // the parked card's trigger just fired
   fired?: boolean;
   // what an agent claimed in finishing the card (moves.ts checkedClaims); kept on the card
@@ -363,6 +369,7 @@ export const setStatus = async (write: Write, task: Task, change: StatusChange):
     note,
     heldBy,
     answers: change.answers ?? null,
+    reassignedTo: change.reassignedTo ?? null,
   });
 };
 
