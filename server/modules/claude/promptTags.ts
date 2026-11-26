@@ -11,6 +11,7 @@ export const PROMPT_TAGS = {
   midTurnMessages: 'mid-turn-messages', // hub block, platformPrompt.ts HUB_BLOCK_TAGS
   writingForTheOwner: 'writing-for-the-owner', // hub block, platformPrompt.ts HUB_BLOCK_TAGS
   toolchains: 'toolchains', // hub block, platformPrompt.ts HUB_BLOCK_TAGS
+  shellWaiting: 'shell-waiting', // hub block, platformPrompt.ts HUB_BLOCK_TAGS
   runbooks: 'runbooks', // context/runbookIndex.ts
   alwaysRules: 'always-rules', // context/alwaysRules.ts
   notes: 'notes', // context/noteIndex.ts and the relevance block, context/relevanceNotes.ts

@@ -6,6 +6,7 @@ import {
   VERIFY_FAIL_LIMIT,
   verdicts,
 } from '../../../../shared/validation/Board';
+import { CLAIM_EVIDENCE_MAX } from '../../../../shared/validation/ClaimEvidence';
 import type { TaskView } from '../../../../shared/validation/Board';
 import { failure, toolText } from './contract';
 import type { HubOps } from './contract';
@@ -105,9 +106,9 @@ const moveInput = {
         evidence: z
           .string()
           .min(1)
-          .max(2000)
+          .max(CLAIM_EVIDENCE_MAX)
           .describe(
-            'Where the proof lives: a test name, a file:line, a command and its output, a log path (on a spike, your finding)',
+            `Where the proof lives: a test name, a file:line, a command and its output, a log path (on a spike, your finding); 1 to ${CLAIM_EVIDENCE_MAX} characters`,
           ),
       }),
     )

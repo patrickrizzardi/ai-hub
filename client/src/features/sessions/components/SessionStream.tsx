@@ -20,7 +20,7 @@ import type { LiveStore } from '../logic/liveStore';
 import { useLiveSession } from '../logic/liveStore';
 import { createOpenRows } from '../logic/openRows';
 import type { ToolCall } from '../logic/tools';
-import { openTool, toolCalls } from '../logic/tools';
+import { hasStoppableStep, openTool, toolCalls } from '../logic/tools';
 import { assembleTranscript } from '../logic/transcript';
 import { estimateRow, flattenEntries } from '../logic/rows';
 import { useRowWindow } from '../useRowWindow';
@@ -94,7 +94,7 @@ const Queued = ({
         : { attachments: <ImageSet images={item.images} align="end" /> })}
       agent={agent}
       step={`${doing}, ${formatElapsed(now - (tool?.startedAt ?? startedAt))}`}
-      canForceSend={tool !== null && !item.interrupting}
+      canForceSend={hasStoppableStep(session, tool) && !item.interrupting}
       onForceSend={() => onForceSend(item)}
       held={session.pause !== 'none'}
       fill={compact}

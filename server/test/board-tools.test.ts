@@ -259,6 +259,25 @@ describe('the board tools', () => {
     expect(textOf(await w.worker('read_task', { id }))).toContain('inProgress to done by Worker');
   });
 
+  // Medium tier. Bug caught: the tool's own input schema still cutting evidence at the old 2,000
+  // characters while the shared claim limit is 4,000, so a long finding is refused before the board.
+  test('move_task takes claim evidence of 4,000 characters and refuses 4,001', async () => {
+    const id = await takeCard();
+    await w.worker('accept_task', { id });
+    await w.worker('update_task', { id, addSteps: ['do it'] });
+    const claimWith = (evidence: string) => [{ criterion: 'it runs', evidence }];
+    const tooLong = await w.worker('move_task', {
+      id,
+      to: 'done',
+      claims: claimWith('x'.repeat(4001)),
+    });
+    expect(tooLong.isError).toBe(true);
+    const claims = claimWith('x'.repeat(4000));
+    expect(textOf(await w.worker('move_task', { id, to: 'done', claims }))).toContain('now done');
+    const { default: Task } = await import('../database/models/Task');
+    expect((await Task.findByPk(id))?.claims).toEqual(claims);
+  });
+
   // Bug caught: a notes edit that overwrites a newer one without sending the current text back.
   test('a worker edit against a stale version is refused with the owner current notes', async () => {
     const { user, worker } = w;

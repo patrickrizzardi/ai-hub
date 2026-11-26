@@ -19,6 +19,7 @@ import { sessionStore } from './sessionStore';
 import { spawnCli } from './spawnCli';
 import { createBlockStream } from './blockStream';
 import type { BlockStream, TurnBlock } from './blockStream';
+import { bashTimeoutEnv } from './bashTimeout';
 import { cliEnv } from './settings';
 import { accessOf, NO_SERVICES, redactingStore, turnAccount } from './turnAccess';
 import { NO_TOOLCHAINS } from '../toolchains/launch';
@@ -590,7 +591,10 @@ export const startTurn = (
       const launched = composeSystemPrompt(
         options.systemPrompt,
         context,
-        launchBlocks(toolchainsBlock(toolchains, cliEnv()['HOME'] ?? '')),
+        launchBlocks({
+          toolchains: toolchainsBlock(toolchains, cliEnv()['HOME'] ?? ''),
+          tools: options.tools,
+        }),
       );
       // the run's clocks start here, the CLI's start-up included (runWatch.ts)
       watch = createRunWatch(
@@ -616,7 +620,10 @@ export const startTurn = (
           abortController: abort,
           store: tracked.store,
           // the hub's PATH and HOME last, so no project secret or service variable replaces them
-          access: accessOf(account.token, { ...project, hub: cliEnv() }),
+          access: accessOf(account.token, {
+            ...project,
+            hub: { ...cliEnv(), ...bashTimeoutEnv(limits) },
+          }),
         },
       );
       const response = openQuery(warmup, input);

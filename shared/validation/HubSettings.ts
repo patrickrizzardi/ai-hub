@@ -11,7 +11,8 @@ import type { DependencyGate } from './Board';
  *                      through the hub tools that would start another is refused
  * waitTimeoutSeconds   the longest one hub tool call may take (the CLI's cap on the hub's tool
  *                      server); wait_for_agents, ask_agent and ask_user_question answer 3 s
- *                      before it
+ *                      before it. It is also the time limit of one Bash call in an agent's CLI
+ *                      (claude/bashTimeout.ts)
  * runNudgeSeconds      a run's active time (waiting in wait_for_agents, ask_agent or
  *                      ask_user_question left out) after
  *                      which the hub asks the agent once to finish its step and report; 0 turns it

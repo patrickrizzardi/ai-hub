@@ -56,6 +56,7 @@ const HUB_BLOCK_TAGS = {
   midTurnMessages: PROMPT_TAGS.midTurnMessages,
   writingForTheOwner: PROMPT_TAGS.writingForTheOwner,
   toolchains: PROMPT_TAGS.toolchains,
+  shellWaiting: PROMPT_TAGS.shellWaiting,
 } as const;
 
 const hubBlock = (
@@ -98,13 +99,27 @@ export const hubBlocks: Array<Extract<PromptPart, { source: 'hub' }>> = [
   ),
 ];
 
+// How an agent with the shell tool waits: the CLI's own Bash text sends it to Monitor, which the hub's
+// runs do not offer, so this says what to do instead. The time limit of such a wait is the hub's
+// waitTimeoutSeconds (bashTimeout.ts).
+export const SHELL_WAITING_NOTE =
+  'Monitor is not available here. To wait, run the job in the foreground, or an until-loop with sleep 2 (`until <check>; do sleep 2; done`).';
+
 /*
  * The hub's blocks for one launch: its toolchains (toolchains/prompt.ts), when its project picks
- * any. The agent's context breakdown (context/contextBreakdown.ts) is worked out per agent, not per
- * launch, so it counts none of these.
+ * any, and how to wait, when the agent has the Bash tool. The agent's context breakdown
+ * (context/contextBreakdown.ts) is worked out per agent, not per launch, so it counts none of these.
  */
-export const launchBlocks = (toolchains: string | null): Array<PromptPart> =>
-  toolchains === null ? [] : [hubBlock('toolchains', 1, toolchains)];
+export const launchBlocks = ({
+  toolchains,
+  tools,
+}: {
+  toolchains: string | null;
+  tools: ReadonlyArray<string>;
+}): Array<PromptPart> => [
+  ...(toolchains === null ? [] : [hubBlock('toolchains', 1, toolchains)]),
+  ...(tools.includes('Bash') ? [hubBlock('shellWaiting', 1, SHELL_WAITING_NOTE)] : []),
+];
 
 // What joins the parts of the system prompt; the context breakdown counts one per join.
 export const PROMPT_SEPARATOR = '\n\n';

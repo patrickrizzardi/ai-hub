@@ -93,7 +93,7 @@ export const stillGranted = async (
 ): Promise<void> => {
   if (!(await grantedHubTools(userId, agentId)).includes(tool)) {
     throw new HubToolError(
-      `${tool.replace('mcp__hub__', '')} is no longer attached to your agent, so it ${refusedBy(tool)}. The owner can attach it again on your Tools tab${BOARD_HELD_TOOLS.includes(tool) ? ', or give you board access on your Board tab' : ''}.`,
+      `${tool.replace('mcp__hub__', '')} is no longer available to your agent, so it ${refusedBy(tool)}. If you still need it, ask the owner to give it back to you${BOARD_HELD_TOOLS.includes(tool) ? ', or to give you board access' : ''}.`,
     );
   }
 };

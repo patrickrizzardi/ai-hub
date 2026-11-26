@@ -73,6 +73,16 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * The status of an ApiError for a request that got no answer. Not an HTTP status (those are
+ * 100 to 599), so it cannot be mistaken for one; 0 is also what the Fetch standard gives a
+ * network error's response.
+ */
+export const NO_ANSWER_STATUS = 0;
+
+/** What the browser shows when it could not reach the hub at all. */
+export const UNREACHABLE_MESSAGE = 'Could not reach the hub. Check your connection and try again.';
+
 const readError = async (response: Response): Promise<ApiError> => {
   try {
     const body = (await response.json()) as {
@@ -95,7 +105,11 @@ export type Request = <Body>(
   options?: { readonly signal?: AbortSignal },
 ) => Promise<Body>;
 
-/** A JSON request against the API; a non-2xx answer throws an ApiError carrying its message. */
+/**
+ * A JSON request against the API; a non-2xx answer rejects with an ApiError carrying its message,
+ * and a request that got no answer (fetch's TypeError for a dropped connection) rejects with an
+ * ApiError of status NO_ANSWER_STATUS and no issues, so callers can always read `issues`.
+ */
 export const makeRequest =
   (transport: Transport): Request =>
   async <Body,>(
@@ -104,12 +118,23 @@ export const makeRequest =
     body?: unknown,
     options?: { readonly signal?: AbortSignal },
   ): Promise<Body> => {
-    const response = await transport.fetch(`${apiBase}${path}`, {
-      method,
-      headers: body === undefined ? {} : { 'content-type': 'application/json' },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      ...(options?.signal === undefined ? {} : { signal: options.signal }),
-    });
+    const response = await transport
+      .fetch(`${apiBase}${path}`, {
+        method,
+        headers: body === undefined ? {} : { 'content-type': 'application/json' },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        ...(options?.signal === undefined ? {} : { signal: options.signal }),
+      })
+      .catch((error: unknown): never => {
+        // an abort is the caller's own doing, not a failure to show: it keeps the signal's reason
+        if (options?.signal?.aborted === true) {
+          throw options.signal.reason;
+        }
+        if (error instanceof TypeError) {
+          throw new ApiError(NO_ANSWER_STATUS, UNREACHABLE_MESSAGE);
+        }
+        throw error;
+      });
     if (!response.ok) {
       // a 401 from /auth is an answer about the attempt itself (a wrong password, nobody signed in)
       if (response.status === 401 && !path.startsWith('/auth/')) {

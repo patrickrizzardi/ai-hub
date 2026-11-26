@@ -674,9 +674,17 @@ at a width and to PDF; each with how to show the owner the result with `share_im
 commands in each note were run verbatim through the real installer and a sandbox built from the
 launch's own layout (`.claude/spikes/media-tools-findings.md` section 8). Each missing version
 and why, in plain words; and the owner's word on git: use the hub's git tools rather than git in the
-shell, since the shell's git can only read the repository the hub owns. A project with no picks gets
-no block. The agent's context breakdown is worked out per agent, not per launch, so it does not count
+shell, since the shell's git can only read the repository the hub owns. Every installed toolchain
+the project picks no version of is listed as available, not attached, with its installed versions
+and the instruction to ask the owner to attach it (through the dispatching agent, if there is one),
+so a project with no picks gets the block too; a session with no project gets none. The agent's context breakdown is worked out per agent, not per launch, so it does not count
 this block.
+
+An agent with the `Bash` tool also gets a `shell-waiting` block (`platformPrompt.ts` `SHELL_WAITING_NOTE`):
+Monitor is not available, so wait in the foreground, or in an `until <check>; do sleep 2; done`
+loop. The time limit of one Bash call is the hub's `waitTimeoutSeconds`: the run's environment sets
+the CLI's `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS` to it when the run starts
+(`server/modules/claude/bashTimeout.ts`).
 
 ## Endpoints
 

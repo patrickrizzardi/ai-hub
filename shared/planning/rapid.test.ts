@@ -1,12 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import * as v from 'valibot';
+import { ObjectiveAnswerSchema, SENTENCE_TEXT_MAX, SHORT_TEXT_MAX } from './answers';
 import { docCandidates, DocsAnswerSchema, docsCriteria, docsProblem } from './docs';
 import { entriesFor, ledgerEntries, similarPlans } from './ledger';
 import {
   cardsProblem,
   commitProblem,
+  FoundationAnswerSchema,
   measuresProblem,
   overlapProblem,
+  SpikesAnswerSchema,
   spikesProblem,
 } from './rapid';
 import type { CardPlan, SpikePlan } from './rapid';
@@ -516,5 +519,40 @@ describe('O13 documentation', () => {
       'No sentence in docs/api.md describes behavior the code no longer has',
       'No doc this plan did not need to change was changed',
     ]);
+  });
+});
+
+// Medium tier. Bug caught: youCanNow or a seam name cut at the old 300 characters, the new 500 not
+// enforced, or the 500 leaking to the title-sized fields that share SHORT_TEXT_MAX.
+describe('sentence-sized answer fields', () => {
+  const objective = (youCanNow: string) => ({
+    deliverables: [{ youCanNow, exitTest: { who: 'owner', does: 'opens the board page' } }],
+  });
+  const foundation = (seam: string) => ({ seams: [{ seam, unproven: true }], sharedState: 'none' });
+  const spikeCovering = (seam: string) => ({
+    spikes: [{ ...spike('S1', { seam }), covers: { seam } }],
+    cut: [{ seam, why: 'cut' }],
+  });
+  const schemas = {
+    youCanNow: [ObjectiveAnswerSchema, objective],
+    'O6 seam': [FoundationAnswerSchema, foundation],
+    'O7 seam': [SpikesAnswerSchema, spikeCovering],
+  } as const;
+
+  test.each(
+    Object.entries(schemas).flatMap(([field, [schema, answerWith]]) => [
+      [`${field} at 500`, schema, answerWith('x'.repeat(SENTENCE_TEXT_MAX)), true],
+      [`${field} at 501`, schema, answerWith('x'.repeat(SENTENCE_TEXT_MAX + 1)), false],
+    ]) as Array<[string, v.GenericSchema, unknown, boolean]>,
+  )('%s', (_name, schema, answer, accepted) => {
+    expect(v.safeParse(schema, answer).success).toBe(accepted);
+  });
+
+  test('a title stays at 300', () => {
+    const titled = (title: string) => ({ spikes: [{ ...spike('S1', { unknown: 1 }), title }] });
+    expect(v.safeParse(SpikesAnswerSchema, titled('x'.repeat(SHORT_TEXT_MAX))).success).toBe(true);
+    expect(v.safeParse(SpikesAnswerSchema, titled('x'.repeat(SHORT_TEXT_MAX + 1))).success).toBe(
+      false,
+    );
   });
 });

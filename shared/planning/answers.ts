@@ -21,6 +21,16 @@ export const ShortText = v.pipe(
   v.maxLength(SHORT_TEXT_MAX),
 );
 
+// youCanNow (R2) and a seam's name (O6, O7) read as a sentence, not a title, so they have their own
+// limit; SHORT_TEXT_MAX stays the limit of titles and names.
+export const SENTENCE_TEXT_MAX = 500;
+export const SentenceText = v.pipe(
+  v.string(),
+  v.trim(),
+  v.minLength(1, 'Required'),
+  v.maxLength(SENTENCE_TEXT_MAX),
+);
+
 // The list caps of the routing answers, named so the tool descriptions say the same numbers.
 export const DELIVERABLES_MAX = 20;
 export const AREAS_MAX = 100;
@@ -40,7 +50,7 @@ export type KindAnswer = v.InferOutput<typeof KindAnswerSchema>;
 
 const DeliverableSchema = v.strictObject({
   // what someone can do once the work lands, finishing the sentence "you can now ..."
-  youCanNow: ShortText,
+  youCanNow: SentenceText,
   // who performs the exit test, and what they do and see
   exitTest: v.strictObject({ who: ShortText, does: Text }),
 });

@@ -31,7 +31,7 @@ import type { NoteDetail, NoteShown, NoteWritten } from './noteOps';
  * runbooks, and name no hub rule or role.
  */
 
-const NOTE_MODEL = `A note is something you write down to know again later, kept by the hub. It belongs to you (its owner agent); only you can change or archive it. Three choices decide where it goes:
+const NOTE_MODEL = `A note is something you write down to know again later, kept by the hub. It belongs to you (its owner agent); only you can change or archive it. Four choices decide where it goes:
 - **Scope.** A note belongs to one project (this session's current project) or to none (a global note, seen in every project). A note of one project never reaches a session in another. Use one project for what is true of that project alone (its commands, layout, decisions); global for what holds in every project (your own working habits, facts about the owner's setup).
 - **Who sees it.** Only you (private), the agents that hold a role you hold (role-shared), or every agent of the owner. Keep a note private when only you would act on it; share it with your role when agents doing the same job would; with every agent only when all of them would.
 - **How it reaches you.** An always-on note puts its title and readWhen into every session's prompt, up front, and counts against an always-on token budget; a relevance note stays out of the prompt, and its full text is sent when a model judges, from its title and readWhen alone, that it applies. An always-on note is for what must never be missed; everything else is relevance.

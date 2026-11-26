@@ -1,6 +1,7 @@
 import * as v from 'valibot';
 import { ExperimentRecordSchema, StrategicRecordSchema } from './PlanStyles';
 import { StoredAarSchema } from './Aar';
+import { ClaimEvidenceSchema } from './ClaimEvidence';
 import { TaskVerificationViewSchema, verdicts } from './Verification';
 import type { HubToolName } from './Claude';
 
@@ -141,13 +142,12 @@ const LinksSchema = v.pipe(v.array(ShortTextSchema), v.maxLength(100));
 const DependsOnSchema = v.pipe(v.array(IdSchema), v.maxLength(200));
 
 /*
- * One done criterion of a card's exit test and where its proof lives: what a worker passes to
- * move_task when it finishes a card that has an exit test, and what the card keeps (tasks.claims,
- * migration 81). For a spike, the criterion is an exit question and the evidence its finding.
+ * One done criterion of a card's exit test and where its proof lives: what move_task takes to finish
+ * a card, kept as tasks.claims (migration 81). For a spike: an exit question and its finding.
  */
 export const ClaimSchema = v.strictObject({
   criterion: ShortTextSchema,
-  evidence: ShortTextSchema,
+  evidence: ClaimEvidenceSchema,
 });
 
 export const ClaimsSchema = v.pipe(v.array(ClaimSchema), v.maxLength(100));

@@ -16,8 +16,9 @@ interface QueuedMessageProps {
   /** What the agent is doing now, with its time: "bun test, 0:08". */
   readonly step: string;
   /**
-   * Whether a tool call is running, which is the step that can be stopped. While one is, "Force
-   * send" shows; once it ends the message is delivered anyway and the control goes.
+   * Whether the agent is in a step that can be stopped: a tool call running, or a wait on its
+   * agents. While it is, "Force send" shows; once it ends the message is delivered anyway and the
+   * control goes.
    */
   readonly canForceSend: boolean;
   /** Stop the step in progress and deliver this message now. */
@@ -34,7 +35,7 @@ interface QueuedMessageProps {
 
 /** What "Force send" does, shown on hover and focus before it is pressed. */
 export const forceSendWarning = (agent: string): string =>
-  `Shows only while a tool call is running. Stops ${agent}'s current step and sends this now. A running command is killed and may leave a half-done state, and text ${agent} was still writing is lost.`;
+  `Shows only while a tool call is running or the agent is waiting. Stops ${agent}'s current step and sends this now. A running command is killed and may leave a half-done state, and text ${agent} was still writing is lost.`;
 
 /** What "held until resumed" means, shown on hover and focus. */
 const heldTip = (agent: string): string =>

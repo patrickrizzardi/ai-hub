@@ -536,6 +536,47 @@ describe("a writable launch of a project's toolchains", () => {
   });
 });
 
+describe('the toolchains an agent is told it could ask for', () => {
+  // The prompt's "Available, not attached" line for a launch of the project, or '' when it has none.
+  // Needs no sandbox: the block is worked out from the launch's own record, as startTurn does.
+  const availableLine = async (projectId: number): Promise<string> => {
+    const { prepareLaunchToolchains } = await import('../modules/toolchains/launch');
+    const { toolchainsBlock } = await import('../modules/toolchains/prompt');
+    const launched = await prepareLaunchToolchains(
+      {
+        projectId,
+        sessionId: crypto.randomUUID(),
+        writable: false,
+        signal: new AbortController().signal,
+      },
+      ctx,
+    );
+    launched.release();
+    const block = toolchainsBlock(launched, hubHome) ?? '';
+    return block.split('\n').find((text) => text.startsWith('Available, not attached')) ?? '';
+  };
+
+  // Bug caught (card #456): a project that picks nothing got no toolchains block, so its agent
+  // hand-rolled a compiler it could have asked the owner to attach; or the line listed a toolchain
+  // the project already picks, or named a tool that does not exist, or lacked the instruction to
+  // ask the owner (through its dispatcher). Python's install failed here, so it is not offered.
+  test('lists every installed toolchain a project does not pick, with whom to ask', async () => {
+    const bare = await h.newHubProject(world.user, 'Bare');
+    const none = await availableLine(bare.id);
+    expect(none).toContain('Node.js 26.13.0, 22.1.0 and 20.0.0');
+    expect(none).toContain(`Go ${GO_VERSION}`);
+    expect(none).toContain(`Rust ${RUST_VERSION}`);
+    expect(none).not.toContain('Python');
+    expect(none).toContain('ask the owner to attach it');
+    expect(none).toContain('through the agent that dispatched you');
+    expect(none).not.toContain('toolchain_request');
+    // the crab project picks Rust, so the line no longer offers it
+    const crab = await availableLine(world.crab);
+    expect(crab).toContain(`Go ${GO_VERSION}`);
+    expect(crab).not.toContain('Rust');
+  });
+});
+
 describe('a launch of a project that picks Rust', () => {
   const probe = [
     SAVE,
@@ -590,11 +631,21 @@ describe("a launch's layout for Rust", () => {
       projectCache: projectCachePath(root, world.crab, definition.name),
     });
     const withRust = launchLayout(
-      { mounted: [mountedOf(rustDef, rustInstall, RUST_VERSION)], missing: [], release: () => {} },
+      {
+        mounted: [mountedOf(rustDef, rustInstall, RUST_VERSION)],
+        missing: [],
+        unattached: [],
+        release: () => {},
+      },
       '/home/agent',
     );
     const withoutRust = launchLayout(
-      { mounted: [mountedOf(nodeDef, nodeInstall, '26.13.0')], missing: [], release: () => {} },
+      {
+        mounted: [mountedOf(nodeDef, nodeInstall, '26.13.0')],
+        missing: [],
+        unattached: [],
+        release: () => {},
+      },
       '/home/agent',
     );
     const sharedCache = join(root, '.cache', String(world.crab), 'rust', 'sccache');

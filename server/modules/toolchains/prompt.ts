@@ -6,7 +6,10 @@ import type { LaunchLayout, LaunchToolchains } from './launch';
  * the agent can run, read from the same layout its sandbox is built from (launch.ts), so every
  * name, path and version it is told is one it has. Each picked toolchain gets its versions, what
  * the plain program names run, the versioned names, its cache and whether the cache is kept; each
- * picked version the launch could not mount gets why. A project that picks none gets no block.
+ * picked version the launch could not mount gets why. Every installed toolchain the project picks no
+ * version of is listed as available, not attached, with what the agent does about it: ask the owner
+ * to attach it (the hub has no tool for the agent to attach one), so a project that picks none gets
+ * the block too. Only a session with no project, which has no picks to speak of, gets none.
  *
  * The block also carries the owner's word on git: the hub owns each project's repository, so the
  * shell's git can only read it, and committing, branching, pushing, pull requests and CI are the
@@ -48,12 +51,18 @@ const toolchainLine = (
   return `- **${definition.label} ${listed(numbers)}**: ${plain}${byName}.${cacheLine} ${definition.launchNote}`;
 };
 
-// The block's markdown body, or null when the project picks no toolchain.
+// The block's markdown body, or null when there is nothing to say of toolchains.
 export const toolchainsPromptText = (
   launch: LaunchToolchains,
   layout: LaunchLayout,
 ): string | null => {
-  if (launch.mounted.length === 0 && launch.missing.length === 0) return null;
+  if (
+    launch.mounted.length === 0 &&
+    launch.missing.length === 0 &&
+    launch.unattached.length === 0
+  ) {
+    return null;
+  }
   const parts: Array<string> = [];
   if (launch.mounted.length > 0) {
     parts.push(
@@ -72,6 +81,12 @@ export const toolchainsPromptText = (
             `- **${label} ${version}** ${reason.replace(/[.\s]+$/, '')}.`,
         ),
       ].join('\n'),
+    );
+  }
+  if (launch.unattached.length > 0) {
+    const offered = launch.unattached.map(({ label, versions }) => `${label} ${listed(versions)}`);
+    parts.push(
+      `Available, not attached to this project: ${offered.join('; ')}. They are not on your PATH. If you need one, ask the owner to attach it to the project (through the agent that dispatched you, if one did) rather than installing it yourself.`,
     );
   }
   parts.push(GIT_NOTE);
