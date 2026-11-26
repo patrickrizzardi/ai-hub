@@ -5405,7 +5405,8 @@ describe('handing a session off to a successor', () => {
   // Medium tier. Bug caught (audit of 87 hand-offs): successors lacking the brief and the owner's
   // words, given 8-char ids artifact_read refuses, and unaware of approvals waiting on the owner.
   test('the nudge and hand_off ask for full ids, what waits on others and the brief quoted', async () => {
-    const { CONTEXT_NUDGE_TEXT } = await import('../modules/sessions/hubMessage');
+    const { CONTEXT_NUDGE_TEXT, HAND_OFF_NOW_TEXT } =
+      await import('../modules/sessions/hubMessage');
     const { HAND_OFF_DESCRIPTION } = await import('../modules/claude/tools/handOff');
     for (const text of [CONTEXT_NUDGE_TEXT, HAND_OFF_DESCRIPTION]) {
       expect(text).toContain('never a shortened prefix');
@@ -5413,7 +5414,10 @@ describe('handing a session off to a successor', () => {
       expect(text).toContain('what proves it done');
       expect(text).toContain('word for word');
     }
-    expect(CONTEXT_NUDGE_TEXT).toContain('never sees the brief');
+    for (const text of [CONTEXT_NUDGE_TEXT, HAND_OFF_NOW_TEXT]) {
+      expect(text).toContain('gets your original brief');
+      expect(text).not.toContain('never sees the brief');
+    }
     // the successor does get the first brief, and not the messages sent after it
     expect(HAND_OFF_DESCRIPTION).toContain(
       'the brief your dispatcher gave you when it started you',
