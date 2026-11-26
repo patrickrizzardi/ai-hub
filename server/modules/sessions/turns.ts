@@ -67,8 +67,8 @@ import { forgetToolCalls } from './toolCalls';
  * turns: a restart drops them, while the pause itself is stored (migration 43).
  *
  * The owner-wide hold (allHold.ts, pauseAll.ts) holds the same way, beside a session's own
- * pause, for the sessions it covers: every session of the user for a Stop all, only the sessions
- * that had a run open when it was pressed for a Pause all. A covered session first reached under it
+ * pause, for the sessions it covers: the sessions that had a run open when a Pause all or Stop all
+ * was pressed (every session of the user, for a hold restored after a restart). A covered session first reached under it
  * gets its hold then (holdOf); any other session is not held by it at all. resumeAllDeliveries
  * hands over every hold that is not also a pause of the session's own.
  *

@@ -38,7 +38,7 @@ const barShape =
 const TIP_KILL =
   'Drops every running step and every unread message; no reports go up. Agents stay and can be messaged again. Asks you to confirm first.';
 const TIP_STOP =
-  'Interrupts every agent now and holds it. The cut steps’ partial output is lost. Opens a live list first, so you can let a call finish.';
+  'Interrupts every running agent now and holds it. Idle and done agents are left alone. The cut steps’ partial output is lost. Opens a live list first, so you can let a call finish.';
 const TIP_PAUSE =
   'Each agent finishes the tool call it is running, then holds. Nothing is lost. Messages wait in order until you resume. No dialog.';
 const TIP_NOTHING_TO_STOP = 'Nothing running to stop';

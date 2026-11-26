@@ -16,12 +16,12 @@ import * as v from 'valibot';
  *           messaged again; nothing waits
  *
  * A per-agent verb acts on that agent and every agent below it (the ones it dispatched, at any
- * depth). Stop all and Kill all act on every session of the user; Pause all acts on the sessions that
- * have a run open when it is pressed and leaves every other session alone.
+ * depth). Kill all acts on every session of the user; Pause all and Stop all act on the sessions that
+ * have a run open when they are pressed and leave every other session alone.
  *
  * Who set a hold (SessionHold). The owner's hold (the owner's per-agent button, or an "all" button)
- * holds every message, dispatch and hub message for the session too (Pause all's covers only the
- * sessions it paused, Stop all's every session), and only the owner releases
+ * holds every message, dispatch and hub message for the session too (Pause all's and Stop all's cover only
+ * the sessions that were running when pressed), and only the owner releases
  * it: a lead's message, dispatch or resume_agent never starts the agent. An agent's hold (a lead's
  * pause_agent or stop_agent) is released by that agent, any lead above it, or the owner. A session
  * can carry both; then it stays held until the owner releases his. Resume all releases only the

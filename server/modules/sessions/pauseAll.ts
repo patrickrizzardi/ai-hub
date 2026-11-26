@@ -2,7 +2,7 @@ import { QueryTypes } from 'sequelize';
 import type { PauseAllState } from '../../../shared/validation/PauseAll';
 import { sequelize } from '../../database/models';
 import { hasListener, publishRowUpdated } from '../library/rowUpdated';
-import { holdAllDeliveries, pausedAll } from './allHold';
+import { holdAllDeliveries, holdEverySessionAfterRestart, pausedAll } from './allHold';
 import { interruptAndHold, pauseAtToolBoundary } from './holdInterrupt';
 import { killAtToolBoundary, killForOwner } from './kill';
 import { publishSessionUpdated } from './sessions';
@@ -21,12 +21,12 @@ import {
 
 /*
  * The owner's Pause all, Stop all, Kill all and Resume all (shared/validation/PauseAll.ts,
- * shared/validation/AgentControls.ts for what each verb does). Pause all holds the sessions that
- * have a run open when it is pressed and no others; Stop all holds every session of the user, one
- * made after it included. A held session starts no run, whoever sends what (turns.ts: every message
- * passes sendInto, holdNudge or register, which hold while the owner-wide hold covers the session);
- * a session Pause all does not cover, an idle one, is handled as if there were no Pause all, and a
- * second Pause all adds the sessions that run by then. They differ in the step each running session
+ * shared/validation/AgentControls.ts for what each verb does). Pause all and Stop all hold the
+ * sessions that have a run open when they are pressed and no others. A held session starts no run,
+ * whoever sends what (turns.ts: every message passes sendInto, holdNudge or register, which hold
+ * while the owner-wide hold covers the session); a session the hold does not cover, an idle or done
+ * one, is handled as if there were no hold, and a second press, of either verb, adds the sessions
+ * that run by then; the hold covers the union of what its presses covered. They differ in the step each running session
  * is in: Pause all lets its running tool call finish and ends the step there, losing nothing
  * (holdInterrupt.ts pauseAtToolBoundary); Stop all interrupts it now, through the same stop an
  * interrupting message uses (turns.ts stopTurn, startInterrupted). Kill all cancels every running session with no report up and drops everything
@@ -43,8 +43,8 @@ import {
  *
  * The hold is held in process memory (turns.ts) where every delivery checks it, and stored in
  * users.allPausedAt (migration 125) so a restart comes back held (restoreAllPauses); which verb set
- * it, and which sessions a Pause all covers, are memory only: after a restart it is a Stop all
- * covering every session and reading Stop, since the restart ended every run.
+ * it, and which sessions it covers, are memory only: after a restart it covers every session of the
+ * user and reads Stop, since the restart ended every run and nothing says which sessions it held.
  * Memory is set first and synchronously, so nothing starts while the write is awaited; a failed write
  * undoes it. The user's verbs run one at a time. Resume all is the owner's own, so it takes no place
  * under the width limit or a seat's cap, like the owner's own sends.
@@ -120,7 +120,7 @@ const standingOf = async (
   };
 };
 
-// The user's hold of every session as it stands; the answer of GET /pause-all and of every verb.
+// The user's owner-wide hold as it stands; the answer of GET /pause-all and of every verb.
 export const findPauseAll = async (userId: number): Promise<PauseAllState> => {
   const allPaused = pausedAll(userId);
   const own = heldByOwnPause(userId);
@@ -165,7 +165,7 @@ const publishState = async (userId: number): Promise<PauseAllState> => {
 const beginHold = async (userId: number, kind: 'pause' | 'stop'): Promise<void> => {
   const was = pausedAll(userId);
   const coveredBefore = runningCoveredIds(userId).length;
-  holdAllDeliveries(userId, kind === 'stop' ? 'every' : runningSessionIds(userId));
+  holdAllDeliveries(userId, runningSessionIds(userId));
   // a press while held adds the runs it newly covers to the bar's total (the runs it already
   // covered are counted), so "stopped of toStop" stays true
   toStopByUser.set(
@@ -223,11 +223,11 @@ export const pauseAll = async (userId: number): Promise<PauseAllState> =>
   });
 
 /*
- * Stop all (see the header): holds every session and interrupts every running step now, except the
- * sessions in `letFinish`, which are paused instead (their running tool call finishes, then the run
- * ends); a listed session with no tool call open is interrupted now. The fresh state once every run
- * that was open has been interrupted and ended, the paused ones aside. Stopping again while held
- * interrupts whatever runs. O(running sessions) time.
+ * Stop all (see the header): holds the sessions that have a run open now and interrupts each running
+ * step now, except the sessions in `letFinish`, which are paused instead (their running tool call
+ * finishes, then the run ends); a listed session with no tool call open is interrupted now. The fresh
+ * state once every run that was open has been interrupted and ended, the paused ones aside. Stopping
+ * again while held holds and interrupts whatever runs then. O(running sessions) time.
  */
 export const stopAll = async (
   userId: number,
@@ -236,7 +236,7 @@ export const stopAll = async (
   inUserOrder(userId, async () => {
     await beginHold(userId, 'stop');
     const outcomes = await Promise.allSettled(
-      runningSessionIds(userId).map(async (sessionId) => {
+      runningCoveredIds(userId).map(async (sessionId) => {
         if (letFinish.has(sessionId) && hasToolCall(sessionId)) {
           pauseAtToolBoundary(sessionId, userId, 'owner');
           return;
@@ -339,12 +339,12 @@ onCountsChange((userId) => {
   }, COUNT_PUSH_DELAY_MS).unref();
 });
 
-// Mirrors every stored owner-wide hold, covering every session (see the header), before the hub
+// Mirrors every stored owner-wide hold, as one covering every session (see the header), before the hub
 // answers anything (main.ts, after pause.ts restorePauses).
 export const restoreAllPauses = async (): Promise<void> => {
   const rows = await sequelize.query<{ id: number }>(
     `SELECT "id" FROM "users" WHERE "allPausedAt" IS NOT NULL`,
     { type: QueryTypes.SELECT },
   );
-  for (const { id } of rows) holdAllDeliveries(Number(id), 'every');
+  for (const { id } of rows) holdEverySessionAfterRestart(Number(id));
 };

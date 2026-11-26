@@ -96,6 +96,15 @@ const recorder = (
   };
 };
 
+// The state a hub restart leaves: the stored hold, which covers every session and reads Stop.
+const restoreHoldOfEverySession = async (): Promise<void> => {
+  const { sequelize } = await import('../database/models');
+  await sequelize.query(`UPDATE "users" SET "allPausedAt" = now() WHERE "id" = :userId`, {
+    replacements: { userId },
+  });
+  await pauseAllModule.restoreAllPauses();
+};
+
 const deliverTo = (sessionId: string, text: string, start: StartTurn, owner = userId): void => {
   turns.deliver({ sessionId, userId: owner, agentId: 1 }, text, start, true);
 };
@@ -202,10 +211,12 @@ describe('Stop all and Pause all', () => {
     expect(pushed.every((state) => state.toStop === open)).toBe(true);
   });
 
-  // Bug caught: a session made while paused starting its first run; a held queue left behind by
-  // Resume all. Stop all covers every session, a Pause all only the running ones (next test).
-  test('a session reached for the first time under Stop all is held, and Resume all starts it', async () => {
-    await pauseAllModule.stopAll(userId);
+  // Bug caught: a session made while the restored hold stands starting its first run; a held queue
+  // left behind by Resume all. A hold restored after a restart covers every session (Stop all and
+  // Pause all cover only the running ones, below). Medium tier.
+  test('a session reached for the first time under a restored hold is held, and Resume all starts it', async () => {
+    await restoreHoldOfEverySession();
+    expect(await pauseAllModule.findPauseAll(userId)).toMatchObject({ kind: 'stop' });
     const sessionId = await newSession();
     const run = recorder();
     deliverTo(sessionId, 'hello', run.start);
@@ -223,7 +234,7 @@ describe('Stop all and Pause all', () => {
     const other = await newSession();
     const run = recorder();
     await pauseModule.pauseSession(userId, own, { by: 'agent', agentId: 1 });
-    await pauseAllModule.stopAll(userId);
+    await restoreHoldOfEverySession();
     deliverTo(own, 'for own', run.start);
     deliverTo(other, 'for other', run.start);
     // an agent's resume under the owner-wide pause
@@ -299,6 +310,45 @@ describe('Stop all and Pause all', () => {
     expect(run.prompts).toHaveLength(2);
   });
 
+  // Bug caught (Chief: make Stop all hold only the running chats like Pause all; Medium tier): Stop all
+  // holding and listing every session, so done chats read "Stopped" and a message to one never ran
+  // it. Only the session with a run open is stopped; the idle one is left alone, a later press adds it.
+  test('Stop all stops only the running session; an idle one is not listed and a message to it runs', async () => {
+    const running = await newSession();
+    const idle = await newSession();
+    const run = recorder(() => fakeTurn([{ id: crypto.randomUUID(), text: 'left over' }]));
+    deliverTo(running, 'first', run.start);
+    const state = await pauseAllModule.stopAll(userId);
+    expect(state).toMatchObject({ allPaused: true, kind: 'stop', running: 0 });
+    expect(state.sessions).toContainEqual({
+      sessionId: running,
+      stopping: false,
+      waiting: 1,
+      cut: true,
+    });
+    expect(state.sessions.map((entry) => entry.sessionId)).not.toContain(idle);
+    expect(turns.runningTurn(running)).toBeUndefined();
+    const idleRun = recorder();
+    deliverTo(idle, 'hello idle', idleRun.start);
+    expect(idleRun.prompts).toEqual(['hello idle']);
+    expect(turns.heldCount(idle)).toBe(0);
+    // a second Stop covers the run that started since and adds it to the bar's total
+    const second = await pauseAllModule.stopAll(userId);
+    expect(second.toStop).toBe(state.toStop + 1);
+    expect(second.sessions.map((entry) => entry.sessionId)).toEqual(
+      expect.arrayContaining([running, idle]),
+    );
+    // a Pause all on the same hold keeps it a Stop and covers what it covered
+    const paused = await pauseAllModule.pauseAll(userId);
+    expect(paused.kind).toBe('stop');
+    expect(paused.sessions.map((entry) => entry.sessionId)).toEqual(
+      expect.arrayContaining([running, idle]),
+    );
+    await pauseAllModule.resumeAll(userId);
+    expect(run.prompts).toHaveLength(2);
+    expect(turns.heldCount(idle)).toBe(0);
+  });
+
   // Bug caught: Pause all cutting a running tool call short, or never holding the run it let finish.
   test('Pause all lets the running tool call finish, then ends the run held, nothing cut', async () => {
     const sessionId = await newSession();
@@ -328,7 +378,7 @@ describe('Stop all and Pause all', () => {
 
   // Bug caught: the pause reaching another user's sessions.
   test("holds only the pressing user's sessions", async () => {
-    await pauseAllModule.stopAll(userId);
+    await restoreHoldOfEverySession();
     const run = recorder();
     const strangerSession = crypto.randomUUID();
     await Session.create({ id: strangerSession, accountId: otherAccountId, userId: otherUserId });
