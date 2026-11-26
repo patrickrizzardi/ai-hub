@@ -14,11 +14,18 @@ export interface Block {
 }
 
 /**
- * How many blocks at the head of `live` (oldest first) the transcript already holds as its last
- * blocks. The live copy begins at the subscription, so what it shares with the transcript is its
- * first blocks against the transcript's last ones, in order and with nothing between. The first
- * live block may have been joined mid-way, so it only has to be the end of its stored block; the
- * rest must say the same thing. Zero when the live copy begins after everything stored.
+ * How many blocks at the head of `live` (oldest first) the transcript already holds. Two ways the
+ * two sources line up, the longer match winning:
+ *  - at the seam: the live copy begins at the subscription, so what it shares with the transcript
+ *    is its first blocks against the transcript's last ones, in order and with nothing between;
+ *  - from the turn's start: a page that joined mid-turn is sent every block of the turn so far
+ *    (blockSnapshot), so its live copy is the whole turn and its first blocks are the first blocks
+ *    of `storedTail`, which holds the same turn; the transcript is ahead of or behind the live
+ *    copy by whole blocks, or by the end of the open block, so all of the shorter side must match.
+ * The first live block may have been joined mid-way, so at the seam it only has to be the end of its
+ * stored block; the rest must say the same thing, except the last live block, which may be the
+ * start of its stored block when the stored read got ahead of the live stream. Zero when the live
+ * copy begins after everything stored.
  *
  * O(min(S, L)^2) time worst case, O(1) extra memory; a mismatch ends a comparison at the first
  * block that differs, so it is O(min(S, L)) in practice.
@@ -27,20 +34,39 @@ export const storedCopyCount = (
   storedTail: ReadonlyArray<Block>,
   live: ReadonlyArray<Block>,
 ): number => {
-  for (let length = Math.min(storedTail.length, live.length); length > 0; length -= 1) {
-    const first = storedTail.length - length;
-    const copies = live.slice(0, length).every((block, offset) => {
-      const stored = storedTail[first + offset];
-      if (stored === undefined || stored.kind !== block.kind) {
-        return false;
-      }
-      const stream = block.text.trim();
-      const kept = stored.text.trim();
-      return stream !== '' && (offset === 0 ? kept.endsWith(stream) : kept === stream);
-    });
-    if (copies) {
+  const longest = Math.min(storedTail.length, live.length);
+  for (let length = longest; length > 0; length -= 1) {
+    // from the turn's start, only the whole of the shorter side counts: a copy that stops short
+    // of it is a coincidence of words, not one source holding the other
+    const fromStart = length === longest && copiesAt(storedTail, 0, live, length);
+    if (fromStart || copiesAt(storedTail, storedTail.length - length, live, length)) {
       return length;
     }
   }
   return 0;
 };
+
+/** Whether the first `length` live blocks are the stored blocks from `first` on. */
+const copiesAt = (
+  storedTail: ReadonlyArray<Block>,
+  first: number,
+  live: ReadonlyArray<Block>,
+  length: number,
+): boolean =>
+  live.slice(0, length).every((block, offset) => {
+    const stored = storedTail[first + offset];
+    if (stored === undefined || stored.kind !== block.kind) {
+      return false;
+    }
+    const stream = block.text.trim();
+    const kept = stored.text.trim();
+    if (stream === '') {
+      return false;
+    }
+    if (kept === stream) {
+      return true;
+    }
+    return (
+      (offset === 0 && kept.endsWith(stream)) || (offset === length - 1 && kept.startsWith(stream))
+    );
+  });

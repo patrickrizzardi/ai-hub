@@ -9,17 +9,23 @@ import type { Sender } from './Transcript';
  *                   within the turn, counting up from 0 across every API call: a delta carrying a
  *                   new `block` starts a new block, so the text of two blocks never runs together
  *                   (an answer, a tool call, then another answer arrive as blocks n and n + 1)
- * blockSnapshot   the thinking or answer block being written when a connection subscribes, with all
- *                   of its text so far (`kind` thinking or answer, `block` as on the deltas). Sent
- *                   once to the subscribing connection alone, never published to the channel, in
- *                   the same tick as the join, so the deltas that follow it continue its text with
- *                   nothing missing and nothing repeated. A client sets that block's text to
- *                   `text` (starting the block if it holds none), where a delta appends. The text
- *                   is what the block's deltas have sent so far, scrubbed the same way, nothing
- *                   more. Not sent between blocks, nor for a block that has sent no text yet, nor
- *                   for a session whose turn is not running. Added as a new type: a client that
- *                   does not know it ignores the frame, and shows the block from the first delta
- *                   after its subscription as before
+ * blockSnapshot   a block of the running turn as it stands when a connection subscribes: one event
+ *                   for every thinking or answer block of the turn that has sent text, oldest first
+ *                   (`kind` thinking or answer, `block` as on the deltas), the blocks that already
+ *                   closed whole and the one still being written (`open` true) last. The saved
+ *                   transcript holds a block only some time after it ends, so a page that opens in
+ *                   between would otherwise show it nowhere. Sent to the subscribing connection
+ *                   alone, never published to the channel, in the same tick as the join, so the
+ *                   deltas that follow continue the open block's text with nothing missing and
+ *                   nothing repeated. A client sets that block's text to `text` (starting the block
+ *                   if it holds none), where a delta appends, and treats a block it shows that is
+ *                   also in the saved transcript as one block (the page's merge, storedCopies.ts).
+ *                   The text is what the block's deltas sent, scrubbed the same way, nothing more.
+ *                   Not sent for a block that has sent no text yet, nor for a session whose turn is
+ *                   not running. A new type: a client that does not know it ignores the frame and
+ *                   shows the turn from the first delta after its subscription as before; one that
+ *                   knew the first form (no `open`, the open block alone) still replaces each block
+ *                   by its text
  * context          context fill: tokens used, the model's window, used/max * 100. Sent after every
  *                   API call while the turn runs, and once more after the result is stored
  * cost              in USD: this turn's spend, and the session's total summed from its usage rows
@@ -122,7 +128,13 @@ import type { Sender } from './Transcript';
 export type SessionEventBody =
   | { type: 'thinking'; block: number; text: string }
   | { type: 'answer'; block: number; text: string }
-  | { type: 'blockSnapshot'; kind: 'thinking' | 'answer'; block: number; text: string }
+  | {
+      type: 'blockSnapshot';
+      kind: 'thinking' | 'answer';
+      block: number;
+      text: string;
+      open: boolean;
+    }
   | { type: 'context'; used: number; max: number; percent: number }
   | { type: 'cost'; turnUsd: number; totalUsd: number }
   | { type: 'messageDelivered'; id: string; text?: string; from?: Sender }

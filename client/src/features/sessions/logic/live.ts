@@ -417,14 +417,17 @@ const onBlockEvent = (
 ): LiveSession => {
   const snapshot = event.type === 'blockSnapshot';
   const kind = event.type === 'blockSnapshot' ? event.kind : event.type;
-  return {
-    ...streamed(
-      running(s, at),
-      { kind, block: event.block, text: event.text, whole: snapshot },
-      at,
-    ),
-    activity: kind === 'thinking' ? 'thinking' : 'writing',
-  };
+  // a snapshot of a block that already closed says nothing about what the agent is doing now
+  const writing = event.type === 'blockSnapshot' ? event.open : true;
+  const grown = streamed(
+    running(s, at),
+    { kind, block: event.block, text: event.text, whole: snapshot },
+    at,
+  );
+  if (!writing) {
+    return grown;
+  }
+  return { ...grown, activity: kind === 'thinking' ? 'thinking' : 'writing' };
 };
 
 const nudgeLabels = { run: 'Run-time nudge', context: 'Context nudge' } as const;

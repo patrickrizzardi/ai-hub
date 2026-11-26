@@ -55,6 +55,30 @@ test.each([
     copies: 0,
   },
   {
+    name: 'the live copy is the whole turn and the transcript is behind it',
+    stored: [thinking('plan')],
+    live: [thinking('plan'), say('written so far')],
+    copies: 1,
+  },
+  {
+    name: 'the live copy is the whole turn and the transcript is ahead of it by a block',
+    stored: [thinking('plan'), say('written so far')],
+    live: [thinking('plan')],
+    copies: 1,
+  },
+  {
+    name: "the live copy's last block is the start of its stored block",
+    stored: [thinking('plan'), say('All done.')],
+    live: [thinking('plan'), say('All do')],
+    copies: 2,
+  },
+  {
+    name: 'a block that merely repeats an earlier stored one is no copy once the rest differs',
+    stored: [say('Yes.'), thinking('plan'), say('later')],
+    live: [say('Yes.'), thinking('other')],
+    copies: 0,
+  },
+  {
     name: 'nothing live, or nothing stored',
     stored: [],
     live: [say('answer')],

@@ -10,7 +10,7 @@ import type { Harness } from './harness';
  * The text of a block being written when a connection subscribes (blockSnapshot, SessionEvent.ts),
  * through the real app, database and websocket, with the agent runner replaced by a stub that
  * feeds the real block stream (claude/blockStream.ts) by hand: the stub's turn writes one answer
- * block in two halves and waits for the test between them.
+ * block and closes it, then writes a second in two halves and waits for the test between them.
  */
 
 type RawEvent = Parameters<BlockStream['handle']>[0];
@@ -23,6 +23,7 @@ const rawText = (text: string) => ({
 });
 const raw = (event: Record<string, unknown>): RawEvent => event as unknown as RawEvent;
 
+const CLOSED_BLOCK = 'A block that ended before the page opened.';
 const FIRST_HALF = 'The start of a long answer, ';
 const SECOND_HALF = 'and the rest of it.';
 
@@ -40,6 +41,9 @@ const stubRunner: typeof startTurn = (_prompt, session, _options, { emit, openin
     emit({ type: 'messageDelivered', id: openingId, sessionId: session.id });
   }
   const done = (async () => {
+    stream.handle(raw(rawStart));
+    stream.handle(raw(rawText(CLOSED_BLOCK)));
+    stream.handle(raw(rawStop));
     stream.handle(raw(rawStart));
     stream.handle(raw(rawText(FIRST_HALF)));
     await secondHalfGate.promise;
@@ -80,10 +84,10 @@ const stubRunner: typeof startTurn = (_prompt, session, _options, { emit, openin
   return {
     send: () => null,
     cancel: () => secondHalfGate.resolve(),
-    openBlockSnapshot: () => {
-      const open = stream.openBlock();
-      return open === null ? null : { type: 'blockSnapshot', ...open, sessionId: session.id };
-    },
+    blockSnapshots: () =>
+      stream
+        .snapshot()
+        .map((block) => ({ type: 'blockSnapshot' as const, ...block, sessionId: session.id })),
     done,
   };
 };
@@ -123,11 +127,12 @@ const setUpUser = async (): Promise<{ user: number; projectId: number; agentId: 
   return { user, projectId, agentId: agent.json.id as number };
 };
 
-// Bug caught: a page that subscribes while the agent is mid-block gets only the deltas written
-// after it joined, so the block starts mid-sentence until the turn ends. Medium tier (the
-// subscribe-to-socket contract): the late subscriber gets the text so far, then the next delta,
-// with no overlap, and another user's subscribe to the same session gets neither.
-test('a subscriber that joins mid-block gets the text so far, then only the next delta', async () => {
+// Bug caught: a page that subscribes mid-turn gets only the deltas written after it joined, so an
+// open block starts mid-sentence, and a block that closed a moment before (the CLI has not stored
+// it yet) shows nowhere until the turn ends. Medium tier (the subscribe-to-socket contract): the
+// late subscriber gets the closed block and the open block's text so far, in order, then only the
+// next delta, with no overlap, and another user's subscribe to the same session gets none.
+test('a subscriber that joins mid-turn gets the closed block and the open one so far, then only the next delta', async () => {
   const owner = await setUpUser();
   const stranger = await setUpUser();
   const writer = h.connect(owner.user);
@@ -136,9 +141,8 @@ test('a subscriber that joins mid-block gets the text so far, then only the next
   await Promise.all([writer.opened, reader.opened, outsider.opened]);
 
   writer.send({ type: 'send', agentId: owner.agentId, projectId: owner.projectId, text: 'go' });
-  const first = await writer.next((m) => m.type === 'answer');
+  const first = await writer.next((m) => m.type === 'answer' && m.text === FIRST_HALF);
   const sessionId = first.sessionId as string;
-  expect(first.text).toBe(FIRST_HALF);
 
   reader.send({ type: 'subscribe', sessionIds: [sessionId] });
   outsider.send({ type: 'subscribe', sessionIds: [sessionId] });
@@ -151,15 +155,17 @@ test('a subscriber that joins mid-block gets the text so far, then only the next
   const seen = (client: typeof reader) =>
     client.received
       .filter((m) => ['blockSnapshot', 'thinking', 'answer'].includes(m.type))
-      .map((m) => [m.type, m.block, m.text]);
+      .map((m) => [m.type, m.block, m.text, m.open]);
   expect(seen(reader)).toEqual([
-    ['blockSnapshot', 0, FIRST_HALF],
-    ['answer', 0, SECOND_HALF],
+    ['blockSnapshot', 0, CLOSED_BLOCK, false],
+    ['blockSnapshot', 1, FIRST_HALF, true],
+    ['answer', 1, SECOND_HALF, undefined],
   ]);
   // a page that was already open sees the deltas alone, as before
   expect(seen(writer)).toEqual([
-    ['answer', 0, FIRST_HALF],
-    ['answer', 0, SECOND_HALF],
+    ['answer', 0, CLOSED_BLOCK, undefined],
+    ['answer', 1, FIRST_HALF, undefined],
+    ['answer', 1, SECOND_HALF, undefined],
   ]);
   expect(seen(outsider)).toEqual([]);
   await Promise.all([writer.close(), reader.close(), outsider.close()]);
