@@ -52,3 +52,10 @@ export const storeNewSession = async (
   );
   return null;
 };
+
+const TITLE_LENGTH = 80;
+
+// A session's title, made from the message that starts it: whitespace collapsed to single spaces,
+// cut to TITLE_LENGTH characters (whole code points, so no character is split in half).
+export const sessionTitle = (text: string): string =>
+  Array.from(text.replaceAll(/\s+/g, ' ').trim()).slice(0, TITLE_LENGTH).join('').trimEnd();

@@ -38,6 +38,7 @@ export default class Session
   declare readonly noProject: boolean;
   declare readonly retired: boolean;
   declare readonly replacedBySessionId: string | null;
+  declare readonly originalBrief: string | null;
   declare readonly contextNudgedAt: Date | null;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
@@ -190,6 +191,13 @@ Session.init(
     // sessions/handOff.ts); same user, enforced by a composite foreign key.
     replacedBySessionId: {
       type: DataTypes.UUID,
+      allowNull: true,
+    },
+    // The text of the dispatch_agent call that started the session, exactly as given, or of the first
+    // session of a hand-off chain (migration 128, sessions/dispatch.ts, sessions/handOff.ts); null for
+    // a session the owner started and for rows from before the migration. Never sent to a client.
+    originalBrief: {
+      type: DataTypes.TEXT,
       allowNull: true,
     },
     // When the hub first asked the agent to wrap up because its context had grown large (migration
