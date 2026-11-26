@@ -43,6 +43,17 @@ export const DISPATCHER_HANDOFF_HEADER =
 export const PREDECESSOR_HANDOFF_HEADER =
   'Handoff from the session you replace (your own predecessor; its words, not the hub’s):';
 
+// The original brief in a hand-off successor's first message: the text of the dispatch_agent call
+// that started the chain, exactly as given and labelled with whose words it is (the dispatcher's,
+// not the hub's), or one line saying none is recorded (a session the owner started, or a row from
+// before migration 128). Only the brief the chain started with, never a later message.
+export const BRIEF_HEADER =
+  'The brief the agent that dispatched you gave the first session of your chain, word for word (its words, not the hub’s; later messages from it are not included):';
+export const NO_BRIEF_TEXT =
+  'No original brief is recorded for your chain: its first session was started by the owner, or before briefs were kept.';
+export const originalBriefText = (brief: string | null): string =>
+  brief === null ? NO_BRIEF_TEXT : `${BRIEF_HEADER}\n${brief}`;
+
 // The sections the new session's first message ends with. The text is another session's, not the
 // hub's, so it is labelled with its writer (`header`) and left outside the hub's own message block.
 export const handoffText = ({ state, remaining, traps }: Handoff, header: string): string =>

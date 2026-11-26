@@ -5070,11 +5070,16 @@ describe('handing a session off to a successor', () => {
       { replacements: { user: w.user, old, card: card?.id } },
     );
 
+    // a message the dispatcher sent mid-run, which the successor must not be given
+    dispatched(
+      await toolsOf(manager)('dispatch_agent', { sessionId: old, text: 'GATE ho-mid-run' }),
+    );
+
     const { handOffSession } = await import('../modules/sessions/handOff');
     const view = await handOffSession(w.user, old, handoff);
 
     const { default: Session } = await import('../database/models/Session');
-    const { handoffText, PREDECESSOR_HANDOFF_HEADER } =
+    const { handoffText, originalBriefText, PREDECESSOR_HANDOFF_HEADER } =
       await import('../modules/sessions/replacementHandoff');
     const [oldRow, successor, childRow] = await Promise.all([
       Session.findByPk(old),
@@ -5091,7 +5096,17 @@ describe('handing a session off to a successor', () => {
     expect([oldRow?.retired, oldRow?.replacedBySessionId]).toEqual([true, view.id]);
     expect(childRow?.parentSessionId).toBe(view.id);
     const firstRun = await until(() => runs.find((run) => run.sessionId === view.id));
-    expect(firstRun.prompt).toContain(handoffText(handoff, PREDECESSOR_HANDOFF_HEADER));
+    // the worktree note, then the original brief exactly as dispatched, then the handoff; and
+    // not the dispatcher's mid-run message
+    const noteEnd = firstRun.prompt.indexOf(originalBriefText('GATE ho-old'));
+    expect(noteEnd).toBeGreaterThan(0);
+    expect(firstRun.prompt.slice(0, noteEnd)).toContain(
+      `You took over the worktree of session ${old}`,
+    );
+    expect(firstRun.prompt.slice(noteEnd)).toBe(
+      `${originalBriefText('GATE ho-old')}\n\n${handoffText(handoff, PREDECESSOR_HANDOFF_HEADER)}`,
+    );
+    expect(firstRun.prompt).not.toContain('GATE ho-mid-run');
     expect(firstRun.prompt).not.toContain('Handoff from the agent that dispatched you');
     expect(firstRun.prompt).toContain(`You took over the worktree of session ${old}`);
     const { liveWorktreeOf } = await import('../modules/worktrees/store');
@@ -5187,6 +5202,12 @@ describe('handing a session off to a successor', () => {
     release('ho2-leaf');
     await until(() => (childRun.sent.join('\n').includes(`Session ${leaf}`) ? true : undefined));
     const second = await handOffSession(w.user, first.id, handoff);
+    // a chain of hand-offs keeps the first brief
+    const { originalBriefText } = await import('../modules/sessions/replacementHandoff');
+    for (const successor of [first, second]) {
+      const successorRun = await until(() => runs.find((run) => run.sessionId === successor.id));
+      expect(successorRun.prompt).toContain(originalBriefText('GATE ho2-old'));
+    }
 
     release('ho2-child');
     const reported = (sessionId: string): boolean =>
@@ -5242,6 +5263,23 @@ describe('handing a session off to a successor', () => {
     );
     await until(() => (reportsOfChild() === 2 ? true : undefined));
     release('al-m');
+  });
+
+  // Medium tier. Bug caught: a successor of an owner-started session (no dispatch_agent text to keep)
+  // given an empty or invented brief instead of the one line saying none is recorded.
+  test('the successor of a session with no recorded brief is told none is recorded', async () => {
+    const w = await setUp();
+    const run = await startOwn(w.user, w.manager, w.alpha, 'GATE ho-nobrief');
+    const { handOffSession } = await import('../modules/sessions/handOff');
+    const { NO_BRIEF_TEXT, BRIEF_HEADER } = await import('../modules/sessions/replacementHandoff');
+    const view = await handOffSession(w.user, run.sessionId, handoff);
+    const successorRun = await until(() =>
+      runs.find((candidate) => candidate.sessionId === view.id),
+    );
+    expect(successorRun.prompt).toContain(NO_BRIEF_TEXT);
+    expect(successorRun.prompt).not.toContain(BRIEF_HEADER);
+    expect(successorRun.prompt).not.toContain('GATE ho-nobrief');
+    release('ho-nobrief');
   });
 
   // High tier (authorization and state machine). Bug caught: a session handed off by someone else,
@@ -5374,8 +5412,15 @@ describe('handing a session off to a successor', () => {
       expect(text).toContain('waiting on someone else');
       expect(text).toContain('what proves it done');
       expect(text).toContain('word for word');
-      expect(text).toContain('never sees the brief');
     }
+    expect(CONTEXT_NUDGE_TEXT).toContain('never sees the brief');
+    // the successor does get the first brief, and not the messages sent after it
+    expect(HAND_OFF_DESCRIPTION).toContain(
+      'the brief your dispatcher gave you when it started you',
+    );
+    expect(HAND_OFF_DESCRIPTION).toContain(
+      'not the messages your dispatcher or the owner sent you',
+    );
   });
 
   test('the nudge and hand_off say to hand off only at a safe point and to keep job results', async () => {

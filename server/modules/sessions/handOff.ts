@@ -13,7 +13,12 @@ import { holdDeliveries } from './turns';
 import { HAND_OFF_NOW_TEXT, questionMessage } from './hubMessage';
 import { markDelivered, moveQuestions } from './questions';
 import { dispatcherOf, markHandedOff, reportTo } from './reports';
-import { HandoffSchema, PREDECESSOR_HANDOFF_HEADER, handoffText } from './replacementHandoff';
+import {
+  HandoffSchema,
+  PREDECESSOR_HANDOFF_HEADER,
+  handoffText,
+  originalBriefText,
+} from './replacementHandoff';
 import type { Handoff } from './replacementHandoff';
 import { isWaitingFor } from './runState';
 import {
@@ -44,7 +49,9 @@ import { takeOverWorktree } from './worktreeHandoff';
  * restart rebuilds them from the moved rows, restoreHandovers), and the open ask_agent questions
  * are the successor's to answer (questions.ts). Then the successor's first run starts the way a
  * wake-up starts one, with the worktree note and the handoff as its first message, and the
- * questions are put in front of it.
+ * questions are put in front of it. The first message is, in order: the worktree note (if any), the
+ * original brief the chain was dispatched with (sessions.originalBrief, copied to each successor, so
+ * a chain keeps the first one; replacementHandoff.ts originalBriefText), then the handoff.
  *
  * Refused, each naming its reason (a 409; a session that is not the user's is the same 404 as one
  * that does not exist): a retired session, a consult session, one already handed off or being handed
@@ -130,6 +137,7 @@ const transfer = async (old: Session, userId: number, handoff: Handoff): Promise
         parentSessionId: old.parentSessionId,
         handedOver: old.handedOver,
         sentForTaskId: old.sentForTaskId,
+        originalBrief: old.originalBrief,
         lineContext: old.lineContext,
         grantedHubTools: old.grantedHubTools,
         deliveredLibrary: old.deliveredLibrary,
@@ -173,20 +181,15 @@ const transfer = async (old: Session, userId: number, handoff: Handoff): Promise
       { retired: true, replacedBySessionId: successorId },
       { where: { id: old.id, userId }, transaction, silent: true },
     );
+    // after the worktree's note: the original brief, then the handoff (childStart.ts, the same order)
+    const afterNote = `${originalBriefText(old.originalBrief)}\n\n${handoffText(handoff, PREDECESSOR_HANDOFF_HEADER)}`;
     return {
       successorId,
       holds: { owner: held.ownerHold, agent: held.agentHold },
       childIds,
-      place:
-        taken === null
-          ? null
-          : {
-              cwd: taken.cwd,
-              gitDir: taken.gitDir,
-              note: handoffText(handoff, PREDECESSOR_HANDOFF_HEADER),
-            },
-      // the first message: the worktree's note, then the handoff (childStart.ts, the same order)
-      firstMessage: taken === null ? handoffText(handoff, PREDECESSOR_HANDOFF_HEADER) : taken.note,
+      place: taken === null ? null : { cwd: taken.cwd, gitDir: taken.gitDir, note: afterNote },
+      // the first message: the worktree's note, then what follows it
+      firstMessage: taken === null ? afterNote : taken.note,
       publishWorktree: taken === null ? (): void => undefined : taken.publish,
     };
   });

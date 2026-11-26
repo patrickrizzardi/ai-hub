@@ -211,6 +211,9 @@ export type DispatchInput = DispatchTarget & {
   adopted?: Adopted; // a new session only: its row exists (handOff.ts), so it is updated
   // a new session only: the card it was sent for (sessions.sentForTaskId); the caller checked it saw it
   sentForTaskId?: number;
+  // a new session only: the dispatch_agent text as given, kept as sessions.originalBrief for a
+  // hand-off's successor (handOff.ts); absent for a session no agent dispatched
+  brief?: string;
   // true sends the message without running the relevance picker (relevance.ts)
   skipRelevance?: boolean;
   // true stops the running turn and delivers the message at once (see the header)
@@ -427,6 +430,7 @@ const startSession = async (
     worktree,
     replaces,
     sentForTaskId,
+    brief,
     adopted,
   }: DispatchInput & { agentId: number; projectId: number | null },
   runner: Runner,
@@ -478,6 +482,7 @@ const startSession = async (
       title,
       parentSessionId: parentSessionId ?? null,
       sentForTaskId: sentForTaskId ?? null,
+      originalBrief: brief ?? null,
       lineContext,
       grantedHubTools: granted,
       deliveredLibrary: toDelivered(items),

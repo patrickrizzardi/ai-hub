@@ -127,6 +127,8 @@ export interface HubContext extends HubCaller {
           replaces?: Replaced;
           // the card the session is sent for (sessions.sentForTaskId), checked against the caller's sight
           sentForTaskId?: number;
+          // the call's text as given (sessions.originalBrief), before the hub adds anything to it
+          brief?: string;
         }
       | {
           userId: number;
@@ -315,6 +317,7 @@ const resolveRequest = async (caller: OrgCaller, request: DispatchRequest): Prom
       ...(request.worktree === undefined ? {} : { worktree: request.worktree }),
       ...(replaced === null ? {} : { replaces: replaced }),
       ...(sentFor === null ? {} : { sentForTaskId: sentFor }),
+      brief: request.text,
     },
     text,
     seat,
