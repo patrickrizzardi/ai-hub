@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test';
 import { sortedBy } from '../../library/logic/libraryLists';
 import { projectRows } from '../SessionsPage';
 import type { SessionView } from '../api/types';
-import { liveSessionIds, rowOf, sessionColumns } from './sessionList';
+import { chipCount, filterRows, liveSessionIds, rowOf, sessionColumns } from './sessionList';
 
 const stamp = (minute: number): string =>
   `2026-11-01T12:${String(minute).padStart(2, '0')}:00.000Z`;
@@ -187,3 +187,25 @@ for (const { name, sessions, live } of liveCases) {
     expect([...liveSessionIds(sessions)].sort()).toEqual([...live].sort());
   });
 }
+
+// Bug: an idle session with a running child is counted under Idle as well as Live, so it shows
+// under both filters. Tier: Low (named by Chief with the liveness rule above).
+test('an idle session with a running child is under Live and not under Idle', () => {
+  const sessions = [
+    session('top', {}),
+    session('child', { parentSessionId: 'top', state: 'running' }),
+  ];
+  const live = liveSessionIds(sessions);
+  const rows = sessions.map((one) =>
+    rowOf(one, {
+      agent: 'agent',
+      project: 'project',
+      handedTo: null,
+      dispatchedBy: null,
+      live: live.has(one.id),
+    }),
+  );
+  expect(filterRows(rows, '', 'live').map((row) => row.session.id)).toEqual(['top', 'child']);
+  expect(filterRows(rows, '', 'idle')).toEqual([]);
+  expect(chipCount(rows, 'idle')).toBe(0);
+});

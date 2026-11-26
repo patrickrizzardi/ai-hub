@@ -34,14 +34,18 @@ const chips: ReadonlyArray<{ value: SessionChip; label: string; tip?: string }> 
   {
     value: 'live',
     label: 'Live',
-    tip: 'A run is open: the agent is working or waiting on agents it dispatched',
+    tip: 'A run is open: the agent is working, or an agent under it is.',
   },
   {
     value: 'failed',
     label: 'Failed',
     tip: 'Idle, and the last run failed or was stopped by the hub’s stall watchdog',
   },
-  { value: 'idle', label: 'Idle', tip: 'No run is open' },
+  {
+    value: 'idle',
+    label: 'Idle',
+    tip: 'No run is open, and no agent under it is.',
+  },
   {
     value: 'retired',
     label: 'Retired',

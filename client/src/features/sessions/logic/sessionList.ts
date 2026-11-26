@@ -51,7 +51,8 @@ export const liveSessionIds = (sessions: ReadonlyArray<SessionView>): Set<string
 };
 
 // A retired session shows under Retired and under no other filter, All included.
-// Failed and Idle go by the session's own state, as before: only Live counts the agents under it.
+// Idle is the complement of Live: a session with a live agent under it never shows as idle.
+// Failed goes by the session's own state, as before.
 const chipMatches: Record<SessionChip, (row: SessionRow) => boolean> = {
   all: ({ session }) => !session.retired,
   live: ({ session, live }) => !session.retired && live,
@@ -59,7 +60,7 @@ const chipMatches: Record<SessionChip, (row: SessionRow) => boolean> = {
     !session.retired &&
     session.state === 'idle' &&
     (session.lastOutcome === 'failed' || session.lastOutcome === 'stalled'),
-  idle: ({ session }) => !session.retired && session.state === 'idle',
+  idle: ({ session, live }) => !session.retired && !live,
   retired: ({ session }) => session.retired,
 };
 
