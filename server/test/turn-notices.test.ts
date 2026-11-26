@@ -1312,20 +1312,24 @@ describe("a turn's scrubbing", () => {
     ).toEqual(['the token starts ', 'ghp_scr', 'error']);
   });
 
-  // High tier (secrets). Bug caught: the open block's snapshot (what a page that subscribes
-  // mid-block is sent) carrying a secret value the live deltas scrubbed, the start of one the
-  // redaction still holds back, or another session's id.
-  test('the open block’s snapshot is scrubbed as its deltas are, and stamped with its session', async () => {
+  // High tier (secrets). Bug caught: the snapshots a page that subscribes mid-turn is sent (a block
+  // that closed and the one still open) carrying a secret value the live deltas scrubbed, the start
+  // of one the redaction still holds back, or another session's id.
+  test('the block snapshots are scrubbed as the deltas are, and stamped with their session', async () => {
     const gate = Promise.withResolvers<void>();
     const reached = Promise.withResolvers<void>();
+    const stop = streamEvent({ type: 'content_block_stop', index: 0 });
     scripted = async function* () {
       yield init(SONNET_5_5);
       yield textStart;
       yield delta(`the token is ${GIT.slice(0, 10)}`);
-      yield delta(`${GIT.slice(10)}, the next starts ghp_scr`);
+      yield delta(GIT.slice(10));
+      yield stop;
+      yield textStart;
+      yield delta('the next starts ghp_scr');
       reached.resolve();
       await gate.promise;
-      yield streamEvent({ type: 'content_block_stop', index: 0 });
+      yield stop;
       yield result({ modelUsage: { [SONNET_5_5]: used() } });
     };
     const id = crypto.randomUUID();
@@ -1335,21 +1339,30 @@ describe("a turn's scrubbing", () => {
       await reached.promise;
       // the stream's last delta is handled before the generator is pulled again
       await Bun.sleep(0);
-      const snapshot = turn.openBlockSnapshot?.() ?? null;
+      const snapshots = turn.blockSnapshots?.() ?? [];
       gate.resolve();
       await turn.done;
       const sent = events.flatMap((event) => (event.type === 'answer' ? [event.text] : []));
-      expect(snapshot).toEqual({
-        type: 'blockSnapshot',
-        kind: 'answer',
-        block: 0,
-        text: `the token is ${MARK}, the next starts `,
-        sessionId: id,
-      });
-      expect(
-        sent.join('').startsWith(snapshot?.type === 'blockSnapshot' ? snapshot.text : '?'),
-      ).toBe(true);
-      expect(JSON.stringify(snapshot)).not.toContain(GIT.slice(0, 8));
+      expect(snapshots).toEqual([
+        {
+          type: 'blockSnapshot',
+          kind: 'answer',
+          block: 0,
+          text: `the token is ${MARK}`,
+          open: false,
+          sessionId: id,
+        },
+        {
+          type: 'blockSnapshot',
+          kind: 'answer',
+          block: 1,
+          text: 'the next starts ',
+          open: true,
+          sessionId: id,
+        },
+      ]);
+      expect(sent.join('').startsWith(`the token is ${MARK}the next starts `)).toBe(true);
+      expect(JSON.stringify(snapshots)).not.toContain(GIT.slice(0, 8));
     } finally {
       gate.resolve();
       scripted = null;
