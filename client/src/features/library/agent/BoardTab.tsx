@@ -19,8 +19,15 @@ import { scopeText, statusPurpose, watchText } from '../logic/boardAccess';
 
 const aside = (text: string): ReactElement => <span className="text-meta font-normal">{text}</span>;
 
-const Explain = ({ children }: { readonly children: string }): ReactElement => (
-  <p className="m-0 max-w-[62ch] text-label leading-normal text-[color:var(--color-prose)]">
+const Explain = ({
+  children,
+  id,
+}: {
+  readonly children: string;
+  /** Set when a control points at this text with aria-describedby. */
+  readonly id?: string;
+}): ReactElement => (
+  <p id={id} className="m-0 max-w-[62ch] text-label leading-normal text-[color:var(--color-prose)]">
     {children}
   </p>
 );
@@ -139,8 +146,8 @@ const LensField = ({
 
 /**
  * The agent's task board settings: what it watches after a handoff, which cards it can read, the
- * verifier lens, the board admin switch, and which statuses it may move and edit anyone's cards in. The tools these
- * settings hold are ticked and locked on the Tools tab.
+ * board admin switch, the verifier lens, and which statuses it may move and edit anyone's cards in.
+ * The tools these settings hold are ticked and locked on the Tools tab.
  */
 export const BoardTab = ({
   agentId,
@@ -221,14 +228,15 @@ export const BoardTab = ({
       </Field>
 
       <Field label="Board admin" group aside={aside('assign and edit any card')}>
-        {() => (
+        {(id) => (
           <div className="grid gap-2">
             <Switch
               checked={draft.boardAdmin}
+              aria-describedby={`${id}-explain`}
               onCheckedChange={(boardAdmin) => onDraftChange({ ...draft, boardAdmin })}
               label="Board admin"
             />
-            <Explain>
+            <Explain id={`${id}-explain`}>
               On: it can assign any card to any agent, edit any card&apos;s fields and dependencies,
               and see every card. It still cannot start another agent&apos;s card, unblock a card
               waiting on you, or get round a plan&apos;s approval hold. Off: none of this.

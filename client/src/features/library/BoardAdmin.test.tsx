@@ -25,6 +25,10 @@ test('the board admin switch starts off, marks the draft dirty, locks its tools 
   const admin = await screen.findByRole('switch', { name: 'Board admin' });
   expect(admin.getAttribute('aria-checked')).toBe('false');
   expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  // the explain text is the switch's accessible description
+  expect(admin.getAttribute('aria-describedby')).toBe(
+    screen.getByText(/It still cannot start another agent's card/).id,
+  );
   await user.click(admin);
   expect(admin.getAttribute('aria-checked')).toBe('true');
   expect(screen.getByText(/It still cannot start another agent's card/)).toBeDefined();
