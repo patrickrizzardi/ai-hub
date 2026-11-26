@@ -1706,6 +1706,35 @@ describe('library changes wait for the owner', () => {
     },
   );
 
+  // High tier (permissions: boardAdmin lets an agent assign and edit any card, so no agent may set
+  // it, its own included). Bug caught: a proposal that names boardAdmin, on a change to an existing
+  // agent or a new one, writing it on approval, which would let an agent grant itself the board admin
+  // power through the owner's approve button.
+  test.each([
+    ['an existing agent', true],
+    ['a new agent', false],
+  ] as const)('a write_agent proposal for %s never sets boardAdmin', async (_what, existing) => {
+    const w = await setUp();
+    const { call } = await writer(w);
+    const input = existing
+      ? { agentId: w.worker, reason: 'more reach', definition: 'You work.', boardAdmin: true }
+      : {
+          reason: 'we need a helper',
+          name: 'Helper',
+          definition: 'You help.',
+          defaultModel: 'haiku',
+          defaultEffort: 'low',
+          tools: ['Read'],
+          boardAdmin: true,
+        };
+    const id = changeId(await call('write_agent', input));
+    const approved = await decide(w.user, id, 'approve');
+    expect(approved.status).toBe(200);
+    expect(approved.json.proposed).not.toHaveProperty('boardAdmin');
+    const stored = await h.api(w.user, 'GET', `/api/v1/agents/${approved.json.targetId as number}`);
+    expect(stored.json.boardAdmin).toBe(false);
+  });
+
   interface RefusalCase {
     // proposes the change and then changes what it stands on; answers the change and how to read
     // the item it is about

@@ -29,11 +29,13 @@ import { assertSees } from './visibility';
 import {
   assertVersion,
   defined,
+  applySideEffects,
   fireTrigger,
   holdingPlan,
   inBoardTransaction,
   lockTask,
   queueIfReady,
+  setStatus,
   taskConflict,
 } from './write';
 import type { Actor, Write } from './write';
@@ -48,6 +50,11 @@ import type { Actor, Write } from './write';
  * directly or through other cards, on itself answers 409 with the card. Dependency edits of one
  * user run one at a time (an advisory lock), so two edits that are each fine alone cannot together
  * make a cycle.
+ *
+ * A card that is inProgress, held by the session that accepted it, and gets a new assignee (or none)
+ * goes back to queued in the same write (applyFields), through the normal status path: its holder
+ * is no longer its assignee and could not finish it, and the new assignee never accepted it, so
+ * the new assignee starts it with accept_task. A card in any other status keeps its status.
  *
  * A trigger can be set only while the card is parked; null clears it. A cardDone trigger names
  * another of the user's cards. A date trigger holds its time; a fileChange trigger holds its path
@@ -301,13 +308,35 @@ const triggerValues = async (
   };
 };
 
+// An inProgress card whose assignee just changed goes back to queued: the new assignee starts it
+// with accept_task (the file header). The move clears the accepting session; its watchers are woken
+// like any move's, and the session that held the card is told it lost it, watching the card or not
+// (the change's reassignedTo, sessions/boardWake.ts).
+const requeueReassigned = async (
+  write: Write,
+  task: Task,
+  { actor, previousAssignee }: { actor: Actor; previousAssignee: number | null },
+): Promise<void> => {
+  const { taskDependencyGate: gate } = await hubSettings();
+  const to = task.assignedAgentId === null ? 'no agent' : `agent #${task.assignedAgentId}`;
+  const from = previousAssignee === null ? 'no agent' : `agent #${previousAssignee}`;
+  await setStatus(write, task, {
+    to: 'queued',
+    actor,
+    reassignedTo: { agentId: task.assignedAgentId },
+    note: `Reassigned from ${from} to ${to} while in progress: queued again, the new assignee starts it with accept_task`,
+  });
+  await applySideEffects(write, task, 'inProgress', gate);
+};
+
 // Writes `fields` onto the locked card after the checks of the file header, and bumps its version.
-// `prepared` is the workspace read for a file trigger in `input`, made before the transaction.
+// `prepared` is the workspace read for a file trigger in `input`, made before the transaction;
+// `actor` is who made the edit, recorded on the requeue of a reassigned inProgress card.
 const applyFields = async (
   write: Write,
   task: Task,
   input: TaskFields,
-  prepared: PreparedFileTrigger | null,
+  { prepared, actor }: { prepared: PreparedFileTrigger | null; actor: Actor },
 ): Promise<void> => {
   await assertRefs(write, input);
   const { dependsOn, trigger, ...fields } = input;
@@ -332,8 +361,17 @@ const applyFields = async (
     ({ firesNow } = set);
   }
   if (dependsOn !== undefined) await setDependencies(write, task, dependsOn);
+  const previousAssignee = task.assignedAgentId;
+  const wasInProgress = task.status === 'inProgress';
   await task.update({ ...values, version: task.version + 1 }, { transaction: write.transaction });
   write.changed.add(task.id);
+  if (
+    wasInProgress &&
+    fields.assignedAgentId !== undefined &&
+    fields.assignedAgentId !== previousAssignee
+  ) {
+    await requeueReassigned(write, task, { actor, previousAssignee });
+  }
   // the trigger is met already (its card done, its time past), so it fires as it is set
   if (firesNow !== null) await fireTrigger(write, task, firesNow);
   // a planned card this edit left waiting on nothing below the gate is queued, as the last of its
@@ -359,7 +397,7 @@ export const updateTask = async (
   return inBoardTransaction(userId, async (write) => {
     const task = await lockTask(write, taskId);
     await assertVersion(write, task, version);
-    await applyFields(write, task, fields, prepared);
+    await applyFields(write, task, fields, { prepared, actor: { kind: 'owner' } });
     return viewOfTask(userId, task, write.transaction);
   });
 };
@@ -441,7 +479,7 @@ export const updateTaskAsAgent = async (
       }
     }
     if (Object.keys(defined(changes.fields)).length > 0) {
-      await applyFields(write, task, changes.fields, prepared);
+      await applyFields(write, task, changes.fields, { prepared, actor });
     }
     const todos = await applyTodoChanges(write, task.id, changes.todos);
     return { task: await viewOfTask(userId, task, write.transaction), todos };

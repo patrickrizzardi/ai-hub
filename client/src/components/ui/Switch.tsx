@@ -26,6 +26,8 @@ interface SwitchProps {
    * ignores presses. It stays focusable (aria-disabled) so a screen reader finds it.
    */
   readonly locked?: boolean;
+  /** The id of text outside the row that explains the setting, read after the label. */
+  readonly 'aria-describedby'?: string;
 }
 
 /**
@@ -41,6 +43,7 @@ export const Switch = ({
   disabled = false,
   waiting = false,
   locked = false,
+  'aria-describedby': describedBy,
 }: SwitchProps): ReactElement => (
   <button
     type="button"
@@ -48,6 +51,7 @@ export const Switch = ({
     aria-checked={checked === 'indeterminate' ? 'mixed' : checked}
     disabled={disabled}
     aria-disabled={waiting || locked || undefined}
+    aria-describedby={describedBy}
     onClick={() => {
       if (!waiting && !locked) {
         onCheckedChange(checked !== true);

@@ -1059,6 +1059,73 @@ describe('PUT /agents/:id boardGrants', () => {
   });
 });
 
+describe('PUT /agents/:id boardAdmin', () => {
+  const adminTools = ['mcp__hub__read_board', 'mcp__hub__read_task', 'mcp__hub__update_task'];
+
+  // The agent's update body with every list it requires, and boardAdmin only when given.
+  const bodyOf = (agent: Record<string, unknown>, boardAdmin?: boolean): object => ({
+    name: agent['name'],
+    definition: agent['definition'],
+    defaultModel: agent['defaultModel'],
+    defaultEffort: agent['defaultEffort'],
+    tools: agent['tools'],
+    roleIds: [],
+    ruleIds: [],
+    runbookIds: [],
+    projectIds: [],
+    excludedRuleIds: [],
+    excludedRunbookIds: [],
+    ...(boardAdmin === undefined ? {} : { boardAdmin }),
+  });
+
+  // High tier (permissions: the switch lets an agent assign and edit any card). Bug caught: a new
+  // agent that starts as a board admin; a save that drops or flips the switch it was not sent; a
+  // switch that grants no tools (an admin with no tool list cannot call update_task) or grants
+  // move_task (admin is not a grant); another user's agent set by this owner; or no row pushed, so
+  // another tab keeps the old Board tab.
+  test('the owner sets, keeps and clears it, which holds update_task and the reads, never move_task', async () => {
+    const user = await h.newUser();
+    const mine = await h.newAgent(user, { name: 'Mine', tools: [] });
+    const socket = h.connect(user);
+    await socket.opened;
+    const path = `${api}/agents/${mine}`;
+    const before = (await h.api(user, 'GET', path)).json;
+    expect(before.boardAdmin).toBe(false);
+    expect(before.grantedHubTools).not.toContain('mcp__hub__update_task');
+
+    const set = await h.api(user, 'PUT', path, bodyOf(before, true));
+    expect(set.status).toBe(200);
+    expect(set.json.boardAdmin).toBe(true);
+    const pushed = await socket.next(
+      (m) => m.type === 'rowUpdated' && m.kind === 'agent' && m.row.id === mine,
+    );
+    expect(pushed.row.boardAdmin).toBe(true);
+    const held = (await h.api(user, 'GET', path)).json;
+    expect(held.grantedHubTools).toEqual(expect.arrayContaining(adminTools));
+    expect(held.grantedHubTools).not.toContain('mcp__hub__move_task');
+
+    const kept = await h.api(user, 'PUT', path, bodyOf(before));
+    expect(kept.json.boardAdmin).toBe(true);
+
+    const cleared = await h.api(user, 'PUT', path, bodyOf(before, false));
+    expect(cleared.json.boardAdmin).toBe(false);
+    const after = (await h.api(user, 'GET', path)).json;
+    expect(after.grantedHubTools.filter((tool: string) => adminTools.includes(tool))).toEqual([]);
+
+    const created = await h.api(user, 'POST', `${api}/agents`, {
+      ...bodyOf(before),
+      name: 'Fresh',
+      boardAdmin: true,
+    });
+    expect(created.status).toBe(201);
+    expect(created.json.boardAdmin).toBe(false);
+
+    const stranger = await h.newUser();
+    expect((await h.api(stranger, 'PUT', path, bodyOf(before, true))).status).toBe(404);
+    await socket.close();
+  });
+});
+
 // Bug caught: one user reading or changing another's card, todo or plan (IDOR), or an answer that
 // distinguishes "not yours" from "missing".
 describe("another user's cards", () => {

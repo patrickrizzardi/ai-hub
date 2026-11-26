@@ -71,7 +71,7 @@ export const claudeTools = [
  * the user's SSH switch or having no server (sshRequestHubTools), likewise never named in a tool list.
  * propose_notes_cleanup is granted by neither: only a notes cleanup session (shared/validation/
  * NoteCleanup.ts) is served it, whatever the agent's tools say (sessions/libraryDelivery.ts). The agent's board settings
- * also grant read_board, read_task and move_task, on top of its tool list (Board.ts boardHeldTools),
+ * also grant read_board, read_task, move_task and update_task, on top of its tool list (Board.ts boardHeldTools),
  * and a verifierLens on the agent grants submit_verdict (Agent.ts).
  */
 export const hubTools = [
@@ -187,8 +187,8 @@ export const isHubTool = (name: string): name is HubToolName =>
  * ask_user_question is here and never on a line: it is for an agent the owner talks to directly,
  * which the owner picks one by one, and no org line says that. Every hub tool
  * not listed here is granted by the org chart lines only, except the always-on ones
- * (alwaysOnHubTools), which every agent has. Three of these, read_board, read_task and
- * move_task, are also granted by the agent's board settings (Board.ts boardHeldTools).
+ * (alwaysOnHubTools), which every agent has. Four of these, read_board, read_task,
+ * move_task and update_task, are also granted by the agent's board settings (Board.ts boardHeldTools).
  */
 export const attachedHubTools = [
   'mcp__hub__accept_task',

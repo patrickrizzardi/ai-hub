@@ -86,6 +86,7 @@ export const toolCatalog = {
         { name: 'mcp__hub__move_task', label: 'Board Move Task', description: 'Move a card' },
         { name: 'mcp__hub__read_board', label: 'Board Read', description: 'List the cards' },
         { name: 'mcp__hub__read_task', label: 'Board Read Task', description: 'Read a card' },
+        { name: 'mcp__hub__update_task', label: 'Board Update Task', description: 'Edit a card' },
       ],
     },
     {

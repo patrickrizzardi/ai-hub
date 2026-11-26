@@ -60,6 +60,7 @@ test('editing and saving an agent sends the whole body and shows the saved row',
     defaultWatch: 'task',
     boardScope: 'reach',
     boardGrants: [],
+    boardAdmin: false,
     // no lens in the box is sent as null, which the server reads as no lens
     verifierLens: null,
   });

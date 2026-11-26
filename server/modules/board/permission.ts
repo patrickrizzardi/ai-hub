@@ -1,4 +1,5 @@
 import { Op } from 'sequelize';
+import Agent from '../../database/models/Agent';
 import BoardGrant from '../../database/models/BoardGrant';
 import TaskEvent from '../../database/models/TaskEvent';
 import { VERIFY_FAIL_LIMIT } from '../../../shared/validation/Board';
@@ -38,11 +39,20 @@ import type { Write } from './write';
  * status, the owner's move included (write.ts setStatus, planApproval.ts).
  *
  * Editing a card's fields, checklist and dependencies (assertMayEdit) is the card's assignee, its
- * lead, the agent that created it, or an agent holding a grant on its current status. Seeing a card
+ * lead, the agent that created it, an agent holding a grant on its current status, or a board admin. Seeing a card
  * (visibility.ts) is wider than either: a dependency of your card is visible and not yours to edit.
  *
  * The card's assignee and dependencies decide who may move it and when, so an agent changes them
- * only as a lead (assertMayAssign, assertMayDepend, "Assignee and dependencies" of the contract).
+ * only as a lead (assertMayAssign, assertMayDepend, "Assignee and dependencies" of the contract),
+ * or as a board admin.
+ *
+ * A board admin is an agent the owner switched on (agents.boardAdmin; only the owner sets it). It
+ * assigns any card to any agent or to none, edits any card and its dependencies (naming only cards
+ * it sees, and it sees every card, visibility.ts). That is all it is: it is not a grant and gives no
+ * move power, so assertMoveAllowed treats it as any agent. Accepting stays the assignee's, a card
+ * blocked on Patrick still leaves blocked only by the owner, and the plan-approval holds
+ * (write.ts setStatus, tasks.ts assertNotHeld) apply to it as to every agent; a board admin that
+ * wants a card started assigns it to the agent that will accept it.
  */
 
 export type MoveActor = { kind: 'owner' } | { kind: 'agent'; agentId: number; sessionId: string };
@@ -79,6 +89,13 @@ const blockedItself = async (write: Write, agentId: number, task: Task): Promise
   });
   return latest?.actorKind === 'agent' && latest.actorAgentId === agentId;
 };
+
+// Whether the owner made the agent a board admin.
+const isBoardAdmin = async (write: Write, agentId: number): Promise<boolean> =>
+  (await Agent.count({
+    where: { id: agentId, userId: write.userId, boardAdmin: true },
+    transaction: write.transaction,
+  })) > 0;
 
 const refusal = async (write: Write, task: Task, message: string): Promise<never> => {
   throw await taskConflict(write, task, message);
@@ -174,8 +191,8 @@ export const assertLeads = async (write: Write, agentId: number, task: Task): Pr
   );
 };
 
-// Whether an agent that sees the card may change it: its assignee, its lead, its creator, or a
-// holder of a grant on its current status.
+// Whether an agent that sees the card may change it: its assignee, its lead, its creator, a holder
+// of a grant on its current status, or a board admin.
 export const assertMayEdit = async (write: Write, actor: MoveActor, task: Task): Promise<void> => {
   if (actor.kind === 'owner') return;
   const { agentId } = actor;
@@ -183,6 +200,7 @@ export const assertMayEdit = async (write: Write, actor: MoveActor, task: Task):
   if (await isLead(write.userId, agentId, task)) return;
   if (await holdsGrant(write, agentId, task.status)) return;
   if (await createdBy(write, agentId, task)) return;
+  if (await isBoardAdmin(write, agentId)) return;
   return refusal(write, task, `You cannot change card #${task.id}`);
 };
 
@@ -201,7 +219,7 @@ const reportsOf = async (userId: number, agentId: number): Promise<ReadonlySet<n
   new Set((await delegateReach(userId, agentId)).targets.map((target) => target.agentId));
 
 // A new assignee (null clears) for a card whose current assignee is `current` (null for a new
-// card): the owner may; an agent only when its delegate reach covers both. `task` is the locked
+// card): the owner may, and a board admin; an agent only when its delegate reach covers both. `task` is the locked
 // card, absent on create.
 export const assertMayAssign = async (
   write: Write,
@@ -212,6 +230,7 @@ export const assertMayAssign = async (
   if (actor.kind === 'owner') return;
   const current = task?.assignedAgentId ?? null;
   if (next === current) return;
+  if (await isBoardAdmin(write, actor.agentId)) return;
   const reports = await reportsOf(write.userId, actor.agentId);
   const covered =
     (current === null || reports.has(current)) && (next === null || reports.has(next));
@@ -221,8 +240,8 @@ export const assertMayAssign = async (
   return refusal(write, task, message);
 };
 
-// New dependencies for a card: the owner may. An agent only as the card's lead (its delegate reach
-// covers the assignee) or as the creator of the still-unassigned card, and only naming cards it
+// New dependencies for a card: the owner may, and a board admin. An agent only as the card's lead
+// (its delegate reach covers the assignee) or as the creator of the still-unassigned card, and only naming cards it
 // sees; one it does not see answers "Card not found", as a missing one does. `task` is the locked
 // card, absent on create, where the assignee was checked by assertMayAssign.
 export const assertMayDepend = async (
@@ -234,7 +253,7 @@ export const assertMayDepend = async (
   if (actor.kind === 'owner') return;
   const { agentId } = actor;
   const { task, assignee } = card;
-  if (task !== null) {
+  if (task !== null && !(await isBoardAdmin(write, agentId))) {
     const leads =
       assignee === null
         ? await createdBy(write, agentId, task)

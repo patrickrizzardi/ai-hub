@@ -38,8 +38,13 @@ export const NewAgentEditor = ({
       isNewAgentDirty(next) ? { base: newAgentDraft(), draft: next, dropped: [] } : null,
     );
   const knownRoles = new Set(roles.map((role) => role.id));
-  // a new agent has no grants or lens to send; they are set on its Board tab once it exists
-  const { boardGrants: _noGrants, verifierLens: _noLens, ...newAgent } = draft;
+  // a new agent has no grants, board admin or lens to send; they are set on its Board tab once it exists
+  const {
+    boardGrants: _noGrants,
+    boardAdmin: _noAdmin,
+    verifierLens: _noLens,
+    ...newAgent
+  } = draft;
   const onCreate = (): void => {
     create.mutate(
       {

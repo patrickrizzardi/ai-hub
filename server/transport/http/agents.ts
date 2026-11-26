@@ -77,18 +77,18 @@ export const registerAgentRoutes = (api: RouteGroup): void => {
   });
 
   // The body may carry boardGrants (AgentUpdateSchema): this agent's board edit access, saved in the
-  // same transaction. When they changed, the agent's row is pushed too, so every client showing the
+  // same transaction, and boardAdmin, the owner's board admin switch for it. When either changed, the agent's row is pushed too, so every client showing the
   // agent hears of it; a push that fails is logged, since the client reloads on load and reconnect.
   api.put('/agents/:id', async (ctx: AuthedContext) => {
     const { userId } = ctx.state;
-    const { agent, grantsChanged } = await updateAgentWithGrants(
+    const { agent, boardChanged } = await updateAgentWithGrants(
       userId,
       idParam(ctx),
       ctx.request.body,
     );
-    if (grantsChanged) {
+    if (boardChanged) {
       pushAgents(userId, [agent.id]).catch((error: unknown) => {
-        console.error(`Pushing agent ${agent.id} after its board grants changed failed`, error);
+        console.error(`Pushing agent ${agent.id} after its board settings changed failed`, error);
       });
     }
     return (await withStatus(userId, [agent]))[0];

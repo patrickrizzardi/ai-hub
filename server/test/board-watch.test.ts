@@ -556,6 +556,89 @@ describe('answering a wait', () => {
   });
 });
 
+describe('reassigning a card its session holds', () => {
+  const heldNames = async (): Promise<{ adminId: number; otherId: number }> => {
+    const { default: Agent } = await import('../database/models/Agent');
+    const [adminId, otherId] = [
+      await h.newAgent(w.user, { name: 'Admin', tools: ['Read'], projectIds: [w.project] }),
+      await h.newAgent(w.user, { name: 'Newcomer', tools: ['Read'], projectIds: [w.project] }),
+    ];
+    await Agent.update({ boardAdmin: true }, { where: { id: adminId } });
+    // the lead leads the newcomer too, so it still sees the card when it is handed over
+    const { default: OrgSeat } = await import('../database/models/OrgSeat');
+    const leadSeat = await OrgSeat.findOne({ where: { userId: w.user, agentId: w.leadId } });
+    await h.newLine(w.user, leadSeat?.id ?? 0, await h.newSeat(w.user, otherId));
+    return { adminId, otherId };
+  };
+
+  const reassign = async (
+    id: number,
+    by: { kind: 'owner' } | { kind: 'agent'; agentId: number; sessionId: string },
+    assignedAgentId: number | null,
+  ): Promise<void> => {
+    const tasks = await import('../modules/board/tasks');
+    if (by.kind === 'owner') {
+      const card = await Task.findByPk(id);
+      await tasks.updateTask(w.user, id, { version: card?.version ?? 0, assignedAgentId });
+      return;
+    }
+    await tasks.updateTaskAsAgent(w.user, by, id, { fields: { assignedAgentId }, todos: {} });
+  };
+
+  const settle = async (): Promise<void> => {
+    await h.api(w.user, 'GET', '/api/v1/health');
+  };
+
+  // High tier (who holds a card). Bug caught: the session that held a reassigned card never told it
+  // lost it (the default is that nobody but its dispatcher watches), so it keeps working on a card
+  // it no longer holds and learns only from a refused move. One row per editor.
+  test.each<['the owner' | 'a lead' | 'a board admin', string]>([
+    ['the owner', 'Newcomer'],
+    ['a lead', 'nobody'],
+    ['a board admin', 'Newcomer'],
+  ])('%s reassigning it tells the holder once, naming the new assignee', async (who, assignee) => {
+    const held = await workerHolding(`ra-${who.slice(-3)}`, `Reassign by ${who}`);
+    const { adminId, otherId } = await heldNames();
+    const editor =
+      who === 'the owner'
+        ? ({ kind: 'owner' } as const)
+        : who === 'a lead'
+          ? ({ kind: 'agent', agentId: w.leadId, sessionId: held.lead.sessionId } as const)
+          : ({
+              kind: 'agent',
+              agentId: adminId,
+              sessionId: (await startOwn(adminId, `GATE ra-admin-${held.card} admin`)).sessionId,
+            } as const);
+    await reassign(held.card, editor, assignee === 'nobody' ? null : otherId);
+    await until(() => (held.worker.sent.length > 0 ? true : undefined));
+    await settle();
+    expect(held.worker.sent).toHaveLength(1);
+    expect(held.worker.sent[0]).toContain(
+      `Card #${held.card} "Reassign by ${who}" was reassigned to ${assignee} by`,
+    );
+    expect(held.worker.sent[0]).toContain('back in queued');
+    expect(held.worker.sent[0]).toContain('do not move it');
+  });
+
+  // High tier. Bug caught: a holder that also watches the card sent both the reassign message and
+  // the watcher's move line, and the dispatcher, which watches as usual, left out.
+  test('a holder that watches the card gets one message, its dispatcher the move wake', async () => {
+    const held = await workerHolding('rb', 'Reassign watched');
+    await held.workerCall('watch', { kind: 'task', id: held.card });
+    const { otherId } = await heldNames();
+    await reassign(held.card, { kind: 'owner' }, otherId);
+    await until(() => (held.worker.sent.length > 0 ? true : undefined));
+    await until(() => (held.lead.sent.length > 0 ? true : undefined));
+    await settle();
+    expect(held.worker.sent).toHaveLength(1);
+    expect(held.worker.sent[0]).toContain('was reassigned to Newcomer by the user');
+    expect(held.lead.sent).toHaveLength(1);
+    expect(held.lead.sent[0]).toContain(
+      `Card #${held.card} "Reassign watched" moved from inProgress to queued, by the user`,
+    );
+  });
+});
+
 describe('the settle report of a watched card', () => {
   // Medium tier. Bug caught: a run that failed after moving its card being taken for good news
   // because the watch already woke the dispatcher, so the lead never hears the worker failed.

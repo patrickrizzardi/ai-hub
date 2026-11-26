@@ -268,7 +268,8 @@ export const saveAgent = async (
 };
 
 /*
- * `grantsChanged` is true when the save named boardGrants and they differ from the stored rows: the
+ * `boardChanged` is true when the save named boardGrants and they differ from the stored rows, or named
+ * boardAdmin and it differs from the stored value: the
  * route pushes the agent's row then (pushAgents), since a client's agent list may show them.
  */
 export const updateAgentWithGrants = async (
@@ -276,7 +277,7 @@ export const updateAgentWithGrants = async (
   id: number,
   input: unknown,
   outer?: Transaction,
-): Promise<{ agent: AgentView; grantsChanged: boolean }> => {
+): Promise<{ agent: AgentView; boardChanged: boolean }> => {
   const {
     roleIds,
     ruleIds,
@@ -289,6 +290,7 @@ export const updateAgentWithGrants = async (
     boardScope,
     verifierLens,
     boardGrants,
+    boardAdmin,
     ...fields
   } = v.parse(AgentUpdateSchema, input);
   const links: AgentLinks = {
@@ -300,8 +302,16 @@ export const updateAgentWithGrants = async (
     excludedRunbookIds,
   };
   return within(outer, async (transaction) => {
-    // The update comes first: it locks the agent row, so two saves of one agent run one after the
-    // other and cannot interleave their delete and insert of the links.
+    // The row is locked first, so two saves of one agent run one after the other and cannot
+    // interleave their delete and insert of the links; it also gives the boardAdmin the save replaces.
+    const before = await Agent.findOne({
+      attributes: ['boardAdmin'],
+      where: { id, userId },
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    if (before === null) throw new LibraryError('No such agent', 'notFound');
+    const adminChanged = boardAdmin !== undefined && boardAdmin !== before.boardAdmin;
     // a description, defaultWatch, boardScope or verifierLens left out of the body is left as it is
     // stored; a null description or verifierLens clears it
     const [count, [updated]] = await Agent.update(
@@ -311,6 +321,7 @@ export const updateAgentWithGrants = async (
         ...(defaultWatch === undefined ? {} : { defaultWatch }),
         ...(boardScope === undefined ? {} : { boardScope }),
         ...(verifierLens === undefined ? {} : { verifierLens }),
+        ...(boardAdmin === undefined ? {} : { boardAdmin }),
       },
       { where: { id, userId }, returning: true, transaction },
     );
@@ -319,7 +330,7 @@ export const updateAgentWithGrants = async (
     await replaceLinks(id, userId, links, transaction);
     const stored = await boardGrantsOf(userId, id, transaction);
     if (boardGrants === undefined || sameStatuses(stored, boardGrants)) {
-      return { agent: toView(updated, links, stored), grantsChanged: false };
+      return { agent: toView(updated, links, stored), boardChanged: adminChanged };
     }
     // this agent's rows only: every other agent's grants stay as they are
     await BoardGrant.destroy({ where: { userId, agentId: id }, transaction });
@@ -327,7 +338,7 @@ export const updateAgentWithGrants = async (
       boardGrants.map((status) => ({ userId, agentId: id, status })),
       { transaction },
     );
-    return { agent: toView(updated, links, boardGrants), grantsChanged: true };
+    return { agent: toView(updated, links, boardGrants), boardChanged: true };
   });
 };
 

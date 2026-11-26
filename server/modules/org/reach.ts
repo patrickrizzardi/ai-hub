@@ -232,9 +232,9 @@ export const chainOfCommand = async (userId: number, agentId: number): Promise<C
   };
 };
 
-// The agent's own stored row as grants read it: the attach-granted hub tools its tool list names, and
-// its boardScope; no tools and 'reach' for another user's agent or one that does not exist, which
-// `exists` says.
+// The agent's own stored row as grants read it: the attach-granted hub tools its tool list names, its
+// boardScope and its boardAdmin; no tools, 'reach' and no board admin for another user's agent or one
+// that does not exist, which `exists` says.
 const agentGrantRowOf = async (
   userId: number,
   agentId: number,
@@ -242,14 +242,16 @@ const agentGrantRowOf = async (
   exists: boolean;
   attached: Array<HubToolName>;
   boardScope: BoardScope;
+  boardAdmin: boolean;
   verifier: boolean;
 }> => {
   const [row] = await sequelize.query<{
     tools: Array<string>;
     boardScope: BoardScope;
+    boardAdmin: boolean;
     verifierLens: string | null;
   }>(
-    `SELECT "tools", "boardScope", "verifierLens" FROM "agents" WHERE "id" = :agentId AND "userId" = :userId`,
+    `SELECT "tools", "boardScope", "boardAdmin", "verifierLens" FROM "agents" WHERE "id" = :agentId AND "userId" = :userId`,
     { replacements: { userId, agentId }, type: QueryTypes.SELECT },
   );
   return {
@@ -258,6 +260,7 @@ const agentGrantRowOf = async (
       (name): name is HubToolName => isHubTool(name) && isAttachedHubTool(name),
     ),
     boardScope: row?.boardScope ?? 'reach',
+    boardAdmin: row?.boardAdmin ?? false,
     verifier: (row?.verifierLens ?? null) !== null,
   };
 };
@@ -285,7 +288,8 @@ const boardGrantsOf = async (userId: number, agentId: number): Promise<Array<Tas
  * share_image), whatever its tool list and lines say.
  * Its board settings grant the board tools they need (shared/validation/Board.ts boardHeldTools):
  * read_board, read_task and move_task for an agent with any boardGrants row, read_board and
- * read_task for boardScope 'all'. A board setting only adds: a tool the tool list names stays
+ * read_task for boardScope 'all', read_board, read_task and update_task for a board admin
+ * (boardAdmin). A board setting only adds: a tool the tool list names stays
  * granted whatever the settings say.
  * The user's SSH access for the agent (hostAccess/sshAccess.ts) grants the ssh tool while it is live,
  * and nothing else does: the tool list cannot name it (Agent.ts AgentToolsSchema).
@@ -331,7 +335,7 @@ export const grantedHubTools = async (
 ): Promise<Array<HubToolName>> => {
   const [
     { seatId, lines },
-    { exists, attached, boardScope, verifier },
+    { exists, attached, boardScope, boardAdmin, verifier },
     grants,
     sshTools,
     askTools,
@@ -346,7 +350,7 @@ export const grantedHubTools = async (
     ...(seatId === null ? [] : toolsGrantedByLines(lines, seatId)),
     ...attached,
     ...(exists ? alwaysOnHubTools : []),
-    ...boardHeldTools({ boardScope, grants }).map(({ tool }) => tool),
+    ...boardHeldTools({ boardScope, grants, boardAdmin }).map(({ tool }) => tool),
     ...(verifier ? (['mcp__hub__submit_verdict'] as const) : []),
     ...sshTools,
     ...askTools,

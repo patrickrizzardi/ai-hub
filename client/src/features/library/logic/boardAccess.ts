@@ -1,4 +1,4 @@
-import type { TaskStatus } from '@shared/validation/Board';
+import type { BoardToolReason, TaskStatus } from '@shared/validation/Board';
 import { taskStatuses } from '@shared/validation/Board';
 
 import { statusLabels } from '@/lib/cards';
@@ -34,11 +34,15 @@ export const inBoardOrder = (grants: ReadonlyArray<TaskStatus>): Array<TaskStatu
   taskStatuses.filter((status) => grants.includes(status));
 
 /** Why a tool the board settings hold cannot be unticked on the Tools tab, naming the holding setting. */
-export const boardLockTip = (by: 'scope' | 'grants', grants: ReadonlyArray<TaskStatus>): string =>
-  by === 'scope'
+export const boardLockTip = (by: BoardToolReason, grants: ReadonlyArray<TaskStatus>): string => {
+  if (by === 'admin') {
+    return "Ticked by this agent's board admin switch on the Board tab. To untick it, turn that switch off first.";
+  }
+  return by === 'scope'
     ? "Ticked by this agent's read access all on the Board tab. To untick it, remove that setting first."
     : `Ticked by this agent's grants (${inBoardOrder(grants)
         .map((status) => statusLabels[status])
         .join(
           ', ',
         )}) on the Board tab. To untick it, remove ${grants.length === 1 ? 'that grant' : 'those grants'} first.`;
+};

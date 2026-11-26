@@ -330,9 +330,11 @@ const LoadedAgentEditor = ({
   // The tools the draft's board settings hold ticked, from the unsaved draft so a lock appears the
   // moment a grant is ticked.
   const held: HeldTools = new Map(
-    boardHeldTools({ boardScope: draft.boardScope, grants: draft.boardGrants }).map(
-      ({ tool, by }) => [tool, by] as const,
-    ),
+    boardHeldTools({
+      boardScope: draft.boardScope,
+      grants: draft.boardGrants,
+      boardAdmin: draft.boardAdmin,
+    }).map(({ tool, by }) => [tool, by] as const),
   );
   const dispatchOn = isToolOn(dispatchTool, draft.tools, agent.grantedHubTools, held);
   const knownRoles = new Set(roles.map((role) => role.id));

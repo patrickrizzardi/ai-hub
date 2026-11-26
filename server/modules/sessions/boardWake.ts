@@ -16,6 +16,7 @@ import {
   aarWakeMessage,
   boardAnswerMessage,
   boardWakeMessage,
+  cardReassignedMessage,
   endOfTaskMessage,
   heldPlanWakeMessage,
   planWakeMessage,
@@ -152,7 +153,13 @@ const agentNames = async (
   userId: number,
   changes: ReadonlyArray<BoardChange>,
 ): Promise<Map<number, string>> => {
-  const ids = changes.flatMap(({ actor }) => (actor.kind === 'agent' ? [actor.agentId] : []));
+  const ids = changes.flatMap((change) => {
+    const newAssignee = change.kind === 'moved' ? change.reassignedTo?.agentId : undefined;
+    return [
+      ...(change.actor.kind === 'agent' ? [change.actor.agentId] : []),
+      ...(newAssignee === undefined || newAssignee === null ? [] : [newAssignee]),
+    ];
+  });
   if (ids.length === 0) return new Map();
   const agents = await Agent.findAll({
     attributes: ['id', 'name'],
@@ -172,7 +179,13 @@ const wake = async (
   const answers = changes.flatMap((change) =>
     change.kind === 'moved' && change.answers !== null ? [{ change, ...change.answers }] : [],
   );
-  if (all.length === 0 && answers.length === 0) return new Map();
+  // the session that held a reassigned card: told it lost the card, watching it or not
+  const reassigns = changes.flatMap((change) =>
+    change.kind === 'moved' && change.reassignedTo !== null && change.heldBy !== null
+      ? [{ change, sessionId: change.heldBy, reassignedTo: change.reassignedTo }]
+      : [],
+  );
+  if (all.length === 0 && answers.length === 0 && reassigns.length === 0) return new Map();
   const [sights, names] = await Promise.all([sightsOf(userId, all), agentNames(userId, changes)]);
   const lines = new Map<string, Array<BoardWakeLine>>();
   for (const change of changes) {
@@ -181,6 +194,8 @@ const wake = async (
       if (actor.kind === 'agent' && actor.sessionId === watcher.sessionId) continue;
       // the asker is sent the answer below, not a second message for the same move
       if (answers.some((a) => a.change === change && a.sessionId === watcher.sessionId)) continue;
+      // the holder is told it lost the card below, not a second message for the same move
+      if (reassigns.some((r) => r.change === change && r.sessionId === watcher.sessionId)) continue;
       if (sights.get(watcher.sessionId)?.has(change.taskId) !== true) continue;
       const own = lines.get(watcher.sessionId) ?? [];
       own.push(lineOf(change, watcher, byText(change, names)));
@@ -193,6 +208,24 @@ const wake = async (
       text: boardWakeMessage(own),
       cards: own.map((line) => line.id),
     })),
+    ...reassigns
+      .filter(
+        ({ change, sessionId }) =>
+          !(change.actor.kind === 'agent' && change.actor.sessionId === sessionId),
+      )
+      .map(({ change, sessionId, reassignedTo }) => ({
+        sessionId,
+        text: cardReassignedMessage({
+          id: change.taskId,
+          title: change.title,
+          assignee:
+            reassignedTo.agentId === null
+              ? null
+              : (names.get(reassignedTo.agentId) ?? `agent #${reassignedTo.agentId}`),
+          by: byText(change, names),
+        }),
+        cards: [change.taskId],
+      })),
     ...answers.map(({ change, sessionId, handedBack, decision, note }) => ({
       sessionId,
       text: boardAnswerMessage({

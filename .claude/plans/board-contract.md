@@ -79,6 +79,7 @@ handling parked cards).
 
 - `agents.defaultWatch` (`task` | `plan`, default `task`)
 - `agents.boardScope` (`reach` | `all`, default `reach`)
+- `agents.boardAdmin` (boolean, default false; the owner sets it, no agent can: a library change request never carries it)
 - `hubSettings.taskDependencyGate` (`done` | `inReview` | `needsReview`; null means `done`)
 
 ## REST (`/api/v1`, owner)
@@ -218,9 +219,16 @@ assignee (or it created the still-unassigned card), naming only cards it already
 assignee never edits its own card's `dependsOn`. The same rules bind `create_task`. A `cardDone`
 trigger set by an agent names only a card it sees; the other trigger kinds name no card.
 
+**Board admin.** An agent with `agents.boardAdmin` on is exempt from the lead checks above: it assigns
+any card to any agent (or none), edits any card and its `dependsOn`, and sees every card. It is not a
+grant and gives no move power: only the assignee accepts, a card blocked on the owner still leaves
+blocked only by the owner, and the plan-approval holds bind it as they bind every agent. Changing
+the assignee of an inProgress card (the owner, a lead or a board admin) moves it back to queued in the
+same write and tells the session that held it; the new assignee starts it with `accept_task`.
+
 **Visibility.** With `boardScope: reach`, the caller sees cards it created, cards assigned to it, their dependencies,
 cards assigned to agents in its delegate reach, and cards in statuses it holds grants on. With
-`all`, it sees everything.
+`all`, or when the agent is a board admin, it sees everything.
 
 ## Watches and the end-of-task gate
 
