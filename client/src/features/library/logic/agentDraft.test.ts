@@ -20,6 +20,7 @@ const draft = (ruleIds: Array<number>, excludedRuleIds: Array<number>): AgentDra
   defaultWatch: 'task',
   boardScope: 'reach',
   boardGrants: [],
+  boardAdmin: false,
   verifierLens: '',
 });
 
@@ -94,6 +95,20 @@ test.each<[string, Partial<AgentDraft>, Partial<AgentDraft>, Partial<AgentDraft>
     { boardGrants: ['needsReview'] },
     { boardGrants: ['backlog'] },
     { boardGrants: ['backlog', 'needsReview'] },
+    [],
+  ],
+  [
+    'board admin switched on here survives a watch changed elsewhere',
+    { boardAdmin: true },
+    { defaultWatch: 'plan' },
+    { boardAdmin: true, defaultWatch: 'plan' },
+    [],
+  ],
+  [
+    'board admin switched on both here and elsewhere is not a dropped edit',
+    { boardAdmin: true },
+    { boardAdmin: true },
+    { boardAdmin: true },
     [],
   ],
   [

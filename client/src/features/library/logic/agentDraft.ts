@@ -31,6 +31,8 @@ export interface AgentDraft {
   readonly boardScope: Scope;
   /** The statuses whose cards, anyone's, the agent may move and edit. */
   readonly boardGrants: ReadonlyArray<TaskStatus>;
+  /** The owner's board admin switch: assign and edit any card, and see every card. */
+  readonly boardAdmin: boolean;
   /** What the verifier lens box holds; an empty or blank one is saved as null (`lensBody`). */
   readonly verifierLens: string;
 }
@@ -51,6 +53,7 @@ export const draftFromAgent = (agent: Agent): AgentDraft => ({
   defaultWatch: agent.defaultWatch,
   boardScope: agent.boardScope,
   boardGrants: agent.boardGrants,
+  boardAdmin: agent.boardAdmin,
   verifierLens: agent.verifierLens ?? '',
 });
 
@@ -74,6 +77,7 @@ export const newAgentDraft = (): AgentDraft => ({
   defaultWatch: 'task',
   boardScope: 'reach',
   boardGrants: [],
+  boardAdmin: false,
   verifierLens: '',
 });
 
@@ -113,6 +117,7 @@ const isSameDraft = (a: AgentDraft, b: AgentDraft): boolean =>
   a.defaultWatch === b.defaultWatch &&
   a.boardScope === b.boardScope &&
   sameSet(a.boardGrants, b.boardGrants) &&
+  a.boardAdmin === b.boardAdmin &&
   lensBody(a.verifierLens) === lensBody(b.verifierLens);
 
 /** True when a new agent's draft differs from the blank one. */
@@ -201,6 +206,7 @@ export const rebaseEdit = (edit: AgentEdit, agent: Agent): AgentEdit => {
     ),
     boardScope: scalar('boardScope', 'read access', edit.draft.boardScope, saved.boardScope),
     boardGrants: mergeList(edit.base.boardGrants, edit.draft.boardGrants, saved.boardGrants),
+    boardAdmin: scalar('boardAdmin', 'board admin', edit.draft.boardAdmin, saved.boardAdmin),
     verifierLens: scalar(
       'verifierLens',
       'verifier lens',

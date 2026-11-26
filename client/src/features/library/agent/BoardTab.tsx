@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { Field } from '@/components/ui/Field';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { Switch } from '@/components/ui/Switch';
 import { TextInput } from '@/components/ui/TextInput';
 import { statusColour, statusLabels } from '@/lib/cards';
 import type { TaskStatus } from '@shared/validation/Board';
@@ -138,7 +139,7 @@ const LensField = ({
 
 /**
  * The agent's task board settings: what it watches after a handoff, which cards it can read, the
- * verifier lens, and which statuses it may move and edit anyone's cards in. The tools these
+ * verifier lens, the board admin switch, and which statuses it may move and edit anyone's cards in. The tools these
  * settings hold are ticked and locked on the Tools tab.
  */
 export const BoardTab = ({
@@ -212,6 +213,31 @@ export const BoardTab = ({
                 <>
                   Ticks <b>Board Read</b> and <b>Board Read Task</b> on the Tools tab, locked while
                   read access is all.
+                </>
+              </TicksLine>
+            ) : null}
+          </div>
+        )}
+      </Field>
+
+      <Field label="Board admin" group aside={aside('assign and edit any card')}>
+        {() => (
+          <div className="grid gap-2">
+            <Switch
+              checked={draft.boardAdmin}
+              onCheckedChange={(boardAdmin) => onDraftChange({ ...draft, boardAdmin })}
+              label="Board admin"
+            />
+            <Explain>
+              On: it can assign any card to any agent, edit any card&apos;s fields and dependencies,
+              and see every card. It still cannot start another agent&apos;s card, unblock a card
+              waiting on you, or get round a plan&apos;s approval hold. Off: none of this.
+            </Explain>
+            {draft.boardAdmin ? (
+              <TicksLine>
+                <>
+                  Ticks <b>Board Read</b>, <b>Board Read Task</b> and <b>Board Update Task</b> on
+                  the Tools tab, locked while board admin is on.
                 </>
               </TicksLine>
             ) : null}
