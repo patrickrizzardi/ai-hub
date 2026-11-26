@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test';
 import { sortedBy } from '../../library/logic/libraryLists';
 import { projectRows } from '../SessionsPage';
 import type { SessionView } from '../api/types';
-import { rowOf, sessionColumns } from './sessionList';
+import { liveSessionIds, rowOf, sessionColumns } from './sessionList';
 
 const stamp = (minute: number): string =>
   `2026-11-01T12:${String(minute).padStart(2, '0')}:00.000Z`;
@@ -42,7 +42,13 @@ const session = (id: string, over: Partial<SessionView>): SessionView => ({
 const order = (sessions: ReadonlyArray<SessionView>, direction: 'asc' | 'desc'): Array<string> =>
   sortedBy(
     sessions.map((one) =>
-      rowOf(one, { agent: 'agent', project: 'project', handedTo: null, dispatchedBy: null }),
+      rowOf(one, {
+        agent: 'agent',
+        project: 'project',
+        handedTo: null,
+        dispatchedBy: null,
+        live: false,
+      }),
     ),
     sessionColumns,
     { key: 'running', direction },
@@ -128,3 +134,56 @@ test("a project's rows are its leads, then the sessions handed over in it, each 
     ).map((row) => row.id),
   ).toEqual(['lead', 'handed-lead', 'handed-in-project']);
 });
+
+// Bug: an idle session whose agents are running (Chief of Staff while its children work) shows a
+// still dot and drops out of the Live filter and count. Tier: Low (pure list rule, named by Chief).
+const liveCases: ReadonlyArray<{
+  readonly name: string;
+  readonly sessions: ReadonlyArray<SessionView>;
+  readonly live: ReadonlyArray<string>;
+}> = [
+  {
+    name: 'idle with a running child',
+    sessions: [session('top', {}), session('child', { parentSessionId: 'top', state: 'running' })],
+    live: ['top', 'child'],
+  },
+  {
+    name: 'idle with a running grandchild',
+    sessions: [
+      session('top', {}),
+      session('child', { parentSessionId: 'top' }),
+      session('grandchild', { parentSessionId: 'child', state: 'waiting' }),
+    ],
+    live: ['top', 'child', 'grandchild'],
+  },
+  {
+    name: 'idle with only idle descendants',
+    sessions: [session('top', {}), session('child', { parentSessionId: 'top' })],
+    live: [],
+  },
+  {
+    name: 'running itself, its idle parent live and a sibling not',
+    sessions: [
+      session('top', {}),
+      session('child', { parentSessionId: 'top', state: 'running' }),
+      session('sibling', { parentSessionId: 'top' }),
+    ],
+    live: ['top', 'child'],
+  },
+  {
+    name: 'a parent loop, with and without a running member',
+    sessions: [
+      session('a', { parentSessionId: 'b' }),
+      session('b', { parentSessionId: 'a' }),
+      session('c', { parentSessionId: 'd' }),
+      session('d', { parentSessionId: 'c', state: 'running' }),
+    ],
+    live: ['c', 'd'],
+  },
+];
+
+for (const { name, sessions, live } of liveCases) {
+  test(`live sessions: ${name}`, () => {
+    expect([...liveSessionIds(sessions)].sort()).toEqual([...live].sort());
+  });
+}
