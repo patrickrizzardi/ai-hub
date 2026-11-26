@@ -309,7 +309,10 @@ const withoutStoredCopies = (
   const head = (firstUser === -1 ? live : live.slice(0, firstUser)).filter(
     (atom) => atom.anchor === undefined && !(atom.body.kind === 'say' && atom.body.cut !== null),
   );
-  const liveBlocks = head.flatMap((atom) => blockOf(atom) ?? []);
+  // the transcript leaves a block of only whitespace out, so the live one has no stored copy and
+  // is no part of the match: left in, it would break the whole-turn run of matching blocks
+  const worded = head.filter((atom) => (blockOf(atom)?.text.trim() ?? '') !== '');
+  const liveBlocks = worded.flatMap((atom) => blockOf(atom) ?? []);
   // the stored blocks of the turn in progress: after the message that started it, one sent into
   // the turn (midTurn) not counting
   const turnStart = stored
@@ -320,7 +323,7 @@ const withoutStoredCopies = (
   if (copies === 0) {
     return [...live];
   }
-  const held = new Set(head.filter((atom) => blockOf(atom) !== null).slice(0, copies));
+  const held = new Set(worded.slice(0, copies));
   return live.filter((atom) => !held.has(atom));
 };
 

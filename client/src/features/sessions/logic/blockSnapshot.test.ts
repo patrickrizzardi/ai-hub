@@ -229,6 +229,20 @@ const storedCases: Array<StoredCase> = [
     shape: 'user | thinking | user | interim',
   },
   {
+    name: 'a block of only whitespace, which the transcript leaves out, does not break the match',
+    stored: [
+      message(0, 'user', 'go'),
+      storedThinking(1, 'Plan it.'),
+      message(2, 'assistant', 'Said so far.'),
+    ],
+    actions: [
+      snapshot('thinking', 0, 'Plan it.', false),
+      snapshot('answer', 1, '\n\n', false),
+      snapshot('answer', 2, 'Said so far.', false),
+    ],
+    shape: 'user | thinking interim',
+  },
+  {
     name: 'the stored thinking is also the snapshot of the open thinking block: shown once',
     stored: [message(0, 'user', 'go'), storedThinking(1, 'Plan it.')],
     actions: [snapshot('thinking', 0, 'Plan it.')],
