@@ -58,7 +58,7 @@ Locked decisions for the hub's interface. A line lands here only after Patrick a
 - Composer: a text box you can drag taller from its top edge. Enter adds a new line; Ctrl+Enter (Cmd+Enter on a Mac) sends.
 - Your messages sit on the right in a cyan-tinted bubble; the agent's sit on the left, unboxed, under its name.
 - A message you send while the agent is busy shows as queued (dashed outline) with what it is waiting on: "Reaches executor after its current step: bun test, 0:08". While that step can be stopped, a small amber "Force send" sits beside it: one press, no confirm, stops the step and hands over your message at once, and its tooltip warns that a running command is killed and unfinished text is lost. The same appears in the sessions chat, quick chat and the agent pane.
-- Mid-turn narration is small and dim; the final answer gets full typography and a "Final answer" footer with time, tokens, cost and Copy.
+- Narration is a quiet aside: markdown at 14 px behind a 2 px `line-strong` left rule. While a turn runs, every text block is narration and the last one ends in the streaming caret. At turn end the last text block becomes the final answer, with full typography and a "Final answer" footer with time, tokens, cost and Copy (decided: chat narration, option B).
 - Session list rows: context reads as "62% · 124k / 200k" above the row's bottom edge, which fills to the same share (amber from 80%).
 - The conductor is an agent like any other in the pane: select it to see its own tool calls, dispatches included.
 - Markdown renders on both sides: headings, lists, tables, links, and code blocks with a language label and a Copy button. HTML an agent writes is shown as code, never rendered into the page.
