@@ -17,7 +17,7 @@ import { SessionList } from './components/SessionList';
 import { StartPanel } from './components/StartPanel';
 import { createLiveStore, useLiveSession } from './logic/liveStore';
 import type { SessionRow } from './logic/sessionList';
-import { rowOf, sessionColumns } from './logic/sessionList';
+import { liveSessionIds, rowOf, sessionColumns } from './logic/sessionList';
 import type { ProjectChoice } from './logic/startSession';
 import { NO_PROJECT } from './logic/startSession';
 import { HandOffProvider } from './handOffState';
@@ -123,8 +123,11 @@ const rowsOf = (
   names: ReturnType<typeof useNames>,
   projectId: number | undefined,
 ): { rows: Array<SessionRow>; newest: SessionRow | undefined } => {
+  // liveness reads every session, not only the listed rows: a lead's agents are not rows themselves
+  const live = liveSessionIds(listed);
   const rows = (projectId === undefined ? listed : projectRows(listed, projectId)).map((session) =>
     rowOf(session, {
+      live: live.has(session.id),
       agent: names.agentName(session),
       project: names.projectName(session),
       handedTo: names.handedToName(session),

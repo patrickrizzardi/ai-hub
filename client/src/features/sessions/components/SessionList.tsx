@@ -34,14 +34,18 @@ const chips: ReadonlyArray<{ value: SessionChip; label: string; tip?: string }> 
   {
     value: 'live',
     label: 'Live',
-    tip: 'A run is open: the agent is working or waiting on agents it dispatched',
+    tip: 'A run is open: the agent is working, or an agent under it is.',
   },
   {
     value: 'failed',
     label: 'Failed',
     tip: 'Idle, and the last run failed or was stopped by the hub’s stall watchdog',
   },
-  { value: 'idle', label: 'Idle', tip: 'No run is open' },
+  {
+    value: 'idle',
+    label: 'Idle',
+    tip: 'No run is open, and no agent under it is.',
+  },
   {
     value: 'retired',
     label: 'Retired',
@@ -49,13 +53,20 @@ const chips: ReadonlyArray<{ value: SessionChip; label: string; tip?: string }> 
   },
 ];
 
-const dotFor = (session: SessionView): { status: DotStatus; label: string; pulse: boolean } => {
+const dotFor = (
+  session: SessionView,
+  live: boolean,
+): { status: DotStatus; label: string; pulse: boolean } => {
   const status = agentStatus(session);
   if (status === 'running') {
     return { status: 'ok', label: 'running', pulse: true };
   }
   if (status === 'waiting') {
     return { status: 'warn', label: 'waiting for an answer', pulse: true };
+  }
+  // idle itself, with an agent below it running: live, as the Live filter counts it
+  if (live) {
+    return { status: 'ok', label: 'agents under it are running', pulse: true };
   }
   return status === 'failed'
     ? { status: 'crit', label: 'last run failed', pulse: false }
@@ -149,10 +160,10 @@ const Rows = ({
   return (
     <ListBox aria-label="Sessions">
       {drafting ? <DraftRow /> : null}
-      {shown.map(({ session, agent, project, context, handedTo, dispatchedBy }) => {
+      {shown.map(({ session, agent, project, context, handedTo, dispatchedBy, live }) => {
         const relation = relationTag(handedTo, dispatchedBy);
         const fill = liveContext?.id === session.id ? liveContext.context : context;
-        const dot = dotFor(session);
+        const dot = dotFor(session, live);
         return (
           <ListItem
             key={session.id}

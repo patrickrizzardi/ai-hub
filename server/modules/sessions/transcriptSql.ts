@@ -42,6 +42,15 @@ export const storedCte = (where = 'true'): string => `"stored" AS MATERIALIZED (
 )`;
 
 /*
+ * The content blocks an entry's rows are taken from: the ones that carry words, calls or results.
+ * A block's `ord` is its place among these, so a message's text (BLOCK_ORDINALS_SQL below) and a
+ * thinking or tool block of the same entry sort in the order the entry holds them. An image block
+ * is left out here, before it is split, since its base64 can be megabytes.
+ */
+export const ORDERED_BLOCKS_PATH =
+  '$[*] ? (@.type == "tool_use" || @.type == "tool_result" || @.type == "thinking" || @.type == "text")';
+
+/*
  * The CTE "blocks", over "stored": each tool call, tool result and thinking block of a user or
  * assistant entry as a row, with the entry's id, type and timestamp, the block's place in it (ord),
  * a call's id, name, input and working directory, a result's call id, error flag, text and _meta.
@@ -66,11 +75,11 @@ export const BLOCKS_CTE = `"blocks" AS (
   FROM "stored"
   CROSS JOIN LATERAL jsonb_array_elements(
     CASE WHEN jsonb_typeof("stored"."payload"->'message'->'content') = 'array'
-      THEN jsonb_path_query_array("stored"."payload"->'message'->'content',
-        '$[*] ? (@.type == "tool_use" || @.type == "tool_result" || @.type == "thinking")')
+      THEN jsonb_path_query_array("stored"."payload"->'message'->'content', '${ORDERED_BLOCKS_PATH}')
       ELSE '[]'::jsonb END
   ) WITH ORDINALITY AS "b"("block", "ord")
   WHERE "stored"."type" IN ('user', 'assistant')
+    AND "b"."block"->>'type' <> 'text'
 )`;
 
 // One input field a label is made from (toolEvents.ts LABEL_FIELDS), cut as the label cuts it, plus

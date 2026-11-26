@@ -22,24 +22,50 @@ export interface SessionRow {
    * (`handedTo` says that instead).
    */
   readonly dispatchedBy: string | null;
+  /** Whether the session runs itself or any agent below it does (`liveSessionIds`). */
+  readonly live: boolean;
 }
 
-const isLive = (session: SessionView): boolean => session.state !== 'idle';
+/**
+ * The ids of the sessions that are live: not idle themselves, or with a live session below them
+ * through `parentSessionId`, at any depth. The one rule the Live chip and the row's pulsing dot
+ * both read. Each live session marks its chain of dispatchers; a visited set ends the walk on a
+ * parent loop. O(n * depth) time, O(n) memory.
+ */
+export const liveSessionIds = (sessions: ReadonlyArray<SessionView>): Set<string> => {
+  const byId = new Map(sessions.map((session) => [session.id, session]));
+  const live = new Set<string>();
+  for (const session of sessions) {
+    if (session.state === 'idle') {
+      continue;
+    }
+    const visited = new Set<string>();
+    let current: SessionView | undefined = session;
+    while (current !== undefined && !visited.has(current.id)) {
+      visited.add(current.id);
+      live.add(current.id);
+      current = current.parentSessionId === null ? undefined : byId.get(current.parentSessionId);
+    }
+  }
+  return live;
+};
 
 // A retired session shows under Retired and under no other filter, All included.
-const chipMatches: Record<SessionChip, (session: SessionView) => boolean> = {
-  all: (session) => !session.retired,
-  live: (session) => !session.retired && isLive(session),
-  failed: (session) =>
+// Idle is the complement of Live: a session with a live agent under it never shows as idle.
+// Failed goes by the session's own state, as before.
+const chipMatches: Record<SessionChip, (row: SessionRow) => boolean> = {
+  all: ({ session }) => !session.retired,
+  live: ({ session, live }) => !session.retired && live,
+  failed: ({ session }) =>
     !session.retired &&
-    !isLive(session) &&
+    session.state === 'idle' &&
     (session.lastOutcome === 'failed' || session.lastOutcome === 'stalled'),
-  idle: (session) => !session.retired && !isLive(session),
-  retired: (session) => session.retired,
+  idle: ({ session, live }) => !session.retired && !live,
+  retired: ({ session }) => session.retired,
 };
 
 export const chipCount = (rows: ReadonlyArray<SessionRow>, chip: SessionChip): number =>
-  rows.filter((row) => chipMatches[chip](row.session)).length;
+  rows.filter((row) => chipMatches[chip](row)).length;
 
 export const filterRows = (
   rows: ReadonlyArray<SessionRow>,
@@ -48,7 +74,7 @@ export const filterRows = (
 ): Array<SessionRow> =>
   rows.filter(
     (row) =>
-      chipMatches[chip](row.session) &&
+      chipMatches[chip](row) &&
       matchesSearch(query, row.session.title ?? '', row.agent, row.project),
   );
 
@@ -95,5 +121,5 @@ export const defaultSessionSort: SortState = { key: 'running', direction: 'desc'
 
 export const rowOf = (
   session: SessionView,
-  names: Pick<SessionRow, 'agent' | 'project' | 'handedTo' | 'dispatchedBy'>,
+  names: Pick<SessionRow, 'agent' | 'project' | 'handedTo' | 'dispatchedBy' | 'live'>,
 ): SessionRow => ({ session, ...names, context: contextOf(session) });
