@@ -942,6 +942,112 @@ describe('a board admin', () => {
   });
 });
 
+describe('reassigning a card that is being worked', () => {
+  // The card as the worker holds it: accepted by the worker's session, in progress.
+  const heldByWorker = async (): Promise<TaskView> => {
+    const card = await queuedCard();
+    await moves.acceptTask(w.user, actorOf(w.worker), card.id);
+    const { default: Task } = await import('../database/models/Task');
+    const row = await Task.findByPk(card.id);
+    expect(row?.status).toBe('inProgress');
+    expect(row?.acceptedSessionId).toBe(w.worker.session);
+    return (await reads.readTaskAs(w.user, w.worker.id, card.id)).task;
+  };
+
+  const rowOf = async (id: number) => {
+    const { default: Task } = await import('../database/models/Task');
+    const row = await Task.findByPk(id);
+    if (row === null) throw new Error('no card');
+    return row;
+  };
+
+  const lastEvent = async (id: number) => {
+    const { default: TaskEvent } = await import('../database/models/TaskEvent');
+    return TaskEvent.findOne({ where: { taskId: id }, order: [['id', 'DESC']] });
+  };
+
+  // High tier (data integrity of who holds a card). Bug caught: the assignee of an inProgress card
+  // changing while the card stays inProgress, held by the old agent's session, so the old agent can
+  // no longer finish it (it is not the assignee) and the new assignee holds a card it never accepted.
+  // One row per kind of editor: the owner, a lead (of the old assignee, clearing it) and a board admin.
+  test.each<[string, (card: TaskView) => Promise<unknown>, 'owner' | 'agent']>([
+    [
+      'the owner',
+      async (card) =>
+        tasks.updateTask(w.user, card.id, {
+          version: card.version,
+          assignedAgentId: w.stranger.id,
+        }),
+      'owner',
+    ],
+    [
+      'a lead clearing the assignee',
+      async (card) =>
+        tasks.updateTaskAsAgent(w.user, actorOf(w.lead), card.id, {
+          fields: { assignedAgentId: null },
+          todos: {},
+        }),
+      'agent',
+    ],
+    [
+      'a board admin handing it to an agent it does not lead',
+      async (card) =>
+        tasks.updateTaskAsAgent(w.user, actorOf(w.admin), card.id, {
+          fields: { assignedAgentId: w.stranger.id },
+          todos: {},
+        }),
+      'agent',
+    ],
+  ])('%s puts the card back in queued, released by its holder', async (_name, edit, actorKind) => {
+    const card = await heldByWorker();
+    await edit(card);
+    const row = await rowOf(card.id);
+    expect(row.status).toBe('queued');
+    expect(row.acceptedSessionId).toBeNull();
+    const event = await lastEvent(card.id);
+    expect([event?.fromStatus, event?.toStatus, event?.actorKind]).toEqual([
+      'inProgress',
+      'queued',
+      actorKind,
+    ]);
+    expect(event?.note).toContain('Reassigned');
+  });
+
+  // Bug caught: a requeued card nobody can start, or the old holder still able to finish it.
+  test('the new assignee starts it with accept_task, the old one cannot finish it', async () => {
+    const card = await heldByWorker();
+    await tasks.updateTask(w.user, card.id, {
+      version: card.version,
+      assignedAgentId: w.stranger.id,
+    });
+    // the old holder no longer sees the card at all, so it answers as a missing one
+    expect(await attempt(moveBy(w.worker, card, 'needsReview'))).not.toBe('allowed');
+    await moves.acceptTask(w.user, actorOf(w.stranger), card.id);
+    const row = await rowOf(card.id);
+    expect([row.status, row.assignedAgentId, row.acceptedSessionId]).toEqual([
+      'inProgress',
+      w.stranger.id,
+      w.stranger.session,
+    ]);
+  });
+
+  // Bug caught: a card requeued by an edit that leaves its assignee as it is, or one in any other
+  // status pulled back to queued by a reassign.
+  test.each<[string, TaskStatus, boolean]>([
+    ['inProgress, same assignee sent again', 'inProgress', true],
+    ['blocked', 'blocked', false],
+    ['needsReview', 'needsReview', false],
+    ['queued', 'queued', false],
+  ])('a %s card keeps its status', async (_name, status, sameAssignee) => {
+    const card = await cardAt(status);
+    await tasks.updateTask(w.user, card.id, {
+      version: card.version,
+      assignedAgentId: sameAssignee ? w.worker.id : w.stranger.id,
+    });
+    expect((await rowOf(card.id)).status).toBe(status);
+  });
+});
+
 describe('what an agent sees', () => {
   // Bug caught: the reach scope leaking a card outside its own, its dependencies, its reports', its
   // grants' and its own creations, `all` hiding one, or a hidden card answering differently from a
