@@ -90,14 +90,21 @@ const components: Components = {
 // Inline: a paragraph is just its text, so the source sits in a line of other text.
 const inlineComponents: Components = { ...components, p: ({ children }) => <>{children} </> };
 
+const blockLook = {
+  answer: 'gap-2.5 text-prose',
+  bubble: 'gap-1.5 text-body leading-normal',
+  narration:
+    'gap-2 text-body leading-[1.6] text-(--color-prose) [&_ol]:gap-[3px] [&_strong]:font-semibold [&_strong]:text-fg [&_ul]:gap-[3px]',
+} as const;
+
 interface MarkdownProps {
   readonly source: string;
   /**
    * `answer` is a final answer's full typography; `bubble` the tighter text in a message bubble;
-   * `inline` a short phrase set inside a line of other text (an option label), with no block
+   * `narration` the agent's text between tool calls, a step below the answer; `inline` a short phrase set inside a line of other text (an option label), with no block
    * wrapper or spacing of its own.
    */
-  readonly size?: 'answer' | 'bubble' | 'inline';
+  readonly size?: 'answer' | 'bubble' | 'narration' | 'inline';
 }
 
 /**
@@ -116,12 +123,7 @@ export const Markdown = ({ source, size = 'answer' }: MarkdownProps): ReactEleme
       </ReactMarkdown>
     </span>
   ) : (
-    <div
-      className={cx(
-        'grid min-w-0 grid-cols-[minmax(0,1fr)]',
-        size === 'answer' ? 'gap-2.5 text-prose' : 'gap-1.5 text-body leading-normal',
-      )}
-    >
+    <div className={cx('grid min-w-0 grid-cols-[minmax(0,1fr)]', blockLook[size])}>
       <ReactMarkdown remarkPlugins={[remarkGfm, htmlAsCode]} components={components}>
         {separateSectionTags(source)}
       </ReactMarkdown>

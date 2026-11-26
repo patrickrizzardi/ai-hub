@@ -1,7 +1,7 @@
 import type { ReactElement, RefCallback } from 'react';
 import { createContext, memo, Profiler, useContext, useMemo, useSyncExternalStore } from 'react';
 
-import { AgentName, InterimLine } from '@/components/ui/AgentMessage';
+import { AgentName, InterimLine, Narration } from '@/components/ui/AgentMessage';
 import { DispatchCard } from '@/components/ui/DispatchCard';
 import { EventRow } from '@/components/ui/EventRow';
 import { FinalAnswer } from '@/components/ui/FinalAnswer';
@@ -296,9 +296,7 @@ const partBody = (
     case 'interim': {
       const line = (
         <>
-          <InterimLine>
-            <span className="whitespace-pre-line">{part.text}</span>
-          </InterimLine>
+          <Narration source={part.text} writing={part.writing === true} />
           <ArtifactLinkCards text={part.text} />
         </>
       );
@@ -320,7 +318,6 @@ const partBody = (
         <>
           <FinalAnswer
             source={part.text}
-            streaming={part.streaming}
             {...(part.stats === undefined
               ? {}
               : { duration: formatCallTime(part.stats.durationMs), tokens: part.stats.tokens })}
@@ -332,7 +329,7 @@ const partBody = (
         <Folded
           rowKey={row.key}
           icon={<Icon name="check" size={14} className="text-ok" />}
-          name={part.streaming ? 'Answering' : 'Answer'}
+          name="Answer"
           text={part.text}
           {...(part.stats === undefined ? {} : { trailing: formatCallTime(part.stats.durationMs) })}
         >

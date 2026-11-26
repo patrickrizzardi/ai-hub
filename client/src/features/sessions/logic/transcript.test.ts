@@ -76,8 +76,8 @@ test('a card with no live dispatch sits after the stored message written before 
   ).toEqual(['c1', 'c2']);
 });
 
-// Bug: a stop notice kept past the reload floats to the bottom, below messages from later turns. Tier: High (anchored live items slot between stored messages).
-test('a kept notice sits before the message at its anchor, and the streaming block is not final', () => {
+// Bug: a stop notice kept past the reload floats to the bottom, below messages from later turns. Tier: High (anchored live items slot between stored messages). B: the turn still streaming has no answer yet, so its text is narration.
+test('a kept notice sits before the message at its anchor, and the streaming block is narration', () => {
   const live: LiveSession = {
     ...emptyLive,
     open: true,
@@ -107,10 +107,8 @@ test('a kept notice sits before the message at its anchor, and the streaming blo
     'user:You',
     ['interim', 'final', 'notice'],
     'user:Hub',
-    ['final'],
+    ['interim'],
   ]);
-  const last = entries.at(-1);
-  expect(last?.kind === 'agent' && last.parts[0]).toMatchObject({ kind: 'final', streaming: true });
 });
 
 const call = (index: number, id: string, name = 'Bash'): TranscriptEntry => ({
@@ -446,8 +444,23 @@ test.each([
   expect(partKinds(hubTurn(tail), emptyLive, false)).toEqual([...expected]);
 });
 
-// Bug: live, the answer shows as markdown while it streams and flips to plain narration when the call after it arrives, and stays plain. Tier: High (the same rule, over the socket's event order).
-test('live, the answer does not flip when a call arrives after it', () => {
+const turnEnd = streamed(
+  {
+    type: 'turnEnd',
+    resultUuid: 'r',
+    isError: false,
+    cancelled: false,
+    terminalReason: null,
+    undelivered: [],
+    durationMs: 5_000,
+    inputTokens: 10,
+    outputTokens: 20,
+  },
+  6_000,
+);
+
+// Bug: live, the text drawn as the answer flips to plain narration when a call or later text arrives, and the footer shows on a block that is not the answer. Tier: High (which block of a turn is its answer, over the socket's event order). B: nothing is the answer while the turn runs; the last text becomes it at turn end, and an earlier text never flips.
+test('live, no text switches while the turn runs, and the last text becomes the answer at its end', () => {
   const sent: LiveAction = {
     type: 'sent',
     sessionId: 's1',
@@ -472,13 +485,18 @@ test('live, the answer does not flip when a call arrives after it', () => {
     streamed({ type: 'toolResult', id: 'u1', ok: true, output: 'ok', durationMs: 5 }, 4_000),
     streamed({ type: 'answer', block: 2, text: 'Done.' }, 5_000),
   ];
-  const kindsAfter = (count: number): Array<string> =>
-    partKinds([], liveAfter(sent, ...events.slice(0, count)), true);
-  expect(kindsAfter(2)).toEqual(['thinking', 'final']);
-  expect(kindsAfter(3)).toEqual(['thinking', 'final', 'tool']);
-  expect(kindsAfter(4)).toEqual(['thinking', 'final', 'tool']);
-  // text after the call takes over, as before
-  expect(kindsAfter(5)).toEqual(['thinking', 'interim', 'tool', 'final']);
+  const kindsAfter = (count: number, ended = false): Array<string> => {
+    const live = liveAfter(sent, ...events.slice(0, count), ...(ended ? [turnEnd] : []));
+    return partKinds([], live, !ended);
+  };
+  expect(kindsAfter(2)).toEqual(['thinking', 'interim']);
+  expect(kindsAfter(3)).toEqual(['thinking', 'interim', 'tool']);
+  expect(kindsAfter(4)).toEqual(['thinking', 'interim', 'tool']);
+  expect(kindsAfter(5)).toEqual(['thinking', 'interim', 'tool', 'interim']);
+  // the turn ends: the text after the call is the answer, the first stays narration
+  expect(kindsAfter(5, true)).toEqual(['thinking', 'interim', 'tool', 'final']);
+  // an answer followed by a call stays the answer once the turn has ended
+  expect(kindsAfter(4, true)).toEqual(['thinking', 'final', 'tool']);
 });
 
 // Bug: a turn's own call or a named dispatch card after its words must not hide them from being the answer when nothing follows. Tier: High (which block of a turn is its answer).
@@ -495,4 +513,133 @@ test('words before a named dispatch card are the turn’s answer when no text fo
       false,
     ),
   ).toEqual(['final', 'dispatch']);
+});
+
+const twoTurns = (tail: ReadonlyArray<TranscriptEntry>): Array<TranscriptEntry> => [
+  message(0, 'user', 'First', '2026-10-30T12:00:00Z'),
+  answerWords(1, 'Reading **it**'),
+  answerWords(2, 'First done'),
+  message(3, 'user', 'Second', '2026-10-30T12:01:00Z'),
+  ...tail,
+];
+
+// Bug: the answer is chosen from position alone, so a turn still running shows a formatted answer with a footer that then turns into narration, a reload of a running turn disagrees with the live view, or finishing a turn leaves it without an answer. Tier: High (the final-versus-narration choice, a reducer over the stored transcript, the live stream and whether the turn runs).
+test.each([
+  {
+    name: 'a reload of a running turn: all text is narration',
+    messages: hubTurn([]),
+    live: emptyLive,
+    active: true,
+    expected: ['thinking', 'interim'],
+  },
+  {
+    name: 'a reload of a running turn with a call after its text: still narration',
+    messages: hubTurn([hubCall(3, 'u1')]),
+    live: emptyLive,
+    active: true,
+    expected: ['thinking', 'interim', 'tool'],
+  },
+  {
+    name: 'a reload of a finished turn: the last text is the answer',
+    messages: hubTurn([]),
+    live: emptyLive,
+    active: false,
+    expected: ['thinking', 'final'],
+  },
+  {
+    name: 'a reload of a finished turn with a call after its text: the text is still the answer',
+    messages: hubTurn([hubCall(3, 'u1'), outcome(4, 'u1')]),
+    live: emptyLive,
+    active: false,
+    expected: ['thinking', 'final', 'tool'],
+  },
+  {
+    name: 'a turn running live over the same stored words: narration, like the reload',
+    messages: hubTurn([]),
+    live: { ...emptyLive, open: true },
+    active: true,
+    expected: ['thinking', 'interim'],
+  },
+  {
+    name: 'a turn the live stream knows has ended, before the session reads idle: the answer',
+    messages: hubTurn([]),
+    live: { ...emptyLive, open: false },
+    active: false,
+    expected: ['thinking', 'final'],
+  },
+])('the answer is chosen at turn end: $name', ({ messages, live, active, expected }) => {
+  expect(partKinds(messages, live, active)).toEqual([...expected]);
+});
+
+// Bug: while the second turn runs, the first turn's closing text loses its answer and footer (only the running turn, the last, may go without one). Tier: High (the choice is per turn).
+test.each([
+  { name: 'the second turn has written text', tail: [answerWords(4, 'Thinking **aloud**')] },
+  { name: 'the second turn has only a call so far', tail: [hubCall(4, 'u1')] },
+  { name: 'the second turn has nothing yet', tail: [] },
+])('an earlier turn keeps its answer while a later turn runs: $name', ({ tail }) => {
+  const entries = assembleTranscript({
+    messages: twoTurns(tail),
+    live: emptyLive,
+    children: [],
+    questions: [],
+    active: true,
+    senderName,
+  });
+  expect(shape(entries)[1]).toEqual(['interim', 'final']);
+  const second = shape(entries)[3];
+  expect(Array.isArray(second) && second.includes('final')).toBe(false);
+});
+
+// Bug: a turn's time and tokens are lost or land on the wrong text when the turn ends after its text was drawn as narration. Tier: High (stats bind to the answer they were measured for).
+test('live, the turn’s figures go to the answer once the turn has ended, and not before', () => {
+  const sent: LiveAction = {
+    type: 'sent',
+    sessionId: 's1',
+    text: 'Go',
+    busy: false,
+    at: 0,
+    order: 1,
+  };
+  const answered = streamed({ type: 'answer', block: 0, text: 'All **done**.' }, 2_000);
+  const turnOf = (live: LiveSession, active: boolean) => {
+    const [, turn] = assembleTranscript({
+      messages: [],
+      live,
+      children: [],
+      questions: [],
+      active,
+      senderName,
+    });
+    return turn?.kind === 'agent' ? turn.parts : [];
+  };
+  expect(turnOf(liveAfter(sent, answered), true)).toMatchObject([{ kind: 'interim' }]);
+  expect(turnOf(liveAfter(sent, answered, turnEnd), false)).toMatchObject([
+    { kind: 'final', text: 'All **done**.', stats: { durationMs: 5_000, tokens: 30 } },
+  ]);
+});
+
+// Bug: the frame's streaming caret is missing, or it stays on text a call has already followed, or on an ended turn. Tier: Low (look), kept small: which block of a running turn is still being written.
+test('only the text a running turn is still writing is marked for the caret', () => {
+  const written = (live: LiveSession, active: boolean): Array<boolean> =>
+    assembleTranscript({
+      messages: [message(0, 'user', 'Go', '2026-10-30T12:00:00Z')],
+      live,
+      children: [],
+      questions: [],
+      active,
+      senderName,
+    }).flatMap((entry) =>
+      entry.kind === 'agent'
+        ? entry.parts.flatMap((part) => (part.kind === 'interim' ? [part.writing === true] : []))
+        : [],
+    );
+  const typing: LiveSession = {
+    ...emptyLive,
+    open: true,
+    activity: 'writing',
+    items: [{ kind: 'answer', key: 'a', turn: 0, block: 0, text: 'typing…', at: 0, cut: null }],
+  };
+  expect(written(typing, true)).toEqual([true]);
+  expect(written({ ...typing, activity: 'thinking' }, true)).toEqual([false]);
+  expect(written({ ...typing, open: false, activity: null }, false)).toEqual([]);
 });

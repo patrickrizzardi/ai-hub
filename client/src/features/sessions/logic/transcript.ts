@@ -26,14 +26,19 @@ import { dispatchTool, isOpen, mergedToolCalls, questionTool } from './tools';
  */
 
 export type Part =
-  /** Mid-turn narration: an answer block that something else followed. */
-  | { kind: 'interim'; key: string; text: string }
-  /** The turn's last block: the answer. `streaming` while the turn is still writing it. */
+  /** Narration: a text block of a turn that has not ended, or one an ended turn did not close with. */
+  | {
+      kind: 'interim';
+      key: string;
+      text: string;
+      /** The agent is writing this block right now, so the page ends it with a caret. */
+      writing?: true;
+    }
+  /** The last text block of a turn that has ended: the answer. */
   | {
       kind: 'final';
       key: string;
       text: string;
-      streaming: boolean;
       /** The turn's time and tokens; only a turn seen live carries them. */
       stats?: { durationMs: number; tokens: number };
     }
@@ -468,6 +473,52 @@ const partOf = (atom: Atom, linked: Set<string>): Part | null => {
 };
 
 /**
+ * A turn that has ended, with its last text block as its answer, whatever follows it (a call, a
+ * result, thinking, a card, a notice, images): the agent's own last words are what it told you.
+ * Text written after a later call takes over, and the earlier one stays narration. Position among
+ * its texts is all a stored transcript offers: its entries carry no stop reason. A turn that is
+ * still running has no answer yet, so none of its text switches look while it runs (see the
+ * caller). O(parts) time, O(parts) memory: one reverse scan and one copy.
+ */
+const withAnswer = (entry: Extract<Entry, { kind: 'agent' }>): Entry => {
+  const last = [...entry.parts].reverse().find((part) => part.kind === 'interim');
+  if (last === undefined) {
+    return entry;
+  }
+  // a turn's figures go to the answer they were measured for: another turn's answer gets none
+  const stats =
+    entry.stats?.finalText.trim() === last.text.trim()
+      ? { durationMs: entry.stats.durationMs, tokens: entry.stats.tokens }
+      : undefined;
+  return {
+    ...entry,
+    parts: entry.parts.map((part) =>
+      part === last
+        ? {
+            kind: 'final',
+            key: last.key,
+            text: last.text,
+            ...(stats === undefined ? {} : { stats }),
+          }
+        : part,
+    ),
+  };
+};
+
+/**
+ * A running turn whose last part is text the agent is still writing: that block gets `writing`, so
+ * it ends with a caret. A call, thinking or card after the text means it is finished. O(1) time
+ * and memory besides the part copy.
+ */
+const withWritingCaret = (entry: Extract<Entry, { kind: 'agent' }>, writing: boolean): Entry => {
+  const last = entry.parts.at(-1);
+  if (!writing || last?.kind !== 'interim') {
+    return entry;
+  }
+  return { ...entry, parts: [...entry.parts.slice(0, -1), { ...last, writing: true }] };
+};
+
+/**
  * The chat, top to bottom: your messages and the agent's turns, with cards where dispatches
  * happened and where the agent asked you something.
  */
@@ -543,39 +594,11 @@ export const assembleTranscript = ({
     }
   }
 
-  // the last text block of an agent's turn is its answer, whatever follows it (a call, a result,
-  // thinking, a card, a notice, images): the agent's own last words are what it told you. An answer
-  // followed by a call stays the answer, so it does not flip as the call arrives; a text written
-  // after that call takes over, and the earlier one becomes narration. A turn still writing has
-  // not finished it. Position among its texts is all a stored transcript offers: its entries carry
-  // no stop reason.
   return entries.map((entry, position) => {
     if (entry.kind !== 'agent') {
       return entry;
     }
-    const last = [...entry.parts].reverse().find((part) => part.kind === 'interim');
-    if (last === undefined) {
-      return entry;
-    }
-    const streaming = live.open && position === entries.length - 1;
-    // a turn's figures go to the answer they were measured for: another turn's answer gets none
-    const stats =
-      entry.stats?.finalText.trim() === last.text.trim()
-        ? { durationMs: entry.stats.durationMs, tokens: entry.stats.tokens }
-        : undefined;
-    return {
-      ...entry,
-      parts: entry.parts.map((part) =>
-        part === last
-          ? {
-              kind: 'final',
-              key: last.key,
-              text: last.text,
-              streaming,
-              ...(stats === undefined ? {} : { stats }),
-            }
-          : part,
-      ),
-    };
+    const running = (active || live.open) && position === entries.length - 1;
+    return running ? withWritingCaret(entry, live.activity === 'writing') : withAnswer(entry);
   });
 };
