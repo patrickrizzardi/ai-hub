@@ -5,18 +5,12 @@ import type {
   ControlsSession,
 } from '../../../shared/validation/AgentControls';
 import Session from '../../database/models/Session';
+import { coveredByAllHold } from './allHold';
 import { dispatcherOf } from './reports';
 import { holdOf, liveStateOf } from './runState';
 import { sessionsAtAndBelow } from './sessions';
 import { currentToolCall } from './toolCalls';
-import {
-  busyFor,
-  heldSessionIds,
-  pausedAll,
-  runningSessionIds,
-  runningTurn,
-  unreadCount,
-} from './turns';
+import { busyFor, heldSessionIds, runningSessionIds, runningTurn, unreadCount } from './turns';
 
 /*
  * The live data of the Stop and Kill dialogs (shared/validation/AgentControls.ts ControlsPreview):
@@ -39,8 +33,8 @@ const HOLD_ATTRIBUTES = [
   'holdStopped',
 ] as const;
 
-// The hold a session is under as the owner sees it: its own stored holds, plus the owner-wide one,
-// which counts as the owner's.
+// The hold a session is under as the owner sees it: its own stored holds, plus the owner-wide one
+// when it covers the session, which counts as the owner's.
 const holdOfSession = (row: Session, ownerWide: boolean): ControlsSession['hold'] => {
   const own = holdOf(row);
   if (!ownerWide) return own;
@@ -100,11 +94,14 @@ export const controlsPreview = async (
     },
     order: [['createdAt', 'ASC']],
   });
-  const ownerWide = pausedAll(userId);
   const now = Date.now();
   const sessions = rows
     // a session whose agent is gone has no agent to show; it cannot run
-    .flatMap((row) => (row.agentId === null ? [] : [sessionOf(row, row.agentId, ownerWide, now)]))
+    .flatMap((row) =>
+      row.agentId === null
+        ? []
+        : [sessionOf(row, row.agentId, coveredByAllHold(row.id, userId), now)],
+    )
     .filter(
       (session) =>
         session.state !== 'idle' ||

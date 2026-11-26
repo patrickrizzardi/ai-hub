@@ -5,6 +5,7 @@ import { forgetSender, noteSender, takeSender } from '../claude/sessionStore';
 import type { Turn, TurnResult } from '../claude/execute';
 import { promptOf, textOf } from '../claude/turnInput';
 import type { Message, TurnPrompt } from '../claude/turnInput';
+import { coveredByAllHold, endAllHold } from './allHold';
 import { sessionIdle, sessionRunning } from './liveAgents';
 import { holdingParty, isHeld, NO_HOLDS, placeHold, releaseHold } from './holdRules';
 import type { HoldFlags, Holder, Release } from './holdRules';
@@ -65,9 +66,11 @@ import { forgetToolCalls } from './toolCalls';
  * row, the last held message's, as an interrupt's has. Held messages are process memory like the
  * turns: a restart drops them, while the pause itself is stored (migration 43).
  *
- * The owner's pause of every session (pauseAll.ts, holdAllDeliveries) holds the same way, beside a
- * session's own pause: a session first reached under it gets its hold then (holdOf), and
- * resumeAllDeliveries hands over every hold that is not also a pause of the session's own.
+ * The owner-wide hold (allHold.ts, pauseAll.ts) holds the same way, beside a session's own
+ * pause, for the sessions it covers: every session of the user for a Stop all, only the sessions
+ * that had a run open when it was pressed for a Pause all. A covered session first reached under it
+ * gets its hold then (holdOf); any other session is not held by it at all. resumeAllDeliveries
+ * hands over every hold that is not also a pause of the session's own.
  *
  * A session's own pause is one or two holds, each by whoever set it (holdRules.ts): the owner's, which
  * only the owner releases, and an agent's, which that agent or a lead releases. releaseDeliveries
@@ -199,23 +202,19 @@ interface Hold {
   next: NextStart | null;
   userId: number;
   // the holds set on this session itself (pause.ts), each by whoever set it (holdRules.ts). Neither
-  // set means the hold exists only because its owner paused every session (pausedAllUsers); such a
-  // hold is made when a message first has to be held, and ends with the owner-wide pause
+  // set means the hold exists only because the owner-wide hold covers the session (allHold.ts); such a
+  // hold is made when a message first has to be held, and ends with the owner-wide hold
   flags: HoldFlags;
 }
 
 const holding = new Map<string, Hold>();
 
-// The users who paused every one of their sessions (pauseAll.ts). Beside a session's own pause,
-// never in place of it: a session paused on its own stays paused when the owner resumes everyone.
-const pausedAllUsers = new Set<number>();
-
-// The hold a message for this session goes into: its own, or, while its owner has paused every
-// session, one made now, so a session created or first reached under the pause is held too; none
-// when nothing holds it.
+// The hold a message for this session goes into: its own, or, while the owner-wide hold covers it,
+// one made now, so a covered session first reached under the hold is held too; none when nothing
+// holds it.
 const holdOf = (sessionId: string, userId: number): Hold | undefined => {
   const existing = holding.get(sessionId);
-  if (existing !== undefined || !pausedAllUsers.has(userId)) return existing;
+  if (existing !== undefined || !coveredByAllHold(sessionId, userId)) return existing;
   const made: Hold = { held: [], next: null, userId, flags: NO_HOLDS };
   holding.set(sessionId, made);
   return made;
@@ -250,30 +249,34 @@ export const runningSessionIds = (userId: number): Array<string> => {
   return ids;
 };
 
+// The ids of the user's running sessions that the owner-wide hold covers (pauseAll.ts): those a
+// Pause all is still ending, as against a run that started after it for a session it does not cover.
+// O(running sessions) time.
+export const runningCoveredIds = (userId: number): Array<string> =>
+  runningSessionIds(userId).filter((sessionId) => coveredByAllHold(sessionId, userId));
+
 // How many messages the paused session holds; 0 for a session that is not paused.
 export const heldCount = (sessionId: string): number => holding.get(sessionId)?.held.length ?? 0;
 
-// Paused on its own (pause.ts), by either holder; the owner-wide pause (pausedAll) is not counted.
+// Paused on its own (pause.ts), by either holder; the owner-wide hold (pausedAll) is not counted.
 export const isPaused = (sessionId: string): boolean => {
   const hold = holding.get(sessionId);
   return hold !== undefined && isHeld(hold.flags);
 };
 
-// Whether the owner holds the session: his own hold on it, or the owner-wide pause of its user. A
+// Whether the owner holds the session: his own hold on it, or the owner-wide hold when it covers it. A
 // hold only an agent set is not the owner's (holdRules.ts).
 export const heldByOwner = (sessionId: string): boolean => {
   const hold = holding.get(sessionId);
   return (
-    hold !== undefined && holdingParty(hold.flags, pausedAllUsers.has(hold.userId)) === 'owner'
+    hold !== undefined &&
+    holdingParty(hold.flags, coveredByAllHold(sessionId, hold.userId)) === 'owner'
   );
 };
 
 // The session's own holds as they stand (holdRules.ts); none for a session not paused on its own.
 export const holdFlagsOf = (sessionId: string): HoldFlags =>
   holding.get(sessionId)?.flags ?? NO_HOLDS;
-
-// Whether the user has paused every session of theirs (pauseAll.ts).
-export const pausedAll = (userId: number): boolean => pausedAllUsers.has(userId);
 
 // How many messages the user's sessions hold in all, whichever pause holds them.
 export const heldCountOf = (userId: number): number => {
@@ -282,7 +285,7 @@ export const heldCountOf = (userId: number): number => {
   return total;
 };
 
-// The user's sessions held only by the owner-wide pause (not also paused on their own), each with how
+// The user's sessions held only by the owner-wide hold (not also paused on their own), each with how
 // many messages it holds, in the order they were first held (pauseAll.ts). O(held sessions) time.
 export const heldByPauseAll = (userId: number): Array<{ sessionId: string; waiting: number }> => {
   const held: Array<{ sessionId: string; waiting: number }> = [];
@@ -300,7 +303,7 @@ export interface OwnPaused extends HoldFlags {
   waiting: number;
 }
 
-// The user's sessions paused on their own (pause.ts), the owner-wide pause aside, each with how many
+// The user's sessions paused on their own (pause.ts), the owner-wide hold aside, each with how many
 // messages it holds. O(held sessions) time.
 export const heldByOwnPause = (userId: number): Array<OwnPaused> => {
   const held: Array<OwnPaused> = [];
@@ -313,7 +316,7 @@ export const heldByOwnPause = (userId: number): Array<OwnPaused> => {
 };
 
 // The ids of the user's sessions that hold something: a hold of their own or at least one message
-// held for the owner-wide pause (controlsPreview.ts). O(held sessions) time.
+// held for the owner-wide hold (controlsPreview.ts). O(held sessions) time.
 export const heldSessionIds = (userId: number): Array<string> => {
   const ids: Array<string> = [];
   for (const [sessionId, hold] of holding) {
@@ -332,11 +335,6 @@ export const holdDeliveries = (sessionId: string, userId: number, by: Holder): v
     hold.flags = placeHold(hold.flags, by);
   }
   countsChanged(userId);
-};
-
-// From now on every session of the user takes nothing new (pauseAll.ts); nothing when it already so.
-export const holdAllDeliveries = (userId: number): void => {
-  pausedAllUsers.add(userId);
 };
 
 // The running turn's starter and owner, which the interrupt of a pause-all needs to hold what the
@@ -677,7 +675,7 @@ const handOver = (sessionId: string, hold: Hold): Released => {
  * Releases the session's own hold `by` (holdRules.ts) and, when nothing holds it any more, hands
  * over what it held, in order, each message under the id its sender was told (see the header): into
  * the running turn while one is open, else as one new turn. While another hold stands (the owner's
- * hold on the session, or the owner-wide pause of its user) the session stays held and hands over
+ * hold on the session, or the owner-wide hold covering it) the session stays held and hands over
  * nothing (count 0), so an agent's resume_agent never reaches past the owner's hold;
  * resumeAllDeliveries ends the owner-wide one.
  * A session resumed before its turn ended held only what sendInto and holdNudge took
@@ -689,7 +687,7 @@ export const releaseDeliveries = (sessionId: string, by: Release): Released => {
   const hold = holding.get(sessionId);
   if (hold === undefined) return { count: 0, started: false };
   hold.flags = releaseHold(hold.flags, by);
-  if (isHeld(hold.flags) || pausedAllUsers.has(hold.userId)) {
+  if (isHeld(hold.flags) || coveredByAllHold(sessionId, hold.userId)) {
     countsChanged(hold.userId);
     return { count: 0, started: false };
   }
@@ -699,7 +697,7 @@ export const releaseDeliveries = (sessionId: string, by: Release): Released => {
 /*
  * Kill's side of a hold: releases the session's own hold `by` like releaseDeliveries, but drops every
  * message it held instead of handing them over; how many were dropped. The session's hold ends when
- * nothing else holds it, the owner-wide pause aside, which keeps holding what comes next.
+ * nothing else holds it, the owner-wide hold aside, which keeps holding what comes next for a session it covers.
  */
 export const dropHeld = (sessionId: string, by: Release): number => {
   const hold = holding.get(sessionId);
@@ -708,18 +706,18 @@ export const dropHeld = (sessionId: string, by: Release): number => {
   hold.held = [];
   hold.next = null;
   hold.flags = releaseHold(hold.flags, by);
-  if (!isHeld(hold.flags) && !pausedAllUsers.has(hold.userId)) holding.delete(sessionId);
+  if (!isHeld(hold.flags) && !coveredByAllHold(sessionId, hold.userId)) holding.delete(sessionId);
   countsChanged(hold.userId);
   return dropped;
 };
 
 /*
- * Ends the user's owner-wide pause and the owner's own holds on their sessions (Resume all), and hands
+ * Ends the user's owner-wide hold and the owner's own holds on their sessions (Resume all), and hands
  * over, in the order each was first held, what every session it freed held (see releaseDeliveries); a
  * session an agent holds stays held. O(held sessions) time.
  */
 export const resumeAllDeliveries = (userId: number): Array<{ sessionId: string } & Released> => {
-  pausedAllUsers.delete(userId);
+  endAllHold(userId);
   const released: Array<{ sessionId: string } & Released> = [];
   for (const [sessionId, hold] of [...holding]) {
     if (hold.userId !== userId) continue;
@@ -731,11 +729,11 @@ export const resumeAllDeliveries = (userId: number): Array<{ sessionId: string }
 };
 
 /*
- * Ends the user's owner-wide pause and drops everything their sessions held (Kill all); how many
+ * Ends the user's owner-wide hold and drops everything their sessions held (Kill all); how many
  * messages were dropped. Every hold on their sessions ends with it, an agent's included.
  */
 export const dropAllHeld = (userId: number): number => {
-  pausedAllUsers.delete(userId);
+  endAllHold(userId);
   let dropped = 0;
   for (const [sessionId, hold] of [...holding]) {
     if (hold.userId === userId) dropped += dropHeld(sessionId, 'killByOwner');

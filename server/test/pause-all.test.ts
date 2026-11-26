@@ -203,9 +203,9 @@ describe('Stop all and Pause all', () => {
   });
 
   // Bug caught: a session made while paused starting its first run; a held queue left behind by
-  // Resume all.
-  test('a session reached for the first time under the pause is held, and Resume all starts it', async () => {
-    await pauseAllModule.pauseAll(userId);
+  // Resume all. Stop all covers every session, a Pause all only the running ones (next test).
+  test('a session reached for the first time under Stop all is held, and Resume all starts it', async () => {
+    await pauseAllModule.stopAll(userId);
     const sessionId = await newSession();
     const run = recorder();
     deliverTo(sessionId, 'hello', run.start);
@@ -223,7 +223,7 @@ describe('Stop all and Pause all', () => {
     const other = await newSession();
     const run = recorder();
     await pauseModule.pauseSession(userId, own, { by: 'agent', agentId: 1 });
-    await pauseAllModule.pauseAll(userId);
+    await pauseAllModule.stopAll(userId);
     deliverTo(own, 'for own', run.start);
     deliverTo(other, 'for other', run.start);
     // an agent's resume under the owner-wide pause
@@ -256,6 +256,42 @@ describe('Stop all and Pause all', () => {
     await pauseAllModule.resumeAll(userId);
     expect(run.prompts).toEqual(['for own']);
     expect(turns.isPaused(own)).toBe(false);
+  });
+
+  // Bug caught (Chief: "Pause all pauses chats that are already done"; Medium tier): Pause all
+  // holding and listing every session, so idle ones read "Held by Pause all" and a message to one
+  // never ran it. Only the session with a run open is held; the idle one is left alone.
+  test('Pause all holds only the running session; an idle one is not listed and a message to it runs', async () => {
+    const running = await newSession();
+    const idle = await newSession();
+    const run = recorder(() => fakeTurn([{ id: crypto.randomUUID(), text: 'left over' }]));
+    deliverTo(running, 'first', run.start);
+    const toolCalls = await import('../modules/sessions/toolCalls');
+    toolCalls.noteToolUse(running, {
+      id: 'call-2',
+      name: 'Bash',
+      label: 'sleep',
+      startedAt: new Date().toISOString(),
+    });
+    const state = await pauseAllModule.pauseAll(userId);
+    expect(state.sessions.map((entry) => entry.sessionId)).toContain(running);
+    expect(state.sessions.map((entry) => entry.sessionId)).not.toContain(idle);
+    const idleRun = recorder();
+    deliverTo(idle, 'hello idle', idleRun.start);
+    expect(idleRun.prompts).toEqual(['hello idle']);
+    expect(turns.heldCount(idle)).toBe(0);
+    toolCalls.noteToolResult(running, 'call-2');
+    await Bun.sleep(50);
+    const ended = await pauseAllModule.findPauseAll(userId);
+    expect(ended.sessions).toContainEqual({
+      sessionId: running,
+      stopping: false,
+      waiting: 1,
+      cut: false,
+    });
+    expect(ended.sessions.map((entry) => entry.sessionId)).not.toContain(idle);
+    await pauseAllModule.resumeAll(userId);
+    expect(run.prompts).toHaveLength(2);
   });
 
   // Bug caught: Pause all cutting a running tool call short, or never holding the run it let finish.

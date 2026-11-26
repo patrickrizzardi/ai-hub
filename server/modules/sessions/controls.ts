@@ -7,7 +7,8 @@ import { killAtToolBoundary, killForOwner } from './kill';
 import { pauseSession, resumeSession } from './pause';
 import { ownedSession, sessionsAtAndBelow } from './sessions';
 import { hasToolCall } from './toolCalls';
-import { isPaused, pausedAll, runningTurn, unreadCount } from './turns';
+import { coveredByAllHold } from './allHold';
+import { isPaused, runningTurn, unreadCount } from './turns';
 
 /*
  * The owner's per-agent Pause, Stop, Kill and Resume (POST /api/v1/agent-controls/:sessionId/<verb>,
@@ -116,7 +117,7 @@ const killBranch = async (
       (sessionId) =>
         runningTurn(sessionId) !== undefined ||
         isPaused(sessionId) ||
-        pausedAll(userId) ||
+        coveredByAllHold(sessionId, userId) ||
         unreadCount(sessionId) > 0,
     ),
   );

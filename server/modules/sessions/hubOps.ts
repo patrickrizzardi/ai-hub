@@ -48,7 +48,8 @@ import type { Replaced } from './replacementHandoff';
 import { pauseOf } from './runState';
 import { markSessionWaiting, publishSessionUpdated } from './sessions';
 import { reservePlaces } from './places';
-import { busyFor, isBusy, isPaused, pausedAll, runningTurn, sendInto } from './turns';
+import { coveredByAllHold } from './allHold';
+import { busyFor, isBusy, isPaused, runningTurn, sendInto } from './turns';
 
 /*
  * The hub operations behind the hub tools (claude/tools/), bound to the session whose agent calls
@@ -395,7 +396,8 @@ const sendResolved = async (
     // a new session made under a paused caller is created paused (pause.ts heldByPausedParent)
     return {
       sessionId,
-      paused: !('sessionId' in input) && (isPaused(sessionId) || pausedAll(ctx.userId)),
+      paused:
+        !('sessionId' in input) && (isPaused(sessionId) || coveredByAllHold(sessionId, ctx.userId)),
     };
   } catch (error) {
     if (error instanceof LibraryError) throw new HubToolError(error.message);
