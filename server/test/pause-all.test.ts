@@ -290,6 +290,11 @@ describe('Stop all and Pause all', () => {
       cut: false,
     });
     expect(ended.sessions.map((entry) => entry.sessionId)).not.toContain(idle);
+    // a run that started for the idle session after the click is not one the hold is stopping; a
+    // second Pause all covers it and adds it to the bar's total (a stale toStop read "1 of 1")
+    const second = await pauseAllModule.pauseAll(userId);
+    expect(second.toStop).toBe(ended.toStop + 1);
+    expect(second.running).toBe(ended.running + 1);
     await pauseAllModule.resumeAll(userId);
     expect(run.prompts).toHaveLength(2);
   });

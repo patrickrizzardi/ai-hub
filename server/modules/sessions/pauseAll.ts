@@ -164,8 +164,14 @@ const publishState = async (userId: number): Promise<PauseAllState> => {
 // The user's hold, in memory first and then stored; a failed write undoes the memory.
 const beginHold = async (userId: number, kind: 'pause' | 'stop'): Promise<void> => {
   const was = pausedAll(userId);
+  const coveredBefore = runningCoveredIds(userId).length;
   holdAllDeliveries(userId, kind === 'stop' ? 'every' : runningSessionIds(userId));
-  if (!was) toStopByUser.set(userId, runningCoveredIds(userId).length);
+  // a press while held adds the runs it newly covers to the bar's total (the runs it already
+  // covered are counted), so "stopped of toStop" stays true
+  toStopByUser.set(
+    userId,
+    (was ? (toStopByUser.get(userId) ?? 0) : 0) + runningCoveredIds(userId).length - coveredBefore,
+  );
   if (!was || kind === 'stop') kindByUser.set(userId, kind);
   try {
     await sequelize.query(
