@@ -350,3 +350,60 @@ test('a live hub message takes the forwarded images whose messageId is its id', 
     1, 0,
   ]);
 });
+
+// Bug: after a reload of a finished turn, the answer shows as dim unformatted narration under its Thinking row when a card the page placed by time (a child session no dispatch call names, such as a consultant, a verifier or a continued session, created after the answer) lands after it, while the child is still running or once it has finished. Tier: High (which block of a turn is its answer).
+test.each([
+  {
+    name: 'a child no call names, created after the answer, still running',
+    childAt: '2026-10-30T12:05:00Z',
+    expected: ['thinking', 'tool', 'thinking', 'final', 'dispatch'],
+  },
+  {
+    name: 'a child no call names, created between the call and the answer',
+    childAt: '2026-10-30T12:00:11Z',
+    expected: ['thinking', 'tool', 'dispatch', 'thinking', 'final'],
+  },
+  {
+    name: 'a child no call names, created before everything stored',
+    childAt: '2026-10-30T11:00:00Z',
+    expected: ['dispatch', 'thinking', 'tool', 'thinking', 'final'],
+  },
+])('a time-placed card never takes the answer’s place: $name', ({ childAt, expected }) => {
+  const [turn] = assembleTranscript({
+    messages: [
+      message(0, 'user', 'Go', '2026-10-30T12:00:00Z'),
+      thought(1, 'Plan it.'),
+      call(2, 'c1'),
+      outcome(3, 'c1'),
+      { type: 'thinking', index: 4, text: 'Write it up.', timestamp: '2026-10-30T12:00:20Z' },
+      message(5, 'assistant', 'All **done**.', '2026-10-30T12:00:30Z'),
+    ],
+    live: emptyLive,
+    children: [child('kid', childAt)],
+    questions: [],
+    active: false,
+    senderName,
+  }).slice(1);
+  expect(turn?.kind === 'agent' && turn.parts.map((part) => part.kind)).toEqual([...expected]);
+});
+
+// Bug: narrowing "final" to ignore cards leaves a turn whose own last act is a call or a named dispatch card with its words shown as the answer. Tier: High (which block of a turn is its answer).
+test('words the agent wrote before a call of its own, a dispatch card included, stay narration', () => {
+  const [, turn] = assembleTranscript({
+    messages: [
+      message(0, 'user', 'Go', '2026-10-30T12:00:00Z'),
+      message(1, 'assistant', 'Dispatching now', '2026-10-30T12:00:05Z'),
+      call(2, 'd1', 'mcp__hub__dispatch_agent'),
+      outcome(3, 'd1', 'kid'),
+    ],
+    live: emptyLive,
+    children: [child('kid', '2026-10-30T12:00:11Z')],
+    questions: [],
+    active: false,
+    senderName,
+  });
+  expect(turn?.kind === 'agent' && turn.parts.map((part) => part.kind)).toEqual([
+    'interim',
+    'dispatch',
+  ]);
+});
