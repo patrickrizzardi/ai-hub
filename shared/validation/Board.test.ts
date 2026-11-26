@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import { boardHeldTools } from './Board';
+import * as v from 'valibot';
+import { boardHeldTools, ClaimSchema } from './Board';
+import { CLAIM_EVIDENCE_MAX } from './ClaimEvidence';
 import type { BoardScope, TaskStatus } from './Board';
 
 // High tier (authorization: these tools are handed to the agent's sessions). Bug caught: a board
@@ -38,5 +40,18 @@ describe('boardHeldTools', () => {
     expect(
       boardHeldTools({ boardScope, grants }).map(({ tool, by }) => `${tool} by ${by}`),
     ).toEqual(held);
+  });
+});
+
+// Medium tier. Bug caught: a claim's evidence cut at the old 2,000 characters (a worker's test
+// output refused), the new 4,000 not enforced, or the criterion's own 2,000 limit moved with it.
+describe('ClaimSchema limits', () => {
+  test.each([
+    ['evidence at the limit', 'criterion', 'x'.repeat(CLAIM_EVIDENCE_MAX), true],
+    ['evidence one past the limit', 'criterion', 'x'.repeat(CLAIM_EVIDENCE_MAX + 1), false],
+    ['criterion at its own 2,000', 'x'.repeat(2000), 'proof', true],
+    ['criterion one past its own 2,000', 'x'.repeat(2001), 'proof', false],
+  ])('%s', (_name, criterion, evidence, accepted) => {
+    expect(v.safeParse(ClaimSchema, { criterion, evidence }).success).toBe(accepted);
   });
 });

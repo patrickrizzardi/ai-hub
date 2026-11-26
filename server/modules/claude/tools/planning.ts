@@ -6,6 +6,7 @@ import {
   DELIVERABLES_MAX,
   HARD_TO_UNDO_MAX,
   SEARCHED_MAX,
+  SENTENCE_TEXT_MAX,
   SHORT_TEXT_MAX,
   TEXT_MAX,
   UNKNOWNS_MAX,
@@ -68,7 +69,7 @@ const keysOf = (sequence: SequenceName): string =>
     .map((question) => `${question.key} ${question.title.toLowerCase()}`)
     .join(', ');
 
-const CAPS = `Text fields hold up to ${TEXT_MAX} characters, names and titles up to ${SHORT_TEXT_MAX}`;
+const CAPS = `Text fields hold up to ${TEXT_MAX} characters, names and titles up to ${SHORT_TEXT_MAX}, except R2's youCanNow and the seam names (O6, O7) which hold up to ${SENTENCE_TEXT_MAX}`;
 
 const C = RAPID_CAPS;
 

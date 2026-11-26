@@ -6,7 +6,13 @@ import {
   TriggerPathSchema,
 } from '../validation/Board';
 import { splitCitation } from '../validation/Citation';
-import { ShortText, StoredHardToUndoSchema, Text, UnknownsAnswerSchema } from './answers';
+import {
+  SentenceText,
+  ShortText,
+  StoredHardToUndoSchema,
+  Text,
+  UnknownsAnswerSchema,
+} from './answers';
 import { DocsAnswerSchema, docsProblem } from './docs';
 import { CitedSchema, foundIn } from './brainstorm';
 import { APPROACHES_MAX, ownerNotesOf, plannerAnswer } from './checkpoint';
@@ -135,7 +141,7 @@ export type MeasuresAnswer = v.InferOutput<typeof MeasuresAnswerSchema>;
 export const FoundationAnswerSchema = v.strictObject({
   seams: list(
     v.strictObject({
-      seam: ShortText,
+      seam: SentenceText,
       proven: v.optional(Text),
       unproven: v.optional(v.literal(true)),
       notApplicable: v.optional(Text),
@@ -156,7 +162,7 @@ export const SpikesAnswerSchema = v.strictObject({
       key: KeySchema,
       covers: v.strictObject({
         unknown: v.optional(UnknownNumber),
-        seam: v.optional(ShortText),
+        seam: v.optional(SentenceText),
         owner: v.optional(Text),
       }),
       title: ShortText,
@@ -181,7 +187,7 @@ export const SpikesAnswerSchema = v.strictObject({
     list(
       v.strictObject({
         unknown: v.optional(UnknownNumber),
-        seam: v.optional(ShortText),
+        seam: v.optional(SentenceText),
         why: Text,
       }),
       RAPID_CAPS.spikes,
