@@ -186,6 +186,10 @@ export interface Turn {
   // how many pushed messages the model has not started on yet (what a cancel would drop); a turn
   // that cannot say (a test's stand-in) has none
   pending?: () => number;
+  // the thinking or answer block being written and its text so far, as a blockSnapshot event for
+  // `sessionId`, scrubbed as the live events are; null when no block is open or it has sent no
+  // text yet. A turn that cannot say (a test's stand-in) has none. O(length of the open block).
+  openBlockSnapshot?: () => SessionEvent | null;
   done: Promise<TurnResult>;
 }
 
@@ -702,5 +706,21 @@ export const startTurn = (
     return id;
   };
 
-  return { send, cancel: control.cancel, pending: () => pending.size, done: run() };
+  const openBlockSnapshot = (): SessionEvent | null => {
+    const open = stream?.openBlock() ?? null;
+    if (open === null) return null;
+    const { kind, block, text } = open;
+    return {
+      ...redactor.value({ type: 'blockSnapshot', kind, block, text }),
+      sessionId: session.id,
+    };
+  };
+
+  return {
+    send,
+    cancel: control.cancel,
+    pending: () => pending.size,
+    openBlockSnapshot,
+    done: run(),
+  };
 };

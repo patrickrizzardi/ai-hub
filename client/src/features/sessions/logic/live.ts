@@ -134,10 +134,18 @@ const withItem = (s: LiveSession, make: (key: string, turn: number) => LiveItem)
 const running = (s: LiveSession, at: number): LiveSession =>
   s.open ? s : { ...s, open: true, openedAt: at };
 
-/** Appends `text` to the block `block` of this turn, or starts that block. */
+/**
+ * Appends `text` to the block `block` of this turn, or starts that block. With `whole` the text
+ * replaces what the block holds instead (a blockSnapshot, which carries the block's text so far).
+ */
 const streamed = (
   s: LiveSession,
-  { kind, block, text }: { kind: 'thinking' | 'answer'; block: number; text: string },
+  {
+    kind,
+    block,
+    text,
+    whole = false,
+  }: { kind: 'thinking' | 'answer'; block: number; text: string; whole?: boolean },
   at: number,
 ): LiveSession => {
   const held = s.items.find(
@@ -148,11 +156,11 @@ const streamed = (
       item.block === block,
   );
   if (held?.kind === 'thinking') {
-    const grown = { ...held, text: held.text + text, endedAt: at };
+    const grown = { ...held, text: whole ? text : held.text + text, endedAt: at };
     return { ...s, items: s.items.map((item) => (item === held ? grown : item)) };
   }
   if (held?.kind === 'answer') {
-    const grown = { ...held, text: held.text + text };
+    const grown = { ...held, text: whole ? text : held.text + text };
     return { ...s, items: s.items.map((item) => (item === held ? grown : item)) };
   }
   return kind === 'thinking'
@@ -401,24 +409,32 @@ const messageDelivered = (
   }));
 };
 
+/** Streamed text of a thinking or answer block: a delta appends, a blockSnapshot replaces. */
+const onBlockEvent = (
+  s: LiveSession,
+  event: Extract<SessionEvent, { type: 'thinking' | 'answer' | 'blockSnapshot' }>,
+  at: number,
+): LiveSession => {
+  const snapshot = event.type === 'blockSnapshot';
+  const kind = event.type === 'blockSnapshot' ? event.kind : event.type;
+  return {
+    ...streamed(
+      running(s, at),
+      { kind, block: event.block, text: event.text, whole: snapshot },
+      at,
+    ),
+    activity: kind === 'thinking' ? 'thinking' : 'writing',
+  };
+};
+
 const nudgeLabels = { run: 'Run-time nudge', context: 'Context nudge' } as const;
 
 const onTurnEvent = (
   s: LiveSession,
-  event: Exclude<SessionEvent, { type: 'imageAdded' }>,
+  event: Exclude<SessionEvent, { type: 'imageAdded' | 'thinking' | 'answer' | 'blockSnapshot' }>,
   at: number,
 ): LiveSession => {
   switch (event.type) {
-    case 'thinking':
-      return {
-        ...streamed(running(s, at), { kind: 'thinking', block: event.block, text: event.text }, at),
-        activity: 'thinking',
-      };
-    case 'answer':
-      return {
-        ...streamed(running(s, at), { kind: 'answer', block: event.block, text: event.text }, at),
-        activity: 'writing',
-      };
     case 'context':
       return { ...s, context: { used: event.used, max: event.max, percent: event.percent } };
     case 'cost':
@@ -501,6 +517,9 @@ const onEvent = (s: LiveSession, event: SessionEvent, at: number): LiveSession =
     return event.image.source === 'agent'
       ? withItem(s, (key, turn) => ({ kind: 'image', key, turn, image: event.image }))
       : s;
+  }
+  if (event.type === 'thinking' || event.type === 'answer' || event.type === 'blockSnapshot') {
+    return onBlockEvent(s, event, at);
   }
   return onTurnEvent(s, event, at);
 };

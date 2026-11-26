@@ -27,6 +27,7 @@ import type { FlowMessage, SessionEvent, Transcript } from './types';
 const eventTypes: ReadonlySet<string> = new Set([
   'thinking',
   'answer',
+  'blockSnapshot',
   'context',
   'cost',
   'messageDelivered',
