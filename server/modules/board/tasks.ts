@@ -309,7 +309,7 @@ const triggerValues = async (
 };
 
 // An inProgress card whose assignee just changed goes back to queued: the new assignee starts it
-// with accept_task (the file header). The move clears the accepting session and wakes it.
+// with accept_task (the file header). The move clears the accepting session; its watchers are woken like any move's (the old holder only if it watches the card and still sees it).
 const requeueReassigned = async (
   write: Write,
   task: Task,
