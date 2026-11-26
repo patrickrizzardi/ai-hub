@@ -1,7 +1,7 @@
 import type { ReactElement, ReactNode } from 'react';
 import { useState } from 'react';
 
-import { AgentMessage, InterimLine } from '@/components/ui/AgentMessage';
+import { AgentMessage, InterimLine, Narration } from '@/components/ui/AgentMessage';
 import type { AgentNode } from '@/components/ui/AgentTree';
 import { AgentTree } from '@/components/ui/AgentTree';
 import { ApprovalBox } from '@/components/ui/ApprovalBox';
@@ -126,9 +126,15 @@ const TranscriptSection = (): ReactElement => {
       <div className="mx-auto grid w-full max-w-[820px] grid-cols-[minmax(0,1fr)] gap-3.5 bg-region px-6 py-5">
         <UserMessage source="Build phase 2 of the session socket plan. While that runs, have security re-check the seccomp profile." />
         <AgentMessage name="conductor">
-          <InterimLine>Reading the plan to split the work</InterimLine>
+          <Narration source="Reading the plan to split the work" />
+          <Narration
+            source={
+              'Splitting it three ways:\n\n- **Executor** takes phase 2 and hands its diff to `code-reviewer`.\n- **Security** runs in parallel.'
+            }
+            writing
+          />
           <InterimLine>
-            Executor takes phase 2 and hands its diff to code-reviewer; security runs in parallel
+            <span className="line-through decoration-faint">Cut text the model never saw</span>
           </InterimLine>
         </AgentMessage>
         {(['executor', 'security'] as const).map((id) => {
@@ -152,7 +158,7 @@ const TranscriptSection = (): ReactElement => {
         <FinalAnswer source={dispatchAnswer} duration="14s" tokens={6100} cost="$0.04" />
         <UserMessage source={yourNotes} />
         <AgentMessage name="conductor">
-          <InterimLine>Reading planner · plan ready</InterimLine>
+          <Narration source="Reading planner · plan ready" />
           <FinalAnswer source={inboxPlan} duration="18s" tokens={12_400} cost="$0.06" />
         </AgentMessage>
         <QueuedMessage

@@ -617,3 +617,29 @@ test('live, the turn’s figures go to the answer once the turn has ended, and n
     { kind: 'final', text: 'All **done**.', stats: { durationMs: 5_000, tokens: 30 } },
   ]);
 });
+
+// Bug: the frame's streaming caret is missing, or it stays on text a call has already followed, or on an ended turn. Tier: Low (look), kept small: which block of a running turn is still being written.
+test('only the text a running turn is still writing is marked for the caret', () => {
+  const written = (live: LiveSession, active: boolean): Array<boolean> =>
+    assembleTranscript({
+      messages: [message(0, 'user', 'Go', '2026-10-30T12:00:00Z')],
+      live,
+      children: [],
+      questions: [],
+      active,
+      senderName,
+    }).flatMap((entry) =>
+      entry.kind === 'agent'
+        ? entry.parts.flatMap((part) => (part.kind === 'interim' ? [part.writing === true] : []))
+        : [],
+    );
+  const typing: LiveSession = {
+    ...emptyLive,
+    open: true,
+    activity: 'writing',
+    items: [{ kind: 'answer', key: 'a', turn: 0, block: 0, text: 'typing…', at: 0, cut: null }],
+  };
+  expect(written(typing, true)).toEqual([true]);
+  expect(written({ ...typing, activity: 'thinking' }, true)).toEqual([false]);
+  expect(written({ ...typing, open: false, activity: null }, false)).toEqual([]);
+});

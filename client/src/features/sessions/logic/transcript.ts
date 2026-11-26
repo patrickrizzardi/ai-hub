@@ -27,7 +27,13 @@ import { dispatchTool, isOpen, mergedToolCalls, questionTool } from './tools';
 
 export type Part =
   /** Narration: a text block of a turn that has not ended, or one an ended turn did not close with. */
-  | { kind: 'interim'; key: string; text: string }
+  | {
+      kind: 'interim';
+      key: string;
+      text: string;
+      /** The agent is writing this block right now, so the page ends it with a caret. */
+      writing?: true;
+    }
   /** The last text block of a turn that has ended: the answer. */
   | {
       kind: 'final';
@@ -500,6 +506,19 @@ const withAnswer = (entry: Extract<Entry, { kind: 'agent' }>): Entry => {
 };
 
 /**
+ * A running turn whose last part is text the agent is still writing: that block gets `writing`, so
+ * it ends with a caret. A call, thinking or card after the text means it is finished. O(1) time
+ * and memory besides the part copy.
+ */
+const withWritingCaret = (entry: Extract<Entry, { kind: 'agent' }>, writing: boolean): Entry => {
+  const last = entry.parts.at(-1);
+  if (!writing || last?.kind !== 'interim') {
+    return entry;
+  }
+  return { ...entry, parts: [...entry.parts.slice(0, -1), { ...last, writing: true }] };
+};
+
+/**
  * The chat, top to bottom: your messages and the agent's turns, with cards where dispatches
  * happened and where the agent asked you something.
  */
@@ -580,6 +599,6 @@ export const assembleTranscript = ({
       return entry;
     }
     const running = (active || live.open) && position === entries.length - 1;
-    return running ? entry : withAnswer(entry);
+    return running ? withWritingCaret(entry, live.activity === 'writing') : withAnswer(entry);
   });
 };

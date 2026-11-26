@@ -296,7 +296,7 @@ const partBody = (
     case 'interim': {
       const line = (
         <>
-          <Narration source={part.text} />
+          <Narration source={part.text} writing={part.writing === true} />
           <ArtifactLinkCards text={part.text} />
         </>
       );
