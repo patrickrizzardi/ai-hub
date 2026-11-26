@@ -23,7 +23,8 @@ import type {
 } from '../../../shared/validation/LibraryChange';
 import { changedFieldsOf, conflict, specs, unchangedSince } from './changeKinds';
 import { holdChartLock } from '../org/org';
-import { issuesText, LibraryError } from './errors';
+import { issuesText } from '../validation/issueText';
+import { LibraryError } from './errors';
 import { publishRowUpdated } from './rowUpdated';
 
 /*
@@ -487,8 +488,7 @@ class ApplyFailure extends Error {
 // anything else a fixed text (the error itself is logged by the route).
 const applyErrorText = (error: unknown): string | null => {
   if (error instanceof LibraryError) return error.message;
-  if (error instanceof v.ValiError) return issuesText(error);
-  return null;
+  return error instanceof v.ValiError ? issuesText(error.issues) : null;
 };
 
 const recordApplyError = async (

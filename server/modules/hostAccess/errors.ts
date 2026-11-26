@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { issueText } from '../validation/issueText';
 
 /*
  * How the host access module reports a refusal: as a value, never thrown across the module's
@@ -85,7 +86,7 @@ export const parseInput = <TSchema extends v.GenericSchema>(
         new HostAccessError('Invalid input', 'invalid', {
           issues: parsed.issues.map((issue) => ({
             path: v.getDotPath(issue) ?? '',
-            message: issue.message,
+            message: issueText(issue),
           })),
         }),
       );

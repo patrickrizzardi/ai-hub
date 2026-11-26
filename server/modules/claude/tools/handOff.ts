@@ -1,7 +1,7 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import * as v from 'valibot';
 import { z } from 'zod';
-import { issuesText } from '../../library/errors';
+import { issuesText } from '../../validation/issueText';
 import { HANDOFF_FIELD_MAX, HandoffSchema } from '../../sessions/replacementHandoff';
 import { failure, toolText } from './contract';
 import type { HubOps } from './contract';
@@ -43,7 +43,7 @@ export const handOffTool = (ops: HubOps): ReturnType<typeof tool<typeof inputSch
   tool('hand_off', HAND_OFF_DESCRIPTION, inputSchema, async ({ state, remaining, traps }) => {
     const checked = v.safeParse(HandoffSchema, { state, remaining, traps });
     if (!checked.success) {
-      return toolText(`Hand-off refused: ${issuesText(new v.ValiError(checked.issues))}`, true);
+      return toolText(`Hand-off refused: ${issuesText(checked.issues)}`, true);
     }
     try {
       const { sessionId } = await ops.handOff(checked.output);

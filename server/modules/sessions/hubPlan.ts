@@ -2,7 +2,7 @@ import * as v from 'valibot';
 import { BoardError } from '../board/errors';
 import { HubToolError } from '../claude/tools/contract';
 import type { HubCaller, HubOps } from '../claude/tools/contract';
-import { issuesText } from '../library/errors';
+import { issuesText } from '../validation/issueText';
 import {
   answerQuestion,
   abandonSession,
@@ -42,7 +42,7 @@ ${planPageText(error.current)}`);
   if (error instanceof PlanningError || error instanceof BoardError) {
     return new HubToolError(error.message);
   }
-  if (error instanceof v.ValiError) return new HubToolError(issuesText(error));
+  if (error instanceof v.ValiError) return new HubToolError(issuesText(error.issues));
   return error;
 };
 
