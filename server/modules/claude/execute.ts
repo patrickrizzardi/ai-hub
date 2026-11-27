@@ -25,6 +25,8 @@ import { accessOf, NO_SERVICES, redactingStore, turnAccount } from './turnAccess
 import { NO_TOOLCHAINS } from '../toolchains/launch';
 import type { LaunchToolchains } from '../toolchains/launch';
 import { projectOrStopped, stoppedBeforeSpawn } from './stopBeforeSpawn';
+import { connectTurnServers } from '../mcp/turnServers';
+import type { RemoteMcpRef, TurnMcpServers } from '../mcp/turnServers';
 import type { TurnServices } from './turnAccess';
 import type { ProjectSettings } from './settings';
 import { createTurnControl } from './turnControl';
@@ -89,6 +91,9 @@ interface LiveSession extends SessionRef {
  * plugins, mcpServers and hooks are optional and simply absent when unused. maxTurns is the cap on
  * the run's turns: an agent's run carries the hub's Max turns setting (sessions/runOptions.ts); absent,
  * spawnCli's defaultSettings.maxTurns applies.
+ * remoteMcp are the remote MCP servers attached to the agent for a work session (mcp/turnServers.ts):
+ * the turn connects them from the hub and adds their tools to `tools`, a failed one is told to the
+ * agent in its prompt. They carry no key; it is opened in the secrets store only for the connection.
  * hubTools are the hub's own tools this turn's agent gets (tools/index.ts), already bound to the
  * calling session, with the timeout the CLI is to put on each call; startTurn serves them to the
  * CLI as the in-process server `hub`. Their names must also be in `tools`, which is what lets the
@@ -102,6 +107,7 @@ export type RunOptions = Required<Pick<Options, 'model' | 'effort' | 'cwd' | 'ti
     // a plain list only (no preset), because startTurn() mirrors it into allowedTools
     tools: Array<string>;
     hubTools?: HubToolSet;
+    remoteMcp?: Array<RemoteMcpRef>;
     readOnlyProject?: boolean;
     gitDir?: string;
     // the agent's own prompt, a plain string; the hub's blocks are placed in front of it
@@ -512,7 +518,7 @@ export const startTurn = (
   let redactor: Redactor = NO_REDACTION;
   const emit = createSafeEmit(rawEmit, session.id, control.cancel, () => redactor);
   const pending = new Map<string, Message>();
-  const { context, ...agentOptions } = options;
+  const { context, remoteMcp = [], ...agentOptions } = options;
   const system = composeSystemPrompt(options.systemPrompt, context);
   // what the SDK receives: the composed text replaces the agent's raw prompt
   const sdkOptions = { ...agentOptions, systemPrompt: system.text };
@@ -562,6 +568,8 @@ export const startTurn = (
   // finally below
   let services: TurnServices = NO_SERVICES;
   let toolchains: LaunchToolchains = NO_TOOLCHAINS;
+  // the remote MCP servers connected for this turn, closed in the finally below
+  let remoteServers: TurnMcpServers | null = null;
   const run = async (): Promise<TurnResult> => {
     let turnEndSent = false;
     try {
@@ -592,6 +600,8 @@ export const startTurn = (
       const unspent = { control, pending, opening: { id: openingId, prompt, carried } };
       if (project === null) return stoppedBeforeSpawn(emit, { max, system, limits }, unspent);
       ({ services, toolchains, redactor } = project);
+      // the agent's remote MCP servers, connected from here (a failed one is told to the agent below)
+      remoteServers = await connectTurnServers(remoteMcp, abort.signal);
       // the toolchains' block, laid out for the HOME the agent gets (cliEnv, as confine.ts reads it)
       const launched = composeSystemPrompt(
         options.systemPrompt,
@@ -599,6 +609,7 @@ export const startTurn = (
         launchBlocks({
           toolchains: toolchainsBlock(toolchains, cliEnv()['HOME'] ?? ''),
           tools: options.tools,
+          mcpFailures: remoteServers.failures,
         }),
       );
       // the run's clocks start here, the CLI's start-up included (runWatch.ts)
@@ -619,7 +630,12 @@ export const startTurn = (
       const tracked = trackUsage(redactingStore(sessionStore, redactor));
       const warmup = await spawnCli(
         session,
-        { ...sdkOptions, systemPrompt: launched.text },
+        {
+          ...sdkOptions,
+          systemPrompt: launched.text,
+          mcpServers: { ...sdkOptions.mcpServers, ...remoteServers.servers },
+          tools: [...sdkOptions.tools, ...remoteServers.toolNames],
+        },
         settings,
         {
           abortController: abort,
@@ -694,6 +710,7 @@ export const startTurn = (
       // release throws)
       services.release();
       toolchains.release();
+      await remoteServers?.close();
       // the run's end is reported once the next run can read that its context nudge went
       await marking;
     }

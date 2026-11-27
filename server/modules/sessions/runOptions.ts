@@ -8,6 +8,7 @@ import type { ContextRows } from '../claude/context/loadContext';
 import type { RunOptions } from '../claude/execute';
 import { modeHooks } from '../claude/modeHook';
 import type { HubToolSet } from '../claude/tools';
+import { findMcpServers } from '../mcp/servers';
 import { isWorkspacePath } from '../projects/workspace';
 import { hubSettings } from '../settings/hubSettings';
 import { recordRuleInjections } from './ruleInjections';
@@ -69,6 +70,12 @@ export const buildRunOptions = async (
   const { runbooks, rules, notes } = rows;
   const globHooks = globRules(rules, cwd, recordRuleInjections);
   const consult = mode === 'consult';
+  // a consult session gets no remote MCP servers; the rows carry no key
+  const remoteMcp = consult
+    ? []
+    : (await findMcpServers(agent.userId, agent.mcpServerIds)).map(
+        ({ id, userId, name, url, secretId }) => ({ id, userId, name, url, secretId }),
+      );
   const hooks = mode === 'work' ? globHooks : { ...globHooks, ...modeHooks(() => mode) };
   return {
     model: agent.defaultModel,
@@ -85,6 +92,7 @@ export const buildRunOptions = async (
     context: composeContext({ runbooks, rules, lineContext, notes }).map((piece) => piece.part),
     ...(hooks === null ? {} : { hooks }),
     ...(hubTools === null || consult ? {} : { hubTools }),
+    ...(remoteMcp.length === 0 ? {} : { remoteMcp }),
     ...(consult || isWorkspacePath(cwd) ? { readOnlyProject: true } : {}),
     ...(gitDir === undefined || consult ? {} : { gitDir }),
   };

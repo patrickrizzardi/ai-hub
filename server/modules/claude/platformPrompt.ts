@@ -57,6 +57,7 @@ const HUB_BLOCK_TAGS = {
   writingForTheOwner: PROMPT_TAGS.writingForTheOwner,
   toolchains: PROMPT_TAGS.toolchains,
   shellWaiting: PROMPT_TAGS.shellWaiting,
+  mcpServers: PROMPT_TAGS.mcpServers,
 } as const;
 
 const hubBlock = (
@@ -107,18 +108,22 @@ export const SHELL_WAITING_NOTE =
 
 /*
  * The hub's blocks for one launch: its toolchains (toolchains/prompt.ts), when its project picks
- * any, and how to wait, when the agent has the Bash tool. The agent's context breakdown
+ * any, how to wait, when the agent has the Bash tool, and one line for each attached remote MCP
+ * server that could not be connected for this turn (mcp/turnServers.ts). The agent's context breakdown
  * (context/contextBreakdown.ts) is worked out per agent, not per launch, so it counts none of these.
  */
 export const launchBlocks = ({
   toolchains,
   tools,
+  mcpFailures = [],
 }: {
   toolchains: string | null;
   tools: ReadonlyArray<string>;
+  mcpFailures?: ReadonlyArray<string>;
 }): Array<PromptPart> => [
   ...(toolchains === null ? [] : [hubBlock('toolchains', 1, toolchains)]),
   ...(tools.includes('Bash') ? [hubBlock('shellWaiting', 1, SHELL_WAITING_NOTE)] : []),
+  ...(mcpFailures.length === 0 ? [] : [hubBlock('mcpServers', 1, mcpFailures.join('\n'))]),
 ];
 
 // What joins the parts of the system prompt; the context breakdown counts one per join.
