@@ -8,6 +8,7 @@ import { ToolChip } from '@/components/ui/ToolChip';
 import { WordMarks } from '@/components/ui/WordMarks';
 
 import { useProjects, useRoles, useRules, useRunbooks } from '../../library/api/queries';
+import { useMcpServers } from '../../mcpServers/api/queries';
 import type { FieldChange, IdField, NameOf } from '../logic/changedFields';
 import { changedFields, joinAnd, newItemFields, widenedBy } from '../logic/changedFields';
 import { wordDiff } from '../logic/wordDiff';
@@ -19,11 +20,13 @@ const useNameOf = (): NameOf => {
   const rules = useRules().data;
   const runbooks = useRunbooks().data;
   const projects = useProjects().data;
+  const mcpServers = useMcpServers().data;
   const tables: Record<IdField, ReadonlyArray<{ id: number; name: string }> | undefined> = {
     roleIds: roles,
     ruleIds: rules,
     runbookIds: runbooks,
     projectIds: projects,
+    mcpServerIds: mcpServers,
     excludedRuleIds: rules,
     excludedRunbookIds: runbooks,
   };
@@ -84,7 +87,7 @@ export const WidenedBox = ({ children }: { readonly children: ReactNode }): Reac
 /**
  * What the request changes besides its long text. An update lists only the fields that differ,
  * before and after; a create lists what the new item will have. Both carry the "Permissions
- * widened" box when the agent gains a tool or a project.
+ * widened" box when the agent gains a tool, a project or an MCP server.
  */
 export const ChangeFields = ({
   detail,

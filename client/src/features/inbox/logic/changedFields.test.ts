@@ -117,6 +117,18 @@ test('a project gained is named and widens, and a role gained does not', () => {
   expect(widenedBy(changes)).toEqual(['project projectIds-3']);
 });
 
+// Bug: write_agent's mcpServerIds is left out of the table, so the owner approves an agent gaining a
+// remote server (tools that act outside the hub) without seeing it, or sees bare ids. Tier: High
+// (permissions).
+test('an MCP server gained is named and widens, and one removed widens nothing', () => {
+  const gained = changedFields(agentUpdate(agent(), agent({ mcpServerIds: [4] })), names);
+  expect(labels(gained)).toEqual(['MCP servers']);
+  expect(widenedBy(gained)).toEqual(['MCP server mcpServerIds-4']);
+  const removed = changedFields(agentUpdate(agent({ mcpServerIds: [4] }), agent()), names);
+  expect(labels(removed)).toEqual(['MCP servers']);
+  expect(widenedBy(removed)).toEqual([]);
+});
+
 // Bug: taking permissions away is reported as widening them, which teaches the owner to ignore
 // the warning. Tier: High (permissions).
 test('a tool or project removed widens nothing', () => {
