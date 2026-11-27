@@ -20,6 +20,7 @@ const agent = (over: Partial<AgentChangeFields> = {}): AgentChangeFields => ({
   ruleIds: [],
   runbookIds: [],
   projectIds: [],
+  mcpServerIds: [],
   excludedRuleIds: [],
   excludedRunbookIds: [],
   defaultWatch: 'task',

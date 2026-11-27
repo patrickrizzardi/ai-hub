@@ -190,6 +190,7 @@ const agentFields = (
   ruleIds: agent.ruleIds,
   runbookIds: agent.runbookIds,
   projectIds: agent.projectIds,
+  mcpServerIds: agent.mcpServerIds,
   excludedRuleIds: agent.excludedRuleIds,
   excludedRunbookIds: agent.excludedRunbookIds,
   // a merged update always carries both; the defaults are the schema's, for the type

@@ -56,6 +56,7 @@ const agent = (id: number, name: string, extra: Partial<Agent> = {}): Agent => (
   ruleIds: [],
   runbookIds: [],
   projectIds: [1],
+  mcpServerIds: [],
   excludedRuleIds: [],
   excludedRunbookIds: [],
   ...extra,

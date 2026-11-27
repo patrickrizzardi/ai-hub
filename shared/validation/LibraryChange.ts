@@ -109,6 +109,7 @@ export const AgentChangeFieldsSchema = v.object({
   ruleIds: v.array(v.number()),
   runbookIds: v.array(v.number()),
   projectIds: v.array(v.number()),
+  mcpServerIds: v.array(v.number()),
   excludedRuleIds: v.array(v.number()),
   excludedRunbookIds: v.array(v.number()),
   defaultWatch: v.picklist(watchKinds),
@@ -300,10 +301,15 @@ export const SshAccessChangeFieldsSchema = v.object({
 export type SshAccessChangeFields = v.InferOutput<typeof SshAccessChangeFieldsSchema>;
 
 // The fields of a stored change as they are read: an agent's tool list without the hub tools that
-// were retired since the change was made (Claude.ts retiredHubTools). The stored row is not touched.
+// were retired since the change was made (Claude.ts retiredHubTools), and no MCP servers for an
+// agent change filed before agents had them. The stored row is not touched.
 export const readableChangeFields = <T>(fields: T): T =>
   typeof fields === 'object' && fields !== null && 'tools' in fields && Array.isArray(fields.tools)
-    ? { ...fields, tools: withoutRetiredTools(fields.tools as Array<string>) }
+    ? {
+        mcpServerIds: [],
+        ...fields,
+        tools: withoutRetiredTools(fields.tools as Array<string>),
+      }
     : fields;
 
 export type LibraryChangeFields =

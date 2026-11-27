@@ -3,6 +3,7 @@ import type { Transaction } from 'sequelize';
 import * as v from 'valibot';
 import type { BUILTIN_TOOL_NAMES } from '@anthropic-ai/claude-agent-sdk';
 import Agent from '../../database/models/Agent';
+import AgentMcpServer from '../../database/models/AgentMcpServer';
 import AgentProject from '../../database/models/AgentProject';
 import AgentRole from '../../database/models/AgentRole';
 import AgentRuleExclusion from '../../database/models/AgentRuleExclusion';
@@ -32,6 +33,7 @@ import type { ItemKind } from './agentLibrary';
 import { dropPlanVerifier } from '../board/plans';
 import { holdChartLock } from '../org/org';
 import { dropOrgVerifier } from '../org/verifiers';
+import { countOwned, pushMcpServers } from '../mcp/servers';
 import { LibraryError } from './errors';
 import { assertNotProjectItems } from './projectItems';
 import { within } from './transaction';
@@ -84,6 +86,7 @@ export interface AgentLinks {
   ruleIds: Array<number>;
   runbookIds: Array<number>;
   projectIds: Array<number>;
+  mcpServerIds: Array<number>;
   excludedRuleIds: Array<number>;
   excludedRunbookIds: Array<number>;
 }
@@ -121,6 +124,7 @@ export const viewsOf = async (
   const rules = idsByAgent(await AgentRule.findAll(options), (link) => link.ruleId);
   const runbooks = idsByAgent(await AgentRunbook.findAll(options), (link) => link.runbookId);
   const projects = idsByAgent(await AgentProject.findAll(options), (link) => link.projectId);
+  const mcpServers = idsByAgent(await AgentMcpServer.findAll(options), (link) => link.mcpServerId);
   const excludedRules = idsByAgent(
     await AgentRuleExclusion.findAll(options),
     (link) => link.ruleId,
@@ -141,6 +145,7 @@ export const viewsOf = async (
         ruleIds: rules.get(agent.id) ?? [],
         runbookIds: runbooks.get(agent.id) ?? [],
         projectIds: projects.get(agent.id) ?? [],
+        mcpServerIds: mcpServers.get(agent.id) ?? [],
         excludedRuleIds: excludedRules.get(agent.id) ?? [],
         excludedRunbookIds: excludedRunbooks.get(agent.id) ?? [],
       },
@@ -185,6 +190,22 @@ export const assertOwned = async (
       ? 0
       : await Project.count({ where: { id: links.projectIds, userId }, transaction });
   if (projects !== links.projectIds.length) throw new LibraryError('No such project', 'notFound');
+  const mcpServers = await countOwned(userId, links.mcpServerIds, transaction);
+  if (mcpServers !== links.mcpServerIds.length) {
+    throw new LibraryError('No such MCP server', 'notFound');
+  }
+};
+
+// A server's view lists the agents it is attached to, so the clients showing it hear of a change
+// to those lists once it is committed (a push before the commit would read the old rows).
+const pushMcpServersAfterCommit = (
+  userId: number,
+  serverIds: Array<number>,
+  transaction: Transaction,
+): void => {
+  const unique = [...new Set(serverIds)];
+  if (unique.length === 0) return;
+  transaction.afterCommit(async () => pushMcpServers(userId, unique));
 };
 
 const replaceLinks = async (
@@ -197,6 +218,7 @@ const replaceLinks = async (
   await AgentRule.destroy({ where: { agentId }, transaction });
   await AgentRunbook.destroy({ where: { agentId }, transaction });
   await AgentProject.destroy({ where: { agentId }, transaction });
+  await AgentMcpServer.destroy({ where: { agentId }, transaction });
   await AgentRuleExclusion.destroy({ where: { agentId }, transaction });
   await AgentRunbookExclusion.destroy({ where: { agentId }, transaction });
   await AgentRole.bulkCreate(
@@ -223,6 +245,10 @@ const replaceLinks = async (
     links.projectIds.map((projectId) => ({ agentId, projectId, userId })),
     { transaction },
   );
+  await AgentMcpServer.bulkCreate(
+    links.mcpServerIds.map((mcpServerId) => ({ agentId, mcpServerId, userId })),
+    { transaction },
+  );
 };
 
 export const findAllAgents = async (userId: number): Promise<Array<AgentView>> =>
@@ -247,6 +273,7 @@ export const saveAgent = async (
     ruleIds,
     runbookIds,
     projectIds,
+    mcpServerIds,
     excludedRuleIds,
     excludedRunbookIds,
     ...fields
@@ -256,6 +283,7 @@ export const saveAgent = async (
     ruleIds,
     runbookIds,
     projectIds,
+    mcpServerIds,
     excludedRuleIds,
     excludedRunbookIds,
   };
@@ -263,6 +291,7 @@ export const saveAgent = async (
     await assertOwned(userId, links, transaction);
     const created = await Agent.create({ ...fields, userId }, { transaction });
     await replaceLinks(created.id, userId, links, transaction);
+    pushMcpServersAfterCommit(userId, links.mcpServerIds, transaction);
     return toView(created, links, []);
   });
 };
@@ -283,6 +312,7 @@ export const updateAgentWithGrants = async (
     ruleIds,
     runbookIds,
     projectIds,
+    mcpServerIds,
     excludedRuleIds,
     excludedRunbookIds,
     description,
@@ -298,6 +328,7 @@ export const updateAgentWithGrants = async (
     ruleIds,
     runbookIds,
     projectIds,
+    mcpServerIds,
     excludedRuleIds,
     excludedRunbookIds,
   };
@@ -327,7 +358,16 @@ export const updateAgentWithGrants = async (
     );
     if (count === 0 || updated === undefined) throw new LibraryError('No such agent', 'notFound');
     await assertOwned(userId, links, transaction);
+    const attachedBefore = (
+      await AgentMcpServer.findAll({ where: { agentId: id }, transaction })
+    ).map((link) => link.mcpServerId);
     await replaceLinks(id, userId, links, transaction);
+    const attachedChanged =
+      attachedBefore.length !== links.mcpServerIds.length ||
+      attachedBefore.some((serverId) => !links.mcpServerIds.includes(serverId));
+    if (attachedChanged) {
+      pushMcpServersAfterCommit(userId, [...attachedBefore, ...links.mcpServerIds], transaction);
+    }
     const stored = await boardGrantsOf(userId, id, transaction);
     if (boardGrants === undefined || sameStatuses(stored, boardGrants)) {
       return { agent: toView(updated, links, stored), boardChanged: adminChanged };
