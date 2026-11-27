@@ -122,10 +122,14 @@ const agentEntries = {
   verifierLens: v.optional(v.nullable(VerifierLensSchema), null),
 };
 
-// An update replaces the agent's whole set of roles, rules, runbooks, projects, MCP servers and
-// exclusions, so every list is required: a client that leaves one out would otherwise clear it without meaning to.
+// An update replaces the agent's whole set of roles, rules, runbooks, projects and exclusions, so
+// every list is required: a client that leaves one out would otherwise clear it without meaning to.
 //
-// `description` is the one exception: left out it keeps the stored one (there is nothing to lose by
+// `mcpServerIds` is the agent's remote MCP servers (McpServer.ts): given, it replaces the list; left
+// out it keeps the stored one, so a client written before MCP servers existed neither fails nor
+// detaches them.
+//
+// `description` is an exception too: left out it keeps the stored one (there is nothing to lose by
 // leaving a one-line summary alone), and null clears it. `defaultWatch` and `boardScope` are the
 // same: left out they keep the stored value, and so is `verifierLens`, where null clears it. A
 // library change request carries both (an agent may propose widening its own boardScope, since
@@ -151,7 +155,7 @@ const agentUpdateEntries = {
   ruleIds: IdListSchema,
   runbookIds: IdListSchema,
   projectIds: IdListSchema,
-  mcpServerIds: IdListSchema,
+  mcpServerIds: v.optional(IdListSchema),
   excludedRuleIds: IdListSchema,
   excludedRunbookIds: IdListSchema,
 };

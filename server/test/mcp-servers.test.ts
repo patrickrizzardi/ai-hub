@@ -248,6 +248,9 @@ describe('an MCP server', () => {
       expect(view((await harness.api(user, 'GET', `${api}/mcp-servers`)).json[0]).agentIds).toEqual(
         [agentId],
       );
+      // a client that leaves the list out keeps what is attached
+      const kept = await harness.api(user, 'PUT', `${api}/agents/${agentId}`, body);
+      expect(kept.json.mcpServerIds).toEqual([mine.id]);
       const refused = await harness.api(user, 'PUT', `${api}/agents/${agentId}`, {
         ...body,
         mcpServerIds: [theirs.id],

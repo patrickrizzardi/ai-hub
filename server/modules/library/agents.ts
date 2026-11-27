@@ -323,15 +323,6 @@ export const updateAgentWithGrants = async (
     boardAdmin,
     ...fields
   } = v.parse(AgentUpdateSchema, input);
-  const links: AgentLinks = {
-    roleIds,
-    ruleIds,
-    runbookIds,
-    projectIds,
-    mcpServerIds,
-    excludedRuleIds,
-    excludedRunbookIds,
-  };
   return within(outer, async (transaction) => {
     // The row is locked first, so two saves of one agent run one after the other and cannot
     // interleave their delete and insert of the links; it also gives the boardAdmin the save replaces.
@@ -357,10 +348,20 @@ export const updateAgentWithGrants = async (
       { where: { id, userId }, returning: true, transaction },
     );
     if (count === 0 || updated === undefined) throw new LibraryError('No such agent', 'notFound');
-    await assertOwned(userId, links, transaction);
     const attachedBefore = (
       await AgentMcpServer.findAll({ where: { agentId: id }, transaction })
     ).map((link) => link.mcpServerId);
+    // left out of the body, the agent keeps the servers it has
+    const links: AgentLinks = {
+      roleIds,
+      ruleIds,
+      runbookIds,
+      projectIds,
+      mcpServerIds: mcpServerIds ?? attachedBefore,
+      excludedRuleIds,
+      excludedRunbookIds,
+    };
+    await assertOwned(userId, links, transaction);
     await replaceLinks(id, userId, links, transaction);
     const attachedChanged =
       attachedBefore.length !== links.mcpServerIds.length ||
