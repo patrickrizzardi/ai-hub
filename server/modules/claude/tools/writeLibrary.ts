@@ -50,7 +50,7 @@ const RULE_MIRROR =
 const EXCLUDE =
   'To keep one agent from a rule or runbook its roles give it, propose excludedRuleIds or excludedRunbookIds on that agent with write_agent; a project rule or runbook cannot be excluded.';
 
-export const WRITE_AGENT_DESCRIPTION = `Propose a new agent for the owner's library, or a change to one (give its agentId; read_agent lists them). ${APPROVAL} A new agent needs name, definition, defaultModel and defaultEffort. To delete an agent, use delete_agent. ${ROLES} A rule or runbook that belongs to a project (read_rule and read_runbook show its project) reaches the agent's sessions in that project by itself, and is refused in ruleIds, runbookIds and the excluded lists.`;
+export const WRITE_AGENT_DESCRIPTION = `Propose a new agent for the owner's library, or a change to one (give its agentId; read_agent lists them). ${APPROVAL} A new agent needs name, definition, defaultModel and defaultEffort. To delete an agent, use delete_agent. ${ROLES} A rule or runbook that belongs to a project (read_rule and read_runbook show its project) reaches the agent's sessions in that project by itself, and is refused in ruleIds, runbookIds and the excluded lists. mcpServerIds attaches the owner's remote MCP servers (read_tools lists their ids); it is the whole list, so repeat every server the agent keeps, and it goes through the same owner approval as every other field. An agent cannot add, edit or delete an MCP server or its key, only attach the ones the owner made.`;
 
 export const WRITE_RULE_DESCRIPTION = `Propose a new rule for the owner's library, or a change to one (give its ruleId; read_rule lists them). ${APPROVAL} A new rule needs name, description, content and trigger, and a GLOB rule needs globs. Rule names are unique. To delete a rule, use delete_rule. ${projectItem('rule', RULE_MIRROR)} ${ROLES} ${EXCLUDE}`;
 
@@ -136,6 +136,9 @@ const agentInput = {
   ruleIds: ids('rule attached by hand (read_rule lists them), never a project rule'),
   runbookIds: ids('runbook attached by hand (read_runbook lists them), never a project runbook'),
   projectIds: ids('project it may be started in (list_projects shows the projects and their ids)'),
+  mcpServerIds: ids(
+    "remote MCP server it uses, one of the owner's own (read_tools lists them with their mcpServerId); it gets that server's tools as mcp__<name>__<tool> in its work sessions, the hub connecting for it so the server's API key never reaches the agent. An id that is not the owner's is refused",
+  ),
   excludedRuleIds: ids(
     'rule it must not get although a role brings it in, never one in ruleIds nor a project rule',
   ),

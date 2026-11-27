@@ -5,6 +5,7 @@ import type {
   LibraryAgentEntry,
   LibraryItemListEntry,
   LibraryListEntry,
+  LibraryMcpServerEntry,
   LibraryProjectEntry,
   LibraryRef,
   LibraryRoleEntry,
@@ -19,6 +20,7 @@ import { findAgent, findAgentList, findAllAgents } from '../library/agents';
 import { LibraryError } from '../library/errors';
 import { findRule, findRuleAgents, findRuleList } from '../library/rules';
 import { findRunbook, findRunbookAgents, findRunbookList } from '../library/runbooks';
+import { findMcpServers, listMcpServers } from '../mcp/servers';
 import { grantedHubTools } from '../org/reach';
 import { findAllProjects } from '../projects/projects';
 import { stillGranted } from './hubGrant';
@@ -63,10 +65,11 @@ const rolesAmong = (library: Library, roleIds: Array<number>): Array<LibraryRef>
 
 const agentOf = async (userId: number, agentId: number): Promise<LibraryAgentEntry> => {
   const agent = await orMissing('agent', agentId, findAgent(userId, agentId));
-  const [library, hubTools, projects] = await Promise.all([
+  const [library, hubTools, projects, mcpServers] = await Promise.all([
     loadLibrary(userId),
     grantedHubTools(userId, agentId),
     findAllProjects(userId),
+    findMcpServers(userId, agent.mcpServerIds),
   ]);
   const gets = (kind: ItemKind): Array<LibraryRef> => refs(attachedItems(library, agent, kind));
   // the library's items among these ids, by name then id
@@ -90,6 +93,7 @@ const agentOf = async (userId: number, agentId: number): Promise<LibraryAgentEnt
     excludedRules: among(library.rules, agent.excludedRuleIds),
     excludedRunbooks: among(library.runbooks, agent.excludedRunbookIds),
     projects: among(projects, agent.projectIds),
+    mcpServers: refs(mcpServers),
     roles: rolesAmong(library, agent.roleIds),
     defaultWatch: agent.defaultWatch,
     boardScope: agent.boardScope,
@@ -188,6 +192,7 @@ type LibraryHubOps = Pick<
   | 'libraryRoles'
   | 'libraryRole'
   | 'libraryProjects'
+  | 'libraryMcpServers'
 >;
 
 export const libraryOps = (caller: LibraryCaller): LibraryHubOps => ({
@@ -242,6 +247,15 @@ export const libraryOps = (caller: LibraryCaller): LibraryHubOps => ({
   libraryRole: async (roleId) => {
     await stillGranted(caller, 'mcp__hub__read_role');
     return roleOf(caller.userId, roleId);
+  },
+  libraryMcpServers: async (): Promise<Array<LibraryMcpServerEntry>> => {
+    await stillGranted(caller, 'mcp__hub__read_tools');
+    return (await listMcpServers(caller.userId)).map(({ id, name, url, testResult }) => ({
+      id,
+      name,
+      url,
+      toolNames: testResult?.ok === true ? testResult.tools.map((tool) => tool.name) : [],
+    }));
   },
   libraryProjects: async (): Promise<Array<LibraryProjectEntry>> => {
     await stillGranted(caller, 'mcp__hub__list_projects');

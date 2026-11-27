@@ -15,7 +15,7 @@ import type { HubOps, LibraryAgentEntry, LibraryListEntry, LibraryRef } from './
  */
 
 export const READ_AGENT_DESCRIPTION =
-  "Read the agents in the owner's library. With no agentId it lists every agent: its agentId, name and one-line description. With an agentId it shows that agent whole: its description, its definition (its own system prompt) word for word, its model and effort, the rules and runbooks it gets, the hub tools it has, and every list and setting write_agent replaces as it is now (tools, roles, projects, rules and runbooks attached by hand, excluded rules and runbooks, defaultWatch, and boardScope, its board read access), each with its ids, and its board edit access (boardGrants: the task board statuses whose cards it may move out of, or none), which only the owner sets and write_agent cannot change. Read-only: it changes nothing; write_agent proposes changes and delete_agent a delete.";
+  "Read the agents in the owner's library. With no agentId it lists every agent: its agentId, name and one-line description. With an agentId it shows that agent whole: its description, its definition (its own system prompt) word for word, its model and effort, the rules and runbooks it gets, the hub tools it has, and every list and setting write_agent replaces as it is now (tools, roles, projects, remote MCP servers, rules and runbooks attached by hand, excluded rules and runbooks, defaultWatch, and boardScope, its board read access), each with its ids, and its board edit access (boardGrants: the task board statuses whose cards it may move out of, or none), which only the owner sets and write_agent cannot change. Read-only: it changes nothing; write_agent proposes changes and delete_agent a delete.";
 
 const inputSchema = {
   agentId: z
@@ -57,6 +57,7 @@ const agentText = (agent: LibraryAgentEntry): string =>
     `Tools: ${listedOrNone(agent.tools)}`,
     `Hub tools it has: ${listedOrNone(agent.hubTools)}`,
     `Projects: ${refsOrNone(agent.projects, 'projectId')}`,
+    `Remote MCP servers: ${refsOrNone(agent.mcpServers, 'mcpServerId')}`,
     rolesLine(agent.roles),
     `Rules attached by hand: ${refsOrNone(agent.handRules, 'ruleId')}`,
     `Runbooks attached by hand: ${refsOrNone(agent.handRunbooks, 'runbookId')}`,
