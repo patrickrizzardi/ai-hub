@@ -37,6 +37,7 @@ import type { SessionPause } from '../../../../shared/validation/Session';
 import type { SessionImage } from '../../../../shared/validation/SessionImage';
 import type { TurnTokens } from '../usage';
 import type { PauseOutcome, ResumeOutcome } from './pauseOutcome';
+import type { LibraryMcpServerEntry } from './libraryMcp';
 
 export type { PausedBelow, PauseOutcome, ResumedBelow, ResumeOutcome } from './pauseOutcome';
 
@@ -355,13 +356,6 @@ export interface LibraryProjectEntry extends LibraryRef {
   failure: string | null;
   githubUrl: string | null;
   workspacePath: string | null;
-}
-
-// A remote MCP server of the caller's user's as read_tools lists it: where it is and the tool names
-// its last Test found (empty when it was never tested or the last Test failed). Never its key.
-export interface LibraryMcpServerEntry extends LibraryRef {
-  url: string;
-  toolNames: Array<string>;
 }
 
 // One role whole: the agents that hold it and the rules and runbooks it carries, each by name.

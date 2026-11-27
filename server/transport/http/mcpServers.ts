@@ -27,10 +27,8 @@ export const registerMcpServerRoutes = (api: RouteGroup): void => {
     return server;
   });
 
-  api.patch(
-    '/mcp-servers/:id',
-    async (ctx: AuthedContext): Promise<McpServerView> =>
-      updateMcpServer(ctx.state.userId, idParam(ctx), ctx.request.body),
+  api.patch('/mcp-servers/:id', async (ctx: AuthedContext): Promise<McpServerView> =>
+    updateMcpServer(ctx.state.userId, idParam(ctx), ctx.request.body),
   );
 
   api.delete('/mcp-servers/:id', async (ctx: AuthedContext): Promise<void> => {
@@ -38,9 +36,7 @@ export const registerMcpServerRoutes = (api: RouteGroup): void => {
     ctx.response.setStatusCode(httpStatusCode.noContent);
   });
 
-  api.post(
-    '/mcp-servers/:id/test',
-    async (ctx: AuthedContext): Promise<McpTestResult> =>
-      testMcpServer(ctx.state.userId, idParam(ctx)),
+  api.post('/mcp-servers/:id/test', async (ctx: AuthedContext): Promise<McpTestResult> =>
+    testMcpServer(ctx.state.userId, idParam(ctx)),
   );
 };

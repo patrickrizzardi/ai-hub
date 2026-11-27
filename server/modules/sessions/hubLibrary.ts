@@ -5,7 +5,6 @@ import type {
   LibraryAgentEntry,
   LibraryItemListEntry,
   LibraryListEntry,
-  LibraryMcpServerEntry,
   LibraryProjectEntry,
   LibraryRef,
   LibraryRoleEntry,
@@ -14,6 +13,7 @@ import type {
   LibraryRuleListEntry,
   LibraryRunbookEntry,
 } from '../claude/tools/contract';
+import type { LibraryMcpServerEntry } from '../claude/tools/libraryMcp';
 import { agentRolesOf, attachedItems, loadLibrary, sortedByName } from '../library/agentLibrary';
 import type { ItemKind, Library } from '../library/agentLibrary';
 import { findAgent, findAgentList, findAllAgents } from '../library/agents';

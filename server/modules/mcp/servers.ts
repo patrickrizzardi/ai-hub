@@ -219,7 +219,7 @@ export const updateMcpServer = async (
       if (patch.apiKey === undefined) return server;
       if (patch.apiKey === null) {
         if (server.secretId === null) return server;
-        const secretId = server.secretId;
+        const { secretId } = server;
         server = await server.update({ secretId: null }, { transaction });
         await dropKeySecret(userId, secretId, transaction);
         return server;

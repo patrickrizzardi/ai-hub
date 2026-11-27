@@ -4,7 +4,8 @@ import type { HubToolGrantPath } from '../../../../shared/validation/Claude';
 import type { ToolCatalog } from '../../../../shared/validation/ToolCatalog';
 import { toolCatalog } from '../../library/toolCatalog';
 import { failure, toolText } from './contract';
-import type { HubOps, LibraryMcpServerEntry, ToolText } from './contract';
+import type { HubOps, ToolText } from './contract';
+import type { LibraryMcpServerEntry } from './libraryMcp';
 
 /*
  * read_tools: every tool the hub offers an agent, read only, grouped as the owner's tool picker

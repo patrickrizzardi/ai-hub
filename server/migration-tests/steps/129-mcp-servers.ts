@@ -149,7 +149,7 @@ const step: Step = {
         `INSERT INTO "mcpServers" ("userId", "name", "url") VALUES ($1, 'one', 'https://a.example.com')`,
         [fixture.user],
       );
-      const link = (agent: number, user: number): Promise<string | null> =>
+      const link = async (agent: number, user: number): Promise<string | null> =>
         queries.refusal(
           `INSERT INTO "agentMcpServers" ("agentId", "mcpServerId", "userId") VALUES ($1, $2, $3)`,
           [agent, server, user],

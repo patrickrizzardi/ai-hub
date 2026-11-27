@@ -67,7 +67,7 @@ const messageOf = (error: unknown): string => {
 export const describeFailure = (error: unknown, apiKey: string | null): string => {
   let text = messageOf(error).replaceAll(/\s+/g, ' ').trim();
   if (apiKey !== null && apiKey !== '') text = text.replaceAll(apiKey, '[key]');
-  if (/unauthori[sz]ed|\b401\b/i.test(text)) text = `rejected the key (${text})`;
+  if (/unauthorized|unauthorised|\b401\b/i.test(text)) text = `rejected the key (${text})`;
   return text.length > MAX_FAILURE_CHARS ? `${text.slice(0, MAX_FAILURE_CHARS)}…` : text;
 };
 

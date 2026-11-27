@@ -235,6 +235,8 @@ const elsewhereKinds = [
   // the server and SSH access pages own their rows (not built yet; they reload over GET)
   'sshAccess',
   'server',
+  // the MCP servers page owns its rows (not built yet; it reloads over GET /mcp-servers)
+  'mcpServer',
   // the Pause all bar owns its state (features/pauseAll; it reloads over GET /pause-all)
   'pauseAll',
 ] as const;

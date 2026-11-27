@@ -587,7 +587,6 @@ export const startTurn = (
       ({ redactor } = loaded);
       const live: LiveSession = { ...session, accountId: account.accountId };
       const row = await claimSession(live);
-      const nudgedBefore = row.contextNudgedAt !== null;
       // waits for the project's instances; a Stop meanwhile ends the turn, its messages handed back
       // a read-only launch (a shared folder, a consultant) gets no writable toolchain cache
       const ids = {
@@ -617,7 +616,7 @@ export const startTurn = (
         {
           runNudgeMs: limits.runNudgeSeconds * 1000,
           contextNudgeTokens: limits.contextNudgeTokens,
-          contextNudged: nudgedBefore,
+          contextNudged: row.contextNudgedAt !== null,
           stallMs: limits.stallSeconds * 1000,
         },
         watchActions,
