@@ -23,6 +23,7 @@ import { RoleSchema } from './Role';
 import { RuleViewSchema } from './Rule';
 import { RunbookViewSchema } from './Runbook';
 import { SecretViewSchema } from './Secret';
+import { McpServerViewSchema } from './McpServer';
 import { ServerViewSchema } from './Server';
 import { AttachmentViewSchema } from './ServiceAttachment';
 import {
@@ -207,6 +208,14 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
   // a connection that found a different host key (Server.ts ServerView, the row
   // GET /api/v1/servers/:id answers with), to its owner. A server that is deleted is not pushed
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('server'), row: ServerViewSchema }),
+  // a remote MCP server that was added, changed, tested, or whose attached agents changed (McpServer.ts
+  // McpServerView, the row GET /api/v1/mcp-servers lists), to its owner. A server that is deleted is
+  // not pushed
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('mcpServer'),
+    row: McpServerViewSchema,
+  }),
   // a question an agent asked the owner in its session (SessionQuestion.ts SessionQuestionView, the
   // row GET /api/v1/sessions/:id/questions lists): when it is asked, answered (from any tab), or
   // closed because the agent's wait ran out or its run ended; to the session's owner
