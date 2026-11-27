@@ -23,6 +23,8 @@ export interface AgentDraft {
   readonly ruleIds: ReadonlyArray<number>;
   readonly runbookIds: ReadonlyArray<number>;
   readonly projectIds: ReadonlyArray<number>;
+  /** The remote MCP servers the agent may use (the MCP tab). */
+  readonly mcpServerIds: ReadonlyArray<number>;
   readonly excludedRuleIds: ReadonlyArray<number>;
   readonly excludedRunbookIds: ReadonlyArray<number>;
   /** What the agent hears about after it hands a card off. */
@@ -48,6 +50,7 @@ export const draftFromAgent = (agent: Agent): AgentDraft => ({
   ruleIds: agent.ruleIds,
   runbookIds: agent.runbookIds,
   projectIds: agent.projectIds,
+  mcpServerIds: agent.mcpServerIds,
   excludedRuleIds: agent.excludedRuleIds,
   excludedRunbookIds: agent.excludedRunbookIds,
   defaultWatch: agent.defaultWatch,
@@ -72,6 +75,7 @@ export const newAgentDraft = (): AgentDraft => ({
   ruleIds: [],
   runbookIds: [],
   projectIds: [],
+  mcpServerIds: [],
   excludedRuleIds: [],
   excludedRunbookIds: [],
   defaultWatch: 'task',
@@ -112,6 +116,7 @@ const isSameDraft = (a: AgentDraft, b: AgentDraft): boolean =>
   sameSet(a.ruleIds, b.ruleIds) &&
   sameSet(a.runbookIds, b.runbookIds) &&
   sameSet(a.projectIds, b.projectIds) &&
+  sameSet(a.mcpServerIds, b.mcpServerIds) &&
   sameSet(a.excludedRuleIds, b.excludedRuleIds) &&
   sameSet(a.excludedRunbookIds, b.excludedRunbookIds) &&
   a.defaultWatch === b.defaultWatch &&
@@ -140,7 +145,13 @@ export interface AgentEdit {
 }
 
 type ListField =
-  'roleIds' | 'ruleIds' | 'runbookIds' | 'projectIds' | 'excludedRuleIds' | 'excludedRunbookIds';
+  | 'roleIds'
+  | 'ruleIds'
+  | 'runbookIds'
+  | 'projectIds'
+  | 'mcpServerIds'
+  | 'excludedRuleIds'
+  | 'excludedRunbookIds';
 
 /** The saved list with what the user took out removed and what they put in added. */
 const mergeList = <Value>(
@@ -196,6 +207,7 @@ export const rebaseEdit = (edit: AgentEdit, agent: Agent): AgentEdit => {
     ruleIds: lists('ruleIds'),
     runbookIds: lists('runbookIds'),
     projectIds: lists('projectIds'),
+    mcpServerIds: lists('mcpServerIds'),
     excludedRuleIds: lists('excludedRuleIds'),
     excludedRunbookIds: lists('excludedRunbookIds'),
     defaultWatch: scalar(

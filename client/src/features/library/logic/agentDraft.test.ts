@@ -15,6 +15,7 @@ const draft = (ruleIds: Array<number>, excludedRuleIds: Array<number>): AgentDra
   ruleIds,
   runbookIds: [],
   projectIds: [],
+  mcpServerIds: [],
   excludedRuleIds,
   excludedRunbookIds: [],
   defaultWatch: 'task',
@@ -89,6 +90,13 @@ test.each<[string, Partial<AgentDraft>, Partial<AgentDraft>, Partial<AgentDraft>
     { ruleIds: [5] },
     { ruleIds: [5], excludedRuleIds: [] },
     ['rules'],
+  ],
+  [
+    'a server the user ticked survives a server attached elsewhere',
+    { mcpServerIds: [7] },
+    { mcpServerIds: [8] },
+    { mcpServerIds: [8, 7] },
+    [],
   ],
   [
     'a grant the user ticked survives a grant added elsewhere',

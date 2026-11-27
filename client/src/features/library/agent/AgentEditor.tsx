@@ -37,18 +37,20 @@ import {
   setMembers,
   toggleItem,
 } from '../logic/agentDraft';
+import { useMcpServers } from '../../mcpServers/api/queries';
 import { useRoleOptions } from '../roles/useRoleOptions';
 import { boardHeldTools } from '@shared/validation/Board';
 import { isLineGrantedHubTool } from '@shared/validation/Claude';
 import { BoardTab } from './BoardTab';
 import { IdentityTab } from './IdentityTab';
+import { McpTab } from './McpTab';
 import { ProjectsTab } from './ProjectsTab';
 import { byName } from '../logic/libraryLists';
 import type { ProjectItemGroup } from './RoleItemsTab';
 import { RoleItemsTab } from './RoleItemsTab';
 import { ToolsTab } from './ToolsTab';
 
-type Tab = 'identity' | 'tools' | 'rules' | 'runbooks' | 'projects' | 'board';
+type Tab = 'identity' | 'tools' | 'mcp' | 'rules' | 'runbooks' | 'projects' | 'board';
 
 /** The tab an address opens on: ?tab=board from a link that sets a lens, else Identity. */
 const tabFromAddress = (tab: string | null): Tab => (tab === 'board' ? 'board' : 'identity');
@@ -278,6 +280,7 @@ const LoadedAgentEditor = ({
   const [tab, setTab] = useState<Tab>(() => tabFromAddress(params.get('tab')));
   const tools = useTools();
   const projects = useProjects();
+  const mcpServers = useMcpServers();
   const { roles } = useRoleOptions();
   const rules = useRules();
   const globs = new Map(
@@ -338,6 +341,8 @@ const LoadedAgentEditor = ({
   );
   const dispatchOn = isToolOn(dispatchTool, draft.tools, agent.grantedHubTools, held);
   const knownRoles = new Set(roles.map((role) => role.id));
+  // a server deleted while this draft was open is dropped rather than sent; the list, once read, is the truth
+  const knownMcpServers = new Set((mcpServers.data ?? []).map((server) => server.id));
   const onSave = (): void => {
     save.mutate(
       // a role deleted while this draft was open is dropped rather than sent
@@ -355,6 +360,10 @@ const LoadedAgentEditor = ({
           description: descriptionBody(draft.description),
           verifierLens: lensBody(draft.verifierLens),
           roleIds: draft.roleIds.filter((id) => knownRoles.has(id)),
+          mcpServerIds:
+            mcpServers.data === undefined
+              ? draft.mcpServerIds
+              : draft.mcpServerIds.filter((id) => knownMcpServers.has(id)),
         },
       },
       { onSuccess: () => onDraftChange(null) },
@@ -382,6 +391,9 @@ const LoadedAgentEditor = ({
               granted={agent.grantedHubTools}
               held={held}
             />
+            <TabsTrigger value="mcp" count={draft.mcpServerIds.length}>
+              MCP
+            </TabsTrigger>
             <TabsTrigger value="rules" count={tickedCount(agent.rules.groups, draft, 'rule')}>
               Rules
             </TabsTrigger>
@@ -445,6 +457,14 @@ const LoadedAgentEditor = ({
           ) : (
             <Spinner label="Loading the tools" />
           )}
+        </TabsContent>
+        <TabsContent value="mcp" className={tabContent}>
+          <McpTab
+            mcpServerIds={draft.mcpServerIds}
+            onToggle={(id, attach) =>
+              change({ ...draft, mcpServerIds: setMembers(draft.mcpServerIds, [id], attach) })
+            }
+          />
         </TabsContent>
         <TabsContent value="rules" className={tabContent}>
           <RoleItemsTab
