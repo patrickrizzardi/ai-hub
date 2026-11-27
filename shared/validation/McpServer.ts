@@ -19,7 +19,7 @@ import { objectMessage } from './Secret';
  *        error
  *
  * Attaching to agents: an agent's REST update (PUT /api/v1/agents/:id) takes `mcpServerIds`, the
- * whole list (replacing), and an agent's view returns it, as `projectIds` works (Agent.ts). A
+ * whole list (replacing; left out, the agent keeps its servers), and an agent's view returns it (Agent.ts). A
  * library change request for an agent carries it too (write_agent's mcpServerIds).
  *
  * The API key is write-only and Bearer only. It is sealed in the secrets store as a secret of kind
