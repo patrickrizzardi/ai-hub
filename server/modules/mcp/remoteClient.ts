@@ -10,8 +10,9 @@ import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
  * failure text leaves here with the key removed (describeFailure), so nothing this module returns
  * can carry it. Errors are returned as values ({ ok: false, error }), never thrown past here.
  *
- * Redirects are refused: a server that answers with one would be sent the key on a request to
- * wherever it points, and a hosted MCP endpoint has no reason to redirect.
+ * The key never leaves the server's own origin: requests the hub makes (initialize, tool calls)
+ * refuse a redirect outright (`redirect: 'error'`), and the SDK's optional GET stream follows a
+ * redirect only within the same origin and refuses a cross-origin one.
  *
  * Tests give their own fetch (useRemoteFetch), the network boundary the real calls cross.
  */

@@ -38,7 +38,6 @@ export const MCP_SERVER_NAME_PATTERN = /^[a-z][a-z0-9_]{0,30}$/;
 export const HUB_MCP_NAME = 'hub';
 export const MCP_URL_MAX = 2048;
 export const MCP_API_KEY_MAX = 4096;
-export const MAX_MCP_SERVERS_PER_USER = 100;
 
 /*
  * The name is the tool prefix (`mcp__<name>__<tool>`): a lowercase letter then up to 30 lowercase
