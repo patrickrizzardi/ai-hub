@@ -2,12 +2,12 @@ import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import {
   ARTIFACT_CONTENT_MAX_BYTES,
-  ARTIFACT_EDIT_CALL_MAX,
   ARTIFACT_FRAME_CALL_MAX,
   ARTIFACT_TITLE_MAX,
   FRAME_LABEL_MAX,
   artifactKinds,
 } from '../../../../shared/validation/Artifact';
+import { TEXT_EDIT_CALL_MAX } from '../../../../shared/validation/TextEdit';
 import { failure, toolText } from './contract';
 import type { HubOps } from './contract';
 import type { ArtifactWritten } from './artifactOps';
@@ -143,10 +143,10 @@ const updateSchema = {
         edits: z
           .array(editField)
           .min(1)
-          .max(ARTIFACT_EDIT_CALL_MAX)
+          .max(TEXT_EDIT_CALL_MAX)
           .optional()
           .describe(
-            `Exact-text replacements of part of the frame's content, 1 to ${ARTIFACT_EDIT_CALL_MAX}, applied in order, each to the result of the one before, starting from the frame's content at the artifact's latest version. Left out: no edits. Not allowed together with content`,
+            `Exact-text replacements of part of the frame's content, 1 to ${TEXT_EDIT_CALL_MAX}, applied in order, each to the result of the one before, starting from the frame's content at the artifact's latest version. Left out: no edits. Not allowed together with content`,
           ),
       }),
     )

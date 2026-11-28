@@ -1,51 +1,31 @@
 import { describe, expect, test } from 'bun:test';
 import { ARTIFACT_CONTENT_MAX_BYTES } from '../../../shared/validation/Artifact';
-import type { ArtifactEdit } from '../../../shared/validation/Artifact';
+import type { TextEdit } from '../../../shared/validation/TextEdit';
 import { applyFrameEdits } from './edits';
 
 /*
- * applyFrameEdits (edits.ts) is a text transform and validator: High tier. Bug caught: an edit that
- * silently replaces the wrong text (first of several matches, a regex reading of oldText), one that
- * silently does nothing, edits applied out of order, or a result stored empty or over 2 MB.
+ * applyFrameEdits (edits.ts) wraps the shared text transform (shared/utils/textEdits.test.ts) with
+ * the artifact's rules: High tier. Bug caught: a result stored empty or over 2 MB, or a refusal
+ * that does not name the frame and the edit.
  */
 
 const FRAME = '11111111-1111-4111-8111-111111111111';
-const edit = (oldText: string, newText: string, replaceAll = false): ArtifactEdit => ({
+const edit = (oldText: string, newText: string, replaceAll = false): TextEdit => ({
   oldText,
   newText,
   replaceAll,
 });
-const apply = (content: string, edits: Array<ArtifactEdit>) =>
+const apply = (content: string, edits: Array<TextEdit>) =>
   applyFrameEdits(FRAME, content, edits, 'update.0.edits');
 
 describe('applyFrameEdits', () => {
-  test.each([
-    [
-      'one match is replaced',
-      '<p>a</p><p>b</p>',
-      [edit('<p>a</p>', '<h1>a</h1>')],
-      '<h1>a</h1><p>b</p>',
-    ],
-    ['an empty newText deletes the match', 'ab', [edit('a', '')], 'b'],
-    ['oldText is literal, not a pattern', 'a.c abc', [edit('a.c', 'X')], 'X abc'],
-    ['replaceAll replaces every match', 'x-x-x', [edit('x', 'y', true)], 'y-y-y'],
-    ['replaceAll with one match is fine', 'x-z', [edit('x', 'y', true)], 'y-z'],
-    [
-      'edits apply in order, each on the previous result',
-      'a',
-      [edit('a', 'b'), edit('b', 'c')],
-      'c',
-    ],
-    ['a $ in newText is literal', 'a', [edit('a', '$&$1')], '$&$1'],
-  ])('%s', (_name, content, edits, expected) => {
-    expect(apply(content, edits)).toEqual({ ok: true, value: expected });
+  test('a good edit answers the new content', () => {
+    expect(apply('<p>a</p>', [edit('a', 'b')])).toEqual({ ok: true, value: '<p>b</p>' });
   });
 
   test.each([
     ['zero matches', 'abc', [edit('zzz', 'y')], 'matched 0 times'],
-    ['zero matches with replaceAll', 'abc', [edit('zzz', 'y', true)], 'matched 0 times'],
     ['several matches without replaceAll', 'x x', [edit('x', 'y')], 'matched 2 times'],
-    ['overlapping matches are ambiguous', 'aaa', [edit('aa', 'b')], 'matched 2 times'],
     [
       'an edit that needs a text an earlier edit removed',
       'a',
@@ -69,7 +49,7 @@ describe('applyFrameEdits', () => {
     expect(issue?.message).toContain(message);
   });
 
-  test('the content stays exactly as it was when one edit in the list is refused', () => {
+  test('a refused edit names its position in the list', () => {
     const result = apply('a b', [edit('a', 'x'), edit('nope', 'y')]);
     expect(result.ok).toBe(false);
     if (!result.ok) {
