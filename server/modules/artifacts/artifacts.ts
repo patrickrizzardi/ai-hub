@@ -12,6 +12,7 @@ import Project from '../../database/models/Project';
 import {
   ARTIFACT_FRAME_CALL_MAX,
   ArtifactContentSchema,
+  ArtifactEditListSchema,
   ArtifactFrameLabelSchema,
   ArtifactKindSchema,
   ArtifactListQuerySchema,
@@ -34,6 +35,7 @@ import {
   parseInput,
 } from './errors';
 import type { ArtifactResult } from './errors';
+import { applyFrameEdits } from './edits';
 import { NEW_FRAME_LAYOUT, framesAt, frameStatesAt, summariesAtLatest } from './frames';
 import type { FrameState, FrameSummary } from './frames';
 
@@ -265,8 +267,16 @@ const UpdateSchema = v.strictObject({
             frame: FrameIdSchema,
             label: v.optional(ArtifactFrameLabelSchema),
             content: v.optional(ArtifactContentSchema),
+            edits: v.optional(ArtifactEditListSchema),
           }),
-          atLeastOne(['label', 'content'], 'Give at least one of label, content'),
+          atLeastOne(['label', 'content', 'edits'], 'Give at least one of label, content, edits'),
+          v.forward(
+            v.check(
+              (entry) => entry.content === undefined || entry.edits === undefined,
+              'Give content or edits, not both',
+            ),
+            ['edits'],
+          ),
         ),
       ),
       v.maxLength(ARTIFACT_FRAME_CALL_MAX),
@@ -312,8 +322,9 @@ const contentOfFrame = async (
  * The agent's edits in one transaction, so a refusal anywhere leaves the artifact as it was. They
  * apply in the order remove, update, add, each list in order. A call that adds, updates or
  * removes makes exactly one new version (every frame it changes gets one revision of it); a new
- * title alone makes none. An update names a frame by id and changes its label or content,
- * never its kind; a frame can be updated once per call, and a removed one is no longer there to
+ * title alone makes none. An update names a frame by id and changes its label, its content or
+ * (`edits`, applied by edits.ts to the content at the latest version, read under the artifact's
+ * row lock so a concurrent update is not lost) parts of its content, never its kind; a frame can be updated once per call, and a removed one is no longer there to
  * update. Removing the last frame is refused, judged after the adds, so removing
  * every frame and adding new ones in one call is allowed. Answers the artifact, its version and the frames present at it.
  * O(changes * frames) time.
@@ -399,12 +410,18 @@ export const updateArtifact = async (
           throw invalidField(`update.${index}.frame`, 'A frame can be updated once per call');
         }
         const label = entry.label ?? frame.label;
-        await writeRevision(frame, {
-          label,
-          kind: frame.kind,
-          content:
-            entry.content ?? (await contentOfFrame(frame.id, artifact.latestVersion, transaction)),
-        });
+        let { content } = entry;
+        if (content === undefined) {
+          const current = await contentOfFrame(frame.id, artifact.latestVersion, transaction);
+          if (entry.edits === undefined) {
+            content = current;
+          } else {
+            const edited = applyFrameEdits(frame.id, current, entry.edits, `update.${index}.edits`);
+            if (!edited.ok) throw edited.error;
+            content = edited.value;
+          }
+        }
+        await writeRevision(frame, { label, kind: frame.kind, content });
         state.set(frame.id, { ...frame, label });
       }
 

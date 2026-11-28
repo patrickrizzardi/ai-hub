@@ -170,4 +170,68 @@ describe('updateArtifact', () => {
     ]);
     expect((await read(4)).frames.map((frame) => frame.position)).toEqual([0, 2]);
   });
+
+  test('edits change part of a frame into a new version, with a label, and the rest is untouched', async () => {
+    const { frames, update, read } = await setup(['A', 'B']);
+    const [a] = frames;
+    const result = await update({
+      update: [
+        {
+          frame: a?.id,
+          label: 'A edited',
+          edits: [
+            { oldText: '<h1>', newText: '<h2>' },
+            { oldText: '</h1>', newText: '</h2>' },
+          ],
+        },
+      ],
+    });
+    expect(result.ok).toBe(true);
+    const detail = await read();
+    expect(detail.latestVersion).toBe(2);
+    expect(detail.frames.map((frame) => [frame.label, frame.content])).toEqual([
+      ['A edited', '<h2>A</h2>'],
+      ['B', html('B')],
+    ]);
+    expect((await read(1)).frames[0]?.content).toBe(html('A'));
+  });
+
+  test('edits and content together are refused', async () => {
+    const { frames, update, read } = await setup(['A']);
+    const [a] = frames;
+    const refused = await update({
+      update: [{ frame: a?.id, content: html('X'), edits: [{ oldText: 'A', newText: 'B' }] }],
+    });
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.error.issues[0]?.path).toBe('update.0.edits');
+    expect((await read()).latestVersion).toBe(1);
+  });
+
+  test('one bad edit in a multi-frame call changes nothing, and edits read the latest version', async () => {
+    const { frames, update, read } = await setup(['A', 'B']);
+    const [a, b] = frames;
+    expect((await update({ update: [{ frame: a?.id, content: '<p>latest</p>' }] })).ok).toBe(true);
+    const refused = await update({
+      title: 'Never',
+      update: [
+        { frame: a?.id, edits: [{ oldText: 'latest', newText: 'edited' }] },
+        { frame: b?.id, edits: [{ oldText: 'missing', newText: 'x' }] },
+      ],
+    });
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) {
+      expect(refused.error.issues[0]?.message).toContain(b?.id ?? 'missing frame');
+    }
+    const detail = await read();
+    expect(detail).toMatchObject({ title: 'Original', latestVersion: 2 });
+    expect(detail.frames[0]?.content).toBe('<p>latest</p>');
+    expect(
+      (
+        await update({
+          update: [{ frame: a?.id, edits: [{ oldText: 'latest', newText: 'edited' }] }],
+        })
+      ).ok,
+    ).toBe(true);
+    expect((await read()).frames[0]?.content).toBe('<p>edited</p>');
+  });
 });
