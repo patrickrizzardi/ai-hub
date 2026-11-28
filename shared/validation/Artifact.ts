@@ -50,6 +50,8 @@ export const FRAME_LABEL_MAX = 200;
 // the most frames one artifact_create call makes, or one artifact_update call adds, updates or
 // removes, each
 export const ARTIFACT_FRAME_CALL_MAX = 50;
+// the most exact-text edits one artifact_update entry applies to one frame
+export const ARTIFACT_EDIT_CALL_MAX = 50;
 export const MARK_POINTS_MAX = 5000;
 export const MARK_COMMENT_MAX = 5000;
 export const MARK_SELECTOR_MAX = 1000;
@@ -73,6 +75,22 @@ export const ArtifactContentSchema = v.pipe(
     (content) => textEncoder.encode(content).length <= ARTIFACT_CONTENT_MAX_BYTES,
     'The content can be at most 2 MB',
   ),
+);
+
+// One exact-text edit of a frame's content (artifact_update `edits`): `oldText` is matched
+// literally, never as a pattern. The result of all the edits is held to ArtifactContentSchema.
+export const ArtifactEditSchema = v.strictObject({
+  oldText: v.pipe(v.string(), v.minLength(1, 'oldText cannot be empty')),
+  newText: v.string(),
+  replaceAll: v.optional(v.boolean(), false),
+});
+
+export type ArtifactEdit = v.InferOutput<typeof ArtifactEditSchema>;
+
+export const ArtifactEditListSchema = v.pipe(
+  v.array(ArtifactEditSchema),
+  v.minLength(1, 'Give at least one edit'),
+  v.maxLength(ARTIFACT_EDIT_CALL_MAX, `At most ${ARTIFACT_EDIT_CALL_MAX} edits per frame`),
 );
 
 export const ArtifactFrameLabelSchema = v.pipe(

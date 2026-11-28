@@ -28,7 +28,14 @@ export interface ArtifactUpdateRequest {
   add?: ReadonlyArray<NewFrameRequest> | undefined;
   // `frame` is a frame's id
   update?:
-    | ReadonlyArray<{ frame: string; label?: string | undefined; content?: string | undefined }>
+    | ReadonlyArray<{
+        frame: string;
+        label?: string | undefined;
+        content?: string | undefined;
+        edits?:
+          | ReadonlyArray<{ oldText: string; newText: string; replaceAll?: boolean | undefined }>
+          | undefined;
+      }>
     | undefined;
   remove?: ReadonlyArray<string> | undefined;
 }

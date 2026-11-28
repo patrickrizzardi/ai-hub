@@ -2,6 +2,7 @@ import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import {
   ARTIFACT_CONTENT_MAX_BYTES,
+  ARTIFACT_EDIT_CALL_MAX,
   ARTIFACT_FRAME_CALL_MAX,
   ARTIFACT_TITLE_MAX,
   FRAME_LABEL_MAX,
@@ -27,7 +28,7 @@ const FRAME_TEXT = `A frame has a label (1 to ${FRAME_LABEL_MAX} characters, suc
 
 export const ARTIFACT_CREATE_DESCRIPTION = `Make an artifact: one artifact of 1 to ${ARTIFACT_FRAME_CALL_MAX} labelled frames the owner can open in the hub as tabs or side by side, mark up with circles, arrows, freehand strokes and pinned comments, and discuss with you. Use several frames to show variants (for example "A: top-bar button" and "B: sidebar button"; a label prefix shared by every frame up to " — " is shown once); use one frame for a single mockup, page or document. ${FRAME_TEXT}. The frames are the tabs, in the order given. The artifact is saved as version 1. projectId left out files it under your session's current project (none, if your session has none); null files it under no project; an id must be one of the owner's projects (list_projects). Artifacts are stored in the hub, never in a project folder, so nothing is written to your working directory. A refused frame (an empty label or content, a content over 2 MB) refuses the whole call and nothing is made. Answers with the artifact's id, version 1, its link, and each frame's id and label (the frame ids are what artifact_update takes). ${LINK_TEXT} To change it later call artifact_update; to read the owner's marks call artifact_read. It cannot delete an artifact, and every agent of the owner can read and update it.`;
 
-export const ARTIFACT_UPDATE_DESCRIPTION = `Change an existing artifact: add, edit and remove frames, and rename the artifact, in one all-or-nothing call (if any entry is refused nothing changes and the refusal names it). The changes apply in this order: remove, update, add. A call with at least one entry in add, update or remove makes exactly one new version, and the earlier versions stay, so the owner's marks stay pinned to the version and frame they were drawn on; a call with only a title makes no new version. Any agent of the owner may update any artifact of the owner, including one another agent made. frame is always a frame's id (from artifact_create, artifact_update or artifact_read); a frame already removed, or one of another artifact, is refused. At most ${ARTIFACT_FRAME_CALL_MAX} entries in each of add, update and remove, and at least one thing to change in all. add makes new frames: ${FRAME_TEXT}. update changes a frame's label and/or content (send the whole content, not a patch; a frame's kind cannot change, remove it and add one instead; one update per frame per call). remove takes a frame off the artifact from the new version on (older versions keep it); removing the last frame is refused, so to replace everything add the new frames in the same call. A new frame goes after the existing ones. title is a new artifact title, 1 to ${ARTIFACT_TITLE_MAX} characters; left out keeps it. The owner's open viewer reloads at once. Answers with the version and each frame's id and label. ${LINK_TEXT} It cannot change the project, delete a version or an artifact, or delete or answer marks. A link or id that is not one of the owner's artifacts is refused with "No such artifact".`;
+export const ARTIFACT_UPDATE_DESCRIPTION = `Change an existing artifact: add, edit and remove frames, and rename the artifact, in one all-or-nothing call (if any entry is refused nothing changes and the refusal names it). The changes apply in this order: remove, update, add. A call with at least one entry in add, update or remove makes exactly one new version, and the earlier versions stay, so the owner's marks stay pinned to the version and frame they were drawn on; a call with only a title makes no new version. Any agent of the owner may update any artifact of the owner, including one another agent made. frame is always a frame's id (from artifact_create, artifact_update or artifact_read); a frame already removed, or one of another artifact, is refused. At most ${ARTIFACT_FRAME_CALL_MAX} entries in each of add, update and remove, and at least one thing to change in all. add makes new frames: ${FRAME_TEXT}. update changes a frame's label, its content or parts of its content (a frame's kind cannot change, remove it and add one instead; one update per frame per call). To change part of a frame send "edits", which is much cheaper than resending the page: each edit is an exact-text replacement, "oldText" (matched literally, character for character, never as a pattern) replaced by "newText". Prefer "edits" for a small change and "content" for a rewrite. Edits apply in order, each to the result of the one before, starting from the frame's content at the artifact's latest version. Unless replaceAll is true, "oldText" must occur exactly once (add surrounding text to make it unique); with replaceAll true it replaces every occurrence and must occur at least once. An entry has "edits" or "content", never both; label goes with either. An edit that matches nowhere, or more than once without replaceAll, refuses the whole call, naming the frame id, the edit's position (from 0) and how many times "oldText" matched; so does a result that is empty or over 2 MB. remove takes a frame off the artifact from the new version on (older versions keep it); removing the last frame is refused, so to replace everything add the new frames in the same call. A new frame goes after the existing ones. title is a new artifact title, 1 to ${ARTIFACT_TITLE_MAX} characters; left out keeps it. The owner's open viewer reloads at once. Answers with the version and each frame's id and label. ${LINK_TEXT} It cannot change the project, delete a version or an artifact, or delete or answer marks. A link or id that is not one of the owner's artifacts is refused with "No such artifact".`;
 
 export const ARTIFACT_READ_DESCRIPTION = `Read an artifact and the owner's marks on it: its title, project, creator, latest version number, every frame present at the version asked (the latest by default) with its id, label, kind, width (the page width the side-by-side view draws it at) and content, and the marks grouped by frame label, each with its shape and place in its frame's own pixels, the version it was drawn on, the element under it (selector and text snippet) and the owner's comment. Use it when the owner gives you an artifact link or id (an old board link, /artifacts/boards/<id>, also works), or says they marked something up. Any agent of the owner can read any artifact of the owner, an archived one included. It changes nothing: it does not mark anything as sent, and marks the owner attached to a chat message reach you with that message anyway, in the same format. unsentMarksOnly true shows only the marks not yet sent to any agent; left out or false, every mark of every version. A version the artifact does not have is refused, naming the versions it has. The content can be large (up to 2 MB per frame). ${LINK_TEXT}`;
 
@@ -58,6 +59,26 @@ const contentField = z
   .describe(
     'The whole content of the frame, at most 2 MB: for html a complete self-contained document (inline CSS and JavaScript, no external requests), for markdown the markdown text',
   );
+
+const editField = z.object({
+  oldText: z
+    .string()
+    .min(1)
+    .max(ARTIFACT_CONTENT_MAX_BYTES)
+    .describe(
+      'The text to replace, matched exactly (no pattern, no whitespace changes). Must occur exactly once in the frame unless replaceAll is true',
+    ),
+  newText: z
+    .string()
+    .max(ARTIFACT_CONTENT_MAX_BYTES)
+    .describe('The text to put in its place; an empty string deletes the match'),
+  replaceAll: z
+    .boolean()
+    .optional()
+    .describe(
+      'true: replace every occurrence of oldText (it must occur at least once). false or left out: oldText must occur exactly once',
+    ),
+});
 
 const kindField = z
   .enum(artifactKinds)
@@ -116,13 +137,23 @@ const updateSchema = {
         label: labelField.optional().describe('A new label; left out keeps it'),
         content: contentField
           .optional()
-          .describe("The new whole content, replacing the frame's; left out keeps it"),
+          .describe(
+            "The new whole content, replacing the frame's; left out keeps it. Use it to rewrite the frame; for a small change use edits. Not allowed together with edits",
+          ),
+        edits: z
+          .array(editField)
+          .min(1)
+          .max(ARTIFACT_EDIT_CALL_MAX)
+          .optional()
+          .describe(
+            `Exact-text replacements of part of the frame's content, 1 to ${ARTIFACT_EDIT_CALL_MAX}, applied in order, each to the result of the one before, starting from the frame's content at the artifact's latest version. Left out: no edits. Not allowed together with content`,
+          ),
       }),
     )
     .max(ARTIFACT_FRAME_CALL_MAX)
     .optional()
     .describe(
-      `Frames to change, at most ${ARTIFACT_FRAME_CALL_MAX}, each present now, once per call, with a label and/or content. Left out or empty: none changed`,
+      `Frames to change, at most ${ARTIFACT_FRAME_CALL_MAX}, each present now, once per call, with a label, content or edits. Left out or empty: none changed`,
     ),
   remove: z
     .array(frameIdField)
