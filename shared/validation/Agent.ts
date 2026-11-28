@@ -18,8 +18,8 @@ import { IdListSchema, overlaps } from './IdList';
 import { LibraryDescriptionSchema, LibraryNameSchema } from './LibraryItem';
 import { RoleSummarySchema } from './Role';
 
-// An agent's roles, rules, runbooks and projects are join tables (AgentRole, AgentRule,
-// AgentRunbook, AgentProject), and its exclusions two more (AgentRuleExclusion,
+// An agent's roles, rules, runbooks, projects and MCP servers are join tables (AgentRole, AgentRule,
+// AgentRunbook, AgentProject, AgentMcpServer), and its exclusions two more (AgentRuleExclusion,
 // AgentRunbookExclusion), so each link carries a foreign key.
 export const AgentSchema = v.object({
   id: v.number(),
@@ -114,6 +114,7 @@ const agentEntries = {
   ruleIds: v.optional(IdListSchema, []),
   runbookIds: v.optional(IdListSchema, []),
   projectIds: v.optional(IdListSchema, []),
+  mcpServerIds: v.optional(IdListSchema, []),
   excludedRuleIds: v.optional(IdListSchema, []),
   excludedRunbookIds: v.optional(IdListSchema, []),
   defaultWatch: v.optional(v.picklist(watchKinds), 'task'),
@@ -124,7 +125,11 @@ const agentEntries = {
 // An update replaces the agent's whole set of roles, rules, runbooks, projects and exclusions, so
 // every list is required: a client that leaves one out would otherwise clear it without meaning to.
 //
-// `description` is the one exception: left out it keeps the stored one (there is nothing to lose by
+// `mcpServerIds` is the agent's remote MCP servers (McpServer.ts): given, it replaces the list; left
+// out it keeps the stored one, so a client written before MCP servers existed neither fails nor
+// detaches them.
+//
+// `description` is an exception too: left out it keeps the stored one (there is nothing to lose by
 // leaving a one-line summary alone), and null clears it. `defaultWatch` and `boardScope` are the
 // same: left out they keep the stored value, and so is `verifierLens`, where null clears it. A
 // library change request carries both (an agent may propose widening its own boardScope, since
@@ -150,6 +155,7 @@ const agentUpdateEntries = {
   ruleIds: IdListSchema,
   runbookIds: IdListSchema,
   projectIds: IdListSchema,
+  mcpServerIds: v.optional(IdListSchema),
   excludedRuleIds: IdListSchema,
   excludedRunbookIds: IdListSchema,
 };
@@ -198,8 +204,8 @@ export type AgentInput = v.InferOutput<typeof AgentInputSchema>;
 
 export type AgentAttributes = v.InferOutput<typeof AgentSchema>;
 
-// An agent as the API returns it: the row plus the ids of the roles, rules, runbooks and projects
-// it uses and of the items it excludes. `ruleIds` and `runbookIds` are only what is attached by
+// An agent as the API returns it: the row plus the ids of the roles, rules, runbooks, projects and
+// remote MCP servers (McpServer.ts) it uses and of the items it excludes. `ruleIds` and `runbookIds` are only what is attached by
 // hand; what the roles add is in the detail's `rules` and `runbooks`. `boardGrants` are the
 // statuses it holds a boardGrants row on, in the board's order (Board.ts taskStatuses).
 export const AgentViewSchema = v.object({
@@ -211,6 +217,7 @@ export const AgentViewSchema = v.object({
   ruleIds: v.array(v.number()),
   runbookIds: v.array(v.number()),
   projectIds: v.array(v.number()),
+  mcpServerIds: v.array(v.number()),
 });
 
 export type AgentView = v.InferOutput<typeof AgentViewSchema>;

@@ -83,10 +83,12 @@ export type SecretRow = Omit<SecretAttributes, 'ciphertext' | 'nonce' | 'keyVers
 
 const iso = (date: Date | null): string | null => (date === null ? null : date.toISOString());
 
-// A service or server secret is never listed or shown (Secret.ts); a view of one is a bug, refused
-// here.
+// A service, server or mcp secret is never listed or shown (Secret.ts); a view of one is a bug,
+// refused here.
 const listedKind = (kind: SecretKind): ListedSecretKind => {
-  if (kind === 'service' || kind === 'server') throw new Error(`A ${kind} secret has no view`);
+  if (kind === 'service' || kind === 'server' || kind === 'mcp') {
+    throw new Error(`A ${kind} secret has no view`);
+  }
   return kind;
 };
 
@@ -222,7 +224,7 @@ export interface NewSecret {
 }
 
 // The kinds no list shows: their owner (an attachment, a server) holds them.
-const UNLISTED_KINDS: ReadonlyArray<SecretKind> = ['service', 'server'];
+const UNLISTED_KINDS: ReadonlyArray<SecretKind> = ['service', 'server', 'mcp'];
 
 const isMultiline = (value: string): boolean => /[\r\n]/.test(value);
 
@@ -374,11 +376,15 @@ const renameRefusal = (kind: SecretKind): string | null => {
   if (kind === 'model') return "A Claude token takes its account's name: rename the account";
   if (kind === 'service') return SERVICE_REFUSAL;
   if (kind === 'server') return SERVER_REFUSAL;
+  if (kind === 'mcp') return MCP_REFUSAL;
   return null;
 };
 
 const SERVER_REFUSAL =
   "A server's private key belongs to its server: it cannot be renamed, replaced or deleted here. Set it with PUT /api/v1/servers/:id/key, or remove it with DELETE /api/v1/servers/:id/key.";
+
+const MCP_REFUSAL =
+  "An MCP server's API key belongs to its server: it cannot be renamed, replaced or deleted here. Set it with PATCH /api/v1/mcp-servers/:id, or remove the server with DELETE /api/v1/mcp-servers/:id.";
 
 const SERVICE_REFUSAL =
   "A service's password is made by the hub and belongs to its attachment: it cannot be renamed, replaced or deleted here. Remove the attachment on the project's Credentials tab instead.";
@@ -411,6 +417,7 @@ export const updateSecret = async (
       }
       if (row.kind === 'service') throw new SecretsError(SERVICE_REFUSAL, 'invalid');
       if (row.kind === 'server') throw new SecretsError(SERVER_REFUSAL, 'invalid');
+      if (row.kind === 'mcp') throw new SecretsError(MCP_REFUSAL, 'invalid');
       if (patch.value !== undefined) {
         if (row.kind === 'model') throw new SecretsError(MODEL_VALUE_REFUSAL, 'invalid');
         // a token is one word (TokenValueSchema); a project secret's value is kept as given
@@ -463,6 +470,7 @@ const inUseReasons = async (secret: Secret, transaction: Transaction): Promise<A
         ];
   }
   if (secret.kind === 'server') return [SERVER_REFUSAL];
+  if (secret.kind === 'mcp') return [MCP_REFUSAL];
   if (secret.kind === 'git') {
     const projects = await githubProjects(secret.userId, transaction);
     return projects.length === 0
@@ -522,7 +530,8 @@ const stampedPush = async (userId: number, secret: Secret): Promise<void> => {
  */
 export const readSecret = async (userId: number, lookup: SecretLookup): Promise<string> => {
   const secret = await Secret.findOne({ where: whereOf(userId, lookup) });
-  // a server key opens through readServerKey alone, and a service password through its module
+  // a server key opens through readServerKey alone, an MCP key through readMcpKey, and a service
+  // password through its module
   if (secret === null || UNLISTED_KINDS.includes(secret.kind)) {
     throw new SecretsError('No such secret', 'notFound');
   }
@@ -545,6 +554,25 @@ export const readSecret = async (userId: number, lookup: SecretLookup): Promise<
  */
 export const readServerKey = async (userId: number, id: number): Promise<string> => {
   const secret = await Secret.findOne({ where: { id, userId, kind: 'server' } });
+  if (secret === null) throw new SecretsError('No such secret', 'notFound');
+  const value = open(activeKeyring(), secret, {
+    userId: secret.userId,
+    kind: secret.kind,
+    id: secret.id,
+  });
+  await secret.update({ lastUsedAt: new Date() }, { silent: true });
+  return value;
+};
+
+/*
+ * The API key of a remote MCP server, for the mcp module alone (modules/mcp/servers.ts, which
+ * opens it for a Test and for a turn's connection): the one place an mcp key is opened. Not a use
+ * the Secrets page shows, since the secret is never listed, so nothing is pushed; lastUsedAt is
+ * stamped. A key that is not the user's, not of kind mcp or gone is a 'notFound'; one that will not
+ * open throws crypto.ts SecretOpenError.
+ */
+export const readMcpKey = async (userId: number, id: number): Promise<string> => {
+  const secret = await Secret.findOne({ where: { id, userId, kind: 'mcp' } });
   if (secret === null) throw new SecretsError('No such secret', 'notFound');
   const value = open(activeKeyring(), secret, {
     userId: secret.userId,

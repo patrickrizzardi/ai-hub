@@ -14,6 +14,7 @@ const fieldWords: Readonly<Record<string, string>> = {
   ruleIds: 'rules',
   runbookIds: 'runbooks',
   projectIds: 'projects',
+  mcpServerIds: 'MCP servers',
   excludedRuleIds: 'excluded rules',
   excludedRunbookIds: 'excluded runbooks',
 };

@@ -10,6 +10,7 @@ import { HubPage } from '@/features/hub/HubPage';
 import { InboxPage } from '@/features/inbox/InboxPage';
 import { LessonsPage } from '@/features/lessons/LessonsPage';
 import { LibraryPage } from '@/features/library/LibraryPage';
+import { McpServersPage } from '@/features/mcpServers/McpServersPage';
 import { NotesPage } from '@/features/notes/NotesPage';
 import { OrgPage } from '@/features/org/OrgPage';
 import { ProjectsPage } from '@/features/projects/ProjectsPage';
@@ -58,6 +59,7 @@ export const router = createBrowserRouter(
           { path: 'secrets', element: <SecretsPage /> },
           { path: 'services', element: <ServicesPage /> },
           { path: 'toolchains', element: <ToolchainsPage /> },
+          { path: 'mcp', element: <McpServersPage /> },
           { path: 'account', element: <AccountPage /> },
         ],
       },

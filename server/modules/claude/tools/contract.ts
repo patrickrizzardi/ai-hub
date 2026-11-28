@@ -37,6 +37,7 @@ import type { SessionPause } from '../../../../shared/validation/Session';
 import type { SessionImage } from '../../../../shared/validation/SessionImage';
 import type { TurnTokens } from '../usage';
 import type { PauseOutcome, ResumeOutcome } from './pauseOutcome';
+import type { LibraryMcpServerEntry } from './libraryMcp';
 
 export type { PausedBelow, PauseOutcome, ResumedBelow, ResumeOutcome } from './pauseOutcome';
 
@@ -314,6 +315,8 @@ export interface LibraryAgentEntry extends LibraryListEntry {
   excludedRunbooks: Array<LibraryRef>;
   // the projects it may be launched in, by name then id
   projects: Array<LibraryRef>;
+  // the remote MCP servers attached to it, by name then id
+  mcpServers: Array<LibraryRef>;
   // the roles it holds, by name then id
   roles: Array<LibraryRef>;
   defaultWatch: string;
@@ -526,6 +529,8 @@ export interface HubOps
   libraryRole: (roleId: number) => Promise<LibraryRoleEntry>;
   // the caller's user's projects, by name then id, read only
   libraryProjects: () => Promise<Array<LibraryProjectEntry>>;
+  // the caller's user's remote MCP servers, by name, read only, with the tool names of the last Test
+  libraryMcpServers: () => Promise<Array<LibraryMcpServerEntry>>;
   // moves the caller's own session, for its next run, to a project attached to its agent and ready
   // to launch in, or to no project with null; undefined moves nothing and lists where it is and
   // where it may go (sessions/hubProject.ts)
@@ -657,6 +662,7 @@ export type OpsMadeElsewhere =
   | 'libraryRoles'
   | 'libraryRole'
   | 'libraryProjects'
+  | 'libraryMcpServers'
   | 'changeProject'
   | 'shareImage'
   | 'handOff'

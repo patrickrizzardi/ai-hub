@@ -1,0 +1,88 @@
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, test } from 'bun:test';
+
+import { fakeMcpHub, mcpServerView, McpHarness } from '../../mcpServers/testServer';
+import { makeLibrary } from '../testServer';
+
+afterEach(cleanup);
+
+const entry = '/library?section=agents&id=1';
+
+const openMcpTab = async (user: ReturnType<typeof userEvent.setup>): Promise<void> => {
+  await user.click(await screen.findByRole('tab', { name: /^MCP/ }));
+};
+
+const savedMcpServerIds = (requests: ReturnType<typeof fakeMcpHub>['requests']): unknown =>
+  (
+    requests.filter((request) => request.method === 'PUT' && request.path === '/agents/1').at(-1)
+      ?.body as { mcpServerIds?: unknown } | undefined
+  )?.mcpServerIds;
+
+// Bug: a tick on the MCP tab is not part of the save (the body leaves mcpServerIds out, so nothing
+// attaches), is lost on reload, an untick does not detach, or a broken server looks like a healthy
+// one. Tier: Medium (user flow).
+test('a server is ticked, saved, still ticked after a reload, and unticked', async () => {
+  const user = userEvent.setup({ delay: null });
+  const hub = fakeMcpHub([
+    mcpServerView(1, { name: 'meshy' }),
+    mcpServerView(2, {
+      name: 'blender',
+      testedAt: new Date().toISOString(),
+      testResult: { ok: false, tools: [], error: 'The server refused the key (401)' },
+    }),
+  ]);
+  render(<McpHarness transport={hub.transport} entry={entry} withLibrary />);
+  await openMcpTab(user);
+
+  const list = await screen.findByRole('table', { name: 'MCP servers' });
+  // the broken server is visible in the list, with the hub's reason a hover away
+  expect(within(list).getByText('test failed')).toBeDefined();
+  await user.click(within(list).getByRole('checkbox', { name: 'Attach meshy' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull());
+  expect(savedMcpServerIds(hub.requests)).toEqual([1]);
+
+  // a reload: a fresh page reads the agent over GET
+  cleanup();
+  render(<McpHarness transport={hub.transport} entry={entry} withLibrary />);
+  await openMcpTab(user);
+  const reloaded = await screen.findByRole('table', { name: 'MCP servers' });
+  expect(within(reloaded).getByRole('checkbox', { name: 'Detach meshy' })).toBeDefined();
+
+  await user.click(within(reloaded).getByRole('checkbox', { name: 'Detach meshy' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull());
+  expect(savedMcpServerIds(hub.requests)).toEqual([]);
+});
+
+// Bug: the hub does not push a delete nor the agents the server was attached to, so a server
+// deleted in the MCP servers window stays on an open agent's tab (and in its saved list, so the
+// next Save sends an id the hub no longer has). Tier: Medium (the cache swap the contract leaves to
+// the client).
+test('deleting a server removes it from an open agent’s tab without a reload', async () => {
+  const user = userEvent.setup({ delay: null });
+  const library = makeLibrary();
+  const attached = library.agents.find((row) => row.id === 1);
+  if (attached === undefined) {
+    throw new Error('fixture agent 1 is missing');
+  }
+  attached.mcpServerIds = [1];
+  const hub = fakeMcpHub([mcpServerView(1, { name: 'meshy' })], library);
+  render(<McpHarness transport={hub.transport} entry={entry} withLibrary />);
+  await openMcpTab(user);
+  const list = await screen.findByRole('table', { name: 'MCP servers' });
+  expect(within(list).getByRole('checkbox', { name: 'Detach meshy' })).toBeDefined();
+
+  const card = within(screen.getByRole('region', { name: 'MCP servers' })).getByRole('article', {
+    name: 'meshy',
+  });
+  await user.click(within(card).getByRole('button', { name: 'Edit meshy' }));
+  await user.click(await screen.findByRole('button', { name: 'Delete' }));
+  await user.click(screen.getByRole('button', { name: 'Delete meshy' }));
+
+  await screen.findByRole('link', { name: 'Add one in Settings › MCP servers' });
+  expect(screen.queryByRole('checkbox', { name: /meshy/ })).toBeNull();
+  // the agent holds no deleted id, so nothing is waiting to be saved
+  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+});

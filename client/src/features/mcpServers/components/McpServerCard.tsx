@@ -1,0 +1,97 @@
+import type { ReactElement } from 'react';
+
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { ToolChip } from '@/components/ui/ToolChip';
+import type { McpServerView } from '@shared/validation/McpServer';
+
+import { footMessage } from '../../secrets/components/dialogParts';
+import { useTestMcpServer } from '../api/queries';
+import { McpTestState } from './McpTestState';
+
+const cardLook =
+  'flex flex-col gap-3 rounded-control bg-panel px-4 py-3.5 ring-1 ring-line ring-inset';
+
+/** "attached to 2 agents", "attached to no agent yet". */
+const attachedWords = (count: number): string => {
+  if (count === 0) {
+    return 'Not attached to any agent yet';
+  }
+  return `Attached to ${count} ${count === 1 ? 'agent' : 'agents'}`;
+};
+
+/**
+ * One remote MCP server: its name, address, whether a key is held (never the key), who uses it,
+ * its Test with the tools the last good one found, and Edit, which also holds Delete.
+ */
+export const McpServerCard = ({
+  server,
+  onEdit,
+}: {
+  readonly server: McpServerView;
+  readonly onEdit: () => void;
+}): ReactElement => {
+  const test = useTestMcpServer();
+  const headingId = `mcp-server-${server.id}`;
+  const tools = server.testResult?.ok === true ? server.testResult.tools : [];
+  return (
+    <article aria-labelledby={headingId} className={cardLook}>
+      <div className="flex flex-wrap items-center gap-2">
+        <h4 id={headingId} className="m-0 text-row leading-[1.3] font-medium">
+          {server.name}
+        </h4>
+        <Badge tone="neutral" size="sm">
+          {server.hasKey ? 'key set' : 'no key'}
+        </Badge>
+        <span className="ml-auto flex flex-none gap-0.5">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="px-1.5"
+            aria-label={`Edit ${server.name}`}
+            onClick={onEdit}
+          >
+            Edit
+          </Button>
+        </span>
+      </div>
+      <span className="font-mono text-small leading-[1.4] [overflow-wrap:anywhere] text-dim">
+        {server.url}
+      </span>
+      <p className="m-0 text-label leading-[1.45] text-dim">
+        {attachedWords(server.agentIds.length)}
+      </p>
+      {tools.length === 0 ? null : (
+        <div className="grid gap-1.5">
+          <span className="text-small leading-none text-dim">Tools it offers</span>
+          <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0" aria-label="Tools it offers">
+            {tools.map((tool) => (
+              <li key={tool.name} title={tool.description === '' ? undefined : tool.description}>
+                <ToolChip mono>{tool.name}</ToolChip>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-2.5 border-t border-line pt-2.5">
+        <Button
+          variant="secondary"
+          size="sm"
+          aria-disabled={test.isPending}
+          onClick={() => {
+            if (!test.isPending) {
+              test.mutate(server.id);
+            }
+          }}
+        >
+          {server.testResult?.ok === false ? 'Test again' : 'Test'}
+        </Button>
+        <McpTestState
+          server={server}
+          testing={test.isPending}
+          failure={test.error === null ? null : footMessage(test.error)}
+        />
+      </div>
+    </article>
+  );
+};

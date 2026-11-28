@@ -8,6 +8,7 @@ import { cx } from '@/lib/cx';
 import { hubChoiceNames, hubSettingNames, hubToggleNames } from '@shared/validation/HubSettings';
 
 import { useAccounts, useSecrets } from '../secrets/api/queries';
+import { useMcpServers } from '../mcpServers/api/queries';
 import { useServiceInstances } from '../services/api/queries';
 import { useToolchainsView } from '../toolchains/api/queries';
 import { toolchainCounts } from '../toolchains/logic/summary';
@@ -126,7 +127,23 @@ const ToolchainsCount = (): ReactElement | null => {
 };
 
 /**
- * Settings: a sidebar of its pages (Limits, Secrets, Services, Toolchains and Account) beside the
+ * The red count beside MCP servers: the servers whose last Test failed, or nothing. A warning mark
+ * leads the number, as in the Services count.
+ */
+const McpServersCount = (): ReactElement | null => {
+  const servers = useMcpServers();
+  const failed = servers.data?.filter((server) => server.testResult?.ok === false).length ?? 0;
+  return failed === 0 ? null : (
+    <Badge tone="crit" size="sm" mono>
+      <Icon name="warn" size={10} />
+      <span aria-hidden="true">{failed}</span>
+      <span className="sr-only">{failed} failed</span>
+    </Badge>
+  );
+};
+
+/**
+ * Settings: a sidebar of its pages (Limits, Secrets, Services, Toolchains, MCP servers and Account) beside the
  * page in the address. The sidebar shows only inside Settings; on a phone it stacks above the page.
  */
 export const SettingsLayout = (): ReactElement => (
@@ -177,6 +194,15 @@ export const SettingsLayout = (): ReactElement => (
             label="Toolchains"
             hint="Languages and tools for agents"
             count={<ToolchainsCount />}
+          />
+        </li>
+        <li>
+          <SideItem
+            to="/settings/mcp"
+            icon="hub"
+            label="MCP servers"
+            hint="Hosted tools for agents"
+            count={<McpServersCount />}
           />
         </li>
         <li>

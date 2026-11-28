@@ -13,7 +13,13 @@ import type {
 
 /** The list fields whose entries are ids of other library rows. */
 export type IdField =
-  'roleIds' | 'ruleIds' | 'runbookIds' | 'projectIds' | 'excludedRuleIds' | 'excludedRunbookIds';
+  | 'roleIds'
+  | 'ruleIds'
+  | 'runbookIds'
+  | 'projectIds'
+  | 'mcpServerIds'
+  | 'excludedRuleIds'
+  | 'excludedRunbookIds';
 
 /** The name to show for the row `id` of an id list; a row that is gone reads as `#id`. */
 export type NameOf = (field: IdField, id: number) => string;
@@ -86,9 +92,9 @@ const GLOBAL_PROJECT = 'Global';
 const projectName = (value: unknown, nameOf: NameOf): string =>
   typeof value === 'number' ? nameOf('projectIds', value) : GLOBAL_PROJECT;
 
-// In the order the table lists them. A tool or a project gives the agent something to do it with
-// or somewhere to do it, so gaining either widens its permissions; the other lists only change
-// which text it is handed.
+// In the order the table lists them. A tool, a project or an MCP server gives the agent something
+// to do it with or somewhere to do it, so gaining any of them widens its permissions; the other
+// lists only change which text it is handed.
 const specs: Record<LibraryChangeKind, ReadonlyArray<FieldSpec>> = {
   agent: [
     { key: 'name', label: 'Name', shape: 'text' },
@@ -102,6 +108,7 @@ const specs: Record<LibraryChangeKind, ReadonlyArray<FieldSpec>> = {
     idList('ruleIds', 'Rules'),
     idList('runbookIds', 'Runbooks'),
     idList('projectIds', 'Projects', 'project '),
+    idList('mcpServerIds', 'MCP servers', 'MCP server '),
     idList('excludedRuleIds', 'Excluded rules'),
     idList('excludedRunbookIds', 'Excluded runbooks'),
   ],
