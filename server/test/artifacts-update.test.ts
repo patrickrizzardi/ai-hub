@@ -207,6 +207,24 @@ describe('updateArtifact', () => {
     expect((await read()).latestVersion).toBe(1);
   });
 
+  // Bug caught: an empty oldText reaching applyFrameEdits (its occurrence count never ends on ''),
+  // or an edit list outside 1 to 50, being accepted. Tier: High (validator boundary).
+  test.each([
+    ['an empty oldText', [{ oldText: '', newText: 'x' }], 'update.0.edits.0.oldText'],
+    ['an empty edit list', [], 'update.0.edits'],
+    [
+      'more than 50 edits',
+      Array.from({ length: 51 }, () => ({ oldText: 'A', newText: 'A' })),
+      'update.0.edits',
+    ],
+  ])('%s is refused and makes no version', async (_name, edits, path) => {
+    const { frames, update, read } = await setup(['A']);
+    const refused = await update({ update: [{ frame: frames[0]?.id, edits }] });
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.error.issues[0]?.path).toBe(path);
+    expect((await read()).latestVersion).toBe(1);
+  });
+
   test('one bad edit in a multi-frame call changes nothing, and edits read the latest version', async () => {
     const { frames, update, read } = await setup(['A', 'B']);
     const [a, b] = frames;
