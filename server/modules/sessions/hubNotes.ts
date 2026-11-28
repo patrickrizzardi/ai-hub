@@ -1,7 +1,12 @@
 import AgentRole from '../../database/models/AgentRole';
 import NoteRole from '../../database/models/NoteRole';
 import Role from '../../database/models/Role';
-import { NoteInputSchema, NoteUpdateSchema } from '../../../shared/validation/Note';
+import {
+  NoteEditListSchema,
+  NoteInputSchema,
+  NoteUpdateSchema,
+} from '../../../shared/validation/Note';
+import { applyTextEdits } from '../../../shared/utils/textEdits';
 import type {
   NoteAttributes,
   NoteShare,
@@ -402,7 +407,31 @@ interface UpdatedNote {
 }
 
 const NOTHING_TO_CHANGE =
-  'Nothing to change: give at least one of title, readWhen, body, expiresAt, appliesTo, whoElseActs or mustNeverBeMissed.';
+  'Nothing to change: give at least one of title, readWhen, body, edits, expiresAt, appliesTo, whoElseActs or mustNeverBeMissed.';
+
+/*
+ * The body an update makes: `body` replaces it, `edits` change the current one (the body at the
+ * version the caller sent, which the caller's version check has just matched and the write checks
+ * again under the note's lock), and neither keeps it. Refuses both together, and the first edit
+ * that matches nowhere, or more than once without replaceAll, naming its position and the count.
+ */
+const bodyOfUpdate = (current: NoteView, input: Parameters<NoteOps['noteUpdate']>[0]): string => {
+  if (input.edits === undefined) return input.body ?? current.body;
+  if (input.body !== undefined) {
+    throw new HubToolError(
+      'Give body or edits, not both: body replaces the whole text, edits change part of it. Nothing was saved.',
+    );
+  }
+  const edits = orRefuse(parseInput(NoteEditListSchema, input.edits));
+  const edited = applyTextEdits(current.body, edits);
+  if (edited.ok) return edited.value;
+  const { index, matches } = edited.refusal;
+  throw new HubToolError(
+    matches === 0
+      ? `edits.${index}.oldText: oldText matched 0 times in the body (it is matched exactly, character for character, after the edits before it). Nothing was saved.`
+      : `edits.${index}.oldText: oldText matched ${matches} times, not once; add surrounding text to make it unique, or set replaceAll. Nothing was saved.`,
+  );
+};
 
 /*
  * The note an update makes, in the notes module's input form: the current note with the fields the
@@ -419,6 +448,7 @@ const updatedFields = async (
     input.title,
     input.readWhen,
     input.body,
+    input.edits,
     input.expiresAt,
     input.appliesTo,
     input.whoElseActs,
@@ -443,7 +473,7 @@ const updatedFields = async (
     version: input.version,
     title: input.title ?? current.title,
     readWhen: input.readWhen ?? current.readWhen,
-    body: input.body ?? current.body,
+    body: bodyOfUpdate(current, input),
     trigger:
       input.mustNeverBeMissed === undefined
         ? current.trigger

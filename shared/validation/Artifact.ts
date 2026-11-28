@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 import { IdSchema } from './IdList';
+import { TEXT_EDIT_CALL_MAX, TextEditSchema } from './TextEdit';
 
 /*
  * Artifacts (migrations 121 and 123; server/modules/artifacts/): one artifact is a set of
@@ -50,8 +51,6 @@ export const FRAME_LABEL_MAX = 200;
 // the most frames one artifact_create call makes, or one artifact_update call adds, updates or
 // removes, each
 export const ARTIFACT_FRAME_CALL_MAX = 50;
-// the most exact-text edits one artifact_update entry applies to one frame
-export const ARTIFACT_EDIT_CALL_MAX = 50;
 export const MARK_POINTS_MAX = 5000;
 export const MARK_COMMENT_MAX = 5000;
 export const MARK_SELECTOR_MAX = 1000;
@@ -77,20 +76,12 @@ export const ArtifactContentSchema = v.pipe(
   ),
 );
 
-// One exact-text edit of a frame's content (artifact_update `edits`): `oldText` is matched
-// literally, never as a pattern. The result of all the edits is held to ArtifactContentSchema.
-export const ArtifactEditSchema = v.strictObject({
-  oldText: v.pipe(v.string(), v.minLength(1, 'oldText cannot be empty')),
-  newText: v.string(),
-  replaceAll: v.optional(v.boolean(), false),
-});
-
-export type ArtifactEdit = v.InferOutput<typeof ArtifactEditSchema>;
-
+// The exact-text edits of one frame's content (artifact_update `edits`, shared/validation/TextEdit.ts).
+// The result of all the edits is held to ArtifactContentSchema.
 export const ArtifactEditListSchema = v.pipe(
-  v.array(ArtifactEditSchema),
+  v.array(TextEditSchema),
   v.minLength(1, 'Give at least one edit'),
-  v.maxLength(ARTIFACT_EDIT_CALL_MAX, `At most ${ARTIFACT_EDIT_CALL_MAX} edits per frame`),
+  v.maxLength(TEXT_EDIT_CALL_MAX, `At most ${TEXT_EDIT_CALL_MAX} edits per frame`),
 );
 
 export const ArtifactFrameLabelSchema = v.pipe(

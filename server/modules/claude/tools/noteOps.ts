@@ -1,4 +1,5 @@
 import type { NoteShare, NoteTrigger } from '../../../../shared/validation/Note';
+import type { TextEdit } from '../../../../shared/validation/TextEdit';
 import type { ProposedChange } from '../../notes/cleanupChanges';
 import type { AppliesTo, HowLongTrue, NeededBy, WhoElseActs } from './noteAnswers';
 
@@ -74,6 +75,9 @@ export interface NoteUpdateInput {
   title?: string | undefined;
   readWhen?: string | undefined;
   body?: string | undefined;
+  // exact-text replacements of the stored body; never together with `body`
+  edits?:
+    ReadonlyArray<Omit<TextEdit, 'replaceAll'> & { replaceAll?: boolean | undefined }> | undefined;
   // a time sets the expiry, null clears it
   expiresAt?: string | null | undefined;
   appliesTo?: AppliesTo | undefined;

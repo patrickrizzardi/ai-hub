@@ -430,6 +430,114 @@ describe('limits and concurrency', () => {
   });
 });
 
+describe('update_note edits', () => {
+  const BODY = 'Run the deploy script. Check the health page. Check the logs.';
+
+  const savedNote = async (session: Caller, body = BODY): Promise<number> => {
+    const created = await session.call('create_note', answers({ body }));
+    expect(created.error).toBe(false);
+    return idOf(created.text);
+  };
+
+  // High tier (data integrity). Bug caught: an edit replacing the wrong text, applied to the wrong
+  // body, or a title given beside edits being dropped or the version not rising.
+  test('a single match is replaced, with a title in the same call, and the version rises', async () => {
+    const session = await caller(user, single, projectOne);
+    const id = await savedNote(session);
+    const newTitle = `Renamed ${crypto.randomUUID().slice(0, 6)}`;
+    const result = await session.call('update_note', {
+      noteId: id,
+      version: 1,
+      title: newTitle,
+      edits: [{ oldText: 'Run the deploy script.', newText: 'Run bun run deploy.' }],
+    });
+    expect(result.error).toBe(false);
+    expect(result.text).toMatch(/version 2.*\nToken cost: header \d+, content \d+\./s);
+    expect(await noteRow(id)).toMatchObject({
+      version: 2,
+      title: newTitle,
+      body: 'Run bun run deploy. Check the health page. Check the logs.',
+    });
+  });
+
+  // High tier. Bug caught: replaceAll replacing only the first match, or edits applied out of order
+  // (the second edit must see the first one's result).
+  test('replaceAll replaces every match and edits apply in sequence', async () => {
+    const session = await caller(user, single, projectOne);
+    const id = await savedNote(session);
+    const result = await session.call('update_note', {
+      noteId: id,
+      version: 1,
+      edits: [
+        { oldText: 'Check', newText: 'Verify', replaceAll: true },
+        { oldText: 'Verify the logs.', newText: 'Verify the logs twice.' },
+      ],
+    });
+    expect(result.error).toBe(false);
+    expect(await noteRow(id)).toMatchObject({
+      body: 'Run the deploy script. Verify the health page. Verify the logs twice.',
+    });
+  });
+
+  // High tier. Bug caught: a refused edit saving part of the list, a stale version applying its
+  // edits, a body and edits both accepted, or a result over the token limit stored.
+  test.each([
+    [
+      'zero matches',
+      {
+        edits: [
+          { oldText: 'Run', newText: 'A' },
+          { oldText: 'nowhere', newText: 'B' },
+        ],
+      },
+      /edits\.1\.oldText: oldText matched 0 times/,
+      1,
+    ],
+    [
+      'several matches without replaceAll',
+      { edits: [{ oldText: 'Check', newText: 'Verify' }] },
+      /edits\.0\.oldText: oldText matched 2 times, not once/,
+      1,
+    ],
+    [
+      'edits together with body',
+      { body: 'Whole new text.', edits: [{ oldText: 'Run', newText: 'Start' }] },
+      /Give body or edits, not both/,
+      1,
+    ],
+    [
+      'a stale version',
+      { edits: [{ oldText: 'Run', newText: 'Start' }] },
+      /your edit is of version 1, and it is now version 2/,
+      2,
+    ],
+    [
+      'a result over the token limit',
+      { edits: [{ oldText: 'Run', newText: 'x'.repeat(10_000) }] },
+      /tokens, over the limit of 10000/,
+      1,
+    ],
+  ])('%s is refused and the note is unchanged', async (name, input, message, unchangedVersion) => {
+    const session = await caller(user, single, projectOne);
+    const id = await savedNote(session);
+    if (name === 'a stale version') {
+      const bump = await session.call('update_note', {
+        noteId: id,
+        version: 1,
+        title: `Bumped ${seq}`,
+      });
+      expect(bump.error).toBe(false);
+    }
+    const before = await noteRow(id);
+    const result = await session.call('update_note', { noteId: id, version: 1, ...input });
+    expect(result.error).toBe(true);
+    expect(result.text).toMatch(message);
+    const after = await noteRow(id);
+    expect(after?.['version']).toBe(unchangedVersion);
+    expect(after?.['body']).toBe(before?.['body']);
+  });
+});
+
 describe('ownership and audience', () => {
   // High tier (authorization). Bugs caught: update or delete of a note the caller can read but does
   // not own; a read outside the audience (another project's, another agent's private, another

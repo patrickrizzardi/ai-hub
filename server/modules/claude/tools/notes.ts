@@ -5,6 +5,7 @@ import {
   NOTE_READ_WHEN_PREFIX,
   NOTE_TITLE_MAX,
 } from '../../../../shared/validation/Note';
+import { TEXT_EDIT_CALL_MAX } from '../../../../shared/validation/TextEdit';
 import { escapePromptText, neutralizePromptTags } from '../../notes/promptText';
 import { failure, toolText } from './contract';
 import type { HubOps, ToolText } from './contract';
@@ -63,7 +64,7 @@ export const UPDATE_NOTE_DESCRIPTION = `Change one of your own notes, from the v
 
 The version is the one read_note or list_notes showed. If the note changed since, the update is refused naming both versions; read the note again and redo the edit. A successful update counts as confirming the note's text is still true (lastConfirmedAt becomes now); read_note does the same.
 
-Fields (leave one out to keep it): title (up to ${NOTE_TITLE_MAX} characters), readWhen (up to ${NOTE_READ_WHEN_MAX} characters, starting "${NOTE_READ_WHEN_PREFIX}"), body (up to ${NOTE_BODY_TOKENS_MAX} tokens), mustNeverBeMissed (true always-on, false relevance), expiresAt (an ISO time in the future sets the expiry, null clears it so the note lasts), appliesTo ("this-project" moves it to this session's current project, "any-project" makes it global), whoElseActs ("only-me", "agents-sharing-my-role" with role as in create_note, "every-agent"). The same limits as create_note apply to what the note becomes, each refused by name with nothing saved: the token limit, a title that nearly duplicates another note you can see (the note itself is not counted), and, for an always-on note, the always-on budget (only the growth over the note's current header is counted).
+Fields (leave one out to keep it): title (up to ${NOTE_TITLE_MAX} characters), readWhen (up to ${NOTE_READ_WHEN_MAX} characters, starting "${NOTE_READ_WHEN_PREFIX}"), body (up to ${NOTE_BODY_TOKENS_MAX} tokens) or edits (see below), mustNeverBeMissed (true always-on, false relevance), expiresAt (an ISO time in the future sets the expiry, null clears it so the note lasts), appliesTo ("this-project" moves it to this session's current project, "any-project" makes it global), whoElseActs ("only-me", "agents-sharing-my-role" with role as in create_note, "every-agent"). To change part of the body, send "edits" with the version instead of the whole body, which is much cheaper: each edit is an exact-text replacement, "oldText" (matched literally, character for character, never as a pattern) replaced by "newText" (an empty string deletes it). Prefer "edits" for a small change and "body" for a rewrite. Give ${TEXT_EDIT_CALL_MAX} edits at most, at least one, applied in order, each to the result of the one before, starting from the body at the version you sent. Unless an edit sets replaceAll to true, its oldText must occur exactly once (add surrounding text to make it unique); with replaceAll true it replaces every occurrence and must occur at least once. An edit that matches nowhere, or more than once without replaceAll, refuses the whole call, naming the edit's position (from 0) and how many times oldText matched, and the note stays as it was. "edits" and "body" in one call are refused; title, readWhen and the other fields go with either. The note after the edits gets every check a new body gets, below. The same limits as create_note apply to what the note becomes, each refused by name with nothing saved: the token limit, a title that nearly duplicates another note you can see (the note itself is not counted), and, for an always-on note, the always-on budget (only the growth over the note's current header is counted).
 
 ${NOTE_MODEL}
 
@@ -157,7 +158,33 @@ const updateInput = {
     .string()
     .optional()
     .describe(
-      `New body, replaces the whole body, up to ${NOTE_BODY_TOKENS_MAX} tokens; left out keeps it`,
+      `New body, replaces the whole body, up to ${NOTE_BODY_TOKENS_MAX} tokens; left out keeps it. Use it to rewrite the note; for a small change use edits. Not allowed together with edits`,
+    ),
+  edits: z
+    .array(
+      z.object({
+        oldText: z
+          .string()
+          .min(1)
+          .describe(
+            'The text to replace, matched exactly (no pattern, no whitespace changes). Must occur exactly once in the body unless replaceAll is true',
+          ),
+        newText: z
+          .string()
+          .describe('The text to put in its place; an empty string deletes the match'),
+        replaceAll: z
+          .boolean()
+          .optional()
+          .describe(
+            'true replaces every occurrence of oldText (at least one needed); false or left out needs exactly one occurrence',
+          ),
+      }),
+    )
+    .min(1)
+    .max(TEXT_EDIT_CALL_MAX)
+    .optional()
+    .describe(
+      `Exact-text replacements of part of the body, 1 to ${TEXT_EDIT_CALL_MAX}, applied in order, each to the result of the one before, starting from the body at the version you sent. Left out: no edits. Not allowed together with body`,
     ),
   expiresAt: z
     .string()

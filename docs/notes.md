@@ -143,13 +143,19 @@ both pass on the same headroom. The slow token measurement runs before the lock.
 
 ### update_note
 
-Input: `noteId`, `version`, and any of `title`, `readWhen`, `body`, `expiresAt` (a time sets it, `null`
-clears it), `appliesTo`, `whoElseActs` (+ `role`), `mustNeverBeMissed`; a field left out is kept.
+Input: `noteId`, `version`, and any of `title`, `readWhen`, `body`, `edits`, `expiresAt` (a time sets
+it, `null` clears it), `appliesTo`, `whoElseActs` (+ `role`), `mustNeverBeMissed`; a field left out is
+kept. `edits` is 1 to 50 `{ oldText, newText, replaceAll? }` exact-text replacements of the body, applied
+in order to the body at the `version` sent (`shared/utils/textEdits.ts`). `oldText` is matched literally
+and must occur exactly once unless `replaceAll` is true (then at least once); `newText` may be empty.
+The result goes through every check a `body` gets (token limit, budget, counts, version bump).
 `server/modules/claude/tools/notes.ts:139-189`; `server/modules/sessions/hubNotes.ts:385-456`
 
 Refusals, in addition to the create limits (same order and meaning): a note not in the caller's
 audience (`No such note`); a note another agent wrote (readable, never changeable); a `version` that is
-not current (names both versions; read the note again); no field given; `role` without
+not current (names both versions; read the note again; checked before any edit applies); no field given;
+`edits` together with `body`; an edit that matches 0 times, or more than once without `replaceAll`
+(names the edit's index and the count; nothing is saved); `role` without
 `whoElseActs` `agents-sharing-my-role`; a past `expiresAt`. The duplicate-title rule runs only when
 `title` is given and ignores the note itself. Tokens are measured again only when the text changed or
 the stored counts are missing. For the budget, only the **growth** of the header over the note's
