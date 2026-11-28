@@ -444,16 +444,18 @@ describe('update_note edits', () => {
   test('a single match is replaced, with a title in the same call, and the version rises', async () => {
     const session = await caller(user, single, projectOne);
     const id = await savedNote(session);
+    const newTitle = `Renamed ${crypto.randomUUID().slice(0, 6)}`;
     const result = await session.call('update_note', {
       noteId: id,
       version: 1,
-      title: `Renamed ${crypto.randomUUID().slice(0, 6)}`,
+      title: newTitle,
       edits: [{ oldText: 'Run the deploy script.', newText: 'Run bun run deploy.' }],
     });
     expect(result.error).toBe(false);
     expect(result.text).toMatch(/version 2.*\nToken cost: header \d+, content \d+\./s);
     expect(await noteRow(id)).toMatchObject({
       version: 2,
+      title: newTitle,
       body: 'Run bun run deploy. Check the health page. Check the logs.',
     });
   });
