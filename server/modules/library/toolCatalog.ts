@@ -1,5 +1,6 @@
 import type {
   alwaysOnHubTools,
+  libraryChangeHubTools,
   claudeTools,
   hubTools,
   sshAccessHubTools,
@@ -15,7 +16,7 @@ import type { ToolCatalog, ToolGroup } from '../../../shared/validation/ToolCata
  * lives only here; the CLI name stays the tool's identity everywhere else (the agent's stored
  * tools, its prompt). The two records below are exhaustive over the name lists, so adding a tool
  * to shared/validation/Claude.ts fails the build here until it has a category, a label and a
- * description; the SSH tools (sshAccessHubTools, sshRequestHubTools) are left out because the user's per-agent SSH access and the owner's per-agent request switch give them, not a tick; the always-on hub tools (alwaysOnHubTools: share_image and the note tools) are the
+ * description; the SSH tools (sshAccessHubTools, sshRequestHubTools) are left out because the user's per-agent SSH access and the owner's per-agent request switch give them, not a tick; the library change tools (libraryChangeHubTools), which an agent has while it holds a library write or delete tool and no one ticks; the always-on hub tools (alwaysOnHubTools: share_image and the note tools) are the
  * exception, since every agent has them and no one picks them. Token costs are not part of the catalog.
  */
 
@@ -71,6 +72,7 @@ const CUSTOM: Record<
   Exclude<
     (typeof hubTools)[number],
     | (typeof alwaysOnHubTools)[number]
+    | (typeof libraryChangeHubTools)[number]
     | (typeof sshAccessHubTools)[number]
     | (typeof sshRequestHubTools)[number]
   >,

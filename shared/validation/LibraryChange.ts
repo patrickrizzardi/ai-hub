@@ -62,6 +62,11 @@ import type { SshAccessLevel, SshUntil } from './SshAccess';
  *   decidedAt set, decisionNote the reason. GET /api/v1/sessions/:id/ssh-access-requests answers a
  *   session's requests whole, oldest first (LibraryChangeDetail[], 404 for another user's session).
  *
+ * An agent lists, reads and withdraws its own requests of the kinds above, git and SSH access
+ * excepted, with list_library_changes, read_library_change and withdraw_library_change
+ * (server/modules/library/ownChanges.ts): a withdrawn one is status withdrawn, decidedAt set,
+ * decisionNote "Withdrawn by the agent that proposed it.", and the owner can no longer approve it.
+ *
  * A request created by an agent's tool call, replaced by a newer one, or decided or given an
  * applyError from another client, reaches the owner's open clients as a rowUpdated message of kind
  * libraryChange carrying the LibraryChangeEntry (RowUpdated.ts; a replacement pushes both rows); a client showing the detail reloads it on that message. Times
@@ -462,9 +467,12 @@ export const LibraryChangeDetailSchema = v.variant('kind', [
 
 export type LibraryChangeDetail = v.InferOutput<typeof LibraryChangeDetailSchema>;
 
+export const libraryChangeListStatuses = ['pending', 'decided', 'all'] as const;
+export type LibraryChangeListStatus = (typeof libraryChangeListStatuses)[number];
+
 export const LibraryChangeQuerySchema = v.object({
   status: v.optional(
-    v.picklist(['pending', 'decided', 'all'], 'status must be pending, decided or all'),
+    v.picklist(libraryChangeListStatuses, 'status must be pending, decided or all'),
     'pending',
   ),
 });

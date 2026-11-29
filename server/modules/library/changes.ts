@@ -175,24 +175,24 @@ const checkCap = async (
   }
 };
 
-const ENTRY_COLUMNS = `"c"."id", "c"."kind", "c"."operation", "c"."targetId",
+export const ENTRY_COLUMNS = `"c"."id", "c"."kind", "c"."operation", "c"."targetId",
   COALESCE("c"."base"->>'name', "c"."proposed"->>'name') AS "targetName",
   "c"."proposerAgentId", "a"."name" AS "proposerAgentName", "c"."proposerSessionId", "c"."reason",
   "c"."status", "c"."changedFields", "c"."decisionNote", "c"."applyError", "c"."createdAt",
   "c"."decidedAt", "c"."replacedById", "c"."inChat"`;
 
-type EntryRow = Omit<LibraryChangeEntry, 'createdAt' | 'decidedAt'> & {
+export type EntryRow = Omit<LibraryChangeEntry, 'createdAt' | 'decidedAt'> & {
   createdAt: Date;
   decidedAt: Date | null;
 };
 
-const entryOf = ({ createdAt, decidedAt, ...row }: EntryRow): LibraryChangeEntry => ({
+export const entryOf = ({ createdAt, decidedAt, ...row }: EntryRow): LibraryChangeEntry => ({
   ...row,
   createdAt: createdAt.toISOString(),
   decidedAt: decidedAt?.toISOString() ?? null,
 });
 
-const STATUSES = {
+export const STATUSES = {
   pending: ['pending'],
   decided: ['approved', 'rejected', 'replaced', 'withdrawn'],
   all: ['pending', 'approved', 'rejected', 'replaced', 'withdrawn'],
@@ -310,7 +310,7 @@ export const findChange = async (userId: number, id: number): Promise<LibraryCha
   } as LibraryChangeDetail;
 };
 
-const publishChange = async (userId: number, id: number): Promise<void> => {
+export const publishChange = async (userId: number, id: number): Promise<void> => {
   publishRowUpdated(userId, {
     type: 'rowUpdated',
     kind: 'libraryChange',
@@ -454,7 +454,7 @@ export const proposeDelete = async (
 };
 
 // The request, locked for the transaction; refused unless it is the user's and still pending.
-const pendingChange = async (
+export const pendingChange = async (
   userId: number,
   id: number,
   transaction: Transaction,
