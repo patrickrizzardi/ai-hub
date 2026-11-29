@@ -1,0 +1,7 @@
+/*
+ * The ops behind the tools that only read git for an agent (git_log; git.ts), part of GitOps
+ * (contract.ts). Kept apart from the rest of GitOps so a new read tool does not grow contract.ts.
+ */
+export interface GitReadOps {
+  log: (input: { limit?: number | undefined }) => Promise<string>;
+}

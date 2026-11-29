@@ -18,6 +18,7 @@ import type { AgentBoard, AgentTaskDetail, BoardFilter } from '../../board/agent
 import type { AarOps } from './aarOps';
 import type { PlanEditOps } from './planEditOps';
 import type { PlanReadOps } from './planReadOps';
+import type { GitReadOps } from './gitReadOps';
 import type { ReconOps } from './reconOps';
 import type { SshOps } from './sshOps';
 import type { ExecutionOps } from './executionOps';
@@ -377,13 +378,12 @@ export type { DiffMode };
 export type PullState = 'open' | 'closed';
 export type IssueState = 'open' | 'closed' | 'all';
 
-export interface GitOps {
+export interface GitOps extends GitReadOps {
   worktreeCreate: (input: { branch: string; base?: string | undefined }) => Promise<string>;
   worktreeStatus: () => Promise<string>;
   worktreeRemove: (input: { reason?: string | undefined }) => Promise<string>;
   status: () => Promise<string>;
   diff: (input: { mode: DiffMode; paths?: Array<string> | undefined }) => Promise<string>;
-  log: (input: { limit?: number | undefined }) => Promise<string>;
   commit: (input: {
     message: string;
     paths?: Array<string> | undefined;
