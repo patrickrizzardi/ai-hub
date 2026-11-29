@@ -56,7 +56,7 @@ import type { SshAccessLevel, SshUntil } from './SshAccess';
  *   POST /api/v1/library-changes/:id/restore                  LibraryChangeDetail: a withdrawn SSH
  *        access request is pending again (the owner's Undo); 409 unless it is withdrawn, while the
  *        agent may not ask, SSH is off or the user has no server, or while the agent has a newer
- *        request waiting
+ *        request waiting; 409 for any other kind (a Library change an agent withdrew stays withdrawn)
  *   An SSH access request (kind sshAccess; the tool ssh_access_request) is withdrawn, not decided,
  *   when the owner switches asking off for its agent or SSH off (SshAccess.ts): status withdrawn,
  *   decidedAt set, decisionNote the reason. GET /api/v1/sessions/:id/ssh-access-requests answers a

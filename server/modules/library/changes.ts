@@ -691,6 +691,13 @@ export const restoreChange = async (userId: number, id: number): Promise<Library
         `Change ${id} is ${change.status}, not withdrawn, so there is nothing to restore.`,
       );
     }
+    // Only an SSH access request is withdrawn by a switch the owner can undo; a Library change the
+    // agent withdrew stays withdrawn, and refusalOf here (no current item) would misjudge it.
+    if (change.kind !== 'sshAccess') {
+      throw conflict(
+        `Change ${id} is a ${change.kind} request the agent withdrew, so it cannot be restored.`,
+      );
+    }
     if (change.proposerAgentId === null) {
       throw conflict(`The agent that asked for change ${id} no longer exists.`);
     }
