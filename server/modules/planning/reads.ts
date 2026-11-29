@@ -97,18 +97,40 @@ export const foundPaths = async (
   return root === null ? null : Promise.all(paths.map(async (path) => existsInside(root, path)));
 };
 
-// Why the paths cannot all be found in the caller's workspace, or null when they can.
+// A path an answer names, and whether the plan creates it (`new: true`).
+export interface NamedPath {
+  path: string;
+  new?: boolean | undefined;
+}
+
+/*
+ * Why the paths cannot all be accepted in the caller's workspace, or null when they can. A path
+ * that is not marked new must exist; one marked new must not (the mark has to be true). A path
+ * named twice and marked new once counts as new: a card may touch a file another card creates.
+ * O(n) reads of the workspace for n paths.
+ */
 export const pathsProblem = async (
   ctx: Pick<PlanContext, 'userId' | 'sessionId'>,
-  paths: ReadonlyArray<string>,
+  named: ReadonlyArray<NamedPath>,
 ): Promise<string | null> => {
+  const creates = new Map<string, boolean>();
+  for (const { path, new: isNew } of named) {
+    creates.set(path, (creates.get(path) ?? false) || isNew === true);
+  }
+  const paths = [...creates.keys()];
   if (paths.length === 0) return null;
   const found = await foundPaths(ctx, paths);
   if (found === null) return NO_WORKSPACE;
-  const missing = paths.filter((_, index) => found[index] !== true);
-  return missing.length === 0
+  const missing = paths.filter(
+    (path, index) => found[index] !== true && creates.get(path) !== true,
+  );
+  if (missing.length > 0) {
+    return `Not in the project's workspace: ${missing.join(', ')}. Paths are relative to the repository root; a path the plan will create is marked new: true`;
+  }
+  const there = paths.filter((path, index) => found[index] === true && creates.get(path) === true);
+  return there.length === 0
     ? null
-    : `Not in the project's workspace: ${missing.join(', ')}. Paths are relative to the repository root`;
+    : `${there.join(', ')} exists already: a path that exists is not new, so leave out new: true`;
 };
 
 // The new plan's title, from R2's deliverable.
