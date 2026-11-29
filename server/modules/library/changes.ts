@@ -60,10 +60,10 @@ import { publishRowUpdated } from './rowUpdated';
  * update, or removes the item through its own delete, in the same transaction that marks the
  * request approved, so the item and the status never disagree. A deleted agent goes as the
  * Library's own delete takes it, a live session of it included: that session keeps running and
- * keeps its history, its agent cleared (sessions_agent_fkey). An
- * apply that throws rolls both back; the error is then recorded as applyError on the still-pending
- * request. rejectChange marks it rejected with the owner's note. Only a pending request can be
- * decided; a second decision, or one on a replaced request, is a 'conflict'.
+ * keeps its history, its agent cleared (sessions_agent_fkey). An apply that throws rolls both
+ * back; the error is then recorded as applyError on the still-pending request. rejectChange marks
+ * it rejected with the owner's note. Only a pending request can be decided; a second decision, or
+ * one on a replaced request, is a 'conflict'.
  *
  * An SSH access request (kind sshAccess, hostAccess/sshRequestSpec.ts) goes the same way, always a
  * create, replacing the agent's pending request of the kind whatever hours it asks for (replacesAny).
@@ -73,10 +73,10 @@ import { publishRowUpdated } from './rowUpdated';
  * decisionNote) when the owner switches asking off for the agent, or SSH off, and restored
  * (restoreChange) by the owner's Undo while nothing newer is waiting and nothing refuses it.
  *
- * Every write here (a new request, the one it replaced, a decision, an applyError) is pushed to the owner's clients as a
- * rowUpdated libraryChange with the request's entry, and an approval also pushes the item it
- * changed, as its own REST save would return it. Telling the proposing session is the caller's
- * (sessions/changeDecisions.ts), since that path belongs to the sessions module.
+ * Every write here (a new request, the one it replaced, a decision, an applyError) is pushed to the
+ * owner's clients as a rowUpdated libraryChange with the request's entry, and an approval also
+ * pushes the item it changed, as its own REST save would return it. Telling the proposing session
+ * is the caller's (sessions/changeDecisions.ts), since that path belongs to the sessions module.
  */
 
 export const MAX_PENDING_PER_AGENT = 25;
@@ -673,10 +673,10 @@ export const withdrawPending = async (
 };
 
 /*
- * The owner's Undo of a withdrawal: the withdrawn request is pending again, as it was, with no
- * decision. Refused ('conflict') unless it is withdrawn, while its kind's own refusal holds (the
- * agent may ask, SSH is on, the user has a server), or while the agent has a newer request waiting,
- * since an agent has one at a time. 'notFound' for a request that is not the user's.
+ * The owner's Undo of a withdrawal: the withdrawn SSH access request is pending again, as it was.
+ * Refused ('conflict') unless it is withdrawn and SSH access (a Library change an agent withdrew
+ * stays withdrawn), while its refusal holds (the agent may ask, SSH is on, the user has a server),
+ * or while the agent has a newer request waiting. 'notFound' for a request not the user's.
  */
 export const restoreChange = async (userId: number, id: number): Promise<LibraryChangeDetail> => {
   await sequelize.transaction(async (transaction) => {
@@ -686,16 +686,9 @@ export const restoreChange = async (userId: number, id: number): Promise<Library
       transaction,
     });
     if (change === null) throw new LibraryError('No such change', 'notFound');
-    if (change.status !== 'withdrawn') {
+    if (change.status !== 'withdrawn' || change.kind !== 'sshAccess') {
       throw conflict(
-        `Change ${id} is ${change.status}, not withdrawn, so there is nothing to restore.`,
-      );
-    }
-    // Only an SSH access request is withdrawn by a switch the owner can undo; a Library change the
-    // agent withdrew stays withdrawn, and refusalOf here (no current item) would misjudge it.
-    if (change.kind !== 'sshAccess') {
-      throw conflict(
-        `Change ${id} is a ${change.kind} request the agent withdrew, so it cannot be restored.`,
+        `Change ${id} is ${change.status} ${change.kind}, not a withdrawn SSH access request, so there is nothing to restore.`,
       );
     }
     if (change.proposerAgentId === null) {
