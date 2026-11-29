@@ -293,12 +293,16 @@ describe('owner verbs, per agent', () => {
     // not interrupted while the tool call runs
     expect(run.cancelled).toBe(false);
     expect(run.finished).toBe(false);
+    // Bug caught (#700 item 6): a page loaded while pausing has no live event of the open call, so
+    // the header read "waiting for its tool call"; the view names it
+    expect(await session(w, id)).toMatchObject({ pause: 'pausing', openToolName: 'Bash' });
     // a message sent meanwhile waits
     await ownerSend(w, id, 'second');
     release('p1');
     await until(() => (run.finished ? true : undefined), 'run to end after tool call');
     expect(run.toolResults).toEqual(['p1']);
     await settle();
+    expect(await session(w, id)).toMatchObject({ pause: 'paused', openToolName: null });
     expect((await session(w, id)).hold).toMatchObject({ owner: true, stopped: false });
     expect(runsOf(id)).toHaveLength(1);
     const resumed = await control(w, id, 'resume');

@@ -71,6 +71,7 @@ export const sessionEntry = (
   runCount: 1,
   asking: false,
   askingOwner: false,
+  openToolName: null,
   pause: 'none',
   hold: null,
   handedTo: null,
