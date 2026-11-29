@@ -247,7 +247,9 @@ describe('the one door', () => {
   // High tier (concurrency, and what the daemon is asked to run). Bug caught: two callers at once
   // creating two containers or starting one twice; the second caller answered before the health
   // check passed; a container made without its data volume at the definition's path, on another
-  // port than the row's, without the restart policy, or without the definition's health check.
+  // port than the row's, without the restart policy, or without the definition's health check;
+  // a Postgres container without a /dev/shm big enough for parallel queries (Docker's 64 MB ran out
+  // under parallel test load and crashed the server).
   test('two callers share one start, and the container is made as the definition says', async () => {
     const instances = make();
     const instance = await instances.findOrCreate(postgres18());
@@ -266,6 +268,7 @@ describe('the one door', () => {
         Mounts: Array<{ Type: string; Source: string; Target: string }>;
         PortBindings: Record<string, Array<{ HostPort: string }>>;
         RestartPolicy: { Name: string };
+        ShmSize?: number;
       };
       Healthcheck: { Test: Array<string>; Retries: number };
     };
@@ -274,6 +277,7 @@ describe('the one door', () => {
     ]);
     expect(body.HostConfig.PortBindings).toEqual({ '5432/tcp': [{ HostPort: String(a.port) }] });
     expect(body.HostConfig.RestartPolicy).toEqual({ Name: 'unless-stopped' });
+    expect(body.HostConfig.ShmSize).toBe(1024 * 1024 * 1024);
     expect([body.Healthcheck.Test, body.Healthcheck.Retries]).toEqual([
       ['CMD-SHELL', 'pg_isready -U postgres -h 127.0.0.1'],
       3,
