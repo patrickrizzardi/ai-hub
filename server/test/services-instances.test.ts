@@ -521,6 +521,36 @@ describe('the one door', () => {
     expect([fake.containers.size, fake.volumes.size]).toEqual([0, 0]);
   });
 
+  // High tier (a lease's session keeps its start). Bug caught: a wipe or removal that a lease
+  // refuses still ending the start of the session that holds it, so a refused owner click kills the
+  // agent's start with "stopped while it was starting".
+  test('a wipe or removal a lease refuses leaves the recovering start running', async () => {
+    const instances = make({ startTimeoutMs: 20, startingCapMs: 60_000, recoveryReportMs: 5 });
+    fake.behaviour.health = 'never';
+    const instance = await instances.findOrCreate(postgres18());
+    const lease = instances.acquireLease(instance.id, 'session-a');
+    const attempt = errorOf(instances.ensureRunning(instance.id));
+    await eventually(
+      async () => instances.find(instance.id),
+      (view) => view.recovery != null,
+    );
+    // both queue behind the start's lock, which they must not end: the lease refuses them
+    const wipeRefused = errorOf(instances.wipe(instance.id).done);
+    const removeRefused = errorOf(instances.remove(instance.id, async () => Promise.resolve()));
+    await Bun.sleep(30);
+    expect((await instances.find(instance.id)).recovery).not.toBeNull();
+    // the start ends only with the owner's Stop (no lease check), after which the queued ones run
+    const stopped = instances.stop(instance.id).done;
+    expect(((await attempt) as { code: string }).code).toBe('startStopped');
+    await stopped;
+    expect([(await wipeRefused) instanceof Error, (await removeRefused) instanceof Error]).toEqual([
+      true,
+      true,
+    ]);
+    lease.release();
+    expect(await modules.model.count({ where: { id: instance.id } })).toBe(1);
+  });
+
   // High tier (a data volume's admin access). Bug caught: a container made before the start period
   // changed keeping its old health window, which flips it to unhealthy in the middle of a recovery
   // the cap allows; and making it again with a new password, which the data volume does not hold,
