@@ -40,17 +40,29 @@ export const viewOf = (row: Worktree, defaultBranch: string | null): WorktreeVie
 export const viewWithDefault = async (row: Worktree): Promise<WorktreeView> =>
   viewOf(row, await defaultBranchOf(row.projectId));
 
+// The tail of the pushes in flight: each push waits for the one before it, so rows reach the
+// owner's clients in the order the hub changed them.
+let pushesInFlight: Promise<void> = Promise.resolve();
+
 /*
  * A row the hub changed after the response that caused it, to the owner's clients. The push waits
- * for the default branch read, so two pushes of one row can arrive out of order; the client keeps
- * the later updatedAt (library/api/cache.ts upsertLatestRow). A failed read is logged and the row
- * is not pushed: the client reloads over GET on every reconnect.
+ * for the default branch read, so pushes are chained to keep their order: updatedAt cannot order a
+ * stale "active" push after a "removed" one, because the client has dropped that row by then and
+ * would add it back. A failed read is logged and the row is pushed with a null default branch (its
+ * "unknown" value), never dropped.
  */
 export const publishWorktree = (row: Worktree): void => {
-  viewWithDefault(row).then(
-    (view) => publishRowUpdated(row.userId, { type: 'rowUpdated', kind: 'worktree', row: view }),
-    (error: unknown) => console.error(`Pushing worktree ${row.id} failed`, error),
-  );
+  pushesInFlight = pushesInFlight.then(async () => {
+    const defaultBranch = await defaultBranchOf(row.projectId).catch((error: unknown) => {
+      console.error(`Reading the default branch of project ${row.projectId} failed`, error);
+      return null;
+    });
+    publishRowUpdated(row.userId, {
+      type: 'rowUpdated',
+      kind: 'worktree',
+      row: viewOf(row, defaultBranch),
+    });
+  });
 };
 
 // The session's live worktree (active or needsAttention), or null.
