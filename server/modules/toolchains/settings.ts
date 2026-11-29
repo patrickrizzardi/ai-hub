@@ -25,6 +25,7 @@ import type {
 } from '../../../shared/validation/Toolchains';
 import { publishHubRowUpdated, publishRowUpdated } from '../library/rowUpdated';
 import { namesOf } from '../services/errors';
+import { assertVersionForm } from './definition';
 import type { ToolchainDefinition } from './definition';
 import { ToolchainsError } from './errors';
 import { toolchains } from './toolchains';
@@ -218,16 +219,6 @@ const touch = async (name: string, transaction: Transaction): Promise<void> => {
   );
 };
 
-const checkForm = (definition: ToolchainDefinition, version: string): void => {
-  if (!definition.versionPattern.test(version)) {
-    throw new ToolchainsError(
-      `"${version}" is not a ${definition.label} version`,
-      'invalid',
-      'versionInvalid',
-    );
-  }
-};
-
 /*
  * Turns a toolchain's switch on or off and returns its row. Off is refused while any project picks
  * one of its versions (toolchainInUse, naming the projects); its allowed versions and its installs
@@ -298,7 +289,7 @@ export const checkToolchainVersion = async (
 ): Promise<ToolchainVersionCheck> => {
   const definition = ctx.registry.get(name);
   const { version } = v.parse(VersionCheckInputSchema, input);
-  checkForm(definition, version);
+  assertVersionForm(definition, version);
   refuseListed(
     definition,
     version,
@@ -322,7 +313,7 @@ export const addToolchainVersion = async (
 ): Promise<ToolchainVersionAdded> => {
   const definition = ctx.registry.get(name);
   const { version } = v.parse(VersionAddInputSchema, input);
-  checkForm(definition, version);
+  assertVersionForm(definition, version);
   // before the lookup, so a version already listed costs no call to the vendor
   refuseListed(
     definition,
@@ -403,7 +394,7 @@ export const installToolchainVersion = async (
 ): Promise<ToolchainView> => {
   const definition = ctx.registry.get(name);
   const version = v.parse(ToolchainVersionSchema, rawVersion);
-  checkForm(definition, version);
+  assertVersionForm(definition, version);
   const allowed = await ToolchainVersion.findOne({
     where: { toolchain: definition.name, version },
   });
@@ -477,7 +468,7 @@ export const removeToolchainFiles = async (
 ): Promise<ToolchainView> => {
   const definition = ctx.registry.get(name);
   const version = v.parse(ToolchainVersionSchema, rawVersion);
-  checkForm(definition, version);
+  assertVersionForm(definition, version);
   const removal = ctx.states.removeFiles(definition, version);
   if ('refused' in removal) {
     if (removal.refused === 'installing') {
