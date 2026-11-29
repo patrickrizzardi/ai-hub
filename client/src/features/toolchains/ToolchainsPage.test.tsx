@@ -128,6 +128,18 @@ const installEnds = async (
   expect(await within(go).findByRole('progressbar', { name: 'Go 1.23.3 install' })).toBeDefined();
 };
 
+/** The image's tools list the versions the hub read, and a tool it could not read says why. */
+const readImageTools = async (): Promise<void> => {
+  const tools = await screen.findByRole('region', { name: 'Built into the image' });
+  expect(within(tools).getByRole('switch', { name: /^Bun/ }).textContent).toContain('1.4.9');
+  expect(within(tools).getByRole('switch', { name: /^ImageMagick/ }).textContent).toContain(
+    '7.1.1-43',
+  );
+  const curl = within(tools).getByRole('switch', { name: /^curl/ }).textContent;
+  expect(curl).toContain('curl was not found in the image');
+  expect(curl).not.toContain('8.14.1');
+};
+
 /** What Node says when projects pick it and a session holds a version: each refusal in words. */
 const readRefusals = async (user: User): Promise<void> => {
   const node = await card('Node');
@@ -169,6 +181,7 @@ const readRefusals = async (user: User): Promise<void> => {
 // so first, (c) never shows an install the hub finished or failed
 // after the answer (the push), or shows a failure with no reason, or (d) hides why a version cannot
 // leave the list or lose its files, or shows the hub's log wording instead of the page's words.
+// (e) shows image-tool versions the hub did not report, or hides why one could not be read.
 // Tier: Medium (the Settings page's flow, with its refusals and its pushed install states).
 test('Settings › Toolchains: switch on, add a version (refused, saved, saved unchecked), see an install end by push, and read each refusal in words', async () => {
   const user = userEvent.setup({ delay: null });
@@ -182,4 +195,5 @@ test('Settings › Toolchains: switch on, add a version (refused, saved, saved u
   const go = await turnOnAndAdd(user, server);
   await installEnds(user, server, go);
   await readRefusals(user);
+  await readImageTools();
 });
