@@ -84,9 +84,8 @@ test('a failed count is named, reported as null and not measured again by the ne
 test('a kept hub-tools count does not end the pause a failed measurement started', async () => {
   const { default: User } = await import('../database/models/User');
   const { createAccount } = await import('../modules/secrets/accounts');
-  const { measureFixed, measureHubTools } = await import(
-    '../modules/claude/context/contextConstants'
-  );
+  const { measureFixed, measureHubTools } =
+    await import('../modules/claude/context/contextConstants');
   const user = await User.create({ email: 'kept@test.local', password: 'unused', name: 'kept' });
   await createAccount(user.id, { name: 'Claude', token: 'sk-ant-oat01-refused' });
   const limits = { toolTimeoutMs: 120_000, waitMs: 100_000 };
