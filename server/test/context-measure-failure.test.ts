@@ -13,6 +13,8 @@ import type { ScratchDatabase } from './harness';
 
 let db: ScratchDatabase;
 let started = 0;
+// the row the fake CLI reports besides the always present ones; none is a failed count
+let countedRow: { id: string; tokens: number } | null = null;
 
 const failedCountUsage = {
   categories: [
@@ -27,7 +29,12 @@ const countlessStartup = async (): Promise<unknown> => {
     close: () => undefined,
     query: () => ({
       close: () => undefined,
-      getContextUsage: async () => failedCountUsage,
+      getContextUsage: async () => ({
+        categories:
+          countedRow === null
+            ? failedCountUsage.categories
+            : [...failedCountUsage.categories, countedRow],
+      }),
     }),
   };
 };
@@ -66,6 +73,34 @@ test('a failed count is named, reported as null and not measured again by the ne
     const second = await measureFixed(['one text'], user.id);
     await measureFixed(['another text'], user.id);
     expect(second.of('one text')).toBeNull();
+    expect(started).toBe(startedByFirstRequest);
+  } finally {
+    error.mockRestore();
+  }
+});
+
+// Bug caught: a kept hub-tools count answered without a CLI yet ended the pause a failed text
+// measurement had started, so every request booted the CLI again.
+test('a kept hub-tools count does not end the pause a failed measurement started', async () => {
+  const { default: User } = await import('../database/models/User');
+  const { createAccount } = await import('../modules/secrets/accounts');
+  const { measureFixed, measureHubTools } = await import(
+    '../modules/claude/context/contextConstants'
+  );
+  const user = await User.create({ email: 'kept@test.local', password: 'unused', name: 'kept' });
+  await createAccount(user.id, { name: 'Claude', token: 'sk-ant-oat01-refused' });
+  const limits = { toolTimeoutMs: 120_000, waitMs: 100_000 };
+  const error = spyOn(console, 'error').mockImplementation(() => undefined);
+  try {
+    countedRow = { id: 'mcp_tools', tokens: 500 };
+    expect(await measureHubTools(['mcp__hub__list_notes'], limits, user.id)).toBe(500);
+    countedRow = null;
+
+    await measureFixed(['kept text'], user.id);
+    expect(await measureHubTools(['mcp__hub__list_notes'], limits, user.id)).toBe(500);
+    const startedByFirstRequest = started;
+
+    await measureFixed(['kept text'], user.id);
     expect(started).toBe(startedByFirstRequest);
   } finally {
     error.mockRestore();

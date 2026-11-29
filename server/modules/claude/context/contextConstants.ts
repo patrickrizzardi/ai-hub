@@ -131,14 +131,18 @@ export const measureHubTools = async (
   if (definitions.length === 0) return 0;
   const key = JSON.stringify(definitions.map(({ name, description }) => [name, description]));
   let count = hubToolCache.get(key);
+  // Only a measurement this call ran says anything about the user's token: a kept count answers
+  // without a CLI, so it must not end a pause another measurement's failure started.
+  let ranMeasurement = false;
   if (count === undefined) {
     if (measuringPaused(userId)) return null;
     count = measureHubToolTokens(definitions, userId);
     hubToolCache.set(key, count);
+    ranMeasurement = true;
   }
   try {
     const tokens = await count;
-    noteMeasureSuccess(userId);
+    if (ranMeasurement) noteMeasureSuccess(userId);
     return tokens;
   } catch (error) {
     noteMeasureFailure(userId);
