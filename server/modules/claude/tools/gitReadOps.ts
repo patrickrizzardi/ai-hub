@@ -4,4 +4,7 @@
  */
 export interface GitReadOps {
   log: (input: { limit?: number | undefined; bodies?: boolean | undefined }) => Promise<string>;
+  show: (input: { ref: string; paths?: Array<string> | undefined }) => Promise<string>;
 }
+
+export const gitReadOpNames = ['log', 'show'] as const satisfies ReadonlyArray<keyof GitReadOps>;

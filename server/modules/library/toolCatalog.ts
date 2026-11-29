@@ -424,6 +424,11 @@ const CUSTOM: Record<
     description:
       "Lists the newest commits of the worktree's branch, optionally with their message bodies",
   },
+  mcp__hub__git_show: {
+    category: 'git',
+    label: 'Git Show',
+    description: "Shows one commit of the project's repository: its message, author, date and diff",
+  },
   mcp__hub__git_commit: {
     category: 'git',
     label: 'Git Commit',

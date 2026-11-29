@@ -20,6 +20,8 @@ import {
 import type { Identity, Remote, Runner } from './repoGitRun';
 import * as hubRepo from './hubRepo';
 import type { HubRepoGit } from './hubRepo';
+import { commitDiff, commitInfo } from './repoGitShow';
+import type { CommitInfo } from './repoGitShow';
 import {
   commitsNotIn,
   fingerprint as fingerprintOf,
@@ -170,6 +172,14 @@ export interface RepoGit extends HubRepoGit {
     limit: number,
     options?: { bodies?: boolean },
   ) => Promise<Array<LogEntry>>;
+  // one commit by its full sha, read from the bare repository, so no worktree is needed: its author,
+  // date and whole message, and its diff (cut at `cap` bytes, limited to `paths` when given)
+  commitInfo: (repoDir: string, sha: string) => Promise<CommitInfo>;
+  commitDiff: (
+    repoDir: string,
+    sha: string,
+    input: { paths: Array<string>; cap: number },
+  ) => Promise<Capped>;
   // commits HEAD has that `ref` lacks, and the other way round
   aheadBehind: (
     repoDir: string,
@@ -713,6 +723,8 @@ export const createRepoGit = (options: RepoGitOptions = {}): RepoGit => {
     status,
     diff,
     log,
+    commitInfo,
+    commitDiff,
     aheadBehind,
     commit,
     push: async (repoDir, input) => push(remote, repoDir, input),

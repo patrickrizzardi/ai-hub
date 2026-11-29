@@ -5,7 +5,7 @@ import type { HubOps } from './contract';
 
 /*
  * The worktree and local git tools: worktree_create, worktree_status, worktree_remove, git_status,
- * git_diff, git_log, git_commit, git_push, git_sync and git_merge, and git_attach_github, a request
+ * git_diff, git_log, git_show, git_commit, git_push, git_sync and git_merge, and git_attach_github, a request
  * to give a project with no GitHub repository one (sessions/hubGit.ts does the work). The agent runs in a sandbox with no credentials and a read-only view of its repository,
  * and a session with no worktree sees its project's shared folder read-only, so every commit,
  * branch, merge and push is the hub's, run on the hub's hardened git (git/repoGit.ts) in the
@@ -88,7 +88,9 @@ export const GIT_STATUS_DESCRIPTION = `Show the changes in this session's worktr
 
 export const GIT_DIFF_DESCRIPTION = `Show a diff of this session's worktree, with a summary of the files it touches first: mode "unstaged" (the default) is what changed in tracked files since they were staged or committed; "staged" is only what is staged already, against the last commit (git diff --cached), which is usually nothing, since git_commit stages and commits in one step, and during a merge git_sync left is what it merged cleanly; "base" is everything committed on your branch since it left its base branch (on GitHub as of the last fetch, or in the hub's repository). A git_commit with no paths commits what is staged plus every unstaged change to tracked files, so "staged" alone does not show what it would commit: "unstaged" shows the rest. Untracked files are not in a diff; git_status lists them. ${OWN_WORKTREE} At most 60,000 characters; past that it is cut off and says so: name paths to see the rest. Reading only; it answers at once.`;
 
-export const GIT_LOG_DESCRIPTION = `List the newest commits of this session's worktree branch, newest first: sha, date, author and subject, with how many of the branch's commits are not on GitHub yet (or, in a project with no GitHub repository, not merged into the base branch). With bodies true each commit is followed by its message after the subject line (a commit with none shows nothing more); left out or false, only the subject lines. The whole answer is cut off at 60,000 characters and says so: lower limit to see whole bodies. It lists the branch your worktree is on and needs a worktree. ${OWN_WORKTREE} Reading only; it answers at once. ${FENCED}`;
+export const GIT_LOG_DESCRIPTION = `List the newest commits of this session's worktree branch, newest first: sha, date, author and subject, with how many of the branch's commits are not on GitHub yet (or, in a project with no GitHub repository, not merged into the base branch). With bodies true each commit is followed by its message after the subject line (a commit with none shows nothing more); left out or false, only the subject lines. The whole answer is cut off at 60,000 characters and says so: lower limit to see whole bodies. It lists the branch your worktree is on and needs a worktree; git_show reads one commit of any branch or sha, whole. ${OWN_WORKTREE} Reading only; it answers at once. ${FENCED}`;
+
+export const GIT_SHOW_DESCRIPTION = `Show one commit of this session's project repository: its sha, author, date, its full message (subject and body), and its diff against its parent (a merge shows the combined diff), with a summary of the files it touches first. ref is a commit sha (7 to 40 hex digits, as git_log shows) or the name of a branch or tag: a branch is looked up among the hub's own branches (your worktree's branch and any other branch in the hub's repository) and, in a project on GitHub, among GitHub's as of the last fetch (git_sync fetches). HEAD, a name starting with -, and ref syntax such as ~, ^, : or .. are refused; git_log lists shas to name. paths (up to 200, relative to the repository's top folder, no .. and no .git) limits the diff to those paths. It needs no worktree and shows only committed work: uncommitted changes are git_diff's. ${OWN_WORKTREE} The diff is cut off at 60,000 characters including the header, with the same cut-off line as git_diff: name paths to see the rest. A commit with no changes under the paths says so. Reading only; it answers at once. ${FENCED}`;
 
 export const GIT_COMMIT_DESCRIPTION = `Commit changes in this session's worktree, locally. ${OVER_SHELL_GIT} It stages the paths you name (new files included) or, with no paths, every change to files git already tracks, each staged by name (new files are left out unless named), and commits what is staged then. Name the paths you mean to commit: with none, every tracked change goes in. It commits under your agent's name with a fixed address of the hub's (agent-<your agent id>@noreply.ai-hub.invalid), never anyone else's identity. Add the trailers the project's rules ask commits to end with, if any, as trailers; the hub adds none of its own. No repository hook runs. A nested git repository (a submodule, or any folder holding its own .git) or a .gitmodules change is never committed: naming one, or a commit that would stage one, is refused. Every line of your message is kept as written, a line that starts with # included; only spaces at line ends and extra blank lines are tidied. During a merge git_sync left with conflicts, committing the conflicted files finishes the merge; one that still holds <<<<<<< or >>>>>>> markers is refused. ${OWN_WORKTREE} Answers at once with the new commit; it stays on your branch until git_push sends it to GitHub, or, in a project with no GitHub repository, git_merge lands it on the default branch. Refused when nothing you named has a change. ${FENCED}`;
 
@@ -149,6 +151,19 @@ const log = {
     .optional()
     .describe(
       "true adds each commit's message body after its subject line; false or left out lists subjects only",
+    ),
+};
+
+const show = {
+  ref: branchField(
+    "The commit to show: a sha (7 to 40 hex digits) or a branch or tag name, as the hub's repository has it",
+  ),
+  paths: z
+    .array(z.string().min(1).max(1000))
+    .max(200)
+    .optional()
+    .describe(
+      "Up to 200 paths relative to the repository's top folder, no .. and no .git, to limit the diff to; left out or empty, every path",
     ),
 };
 
@@ -237,6 +252,15 @@ export const gitLogTool = (ops: HubOps): ReturnType<typeof tool<typeof log>> =>
     GIT_LOG_DESCRIPTION,
     log,
     async (input) => run('git log refused')(async () => ops.git.log(input)),
+    { annotations: { readOnlyHint: true } },
+  );
+
+export const gitShowTool = (ops: HubOps): ReturnType<typeof tool<typeof show>> =>
+  tool(
+    'git_show',
+    GIT_SHOW_DESCRIPTION,
+    show,
+    async (input) => run('git show refused')(async () => ops.git.show(input)),
     { annotations: { readOnlyHint: true } },
   );
 

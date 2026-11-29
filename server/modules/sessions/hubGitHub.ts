@@ -1,5 +1,6 @@
 import { HubToolError } from '../claude/tools/contract';
 import type { GitOps } from '../claude/tools/contract';
+import type { GitReadOps } from '../claude/tools/gitReadOps';
 import type { HubToolLimits } from '../claude/tools/settings';
 import { repoGit } from '../git/repoGit';
 import { githubApi } from '../github/client';
@@ -343,7 +344,7 @@ const pullIssueOps = (ctx: GitContext): Pick<GitOps, PullIssueOps> => {
 export const githubOps = (
   ctx: GitContext,
   limits: HubToolLimits,
-): Pick<GitOps, Exclude<keyof GitOps, LocalOps>> => ({
+): Pick<GitOps, Exclude<keyof GitOps, LocalOps | keyof GitReadOps>> => ({
   ...pullIssueOps(ctx),
   ...ciOps(ctx, limits),
 });

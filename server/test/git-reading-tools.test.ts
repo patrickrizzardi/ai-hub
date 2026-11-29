@@ -55,6 +55,7 @@ const TOOLS = [
   'mcp__hub__worktree_create',
   'mcp__hub__git_commit',
   'mcp__hub__git_log',
+  'mcp__hub__git_show',
 ] as const satisfies ReadonlyArray<HubToolName>;
 
 type Tool = (typeof TOOLS)[number];
@@ -190,5 +191,110 @@ describe('git_log with bodies', () => {
     const log = await session.call('mcp__hub__git_log', { limit: 1, bodies: true });
     expect(log.text).toContain('before\x1eafter\x1fend');
     expect(log.text).toContain('The last 1 commits');
+  });
+});
+
+describe('git_show', () => {
+  // Bug caught: the message cut to its subject, the author or date missing, or the diff not the
+  // commit's own. Tier: Medium.
+  test('shows a commit by branch name, full sha and short sha, with message, author and diff', async () => {
+    const { session } = await committed(
+      'agent/show',
+      'Change shared\n\nWhy: the second line was wrong.',
+      'one\nTWO\n',
+    );
+    const { repoGit } = await import('../modules/git/repoGit');
+    const sha = (await repoGit.tipOf(world.repo, 'refs/heads/agent/show')) ?? '';
+    const byBranch = await session.call('mcp__hub__git_show', { ref: 'agent/show' });
+    expect(byBranch.error).toBe(false);
+    expect(byBranch.text).toContain(`commit ${sha}`);
+    expect(byBranch.text).toContain('Author: Reader');
+    expect(byBranch.text).toMatch(/Date: {3}\d{4}-\d\d-\d\dT/);
+    expect(byBranch.text).toContain('Change shared\n\nWhy: the second line was wrong.');
+    expect(byBranch.text).toContain('shared.txt | 2 +-');
+    expect(byBranch.text).toContain('-two\n+TWO');
+    // outside text is inside the answer's fence
+    expect(byBranch.raw).toMatch(/Author: ⟦([0-9a-f]{8})⟧.*⟦\/\1⟧/);
+    expect((await session.call('mcp__hub__git_show', { ref: sha })).text).toContain('-two\n+TWO');
+    expect((await session.call('mcp__hub__git_show', { ref: sha.slice(0, 9) })).text).toContain(
+      `commit ${sha}`,
+    );
+  });
+
+  // Bug caught: git_show needing a worktree, though it reads the project's repository. Tier: Medium.
+  test('needs no worktree: a session with none shows the default branch', async () => {
+    const session = await caller();
+    const shown = await session.call('mcp__hub__git_show', { ref: 'main' });
+    expect(shown.error).toBe(false);
+    expect(shown.text).toContain('+two');
+  });
+
+  // Bug caught: paths ignored, or a commit with nothing under the paths shown as an empty answer.
+  // Tier: Medium.
+  test('paths limit the diff, and a commit with nothing under them says so', async () => {
+    const { session } = await committed('agent/paths', 'Only shared', 'x\n');
+    const same = await session.call('mcp__hub__git_show', {
+      ref: 'agent/paths',
+      paths: ['shared.txt'],
+    });
+    expect(same.text).toContain('shared.txt');
+    const none = await session.call('mcp__hub__git_show', {
+      ref: 'agent/paths',
+      paths: ['other.txt'],
+    });
+    expect(none.text).toContain('No file changes in this commit under those paths');
+    const escaped = await session.call('mcp__hub__git_show', {
+      ref: 'agent/paths',
+      paths: ['../etc/passwd'],
+    });
+    expect([escaped.error, escaped.text.includes('not one in your worktree')]).toEqual([
+      true,
+      true,
+    ]);
+  });
+
+  // Bug caught: a ref starting with - reaching git as an option (--output=<file> writes a file;
+  // -p, --help and others change what is read), or a ref syntax the hub cannot resolve safely.
+  // Tier: High (untrusted input into a git argv).
+  test.each([
+    '-p',
+    '--output=/tmp/pwned',
+    '--help',
+    '-',
+    'HEAD',
+    'main~1',
+    'main^',
+    'main:shared.txt',
+    'a..b',
+    'main@{1}',
+    'refs/../x',
+    '',
+    'no spaces allowed',
+  ])('refuses the ref %j before git sees it', async (ref) => {
+    const session = await caller();
+    const refused = await session.call('mcp__hub__git_show', { ref });
+    expect(refused.error).toBe(true);
+  });
+
+  test('a name that is no commit here is refused naming it', async () => {
+    const session = await caller();
+    const refused = await session.call('mcp__hub__git_show', { ref: 'nowhere/at-all' });
+    expect([
+      refused.error,
+      refused.text.includes('No branch, tag or commit named nowhere/at-all'),
+    ]).toEqual([true, true]);
+  });
+
+  // Bug caught: a huge commit overrunning the answer's 60,000-character cap with the generic cut
+  // instead of git_diff's, or reading all of it. Tier: Medium.
+  test("a diff past the cap is cut with git_diff's message, inside 60,000 characters", async () => {
+    const big = Array.from({ length: 6000 }, (_, i) => `line ${i} of a very long file`).join('\n');
+    const { session } = await committed('agent/big', 'Big change', `${big}\n`);
+    const shown = await session.call('mcp__hub__git_show', { ref: 'agent/big' });
+    expect(shown.error).toBe(false);
+    expect(shown.text).toMatch(
+      /\[cut off: the diff was longer than \d+ bytes; name paths to see the rest\]/,
+    );
+    expect(shown.raw.length).toBeLessThanOrEqual(60_000);
   });
 });

@@ -18,6 +18,7 @@ import type { AgentBoard, AgentTaskDetail, BoardFilter } from '../../board/agent
 import type { AarOps } from './aarOps';
 import type { PlanEditOps } from './planEditOps';
 import type { PlanReadOps } from './planReadOps';
+import { gitReadOpNames } from './gitReadOps';
 import type { GitReadOps } from './gitReadOps';
 import type { ReconOps } from './reconOps';
 import type { SshOps } from './sshOps';
@@ -437,7 +438,7 @@ export const gitOpNames = [
   'worktreeRemove',
   'status',
   'diff',
-  'log',
+  ...gitReadOpNames,
   'commit',
   'push',
   'sync',
