@@ -287,11 +287,18 @@ const readConfig = async (file: string): Promise<{ bytes: Buffer } | { refusal: 
   try {
     if (!(await handle.stat()).isFile()) return { refusal: `${file} is not a regular file` };
     const buffer = Buffer.alloc(CONFIG_READ_CAP + 1);
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    if (bytesRead > CONFIG_READ_CAP) {
+    // one read may return less than the file holds (a network or FUSE mount, a signal), and a
+    // part of the file hashed and listed as the whole would be a wrong result: read to the end
+    let total = 0;
+    while (total < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, total, buffer.length - total, total);
+      if (bytesRead === 0) break;
+      total += bytesRead;
+    }
+    if (total > CONFIG_READ_CAP) {
       return { refusal: `${file} is larger than ${CONFIG_READ_CAP} bytes` };
     }
-    return { bytes: buffer.subarray(0, bytesRead) };
+    return { bytes: buffer.subarray(0, total) };
   } catch (err) {
     return { refusal: `its config could not be read: ${(err as Error).message}` };
   } finally {
