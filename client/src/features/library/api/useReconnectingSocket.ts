@@ -41,11 +41,11 @@ const closed: SocketConnection = { send: (): boolean => false };
 /**
  * The user's socket, kept open: a drop is retried with a doubling delay up to 30 s, which starts
  * again from 1 s only once a socket has stayed open for 30 s, so a socket closed right after it
- * opens backs off as one that never opened does. Each open
- * reports whether it follows a gap. A close that may mean the sign-in ended calls the transport's
- * onSessionLost, and the gate unmounts the socket when nobody is signed in, so a signed-out browser
- * never keeps retrying. The latest handlers are always the ones called, so a page can
- * pass fresh closures every render without reopening the socket.
+ * opens backs off as one that never opened does. Each open, the first too, calls onOpen. A close
+ * that may mean the sign-in ended calls the transport's onSessionLost, and the gate unmounts the
+ * socket when nobody is signed in, so a signed-out browser never keeps retrying. The latest
+ * handlers are always the ones called, so a page can pass fresh closures every render without
+ * reopening the socket.
  */
 export const useReconnectingSocket = (handlers: SocketHandlers): SocketConnection => {
   const { openSocket, onSessionLost } = useTransport();
