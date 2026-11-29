@@ -18,10 +18,19 @@ import { mergeLog, recoveryCause } from '../logic/recovery';
 export interface StartLog {
   /** When the start began (the recovery's `since`); a new start has another. */
   readonly since: string;
-  /** The hub's latest report of how long the start has gone on, on its clock (recoveryClock). */
+  /**
+   * The report the clock counts on from (recoveryClock): how long the start had gone on, on the
+   * hub's clock. It is the newest report only while that was ahead of the clock's own count; a
+   * report that was behind it is not taken, so the clock never steps back (nextLog).
+   */
   readonly elapsedMs: number;
   /** When this browser got that report, in ms on its own clock. */
   readonly reportedAt: number;
+  /**
+   * The largest `elapsedMs` of any report folded in, which orders them: a report no larger is the
+   * same push again or an answer older than one already merged, and adds nothing.
+   */
+  readonly newestReportMs: number;
   /** Every line seen so far, oldest first, up to MAX_LOG_LINES. */
   readonly lines: ReadonlyArray<string>;
   /** Lines ever added, which only grows: the paused log counts what came after its pause. */
@@ -81,6 +90,7 @@ const nextLog = (
       since: recovery.since,
       elapsedMs: recovery.elapsedMs,
       reportedAt: now,
+      newestReportMs: recovery.elapsedMs,
       lines: recovery.logLines,
       total: recovery.logLines.length,
       lastLineAt: now,
@@ -88,21 +98,28 @@ const nextLog = (
       endedAt: null,
     };
   }
-  // a GET answered after a newer push carries an older report, which would move the clock back
-  const report =
-    recovery.elapsedMs > held.elapsedMs
+  // A GET answered after a push that already merged newer lines carries an older report, whose
+  // last ten lines would not overlap the end of what is held and would be appended again. A
+  // recovery push does not move `updatedAt`, so the cache's ordering guard cannot tell: the report
+  // itself is the order.
+  if (recovery.elapsedMs <= held.newestReportMs) {
+    return held;
+  }
+  // after a reconnect the GET carries the hub's stored report, up to one report interval old: the
+  // clock keeps whichever is larger of its own running count and the report
+  const running = held.elapsedMs + Math.max(0, now - held.reportedAt);
+  const clock =
+    recovery.elapsedMs > running
       ? { elapsedMs: recovery.elapsedMs, reportedAt: now }
       : { elapsedMs: held.elapsedMs, reportedAt: held.reportedAt };
   const { lines, added } = mergeLog(held.lines, recovery.logLines);
-  if (added === 0) {
-    return report.elapsedMs === held.elapsedMs ? held : { ...held, ...report };
-  }
   return {
     ...held,
-    ...report,
+    ...clock,
+    newestReportMs: recovery.elapsedMs,
     lines,
     total: held.total + added,
-    lastLineAt: now,
+    lastLineAt: added === 0 ? held.lastLineAt : now,
     cause: held.cause === 'unknown' ? recoveryCause(view.service, lines) : held.cause,
   };
 };
@@ -125,6 +142,18 @@ export const noteInstance = (
   } else {
     logs.set(view.id, next);
   }
+  store.logs = logs;
+  store.listeners.forEach((notify) => notify());
+};
+
+/** Forgets the log of an instance the hub removed; one that never had a log changes nothing. */
+export const dropStartLog = (client: QueryClient, id: number): void => {
+  const store = storeOf(client);
+  if (!store.logs.has(id)) {
+    return;
+  }
+  const logs = new Map(store.logs);
+  logs.delete(id);
   store.logs = logs;
   store.listeners.forEach((notify) => notify());
 };
