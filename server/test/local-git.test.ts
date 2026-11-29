@@ -541,6 +541,47 @@ describe('giving a project with no GitHub repository one', () => {
       expect(await tip('refs/remotes/origin/HEAD')).toBe(main);
       await endRun(session.sessionId);
     });
+
+    // Bug caught: a base other than the unpublished default branch taken for a project whose main is
+    // not on GitHub yet (the worktree would start from a branch GitHub does not have, or from
+    // GitHub's empty default), for an agent's worktree_create and for the owner's Editor route alike;
+    // a refusal that leaves a worktree row or a branch behind, or that does not say why. Naming main
+    // itself stays allowed. Tier: High.
+    test('a base other than main is refused, for an agent and for the owner, and leaves nothing', async () => {
+      const { default: Worktree } = await import('../database/models/Worktree');
+      const before = await Worktree.count({ where: { projectId: world.project } });
+      const session = await caller();
+      const agentRefused = await session.call('mcp__hub__worktree_create', {
+        branch: 'feat/other-base',
+        base: 'develop',
+      });
+      const ownerRefused = await h.api(
+        world.user,
+        'POST',
+        `/api/v1/projects/${world.project}/worktrees`,
+        { base: 'develop' },
+      );
+      const notPublished = "the project's main is not on GitHub yet";
+      expect([agentRefused.error, agentRefused.text]).toEqual([
+        true,
+        expect.stringContaining(notPublished),
+      ]);
+      expect([ownerRefused.status, ownerRefused.json.error]).toEqual([
+        409,
+        expect.stringContaining(notPublished),
+      ]);
+      expect(await Worktree.count({ where: { projectId: world.project } })).toBe(before);
+      expect(await tip('refs/heads/feat/other-base')).toBeNull();
+
+      const ownerAllowed = await h.api(
+        world.user,
+        'POST',
+        `/api/v1/projects/${world.project}/worktrees`,
+        { base: 'main' },
+      );
+      expect([ownerAllowed.status, ownerAllowed.json.baseBranch]).toEqual([201, 'main']);
+      await endRun(session.sessionId);
+    });
   });
 
   describe('once an empty repository is attached and GitHub gains history without main', () => {
