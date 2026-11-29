@@ -414,6 +414,42 @@ describe('Stop all and Pause all', () => {
     expect(reported).toEqual([{ ended: 'finished', interruptions: 1 }]);
   });
 
+  // Bug caught (Medium tier): a worker cut by Pause all, then killed while held, left its cut run
+  // counted, so the report of the work it was given afterwards said it was interrupted once.
+  test('a kill of a worker held after a cut leaves its next report no interruption', async () => {
+    const reports = await import('../modules/sessions/reports');
+    const toolCalls = await import('../modules/sessions/toolCalls');
+    const sessionId = await newSession();
+    const reported: Array<number> = [];
+    const dispatcher = {
+      wake: (report: { interruptions: number }) => {
+        reported.push(report.interruptions);
+      },
+    };
+    reports.reportTo(sessionId, dispatcher);
+    deliverTo(sessionId, 'work', () => fakeTurn());
+    toolCalls.noteToolUse(sessionId, {
+      id: 'call-kill',
+      name: 'Bash',
+      label: 'sleep',
+      startedAt: new Date().toISOString(),
+    });
+    await pauseAllModule.pauseAll(userId);
+    toolCalls.noteToolResult(sessionId, 'call-kill');
+    await Bun.sleep(50);
+    expect(turns.heldCount(sessionId)).toBe(1);
+    turns.dropAllHeld(userId);
+    expect(reported).toEqual([]);
+    reports.reportTo(sessionId, dispatcher);
+    deliverTo(sessionId, 'new work', () => ({
+      send: () => null,
+      cancel: () => {},
+      done: Promise.resolve(result()),
+    }));
+    await Bun.sleep(50);
+    expect(reported).toEqual([0]);
+  });
+
   // Bug caught: the pause reaching another user's sessions.
   test("holds only the pressing user's sessions", async () => {
     await restoreHoldOfEverySession();

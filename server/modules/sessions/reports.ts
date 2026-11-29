@@ -8,6 +8,7 @@ import type { TurnTokens } from '../claude/usage';
 import { publishFlow } from '../library/rowUpdated';
 import { endingOf } from './runLog';
 import { heldCount, isBusy, isPaused, onSettled, onTurnEnd } from './turns';
+import { onHeldDropped } from './heldDropped';
 import type { TurnEnded } from './turns';
 
 /*
@@ -17,7 +18,8 @@ import type { TurnEnded } from './turns';
  * last run has ended and no message for it is still being handed over. A session that settled
  * without running anything since its last report owes nothing. A settle after a hold cut the last
  * run short (holdInterrupt.ts), its carry-on message held, makes no report and clears nothing: the
- * runs stay counted, and the one report comes when the session finishes after its release.
+ * runs stay counted, and the one report comes when the session finishes after its release; a kill
+ * that drops what it held forgets them instead (onHeldDropped).
  *
  * The report goes to one place, in this order:
  *  1. every wait_for_agents or kill_agent call waiting on the session (awaitReport) takes it;
@@ -337,6 +339,16 @@ onSettled((sessionId, busyMs) => {
   briefing.delete(sessionId);
   if (report === null) watchWakes.delete(sessionId);
   else hand(report);
+});
+
+// A kill dropped what the idle session held, so the run a hold cut short is never continued: its work
+// is forgotten without a report (a killed session reports to nobody), or the next run's report would
+// count the cut run's tokens and interruption as its own.
+onHeldDropped((sessionId) => {
+  work.delete(sessionId);
+  lastActive.delete(sessionId);
+  briefing.delete(sessionId);
+  watchWakes.delete(sessionId);
 });
 
 // The session's latest message came from this dispatcher; its next report is owed to it.

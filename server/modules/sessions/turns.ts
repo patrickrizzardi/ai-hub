@@ -6,6 +6,7 @@ import type { Turn, TurnResult } from '../claude/execute';
 import { promptOf, textOf } from '../claude/turnInput';
 import type { Message, TurnPrompt } from '../claude/turnInput';
 import { coveredByAllHold, endAllHold } from './allHold';
+import { heldDropped } from './heldDropped';
 import { sessionIdle, sessionRunning } from './liveAgents';
 import { holdingParty, isHeld, NO_HOLDS, placeHold, releaseHold } from './holdRules';
 import type { HoldFlags, Holder, Release } from './holdRules';
@@ -695,13 +696,11 @@ export const releaseDeliveries = (sessionId: string, by: Release): Released => {
 };
 
 /*
- * Kill's side of a hold: releases the session's own hold `by` like releaseDeliveries, and drops every
- * message it held instead of handing them over; how many were dropped. An agent's kill (killByAgent)
- * drops them only when no hold stands after it: while the owner's hold on the session, or the
- * owner-wide hold covering it, still holds the session, its messages stay held for the owner's Resume,
- * as kill_agent says. The owner's own kill drops them whatever stands. The session's hold ends when
- * nothing else holds it, the owner-wide hold aside, which keeps holding what comes next for a session
- * it covers.
+ * Kill's side of a hold: releases the session's own hold `by` like releaseDeliveries, and drops the
+ * messages it held instead of handing them over; how many were dropped. An agent's kill (killByAgent)
+ * drops them only when no hold stands after it: while the owner's hold or the owner-wide hold still
+ * holds the session they stay for the owner's Resume (kill_agent says so); the owner's kill drops them
+ * whatever stands. An idle session that lost them is announced (heldDropped.ts).
  */
 export const dropHeld = (sessionId: string, by: Release): number => {
   const hold = holding.get(sessionId);
@@ -716,6 +715,7 @@ export const dropHeld = (sessionId: string, by: Release): number => {
   }
   if (!stillHeld) holding.delete(sessionId);
   countsChanged(hold.userId);
+  if (!keepsMessages && !isBusy(sessionId)) heldDropped(sessionId);
   return dropped;
 };
 
