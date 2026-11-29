@@ -1,7 +1,8 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { failure, toolText } from './contract';
-import type { CreatedHeld, HubOps, PauseOutcome, ResumeOutcome } from './contract';
+import type { HubOps, PauseOutcome, ResumeOutcome } from './contract';
+import type { CreatedHeld } from './pauseOutcome';
 
 /*
  * pause_agent and resume_agent: hold a dispatched session once the tool call it is running has finished,

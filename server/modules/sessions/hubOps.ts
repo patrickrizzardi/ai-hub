@@ -8,7 +8,6 @@ import { HubToolError } from '../claude/tools/contract';
 import type {
   AgentReport,
   AskedQuestion,
-  CreatedHeld,
   ConsultRequest,
   DispatchRequest,
   HubCaller,
@@ -17,6 +16,7 @@ import type {
   StatusEntry,
   WaitEntry,
 } from '../claude/tools/contract';
+import type { CreatedHeld } from '../claude/tools/pauseOutcome';
 import type { HubToolLimits } from '../claude/tools/settings';
 import { findAgent } from '../library/agents';
 import { LibraryError } from '../library/errors';
