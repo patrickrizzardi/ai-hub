@@ -335,6 +335,36 @@ describe("a project's picks and the removal rules", () => {
       [404, 'projectNotFound'],
     ]);
   });
+
+  // Medium tier. Bug caught: deleting a project removes its picks through the cascade without
+  // pushing the toolchain rows, so an open Settings page keeps "used by <deleted project>" on the
+  // version and keeps blocking Turn off and Remove from the list.
+  test('deleting a project pushes the toolchain rows it picked, without it', async () => {
+    await h.api(owner, 'POST', '/api/v1/toolchains/node/versions', { version: '26.13.0' });
+    const project = await h.newProject(owner, 'Doomed');
+    await h.api(owner, 'PUT', `/api/v1/projects/${project}/toolchains`, {
+      picks: [{ toolchain: 'node', version: '26.13.0' }],
+    });
+    await watcher.next(
+      toolchainPush('node', (row) =>
+        ((versionOf(row, '26.13.0')?.['usedBy'] ?? []) as Array<{ name: string }>).some(
+          ({ name }) => name === 'Doomed',
+        ),
+      ),
+    );
+    // the socket keeps every message, so only one that arrives after the delete counts
+    const beforeDelete = watcher.received.length;
+    expect((await h.api(owner, 'DELETE', `/api/v1/projects/${project}`)).status).toBe(204);
+    const freed = await watcher.next((message) => {
+      const isNew = watcher.received.indexOf(message) >= beforeDelete;
+      return (
+        isNew &&
+        toolchainPush('node', (row) => versionOf(row, '26.13.0')?.['usedBy'] !== undefined)(message)
+      );
+    });
+    expect(versionOf(freed.row, '26.13.0')?.['usedBy']).toEqual([]);
+    await h.api(owner, 'DELETE', '/api/v1/toolchains/node/versions/26.13.0');
+  });
 });
 
 describe('installs', () => {

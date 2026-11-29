@@ -198,6 +198,16 @@ export const publishToolchain = async (name: string, ctx: Toolchains): Promise<v
   }
 };
 
+// The rows of the toolchains a deleted project picked, which no longer name it among their users.
+// Never throws for a publish (publishToolchain logs); rejects only when the toolchains module
+// cannot be made (TOOLCHAINS_ROOT unset), which the caller reports.
+export const publishToolchains = async (
+  names: ReadonlyArray<string>,
+  ctx: Toolchains = toolchains(),
+): Promise<void> => {
+  await Promise.all(names.map(async (name) => publishToolchain(name, ctx)));
+};
+
 const changed = async (name: string, ctx: Toolchains): Promise<ToolchainView> => {
   const view = await findToolchainView(name, ctx);
   publishHubRowUpdated({ type: 'rowUpdated', kind: 'toolchain', row: view });
