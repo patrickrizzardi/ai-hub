@@ -390,7 +390,10 @@ describe('Stop all and Pause all', () => {
       },
     });
     const { promise: finishing, resolve: finish } = Promise.withResolvers<TurnResult>();
-    const turnsStarted: Array<Turn> = [fakeTurn(), { send: () => null, cancel: () => {}, done: finishing }];
+    const turnsStarted: Array<Turn> = [
+      fakeTurn(),
+      { send: () => null, cancel: () => {}, done: finishing },
+    ];
     const start: StartTurn = () => turnsStarted.shift() ?? fakeTurn();
     deliverTo(sessionId, 'work', start);
     toolCalls.noteToolUse(sessionId, {
