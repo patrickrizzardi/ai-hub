@@ -271,12 +271,19 @@ export const createProjectTools = (
       console.error('A services_start call could not start an instance', error);
       return error instanceof DaemonError ? DAEMON_PROBLEM : GENERIC_PROBLEM;
     }
-    return error.code === 'startFailed' || error.code === 'attachmentBroken' ? null : error.message;
+    // a stopped start leaves the instance stopped with no failure on it: the answer's headline for
+    // a stopped instance says what happened
+    return error.code === 'startFailed' ||
+      error.code === 'attachmentBroken' ||
+      error.code === 'startStopped'
+      ? null
+      : error.message;
   };
 
   // A failure worth a cooldown: the start or the retry really ran and failed, or the daemon did not
   // answer. A plain refusal (a service switched off) costs nothing to repeat and is cured by the
-  // owner at once, so the next call must see it.
+  // owner at once, so the next call must see it. A start the owner's Stop ended did not fail
+  // (startStopped), so the next call may start it again at once.
   const coolsDown = (error: unknown): boolean =>
     error instanceof DaemonError ||
     !(error instanceof ServicesError) ||

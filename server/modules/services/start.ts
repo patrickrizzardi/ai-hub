@@ -18,6 +18,7 @@ import {
   withinDeadline,
 } from './containers';
 import type { ContainerState, Daemon } from './daemon';
+import { ServicesError } from './errors';
 import type { RedactionEntry } from '../secrets/redact';
 import type { AdminTarget, ServiceDefinition } from './definition';
 import type { Clock } from './keeper';
@@ -292,10 +293,13 @@ export const createStart = (
   // container are left for the stop that comes next on the lock.
   const endStopped = (row: ServiceInstance, definition: ServiceDefinition): never => {
     deps.recovery.clear(row.id);
-    throw new ServiceStartError({
-      message: `${definition.label} ${row.version} did not start: ${STOPPED_WHILE_STARTING}`,
-      logLines: [],
-    });
+    // not a ServiceStartError: nothing failed, so there are no log lines and a caller must not
+    // treat it as a failure (projectTools.ts coolsDown)
+    throw new ServicesError(
+      `${definition.label} ${row.version} did not start: ${STOPPED_WHILE_STARTING}`,
+      'conflict',
+      'startStopped',
+    );
   };
 
   return async (id, began, stopped) => {

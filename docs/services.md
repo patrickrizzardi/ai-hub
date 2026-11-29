@@ -140,7 +140,8 @@ container that has no check, or is not running, fails at the 60 seconds with its
 the reason); the last two say so in the failure's
 first line in words the Services page reads (`startFailureReasons` in
 `shared/validation/Services.ts`). A stop of an instance that shows a recovery does not wait for the
-start's lock: it ends the start at once (its callers get "It was stopped while it was starting"),
+start's lock: it ends the start at once (its callers get "It was stopped while it was starting",
+error code `startStopped`, which is not a failure: the tool's cooldown does not apply),
 then stops the container with its full grace and marks the instance stopped, its data kept. A wipe
 still waits for the start, which is why the Services page offers Stop, not Wipe data, while an
 instance recovers. The daemon only keeps the check
@@ -490,8 +491,9 @@ and these carry none either: the descriptions are all the agent is told.
   next call starts it again. An attachment's cause and what can be done about it are said once, from
   its stored failure.
 - **Cooldown.** After a start fails, a retry fails again, or the daemon does not answer (not after
-  a refusal, which costs nothing to repeat and which the owner cures at once), the tool leaves that
-  instance alone for 15 seconds (`COOLDOWN_MS`; the description says "a short cooldown"): a call
+  a refusal, which costs nothing to repeat and which the owner cures at once, nor after a start the
+  owner's Stop ended, `startStopped`, which answers "stopped" and may be called again at once), the
+  tool leaves that instance alone for 15 seconds (`COOLDOWN_MS`; the description says "a short cooldown"): a call
   within it answers the last failure with the seconds that remain and starts and retries nothing,
   so a looping agent does not keep a crash-looping instance's lock busy. An instance the owner has
   started since is no longer blamed. The cooldown is per instance, in the hub's memory; the owner's

@@ -477,15 +477,23 @@ describe('the one door', () => {
     fake.behaviour.logs = ['LOG:  redo in progress'];
     const instance = await instances.findOrCreate(postgres18());
     const attempt = errorOf(instances.ensureRunning(instance.id));
+    // a second caller that joins the start gets its ending too
+    const joined = errorOf(instances.ensureRunning(instance.id));
     await eventually(
       async () => instances.find(instance.id),
       (view) => view.recovery != null,
     );
     const stopped = await instances.stop(instance.id).done;
     expect([stopped.state, stopped.failure, stopped.recovery]).toEqual(['stopped', null, null]);
-    expect(((await attempt) as Error).message).toBe(
-      'Postgres 18 did not start: It was stopped while it was starting',
-    );
+    // a stopped start is not a failed one (services_start's cooldown reads the code)
+    for (const error of [await attempt, await joined]) {
+      expect(error).toBeInstanceOf(modules.errors.ServicesError);
+      expect(error).not.toBeInstanceOf(modules.startError.ServiceStartError);
+      expect((error as Error).message).toBe(
+        'Postgres 18 did not start: It was stopped while it was starting',
+      );
+      expect((error as { code: string }).code).toBe('startStopped');
+    }
     expect([onlyContainer().status, fake.volumes.size]).toEqual(['exited', 1]);
   });
 
