@@ -3176,6 +3176,36 @@ describe('getting the results back', () => {
     expect(runs.filter((run) => run.sessionId === manager.sessionId)).toHaveLength(1);
   });
 
+  // Medium tier (the wait flow). Bug caught: a wait with no ids refused, or taking only some of
+  // the dispatched sessions, or listing a session that is not running, or blocking when none runs
+  // instead of answering at once with what it found (card #442).
+  test('a wait with no ids takes every running child, and answers at once when none runs', async () => {
+    const w = await setUp();
+    const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE all-m manage');
+    const call = toolsOf(manager);
+    expect(textOf(await call('wait_for_agents', {}))).toContain('nothing to wait for');
+    const one = dispatched(
+      await call('dispatch_agent', { agentId: w.worker, projectId: w.alpha, text: 'GATE all-1' }),
+    );
+    const two = dispatched(
+      await call('dispatch_agent', { agentId: w.worker, projectId: w.beta, text: 'GATE all-2' }),
+    );
+    const reports = await import('../modules/sessions/reports');
+    const registered = spyOn(reports, 'awaitReport');
+    const waiting = call('wait_for_agents', {});
+    await until(() => (registered.mock.calls.length === 2 ? true : undefined));
+    registered.mockRestore();
+    release('all-2');
+    release('all-1');
+    const answer = textOf(await waiting);
+    expect(answer).toContain(`Session ${one}: finished.`);
+    expect(answer).toContain(`Session ${two}: finished.`);
+    // both finished, so nothing runs now and the next wait with no ids is the answer at once
+    expect(textOf(await call('wait_for_agents', {}))).toContain('nothing to wait for');
+    release('all-m');
+    await until(() => (manager.finished ? true : undefined));
+  });
+
   // Medium tier. Bug caught: a wait that ran out of time stopping the child, answering with the
   // CLI's timeout instead of "still running", or the child's later result lost, or sent twice,
   // instead of reaching the busy dispatcher once as a hub message.

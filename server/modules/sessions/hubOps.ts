@@ -423,11 +423,16 @@ const createConsult =
 const createWait =
   (caller: OrgCaller, { waitMs }: HubToolLimits): HubOps['wait'] =>
   async (sessionIds, until, signal) => {
-    const above = await lineage(caller);
     const ids: Array<string> = [];
-    for (const id of sessionIds) {
-      const { sessionId: canonical } = await addressable(caller, id, above);
-      if (!ids.includes(canonical)) ids.push(canonical);
+    if (sessionIds === undefined) {
+      // no ids: every session the caller dispatched or asked that is running now
+      for (const { id } of await dispatchedSessions(caller)) if (isBusy(id)) ids.push(id);
+    } else {
+      const above = await lineage(caller);
+      for (const id of sessionIds) {
+        const { sessionId: canonical } = await addressable(caller, id, above);
+        if (!ids.includes(canonical)) ids.push(canonical);
+      }
     }
     // from the busy check to the waiter's registration nothing awaits, so no settle slips between
     const entries = new Map<string, WaitEntry>();
@@ -504,30 +509,32 @@ const statusOf = (session: Session): StatusEntry => ({
   pause: pauseOf(session.paused, runningTurn(session.id) !== undefined),
 });
 
+// The sessions the caller dispatched or asked that it may still address (see the header), oldest
+// first. O(1) queries.
+const dispatchedSessions = async (caller: OrgCaller): Promise<Array<Session>> => {
+  const [delegates, consultants] = await Promise.all([
+    delegateReach(caller.userId, caller.agentId),
+    consultReach(caller.userId, caller.agentId),
+  ]);
+  const agentIds = ({ targets }: DelegateReach): Array<number> =>
+    targets.map((target) => target.agentId);
+  return Session.findAll({
+    where: {
+      userId: caller.userId,
+      parentSessionId: caller.sessionId,
+      [Op.or]: [
+        { mode: ['work', 'brief'], agentId: agentIds(delegates) },
+        { mode: 'consult', agentId: agentIds(consultants) },
+      ],
+    },
+    order: [['createdAt', 'ASC']],
+  });
+};
+
 const createStatus =
   (caller: OrgCaller): HubOps['status'] =>
   async (sessionIds) => {
-    if (sessionIds === undefined) {
-      // the sessions it dispatched or asked that it may still address (see the header)
-      const [delegates, consultants] = await Promise.all([
-        delegateReach(caller.userId, caller.agentId),
-        consultReach(caller.userId, caller.agentId),
-      ]);
-      const agentIds = ({ targets }: DelegateReach): Array<number> =>
-        targets.map((target) => target.agentId);
-      const children = await Session.findAll({
-        where: {
-          userId: caller.userId,
-          parentSessionId: caller.sessionId,
-          [Op.or]: [
-            { mode: ['work', 'brief'], agentId: agentIds(delegates) },
-            { mode: 'consult', agentId: agentIds(consultants) },
-          ],
-        },
-        order: [['createdAt', 'ASC']],
-      });
-      return children.map(statusOf);
-    }
+    if (sessionIds === undefined) return (await dispatchedSessions(caller)).map(statusOf);
     const ids: Array<string> = [];
     for (const id of sessionIds) {
       const canonical = id.toLowerCase();
