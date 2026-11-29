@@ -300,8 +300,9 @@ export const findTree = async (userId: number, id: string): Promise<Array<Sessio
  * push runs, not when it was asked for, and never two reads of one session at once: a change that
  * comes while the view is being read is read once more after, so the last row sent is never older
  * than the last change, however the reads finish. A session deleted since has nothing to send, and
- * nothing is read while the owner has no client connected. Never throws and is not awaited: a push that fails is logged, and the client reads over GET on load and
- * on every reconnect (.claude/rules/transport-and-state.md).
+ * nothing is read while the owner has no client connected. Never throws and is not awaited: a push
+ * that fails is logged, and the client reads over GET on load and on every reconnect
+ * (.claude/rules/transport-and-state.md).
  */
 const pushing = new Map<string, boolean>();
 
