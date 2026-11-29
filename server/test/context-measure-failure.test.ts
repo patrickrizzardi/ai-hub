@@ -13,8 +13,8 @@ import type { ScratchDatabase } from './harness';
 
 let db: ScratchDatabase;
 let started = 0;
-// the row the fake CLI reports besides the always present ones; none is a failed count
-let countedRow: { id: string; tokens: number } | null = null;
+// the rows the fake CLI reports besides the always present ones; none is a failed count
+let countedRows: Array<{ id: string; tokens: number }> = [];
 
 const failedCountUsage = {
   categories: [
@@ -30,10 +30,7 @@ const countlessStartup = async (): Promise<unknown> => {
     query: () => ({
       close: () => undefined,
       getContextUsage: async () => ({
-        categories:
-          countedRow === null
-            ? failedCountUsage.categories
-            : [...failedCountUsage.categories, countedRow],
+        categories: [...failedCountUsage.categories, ...countedRows],
       }),
     }),
   };
@@ -91,9 +88,9 @@ test('a kept hub-tools count does not end the pause a failed measurement started
   const limits = { toolTimeoutMs: 120_000, waitMs: 100_000 };
   const error = spyOn(console, 'error').mockImplementation(() => undefined);
   try {
-    countedRow = { id: 'mcp_tools', tokens: 500 };
+    countedRows = [{ id: 'mcp_tools', tokens: 500 }];
     expect(await measureHubTools(['mcp__hub__list_notes'], limits, user.id)).toBe(500);
-    countedRow = null;
+    countedRows = [];
 
     await measureFixed(['kept text'], user.id);
     expect(await measureHubTools(['mcp__hub__list_notes'], limits, user.id)).toBe(500);
@@ -103,5 +100,48 @@ test('a kept hub-tools count does not end the pause a failed measurement started
     expect(started).toBe(startedByFirstRequest);
   } finally {
     error.mockRestore();
+  }
+});
+
+// Bug caught: a pause that never ends (one transient outage leaves the breakdown unmeasured for
+// good), or a count that works but is not kept (every request boots the CLI again). Medium tier.
+// The clock is injected, no real wait.
+test('measuring resumes once the retry window has passed, and a working count is kept', async () => {
+  const { default: User } = await import('../database/models/User');
+  const { createAccount } = await import('../modules/secrets/accounts');
+  const { measureFixed } = await import('../modules/claude/context/contextConstants');
+  const { MEASURE_RETRY_AFTER_MS } = await import('../modules/claude/context/measureCooldown');
+  const user = await User.create({
+    email: 'window@test.local',
+    password: 'unused',
+    name: 'window',
+  });
+  await createAccount(user.id, { name: 'Claude', token: 'sk-ant-oat01-refused' });
+  const realNow = Date.now();
+  const clock = spyOn(Date, 'now');
+  const error = spyOn(console, 'error').mockImplementation(() => undefined);
+  try {
+    countedRows = [];
+    clock.mockReturnValue(realNow);
+    expect((await measureFixed(['window text'], user.id)).of('window text')).toBeNull();
+    const startedByFailure = started;
+
+    clock.mockReturnValue(realNow + MEASURE_RETRY_AFTER_MS - 1);
+    await measureFixed(['window text'], user.id);
+    expect(started).toBe(startedByFailure);
+
+    // the CLI now counts: every prompt row reads 10, so the prefix is 10 - 1 and the text 10 - 9
+    countedRows = [{ id: 'system_prompt', tokens: 10 }];
+    clock.mockReturnValue(realNow + MEASURE_RETRY_AFTER_MS);
+    expect((await measureFixed(['window text'], user.id)).of('window text')).toBe(1);
+    const startedByRetry = started;
+    expect(startedByRetry).toBeGreaterThan(startedByFailure);
+
+    await measureFixed(['window text'], user.id);
+    expect(started).toBe(startedByRetry);
+  } finally {
+    clock.mockRestore();
+    error.mockRestore();
+    countedRows = [];
   }
 });
