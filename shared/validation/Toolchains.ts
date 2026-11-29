@@ -208,6 +208,12 @@ export const ToolchainViewSchema = v.object({
   diskBytes: v.number(),
   // when the owner last changed this toolchain's settings, null when never
   updatedAt: v.nullable(v.string()),
+  // orders rows about installs, which do not move updatedAt: it grows with every install start,
+  // end or failure, failure forgotten and file removal of this toolchain, and a restarted hub's
+  // rows start above every earlier run's. Of two rows of one toolchain the larger is the newer,
+  // whichever arrived first; equal means no install change between them (settings order those by
+  // updatedAt)
+  installRevision: v.number(),
 });
 
 export type ToolchainView = v.InferOutput<typeof ToolchainViewSchema>;

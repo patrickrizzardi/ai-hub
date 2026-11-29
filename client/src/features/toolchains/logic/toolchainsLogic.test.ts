@@ -37,6 +37,7 @@ const toolchain = (name: string, versions: Array<ToolchainVersionView>): Toolcha
   versions,
   diskBytes: 0,
   updatedAt: null,
+  installRevision: 0,
 });
 
 const apiError = (code: string, message = 'the hub’s words'): Error =>

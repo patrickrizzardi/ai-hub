@@ -88,6 +88,7 @@ export const toolchainOf = ({
   versions,
   diskBytes: versions.reduce((sum, version) => sum + (version.diskBytes ?? 0), 0),
   updatedAt: stamp,
+  installRevision: 0,
 });
 
 const storefront = { projectId: 1, name: 'Storefront' };

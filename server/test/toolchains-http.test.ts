@@ -341,7 +341,8 @@ describe('installs', () => {
   // Medium tier. Bug caught: an install that blocks the request, or whose end never reaches the
   // clients; an installed version without its size on disk, or a disk total that does not sum
   // them; a failure without its stable code, or remembered past a retry that succeeded; an install
-  // of a version not on the list started; files removed while a session holds the version, or
+  // row's order stamp not growing with the install's start and end (a late "installing" response
+  // then overwrites the pushed "failed"); an install of a version not on the list started; files removed while a session holds the version, or
   // while it installs, or the refusal not naming the session; a removal that leaves the version
   // reading installed; an install whose version left the list hidden from the row and the total.
   test('install, fail, retry, hold, and remove files', async () => {
@@ -372,15 +373,18 @@ describe('installs', () => {
     const installed = await watcher.next(
       toolchainPush('node', (row) => versionOf(row, '26.12.0')?.['state'] === 'installed'),
     );
+    // the pushed end outranks the response that said installing, even if it arrives before it
+    expect(installed.row.installRevision).toBeGreaterThan(started.json.installRevision);
     const size = versionOf(installed.row, '26.12.0')?.['diskBytes'] as number;
     expect(size).toBeGreaterThan(0);
     const total = await h.api(owner, 'GET', '/api/v1/toolchains');
     expect([total.json.toolchains[0].diskBytes, total.json.diskBytes]).toEqual([size, size]);
 
-    await h.api(owner, 'POST', '/api/v1/toolchains/node/versions/26.11.0/install');
+    const failing = await h.api(owner, 'POST', '/api/v1/toolchains/node/versions/26.11.0/install');
     const failed = await watcher.next(
       toolchainPush('node', (row) => versionOf(row, '26.11.0')?.['state'] === 'failed'),
     );
+    expect(failed.row.installRevision).toBeGreaterThan(failing.json.installRevision);
     expect(versionOf(failed.row, '26.11.0')?.['failure']).toMatchObject({
       code: 'checksumMismatch',
     });

@@ -138,6 +138,8 @@ const toolchainView = (
     versions,
     diskBytes: versions.reduce((sum, one) => sum + (one.diskBytes ?? 0), 0),
     updatedAt: setting?.updatedAt.toISOString() ?? null,
+    // read with the states above, in this one synchronous build, so the number and the states agree
+    installRevision: ctx.states.revisionOf(definition.name),
   };
 };
 
