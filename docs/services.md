@@ -493,7 +493,7 @@ and these carry none either: the descriptions are all the agent is told.
   its stored failure.
 - **Cooldown.** After a start fails, a retry fails again, or the daemon does not answer (not after
   a refusal, which costs nothing to repeat and which the owner cures at once, nor after a start the
-  owner's Stop ended, `startStopped`, which answers "stopped" and may be called again at once), the
+  owner's Stop ended, `startStopped`, whose message the answer gives, and which may be called again at once), the
   tool leaves that instance alone for 15 seconds (`COOLDOWN_MS`; the description says "a short cooldown"): a call
   within it answers the last failure with the seconds that remain and starts and retries nothing,
   so a looping agent does not keep a crash-looping instance's lock busy. An instance the owner has

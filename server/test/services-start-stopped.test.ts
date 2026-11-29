@@ -73,7 +73,7 @@ describe('a start the owner stopped', () => {
     await instances.stop(id).done;
     // the call may read the row before the Stop has marked it stopped: only its problem is fixed
     const [stopped] = (await first).entries as Array<ServiceEntry>;
-    expect(stopped?.problem).toBeNull();
+    expect(stopped?.problem).toContain('was stopped while it was starting');
 
     fake.behaviour.health = 'healthy';
     for (const container of fake.containers.values()) container.health = 'healthy';

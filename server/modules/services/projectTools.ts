@@ -271,13 +271,9 @@ export const createProjectTools = (
       console.error('A services_start call could not start an instance', error);
       return error instanceof DaemonError ? DAEMON_PROBLEM : GENERIC_PROBLEM;
     }
-    // a stopped start leaves the instance stopped with no failure on it: the answer's headline for
-    // a stopped instance says what happened
-    return error.code === 'startFailed' ||
-      error.code === 'attachmentBroken' ||
-      error.code === 'startStopped'
-      ? null
-      : error.message;
+    // a stopped start (startStopped) keeps its message: the row can still read `starting` until the
+    // stop that ended the start has run, so the row alone would not tell the agent it was stopped
+    return error.code === 'startFailed' || error.code === 'attachmentBroken' ? null : error.message;
   };
 
   // A failure worth a cooldown: the start or the retry really ran and failed, or the daemon did not

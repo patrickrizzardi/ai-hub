@@ -59,10 +59,11 @@ import type { InstanceEvent, TransitionFields } from './state';
  * order that never leaves its admin password in no container (containers.ts replaceContainer); a
  * replacement an earlier start was cut short in is finished first (settleReplacement).
  *
- * A start is given `stopped`, which instances.ts aborts when a stop arrives while the instance shows
- * a recovery, so the owner's Stop does not wait out the cap behind the lock. The start then ends at
- * once, throws ServiceStartError to its callers, and leaves the row `starting` with its container
- * as it is: the stop, queued next on the lock, stops the container with its full grace and marks
+ * A start is given `stopped`, which instances.ts aborts when a stop, a wipe or a removal arrives
+ * while the instance shows a recovery, so the owner's Stop does not wait out the cap behind the
+ * lock. The start then ends at once, throws ServicesError `startStopped` (not a ServiceStartError:
+ * nothing failed) to its callers, and leaves the row `starting` with its container as it is: the
+ * stop, queued next on the lock, stops the container with its full grace and marks
  * the instance stopped, its data kept.
  */
 
