@@ -2656,7 +2656,8 @@ describe('library changes wait for the owner', () => {
 
   // High tier (authorization and data integrity). Bug caught: an agent seeing or withdrawing a
   // request another agent filed, a withdrawal leaving the request approvable in the owner's Inbox,
-  // and a decided request being withdrawn after the fact.
+  // a decided request being withdrawn after the fact, and the owner's Undo reviving a withdrawn
+  // Library change.
   test('an agent lists, reads and withdraws its own change, which the owner can then no longer approve, and no other agent can', async () => {
     const w = await setUp();
     const mine = await writer(w, 'Mine');
@@ -2724,6 +2725,13 @@ describe('library changes wait for the owner', () => {
       true,
       `Could not withdraw the change: Change ${id} was withdrawn already.`,
     ]);
+    // the owner's Undo is for a withdrawn SSH access request only: it must not revive this one
+    const undo = await h.api(w.user, 'POST', `/api/v1/library-changes/${id}/restore`);
+    expect([undo.status, undo.json.error ?? undo.json.message]).toEqual([
+      409,
+      expect.stringContaining(`Change ${id} is withdrawn`),
+    ]);
+    expect((await h.api(w.user, 'GET', '/api/v1/library-changes')).json).toEqual([]);
     const second = changeId(
       await mine.call('write_rule', { ruleId: rule, reason: 'again', content: 'Plainly.' }),
     );
