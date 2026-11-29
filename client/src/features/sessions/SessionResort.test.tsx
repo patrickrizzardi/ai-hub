@@ -78,6 +78,16 @@ test('a re-sort from other sessions getting activity leaves the open session, it
   expect(document.activeElement).toBe(stillBox);
   expect(screen.queryByRole('textbox', { name: 'Message conductor' })).toBeNull();
 
+  // B's own draft stays in B: the owner opens the reviewer's chat, types there, and comes back
+  await user.click(within(list).getByRole('option', { name: /Review the migration/ }));
+  const reviewerBox = await screen.findByRole('textbox', { name: /^Message (?!planner)/ });
+  expect((reviewerBox as HTMLTextAreaElement).value).toBe('');
+  await user.type(reviewerBox, 'for the reviewer');
+  await user.click(within(list).getByRole('option', { name: /Wire session sockets/ }));
+  const planBox = await screen.findByRole('textbox', { name: 'Message planner' });
+  expect((planBox as HTMLTextAreaElement).value).toBe('half a thought');
+  await user.click(planBox);
+
   await user.keyboard('{Control>}{Enter}{/Control}');
   await server.socket.acked();
   const sends = server.socket.sent.filter((frame) => frame['type'] === 'send');
