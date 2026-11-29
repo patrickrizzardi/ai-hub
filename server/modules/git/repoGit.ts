@@ -111,6 +111,8 @@ export interface LogEntry {
   author: string;
   date: string;
   subject: string;
+  // the message after the subject line, trimmed; '' when the commit has none or bodies were not asked
+  body: string;
 }
 
 export type DiffMode = 'unstaged' | 'staged' | 'base';
@@ -162,7 +164,12 @@ export interface RepoGit extends HubRepoGit {
     path: string,
     input: { mode: DiffMode; baseRef: string; paths: Array<string>; cap: number },
   ) => Promise<Capped>;
-  log: (repoDir: string, path: string, limit: number) => Promise<Array<LogEntry>>;
+  log: (
+    repoDir: string,
+    path: string,
+    limit: number,
+    options?: { bodies?: boolean },
+  ) => Promise<Array<LogEntry>>;
   // commits HEAD has that `ref` lacks, and the other way round
   aheadBehind: (
     repoDir: string,
@@ -401,15 +408,26 @@ const diff = async (
   return { text: result.stdout.toString('utf8'), truncated: result.overflowed };
 };
 
-const log = async (repoDir: string, path: string, limit: number): Promise<Array<LogEntry>> => {
+/*
+ * The last `limit` commits of the worktree's HEAD. -z ends each commit with NUL, which no commit
+ * message can hold, so a body holding any other control character cannot split a record; the body is
+ * the last field, so a unit separator inside it stays in it. O(limit) time and memory.
+ */
+const log = async (
+  repoDir: string,
+  path: string,
+  limit: number,
+  { bodies = false }: { bodies?: boolean } = {},
+): Promise<Array<LogEntry>> => {
   const result = await local({
     repoDir,
     path,
     args: [
       'log',
       '--no-color',
+      '-z',
       `--max-count=${Math.max(1, Math.floor(limit))}`,
-      '--format=%H%x1f%an%x1f%aI%x1f%s%x1e',
+      `--format=%H%x1f%an%x1f%aI%x1f%s${bodies ? '%x1f%b' : ''}`,
       'HEAD',
       '--',
     ],
@@ -423,12 +441,12 @@ const log = async (repoDir: string, path: string, limit: number): Promise<Array<
   }
   return result.stdout
     .toString('utf8')
-    .split('\x1e')
+    .split('\0')
     .map((record) => record.trim())
     .filter((record) => record !== '')
     .map((record) => {
-      const [sha = '', author = '', date = '', subject = ''] = record.split('\x1f');
-      return { sha, author, date, subject };
+      const [sha = '', author = '', date = '', subject = '', ...body] = record.split('\x1f');
+      return { sha, author, date, subject, body: body.join('\x1f').trim() };
     });
 };
 

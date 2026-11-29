@@ -3,5 +3,5 @@
  * (contract.ts). Kept apart from the rest of GitOps so a new read tool does not grow contract.ts.
  */
 export interface GitReadOps {
-  log: (input: { limit?: number | undefined }) => Promise<string>;
+  log: (input: { limit?: number | undefined; bodies?: boolean | undefined }) => Promise<string>;
 }

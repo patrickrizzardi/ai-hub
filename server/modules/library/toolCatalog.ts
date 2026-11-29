@@ -421,7 +421,8 @@ const CUSTOM: Record<
   mcp__hub__git_log: {
     category: 'git',
     label: 'Git Log',
-    description: "Lists the newest commits of the worktree's branch",
+    description:
+      "Lists the newest commits of the worktree's branch, optionally with their message bodies",
   },
   mcp__hub__git_commit: {
     category: 'git',
