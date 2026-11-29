@@ -9,8 +9,9 @@ import type { Fence, GitContext } from './hubGitContext';
 import { markSessionWaiting } from './sessions';
 
 /*
- * The CI ops (claude/tools/github.ts pr_checks, ci_logs, wait_for_checks, ci_rerun_failed), always
- * for the session's own worktree branch's pull request, at its head commit.
+ * The CI ops (claude/tools/github.ts pr_checks, ci_logs, wait_for_checks, ci_rerun_failed), for the
+ * pull request of the session's own worktree branch, or of the branch the call names (any branch
+ * pushed to the project's repository, with no worktree needed), at its head commit.
  *
  * A check is an Actions job or any other check run (every page of them), or a commit status (the
  * latest per context, every page). A workflow run on the head commit that is queued or in progress
@@ -208,22 +209,24 @@ const pause = async (ms: number, signal: AbortSignal | undefined): Promise<void>
 type CiOps = 'checks' | 'ciLogs' | 'waitForChecks' | 'ciRerunFailed';
 
 export const ciOps = (ctx: GitContext, limits: HubToolLimits): Pick<GitOps, CiOps> => {
-  const { userId, sessionId, guarded, worktreeOf, pullOrRefuse } = ctx;
+  const { userId, sessionId, guarded, targetOf, pullOrRefuse } = ctx;
 
   return {
-    checks: async () =>
+    checks: async ({ branch }) =>
       guarded('mcp__hub__pr_checks', async (fence) => {
-        const { project, row } = await worktreeOf();
+        const target = await targetOf(branch);
+        const { project } = target;
         const token = await gitTokenOf(userId);
-        const pull = await pullOrRefuse(token, project, row);
+        const pull = await pullOrRefuse(token, target);
         return checksText(pull, await snapshotOf(token, project.slug, pull.headSha), fence);
       }),
 
-    ciLogs: async ({ jobId }) =>
+    ciLogs: async ({ jobId, branch }) =>
       guarded('mcp__hub__ci_logs', async (fence) => {
-        const { project, row } = await worktreeOf();
+        const target = await targetOf(branch);
+        const { project } = target;
         const token = await gitTokenOf(userId);
-        const pull = await pullOrRefuse(token, project, row);
+        const pull = await pullOrRefuse(token, target);
         const job = await githubApi.request<JobAnswer>(
           token,
           'GET',
@@ -247,13 +250,16 @@ export const ciOps = (ctx: GitContext, limits: HubToolLimits): Pick<GitOps, CiOp
         ].join('\n');
       }),
 
-    waitForChecks: async (signal) =>
+    waitForChecks: async (signal, { branch }) =>
       guarded('mcp__hub__wait_for_checks', async (fence) => {
-        const { project, row } = await worktreeOf();
+        const target = await targetOf(branch);
+        const { project, row } = target;
         const token = await gitTokenOf(userId);
         const deadline = Date.now() + limits.waitMs;
-        // the head was pushed at the latest when the hub last recorded a push
-        const pushedAt = row.updatedAt.getTime();
+        // The head was pushed at the latest when the hub last recorded a change to the session's own
+        // worktree. A branch with no worktree of this session has no such record, so its head
+        // counts as pushed when the wait starts: the settle time then always runs in full.
+        const pushedAt = row === null ? Date.now() : row.updatedAt.getTime();
         const resume = markSessionWaiting(userId, sessionId, 'checks');
         try {
           let previous: string | null = null;
@@ -267,7 +273,7 @@ export const ciOps = (ctx: GitContext, limits: HubToolLimits): Pick<GitOps, CiOp
             if (last !== null && deadline - Date.now() <= POLL_RESERVE_MS) {
               return `Stopped waiting after ${Math.round(limits.waitMs / 60_000)} minutes; checks are still running or have not started. Wait again, or carry on.\n${last}`;
             }
-            const pull = await pullOrRefuse(token, project, row);
+            const pull = await pullOrRefuse(token, target);
             const snapshot = await snapshotOf(token, project.slug, pull.headSha);
             const text = checksText(pull, snapshot, fence);
             const settled = Date.now() - pushedAt >= SETTLE_MS;
@@ -288,11 +294,12 @@ export const ciOps = (ctx: GitContext, limits: HubToolLimits): Pick<GitOps, CiOp
         }
       }),
 
-    ciRerunFailed: async () =>
+    ciRerunFailed: async ({ branch }) =>
       guarded('mcp__hub__ci_rerun_failed', async (fence) => {
-        const { project, row } = await worktreeOf();
+        const target = await targetOf(branch);
+        const { project } = target;
         const token = await gitTokenOf(userId);
-        const pull = await pullOrRefuse(token, project, row);
+        const pull = await pullOrRefuse(token, target);
         const runs = await githubApi.list<RunAnswer>(
           token,
           `/repos/${project.slug}/actions/runs?head_sha=${pull.headSha}&per_page=100`,

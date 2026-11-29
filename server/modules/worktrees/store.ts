@@ -43,6 +43,18 @@ export const publishWorktree = (row: Worktree): void => {
 export const liveWorktreeOf = async (userId: number, sessionId: string): Promise<Worktree | null> =>
   Worktree.findOne({ where: { userId, sessionId, status: { [Op.in]: LIVE } } });
 
+// The live worktree of any of the user's agents on `branch` in the project, or null: where the
+// branch is checked out, which a pull request opened for the branch takes its base from.
+export const liveWorktreeOnBranch = async (
+  userId: number,
+  projectId: number,
+  branch: string,
+): Promise<Worktree | null> =>
+  Worktree.findOne({
+    where: { userId, projectId, branch, kind: 'agent', status: { [Op.in]: LIVE } },
+    order: [['id', 'DESC']],
+  });
+
 export const findWorktrees = async (
   userId: number,
   query: unknown,
