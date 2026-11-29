@@ -7,7 +7,7 @@ import type { AgentReport } from '../claude/tools/contract';
 import type { TurnTokens } from '../claude/usage';
 import { publishFlow } from '../library/rowUpdated';
 import { endingOf } from './runLog';
-import { isBusy, isPaused, onSettled, onTurnEnd } from './turns';
+import { heldCount, isBusy, isPaused, onSettled, onTurnEnd } from './turns';
 import type { TurnEnded } from './turns';
 
 /*
@@ -15,7 +15,9 @@ import type { TurnEnded } from './turns';
  * claude/tools/). The hub measures it itself from the turns it ran (turns.ts): every run since the
  * session was last settled adds up into one report, made when the session settles, that is when its
  * last run has ended and no message for it is still being handed over. A session that settled
- * without running anything since its last report owes nothing.
+ * without running anything since its last report owes nothing. A settle after a hold cut the last
+ * run short (holdInterrupt.ts), its carry-on message held, makes no report and clears nothing: the
+ * runs stay counted, and the one report comes when the session finishes after its release.
  *
  * The report goes to one place, in this order:
  *  1. every wait_for_agents or kill_agent call waiting on the session (awaitReport) takes it;
@@ -324,6 +326,11 @@ onTurnEnd((ended) => {
 
 onSettled((sessionId, busyMs) => {
   const done = work.get(sessionId);
+  // A hold (Pause, Stop, Pause all) cut the last run short and registered the carry-on message into
+  // the hold: the session is not done, its next run is the rest of this work. Nothing is reported
+  // or cleared; the report of the run that follows on resume counts the cut run as an interruption.
+  const last = done?.runs.at(-1);
+  if (last !== undefined && cutShort(last) && heldCount(sessionId) > 0) return;
   work.delete(sessionId);
   lastActive.delete(sessionId);
   const report = done === undefined ? null : reportOf(sessionId, done, busyMs);

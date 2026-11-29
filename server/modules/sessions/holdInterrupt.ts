@@ -4,7 +4,7 @@ import type { Holder } from './holdRules';
 import { startInterrupted } from './startInterrupted';
 import { atToolBoundary } from './toolCalls';
 import { coveredByAllHold } from './allHold';
-import { isPaused, runningStarter, runningTurn, stopTurn } from './turns';
+import { holdSession, isPaused, runningStarter, runningTurn, stopTurn } from './turns';
 
 /*
  * Ends a session's running step for a Pause or a Stop and leaves what it did not deliver held, the
@@ -45,19 +45,27 @@ const interrupt = async (
   const starter = runningStarter(sessionId);
   const stopping = stopTurn(sessionId);
   if (starter === undefined || stopping === null) return false;
-  onStopping?.();
-  const stopped = await stopping;
-  const cut = stopped.cancelled && stopped.unopened === undefined;
-  startInterrupted(stopped, {
-    ...starter.owner,
-    text: cut ? carryOnOf(verb, by) : null,
-    start: starter.start,
-    emit: hubAttachOf(sessionId),
-    onSent: undefined,
-    from: null,
-    note: `<${PROMPT_TAGS.hubNote}>\n${noteOf(verb, by)}\n</${PROMPT_TAGS.hubNote}>`,
-    ahead: true,
-  });
+  // The session stays busy until the follow-up is registered into the hold, so the gap between the
+  // stopped turn and the held one is no settle: it would report the cut run as the session's result
+  // (reports.ts), and the run that follows on resume would report again.
+  const endGap = holdSession(sessionId);
+  try {
+    onStopping?.();
+    const stopped = await stopping;
+    const cut = stopped.cancelled && stopped.unopened === undefined;
+    startInterrupted(stopped, {
+      ...starter.owner,
+      text: cut ? carryOnOf(verb, by) : null,
+      start: starter.start,
+      emit: hubAttachOf(sessionId),
+      onSent: undefined,
+      from: null,
+      note: `<${PROMPT_TAGS.hubNote}>\n${noteOf(verb, by)}\n</${PROMPT_TAGS.hubNote}>`,
+      ahead: true,
+    });
+  } finally {
+    endGap();
+  }
   return true;
 };
 
