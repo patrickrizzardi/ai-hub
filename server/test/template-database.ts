@@ -166,30 +166,35 @@ export const ensureTemplate = async (): Promise<string> => {
 export const newRunId = (): string =>
   crypto.randomUUID().replaceAll('-', '').slice(0, RUN_ID_LENGTH);
 
+// The scratch names of the run `runId` in a catalog: the fourth `_` part of
+// `hub_test_<time>_<32 hex>` is the hex, whose first characters are the id. One selection for the
+// databases and the roles, so they cannot disagree about what belongs to a run.
+const namesOfRun = async (
+  client: pg.Client,
+  catalog: { table: 'pg_database'; column: 'datname' } | { table: 'pg_roles'; column: 'rolname' },
+  runId: string,
+): Promise<Array<string>> => {
+  const { rows } = await client.query<{ name: string }>(
+    `SELECT ${catalog.column}::text AS name FROM ${catalog.table} WHERE starts_with(${catalog.column}, $1) AND left(split_part(${catalog.column}::text, '_', 4), $2) = $3`,
+    [SCRATCH_PREFIX, RUN_ID_LENGTH, runId],
+  );
+  return rows.map(({ name }) => name).filter((name) => isScratchName(name));
+};
+
 // Drops every scratch database and role the run `runId` made, at the end of the run, when no file
 // of it is left to hold one: the checkpoint each DROP DATABASE forces is paid here, once the run's
 // files are done, instead of inside a hook. FORCE, as a file killed mid-run leaves its connection
-// open. Roles go after the databases they own.
+// open. Roles go after the databases they own. Returns how many databases it dropped.
 export const dropRun = async (runId: string): Promise<number> => {
   if (!RUN_ID.test(runId)) throw new Error(`Not a run id: ${runId}`);
   return withAdmin(async (client) => {
-    const { rows } = await client.query<{ datname: string }>(
-      // the fourth `_` part of `hub_test_<time>_<32 hex>` is the hex, whose first characters are the id
-      "SELECT datname FROM pg_database WHERE starts_with(datname, $1) AND left(split_part(datname::text, '_', 4), $2) = $3",
-      [SCRATCH_PREFIX, RUN_ID_LENGTH, runId],
-    );
-    const names = rows.map(({ datname }) => datname).filter((name) => isScratchName(name));
-    for (const name of names) {
+    const databases = await namesOfRun(client, { table: 'pg_database', column: 'datname' }, runId);
+    for (const name of databases) {
       await client.query(`DROP DATABASE IF EXISTS ${quoted(name)} WITH (FORCE)`);
     }
-    const { rows: roles } = await client.query<{ rolname: string }>(
-      "SELECT rolname FROM pg_roles WHERE starts_with(rolname, $1) AND left(split_part(rolname::text, '_', 4), $2) = $3",
-      [SCRATCH_PREFIX, RUN_ID_LENGTH, runId],
-    );
-    for (const { rolname } of roles) {
-      if (isScratchName(rolname)) await client.query(`DROP ROLE IF EXISTS ${quoted(rolname)}`);
-    }
-    return names.length;
+    const roles = await namesOfRun(client, { table: 'pg_roles', column: 'rolname' }, runId);
+    for (const name of roles) await client.query(`DROP ROLE IF EXISTS ${quoted(name)}`);
+    return databases.length;
   });
 };
 
