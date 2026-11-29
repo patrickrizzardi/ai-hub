@@ -976,6 +976,24 @@ describe('what the hub reads of a git it ran', () => {
     );
     expect(said).toContain('more changes than the hub reads');
   });
+
+  // Bug caught: a worktree whose untracked listing passed the old 1 MiB read (about 15,000 paths,
+  // one untracked node_modules) refused as "more changes than the hub reads" though it fits the
+  // 8 MiB read. 5,000 paths of 240 characters list about 1.2 MiB. Tier: High (the read that guards
+  // removals must not refuse a worktree it can read whole).
+  test('a status past the old 1 MiB read, under the new cap, is read whole', async () => {
+    const w = await world();
+    const folder = join(w.path, 'many');
+    await mkdir(folder);
+    const total = 5000;
+    await Promise.all(
+      Array.from({ length: total }, (_, i) =>
+        writeFile(join(folder, `${String(i).padStart(5, '0')}${'x'.repeat(235)}`), ''),
+      ),
+    );
+    const state = await repoGit.status(w.repoDir, w.path);
+    expect(state.entries.length).toBe(total + 1);
+  });
 });
 
 describe('round two: the hub git’s own checks', () => {

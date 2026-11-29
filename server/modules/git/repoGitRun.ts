@@ -15,6 +15,12 @@ export const LOCAL_TIMEOUT_MS = 30_000;
 export const REMOTE_TIMEOUT_MS = 5 * 60_000;
 // what a status, a log or a list may print before it is cut off
 export const LIST_CAP = 1024 * 1024;
+// What a read of a worktree that must be whole may print (localOk: status, the staged listing, an
+// index read): 8 MiB holds about 100,000 changed paths where LIST_CAP held about 15,000, so a
+// worktree with an untracked node_modules still reads. Memory cost is this much per read at worst.
+// The agent's answer stays under the tools' 60,000-character cap whatever this is, because every
+// answer passes capped() (sessions/hubGitContext.ts).
+export const WORKTREE_READ_CAP = 8 * 1024 * 1024;
 
 // The keys a hub-made repository's config may hold: what `git init --bare` writes, and nothing
 // that runs a program, reads another file or reaches another address.
@@ -382,7 +388,7 @@ export const local = async ({
 // The same, its output when it succeeds, and a GitError when it fails or says more than its cap:
 // a list cut short would undercount what a worktree holds.
 export const localOk = async (spec: LocalRun): Promise<Buffer> => {
-  const result = await local(spec);
+  const result = await local({ ...spec, cap: spec.cap ?? WORKTREE_READ_CAP });
   if (result.overflowed) {
     throw new GitError(
       'Your worktree has more changes than the hub reads at once, so it cannot say what they are. Commit or remove some first.',
