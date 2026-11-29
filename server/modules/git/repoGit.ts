@@ -7,6 +7,7 @@ import {
   bare,
   fail,
   hasPath,
+  LIST_CAP,
   local,
   LOCAL_TIMEOUT_MS,
   localOk,
@@ -442,6 +443,12 @@ const log = async (
       '--',
     ],
   });
+  if (result.overflowed) {
+    throw new GitError(
+      `The messages of those commits are longer than the ${LIST_CAP / 1024 / 1024} MiB the hub reads at once. Ask for fewer commits (a lower limit).`,
+      'worktreeFailed',
+    );
+  }
   if (!result.ok) {
     // a branch with no commit has no log; anything else is a failure, not an empty log
     if (/does not have any commits|bad default revision|unknown revision/.test(result.stderr)) {
