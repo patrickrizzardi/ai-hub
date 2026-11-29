@@ -126,6 +126,20 @@ describe('the toolchain settings', () => {
   test('add a version, switch on, and every client is told', async () => {
     const before = await h.api(owner, 'GET', '/api/v1/toolchains');
     expect(before.status).toBe(200);
+    // each image tool is read, or says why it was not: never a version-less, error-less entry
+    expect(before.json.imageTools.map((one: { tool: string }) => one.tool)).toEqual([
+      'bun',
+      'git',
+      'curl',
+      'magick',
+    ]);
+    for (const one of before.json.imageTools as Array<{
+      version: string | null;
+      error: string | null;
+    }>) {
+      expect([one.version === null, one.error === null]).not.toEqual([true, true]);
+      expect([one.version === null, one.error === null]).not.toEqual([false, false]);
+    }
     expect(before.json.toolchains.map((one: { toolchain: string }) => one.toolchain)).toEqual([
       'node',
       'python',

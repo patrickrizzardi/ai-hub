@@ -28,6 +28,7 @@ import { namesOf } from '../services/errors';
 import { assertVersionForm } from './definition';
 import type { ToolchainDefinition } from './definition';
 import { ToolchainsError } from './errors';
+import { imageTools } from './imageTools';
 import { toolchains } from './toolchains';
 import type { Toolchains } from './toolchains';
 
@@ -152,10 +153,11 @@ const ORDER: Order = [
 export const findToolchainsView = async (
   ctx: Toolchains = toolchains(),
 ): Promise<ToolchainsView> => {
-  const [settings, versions, uses] = await Promise.all([
+  const [settings, versions, uses, tools] = await Promise.all([
     ToolchainSetting.findAll(),
     ToolchainVersion.findAll({ order: ORDER }),
     usesOf({}),
+    imageTools(),
   ]);
   const views = ctx.registry.list().map((definition) =>
     toolchainView(ctx, definition, {
@@ -164,7 +166,11 @@ export const findToolchainsView = async (
       uses: uses.filter(({ toolchain }) => toolchain === definition.name),
     }),
   );
-  return { toolchains: views, diskBytes: views.reduce((sum, one) => sum + one.diskBytes, 0) };
+  return {
+    toolchains: views,
+    diskBytes: views.reduce((sum, one) => sum + one.diskBytes, 0),
+    imageTools: tools,
+  };
 };
 
 // One toolchain's row; an unknown toolchain throws ToolchainsError notFound.

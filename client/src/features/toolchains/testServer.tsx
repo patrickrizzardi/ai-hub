@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { MemoryRouter } from 'react-router';
 import * as v from 'valibot';
 
+// cspell:words magick
+
 import type {
   ProjectToolchainsView,
   ToolchainsView,
@@ -340,6 +342,12 @@ export const fakeToolchainsServer = ({
       const all: ToolchainsView = {
         toolchains,
         diskBytes: toolchains.reduce((sum, held) => sum + held.diskBytes, 0),
+        imageTools: [
+          { tool: 'bun', label: 'Bun', version: '1.4.4', error: null },
+          { tool: 'git', label: 'git', version: '2.47.3', error: null },
+          { tool: 'curl', label: 'curl', version: '8.14.1', error: null },
+          { tool: 'magick', label: 'ImageMagick', version: '7.1.1-43', error: null },
+        ],
       };
       return json(all);
     }

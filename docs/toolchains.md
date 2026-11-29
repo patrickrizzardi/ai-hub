@@ -330,8 +330,11 @@ read `fonts.ts` again. A version with no row looks up as not found without a req
 
 Not a toolchain: Debian's own `imagemagick` (7.1.1-43, `+deb13u14`), installed in the image's third
 apt layer with `--no-install-recommends`, like git and curl. It is on every agent's PATH as `magick`,
-with no pick and no install, and the Settings page lists it under "Built into the image". Updates are
-Debian's security updates, through the image's rebuilds. `fonts-dejavu-core` comes with it, so `-font
+with no pick and no install, and the Settings page lists it under "Built into the image", with the
+version the hub read from `magick --version` (as for Bun, git and curl, in `GET /toolchains`'s
+`imageTools`, `server/modules/toolchains/imageTools.ts`: read once after the hub starts; a tool whose
+version cannot be read has a null `version` and an `error`). Updates are Debian's security updates,
+through the image's rebuilds. `fonts-dejavu-core` comes with it, so `-font
 DejaVu-Sans` works; a bare `-annotate` with no `-font` fails with `unable to read font`.
 
 The image ships its own `policy.xml` (`docker/imagemagick-policy.xml`, copied over

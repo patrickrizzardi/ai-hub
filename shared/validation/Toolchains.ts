@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 
-// cspell:words unsquashfs
+// cspell:words unsquashfs magick
 
 /*
  * Toolchains: the programs an agent runs that the image does not ship (docs/toolchains.md,
@@ -218,11 +218,31 @@ export const ToolchainViewSchema = v.object({
 
 export type ToolchainView = v.InferOutput<typeof ToolchainViewSchema>;
 
-// GET /api/v1/toolchains: every catalog toolchain in the catalog's order, and the cache's total.
+/*
+ * One tool the image ships ("Built into the image" on the page), with the version the hub read from
+ * it when it started. Either `version` or `error` is set: a tool whose version could not be read
+ * (not found, no answer, unreadable output) has a null version and says why in `error`, which is
+ * plain words safe to show.
+ */
+export const ImageToolViewSchema = v.object({
+  // the tool's stable key: bun, git, curl, magick
+  tool: v.string(),
+  // as the owner reads it: Bun, git, curl, ImageMagick
+  label: v.string(),
+  version: v.nullable(v.string()),
+  error: v.nullable(v.string()),
+});
+
+export type ImageToolView = v.InferOutput<typeof ImageToolViewSchema>;
+
+// GET /api/v1/toolchains: every catalog toolchain in the catalog's order, the cache's total, and the
+// image's own tools with their versions.
 export const ToolchainsViewSchema = v.object({
   toolchains: v.array(ToolchainViewSchema),
   // every toolchain's diskBytes, summed
   diskBytes: v.number(),
+  // Bun, git, curl and ImageMagick, in that order, read once when the hub starts
+  imageTools: v.array(ImageToolViewSchema),
 });
 
 export type ToolchainsView = v.InferOutput<typeof ToolchainsViewSchema>;
