@@ -12,6 +12,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, utimes, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { Op } from 'sequelize';
 import type { startTurn } from '../modules/claude/execute';
 import { git, startFakeGithub, startGitHost } from './fakeGithub';
 import type { FakeGithub, GitHost } from './fakeGithub';
@@ -89,13 +90,20 @@ afterAll(async () => {
 
 // The worktrees a test left live are marked removed once it ends, folders kept: reconcileAll judges
 // every live row in the database, so without this a later test's pass also reconciles every
-// earlier test's worktrees (about 190 gits by the sweep test).
+// earlier test's worktrees (about 190 gits by the sweep test). Except the rows a describe keeps on
+// purpose (keptLive), so the sweep test can show a live row it did not make survives its pass.
+const keptLive = new Set<number>();
 afterEach(async () => {
   const { default: Worktree } = await import('../database/models/Worktree');
   const { liveWorktreeStatuses } = await import('../../shared/validation/Worktree');
   await Worktree.update(
     { status: 'removed', removedAt: new Date(), attention: null },
-    { where: { status: [...liveWorktreeStatuses] } },
+    {
+      where: {
+        status: [...liveWorktreeStatuses],
+        ...(keptLive.size === 0 ? {} : { id: { [Op.notIn]: [...keptLive] } }),
+      },
+    },
   );
 });
 
@@ -476,11 +484,24 @@ describe('a finished session: its worktree goes after an hour when nothing in it
 });
 
 describe('the sweep', () => {
+  // A live worktree made outside the sweep test, kept past afterEach on purpose: the pass must
+  // leave a live row it did not make alone, as it must a row another test leaked.
+  let keptRow: import('../database/models/Worktree').default;
+  beforeAll(async () => {
+    keptRow = (await worktreeOn(`kept/${crypto.randomUUID().slice(0, 8)}`)).row;
+    keptLive.add(keptRow.id);
+  });
+  afterAll(async () => {
+    keptLive.delete(keptRow.id);
+    await keptRow.update({ status: 'removed', removedAt: new Date(), attention: null });
+  });
+
   // Bug caught: the sweep deleting a live worktree's folder, a folder younger than its grace period
   // (a create in flight), a folder the root guard does not admit, a live project's repository, or
   // a deleted project's repository younger than the grace period; or leaving behind a stray folder,
   // a removed worktree's folder or a deleted project's repository once they are old; or taking a
-  // needsAttention worktree (held for the owner, still live) for an orphan.
+  // needsAttention worktree (held for the owner, still live) for an orphan, or deleting the folder
+  // of a live row another test made (keptRow, aged like an orphan).
   test('reconcileAll removes exactly the orphans older than the grace period', async () => {
     const { default: Project } = await import('../database/models/Project');
     const { default: Worktree } = await import('../database/models/Worktree');
@@ -529,6 +550,7 @@ describe('the sweep', () => {
     const goneRepoYoung = await deletedProject(false);
     await utimes(liveRow.path, old, old);
     await utimes(held.row.path, old, old);
+    await utimes(keptRow.path, old, old);
     await utimes(repoPath(world.project), old, old);
     try {
       await reconcileAll();
@@ -538,9 +560,11 @@ describe('the sweep', () => {
       await turn?.done.catch(() => undefined);
     }
     await held.row.reload();
+    await keptRow.reload();
     expect({
       held: [held.row.status, existsSync(held.row.path)],
       live: existsSync(liveRow.path),
+      kept: [keptRow.status, existsSync(keptRow.path)],
       liveRepo: existsSync(repoPath(world.project)),
       strayOld: existsSync(strayOld),
       strayYoung: existsSync(strayYoung),
@@ -551,6 +575,7 @@ describe('the sweep', () => {
     }).toEqual({
       held: ['needsAttention', true],
       live: true,
+      kept: ['active', true],
       liveRepo: true,
       strayOld: false,
       strayYoung: true,
