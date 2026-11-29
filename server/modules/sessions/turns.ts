@@ -695,18 +695,26 @@ export const releaseDeliveries = (sessionId: string, by: Release): Released => {
 };
 
 /*
- * Kill's side of a hold: releases the session's own hold `by` like releaseDeliveries, but drops every
- * message it held instead of handing them over; how many were dropped. The session's hold ends when
- * nothing else holds it, the owner-wide hold aside, which keeps holding what comes next for a session it covers.
+ * Kill's side of a hold: releases the session's own hold `by` like releaseDeliveries, and drops every
+ * message it held instead of handing them over; how many were dropped. An agent's kill (killByAgent)
+ * drops them only when no hold stands after it: while the owner's hold on the session, or the
+ * owner-wide hold covering it, still holds the session, its messages stay held for the owner's Resume,
+ * as kill_agent says. The owner's own kill drops them whatever stands. The session's hold ends when
+ * nothing else holds it, the owner-wide hold aside, which keeps holding what comes next for a session
+ * it covers.
  */
 export const dropHeld = (sessionId: string, by: Release): number => {
   const hold = holding.get(sessionId);
   if (hold === undefined) return 0;
-  const dropped = hold.held.length;
-  hold.held = [];
-  hold.next = null;
   hold.flags = releaseHold(hold.flags, by);
-  if (!isHeld(hold.flags) && !coveredByAllHold(sessionId, hold.userId)) holding.delete(sessionId);
+  const stillHeld = isHeld(hold.flags) || coveredByAllHold(sessionId, hold.userId);
+  const keepsMessages = by === 'killByAgent' && stillHeld;
+  const dropped = keepsMessages ? 0 : hold.held.length;
+  if (!keepsMessages) {
+    hold.held = [];
+    hold.next = null;
+  }
+  if (!stillHeld) holding.delete(sessionId);
   countsChanged(hold.userId);
   return dropped;
 };

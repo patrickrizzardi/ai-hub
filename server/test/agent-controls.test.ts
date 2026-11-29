@@ -658,6 +658,31 @@ describe('hold release', () => {
     finish('pa-lead');
   });
 
+  // Bug caught (#700 note 7a): a lead's kill_agent on a session the owner holds dropped the messages
+  // waiting behind the owner's hold, though kill_agent says the owner's hold stands and they wait.
+  test("a lead's kill_agent on an owner-held session keeps its messages for the owner's Resume", async () => {
+    const w = await setUp();
+    const leadRun = await ownerStart(w, w.lead, 'TOOL ka-lead');
+    const call = toolsOf(leadRun);
+    const workerId = /sessionId: (\S+)/.exec(
+      await call('dispatch_agent', { agentId: w.worker, projectId: w.project, text: 'TOOL ka-w' }),
+    )?.[1] as string;
+    await until(() => runsOf(workerId)[0]);
+    await control(w, workerId, 'stop');
+    await call('dispatch_agent', { sessionId: workerId, text: 'waits-for-owner' });
+    await call('pause_agent', { sessionId: workerId });
+    expect((await session(w, workerId)).hold).toMatchObject({ owner: true, agentHold: true });
+    await call('kill_agent', { sessionId: workerId });
+    // the agent's hold ended with the kill; the owner's stands
+    expect((await session(w, workerId)).hold).toMatchObject({ owner: true, agentHold: false });
+    await settle();
+    expect(runsOf(workerId)).toHaveLength(1);
+    await control(w, workerId, 'resume');
+    const second = await until(() => runsOf(workerId)[1], 'worker run after owner resume');
+    expect(second.blocks.join('|')).toContain('waits-for-owner');
+    finish('ka-lead');
+  });
+
   test('double Pause arms once: one note, one follow-up', async () => {
     const w = await setUp();
     const run = await ownerStart(w, w.worker, 'TOOL dp1');
