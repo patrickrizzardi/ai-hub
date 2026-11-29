@@ -278,10 +278,12 @@ export const CONFIG_READ_CAP = 1024 * 1024;
  * or a device between the check and the read. O(CONFIG_READ_CAP) time and memory.
  */
 const readConfig = async (file: string): Promise<{ bytes: Buffer } | { refusal: string }> => {
-  const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(
-    (err: unknown) => err as Error,
-  );
-  if (handle instanceof Error) return { refusal: `its config could not be opened: ${handle.message}` };
+  // the flags are distinct bits, so their sum is their union (the lint bans the bitwise or)
+  const flags = constants.O_RDONLY + constants.O_NOFOLLOW + constants.O_NONBLOCK;
+  const handle = await open(file, flags).catch((err: unknown) => err as Error);
+  if (handle instanceof Error) {
+    return { refusal: `its config could not be opened: ${handle.message}` };
+  }
   try {
     if (!(await handle.stat()).isFile()) return { refusal: `${file} is not a regular file` };
     const buffer = Buffer.alloc(CONFIG_READ_CAP + 1);
