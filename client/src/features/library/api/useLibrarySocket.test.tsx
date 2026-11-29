@@ -117,6 +117,7 @@ test('only a well-formed rowUpdated frame is read, with its dates left as string
     sessionId: null,
     branch: 'agent/cart',
     baseBranch: 'main',
+    defaultBranch: 'main',
     path: '/worktrees/x',
     status: 'needsAttention' as const,
     attention: 'It holds 1 uncommitted change.',

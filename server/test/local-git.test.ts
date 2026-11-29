@@ -580,6 +580,11 @@ describe('giving a project with no GitHub repository one', () => {
         { base: 'main' },
       );
       expect([ownerAllowed.status, ownerAllowed.json.baseBranch]).toEqual([201, 'main']);
+      // GitHub's default branch is not learned yet: the list names the hub's own main as the default
+      const listed = await h.api(world.user, 'GET', '/api/v1/worktrees');
+      expect(listed.json).toContainEqual(
+        expect.objectContaining({ id: ownerAllowed.json.id, defaultBranch: 'main' }),
+      );
       await endRun(session.sessionId);
     });
   });

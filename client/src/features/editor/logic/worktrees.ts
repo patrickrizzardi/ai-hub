@@ -173,12 +173,15 @@ export const worktreeOf = (row: WorktreeRow): string => {
 };
 
 /**
- * The branch a new worktree of the owner's starts from: the base of the first row (the owner's own
- * when there is one), or null when the project has no worktree, which leaves it to the hub's
- * default branch.
+ * The branch a new worktree of the owner's starts from, when it is not the default branch: the base
+ * of the first row (the owner's own when there is one). Null when the project has no worktree, or
+ * that base is the project's default branch itself, which "from the default branch" already says, so
+ * the picker shows one row for both.
  */
-export const baseOf = (rows: ReadonlyArray<WorktreeRow>): string | null =>
-  rows[0]?.worktree.baseBranch ?? null;
+export const baseOf = (rows: ReadonlyArray<WorktreeRow>): string | null => {
+  const first = rows[0]?.worktree;
+  return first === undefined || first.baseBranch === first.defaultBranch ? null : first.baseBranch;
+};
 
 /** How a changed file's status letter is coloured: new, gone, in conflict, or changed. */
 export const statusTone = (

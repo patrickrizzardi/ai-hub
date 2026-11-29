@@ -6,6 +6,7 @@ import { liveWorktreeStatuses, WorktreeQuerySchema } from '../../../shared/valid
 import type { WorktreeView } from '../../../shared/validation/Worktree';
 import { publishRowUpdated } from '../library/rowUpdated';
 import { isRepoPath, isWorktreePath, repoPath } from './paths';
+import { defaultBranchOf } from './project';
 
 /*
  * The worktree rows (migration 71) as the rest of the hub reads them: a session's live one, where a
@@ -17,13 +18,14 @@ const LIVE = [...liveWorktreeStatuses];
 
 const iso = (date: Date | null): string | null => date?.toISOString() ?? null;
 
-export const viewOf = (row: Worktree): WorktreeView => ({
+export const viewOf = (row: Worktree, defaultBranch: string | null): WorktreeView => ({
   id: row.id,
   projectId: row.projectId,
   kind: row.kind,
   sessionId: row.sessionId,
   branch: row.branch,
   baseBranch: row.baseBranch,
+  defaultBranch,
   path: row.path,
   status: row.status,
   attention: row.attention,
@@ -34,9 +36,21 @@ export const viewOf = (row: Worktree): WorktreeView => ({
   removedAt: iso(row.removedAt),
 });
 
-// A row the hub changed after the response that caused it, to the owner's clients.
+// The row's view with its project's default branch read now (a local read of the hub repository).
+export const viewWithDefault = async (row: Worktree): Promise<WorktreeView> =>
+  viewOf(row, await defaultBranchOf(row.projectId));
+
+/*
+ * A row the hub changed after the response that caused it, to the owner's clients. The push waits
+ * for the default branch read, so two pushes of one row can arrive out of order; the client keeps
+ * the later updatedAt (library/api/cache.ts upsertLatestRow). A failed read is logged and the row
+ * is not pushed: the client reloads over GET on every reconnect.
+ */
 export const publishWorktree = (row: Worktree): void => {
-  publishRowUpdated(row.userId, { type: 'rowUpdated', kind: 'worktree', row: viewOf(row) });
+  viewWithDefault(row).then(
+    (view) => publishRowUpdated(row.userId, { type: 'rowUpdated', kind: 'worktree', row: view }),
+    (error: unknown) => console.error(`Pushing worktree ${row.id} failed`, error),
+  );
 };
 
 // The session's live worktree (active or needsAttention), or null.
@@ -56,7 +70,15 @@ export const findWorktrees = async (
       ['id', 'DESC'],
     ],
   });
-  return rows.map(viewOf);
+  // one read of the default branch per project, however many worktrees it has
+  const defaults = new Map(
+    await Promise.all(
+      [...new Set(rows.map((row) => row.projectId))].map(
+        async (projectId) => [projectId, await defaultBranchOf(projectId)] as const,
+      ),
+    ),
+  );
+  return rows.map((row) => viewOf(row, defaults.get(row.projectId) ?? null));
 };
 
 const isDirectory = async (path: string): Promise<boolean> =>
