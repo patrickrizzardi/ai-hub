@@ -181,6 +181,15 @@ export interface StatusEntry {
   pause: SessionPause;
 }
 
+// The holds a session was created under, each of whom releases it (null in a dispatch's answer when
+// none): `owner` the owner's own Pause or Stop on the caller, `ownerWide` his Pause all or Stop all,
+// `agent` a lead's pause_agent or stop_agent.
+export interface CreatedHeld {
+  owner: boolean;
+  ownerWide: boolean;
+  agent: boolean;
+}
+
 // An agent the caller may dispatch (list_agents), with the projects it can be started in.
 export interface DispatchTargetEntry {
   agentId: number;
@@ -486,10 +495,10 @@ export interface HubOps
     NoteCleanupOps,
     ArtifactOps {
   // starts the run and answers once the message is handed over, with the session it went to
-  dispatch: (request: DispatchRequest) => Promise<{ sessionId: string; paused: boolean }>;
+  dispatch: (request: DispatchRequest) => Promise<{ sessionId: string; held: CreatedHeld | null }>;
   // the same, for a read-only consultant run in the caller's project, or in a scratch folder of its
   // own when the caller has no project
-  consult: (request: ConsultRequest) => Promise<{ sessionId: string; paused: boolean }>;
+  consult: (request: ConsultRequest) => Promise<{ sessionId: string; held: CreatedHeld | null }>;
   wait: (
     sessionIds: Array<string>,
     until: 'all' | 'any',

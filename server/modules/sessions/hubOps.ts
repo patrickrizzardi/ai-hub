@@ -8,6 +8,7 @@ import { HubToolError } from '../claude/tools/contract';
 import type {
   AgentReport,
   AskedQuestion,
+  CreatedHeld,
   ConsultRequest,
   DispatchRequest,
   HubCaller,
@@ -49,7 +50,7 @@ import { pauseOf } from './runState';
 import { markSessionWaiting, publishSessionUpdated } from './sessions';
 import { reservePlaces } from './places';
 import { coveredByAllHold } from './allHold';
-import { busyFor, isBusy, isPaused, runningTurn, sendInto } from './turns';
+import { busyFor, holdFlagsOf, isBusy, runningTurn, sendInto } from './turns';
 
 /*
  * The hub operations behind the hub tools (claude/tools/), bound to the session whose agent calls
@@ -365,11 +366,18 @@ const resolveConsult = async (caller: OrgCaller, request: ConsultRequest): Promi
   };
 };
 
+// The holds a session just created stands under, each with who releases it; null when none holds it.
+const createdHeldOf = (sessionId: string, userId: number): CreatedHeld | null => {
+  const { owner, agent } = holdFlagsOf(sessionId);
+  const ownerWide = coveredByAllHold(sessionId, userId);
+  return owner || agent || ownerWide ? { owner, agent, ownerWide } : null;
+};
+
 // Hands a resolved request to dispatch.ts under both limits, the session's report bound to the caller.
 const sendResolved = async (
   ctx: HubContext,
   { input, text, seat, line }: Resolved,
-): Promise<{ sessionId: string; paused: boolean }> => {
+): Promise<{ sessionId: string; held: CreatedHeld | null }> => {
   // the hub's report of the dispatched session's work comes back to this caller
   const wakeCaller = {
     to: ctx.sessionId,
@@ -399,8 +407,7 @@ const sendResolved = async (
     // a new session made under a paused caller is created paused (pause.ts heldByPausedParent)
     return {
       sessionId,
-      paused:
-        !('sessionId' in input) && (isPaused(sessionId) || coveredByAllHold(sessionId, ctx.userId)),
+      held: 'sessionId' in input ? null : createdHeldOf(sessionId, ctx.userId),
     };
   } catch (error) {
     if (error instanceof LibraryError) throw new HubToolError(error.message);

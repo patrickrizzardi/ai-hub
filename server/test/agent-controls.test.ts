@@ -570,6 +570,9 @@ describe('hold release', () => {
       text: 'child-of-held',
     });
     expect(afterHold).toContain('created held');
+    // bug caught (#698 item 2): the note named resume_agent, which never releases the owner's hold
+    expect(afterHold).toContain("the owner's Resume releases it");
+    expect(afterHold).not.toContain('resume_agent');
     await settle();
     expect(runs.find((r) => r.prompt === 'child-of-held')).toBeUndefined();
     await control(w, leadRun.sessionId, 'resume');
@@ -624,6 +627,35 @@ describe('hold release', () => {
     expect((await session(w, workerId)).hold).toBeNull();
     finish('a-mgr');
     finish('a-lead');
+  });
+
+  // Bug caught (#698 item 2): a dispatch under Pause all (here the stored hold a restart brings back,
+  // which covers every session) told the lead the new agent starts when the pause is resumed with
+  // resume_agent; it starts on the owner's Resume all. Medium tier.
+  test('an agent dispatched during Pause all is told Resume all releases it, and starts then', async () => {
+    const w = await setUp();
+    const leadRun = await ownerStart(w, w.lead, 'TOOL pa-lead');
+    const { sequelize } = await import('../database/models');
+    await sequelize.query(`UPDATE "users" SET "allPausedAt" = now() WHERE "id" = :userId`, {
+      replacements: { userId: w.user },
+    });
+    await (await import('../modules/sessions/pauseAll')).restoreAllPauses();
+    const answer = await toolsOf(leadRun)('dispatch_agent', {
+      agentId: w.worker,
+      projectId: w.project,
+      text: 'born-in-pause-all',
+    });
+    expect(answer).toContain('created held');
+    expect(answer).toContain("the owner's Resume all releases it");
+    expect(answer).not.toContain('resume_agent');
+    await settle();
+    expect(runs.find((run) => run.prompt === 'born-in-pause-all')).toBeUndefined();
+    await h.api(w.user, 'POST', '/api/v1/pause-all/resume');
+    await until(
+      () => runs.find((run) => run.prompt === 'born-in-pause-all'),
+      'new agent after Resume all',
+    );
+    finish('pa-lead');
   });
 
   test('double Pause arms once: one note, one follow-up', async () => {
