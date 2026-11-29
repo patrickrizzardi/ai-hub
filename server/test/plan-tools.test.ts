@@ -893,9 +893,24 @@ describe('a rapid operational plan', () => {
     expect(
       await session.answer('O9', cardTouching('server/modules/board/fresh.ts:1-5', { new: true })),
     ).toContain('no lines to cite');
-    expect(
-      await session.answer('O9', cardTouching('server/modules/board/fresh.ts', { new: true })),
-    ).toContain('Current question O10');
+    // a second card on the same new file marks it new too: an unmarked missing path is refused
+    const twoCards = (secondTouch: object) => ({
+      cards: [
+        ...cardTouching('server/modules/board/fresh.ts', { new: true }).cards,
+        {
+          key: 'C2',
+          title: 'Card C2',
+          owner: plannerId,
+          outcome: 'C2 is built',
+          touches: [{ path: 'server/modules/board/fresh.ts', ...secondTouch }],
+          dependsOn: [{ card: 'C1', reason: 'sameFiles', why: 'both edit fresh.ts' }],
+        },
+      ],
+    });
+    expect(await session.answer('O9', twoCards({}))).toContain(
+      "Not in the project's workspace: server/modules/board/fresh.ts",
+    );
+    expect(await session.answer('O9', twoCards({ new: true }))).toContain('Current question O10');
   });
 
   test("runs from the cards through the owner's review of the whole draft", async () => {

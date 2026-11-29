@@ -105,32 +105,31 @@ export interface NamedPath {
 
 /*
  * Why the paths cannot all be accepted in the caller's workspace, or null when they can. A path
- * that is not marked new must exist; one marked new must not (the mark has to be true). A path
- * named twice and marked new once counts as new: a card may touch a file another card creates.
- * O(n) reads of the workspace for n paths.
+ * that is not marked new must exist; one marked new must not (the mark has to be true), however
+ * many times it is named. O(n) reads of the workspace for n paths.
  */
 export const pathsProblem = async (
   ctx: Pick<PlanContext, 'userId' | 'sessionId'>,
   named: ReadonlyArray<NamedPath>,
 ): Promise<string | null> => {
-  const creates = new Map<string, boolean>();
-  for (const { path, new: isNew } of named) {
-    creates.set(path, (creates.get(path) ?? false) || isNew === true);
-  }
-  const paths = [...creates.keys()];
-  if (paths.length === 0) return null;
-  const found = await foundPaths(ctx, paths);
-  if (found === null) return NO_WORKSPACE;
-  const missing = paths.filter(
-    (path, index) => found[index] !== true && creates.get(path) !== true,
+  // one entry per path and mark, so a path named twice is looked up once per mark
+  const unique = [
+    ...new Map(named.map((entry) => [`${entry.new === true}:${entry.path}`, entry])).values(),
+  ];
+  if (unique.length === 0) return null;
+  const found = await foundPaths(
+    ctx,
+    unique.map((entry) => entry.path),
   );
+  if (found === null) return NO_WORKSPACE;
+  const missing = unique.filter((entry, index) => found[index] !== true && entry.new !== true);
   if (missing.length > 0) {
-    return `Not in the project's workspace: ${missing.join(', ')}. Paths are relative to the repository root; a path the plan will create is marked new: true`;
+    return `Not in the project's workspace: ${missing.map((entry) => entry.path).join(', ')}. Paths are relative to the repository root; a path the plan will create is marked new: true`;
   }
-  const there = paths.filter((path, index) => found[index] === true && creates.get(path) === true);
+  const there = unique.filter((entry, index) => found[index] === true && entry.new === true);
   return there.length === 0
     ? null
-    : `${there.join(', ')} exists already: a path that exists is not new, so leave out new: true`;
+    : `${there.map((entry) => entry.path).join(', ')} exists already: a path that exists is not new, so leave out new: true`;
 };
 
 // The new plan's title, from R2's deliverable.
