@@ -169,9 +169,10 @@ test('pressing Start while the hub already runs one opens that session', async (
 });
 
 // Bug (shipped, fcb0eab): after a socket gap the page kept showing "Cleanup session running" for a
-// session whose end the socket missed, and no read clears it. The gap must forget the held sessions;
-// a first open with no gap must keep them. Tier: Medium (live sync of the Inbox and Notes banner).
-test('a socket open after a gap forgets the sessions held as running, and a clean first open keeps them', () => {
+// session whose end the socket missed, and no read clears it. Every open, the first included (a
+// session can end before the first socket opens), must forget the held sessions. Tier: Medium (live
+// sync of the Inbox and Notes banner).
+test('every socket open forgets the sessions held as running, the first and one after a gap', () => {
   const sockets: Array<SocketLike> = [];
   const retries: Array<() => void> = [];
   const realSetTimeout = globalThis.setTimeout;
@@ -206,7 +207,8 @@ test('a socket open after a gap forgets the sessions held as running, and a clea
   try {
     renderHook(() => useInboxSocket(), { wrapper });
     sockets[0]?.onopen?.(new Event('open'));
-    expect(client.getQueryData(cleanupKeys.started)).toEqual(held);
+    expect(client.getQueryData(cleanupKeys.started)).toEqual({});
+    client.setQueryData(cleanupKeys.started, held);
     sockets[0]?.onclose?.(new CloseEvent('close'));
     retries.at(-1)?.();
     sockets[1]?.onopen?.(new Event('open'));
