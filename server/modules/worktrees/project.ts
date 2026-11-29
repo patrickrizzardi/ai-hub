@@ -108,7 +108,8 @@ export const branchRefsOfProject = async (
 };
 
 /*
- * A project given a GitHub repository that was empty (projects/attach.ts) keeps its work on the hub
+ * A project given a GitHub repository that was empty (projects/attach.ts), or made from one
+ * (worktrees/seedEmpty.ts), keeps its work on the hub
  * repository's own default branch until the push that publishes it there (gated.ts push), which
  * takes away the attach's mark (git/hubRepo.ts UNPUBLISHED_REF). While the mark is there, GitHub's
  * default branch as last fetched is judged against the hub's on every read (worktrees/relation.ts,

@@ -590,3 +590,124 @@ describe('giving a project with no GitHub repository one', () => {
     });
   });
 });
+
+describe('a project made from an empty GitHub repository', () => {
+  let remote = { dir: '', slug: '' };
+  let repo = '';
+  let projectId = 0;
+  let remotes = 0;
+
+  const emptyRemote = async (): Promise<{ dir: string; slug: string }> => {
+    remotes += 1;
+    const name = `fresh${remotes}`;
+    const dir = join(h.fixtureRoot, 'octo', `${name}.git`);
+    await mkdir(join(h.fixtureRoot, 'octo'), { recursive: true });
+    await git(h.fixtureRoot, ['init', '--quiet', '--bare', '--initial-branch=main', dir]);
+    return { dir, slug: `octo/${name}` };
+  };
+
+  const pointSessionsAt = async (id: number): Promise<void> => {
+    const { repoPath } = await import('../modules/worktrees/paths');
+    projectId = id;
+    repo = repoPath(id);
+    world.project = id;
+    world.repo = repo;
+    world.agent = await h.newAgent(world.user, {
+      name: 'First committer',
+      tools: [...TOOLS],
+      projectIds: [id],
+    });
+    api.route('GET', `/repos/${remote.slug}`, { body: { default_branch: 'main' } });
+    await setApproval('auto');
+  };
+
+  beforeEach(async () => {
+    remote = await emptyRemote();
+  });
+
+  // Bug caught (card 796): a project made from an empty GitHub repository had no branch in the hub
+  // and none on GitHub, so worktree_create refused ("The base branch main does not exist on
+  // GitHub") and no agent could make the first commit. Tier: High (the first push publishes a
+  // default branch to GitHub; it must still wait for the owner and never force).
+  test('the clone is given a first commit, a worktree starts from it, and the first push publishes main then the branch after the owner approves', async () => {
+    const { saveProject } = await import('../modules/projects/projects');
+    const { default: Project } = await import('../database/models/Project');
+    const created = await saveProject(world.user, {
+      name: `Fresh ${remotes}`,
+      githubUrl: `https://github.com/${remote.slug}`,
+    });
+    while ((await Project.findByPk(created.id))?.status === 'cloning') await Bun.sleep(5);
+    expect((await Project.findByPk(created.id))?.status).toBe('ready');
+    await pointSessionsAt(created.id);
+    const { repoGit } = await import('../modules/git/repoGit');
+    const start = await tip('refs/heads/main');
+    expect(start).not.toBeNull();
+    expect(await repoGit.tipOf(repo, 'refs/hub/unpublished')).toBe(start);
+    expect(await git(remote.dir, ['for-each-ref'])).toBe('');
+
+    const session = await caller();
+    const made = await session.call('mcp__hub__worktree_create', { branch: 'feat/first' });
+    expect([made.error, made.text]).toEqual([false, expect.stringContaining('from main')]);
+    const { default: Worktree } = await import('../database/models/Worktree');
+    const row = await Worktree.findOne({ where: { sessionId: session.sessionId } });
+    await writeFile(join(row?.path ?? '', 'README.md'), 'first\n');
+    const committedFirst = await session.call('mcp__hub__git_commit', {
+      message: 'First',
+      paths: ['README.md'],
+    });
+    expect([committedFirst.error, committedFirst.text]).toEqual([false, expect.anything()]);
+
+    // the first push publishes the default branch, so it waits for the owner whatever the switches
+    const asked = await session.call('mcp__hub__git_push');
+    expect([asked.error, asked.text]).toEqual([
+      false,
+      expect.stringContaining('Submitted as git request'),
+    ]);
+    expect(await git(remote.dir, ['for-each-ref'])).toBe('');
+    await endRun(session.sessionId);
+    const approved = await h.api(
+      world.user,
+      'POST',
+      `/api/v1/library-changes/${changeOf(asked.text)}/approve`,
+    );
+    expect(approved.status).toBe(200);
+    const branchTip = (await tip('refs/heads/feat/first')) ?? '';
+    expect(await git(remote.dir, ['rev-parse', 'refs/heads/main'])).toBe(start ?? '');
+    expect(await git(remote.dir, ['rev-parse', 'refs/heads/feat/first'])).toBe(branchTip);
+    expect(await repoGit.tipOf(repo, 'refs/hub/unpublished')).toBeNull();
+    expect(await git(remote.dir, ['symbolic-ref', 'HEAD'])).toBe('refs/heads/main');
+    expect(projectId).toBe(created.id);
+    await endRun(session.sessionId);
+  });
+
+  // Bug caught (card 796): a project already made from an empty repository (its clone left no
+  // commit) stays unusable unless the worktree create itself gives it the start. Tier: High.
+  test('a project already made from it, with no commit in the hub, is given the first commit by worktree_create', async () => {
+    const { default: Project } = await import('../database/models/Project');
+    const { newWorkspacePath } = await import('../modules/projects/workspace');
+    const workspacePath = newWorkspacePath();
+    await mkdir(workspacePath, { recursive: true });
+    const row = await Project.create({
+      userId: world.user,
+      name: `Old ${remotes}`,
+      githubUrl: `https://github.com/${remote.slug}`,
+      workspacePath,
+      hubCheckout: true,
+      status: 'ready',
+    });
+    await pointSessionsAt(row.id);
+    const session = await caller();
+    const made = await session.call('mcp__hub__worktree_create', { branch: 'feat/old' });
+    expect([made.error, made.text]).toEqual([false, expect.stringContaining('from main')]);
+    expect(await tip('refs/heads/main')).not.toBeNull();
+    // a second session's worktree finds the start and makes no other
+    const before = await tip('refs/heads/main');
+    const other = await caller();
+    expect((await other.call('mcp__hub__worktree_create', { branch: 'feat/two' })).error).toBe(
+      false,
+    );
+    expect(await tip('refs/heads/main')).toBe(before);
+    await endRun(session.sessionId);
+    await endRun(other.sessionId);
+  });
+});
