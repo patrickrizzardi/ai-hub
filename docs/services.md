@@ -141,9 +141,10 @@ the reason); the last two say so in the failure's
 first line in words the Services page reads (`startFailureReasons` in
 `shared/validation/Services.ts`). A stop of an instance that shows a recovery does not wait for the
 start's lock: it ends the start at once (its callers get "It was stopped while it was starting",
-error code `startStopped`, which is not a failure: the tool's cooldown does not apply),
-then stops the container with its full grace and marks the instance stopped, its data kept. A wipe
-still waits for the start, which is why the Services page offers Stop, not Wipe data, while an
+error code `startStopped`, which is not a failure: the tool's cooldown does not apply), then stops
+the container with its full grace and marks the instance stopped, its data kept. A wipe or a removal
+does the same once its lease check passes (a wipe a session's lease refuses leaves the start alone),
+so neither waits out the 10 minutes; the Services page still offers Stop, not Wipe data, while an
 instance recovers. The daemon only keeps the check
 `starting` that long because every definition's health check has a start period of the same 10
 minutes (measured: a 120 s period went `unhealthy` at 124 s of the 126 s replay and `healthy` again

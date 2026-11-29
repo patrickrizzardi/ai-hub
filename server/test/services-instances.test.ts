@@ -497,6 +497,30 @@ describe('the one door', () => {
     expect([onlyContainer().status, fake.volumes.size]).toEqual(['exited', 1]);
   });
 
+  // High tier (the lifecycle's lock, and the data a wipe deletes). Bug caught: a wipe or a removal of
+  // a recovering instance queued behind the start's lock for up to the 10 minute cap (here a minute,
+  // so the test times out).
+  test('a wipe or removal while a start shows a recovery ends the start at once and deletes the data', async () => {
+    const instances = make({ startTimeoutMs: 20, startingCapMs: 60_000, recoveryReportMs: 5 });
+    fake.behaviour.health = 'never';
+    const wiped = await instances.findOrCreate(postgres18());
+    const removed = await instances.findOrCreate(postgres18());
+    const attempts = [wiped, removed].map(async ({ id }) => errorOf(instances.ensureRunning(id)));
+    for (const { id } of [wiped, removed]) {
+      await eventually(
+        async () => instances.find(id),
+        (view) => view.recovery != null,
+      );
+    }
+    const view = await instances.wipe(wiped.id).done;
+    await instances.remove(removed.id, async () => Promise.resolve());
+    expect([view.state, view.recovery, view.wipedAt === null]).toEqual(['stopped', null, false]);
+    for (const attempt of attempts) {
+      expect(((await attempt) as { code: string }).code).toBe('startStopped');
+    }
+    expect([fake.containers.size, fake.volumes.size]).toEqual([0, 0]);
+  });
+
   // High tier (a data volume's admin access). Bug caught: a container made before the start period
   // changed keeping its old health window, which flips it to unhealthy in the middle of a recovery
   // the cap allows; and making it again with a new password, which the data volume does not hold,
