@@ -352,7 +352,8 @@ export const addToolchainVersion = async (
 /*
  * Takes a version off a toolchain's allowed list and returns the row. Refused while any project
  * picks it (versionInUse, naming the projects). Its install, if any, stays in the cache and stays on
- * the row (allowed false) until its files are removed. A version not on the list changes nothing.
+ * the row (allowed false) until its files are removed; a failure the hub remembered for it is
+ * forgotten. A version not on the list changes nothing.
  */
 export const removeToolchainVersion = async (
   name: string,
@@ -361,6 +362,7 @@ export const removeToolchainVersion = async (
 ): Promise<ToolchainView> => {
   const definition = ctx.registry.get(name);
   const version = v.parse(ToolchainVersionSchema, rawVersion);
+  let removed = 0;
   await sequelize.transaction(async (transaction) => {
     await lockToolchain(definition.name, transaction);
     await sequelize.query('LOCK TABLE "projectToolchains" IN SHARE MODE', { transaction });
@@ -372,12 +374,15 @@ export const removeToolchainVersion = async (
         'versionInUse',
       );
     }
-    const removed = await ToolchainVersion.destroy({
+    removed = await ToolchainVersion.destroy({
       where: { toolchain: definition.name, version },
       transaction,
     });
     if (removed > 0) await touch(definition.name, transaction);
   });
+  // after the commit: the version is no longer listed, so an old failure of it is not shown again
+  // if the owner adds it back (state.ts forget)
+  if (removed > 0) ctx.states.forget(definition, version);
   return changed(definition.name, ctx);
 };
 

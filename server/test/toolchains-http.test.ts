@@ -30,7 +30,7 @@ let watcher: SocketClient;
 let ownerSocket: SocketClient;
 
 // the vendor's release list, read once a minute by the lookup: every Node version this file uses
-const NODE_RELEASES = ['26.13.0', '26.12.0', '26.11.0', '26.10.0'];
+const NODE_RELEASES = ['26.13.0', '26.12.0', '26.11.0', '26.10.0', '26.8.0'];
 
 // A Node release the fake serves: its SHASUMS256.txt (with `sums` instead, when given) and the
 // archive, whose answer waits for `gate` when one is given.
@@ -446,5 +446,22 @@ describe('installs', () => {
       verified: false,
       failure: { code: 'versionNotFound' },
     });
+  });
+
+  // Medium tier. Bug caught: a failed install remembered past the version's removal from the list,
+  // so the version added again still reads failed with the old error and a launch skips it until
+  // Retry.
+  test('a failure is forgotten when the version leaves the list', async () => {
+    serveNode('26.8.0', { sums: `${'f'.repeat(64)}  node-v26.8.0-linux-x64.tar.gz\n` });
+    await h.api(owner, 'POST', '/api/v1/toolchains/node/versions', { version: '26.8.0' });
+    await h.api(owner, 'POST', '/api/v1/toolchains/node/versions/26.8.0/install');
+    await watcher.next(
+      toolchainPush('node', (row) => versionOf(row, '26.8.0')?.['state'] === 'failed'),
+    );
+    await h.api(owner, 'DELETE', '/api/v1/toolchains/node/versions/26.8.0');
+    const added = await h.api(owner, 'POST', '/api/v1/toolchains/node/versions', {
+      version: '26.8.0',
+    });
+    expect(versionOf(added.json, '26.8.0')).toMatchObject({ state: 'notInstalled', failure: null });
   });
 });
