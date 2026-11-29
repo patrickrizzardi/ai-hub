@@ -193,6 +193,36 @@ describe('git_log with bodies', () => {
     expect(log.text).toContain('before\x1eafter\x1fend');
     expect(log.text).toContain('The last 1 commits');
   });
+
+  // Bug caught: bodies past the 1 MiB read cap read as a truncated or empty log, or as a raw
+  // internal error, instead of a refusal naming the cause and the cure. Tier: Medium.
+  test('bodies past what the hub reads at once are refused, naming the cure; without bodies it still answers', async () => {
+    const { session, path } = await committed('agent/hugebody', 'Small');
+    // a message past the cap, made with git directly: git_commit takes 10,000 characters at most
+    const huge = Bun.spawn(
+      [
+        'git',
+        '-c',
+        'user.name=Writer',
+        '-c',
+        'user.email=writer@example.com',
+        'commit',
+        '--allow-empty',
+        '-q',
+        '-F',
+        '-',
+      ],
+      { cwd: path, stdin: new Blob([`Huge\n\n${'x'.repeat(1_100_000)}\n`]), stderr: 'pipe' },
+    );
+    expect(await huge.exited).toBe(0);
+    const refused = await session.call('mcp__hub__git_log', { limit: 5, bodies: true });
+    expect(refused.error).toBe(true);
+    expect(refused.text).toContain('1 MiB');
+    expect(refused.text).toContain('lower limit');
+    const subjects = await session.call('mcp__hub__git_log', { limit: 5 });
+    expect(subjects.error).toBe(false);
+    expect(subjects.text).toContain('Huge');
+  });
 });
 
 describe('git_show', () => {
