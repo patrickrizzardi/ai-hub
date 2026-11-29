@@ -1853,7 +1853,7 @@ describe('a pull request of any pushed branch, found by its head branch', () => 
     api.route('GET', `/repos/${SLUG}/git/ref/heads/${branch}`, { body: { object: { sha } } });
     api.route('GET', `/repos/${SLUG}/pulls`, { body: pull === undefined ? [] : [pull] });
     if (pull !== undefined) {
-      api.route('GET', `/repos/${SLUG}/pulls/${String(pull.number)}`, { body: pull });
+      api.route('GET', `/repos/${SLUG}/pulls/${String(pull['number'])}`, { body: pull });
     }
   };
 
