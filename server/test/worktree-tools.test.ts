@@ -1907,7 +1907,7 @@ describe('a pull request of any pushed branch, found by its head branch', () => 
     expect(await Worktree.count({ where: { sessionId: lead.sessionId } })).toBe(0);
     expect(
       api.requests.some(({ path }) =>
-        path.includes(`/pulls?state=all&per_page=100&head=octo%3Aagent%2Fcart`),
+        path.includes(`/repos/${SLUG}/pulls?state=all&per_page=100&head=octo%3Aagent%2Fcart`),
       ),
     ).toBe(true);
     // one open pull request per branch: a second pr_create shows it and opens nothing
@@ -2011,7 +2011,9 @@ describe('a pull request of any pushed branch, found by its head branch', () => 
     const before = api.requests.length;
     const done = await session.call('mcp__hub__pr_update', { readyForReview: true });
     expect(done.error).toBe(false);
-    expect(api.requests.findLast(({ path }) => path === '/graphql')?.body).toMatchObject({
+    expect(
+      api.requests.slice(before).findLast(({ path }) => path === '/graphql')?.body,
+    ).toMatchObject({
       variables: { pullRequestId: 'PR_7' },
     });
     expect(api.requests.slice(before).some(({ method }) => method === 'PATCH')).toBe(false);
