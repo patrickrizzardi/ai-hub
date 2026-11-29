@@ -56,6 +56,7 @@ const TOOLS = [
   'mcp__hub__git_commit',
   'mcp__hub__git_log',
   'mcp__hub__git_show',
+  'mcp__hub__git_read',
 ] as const satisfies ReadonlyArray<HubToolName>;
 
 type Tool = (typeof TOOLS)[number];
@@ -296,5 +297,79 @@ describe('git_show', () => {
       /\[cut off: the diff was longer than \d+ bytes; name paths to see the rest\]/,
     );
     expect(shown.raw.length).toBeLessThanOrEqual(60_000);
+  });
+});
+
+describe('git_read', () => {
+  // Bug caught: a file read at the default branch's tip (recon's only place) instead of the branch
+  // named, or one needing a worktree. Tier: Medium.
+  test('reads a file at another branch, numbered, with no worktree', async () => {
+    await committed('agent/read', 'Change shared', 'one\nbranch two\nthree\n');
+    const reader = await caller();
+    const onBranch = await reader.call('mcp__hub__git_read', {
+      ref: 'agent/read',
+      path: 'shared.txt',
+    });
+    expect(onBranch.error).toBe(false);
+    expect(onBranch.text).toContain('shared.txt lines 1-3 of 3:');
+    expect(onBranch.text).toContain('2  branch two');
+    expect(onBranch.raw).toMatch(/⟦([0-9a-f]{8})⟧shared\.txt lines 1-3 of 3:[\s\S]*⟦\/\1⟧/);
+    const onMain = await reader.call('mcp__hub__git_read', { ref: 'main', path: 'shared.txt' });
+    expect(onMain.text).toContain('shared.txt lines 1-2 of 2:');
+    expect(onMain.text).toContain('2  two');
+    expect(onMain.text).not.toContain('branch two');
+  });
+
+  // Bug caught: fromLine ignored, or a folder not listed. Tier: Medium.
+  test('fromLine pages a file and a folder lists its entries', async () => {
+    const lines = Array.from({ length: 250 }, (_, i) => `row ${i + 1}`).join('\n');
+    await commitToBranch(world.repo, 'main', {
+      'dir/long.txt': `${lines}\n`,
+      'dir/sub/inner.txt': 'x\n',
+    });
+    const reader = await caller();
+    const first = await reader.call('mcp__hub__git_read', { ref: 'main', path: 'dir/long.txt' });
+    expect(first.text).toContain('lines 1-200 of 250');
+    expect(first.text).toContain('send fromLine 201 for the next part');
+    const next = await reader.call('mcp__hub__git_read', {
+      ref: 'main',
+      path: 'dir/long.txt',
+      fromLine: 201,
+    });
+    expect(next.text).toContain('lines 201-250 of 250');
+    const listed = await reader.call('mcp__hub__git_read', { ref: 'main', path: 'dir' });
+    expect(listed.text).toContain('dir/ is a folder with 2 entries:');
+    expect(listed.text).toContain('  long.txt\n  sub/');
+  });
+
+  // Bug caught: a ref or path the hub should refuse reaching git or the file system. Tier: High.
+  test.each<[string, Record<string, unknown>, string]>([
+    [
+      'a ref starting with -',
+      { ref: '--output=/tmp/x', path: 'shared.txt' },
+      'not a ref the hub takes',
+    ],
+    ['HEAD', { ref: 'HEAD', path: 'shared.txt' }, 'not a ref the hub takes'],
+    [
+      'an unknown branch',
+      { ref: 'nowhere', path: 'shared.txt' },
+      'No branch, tag or commit named nowhere',
+    ],
+    ['a path that climbs out', { ref: 'main', path: '../outside' }, 'refused'],
+    ['an absolute path', { ref: 'main', path: '/etc/passwd' }, 'refused'],
+    ['a path that is not there', { ref: 'main', path: 'missing.txt' }, 'Nothing is at that path'],
+    ['fromLine past the end', { ref: 'main', path: 'shared.txt', fromLine: 99 }, 'past the end'],
+  ])('refuses %s', async (_name, input, why) => {
+    const reader = await caller();
+    const refused = await reader.call('mcp__hub__git_read', input);
+    expect([refused.error, refused.text.includes(why)]).toEqual([true, true]);
+  });
+
+  // Bug caught: a binary file's bytes printed. Tier: Medium.
+  test('a binary file is reported, not shown', async () => {
+    await commitToBranch(world.repo, 'main', { 'bin.dat': 'a\0b\0c' });
+    const reader = await caller();
+    const read = await reader.call('mcp__hub__git_read', { ref: 'main', path: 'bin.dat' });
+    expect([read.error, read.text.includes('bin.dat is a binary file')]).toEqual([false, true]);
   });
 });

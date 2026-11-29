@@ -429,6 +429,12 @@ const CUSTOM: Record<
     label: 'Git Show',
     description: "Shows one commit of the project's repository: its message, author, date and diff",
   },
+  mcp__hub__git_read: {
+    category: 'git',
+    label: 'Git Read',
+    description:
+      "Reads a file, or lists a folder, of the project's repository at a branch, tag or commit, with no worktree",
+  },
   mcp__hub__git_commit: {
     category: 'git',
     label: 'Git Commit',

@@ -4,20 +4,21 @@ import { HubToolError } from '../claude/tools/contract';
 import type { GitReadOps } from '../claude/tools/gitReadOps';
 import { repoGit } from '../git/repoGit';
 import { hasPath } from '../git/repoGitRun';
+import { readPathAt } from '../recon/recon';
 import { repoPath } from '../worktrees/paths';
 import type { RepoProject } from '../worktrees/project';
 import { checkPath, OUTPUT_CAP } from './hubGitContext';
 import type { GitContext } from './hubGitContext';
 
 /*
- * The git ops that only read a commit of the session's own project repository (git_show; hubGit.ts
+ * The git ops that only read a commit of the session's own project repository (git_show and git_read; hubGit.ts
  * says what every op shares): the hub's repository for the project, by commit sha, never by file
  * system path, so no worktree is needed and nothing is written. The ref the agent names is checked
  * like a branch name (shared/validation/Worktree.ts isBranchName: no leading `-`, no `..`) and turned
  * into a commit here before git sees it; git only ever gets that full sha.
  */
 
-type ReadOps = Pick<GitReadOps, 'show'>;
+type ReadOps = Pick<GitReadOps, 'show' | 'read'>;
 
 const HEX_COMMIT = /^[0-9a-f]{7,40}$/u;
 
@@ -88,6 +89,16 @@ export const readGitOps = (ctx: GitContext): ReadOps => {
         return truncated
           ? `${head}\n${fence(text)}\n[cut off: the diff was longer than ${cap} bytes; name paths to see the rest]`
           : `${head}\n${fence(text)}`;
+      }),
+    // File and folder reads are recon's (recon/recon.ts readPathAt): its path rules and caps, at the
+    // commit the agent names instead of the default branch's tip.
+    read: async ({ ref, path, fromLine = 1 }) =>
+      guarded('mcp__hub__git_read', async (fence) => {
+        const project = await anyProjectOf();
+        const { sha, repoDir } = await resolveCommit(project, ref);
+        const section = await readPathAt(repoDir, sha, path, fromLine);
+        if (section.refused === true) throw new HubToolError(section.lines.join('\n'));
+        return `Read at ${ref.trim()} (commit ${sha}), read-only:\n${fence(section.lines.join('\n'))}`;
       }),
   };
 };

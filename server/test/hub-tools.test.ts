@@ -685,6 +685,7 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__git_log',
       'mcp__hub__git_merge',
       'mcp__hub__git_push',
+      'mcp__hub__git_read',
       'mcp__hub__git_show',
       'mcp__hub__git_status',
       'mcp__hub__git_sync',
