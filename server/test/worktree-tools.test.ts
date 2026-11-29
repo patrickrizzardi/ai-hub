@@ -1953,6 +1953,7 @@ describe('a pull request of any pushed branch, found by its head branch', () => 
     await setApproval('ask');
     const lead = await caller();
     githubHas('agent/cart', sha);
+    const before = api.requests.length;
     const asked = await lead.call('mcp__hub__pr_create', {
       branch: 'agent/cart',
       title: 'Cart',
@@ -1960,16 +1961,14 @@ describe('a pull request of any pushed branch, found by its head branch', () => 
     });
     expect(asked.text).toContain('Submitted as git request');
     expect(
-      api.requests.some(({ method, path }) => method === 'POST' && path.endsWith('/pulls')),
+      api.requests
+        .slice(before)
+        .some(({ method, path }) => method === 'POST' && path.endsWith('/pulls')),
     ).toBe(false);
     api.route('GET', `/repos/${SLUG}/git/ref/heads/agent/cart`, {
       body: { object: { sha: 'e'.repeat(40) } },
     });
-    const refused = await h.api(
-      world.user,
-      'POST',
-      `/api/v1/library-changes/${changeOf(asked.text)}/approve`,
-    );
+    const refused = await approveChange(changeOf(asked.text));
     expect(refused.status).toBe(409);
     expect(refused.error).toContain('has moved on');
     githubHas('agent/cart', sha);
@@ -2009,12 +2008,13 @@ describe('a pull request of any pushed branch, found by its head branch', () => 
       pullAnswer(7, 'agent/cart', sha, { draft: true, node_id: 'PR_7' }),
     );
     api.route('POST', '/graphql', { body: { data: {} } });
+    const before = api.requests.length;
     const done = await session.call('mcp__hub__pr_update', { readyForReview: true });
     expect(done.error).toBe(false);
     expect(api.requests.findLast(({ path }) => path === '/graphql')?.body).toMatchObject({
       variables: { pullRequestId: 'PR_7' },
     });
-    expect(api.requests.some(({ method }) => method === 'PATCH')).toBe(false);
+    expect(api.requests.slice(before).some(({ method }) => method === 'PATCH')).toBe(false);
     api.route('POST', '/graphql', { body: { errors: [{ message: 'not allowed' }] } });
     const refused = await session.call('mcp__hub__pr_update', { readyForReview: true });
     expect(refused.error).toBe(true);
