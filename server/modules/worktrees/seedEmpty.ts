@@ -15,7 +15,9 @@ import type { RepoProject } from './project';
  * state projects/attach.ts leaves a project attached to an empty repository in, so every read from
  * here on is the one that path has (worktrees/project.ts unpublishedDefault): worktrees start from
  * the hub's main, and the first approved git_push publishes it as the repository's first branch
- * (worktrees/gated.ts publishDefault), never forced.
+ * (worktrees/gated.ts publishDefault), never forced. It is also marked seeded (git/hubRepo.ts
+ * SEEDED_REF): should GitHub gain history of its own first (the owner's README, a push from
+ * elsewhere), the project follows GitHub and the start is dropped, never kept over GitHub's history.
  *
  * seedEmptyRepo runs after a fetch, and its caller holds the project's lock or is the only one
  * working on the project (a clone in progress). It does nothing, and answers false, unless GitHub
@@ -43,6 +45,7 @@ export const seedEmptyRepo = async (
       message: 'Start the project',
     });
     await repoGit.setLocalDefault(repoDir, SEEDED_BRANCH);
+    await repoGit.markSeeded(repoDir, tip);
     await repoGit.markUnpublished(repoDir, tip);
   } finally {
     await rm(nothing, { recursive: true, force: true });

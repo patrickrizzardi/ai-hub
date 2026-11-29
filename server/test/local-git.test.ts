@@ -711,3 +711,54 @@ describe('a project made from an empty GitHub repository', () => {
     await endRun(other.sessionId);
   });
 });
+
+describe('a project made from an empty GitHub repository that gains history on GitHub', () => {
+  // Bug caught (card 796): the hub's start on main kept a project on the hub's empty commit once the
+  // owner put history on GitHub himself (a README, a push from elsewhere), so GitHub's history was
+  // hidden from the shared folder and every new worktree, with no cure but emptying GitHub again.
+  // Tier: High (which history the project follows).
+  test('worktrees follow GitHub once it has history, and nothing of the start is published', async () => {
+    const { saveProject } = await import('../modules/projects/projects');
+    const { default: Project } = await import('../database/models/Project');
+    const { repoPath } = await import('../modules/worktrees/paths');
+    const { mkdtemp } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const name = `gains${crypto.randomUUID().slice(0, 8)}`;
+    const dir = join(h.fixtureRoot, 'octo', `${name}.git`);
+    await mkdir(join(h.fixtureRoot, 'octo'), { recursive: true });
+    await git(h.fixtureRoot, ['init', '--quiet', '--bare', '--initial-branch=main', dir]);
+    const slug = `octo/${name}`;
+    const created = await saveProject(world.user, {
+      name: `Gains ${name}`,
+      githubUrl: `https://github.com/${slug}`,
+    });
+    while ((await Project.findByPk(created.id))?.status === 'cloning') await Bun.sleep(5);
+    expect((await Project.findByPk(created.id))?.status).toBe('ready');
+    world.project = created.id;
+    world.repo = repoPath(created.id);
+    world.agent = await h.newAgent(world.user, {
+      name: 'Follower',
+      tools: [...TOOLS],
+      projectIds: [created.id],
+    });
+    api.route('GET', `/repos/${slug}`, { body: { default_branch: 'main' } });
+    const start = await git(world.repo, ['rev-parse', 'refs/heads/main']);
+
+    // the owner pushes history of his own to GitHub's main
+    const elsewhere = await mkdtemp(join(tmpdir(), 'elsewhere-'));
+    await git(elsewhere, ['init', '--quiet', '--initial-branch=main', '.']);
+    await commitFiles(elsewhere, { 'README.md': 'owner\n' });
+    await git(elsewhere, ['push', '--quiet', dir, 'HEAD:refs/heads/main']);
+    const theirs = await git(dir, ['rev-parse', 'refs/heads/main']);
+
+    const session = await caller();
+    const made = await session.call('mcp__hub__worktree_create', { branch: 'feat/after' });
+    expect([made.error, made.text]).toEqual([false, expect.stringContaining('from main')]);
+    const { default: Worktree } = await import('../database/models/Worktree');
+    const row = await Worktree.findOne({ where: { sessionId: session.sessionId } });
+    expect(await readFile(join(row?.path ?? '', 'README.md'), 'utf8')).toBe('owner\n');
+    expect(await git(dir, ['rev-parse', 'refs/heads/main'])).toBe(theirs);
+    expect(theirs).not.toBe(start);
+    await endRun(session.sessionId);
+  });
+});
