@@ -6,6 +6,7 @@ import type { ReactElement, ReactNode } from 'react';
 import type { ServiceInstanceView } from '@shared/validation/Services';
 
 import { recoveryClock } from '../logic/recovery';
+import { dropInstance } from './cache';
 import { noteInstance, useStartLog } from './startLogs';
 
 afterEach(cleanup);
@@ -35,6 +36,7 @@ const lineNumbers = (from: number, to: number): Array<string> =>
 
 const mountLog = (): {
   note: (view: ServiceInstanceView, now: number) => void;
+  drop: (id: number) => void;
   read: () => ReturnType<typeof useStartLog>;
 } => {
   const client = new QueryClient();
@@ -45,6 +47,9 @@ const mountLog = (): {
   return {
     note: (view, now) => {
       act(() => noteInstance(client, view, now));
+    },
+    drop: (id) => {
+      act(() => dropInstance(client, id));
     },
     read: () => result.current,
   };
@@ -74,4 +79,15 @@ test('a report behind the running clock adds its lines and never moves the clock
   const log = read();
   expect(log?.lines).toEqual(lineNumbers(1, 11));
   expect(log && recoveryClock(log, 4_000).elapsed).toBe('14 s');
+});
+
+// Bug: an instance the hub removed left its start log in the store, held until the page reloaded
+// (a tab kept open for days piled them up). Tier: Low (memory held per removed instance), named by
+// the parked entry "The Services page's start log: three small review notes".
+test('a removed instance takes its start log with it', () => {
+  const { note, drop, read } = mountLog();
+  note(recovering(5_000, lineNumbers(1, 10)), 5_000);
+  expect(read()?.lines).toHaveLength(10);
+  drop(3);
+  expect(read()).toBeUndefined();
 });
