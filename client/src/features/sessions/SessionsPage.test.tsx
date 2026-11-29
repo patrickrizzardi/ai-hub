@@ -1,5 +1,5 @@
 import { QueryClient } from '@tanstack/react-query';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
@@ -37,6 +37,9 @@ test('a pushed session row updates the tree with no refetch', async () => {
   const readsBefore = treeReads(server);
 
   await server.socket.open();
+  // the open re-reads the tree once (a change before the socket opened is never pushed)
+  await waitFor(() => expect(treeReads(server)).toBe(readsBefore + 1));
+  const readsAfterOpen = treeReads(server);
   expect(server.socket.sent).toEqual([
     { type: 'subscribe', sessionIds: [rootId, childEntry().id] },
   ]);
@@ -47,7 +50,7 @@ test('a pushed session row updates the tree with no refetch', async () => {
   });
 
   expect(within(tree).getByRole('option', { name: /recon/ }).textContent).toContain('Done');
-  expect(treeReads(server)).toBe(readsBefore);
+  expect(treeReads(server)).toBe(readsAfterOpen);
 });
 
 // Bug: picking an agent in the tree pours its whole conversation into the narrow pane, so one long answer buries everything else it did; or a finished agent's stored thinking never shows, or a reconnect to a server that renumbered the transcript (thinking joining it) repeats or skips entries. Tier: Medium (the agent pane's view of a selected agent, and its reload).
