@@ -4,6 +4,7 @@ import type { RouteGroup } from 'yinzerflow';
 import { TOOLCHAIN_NAME } from '../../../shared/validation/Toolchains';
 import type {
   ProjectToolchainsView,
+  ToolchainRequestSetting,
   ToolchainsView,
   ToolchainVersionAdded,
   ToolchainVersionCheck,
@@ -20,6 +21,10 @@ import {
   replaceProjectToolchains,
   setToolchainEnabled,
 } from '../../modules/toolchains/settings';
+import {
+  changeToolchainRequestSetting,
+  findToolchainRequestSetting,
+} from '../../modules/sessions/toolchainRequestSetting';
 import type { AuthedContext } from '../hooks/auth';
 import { idParam } from './params';
 
@@ -97,5 +102,18 @@ export const registerToolchainRoutes = (api: RouteGroup): void => {
 
   api.put('/projects/:id/toolchains', async (ctx: AuthedContext): Promise<ProjectToolchainsView> =>
     replaceProjectToolchains(ctx.state.userId, idParam(ctx), ctx.request.body),
+  );
+
+  // the owner's "can ask for toolchains" switch for an agent; off withdraws its waiting requests
+  api.get(
+    '/agents/:id/toolchain-request-setting',
+    async (ctx: AuthedContext): Promise<ToolchainRequestSetting> =>
+      findToolchainRequestSetting(ctx.state.userId, idParam(ctx)),
+  );
+
+  api.put(
+    '/agents/:id/toolchain-request-setting',
+    async (ctx: AuthedContext): Promise<ToolchainRequestSetting> =>
+      changeToolchainRequestSetting(ctx.state.userId, idParam(ctx), ctx.request.body),
   );
 };

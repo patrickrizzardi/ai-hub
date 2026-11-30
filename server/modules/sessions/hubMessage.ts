@@ -429,6 +429,39 @@ export const withoutHubMessage = (text: string): { text: string; fromHub: boolea
 };
 
 /*
+ * The owner's decision on an agent's request for a toolchain (toolchains/toolchainRequestSpec.ts,
+ * changeDecisions.ts), as a hub message: approved, with when the toolchain is there (the next step
+ * the session runs, which is launched with the project's toolchains mounted), or rejected, with the
+ * owner's note when they wrote one, or withdrawn when the owner switched asking off for the agent
+ * (sessions/toolchainRequestSetting.ts). Never sent for a request that stays pending.
+ */
+export const toolchainDecisionMessage = (decision: {
+  changeId: number;
+  name: string;
+  status: 'approved' | 'rejected' | 'withdrawn';
+  // the owner's, for a rejection
+  note: string | null;
+}): string => {
+  const what = `Your toolchain request ${decision.changeId} (${decision.name})`;
+  if (decision.status === 'withdrawn') {
+    return hubBlock(
+      `${what} was withdrawn because the owner switched off asking for toolchains for your agent; nothing was attached and nobody will decide it. This message is from the hub, not from the user.`,
+    );
+  }
+  if (decision.status === 'approved') {
+    return hubBlock(
+      `${what} was approved by the owner: the toolchain is attached to the project. It is mounted when your next step starts, because the hub launches each step with the project's toolchains; this step's sandbox does not have it. This message is from the hub, not from the user.`,
+    );
+  }
+  return hubBlock(
+    decision.note === null
+      ? `${what} was rejected by the owner; nothing was attached. This message is from the hub, not from the user.`
+      : `${what} was rejected by the owner; nothing was attached. This message is from the hub; the note below is the user's.`,
+    ...(decision.note === null ? [] : [`The user's note:\n${decision.note}`]),
+  );
+};
+
+/*
  * The owner's decision on an agent's request for SSH access (hostAccess/sshRequestSpec.ts), in the
  * words the agent reads: in the tool's answer when its call waited for it in the chat, and as a hub
  * message when it did not (a sub-agent, or a call that stopped waiting). `layer` is the access an

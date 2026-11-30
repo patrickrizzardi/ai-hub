@@ -23,8 +23,8 @@ import { LibraryError } from './errors';
 /*
  * What an agent sees and withdraws of its own Library change requests (list_library_changes,
  * read_library_change, withdraw_library_change; sessions/hubLibraryWrite.ts): the requests its
- * write and delete tools filed, so every kind but a git action and an SSH access request, which
- * have tools of their own. "Its own" is the proposing agent, whichever session filed the request;
+ * write and delete tools filed, so every kind but a git action, an SSH access request and a toolchain
+ * request, which have tools of their own. "Its own" is the proposing agent, whichever session filed the request;
  * another agent's request, or another user's, is never shown. Reads and decisions go through
  * changes.ts, so a request looks the same here as in the owner's Inbox.
  *

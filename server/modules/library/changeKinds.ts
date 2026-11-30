@@ -22,6 +22,7 @@ import type {
   RunbookChangeFields,
   SshAccessChangeFields,
   SshAccessStanding,
+  ToolchainRequestChangeFields,
 } from '../../../shared/validation/LibraryChange';
 import {
   ORG_CHART_NAME,
@@ -38,6 +39,7 @@ import { RoleInputSchema } from '../../../shared/validation/Role';
 import { RunbookInputSchema, RunbookUpdateSchema } from '../../../shared/validation/Runbook';
 import { findProject, updateProject } from '../projects/projects';
 import { sshRequestSpec } from '../hostAccess/sshRequestSpec';
+import { toolchainRequestSpec } from '../toolchains/toolchainRequestSpec';
 import { gitChangeSpec } from '../worktrees/gated';
 import { isAgentLive } from '../sessions/liveAgents';
 import { pushAgents } from './agentStatus';
@@ -62,7 +64,9 @@ import { deleteRunbook, findRunbook, saveRunbook, updateRunbook, viewOfRunbook }
  * is only ever a create: the request is the whole action, and approving it runs it; it has no item
  * to read, rename or delete, and its targetId once approved is what the action made or acted on. An
  * SSH access request (kind sshAccess, hostAccess/sshRequestSpec.ts) is the same: only a create, and
- * approving it writes the agent's SSH access layer, whose id is its targetId.
+ * approving it writes the agent's SSH access layer, whose id is its targetId. A toolchain request
+ * (kind toolchain, toolchains/toolchainRequestSpec.ts) is the same: only a create, and approving it
+ * adds the version to the project's picks, whose targetId is the project's id.
  */
 
 export const conflict = (message: string): LibraryError => new LibraryError(message, 'conflict');
@@ -272,6 +276,9 @@ const sshNotByRequest = (what: string): LibraryError =>
 
 const gitNotByRequest = (what: string): LibraryError =>
   conflict(`A git action is never ${what}: it is asked for, then approved or rejected.`);
+
+const toolchainNotByRequest = (what: string): LibraryError =>
+  conflict(`A toolchain request is never ${what}: it is asked for, then approved or rejected.`);
 
 // The user's agents by id, with their names: whom an org request may seat, and how its refusals
 // name them.
@@ -534,6 +541,25 @@ export const specs: Record<LibraryChangeKind, KindSpec> = {
         : sshRequestSpec.withGranted(userId, proposed as SshAccessChangeFields, until, transaction),
     replacesAny: true,
     startsInChat: (proposed) => sshRequestSpec.startsInChat(proposed as SshAccessChangeFields),
+  },
+  toolchain: {
+    // nothing exists before it is approved: a toolchain request is always a create
+    current: async () => Promise.resolve(null),
+    merge: async (_base, given, { userId, transaction }) =>
+      toolchainRequestSpec.merge(given, userId, transaction),
+    validate: (operation, input) => toolchainRequestSpec.validate(operation, input),
+    // merge read the agent and the project as the user's own
+    owned: async () => Promise.resolve(),
+    // a request is replaced by the agent's next one, never by name
+    nameTaken: async () => Promise.resolve(false),
+    apply: async (userId, _targetId, fields, transaction) =>
+      toolchainRequestSpec.apply(userId, fields as ToolchainRequestChangeFields, transaction),
+    push: async (userId, id) => toolchainRequestSpec.push(userId, id),
+    remove: async () => Promise.reject(toolchainNotByRequest('deleted')),
+    impact: async () => Promise.reject(toolchainNotByRequest('deleted')),
+    refusal: async (userId, proposed) =>
+      toolchainRequestSpec.refusal(userId, proposed as ToolchainRequestChangeFields),
+    replacesAny: true,
   },
 };
 

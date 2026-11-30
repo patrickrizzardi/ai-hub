@@ -713,6 +713,8 @@ body and answer.
 | `DELETE …/versions/:version/files`                | deletes the version's install from the cache                         |
 | `GET /projects/:id/toolchains`                    | the project's picks                                                  |
 | `PUT /projects/:id/toolchains`                    | replaces the project's picks (`{ picks: [{ toolchain, version }] }`) |
+| `GET /agents/:id/toolchain-request-setting`       | whether the agent may ask for a toolchain (`toolchain_request`)      |
+| `PUT /agents/:id/toolchain-request-setting`       | switches that on or off (`{ canAsk }`); off withdraws its requests   |
 
 A version in a path is its canonical form, URL-encoded (Python's `+` is `%2B`). Every write answers
 the full row, which the client swaps in. What finishes after the response, an install ending
@@ -720,6 +722,26 @@ installed or failed, goes out as a `rowUpdated` of kind `toolchain` carrying the
 signed-in client, as does every other change to a toolchain's row (its settings, a version's files
 removed, the projects that pick a version); a project's new picks go to its owner's clients as one of
 kind `projectToolchains`. A refusal answers 400, 404 or 409 with a stable `code`.
+
+## Asking for a toolchain
+
+Every agent has the hub tool `toolchain_request` (always on, `shared/validation/Claude.ts`
+`alwaysOnHubTools`): it asks the owner to attach one toolchain version to the project of the agent's
+own session, with a reason. The request is a library change of kind `toolchain`
+(`server/modules/toolchains/toolchainRequestSpec.ts`), so the Inbox, the approval and rejection with
+a note, the cap of 25 waiting changes per agent and a new request replacing the agent's waiting one
+are the library's own. The call never waits: it answers "submitted as request N", and the owner's
+decision reaches the agent as a hub message. An approval adds the version to the project's picks
+(the same write as `PUT /projects/:id/toolchains`, keeping the picks it has), so the agent's next
+step is launched with the toolchain mounted; a rejection changes nothing.
+
+A request is refused when it is made, with the reason named and what is available listed, for: a
+session with no project, a toolchain not in the catalog, a toolchain switched off, a version not on
+the toolchain's allowed list, a version the project has attached already, and an agent the owner
+switched asking off for (the setting routes above; an owner-only switch, off withdraws the agent's
+waiting requests and tells it). An approval is refused again, leaving the request pending, when the
+toolchain has since been switched off, the version left the list, the project is gone or already
+has it.
 
 ## Screens
 

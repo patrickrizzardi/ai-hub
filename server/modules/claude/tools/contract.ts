@@ -20,6 +20,7 @@ import type { PlanEditOps } from './planEditOps';
 import type { PlanReadOps } from './planReadOps';
 import type { ReconOps } from './reconOps';
 import type { SshOps } from './sshOps';
+import type { ToolchainOps } from './toolchainOps';
 import type { ExecutionOps } from './executionOps';
 import type { ArtifactOps } from './artifactOps';
 import type { LibraryChangeOps } from './libraryChangeOps';
@@ -383,6 +384,7 @@ export interface ServicesOps {
 export interface HubOps
   extends
     SshOps,
+    ToolchainOps,
     ExecutionOps,
     AarOps,
     PlanEditOps,
@@ -542,7 +544,7 @@ export interface HubOps
 // (hubAgents.ts), pause, stop and resume (pause.ts), kill (kill.ts), a question to the owner (ownerQuestions.ts),
 // the org chart (hubOrg.ts), the library reads roles and projects (hubLibrary.ts), the library change
 // proposals (hubLibraryWrite.ts), the task board (hubBoard.ts), guided planning (hubPlan.ts), the session's own project (hubProject.ts), its
-// git worktree and GitHub repository (hubGit.ts), its project's services (hubServices.ts), its servers over SSH (hubSsh.ts), its code (hubRecon.ts), its notes (hubNotes.ts).
+// git worktree and GitHub repository (hubGit.ts), its project's services (hubServices.ts), its servers over SSH (hubSsh.ts), its toolchain requests (toolchainRequests.ts), its code (hubRecon.ts), its notes (hubNotes.ts).
 export type OpsMadeElsewhere =
   | 'agents'
   | 'pause'
@@ -598,6 +600,7 @@ export type OpsMadeElsewhere =
   | 'ssh'
   | 'sshProbe'
   | 'sshAccessRequest'
+  | 'toolchainRequest'
   | keyof NoteOps
   | keyof ArtifactOps
   | keyof LibraryChangeOps
