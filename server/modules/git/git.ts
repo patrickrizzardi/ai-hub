@@ -49,6 +49,8 @@ export interface SpawnSpec {
   // keep stdout (a read's answer), up to this many bytes, instead of discarding it; past the cap
   // the process is killed and the result says it overflowed
   stdoutCap?: number;
+  // bytes written to git's stdin, then closed; left out, stdin is closed empty
+  stdin?: Buffer;
   // a test's shorter KILL_GRACE_MS and PIPE_SETTLE_MS; left out, those
   killGraceMs?: number;
   settleMs?: number;
@@ -146,13 +148,14 @@ export const run = async ({
   env,
   timeoutMs,
   stdoutCap,
+  stdin,
   killGraceMs = KILL_GRACE_MS,
   settleMs = PIPE_SETTLE_MS,
 }: SpawnSpec): Promise<GitResult> => {
   const child = Bun.spawn([...prefix, 'git', ...args], {
     ...(cwd === undefined ? {} : { cwd }),
     env,
-    stdin: 'ignore',
+    stdin: stdin ?? 'ignore',
     stdout: stdoutCap === undefined ? 'ignore' : 'pipe',
     stderr: 'pipe',
   });

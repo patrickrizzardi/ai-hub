@@ -137,3 +137,22 @@ export const ownPull = async (
   const preferred = found.find((pull) => pull.state !== 'closed') ?? found[0];
   return preferred === undefined ? null : pullOf(preferred);
 };
+
+// The commit a branch is at on GitHub, read now; null when GitHub has no such branch.
+export const remoteBranchTip = async (
+  token: string,
+  slug: string,
+  branch: string,
+): Promise<string | null> => {
+  try {
+    const ref = await githubApi.request<{ object?: { sha?: string } }>(
+      token,
+      'GET',
+      `/repos/${slug}/git/ref/heads/${branchPath(branch)}`,
+    );
+    return ref.object?.sha ?? '';
+  } catch (error) {
+    if (error instanceof GithubError && error.kind === 'notFound') return null;
+    throw error;
+  }
+};

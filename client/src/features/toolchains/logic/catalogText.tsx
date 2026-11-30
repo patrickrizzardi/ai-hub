@@ -121,32 +121,28 @@ export const catalogText = (toolchain: ToolchainView): CatalogText =>
     examples: toolchain.versions.slice(0, 3).map(({ version }) => version),
   };
 
-/**
- * What ships with the image, which is not in the catalog and cannot change: Bun, git, curl and
- * ImageMagick. The hub does not report their versions, so these are typed here: what `bun`, `git`,
- * `curl` and `magick` print in the image built from the Dockerfile (`oven/bun:1.4.4` and the
- * packages that base and the Dockerfile's apt layers bring).
- */
-export const imageTools: ReadonlyArray<{
-  readonly name: string;
-  readonly version: string;
+/** The words the page says about one tool the image ships; its version comes from the hub. */
+export interface ImageToolText {
   readonly line: string;
   readonly extra?: string;
-}> = [
-  { name: 'Bun', version: '1.4.4', line: 'Ships with the image, so it’s always on' },
-  {
-    name: 'git',
-    version: '2.47.3',
+}
+
+/**
+ * What ships with the image, which is not in the catalog and cannot change: Bun, git, curl and
+ * ImageMagick, keyed by the hub's tool key (ToolchainsView.imageTools). The name and the version
+ * come from the hub, which reads each tool's version when it starts; only the lines are written here.
+ */
+export const imageToolText: Readonly<Partial<Record<string, ImageToolText>>> = {
+  bun: { line: 'Ships with the image, so it’s always on' },
+  git: {
     line: 'We suggest you use our git tools rather than git in bash. They have more control for agents.',
     extra:
       'In the shell, git is read-only in practice, because the hub owns the repository. Commits, branches, pushes, pull requests and CI all go through the hub’s git tools.',
   },
-  { name: 'curl', version: '8.14.1', line: 'Ships with the image, so it’s always on' },
-  {
-    name: 'ImageMagick',
-    version: '7.1.1-43',
+  curl: { line: 'Ships with the image, so it’s always on' },
+  magick: {
     line: 'Ships with the image, so it’s always on. Agents run it as magick, to resize, crop, composite and annotate pictures.',
     extra:
       'Its policy allows raster images only (PNG, JPEG, GIF, WebP, TIFF, BMP and a few more): no SVG, no scripts, no downloads, and no reading a file named inside a label. SVG goes through the Inkscape toolchain.',
   },
-];
+};

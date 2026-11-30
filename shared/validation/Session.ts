@@ -213,6 +213,10 @@ export type SessionCreationAttributes = Optional<
  *                 is handed over; null otherwise, a session an agent dispatched included. While it is
  *                 set it equals parentSessionId: the receiver is the session's dispatcher, reaches it
  *                 with its hub tools and gets its reports
+ *  - dispatched   true when an agent dispatched the session (dispatch_agent or a consult: its row
+ *                 keeps the brief as originalBrief), also once its dispatcher's row is deleted and
+ *                 parentSessionId is null; a hand-off successor of a dispatched session is one too.
+ *                 The owner's own list never holds one (topLevel leaves it out)
  *  - verifiesTaskId  the card this session verifies, when it is a verifier the hub launched for one
  *                 (board/verify.ts, a taskVerifications row); null for every other session. A
  *                 verifier has no parent on purpose, so no transcript of another session reaches it,
@@ -288,6 +292,7 @@ export const SessionViewSchema = v.object({
   openToolName: v.nullable(v.string()),
   hold: v.nullable(SessionHoldSchema),
   handedTo: v.nullable(v.pipe(v.string(), v.uuid())),
+  dispatched: v.boolean(),
   verifiesTaskId: v.nullable(v.number()),
   lastOutcome: v.nullable(RunOutcomeSchema),
   lastRunAt: v.nullable(v.string()),
@@ -376,6 +381,10 @@ export type HandoverBody = v.InferOutput<typeof HandoverBodySchema>;
  * `title` renames it (trimmed, 1 to 200 characters; later turns run under the new name) and
  * `retired` sets it aside or brings it back. A field left out stays as it is, and a body with
  * neither is refused. Neither touches updatedAt, which stays the session's last activity.
+ * `retired: true` also retires every session below it (the agents it dispatched, at any depth) in
+ * the same write, and is refused with 409 and a message naming each running one (title, agent
+ * name, session id) when any session below it has a run going, retiring nothing. `retired: false`
+ * brings back only that session.
  */
 export const SESSION_TITLE_MAX = 200;
 

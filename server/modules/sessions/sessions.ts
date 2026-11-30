@@ -91,6 +91,8 @@ const toView = (
   // a parent the owner set by handing the session over, never a dispatcher (handover.ts)
   handedTo: session.handedOver ? session.parentSessionId : null,
   // a verifier has no parent on purpose, so "no parent" does not mean the owner started it
+  // the brief marks an agent's dispatch for good, though its parent link can be nulled
+  dispatched: session.originalBrief !== null,
   verifiesTaskId: verifiesTaskId ?? null,
   lastOutcome: activity.lastOutcome,
   lastRunAt: activity.lastRunAt?.toISOString() ?? null,
@@ -174,18 +176,27 @@ export const sessionsAtAndBelow = async (
  * Every session below the session, at any depth, the session itself left out: the ones its agent
  * dispatched or consulted, the ones those dispatched in turn, and so on down the parent links. The
  * walk is UNION, not UNION ALL, so a cycle someone wrote into the table by hand ends it instead of
- * looping, as in TREE_SQL.
+ * looping, as in TREE_SQL. With skipHandedOver, a session the owner handed over (handover.ts) is
+ * the owner's own top-level session: it and everything below it are left out, as findAllSessions
+ * topLevel counts it a top lead.
  */
-export const sessionsBelow = async (userId: number, rootId: string): Promise<Array<string>> => {
+export const sessionsBelow = async (
+  userId: number,
+  rootId: string,
+  { skipHandedOver = false }: { skipHandedOver?: boolean } = {},
+): Promise<Array<string>> => {
   const rows = await sequelize.query<{ id: string }>(
     `WITH RECURSIVE "down" AS (
-       SELECT "id" FROM "sessions" WHERE "parentSessionId" = :rootId AND "userId" = :userId
+       SELECT "id" FROM "sessions"
+       WHERE "parentSessionId" = :rootId AND "userId" = :userId
+         AND (NOT :skipHandedOver OR "handedOver" = false)
        UNION
        SELECT "s"."id" FROM "sessions" AS "s"
        JOIN "down" ON "s"."parentSessionId" = "down"."id" AND "s"."userId" = :userId
+       WHERE NOT :skipHandedOver OR "s"."handedOver" = false
      )
      SELECT "id" FROM "down" WHERE "id" <> :rootId`,
-    { replacements: { rootId, userId }, type: QueryTypes.SELECT },
+    { replacements: { rootId, userId, skipHandedOver }, type: QueryTypes.SELECT },
   );
   return rows.map((row) => row.id);
 };
@@ -194,8 +205,10 @@ const VERIFIER_SESSION_IDS = `(SELECT "sessionId" FROM "taskVerifications")`;
 
 // Newest activity first; updatedAt is bumped by every finished turn. topLevel=true keeps only the
 // sessions the owner started: no parent, or one the owner handed it to (handover.ts), and never a
-// verifier session, which is parentless but the hub's (board/verify.ts); an invalid query throws
-// ValiError (400).
+// verifier session, which is parentless but the hub's (board/verify.ts), nor one an agent dispatched:
+// originalBrief marks that, and unlike parentSessionId it survives its dispatcher's row being
+// deleted (the FK nulls the parent). Rows from before migration 128 have no brief and are not
+// caught by it. An invalid query throws ValiError (400).
 export const findAllSessions = async (
   userId: number,
   input: unknown = {},
@@ -208,6 +221,7 @@ export const findAllSessions = async (
           ? {
               userId,
               [Op.or]: [{ parentSessionId: null }, { handedOver: true }],
+              originalBrief: null,
               id: { [Op.notIn]: literal(VERIFIER_SESSION_IDS) },
             }
           : { userId },
@@ -315,8 +329,9 @@ export const findTree = async (userId: number, id: string): Promise<Array<Sessio
  * push runs, not when it was asked for, and never two reads of one session at once: a change that
  * comes while the view is being read is read once more after, so the last row sent is never older
  * than the last change, however the reads finish. A session deleted since has nothing to send, and
- * nothing is read while the owner has no client connected. Never throws and is not awaited: a push that fails is logged, and the client reads over GET on load and
- * on every reconnect (.claude/rules/transport-and-state.md).
+ * nothing is read while the owner has no client connected. Never throws and is not awaited: a push
+ * that fails is logged, and the client reads over GET on load and on every reconnect
+ * (.claude/rules/transport-and-state.md).
  */
 const pushing = new Map<string, boolean>();
 

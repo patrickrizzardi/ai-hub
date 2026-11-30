@@ -1829,3 +1829,197 @@ describe('round three', () => {
     expect(String(detail.json.reason)).not.toContain(TEST_GITHUB_TOKEN);
   });
 });
+
+describe('a pull request of any pushed branch, found by its head branch', () => {
+  const pullAnswer = (
+    number: number,
+    branch: string,
+    sha: string,
+    extra: Record<string, unknown> = {},
+  ): Record<string, unknown> => ({
+    number,
+    state: 'open',
+    merged: false,
+    title: 'Cart',
+    html_url: 'u',
+    head: { sha, ref: branch },
+    base: { ref: 'main' },
+    ...extra,
+  });
+
+  // What GitHub knows of a branch pushed by another session: its ref, and its pull request when
+  // `pull` is given (found by head branch, as GitHub's list does).
+  const githubHas = (branch: string, sha: string, pull?: Record<string, unknown>): void => {
+    api.route('GET', `/repos/${SLUG}/git/ref/heads/${branch}`, { body: { object: { sha } } });
+    api.route('GET', `/repos/${SLUG}/pulls`, { body: pull === undefined ? [] : [pull] });
+    if (pull !== undefined) {
+      api.route('GET', `/repos/${SLUG}/pulls/${String(pull['number'])}`, { body: pull });
+    }
+  };
+
+  // High tier (the exit check of cards #364 and #732). Bug caught: pr_create, pr_update and
+  // pr_checks reaching only the caller's own worktree branch, so a lead with no worktree could not
+  // open, change or read a pull request for the branch a worker's worktree still holds.
+  test("a session with no worktree opens, updates and reads checks for a branch another session's worktree holds", async () => {
+    const { sha } = await pushed('agent/cart');
+    const lead = await caller();
+    githubHas('agent/cart', sha);
+    api.route('POST', `/repos/${SLUG}/pulls`, (body) => ({
+      status: 201,
+      body: { number: 7, html_url: 'https://github.com/x/7', echo: body },
+    }));
+    const opened = await lead.call('mcp__hub__pr_create', {
+      branch: 'agent/cart',
+      title: 'Cart',
+      body: 'Adds it',
+      draft: true,
+    });
+    expect(opened.text).toContain('Done at once');
+    expect(opened.text).toContain('#7');
+    expect(
+      api.requests.findLast(({ method, path }) => method === 'POST' && path.endsWith('/pulls'))
+        ?.body,
+    ).toEqual({ title: 'Cart', head: 'agent/cart', base: 'main', body: 'Adds it', draft: true });
+
+    const pull = pullAnswer(7, 'agent/cart', sha);
+    githubHas('agent/cart', sha, pull);
+    api.route('PATCH', `/repos/${SLUG}/pulls/7`, { body: { number: 7 } });
+    expect(
+      (await lead.call('mcp__hub__pr_update', { branch: 'agent/cart', title: 'Cart v2' })).text,
+    ).toContain('Updated pull request #7');
+    expect(api.requests.findLast(({ method }) => method === 'PATCH')?.body).toEqual({
+      title: 'Cart v2',
+    });
+    api.route('GET', `/repos/${SLUG}/actions/runs`, { body: { workflow_runs: [] } });
+    api.route('GET', `/repos/${SLUG}/commits/${sha}/check-runs`, {
+      body: {
+        check_runs: [
+          { id: 1, name: 'test', status: 'completed', conclusion: 'success', app: { slug: 'x' } },
+        ],
+      },
+    });
+    api.route('GET', `/repos/${SLUG}/commits/${sha}/status`, { body: { statuses: [] } });
+    expect((await lead.call('mcp__hub__pr_checks', { branch: 'agent/cart' })).text).toContain(
+      '1 passed',
+    );
+    // the pull request was found by the head branch in the project's own repository
+    const { default: Worktree } = await import('../database/models/Worktree');
+    expect(await Worktree.count({ where: { sessionId: lead.sessionId } })).toBe(0);
+    expect(
+      api.requests.some(({ path }) =>
+        path.includes(`/repos/${SLUG}/pulls?state=all&per_page=100&head=octo%3Aagent%2Fcart`),
+      ),
+    ).toBe(true);
+    // one open pull request per branch: a second pr_create shows it and opens nothing
+    const before = api.requests.filter(({ method }) => method === 'POST').length;
+    expect(
+      (await lead.call('mcp__hub__pr_create', { branch: 'agent/cart', title: 'Again', body: '' }))
+        .text,
+    ).toContain('already has an open pull request');
+    expect(api.requests.filter(({ method }) => method === 'POST')).toHaveLength(before);
+  });
+
+  // High tier (guards of the head branch and of who may ask). Bug caught: the new branch field
+  // opening a pull request from the default or a protected branch, from a branch GitHub does not
+  // have, or from a name git reads as an option; or a call with neither worktree nor branch
+  // answering as if it had one.
+  test.each([
+    ['main', 'default branch'],
+    ['release', 'protected'],
+    ['agent/never-pushed', 'is not on GitHub'],
+    ['-x', 'is not a branch name'],
+  ])('pr_create of the branch %s is refused (%s)', async (branch, why) => {
+    const lead = await caller();
+    await setApproval('auto');
+    const before = api.requests.filter(({ method }) => method === 'POST').length;
+    const refused = await lead.call('mcp__hub__pr_create', { branch, title: 'T', body: '' });
+    expect(refused.error).toBe(true);
+    expect(refused.text).toContain(why);
+    expect(api.requests.filter(({ method }) => method === 'POST')).toHaveLength(before);
+  });
+
+  test('with no worktree and no branch named, a pull request tool is refused', async () => {
+    const lead = await caller();
+    const refused = await lead.call('mcp__hub__pr_checks');
+    expect(refused.error).toBe(true);
+    expect(refused.text).toContain('no branch was named');
+  });
+
+  // High tier (the owner's approval). Bug caught: a pull request for a branch with no worktree
+  // opened without the owner's approval when the switch is on, or an approved request run against a
+  // branch that moved on after it was asked.
+  test('a branch pull request waits for the owner when the switch is on, and is refused once the branch moves', async () => {
+    const { sha } = await pushed('agent/cart');
+    await setApproval('ask');
+    const lead = await caller();
+    githubHas('agent/cart', sha);
+    const before = api.requests.length;
+    const asked = await lead.call('mcp__hub__pr_create', {
+      branch: 'agent/cart',
+      title: 'Cart',
+      body: '',
+    });
+    expect(asked.text).toContain('Submitted as git request');
+    expect(
+      api.requests
+        .slice(before)
+        .some(({ method, path }) => method === 'POST' && path.endsWith('/pulls')),
+    ).toBe(false);
+    api.route('GET', `/repos/${SLUG}/git/ref/heads/agent/cart`, {
+      body: { object: { sha: 'e'.repeat(40) } },
+    });
+    const refused = await approveChange(changeOf(asked.text));
+    expect(refused.status).toBe(409);
+    expect(refused.error).toContain('has moved on');
+    githubHas('agent/cart', sha);
+    api.route('POST', `/repos/${SLUG}/pulls`, { status: 201, body: { number: 9, html_url: 'u9' } });
+    const approved = await h.api(
+      world.user,
+      'POST',
+      `/api/v1/library-changes/${changeOf(asked.text)}/approve`,
+    );
+    expect(approved.status).toBe(200);
+    expect(
+      api.requests.findLast(({ method, path }) => method === 'POST' && path.endsWith('/pulls'))
+        ?.body,
+    ).toMatchObject({ head: 'agent/cart', base: 'main' });
+  });
+
+  // Bug caught (cards #575 to #579): pr_update and pr_checks answering "has no pull request yet"
+  // for a worktree made again on a branch whose pull request is open on GitHub.
+  test('a worktree recreated on a branch with an open pull request finds it', async () => {
+    const { session, sha } = await pushed('agent/cart');
+    const first = await worktreeOf(session.sessionId);
+    expect(first.prNumber).toBeNull();
+    githubHas('agent/cart', sha, pullAnswer(7, 'agent/cart', sha));
+    api.route('PATCH', `/repos/${SLUG}/pulls/7`, { body: { number: 7 } });
+    const updated = await session.call('mcp__hub__pr_update', { body: 'New body' });
+    expect(updated.error).toBe(false);
+    expect((await worktreeOf(session.sessionId)).prNumber).toBe(7);
+  });
+
+  // Bug caught: no way to take a draft out of draft (GitHub's REST API cannot; only its GraphQL
+  // mutation), or GraphQL's 200 answer carrying errors read as success.
+  test('pr_update marks a draft ready for review, and a refusal by GitHub is shown', async () => {
+    const { session, sha } = await pushed('agent/cart');
+    githubHas(
+      'agent/cart',
+      sha,
+      pullAnswer(7, 'agent/cart', sha, { draft: true, node_id: 'PR_7' }),
+    );
+    api.route('POST', '/graphql', { body: { data: {} } });
+    const before = api.requests.length;
+    const done = await session.call('mcp__hub__pr_update', { readyForReview: true });
+    expect(done.error).toBe(false);
+    expect(
+      api.requests.slice(before).findLast(({ path }) => path === '/graphql')?.body,
+    ).toMatchObject({
+      variables: { pullRequestId: 'PR_7' },
+    });
+    expect(api.requests.slice(before).some(({ method }) => method === 'PATCH')).toBe(false);
+    api.route('POST', '/graphql', { body: { errors: [{ message: 'not allowed' }] } });
+    const refused = await session.call('mcp__hub__pr_update', { readyForReview: true });
+    expect(refused.error).toBe(true);
+    expect(refused.text).toContain('not allowed');
+  });
+});

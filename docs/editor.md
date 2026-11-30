@@ -329,9 +329,9 @@ re-reads them.
 ## The owner's own worktrees
 
 A worktree row of kind `owner` (migration 86) is the owner's: it has no session, ever. The picker's
-"New worktree from <base>", "New worktree from the default branch" (a row of its own, shown whenever
-the project has a worktree, even when the first row's base is the default branch: the client does
-not know the default's name, so the two rows are then redundant and both correct) and a row with a field for a typed base branch (Enter or its Create
+"New worktree from <base>", "New worktree from the default branch" (a row of its own, shown beside the first
+row's unless that base is the project's default branch, which the worktree views name in
+`defaultBranch`: the one row then makes it) and a row with a field for a typed base branch (Enter or its Create
 button; an empty field makes nothing), or, in a project with no worktree, the section's "New
 worktree from the default branch", call `POST /api/v1/projects/:id/worktrees`, which makes it the way an agent's is
 made (`worktrees/lifecycle.ts createOwnerWorktree`, under the project's lock, after a fetch) as a new

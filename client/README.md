@@ -91,7 +91,8 @@ dialogs sit on a 1px hairline ring rather than a drop shadow.
 
 ## Pages
 
-`/org` is the Org chart: Design edits seats and lines on the canvas, Running draws the live session
+`/org` is the Org chart, opening on Design (Running is `/org?view=running`): Design edits seats and
+lines on the canvas, Running draws the live session
 trees (one per project lead, from `features/org/running`), and States is the key to what a node, a
 line and a chevron mean. Running reads every session over GET, keeps it live from the socket's pushed
 session rows (the Sessions page's cache) and `flow` messages, and takes a `projectId` to show one

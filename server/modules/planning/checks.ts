@@ -299,7 +299,9 @@ const checkAreas = async (ctx: CheckContext, raw: unknown): Promise<Checked> => 
     areasProblem(answer) ??
     (await pathsProblem(
       ctx,
-      answer.areas.flatMap((area) => (area.path === undefined ? [] : [area.path])),
+      answer.areas.flatMap((area) =>
+        area.path === undefined ? [] : [{ path: area.path, new: area.new }],
+      ),
     ));
   return why === null ? { answer } : { refused: why };
 };
@@ -359,7 +361,9 @@ const checkSituation = reading(
     situationProblem(answer) ??
     pathsProblem(
       ctx,
-      answer.items.flatMap((item) => (item.path === undefined ? [] : [item.path])),
+      answer.items.flatMap((item) =>
+        item.path === undefined ? [] : [{ path: item.path, new: item.new }],
+      ),
     ),
 );
 
@@ -425,10 +429,10 @@ const checkCards = reading(CardsAnswerSchema, async (ctx, answer) => {
   if (why !== null) return why;
   const paths = answer.cards.flatMap((card) =>
     card.touches.flatMap((touch) =>
-      touch.path === undefined ? [] : [splitCitation(touch.path).path],
+      touch.path === undefined ? [] : [{ path: splitCitation(touch.path).path, new: touch.new }],
     ),
   );
-  return (await ownersProblem(ctx, answer.cards)) ?? pathsProblem(ctx, [...new Set(paths)]);
+  return (await ownersProblem(ctx, answer.cards)) ?? pathsProblem(ctx, paths);
 });
 
 const checkAcceptance = reading(AcceptanceAnswerSchema, async (ctx, answer) => {

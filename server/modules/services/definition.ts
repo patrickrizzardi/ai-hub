@@ -218,6 +218,10 @@ export interface ServiceDefinition {
   clientTls: (version: string) => boolean;
   // the memory the service is sized for, through its own flags (the daemon cannot cap a container)
   memoryMb: number;
+  // the size of the container's /dev/shm in MB, for a service that keeps shared memory there
+  // (Postgres, for parallel queries); a service that does not leaves this out and gets the
+  // daemon's default
+  sharedMemoryMb?: number;
   // the container's command: the sizing flags and anything else the service needs
   command: (memoryMb: number) => Array<string>;
   // the admin user the image makes (the superuser a project's admin variables carry), and the

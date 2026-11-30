@@ -316,6 +316,21 @@ const settleConflictCard = async (
 };
 
 /*
+ * A file whose rule the hub deleted before any pass saw the file on the default branch. Its record
+ * outlives the rule (ruleSyncFiles_rule_fkey sets ruleId to null) with no agreed text, so the three-way
+ * table reads the file as new in the repository and would import it as a new rule. A record that is
+ * left after a pass always names a rule, an agreed text or an open question (tidyRecords), so one with
+ * none of the three is a deleted rule's: the file is removed instead. An unimportable file's record
+ * has an open question, and is imported once the file can be.
+ */
+const hubDeletedRule = (state: PathState): boolean =>
+  state.record !== null &&
+  state.rule === null &&
+  state.record.ruleId === null &&
+  state.record.syncedText === null &&
+  state.record.conflictKind === null;
+
+/*
  * What to do with one path this pass: the three-way outcome, with the owner's open question about
  * the path settled first. O(1) database reads per path with a question, none for the rest.
  */
@@ -327,6 +342,7 @@ const resolve = async (pass: Pass, state: PathState): Promise<Resolution> => {
   const fileText = state.canon?.text ?? null;
   let outcome = threeWay({ hub: state.hub, file: fileText, last: lastOf(state) });
   const { record } = state;
+  if (outcome === 'import' && hubDeletedRule(state)) outcome = 'export';
   if (record?.conflictKind === 'unimportable' && state.file === null) {
     await retireCard(pass, state, 'The file is gone');
   }

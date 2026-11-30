@@ -368,12 +368,17 @@ export const createInstances = (options: InstancesOptions): Instances => {
     return viewOf(row);
   };
 
-  // A stop of an instance that shows a recovery first ends its start (start.ts `stopped`), which
-  // would otherwise hold the lock until the cap; any other start is short and is waited for.
-  const stop = (id: number): Action => {
+  // A stop or a wipe of an instance that shows a recovery first ends its start (start.ts
+  // `stopped`), which would otherwise hold the lock until the cap; any other start is short and is
+  // waited for.
+  const endRecoveringStart = (id: number): void => {
     if (recoveries.has(id)) {
       startStops.get(id)?.abort(new Error('Stopped while it was starting'));
     }
+  };
+
+  const stop = (id: number): Action => {
+    endRecoveringStart(id);
     return action(id, async (began) => stopLocked(id, began, false));
   };
 
@@ -444,8 +449,11 @@ export const createInstances = (options: InstancesOptions): Instances => {
     return viewOf(await allocate({ ...request, service: definition.name }, portRange));
   };
 
-  const wipe = (id: number): Action =>
-    action(id, async (began) => {
+  // The wipe's lease check runs again under the lock; this one only decides whether the wipe may
+  // end a start waiting out a recovery: a wipe a lease refuses must leave the start alone.
+  const wipe = (id: number): Action => {
+    if (keeper.count(id) === 0) endRecoveringStart(id);
+    return action(id, async (began) => {
       if (keeper.count(id) > 0) {
         throw new ServicesError(
           'A running session holds this instance; wipe it once the session has ended',
@@ -454,9 +462,11 @@ export const createInstances = (options: InstancesOptions): Instances => {
       }
       return stopLocked(id, began, true);
     });
+  };
 
-  const remove: Instances['remove'] = async (id, alongside) =>
-    withLock(id, async () => {
+  const remove: Instances['remove'] = async (id, alongside) => {
+    if (keeper.count(id) === 0) endRecoveringStart(id);
+    return withLock(id, async () => {
       if (keeper.count(id) > 0) {
         throw new ServicesError(
           'A running session holds this instance; remove it once the session has ended',
@@ -473,6 +483,7 @@ export const createInstances = (options: InstancesOptions): Instances => {
       keeper.cancelIdle(id);
       publishInstanceRemoved(id, owner);
     });
+  };
 
   const adminTarget: Instances['adminTarget'] = async (id) => {
     const row = await rowOf(id);

@@ -264,6 +264,7 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
         sessionId: null,
         branch: `patrick-${own[1]}`,
         baseBranch: from ?? 'main',
+        defaultBranch: 'main',
         path: `/worktrees/${id}`,
         status: 'active',
         attention: null,

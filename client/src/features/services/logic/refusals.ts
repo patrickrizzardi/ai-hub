@@ -55,6 +55,7 @@ export const nextSteps: Record<ServicesErrorCode, NextStep> = {
   sessionScopeNeedsSession: none,
   databaseNamesOverlap: none,
   startFailed: { next: 'The instance and its last log lines are in', link: settings },
+  startStopped: none,
   entryFixed: none,
   databaseFixed: none,
   databaseCarried: none,

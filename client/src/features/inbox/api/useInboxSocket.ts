@@ -50,15 +50,13 @@ export const useInboxSocket = (): void => {
         inBackground(client.invalidateQueries({ queryKey: libraryKeys.agentDetails }));
       }
     },
-    onOpen: (afterGap) => {
-      if (afterGap) {
-        inBackground(client.invalidateQueries({ queryKey: inboxKeys.all }));
-        inBackground(client.invalidateQueries({ queryKey: cleanupKeys.all }));
-        // the sessions held as running came from pushes this gap may have missed, and no read
-        // answers for them: forget them, as a reload does (the next Start answers for the hub)
-        client.setQueryData(cleanupKeys.started, {});
-        inBackground(client.invalidateQueries({ queryKey: lessonsKeys.all }));
-      }
+    onOpen: () => {
+      inBackground(client.invalidateQueries({ queryKey: inboxKeys.all }));
+      inBackground(client.invalidateQueries({ queryKey: cleanupKeys.all }));
+      // the sessions held as running came from pushes an earlier socket may have missed, and no read
+      // answers for them: forget them, as a reload does (the next Start answers for the hub)
+      client.setQueryData(cleanupKeys.started, {});
+      inBackground(client.invalidateQueries({ queryKey: lessonsKeys.all }));
     },
   });
 };

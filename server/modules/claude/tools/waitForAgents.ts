@@ -5,8 +5,8 @@ import { failure, signalOf, toolText } from './contract';
 import type { HubOps, WaitEntry } from './contract';
 
 /*
- * wait_for_agents: block until sessions the caller dispatched have finished their current work,
- * then hand back each one's report (sessions/reports.ts). A report is given once: one a wait takes
+ * wait_for_agents: block until sessions the caller dispatched have finished their current work (given
+ * ids, or with none every one of its own that is running), then hand back each one's report (sessions/reports.ts). A report is given once: one a wait takes
  * is never also sent as a hub message, and one already sent as a hub message is not repeated here.
  * The wait is bounded by the hub's tool timeout (settings.ts) and stops nothing when it runs out.
  * A question an agent the caller dispatched asks it (askAgent.ts) ends the wait early, and is listed
@@ -17,7 +17,7 @@ import type { HubOps, WaitEntry } from './contract';
 
 export const waitForAgentsDescription = (waitMs: number): string =>
   [
-    'Wait for agents you dispatched or consulted to finish their current work. until "all" (the default) answers when every one has finished, "any" as soon as one has. For each finished agent you get its closing reply and what the hub measured: how its run ended (finished, failed, stopped, interrupted, stalled), how long it ran and the tokens it used. A failed run says why, as a kind and a short reason, for example FAILED (overloaded: API overloaded (529)); the kinds are overloaded, rate_limit, auth, context_overflow, max_turns (the run reached the Max turns setting, one cap for every agent that the owner sets in Settings), api_error, tool_error, crash, restart, no_result, service and unknown, and a stalled run says stall. For every kind but service the reason is a short summary (at most 200 characters) and never the error text itself, which stays in the hub log. A service failure means a database or other service the project attaches did not start or could not be used, so the agent never ran: its reason, up to 1,000 characters, names the service and why, and for a start that failed it ends with the last lines of the log of the service itself, scrubbed of every password. If its context is large, the result ends with a hub note giving its sessionId, its context size and the choice between sending to that sessionId and dispatching a fresh agent. The hub asks an agent to hand its work off to a fresh session (hand_off) once per session, the first time its context grows large; a result from a run that was asked says so, and then the closing reply is not necessarily the answer to your task, so the task may be unfinished.',
+    'Wait for agents you dispatched or consulted to finish their current work. Give their sessionIds, or leave them out to wait on every agent you dispatched or consulted that is still running (until still applies); with none running it answers at once and says so. Session ids come from dispatch_agent\'s answer (or consult_agent\'s), so never call this in the same turn as the dispatch: the ids do not exist until the dispatch has answered. until "all" (the default) answers when every one has finished, "any" as soon as one has. For each finished agent you get its closing reply and what the hub measured: how its run ended (finished, failed, stopped, interrupted, stalled), how long it ran and the tokens it used. A failed run says why, as a kind and a short reason, for example FAILED (overloaded: API overloaded (529)); the kinds are overloaded, rate_limit, auth, context_overflow, max_turns (the run reached the Max turns setting, one cap for every agent that the owner sets in Settings), api_error, tool_error, crash, restart, no_result, service and unknown, and a stalled run says stall. For every kind but service the reason is a short summary (at most 200 characters) and never the error text itself, which stays in the hub log. A service failure means a database or other service the project attaches did not start or could not be used, so the agent never ran: its reason, up to 1,000 characters, names the service and why, and for a start that failed it ends with the last lines of the log of the service itself, scrubbed of every password. If its context is large, the result ends with a hub note giving its sessionId, its context size and the choice between sending to that sessionId and dispatching a fresh agent. The hub asks an agent to hand its work off to a fresh session (hand_off) once per session, the first time its context grows large; a result from a run that was asked says so, and then the closing reply is not necessarily the answer to your task, so the task may be unfinished.',
     `A wait lasts at most ${Math.round(waitMs / 60_000)} minutes. An agent still working then is listed as still running and keeps working: wait again, or carry on and its result reaches you as a <hub-message> when it ends.`,
     'Each result is given once. An agent whose result already reached you in a <hub-message> is listed as idle.',
     'An agent you paused or stopped (pause_agent, stop_agent) runs nothing more until you resume it, so a wait on it brings back no more than what it had finished by then.',
@@ -29,9 +29,15 @@ const inputSchema = {
     .array(z.string())
     .min(1)
     .max(50)
-    .describe('Up to 50 session ids from dispatch_agent or consult_agent'),
+    .optional()
+    .describe(
+      'Up to 50 session ids from dispatch_agent or consult_agent, at least 1; leave out to wait on every agent you dispatched or consulted that is still running',
+    ),
   until: z.enum(['all', 'any']).optional().describe('"all" (default) or "any"'),
 };
+
+const NONE_RUNNING_TEXT =
+  'No agent you dispatched or consulted is running, so there is nothing to wait for. Dispatch one first, or check agent_status.';
 
 const entryText = (entry: WaitEntry): string => {
   if (entry.state === 'finished') return reportText(entry.report);
@@ -53,6 +59,7 @@ export const waitForAgentsTool = (
     async ({ sessionIds, until = 'all' }, extra) => {
       try {
         const entries = await ops.wait(sessionIds, until, signalOf(extra));
+        if (entries.length === 0) return toolText(NONE_RUNNING_TEXT);
         const finished = entries.filter((entry) => entry.state === 'finished');
         // an error only when everything it reports failed, so one failure among several does not
         // read as a failed wait

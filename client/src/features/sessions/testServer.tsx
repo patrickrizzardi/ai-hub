@@ -75,6 +75,7 @@ export const sessionEntry = (
   pause: 'none',
   hold: null,
   handedTo: null,
+  dispatched: false,
   verifiesTaskId: null,
   retired: false,
   replacedBySessionId: null,
@@ -296,9 +297,12 @@ export const fakeSessionsServer = (
     images = {},
     questions = {},
     others = [],
+    topLevelAnswersEvery = false,
   }: {
     /** More top-level sessions, such as another project's, which GET /sessions lists beside the root. */
     readonly others?: ReadonlyArray<SessionTreeEntry>;
+    /** Set to make GET /sessions?topLevel=true answer every session, dispatched ones too, as a stale or wrong answer would. */
+    readonly topLevelAnswersEvery?: boolean;
     /** Each session's images, as GET /sessions/:id/images lists them. */
     readonly images?: Record<string, Array<SessionImage>>;
     /** Each session's questions, as GET /sessions/:id/questions lists them; an answer updates them. */
@@ -515,6 +519,16 @@ export const fakeSessionsServer = (
     return path === `/sessions/${held.id}/tree` ? json([held]) : undefined;
   };
 
+  /** GET /sessions: every session, or with topLevel no dispatched one but a handed-over one, as the hub lists them. */
+  const listRoute = (topLevel: boolean): Response =>
+    json(
+      topLevel && !topLevelAnswersEvery
+        ? [...tree.slice(0, 1), ...others].filter(
+            (entry) => entry.parentSessionId === null || entry.handedTo !== null,
+          )
+        : [...tree, receiver, ...others],
+    );
+
   const transport: Transport = {
     openSocket: () => socket,
     fetch: async (input, init) => {
@@ -535,15 +549,7 @@ export const fakeSessionsServer = (
       }
       requests.push({ method, path });
       if (path === '/sessions') {
-        // topLevel=true lists only what you started; without it every session, dispatched ones too
-        return json(
-          url.searchParams.get('topLevel') === 'true'
-            ? // as the hub lists them: no dispatched session, but a handed-over one
-              [...tree.slice(0, 1), ...others].filter(
-                (entry) => entry.parentSessionId === null || entry.handedTo !== null,
-              )
-            : [...tree, receiver, ...others],
-        );
+        return listRoute(url.searchParams.get('topLevel') === 'true');
       }
       const other = otherRoute(path);
       if (other !== undefined) {

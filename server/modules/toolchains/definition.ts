@@ -219,6 +219,21 @@ export interface ToolchainDefinition {
   launchNote: string;
 }
 
+/*
+ * Throws ToolchainsError invalid / versionInvalid when the version is not in the definition's
+ * `versionPattern` form. The one check every route a version enters by runs (settings.ts, the
+ * installer, the version lookup), so the answer is the same whichever it came in by.
+ */
+export const assertVersionForm = (definition: ToolchainDefinition, version: string): void => {
+  if (!definition.versionPattern.test(version)) {
+    throw new ToolchainsError(
+      `"${version}" is not a ${definition.label} version`,
+      'invalid',
+      'versionInvalid',
+    );
+  }
+};
+
 const SHA256 = /^[0-9a-f]{64}$/;
 
 /*

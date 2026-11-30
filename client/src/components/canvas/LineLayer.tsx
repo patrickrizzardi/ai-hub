@@ -9,7 +9,7 @@ export interface DrawnPath {
   readonly id: string;
   readonly kind: 'delegate' | 'consult';
   readonly pts: ReadonlyArray<Point>;
-  /** Red: the line has no clear path, or a drop onto it was refused. */
+  /** Red: the line being dragged out would be refused. A line with no clean route is not red. */
   readonly bad?: boolean;
   readonly selected?: boolean;
   /** A line still being dragged out: it takes no clicks and has no start dot. */

@@ -91,8 +91,24 @@ export const markUnpublished = async (repoDir: string, sha: string): Promise<voi
 };
 
 export const clearUnpublished = async (repoDir: string): Promise<void> => {
-  const dropped = await bare(repoDir, ['update-ref', '-d', UNPUBLISHED_REF], { writes: true });
-  if (!dropped.ok) fail(`update-ref -d ${UNPUBLISHED_REF}`, dropped);
+  for (const ref of [UNPUBLISHED_REF, SEEDED_REF]) {
+    const dropped = await bare(repoDir, ['update-ref', '-d', ref], { writes: true });
+    if (!dropped.ok) fail(`update-ref -d ${ref}`, dropped);
+  }
+};
+
+/*
+ * The hub's own mark, beside the unpublished one, that the default branch it holds is only the start
+ * the hub gave a project made from an empty GitHub repository (worktrees/seedEmpty.ts), never work
+ * of the project's: once GitHub has history of its own the project follows it (worktrees/project.ts
+ * unpublishedDefault) rather than being kept on the start. Taken away with the unpublished mark.
+ */
+export const SEEDED_REF = 'refs/hub/seeded';
+
+export const markSeeded = async (repoDir: string, sha: string): Promise<void> => {
+  if (!isSha(sha)) throw new Error('markSeeded takes a 40-hex sha');
+  const set = await bare(repoDir, ['update-ref', SEEDED_REF, sha], { writes: true });
+  if (!set.ok) fail(`update-ref ${SEEDED_REF}`, set);
 };
 
 // The branch refs/remotes/origin/HEAD names (GitHub's default branch as last learned), or null.
@@ -263,6 +279,8 @@ export interface HubRepoGit {
   // the mark that an attached empty repository has not been published to yet, set and taken away
   markUnpublished: (repoDir: string, sha: string) => Promise<void>;
   clearUnpublished: (repoDir: string) => Promise<void>;
+  // the mark that the default branch is only the hub's start of an empty repository (seedEmpty.ts)
+  markSeeded: (repoDir: string, sha: string) => Promise<void>;
   // GitHub's default branch as refs/remotes/origin/HEAD names it, or null
   remoteDefault: (repoDir: string) => Promise<string | null>;
   // the commit two commits last shared, or null when their histories share none

@@ -1,4 +1,4 @@
-import type { DiffMode } from '../../git/repoGit';
+import type { GitOps } from './gitOps';
 import type {
   BlockedBy,
   Claim,
@@ -22,14 +22,11 @@ import type { ReconOps } from './reconOps';
 import type { SshOps } from './sshOps';
 import type { ExecutionOps } from './executionOps';
 import type { ArtifactOps } from './artifactOps';
+import type { LibraryChangeOps } from './libraryChangeOps';
 import type { NoteCleanupOps, NoteOps } from './noteOps';
 import type { OwnerQuestionOps } from './ownerQuestionOps';
 import type { TodoChanges } from '../../board/todos';
 import type { ProjectServices, StartResult } from '../../services/projectTools';
-import type {
-  LibraryToolProposal,
-  LibraryDeleteProposal,
-} from '../../../../shared/validation/LibraryChange';
 import type { OrgLineKind } from '../../../../shared/validation/Org';
 import type { RuleAttributes } from '../../../../shared/validation/Rule';
 import type { RunErrorKind, RunOutcome } from '../../../../shared/validation/Run';
@@ -365,98 +362,8 @@ export interface LibraryRoleEntry extends LibraryRef {
   runbooks: Array<LibraryRef>;
 }
 
-/*
- * The git and GitHub tools' operations (sessions/hubGit.ts), bound to the calling session: its own
- * worktree, its own project's GitHub repository, its own branch's pull request. Each answers with the
- * text the agent reads, already capped and scrubbed of the user's secret values; a refusal is a
- * HubToolError. The gated ones (push, prCreate, prMerge, issueCreate, merge, and worktreeRemove of a
- * worktree holding unsaved work) answer at once: done, when the project lets them run without the
- * owner, or submitted for the owner's approval, the decision following as a hub message.
- */
-export type { DiffMode };
-export type PullState = 'open' | 'closed';
-export type IssueState = 'open' | 'closed' | 'all';
-
-export interface GitOps {
-  worktreeCreate: (input: { branch: string; base?: string | undefined }) => Promise<string>;
-  worktreeStatus: () => Promise<string>;
-  worktreeRemove: (input: { reason?: string | undefined }) => Promise<string>;
-  status: () => Promise<string>;
-  diff: (input: { mode: DiffMode; paths?: Array<string> | undefined }) => Promise<string>;
-  log: (input: { limit?: number | undefined }) => Promise<string>;
-  commit: (input: {
-    message: string;
-    paths?: Array<string> | undefined;
-    trailers?: Array<string> | undefined;
-  }) => Promise<string>;
-  push: (input: { reason?: string | undefined }) => Promise<string>;
-  sync: (input: { abort?: boolean | undefined }) => Promise<string>;
-  merge: (input: { reason?: string | undefined }) => Promise<string>;
-  attachGithub: (input: { url: string; reason?: string | undefined }) => Promise<string>;
-  prCreate: (input: {
-    title: string;
-    body: string;
-    base?: string | undefined;
-    draft?: boolean | undefined;
-    reason?: string | undefined;
-  }) => Promise<string>;
-  prRead: (input: { number?: number | undefined }) => Promise<string>;
-  prComment: (input: { body: string; number?: number | undefined }) => Promise<string>;
-  prUpdate: (input: {
-    title?: string | undefined;
-    body?: string | undefined;
-    state?: PullState | undefined;
-  }) => Promise<string>;
-  prMerge: (input: {
-    method?: 'merge' | 'squash' | 'rebase' | undefined;
-    deleteBranch?: boolean | undefined;
-    reason?: string | undefined;
-  }) => Promise<string>;
-  issueRead: (input: { number: number }) => Promise<string>;
-  issueList: (input: {
-    state?: IssueState | undefined;
-    labels?: Array<string> | undefined;
-    limit?: number | undefined;
-  }) => Promise<string>;
-  issueComment: (input: { number: number; body: string }) => Promise<string>;
-  issueCreate: (input: {
-    title: string;
-    body: string;
-    labels?: Array<string> | undefined;
-    reason?: string | undefined;
-  }) => Promise<string>;
-  checks: () => Promise<string>;
-  ciLogs: (input: { jobId: number }) => Promise<string>;
-  waitForChecks: (signal: AbortSignal | undefined) => Promise<string>;
-  ciRerunFailed: () => Promise<string>;
-}
-
-export const gitOpNames = [
-  'worktreeCreate',
-  'worktreeStatus',
-  'worktreeRemove',
-  'status',
-  'diff',
-  'log',
-  'commit',
-  'push',
-  'sync',
-  'merge',
-  'attachGithub',
-  'prCreate',
-  'prRead',
-  'prComment',
-  'prUpdate',
-  'prMerge',
-  'issueRead',
-  'issueList',
-  'issueComment',
-  'issueCreate',
-  'checks',
-  'ciLogs',
-  'waitForChecks',
-  'ciRerunFailed',
-] as const satisfies ReadonlyArray<keyof GitOps>;
+export { gitOpNames } from './gitOps';
+export type { DiffMode, GitOps, IssueState, PullState } from './gitOps';
 
 /*
  * The Services tools' operations (sessions/hubServices.ts over services/projectTools.ts), bound to
@@ -484,14 +391,17 @@ export interface HubOps
     OwnerQuestionOps,
     NoteOps,
     NoteCleanupOps,
-    ArtifactOps {
+    ArtifactOps,
+    LibraryChangeOps {
   // starts the run and answers once the message is handed over, with the session it went to
   dispatch: (request: DispatchRequest) => Promise<{ sessionId: string; held: CreatedHeld | null }>;
   // the same, for a read-only consultant run in the caller's project, or in a scratch folder of its
   // own when the caller has no project
   consult: (request: ConsultRequest) => Promise<{ sessionId: string; held: CreatedHeld | null }>;
+  // no ids: every session the caller dispatched or asked that is running now; an empty answer
+  // means none is running and no question is open
   wait: (
-    sessionIds: Array<string>,
+    sessionIds: Array<string> | undefined,
     until: 'all' | 'any',
     signal: AbortSignal | undefined,
   ) => Promise<Array<WaitEntry>>;
@@ -545,18 +455,6 @@ export interface HubOps
   // hands the caller's own session's work to a fresh successor, answers its session id, and ends the
   // caller's step; a refusal (a conflict of handOff.ts) is a HubToolError (sessions/hubHandOff.ts)
   handOff: (handoff: Handoff) => Promise<{ sessionId: string }>;
-  // records a change to the caller's user's library as a request for the owner's approval and
-  // answers with its id at once, and the id of the caller's earlier pending request for the same
-  // item it replaced (null when none); nothing is applied until the owner approves it
-  proposeLibraryChange: (
-    proposal: LibraryToolProposal,
-  ) => Promise<{ changeId: number; replacedChangeId: number | null }>;
-  // the same for deleting one of the caller's user's items: recorded for the owner's approval,
-  // deleted only once approved; answers with the request's id and the earlier pending delete of the
-  // item it replaced (null when none)
-  proposeLibraryDelete: (
-    proposal: LibraryDeleteProposal,
-  ) => Promise<{ changeId: number; replacedChangeId: number | null }>;
   // the task board as the caller sees it (board/visibility.ts): a card it does not see answers as
   // a missing one. Every write acts as the caller's agent and session.
   boardRead: (filter: BoardFilter) => Promise<AgentBoard>;
@@ -667,8 +565,6 @@ export type OpsMadeElsewhere =
   | 'shareImage'
   | 'handOff'
   | 'askOwner'
-  | 'proposeLibraryChange'
-  | 'proposeLibraryDelete'
   | 'boardRead'
   | 'taskRead'
   | 'planRead'
@@ -704,6 +600,7 @@ export type OpsMadeElsewhere =
   | 'sshAccessRequest'
   | keyof NoteOps
   | keyof ArtifactOps
+  | keyof LibraryChangeOps
   | keyof NoteCleanupOps;
 
 // What a tool hands back to the CLI: text only. The index signature is the MCP result type's,

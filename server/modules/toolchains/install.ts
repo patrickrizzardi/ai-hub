@@ -11,7 +11,7 @@ import {
 import { mkdtemp, open, readdir } from 'node:fs/promises';
 import { dirname, join, normalize, relative } from 'node:path';
 import * as v from 'valibot';
-import { HEX_DIGITS, staysBelowRoot, staysInside } from './definition';
+import { assertVersionForm, HEX_DIGITS, staysBelowRoot, staysInside } from './definition';
 import type { Archive, InstallFile, ProgramAlias, ToolchainDefinition } from './definition';
 import { noDiskSpace, ToolchainsError } from './errors';
 import { installPath, pinPath, stagingPath, toolchainPath, toolchainsRoot } from './paths';
@@ -139,16 +139,6 @@ export interface Installer {
   // deletes everything in the staging folder, and answers how many entries it held
   sweepStaging: () => Promise<number>;
 }
-
-const checkVersion = (definition: ToolchainDefinition, version: string): void => {
-  if (!definition.versionPattern.test(version)) {
-    throw new ToolchainsError(
-      `"${version}" is not a ${definition.label} version`,
-      'invalid',
-      'versionInvalid',
-    );
-  }
-};
 
 const unverifiable = (message: string): ToolchainsError =>
   new ToolchainsError(message, 'conflict', 'unverifiable');
@@ -589,7 +579,7 @@ export const createInstaller = ({
 
   return {
     install: async (definition, version) => {
-      checkVersion(definition, version);
+      assertVersionForm(definition, version);
       const key = `${definition.name} ${version}`;
       const running = installing.get(key);
       if (running !== undefined) return running;
@@ -603,12 +593,12 @@ export const createInstaller = ({
     },
 
     installed: (definition, version) => {
-      checkVersion(definition, version);
+      assertVersionForm(definition, version);
       return found(definition, version);
     },
 
     remove: async (definition, version) => {
-      checkVersion(definition, version);
+      assertVersionForm(definition, version);
       return serial(`${definition.name} ${version}`, async () => {
         const path = installPath(root, definition.name, version);
         if (!existsSync(path)) return false;

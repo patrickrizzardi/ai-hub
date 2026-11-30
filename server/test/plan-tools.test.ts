@@ -156,11 +156,11 @@ const until = async <T>(find: () => T | undefined): Promise<T> => {
 const run = async (
   agentId: number,
   text: string,
-  { inProject = true }: { inProject?: boolean } = {},
+  { inProject = true, projectId = project }: { inProject?: boolean; projectId?: number } = {},
 ): Promise<(typeof runs)[number]> => {
   const socket = h.connect(user);
   await socket.opened;
-  socket.send({ type: 'send', agentId, ...(inProject ? { projectId: project } : {}), text });
+  socket.send({ type: 'send', agentId, ...(inProject ? { projectId } : {}), text });
   const found = await until(() => runs.find((candidate) => candidate.prompt === text));
   await socket.close();
   return found;
@@ -431,6 +431,14 @@ describe('the checks that read outside the answer', () => {
     ['R3', { quote: 'uild the planning engine' }, 'not in any message the owner wrote'],
     ['R4', { areas: [{ path: 'server/modules/nothing' }], agents: 1 }, 'Not in the project'],
     ['R4', { areas: [{ path: '../outside' }], agents: 1 }, '. or .. segment'],
+    [
+      'R4',
+      { areas: [{ path: '/etc/passwd', new: true }], agents: 1 },
+      'relative to the repository',
+    ],
+    ['R4', { areas: [{ path: '../outside', new: true }], agents: 1 }, '. or .. segment'],
+    ['R4', { areas: [{ path: 'server/modules/board', new: true }], agents: 1 }, 'exists already'],
+    ['R4', { areas: [{ system: 'the board', new: true }], agents: 1 }, 'new goes with a path'],
   ] as const)('%s %j is refused and asked again', async (key, answer, why) => {
     const session = await start();
     await session.answer('R1', KIND);
@@ -735,6 +743,62 @@ describe('a session in no project', () => {
   });
 });
 
+describe('a plan in a project whose workspace is empty', () => {
+  // High tier (untrusted input). Bug caught: a greenfield plan that cannot get past R4 and O3
+  // without a committed placeholder file, because a path the plan will create was refused as
+  // missing and O3 refused an empty list; or a path marked new accepted when it exists (the mark
+  // must be true) or a missing path accepted without the mark.
+  test('answers R4 and O3 with paths marked new and reaches O4', async () => {
+    const { id: greenfield } = await h.newHubProject(user, 'greenfield');
+    const agentId = await h.newAgent(user, {
+      name: 'Greenfield planner',
+      tools: ['Read', ...PLAN_TOOLS],
+      projectIds: [greenfield],
+    });
+    const as = toolsOf((await run(agentId, 'greenfield run', { projectId: greenfield })).options);
+    const session = await start(as);
+    await session.answer('R1', KIND);
+    await session.answer('R2', PLAN_OBJECTIVE);
+    await session.answer('R3', { quote: OWNER_WORDS });
+    expect(await session.answer('R4', { areas: [{ path: 'src/app' }], agents: 1 })).toContain(
+      "Not in the project's workspace: src/app",
+    );
+    expect(
+      await session.answer('R4', { areas: [{ path: 'src/app', new: true }], agents: 1 }),
+    ).toContain('Current question R5');
+    await session.answer('R5', { none: true });
+    await session.answer('R6', ONE_UNKNOWN);
+    await session.answer('O1', { calls: [] });
+    await session.answer('O2', { marks: [] });
+    expect(await session.answer('O3', { items: [] })).toContain('Name at least one');
+    expect(
+      await session.answer('O3', { items: [{ path: 'src/app/main.ts', note: 'the entry point' }] }),
+    ).toContain("Not in the project's workspace: src/app/main.ts");
+    expect(
+      await session.answer('O3', {
+        items: [{ path: 'src/app/main.ts', new: true, note: 'the entry point, created here' }],
+      }),
+    ).toContain('Current question O4');
+  });
+
+  test('refuses a path marked new once it exists, and accepts an existing path as is', async () => {
+    const session = await seedRapid(['R1', 'R2', 'R3', 'R4', 'R5', 'O1', 'O2']);
+    expect(
+      await session.answer('O3', {
+        items: [{ path: 'server/modules/board/plans.ts', new: true, note: 'writes plans' }],
+      }),
+    ).toContain('server/modules/board/plans.ts exists already');
+    expect(
+      await session.answer('O3', {
+        items: [
+          { path: 'server/modules/board/plans.ts', note: 'writes plans' },
+          { path: 'server/modules/board/fresh.ts', new: true, note: 'the new writer' },
+        ],
+      }),
+    ).toContain('Current question O4');
+  });
+});
+
 describe('a rapid operational plan', () => {
   // Bug caught: the overlap calls held up for a confirmation nobody gives; a checkpoint the owner
   // approved (the read-back, the spikes, the approach) not letting the session go on.
@@ -802,6 +866,53 @@ describe('a rapid operational plan', () => {
   // lenses no allowed verifier carries; O13 suggesting the wrong docs; a card made before the owner
   // saw the draft. Starts at O9 with the checkpoints before it seeded as the engine stores them
   // (the test above drives them), so each test is half the round trips of one long flow.
+  // High tier (untrusted input). Bug caught: a card's new path accepted though it exists (the mark
+  // must be true) or with a line range nobody can cite, or a new path refused so a greenfield card
+  // cannot name the file it creates.
+  test('takes a card touching a path it creates, marked new', async () => {
+    const session = await seedRapid(THROUGH('O8'), {
+      O2: REVIEWED['O2'],
+      O7: REVIEWED['O7'],
+    });
+    const cardTouching = (path: string, extra: object = {}) => ({
+      cards: [
+        {
+          key: 'C1',
+          title: 'Card C1',
+          owner: plannerId,
+          outcome: 'C1 is built',
+          touches: [{ path, ...extra }],
+          waitsOn: ['S1'],
+          fromParked: [LEDGER_ENTRY],
+        },
+      ],
+    });
+    expect(
+      await session.answer('O9', cardTouching('server/modules/board/plans.ts', { new: true })),
+    ).toContain('server/modules/board/plans.ts exists already');
+    expect(
+      await session.answer('O9', cardTouching('server/modules/board/fresh.ts:1-5', { new: true })),
+    ).toContain('no lines to cite');
+    // a second card on the same new file marks it new too: an unmarked missing path is refused
+    const twoCards = (secondTouch: object) => ({
+      cards: [
+        ...cardTouching('server/modules/board/fresh.ts', { new: true }).cards,
+        {
+          key: 'C2',
+          title: 'Card C2',
+          owner: plannerId,
+          outcome: 'C2 is built',
+          touches: [{ path: 'server/modules/board/fresh.ts', ...secondTouch }],
+          dependsOn: [{ card: 'C1', reason: 'sameFiles', why: 'both edit fresh.ts' }],
+        },
+      ],
+    });
+    expect(await session.answer('O9', twoCards({}))).toContain(
+      "Not in the project's workspace: server/modules/board/fresh.ts",
+    );
+    expect(await session.answer('O9', twoCards({ new: true }))).toContain('Current question O10');
+  });
+
   test("runs from the cards through the owner's review of the whole draft", async () => {
     const { default: BoardPlan } = await import('../database/models/BoardPlan');
     const { default: Task } = await import('../database/models/Task');
