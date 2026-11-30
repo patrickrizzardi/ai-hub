@@ -226,7 +226,7 @@ const archivedInput = {
 const whoSees = (note: NoteShown): string => {
   if (note.share === 'all') return 'every agent';
   if (note.share === 'none') return 'only you';
-  return `agents holding ${note.roleNames.map((name) => `"${name}"`).join(' or ')}`;
+  return `agents holding ${note.roleNames.map((name) => `"${escapePromptText(name)}"`).join(' or ')}`;
 };
 
 const placeText = (note: NoteShown): string =>

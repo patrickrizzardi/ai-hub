@@ -52,6 +52,7 @@ import { reservePlaces } from './places';
 import { coveredByAllHold } from './allHold';
 import { flushed } from './heldStore';
 import { busyFor, holdFlagsOf, isBusy, runningTurn, sendInto } from './turns';
+import { escapePromptText } from '../notes/promptText';
 
 /*
  * The hub operations behind the hub tools (claude/tools/), bound to the session whose agent calls
@@ -204,7 +205,7 @@ const addressable = async (
 };
 
 const agentList = (targets: Array<DelegateTarget>): string =>
-  targets.map(({ name, agentId }) => `${name} (agentId ${agentId})`).join(', ');
+  targets.map(({ name, agentId }) => `${escapePromptText(name)} (agentId ${agentId})`).join(', ');
 
 // The seat of a new agent the caller may dispatch, or a refusal naming those it may.
 const dispatchable = ({ seated, targets }: DelegateReach, agentId: number): DelegateTarget => {

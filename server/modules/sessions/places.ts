@@ -2,6 +2,7 @@ import Session from '../../database/models/Session';
 import { HubToolError } from '../claude/tools/contract';
 import type { SeatCap } from '../org/reach';
 import { runningCount, runningSessionIds } from './turns';
+import { escapePromptText } from '../notes/promptText';
 
 /*
  * The places a run takes before it starts: one under the user's width limit on running agents, and
@@ -68,7 +69,7 @@ const reserveSeat = async (userId: number, seat: SeatCap): Promise<() => void> =
         : await Session.count({ where: { userId, agentId: seat.agentId, id: ids } }));
     if (running >= maxRunning) {
       throw new HubToolError(
-        `${running} sessions of ${seat.name} are already running, the most its seat in the org chart allows at once (${maxRunning}). Wait for one to finish, then dispatch again.`,
+        `${running} sessions of ${escapePromptText(seat.name)} are already running, the most its seat in the org chart allows at once (${maxRunning}). Wait for one to finish, then dispatch again.`,
       );
     }
     seatStarting.set(key, (seatStarting.get(key) ?? 0) + 1);
