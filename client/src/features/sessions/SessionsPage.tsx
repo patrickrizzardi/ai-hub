@@ -17,6 +17,7 @@ import { SessionList } from './components/SessionList';
 import { StartPanel } from './components/StartPanel';
 import { createLiveStore, useLiveSession } from './logic/liveStore';
 import type { SessionRow } from './logic/sessionList';
+import { isOwnerStarted } from './logic/ownerStarted';
 import { liveSessionIds, rowOf, sessionColumns } from './logic/sessionList';
 import type { ProjectChoice } from './logic/startSession';
 import { NO_PROJECT } from './logic/startSession';
@@ -94,30 +95,9 @@ const workedIn = (session: SessionView | undefined): ProjectChoice => {
 };
 
 /**
- * What a project's Sessions tab lists, out of every session: its leads (`projectLeads`), plus the
- * sessions the owner handed over in it. A hand-over makes the receiver the session's dispatcher
- * (server/modules/sessions/handover.ts), so one handed to a session of the same project is no lead
- * by the lead rule, yet it is the owner's own and stays listed.
- * O(n log n) time, O(n) memory: `projectLeads` sorts a copy, then one pass over `every`.
- */
-export const projectRows = (
-  every: ReadonlyArray<SessionView>,
-  projectId: number,
-): Array<SessionView> => {
-  const leads = projectLeads(every, projectId);
-  const listed = new Set(leads.map((lead) => lead.id));
-  return [
-    ...leads,
-    ...every.filter(
-      (session) =>
-        session.projectId === projectId && session.handedTo !== null && !listed.has(session.id),
-    ),
-  ];
-};
-
-/**
- * The list's rows (the `listed` sessions, or a project's leads and hand-overs out of every session)
- * and the one opened by default, the newest not set aside.
+ * The list's rows and the one opened by default, the newest not set aside. The top-bar list shows
+ * the sessions the owner started, whatever the rows it was given hold; a project's tab shows the
+ * highest session of the project out of every session (`projectLeads`).
  */
 const rowsOf = (
   listed: ReadonlyArray<SessionView>,
@@ -126,7 +106,9 @@ const rowsOf = (
 ): { rows: Array<SessionRow>; newest: SessionRow | undefined } => {
   // liveness reads every session, not only the listed rows: a lead's agents are not rows themselves
   const live = liveSessionIds(listed);
-  const rows = (projectId === undefined ? listed : projectRows(listed, projectId)).map((session) =>
+  const rows = (
+    projectId === undefined ? listed.filter(isOwnerStarted) : projectLeads(listed, projectId)
+  ).map((session) =>
     rowOf(session, {
       live: live.has(session.id),
       agent: names.agentName(session),

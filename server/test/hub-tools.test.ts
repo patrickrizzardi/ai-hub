@@ -530,6 +530,51 @@ describe('what the org chart lets a dispatcher reach', () => {
     }
   });
 
+  // High tier (the owner's own list is a rule the owner set). Bug caught: a session an agent
+  // dispatched listed as top-level once its dispatcher's row was deleted (the parent FK nulls the
+  // parent), or an owner's session, one handed over to an agent, or a hand-off successor of a
+  // dispatched session wrongly dropped by the dispatched mark.
+  test('the top-level list leaves out a dispatched session whose dispatcher was deleted, and keeps the owner’s own', async () => {
+    const w = await setUp();
+    const { default: Session } = await import('../database/models/Session');
+    const { handOverSession } = await import('../modules/sessions/handover');
+    const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE tl-m');
+    const receiver = await startOwn(w.user, w.manager, w.alpha, 'GATE tl-r');
+    const owned = await startOwn(w.user, w.worker, w.alpha, 'GATE tl-o');
+    const root = await startOwn(w.user, w.worker, w.alpha, 'GATE tl-root');
+    await handOverSession(w.user, owned.sessionId, { toSessionId: receiver.sessionId, note: 'x' });
+    const child = dispatched(
+      await toolsOf(manager)('dispatch_agent', {
+        agentId: w.worker,
+        projectId: w.beta,
+        text: 'GATE tl-c',
+      }),
+    );
+    const childRun = await until(() => runs.find((run) => run.sessionId === child));
+    const result = await toolsOf(childRun)('hand_off', { state: 'a', remaining: 'b', traps: 'c' });
+    const [, successor] = /^Handed off to session (\S+)\./.exec(textOf(result)) ?? [];
+    const idsOf = async (): Promise<Array<string>> =>
+      (await h.api(w.user, 'GET', '/api/v1/sessions?topLevel=true')).json
+        .map((view: { id: string }) => view.id)
+        .toSorted();
+    const owners = [manager, receiver, owned, root].map((run) => run.sessionId);
+    expect(await idsOf()).toEqual(owners.toSorted());
+
+    // the dispatcher's row deleted by hand: the FK nulls the parent of the child and its successor
+    await Session.destroy({ where: { id: manager.sessionId } });
+    const orphans = await Session.findAll({ where: { id: [child, successor ?? ''] } });
+    expect(orphans.map((row) => row.parentSessionId)).toEqual([null, null]);
+    expect(await idsOf()).toEqual(owners.filter((id) => id !== manager.sessionId).toSorted());
+    // the view says so too, which the client's live swap reads (an orphan has no parent to show it)
+    for (const id of [child, successor ?? '']) {
+      expect((await h.api(w.user, 'GET', `/api/v1/sessions/${id}`)).json.dispatched).toBe(true);
+    }
+    expect((await h.api(w.user, 'GET', `/api/v1/sessions/${root.sessionId}`)).json.dispatched).toBe(
+      false,
+    );
+    for (const gate of ['tl-m', 'tl-r', 'tl-o', 'tl-root', 'tl-c']) release(gate);
+  });
+
   // High tier (authorization: the owner's own path must not be narrowed by the chart). Bug caught:
   // the owner refused a definition that sits under another seat or has no seat at all, a session
   // the owner started recorded with a parent (so the sessions page would hide it), or a dispatched
@@ -3603,6 +3648,12 @@ describe('consulting along consult lines', () => {
     const view = await h.api(w.user, 'GET', `/api/v1/sessions/${consultant}`);
     expect(view.json.parentSessionId).toBe(askerRun.sessionId);
     expect(view.json.title).toBe('Expert: Which file holds the config?');
+    // Bug caught: a consultant carrying no brief, so the top-level list cannot tell it was dispatched
+    // once its asker's row is gone (sessions.ts findAllSessions)
+    const { default: SessionRow } = await import('../database/models/Session');
+    expect((await SessionRow.findByPk(consultant))?.originalBrief).toBe(
+      'Which file holds the config?',
+    );
     expect(textOf(await call('agent_status', {}))).toContain(consultant);
 
     const [answer] = await until(() => (askerRun.sent.length > 0 ? askerRun.sent : undefined));

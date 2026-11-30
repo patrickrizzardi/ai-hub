@@ -208,6 +208,10 @@ export type SessionCreationAttributes = Optional<
  *                 is handed over; null otherwise, a session an agent dispatched included. While it is
  *                 set it equals parentSessionId: the receiver is the session's dispatcher, reaches it
  *                 with its hub tools and gets its reports
+ *  - dispatched   true when an agent dispatched the session (dispatch_agent or a consult: its row
+ *                 keeps the brief as originalBrief), also once its dispatcher's row is deleted and
+ *                 parentSessionId is null; a hand-off successor of a dispatched session is one too.
+ *                 The owner's own list never holds one (topLevel leaves it out)
  *  - verifiesTaskId  the card this session verifies, when it is a verifier the hub launched for one
  *                 (board/verify.ts, a taskVerifications row); null for every other session. A
  *                 verifier has no parent on purpose, so no transcript of another session reaches it,
@@ -282,6 +286,7 @@ export const SessionViewSchema = v.object({
   pause: SessionPauseSchema,
   hold: v.nullable(SessionHoldSchema),
   handedTo: v.nullable(v.pipe(v.string(), v.uuid())),
+  dispatched: v.boolean(),
   verifiesTaskId: v.nullable(v.number()),
   lastOutcome: v.nullable(RunOutcomeSchema),
   lastRunAt: v.nullable(v.string()),
