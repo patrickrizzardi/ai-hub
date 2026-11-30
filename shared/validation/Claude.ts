@@ -51,7 +51,7 @@ export const claudeTools = [
  * hub with the owner's GitHub token, and in a project with no GitHub repository a merge into its
  * default branch in the hub's own repository, and a request to give such a project a GitHub
  * repository (worktree_create, worktree_status, worktree_remove,
- * git_status, git_diff, git_log, git_commit, git_push, git_sync, git_merge, git_attach_github,
+ * git_status, git_diff, git_log, git_show, git_read, git_commit, git_push, git_sync, git_merge, git_attach_github,
  * pr_create, pr_read,
  * pr_comment, pr_update,
  * pr_merge, issue_read, issue_list, issue_comment, issue_create, pr_checks, ci_logs,
@@ -106,6 +106,8 @@ export const hubTools = [
   'mcp__hub__git_log',
   'mcp__hub__git_merge',
   'mcp__hub__git_push',
+  'mcp__hub__git_read',
+  'mcp__hub__git_show',
   'mcp__hub__git_status',
   'mcp__hub__git_sync',
   'mcp__hub__hand_off',
@@ -214,6 +216,8 @@ export const attachedHubTools = [
   'mcp__hub__git_log',
   'mcp__hub__git_merge',
   'mcp__hub__git_push',
+  'mcp__hub__git_read',
+  'mcp__hub__git_show',
   'mcp__hub__git_status',
   'mcp__hub__git_sync',
   'mcp__hub__issue_comment',
