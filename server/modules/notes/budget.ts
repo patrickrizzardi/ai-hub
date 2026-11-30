@@ -10,11 +10,9 @@ import type {
   NoteBudgetUse,
   ProjectNoteBudget as ProjectNoteBudgetView,
 } from '../../../shared/validation/Note';
-import { hubSettings } from '../settings/hubSettings';
-import { findAudienceNotes } from './audience';
 import { noteBudgetUses } from './budgetBulk';
 import type { AudienceScope } from './audience';
-import { attempt, fail, noSuchNote, parseInput, succeed } from './errors';
+import { attempt, fail, NoteError, noSuchNote, parseInput, succeed } from './errors';
 import type { NoteResult } from './errors';
 
 /*
@@ -29,34 +27,20 @@ import type { NoteResult } from './errors';
  * not.
  */
 
-const budgetOf = async (
-  scope: AudienceScope,
-): Promise<{ budgetTokens: number; budgetSource: 'project' | 'hub' }> => {
-  if (scope.projectId !== null) {
-    const own = await ProjectNoteBudget.findOne({
-      where: { projectId: scope.projectId, userId: scope.userId },
-    });
-    if (own !== null) return { budgetTokens: own.tokens, budgetSource: 'project' };
-  }
-  return { budgetTokens: (await hubSettings()).noteBudgetTokens, budgetSource: 'hub' };
-};
-
-// O(n) time and O(n) memory in the audience's always-on notes.
+/*
+ * The use of one scope: budgetBulk.ts noteBudgetUses for a single scope, so this route, the
+ * overview, the agent tools and the budget check all take one computation. Five queries.
+ */
 export const noteBudgetUse = async (
   scope: AudienceScope,
   now?: Date,
 ): Promise<NoteResult<NoteBudgetUse>> => {
-  const audience = await findAudienceNotes(scope, {
-    trigger: 'ALWAYS',
-    ...(now === undefined ? {} : { now }),
-  });
-  if (!audience.ok) return audience;
-  return attempt(async () => ({
-    ...(await budgetOf(scope)),
-    usedTokens: audience.value.reduce((sum, note) => sum + (note.headerTokens ?? 0), 0),
-    unmeasuredNotes: audience.value.filter((note) => note.headerTokens === null).length,
-    alwaysOnNotes: audience.value.length,
-  }));
+  const uses = await noteBudgetUses(scope.userId, [scope], now);
+  if (!uses.ok) return uses;
+  const [use] = uses.value;
+  return use === undefined
+    ? fail(new NoteError('The budget of one scope came back empty', 'failed'))
+    : succeed(use);
 };
 
 /*

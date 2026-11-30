@@ -12,9 +12,10 @@ import type { NoteResult } from './errors';
 /*
  * The always-on budget use of many scopes at once, in a number of queries that does not depend on
  * how many scopes there are: the budget rows, the hub-wide budget, the user's live always-on notes,
- * the roles those notes are shared with and the roles the scopes' agents hold (five queries; the
- * single-scope path, budget.ts noteBudgetUse, asks the audience query once per scope). The audience
- * test is audience.ts's rule applied in memory, and the tests hold the two to the same answers.
+ * the roles those notes are shared with and the roles the scopes' agents hold (five queries). This
+ * is the one computation of the budget: budget.ts noteBudgetUse (one scope) calls it too. Its
+ * audience test is audience.ts's rule applied in memory, and the tests hold the two to the same
+ * answers.
  */
 
 interface LoadedNotes {
