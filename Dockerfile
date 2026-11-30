@@ -1,6 +1,6 @@
 FROM oven/bun:1.4.4
 
-# cspell:words lzstd ltinfo lxml libpolly libclang libzstd libncurses libxml libtinfo libstdc llvm libc libgbm libllvm libz mesa gallium libnspr libnss libatk libdbus libxcomposite libxdamage libxext libxfixes libx libxrandr libxcb libasound libatspi libxkbcommon libgl libsm libegl unsquashfs EEVEE
+# cspell:words lname pgdg lzstd ltinfo lxml libpolly libclang libzstd libncurses libxml libtinfo libstdc llvm libc libgbm libllvm libz mesa gallium libnspr libnss libatk libdbus libxcomposite libxdamage libxext libxfixes libx libxrandr libxcb libasound libatspi libxkbcommon libgl libsm libegl unsquashfs EEVEE
 
 # openssh-client is host access's transport (server/modules/hostAccess): the stock ssh programs, run
 # as child processes by the hub. They are moved out of /usr/bin into /opt/hub-ssh right after the
@@ -16,6 +16,27 @@ RUN apt-get update \
     libatomic1 gcc libc6-dev \
   && mkdir /opt/hub-ssh \
   && mv /usr/bin/ssh /usr/bin/ssh-* /usr/bin/scp /usr/bin/sftp /opt/hub-ssh/ \
+  && rm -rf /var/lib/apt/lists/*
+
+# postgresql-client-16 from the PostgreSQL project's own apt repository (Debian 13 ships only 17):
+# pg_dump of the database backup (server/modules/backup/, docs/backup.md) must be the major version
+# of the compose stack's postgres:16 or newer, and 16 is the one that restores into it exactly. Like
+# the ssh programs above, its programs are moved out of /usr (psql is a network client) into
+# /opt/hub-pg, which the hub calls by that absolute path (HUB_PG_BIN_DIR in
+# server/modules/backup/dump.ts, which overrides it); the /usr/bin links that pointed at them are
+# deleted. The repository's key is fetched over https from postgresql.org at build time.
+RUN install -d /usr/share/postgresql-common/pgdg \
+  && curl --fail --silent --show-error --location \
+    --output /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+    https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+  && . /etc/os-release \
+  && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+    > /etc/apt/sources.list.d/pgdg.list \
+  && apt-get update \
+  && apt-get install -y --no-install-recommends postgresql-client-16 \
+  && mv /usr/lib/postgresql/16/bin /opt/hub-pg \
+  && find /usr/bin -lname '*pg_wrapper*' -delete \
+  && /opt/hub-pg/pg_dump --version \
   && rm -rf /var/lib/apt/lists/*
 
 # The shared libraries the Playwright toolchain's chromium-headless-shell links against

@@ -239,6 +239,8 @@ const elsewhereKinds = [
   'mcpServer',
   // the Pause all bar owns its state (features/pauseAll; it reloads over GET /pause-all)
   'pauseAll',
+  // the Backups page owns its row (features/backup; it reloads over GET /backup)
+  'backup',
 ] as const;
 
 type ElsewhereKind = (typeof elsewhereKinds)[number];

@@ -227,8 +227,9 @@ export const TokenField = ({
           spellCheck={false}
           className="font-mono text-ui"
           aria-invalid={error === null ? undefined : true}
+          aria-describedby={error === null ? undefined : `${id}-note`}
         />
-        <FieldError message={error} />
+        <FieldError id={`${id}-note`} message={error} />
         <Hint>{hint}</Hint>
       </>
     )}

@@ -2,6 +2,7 @@ import { createBrowserRouter, Navigate } from 'react-router';
 
 import { EmptyState } from '@/components/ui/EmptyState';
 import { AccountPage } from '@/features/auth/AccountPage';
+import { BackupPage } from '@/features/backup/BackupPage';
 import { withSignIn } from '@/features/auth/routes';
 import { ArtifactsPage } from '@/features/artifacts/ArtifactsPage';
 import { ArtifactViewerPage, BoardLinkRedirect } from '@/features/artifacts/ArtifactViewerPage';
@@ -60,6 +61,7 @@ export const router = createBrowserRouter(
           { path: 'services', element: <ServicesPage /> },
           { path: 'toolchains', element: <ToolchainsPage /> },
           { path: 'mcp', element: <McpServersPage /> },
+          { path: 'backups', element: <BackupPage /> },
           { path: 'account', element: <AccountPage /> },
         ],
       },

@@ -11,6 +11,7 @@ import { heldMessagesOf } from '../features/pauseAll/logic/pauseView';
 import { PauseAllBar } from '../features/pauseAll/components/PauseAllBar';
 import { usePauseAll, usePauseAllSocket } from '../features/pauseAll/api/pauseAll';
 import { useHostAccessSocket } from '../features/hostAccess/api/useHostAccessSocket';
+import { useBackupSocket } from '../features/backup/api/useBackupSocket';
 import { useMcpServersSocket } from '../features/mcpServers/api/useMcpServersSocket';
 import { useToolchainsSocket } from '../features/toolchains/api/useToolchainsSocket';
 import { PlanMeters, usePlanLimitsSocket } from './planLimits';
@@ -19,7 +20,7 @@ import { TopBar } from './TopBar';
 /**
  * The frame every page sits in, for a signed-in user only (features/auth/AuthGate.tsx): the top bar, with the plan meters, the Inbox's count of what waits
  * and the Lessons count of lessons that need you, over one work area. It holds the sockets that keep those live, and the ones that keep the
- * secrets and accounts, the services, the toolchains and the MCP servers live on every page that shows them. The 1px gap between
+ * secrets and accounts, the services, the toolchains, the MCP servers and the backup's last run live on every page that shows them. The 1px gap between
  * them is the hairline; the Pause all status bar runs along the bottom; the page behind shows through it. `@container` lets the bar tighten as the window
  * narrows (meter detail lines go first, then nav icons).
  */
@@ -32,6 +33,7 @@ export const AppShell = (): ReactElement => {
   useHostAccessSocket();
   useMcpServersSocket();
   usePauseAllSocket();
+  useBackupSocket();
   const { data: pauseAll } = usePauseAll();
   const account = useAccountMenu();
   const waiting = usePendingCount();

@@ -29,6 +29,7 @@ import { registerSecretRoutes } from './secrets';
 import { registerServiceRoutes } from './services';
 import { registerSessionRoutes } from './sessions';
 import { registerSshAccessRoutes } from './sshAccess';
+import { registerBackupRoutes } from './backup';
 import { registerSettingsRoutes } from './settings';
 import { registerServerRoutes } from './servers';
 import { registerToolchainRoutes } from './toolchains';
@@ -62,6 +63,7 @@ export const registerRoutes = (app: YinzerFlow, auth: AuthRouteOptions): void =>
     registerPlanLimitRoutes(api);
     registerUsageStatsRoutes(api);
     registerSettingsRoutes(api);
+    registerBackupRoutes(api);
     registerSecretRoutes(api);
     registerAccountRoutes(api);
     registerOrgRoutes(api);
