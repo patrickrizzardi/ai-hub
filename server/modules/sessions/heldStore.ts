@@ -6,7 +6,7 @@ import type { ImageMessage, Message, PromptImage, TurnPrompt } from '../claude/t
 import type { Held } from './holdState';
 
 /*
- * The messages held for a paused session, kept in the database (heldMessages, migration 131) so a
+ * The messages held for a paused session, kept in the database (heldMessages, migration 132) so a
  * hub restart keeps them: a row is written when a message is held and deleted when it is handed
  * over or dropped (turns.ts), and heldRestore.ts reads them back at start. This file is the only
  * one that touches the table, and turns.ts only tells it what happened.

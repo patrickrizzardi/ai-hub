@@ -103,9 +103,11 @@ const rowsOf = (
   listed: ReadonlyArray<SessionView>,
   names: ReturnType<typeof useNames>,
   projectId: number | undefined,
+  every: ReadonlyArray<SessionView>,
 ): { rows: Array<SessionRow>; newest: SessionRow | undefined } => {
-  // liveness reads every session, not only the listed rows: a lead's agents are not rows themselves
-  const live = liveSessionIds(listed);
+  // liveness reads every session, not only the listed rows: on the main list (top-level sessions
+  // only) an agent a session dispatched, a hand-off successor included, is not a row itself
+  const live = liveSessionIds([...every, ...listed]);
   const rows = (
     projectId === undefined ? listed.filter(isOwnerStarted) : projectLeads(listed, projectId)
   ).map((session) =>
@@ -211,7 +213,7 @@ export const SessionsPage = ({ projectId, talk, onTalked }: SessionsPageProps): 
   // Talk to lead: the start panel first when there is no lead to talk to, then the focus
   const talkStarted = useRef(false);
 
-  const { rows, newest } = rowsOf(sessions.data ?? [], names, projectId);
+  const { rows, newest } = rowsOf(sessions.data ?? [], names, projectId, names.known);
   const defaultId = useStickyDefault(newest?.session.id ?? null);
   const shownId = params.get('id') ?? defaultId;
   // while a draft is open no session is

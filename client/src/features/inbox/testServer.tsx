@@ -237,6 +237,7 @@ export const orgChange = (): LibraryChangeDetail => {
     seats: [1, 2, 3],
     lines: [{ from: 3, to: 2, kind: 'delegate' as const }],
     ownerLines: [3],
+    groups: [],
   };
   return {
     ...entryOf(6, {

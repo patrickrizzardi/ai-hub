@@ -5,7 +5,7 @@ import { newAccount, newSession, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
- * Migration 131 (heldMessages), over a user with a session and a second user with one. High tier
+ * Migration 132 (heldMessages), over a user with a session and a second user with one. High tier
  * (migration; data integrity: the keys keep one message from being held twice or out of order, and
  * keep a row off another user's session). A pure add: no row is lost or rewritten, which the chain's
  * judgement of the up shows with no declaration here. The down drops the table and the messages

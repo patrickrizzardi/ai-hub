@@ -728,7 +728,7 @@ test('the list opens with the working session above an idle one that ran more re
     {},
     {
       others: [
-        sessionEntry('44444444-4444-4444-8444-444444444444', {
+        sessionEntry('66666666-6666-4666-8666-666666666666', {
           title: 'Tidy the changelog',
           state: 'idle',
           lastOutcome: 'finished',

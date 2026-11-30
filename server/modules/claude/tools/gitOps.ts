@@ -1,4 +1,6 @@
 import type { DiffMode } from '../../git/repoGit';
+import { gitReadOpNames } from './gitReadOps';
+import type { GitReadOps } from './gitReadOps';
 
 export type { DiffMode };
 
@@ -13,13 +15,12 @@ export type { DiffMode };
 export type PullState = 'open' | 'closed';
 export type IssueState = 'open' | 'closed' | 'all';
 
-export interface GitOps {
+export interface GitOps extends GitReadOps {
   worktreeCreate: (input: { branch: string; base?: string | undefined }) => Promise<string>;
   worktreeStatus: () => Promise<string>;
   worktreeRemove: (input: { reason?: string | undefined }) => Promise<string>;
   status: () => Promise<string>;
   diff: (input: { mode: DiffMode; paths?: Array<string> | undefined }) => Promise<string>;
-  log: (input: { limit?: number | undefined }) => Promise<string>;
   commit: (input: {
     message: string;
     paths?: Array<string> | undefined;
@@ -79,7 +80,7 @@ export const gitOpNames = [
   'worktreeRemove',
   'status',
   'diff',
-  'log',
+  ...gitReadOpNames,
   'commit',
   'push',
   'sync',

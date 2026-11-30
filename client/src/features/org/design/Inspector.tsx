@@ -6,7 +6,6 @@ import { Link } from 'react-router';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Field';
-import { Icon } from '@/components/ui/Icon';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import { Switch } from '@/components/ui/Switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
@@ -18,7 +17,11 @@ import { cx } from '@/lib/cx';
 import type { LinePatch, OrgLine, OrgOwnerLine } from '../api/types';
 import { ownerLabel } from '../logic/chart';
 import { GroupLabel, Header } from '../SideHeader';
+import { GroupPicker } from './GroupPicker';
+import { LineContext } from './LineContext';
+import { OrgGroupPanel } from './OrgGroupPanel';
 import { ChartPanel, GroupPanel } from './SummaryPanels';
+import type { GroupTools } from './useGroupActions';
 
 export interface SeatInfo {
   readonly id: number;
@@ -27,10 +30,12 @@ export interface SeatInfo {
   readonly model: string;
   readonly description: string | null;
   readonly maxRunning: number | null;
+  /** The group the seat is in, if any. */
+  readonly groupId: number | null;
 }
 
 /** What a write from the inspector answers: null when it went through, else the reason to show. */
-type Outcome = Promise<string | null>;
+export type Outcome = Promise<string | null>;
 
 export interface InspectorActions {
   readonly setMaxRunning: (seatId: number, maxRunning: number | null) => Outcome;
@@ -61,6 +66,7 @@ export type Selection =
   | { readonly kind: 'seats'; readonly ids: ReadonlyArray<number>; readonly owner: boolean }
   | { readonly kind: 'line'; readonly id: number }
   | { readonly kind: 'ownerLine'; readonly id: number }
+  | { readonly kind: 'group'; readonly id: number }
   | null;
 
 interface InspectorProps {
@@ -74,6 +80,7 @@ interface InspectorProps {
   /** How many seats have no delegate line in or out and no line from the owner. */
   readonly unattached: number;
   readonly actions: InspectorActions;
+  readonly groupTools: GroupTools;
 }
 
 const tabs = 'px-3.5';
@@ -209,87 +216,20 @@ const CapField = ({
   );
 };
 
-/* The hub's text about the seat's agent's lines, as the server worked it out (the agent's own GET). */
-const LineContext = ({ agent }: { readonly agent: ReturnType<typeof useAgent> }): ReactElement => {
-  const [open, setOpen] = useState<ReadonlySet<number>>(new Set([0]));
-  if (!agent.isSuccess) {
-    return (
-      <p className="m-0 px-3.5 py-3.5 text-label text-dim">
-        {agent.isError ? 'The line context could not be loaded.' : 'Loading the line context…'}
-      </p>
-    );
-  }
-  const blocks = agent.data.contextBreakdown.lineContext;
-  if (blocks.length === 0) {
-    return (
-      <p className="m-0 px-3.5 py-3.5 text-label leading-normal text-dim">
-        This seat has no lines yet, so the hub adds nothing to its prompt.
-      </p>
-    );
-  }
-  return (
-    <div>
-      {blocks.map((block, index) => (
-        <div key={`${block.kind}${index}`} className="border-b border-line">
-          <button
-            type="button"
-            aria-expanded={open.has(index)}
-            onClick={() =>
-              setOpen((was) => {
-                const next = new Set(was);
-                if (next.has(index)) {
-                  next.delete(index);
-                } else {
-                  next.add(index);
-                }
-                return next;
-              })
-            }
-            className="grid w-full cursor-pointer grid-cols-[14px_minmax(0,1fr)_auto] items-center gap-2 border-0 bg-transparent px-3.5 py-[9px] text-left text-ui hover:bg-surface-2"
-          >
-            <Icon
-              name="chevron"
-              size={13}
-              className={cx('text-faint transition-transform', open.has(index) && 'rotate-90')}
-            />
-            <span>{block.title}</span>
-            <span className="font-mono text-small text-dim">
-              {block.tokens === null ? 'measuring' : `${block.tokens} tok`}
-            </span>
-          </button>
-          {open.has(index) ? (
-            <pre className="mx-3.5 mt-0 mb-2.5 overflow-auto rounded-control bg-bg px-2.5 py-[9px] font-mono text-small leading-[1.6] break-words whitespace-pre-wrap text-dim shadow-[inset_2px_0_0_var(--color-acc-deep)]">
-              {block.text}
-            </pre>
-          ) : null}
-        </div>
-      ))}
-      <div className="grid gap-1.5 px-3.5 pt-2.5 pb-3 text-label text-dim">
-        <div className="flex justify-between text-ui text-fg">
-          <span>Added by the hub</span>
-          <b className="font-mono font-medium">
-            {blocks.reduce((sum, block) => sum + (block.tokens ?? 0), 0)} tok · {blocks.length}{' '}
-            {blocks.length === 1 ? 'block' : 'blocks'}
-          </b>
-        </div>
-        <span>A chart edit reaches a running session with its next message.</span>
-      </div>
-    </div>
-  );
-};
-
 const SeatPanel = ({
   seat,
   lines,
   ownerLine,
   seats,
   actions,
+  groupTools,
 }: {
   readonly seat: SeatInfo;
   readonly lines: ReadonlyArray<OrgLine>;
   readonly ownerLine: OrgOwnerLine | undefined;
   readonly seats: ReadonlyMap<number, SeatInfo>;
   readonly actions: InspectorActions;
+  readonly groupTools: GroupTools;
 }): ReactElement => {
   const [tab, setTab] = useState('seat');
   const agent = useAgent(seat.agentId);
@@ -385,6 +325,14 @@ const SeatPanel = ({
               key={`${seat.id}:${seat.maxRunning ?? ''}`}
               seat={seat}
               onSave={actions.setMaxRunning}
+            />
+          </div>
+          <div className="border-b border-line px-3.5 py-[11px]">
+            <GroupPicker
+              label="Group"
+              seatIds={[seat.id]}
+              current={seat.groupId}
+              tools={groupTools}
             />
           </div>
           <GroupLabel label="Lines" count={rows.length} />
@@ -682,12 +630,17 @@ export const Inspector = ({
   consultCount,
   unattached,
   actions,
+  groupTools,
 }: InspectorProps): ReactElement => {
   const line =
     selection?.kind === 'line' ? lines.find((row) => row.id === selection.id) : undefined;
   const ownerLine =
     selection?.kind === 'ownerLine' ? ownerLines.find((row) => row.id === selection.id) : undefined;
   const seat = selection?.kind === 'seat' ? seats.get(selection.id) : undefined;
+  const group =
+    selection?.kind === 'group'
+      ? groupTools.groups.find((row) => row.id === selection.id)
+      : undefined;
   if (line !== undefined) {
     return <LinePanel key={line.id} line={line} seats={seats} actions={actions} />;
   }
@@ -702,6 +655,9 @@ export const Inspector = ({
       />
     );
   }
+  if (group !== undefined) {
+    return <OrgGroupPanel key={group.id} group={group} seats={seats} tools={groupTools} />;
+  }
   if (seat !== undefined) {
     return (
       <SeatPanel
@@ -711,17 +667,20 @@ export const Inspector = ({
         ownerLine={ownerLines.find((row) => row.seatId === seat.id)}
         seats={seats}
         actions={actions}
+        groupTools={groupTools}
       />
     );
   }
   if (selection?.kind === 'seats') {
     return (
       <GroupPanel
+        key={selection.ids.join(',')}
         ids={selection.ids}
         owner={selection.owner}
         ownerName={ownerName}
         seats={seats}
         actions={actions}
+        groupTools={groupTools}
       />
     );
   }

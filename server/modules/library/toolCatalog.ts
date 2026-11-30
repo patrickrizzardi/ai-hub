@@ -375,7 +375,7 @@ const CUSTOM: Record<
     category: 'library',
     label: 'Library Write Org Chart',
     description:
-      "Proposes seats and lines for the org chart, several as one request; it waits for the owner's approval",
+      "Proposes seats, lines and groups for the org chart, several as one request; it waits for the owner's approval",
   },
   mcp__hub__write_project: {
     category: 'library',
@@ -423,7 +423,19 @@ const CUSTOM: Record<
   mcp__hub__git_log: {
     category: 'git',
     label: 'Git Log',
-    description: "Lists the newest commits of the worktree's branch",
+    description:
+      "Lists the newest commits of the worktree's branch, optionally with their message bodies",
+  },
+  mcp__hub__git_show: {
+    category: 'git',
+    label: 'Git Show',
+    description: "Shows one commit of the project's repository: its message, author, date and diff",
+  },
+  mcp__hub__git_read: {
+    category: 'git',
+    label: 'Git Read',
+    description:
+      "Reads a file, or lists a folder, of the project's repository at a branch, tag or commit, with no worktree",
   },
   mcp__hub__git_commit: {
     category: 'git',

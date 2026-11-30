@@ -7,19 +7,25 @@ import { ApiError, useRequest } from '@/features/library/api/http';
 
 import {
   dropLine,
+  dropGroup,
   dropOwnerLine,
   dropSeat,
   orgKeys,
+  swapGroup,
   swapLine,
   swapOwnerLine,
   swapSeat,
+  swapSeats,
 } from './cache';
 import type {
+  GroupAssignment,
   LinePatch,
+  NewGroup,
   NewLine,
   NewOwnerLine,
   NewSeat,
   OrgChart,
+  OrgGroup,
   OrgLine,
   OrgOwnerLine,
   OrgSeat,
@@ -175,6 +181,53 @@ export const useDeleteLine = (): UseMutationResult<undefined, ApiError, number> 
       dropLine(client, id);
       await refreshLineContext(client);
     },
+  });
+};
+
+/*
+ * Groups are cosmetic: a name and a box round some seats. REST group writes push no websocket
+ * message, so each answer is swapped into the cached chart here. A 409 (duplicate name) or 400
+ * reaches the caller as the ApiError's message.
+ */
+
+export const useCreateGroup = (): UseMutationResult<OrgGroup, ApiError, NewGroup> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (body) => request<OrgGroup>('POST', '/org/groups', body),
+    onSuccess: (group) => swapGroup(client, group),
+  });
+};
+
+export const useRenameGroup = (): UseMutationResult<
+  OrgGroup,
+  ApiError,
+  { id: number; body: NewGroup }
+> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, body }) => request<OrgGroup>('PATCH', `/org/groups/${id}`, body),
+    onSuccess: (group) => swapGroup(client, group),
+  });
+};
+
+export const useDeleteGroup = (): UseMutationResult<undefined, ApiError, number> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (id) => request<undefined>('DELETE', `/org/groups/${id}`),
+    onSuccess: (_nothing, id) => dropGroup(client, id),
+  });
+};
+
+/** Puts seats in a group, or in none with groupId null; the answer is the updated seat rows. */
+export const useAssignGroup = (): UseMutationResult<Array<OrgSeat>, ApiError, GroupAssignment> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (body) => request<Array<OrgSeat>>('POST', '/org/groups/assign', body),
+    onSuccess: (seats) => swapSeats(client, seats),
   });
 };
 

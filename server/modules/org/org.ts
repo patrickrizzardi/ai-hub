@@ -3,6 +3,7 @@ import type { Transaction } from 'sequelize';
 import * as v from 'valibot';
 import { sequelize } from '../../database/models';
 import Agent from '../../database/models/Agent';
+import OrgGroup from '../../database/models/OrgGroup';
 import OrgLine from '../../database/models/OrgLine';
 import OrgOwnerLine from '../../database/models/OrgOwnerLine';
 import OrgSeat from '../../database/models/OrgSeat';
@@ -28,6 +29,17 @@ import type {
   OrgShape,
 } from '../../../shared/validation/Org';
 import { LibraryError } from '../library/errors';
+import { holdChartLock, withChartLock } from './chartLock';
+import {
+  assignSeatsToGroup,
+  createGroup,
+  deleteGroup,
+  findGroupIdByName,
+  renameGroup,
+} from './groups';
+import { groupView, lineView, ownerLineView, seatView } from './orgViews';
+
+export { holdChartLock };
 
 /*
  * A user's org chart (shared/validation/Org.ts): every way to read and write it. Every read and
@@ -48,6 +60,9 @@ import { LibraryError } from '../library/errors';
  * Deleting a seat deletes its lines and its owner line (the database cascades); each seat under it
  * loses that leader and keeps any other. Deleting an agent deletes its seat the same way.
  *
+ * Groups (shared/validation/Org.ts) are cosmetic and their writes are in groups.ts; findChart reads
+ * them with the chart, chartShape and writeChartEdits carry them for write_org.
+ *
  * Every write but a seat's create and PATCH takes the chart lock, and each takes an optional
  * transaction: an approved write_org request (library/changeKinds.ts) replays its edits through
  * these same writes, in order, inside the approval's transaction, which holds the lock from the
@@ -58,53 +73,25 @@ import { LibraryError } from '../library/errors';
 const inTransaction = (transaction?: Transaction): { transaction?: Transaction } =>
   transaction === undefined ? {} : { transaction };
 
-const LOCK_NAMESPACE = 3501; // any constant; the two-key form keeps it apart from the migration lock
-
 const seatNotFound = (): LibraryError => new LibraryError('No such seat', 'notFound');
 const lineNotFound = (): LibraryError => new LibraryError('No such line', 'notFound');
 const agentNotFound = (): LibraryError => new LibraryError('No such agent', 'notFound');
 const ownerLineNotFound = (): LibraryError => new LibraryError('No such owner line', 'notFound');
 
-const seatView = (seat: OrgSeat): OrgSeatView => ({
-  id: seat.id,
-  agentId: seat.agentId,
-  maxRunning: seat.maxRunning,
-  x: seat.x,
-  y: seat.y,
-  createdAt: seat.createdAt.toISOString(),
-  updatedAt: seat.updatedAt.toISOString(),
-});
-
-const lineView = (line: OrgLine): OrgLineView => ({
-  id: line.id,
-  fromSeatId: line.fromSeatId,
-  toSeatId: line.toSeatId,
-  kind: line.kind,
-  backBrief: line.backBrief,
-  closingChecklist: line.closingChecklist,
-  createdAt: line.createdAt.toISOString(),
-  updatedAt: line.updatedAt.toISOString(),
-});
-
-const ownerLineView = (line: OrgOwnerLine): OrgOwnerLineView => ({
-  id: line.id,
-  seatId: line.seatId,
-  createdAt: line.createdAt.toISOString(),
-  updatedAt: line.updatedAt.toISOString(),
-});
-
 // ownerName is the caller's own name, as stored; '' when the caller has no user row.
 export const findChart = async (userId: number): Promise<OrgChartView> => {
-  const [seats, lines, ownerLines, owner] = await Promise.all([
+  const [seats, lines, ownerLines, groups, owner] = await Promise.all([
     OrgSeat.findAll({ where: { userId }, order: [['id', 'ASC']] }),
     OrgLine.findAll({ where: { userId }, order: [['id', 'ASC']] }),
     OrgOwnerLine.findAll({ where: { userId }, order: [['id', 'ASC']] }),
+    OrgGroup.findAll({ where: { userId }, order: [['id', 'ASC']] }),
     User.findByPk(userId, { attributes: ['name'] }),
   ]);
   return {
     seats: seats.map(seatView),
     lines: lines.map(lineView),
     ownerLines: ownerLines.map(ownerLineView),
+    groups: groups.map(groupView),
     ownerName: owner?.name ?? '',
   };
 };
@@ -192,32 +179,6 @@ const chartOf = async (userId: number, transaction: Transaction): Promise<Chart>
     }),
   ];
   return { seats, lines };
-};
-
-// Takes the user's chart lock in this transaction, held until it ends; taking it again in the same
-// transaction does not wait. An agent's delete takes it too (library/agents.ts deleteAgent).
-export const holdChartLock = async (userId: number, transaction: Transaction): Promise<void> => {
-  await sequelize.query('SELECT pg_advisory_xact_lock(:namespace, :userId)', {
-    replacements: { namespace: LOCK_NAMESPACE, userId },
-    transaction,
-  });
-};
-
-// Runs `work` holding the user's chart lock until its transaction ends: `outer`'s when given (the
-// lock is then taken in it, or already held), else a transaction of its own.
-const withChartLock = async <T>(
-  userId: number,
-  work: (transaction: Transaction) => Promise<T>,
-  outer?: Transaction,
-): Promise<T> => {
-  if (outer !== undefined) {
-    await holdChartLock(userId, outer);
-    return work(outer);
-  }
-  return sequelize.transaction(async (transaction) => {
-    await holdChartLock(userId, transaction);
-    return work(transaction);
-  });
 };
 
 // Throws the checker's refusal: an unknown seat as 'notFound', every rule as a 'conflict'.
@@ -362,7 +323,7 @@ export const chartShape = async (userId: number, transaction?: Transaction): Pro
     type: QueryTypes.SELECT,
     ...inTransaction(transaction),
   } as const;
-  const [seats, lines, owners] = [
+  const [seats, lines, owners, groupRows] = [
     await sequelize.query<{ agentId: number }>(
       `SELECT "agentId" FROM "orgSeats" WHERE "userId" = :userId`,
       select,
@@ -379,11 +340,24 @@ export const chartShape = async (userId: number, transaction?: Transaction): Pro
        WHERE "o"."userId" = :userId`,
       select,
     ),
+    await sequelize.query<{ name: string; agentId: number | null }>(
+      `SELECT "g"."name", "s"."agentId" FROM "orgGroups" AS "g"
+       LEFT JOIN "orgSeats" AS "s" ON "s"."groupId" = "g"."id" AND "s"."userId" = "g"."userId"
+       WHERE "g"."userId" = :userId`,
+      select,
+    ),
   ];
+  const groups = new Map<string, Array<number>>();
+  for (const { name, agentId } of groupRows) {
+    const members = groups.get(name) ?? [];
+    if (agentId !== null) members.push(agentId);
+    groups.set(name, members);
+  }
   return orderedShape({
     seats: seats.map(({ agentId }) => agentId),
     lines,
     ownerLines: owners.map(({ agentId }) => agentId),
+    groups: [...groups].map(([name, agentIds]) => ({ name, agentIds })),
   });
 };
 
@@ -418,6 +392,11 @@ export const writeChartEdits = async (
     if (line === null) throw lineNotFound();
     return line.id;
   };
+  const groupOf = async (name: string): Promise<number> => {
+    const id = await findGroupIdByName(userId, name, transaction);
+    if (id === null) throw new LibraryError(`No such group: "${name}"`, 'notFound');
+    return id;
+  };
   for (const edit of edits) {
     switch (edit.op) {
       case 'addSeat':
@@ -447,6 +426,25 @@ export const writeChartEdits = async (
         break;
       case 'addOwnerLine':
         await createOwnerLine(userId, { seatId: await seatOf(edit.agentId) }, transaction);
+        break;
+      case 'addGroup':
+        await createGroup(userId, { name: edit.name }, transaction);
+        break;
+      case 'renameGroup':
+        await renameGroup(userId, await groupOf(edit.name), { name: edit.newName }, transaction);
+        break;
+      case 'removeGroup':
+        await deleteGroup(userId, await groupOf(edit.name), transaction);
+        break;
+      case 'assignSeatsToGroup':
+        await assignSeatsToGroup(
+          userId,
+          {
+            seatIds: await Promise.all(edit.agentIds.map(seatOf)),
+            groupId: edit.group === null ? null : await groupOf(edit.group),
+          },
+          transaction,
+        );
         break;
       case 'removeOwnerLine':
       default: {

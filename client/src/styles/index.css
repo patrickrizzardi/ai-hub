@@ -43,6 +43,13 @@
   --color-prose: #c3c8ce; /* an agent's thinking, a step below full strength */
   --color-dim: #8b9199;
   --color-faint: #5d636b;
+  /* a status dot's colours for the states with no wash or edge of their own, each 3:1 or more on every
+     row fill a list draws (the work area to a selected row, #1c2025): idle grey (3.77:1 at worst),
+     waiting on an agent (4.77:1), paused by a hold (5.45:1), stopped by a hold (6.42:1) */
+  --color-idle: #737a83;
+  --color-wait: #4a90c8;
+  --color-held: #e8743b;
+  --color-stopped: #ec7fb0;
   --color-acc: #4fd1ff;
   --color-acc-2: #9fe6ff;
   --color-acc-soft: rgb(79 209 255 / 0.12);
