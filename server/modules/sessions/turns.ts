@@ -646,6 +646,32 @@ export const dropHeld = (sessionId: string, by: Release): number => {
 };
 
 /*
+ * Holds a message ahead of what the session holds, for a run a restart cut (heldRestore.ts): the
+ * same hold register makes for an interrupt's follow-up, stored like any, with no starter yet (it
+ * is given at release). False, holding nothing, when nothing holds the session.
+ */
+export const holdAheadAfterRestart = (
+  sessionId: string,
+  userId: number,
+  blocks: Array<string>,
+): boolean => {
+  const hold = holdOf(sessionId, userId);
+  if (hold === undefined) return false;
+  const entry: Held = {
+    id: crypto.randomUUID(),
+    prompt: blocks,
+    carried: [],
+    from: null,
+    startsFirstTurn: false,
+  };
+  hold.lowest -= 1;
+  hold.held.unshift(entry);
+  persistHeld({ sessionId, userId }, entry, hold.lowest);
+  countsChanged(userId);
+  return true;
+};
+
+/*
  * What heldRestore.ts does with the holds a restart brought back (their messages come from the
  * database, their pause flags from the session rows, restorePauses): puts a session's stored
  * messages into its hold, which stays whatever holds it, with no starter yet.
@@ -667,23 +693,6 @@ export const restoreHold = (
   });
   countsChanged(userId);
 };
-
-const firstTextOf = (entry: Held): string => {
-  if ('text' in entry) return textOf(entry.text);
-  const [block] = typeof entry.prompt === 'string' ? [entry.prompt] : entry.prompt;
-  return block === undefined ? '' : textOf(block);
-};
-
-// The restored holds that hold messages and cannot start their turn yet, of one user or of all.
-export const holdsWithoutStarter = (
-  userId?: number,
-): Array<{ sessionId: string; userId: number; firstText: string }> =>
-  [...holding].flatMap(([sessionId, hold]) => {
-    const [first] = hold.held;
-    if (first === undefined || hold.next !== null) return [];
-    if (userId !== undefined && hold.userId !== userId) return [];
-    return [{ sessionId, userId: hold.userId, firstText: firstTextOf(first) }];
-  });
 
 // Gives a restored hold the starter of the turn that will deliver it (see handOver).
 export const giveStarter = (sessionId: string, next: Omit<NextStart, 'resume'>): void => {

@@ -1,4 +1,5 @@
 import type { UUID } from 'node:crypto';
+import { textOf } from '../claude/turnInput';
 import type { Message, TurnPrompt } from '../claude/turnInput';
 import { coveredByAllHold } from './allHold';
 import { holdingParty, isHeld, NO_HOLDS } from './holdRules';
@@ -139,3 +140,20 @@ export const heldSessionIds = (userId: number): Array<string> => {
   }
   return ids;
 };
+
+const firstTextOf = (entry: Held): string => {
+  if ('text' in entry) return textOf(entry.text);
+  const [block] = typeof entry.prompt === 'string' ? [entry.prompt] : entry.prompt;
+  return block === undefined ? '' : textOf(block);
+};
+
+// The restored holds that hold messages and cannot start their turn yet, of one user or of all.
+export const holdsWithoutStarter = (
+  userId?: number,
+): Array<{ sessionId: string; userId: number; firstText: string }> =>
+  [...holding].flatMap(([sessionId, hold]) => {
+    const [first] = hold.held;
+    if (first === undefined || hold.next !== null) return [];
+    if (userId !== undefined && hold.userId !== userId) return [];
+    return [{ sessionId, userId: hold.userId, firstText: firstTextOf(first) }];
+  });

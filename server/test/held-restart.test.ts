@@ -19,6 +19,7 @@ let holdState: typeof import('../modules/sessions/holdState');
 let allHold: typeof import('../modules/sessions/allHold');
 let heldStore: typeof import('../modules/sessions/heldStore');
 let heldRestore: typeof import('../modules/sessions/heldRestore');
+let runLog: typeof import('../modules/sessions/runLog');
 let pauseAllModule: typeof import('../modules/sessions/pauseAll');
 let pauseModule: typeof import('../modules/sessions/pause');
 let Session: typeof import('../database/models/Session').default;
@@ -39,6 +40,7 @@ beforeAll(async () => {
   allHold = await import('../modules/sessions/allHold');
   heldStore = await import('../modules/sessions/heldStore');
   heldRestore = await import('../modules/sessions/heldRestore');
+  runLog = await import('../modules/sessions/runLog');
   pauseAllModule = await import('../modules/sessions/pauseAll');
   pauseModule = await import('../modules/sessions/pause');
 });
@@ -117,10 +119,25 @@ const deliverTo = (sessionId: string, text: string, start: StartTurn, from?: str
 // What a restart does (main.ts): the hub's memory is gone, then every stored hold and message is
 // read back. Waits for the writes first, as the shutdown's drain does. The runs that restored
 // holds start are recorded by `starts`, one recorder per session.
-const restart = async (starts: Map<string, ReturnType<typeof recorder>>): Promise<void> => {
+// `cutRuns` are the sessions whose runs the restart kills: the database's open run rows are closed
+// as at start (reconcileRuns) and the stand-in turns end, so nothing of them survives in memory.
+const restart = async (
+  starts: Map<string, ReturnType<typeof recorder>>,
+  cutRuns: Array<string> = [],
+): Promise<void> => {
   expect(await heldStore.flushAll(2000)).toEqual([]);
   holdState.holding.clear();
   allHold.endAllHold(userId);
+  if (cutRuns.length > 0) {
+    await runLog.reconcileRuns();
+    for (const sessionId of cutRuns) {
+      const turn = turns.runningTurn(sessionId);
+      turn?.cancel();
+      await turn?.done;
+    }
+    await Bun.sleep(20);
+    holdState.holding.clear();
+  }
   heldRestore.setStarterProvider(async (_user, sessionId) => {
     const run = starts.get(sessionId);
     if (run === undefined) throw new Error(`no starter for ${sessionId}`);
@@ -324,5 +341,63 @@ describe('held messages across a restart', () => {
       images: [{ imageId, mime: 'image/png', data: bytes.toString('base64'), links: ['claim'] }],
     });
     expect(run.carried[0]?.[0]).toBe('earlier-id');
+  });
+
+  // Bug caught (#850, Chief: "when i hit resume all they all didnt resume"): a session still pausing
+  // (its run open, waiting for a tool call) when the hub restarts holds nothing, so Resume all had
+  // nothing to start it with and it never continued. Held at restore with its run cut, it gets the
+  // carry-on message and Resume all starts one run with it, once; a second release starts nothing.
+  // A session of another user that nothing holds is left as it is, run cut or not.
+  test('a held session whose run the restart cut is resumed with a carry-on message, once', async () => {
+    const pausing = await newSession();
+    const other = await (
+      await import('../database/models/User')
+    ).default.create({
+      email: 'hr2@test.local',
+      password: 'unused',
+      name: 'I',
+    });
+    const otherAccount = await (
+      await import('../database/models/Account')
+    ).default.create({
+      userId: other.id,
+      name: 'Claude',
+      weeklyReset: new Date(),
+    });
+    const unheld = crypto.randomUUID();
+    await Session.create({ id: unheld, accountId: otherAccount.id, userId: other.id });
+    const unused = recorder();
+    deliverTo(pausing, 'working', unused.start);
+    turns.deliver({ sessionId: unheld, userId: other.id, agentId: 1 }, 'busy', unused.start, true);
+    const toolCalls = await import('../modules/sessions/toolCalls');
+    toolCalls.noteToolUse(pausing, {
+      id: 'open-call',
+      name: 'Bash',
+      label: 'sleep',
+      startedAt: new Date().toISOString(),
+    });
+    await pauseAllModule.pauseAll(userId);
+    // still pausing: the run is open and nothing is held for it
+    expect(turns.runningTurn(pausing)).toBeDefined();
+    expect(turns.heldCount(pausing)).toBe(0);
+    await Bun.sleep(50);
+
+    const resumed = recorder();
+    await restart(new Map([[pausing, resumed]]), [pausing, unheld]);
+    expect(allHold.pausedAll(userId)).toBe(true);
+    expect(turns.heldCount(pausing)).toBe(1);
+    expect(turns.heldCount(unheld)).toBe(0);
+
+    await pauseAllModule.resumeAll(userId);
+    expect(resumed.prompts).toHaveLength(1);
+    const blocks = resumed.prompts[0] as Array<string>;
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0]).toContain('The hub restarted and ended your previous step');
+    expect(blocks[1]).toContain('Carry on from where you stopped');
+    await pauseModule.resumeSession(userId, pausing, 'owner');
+    await pauseAllModule.resumeAll(userId);
+    expect(resumed.prompts).toHaveLength(1);
+    await heldStore.flushed(pausing);
+    expect(await storedCount(pausing)).toBe(0);
   });
 });

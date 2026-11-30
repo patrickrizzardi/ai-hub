@@ -1,15 +1,18 @@
 import Session from '../../database/models/Session';
 import { coveredByAllHold } from './allHold';
-import { deleteStoredHeld, loadStoredHeld } from './heldStore';
+import { deleteStoredHeld, flushed, loadStoredHeld } from './heldStore';
+import { restartCarryOn } from './holdInterrupt';
 import { isHeld } from './holdRules';
+import { restartCutSessions } from './runLog';
 import {
   forgetRestoredHold,
   giveStarter,
+  holdAheadAfterRestart,
   holdFlagsOf,
-  holdsWithoutStarter,
   releaseDeliveries,
   restoreHold,
 } from './turns';
+import { holdsWithoutStarter } from './holdState';
 import type { NextStart } from './holdState';
 
 /*
@@ -96,6 +99,32 @@ export const ensureHeldStarters = async (userId: number): Promise<Array<string>>
 const orphaned: Array<string> = [];
 
 /*
+ * A session that is held and whose run the restart cut (runLog.ts reconcileRuns) gets the carry-on
+ * message a Pause or Stop interrupt queues, ahead of what it holds, so its release starts it and it
+ * goes on from its transcript; without it a session that was still pausing, with nothing held, had
+ * nothing to start. A session nothing holds is left as it is. How many it queued.
+ */
+const queueCarryOns = async (retired: ReadonlySet<string>): Promise<number> => {
+  let queued = 0;
+  const cut = [...restartCutSessions()].filter(([sessionId]) => !retired.has(sessionId));
+  const live = new Set(
+    (
+      await Session.findAll({
+        where: { id: cut.map(([sessionId]) => sessionId), retired: false },
+        attributes: ['id'],
+      })
+    ).map(({ id }) => id),
+  );
+  for (const [sessionId, userId] of cut) {
+    if (live.has(sessionId) && holdAheadAfterRestart(sessionId, userId, restartCarryOn())) {
+      queued += 1;
+      await flushed(sessionId);
+    }
+  }
+  return queued;
+};
+
+/*
  * Reads every stored message back into its session's hold (main.ts, after restorePauses and
  * restoreAllPauses); how many messages it restored. O(messages) time and memory.
  */
@@ -120,6 +149,7 @@ export const restoreHeld = async (): Promise<number> => {
       orphaned.push(sessionId);
     }
   }
+  restored += await queueCarryOns(retired);
   return restored;
 };
 
