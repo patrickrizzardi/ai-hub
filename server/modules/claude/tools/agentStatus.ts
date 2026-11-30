@@ -1,5 +1,6 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
+import { escapePromptText } from '../../notes/promptText';
 import { durationText, questionText } from './agentReportText';
 import { failure, toolText } from './contract';
 import type { HubOps, StatusEntry } from './contract';
@@ -36,7 +37,7 @@ const entryText = (entry: StatusEntry, now: number): string => {
     entry.contextTokens === null || entry.contextWindow === null
       ? 'context size not known yet'
       : `context ${entry.contextTokens.toLocaleString('en-US')} of ${entry.contextWindow.toLocaleString('en-US')} tokens`;
-  const title = entry.title === null ? '' : ` "${entry.title}"`;
+  const title = entry.title === null ? '' : ` "${escapePromptText(entry.title)}"`;
   return `Session ${entry.sessionId}${title}: ${state}, ${context}, last active ${durationText(now - entry.lastActivity.getTime())} ago.`;
 };
 

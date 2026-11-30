@@ -48,6 +48,7 @@ import type {
   PlanStep,
   PlanWait,
 } from '../../../../shared/validation/PlanSession';
+import { escapePromptText } from '../../notes/promptText';
 import { REVISE_CAPS } from '../../planning/revise';
 import { TITLE_MAX } from '../../planning/steps';
 import { endSentence, failure, signalOf, toolText } from './contract';
@@ -318,7 +319,7 @@ const strategicShownText = (shown: PlanShown): Array<string> | null => {
   }
   if (shown.kind === 'parentLine') {
     return [
-      `Parent plan #${shown.planId} "${shown.title}", line ${shown.line.key}: ${shown.line.goal}`,
+      `Parent plan #${shown.planId} "${escapePromptText(shown.title)}", line ${shown.line.key}: ${shown.line.goal}`,
       `Entry condition: ${shown.line.entry}`,
       `Exit criteria: ${shown.line.exit.join('; ')}`,
       `The parent's biggest unknown (S4): ${shown.unknown ?? 'none named'}`,
@@ -339,7 +340,8 @@ const shownText = (shown: PlanShown | null): Array<string> => {
       : [
           'Similar open plans, each needing a call:',
           ...shown.flags.map(
-            (flag) => `- planId ${flag.planId} "${flag.title}" (shares: ${flag.shared.join(', ')})`,
+            (flag) =>
+              `- planId ${flag.planId} "${escapePromptText(flag.title)}" (shares: ${flag.shared.join(', ')})`,
           ),
         ];
   }

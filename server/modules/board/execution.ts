@@ -6,6 +6,7 @@ import type { Understanding } from '../../../shared/validation/Board';
 import { isSha, shortSha } from '../git/git';
 import { repoGit } from '../git/repoGit';
 import { repoPath } from '../worktrees/paths';
+import { escapePromptText, neutralizePromptTags } from '../notes/promptText';
 import { spikeOf } from './spike';
 import { pathMatcher, readable, tipOf } from './triggers';
 import { assertSees } from './visibility';
@@ -139,9 +140,9 @@ const intentOf = async (userId: number, planId: number): Promise<Array<string>> 
     if (plan === null) break;
     lines.push(
       depth === 0
-        ? `Intent of plan #${plan.id} "${plan.title}", word for word:`
-        : `Intent of parent plan #${plan.id} "${plan.title}", which this plan carries, word for word:`,
-      quoted(plan.paragraphs?.intent ?? ''),
+        ? `Intent of plan #${plan.id} "${escapePromptText(plan.title)}", word for word:`
+        : `Intent of parent plan #${plan.id} "${escapePromptText(plan.title)}", which this plan carries, word for word:`,
+      quoted(neutralizePromptTags(plan.paragraphs?.intent ?? '')),
     );
     next = plan.parentPlanId;
   }
@@ -154,9 +155,9 @@ const spikeLine = (notes: string): Array<string> => {
   const box =
     spike.timeBoxMinutes === null
       ? 'No time box is recorded in the notes.'
-      : `Time box: ${spike.timeBoxMinutes} minutes. When it runs out, stop and apply the fallback: ${spike.fallback ?? '(none recorded)'}.`;
+      : `Time box: ${spike.timeBoxMinutes} minutes. When it runs out, stop and apply the fallback: ${neutralizePromptTags(spike.fallback ?? '(none recorded)')}.`;
   return [
-    `This is a spike. Predicted answer, written before it started: ${spike.predicted}`,
+    `This is a spike. Predicted answer, written before it started: ${neutralizePromptTags(spike.predicted)}`,
     box,
     'Finish with one claim per exit question: the criterion is the question, the evidence is your finding.',
   ];
@@ -169,15 +170,15 @@ export const groundingOf = async (userId: number, taskId: number): Promise<strin
   const freshness = await freshnessOf(userId, task);
   const intent = task.planId === null ? [] : await intentOf(userId, task.planId);
   return [
-    `Card #${task.id}: ${task.title}`,
-    `Notes:\n${task.notes === '' ? '(empty)' : task.notes}`,
+    `Card #${task.id}: ${escapePromptText(task.title)}`,
+    `Notes:\n${task.notes === '' ? '(empty)' : neutralizePromptTags(task.notes)}`,
     task.exitTest === null || task.exitTest.trim() === ''
       ? 'Done criteria (exit test): none, so finishing needs no claims.'
-      : `Done criteria (exit test):\n${task.exitTest}`,
+      : `Done criteria (exit test):\n${neutralizePromptTags(task.exitTest)}`,
     ...(task.links.length === 0
       ? []
       : [
-          `Citations (links):\n${task.links.map((link) => `- ${link}`).join('\n')}\nThese citations are trusted: do not re-read them to check the card.${freshness === null ? '' : ' Re-read only the ones listed as changed below.'}`,
+          `Citations (links):\n${task.links.map((link) => `- ${escapePromptText(link)}`).join('\n')}\nThese citations are trusted: do not re-read them to check the card.${freshness === null ? '' : ' Re-read only the ones listed as changed below.'}`,
         ]),
     ...(freshness === null ? [] : [freshness]),
     ...intent,

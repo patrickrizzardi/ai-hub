@@ -10,6 +10,7 @@ import {
 } from '../../../../shared/validation/Board';
 import type { BoardPlanPageView } from '../../../../shared/validation/Board';
 import { AGENT_PLAN_CAPS, CANCELLED_MARK, cancelNoteOf } from '../../board/agentPlans';
+import { escapePromptText, neutralizePromptTags } from '../../notes/promptText';
 import { failure, toolText } from './contract';
 import type { HubOps } from './contract';
 import { OWNER_MARKDOWN, OWNER_MARKDOWN_FIELD, PLAN_SHAPE } from '../../../../shared/ownerText';
@@ -145,7 +146,7 @@ const verifiersText = (ids: ReadonlyArray<number> | null): string => {
 };
 
 const headLine = (plan: BoardPlanPageView): string =>
-  `Plan #${plan.id} "${plan.title}": ${plan.status}, version ${plan.version}, project ${plan.projectId}, level ${plan.level ?? 'none'}, style ${plan.style ?? 'none'}, rigor ${plan.rigor}, parent ${plan.parentPlanId === null ? 'none' : `#${plan.parentPlanId}`}, supersedes ${plan.supersedesPlanId === null ? 'none' : `#${plan.supersedesPlanId}`}.`;
+  `Plan #${plan.id} "${escapePromptText(plan.title)}": ${plan.status}, version ${plan.version}, project ${plan.projectId}, level ${plan.level ?? 'none'}, style ${plan.style ?? 'none'}, rigor ${plan.rigor}, parent ${plan.parentPlanId === null ? 'none' : `#${plan.parentPlanId}`}, supersedes ${plan.supersedesPlanId === null ? 'none' : `#${plan.supersedesPlanId}`}.`;
 
 // One plan whole, as edit_plan answers it and a refused edit shows it: what a merge needs.
 export const planPageText = (plan: BoardPlanPageView): string =>
@@ -154,12 +155,12 @@ export const planPageText = (plan: BoardPlanPageView): string =>
     `Intent source: ${plan.intentSource ?? 'none'} (${intentSources.join(' or ')}; not editable).`,
     plan.measures.length === 0
       ? 'Measures: none.'
-      : `Measures:\n${plan.measures.map((measure) => `- ${measure.kind}: ${measure.text}`).join('\n')}`,
+      : `Measures:\n${plan.measures.map((measure) => `- ${measure.kind}: ${neutralizePromptTags(measure.text)}`).join('\n')}`,
     `Verifier agents: ${verifiersText(plan.verifierAgentIds)}.`,
-    `styleFields: ${plan.styleFields === null ? 'none' : JSON.stringify(plan.styleFields)}`,
+    `styleFields: ${plan.styleFields === null ? 'none' : neutralizePromptTags(JSON.stringify(plan.styleFields))}`,
     plan.paragraphs === null
-      ? `No paragraphs. Body:\n${plan.body === '' ? '(empty)' : plan.body}`
-      : `Paragraphs (JSON; send the intent back exactly as here):\n${JSON.stringify(plan.paragraphs)}`,
+      ? `No paragraphs. Body:\n${plan.body === '' ? '(empty)' : neutralizePromptTags(plan.body)}`
+      : `Paragraphs (JSON; send the intent back exactly as here):\n${neutralizePromptTags(JSON.stringify(plan.paragraphs))}`,
   ].join('\n');
 
 // Only the fields the agent sent: a field left out is not one set to undefined.
@@ -181,7 +182,7 @@ export const archivePlanTool = (ops: HubOps): ReturnType<typeof tool<typeof arch
     try {
       const plan = await ops.planArchive(input);
       return toolText(
-        `Plan #${plan.id} "${plan.title}" is cancelled, now at version ${plan.version}; your reason is written on it. read_board no longer lists it; read_cancelled_plans does.`,
+        `Plan #${plan.id} "${escapePromptText(plan.title)}" is cancelled, now at version ${plan.version}; your reason is written on it. read_board no longer lists it; read_cancelled_plans does.`,
       );
     } catch (error) {
       return failure('Cancel refused', error);
@@ -203,7 +204,8 @@ export const readCancelledPlansTool = (
           [
             `Cancelled plans (${plans.length}), newest first:`,
             ...plans.map(
-              (plan) => `- ${headLine(plan)} Reason: ${cancelNoteOf(plan) ?? 'none recorded'}`,
+              (plan) =>
+                `- ${headLine(plan)} Reason: ${neutralizePromptTags(cancelNoteOf(plan) ?? 'none recorded')}`,
             ),
             ...(more === 0
               ? []
