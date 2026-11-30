@@ -17,28 +17,37 @@ interface CreatedPull {
   html_url?: string;
 }
 
-export const openPull = async (
+// The call that makes a pull request on GitHub: `head` into `base`.
+export const createPull = async (
   token: string,
   project: GitProject,
-  { head, base, fields }: { head: string; base: string; fields: GitChangeFields },
+  input: { head: string; base: string; title: string; body: string; draft: boolean },
 ): Promise<{ number: number; url: string }> => {
   const created = await githubApi.request<CreatedPull>(
     token,
     'POST',
     `/repos/${project.slug}/pulls`,
-    {
-      title: fields.title ?? head,
-      head,
-      base,
-      body: fields.content ?? '',
-      draft: fields.draft === true,
-    },
+    input,
   );
   return {
     number: created.number,
     url: created.html_url ?? `https://github.com/${project.slug}/pull/${created.number}`,
   };
 };
+
+// The same, with the title, description and draft flag of a git request (the agents' pr_create).
+export const openPull = async (
+  token: string,
+  project: GitProject,
+  { head, base, fields }: { head: string; base: string; fields: GitChangeFields },
+): Promise<{ number: number; url: string }> =>
+  createPull(token, project, {
+    head,
+    base,
+    title: fields.title ?? head,
+    body: fields.content ?? '',
+    draft: fields.draft === true,
+  });
 
 // Refuses a branch that is the default or protected on GitHub as the head of a pull request.
 export const assertOpenableHead = async (

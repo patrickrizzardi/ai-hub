@@ -59,7 +59,7 @@ const isDirectory = async (path: string): Promise<boolean> =>
 
 // The user's worktree `id`, live with its folder there and no removal under way; 404 for one that
 // is not the user's, 409 for one that cannot be worked in now.
-const workable = async (userId: number, id: number): Promise<Worktree> => {
+export const workable = async (userId: number, id: number): Promise<Worktree> => {
   const row = await Worktree.findOne({ where: { id, userId } });
   if (row === null) throw new LibraryError('No such worktree', 'notFound');
   if (!LIVE.includes(row.status) || row.removalReason !== null || isBeingRemoved(row.id)) {
