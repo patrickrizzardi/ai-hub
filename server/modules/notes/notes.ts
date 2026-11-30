@@ -241,7 +241,7 @@ export const updateNote = async (
   if (!parsed.ok) return parsed;
   const result = await attempt(async () =>
     sequelize.transaction(async (transaction) =>
-      updateNoteInTransaction(userId, id, parsed.value, editor, transaction),
+      updateNoteInTransaction(userId, id, parsed.value, { editor, transaction }),
     ),
   );
   if (result.ok) publishNotes([result.value]);
@@ -253,8 +253,7 @@ export const updateNoteInTransaction = async (
   userId: number,
   id: number,
   input: NoteUpdate,
-  editor: NoteEditor,
-  transaction: Transaction,
+  { editor, transaction }: { editor: NoteEditor; transaction: Transaction },
 ): Promise<NoteView> => {
   const { roleIds, version, projectId, expiresAt, ...fields } = input;
   const current = await lockNote(userId, id, transaction);

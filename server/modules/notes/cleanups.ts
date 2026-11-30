@@ -406,7 +406,10 @@ const applyChanges = async (cleanup: NoteCleanup, transaction: Transaction): Pro
       const update = parseInput(NoteUpdateSchema, narrowedUpdate(current, change));
       if (!update.ok) throw update.error;
       applied.views.push(
-        await updateNoteInTransaction(userId, change.noteId, update.value, OWNER, transaction),
+        await updateNoteInTransaction(userId, change.noteId, update.value, {
+          editor: OWNER,
+          transaction,
+        }),
       );
       applied.changes.push(change);
     } else {

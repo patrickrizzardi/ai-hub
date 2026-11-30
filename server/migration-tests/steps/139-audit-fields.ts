@@ -69,7 +69,7 @@ const step: Step = {
     // 500 characters or empty, an agent id on an owner's edit, a blockedBy on a line that is not a
     // move into blocked or names nobody the board knows).
     await db.probe(async (q) => {
-      const live = fixture.live;
+      const { live } = fixture;
       const refusal = async (set: string, bind: Array<unknown> = []): Promise<string | null> =>
         q.refusal(`UPDATE "notes" SET ${set} WHERE "id" = ${live}`, bind);
       expect(await refusal(`"archiveReason" = 'why'`)).toBe('notes_archiveRecord_check');
