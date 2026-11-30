@@ -12,6 +12,7 @@ import { bwrapBinary, dropScratch, newScratch, sandboxArgs, systemArgs } from '.
 import { checkServiceRoutes, openEgress } from '../sandbox/egress';
 import type { Egress, ServiceRoute } from '../sandbox/egress';
 import { isRepoPath, isWorktreePath } from '../worktrees/paths';
+import { forgetRunPid, noteRunPid } from '../resourceUsage/runPids';
 import { forgetRunScratch, noteRunScratch } from './runScratch';
 import type { RunScratch } from './runScratch';
 import { NO_REDACTION } from '../secrets/redact';
@@ -282,8 +283,13 @@ export const confinedSpawn =
       tokenPipe.end(token);
     }
     const stderr = tailOf(child.stderr, redactor);
+    // the resource sampler finds the run's process tree from this pid (resourceUsage/sampler.ts);
+    // none when the spawn failed, which the 'error' event reports
+    const runPid = child.pid;
+    if (sessionId !== undefined && runPid !== undefined) noteRunPid(runPid, sessionId);
     // runs in an event handler, where a throw would take the hub down
     const cleanup = (): void => {
+      if (runPid !== undefined) forgetRunPid(runPid);
       if (sessionId !== undefined) forgetRunScratch(sessionId, noted);
       egress.close();
       dropScratch(scratch);
