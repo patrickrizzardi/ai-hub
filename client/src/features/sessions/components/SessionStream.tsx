@@ -18,6 +18,8 @@ import type { LiveSession, QueuedItem } from '../logic/live';
 import { awaitsSettle } from '../logic/live';
 import type { LiveStore } from '../logic/liveStore';
 import { useLiveSession } from '../logic/liveStore';
+import type { ContentsModel } from '../contents/useContentsModel';
+import { useContentsModel } from '../contents/useContentsModel';
 import { createOpenRows } from '../logic/openRows';
 import type { ToolCall } from '../logic/tools';
 import { hasStoppableStep, openTool, toolCalls } from '../logic/tools';
@@ -46,6 +48,12 @@ interface SessionStreamProps {
    * message" in the image viewer); it answers false when no message shown carries it.
    */
   readonly jumpRef?: RefObject<((image: SessionImage) => boolean) | null>;
+  /**
+   * Set to be told the session's table of contents: your messages and the headings in the agent's
+   * replies, with where the reader is among them and a jump. Told null when there are too few
+   * points, and when the chat goes away.
+   */
+  readonly onContents?: (model: ContentsModel | null) => void;
 }
 
 /** What the agent is doing, for a queued message's "after its current step": the tool call first. */
@@ -123,6 +131,7 @@ export const SessionStream = ({
   onForceSend,
   onRowRender,
   jumpRef,
+  onContents,
 }: SessionStreamProps): ReactElement => {
   const live = useLiveSession(store, session.id);
   const transcript = useTranscript(session.id, awaitsSettle(live));
@@ -174,6 +183,7 @@ export const SessionStream = ({
     estimate,
     foot: live.queued,
   });
+  useContentsModel({ rows, scroller, reveal, onContents });
   useLayoutEffect(() => {
     if (jumpRef === undefined) {
       return undefined;

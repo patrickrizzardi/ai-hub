@@ -29,7 +29,9 @@ interface SessionHeaderProps {
   readonly handedToName: string;
   /** Every session the page knows, which the hand-over dialog reads its receivers' ages from. */
   readonly known: ReadonlyArray<SessionView>;
-  /** First among the header's buttons, before Rename: the session's Images button. */
+  /** First among the header's buttons: the session's Contents menu, which the page hides while the outline shows. */
+  readonly contents?: ReactNode;
+  /** Among the header's buttons, before Rename: the session's Images button. */
   readonly images?: ReactNode;
   /** The session's context fill as the Agents pane shows it, for the Hand off confirm. */
   readonly contextText: string | null;
@@ -80,6 +82,7 @@ export const SessionHeader = ({
   live,
   handedToName,
   known,
+  contents,
   images,
   contextText,
   openToolName = null,
@@ -132,6 +135,10 @@ export const SessionHeader = ({
         ) : null}
         {/* last in the wrapping row and pushed right, so a phone gives it a line of its own */}
         <span className="ml-auto flex flex-wrap items-center gap-1.5">
+          {contents === undefined ? null : (
+            // the outline replaces the button once the chat area is 1,268px wide
+            <span className="@min-[1268px]/pane:hidden">{contents}</span>
+          )}
           {images}
           <SessionEditControls
             // a rename in progress belongs to the session it was started on

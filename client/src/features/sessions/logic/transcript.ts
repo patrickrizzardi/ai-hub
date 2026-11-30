@@ -121,6 +121,12 @@ interface AssembleInput {
 }
 
 const youTip = 'You sent this message.';
+const youLabel = 'You';
+const youInterruptedLabel = `${youLabel} · interrupted the step`;
+
+/** Whether the owner wrote this message, as against another agent or the hub. */
+export const isFromOwner = (entry: { readonly who: string }): boolean =>
+  entry.who === youLabel || entry.who === youInterruptedLabel;
 
 /**
  * Who a user message came from, stored or live, and what that label means. A message from another
@@ -146,10 +152,10 @@ const senderOf = (
   }
   return interrupted
     ? {
-        who: 'You · interrupted the step',
+        who: youInterruptedLabel,
         whoTip: 'You sent this and stopped the step in progress.',
       }
-    : { who: 'You', whoTip: youTip };
+    : { who: youLabel, whoTip: youTip };
 };
 
 const storedAtom = (

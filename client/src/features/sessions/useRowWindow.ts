@@ -308,6 +308,21 @@ export const useRowWindow = ({ keys, estimate, foot }: RowWindowInput): RowWindo
 
   // a row asked for by `reveal`, centred once the window has drawn it
   const revealing = useRef<string | null>(null);
+  /** Centres and flashes the row `reveal` asked for, if it is in the page yet. */
+  const finishReveal = useCallback((): void => {
+    const key = revealing.current;
+    const row = key === null ? undefined : elements.current.get(key);
+    if (row === undefined) {
+      return;
+    }
+    revealing.current = null;
+    row.scrollIntoView({ block: 'center' });
+    noteAnchor();
+    row.dataset['flash'] = 'true';
+    setTimeout(() => {
+      delete row.dataset['flash'];
+    }, flashMs);
+  }, [noteAnchor]);
   const reveal = useCallback(
     (key: string): boolean => {
       const element = scroller.current;
@@ -329,24 +344,14 @@ export const useRowWindow = ({ keys, estimate, foot }: RowWindowInput): RowWindo
       revealing.current = key;
       noteAnchor();
       refresh();
+      // a row already in the page needs no render to be found; one the window must draw first is
+      // finished by the layout effect below, after that render
+      finishReveal();
       return true;
     },
-    [noteAnchor, refresh],
+    [noteAnchor, refresh, finishReveal],
   );
-  useLayoutEffect((): void => {
-    const key = revealing.current;
-    const row = key === null ? undefined : elements.current.get(key);
-    if (row === undefined) {
-      return;
-    }
-    revealing.current = null;
-    row.scrollIntoView({ block: 'center' });
-    noteAnchor();
-    row.dataset['flash'] = 'true';
-    setTimeout(() => {
-      delete row.dataset['flash'];
-    }, flashMs);
-  });
+  useLayoutEffect(finishReveal);
 
   const shown = clamp(range, keys.length);
   return {
