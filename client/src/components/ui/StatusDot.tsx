@@ -2,7 +2,7 @@ import type { ReactElement } from 'react';
 
 import { cx } from '@/lib/cx';
 
-export type DotStatus = 'ok' | 'warn' | 'idle' | 'crit';
+export type DotStatus = 'ok' | 'warn' | 'idle' | 'crit' | 'wait' | 'held' | 'stopped';
 
 interface StatusDotProps {
   readonly status: DotStatus;
@@ -20,11 +20,17 @@ interface StatusDotProps {
 const tones: Record<DotStatus, string> = {
   ok: 'bg-ok',
   warn: 'bg-warn',
-  idle: 'bg-faint',
+  idle: 'bg-idle',
   crit: 'bg-crit',
+  wait: 'bg-wait',
+  held: 'bg-held',
+  stopped: 'bg-stopped',
 };
 
-/** A small round status mark: green ok, amber needs you, red failed, faint idle. */
+/**
+ * A small round status mark, one colour per meaning: green ok, amber needs you, red failed, grey idle,
+ * blue waiting on an agent, orange paused, rose stopped.
+ */
 export const StatusDot = ({
   status,
   label,
