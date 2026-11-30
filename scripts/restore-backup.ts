@@ -242,8 +242,9 @@ const restore = async (
     throw error;
   }
   const code = await exited;
-  if (code !== 0)
-    {throw new UsageError(`pg_restore failed with exit code ${code}; the target was left as it was`);}
+  if (code !== 0) {
+    throw new UsageError(`pg_restore failed with exit code ${code}; the target was left as it was`);
+  }
 };
 
 const main = async (): Promise<void> => {

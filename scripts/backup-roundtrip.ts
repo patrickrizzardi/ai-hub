@@ -142,8 +142,9 @@ const restore = async (
 
 const client = clientFor(target);
 const roundTrip = async (): Promise<void> => {
-  for (const name of [sourceName, restoredName, emptyName])
-    {await psql('postgres', `CREATE DATABASE ${name}`);}
+  for (const name of [sourceName, restoredName, emptyName]) {
+    await psql('postgres', `CREATE DATABASE ${name}`);
+  }
 
   // 1. the source: foreign keys, a sequence default, text, and incompressible bytes
   await psql(
