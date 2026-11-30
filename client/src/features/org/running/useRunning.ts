@@ -97,8 +97,8 @@ const noLayout: RunLayout = { boxes: {}, labels: [], delegates: [], consults: []
  * same sessions and draws none, so it never pays for the routing. The chart is drawn in a deferred
  * render, so the page paints before a large chart's routing and nodes are done, and an update keeps
  * the last chart on screen until the next one is ready. The scene is routed again only when the
- * layout moves. The canvas reads only whether a line has a route, never the error's words, so they
- * name no agent and a newly loaded agent name routes nothing again.
+ * layout moves. The canvas reads no line's error words (every line is drawn, a fallback route
+ * included), so they name no agent and a newly loaded agent name routes nothing again.
  */
 export const useRunningChart = ({ trees, chiefs, links }: Running): RunningChart => {
   const latest = useMemo(() => layoutTrees(trees, chiefs, links), [trees, chiefs, links]);
