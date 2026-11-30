@@ -124,6 +124,8 @@ export interface HubContext extends HubCaller {
           mode: SessionMode;
           // the session's title, when it is not to be made from the first message
           title?: string;
+          // true: the autoNameSessions setting may rename the session when the session list shows it as a row
+          nameWithHaiku?: boolean;
           // the git worktree the new session starts in (dispatch.ts ChildWorktree)
           worktree?: { branch: string; base?: string | undefined };
           // the session whose worktree the new one takes over (worktreeHandoff.ts)
@@ -319,6 +321,8 @@ const resolveRequest = async (caller: OrgCaller, request: DispatchRequest): Prom
       projectId: request.projectId,
       parentSessionId: caller.sessionId,
       mode,
+      // named in the background when the session list shows it as a row (sessionNamer.ts)
+      nameWithHaiku: true,
       ...(title === undefined ? {} : { title }),
       ...(request.worktree === undefined ? {} : { worktree: request.worktree }),
       ...(replaced === null ? {} : { replaces: replaced }),

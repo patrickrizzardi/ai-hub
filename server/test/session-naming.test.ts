@@ -185,6 +185,65 @@ test('with the setting on, a started session gets a complete title pushed to the
   await owner.socket.close();
 });
 
+// Bug caught: a dispatched session the session list shows as a row (the top of its project, such as
+// the Mechanic in AI Hub) keeping its brief's first words, and one buried in a tree being named and
+// spending usage. Medium tier (a user flow behind a paid switch): the rule the list is drawn by
+// decides, over the owner's own session, dispatched tops of two projects, one below a top, and one
+// dispatched with no project.
+describe('only the sessions the list shows as a row are named', () => {
+  const BRIEF_TITLE = 'Carry out the brief from Tessa';
+  test('the list rule decides which sessions are named', async () => {
+    const owner = await setUpOwner(true);
+    const [projectA, projectB] = await Promise.all([
+      h.newProject(owner.user, 'Project A'),
+      h.newProject(owner.user, 'Project B'),
+    ]);
+    const { default: Session } = await import('../database/models/Session');
+    const ownerStarted = await startSession(owner);
+    const accountId = (await Session.findByPk(ownerStarted))?.accountId as number;
+    const made = async (
+      parent: string | null,
+      projectId: number | null,
+      brief: string | null,
+    ): Promise<string> => {
+      const id = crypto.randomUUID();
+      await Session.create({
+        id,
+        userId: owner.user,
+        accountId,
+        agentId: owner.agentId,
+        title: BRIEF_TITLE,
+        parentSessionId: parent,
+        projectId,
+        noProject: projectId === null,
+        originalBrief: brief,
+      });
+      return id;
+    };
+    const topOfA = await made(ownerStarted, projectA, 'brief');
+    const belowTopOfA = await made(topOfA, projectA, 'brief');
+    const topOfBBelowA = await made(topOfA, projectB, 'brief');
+    const noProject = await made(ownerStarted, null, 'brief');
+    titleWith = async () => Promise.resolve(answering('Named by haiku'));
+    const outcomes: Array<[string, string, string]> = [
+      ['the dispatched top of project A', topOfA, 'Named by haiku'],
+      ['a session below a session of its own project', belowTopOfA, BRIEF_TITLE],
+      ['the dispatched top of project B under project A', topOfBBelowA, 'Named by haiku'],
+      ["a dispatched session with no project, below the owner's", noProject, BRIEF_TITLE],
+    ];
+    for (const [, sessionId] of outcomes) {
+      await nameSession(
+        { ...namingInput(owner, sessionId), originalTitle: BRIEF_TITLE },
+        seamTitleModel,
+      );
+    }
+    for (const [name, sessionId, expected] of outcomes) {
+      expect([name, await titleOf(owner.user, sessionId)]).toEqual([name, expected]);
+    }
+    await owner.socket.close();
+  });
+});
+
 // Bug caught: the namer overwriting a name Chief gave while the call was out. Medium tier (the
 // owner's own data): the rename made during the call wins, and nothing is pushed over it.
 test('a rename made while the title call is out is kept', async () => {

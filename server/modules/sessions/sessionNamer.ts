@@ -6,13 +6,16 @@ import type { PickUsage } from '../relevance/picker';
 import { hubSettings } from '../settings/hubSettings';
 import { accountForTurn } from './account';
 import { TITLE_LENGTH } from './newSession';
+import { isListedSession } from './listedRow';
 import { publishSessionUpdated } from './sessions';
 import { haikuTitleModel, TitleFailure } from './sessionTitleModel';
 import type { SessionTitleModel } from './sessionTitleModel';
 
 /*
- * Names a session the owner started with a message of their own, once, in the background (the
- * autoNameSessions setting, shared/validation/HubSettings.ts). The session is created and started
+ * Names a new session the owner's session list shows as a row, once, in the background (the
+ * autoNameSessions setting, shared/validation/HubSettings.ts): one the owner started with a message
+ * of their own, or one an agent dispatched that is the top of its project (listedRow.ts, the rule
+ * the list is drawn by). The session is created and started
  * with the title made from its first message (newSession.ts sessionTitle), and nothing waits for
  * this: it runs after the start, and a Haiku call (sessionTitleModel.ts) turns the first message, with
  * the owner's secrets scrubbed by the caller, into a short title (the prompt asks for 1 to 5
@@ -208,6 +211,7 @@ export const nameSession = async (
 ): Promise<void> => {
   try {
     if (!(await hubSettings()).autoNameSessions) return;
+    if (!(await isListedSession(input.userId, input.sessionId))) return;
     const result = await askTitleModel(titleModel, input);
     try {
       await record(input, titleModel, result);
