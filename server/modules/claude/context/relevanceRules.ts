@@ -1,4 +1,4 @@
-import { renderRule } from '../../../../shared/utils/libraryText';
+import { renderPromptRule } from '../../library/promptText';
 import { triggerBy } from '../../../../shared/validation/Rule';
 import type { RuleAttributes } from '../../../../shared/validation/Rule';
 import { PROMPT_TAGS } from '../promptTags';
@@ -15,7 +15,7 @@ import { PROMPT_TAGS } from '../promptTags';
  * one block after the user's own words (withRules). The block stays in the conversation from then
  * on, so the cached prefix, the system prompt, is never touched.
  *
- * Text: each rule as renderRule renders it, the same text an ALWAYS or GLOB rule is sent as and
+ * Text: each rule as renderPromptRule renders it, the same text an ALWAYS or GLOB rule is sent as and
  * its contentTokens is measured on, several joined by a blank line in name order, inside <rules>
  * tags with one line saying where they came from.
  */
@@ -38,7 +38,7 @@ export const withRules = (
   if (rules.length === 0) return text;
   // plain string order, not localeCompare: what is sent must not depend on the locale
   const byName = [...rules].sort((a, b) => (a.name < b.name ? -1 : 1));
-  return [text, OPEN, ...byName.map(renderRule), CLOSE].join('\n\n');
+  return [text, OPEN, ...byName.map(renderPromptRule), CLOSE].join('\n\n');
 };
 
 // The user's own words out of a message withRules built, and whether a block was cut off: the

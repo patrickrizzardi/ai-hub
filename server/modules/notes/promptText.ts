@@ -13,9 +13,56 @@ import { PROMPT_TAG_NAMES } from '../claude/promptTags';
  * (counts.ts), and the tool results (claude/tools/notes.ts).
  */
 
-// O(n) time and memory in the text. `&` goes first so the entities it adds are not escaped again.
+// Every invisible character: the default-ignorable code points (see DEFAULT_IGNORABLE_CHARACTERS
+// below) and the rest of the format characters (Cf: bidirectional marks and overrides, Arabic
+// number signs and others). None shows, so a name can use them to hide or reorder text, or to split
+// a tag's name so a pattern misses it while a model reads it whole.
+const INVISIBLE_CHARACTERS = /[\p{Default_Ignorable_Code_Point}\p{Cf}]/gu;
+
+// The visible characters that read as `<`, `>` and `&` and are not them: fullwidth and small-form
+// variants, single angle quotation marks, the angle brackets of CJK and mathematics, and the
+// heavy ornamental ones. A model reads `＜/rules＞` as the tag, and the escape below passes it, so
+// each is folded to its ASCII look-alike first. Other similar-looking glyphs (a `⟪` or a Cyrillic letter
+// inside a tag name) are not folded: the list is the brackets and the ampersand, not every glyph.
+const LOOKALIKE_CHARACTERS: Readonly<Record<string, string>> = {
+  '\uFF1C': '<', // fullwidth less-than
+  '\uFE64': '<', // small less-than
+  '\u2039': '<', // single left-pointing angle quotation mark
+  '\u2329': '<', // left-pointing angle bracket
+  '\u3008': '<', // CJK left angle bracket
+  '\u27E8': '<', // mathematical left angle bracket
+  '\u276E': '<', // heavy left-pointing angle quotation mark ornament
+  '\u29FC': '<', // left-pointing curved angle bracket
+  '\uFF1E': '>', // fullwidth greater-than
+  '\uFE65': '>', // small greater-than
+  '\u203A': '>', // single right-pointing angle quotation mark
+  '\u232A': '>', // right-pointing angle bracket
+  '\u3009': '>', // CJK right angle bracket
+  '\u27E9': '>', // mathematical right angle bracket
+  '\u276F': '>', // heavy right-pointing angle quotation mark ornament
+  '\u29FD': '>', // right-pointing curved angle bracket
+  '\uFF06': '&', // fullwidth ampersand
+  '\uFE60': '&', // small ampersand
+};
+const LOOKALIKE_PATTERN = new RegExp(`[${Object.keys(LOOKALIKE_CHARACTERS).join('')}]`, 'g');
+
+// Text with its invisible characters removed. O(n) time and memory in the text.
+export const stripInvisible = (text: string): string => text.replaceAll(INVISIBLE_CHARACTERS, '');
+
+/*
+ * The one escape for a short text (a name, title, reason, reading condition) that goes into a
+ * prompt or a tool answer: invisible characters are removed, look-alike brackets and ampersands are
+ * folded to the real ones, and then `&`, `<` and `>` are escaped, so no such text can write, close
+ * or hide one of the hub's tags. O(n) time and memory in the text. The invisible characters go
+ * first and the `&` escape goes before `<` and `>`, so a character that is removed cannot rebuild
+ * a tag and the entities the escape adds are not escaped again.
+ */
 export const escapePromptText = (text: string): string =>
-  text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  stripInvisible(text)
+    .replaceAll(LOOKALIKE_PATTERN, (character) => LOOKALIKE_CHARACTERS[character] ?? character)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
 
 // The line a note's header is sent as, and is measured on (headerTokens): renderNoteHeader of the
 // escaped title and reading condition.

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { renderHeader, renderRule } from '../../../../shared/utils/libraryText';
+import { renderPromptHeader, renderPromptRule } from '../../library/promptText';
 import type { NoteAttributes } from '../../../../shared/validation/Note';
 import type { LineContextBlock } from '../../../../shared/validation/ContextBreakdown';
 import { triggerBy } from '../../../../shared/validation/Rule';
@@ -25,8 +25,8 @@ import { compareNotes } from './noteIndex';
  *
  * The library is the list of items the prompt is made of, one per piece of text the owner edits:
  *  - agent: the definition, as written
- *  - rule:<id>: each ALWAYS rule as renderRule writes it, which is what the prompt holds
- *  - runbook:<id>: each runbook's one line as renderHeader writes it; its body is never sent
+ *  - rule:<id>: each ALWAYS rule as renderPromptRule writes it, which is what the prompt holds
+ *  - runbook:<id>: each runbook's one line as renderPromptHeader writes it; its body is never sent
  *  - line:<kind>: each block of the hub's text about the agent's org chart lines
  *  - note:<id>: each always-on note in the session's audience as renderPromptNoteHeader writes it, escaped (title
  *    and when to read it, never the body), whichever section of the prompt it sits in
@@ -80,10 +80,10 @@ export const libraryItems = ({
 }: LibrarySources): Array<CurrentLibraryItem> => [
   item('agent', 'agent', 'definition', definition),
   ...byName(rules.filter((rule) => rule.trigger.by === triggerBy.ALWAYS)).map((rule) =>
-    item(`rule:${rule.id}`, 'rule', rule.name, renderRule(rule)),
+    item(`rule:${rule.id}`, 'rule', rule.name, renderPromptRule(rule)),
   ),
   ...byName(runbooks).map((runbook) =>
-    item(`runbook:${runbook.id}`, 'runbook', runbook.name, renderHeader(runbook)),
+    item(`runbook:${runbook.id}`, 'runbook', runbook.name, renderPromptHeader(runbook)),
   ),
   ...lineContext.map((block) =>
     item(`line:${block.kind}`, 'line', block.title, lineBlockBody(block)),

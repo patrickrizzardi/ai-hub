@@ -1,4 +1,4 @@
-import { renderRule } from '../../../../shared/utils/libraryText';
+import { renderPromptRule } from '../../library/promptText';
 import { triggerBy } from '../../../../shared/validation/Rule';
 import type { RuleAttributes } from '../../../../shared/validation/Rule';
 import { wrapPart } from '../platformPrompt';
@@ -12,7 +12,7 @@ import type { ContextPiece } from './piece';
  * is appended to a message in, relevanceRules.ts). A rule with any other trigger is not part of
  * this section, and an agent with no ALWAYS rule gets no section at all.
  *
- * Each rule is renderRule(rule), the same function the count worker measures a rule's
+ * Each rule is renderPromptRule(rule), the same function the count worker measures a rule's
  * `contentTokens` on (library/tokenCounts.ts), so a stored count is the count of the text sent.
  * `tokens` is the sum of those stored counts. It leaves out the introduction, the blank lines
  * between rules and the tag's wrapper, which are fixed hub text with no stored count: the
@@ -43,7 +43,7 @@ export const alwaysRules = (rules: Array<AlwaysRule>): ContextPiece | null => {
       source: 'alwaysRules',
       version: VERSION,
       ruleIds: byName.map((rule) => rule.id),
-      text: wrapPart(TAG, [INTRODUCTION, ...byName.map(renderRule)].join('\n\n')),
+      text: wrapPart(TAG, [INTRODUCTION, ...byName.map(renderPromptRule)].join('\n\n')),
     },
     label: 'Always-on rules',
     tokens: counts.includes(null) ? null : counts.reduce<number>((sum, n) => sum + (n ?? 0), 0),
