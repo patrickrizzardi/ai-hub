@@ -1,7 +1,7 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import Account from '../../database/models/Account';
-import { listWeeklyReports, tokensPerPercent } from '../claude/planLimitHistory';
+import { currentWeekReport, listWeeklyReports } from '../claude/planLimitHistory';
 import type { PlanWindow } from '../../../shared/validation/PlanLimits';
 import type { UsagePoint, UsageSummary, UsageWindow } from '../../../shared/validation/UsageStats';
 import type { Bounds, Span } from './range';
@@ -10,8 +10,8 @@ import { IN_SPAN, RESULT_MS, TOKENS, count, finishedRun, spanBinds } from './sql
 
 /*
  * The Usage page's header and tiles (shared/validation/UsageStats.ts UsageSummary), for the account
- * the bounds count: its plan-limit windows with their pace, its tokens-per-1% estimate and the
- * reports it learns from, the four tiles against the previous range, and the weekly chart.
+ * the bounds count: its plan-limit windows with their pace, its current week (the newest weekly report) and its
+ * list of reports, the four tiles against the previous range, and the weekly chart.
  */
 
 const FIVE_HOURS = 5 * HOUR;
@@ -135,11 +135,11 @@ export const usageSummary = async (
   now: Date,
 ): Promise<UsageSummary> => {
   const { accountId } = bounds;
-  const [account, perPercent, reports, current, previous, weekly] = await Promise.all([
+  const [account, week, reports, current, previous, weekly] = await Promise.all([
     accountId === null
       ? null
       : Account.findOne({ where: { id: accountId, userId }, attributes: ['planLimits'] }),
-    accountId === null ? null : tokensPerPercent(accountId, now),
+    accountId === null ? null : currentWeekReport(accountId, now).then((report) => ({ report })),
     accountId === null ? [] : listWeeklyReports(accountId, REPORTS_SHOWN, now),
     spanTotals(userId, bounds),
     bounds.previous === null ? null : spanTotals(userId, bounds, bounds.previous),
@@ -156,7 +156,7 @@ export const usageSummary = async (
       limits === null ? null : windowWithPace(limits.fiveHour, limits.measuredAt, FIVE_HOURS, now),
     sevenDay:
       limits === null ? null : windowWithPace(limits.sevenDay, limits.measuredAt, WEEK, now),
-    perPercent,
+    week,
     reports,
     tiles: {
       tokens: tile('tokens'),

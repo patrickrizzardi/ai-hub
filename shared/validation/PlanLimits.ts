@@ -65,24 +65,6 @@ export interface PlanLimitReport {
 }
 
 /*
- * How many tokens one percent of an account's weekly window holds, learned from its history:
- *  - state       calibrated once `reports` reaches `needed`, learning before; also learning when
- *                `reports` has reached `needed` but the samples' windows hold no usage at all (a
- *                zero estimate would divide every row's tokens by nothing)
- *  - tokensPer1  the pooled ratio (the samples' tokens over their percents), null while learning
- *  - spread      the standard deviation of the samples' own ratios, null while learning
- *  - reports     how many weekly reports count as samples (5% or more, with a known reset)
- *  - needed      the samples it takes to calibrate
- */
-export interface TokensPerPercent {
-  readonly state: 'calibrated' | 'learning';
-  readonly tokensPer1: number | null;
-  readonly spread: number | null;
-  readonly reports: number;
-  readonly needed: 5;
-}
-
-/*
  * The CLI's `rate_limit_event` (the Agent SDK's SDKRateLimitInfo) arrives on every API request of a
  * subscription run, whatever the status. Its typed fields describe only the window that decided the
  * request; both windows come in `unifiedWindows`, a field the SDK's types do not declare (seen live:

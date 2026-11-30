@@ -1,4 +1,4 @@
-import type { TokensPerPercent } from '@shared/validation/PlanLimits';
+import type { WeekReport } from '@shared/validation/UsageStats';
 import { expect, test } from 'bun:test';
 
 import { spreadLabels, weeklyChart } from './weekly';
@@ -14,19 +14,19 @@ const weekly = {
   ],
 };
 
-const calibrated: TokensPerPercent = {
-  state: 'calibrated',
-  tokensPer1: 1_000_000,
-  spread: null,
-  reports: 5,
-  needed: 5,
+// 1M tokens per 1%
+const reported: WeekReport = {
+  percent: 10,
+  tokens: 10_000_000,
+  resetsAt: '2026-11-12T00:00:00.000Z',
+  measuredAt: '2026-11-11T00:00:00.000Z',
 };
 
 // Bug: the chart draws tokens as percent without dividing by the estimate, ignores the server's
 // projection, or cuts off a week that ran past the limit (the axis must reach the highest of the
 // data and the limit). Tier: High (the chart's conversion).
-test('a calibrated chart is tokens over the estimate, against a limit of 100', () => {
-  const chart = weeklyChart(weekly, calibrated, 125);
+test('a chart with a week report is tokens over its tokens per 1%, against a limit of 100', () => {
+  const chart = weeklyChart(weekly, reported, 125);
   expect(chart.unit).toBe('percent');
   expect(chart.current).toEqual([
     [0, 0],
@@ -39,21 +39,20 @@ test('a calibrated chart is tokens over the estimate, against a limit of 100', (
   expect(chart.top).toBeGreaterThanOrEqual(Math.max(100, 125, 60, 10));
 });
 
-// Bug: a learning chart shows a percent it cannot know, or a limit line, or a projection that is
-// not the straight line through this week's own tokens; a calibrated estimate of zero tokens per 1%
-// divides every point by nothing. Tier: High (the chart's conversion).
-test.each<[TokensPerPercent | null]>([
-  [{ state: 'learning', tokensPer1: null, spread: null, reports: 2, needed: 5 }],
-  [{ state: 'calibrated', tokensPer1: 0, spread: 0, reports: 5, needed: 5 }],
-  [null],
-])('without an estimate (%p) the chart stays in tokens with no limit', (per) => {
-  const chart = weeklyChart(weekly, per, 40);
-  expect(chart.unit).toBe('tokens');
-  expect(chart.limit).toBeNull();
-  expect(chart.now).toEqual([42, 10_000_000]);
-  expect(chart.pace).toBe(40_000_000);
-  expect(chart.lastWeek).toBe(60_000_000);
-});
+// Bug: a chart with no week report shows a percent it cannot know, or a limit line, or a projection
+// that is not the straight line through this week's own tokens; a report of 0% divides every point
+// by nothing. Tier: High (the chart's conversion).
+test.each<[WeekReport | null]>([[{ ...reported, percent: 0 }], [null]])(
+  'without tokens per 1% (%p) the chart stays in tokens with no limit',
+  (week) => {
+    const chart = weeklyChart(weekly, week, 40);
+    expect(chart.unit).toBe('tokens');
+    expect(chart.limit).toBeNull();
+    expect(chart.now).toEqual([42, 10_000_000]);
+    expect(chart.pace).toBe(40_000_000);
+    expect(chart.lastWeek).toBe(60_000_000);
+  },
+);
 
 // Bug: two right-edge labels close together are drawn over each other. Tier: Low (chart layout,
 // how the page looks).

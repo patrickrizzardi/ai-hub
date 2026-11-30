@@ -1,18 +1,19 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { startScratchDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
-import type { PlanLimitReport, TokensPerPercent } from '../../shared/validation/PlanLimits';
+import type { PlanLimitReport } from '../../shared/validation/PlanLimits';
+import type { WeekReport } from '../../shared/validation/UsageStats';
 
 /*
  * The plan-limit history (modules/claude/planLimitHistory.ts) against a scratch database: the
  * recorder through notePlanLimits, the way a run's stream reaches it, read back through
- * listReports; and the tokens-per-1% estimator over reports and usage rows written as the hub
- * writes them. High tier: the estimator is a calculation every share on the Usage page is divided
- * by, and the recorder decides which reports become its samples.
+ * listReports; and the current week (newest weekly report and its tokens) over reports and usage
+ * rows written as the hub writes them. High tier: the week's tokens are what every share on the
+ * Usage page is divided by, and the recorder decides which reports exist for it.
  *
- * The estimator has ten cases where High tier gets about eight per unit: each is one boundary of
- * its definition (the sample count on each side of five, each of the two exclusions, each of the
- * two ways tokens are scoped, and the two degenerate ratios), and none repeats another's contract.
+ * The current week has ten cases where High tier gets about eight per unit: each is one boundary
+ * of its definition (which report, which tokens, and each way there is no week), and none repeats
+ * another's contract.
  */
 
 let db: ScratchDatabase;
@@ -108,139 +109,103 @@ const week = async (
   }
 };
 
-// Five samples at 1000 tokens per percent each.
-const even = [5, 10, 20, 30, 40].map((percent, i) => ({
-  hour: i + 1,
-  tokens: (percent - ([0, 5, 10, 20, 30][i] ?? 0)) * 1000,
-  percent,
-}));
-
-const learning = (reports: number): TokensPerPercent => ({
-  state: 'learning',
-  tokensPer1: null,
-  spread: null,
-  reports,
-  needed: 5,
-});
-
-const calibrated = (tokensPer1: number, spread: number): TokensPerPercent => ({
-  state: 'calibrated',
-  tokensPer1,
-  spread,
-  reports: 5,
-  needed: 5,
-});
-
-const estimate = async (accountId: number): Promise<TokensPerPercent> => {
-  const { tokensPerPercent } = await import('../modules/claude/planLimitHistory');
-  return tokensPerPercent(accountId, NOW);
+const currentWeek = async (accountId: number): Promise<WeekReport | null> => {
+  const { currentWeekReport } = await import('../modules/claude/planLimitHistory');
+  return currentWeekReport(accountId, NOW);
 };
 
-const close = (answer: TokensPerPercent): TokensPerPercent => ({
-  ...answer,
-  tokensPer1: answer.tokensPer1 === null ? null : Number(answer.tokensPer1.toFixed(6)),
-  spread: answer.spread === null ? null : Number(answer.spread.toFixed(6)),
-});
-
-describe('tokensPerPercent', () => {
+describe('currentWeekReport', () => {
   /*
-   * Bug caught, one per case: an estimate from nothing; an estimate (or a spread) shown before five
-   * samples; no estimate at five, or the mean of ratios given where the pooled ratio is defined, or
-   * a population spread; a sub-5% report counted, whose rounding would swamp it; a report with no
-   * reset counted against a window it cannot place; identical samples given a spread; a report from
-   * an earlier week counted from the current week's start (or the current week's reports counted
-   * from the earlier one's); another account's usage counted; a week with no usage calibrating to zero
-   * (every share on the page divided by nothing); a report read after `now` counted.
+   * Bug caught, one per case: a week invented from nothing; an older report used while a newer one
+   * exists (pooling, or the first one read); a new report not replacing the old one's percent and
+   * tokens; a report's tokens counted from another start or end than its own week; thinking tokens
+   * added twice; another account's usage counted; a report read after `now` used; a report with no
+   * reset placed in a week; a report of a week that has reset used for the new week; a week with
+   * no usage handed back, which every share would be divided by.
    */
   const cases: Array<{
     name: string;
     build: (account: { id: number; sessionId: string }) => Promise<void>;
-    answer: TokensPerPercent;
+    answer: Pick<WeekReport, 'percent' | 'tokens'> | null;
   }> = [
-    { name: 'no reports', build: async () => Promise.resolve(), answer: learning(0) },
+    { name: 'no report yet', build: async () => Promise.resolve(), answer: null },
     {
-      name: 'four samples are still learning',
-      build: async (a) => week(a, even.slice(0, 4)),
-      answer: learning(4),
-    },
-    {
-      // tokens 1000, 3000, 4000, 5000, 8000 at 5, 10, 20, 25, 40%: ratios 200, 300, 200, 200, 200
-      name: 'five samples calibrate to the pooled ratio',
-      build: async (a) =>
-        week(a, [
-          { hour: 1, tokens: 1000, percent: 5 },
-          { hour: 2, tokens: 2000, percent: 10 },
-          { hour: 3, tokens: 1000, percent: 20 },
-          { hour: 4, tokens: 1000, percent: 25 },
-          { hour: 5, tokens: 3000, percent: 40 },
-        ]),
-      answer: calibrated(210, Number(Math.sqrt(2000).toFixed(6))),
-    },
-    {
-      name: 'a report under 5% is no sample',
+      // the 30% report counts the 6000 tokens before it, not the 4000 spent after
+      name: 'one report: its percent over the tokens up to it',
       build: async (a) => {
-        await weekly(a.id, after(START, 0.5), 4);
-        await week(a, even.slice(0, 4));
+        await spend(a, after(START, 1), 2000);
+        await spend(a, after(START, 5), 4000);
+        await weekly(a.id, after(START, 6), 30);
+        await spend(a, after(START, 20), 4000);
       },
-      answer: learning(4),
+      answer: { percent: 30, tokens: 6000 },
     },
     {
-      name: 'a report with no reset is no sample',
+      name: 'a new report replaces the old one, counting the tokens up to itself',
       build: async (a) => {
-        await week(a, even.slice(0, 4));
-        await weekly(a.id, after(START, 10), 50, null);
-      },
-      answer: learning(4),
-    },
-    {
-      name: 'identical samples have no spread',
-      build: async (a) => week(a, even),
-      answer: calibrated(1000, 0),
-    },
-    {
-      // the earlier week: 5000 tokens at 5% (1000 per percent); this week 200 per percent four
-      // times, so (5000 + 1000 + 2000 + 3000 + 4000) / (5 + 5 + 10 + 15 + 20)
-      name: "a report from an earlier week counts from that week's own start",
-      build: async (a) => {
-        const earlier = new Date(START.getTime() - 7 * DAY);
-        await week(a, [{ hour: 1, tokens: 5000, percent: 5 }], earlier, START);
         await week(a, [
-          { hour: 1, tokens: 1000, percent: 5 },
-          { hour: 2, tokens: 1000, percent: 10 },
-          { hour: 3, tokens: 1000, percent: 15 },
-          { hour: 4, tokens: 1000, percent: 20 },
+          { hour: 1, tokens: 1000, percent: 10 },
+          { hour: 2, tokens: 3000, percent: 25 },
         ]);
+        await weekly(a.id, after(START, 30), 40);
       },
-      answer: {
-        ...calibrated(Number((15_000 / 55).toFixed(6)), 0),
-        spread: Number(Math.sqrt((4 * 160 ** 2 + 640 ** 2) / 4).toFixed(6)),
+      answer: { percent: 40, tokens: 4000 },
+    },
+    {
+      name: 'a report of the same percent read later still counts to its own read time',
+      build: async (a) => {
+        await week(a, [{ hour: 1, tokens: 1000, percent: 10 }]);
+        await spend(a, after(START, 10), 1000);
+        await weekly(a.id, after(START, 11), 10);
       },
+      answer: { percent: 10, tokens: 2000 },
+    },
+    {
+      name: "usage before the report's window start is not counted",
+      build: async (a) => {
+        await spend(a, new Date(START.getTime() - HOUR), 9000);
+        await week(a, [{ hour: 1, tokens: 1000, percent: 50 }]);
+      },
+      answer: { percent: 50, tokens: 1000 },
     },
     {
       name: "another account's usage is not counted",
       build: async (a) => {
         const other = await newAccount();
         await spend(other, after(START, 0.5), 1_000_000);
-        await week(a, even);
+        await week(a, [{ hour: 1, tokens: 1000, percent: 5 }]);
       },
-      answer: calibrated(1000, 0),
+      answer: { percent: 5, tokens: 1000 },
     },
     {
-      name: 'a week with no usage is no calibration',
-      build: async (a) =>
-        week(
-          a,
-          even.map((step) => ({ ...step, tokens: 0 })),
-        ),
-      answer: learning(5),
-    },
-    {
-      name: 'a report read after now is not counted',
+      name: 'a report read after now is not used',
       build: async (a) => {
-        await week(a, even.slice(0, 4));
+        await week(a, [{ hour: 1, tokens: 1000, percent: 5 }]);
         await weekly(a.id, after(NOW, 1), 50);
       },
-      answer: learning(4),
+      answer: { percent: 5, tokens: 1000 },
+    },
+    {
+      name: 'a newest report with no reset places no week',
+      build: async (a) => {
+        await week(a, [{ hour: 1, tokens: 1000, percent: 5 }]);
+        await weekly(a.id, after(START, 10), 50, null);
+      },
+      answer: null,
+    },
+    {
+      name: 'a report of a week that has reset is no current week',
+      build: async (a) => {
+        await week(a, [{ hour: 1, tokens: 1000, percent: 5 }]);
+        const { currentWeekReport } = await import('../modules/claude/planLimitHistory');
+        expect(await currentWeekReport(a.id, new Date(RESETS.getTime() + HOUR))).toBeNull();
+      },
+      answer: { percent: 5, tokens: 1000 },
+    },
+    {
+      name: 'a week with no usage has no week to divide by',
+      build: async (a) => week(a, [{ hour: 1, tokens: 0, percent: 20 }]),
+      answer: null,
     },
   ];
 
@@ -248,7 +213,8 @@ describe('tokensPerPercent', () => {
     test(name, async () => {
       const account = await newAccount();
       await build(account);
-      expect(close(await estimate(account.id))).toEqual(answer);
+      const week = await currentWeek(account.id);
+      expect(week === null ? null : { percent: week.percent, tokens: week.tokens }).toEqual(answer);
     });
   }
 });
@@ -371,11 +337,10 @@ describe('the recorder', () => {
   }
 });
 
-// Bug caught: a listed report's tokens counted from a different start than the estimator's sample
-// (so the list and the estimate disagree), a report with no reset given tokens it cannot place, or
-// a report marked as a sample that the estimator leaves out (under 5%, no reset, read after now), or
-// a 0% report divided by.
-test('the listed weekly reports carry the tokens and sample flag the estimator reads', async () => {
+// Bug caught: a listed report's tokens counted from a different start than the current week's (so
+// the list and the shares disagree), a report with no reset given tokens it cannot place, a report
+// read after now listed, or a 0% report divided by.
+test('the listed weekly reports carry the tokens the current week counts', async () => {
   const { listWeeklyReports } = await import('../modules/claude/planLimitHistory');
   const account = await newAccount();
   await weekly(account.id, after(START, 0.5), 2);
@@ -388,17 +353,12 @@ test('the listed weekly reports carry the tokens and sample flag the estimator r
   await weekly(account.id, after(START, 0.2), 0);
   const listed = await listWeeklyReports(account.id, 10, NOW);
   expect(
-    listed.map(({ percent, tokens, tokensPer1, sample }) => ({
-      percent,
-      tokens,
-      tokensPer1,
-      sample,
-    })),
+    listed.map(({ percent, tokens, tokensPer1 }) => ({ percent, tokens, tokensPer1 })),
   ).toEqual([
-    { percent: 12, tokens: null, tokensPer1: null, sample: false },
-    { percent: 10, tokens: 4000, tokensPer1: 400, sample: true },
-    { percent: 5, tokens: 1000, tokensPer1: 200, sample: true },
-    { percent: 2, tokens: 0, tokensPer1: 0, sample: false },
-    { percent: 0, tokens: 0, tokensPer1: null, sample: false },
+    { percent: 12, tokens: null, tokensPer1: null },
+    { percent: 10, tokens: 4000, tokensPer1: 400 },
+    { percent: 5, tokens: 1000, tokensPer1: 200 },
+    { percent: 2, tokens: 0, tokensPer1: 0 },
+    { percent: 0, tokens: 0, tokensPer1: null },
   ]);
 });

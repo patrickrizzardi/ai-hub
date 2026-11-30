@@ -531,7 +531,7 @@ describe('the endpoints', () => {
     expect(ok.status).toBe(200);
     expect(ok.json.range.name).toBe('week');
     expect(ok.json.tiles.tokens.value).toBe(42);
-    expect(ok.json.perPercent).toMatchObject({ state: 'learning', reports: 0 });
+    expect(ok.json.week).toEqual({ report: null });
     const bad = await h.api(
       world.userId,
       'GET',

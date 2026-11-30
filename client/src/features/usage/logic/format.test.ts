@@ -1,6 +1,5 @@
 import type { TaskStatus } from '@shared/validation/Board';
-import type { TokensPerPercent } from '@shared/validation/PlanLimits';
-import type { UsageRange } from '@shared/validation/UsageStats';
+import type { UsageRange, WeekReport } from '@shared/validation/UsageStats';
 import { expect, test } from 'bun:test';
 
 import {
@@ -17,6 +16,8 @@ import {
   formatUsd,
   formatWeekShare,
   runTime,
+  tokensPerPercentOf,
+  weekSharePercent,
   taskStatusChip,
   tileChange,
 } from './format';
@@ -53,39 +54,43 @@ test.each<[number, string]>([
   expect(formatUsageSecs(secs)).toBe(shown);
 });
 
-const calibrated: TokensPerPercent = {
-  state: 'calibrated',
-  tokensPer1: 1_000_000,
-  spread: 200_000,
-  reports: 6,
-  needed: 5,
-};
-const learning: TokensPerPercent = {
-  state: 'learning',
-  tokensPer1: null,
-  spread: null,
-  reports: 2,
-  needed: 5,
+// 1M tokens per 1%: this week's report reads 10% over 10M tokens.
+const reported: WeekReport = {
+  percent: 10,
+  tokens: 10_000_000,
+  resetsAt: '2026-11-12T00:00:00.000Z',
+  measuredAt: '2026-11-11T00:00:00.000Z',
 };
 
-// Bug: a share shows while the estimate is still learning (a guessed number read as fact), a tiny
-// share reads as 0.0%, a share past the whole week reads as a percent over 100, or an estimate of
-// zero tokens per 1% turns every share into infinity or a vanished one. Tier: High
-// (formatter).
-test.each<[number, TokensPerPercent | null, string | null]>([
-  [5_000_000, learning, null],
+// Bug: a share shows with no week report (a guessed number read as fact), a tiny share reads as
+// 0.0%, a share past the whole week reads as a percent over 100, or the split is not the reported
+// percent times the row's share of the week's tokens. Tier: High (formatter).
+test.each<[number, WeekReport | null, string | null]>([
   [5_000_000, null, null],
-  [5_000_000, { ...calibrated, tokensPer1: 0 }, null],
-  [0, calibrated, '0%'],
-  [50_000, calibrated, '≈ <0.1%'],
-  [100_000, calibrated, '≈ 0.1%'],
-  [9_940_000, calibrated, '≈ 9.9%'],
-  [9_950_000, calibrated, '≈ 10%'],
-  [99_940_000, calibrated, '≈ 100%'],
-  [99_950_000, calibrated, '≈ 1.0 weeks'],
-  [130_000_000, calibrated, '≈ 1.3 weeks'],
-])('formatWeekShare(%p) is %p', (tokens, per, shown) => {
-  expect(formatWeekShare(tokens, per)).toBe(shown);
+  [0, reported, '0%'],
+  [50_000, reported, '≈ <0.1%'],
+  [100_000, reported, '≈ 0.1%'],
+  [9_940_000, reported, '≈ 9.9%'],
+  [9_950_000, reported, '≈ 10%'],
+  [99_940_000, reported, '≈ 100%'],
+  [99_950_000, reported, '≈ 1.0 weeks'],
+  [130_000_000, reported, '≈ 1.3 weeks'],
+  // the same week at 40%: shares are the report's percent times the share of its tokens
+  [2_500_000, { ...reported, percent: 40 }, '≈ 10%'],
+])('formatWeekShare(%p) is %p', (tokens, week, shown) => {
+  expect(formatWeekShare(tokens, week)).toBe(shown);
+});
+
+// Bug: rows that make up the week's tokens do not add up to the reported percent (a share rounded,
+// or divided by a pooled figure, before it is summed), and a 0% report divided by. Tier: High.
+test('row shares add up to the reported percent, and a 0% report has no tokens per 1%', () => {
+  const rows = [1_234_567, 3_000_001, 5_765_432];
+  expect(rows.reduce((sum, tokens) => sum + tokens, 0)).toBe(reported.tokens);
+  const total = rows.reduce((sum, tokens) => sum + (weekSharePercent(tokens, reported) ?? NaN), 0);
+  expect(total).toBeCloseTo(reported.percent, 10);
+  expect(tokensPerPercentOf(reported)).toBe(1_000_000);
+  expect(tokensPerPercentOf({ ...reported, percent: 0 })).toBeNull();
+  expect(weekSharePercent(5, null)).toBeNull();
 });
 
 // Bug: a fall reads as a rise, a range compared with an empty one divides by zero, or all time

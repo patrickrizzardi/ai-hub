@@ -1,4 +1,3 @@
-import type { TokensPerPercent } from '@shared/validation/PlanLimits';
 import type {
   AgentUsageDetail,
   AgentUsageRow,
@@ -32,13 +31,8 @@ afterEach(cleanup);
  * which reads the plan meters and the Inbox's counts.
  */
 
-const vpmPer: TokensPerPercent = {
-  state: 'learning',
-  tokensPer1: null,
-  spread: null,
-  reports: 2,
-  needed: 5,
-};
+// an account with a Claude account and no weekly report for the current week
+const vpmWeek: UsageSummary['week'] = { report: null };
 
 const agentRow = (id: number, name: string, over: Partial<AgentUsageRow> = {}): AgentUsageRow => ({
   key: String(id),
@@ -86,7 +80,7 @@ const rangeOf = (name: UsageRangeName): UsageSummary['range'] => ({
   previous: { from: '2026-11-02T00:00:00.000Z', to: '2026-11-06T15:00:00.000Z' },
 });
 
-const summaryOf = (range: UsageRangeName, per: TokensPerPercent): UsageSummary => ({
+const summaryOf = (range: UsageRangeName, week: UsageSummary['week']): UsageSummary => ({
   range: rangeOf(range),
   // not the live plan limits' 41% and 46%, so a header that reads these shows the wrong figure
   fiveHour: { percent: 33, resetsAt: null, measuredAt: '2026-11-13T14:50:00.000Z', pace: 64 },
@@ -96,7 +90,7 @@ const summaryOf = (range: UsageRangeName, per: TokensPerPercent): UsageSummary =
     measuredAt: '2026-11-13T14:50:00.000Z',
     pace: 70,
   },
-  perPercent: per,
+  week,
   reports: [],
   tiles: {
     tokens: { value: range === 'today' ? 90_000 : 5_000_000, previous: 4_000_000 },
@@ -216,11 +210,11 @@ const readOf = (url: URL): ReadOf => {
   return { range, vpm, idle: vpm && range === 'today' };
 };
 
-const summaryAnswer = ({ range, vpm, idle }: ReadOf, per: TokensPerPercent): UsageSummary => {
+const summaryAnswer = ({ range, vpm, idle }: ReadOf, week: UsageSummary['week']): UsageSummary => {
   if (!vpm) {
-    return summaryOf(range, per);
+    return summaryOf(range, week);
   }
-  const summary = summaryOf(range, vpmPer);
+  const summary = summaryOf(range, vpmWeek);
   return {
     ...summary,
     tiles: {
@@ -271,13 +265,13 @@ const rowsAnswer = (lens: string | null, read: ReadOf): UsageRows => {
 };
 
 const fakeUsage = (
-  per: TokensPerPercent,
+  week: UsageSummary['week'],
 ): { readonly transport: Transport; readonly reads: Array<string> } => {
   // the first read of a task's detail fails, so the open row's retry has something to answer
   let taskReads = 0;
   return usageTransport((path, url) => {
     if (path === '/usage/summary') {
-      return json(summaryAnswer(readOf(url), per));
+      return json(summaryAnswer(readOf(url), week));
     }
     if (path === '/usage/rows') {
       return json(rowsAnswer(url.searchParams.get('lens'), readOf(url)));
@@ -295,12 +289,14 @@ const fakeUsage = (
   });
 };
 
-const calibrated: TokensPerPercent = {
-  state: 'calibrated',
-  tokensPer1: 1_000_000,
-  spread: 200_000,
-  reports: 6,
-  needed: 5,
+// This week's report: 10% over 10M tokens, which is 1M tokens per 1%
+const calibrated: UsageSummary['week'] = {
+  report: {
+    percent: 10,
+    tokens: 10_000_000,
+    resetsAt: '2026-11-16T00:00:00.000Z',
+    measuredAt: '2026-11-13T14:50:00.000Z',
+  },
 };
 
 // Medium tier (the Agents lens's flow). Catches: the page not reading the summary and rows with
@@ -358,24 +354,17 @@ test('the Agents lens loads, a range change reads again, and a row opens its det
   ).toBeTruthy();
 });
 
-// Medium tier (the learning state). Catches: any "of week" figure shown before the estimate has its
-// reports: a share in the table, the tokens tile or the header, or a percent axis on the chart.
-test('while the estimate learns, no share of the week is shown anywhere', async () => {
-  const server = fakeUsage({
-    state: 'learning',
-    tokensPer1: null,
-    spread: null,
-    reports: 2,
-    needed: 5,
-  });
+// Medium tier (the no-report state). Catches: any "of week" figure shown with no weekly report for
+// the week: a share in the table, the tokens tile or the header, or a percent axis on the chart.
+test('with no weekly report, no share of the week is shown anywhere', async () => {
+  const server = fakeUsage({ report: null });
   render(<Harness transport={server.transport} />);
 
   const row = await screen.findByRole('row', { name: 'executor, open details' });
-  expect(within(row).getByText('learning')).toBeTruthy();
+  expect(within(row).getByText('—')).toBeTruthy();
   const page = screen.getByRole('main');
   expect(page.textContent).not.toMatch(/≈|of a week|of limit/);
-  expect(within(page).getByText('Learning')).toBeTruthy();
-  expect(within(page).getByText(/2 of 5 reports needed/)).toBeTruthy();
+  expect(within(page).getByText('No report yet')).toBeTruthy();
   expect(screen.getByRole('img', { name: /tokens$/ })).toBeTruthy();
 });
 
@@ -562,7 +551,7 @@ test.each([
 // account's cache), an agent left open or a row left expanded from the other account, the header
 // keeping the first account's percentages or estimate, the empty state missing when the account ran
 // nothing, and an account in the address not opening on a reload.
-test('the account switch shows one account at a time, with its learning and empty states', async () => {
+test('the account switch shows one account at a time, with its no-report and empty states', async () => {
   const server = fakeUsage(calibrated);
   const user = userEvent.setup();
   const { unmount } = render(<Harness transport={server.transport} />);
@@ -594,9 +583,8 @@ test('the account switch shows one account at a time, with its learning and empt
     'No window open. The next run on this account starts one.',
   );
   const header = screen.getByRole('region', { name: 'Tokens per 1% of the week' });
-  expect(within(header).getByText('Learning')).toBeTruthy();
-  expect(within(header).getByText(/2 of 5 reports needed/)).toBeTruthy();
-  expect(screen.getByText(/This is the estimate for VPM Solutions\./)).toBeTruthy();
+  expect(within(header).getByText('No report yet')).toBeTruthy();
+  expect(screen.getByText(/This is the split for VPM Solutions\./)).toBeTruthy();
 
   // a row expanded on this account is closed by going back to the other
   await user.click(screen.getByRole('radio', { name: /^Tasks/ }));

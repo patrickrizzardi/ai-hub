@@ -1,5 +1,5 @@
-import type { PlanWindow, TokensPerPercent } from '@shared/validation/PlanLimits';
-import type { UsageAccount, UsageSummary } from '@shared/validation/UsageStats';
+import type { PlanWindow } from '@shared/validation/PlanLimits';
+import type { UsageAccount, UsageSummary, WeekReport } from '@shared/validation/UsageStats';
 import type { ReactElement, ReactNode } from 'react';
 
 import { Badge } from '@/components/ui/Badge';
@@ -15,7 +15,7 @@ import {
   dayMonth,
   formatPerPercent,
   formatUsageTokens,
-  perPercentOf,
+  tokensPerPercentOf,
 } from '../logic/format';
 import { weeklyChart } from '../logic/weekly';
 import { WeeklyChart } from './WeeklyChart';
@@ -251,7 +251,7 @@ const ThisWeek = ({
   readonly now: number;
 }): ReactElement => {
   const pace = summary.sevenDay?.pace ?? null;
-  const chart = weeklyChart(summary.weekly, summary.perPercent, pace);
+  const chart = weeklyChart(summary.weekly, summary.week?.report ?? null, pace);
   let lastWeek: string | null = null;
   if (chart.lastWeek !== null) {
     lastWeek =
@@ -309,40 +309,27 @@ const NoAccount = (): ReactElement => (
   <>
     <Huge className="pt-1.5 text-[24px] text-dim">No account</Huge>
     <Sub>
-      The estimate learns from each Claude account&apos;s own reports; add one in Settings ›
+      The split comes from each Claude account&apos;s own weekly report; add one in Settings ›
       Secrets.
     </Sub>
   </>
 );
 
-const Learning = ({ per }: { readonly per: TokensPerPercent }): ReactElement => (
+const NoReport = (): ReactElement => (
   <>
-    <Huge className="pt-1.5 text-[24px] text-dim">Learning</Huge>
-    <Sub>
-      {per.reports} of {per.needed} reports needed. {estimateMethod}
-    </Sub>
-    <div aria-hidden="true" className="mt-1 flex gap-[3px]">
-      {Array.from({ length: per.needed }, (_, index) => (
-        <i
-          key={index}
-          className={cx(
-            'h-1 flex-1 rounded-[1px]',
-            index < per.reports ? 'bg-acc' : 'bg-surface-2',
-          )}
-        />
-      ))}
-    </div>
+    <Huge className="pt-1.5 text-[24px] text-dim">No report yet</Huge>
+    <Sub>This account has no weekly report above 0% for the current week yet. {estimateMethod}</Sub>
   </>
 );
 
-const Calibrated = ({
-  perPercent,
-  per,
+const Reported = ({
+  tokensPerPercent,
+  week,
 }: {
-  readonly perPercent: number;
-  readonly per: TokensPerPercent;
+  readonly tokensPerPercent: number;
+  readonly week: WeekReport;
 }): ReactElement => {
-  const [figure, unit] = splitFigure(perPercent);
+  const [figure, unit] = splitFigure(tokensPerPercent);
   return (
     <>
       <Tooltip content={estimateMethod}>
@@ -354,33 +341,32 @@ const Calibrated = ({
         </div>
       </Tooltip>
       <Sub>
-        About <b>{formatPerPercent(perPercent)}</b> tokens per 1% of the week, from{' '}
-        <b>{per.reports} reports</b>
-        {per.spread === null ? '.' : `, spread plus or minus ${formatPerPercent(per.spread)}.`}
+        About <b>{formatPerPercent(tokensPerPercent)}</b> tokens per 1% of the week, from this
+        week&apos;s report of <b>{week.percent}%</b> for {formatPerPercent(week.tokens)} tokens.
       </Sub>
     </>
   );
 };
 
-const PerPercentBody = ({ per }: { readonly per: TokensPerPercent | null }): ReactElement => {
-  if (per === null) {
+const PerPercentBody = ({ week }: { readonly week: UsageSummary['week'] }): ReactElement => {
+  if (week === null) {
     return <NoAccount />;
   }
-  const perPercent = perPercentOf(per);
-  return perPercent === null ? (
-    <Learning per={per} />
+  const tokensPerPercent = tokensPerPercentOf(week.report);
+  return week.report === null || tokensPerPercent === null ? (
+    <NoReport />
   ) : (
-    <Calibrated perPercent={perPercent} per={per} />
+    <Reported tokensPerPercent={tokensPerPercent} week={week.report} />
   );
 };
 
-const PerPercent = ({ per }: { readonly per: TokensPerPercent | null }): ReactElement => (
+const PerPercent = ({ week }: { readonly week: UsageSummary['week'] }): ReactElement => (
   <section aria-label="Tokens per 1% of the week" className={cx(cell, 'border-l border-line')}>
     <Label>
       <span>Tokens per 1% of the week</span>
       <EstimateTag />
     </Label>
-    <PerPercentBody per={per} />
+    <PerPercentBody week={week} />
   </section>
 );
 
@@ -396,6 +382,6 @@ export const UsageHeader = ({ summary, live, timeZone, now }: UsageHeaderProps):
   <div className="grid grid-cols-[170px_minmax(0,1fr)_250px] border-b border-line max-[700px]:grid-cols-2">
     <FiveHour live={live.fiveHour} pace={summary.fiveHour?.pace ?? null} now={now} />
     <ThisWeek summary={summary} live={live.sevenDay} timeZone={timeZone} now={now} />
-    <PerPercent per={summary.perPercent} />
+    <PerPercent week={summary.week} />
   </div>
 );
