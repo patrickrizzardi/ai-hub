@@ -13,3 +13,4 @@ playwright-report/
 .env.birth-staging.*
 # git worktrees of this repository (worktree-birth.sh puts them under .claude/worktrees/)
 .claude/worktrees/*
+backups/
