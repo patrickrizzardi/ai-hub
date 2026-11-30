@@ -181,7 +181,7 @@ export const cancelPlanAs = async (
               commandSignal: joined(locked.paragraphs.commandSignal ?? '', note),
             },
           };
-    return writePlan(transaction, userId, planId, { fields });
+    return writePlan(transaction, userId, planId, { fields, byHand: true });
   });
   publishPlan(userId, plan);
   tellFinished(userId, plan, from, mover);

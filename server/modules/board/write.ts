@@ -14,6 +14,7 @@ import type {
 } from '../../../shared/validation/Board';
 import { publishRowUpdated } from '../library/rowUpdated';
 import { escapePromptText } from '../notes/promptText';
+import { isReopen, syncPlanStatus } from './planStatus';
 import { BoardError } from './errors';
 import type { MoveActor } from './permission';
 import type { VerificationRound } from './verify';
@@ -311,7 +312,8 @@ const spentTrigger = (task: Task, to: TaskStatus): Partial<TaskAttributes> =>
     : {};
 
 /*
- * Moves a locked card to a status, writing its history line; bumps the version. Every status change
+ * Moves a locked card to a status, writing its history line; bumps the version, and brings the
+ * card's plan up to date with its cards (planStatus.ts syncPlanStatus). Every status change
  * of every path (a move, an accept, the hub's own) comes through here, so this is where a card of a
  * plan the owner has not approved is refused any start: a move from a status before work into one
  * the work reaches (STARTED), whoever makes it, answers 409 with the card (holdingPlan, heldText).
@@ -359,6 +361,8 @@ export const setStatus = async (write: Write, task: Task, change: StatusChange):
     { transaction: write.transaction },
   );
   write.changed.add(task.id);
+  // the plan follows its cards in this same transaction (planStatus.ts)
+  await syncPlanStatus(write, task.planId, { reopened: isReopen(from, to) });
   write.changes.push({
     kind: 'moved',
     taskId: task.id,
