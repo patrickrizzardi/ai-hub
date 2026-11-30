@@ -4,6 +4,7 @@ import { HubSuggestionViewSchema } from './HubSuggestion';
 import { LessonViewSchema } from './Lesson';
 import { NoteViewSchema } from './Note';
 import { NoteCleanupViewSchema } from './NoteCleanup';
+import { ruleSyncErrorCodes } from './RuleSync';
 import { servicesErrorCodes } from './ServiceAttachment';
 import { serversErrorCodes } from './Server';
 import { SessionQuestionViewSchema } from './SessionQuestion';
@@ -28,6 +29,7 @@ import { toolchainsErrorCodes } from './Toolchains';
  * password, while `error` says the cause in plain words. A refusal from the toolchains routes carries
  * `code` too (Toolchains.ts ToolchainsErrorCode); the services and toolchains lists share a few names (versionNotFound,
  * versionInUse, versionNotAllowed), each meaning the same refusal of its own feature. A refusal from the
+ * rule-sync card routes carries `code` and, for a refused field, `issues` (RuleSync.ts RuleSyncErrorCode). A refusal from the
  * servers routes carries `code` as well (Server.ts ServersErrorCode), names of its own. The server builds these and a client can
  * parse a failed response with the same schema to show each message under its field.
  */
@@ -35,7 +37,12 @@ export const ErrorResponseSchema = v.object({
   error: v.string(),
   code: v.optional(
     v.picklist([
-      ...new Set([...servicesErrorCodes, ...toolchainsErrorCodes, ...serversErrorCodes]),
+      ...new Set([
+        ...servicesErrorCodes,
+        ...toolchainsErrorCodes,
+        ...serversErrorCodes,
+        ...ruleSyncErrorCodes,
+      ]),
     ]),
   ),
   detail: v.optional(v.string()),

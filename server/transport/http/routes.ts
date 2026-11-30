@@ -25,6 +25,7 @@ import { registerQuestionRoutes } from './questions';
 import { registerRoleRoutes } from './roles';
 import { registerRunbookRoutes } from './runbooks';
 import { registerRuleRoutes } from './rules';
+import { registerRuleSyncRoutes } from './ruleSync';
 import { registerSecretRoutes } from './secrets';
 import { registerServiceRoutes } from './services';
 import { registerSessionRoutes } from './sessions';
@@ -45,6 +46,7 @@ export const registerRoutes = (app: YinzerFlow, auth: AuthRouteOptions): void =>
     registerHealthRoutes(api);
     registerAuthRoutes(api, auth);
     registerRuleRoutes(api);
+    registerRuleSyncRoutes(api);
     registerMcpServerRoutes(api);
     registerRunbookRoutes(api);
     registerNoteRoutes(api);
