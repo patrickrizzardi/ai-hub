@@ -7,6 +7,7 @@ import NoteRole from '../../database/models/NoteRole';
 import Project from '../../database/models/Project';
 import Role from '../../database/models/Role';
 import {
+  NOTE_PAGE_MAX,
   NoteInputSchema,
   NoteListQuerySchema,
   NoteUpdateSchema,
@@ -14,6 +15,7 @@ import {
 import type {
   NoteAttributes,
   NoteInput,
+  NotePage,
   NoteUpdate,
   NoteView,
 } from '../../../shared/validation/Note';
@@ -302,33 +304,55 @@ export const findNote = async (userId: number, id: number): Promise<NoteResult<N
   });
 
 /*
- * The caller's notes, newest edit first, narrowed by the query (Note.ts NoteListQuerySchema): an
- * agent, a project or the global ones, and the live notes (the default), the archived ones or both.
+ * One page of the caller's notes, newest first (highest id), narrowed by the query (Note.ts
+ * NoteListQuerySchema): an agent, a project or the global ones, and the live notes (the default),
+ * the archived ones or both. `before` and `limit` page it by id, as the secrets log is paged; the
+ * page's `nextBefore` is the id to ask for the next one, null on the last. Reads one note more than
+ * the page to know whether another page exists: O(limit) rows and queries per page.
  */
-export const findNotes = async (
-  userId: number,
-  query: unknown,
-): Promise<NoteResult<Array<NoteView>>> => {
+export const findNotes = async (userId: number, query: unknown): Promise<NoteResult<NotePage>> => {
   const parsed = parseInput(NoteListQuerySchema, query ?? {});
   if (!parsed.ok) return parsed;
-  const { agentId, projectId, state } = parsed.value;
+  const { agentId, projectId, state, before, limit } = parsed.value;
   const where: WhereOptions<NoteAttributes> = {
     userId,
     ...(agentId === undefined ? {} : { agentId }),
     ...(projectId === undefined ? {} : { projectId }),
+    ...(before === undefined ? {} : { id: { [Op.lt]: before } }),
     ...(state === 'all' ? {} : { archivedAt: state === 'active' ? null : { [Op.ne]: null } }),
   };
-  return attempt(async () =>
-    viewsOfNotes(
-      await Note.findAll({
-        where,
-        order: [
-          ['updatedAt', 'DESC'],
-          ['id', 'DESC'],
-        ],
-      }),
-    ),
-  );
+  return attempt(async () => {
+    const rows = await Note.findAll({ where, order: [['id', 'DESC']], limit: limit + 1 });
+    const page = rows.slice(0, limit);
+    const last = page.at(-1);
+    return {
+      notes: await viewsOfNotes(page),
+      nextBefore: rows.length > limit && last !== undefined ? last.id : null,
+    };
+  });
+};
+
+/*
+ * Every note findNotes would list, for a caller inside the hub that needs them all (an agent's
+ * archived notes): follows `nextBefore` page by page. O(n) rows in O(n / NOTE_PAGE_MAX) queries.
+ */
+export const findEveryNote = async (
+  userId: number,
+  query: Record<string, string>,
+): Promise<NoteResult<Array<NoteView>>> => {
+  const notes: Array<NoteView> = [];
+  let before: string | undefined = undefined;
+  do {
+    const page = await findNotes(userId, {
+      ...query,
+      limit: String(NOTE_PAGE_MAX),
+      ...(before === undefined ? {} : { before }),
+    });
+    if (!page.ok) return page;
+    notes.push(...page.value.notes);
+    before = page.value.nextBefore === null ? undefined : String(page.value.nextBefore);
+  } while (before !== undefined);
+  return { ok: true, value: notes };
 };
 
 /*

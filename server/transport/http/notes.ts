@@ -29,7 +29,8 @@ import { idParam } from './params';
  */
 
 export const registerNoteRoutes = (api: RouteGroup): void => {
-  // ?agentId=<id>, ?projectId=<id>|none, ?state=active|archived|all (default active)
+  // ?agentId=<id>, ?projectId=<id>|none, ?state=active|archived|all (default active), and the
+  // page: ?limit=<1-200, default 50>&before=<id>; the answer is a NotePage, newest first
   api.get('/notes', async (ctx: AuthedContext) =>
     unwrapNote(await findNotes(ctx.state.userId, ctx.request.query)),
   );

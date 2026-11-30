@@ -636,7 +636,10 @@ describe('REST', () => {
     ];
     expect(attempts.map((res) => res.status)).toEqual([404, 404, 404, 404, 404, 404]);
     expect(attempts[0]?.json).toEqual({ error: 'No such note' });
-    expect((await h.api(w.other, 'GET', '/api/v1/notes?state=all')).json).toEqual([]);
+    expect((await h.api(w.other, 'GET', '/api/v1/notes?state=all')).json).toEqual({
+      notes: [],
+      nextBefore: null,
+    });
     // and the owner's note is untouched
     expect((await h.api(w.user, 'GET', path)).json).toMatchObject({
       title: mine.title,
@@ -710,6 +713,74 @@ describe('REST', () => {
       await createNote(w.user, w.viewer, { share: 'role', roleIds: [theirRole] }, 400),
     ];
     expect(refused.map((body) => body.issues[0].path)).toEqual(['agentId', 'projectId', 'roleIds']);
+  });
+});
+
+describe('paging GET /notes', () => {
+  const idsOf = (res: { json: Json }): Array<number> =>
+    (res.json.notes as Array<{ id: number }>).map((note) => note.id);
+
+  // Bug caught: a page that repeats or skips a note, loses the cursor, or says there is more when
+  // there is not (a last page that still carries nextBefore makes a client loop forever).
+  test('first, next and last page, newest first, with the cursor of the next', async () => {
+    const w = await world();
+    const ids: Array<number> = [];
+    for (let made = 0; made < 5; made += 1) ids.push((await createNote(w.user, w.viewer)).id);
+    const newestFirst = [...ids].reverse();
+    const get = async (query: string): Promise<{ json: Json }> =>
+      h.api(w.user, 'GET', `/api/v1/notes?${query}`);
+    const first = await get('limit=2');
+    expect(idsOf(first)).toEqual(newestFirst.slice(0, 2));
+    expect(first.json.nextBefore).toBe(newestFirst[1]);
+    const next = await get(`limit=2&before=${first.json.nextBefore}`);
+    expect(idsOf(next)).toEqual(newestFirst.slice(2, 4));
+    expect(next.json.nextBefore).toBe(newestFirst[3]);
+    const last = await get(`limit=2&before=${next.json.nextBefore}`);
+    expect(idsOf(last)).toEqual(newestFirst.slice(4));
+    expect(last.json.nextBefore).toBeNull();
+    // a page exactly the size of what is left has no next page
+    expect((await get(`limit=1&before=${newestFirst[3]}`)).json.nextBefore).toBeNull();
+    // with no limit the page is the default one, which holds all five
+    expect(idsOf(await get(''))).toEqual(newestFirst);
+  });
+
+  // Bug caught: a filter applied before the cursor on one page and after it on another, so a page
+  // skips matching notes or lists notes the filter excludes.
+  test('filters narrow every page, and the cursor pages within them', async () => {
+    const w = await world();
+    const inProject = { projectId: w.p1 };
+    const oldest = (await createNote(w.user, w.viewer, inProject)).id as number;
+    await createNote(w.user, w.peer);
+    const archived = (await createNote(w.user, w.viewer, inProject)).id as number;
+    await createNote(w.user, w.peer);
+    const newest = (await createNote(w.user, w.viewer, inProject)).id as number;
+    await createNote(w.user, w.peer);
+    expect((await h.api(w.user, 'POST', `/api/v1/notes/${archived}/archive`)).status).toBe(200);
+    const get = async (query: string): Promise<{ json: Json }> =>
+      h.api(w.user, 'GET', `/api/v1/notes?${query}`);
+    const base = `agentId=${w.viewer}&projectId=${w.p1}`;
+    const live = await get(`${base}&limit=1`);
+    expect(idsOf(live)).toEqual([newest]);
+    const livePage2 = await get(`${base}&limit=1&before=${live.json.nextBefore}`);
+    expect(idsOf(livePage2)).toEqual([oldest]);
+    expect(livePage2.json.nextBefore).toBeNull();
+    const gone = await get(`${base}&state=archived&limit=1`);
+    expect(idsOf(gone)).toEqual([archived]);
+    expect(gone.json.nextBefore).toBeNull();
+    expect(idsOf(await get(`${base}&state=all`))).toEqual([newest, archived, oldest]);
+    expect(idsOf(await get(`agentId=${w.peer}&projectId=none&limit=2`))).toHaveLength(2);
+  });
+
+  // Bug caught (High tier, untrusted input): a limit or cursor that is not a whole number in range
+  // reaching the query, or another user's notes listed through a cursor.
+  test("refuses a bad limit or cursor naming the field, and lists only the caller's notes", async () => {
+    const w = await world();
+    await createNote(w.user, w.viewer);
+    for (const query of ['limit=0', 'limit=201', 'limit=x', 'before=0', 'before=x']) {
+      const res = await h.api(w.user, 'GET', `/api/v1/notes?${query}`);
+      expect({ query, status: res.status }).toEqual({ query, status: 400 });
+    }
+    expect(idsOf(await h.api(w.other, 'GET', '/api/v1/notes?before=999999999'))).toEqual([]);
   });
 });
 

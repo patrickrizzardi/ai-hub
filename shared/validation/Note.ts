@@ -7,6 +7,7 @@ import {
   LibraryNameSchema,
   singleLine,
 } from './LibraryItem';
+import { queryNumber } from './queryNumber';
 import { TEXT_EDIT_CALL_MAX, TextEditSchema } from './TextEdit';
 
 /*
@@ -219,7 +220,19 @@ const QueryIdSchema = v.pipe(
   v.safeInteger('Must be a positive whole number'),
 );
 
+export const NOTE_PAGE_DEFAULT = 50;
+export const NOTE_PAGE_MAX = 200;
+
+/*
+ * GET /api/v1/notes: newest note first (highest id), a page at a time, as the secrets log pages
+ * (Secret.ts SecretEventQuerySchema): `limit` notes (default 50, at most 200) with an id below
+ * `before`, narrowed by `agentId`, `projectId` (an id, or 'none' for the global notes) and `state`
+ * (active, the default, archived or all). The answer is a NotePage: `nextBefore` is the id to send
+ * as `before` for the next page, null on the last. A caller that wants every note follows it.
+ */
 export const NoteListQuerySchema = v.strictObject({
+  before: v.optional(queryNumber('before', 1, Number.MAX_SAFE_INTEGER)),
+  limit: v.optional(queryNumber('limit', 1, NOTE_PAGE_MAX), String(NOTE_PAGE_DEFAULT)),
   agentId: v.optional(QueryIdSchema),
   projectId: v.optional(
     v.union([
@@ -234,6 +247,11 @@ export const NoteListQuerySchema = v.strictObject({
 });
 
 export type NoteListQuery = v.InferOutput<typeof NoteListQuerySchema>;
+
+export interface NotePage {
+  notes: Array<NoteView>;
+  nextBefore: number | null;
+}
 
 /*
  * GET /api/v1/notes/budget query: one agent's session in one project (`projectId` an id, or 'none'

@@ -53,8 +53,8 @@ import {
   archiveNote,
   confirmNote,
   createNote,
+  findEveryNote,
   findNote,
-  findNotes,
   updateNote,
 } from '../notes/notes';
 import { renderPromptNoteFull, renderPromptNoteHeader } from '../notes/promptText';
@@ -647,7 +647,7 @@ const archivedNotesRead =
     await stillGranted(caller, 'mcp__hub__read_archived_notes');
     const scope = await scopeOf(caller);
     const own = orRefuse(
-      await findNotes(caller.userId, { agentId: String(caller.agentId), state: 'archived' }),
+      await findEveryNote(caller.userId, { agentId: String(caller.agentId), state: 'archived' }),
     ).filter((note) => note.projectId === null || note.projectId === scope.projectId);
     if (id === undefined) {
       const names = await roleNamesOf(
