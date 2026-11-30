@@ -7,10 +7,13 @@ import {
   checkLine,
   dropRefusal,
   faultsAdded,
+  lineChangeRefusal,
   movedGroup,
   OWNER,
   ownerBox,
+  lineKey,
   placeSeats,
+  sceneOf,
   touchedBy,
   unattachedByRemoving,
   unattachedIds,
@@ -110,7 +113,7 @@ test.each(rows)('checkLine: %s', (_name, candidate, expected, drawing = chart) =
 });
 
 // seat 1 delegates to seat 2 below it, with a seat on each side of it at its own height: a seat
-// dropped just under seat 1 leaves the line nowhere to go, since the lane under seat 1 is walled
+// dropped just under seat 1 leaves the line no clean route, since the lane under seat 1 is walled
 // in on both sides and the one below that runs into the dropped seat
 const walled: Drawing = {
   seats: [seat(1, 0, 200), seat(2, 0, 500), seat(3, -160, 210), seat(4, 160, 210), seat(5, 800, 0)],
@@ -135,16 +138,17 @@ const dropRows: Array<DropRow> = [
     null,
   ],
   [
-    'a drop that leaves a line with no path at all',
+    'a drop that leaves a line with no clean route, which is drawn across other lines',
     walled,
     [[5, 0, 272]],
-    'Seat 1 to Seat 2 has no clear path',
+    null,
   ],
+  ['a drop that overlaps a seat of a walled-in line', walled, [[5, 160, 210]], 'would overlap'],
 ];
 
-// Bug: a seat dropped onto another is saved and the two overlap for good, or a drop that leaves a
-// line with no path at all is saved; and the reverse, a drop that only makes a line go round the
-// chart is put back though that is the person's to draw. Tier: High (state logic).
+// Bug: a seat dropped onto another is saved and the two overlap for good; and the reverse, a drop
+// that only makes a line go round the chart or across other lines is put back though routing is
+// never a reason to refuse where a seat is dragged. Tier: High (state logic).
 // A group is judged as one move, so two seats of a column moved together never refuse each other.
 test.each(dropRows)('dropRefusal: %s', (_name, drawing, moves, expected) => {
   const at = new Map(moves.map(([id, x, y]) => [id, { x, y }]));
@@ -220,21 +224,54 @@ test.each(moveRows)('movedGroup: %s', (_name, drag, expected) => {
   expect([...moved].map(([id, at]) => [id, at.x, at.y])).toEqual(expected);
 });
 
-// Bug: an edit that leaves a line with no path at all is accepted because another line already had
-// no path, or a line that had none and still has none refuses every later edit. Tier: High (state logic).
-test('faultsAdded refuses a line newly without a path, and not one that already was', () => {
-  const noPath = (from: string, to: string): string =>
-    `The delegate line from ${from} to ${to} has no clear path: another seat or line is in the way.`;
+// Bug: an overlap is accepted because another pair already overlapped, or a pair that overlapped and
+// still does refuses every later edit. Tier: High (state logic).
+test('faultsAdded refuses a pair newly overlapping, and not one that already was', () => {
+  const overlap = (a: string, b: string): string =>
+    `${a} and ${b} would overlap. Seats need a little room between them.`;
   const scene = (errors: Array<string>): DrawingScene => ({
-    scene: { boxes: {}, lines: [], errors },
+    scene: { boxes: {}, lines: [], errors: [] },
     errors,
     bad: new Set(),
   });
-  const had = noPath('A', 'B');
-  const added = noPath('C', 'D');
+  const had = overlap('A', 'B');
+  const added = overlap('C', 'D');
   expect(faultsAdded(scene([had]), scene([had, added]))).toEqual([added]);
   expect(faultsAdded(scene([had]), scene([had]))).toEqual([]);
   expect(faultsAdded(scene([]), scene([added]))).toEqual([added]);
+});
+
+// the walled chart after seat 5 was dropped under seat 1: the line from seat 1 to seat 2 has no clean
+// route, and seat 6 stands alone and free to take a line
+const crowded: Drawing = {
+  ...walled,
+  seats: [...walled.seats.filter((row) => row.id !== 5), seat(5, 0, 272), seat(6, 800, 500)],
+};
+
+// Bug: a line the shared checker (and so the server) accepts is refused in the editor, or shown
+// red, because the drawer found no clean route on a crowded chart. Tier: High (state logic).
+test('a valid line on a crowded chart is accepted and still drawn, whatever the router finds', () => {
+  const existing = sceneOf(crowded).scene.lines.find((line) => line.id === lineKey(10));
+  expect(existing?.err).toBeDefined();
+  expect(checkLine(crowded, { from: 1, to: 6, kind: 'delegate' }).ok).toBe(true);
+  expect(checkLine(crowded, { from: 1, to: 6, kind: 'consult' }).ok).toBe(true);
+  expect(checkLine(crowded, { from: OWNER, to: 6, kind: 'delegate' }).ok).toBe(true);
+  const withLine: Drawing = {
+    ...crowded,
+    lines: [...crowded.lines, { id: 99, fromSeatId: 1, toSeatId: 6, kind: 'delegate' }],
+  };
+  const drawn = sceneOf(withLine).scene.lines.find((line) => line.id === lineKey(99));
+  expect(drawn?.pts.length).toBeGreaterThanOrEqual(2);
+  // the shared rules still decide: a duplicate of it is refused
+  expect(checkLine(withLine, { from: 1, to: 6, kind: 'delegate' }).ok).toBe(false);
+});
+
+// Bug: changing a line's kind or ends is refused for routing, where the shared checker would allow
+// it, or allowed where it refuses (a duplicate). Tier: High (state logic).
+test('lineChangeRefusal follows the shared rules, never the routing', () => {
+  expect(lineChangeRefusal(chart, 10, { kind: 'consult' })).toBeNull();
+  expect(lineChangeRefusal(crowded, 10, { toSeatId: 6 })).toBeNull();
+  expect(lineChangeRefusal(chart, 11, { fromSeatId: 1, toSeatId: 2 })).toContain('already has');
 });
 
 // Bug: seats made through the API have no position and stack at the origin, unreadable and

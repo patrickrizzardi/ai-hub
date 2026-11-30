@@ -142,11 +142,7 @@ const BubbleView = ({ editor, view, size }: OverlayProps): ReactElement | null =
   const consultOk =
     bubble.offerConsult &&
     refusal !== null &&
-    checkLine(
-      editor.drawing,
-      { from: refusal.src, to: refusal.target, kind: 'consult' },
-      { route: false },
-    ).ok;
+    checkLine(editor.drawing, { from: refusal.src, to: refusal.target, kind: 'consult' }).ok;
   return (
     <CanvasNotice
       edge={bubble.edge}

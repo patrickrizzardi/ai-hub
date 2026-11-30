@@ -11,9 +11,10 @@ import { routeScene } from '@/components/canvas/routing';
  * screen. Which lines may be drawn (a loop, a line back up a chain, a duplicate, a level at or above
  * the leader's) comes from the shared checker the server runs on every write
  * (shared/utils/orgChart.ts); what is added here is what only a drawing has: seats keep room between
- * them, and every line must still have a clear path after the edit. Where a seat sits decides nothing
- * about which way a delegate line may point: one to a seat beside or above its leader is routed round
- * the outside of the chart (components/canvas/routing.ts). A seat may have several leaders, so a
+ * them. Routing never refuses an edit: a line the shared checker allows is always drawn, on a
+ * fallback route across other lines when no clean one exists (components/canvas/routing.ts). Where a
+ * seat sits decides nothing about which way a delegate line may point: one to a seat beside or above
+ * its leader is routed round the outside of the chart. A seat may have several leaders, so a
  * delegate line onto a seat that already has one adds a leader and takes nothing away.
  *
  * A line from the owner (an owner line) is drawn like a delegate line but is not one: it changes
@@ -200,9 +201,9 @@ export const ownerBox = (seats: ReadonlyArray<DrawnSeat>): Box => {
 
 export interface DrawingScene {
   readonly scene: Scene;
-  /** Faults in words: a line with no path, two seats too close. Empty when the drawing is sound. */
+  /** Faults in words: two seats too close. Empty when the drawing is sound. A line with no clean route is not one. */
   readonly errors: ReadonlyArray<string>;
-  /** Seat keys that sit in a fault, for the red outline while one is dragged. */
+  /** Seat keys that are too close to another, for the red outline while one is dragged. */
   readonly bad: ReadonlySet<string>;
 }
 
@@ -259,20 +260,13 @@ export const sceneOf = (drawing: Drawing): DrawingScene => {
     }
   });
   const scene = routeScene(boxes, { delegates, consults }, nameOf);
-  for (const line of scene.lines) {
-    if (line.err !== undefined) {
-      bad.add(line.from);
-      bad.add(line.to);
-    }
-  }
-  return { scene, errors: [...errors, ...scene.errors], bad };
+  return { scene, errors, bad };
 };
 
 /**
- * The faults an edit adds: the errors in `after` that `before` did not already have. A line that
- * needs a detour round the chart is a normal line, never a fault; only a line with no path at all
- * is an error. The wording names the line's two seats, so a line that had no path and still has
- * none is not new, while a different line losing its path is.
+ * The faults an edit adds: the errors in `after` that `before` did not already have. The wording
+ * names the two seats, so a pair that already overlapped and still does is not new, while another
+ * pair overlapping is.
  */
 export const faultsAdded = (before: DrawingScene, after: DrawingScene): Array<string> => {
   const hadErrors = new Set(before.errors);
@@ -318,32 +312,17 @@ const refuse = (title: string, message: string, offerConsult = false): LineVerdi
 const withReason = (reason: LineRefusalReason): boolean =>
   reason === 'upward' || reason === 'loop' || reason === 'level';
 
-/* Whether the drawing, with `draft` added, has a fault it did not have before. */
-const pathFault = (drawing: Drawing, draft: Drawing): LineVerdict | null => {
-  const [first] = faultsAdded(sceneOf(drawing), sceneOf(draft));
-  return first === undefined ? null : refuse('No clear path', first);
-};
-
 /**
  * A line from the owner to `to`: a seat has at most one, and it is never a leader, so only the
- * duplicate and the routing can refuse it.
+ * duplicate can refuse it.
  */
-const checkOwnerLine = (drawing: Drawing, to: number, route: boolean): LineVerdict => {
+const checkOwnerLine = (drawing: Drawing, to: number): LineVerdict => {
   const target = drawing.seats.find((seat) => seat.id === to);
   if (target === undefined) {
     return refuse(refusalTitles.unknownSeat, 'No such seat');
   }
   if (drawing.ownerLines.some((line) => line.seatId === to)) {
     return refuse(refusalTitles.duplicate, `${target.name} already reports to you.`);
-  }
-  if (route) {
-    const fault = pathFault(drawing, {
-      ...drawing,
-      ownerLines: [...drawing.ownerLines, { id: -1, seatId: to }],
-    });
-    if (fault !== null) {
-      return fault;
-    }
   }
   return {
     ok: true,
@@ -354,14 +333,9 @@ const checkOwnerLine = (drawing: Drawing, to: number, route: boolean): LineVerdi
 /**
  * Whether `candidate` may be drawn now, and if not why, in words to show as they are. In order: the
  * owner's rules (a line from the owner is an owner line; none may end on the owner or be a consult),
- * the shared chart rules, then (unless `route` is off, for a cheap pass over many seats) whether
- * every line still has a path with it in the chart.
+ * then the shared chart rules. Where the line would be routed decides nothing.
  */
-export const checkLine = (
-  drawing: Drawing,
-  candidate: Candidate,
-  { route = true }: { route?: boolean } = {},
-): LineVerdict => {
+export const checkLine = (drawing: Drawing, candidate: Candidate): LineVerdict => {
   const { from, to, kind } = candidate;
   if (kind === 'consult' && (from === OWNER || to === OWNER)) {
     return refuse('Not an agent', 'You are not an agent. A consult line connects two agent seats.');
@@ -370,7 +344,7 @@ export const checkLine = (
     return refuse('Points up', 'You are the top of the chart. A seat cannot delegate to you.');
   }
   if (from === OWNER) {
-    return checkOwnerLine(drawing, to, route);
+    return checkOwnerLine(drawing, to);
   }
   const names = new Map(drawing.seats.map((seat) => [seat.id, seat.name]));
   const nameOf = (id: number): string => names.get(id) ?? `seat ${id}`;
@@ -386,15 +360,6 @@ export const checkLine = (
   const refusal = lineRefusal(chart, { fromSeatId: from, toSeatId: to, kind });
   if (refusal !== null) {
     return refuse(refusalTitles[refusal.reason], refusal.message, withReason(refusal.reason));
-  }
-  if (route) {
-    const fault = pathFault(drawing, {
-      ...drawing,
-      lines: [...drawing.lines, { id: -1, fromSeatId: from, toSeatId: to, kind }],
-    });
-    if (fault !== null) {
-      return fault;
-    }
   }
   if (kind === 'consult') {
     return {
@@ -470,7 +435,8 @@ export const withSeatsAt = (
 
 /**
  * Why a drop of one seat or a group must be put back, or null when every moved seat may stay where
- * it was dropped. The whole move is judged at once, so seats of one group never refuse each other.
+ * it was dropped. Only seats overlapping refuses a drop; a line left with no clean route does not.
+ * The whole move is judged at once, so seats of one group never refuse each other.
  */
 export const dropRefusal = (
   drawing: Drawing,
@@ -478,8 +444,8 @@ export const dropRefusal = (
 ): string | null => faultsAdded(sceneOf(drawing), sceneOf(withSeatsAt(drawing, moved)))[0] ?? null;
 
 /**
- * Why changing a line's kind or ends must be refused, or null (the same test as a removal). Only the
- * line's own old self is left out of the drawing it is routed in.
+ * Why changing a line's kind or ends must be refused, or null: the shared checker's verdict on the
+ * changed line, with the line's own old self left out of the chart. Where it routes decides nothing.
  */
 export const lineChangeRefusal = (
   drawing: Drawing,
@@ -487,28 +453,25 @@ export const lineChangeRefusal = (
   patch: { kind?: OrgLineKind; fromSeatId?: number; toSeatId?: number },
 ): string | null => {
   const old = drawing.lines.find((line) => line.id === lineId);
-  const changed = old === undefined ? undefined : { ...old, ...patch };
-  const after: Drawing = {
-    ...drawing,
-    lines: drawing.lines.flatMap((line) => {
-      if (line.id !== lineId) {
-        return [line];
-      }
-      return changed === undefined ? [] : [changed];
-    }),
-  };
-  const [fault] = faultsAdded(sceneOf(drawing), sceneOf(after));
-  return fault === undefined ? null : `That change would leave a line with no path. ${fault}`;
+  if (old === undefined) {
+    return null;
+  }
+  const changed = { ...old, ...patch };
+  const refusal = lineRefusal(
+    {
+      seats: drawing.seats.map((seat) => ({ id: seat.id, name: seat.name })),
+      lines: drawing.lines.map((line) => ({ ...line })),
+    },
+    { fromSeatId: changed.fromSeatId, toSeatId: changed.toSeatId, kind: changed.kind },
+    lineId,
+  );
+  return refusal === null ? null : refusal.message;
 };
 
-/**
- * A free spot for a new seat near the middle of the view that `accepts` (the caller checks the
- * lines still route with a seat there), or null when none is near.
- */
+/** A free spot for a new seat near the middle of the view, or null when none is near. */
 export const freeSpot = (
   drawing: Drawing,
   view: { x: number; y: number; w: number; h: number },
-  accepts: (x: number, y: number) => boolean = () => true,
 ): { x: number; y: number } | null => {
   const boxes = drawing.seats.map((seat) => ({ x: seat.x, y: seat.y, w: SEAT_W, h: SEAT_H }));
   const x0 = snap8(view.x + view.w / 2 - SEAT_W / 2);
@@ -519,7 +482,7 @@ export const freeSpot = (
         if (Math.max(Math.abs(dx), Math.abs(dy)) === ring) {
           const x = x0 + dx * COLUMN;
           const y = y0 + dy * 80;
-          if (!overlapsAny(boxes, x, y) && accepts(x, y)) {
+          if (!overlapsAny(boxes, x, y)) {
             return { x, y };
           }
         }

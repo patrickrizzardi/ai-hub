@@ -1,11 +1,17 @@
-import type { Box, LineSpec } from '@/components/canvas/routing';
+import type { Box, LineSpec, Point, RoutedLine } from '@/components/canvas/routing';
 
+import { LEVEL_PITCH, NODE_H, NODE_W } from './geometry';
+import { blockOf } from './gutterBlock';
 import type { Chief, Link, ProjectTree, TreeNode } from './sessionTrees';
 
 /*
  * Where each session of the Running view sits: one tree per project lead, side by side, each
  * session centred over the span of the ones it dispatched, a consultant to the right of whoever
- * asked. Ported from the approved mockup (docs/mockups/org-chart.html, "layout"). A session with no
+ * asked. A session's delegates stand in rows of at most ROW_MAX, one row under the next, so a session
+ * with ninety of them is a block that stays about square and reads at Fit, never a strip thousands
+ * of pixels wide, each with a gutter to its left and its own line down it (gutterBlock.ts). Ported
+ * from the approved mockup (docs/mockups/org-chart.html, "layout"), the rows being the one addition
+ * to it. A session with no
  * project (a chief) is a row above the trees it started, centred over the span of the leads and
  * chiefs it dispatched, with a delegate line down to each; the trees of one chief sit side by
  * side so those lines never cross another chief's. A chief that started no lead stands after the
@@ -15,10 +21,10 @@ import type { Chief, Link, ProjectTree, TreeNode } from './sessionTrees';
  * too. Pure: trees in, boxes and the lines to route between them out.
  */
 
-export const NODE_W = 208;
-export const NODE_H = 88;
+export { NODE_H, NODE_W };
 const GAP_SIBLINGS = 40;
-const LEVEL_PITCH = 168;
+/** A session's delegates stand in rows of at most this many, so a big tree stays about square. */
+const ROW_MAX = 8;
 const GAP_TREES = 150;
 const GAP_CONSULT = 56;
 // narrowest a tree is laid out, so its label always fits
@@ -52,13 +58,26 @@ export interface RunLayout {
   readonly consults: ReadonlyArray<LineSpec>;
   /** Delegate lines whose target is not below them, routed out of a box's side. */
   readonly across: ReadonlyArray<LineSpec>;
+  /** The lines of wrapped blocks, routed in their gutters: routeScene is not given these. */
+  readonly routed: ReadonlyArray<RoutedLine>;
+}
+
+/** A line routed inside a subtree, in the subtree's own frame (x from its left edge, y from its root's top). */
+interface RelLine {
+  readonly id: string;
+  readonly from: string;
+  readonly pts: ReadonlyArray<Point>;
 }
 
 interface Placed {
-  /** Each session's x within the tree and its depth below the subtree's root. */
-  readonly rel: ReadonlyMap<string, { readonly x: number; readonly d: number }>;
+  /** Each session's x within the tree and its y below the subtree's root. */
+  readonly rel: ReadonlyMap<string, { readonly x: number; readonly y: number }>;
   readonly cx: number;
   readonly w: number;
+  /** Everything the subtree takes below its root's top, the gap to what stands under it included. */
+  readonly height: number;
+  /** The lines of the subtree's wrapped blocks, already routed. */
+  readonly lines: ReadonlyArray<RelLine>;
 }
 
 /** The sessions each session dispatched or asked, in the order the tree lists them. */
@@ -74,39 +93,138 @@ const kidsOf = (nodes: ReadonlyArray<TreeNode>): Kids => {
   return kids;
 };
 
-const subtree = (id: string, kids: Kids): Placed => {
-  const below = kids.get(id) ?? [];
-  const delegates = below.filter((node) => node.via === 'delegate');
-  const consults = below.filter((node) => node.via === 'consult');
-  const parts: Array<{ placed: Placed; shift: number }> = [];
+/** `items` cut into runs of at most `size`, in order. */
+const inRuns = <T>(items: ReadonlyArray<T>, size: number): Array<Array<T>> => {
+  const runs: Array<Array<T>> = [];
+  for (let from = 0; from < items.length; from += size) {
+    runs.push(items.slice(from, from + size));
+  }
+  return runs;
+};
+
+/** A delegate's subtree, and where it stands from the left of its session's delegates and the top of the session. */
+interface Slot {
+  readonly placed: Placed;
+  readonly x: number;
+  readonly y: number;
+}
+
+/** How a session's delegates stand under it: where each subtree starts, the session's centre, the width taken. */
+interface Arranged {
+  readonly slots: ReadonlyArray<Slot>;
+  readonly cx: number;
+  readonly span: number;
+  /** The wrapped block's own lines, from the session's frame. */
+  readonly lines: ReadonlyArray<RelLine>;
+}
+
+/** Up to ROW_MAX delegates side by side, one level under the session, their lines routed by routeScene. */
+const arrangeRow = (row: ReadonlyArray<Placed>): Arranged => {
+  const slots: Array<Slot> = [];
   let cursor = 0;
-  for (const child of delegates) {
-    const placed = subtree(child.session.id, kids);
-    parts.push({ placed, shift: cursor });
+  for (const placed of row) {
+    slots.push({ placed, x: cursor, y: LEVEL_PITCH });
     cursor += placed.w + GAP_SIBLINGS;
   }
-  const [first] = parts;
-  const last = parts.at(-1);
-  const span = parts.length > 0 ? cursor - GAP_SIBLINGS : 0;
-  const cx =
-    first === undefined || last === undefined
-      ? NODE_W / 2
-      : (first.placed.cx + first.shift + last.placed.cx + last.shift) / 2;
+  const [first] = slots;
+  const last = slots.at(-1);
+  return {
+    slots,
+    cx:
+      first === undefined || last === undefined
+        ? NODE_W / 2
+        : (first.placed.cx + first.x + last.placed.cx + last.x) / 2,
+    span: Math.max(0, cursor - GAP_SIBLINGS),
+    lines: [],
+  };
+};
+
+/** More than ROW_MAX delegates: rows of them in aligned columns with gutters, their lines routed in the gutters. */
+const arrangeBlock = (
+  parentId: string,
+  rows: ReadonlyArray<ReadonlyArray<{ readonly id: string; readonly placed: Placed }>>,
+): Arranged => {
+  const block = blockOf(
+    rows.map((row) =>
+      row.map(({ id, placed }) => ({
+        id,
+        slotWidth: placed.w,
+        centre: placed.cx,
+        slotHeight: placed.height,
+      })),
+    ),
+  );
+  const placedById = new Map(rows.flat().map(({ id, placed }) => [id, placed]));
+  return {
+    slots: block.slots.flatMap(({ id, x, y }) => {
+      const placed = placedById.get(id);
+      return placed === undefined ? [] : [{ placed, x, y }];
+    }),
+    cx: block.parentCentre,
+    span: block.width,
+    lines: block.lines.map(({ id, pts }) => ({ id, from: parentId, pts })),
+  };
+};
+
+const shiftPoints = (pts: ReadonlyArray<Point>, dx: number, dy: number): Array<Point> =>
+  pts.map(([x, y]): Point => [x + dx, y + dy]);
+
+const shiftLine = (line: RelLine, dx: number, dy: number): RelLine => ({
+  ...line,
+  pts: shiftPoints(line.pts, dx, dy),
+});
+
+/** A subtree's wrapped-block lines at the world position of its origin. */
+const inWorld = (lines: ReadonlyArray<RelLine>, left: number, top: number): Array<RoutedLine> =>
+  lines.map(({ id, from, pts }) => ({
+    id,
+    kind: 'delegate',
+    from,
+    to: id,
+    pts: shiftPoints(pts, left, top),
+  }));
+
+/**
+ * One session and everything below it. Its delegates stand in one row, or, past ROW_MAX, in rows
+ * of at most ROW_MAX in aligned columns with a gutter beside each (gutterBlock.ts); the session is
+ * centred over the first row, which is the full one. O(n) time and memory in the sessions below
+ * it for a row, and the block's band lanes are O(d^2) in its d delegates.
+ */
+const subtree = (id: string, kids: Kids): Placed => {
+  const below = kids.get(id) ?? [];
+  const delegates = below
+    .filter((node) => node.via === 'delegate')
+    .map((node) => ({ id: node.session.id, placed: subtree(node.session.id, kids) }));
+  const consults = below.filter((node) => node.via === 'consult');
+  const rows = inRuns(delegates, ROW_MAX);
+  const { slots, cx, span, lines } =
+    rows.length > 1
+      ? arrangeBlock(id, rows)
+      : arrangeRow((rows[0] ?? []).map(({ placed }) => placed));
   const left = cx - NODE_W / 2;
   const right = cx + NODE_W / 2 + consults.length * (GAP_CONSULT + NODE_W);
   // a subtree whose first child hangs left of the parent's own column shifts everything right
   const pad = -Math.min(0, left);
-  const rel = new Map<string, { x: number; d: number }>();
-  for (const { placed, shift } of parts) {
+  const rel = new Map<string, { x: number; y: number }>();
+  const routed: Array<RelLine> = lines.map((line) => shiftLine(line, pad, 0));
+  for (const { placed, x, y } of slots) {
     for (const [key, at] of placed.rel) {
-      rel.set(key, { x: at.x + shift + pad, d: at.d + 1 });
+      rel.set(key, { x: at.x + x + pad, y: at.y + y });
     }
+    routed.push(...placed.lines.map((line) => shiftLine(line, x + pad, y)));
   }
-  rel.set(id, { x: left + pad, d: 0 });
+  rel.set(id, { x: left + pad, y: 0 });
   consults.forEach((node, index) => {
-    rel.set(node.session.id, { x: left + pad + (index + 1) * (NODE_W + GAP_CONSULT), d: 0 });
+    rel.set(node.session.id, { x: left + pad + (index + 1) * (NODE_W + GAP_CONSULT), y: 0 });
   });
-  return { rel, cx: cx + pad, w: Math.max(span, right) + pad };
+  const deepest = Math.max(...[...rel.values()].map((at) => at.y));
+  return {
+    rel,
+    cx: cx + pad,
+    w: Math.max(span, right) + pad,
+    height: deepest + LEVEL_PITCH,
+    lines: routed,
+  };
 };
 
 /**
@@ -187,6 +305,7 @@ export const layoutTrees = (
   const delegates: Array<LineSpec> = [];
   const consults: Array<LineSpec> = [];
   const across: Array<LineSpec> = [];
+  const routed: Array<RoutedLine> = [];
   const treesTop = treesTopOf(chiefs);
   const leadCentres = new Map<string, number>();
   const { order, pad } = drawOrder(trees, chiefs);
@@ -199,7 +318,7 @@ export const layoutTrees = (
     let x2 = -Infinity;
     for (const [id, at] of placed.rel) {
       const x = x0 + offset + at.x;
-      boxes[id] = { x, y: treesTop + at.d * LEVEL_PITCH, w: NODE_W, h: NODE_H };
+      boxes[id] = { x, y: treesTop + at.y, w: NODE_W, h: NODE_H };
       x1 = Math.min(x1, x);
       x2 = Math.max(x2, x + NODE_W);
     }
@@ -213,8 +332,10 @@ export const layoutTrees = (
       y: treesTop - LABEL_RISE,
       w: labelW,
     });
+    routed.push(...inWorld(placed.lines, x0 + offset, treesTop));
+    const routedIds = new Set(placed.lines.map((line) => line.id));
     for (const node of tree.nodes) {
-      if (node.parentId !== null) {
+      if (node.parentId !== null && !routedIds.has(node.session.id)) {
         const spec = { id: node.session.id, from: node.parentId, to: node.session.id };
         (node.via === 'consult' ? consults : delegates).push(spec);
       }
@@ -270,5 +391,5 @@ export const layoutTrees = (
       });
     }
   }
-  return { boxes, labels, delegates, consults, across };
+  return { boxes, labels, delegates, consults, across, routed };
 };

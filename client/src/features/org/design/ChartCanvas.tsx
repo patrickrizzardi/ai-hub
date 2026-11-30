@@ -214,7 +214,6 @@ export const ChartCanvas = ({
       id: line.id,
       kind: line.kind,
       pts: line.pts,
-      bad: line.err !== undefined,
       selected:
         (selection?.kind === 'line' && line.id === lineKey(selection.id)) ||
         (selection?.kind === 'ownerLine' && line.id === ownerLineKey(selection.id)),
