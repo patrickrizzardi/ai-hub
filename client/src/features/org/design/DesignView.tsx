@@ -21,6 +21,7 @@ import { OrgHeader } from '../OrgHeader';
 import { chartDepth, unattachedIds } from '../logic/chart';
 import { ChartCanvas } from './ChartCanvas';
 import { Inspector } from './Inspector';
+import { RemoveGroupDialog } from './RemoveGroupDialog';
 import { lineRemovalText } from './useEditActions';
 import { useDesignEditor } from './useDesignEditor';
 import type { DesignEditor } from './useDesignEditor';
@@ -224,11 +225,13 @@ const Editor = ({
               ).size
             }
             actions={editor.actions}
+            groupTools={editor.groupTools}
           />
         </Panel>
       </Regions>
       <RemoveSeatDialog editor={editor} />
       <RemoveLineDialog editor={editor} />
+      <RemoveGroupDialog removal={editor.groupRemoval} />
     </div>
   );
 };

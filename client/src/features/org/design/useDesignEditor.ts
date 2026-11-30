@@ -11,7 +11,10 @@ import type { EditorCore, End, Linking, Refusal, Spot, Toast } from './editorCor
 import { membersOf, reconcileSelection, selectionOf } from './editorCore';
 import type { InspectorActions, LineTarget, SeatInfo, Selection } from './Inspector';
 import type { HandleSide } from './SeatNode';
+import type { GroupBox } from './groupBoxes';
 import { useEditActions } from './useEditActions';
+import type { GroupRemoval, GroupTools } from './useGroupActions';
+import { useGroupActions } from './useGroupActions';
 import { useLineDraw } from './useLineDraw';
 import { useSeatDrag } from './useSeatDrag';
 
@@ -35,6 +38,11 @@ export interface DesignEditor {
   readonly removingUnattached: number;
   readonly unseated: ReadonlyArray<Agent>;
   readonly actions: InspectorActions;
+  /** The group boxes to draw, round the seats where they are now. */
+  readonly groupBoxes: ReadonlyArray<GroupBox>;
+  readonly groupTools: GroupTools;
+  readonly groupRemoval: GroupRemoval;
+  readonly selectGroup: (groupId: number) => void;
   readonly pressSeat: (id: number, event: PointerEvent<HTMLElement>) => void;
   readonly pressOwner: (event: PointerEvent<HTMLElement>) => void;
   readonly pressHandle: (src: End, side: HandleSide, event: PointerEvent<HTMLElement>) => void;
@@ -73,6 +81,7 @@ const seatInfos = (
         model: agent?.defaultModel ?? 'unknown',
         description: agent?.description ?? null,
         maxRunning: seat.maxRunning,
+        groupId: seat.groupId,
       };
       return [seat.id, info];
     }),
@@ -154,6 +163,7 @@ export const useDesignEditor = (
   const { dragging, pressSeat, pressOwner } = useSeatDrag(core);
   const draw = useLineDraw(core, refusal);
   const edit = useEditActions(core, selection);
+  const groups = useGroupActions(core);
 
   const boxSelect: BoxSelect = {
     begin: (additive) => {
@@ -189,6 +199,10 @@ export const useDesignEditor = (
     removingUnattached: edit.removingUnattached,
     unseated: agents.filter((agent) => !chart.seats.some((seat) => seat.agentId === agent.id)),
     actions: edit.actions,
+    groupBoxes: groups.boxes,
+    groupTools: groups.tools,
+    groupRemoval: groups.removal,
+    selectGroup: groups.selectGroup,
     pressSeat,
     pressOwner,
     pressHandle: draw.pressHandle,

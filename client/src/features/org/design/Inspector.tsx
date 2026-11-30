@@ -17,8 +17,11 @@ import { cx } from '@/lib/cx';
 import type { LinePatch, OrgLine, OrgOwnerLine } from '../api/types';
 import { ownerLabel } from '../logic/chart';
 import { GroupLabel, Header } from '../SideHeader';
+import { GroupPicker } from './GroupPicker';
 import { LineContext } from './LineContext';
+import { OrgGroupPanel } from './OrgGroupPanel';
 import { ChartPanel, GroupPanel } from './SummaryPanels';
+import type { GroupTools } from './useGroupActions';
 
 export interface SeatInfo {
   readonly id: number;
@@ -27,10 +30,12 @@ export interface SeatInfo {
   readonly model: string;
   readonly description: string | null;
   readonly maxRunning: number | null;
+  /** The group the seat is in, if any. */
+  readonly groupId: number | null;
 }
 
 /** What a write from the inspector answers: null when it went through, else the reason to show. */
-type Outcome = Promise<string | null>;
+export type Outcome = Promise<string | null>;
 
 export interface InspectorActions {
   readonly setMaxRunning: (seatId: number, maxRunning: number | null) => Outcome;
@@ -61,6 +66,7 @@ export type Selection =
   | { readonly kind: 'seats'; readonly ids: ReadonlyArray<number>; readonly owner: boolean }
   | { readonly kind: 'line'; readonly id: number }
   | { readonly kind: 'ownerLine'; readonly id: number }
+  | { readonly kind: 'group'; readonly id: number }
   | null;
 
 interface InspectorProps {
@@ -74,6 +80,7 @@ interface InspectorProps {
   /** How many seats have no delegate line in or out and no line from the owner. */
   readonly unattached: number;
   readonly actions: InspectorActions;
+  readonly groupTools: GroupTools;
 }
 
 const tabs = 'px-3.5';
@@ -215,12 +222,14 @@ const SeatPanel = ({
   ownerLine,
   seats,
   actions,
+  groupTools,
 }: {
   readonly seat: SeatInfo;
   readonly lines: ReadonlyArray<OrgLine>;
   readonly ownerLine: OrgOwnerLine | undefined;
   readonly seats: ReadonlyMap<number, SeatInfo>;
   readonly actions: InspectorActions;
+  readonly groupTools: GroupTools;
 }): ReactElement => {
   const [tab, setTab] = useState('seat');
   const agent = useAgent(seat.agentId);
@@ -316,6 +325,14 @@ const SeatPanel = ({
               key={`${seat.id}:${seat.maxRunning ?? ''}`}
               seat={seat}
               onSave={actions.setMaxRunning}
+            />
+          </div>
+          <div className="border-b border-line px-3.5 py-[11px]">
+            <GroupPicker
+              label="Group"
+              seatIds={[seat.id]}
+              current={seat.groupId}
+              tools={groupTools}
             />
           </div>
           <GroupLabel label="Lines" count={rows.length} />
@@ -613,12 +630,17 @@ export const Inspector = ({
   consultCount,
   unattached,
   actions,
+  groupTools,
 }: InspectorProps): ReactElement => {
   const line =
     selection?.kind === 'line' ? lines.find((row) => row.id === selection.id) : undefined;
   const ownerLine =
     selection?.kind === 'ownerLine' ? ownerLines.find((row) => row.id === selection.id) : undefined;
   const seat = selection?.kind === 'seat' ? seats.get(selection.id) : undefined;
+  const group =
+    selection?.kind === 'group'
+      ? groupTools.groups.find((row) => row.id === selection.id)
+      : undefined;
   if (line !== undefined) {
     return <LinePanel key={line.id} line={line} seats={seats} actions={actions} />;
   }
@@ -633,6 +655,16 @@ export const Inspector = ({
       />
     );
   }
+  if (group !== undefined) {
+    return (
+      <OrgGroupPanel
+        key={`${group.id}:${group.name}`}
+        group={group}
+        seats={seats}
+        tools={groupTools}
+      />
+    );
+  }
   if (seat !== undefined) {
     return (
       <SeatPanel
@@ -642,17 +674,20 @@ export const Inspector = ({
         ownerLine={ownerLines.find((row) => row.seatId === seat.id)}
         seats={seats}
         actions={actions}
+        groupTools={groupTools}
       />
     );
   }
   if (selection?.kind === 'seats') {
     return (
       <GroupPanel
+        key={selection.ids.join(',')}
         ids={selection.ids}
         owner={selection.owner}
         ownerName={ownerName}
         seats={seats}
         actions={actions}
+        groupTools={groupTools}
       />
     );
   }
