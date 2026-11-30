@@ -1,4 +1,4 @@
-import { holdLanded } from './holdWake';
+import { sessionChanged } from './holdWake';
 
 /*
  * What each user's owner-wide hold covers (pauseAll.ts): the `sessions` that had a run open when a
@@ -34,7 +34,7 @@ export const holdAllDeliveries = (userId: number, sessionIds: Iterable<string>):
   const named = [...sessionIds];
   for (const sessionId of named) hold.sessions.add(sessionId);
   allHolds.set(userId, hold);
-  for (const sessionId of named) holdLanded(sessionId);
+  for (const sessionId of named) sessionChanged(sessionId);
 };
 
 // The stored hold of a user, restored at startup (pauseAll.ts restoreAllPauses): it covers every

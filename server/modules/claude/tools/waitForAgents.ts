@@ -22,7 +22,7 @@ export const waitForAgentsDescription = (waitMs: number): string =>
     'A hub restart ends your wait along with the run that made it. An agent you waited on whose run the restart cut starts again by itself, unless it is held, and its result then reaches you once, as a <hub-message> when it ends; wait for it again, or carry on.',
     'Each result is given once. An agent whose result already reached you in a <hub-message> is listed as idle.',
     'You may also give the sessionId of an agent below the agents you dispatched, at any depth (the ones they dispatched, and so on); a session outside your own dispatch tree answers "No such session". Such a wait only observes: the agent\'s result is shown to you and is also still delivered to the agent that dispatched it, as if you had not waited, so its result is not given once to you alone, and its idle line says its result went to its own dispatcher. Waiting with no ids covers only agents you dispatched yourself. Waiting on a session gives you no right to send to, kill, stop or pause it.',
-    'An agent you paused or stopped (pause_agent, stop_agent) runs nothing more until you resume it, so a wait on it brings back no more than what it had finished by then, and its line says it is paused or stopped.',
+    "The wait also ends as soon as nothing it waits on can still report, whether your own session is paused or not: every one of them is paused or stopped (by the owner, by you or another lead, by a cascade or by Pause all), killed, or idle with its result already given. It answers at once when that is so as it starts, and the moment the last agent that could report stops. It is a normal answer, not an error: the results it has, each paused or stopped agent marked as such with who holds it (the owner or a lead), and a last line saying nothing you wait on is running so the wait stopped early. A paused or stopped agent's result reaches you as a <hub-message> when it is resumed and finishes, so do not call wait_for_agents on it again now: end your step or do other work. An agent still running, or about to run with nothing holding it, keeps the wait going. An agent you waited on that ran its own wait_for_agents ends that wait the same way, so a chain of leads never waits on agents that cannot report.",
     'A pause or stop on your own session (from the owner, a lead above you, or Pause all) ends the wait at once instead of letting it run to its limit, since the agents you wait on may be held by the same pause and would never report. It is a normal answer, not an error: the results finished so far, the rest as still running, and a last line saying the wait ended early because you were paused. A wait you begin while such a hold stands answers at once the same way. Nothing is lost: a result you were not given reaches you in a later wait or as a <hub-message>. Wait again once you are resumed.',
     'An agent you dispatched may ask you a question (ask_agent) and is blocked until you answer. A wait returns early with every open question, and at once while one is open: answer each with answer_agent, then wait again.',
   ].join('\n\n');
@@ -46,6 +46,10 @@ const NONE_RUNNING_TEXT =
 const HELD_EARLY_TEXT =
   'This wait ended early because your session was paused or stopped. The agents above that are still running are not lost: a result you have not been given reaches you in a later wait_for_agents or as a <hub-message>. Wait again once you are resumed.';
 
+// Given when nothing the wait is on can report (sessions/waitStalled.ts).
+const NOTHING_RUNNING_TEXT =
+  "Nothing you wait on is running, so this wait stopped early. A paused or stopped agent's result reaches you as a <hub-message> when it is resumed and finishes: do not call wait_for_agents on these again now, end your step or do other work.";
+
 const entryText = (entry: WaitEntry): string => {
   if (entry.state === 'idle' && entry.below === true) {
     return `Session ${entry.sessionId}: idle; its last result went to the agent that dispatched it.`;
@@ -53,9 +57,12 @@ const entryText = (entry: WaitEntry): string => {
   if (entry.state === 'finished') return reportText(entry.report);
   if (entry.state === 'question') return questionText(entry);
   if (entry.state === 'heldEarly') return HELD_EARLY_TEXT;
+  if (entry.state === 'nothingRunning') return NOTHING_RUNNING_TEXT;
   if (entry.state === 'running') {
     return `Session ${entry.sessionId}: still running (${durationText(entry.runMs)} so far)${
-      entry.held === true ? '; it is paused or stopped and runs nothing until it is resumed' : ''
+      entry.held === undefined
+        ? ''
+        : `; it is paused or stopped by ${entry.held === 'owner' ? 'the owner' : 'a lead'} and runs nothing until it is resumed`
     }.`;
   }
   return `Session ${entry.sessionId}: idle; its last result already reached you.`;

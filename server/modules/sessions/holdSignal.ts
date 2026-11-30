@@ -1,5 +1,5 @@
 import { heldNow } from './holdState';
-import { onHoldLanded } from './holdWake';
+import { onSessionChange } from './holdWake';
 
 /*
  * A signal that aborts once the session is held: at once when a hold stands already (the owner's,
@@ -13,8 +13,9 @@ export const holdSignal = (
 ): { signal: AbortSignal; stop: () => void } => {
   const held = new AbortController();
   if (heldNow(sessionId, userId)) held.abort();
-  const stop = onHoldLanded(sessionId, () => {
-    held.abort();
+  // woken by any change of the session; only a hold that stands now ends the wait
+  const stop = onSessionChange(sessionId, () => {
+    if (heldNow(sessionId, userId)) held.abort();
   });
   return { signal: held.signal, stop };
 };

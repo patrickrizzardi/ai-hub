@@ -7,14 +7,12 @@ import type { FlowMessage } from '../../../shared/validation/Socket';
 import { HubToolError } from '../claude/tools/contract';
 import type {
   AgentReport,
-  AskedQuestion,
   ConsultRequest,
   DispatchRequest,
   HubCaller,
   HubOps,
   OpsMadeElsewhere,
   StatusEntry,
-  WaitEntry,
 } from '../claude/tools/contract';
 import type { CreatedHeld } from '../claude/tools/pauseOutcome';
 import type { HubToolLimits } from '../claude/tools/settings';
@@ -29,25 +27,21 @@ import { contextLimitRefusal } from './contextLimit';
 import { consultProject } from './consultProject';
 import { cardSentFor, understandingOp } from './hubBoard';
 import { consultMessage, questionMessage, wakeUpMessage } from './hubMessage';
-import { awaitTakeBack, setInbox } from './inbox';
+import { setInbox } from './inbox';
 import { forwardOps } from './hubForward';
 import { toCaller, toLiveCaller } from './toCaller';
-import type { TakeBackWaiter } from './inbox';
 import {
   answerQuestion,
   markDelivered,
   markSent,
   openQuestion,
   questionsFor,
-  untilAsked,
   withdrawQuestion,
 } from './questions';
 import type { Question } from './questions';
-import { holdSignal } from './holdSignal';
-import { heldNow } from './holdState';
+import { askedOf, runWait } from './waitRun';
 import { timeOrAbort } from './timeOrAbort';
-import { awaitReport, lastActivity, messageFlow, observeReport, reportTo } from './reports';
-import type { ReportWaiter } from './reports';
+import { lastActivity, messageFlow, reportTo } from './reports';
 import type { Replaced } from './replacementHandoff';
 import { pauseOf } from './runState';
 import { markSessionWaiting, publishSessionUpdated, sessionsBelow } from './sessions';
@@ -469,90 +463,7 @@ const createWait =
   (caller: OrgCaller, { waitMs }: HubToolLimits): HubOps['wait'] =>
   async (sessionIds, until, signal) => {
     const { ids, observed } = await waitTargets(caller, sessionIds);
-    // from the busy check to the waiter's registration nothing awaits, so no settle slips between
-    const entries = new Map<string, WaitEntry>();
-    // each with the owner taking it back (handover.ts), which ends the wait on it as a report would
-    const pending = new Map<string, { waiter: ReportWaiter; back: TakeBackWaiter | null }>();
-    for (const id of ids) {
-      if (!isBusy(id)) {
-        entries.set(
-          id,
-          observed.has(id)
-            ? { sessionId: id, state: 'idle', below: true }
-            : { sessionId: id, state: 'idle' },
-        );
-      } else if (observed.has(id)) pending.set(id, { waiter: observeReport(id), back: null });
-      else {
-        const waiter = awaitReport(id);
-        pending.set(id, { waiter, back: awaitTakeBack(id, () => waiter.taken() !== null) });
-      }
-    }
-    const enough = new AbortController();
-    const reports = [...pending.values()].map(async ({ waiter, back }) =>
-      back === null ? waiter.report : Promise.race([waiter.report, back.report]),
-    );
-    (until === 'any' ? Promise.race(reports) : Promise.all(reports)).then(
-      () => {
-        enough.abort();
-      },
-      () => undefined,
-    );
-    // a question to the caller ends the wait at once, whether open already or asked meanwhile
-    const listening = untilAsked(caller.sessionId);
-    listening.asked.then(
-      () => {
-        enough.abort();
-      },
-      () => undefined,
-    );
-    // a hold on the caller ends the wait, at once when one stands already (holdWake.ts): the agents
-    // it waits on may be held by the same hold and never report
-    const held = holdSignal(caller.sessionId, caller.userId);
-    if (pending.size > 0) {
-      // the caller's run is blocked here, which its session view shows as waiting (runState.ts)
-      const resume = markSessionWaiting(caller.userId, caller.sessionId, 'agents');
-      try {
-        await timeOrAbort(waitMs, enough.signal, signal, held.signal);
-      } finally {
-        // withdrawn on every way out, so no listener stays in the registry (holdWake.ts)
-        held.stop();
-        resume();
-      }
-    } else held.stop();
-    // from here to the return nothing awaits, so a question asked after stop() is not heard by this
-    // wait and goes out as a hub message instead (createAsk)
-    listening.stop();
-    const asked = questionsFor(caller.sessionId);
-    for (const question of asked) markDelivered(question.id);
-    // a report or take-back already handed over is this wait's; the rest go on to their dispatcher
-    for (const [id, { waiter, back }] of pending) {
-      back?.stop();
-      const report = waiter.taken() ?? back?.taken() ?? null;
-      if (waiter.taken() === null) waiter.cancel();
-      entries.set(
-        id,
-        report === null
-          ? {
-              sessionId: id,
-              state: 'running',
-              runMs: busyFor(id) ?? 0,
-              ...(heldNow(id, caller.userId) ? { held: true as const } : {}),
-            }
-          : { sessionId: id, state: 'finished', report },
-      );
-    }
-    const listed = ids.flatMap((id) => {
-      const entry = entries.get(id);
-      return entry === undefined ? [] : [entry];
-    });
-    return [
-      ...asked.map((question): WaitEntry => ({ state: 'question', ...askedOf(question) })),
-      ...listed,
-      // said only when the hold cut the wait short of a result
-      ...(held.signal.aborted && listed.some((entry) => entry.state === 'running')
-        ? [{ state: 'heldEarly' } satisfies WaitEntry]
-        : []),
-    ];
+    return runWait(caller, { ids, observed, until, signal, waitMs });
   };
 
 const statusOf = (session: Session): StatusEntry => ({
@@ -611,13 +522,6 @@ const createStatus =
       return row === undefined ? [] : [statusOf(row)];
     });
   };
-
-const askedOf = ({ id, askerId, askerName, text }: Question): AskedQuestion => ({
-  questionId: id,
-  sessionId: askerId,
-  agentName: askerName,
-  text,
-});
 
 /*
  * Puts a question nobody's wait took in front of the session asked: into its running run, marked

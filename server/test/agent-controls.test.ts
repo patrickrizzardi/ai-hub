@@ -84,6 +84,8 @@ const stubRunner: typeof startTurn = (prompt, session, options, { emit, openingI
         const finishing = Promise.withResolvers<void>();
         finishGates.set(tool, () => finishing.resolve());
         await Promise.race([finishing.promise, ended.promise]);
+        // released: the run ends on its own, as the header says
+        ended.resolve(false);
       } else {
         // the cancel kills the running command: its result is an error
         emit({
@@ -846,5 +848,218 @@ describe('a hold on the caller ends its wait_for_agents', () => {
     await until(() => (leadRun.finished ? true : undefined), 'the lead run to end');
     expect(runningTurn(leadId)).toBeUndefined();
     expect(heldNow(leadId, w.user)).toBe(true);
+  });
+});
+
+// Bug caught (Chief, 2026-11-30): a lead that is not paused waited its whole limit on agents that were
+// all paused, killed or done, because nothing it waited on could still report and nothing told the
+// wait. High tier (session hold state machine). Every wait judges the sessions it waits on, whatever
+// depth it sits at in the tree.
+describe('a wait_for_agents ends when nothing it waits on can report', () => {
+  const CLOSING = 'Nothing you wait on is running, so this wait stopped early';
+  interface Step {
+    // `tag` makes the tool call names of one case its own
+    act: (w: World, children: Array<string>, tag: string) => Promise<unknown>;
+    // the wait is answered once this step is done
+    answered: boolean;
+  }
+  interface StalledCase {
+    name: string;
+    children: number;
+    // done before the wait begins
+    before?: Step['act'];
+    steps: Array<Step>;
+    texts: Array<string>;
+  }
+  const pauseChild =
+    (index: number): Step['act'] =>
+    async (w, children) =>
+      control(w, children[index] as string, 'pause');
+  const cases: Array<StalledCase> = [
+    {
+      name: 'its only child is paused during the wait',
+      children: 1,
+      steps: [{ act: pauseChild(0), answered: true }],
+      texts: [CLOSING, 'paused or stopped by the owner'],
+    },
+    {
+      name: 'one child paused and one running keeps the wait going until the running one finishes',
+      children: 2,
+      steps: [
+        { act: pauseChild(0), answered: false },
+        {
+          act: async (_w, children, tag) => {
+            release(`c1-${tag}`);
+            // the run goes on to its next model step once the tool call has answered
+            await until(
+              () =>
+                runsOf(children[1] as string)[0]?.toolResults.includes(`c1-${tag}`)
+                  ? true
+                  : undefined,
+              'the second child tool call to answer',
+            );
+            finish(`c1-${tag}`);
+          },
+          answered: true,
+        },
+      ],
+      texts: [CLOSING, 'paused or stopped by the owner', 'done: TOOL c1-'],
+    },
+    {
+      // the owner's kill hands the killed run's report to the wait, so the wait ends on it; the paused
+      // sibling can report nothing more
+      name: 'a child is killed during the wait while its sibling is paused',
+      children: 2,
+      steps: [
+        { act: pauseChild(0), answered: false },
+        {
+          act: async (w, children) => control(w, children[1] as string, 'kill'),
+          answered: true,
+        },
+      ],
+      texts: [CLOSING, 'paused or stopped by the owner', 'stopped before it finished'],
+    },
+    {
+      name: 'every child is held already when the wait begins',
+      children: 2,
+      before: async (w, children, tag) => {
+        await pauseChild(0)(w, children, tag);
+        await pauseChild(1)(w, children, tag);
+      },
+      steps: [],
+      texts: [CLOSING, 'paused or stopped by the owner'],
+    },
+  ];
+
+  test.each(cases)('$name', async (held) => {
+    const { isWaitingFor } = await import('../modules/sessions/runState');
+    const w = await setUp();
+    const tag = Math.random().toString(36).slice(2, 8);
+    const leadRun = await ownerStart(w, w.lead, `TOOL l-${tag}`);
+    const leadId = leadRun.sessionId;
+    const children: Array<string> = [];
+    for (let index = 0; index < held.children; index += 1) {
+      const dispatched = await toolsOf(leadRun)('dispatch_agent', {
+        agentId: w.worker,
+        projectId: w.project,
+        text: `TOOL c${index}-${tag}`,
+      });
+      children.push(/sessionId: (\S+)/.exec(dispatched)?.[1] as string);
+    }
+    await toolCallsOpen(children);
+    await held.before?.(w, children, tag);
+    let text: string | null = null;
+    const answered = toolsOf(leadRun)('wait_for_agents', {}).then((out) => {
+      text = out;
+      return out;
+    });
+    if (held.steps.length === 0) await answered;
+    else
+      await until(() => (isWaitingFor(leadId, 'agents') ? true : undefined), 'the wait to block');
+    for (const step of held.steps) {
+      await step.act(w, children, tag);
+      if (step.answered) await answered;
+      else {
+        // the wait goes on: still blocked, nothing answered
+        expect(text).toBeNull();
+        expect(isWaitingFor(leadId, 'agents')).toBe(true);
+      }
+    }
+    // a hang above is the bug: the test's own timeout fails it
+    const final = await answered;
+    for (const part of held.texts) expect(final).toContain(part);
+    expect(isWaitingFor(leadId, 'agents')).toBe(false);
+    finish(`l-${tag}`);
+    for (let index = 0; index < held.children; index += 1) finish(`c${index}-${tag}`);
+  });
+});
+
+// Bug caught (Chief, 2026-11-30): the end of a wait must hold at every depth. A waits on B, B waits on
+// C, and no session in the chain may be left waiting once the sessions under it cannot report. High
+// tier (session hold state machine).
+describe('a chain of wait_for_agents ends from the bottom up', () => {
+  interface ChainCase {
+    name: string;
+    act: (w: World, ids: { top: Run; middle: string; bottom: string }) => Promise<unknown>;
+    // the top wait answers on its own once the act is done; else it answers when the middle run ends
+    topAnswersAtOnce: boolean;
+    middleText: string;
+    topText: string;
+  }
+  const cases: Array<ChainCase> = [
+    {
+      name: 'the bottom agent is paused and the middle lead is not',
+      act: async (w, { bottom }) => control(w, bottom, 'pause'),
+      topAnswersAtOnce: false,
+      middleText: 'Nothing you wait on is running, so this wait stopped early',
+      topText: 'done: TOOL l-',
+    },
+    {
+      name: "the top lead's pause_agent on the middle lead cascades to the bottom agent",
+      act: async (_w, { top, middle }) => toolsOf(top)('pause_agent', { sessionId: middle }),
+      topAnswersAtOnce: true,
+      middleText: 'ended early because your session was paused or stopped',
+      topText: 'Nothing you wait on is running, so this wait stopped early',
+    },
+    {
+      name: 'Pause all',
+      act: async (w) => h.api(w.user, 'POST', '/api/v1/pause-all/pause'),
+      topAnswersAtOnce: true,
+      middleText: 'ended early because your session was paused or stopped',
+      topText: 'ended early because your session was paused or stopped',
+    },
+  ];
+
+  test.each(cases)('$name: no wait in the chain is left waiting', async (held) => {
+    const { isWaitingFor } = await import('../modules/sessions/runState');
+    const w = await setUp();
+    const tag = Math.random().toString(36).slice(2, 8);
+    const topRun = await ownerStart(w, w.manager, `TOOL m-${tag}`);
+    const middleId = /sessionId: (\S+)/.exec(
+      await toolsOf(topRun)('dispatch_agent', {
+        agentId: w.lead,
+        projectId: w.project,
+        text: `TOOL l-${tag}`,
+      }),
+    )?.[1] as string;
+    const middleRun = await until(() => runsOf(middleId)[0]);
+    const bottomId = /sessionId: (\S+)/.exec(
+      await toolsOf(middleRun)('dispatch_agent', {
+        agentId: w.worker,
+        projectId: w.project,
+        text: `TOOL x-${tag}`,
+      }),
+    )?.[1] as string;
+    await toolCallsOpen([middleId, bottomId]);
+    const topId = topRun.sessionId;
+    let topText: string | null = null;
+    const topAnswered = toolsOf(topRun)('wait_for_agents', {}).then((out) => {
+      topText = out;
+      return out;
+    });
+    const middleAnswered = toolsOf(middleRun)('wait_for_agents', {});
+    await until(
+      () => (isWaitingFor(topId, 'agents') && isWaitingFor(middleId, 'agents') ? true : undefined),
+      'both waits to block',
+    );
+    await held.act(w, { top: topRun, middle: middleId, bottom: bottomId });
+    // a hang in either wait is the bug: the test's own timeout fails it
+    expect(await middleAnswered).toContain(held.middleText);
+    expect(isWaitingFor(middleId, 'agents')).toBe(false);
+    if (!held.topAnswersAtOnce) {
+      // the middle lead still runs, so its result can still come: the top wait goes on until it ends
+      expect(topText).toBeNull();
+      expect(isWaitingFor(topId, 'agents')).toBe(true);
+      release(`l-${tag}`);
+      await until(
+        () => (middleRun.toolResults.includes(`l-${tag}`) ? true : undefined),
+        'l result',
+      );
+      finish(`l-${tag}`);
+    }
+    expect(await topAnswered).toContain(held.topText);
+    expect(isWaitingFor(topId, 'agents')).toBe(false);
+    finish(`m-${tag}`);
+    finish(`x-${tag}`);
   });
 });

@@ -15,7 +15,7 @@ import { forgetAllHeld, forgetHeld, persistHeld } from './heldStore';
 import type { Held, Hold, NextStart } from './holdState';
 import { forgetOpening, noteOpening } from './openingMessage';
 import { openRun } from './runLog';
-import { holdLanded } from './holdWake';
+import { sessionChanged } from './holdWake';
 import { forgetToolCalls } from './toolCalls';
 
 /*
@@ -252,7 +252,7 @@ export const holdDeliveries = (sessionId: string, userId: number, by: Holder): v
   } else {
     hold.flags = placeHold(hold.flags, by);
   }
-  holdLanded(sessionId);
+  sessionChanged(sessionId);
   countsChanged(userId);
 };
 
@@ -286,6 +286,8 @@ const settleIfIdle = (sessionId: string): void => {
   busySince.delete(sessionId);
   const busyMs = since === undefined ? 0 : Date.now() - since;
   for (const listener of settleListeners) listener(sessionId, busyMs);
+  // after the listeners, so a report they handed to a wait is already its own (waitStalled.ts)
+  sessionChanged(sessionId);
 };
 
 /*
