@@ -36,6 +36,7 @@ const NOW = new Date('2026-11-11T16:00:00.000Z');
 const ago = (ms: number): Date => new Date(NOW.getTime() - ms);
 
 interface CallFields {
+  purpose?: 'relevance' | 'session-title';
   agent?: number | null;
   outcome?: 'ok' | 'timeout' | 'error';
   latency?: number;
@@ -55,7 +56,7 @@ const call = async (userId: number, f: CallFields = {}): Promise<void> => {
     `INSERT INTO "modelCalls" ("purpose", "userId", "agentId", "model", "outcome", "timeoutMs",
        "latencyMs", "inputTokens", "cacheWriteTokens", "cacheReadTokens", "outputTokens",
        "estimatedUsd", "ruleCount", "pickedRuleIds", "createdAt")
-     VALUES ('relevance', $1, $2, 'haiku', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::bigint[], $13)`,
+     VALUES ($14, $1, $2, 'haiku', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::bigint[], $13)`,
     [
       userId,
       f.agent ?? null,
@@ -70,6 +71,7 @@ const call = async (userId: number, f: CallFields = {}): Promise<void> => {
       f.offered ?? 3,
       f.outcome === undefined || f.outcome === 'ok' ? (f.picked ?? []) : [],
       f.at ?? ago(HOUR),
+      f.purpose ?? 'relevance',
     ],
   );
 };
@@ -387,5 +389,32 @@ describe('the endpoint', () => {
         Object.keys(query)[0],
       ]);
     }
+  });
+
+  /*
+   * Medium tier. Bug caught: the session-naming Haiku calls (purpose session-title) missing from
+   * the Usage figures or counted with the relevance picker's, so the owner cannot see what naming
+   * costs. The same endpoint answers for each purpose with that purpose's calls and tokens only.
+   */
+  test('session-title calls are counted under their own purpose and not under relevance', async () => {
+    const userId = await h.newUser();
+    await call(userId, { tokens: [100, 0, 0, 10] });
+    await call(userId, { purpose: 'session-title', tokens: [20, 0, 0, 5] });
+    await call(userId, { purpose: 'session-title', tokens: [30, 0, 0, 6], outcome: 'timeout' });
+    const naming = v.parse(
+      UsagePickerSchema,
+      (await h.api(userId, 'GET', path({ purpose: 'session-title' }))).json,
+    );
+    const picker = v.parse(UsagePickerSchema, (await h.api(userId, 'GET', path({}))).json);
+    expect([naming.purpose, naming.panel.calls, naming.panel.tokens.total]).toEqual([
+      'session-title',
+      2,
+      61,
+    ]);
+    expect([picker.purpose, picker.panel.calls, picker.panel.tokens.total]).toEqual([
+      'relevance',
+      1,
+      110,
+    ]);
   });
 });
