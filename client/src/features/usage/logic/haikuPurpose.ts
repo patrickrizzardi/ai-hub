@@ -67,15 +67,14 @@ export const namingNoneLine = (range: UsageRangeName, namingOn: boolean | null):
     : `${none.charAt(0).toUpperCase()}${none.slice(1)}.`;
 };
 
-/** The second line of the empty naming view; null while the setting is unread. */
-export const namingNoneHint = (namingOn: boolean | null): string | null => {
-  if (namingOn === null) {
-    return null;
-  }
-  return namingOn
+/** The name of the setting that switches naming on (Settings › Sessions). */
+export const namingSettingName = 'Name new sessions with Haiku';
+
+/** The second line of the empty naming view with naming on; null while the setting is unread. */
+export const namingOnHint = (namingOn: boolean | null): string | null =>
+  namingOn === true
     ? 'Naming is on: one call is made for each session you start with your own message.'
-    : 'Turn on Name new sessions with Haiku; each session you start then costs one Haiku call.';
-};
+    : null;
 
 /** What the right-hand column says where the naming figures come from. */
 export const namingAbout = (namingOn: boolean | null): ReadonlyArray<string> => [

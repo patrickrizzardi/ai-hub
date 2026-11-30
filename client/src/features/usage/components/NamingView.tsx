@@ -7,7 +7,12 @@ import { buttonClasses } from '@/components/ui/Button';
 
 import type { ApiError } from '../../library/api/http';
 import { useSettings } from '../../settings/api/queries';
-import { namingAbout, namingNoneHint, namingNoneLine } from '../logic/haikuPurpose';
+import {
+  namingAbout,
+  namingNoneLine,
+  namingOnHint,
+  namingSettingName,
+} from '../logic/haikuPurpose';
 import { TabStatus } from './pageParts';
 import type { ViewProps } from './pageParts';
 import { RulesScope, RulesTiles, RulesToolbar } from './RulesFigures';
@@ -32,11 +37,17 @@ const NamingEmpty = ({
   readonly range: UsagePicker['range']['name'];
   readonly namingOn: boolean | null;
 }): ReactElement => {
-  const hint = namingNoneHint(namingOn);
+  const hint = namingOnHint(namingOn);
   return (
-    <div className="grid justify-items-center gap-3 px-[18px] py-10 text-center text-ui text-dim max-[700px]:px-3.5">
+    <div className="grid justify-items-center gap-3 px-[18px] py-10 text-center text-ui leading-normal text-dim max-[700px]:px-3.5">
       <span>{namingNoneLine(range, namingOn)}</span>
       {hint === null ? null : <span>{hint}</span>}
+      {namingOn === false ? (
+        <span>
+          Turn on <b className="font-medium text-fg">{namingSettingName}</b>; each session you start
+          then costs one Haiku call.
+        </span>
+      ) : null}
       {namingOn === false ? (
         <Link to="/settings/limits" className={buttonClasses('secondary', 'sm')}>
           Open Settings › Sessions
