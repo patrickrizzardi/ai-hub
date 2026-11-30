@@ -53,6 +53,20 @@ import { SshUntilSchema } from './SshUntil';
  * only) or all (the default).
  * A command that is begun, or that ends, reaches the owner's clients as a rowUpdated message of kind
  * hostCommand carrying the HostCommandView (RowUpdated.ts). Times are ISO text, as in JSON.
+ *
+ * Live output (ssh and ssh_probe, not detached jobs): while a command runs, its output so far is
+ * `output` of the running row, scrubbed, stdout and stderr in the order they arrived with no marker
+ * between them, and each piece as it arrives is a rowUpdated message of kind hostCommandOutput
+ * (HostCommandOutputChunk): `offset` is the length in characters (UTF-16 code units, JS string
+ * length) of the running output before the piece, `text` the scrubbed piece. A client that holds the
+ * running row appends a piece whose offset equals the length it holds, and reads the row again over
+ * GET when it does not (a piece missed). Each stream is cut at 64 KiB as the stored output is: past
+ * it nothing more is sent. A secret value that a piece ends in the start of is held back, per
+ * stream, until the next piece shows whether it is one, so a piece never carries part of a value;
+ * the held text reaches the client in the finished row. A value the user saved after the command
+ * began is not scrubbed from the pieces (the GET and the finished row are). When the command ends,
+ * the finished row replaces the live output: stdout, then the stderr marker and stderr, or the
+ * error text; it is the source of truth.
  */
 
 export const hostCommandLevels = ['observe', 'admin'] as const;
@@ -124,6 +138,13 @@ export const HostCommandViewSchema = v.object({
   output: v.nullable(v.string()),
 });
 export type HostCommandView = v.InferOutput<typeof HostCommandViewSchema>;
+
+export const HostCommandOutputChunkSchema = v.object({
+  id: v.number(),
+  offset: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
+  text: v.string(),
+});
+export type HostCommandOutputChunk = v.InferOutput<typeof HostCommandOutputChunkSchema>;
 
 export const HostCommandPageSchema = v.object({
   commands: v.array(HostCommandSummarySchema),

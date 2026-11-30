@@ -2,7 +2,7 @@ import { readCapped } from '../git/git';
 import { sshBinary } from './sshBinaries';
 import type { SshProgram } from './sshBinaries';
 import { failed, succeeded } from './transport';
-import type { Result, RunOutput } from './transport';
+import type { OutputListener, Result, RunOutput } from './transport';
 
 /*
  * One ssh client process, argv only (never a shell), from a clean environment: the hub's own holds
@@ -26,6 +26,8 @@ export interface SshRunSpec {
   env?: Readonly<Record<string, string>>;
   // the OpenSSH program to start; ssh unless a caller needs another (ssh-keyscan reads a host key)
   program?: SshProgram;
+  // text of the command's output as it arrives, in order, within maxBytes of each stream
+  onOutput?: OutputListener;
 }
 
 const sshEnvironment = (extra: Readonly<Record<string, string>>): Record<string, string> => ({
@@ -58,6 +60,26 @@ export const startSsh = (
   }
 };
 
+/*
+ * The `onChunk` of one stream for readCapped: its bytes as text for the listener. A character split
+ * across two reads is held until the rest of it arrives (a streaming decoder), never passed on as
+ * two replacement characters. A character still open when the stream ends is dropped: the finished
+ * row's text, which replaces the live one, holds it.
+ */
+export const listening = (
+  stream: 'stdout' | 'stderr',
+  onOutput: OutputListener | undefined,
+): { onChunk?: (kept: Uint8Array) => void } => {
+  if (onOutput === undefined) return {};
+  const decoder = new TextDecoder('utf-8');
+  return {
+    onChunk: (kept) => {
+      const text = decoder.decode(kept, { stream: true });
+      if (text !== '') onOutput(stream, text);
+    },
+  };
+};
+
 export const runSsh = async ({
   argv,
   timeoutMs,
@@ -65,6 +87,7 @@ export const runSsh = async ({
   signal,
   env = {},
   program = 'ssh',
+  onOutput,
 }: SshRunSpec): Promise<Result<RunOutput>> => {
   if (signal.aborted) return failed({ kind: 'cancelled' });
   const started = startSsh(argv, env, program);
@@ -98,8 +121,8 @@ export const runSsh = async ({
   });
   const settled = exited.then(async () => Bun.sleep(PIPE_SETTLE_MS));
   const [out, err, exitCode] = await Promise.all([
-    readCapped(child.stdout, maxBytes, { stop, settled }),
-    readCapped(child.stderr, maxBytes, { stop, settled }),
+    readCapped(child.stdout, maxBytes, { stop, settled, ...listening('stdout', onOutput) }),
+    readCapped(child.stderr, maxBytes, { stop, settled, ...listening('stderr', onOutput) }),
     exited,
   ]);
   if (endedBy.reason === 'cancelled') return failed({ kind: 'cancelled' });

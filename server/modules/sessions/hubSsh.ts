@@ -1,6 +1,7 @@
 import Server from '../../database/models/Server';
 import { SSH_DEFAULT_TIMEOUT_SECONDS, SSH_STREAM_MAX_BYTES } from '../hostAccess/sshLimits';
 import { beginCommand, failCommand, finishCommand } from '../hostAccess/audit';
+import { startLiveOutput } from '../hostAccess/liveOutput';
 import { markJobStarted, markJobStarting, newJobId } from '../hostAccess/detachedJob';
 import { vetServerAddress } from '../hostAccess/serverAddress';
 import { serverConnector } from '../hostAccess/serverConnector';
@@ -36,7 +37,8 @@ import { loadRedactor } from '../secrets/userRedactor';
  * not be logged does not run, and the connector's run closes the row: finishCommand, or failCommand
  * when it could not run. What the agent is answered is what the log stored, scrubbed of the secret
  * values the hub holds for the user: the row's own scrub is the authority, the answer's is the
- * same redactor over each stream. With `detached` the command is started to outlive the connection
+ * same redactor over each stream. While the command runs its output reaches the owner's log row
+ * as it arrives, scrubbed on the stream (hostAccess/liveOutput.ts). With `detached` the command is started to outlive the connection
  * and the call answers with a job id (startDetached).
  */
 
@@ -298,41 +300,49 @@ export const sshOps = (
 
     const maxSeconds = Math.floor(limits.waitMs / 1000);
     const seconds = Math.min(timeoutSeconds ?? SSH_DEFAULT_TIMEOUT_SECONDS, maxSeconds);
-    const ran = await serverConnector().run({ ...target, address }, serverCommandOf(call), {
-      timeoutMs: seconds * 1000,
-      maxBytes: SSH_STREAM_MAX_BYTES,
-      signal: signal ?? new AbortController().signal,
-    });
+    // the owner watches the output arrive in the log row, scrubbed on the stream (liveOutput.ts); it
+    // is dropped once the row is closed, which replaces it
+    const live = startLiveOutput(userId, commandId, await loadRedactor(userId));
+    try {
+      const ran = await serverConnector().run({ ...target, address }, serverCommandOf(call), {
+        timeoutMs: seconds * 1000,
+        maxBytes: SSH_STREAM_MAX_BYTES,
+        signal: signal ?? new AbortController().signal,
+        onOutput: live.push,
+      });
 
-    if (!ran.ok) {
-      if (ran.error.kind === 'hostKeyChanged') await markHostKeyChanged(userId, server.id);
-      const text = transportText(ran.error, server.name);
-      const stored = await failCommand(commandId, text);
-      throw new HubToolError(
-        `${toolName} failed: ${stored.ok ? stored.value.output : text}${stored.ok ? '' : ' (the log row could not be closed)'}`,
-      );
+      if (!ran.ok) {
+        if (ran.error.kind === 'hostKeyChanged') await markHostKeyChanged(userId, server.id);
+        const text = transportText(ran.error, server.name);
+        const stored = await failCommand(commandId, text);
+        throw new HubToolError(
+          `${toolName} failed: ${stored.ok ? stored.value.output : text}${stored.ok ? '' : ' (the log row could not be closed)'}`,
+        );
+      }
+
+      const { exitCode, stdout, stderr, truncated } = ran.value;
+      const redactor = await loadRedactor(userId);
+      // a cut stream may end in the first part of a secret: scrub it as one that is still growing
+      const scrub = truncated ? redactor.settled : redactor.text;
+      const shownStdout = scrub(stdout);
+      const shownStderr = scrub(stderr);
+      const logged = await finishCommand(commandId, {
+        // a command the hub ended has no exit code of its own (transport.ts)
+        exitCode: truncated ? null : exitCode,
+        output: combined(shownStdout, shownStderr),
+        truncated,
+      });
+      return {
+        exitCode: truncated ? null : exitCode,
+        stdout: shownStdout,
+        stderr: shownStderr,
+        truncated,
+        logNote: logged.ok ? null : 'Note: the server command log row could not be closed.',
+        detachedJobId: null,
+      };
+    } finally {
+      live.end();
     }
-
-    const { exitCode, stdout, stderr, truncated } = ran.value;
-    const redactor = await loadRedactor(userId);
-    // a cut stream may end in the first part of a secret: scrub it as one that is still growing
-    const scrub = truncated ? redactor.settled : redactor.text;
-    const shownStdout = scrub(stdout);
-    const shownStderr = scrub(stderr);
-    const logged = await finishCommand(commandId, {
-      // a command the hub ended has no exit code of its own (transport.ts)
-      exitCode: truncated ? null : exitCode,
-      output: combined(shownStdout, shownStderr),
-      truncated,
-    });
-    return {
-      exitCode: truncated ? null : exitCode,
-      stdout: shownStdout,
-      stderr: shownStderr,
-      truncated,
-      logNote: logged.ok ? null : 'Note: the server command log row could not be closed.',
-      detachedJobId: null,
-    };
   };
 
   return {
