@@ -65,8 +65,8 @@ export const Select = ({
               fieldSurface,
               'flex w-full min-w-0 items-center justify-between gap-2 border-0 px-3 py-[9px] text-left text-body leading-normal',
             )
-          : 'inline-flex items-center gap-[7px] rounded-control border-0 bg-surface px-2.5 py-[7px] text-label leading-none whitespace-nowrap text-dim ring-1 ring-line ring-inset hover:bg-hover focus-visible:ring-acc-edge',
-        'disabled:opacity-40 aria-disabled:cursor-not-allowed data-[placeholder]:text-faint',
+          : 'inline-flex items-center gap-[7px] rounded-control border-0 bg-surface px-2.5 py-[7px] text-label leading-none whitespace-nowrap text-dim ring-1 ring-control-edge ring-inset hover:bg-hover focus-visible:ring-acc',
+        'disabled:opacity-40 aria-disabled:cursor-not-allowed data-[placeholder]:text-placeholder',
         className,
       )}
       {...rest}

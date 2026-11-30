@@ -31,7 +31,7 @@ export const SearchBox = ({
       type="search"
       value={value}
       onChange={(event) => onValueChange(event.target.value)}
-      className="min-w-0 flex-1 appearance-none border-0 bg-transparent p-0 text-ui leading-normal text-fg outline-none placeholder:text-faint"
+      className="min-w-0 flex-1 appearance-none border-0 bg-transparent p-0 text-ui leading-normal text-fg outline-none placeholder:text-placeholder"
       {...rest}
     />
   </div>

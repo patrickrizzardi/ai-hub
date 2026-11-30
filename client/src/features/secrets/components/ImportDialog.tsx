@@ -364,7 +364,7 @@ const FilePane = ({
               spellCheck={false}
               autoComplete="off"
               placeholder={'# paste a .env file\nAPI_KEY=…'}
-              className="min-h-[260px] w-full flex-1 resize-y rounded-control border-0 bg-bg px-3 py-2.5 font-mono text-label leading-[1.65] text-prose ring-1 ring-line outline-none ring-inset placeholder:text-faint focus:ring-acc-edge max-[760px]:min-h-[160px]"
+              className="min-h-[260px] w-full flex-1 resize-y rounded-control border-0 bg-bg px-3 py-2.5 font-mono text-label leading-[1.65] text-prose ring-1 ring-control-edge outline-none ring-inset placeholder:text-placeholder focus:ring-acc max-[760px]:min-h-[160px]"
             />
             <Hint>Read in your browser as you paste. Comments and blank lines are ignored.</Hint>
             {unreadable.length === 0 ? null : (

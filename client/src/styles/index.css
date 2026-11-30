@@ -43,6 +43,10 @@
   --color-prose: #c3c8ce; /* an agent's thinking, a step below full strength */
   --color-dim: #8b9199;
   --color-faint: #5d636b;
+  /* a form control's edge, 3:1 or more on the well, the panel and a hovered row (3.99 / 3.77 / 3.32) */
+  --color-control-edge: #6b7178;
+  /* a placeholder, or a select's unchosen text, 4.5:1 or more in the well and the panel (5.20 / 4.92) */
+  --color-placeholder: #7d848c;
   /* a status dot's colours for the states with no wash or edge of their own, each 3:1 or more on every
      row fill a list draws (the work area to a selected row, #1c2025): idle grey (3.77:1 at worst),
      waiting on an agent (4.77:1), paused by a hold (5.45:1), stopped by a hold (6.42:1) */

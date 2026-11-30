@@ -16,13 +16,13 @@ interface CheckboxProps extends Omit<
 }
 
 /**
- * The box that attaches an item. Unticked is a faint outline, ticked a cyan fill, and half-ticked
+ * The box that attaches an item. Unticked is a grey outline, ticked a cyan fill, and half-ticked
  * a cyan outline with a bar. It needs an accessible name (`aria-label`, or a wrapping `label`).
  */
 const boxLook = (checked: CheckState): string =>
   cx(
     'relative inline-grid size-[15px] flex-none place-items-center rounded-box border-0 p-0',
-    checked === false && 'bg-transparent ring-[1.5px] ring-faint ring-inset',
+    checked === false && 'bg-transparent ring-[1.5px] ring-control-edge ring-inset',
     checked === true && 'bg-acc text-on-acc',
     checked === 'indeterminate' && 'bg-transparent text-acc ring-[1.5px] ring-acc ring-inset',
   );

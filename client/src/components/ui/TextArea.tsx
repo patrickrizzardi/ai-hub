@@ -83,7 +83,7 @@ export const TextArea = ({
         <textarea
           className={cx(
             fieldSurface,
-            'min-h-24 w-full flex-1 resize-none border-0 px-3 py-2.5 outline-none placeholder:text-faint',
+            'min-h-24 w-full flex-1 resize-none border-0 px-3 py-2.5 outline-none placeholder:text-placeholder',
             face,
             className,
           )}
@@ -108,7 +108,7 @@ export const TextArea = ({
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
       className={cx(
-        'group grid h-2.5 cursor-ns-resize touch-none place-items-center bg-bg ring-1 ring-line ring-inset',
+        'group grid h-2.5 cursor-ns-resize touch-none place-items-center bg-bg ring-1 ring-control-edge ring-inset',
         top ? 'rounded-t-control' : 'rounded-b-control',
       )}
     >
@@ -122,7 +122,7 @@ export const TextArea = ({
       className={cx(
         above === undefined ? cx(fieldSurface, edge) : 'bg-transparent',
         'w-full resize-none border-0 px-3 py-2.5 outline-none',
-        'placeholder:text-faint',
+        'placeholder:text-placeholder',
         face,
         className,
       )}

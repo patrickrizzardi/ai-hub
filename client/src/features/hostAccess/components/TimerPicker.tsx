@@ -16,11 +16,11 @@ import { openCards, openPlans, untilOf } from '../logic/timerChoice';
 const optionLook =
   'grid cursor-pointer grid-cols-[16px_1fr] gap-2 rounded-control p-2 text-ui text-prose hover:bg-hover';
 const selectLook =
-  'mt-1.5 h-7 w-full min-w-0 rounded-control bg-bg px-1.5 text-label text-fg ring-1 ring-line outline-none ring-inset focus:ring-acc-edge';
+  'mt-1.5 h-7 w-full min-w-0 rounded-control bg-bg px-1.5 text-label text-fg ring-1 ring-control-edge outline-none ring-inset focus:ring-acc';
 
 const radioLook = (selected: boolean): string =>
   cx(
-    'mt-0.5 size-3.5 flex-none rounded-round ring-[1.5px] ring-faint ring-inset',
+    'mt-0.5 size-3.5 flex-none rounded-round ring-[1.5px] ring-control-edge ring-inset',
     selected && 'bg-acc ring-acc',
   );
 
@@ -174,7 +174,7 @@ export const TimerPicker = ({
                       setDraft({ ...draft, mode: 'hours', hoursText: event.target.value })
                     }
                     aria-invalid={draft.mode === 'hours' && hours === null}
-                    className="h-7 w-14 rounded-control bg-bg px-2 font-mono text-label text-fg ring-1 ring-line outline-none ring-inset focus:ring-acc-edge aria-invalid:ring-crit"
+                    className="h-7 w-14 rounded-control bg-bg px-2 font-mono text-label text-fg ring-1 ring-control-edge outline-none ring-inset focus:ring-acc aria-invalid:ring-crit"
                   />
                   <span className="text-small text-dim">
                     {hours === null
