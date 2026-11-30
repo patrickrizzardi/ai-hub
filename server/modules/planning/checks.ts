@@ -58,6 +58,7 @@ import {
 import type { StoredProbe } from '../../../shared/planning/brainstorm';
 import type { CardsAnswer } from '../../../shared/planning/rapid';
 import { DocsAnswerSchema, docsProblem } from '../../../shared/planning/docs';
+import { parkedLabel } from '../../../shared/planning/ledger';
 import {
   ApprovalsAnswerSchema,
   approvalsProblem,
@@ -349,10 +350,7 @@ const checkOverlap = reading(OverlapAnswerSchema, async (ctx, answer) =>
 const checkParked = reading(ParkedAnswerSchema, async (ctx, answer) => {
   const listed = await parkedFor(ctx);
   if ('unavailable' in listed) return listed.unavailable;
-  return parkedProblem(
-    answer,
-    listed.entries.map((entry) => entry.heading),
-  );
+  return parkedProblem(answer, listed.entries.map(parkedLabel));
 });
 
 const checkSituation = reading(

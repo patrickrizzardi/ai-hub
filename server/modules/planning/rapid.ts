@@ -226,7 +226,7 @@ const situationOf = (answered: Answered): string => {
       ),
       'none flagged',
     )}`,
-    `**Parked ledger**:\n${bulleted(
+    `**Parked board cards**:\n${bulleted(
       marks.map((mark) => `${mark.entry}: ${mark.mark}`),
       'no entries for these areas',
     )}`,

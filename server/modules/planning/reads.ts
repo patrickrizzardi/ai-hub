@@ -1,4 +1,4 @@
-import { readFile, realpath } from 'node:fs/promises';
+import { realpath } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import { Op } from 'sequelize';
 import * as v from 'valibot';
@@ -6,19 +6,15 @@ import { AreasAnswerSchema, ObjectiveAnswerSchema } from '../../../shared/planni
 import type { StoredIntent } from '../../../shared/planning/answers';
 import { docCandidates, DOC_FILES_READ_MAX, isDocPath } from '../../../shared/planning/docs';
 import type { DocCandidate } from '../../../shared/planning/docs';
-import {
-  entriesFor,
-  ledgerEntries,
-  OVERLAP_CANDIDATES,
-  similarPlans,
-} from '../../../shared/planning/ledger';
-import type { Flag, LedgerEntry } from '../../../shared/planning/ledger';
+import { OVERLAP_CANDIDATES, parkedCardsFor, similarPlans } from '../../../shared/planning/ledger';
+import type { Flag, ParkedCard } from '../../../shared/planning/ledger';
 import { CardsAnswerSchema } from '../../../shared/planning/rapid';
 import type { Answered } from '../../../shared/planning/sequences';
 import type { AnswerStates } from '../../../shared/planning/engine';
 import BoardPlan from '../../database/models/BoardPlan';
 import Project from '../../database/models/Project';
 import Session from '../../database/models/Session';
+import Task from '../../database/models/Task';
 import { projectTip } from '../board/execution';
 import { allowedVerifiers } from '../board/verify';
 import { filesAt, readBlob } from '../git/repoRead';
@@ -28,7 +24,7 @@ import { repoPath } from '../worktrees/paths';
 /*
  * What the planning checks and the questions' shown lists read outside the answer: the caller's
  * project and its workspace, the project's open plans that look like the new one (O1), the parked
- * ledger entries for R4's areas (O2), a parent plan's and grandparent's intent (O4), the verifier
+ * board cards for R4's areas (O2), a parent plan's and grandparent's intent (O4), the verifier
  * lenses on offer (O12), and the docs that mention what the O9 cards touch, read at the tip of the
  * project's default branch in the hub's repository the way recon reads it (O13). Nothing here
  * writes. Finding a quote in the owner's words is quotes.ts.
@@ -174,24 +170,39 @@ export const overlapFlags = async (ctx: PlanContext): Promise<Array<Flag>> => {
   return similarPlans(planWordsOf(ctx.answered), plans);
 };
 
-export const LEDGER_PATH = '.claude/plans/parked.md';
-
-// The parked ledger entries that name an area of R4: an empty list when the workspace has no
-// ledger, or a refusal when there is no workspace to read it from.
+/*
+ * The caller's project's cards in status parked that name an area of R4, by card number, or a
+ * refusal when the session is in no project. A project with no parked card gives an empty list.
+ * O(n) in the project's parked cards.
+ */
 export const parkedFor = async (
   ctx: PlanContext,
-): Promise<{ entries: Array<LedgerEntry> } | { unavailable: string }> => {
+): Promise<{ entries: Array<ParkedCard> } | { unavailable: string }> => {
   const areas = v.safeParse(AreasAnswerSchema, ctx.answered['R4']);
   if (!areas.success) return { entries: [] };
-  const root = await workspaceRoot(ctx);
-  if (root === null) {
+  const projectId = await projectOf(ctx);
+  if (projectId === null) {
     return {
       unavailable:
-        'Your session is not in a project whose workspace is ready, so its parked ledger cannot be read: move to the project with change_project',
+        'Your session is not in a project, so its parked cards cannot be read: move to the project with change_project',
     };
   }
-  const text = await readFile(join(root, LEDGER_PATH), 'utf8').catch(() => '');
-  return { entries: entriesFor(ledgerEntries(text), areas.output.areas) };
+  const cards = await Task.findAll({
+    attributes: ['id', 'title', 'notes', 'links'],
+    where: { userId: ctx.userId, projectId, status: 'parked' },
+    order: [['id', 'ASC']],
+  });
+  return {
+    entries: parkedCardsFor(
+      cards.map((card) => ({
+        id: card.id,
+        title: card.title,
+        notes: card.notes,
+        links: card.links,
+      })),
+      areas.output.areas,
+    ),
+  };
 };
 
 // The verifier lenses O12 offers: those of the agents the session's plan allows (its own list, else

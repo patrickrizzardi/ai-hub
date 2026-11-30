@@ -128,7 +128,7 @@ export const unknownsProblem = (answer: UnknownsAnswer): string | null => {
     return `${one}: none: true with searched (where you looked and what for), or the unknown questions`;
   }
   if (answer.none === true && (answer.searched ?? []).length === 0) {
-    return 'none names no search. Claiming nothing is unknown needs the same evidence as naming an unknown: look in the docs, the existing code, prior plans and spikes, and the parked ledger, and list where you looked and what you searched for in searched';
+    return 'none names no search. Claiming nothing is unknown needs the same evidence as naming an unknown: look in the docs, the existing code, prior plans and spikes, and the parked board cards, and list where you looked and what you searched for in searched';
   }
   if (answer.items !== undefined && answer.searched !== undefined) {
     return 'searched goes with none: true; each unknown lists its own searches';
@@ -142,7 +142,7 @@ export const unknownsProblem = (answer: UnknownsAnswer): string | null => {
       return `Unknown ${index + 1} is not a question: write it as one, ending with a question mark`;
     }
     if (item.searched.length === 0) {
-      return `Unknown ${index + 1} names no search. Finding an existing answer is cheaper than a spike: look in the docs, the existing code, prior plans and spikes, and the parked ledger, and list where you looked and what you searched for`;
+      return `Unknown ${index + 1} names no search. Finding an existing answer is cheaper than a spike: look in the docs, the existing code, prior plans and spikes, and the parked board cards, and list where you looked and what you searched for`;
     }
   }
   return null;

@@ -277,7 +277,7 @@ export const questions: ReadonlyArray<Question> = [
     sequence: 'routing',
     order: 6,
     writes: ['route'],
-    ask: 'Which questions can the code and docs not answer? For each, say where you already looked (docs, existing code, prior plans, spikes, the parked ledger) and what you searched for, and found nothing. An unknown with nothing searched is refused: finding an existing answer is cheaper than a spike. Answering that nothing is unknown needs the same evidence: say where you looked and what for in searched, or it is refused. If you have the recon tool, do the looking in code and docs with it: write the what of each search as what you searched for plus the citations recon returned for it (path:startLine-endLine, read at the commit it states), so the next reader can trust them and re-read only what changed.',
+    ask: 'Which questions can the code and docs not answer? For each, say where you already looked (docs, existing code, prior plans, spikes, the parked board cards) and what you searched for, and found nothing. An unknown with nothing searched is refused: finding an existing answer is cheaper than a spike. Answering that nothing is unknown needs the same evidence: say where you looked and what for in searched, or it is refused. If you have the recon tool, do the looking in code and docs with it: write the what of each search as what you searched for plus the citations recon returned for it (path:startLine-endLine, read at the commit it states), so the next reader can trust them and re-read only what changed.',
     shape:
       '{"none": true, "searched": [{"where": "docs" | "code" | "plans" | "spikes" | "parked", "what": "..."}]} or {"items": [{"question": "...?", "searched": [{"where": "docs" | "code" | "plans" | "spikes" | "parked", "what": "..."}]}]}',
     schema: UnknownsAnswerSchema,
@@ -321,7 +321,7 @@ export const questions: ReadonlyArray<Question> = [
     sequence: 'rapid',
     order: 2,
     writes: ['situation', 'cards'],
-    ask: "The hub lists the entries of the project's parked ledger (.claude/plans/parked.md) that name an area from R4 (shown below). Mark each one: fired (its trigger has fired, so it joins this plan's scope and a card must take it on in O9), waiting (its trigger has not fired), or overtaken (it no longer applies). With nothing listed, send an empty list.",
+    ask: 'The hub lists the project\'s parked board cards (cards in status parked) that name an area from R4 (shown below), each by its card number and title. Mark each one, naming it as listed (entry: "#12 Title"): fired (its trigger has fired, so it joins this plan\'s scope and a card must take it on in O9), waiting (its trigger has not fired), or overtaken (it no longer applies). With nothing listed, send an empty list.',
     shape:
       '{"marks": [{"entry": "the heading, exactly as listed", "mark": "fired" | "waiting" | "overtaken"}]}',
     schema: ParkedAnswerSchema,
@@ -419,7 +419,7 @@ export const questions: ReadonlyArray<Question> = [
     writes: ['execution', 'cards'],
     ask: "The cards, each one deliverable that one agent finishes in one go (split a card that is bigger): each with a key, a title, one owner (an agent id: yourself, or an agent you lead; a card owned by an agent you lead is assigned to it at the commit, while one you own yourself is created unassigned, because only a lead assigns a card and only to an agent it leads, and a queued card is started only by its assignee, so it waits there until the owner or your lead assigns it), one outcome, the files or areas it touches, the spikes it waits on, and the cards it depends on. Cards run in parallel by default: a dependency names its reason (output: it needs the other card's output; sameFiles: they touch the same files; interface: an interface the other card sets is not frozen yet) and why. Two cards touching the same files depend on each other or are split. Every spike blocks at least one card. A card that takes on a fired parked entry from O2 names it in fromParked. A card that carries out something R5 named as hard to undo names that item in hardToUndo, by its number in R5's list from 1 (refused when R5 has no such item); the owner approved R5's items once, so the card needs no approval of its own. A path the work will create is marked new: true (it must not exist yet). A touches path becomes a link of the card: it may end in a line range (server/a.ts:12-30), so paste the citations recon returned as they are; the worker trusts a citation unless its file changed since the card was filed.",
     shape:
-      '{"cards": [{"key": "C1", "title": "...", "owner": 3, "outcome": "...", "touches": [{"path": "..."} or {"path": "...", "new": true} or {"system": "..."}], "waitsOn": ["S1"], "dependsOn": [{"card": "C2", "reason": "output" | "sameFiles" | "interface", "why": "..."}], "fromParked": ["the entry heading"], "hardToUndo": 1 (optional)}]}',
+      '{"cards": [{"key": "C1", "title": "...", "owner": 3, "outcome": "...", "touches": [{"path": "..."} or {"path": "...", "new": true} or {"system": "..."}], "waitsOn": ["S1"], "dependsOn": [{"card": "C2", "reason": "output" | "sameFiles" | "interface", "why": "..."}], "fromParked": ["the entry as O2 listed it, #12 Title"], "hardToUndo": 1 (optional)}]}',
     schema: CardsAnswerSchema,
     check: 'cards',
     dependsOn: ['O2', 'O7'],
