@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { TaskView } from '@shared/validation/Board';
 import type { LessonView } from '@shared/validation/Lesson';
+import type { UnimportableRuleCard } from '@shared/validation/RuleSync';
 import type {
   AgentChangeFields,
   GitChangeFields,
@@ -23,6 +24,8 @@ import { fakeServer } from '../library/testServer';
 import { sessionEntry } from '../sessions/testServer';
 import { InboxPage } from './InboxPage';
 import { proposerSession } from './testCards';
+import type { RuleSyncFake } from './ruleSyncFake';
+import { fakeRuleSync } from './ruleSyncFake';
 
 // the signed-in user the shell's avatar names
 const owner = { id: 1, name: 'Grace Hopper', email: 'grace@example.com' };
@@ -322,6 +325,8 @@ export interface InboxServer {
   readonly waitingReads: () => number;
   /** An approval of this request is refused with this message (a 409), as the hub does. */
   readonly refuse: Map<number, string>;
+  /** The unimportable-rule cards the hub holds (card #519) and what its fix and check do. */
+  readonly ruleSync: RuleSyncFake;
   /** The lessons the hub holds, by id; GET /lessons lists them (the top bar counts the ones that need the owner; the Inbox shows none). */
   readonly lessons: Map<number, LessonView>;
   /** Delivers one server frame to every open socket, as the hub pushes to the user's sockets. */
@@ -339,11 +344,13 @@ export const fakeInboxServer = (
   initial: ReadonlyArray<LibraryChangeDetail>,
   waiting: ReadonlyArray<TaskView> = [],
   initialLessons: ReadonlyArray<LessonView> = [],
+  initialRuleCards: ReadonlyArray<UnimportableRuleCard> = [],
 ): InboxServer => {
   const library = fakeServer();
   const requests: Array<Recorded> = [];
   const changes = new Map(initial.map((detail) => [detail.id, detail]));
   const cards = new Map(waiting.map((card) => [card.id, card]));
+  const ruleSync = fakeRuleSync(cards, initialRuleCards);
   const lessons = new Map(initialLessons.map((lesson) => [lesson.id, lesson]));
   const refuse = new Map<number, string>();
   const refuseMove = new Map<number, string>();
@@ -398,6 +405,15 @@ export const fakeInboxServer = (
     return /^\/plans\/\d+$/.test(path) && method === 'GET'
       ? json({ title: 'Planning foundation' })
       : undefined;
+  };
+
+  /** The rules-sync card routes (card #519). */
+  const answerRule = (path: string, method: string, body: unknown): Response | undefined => {
+    if (!path.startsWith('/rule-sync/')) {
+      return undefined;
+    }
+    requests.push({ method, path, body });
+    return ruleSync.answer(method, path, body);
   };
 
   const decide = (id: number, how: string, body: unknown): Response => {
@@ -458,7 +474,7 @@ export const fakeInboxServer = (
       requests.push({ method, path, body });
       return move(Number(moveRoute[1]), body);
     }
-    const lesson = answerLesson(path, url, method, body);
+    const lesson = answerLesson(path, url, method, body) ?? answerRule(path, method, body);
     if (lesson !== undefined) {
       return lesson;
     }
@@ -491,6 +507,7 @@ export const fakeInboxServer = (
     patched: (path) => requests.filter((r) => r.method === 'PATCH' && r.path === path).at(-1)?.body,
     changes,
     cards,
+    ruleSync,
     refuseMove,
     lessons,
     waitingReads: () =>

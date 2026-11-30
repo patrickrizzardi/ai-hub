@@ -76,3 +76,19 @@ export const approvedLesson = (over: Partial<LessonView> = {}): LessonView => ({
   updatedAt: stamp(60),
   ...over,
 });
+
+/** The card the rules sync files when `.claude/rules/branching.md` cannot be imported (card #519). */
+export const ruleSyncTask = (over: Partial<TaskView> = {}): TaskView =>
+  waitingCard({
+    id: 812,
+    projectId: 3,
+    title: 'Rule sync cannot import .claude/rules/branching.md',
+    blockedByActor: { kind: 'hub', agentId: null, name: null },
+    assignedAgent: null,
+    assignedAgentId: null,
+    acceptedSessionId: null,
+    links: [],
+    blockedReason:
+      'The hub cannot import .claude/rules/branching.md: The description is 301 characters.',
+    ...over,
+  });

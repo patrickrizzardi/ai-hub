@@ -41,6 +41,9 @@ import { objectMessage } from './Secret';
  *        install deleted; 409 versionHeld while a running session holds it, versionInstalling while
  *        it installs
  * GET    /api/v1/projects/:id/toolchains                        ProjectToolchainsView
+ * GET    /api/v1/projects/:id/toolchains/missing                ProjectMissingToolchainsView: the
+ *        toolchains the project's repo needs that no pick covers (below); 409 repoUnreadable when the
+ *        hub cannot read the repo's default branch, never an empty list in its place
  * PUT    /api/v1/projects/:id/toolchains                        ProjectToolchainsInput ->
  *        ProjectToolchainsView; 409 toolchainDisabled or versionNotAllowed for a pick the settings
  *        do not allow
@@ -125,6 +128,9 @@ export type ToolchainFailureCode = (typeof toolchainFailureCodes)[number];
  *   toolchainDisabled      a pick of a toolchain that is switched off (409)
  *   versionHeld            files cannot be removed while a running session holds the version (409)
  *   versionInstalling      files cannot be removed while the version installs (409)
+ *   repoUnreadable         the hub cannot read the project's default branch to see what it needs
+ *                          (409): the project is not ready or not the hub's checkout, it has no
+ *                          default branch yet, or git failed; `error` says which
  */
 export const toolchainsErrorCodes = [
   'unknownToolchain',
@@ -139,6 +145,7 @@ export const toolchainsErrorCodes = [
   'toolchainDisabled',
   'versionHeld',
   'versionInstalling',
+  'repoUnreadable',
   ...toolchainFailureCodes,
 ] as const;
 
@@ -306,6 +313,34 @@ export const ProjectToolchainsViewSchema = v.object({
 });
 
 export type ProjectToolchainsView = v.InferOutput<typeof ProjectToolchainsViewSchema>;
+
+/*
+ * GET /api/v1/projects/:id/toolchains/missing: the toolchains a project's repo needs that the project
+ * has no pick of (any version counts as attached). Read from the root of the default branch in the
+ * hub's repository, never deeper:
+ *   Cargo.toml -> rust, package.json -> node, pyproject.toml -> python, go.mod -> go.
+ * A package.json asks for node unless the repo is Bun-only: `bun.lock` or `bun.lockb` at the root and
+ * no `engines.node` and no `.nvmrc` (the image ships Bun). `missing` is empty when nothing is missing, in the catalog's
+ * order; `commit` is the default branch's tip that was read.
+ */
+export const MissingToolchainSchema = v.object({
+  // the catalog name, as a pick names it
+  toolchain: v.string(),
+  // the catalog's label, as the owner reads it ("Rust")
+  label: v.string(),
+  // the root file that asks for it ("Cargo.toml")
+  file: v.string(),
+});
+
+export type MissingToolchain = v.InferOutput<typeof MissingToolchainSchema>;
+
+export const ProjectMissingToolchainsViewSchema = v.object({
+  projectId: v.number(),
+  commit: v.string(),
+  missing: v.array(MissingToolchainSchema),
+});
+
+export type ProjectMissingToolchainsView = v.InferOutput<typeof ProjectMissingToolchainsViewSchema>;
 
 export const ToolchainRequestSettingPutSchema = v.strictObject(
   { canAsk: v.boolean('Must be true or false') },

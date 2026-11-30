@@ -3,6 +3,7 @@ import { httpStatusCode } from 'yinzerflow';
 import type { RouteGroup } from 'yinzerflow';
 import { TOOLCHAIN_NAME } from '../../../shared/validation/Toolchains';
 import type {
+  ProjectMissingToolchainsView,
   ProjectToolchainsView,
   ToolchainRequestSetting,
   ToolchainsView,
@@ -10,6 +11,7 @@ import type {
   ToolchainVersionCheck,
   ToolchainView,
 } from '../../../shared/validation/Toolchains';
+import { findMissingToolchains } from '../../modules/toolchains/repoNeedsRead';
 import {
   addToolchainVersion,
   checkToolchainVersion,
@@ -98,6 +100,12 @@ export const registerToolchainRoutes = (api: RouteGroup): void => {
 
   api.get('/projects/:id/toolchains', async (ctx: AuthedContext): Promise<ProjectToolchainsView> =>
     findProjectToolchains(ctx.state.userId, idParam(ctx)),
+  );
+
+  api.get(
+    '/projects/:id/toolchains/missing',
+    async (ctx: AuthedContext): Promise<ProjectMissingToolchainsView> =>
+      findMissingToolchains(ctx.state.userId, idParam(ctx)),
   );
 
   api.put('/projects/:id/toolchains', async (ctx: AuthedContext): Promise<ProjectToolchainsView> =>

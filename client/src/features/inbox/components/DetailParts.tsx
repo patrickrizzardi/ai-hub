@@ -27,6 +27,7 @@ export const Section = ({
   title,
   label,
   aside,
+  caps = false,
   children,
 }: {
   readonly title: ReactNode;
@@ -34,11 +35,20 @@ export const Section = ({
   readonly label?: string;
   /** Right-aligned beside the title: a count, a toggle. */
   readonly aside?: ReactNode;
+  /** The title is a small uppercase caption, as the rule card's sections are drawn. */
+  readonly caps?: boolean;
   readonly children: ReactNode;
 }): ReactElement => (
   <section aria-label={label} className="grid min-w-0 gap-2.5">
     <div className="flex min-h-7 items-center gap-3">
-      <h2 className="m-0 text-ui leading-[1.2] font-medium text-dim">{title}</h2>
+      <h2
+        className={cx(
+          'm-0 leading-[1.2] font-medium text-dim',
+          caps ? 'text-meta tracking-[0.06em] uppercase' : 'text-ui',
+        )}
+      >
+        {title}
+      </h2>
       {aside}
     </div>
     {children}
@@ -82,7 +92,7 @@ export const DetailHeader = ({
   onBack,
 }: {
   readonly tags: ReactNode;
-  readonly title: string;
+  readonly title: ReactNode;
   readonly meta: ReactNode;
   readonly titleRef: Ref<HTMLHeadingElement>;
   readonly onBack: () => void;

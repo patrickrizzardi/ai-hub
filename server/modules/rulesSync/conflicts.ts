@@ -13,8 +13,10 @@ import { inBoardTransaction } from '../board/write';
  *    Approve keeps the hub's version (the next sync sends it to the rules-sync pull request or
  *    commit); Reject takes the repository's version into the hub.
  *  - an unimportable file: the repository holds a file the hub cannot take in (the library's rules
- *    refuse its fields, or its name is already another rule's). Approve and Reject both just close
- *    the card; the sync tries the file again on every pass.
+ *    refuse its fields, or its name is already another rule's). The owner answers on the card
+ *    (unimportable.ts): fix the name or description there, which imports the rule and sends the
+ *    fixed file to the repository, or dismiss it. Approve and Reject (the generic card's buttons)
+ *    only close it; the sync tries the file again when it changes.
  * The sync reads the answer on its next pass (cardAnswer) and then closes the card (closeCard).
  */
 
@@ -84,7 +86,7 @@ export const unimportableCard = ({
   reason: `The hub cannot import ${path}: ${why}`,
   notes: [
     `The hub cannot import the repository file \`${path}\` as a project rule: ${why}`,
-    'Fix the file in the repository; the hub tries it again on every sync. Approve and Reject both just close this card.',
+    'Fix the name or description on this card to import the rule (the hub writes the fix to the repository), or dismiss the card. You can also fix the file in the repository; the hub tries it again when it changes.',
     fileText === null ? '_The file cannot be shown._' : `File:\n\n${fenced(fileText, 'markdown')}`,
   ].join('\n\n'),
 });

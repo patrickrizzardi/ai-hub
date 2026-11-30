@@ -32,6 +32,7 @@ import { PlanTab } from '../plan/PlanTab';
 import { useAccounts, useSecrets } from '../secrets/api/queries';
 import { credentialsCount } from '../secrets/logic/summary';
 import { useProjectPicks } from '../toolchains/api/queries';
+import { MissingToolchainStrip } from '../toolchains/components/MissingToolchainStrip';
 import { ProjectToolchains } from '../toolchains/components/ProjectToolchains';
 import { useProjectAttach } from './createProject';
 import { NewProjectDialog } from './NewProjectDialog';
@@ -327,6 +328,13 @@ const ProjectWorkspace = ({
           }}
         />
         <AttachStrip project={project} />
+        {section === 'toolchains' ? null : (
+          <MissingToolchainStrip
+            projectId={project.id}
+            ready={project.status === 'ready'}
+            onOpenToolchains={() => go('toolchains')}
+          />
+        )}
         <TabsContent value="overview" forceMount className={`flex flex-col ${kept}`}>
           {project.status === 'ready' ? (
             <ProjectOverview key={project.id} project={project} running={running} />

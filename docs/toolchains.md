@@ -713,8 +713,17 @@ body and answer.
 | `DELETE …/versions/:version/files`                | deletes the version's install from the cache                         |
 | `GET /projects/:id/toolchains`                    | the project's picks                                                  |
 | `PUT /projects/:id/toolchains`                    | replaces the project's picks (`{ picks: [{ toolchain, version }] }`) |
+| `GET /projects/:id/toolchains/missing`            | the toolchains its repo's root needs that no pick covers             |
 | `GET /agents/:id/toolchain-request-setting`       | whether the agent may ask for a toolchain (`toolchain_request`)      |
 | `PUT /agents/:id/toolchain-request-setting`       | switches that on or off (`{ canAsk }`); off withdraws its requests   |
+
+`GET /projects/:id/toolchains/missing` reads only the root of the default branch in the hub's
+repository: `Cargo.toml` needs rust, `package.json` node, `pyproject.toml` python, `go.mod` go. A
+`package.json` needs node unless the repo is Bun-only: `bun.lock` or `bun.lockb` at the root and no
+`engines.node` and no `.nvmrc`. The
+answer is `{ projectId, commit, missing: [{ toolchain, label, file }] }`, empty when nothing is
+missing; a repository the hub cannot read (not ready, not the hub's checkout, no default branch, a
+git failure) answers 409 `repoUnreadable`, never an empty list.
 
 A version in a path is its canonical form, URL-encoded (Python's `+` is `%2B`). Every write answers
 the full row, which the client swaps in. What finishes after the response, an install ending

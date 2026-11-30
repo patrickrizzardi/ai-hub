@@ -148,13 +148,26 @@ const mappingOf = (frontmatter: string): Record<string, unknown> | { refusal: st
 const isRefusal = (value: unknown): value is { refusal: string } =>
   typeof value === 'object' && value !== null && 'refusal' in value;
 
+// The rule fields as a file states them, before the library's rules judge them.
+export interface RuleFileCandidate {
+  // whether the file opens with a frontmatter block at all
+  hasFrontmatter: boolean;
+  name: string;
+  description: string;
+  content: string;
+  trigger: RuleFileFields['trigger'];
+}
+
+export type ReadCandidate =
+  { ok: true; candidate: RuleFileCandidate } | { ok: false; reason: string };
+
 /*
- * Reads a rule file. `path` names the file (its stem is the rule's name when the frontmatter has
- * none). A missing description is the first heading's text, else the first line with text, cut to
- * the description limit. Answers the fields as the library stores them, or why it cannot.
- * O(n) time and memory in the file's size.
+ * What a rule file says, with the frontmatter's name and description (the file's stem and the first
+ * heading's text, cut to the description limit, when it has none) and no judgement of them yet. Fails
+ * only for a frontmatter the format cannot read: invalid YAML, a field that is not text. O(n) time
+ * and memory in the file's size.
  */
-export const parseRuleFile = (text: string, path: string): ParsedRuleFile => {
+export const readRuleFileCandidate = (text: string, path: string): ReadCandidate => {
   const { frontmatter, body } = split(text);
   const mapping = mappingOf(frontmatter ?? '');
   if (isRefusal(mapping)) return { ok: false, reason: mapping.refusal };
@@ -165,29 +178,99 @@ export const parseRuleFile = (text: string, path: string): ParsedRuleFile => {
   const trigger = triggerOf(mapping);
   if ('refusal' in trigger) return { ok: false, reason: trigger.refusal };
   const content = normalizeMarkdown(body);
-  const checked = v.safeParse(RuleInputSchema, {
-    name: name ?? stemOf(path),
-    description: description ?? descriptionFrom(content),
-    content,
-    trigger,
-  });
-  if (!checked.success) {
-    const issues = checked.issues.map(
-      (issue) =>
-        `${issue.path?.map((step) => String(step.key)).join('.') ?? 'rule'}: ${issue.message}`,
-    );
-    return { ok: false, reason: issues.join('; ') };
-  }
-  const { name: savedName, description: savedDescription, content: savedContent } = checked.output;
   return {
     ok: true,
-    fields: {
-      name: savedName,
-      description: savedDescription,
-      content: savedContent,
-      trigger: checked.output.trigger,
+    candidate: {
+      hasFrontmatter: frontmatter !== null,
+      name: name ?? stemOf(path),
+      description: description ?? descriptionFrom(content),
+      content,
+      trigger,
     },
   };
+};
+
+// One thing the library's rules refuse in a rule's fields: the field's name and the reason.
+export interface RuleFieldIssue {
+  field: string;
+  message: string;
+}
+
+export type CheckedFields =
+  { ok: true; fields: RuleFileFields } | { ok: false; issues: Array<RuleFieldIssue> };
+
+// Runs the library's rule schema (what a saved rule goes through) over a candidate's fields.
+export const checkRuleFields = (
+  candidate: Pick<RuleFileCandidate, 'name' | 'description' | 'content' | 'trigger'>,
+): CheckedFields => {
+  const checked = v.safeParse(RuleInputSchema, {
+    name: candidate.name,
+    description: candidate.description,
+    content: candidate.content,
+    trigger: candidate.trigger,
+  });
+  if (!checked.success) {
+    return {
+      ok: false,
+      issues: checked.issues.map((issue) => ({
+        field: issue.path?.map((step) => String(step.key)).join('.') ?? 'rule',
+        message: issue.message,
+      })),
+    };
+  }
+  const { name, description, content, trigger } = checked.output;
+  return { ok: true, fields: { name, description, content, trigger } };
+};
+
+/*
+ * Reads a rule file. `path` names the file (its stem is the rule's name when the frontmatter has
+ * none). A missing description is the first heading's text, else the first line with text, cut to
+ * the description limit. Answers the fields as the library stores them, or why it cannot.
+ * O(n) time and memory in the file's size.
+ */
+export const parseRuleFile = (text: string, path: string): ParsedRuleFile => {
+  const read = readRuleFileCandidate(text, path);
+  if (!read.ok) return read;
+  const checked = checkRuleFields(read.candidate);
+  if (!checked.ok) {
+    return {
+      ok: false,
+      reason: checked.issues.map((issue) => `${issue.field}: ${issue.message}`).join('; '),
+    };
+  }
+  return { ok: true, fields: checked.fields };
+};
+
+/*
+ * The file with its name and/or description replaced and nothing else changed: the body is kept as
+ * written, the other frontmatter fields keep their values and order, and a field the frontmatter
+ * lacks (or a file with no frontmatter at all) gets it at the top. A rename therefore changes only
+ * `name:`, and the file keeps its path. Fails for a frontmatter the format cannot read. The
+ * frontmatter is written again by the YAML writer, so its comments and quoting style are not kept.
+ * O(n) time and memory in the file's size.
+ */
+export const rewriteRuleFields = (
+  text: string,
+  patch: { name?: string | undefined; description?: string | undefined },
+): { ok: true; text: string } | { ok: false; reason: string } => {
+  const { frontmatter, body } = split(text);
+  const mapping = mappingOf(frontmatter ?? '');
+  if (isRefusal(mapping)) return { ok: false, reason: mapping.refusal };
+  const changes = Object.entries(patch).filter(
+    (entry): entry is [string, string] => entry[1] !== undefined,
+  );
+  const replaced = new Map(changes);
+  const kept = Object.entries(mapping).map(([key, value]): [string, unknown] => [
+    key,
+    replaced.get(key) ?? value,
+  ]);
+  const added = changes.filter(([key]) => !(key in mapping));
+  const yaml = String(
+    Bun.YAML.stringify(Object.fromEntries([...added, ...kept]), null, 2),
+  ).trimEnd();
+  // a file with no frontmatter gets a blank line between the new block and its text
+  const gap = frontmatter === null ? '\n' : '';
+  return { ok: true, text: `---\n${yaml}\n---\n${gap}${body}` };
 };
 
 /*

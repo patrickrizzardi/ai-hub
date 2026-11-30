@@ -13,6 +13,14 @@ export const inboxKeys = {
   waiting: ['inbox', 'waiting'] as const,
   /** Cards that left the waiting list this session, for the Decided group. */
   answered: ['inbox', 'answered'] as const,
+  /** Every read of the open rule cards, whatever waiting cards it was made for. */
+  ruleCardsAll: ['inbox', 'ruleCards'] as const,
+  /** The open unimportable-rule cards (GET /rule-sync/unimportable), read again as the waiting cards change. */
+  ruleCards: (waitingIds: string) => ['inbox', 'ruleCards', waitingIds] as const,
+  /** What the problems of one rule card would be with these fields (POST .../check). */
+  ruleCheck: (taskId: number, fields: string) => ['inbox', 'ruleCheck', taskId, fields] as const,
+  /** What the owner did to a rule card this session: the fix result or the dismissal, kept past the card's leaving the list. */
+  ruleOutcome: (taskId: number) => ['inbox', 'ruleOutcome', taskId] as const,
   /** The title of the plan a card belongs to. */
   plan: (id: number) => ['inbox', 'plan', id] as const,
 };

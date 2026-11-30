@@ -31,6 +31,13 @@ const syncAfterWrite = async (userId: number, projectId: number): Promise<void> 
   await fetchRepo(asGithub(project), await gitTokenOf(userId));
 };
 
+/*
+ * Runs a pass for the project now, as a rule write's background pass does (the caller holds the
+ * project's lock): a project on GitHub is fetched first, which runs the pass. Throws what the fetch
+ * throws (no token, GitHub unreachable).
+ */
+export const syncProjectNow = syncAfterWrite;
+
 export const requestRulesSync = (userId: number, projectId: number): void => {
   if (insideSyncPass() || waiting.has(projectId)) return;
   waiting.add(projectId);

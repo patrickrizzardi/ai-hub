@@ -17,12 +17,13 @@ import { SecretsError } from '../modules/secrets/errors';
 import { ServicesError } from '../modules/services/errors';
 import { ServiceStartError } from '../modules/services/startError';
 import { QuestionError } from '../modules/sessions/questionError';
+import { RuleSyncError } from '../modules/rulesSync/errors';
 import { ToolchainsError } from '../modules/toolchains/errors';
 
 /*
  * What a failed request answers with, registered through the library's onError (app.ts). A handler
  * just throws; this decides the status and the body. Only messages written to be shown (ValiError
- * issues, AuthError, BackupError, LibraryError, NoteError, BoardError, GitError, SecretsError, ServicesError, ToolchainsError, ServersError, EditorError, ImageError, HostAccessError, ArtifactError, QuestionError) reach the client: anything else is logged by onError and
+ * issues, AuthError, BackupError, LibraryError, NoteError, BoardError, GitError, SecretsError, ServicesError, ToolchainsError, RuleSyncError, ServersError, EditorError, ImageError, HostAccessError, ArtifactError, QuestionError) reach the client: anything else is logged by onError and
  * answered with a fixed text, so a stack trace, a SQL error or a file path never leaves the server.
  */
 
@@ -83,6 +84,12 @@ const servicesStatus: Record<ServicesError['kind'], InternalHttpStatusCode> = {
 };
 
 const toolchainsStatus: Record<ToolchainsError['kind'], InternalHttpStatusCode> = {
+  notFound: httpStatusCode.notFound,
+  invalid: httpStatusCode.badRequest,
+  conflict: httpStatusCode.conflict,
+};
+
+const ruleSyncStatus: Record<RuleSyncError['kind'], InternalHttpStatusCode> = {
   notFound: httpStatusCode.notFound,
   invalid: httpStatusCode.badRequest,
   conflict: httpStatusCode.conflict,
@@ -204,6 +211,16 @@ const laterModulesResponse = (error: unknown): ErrorResponse => {
     return {
       status: toolchainsStatus[error.kind],
       body: { error: error.message, code: error.code },
+    };
+  }
+  if (error instanceof RuleSyncError) {
+    return {
+      status: ruleSyncStatus[error.kind],
+      body: {
+        error: error.message,
+        code: error.code,
+        ...(error.issues.length === 0 ? {} : { issues: [...error.issues] }),
+      },
     };
   }
   if (error instanceof ServersError) {

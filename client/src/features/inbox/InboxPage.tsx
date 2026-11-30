@@ -8,8 +8,9 @@ import { Spinner } from '@/components/ui/Spinner';
 import { cx } from '@/lib/cx';
 
 import { useAnswered, useChanges, useStaleIds, useWaiting } from './api/queries';
+import { useRuleCards } from './api/ruleCards';
 import { useCleanupLists } from '../notes/api/cleanups';
-import { ApprovalDetail } from './components/ApprovalDetail';
+import { CardDetail } from './components/CardDetail';
 import { ChangeDetail } from './components/ChangeDetail';
 import { CleanupDetail } from './components/CleanupDetail';
 import type { InboxFilter } from './components/ChangeList';
@@ -44,6 +45,8 @@ export const InboxPage = (): ReactElement => {
   const items = mergeItems(entries, waitingCards, answered, {
     cleanups: { open: cleanups.open, decided: cleanups.decided },
   });
+  // which of the waiting cards are unimportable-rule cards, which open their own view
+  const ruleCards = useRuleCards(waitingCards.map((waiting) => waiting.id));
   const staleIds = useStaleIds(
     entries.filter((entry) => entry.status === 'pending').map((entry) => entry.id),
   );
@@ -144,9 +147,15 @@ export const InboxPage = (): ReactElement => {
         />
       );
     }
+    const ruleCard = ruleCards.data?.cards.find((one) => one.taskId === card.asked.id);
+    // a waiting card is not opened as a generic approval until the hub has said whether it is a rule card
+    if (card.answered === null && ruleCards.isLoading) {
+      return <Spinner className="m-auto" label="Opening the card" />;
+    }
     return (
-      <ApprovalDetail
+      <CardDetail
         key={`approval-${selected.id}`}
+        ruleCard={ruleCard}
         task={card.asked}
         answered={card.answered}
         focusTitle={focusTitle}

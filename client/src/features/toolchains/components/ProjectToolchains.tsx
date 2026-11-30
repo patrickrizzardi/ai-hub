@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 
 import type { ToolchainView, ToolchainVersionView } from '@shared/validation/Toolchains';
@@ -13,12 +14,20 @@ import { ZoneHeader } from '@/components/ui/ZoneHeader';
 import { cx } from '@/lib/cx';
 import { describeFailure } from '@/lib/failure';
 
-import { useProjectPicks, useSavePicks, useToolchainsView } from '../api/queries';
+import {
+  useMissingToolchains,
+  useProjectPicks,
+  useSavePicks,
+  useToolchainsView,
+} from '../api/queries';
 import { catalogText } from '../logic/catalogText';
 import { formatSize } from '../logic/format';
 import { isPicked, pickedOf, withPick } from '../logic/picks';
 import { failureWords } from '../logic/refusals';
 import { StateBadge } from './StateBadge';
+
+/** How long the rows this repo needs stay lit after the tab opens. */
+const flashMs = 1_400;
 
 const settingsLink = 'text-acc no-underline hover:text-acc-2';
 
@@ -142,6 +151,22 @@ export const ProjectToolchains = ({
   const view = useToolchainsView();
   const held = useProjectPicks(projectId);
   const save = useSavePicks(projectId);
+  // the toolchains the repo needs and the project lacks: the warning strip's own read, held already
+  const missing = useMissingToolchains(projectId, true).data?.missing;
+  const missingNames = new Set(missing?.map((one) => one.toolchain));
+  const [flashing, setFlashing] = useState(false);
+  const flashed = useRef(false);
+  const anyMissing = missingNames.size > 0;
+  // lit once, as the tab opens on them, as Jump to message lights its row
+  useEffect(() => {
+    if (!anyMissing || flashed.current) {
+      return undefined;
+    }
+    flashed.current = true;
+    setFlashing(true);
+    const timer = setTimeout(() => setFlashing(false), flashMs);
+    return (): void => clearTimeout(timer);
+  }, [anyMissing]);
   if (view.isPending || held.isPending) {
     return <Spinner className="m-auto" label="Loading the toolchains" />;
   }
@@ -156,9 +181,13 @@ export const ProjectToolchains = ({
   }
   // the list being saved shows at once; a refusal puts the hub's list back
   const picks = save.isPending ? save.variables.picks : held.data.picks;
-  const offered = view.data.toolchains.filter((toolchain) =>
-    toolchain.versions.some((version) => version.allowed),
-  );
+  // what the repo needs comes first; each group keeps the catalog's order
+  const offered = view.data.toolchains
+    .filter((toolchain) => toolchain.versions.some((version) => version.allowed))
+    .sort(
+      (a, b): number =>
+        Number(missingNames.has(b.toolchain)) - Number(missingNames.has(a.toolchain)),
+    );
   const refusal = save.isError ? describeFailure(save.error).message : null;
   return (
     <div data-focus-landing tabIndex={-1} className="min-h-0 flex-1 overflow-auto outline-none">
@@ -208,14 +237,22 @@ export const ProjectToolchains = ({
             const { name } = catalogText(toolchain);
             const ticked = pickedOf(picks, toolchain.toolchain);
             const total = toolchain.versions.filter((version) => version.allowed).length;
+            const needed = missingNames.has(toolchain.toolchain);
             return (
               <section
                 key={toolchain.toolchain}
                 aria-label={name}
-                className="flex flex-col gap-2.5"
+                data-flash={flashing && needed ? 'true' : undefined}
+                className="flex flex-col gap-2.5 rounded-control transition-shadow duration-400 data-flash:shadow-flash"
               >
                 <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                   <h3 className="m-0 text-ui leading-[1.2] font-medium text-dim">{name}</h3>
+                  {needed ? (
+                    <Badge tone="warn" size="sm">
+                      <Icon name="warn" size={11} />
+                      Used by this repo · not attached
+                    </Badge>
+                  ) : null}
                   {toolchain.enabled ? (
                     <span className="text-small text-dim">
                       {ticked === 0 ? 'none ticked' : `${ticked} of ${total} ticked`}

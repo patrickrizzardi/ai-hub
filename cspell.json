@@ -28,6 +28,7 @@
     "stdc", // libstdc++ and lib32stdc++6, the C++ runtime packages the Dockerfile installs
     "nids", // the note ids ("n12") the relevance picker answers with (relevance/haikuPicker.ts)
     "unimportable", // a repository rule file the hub cannot take in (rulesSync conflict kind)
+    "pyproject", // the Python project file at a repo root (pyproject.toml; toolchains/repoNeeds.ts)
     "bwrap", // bubblewrap's binary name (confine.ts, compose.yml)
     "nohup", // the POSIX command a detached ssh job falls back to without setsid (hostAccess/detachedJob.ts)
     "dind", // the services daemon and its image, docker:dind-rootless (services-host/, compose.yml)

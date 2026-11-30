@@ -22,6 +22,32 @@ const FILE_MODES: ReadonlyArray<string> = ['100644', '100755'];
 
 const decoder = new TextDecoder('utf-8', { fatal: true });
 
+// The file in blob `oid`: its text, or why it is not text the sync reads.
+const readRuleBlob = async (repoDir: string, oid: string): Promise<RepoRuleFile> => {
+  const { bytes, truncated } = await readBlob(repoDir, oid);
+  if (truncated) return { unreadable: 'the file is larger than the hub reads' };
+  try {
+    return { text: decoder.decode(bytes) };
+  } catch {
+    return { unreadable: 'the file is not UTF-8 text' };
+  }
+};
+
+/*
+ * The one rule file at `path` of commit `sha`, read as readRuleFiles reads each: null when the commit
+ * has no file there (a folder, a symlink or a submodule is none). O(1) git reads.
+ */
+export const readRuleFileAt = async (
+  repoDir: string,
+  sha: string,
+  path: string,
+): Promise<RepoRuleFile | null> => {
+  if (!isRulePath(path)) return null;
+  const entry = await entryAt(repoDir, sha, path);
+  if (entry?.type !== 'blob' || !FILE_MODES.includes(entry.mode)) return null;
+  return readRuleBlob(repoDir, entry.oid);
+};
+
 /*
  * path -> file, for every markdown file under .claude/rules at commit `sha`. O(files) git reads.
  * Throws RulesFolderTooBig past MAX_FILES files or MAX_DEPTH levels, or when a folder listing was
@@ -48,16 +74,7 @@ export const readRuleFiles = async (
       if (found.size >= MAX_FILES) {
         throw new RulesFolderTooBig(`${RULES_FOLDER} holds more than ${MAX_FILES} rule files`);
       }
-      const { bytes, truncated } = await readBlob(repoDir, entry.oid);
-      if (truncated) {
-        found.set(path, { unreadable: 'the file is larger than the hub reads' });
-        continue;
-      }
-      try {
-        found.set(path, { text: decoder.decode(bytes) });
-      } catch {
-        found.set(path, { unreadable: 'the file is not UTF-8 text' });
-      }
+      found.set(path, await readRuleBlob(repoDir, entry.oid));
     }
   };
   await walk(folder.oid, RULES_FOLDER, 0);
