@@ -111,7 +111,7 @@ const Count = ({ children }: { readonly children: ReactNode }): ReactElement => 
   </span>
 );
 
-const subRow = cx(rowBase, 'bg-surface py-1 text-label');
+const subRow = cx(rowBase, 'min-h-row bg-surface py-1 text-label');
 
 const SessionRow = ({
   session,
