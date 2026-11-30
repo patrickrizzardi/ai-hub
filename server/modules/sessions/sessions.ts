@@ -179,8 +179,10 @@ const VERIFIER_SESSION_IDS = `(SELECT "sessionId" FROM "taskVerifications")`;
 
 // Newest activity first; updatedAt is bumped by every finished turn. topLevel=true keeps only the
 // sessions the owner started: no parent, or one the owner handed it to (handover.ts), and never a
-// verifier session, which is parentless but the hub's (board/verify.ts); an invalid query throws
-// ValiError (400).
+// verifier session, which is parentless but the hub's (board/verify.ts), nor one an agent dispatched:
+// originalBrief marks that, and unlike parentSessionId it survives its dispatcher's row being
+// deleted (the FK nulls the parent). Rows from before migration 128 have no brief and are not
+// caught by it. An invalid query throws ValiError (400).
 export const findAllSessions = async (
   userId: number,
   input: unknown = {},
@@ -193,6 +195,7 @@ export const findAllSessions = async (
           ? {
               userId,
               [Op.or]: [{ parentSessionId: null }, { handedOver: true }],
+              originalBrief: null,
               id: { [Op.notIn]: literal(VERIFIER_SESSION_IDS) },
             }
           : { userId },

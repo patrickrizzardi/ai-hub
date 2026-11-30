@@ -128,7 +128,7 @@ export interface HubContext extends HubCaller {
           replaces?: Replaced;
           // the card the session is sent for (sessions.sentForTaskId), checked against the caller's sight
           sentForTaskId?: number;
-          // the call's text as given (sessions.originalBrief), before the hub adds anything to it
+          // the call's text as given (sessions.originalBrief), before the hub adds anything to it; a new consultant carries it too
           brief?: string;
         }
       | {
@@ -355,6 +355,8 @@ const resolveConsult = async (caller: OrgCaller, request: ConsultRequest): Promi
       mode: 'consult',
       // its first message opens with the hub's block, so the title is made from the question
       title: `${seat.name}: ${request.text}`,
+      // marks it as dispatched for good, which the top-level list reads (sessions.ts findAllSessions)
+      brief: request.text,
     },
     text: consultMessage(
       { name: asker.name, sessionId: caller.sessionId, hasProject: projectId !== null },
