@@ -242,6 +242,9 @@ const elsewhereKinds = [
   'pauseAll',
   // the Backups page owns its row (features/backup; it reloads over GET /backup)
   'backup',
+  // the Scheduler page and the Inbox own their rows (not built yet; they reload over GET)
+  'scheduledJob',
+  'scheduledRun',
 ] as const;
 
 type ElsewhereKind = (typeof elsewhereKinds)[number];

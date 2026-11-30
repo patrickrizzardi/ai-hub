@@ -34,6 +34,7 @@ import {
 } from './Services';
 import { SshAccessViewSchema } from './SshAccess';
 import { SessionTreeEntrySchema } from './Session';
+import { ScheduledJobViewSchema, ScheduledRunDetailSchema } from './Scheduler';
 import { SessionQuestionViewSchema } from './SessionQuestion';
 import { ProjectToolchainsViewSchema, ToolchainViewSchema } from './Toolchains';
 import { WorktreeViewSchema } from './Worktree';
@@ -61,6 +62,20 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
     type: v.literal('rowUpdated'),
     kind: v.literal('noteCleanup'),
     row: NoteCleanupViewSchema,
+  }),
+  // a scheduled job changed by the hub after a response (its next run moved, a run started or ended,
+  // an overlap was skipped), ScheduledJobView as GET /api/v1/scheduled-jobs/:id answers
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('scheduledJob'),
+    row: ScheduledJobViewSchema,
+  }),
+  // a scheduled run that settled (it joined the Inbox when its inboxState is 'open') or was marked
+  // read, ScheduledRunDetail as GET /api/v1/scheduled-runs/:id answers
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('scheduledRun'),
+    row: ScheduledRunDetailSchema,
   }),
   // a project whose clone finished, or failed (status and failure say which)
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('project'), row: ProjectSchema }),
