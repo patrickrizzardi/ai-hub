@@ -370,6 +370,10 @@ export type HandoverBody = v.InferOutput<typeof HandoverBodySchema>;
  * `title` renames it (trimmed, 1 to 200 characters; later turns run under the new name) and
  * `retired` sets it aside or brings it back. A field left out stays as it is, and a body with
  * neither is refused. Neither touches updatedAt, which stays the session's last activity.
+ * `retired: true` also retires every session below it (the agents it dispatched, at any depth) in
+ * the same write, and is refused with 409 and a message naming each running one (title, agent
+ * name, session id) when any session below it has a run going, retiring nothing. `retired: false`
+ * brings back only that session.
  */
 export const SESSION_TITLE_MAX = 200;
 

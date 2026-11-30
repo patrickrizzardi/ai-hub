@@ -5178,6 +5178,8 @@ describe('handing a session off to a successor', () => {
     ]).toEqual([lead, gamma.id, 'work', manager.sessionId]);
     expect([oldRow?.retired, oldRow?.replacedBySessionId]).toEqual([true, view.id]);
     expect(childRow?.parentSessionId).toBe(view.id);
+    // a hand-off retires only the old session: its working child moved to the successor, not retired
+    expect(childRow?.retired).toBe(false);
     const firstRun = await until(() => runs.find((run) => run.sessionId === view.id));
     // the worktree note, then the original brief exactly as dispatched, then the conversation word
     // for word (the owner's question and the reply, the dispatcher's mid-run message; the brief's
