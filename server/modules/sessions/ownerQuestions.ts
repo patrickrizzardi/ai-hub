@@ -16,7 +16,7 @@ import type { HubToolLimits } from '../claude/tools/settings';
 import { findAgent } from '../library/agents';
 import { publishRowUpdated } from '../library/rowUpdated';
 import { stillGranted } from './hubGrant';
-import { timeOrAbort } from './hubOps';
+import { timeOrAbort } from './timeOrAbort';
 import { answerText, checkAnswer, checkQuestion } from './ownerQuestionRules';
 import { QuestionError } from './questionError';
 import { markSessionWaiting, ownedSession } from './sessions';

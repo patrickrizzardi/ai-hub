@@ -143,12 +143,15 @@ export interface AgentReport {
 
 export type WaitEntry =
   | { sessionId: string; state: 'finished'; report: AgentReport }
-  | { sessionId: string; state: 'running'; runMs: number }
+  // `held`: the session itself is held (paused or stopped), so it runs nothing more until resumed
+  | { sessionId: string; state: 'running'; runMs: number; held?: true }
   // not running, and its last result has already reached the dispatcher; `below` is set for a
   // session below the caller's own delegates, whose result went to its own dispatcher, not the caller
   | { sessionId: string; state: 'idle'; below?: true }
   // a question an agent the caller dispatched is blocked on (ask_agent); sessionId is the asker's
-  | ({ state: 'question' } & AskedQuestion);
+  | ({ state: 'question' } & AskedQuestion)
+  // the wait ended early because a hold landed on the caller's own session (sessions/holdWake.ts)
+  | { state: 'heldEarly' };
 
 // A question asked of the caller and not yet answered.
 export interface AskedQuestion {

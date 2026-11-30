@@ -43,6 +43,9 @@ import {
   withdrawQuestion,
 } from './questions';
 import type { Question } from './questions';
+import { holdSignal } from './holdSignal';
+import { heldNow } from './holdState';
+import { timeOrAbort } from './timeOrAbort';
 import { awaitReport, lastActivity, messageFlow, observeReport, reportTo } from './reports';
 import type { ReportWaiter } from './reports';
 import type { Replaced } from './replacementHandoff';
@@ -268,26 +271,6 @@ const consultable = ({ seated, targets }: DelegateReach, agentId: number): Deleg
   throw new HubToolError(
     `agent ${agentId} is not one you may consult. Your seat's consult lines reach: ${agentList(targets)}.`,
   );
-};
-
-// Resolves after ms, or when one of the signals fires, whichever is first.
-export const timeOrAbort = async (
-  ms: number,
-  ...signals: Array<AbortSignal | undefined>
-): Promise<void> => {
-  const signal = AbortSignal.any(signals.filter((one) => one !== undefined));
-  if (signal.aborted) return;
-  const ended = new AbortController();
-  const timer = setTimeout(() => {
-    ended.abort();
-  }, ms);
-  const either = AbortSignal.any([signal, ended.signal]);
-  await new Promise<undefined>((resolve) => {
-    either.addEventListener('abort', () => {
-      resolve(undefined);
-    });
-  });
-  clearTimeout(timer);
 };
 
 // What a request resolves to once the org allows it: what to hand dispatch.ts, the text the
@@ -522,15 +505,19 @@ const createWait =
       },
       () => undefined,
     );
+    // a hold on the caller ends the wait, at once when one stands already (holdWake.ts): the agents
+    // it waits on may be held by the same hold and never report
+    const held = holdSignal(caller.sessionId, caller.userId);
     if (pending.size > 0) {
       // the caller's run is blocked here, which its session view shows as waiting (runState.ts)
       const resume = markSessionWaiting(caller.userId, caller.sessionId, 'agents');
       try {
-        await timeOrAbort(waitMs, enough.signal, signal);
+        await timeOrAbort(waitMs, enough.signal, signal, held.signal);
       } finally {
         resume();
       }
     }
+    held.stop();
     // from here to the return nothing awaits, so a question asked after stop() is not heard by this
     // wait and goes out as a hub message instead (createAsk)
     listening.stop();
@@ -544,16 +531,26 @@ const createWait =
       entries.set(
         id,
         report === null
-          ? { sessionId: id, state: 'running', runMs: busyFor(id) ?? 0 }
+          ? {
+              sessionId: id,
+              state: 'running',
+              runMs: busyFor(id) ?? 0,
+              ...(heldNow(id, caller.userId) ? { held: true as const } : {}),
+            }
           : { sessionId: id, state: 'finished', report },
       );
     }
+    const listed = ids.flatMap((id) => {
+      const entry = entries.get(id);
+      return entry === undefined ? [] : [entry];
+    });
     return [
       ...asked.map((question): WaitEntry => ({ state: 'question', ...askedOf(question) })),
-      ...ids.flatMap((id) => {
-        const entry = entries.get(id);
-        return entry === undefined ? [] : [entry];
-      }),
+      ...listed,
+      // said only when the hold cut the wait short of a result
+      ...(held.signal.aborted && listed.some((entry) => entry.state === 'running')
+        ? [{ state: 'heldEarly' } satisfies WaitEntry]
+        : []),
     ];
   };
 

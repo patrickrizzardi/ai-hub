@@ -76,6 +76,10 @@ export const isPaused = (sessionId: string): boolean => {
   return hold !== undefined && isHeld(hold.flags);
 };
 
+// Whether any hold stands on the session now: its own, or the owner-wide hold covering it.
+export const heldNow = (sessionId: string, userId: number): boolean =>
+  isPaused(sessionId) || coveredByAllHold(sessionId, userId);
+
 // Whether the owner holds the session: his own hold on it, or the owner-wide hold when it covers it. A
 // hold only an agent set is not the owner's (holdRules.ts).
 export const heldByOwner = (sessionId: string): boolean => {

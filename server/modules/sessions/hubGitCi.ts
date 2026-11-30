@@ -4,6 +4,7 @@ import type { HubToolLimits } from '../claude/tools/settings';
 import { GithubError, githubApi } from '../github/client';
 import type { PullSummary } from '../worktrees/github';
 import { gitTokenOf } from '../worktrees/project';
+import { holdSignal } from './holdSignal';
 import { short } from './hubGitContext';
 import type { Fence, GitContext } from './hubGitContext';
 import { markSessionWaiting } from './sessions';
@@ -261,12 +262,18 @@ export const ciOps = (ctx: GitContext, limits: HubToolLimits): Pick<GitOps, CiOp
         // counts as pushed when the wait starts: the settle time then always runs in full.
         const pushedAt = row === null ? Date.now() : row.updatedAt.getTime();
         const resume = markSessionWaiting(userId, sessionId, 'checks');
+        // a pause or stop on this session ends the wait, at once when one stands (holdWake.ts)
+        const held = holdSignal(sessionId, userId);
+        const ending = AbortSignal.any([...(signal === undefined ? [] : [signal]), held.signal]);
         try {
           let previous: string | null = null;
           let last: string | null = null;
           for (;;) {
             // checked before a poll starts, with its time held back, so the answer never overruns
             // the tool's cap and nothing more is read once the step is stopped
+            if (last !== null && held.signal.aborted) {
+              return `Stopped waiting because this session was paused or stopped; checks are still running or have not started. Wait again once you are resumed.\n${last}`;
+            }
             if (last !== null && signal?.aborted === true) {
               return `Stopped waiting because this step was stopped; checks are still running or have not started.\n${last}`;
             }
@@ -287,9 +294,10 @@ export const ciOps = (ctx: GitContext, limits: HubToolLimits): Pick<GitOps, CiOp
             last = text;
             const left = deadline - Date.now() - POLL_RESERVE_MS;
             const low = snapshot.remaining !== null && snapshot.remaining < LOW_REMAINING;
-            await pause(Math.max(0, Math.min(low ? LOW_POLL_MS : CHECKS_POLL_MS, left)), signal);
+            await pause(Math.max(0, Math.min(low ? LOW_POLL_MS : CHECKS_POLL_MS, left)), ending);
           }
         } finally {
+          held.stop();
           resume();
         }
       }),

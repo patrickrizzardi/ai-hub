@@ -454,6 +454,30 @@ describe('wait_for_checks', () => {
   });
 });
 
+describe('wait_for_checks under a hold', () => {
+  // Bug caught (Chief, 2026-11-30): a Pause waits for the running tool call, so a wait_for_checks
+  // that ignored the hold on its own session kept the pause "pausing" for the whole wait limit. A
+  // hold standing when the wait begins answers after one look at the checks. High tier (hold state).
+  test('a hold standing when the wait begins answers at once with the checks as they are', async () => {
+    const { session, sha } = await withPull({ toolTimeoutMs: 123_000, waitMs: 120_000 });
+    const rounds = routeChecks(sha, [
+      { runs: [{ name: 'build', status: 'in_progress', conclusion: null }] },
+    ]);
+    const { pauseSession } = await import('../modules/sessions/pause');
+    await pauseSession(world.user, session.sessionId, { by: 'owner' });
+    const clock = fastClock();
+    let text = '';
+    try {
+      text = (await session.call('mcp__hub__wait_for_checks')).text;
+    } finally {
+      clock.restore();
+    }
+    expect(text).toStartWith('Stopped waiting because this session was paused or stopped');
+    expect(text).toContain('Actions job: build');
+    expect(rounds()).toBe(1);
+  });
+});
+
 describe("the token's way out", () => {
   // Bug caught: the owner's token, or the header built from it, handed to the agent in a push's
   // answer or written to the log when GitHub's side prints it back. The control (the log saw the

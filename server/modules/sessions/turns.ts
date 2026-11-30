@@ -15,6 +15,7 @@ import { forgetAllHeld, forgetHeld, persistHeld } from './heldStore';
 import type { Held, Hold, NextStart } from './holdState';
 import { forgetOpening, noteOpening } from './openingMessage';
 import { openRun } from './runLog';
+import { holdLanded } from './holdWake';
 import { forgetToolCalls } from './toolCalls';
 
 /*
@@ -251,6 +252,7 @@ export const holdDeliveries = (sessionId: string, userId: number, by: Holder): v
   } else {
     hold.flags = placeHold(hold.flags, by);
   }
+  holdLanded(sessionId);
   countsChanged(userId);
 };
 
