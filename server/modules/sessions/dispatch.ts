@@ -42,6 +42,9 @@ import type { Emit } from './noting';
 import { ownedSession, publishSessionUpdated } from './sessions';
 import { inSessionOrder } from './sessionOrder';
 import { followDispatched } from './followDispatched';
+import { flushed } from './heldStore';
+import { setStarterProvider } from './heldRestore';
+import { restoredStarterWith } from './restoredStarter';
 import { deliver, holdDeliveries, runningTurn, sendInto, stopTurn } from './turns';
 import type { Delivery, OnSent, StartTurn } from './turns';
 export { hubAttachOf, setHubAttach } from './hubAttach';
@@ -647,10 +650,19 @@ export const dispatch = async (
   input: DispatchInput,
   runner: Runner = startTurn,
   picker: RulePicker = haikuPicker,
-): Promise<string> =>
-  'sessionId' in input
-    ? continueSession(input, runner, picker)
-    : startSession(input, runner, picker);
+): Promise<string> => {
+  const sessionId =
+    'sessionId' in input
+      ? await continueSession(input, runner, picker)
+      : await startSession(input, runner, picker);
+  // a message the session held is stored before its sender is told it was handed over; a session
+  // with nothing pending costs nothing (heldStore.ts)
+  await flushed(sessionId);
+  return sessionId;
+};
+
+// What a restart's held messages are delivered with (heldRestore.ts)
+setStarterProvider(restoredStarterWith(hubToolsOf));
 
 /*
  * A hub message into the user's session, sent by another session or with null by the hub itself

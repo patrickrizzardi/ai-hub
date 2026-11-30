@@ -17,11 +17,18 @@ import type { Owned, StartTurn } from './turns';
  * One message held for a paused session, under the id its sender was told and with who sent it:
  * one text taken while the session's turn ran (sendInto, holdNudge), which can still go into that
  * turn, or a message that would have started a turn (register), with its blocks (an interrupt's has
- * several) and the earlier ids it carries.
+ * several) and the earlier ids it carries. startsFirstTurn: it would have started the session's very
+ * first turn, so the turn that delivers it creates the transcript instead of resuming it.
  */
 export type Held =
-  | { id: UUID; text: Message; from: string | null }
-  | { id: string; prompt: TurnPrompt; carried: Array<string>; from: string | null };
+  | { id: UUID; text: Message; from: string | null; startsFirstTurn: boolean }
+  | {
+      id: string;
+      prompt: TurnPrompt;
+      carried: Array<string>;
+      from: string | null;
+      startsFirstTurn: boolean;
+    };
 
 // How the turn that delivers held messages is started: the latest starter seen for the session,
 // its owner, and resume false only when a held message would have started its very first turn.
@@ -41,7 +48,14 @@ export interface Hold {
   // set means the hold exists only because the owner-wide hold covers the session (allHold.ts); such a
   // hold is made when a message first has to be held, and ends with the owner-wide hold
   flags: HoldFlags;
+  // the positions the held messages are stored under (heldStore.ts): the lowest taken and the highest,
+  // so a message held ahead of the rest takes one below and any other one above, and none is renumbered
+  lowest: number;
+  highest: number;
 }
+
+// A hold with nothing held yet (positions: the first message held takes 1, one held ahead takes 0).
+export const EMPTY_HOLD = { next: null, lowest: 1, highest: 0 } as const;
 
 export const holding = new Map<string, Hold>();
 
@@ -51,7 +65,7 @@ export const holding = new Map<string, Hold>();
 export const holdOf = (sessionId: string, userId: number): Hold | undefined => {
   const existing = holding.get(sessionId);
   if (existing !== undefined || !coveredByAllHold(sessionId, userId)) return existing;
-  const made: Hold = { held: [], next: null, userId, flags: NO_HOLDS };
+  const made: Hold = { ...EMPTY_HOLD, held: [], userId, flags: NO_HOLDS };
   holding.set(sessionId, made);
   return made;
 };

@@ -1,0 +1,328 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import type { Turn, TurnResult } from '../modules/claude/execute';
+import type { StartTurn } from '../modules/sessions/turns';
+import { startScratchDatabase } from './harness';
+import type { ScratchDatabase } from './harness';
+
+/*
+ * The messages held for paused sessions across a hub restart (modules/sessions/heldStore.ts,
+ * heldRestore.ts), over the real turns, pause and database modules with a stand-in for the agent
+ * runner. A restart is simulated the way main.ts rebuilds the hub's state: the in-memory holds are
+ * emptied, then restorePauses, restoreAllPauses and restoreHeld read the database. High tier (data
+ * integrity: a message the owner was told was sent must arrive once, in order, after a restart).
+ * Run with the compose stack up: see harness.ts.
+ */
+
+let db: ScratchDatabase;
+let turns: typeof import('../modules/sessions/turns');
+let holdState: typeof import('../modules/sessions/holdState');
+let allHold: typeof import('../modules/sessions/allHold');
+let heldStore: typeof import('../modules/sessions/heldStore');
+let heldRestore: typeof import('../modules/sessions/heldRestore');
+let pauseAllModule: typeof import('../modules/sessions/pauseAll');
+let pauseModule: typeof import('../modules/sessions/pause');
+let Session: typeof import('../database/models/Session').default;
+let sequelize: typeof import('../database/models').sequelize;
+let userId: number;
+let accountId: number;
+
+beforeAll(async () => {
+  db = await startScratchDatabase();
+  const { default: User } = await import('../database/models/User');
+  const { default: Account } = await import('../database/models/Account');
+  userId = (await User.create({ email: 'hr@test.local', password: 'unused', name: 'H' })).id;
+  accountId = (await Account.create({ userId, name: 'Claude', weeklyReset: new Date() })).id;
+  ({ default: Session } = await import('../database/models/Session'));
+  ({ sequelize } = await import('../database/models'));
+  turns = await import('../modules/sessions/turns');
+  holdState = await import('../modules/sessions/holdState');
+  allHold = await import('../modules/sessions/allHold');
+  heldStore = await import('../modules/sessions/heldStore');
+  heldRestore = await import('../modules/sessions/heldRestore');
+  pauseAllModule = await import('../modules/sessions/pauseAll');
+  pauseModule = await import('../modules/sessions/pause');
+});
+
+afterAll(async () => {
+  await db.stop();
+});
+
+const newSession = async (): Promise<string> => {
+  const id = crypto.randomUUID();
+  await Session.create({ id, accountId, userId });
+  return id;
+};
+
+const result = (overrides: Partial<TurnResult> = {}): TurnResult => ({
+  blocks: [],
+  resultUuid: crypto.randomUUID(),
+  isError: false,
+  cancelled: false,
+  terminalReason: null,
+  turnUsd: 0,
+  totalUsd: 0,
+  tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  durationMs: 0,
+  contextUsed: null,
+  contextMax: 200_000,
+  undelivered: [],
+  systemPrompt: [],
+  contextNudgeTokens: 0,
+  contextNudged: false,
+  stalled: false,
+  failure: null,
+  ...overrides,
+});
+
+// A turn that ends cancelled, with nothing undelivered, when it is cancelled.
+const fakeTurn = (): Turn => {
+  const { promise, resolve } = Promise.withResolvers<TurnResult>();
+  return {
+    send: () => null,
+    cancel: () => {
+      resolve(result({ cancelled: true }));
+    },
+    done: promise,
+  };
+};
+
+// A starter that records the first message and carried ids of each turn it starts.
+const recorder = (): {
+  start: StartTurn;
+  prompts: Array<unknown>;
+  carried: Array<Array<string>>;
+} => {
+  const prompts: Array<unknown> = [];
+  const carried: Array<Array<string>> = [];
+  return {
+    prompts,
+    carried,
+    start: (prompt, _resume, carriedIds) => {
+      prompts.push(prompt);
+      carried.push(carriedIds);
+      return fakeTurn();
+    },
+  };
+};
+
+const deliverTo = (sessionId: string, text: string, start: StartTurn, from?: string): void => {
+  turns.deliver(
+    { sessionId, userId, agentId: 1, ...(from === undefined ? {} : { from }) },
+    text,
+    start,
+    true,
+  );
+};
+
+// What a restart does (main.ts): the hub's memory is gone, then every stored hold and message is
+// read back. Waits for the writes first, as the shutdown's drain does. The runs that restored
+// holds start are recorded by `starts`, one recorder per session.
+const restart = async (starts: Map<string, ReturnType<typeof recorder>>): Promise<void> => {
+  expect(await heldStore.flushAll(2000)).toEqual([]);
+  holdState.holding.clear();
+  allHold.endAllHold(userId);
+  heldRestore.setStarterProvider(async (_user, sessionId) => {
+    const run = starts.get(sessionId);
+    if (run === undefined) throw new Error(`no starter for ${sessionId}`);
+    return Promise.resolve({ start: run.start, owner: { sessionId, userId, agentId: 1 } });
+  });
+  await pauseModule.restorePauses();
+  await pauseAllModule.restoreAllPauses();
+  await heldRestore.restoreHeld();
+};
+
+const storedCount = async (sessionId: string): Promise<number> =>
+  Number(
+    (
+      (await sequelize.query(
+        `SELECT count(*)::int AS "n" FROM "heldMessages" WHERE "sessionId" = :sessionId`,
+        { replacements: { sessionId }, type: 'SELECT' },
+      )) as Array<{ n: number }>
+    )[0]?.n,
+  );
+
+const storedPaused = async (sessionId: string): Promise<boolean> =>
+  (await Session.findByPk(sessionId, { attributes: ['paused'] }))?.paused === true;
+
+describe('held messages across a restart', () => {
+  // Bug caught (#850, Chief: "after the restart when i hit resume all they all didnt resume"): a
+  // restart dropped every held message, so Resume all freed sessions with nothing to start a run
+  // with. Pause all with a session cut at its tool call (its carry-on message held), one the owner
+  // paused with an owner message and a dispatcher message held, one an agent paused, and an idle one
+  // that holds nothing; after the restart each is still paused with the same messages in the same
+  // order, Resume all starts exactly one run for each session that held something, the agent's pause
+  // stands, and a second restart delivers nothing again.
+  test('Pause all, owner pause and agent pause keep their messages; Resume all starts each once', async () => {
+    const cut = await newSession();
+    const ownerPaused = await newSession();
+    const agentPaused = await newSession();
+    const idle = await newSession();
+    const dispatcher = await newSession();
+    const toolCalls = await import('../modules/sessions/toolCalls');
+    const unused = recorder();
+    // the session cut at its tool call by Pause all: its carry-on message is held ahead, then the
+    // owner's later message behind it
+    deliverTo(cut, 'working', unused.start);
+    toolCalls.noteToolUse(cut, {
+      id: 'call-1',
+      name: 'Bash',
+      label: 'sleep',
+      startedAt: new Date().toISOString(),
+    });
+    await pauseAllModule.pauseAll(userId);
+    toolCalls.noteToolResult(cut, 'call-1');
+    await Bun.sleep(50);
+    deliverTo(cut, 'owner later', unused.start);
+    await pauseModule.pauseSession(userId, ownerPaused, { by: 'owner' });
+    deliverTo(ownerPaused, 'owner one', unused.start);
+    deliverTo(ownerPaused, 'dispatcher two', unused.start, dispatcher);
+    deliverTo(ownerPaused, 'report three', unused.start, dispatcher);
+    await pauseModule.pauseSession(userId, agentPaused, { by: 'agent', agentId: 1 });
+    deliverTo(agentPaused, 'for the agent-paused one', unused.start);
+    expect(turns.heldCount(cut)).toBe(2);
+
+    const runs = new Map(
+      [cut, ownerPaused, agentPaused, idle].map((id) => [id, recorder()] as const),
+    );
+    await restart(runs);
+
+    expect(await storedPaused(ownerPaused)).toBe(true);
+    expect(turns.isPaused(ownerPaused)).toBe(true);
+    expect(turns.isPaused(agentPaused)).toBe(true);
+    expect(allHold.pausedAll(userId)).toBe(true);
+    expect([cut, ownerPaused, agentPaused].map((id) => turns.heldCount(id))).toEqual([2, 3, 1]);
+    expect(turns.heldCount(idle)).toBe(0);
+
+    await pauseAllModule.resumeAll(userId);
+    expect(allHold.pausedAll(userId)).toBe(false);
+    const cutRun = runs.get(cut)?.prompts ?? [];
+    expect(cutRun).toHaveLength(1);
+    const cutBlocks = cutRun[0] as Array<string>;
+    expect(cutBlocks[0]).toContain('paused you');
+    expect(cutBlocks[1]).toContain('has now resumed you');
+    expect(cutBlocks.slice(2)).toEqual(['owner later']);
+    expect(runs.get(ownerPaused)?.prompts).toEqual([
+      ['owner one', 'dispatcher two', 'report three'],
+    ]);
+    expect(runs.get(ownerPaused)?.carried[0]).toHaveLength(3);
+    // the agent's pause is not the owner's to lift with Resume all, and the idle session never ran
+    expect(turns.isPaused(agentPaused)).toBe(true);
+    expect(runs.get(agentPaused)?.prompts).toEqual([]);
+    expect(runs.get(idle)?.prompts).toEqual([]);
+    expect(await storedPaused(ownerPaused)).toBe(false);
+    expect(await storedPaused(agentPaused)).toBe(true);
+    const [stored] = (await sequelize.query(
+      `SELECT "allPausedAt" FROM "users" WHERE "id" = :userId`,
+      { replacements: { userId }, type: 'SELECT' },
+    )) as Array<{ allPausedAt: Date | null }>;
+    expect(stored?.allPausedAt).toBeNull();
+
+    // delivered once: what was handed over is gone from the table, what is still held is not
+    await heldStore.flushed(ownerPaused);
+    await heldStore.flushed(cut);
+    expect([await storedCount(cut), await storedCount(ownerPaused)]).toEqual([0, 0]);
+    expect(await storedCount(agentPaused)).toBe(1);
+    const again = new Map([[agentPaused, recorder()]]);
+    await restart(again);
+    expect(turns.heldCount(agentPaused)).toBe(1);
+    expect(again.get(agentPaused)?.prompts).toEqual([]);
+    await pauseModule.resumeSession(userId, agentPaused, 'agent');
+    expect(again.get(agentPaused)?.prompts).toEqual(['for the agent-paused one']);
+  });
+
+  // Bug caught: a hub that died after a resume reached the database but before its messages were
+  // handed over, which left them stored for a session nothing held (never delivered), or delivered
+  // twice. They are handed over once, when the app is up.
+  test('messages stored for a session nothing holds are handed over once at start', async () => {
+    const sessionId = await newSession();
+    await pauseModule.pauseSession(userId, sessionId, { by: 'owner' });
+    deliverTo(sessionId, 'stuck one', recorder().start);
+    deliverTo(sessionId, 'stuck two', recorder().start);
+    // the resume's stored flags landed; the process died before the hand-over
+    await sequelize.query(
+      `UPDATE "sessions" SET "paused" = false, "ownerHold" = false WHERE "id" = :sessionId`,
+      { replacements: { sessionId } },
+    );
+    const run = recorder();
+    await restart(new Map([[sessionId, run]]));
+    expect(turns.heldCount(sessionId)).toBe(2);
+    await heldRestore.releaseOrphanedHeld();
+    await heldRestore.releaseOrphanedHeld();
+    expect(run.prompts).toEqual([['stuck one', 'stuck two']]);
+    await heldStore.flushed(sessionId);
+    expect(await storedCount(sessionId)).toBe(0);
+  });
+
+  // Bug caught: Resume all stopped by one session whose agent is gone (its starter cannot be
+  // built), or that session's messages deleted. The others resume; its messages stay stored.
+  test('Resume all skips a session that cannot start and keeps its stored messages', async () => {
+    const broken = await newSession();
+    const fine = await newSession();
+    for (const sessionId of [broken, fine]) {
+      await pauseModule.pauseSession(userId, sessionId, { by: 'owner' });
+      deliverTo(sessionId, `held for ${sessionId}`, recorder().start);
+    }
+    const run = recorder();
+    await restart(new Map([[fine, run]]));
+    await pauseAllModule.resumeAll(userId);
+    expect(run.prompts).toEqual([`held for ${fine}`]);
+    await heldStore.flushed(fine);
+    expect(await storedCount(fine)).toBe(0);
+    expect(await storedCount(broken)).toBe(1);
+  });
+
+  // Bug caught: a kill that leaves its dropped messages stored, so the next restart brings back what
+  // the owner killed; and kill_agent's kept messages (a session the owner still holds) deleted.
+  test("a kill deletes the stored messages it drops; a lead's kill keeps the ones the owner holds", async () => {
+    const killed = await newSession();
+    const kept = await newSession();
+    await pauseModule.pauseSession(userId, killed, { by: 'agent', agentId: 1 });
+    await pauseModule.pauseSession(userId, kept, { by: 'owner' });
+    await pauseModule.pauseSession(userId, kept, { by: 'agent', agentId: 1 });
+    deliverTo(killed, 'dropped', recorder().start);
+    deliverTo(kept, 'kept for the owner', recorder().start);
+    turns.dropHeld(killed, 'killByAgent');
+    turns.dropHeld(kept, 'killByAgent');
+    await heldStore.flushed(killed);
+    await heldStore.flushed(kept);
+    expect([await storedCount(killed), await storedCount(kept)]).toEqual([0, 1]);
+  });
+
+  // Bug caught: an image attached to a held message lost or its bytes not read back, and a held
+  // message restored out of its stored order (an interrupt's follow-up is held ahead of the rest).
+  test('a held message keeps its image, its sender and its place ahead of the others', async () => {
+    const sessionId = await newSession();
+    const imageId = crypto.randomUUID();
+    const bytes = Buffer.from('not really a png');
+    await sequelize.query(
+      `INSERT INTO "sessionImages"
+         ("id", "sessionId", "userId", "source", "name", "mime", "bytes", "width", "height", "data")
+       VALUES (:imageId, :sessionId, :userId, 'user', 'a.png', 'image/png', :size, 1, 1, :data)`,
+      { replacements: { imageId, sessionId, userId, size: bytes.length, data: bytes } },
+    );
+    await pauseModule.pauseSession(userId, sessionId, { by: 'owner' });
+    const sender = await newSession();
+    const hold = holdState.holding.get(sessionId);
+    expect(hold).toBeDefined();
+    const start = recorder().start;
+    turns.deliver(
+      { sessionId, userId, agentId: 1, from: sender },
+      { text: 'look', images: [{ imageId, mime: 'image/png', data: 'x', links: ['claim'] }] },
+      start,
+      true,
+    );
+    turns.startAfterStop({ sessionId, userId, agentId: 1, ahead: true }, 'older leftover', start, [
+      'earlier-id',
+    ]);
+    const run = recorder();
+    await restart(new Map([[sessionId, run]]));
+    await pauseModule.resumeSession(userId, sessionId, 'owner');
+    const [blocks] = run.prompts as Array<Array<unknown>>;
+    expect(blocks?.[0]).toBe('older leftover');
+    expect(blocks?.[1]).toEqual({
+      text: 'look',
+      images: [{ imageId, mime: 'image/png', data: bytes.toString('base64'), links: ['claim'] }],
+    });
+    expect(run.carried[0]?.[0]).toBe('earlier-id');
+  });
+});

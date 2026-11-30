@@ -10,7 +10,8 @@ import { heldDropped } from './heldDropped';
 import { sessionIdle, sessionRunning } from './liveAgents';
 import { isHeld, NO_HOLDS, placeHold, releaseHold } from './holdRules';
 import type { Holder, Release } from './holdRules';
-import { heldCount, holdOf, holding } from './holdState';
+import { EMPTY_HOLD, heldCount, holdOf, holding } from './holdState';
+import { forgetAllHeld, forgetHeld, persistHeld } from './heldStore';
 import type { Held, Hold, NextStart } from './holdState';
 import { forgetOpening, noteOpening } from './openingMessage';
 import { openRun } from './runLog';
@@ -66,8 +67,12 @@ import { forgetToolCalls } from './toolCalls';
  * each message under its id: into the running turn through send(), when the session is resumed
  * before its turn ended, or else as the blocks of one new turn's first message, every held id
  * carried (reported delivered when it starts) under a new opening id. That message has one sender
- * row, the last held message's, as an interrupt's has. Held messages are process memory like the
- * turns: a restart drops them, while the pause itself is stored (migration 43).
+ * row, the last held message's, as an interrupt's has. Held messages are kept in the database as
+ * well (heldStore.ts, written when a message is held and deleted when it is handed over or
+ * dropped), so a restart keeps them with the pause (migration 43): heldRestore.ts puts them back,
+ * each hold gets the starter of its turn when it is released, and a message is lost only if the
+ * process dies in the milliseconds between holding it and its insert. The turns die with the
+ * process, so a run cut by a restart before the hold ended it holds nothing.
  *
  * The owner-wide hold (allHold.ts, pauseAll.ts) holds the same way, beside a session's own
  * pause, for the sessions it covers: the sessions that had a run open when a Pause all or Stop all
@@ -181,9 +186,12 @@ export interface Delivery extends Owned {
 }
 
 const keep = (hold: Hold, message: Held, next: NextStart, ahead = false): string => {
+  const position = ahead ? (hold.lowest -= 1) : (hold.highest += 1);
   if (ahead) hold.held.unshift(message);
   else hold.held.push(message);
-  hold.next = { ...next, resume: (hold.next?.resume ?? true) && next.resume };
+  // false once any held message would have started the session's first turn (restored ones too)
+  hold.next = { ...next, resume: !hold.held.some((held) => held.startsFirstTurn) };
+  persistHeld({ sessionId: next.owner.sessionId, userId: hold.userId }, message, position);
   countsChanged(hold.userId);
   return message.id;
 };
@@ -233,7 +241,12 @@ export const runningCoveredIds = (userId: number): Array<string> =>
 export const holdDeliveries = (sessionId: string, userId: number, by: Holder): void => {
   const hold = holding.get(sessionId);
   if (hold === undefined) {
-    holding.set(sessionId, { held: [], next: null, userId, flags: placeHold(NO_HOLDS, by) });
+    holding.set(sessionId, {
+      ...EMPTY_HOLD,
+      held: [],
+      userId,
+      flags: placeHold(NO_HOLDS, by),
+    });
   } else {
     hold.flags = placeHold(hold.flags, by);
   }
@@ -344,7 +357,7 @@ export const sendInto = (sessionId: string, text: Message, from: string | null):
     const { userId, agentId, start } = entry;
     return keep(
       hold,
-      { id: crypto.randomUUID(), text, from },
+      { id: crypto.randomUUID(), text, from, startsFirstTurn: false },
       { start, owner: { sessionId, userId, agentId }, resume: true },
     );
   }
@@ -367,7 +380,7 @@ export const holdNudge = (sessionId: string, text: string): boolean => {
   const { userId, agentId, start } = entry;
   keep(
     hold,
-    { id: crypto.randomUUID(), text, from: null },
+    { id: crypto.randomUUID(), text, from: null, startsFirstTurn: false },
     { start, owner: { sessionId, userId, agentId }, resume: true },
   );
   return true;
@@ -383,7 +396,7 @@ const register = (
     // kept before onSent is called: a hub message has no onSent, and is held all the same
     const heldId = keep(
       hold,
-      { id: kept ?? crypto.randomUUID(), prompt, carried, from },
+      { id: kept ?? crypto.randomUUID(), prompt, carried, from, startsFirstTurn: !resume },
       { start, owner: { sessionId, userId, agentId }, resume },
       ahead,
     );
@@ -543,6 +556,10 @@ const sendHeld = (entry: Running, message: Held): boolean => {
 };
 
 const handOver = (sessionId: string, hold: Hold): Released => {
+  if (hold.next === null && hold.held.length > 0) {
+    // heldRestore.ts gives a restored hold its starter before anything releases it
+    throw new Error(`Session ${sessionId} holds restored messages with no way to start their turn`);
+  }
   holding.delete(sessionId);
   countsChanged(hold.userId);
   const count = hold.held.length;
@@ -552,8 +569,12 @@ const handOver = (sessionId: string, hold: Hold): Released => {
   for (const message of hold.held) {
     if (entry === undefined || left.length > 0 || !sendHeld(entry, message)) left.push(message);
   }
+  const handed = hold.held.map(({ id }) => id);
   const last = left.at(-1);
-  if (last === undefined) return { count, started: false };
+  if (last === undefined) {
+    forgetHeld(sessionId, handed);
+    return { count, started: false };
+  }
   // only a turn that refused a text has ended; one that never saw the first leftover may still run
   if (entry !== undefined && left[0] !== undefined && !('text' in left[0])) {
     throw new Error(`Session ${sessionId} holds a message for a new turn while its turn runs`);
@@ -571,6 +592,8 @@ const handOver = (sessionId: string, hold: Hold): Released => {
       'text' in message ? [message.id] : [...message.carried, message.id],
     ),
   });
+  // after the hand-over, so a start that throws leaves the messages stored for the next start
+  forgetHeld(sessionId, handed);
   return { count, started: true };
 };
 
@@ -614,11 +637,68 @@ export const dropHeld = (sessionId: string, by: Release): number => {
   if (!keepsMessages) {
     hold.held = [];
     hold.next = null;
+    forgetAllHeld(sessionId);
   }
   if (!stillHeld) holding.delete(sessionId);
   countsChanged(hold.userId);
   if (!keepsMessages && !isBusy(sessionId)) heldDropped(sessionId);
   return dropped;
+};
+
+/*
+ * What heldRestore.ts does with the holds a restart brought back (their messages come from the
+ * database, their pause flags from the session rows, restorePauses): puts a session's stored
+ * messages into its hold, which stays whatever holds it, with no starter yet.
+ */
+export const restoreHold = (
+  sessionId: string,
+  userId: number,
+  stored: ReadonlyArray<{ position: number; entry: Held }>,
+): void => {
+  const flags = holding.get(sessionId)?.flags ?? NO_HOLDS;
+  const positions = stored.map(({ position }) => position);
+  holding.set(sessionId, {
+    held: stored.map(({ entry }) => entry),
+    next: null,
+    userId,
+    flags,
+    lowest: Math.min(1, ...positions),
+    highest: Math.max(0, ...positions),
+  });
+  countsChanged(userId);
+};
+
+const firstTextOf = (entry: Held): string => {
+  if ('text' in entry) return textOf(entry.text);
+  const [block] = typeof entry.prompt === 'string' ? [entry.prompt] : entry.prompt;
+  return block === undefined ? '' : textOf(block);
+};
+
+// The restored holds that hold messages and cannot start their turn yet, of one user or of all.
+export const holdsWithoutStarter = (
+  userId?: number,
+): Array<{ sessionId: string; userId: number; firstText: string }> =>
+  [...holding].flatMap(([sessionId, hold]) => {
+    const [first] = hold.held;
+    if (first === undefined || hold.next !== null) return [];
+    if (userId !== undefined && hold.userId !== userId) return [];
+    return [{ sessionId, userId: hold.userId, firstText: firstTextOf(first) }];
+  });
+
+// Gives a restored hold the starter of the turn that will deliver it (see handOver).
+export const giveStarter = (sessionId: string, next: Omit<NextStart, 'resume'>): void => {
+  const hold = holding.get(sessionId);
+  if (hold === undefined) return;
+  hold.next = { ...next, resume: !hold.held.some((held) => held.startsFirstTurn) };
+};
+
+// Forgets a restored hold in memory whose messages cannot be delivered (its agent or project is
+// gone); its stored messages stay, so nothing is lost, and a restart tries again.
+export const forgetRestoredHold = (sessionId: string): void => {
+  const hold = holding.get(sessionId);
+  if (hold === undefined) return;
+  holding.delete(sessionId);
+  countsChanged(hold.userId);
 };
 
 /*
