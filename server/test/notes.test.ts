@@ -393,6 +393,53 @@ describe('budget overview', () => {
   });
 });
 
+describe('budget overview queries', () => {
+  // Bug caught (Medium tier, load): the overview running a query per (agent, project) pair, so the
+  // Budget tab's one call grows with agents x projects; also the in-memory audience rule drifting
+  // from the audience query for a role-shared note.
+  test('the query count does not grow with agents and projects, and role-shared notes count', async () => {
+    const { sequelize } = await import('../database/models');
+    const w = await world();
+    await createNote(w.user, w.peer, {
+      trigger: 'ALWAYS',
+      title: 'Role shared',
+      share: 'role',
+      roleIds: [w.roleA],
+    });
+    await measureNotes();
+    const queriesOfOverview = async (): Promise<number> => {
+      let count = 0;
+      const hookName = `count-${crypto.randomUUID()}`;
+      sequelize.addHook('afterQuery', hookName, () => {
+        count += 1;
+      });
+      try {
+        const res = await h.api(w.user, 'GET', '/api/v1/notes/budget/overview');
+        expect(res.status).toBe(200);
+        const viewerRow = (res.json as Array<Json>).find(
+          (row) => row.agentId === w.viewer && row.projectId === null,
+        );
+        const holdingRow = (res.json as Array<Json>).find(
+          (row) => row.agentId === w.holding && row.projectId === null,
+        );
+        expect(viewerRow?.alwaysOnNotes).toBe(1);
+        expect(holdingRow?.alwaysOnNotes).toBe(0);
+      } finally {
+        sequelize.removeHook('afterQuery', hookName);
+      }
+      return count;
+    };
+    const small = await queriesOfOverview();
+    await Promise.all([
+      h.newAgent(w.user, { name: 'Extra one' }),
+      h.newAgent(w.user, { name: 'Extra two' }),
+      h.newProject(w.user, 'Extra project one'),
+      h.newProject(w.user, 'Extra project two'),
+    ]);
+    expect(await queriesOfOverview()).toBe(small);
+  });
+});
+
 describe('expiry pass', () => {
   // Bug caught (High tier, data integrity): the pass archiving a note with no or a future expiry,
   // missing one that is due, or a restored note being archived again at the next pass.

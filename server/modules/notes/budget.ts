@@ -12,6 +12,7 @@ import type {
 } from '../../../shared/validation/Note';
 import { hubSettings } from '../settings/hubSettings';
 import { findAudienceNotes } from './audience';
+import { noteBudgetUses } from './budgetBulk';
 import type { AudienceScope } from './audience';
 import { attempt, fail, noSuchNote, parseInput, succeed } from './errors';
 import type { NoteResult } from './errors';
@@ -83,8 +84,9 @@ export const findNoteBudgetUse = async (
  * GET /api/v1/notes/budget/overview: `noteBudgetUse` for every agent of the caller in each of the
  * caller's projects and in a session with no project, so the page and the agent tools compute one
  * number. Both id lists are read with the user's id, so another user's agents and projects can
- * never appear. O(agents x projects) calls to noteBudgetUse, each one audience query; they are
- * started together and the connection pool queues them.
+ * never appear. Seven queries however many agents and projects there are (two id lists, then
+ * budgetBulk.ts noteBudgetUses); the rows are computed in memory, O(agents x projects x always-on
+ * notes) time.
  */
 export const findNoteBudgetOverview = async (
   userId: number,
@@ -101,13 +103,13 @@ export const findNoteBudgetOverview = async (
   const scopes: Array<AudienceScope> = owned.value.agentIds.flatMap((agentId) =>
     [null, ...owned.value.projectIds].map((projectId) => ({ userId, agentId, projectId })),
   );
-  const uses = await Promise.all(scopes.map(async (scope) => noteBudgetUse(scope)));
+  const uses = await noteBudgetUses(userId, scopes);
+  if (!uses.ok) return uses;
   const rows: Array<NoteBudgetOverviewRow> = [];
-  for (const [position, use] of uses.entries()) {
+  for (const [position, use] of uses.value.entries()) {
     const scope = scopes[position];
-    if (!use.ok) return use;
     if (scope === undefined) continue;
-    rows.push({ agentId: scope.agentId, projectId: scope.projectId, ...use.value });
+    rows.push({ agentId: scope.agentId, projectId: scope.projectId, ...use });
   }
   return succeed(rows);
 };
