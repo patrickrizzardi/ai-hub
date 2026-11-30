@@ -640,6 +640,8 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__delete_rule',
       'mcp__hub__delete_runbook',
       'mcp__hub__edit_plan',
+      // the tools to list, read and withdraw its own change requests, which holding any write tool gives
+      'mcp__hub__list_library_changes',
       'mcp__hub__list_projects',
       'mcp__hub__move_task',
       'mcp__hub__plan_abandon',
@@ -654,6 +656,7 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__read_archived_notes',
       'mcp__hub__read_board',
       'mcp__hub__read_cancelled_plans',
+      'mcp__hub__read_library_change',
       'mcp__hub__read_plan',
       'mcp__hub__read_role',
       'mcp__hub__read_rule',
@@ -670,6 +673,7 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__update_task',
       'mcp__hub__view_org',
       'mcp__hub__watch',
+      'mcp__hub__withdraw_library_change',
       'mcp__hub__write_agent',
       'mcp__hub__write_org',
       'mcp__hub__write_project',
@@ -2648,6 +2652,96 @@ describe('library changes wait for the owner', () => {
     });
     expect(pushed).toEqual([['pending', 'approved'], 'Write plainly.']);
     await socket.close();
+  });
+
+  // High tier (authorization and data integrity). Bug caught: an agent seeing or withdrawing a
+  // request another agent filed, a withdrawal leaving the request approvable in the owner's Inbox,
+  // a decided request being withdrawn after the fact, and the owner's Undo reviving a withdrawn
+  // Library change.
+  test('an agent lists, reads and withdraws its own change, which the owner can then no longer approve, and no other agent can', async () => {
+    const w = await setUp();
+    const mine = await writer(w, 'Mine');
+    const other = await writer(w, 'Other');
+    const rule = await created(w.user, 'rule', ruleBody('Tone'));
+    const id = changeId(
+      await mine.call('write_rule', { ruleId: rule, reason: 'clearer', content: 'Write plainly.' }),
+    );
+
+    const listed = textOf(await mine.call('list_library_changes', {}));
+    expect(listed).toContain(`- change ${id}: rule update "Tone" (id ${rule}); pending; filed `);
+    expect(textOf(await other.call('list_library_changes', { status: 'all' }))).toBe(
+      'You have no all Library change requests.',
+    );
+    const read = textOf(await mine.call('read_library_change', { changeId: id }));
+    expect(read).toContain('Status: pending');
+    expect(read).toContain('Reason: clearer');
+    expect(read).toContain('"content": "Write plainly."');
+
+    // another agent's request, and one that is missing: refused, each with its own reason
+    for (const tool of ['read_library_change', 'withdraw_library_change']) {
+      const refused = await other.call(tool, { changeId: id });
+      expect([refused.isError, textOf(refused)]).toEqual([
+        true,
+        expect.stringContaining(`Change ${id} was proposed by another agent`),
+      ]);
+    }
+    const missing = await mine.call('withdraw_library_change', { changeId: id + 1000 });
+    expect([missing.isError, textOf(missing)]).toEqual([
+      true,
+      `Could not withdraw the change: No such change ${id + 1000}`,
+    ]);
+    expect((await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json.status).toBe(
+      'pending',
+    );
+
+    const withdrawn = await mine.call('withdraw_library_change', { changeId: id });
+    expect(textOf(withdrawn)).toStartWith(`Withdrew change ${id} (rule update "Tone"`);
+    expect((await h.api(w.user, 'GET', '/api/v1/library-changes')).json).toEqual([]);
+    const decided = (await h.api(w.user, 'GET', '/api/v1/library-changes?status=decided')).json;
+    expect(
+      decided.map((change: LibraryChangeEntry) => [change.id, change.status, change.decisionNote]),
+    ).toEqual([[id, 'withdrawn', 'Withdrawn by the agent that proposed it.']]);
+    const approval = await decide(w.user, id, 'approve');
+    expect([approval.status, approval.json.error ?? approval.json.message]).toEqual([
+      409,
+      `Change ${id} was withdrawn already.`,
+    ]);
+    expect((await h.api(w.user, 'GET', `/api/v1/rules/${rule}`)).json.content).toBe(
+      'The Tone text.',
+    );
+
+    // the decided ones stay readable, and a decided one cannot be withdrawn
+    expect(textOf(await mine.call('list_library_changes', {}))).toBe(
+      'You have no pending Library change requests.',
+    );
+    expect(textOf(await mine.call('list_library_changes', { status: 'decided' }))).toContain(
+      `change ${id}: rule update "Tone" (id ${rule}); withdrawn at `,
+    );
+    expect(textOf(await mine.call('read_library_change', { changeId: id }))).toContain(
+      "Owner's note: Withdrawn by the agent that proposed it.",
+    );
+    const again = await mine.call('withdraw_library_change', { changeId: id });
+    expect([again.isError, textOf(again)]).toEqual([
+      true,
+      `Could not withdraw the change: Change ${id} was withdrawn already.`,
+    ]);
+    // the owner's Undo is for a withdrawn SSH access request only: it must not revive this one
+    const undo = await h.api(w.user, 'POST', `/api/v1/library-changes/${id}/restore`);
+    expect([undo.status, undo.json.error ?? undo.json.message]).toEqual([
+      409,
+      expect.stringContaining(`Change ${id} is withdrawn`),
+    ]);
+    expect((await h.api(w.user, 'GET', '/api/v1/library-changes')).json).toEqual([]);
+    const second = changeId(
+      await mine.call('write_rule', { ruleId: rule, reason: 'again', content: 'Plainly.' }),
+    );
+    expect((await decide(w.user, second, 'approve')).status).toBe(200);
+    const approved = await mine.call('withdraw_library_change', { changeId: second });
+    expect([approved.isError, textOf(approved)]).toEqual([
+      true,
+      `Could not withdraw the change: Change ${second} was approved already.`,
+    ]);
+    expect((await h.api(w.user, 'GET', `/api/v1/rules/${rule}`)).json.content).toBe('Plainly.');
   });
 });
 

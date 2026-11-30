@@ -22,14 +22,11 @@ import type { ReconOps } from './reconOps';
 import type { SshOps } from './sshOps';
 import type { ExecutionOps } from './executionOps';
 import type { ArtifactOps } from './artifactOps';
+import type { LibraryChangeOps } from './libraryChangeOps';
 import type { NoteCleanupOps, NoteOps } from './noteOps';
 import type { OwnerQuestionOps } from './ownerQuestionOps';
 import type { TodoChanges } from '../../board/todos';
 import type { ProjectServices, StartResult } from '../../services/projectTools';
-import type {
-  LibraryToolProposal,
-  LibraryDeleteProposal,
-} from '../../../../shared/validation/LibraryChange';
 import type { OrgLineKind } from '../../../../shared/validation/Org';
 import type { RuleAttributes } from '../../../../shared/validation/Rule';
 import type { RunErrorKind, RunOutcome } from '../../../../shared/validation/Run';
@@ -394,7 +391,8 @@ export interface HubOps
     OwnerQuestionOps,
     NoteOps,
     NoteCleanupOps,
-    ArtifactOps {
+    ArtifactOps,
+    LibraryChangeOps {
   // starts the run and answers once the message is handed over, with the session it went to
   dispatch: (request: DispatchRequest) => Promise<{ sessionId: string; paused: boolean }>;
   // the same, for a read-only consultant run in the caller's project, or in a scratch folder of its
@@ -457,18 +455,6 @@ export interface HubOps
   // hands the caller's own session's work to a fresh successor, answers its session id, and ends the
   // caller's step; a refusal (a conflict of handOff.ts) is a HubToolError (sessions/hubHandOff.ts)
   handOff: (handoff: Handoff) => Promise<{ sessionId: string }>;
-  // records a change to the caller's user's library as a request for the owner's approval and
-  // answers with its id at once, and the id of the caller's earlier pending request for the same
-  // item it replaced (null when none); nothing is applied until the owner approves it
-  proposeLibraryChange: (
-    proposal: LibraryToolProposal,
-  ) => Promise<{ changeId: number; replacedChangeId: number | null }>;
-  // the same for deleting one of the caller's user's items: recorded for the owner's approval,
-  // deleted only once approved; answers with the request's id and the earlier pending delete of the
-  // item it replaced (null when none)
-  proposeLibraryDelete: (
-    proposal: LibraryDeleteProposal,
-  ) => Promise<{ changeId: number; replacedChangeId: number | null }>;
   // the task board as the caller sees it (board/visibility.ts): a card it does not see answers as
   // a missing one. Every write acts as the caller's agent and session.
   boardRead: (filter: BoardFilter) => Promise<AgentBoard>;
@@ -579,8 +565,6 @@ export type OpsMadeElsewhere =
   | 'shareImage'
   | 'handOff'
   | 'askOwner'
-  | 'proposeLibraryChange'
-  | 'proposeLibraryDelete'
   | 'boardRead'
   | 'taskRead'
   | 'planRead'
@@ -616,6 +600,7 @@ export type OpsMadeElsewhere =
   | 'sshAccessRequest'
   | keyof NoteOps
   | keyof ArtifactOps
+  | keyof LibraryChangeOps
   | keyof NoteCleanupOps;
 
 // What a tool hands back to the CLI: text only. The index signature is the MCP result type's,
