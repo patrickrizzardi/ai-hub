@@ -5,7 +5,7 @@ import { failure, signalOf, toolText } from './contract';
 import type { HubOps, WaitEntry } from './contract';
 
 /*
- * wait_for_agents: block until sessions the caller dispatched have finished their current work (given
+ * wait_for_agents: block until sessions the caller dispatched (or, given by id, any session below them, observed only: hubOps.ts belowSight) have finished their current work (given
  * ids, or with none every one of its own that is running), then hand back each one's report (sessions/reports.ts). A report is given once: one a wait takes
  * is never also sent as a hub message, and one already sent as a hub message is not repeated here.
  * The wait is bounded by the hub's tool timeout (settings.ts) and stops nothing when it runs out.
@@ -21,6 +21,7 @@ export const waitForAgentsDescription = (waitMs: number): string =>
     `A wait lasts at most ${Math.round(waitMs / 60_000)} minutes. An agent still working then is listed as still running and keeps working: wait again, or carry on and its result reaches you as a <hub-message> when it ends.`,
     'A hub restart ends your wait along with the run that made it. An agent you waited on whose run the restart cut starts again by itself, unless it is held, and its result then reaches you once, as a <hub-message> when it ends; wait for it again, or carry on.',
     'Each result is given once. An agent whose result already reached you in a <hub-message> is listed as idle.',
+    'You may also give the sessionId of an agent below the agents you dispatched, at any depth (the ones they dispatched, and so on); a session outside your own dispatch tree answers "No such session". Such a wait only observes: the agent\'s result is shown to you and is also still delivered to the agent that dispatched it, as if you had not waited, so its result is not given once to you alone, and its idle line says its result went to its own dispatcher. Waiting with no ids covers only agents you dispatched yourself. Waiting on a session gives you no right to send to, kill, stop or pause it.',
     'An agent you paused or stopped (pause_agent, stop_agent) runs nothing more until you resume it, so a wait on it brings back no more than what it had finished by then.',
     'An agent you dispatched may ask you a question (ask_agent) and is blocked until you answer. A wait returns early with every open question, and at once while one is open: answer each with answer_agent, then wait again.',
   ].join('\n\n');
@@ -41,6 +42,9 @@ const NONE_RUNNING_TEXT =
   'No agent you dispatched or consulted is running, so there is nothing to wait for. Dispatch one first, or check agent_status.';
 
 const entryText = (entry: WaitEntry): string => {
+  if (entry.state === 'idle' && entry.below === true) {
+    return `Session ${entry.sessionId}: idle; its last result went to the agent that dispatched it.`;
+  }
   if (entry.state === 'finished') return reportText(entry.report);
   if (entry.state === 'question') return questionText(entry);
   if (entry.state === 'running') {
