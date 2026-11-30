@@ -7,7 +7,10 @@ import type { OrgSeatAttributes } from '../../../shared/validation/Org';
 export default class OrgSeat
   extends Model<
     OrgSeatAttributes,
-    Optional<OrgSeatAttributes, 'id' | 'maxRunning' | 'x' | 'y' | 'createdAt' | 'updatedAt'>
+    Optional<
+      OrgSeatAttributes,
+      'id' | 'maxRunning' | 'x' | 'y' | 'groupId' | 'createdAt' | 'updatedAt'
+    >
   >
   implements OrgSeatAttributes
 {
@@ -17,6 +20,7 @@ export default class OrgSeat
   declare readonly maxRunning: number | null;
   declare readonly x: number | null;
   declare readonly y: number | null;
+  declare readonly groupId: number | null;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
 }
@@ -30,6 +34,9 @@ OrgSeat.init(
     maxRunning: { type: DataTypes.INTEGER, allowNull: true },
     x: { type: DataTypes.DOUBLE, allowNull: true },
     y: { type: DataTypes.DOUBLE, allowNull: true },
+    // with userId, a composite foreign key to orgGroups (id, userId), ON DELETE SET NULL (migration
+    // 130); a seat is in at most one group
+    groupId: { type: DataTypes.BIGINT, allowNull: true },
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     updatedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
   },
