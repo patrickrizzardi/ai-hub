@@ -21,6 +21,8 @@ export interface HaikuCall {
   cwd: string;
   title: string;
   signal: AbortSignal;
+  // false keeps the warm pool out of it (warmPool.ts CliRequest.warm); absent: warm
+  warm?: boolean;
 }
 
 export interface HaikuResult {
@@ -55,12 +57,13 @@ const usageOf = (result: SDKResultMessage): Pick<HaikuResult, 'model' | 'usage'>
  * O(1) time and memory apart from the CLI process.
  */
 export const callHaiku = async (call: HaikuCall): Promise<HaikuResult | null> => {
-  const { token, model, systemPrompt, prompt, cwd, title, signal } = call;
+  const { token, model, systemPrompt, prompt, cwd, title, signal, warm = true } = call;
   const message = await resultOnCli({
     token,
     systemPrompt,
     prompt,
     signal,
+    warm,
     options: {
       model,
       tools: [],

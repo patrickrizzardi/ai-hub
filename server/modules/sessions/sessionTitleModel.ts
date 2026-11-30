@@ -75,6 +75,8 @@ const title = async (
     cwd: pickerFolder(),
     title: TITLE,
     signal,
+    // nobody waits on a title, and a warm replacement would idle a CLI for 10 minutes per session
+    warm: false,
   });
   if (called === null) throw new TitleFailure('The title call ended without a result', null, null);
   const { message: result, model, usage } = called;

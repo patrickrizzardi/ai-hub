@@ -137,29 +137,36 @@ export interface CliRequest {
   options: Omit<Options, 'systemPrompt' | 'abortController'>;
   prompt: string;
   signal: AbortSignal;
+  // false for a call nobody waits on, such as a session's title (sessions/sessionNamer.ts): it
+  // neither takes a handle nor starts a replacement, so it holds no idle CLI (about 250 MB for up
+  // to IDLE_LIMIT_MS) and takes no slot from the pickers' handles. Absent: true
+  warm?: boolean;
 }
 
 /*
  * Sends `prompt` to a CLI and returns its result message: the key's warm handle when there is one,
- * else a CLI booted for this call. null when the stream ended with no result (also after an abort).
+ * else a CLI booted for this call (always, with `warm` false). null when the stream ended with no result (also after an abort).
  * A cold CLI's own failure is thrown, as query() throws it. Either way the process used is closed
- * before this returns, and a replacement is started in the background for the next pick.
+ * before this returns, and, with `warm` not false, a replacement is started in the background for
+ * the next pick.
  * O(1) time and memory apart from the CLI processes themselves, at most MAX_IDLE_HANDLES idle.
  */
 export const resultOnCli = async (request: CliRequest): Promise<SDKResultMessage | null> => {
-  const { token, systemPrompt, options, prompt, signal } = request;
-  registerShutdown();
+  const { token, systemPrompt, options, prompt, signal, warm = true } = request;
   const key = keyOf(token, systemPrompt);
   const fullOptions: Options = { ...options, systemPrompt };
-  const handle = idle.get(key);
+  const handle = warm ? idle.get(key) : undefined;
   if (handle !== undefined) {
     idle.delete(key);
     clearTimeout(handle.expiry);
   }
-  // whatever happens to this pick, the next one finds a handle booting or booted
-  // its own copy: the SDK writes into the env and settings objects it is given, and the pick uses
-  // fullOptions
-  refill(key, structuredClone(fullOptions));
+  if (warm) {
+    registerShutdown();
+    // whatever happens to this pick, the next one finds a handle booting or booted
+    // its own copy: the SDK writes into the env and settings objects it is given, and the pick uses
+    // fullOptions
+    refill(key, structuredClone(fullOptions));
+  }
 
   const run = async (response: ReturnType<typeof query>): Promise<SDKResultMessage | null> => {
     const stop = (): void => {
