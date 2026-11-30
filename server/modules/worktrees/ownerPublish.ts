@@ -73,8 +73,9 @@ const asRefusal = async <T>(run: () => Promise<T>): Promise<T> => {
 // The project as GitHub's: refuses one with no GitHub repository, in the owner's words.
 const githubProjectOf = async (row: Worktree): Promise<GitProject> => {
   const project = await repoProjectOf(row.userId, row.projectId);
-  if (project.github === null)
-    {throw new LibraryError(notOnGithubForOwner(project.name), 'conflict');}
+  if (project.github === null) {
+    throw new LibraryError(notOnGithubForOwner(project.name), 'conflict');
+  }
   return asGithub(project);
 };
 
