@@ -251,7 +251,7 @@ export const parseRuleFile = (text: string, path: string): ParsedRuleFile => {
  */
 export const rewriteRuleFields = (
   text: string,
-  patch: { name?: string; description?: string },
+  patch: { name?: string | undefined; description?: string | undefined },
 ): { ok: true; text: string } | { ok: false; reason: string } => {
   const { frontmatter, body } = split(text);
   const mapping = mappingOf(frontmatter ?? '');
