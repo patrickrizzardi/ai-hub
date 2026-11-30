@@ -48,6 +48,7 @@ interface Row {
   lastRunResult: 'running' | 'succeeded' | 'failed' | null;
   lastRunSizeBytes: number | null;
   lastSuccessSizeBytes: number | null;
+  lastSuccessDurationMs: number | null;
   lastRunUploadedBytes: number | null;
   lastRunError: string | null;
   lastRunObjectKey: string | null;
@@ -101,6 +102,7 @@ const viewOf = (row: Row): BackupView => ({
     sizeBytes: row.lastRunSizeBytes,
     bytesUploaded: row.lastRunResult === 'running' ? (row.lastRunUploadedBytes ?? 0) : null,
     lastSuccessSizeBytes: row.lastSuccessSizeBytes,
+    lastSuccessDurationMs: row.lastSuccessDurationMs,
     error: row.lastRunError,
     objectKey: row.lastRunObjectKey,
   },
@@ -281,9 +283,10 @@ export const recordProgress = async (bytesUploaded: number): Promise<void> => {
   if (updated !== undefined) await publishCurrent();
 };
 
-// Closes the claimed run. lastSuccessSizeBytes follows every run that left a verified object in the
-// bucket (objectKey set), which includes a run whose only failure was retention: that backup is good.
-// A run that left none keeps the earlier size.
+// Closes the claimed run. lastSuccessSizeBytes and lastSuccessDurationMs (start of the run to its
+// end) follow every run that left a verified object in the bucket (objectKey set), which includes a
+// run whose only failure was retention: that backup is good. A run that left none keeps the earlier
+// values.
 export const finishRun = async (outcome: RunOutcome): Promise<void> => {
   await sequelize.query(
     `UPDATE "backupSettings"
@@ -291,6 +294,9 @@ export const finishRun = async (outcome: RunOutcome): Promise<void> => {
             "lastRunError" = $4, "lastRunObjectKey" = $5, "lastRunUploadedBytes" = NULL,
             "lastSuccessSizeBytes" = CASE WHEN $5::text IS NOT NULL AND $3::bigint IS NOT NULL
                                           THEN $3::bigint ELSE "lastSuccessSizeBytes" END,
+            "lastSuccessDurationMs" = CASE WHEN $5::text IS NOT NULL AND $3::bigint IS NOT NULL
+                                           THEN round(extract(epoch FROM $2::timestamptz - "lastRunStartedAt") * 1000)::bigint
+                                           ELSE "lastSuccessDurationMs" END,
             "updatedAt" = now()
       WHERE "id" = 1 AND "lastRunResult" = 'running'`,
     {

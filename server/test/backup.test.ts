@@ -68,7 +68,7 @@ const resetSettings = async (): Promise<void> => {
       "secretAccessKeyCiphertext" = NULL, "secretAccessKeyNonce" = NULL, "secretAccessKeyKeyVersion" = NULL,
       "lastRunStartedAt" = NULL, "lastRunFinishedAt" = NULL, "lastRunResult" = NULL,
       "lastRunSizeBytes" = NULL, "lastRunError" = NULL, "lastRunObjectKey" = NULL,
-      "lastSuccessSizeBytes" = NULL, "lastRunUploadedBytes" = NULL`);
+      "lastSuccessSizeBytes" = NULL, "lastSuccessDurationMs" = NULL, "lastRunUploadedBytes" = NULL`);
 };
 
 beforeEach(resetSettings);
@@ -434,6 +434,7 @@ describe('a run', () => {
     const finished = await status();
     expect(finished).toMatchObject({ state: 'succeeded', bytesUploaded: null });
     expect(finished.lastSuccessSizeBytes).toBe(finished.sizeBytes);
+    expect(finished.lastSuccessDurationMs).toBe(finished.durationMs);
     expect(midRun?.row.status.bytesUploaded).toBeLessThanOrEqual(finished.sizeBytes);
     // the admin's page is told the run started (zero bytes) and the end
     expect(
@@ -469,8 +470,10 @@ describe('a run', () => {
     await configure();
     const first = await runBackup({ startDump: dumpOf(Buffer.alloc(2048, 3)) });
     if (first.outcome !== 'succeeded') throw new Error('the first run did not succeed');
-    const { sizeBytes: successSize } = await status();
+    const { sizeBytes: successSize, durationMs: successDuration } = await status();
     expect(successSize).toBeGreaterThan(0);
+    expect(successDuration).toBeGreaterThanOrEqual(0);
+    expect((await status()).lastSuccessDurationMs).toBe(successDuration);
 
     const logged = spyOn(console, 'error').mockImplementation(() => undefined);
     try {
@@ -483,6 +486,7 @@ describe('a run', () => {
       sizeBytes: null,
       bytesUploaded: null,
       lastSuccessSizeBytes: successSize,
+      lastSuccessDurationMs: successDuration,
     });
 
     expect(await claimRun(new Date())).toBe(true);
@@ -491,6 +495,7 @@ describe('a run', () => {
       sizeBytes: null,
       bytesUploaded: 0,
       lastSuccessSizeBytes: successSize,
+      lastSuccessDurationMs: successDuration,
     });
     expect((await status()).startedAt).not.toBeNull();
   });
