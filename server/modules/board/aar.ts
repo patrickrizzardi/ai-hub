@@ -19,6 +19,7 @@ import { BoardError } from './errors';
 import { publishPlan } from './plans';
 import { spikeOf, TIME_BOX_HIT_NOTE } from './spike';
 import { ESCALATED_NOTE } from './verify';
+import { escapePromptText, neutralizePromptTags } from '../notes/promptText';
 
 /*
  * A plan's after action review (AAR), to learn why some plans execute better than others.
@@ -235,6 +236,9 @@ const entriesOf = async (
 ): Promise<{ entries: Array<PackEntry>; troubles: Troubles }> => {
   const records = await recordsOf(userId, cards);
   const troubles: Troubles = { verifierFails: 0, escalations: 0, blocks: 0, timeBoxHits: 0 };
+  // Every record is another agent's words (titles, intent, claims, findings, names, notes), so the
+  // hub's tags in it are made inert here, once, for the text sent and the text quotes are checked
+  // against alike; tags only, so a quote of any other text still matches.
   const entries = [
     ...planEntries(plan, cards),
     ...cards.flatMap((card) => cardEntries(card, records, troubles)),
@@ -242,7 +246,7 @@ const entriesOf = async (
       label: 'plan troubles',
       text: `verifier fails: ${troubles.verifierFails}; escalations: ${troubles.escalations}; blocks: ${troubles.blocks}; time-box hits: ${troubles.timeBoxHits}`,
     },
-  ];
+  ].map((entry) => ({ ...entry, text: neutralizePromptTags(entry.text) }));
   return { entries, troubles };
 };
 
@@ -261,7 +265,7 @@ export const compilePack = async (userId: number, planId: number): Promise<Pack>
   const plan = await findPlan(userId, planId);
   const cards = await Task.findAll({ where: { userId, planId }, order: [['id', 'ASC']] });
   const { entries, troubles } = await entriesOf(userId, plan, cards);
-  const header = `After action review pack for plan #${plan.id} "${plan.title}". Each record below starts with its source label in square brackets; quote only text found under a label.`;
+  const header = `After action review pack for plan #${plan.id} "${escapePromptText(plan.title)}". Each record below starts with its source label in square brackets; quote only text found under a label.`;
   return {
     planId,
     title: plan.title,

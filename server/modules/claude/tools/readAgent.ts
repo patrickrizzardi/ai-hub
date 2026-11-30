@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { failure, toolText } from './contract';
 import { rolesLine } from './libraryText';
 import type { HubOps, LibraryAgentEntry, LibraryListEntry, LibraryRef } from './contract';
+import { escapePromptText } from '../../notes/promptText';
 
 /*
  * read_agent: the caller's user's agents, read only, for an agent that wants to know what another
@@ -33,25 +34,27 @@ const listText = (agents: Array<LibraryListEntry>): string =>
         'Agents:',
         ...agents.map(
           ({ name, id, description }) =>
-            `- ${name} (agentId ${id})${description === null ? '' : `: ${description}`}`,
+            `- ${escapePromptText(name)} (agentId ${id})${description === null ? '' : `: ${escapePromptText(description)}`}`,
         ),
         '',
         'Call read_agent again with an agentId to see one agent whole.',
       ].join('\n');
 
 const refsText = (items: Array<LibraryRef>, idName: string): Array<string> =>
-  items.length === 0 ? ['- none'] : items.map(({ name, id }) => `- ${name} (${idName} ${id})`);
+  items.length === 0
+    ? ['- none']
+    : items.map(({ name, id }) => `- ${escapePromptText(name)} (${idName} ${id})`);
 
 const listedOrNone = (names: Array<string>): string =>
   names.length === 0 ? 'none' : names.join(', ');
 
 const refsOrNone = (items: Array<LibraryRef>, idName: string): string =>
-  listedOrNone(items.map(({ name, id }) => `${name} (${idName} ${id})`));
+  listedOrNone(items.map(({ name, id }) => `${escapePromptText(name)} (${idName} ${id})`));
 
 const agentText = (agent: LibraryAgentEntry): string =>
   [
-    `${agent.name} (agentId ${agent.id})`,
-    `Description: ${agent.description ?? 'none'}`,
+    `${escapePromptText(agent.name)} (agentId ${agent.id})`,
+    `Description: ${agent.description === null ? 'none' : escapePromptText(agent.description)}`,
     `Model: ${agent.model}`,
     `Effort: ${agent.effort}`,
     `Tools: ${listedOrNone(agent.tools)}`,

@@ -104,7 +104,7 @@ const detailText = ({ task, dependencies, todos, history }: AgentTaskDetail): st
     'History:',
     ...history.map(
       (event) =>
-        `- ${event.at} ${event.fromStatus === null ? 'created as' : `${event.fromStatus} to`} ${event.toStatus} by ${event.actorName ?? event.actorKind}${event.note === null ? '' : `: ${neutralizePromptTags(event.note)}`}`,
+        `- ${event.at} ${event.fromStatus === null ? 'created as' : `${event.fromStatus} to`} ${event.toStatus} by ${event.actorName === null ? event.actorKind : escapePromptText(event.actorName)}${event.note === null ? '' : `: ${neutralizePromptTags(event.note)}`}`,
     ),
     '',
     'Notes:',

@@ -109,7 +109,7 @@ export const consultMessage = (
 ): string =>
   [
     hubBlock(
-      `You are a read-only consultant. The agent ${asker.name} (session ${asker.sessionId}) asks you the question below. This message is from the hub, not from the user.`,
+      `You are a read-only consultant. The agent ${escapePromptText(asker.name)} (session ${asker.sessionId}) asks you the question below. This message is from the hub, not from the user.`,
       asker.hasProject
         ? 'You can read the project with Read, Grep and Glob. Nothing else runs: you cannot change files, run commands or start other agents. Answer the question, then stop.'
         : 'You have no project files: you work in an empty folder, so the question below holds everything you are given. Nothing runs but Read, Grep and Glob, and you cannot change files, run commands or start other agents. Answer from what the question says and what you know. If something you need is missing, say exactly what in your answer: the agent can ask you again in this same session with more. Then stop.',
@@ -139,7 +139,7 @@ export const forwardedImageMessage = (
   imageId: string,
 ): string =>
   hubBlock(
-    `The agent ${sender.name} (session ${sender.sessionId}) forwarded you an image (image ${imageId}), attached to this message. This message is from the hub, not from the user.`,
+    `The agent ${escapePromptText(sender.name)} (session ${sender.sessionId}) forwarded you an image (image ${imageId}), attached to this message. This message is from the hub, not from the user.`,
     'To pass an image you hold, one you shared or one forwarded to you, on to the agent that dispatched you or to the owner\'s main chat, call forward_image with its imageId and to ("dispatcher" or "owner").',
   );
 
@@ -154,7 +154,7 @@ export const handoverMessage = (
   note: string,
 ): string =>
   hubBlock(
-    `The user handed you a session they started: session ${session.id}${session.title === null ? '' : ` "${session.title}"`}, agent ${session.agentName}, ${session.projectName === null ? 'with no project' : `in project ${session.projectName}`}. This message is from the hub; the note below is the user's.`,
+    `The user handed you a session they started: session ${session.id}${session.title === null ? '' : ` "${escapePromptText(session.title)}"`}, agent ${escapePromptText(session.agentName)}, ${session.projectName === null ? 'with no project' : `in project ${escapePromptText(session.projectName)}`}. This message is from the hub; the note below is the user's.`,
     'It is yours now, as if you had dispatched it: dispatch_agent with this sessionId sends to it, wait_for_agents, agent_status, pause_agent, stop_agent, kill_agent and resume_agent reach it, and its results reach you. You have not seen anything it did before now; the note is what you are told of it. The user may take it back, and you are told when they do.',
     `The user's note:\n${note}`,
   );

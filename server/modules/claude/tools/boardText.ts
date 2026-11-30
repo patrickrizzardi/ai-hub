@@ -56,7 +56,9 @@ export const refText = ({ id, status }: { id: number; status: TaskStatus }): str
 export const cardLine = (task: TaskView, statusOf: ReadonlyMap<number, TaskStatus>): string => {
   const parts = [
     `#${task.id} ${task.status} "${escapePromptText(task.title)}"`,
-    task.assignedAgent === null ? 'unassigned' : `agent ${task.assignedAgent.name}`,
+    task.assignedAgent === null
+      ? 'unassigned'
+      : `agent ${escapePromptText(task.assignedAgent.name)}`,
     ...(task.planId === null ? [] : [`plan ${task.planId}`]),
     ...(task.projectId === null ? [] : [`project ${task.projectId}`]),
     ...(task.dependsOn.length === 0
@@ -94,7 +96,7 @@ export const cardHeader = (task: TaskView): Array<string> => [
   `#${task.id} "${escapePromptText(task.title)}"`,
   `Status: ${task.status}${task.status === 'blocked' ? ` (blocked on ${task.blockedBy ?? 'lead'}: ${escapePromptText(task.blockedReason ?? 'no reason given')})` : ''}`,
   `Version: ${task.version}`,
-  `Assigned to: ${task.assignedAgent === null ? 'nobody' : `${task.assignedAgent.name} (agentId ${task.assignedAgent.id})`}`,
+  `Assigned to: ${task.assignedAgent === null ? 'nobody' : `${escapePromptText(task.assignedAgent.name)} (agentId ${task.assignedAgent.id})`}`,
   `Project: ${task.projectId ?? 'none'}   Plan: ${task.planId ?? 'none'}`,
   ...(task.exitTest === null ? [] : [`Exit test: ${neutralizePromptTags(task.exitTest)}`]),
   ...(task.links.length === 0 ? [] : [`Links: ${task.links.map(escapePromptText).join(', ')}`]),

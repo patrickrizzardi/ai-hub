@@ -11,6 +11,7 @@ import type { Watcher } from '../board/watches';
 import { onBoardChanges } from '../board/write';
 import type { BoardChange } from '../board/write';
 import { heldPlanners } from '../planning/lookups';
+import { escapePromptText } from '../notes/promptText';
 import { sendHubMessage } from './dispatch';
 import {
   aarWakeMessage,
@@ -165,7 +166,8 @@ const agentNames = async (
     attributes: ['id', 'name'],
     where: { userId, id: { [Op.in]: [...new Set(ids)] } },
   });
-  return new Map(agents.map((agent) => [agent.id, agent.name]));
+  // escaped here, the one place the wake-ups take an agent's name from, as another agent wrote it
+  return new Map(agents.map((agent) => [agent.id, escapePromptText(agent.name)]));
 };
 
 // Wakes the watchers; answers the cards each session was sent, by session, once those sends have
@@ -356,7 +358,7 @@ export const watchTaskBoard = (): void => {
     sendHubMessage(
       userId,
       sessionId,
-      `Card #${taskId} "${title}": time box hit: apply the fallback: ${fallback}`,
+      `Card #${taskId} "${escapePromptText(title)}": time box hit: apply the fallback: ${escapePromptText(fallback)}`,
       null,
     ).catch(failed(`Waking session ${sessionId} for card ${taskId}'s time box failed`));
   });

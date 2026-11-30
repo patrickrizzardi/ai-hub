@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { failure, toolText } from './contract';
 import { projectLines, projectTag, rolesLine } from './libraryText';
 import type { HubOps, LibraryRuleEntry, LibraryRuleListEntry } from './contract';
+import { escapePromptText } from '../../notes/promptText';
 
 /*
  * read_rule: the caller's user's rules, read only. With no ruleId it lists every rule of the
@@ -34,7 +35,10 @@ const listText = (rules: Array<LibraryRuleListEntry>): string =>
         'Rules:',
         ...rules.map(
           ({ name, id, description, trigger, project }) =>
-            `- ${name} (ruleId ${id}): ${description} [${[triggerText(trigger), projectTag(project)]
+            `- ${escapePromptText(name)} (ruleId ${id}): ${escapePromptText(description ?? '')} [${[
+              triggerText(trigger),
+              projectTag(project),
+            ]
               .filter((part) => part !== '')
               .join(', ')}]`,
         ),
@@ -44,8 +48,8 @@ const listText = (rules: Array<LibraryRuleListEntry>): string =>
 
 const ruleText = (rule: LibraryRuleEntry): string =>
   [
-    `${rule.name} (ruleId ${rule.id})`,
-    `Description: ${rule.description}`,
+    `${escapePromptText(rule.name)} (ruleId ${rule.id})`,
+    `Description: ${escapePromptText(rule.description ?? '')}`,
     `Trigger: ${triggerText(rule.trigger)}`,
     ...projectLines(rule.project),
     rolesLine(rule.roles),
@@ -53,7 +57,7 @@ const ruleText = (rule: LibraryRuleEntry): string =>
     'Agents that get it:',
     ...(rule.agents.length === 0
       ? ['- none']
-      : rule.agents.map(({ name, id }) => `- ${name} (agentId ${id})`)),
+      : rule.agents.map(({ name, id }) => `- ${escapePromptText(name)} (agentId ${id})`)),
     '',
     'Content:',
     '',

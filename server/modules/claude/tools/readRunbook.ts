@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { failure, toolText } from './contract';
 import { projectLines, projectTag, rolesLine } from './libraryText';
 import type { HubOps, LibraryItemListEntry, LibraryRunbookEntry } from './contract';
+import { escapePromptText } from '../../notes/promptText';
 
 /*
  * read_runbook: the caller's user's runbooks, read only. With no runbookId it lists every runbook
@@ -30,7 +31,7 @@ const listText = (runbooks: Array<LibraryItemListEntry>): string =>
         'Runbooks:',
         ...runbooks.map(
           ({ name, id, description, project }) =>
-            `- ${name} (runbookId ${id}): ${description ?? ''}${
+            `- ${escapePromptText(name)} (runbookId ${id}): ${escapePromptText(description ?? '')}${
               project === null ? '' : ` [${projectTag(project)}]`
             }`,
         ),
@@ -40,15 +41,15 @@ const listText = (runbooks: Array<LibraryItemListEntry>): string =>
 
 const runbookText = (runbook: LibraryRunbookEntry): string =>
   [
-    `${runbook.name} (runbookId ${runbook.id})`,
-    `Description: ${runbook.description ?? ''}`,
+    `${escapePromptText(runbook.name)} (runbookId ${runbook.id})`,
+    `Description: ${escapePromptText(runbook.description ?? '')}`,
     ...projectLines(runbook.project),
     rolesLine(runbook.roles),
     '',
     'Agents that get it:',
     ...(runbook.agents.length === 0
       ? ['- none']
-      : runbook.agents.map(({ name, id }) => `- ${name} (agentId ${id})`)),
+      : runbook.agents.map(({ name, id }) => `- ${escapePromptText(name)} (agentId ${id})`)),
     '',
     'Content:',
     '',

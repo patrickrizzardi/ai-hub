@@ -97,7 +97,7 @@ export const projectOfAnswer = (
 };
 
 const roleNames = (roles: ReadonlyArray<HeldRole>): string =>
-  roles.map(({ name }) => `"${name}"`).join(', ');
+  roles.map(({ name }) => `"${escapePromptText(name)}"`).join(', ');
 
 /*
  * The share and roles from the answers to "who else would act on it". Sharing by role uses a role
