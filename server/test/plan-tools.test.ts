@@ -2485,6 +2485,14 @@ describe('a plan an agent edits or cancels', () => {
       `**Cancelled** by agent Worker #${workerId}: no longer needed`,
     );
     expect(row?.paragraphs?.intent).toBe(PLAN_INTENT);
+    // Bug caught: an agent's cancel not recorded as set by hand (planStatus.ts rule 6), so a card
+    // added afterwards, with a done card on the plan, moved the plan back to inProgress.
+    const { createTask } = await import('../modules/board/tasks');
+    await createTask(user, { kind: 'owner' }, { title: 'Late card', planId, status: 'queued' });
+    expect((await BoardPlan.findByPk(planId))?.toJSON()).toMatchObject({
+      status: 'cancelled',
+      statusByHand: true,
+    });
   });
 
   // Medium tier. Bug caught: read_board still listing cancelled plans (or hiding one asked for by
