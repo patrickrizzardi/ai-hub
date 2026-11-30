@@ -16,13 +16,17 @@ import { problemsOn, triggerLabel } from '../logic/ruleCard';
 const countLine = 'flex flex-wrap gap-x-2 gap-y-0.5 text-label leading-normal';
 
 /** A line under a field that says the value is refused: a cross, so colour is not the only signal. */
-const Refusal = ({ id, text }: { readonly id: string; readonly text: string }): ReactElement => (
-  <span id={id} className={`${countLine} text-crit`}>
+const Refusal = ({ text }: { readonly text: string }): ReactElement => (
+  <span className={`${countLine} text-crit`}>
     <span aria-hidden="true">✕</span> {text}
   </span>
 );
 
-/** The name's line: the hub's check of the typed name, or nothing while it is the file's own. */
+/**
+ * The name's line: the hub's check of the typed name, or nothing while it is the file's own. The
+ * wrapper is always in the page and is a polite status region, so a screen reader hears the check's
+ * answer (a region that appears with its text is often not announced).
+ */
 const NameLine = ({
   id,
   edited,
@@ -35,25 +39,29 @@ const NameLine = ({
   readonly checking: boolean;
   readonly problems: ReadonlyArray<RuleFileProblem>;
   readonly projectName: string;
-}): ReactElement | null => {
-  if (!edited) {
-    return null;
-  }
+}): ReactElement => {
   const [first] = problems;
-  if (first !== undefined) {
-    return <Refusal id={id} text={first.message} />;
-  }
-  if (checking) {
+  const line = (): ReactElement | null => {
+    if (!edited) {
+      return null;
+    }
+    if (first !== undefined) {
+      return <Refusal text={first.message} />;
+    }
+    if (checking) {
+      return <span className={`${countLine} text-dim`}>Checking the name…</span>;
+    }
     return (
-      <span id={id} className={`${countLine} text-dim`}>
-        Checking the name…
+      <span className={`${countLine} text-ok`}>
+        <Icon name="check" size={13} className="mt-0.5" /> No rule in {projectName} has this name
       </span>
     );
-  }
+  };
+  // an empty region leaves the grid flow, so it adds no row gap
   return (
-    <span id={id} className={`${countLine} text-ok`}>
-      <Icon name="check" size={13} className="mt-0.5" /> No rule in {projectName} has this name
-    </span>
+    <div id={id} role="status" className="empty:absolute">
+      {line()}
+    </div>
   );
 };
 
