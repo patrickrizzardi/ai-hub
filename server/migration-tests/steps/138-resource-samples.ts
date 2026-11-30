@@ -14,7 +14,10 @@ const fixture = { user: 0, project: 0 };
 
 const MINUTE = '2026-11-30T12:00:00Z';
 
-const insert = async (queries: Queries, fields: Record<string, unknown>): Promise<string | null> => {
+const insert = async (
+  queries: Queries,
+  fields: Record<string, unknown>,
+): Promise<string | null> => {
   const row: Record<string, unknown> = { minute: MINUTE, samples: 12, ...fields };
   const names = Object.keys(row);
   return queries.refusal(
@@ -60,7 +63,9 @@ const step: Step = {
     await db.probe(async (queries) => {
       expect(await insert(queries, session())).toBeNull();
       expect(await insert(queries, session())).toBe('resourceSamples_pkey');
-      expect(await insert(queries, session({ projectId: null, subjectId: 'no-project' }))).toBeNull();
+      expect(
+        await insert(queries, session({ projectId: null, subjectId: 'no-project' })),
+      ).toBeNull();
       expect(await insert(queries, machine())).toBeNull();
       // a machine row of a minute /proc could not be read
       expect(
@@ -110,16 +115,22 @@ const step: Step = {
       expect(await insert(queries, machine())).toBeNull();
       await queries.rows(`DELETE FROM "projects" WHERE "id" = $1`, [fixture.project]);
       expect(
-        await queries.count(`SELECT count(*)::int AS "n" FROM "resourceSamples" WHERE "scope" = 'session'`),
+        await queries.count(
+          `SELECT count(*)::int AS "n" FROM "resourceSamples" WHERE "scope" = 'session'`,
+        ),
       ).toBe(0);
       expect(
-        await queries.count(`SELECT count(*)::int AS "n" FROM "resourceSamples" WHERE "scope" = 'machine'`),
+        await queries.count(
+          `SELECT count(*)::int AS "n" FROM "resourceSamples" WHERE "scope" = 'machine'`,
+        ),
       ).toBe(1);
       const other = await newProject(queries, fixture.user, 'other');
       expect(await insert(queries, session({ projectId: other }))).toBeNull();
       await queries.rows(`DELETE FROM "users" WHERE "id" = $1`, [fixture.user]);
       expect(
-        await queries.count(`SELECT count(*)::int AS "n" FROM "resourceSamples" WHERE "scope" = 'session'`),
+        await queries.count(
+          `SELECT count(*)::int AS "n" FROM "resourceSamples" WHERE "scope" = 'session'`,
+        ),
       ).toBe(0);
     });
   },
