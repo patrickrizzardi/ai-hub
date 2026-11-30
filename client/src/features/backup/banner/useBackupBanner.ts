@@ -44,32 +44,31 @@ export const useBackupBanner = (): BackupBannerState | null => {
     setWatchedRun(runId);
   }
 
-  const dismissFace = (face: BannerFace): (() => void) => {
-    return () => setDismissedFaces((faces) => [...faces, `${face}:${runId}`]);
-  };
+  const dismissFace =
+    (face: BannerFace): (() => void) =>
+    () =>
+      setDismissedFaces((faces) => [...faces, `${face}:${runId}`]);
   const shown = (face: BannerFace): BackupBannerState | null =>
     dismissedFaces.includes(`${face}:${runId}`)
       ? null
       : { face, view, receivedAt: backup.dataUpdatedAt, dismiss: dismissFace(face) };
 
-  switch (view.status.state) {
-    case 'running':
-      return shown('running');
-    case 'succeeded':
-      return watchedRun === runId ? shown('finished') : null;
-    case 'failed':
-      return dismissedFailure === runId
-        ? null
-        : {
-            face: 'failed',
-            view,
-            receivedAt: backup.dataUpdatedAt,
-            dismiss: () => {
-              writeDismissedFailure(runId);
-              setDismissedFailure(runId);
-            },
-          };
-    case 'never':
-      return null;
+  if (view.status.state === 'running') {
+    return shown('running');
   }
+  if (view.status.state === 'succeeded') {
+    return watchedRun === runId ? shown('finished') : null;
+  }
+  if (view.status.state === 'failed' && dismissedFailure !== runId) {
+    return {
+      face: 'failed',
+      view,
+      receivedAt: backup.dataUpdatedAt,
+      dismiss: () => {
+        writeDismissedFailure(runId);
+        setDismissedFailure(runId);
+      },
+    };
+  }
+  return null;
 };

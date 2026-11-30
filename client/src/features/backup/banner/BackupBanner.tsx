@@ -2,6 +2,7 @@ import type { ReactElement, ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 
+import type { BannerTone } from '@/components/ui/Banner';
 import { Banner } from '@/components/ui/Banner';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
@@ -13,7 +14,7 @@ import type { BackupView } from '@shared/validation/Backup';
 import { formatSize } from '../../toolchains/logic/format';
 import { formatUtc } from '../components/LastRun';
 import { formatRunDuration, nextRunAfter } from '../logic/runTimes';
-import type { BackupBannerState } from './useBackupBanner';
+import type { BackupBannerState, BannerFace } from './useBackupBanner';
 
 /** A finished banner clears itself after this long, unless the pointer or focus is in it. */
 export const FINISHED_VISIBLE_MS = 10_000;
@@ -92,6 +93,12 @@ const RunningText = ({
         ) : (
           <>
             last backup <Mono>{formatSize(status.lastSuccessSizeBytes)}</Mono>
+            {status.lastSuccessDurationMs === null ? null : (
+              <>
+                {' '}
+                in <Mono>{formatRunDuration(status.lastSuccessDurationMs)}</Mono>
+              </>
+            )}
           </>
         )}
       </span>
@@ -150,18 +157,23 @@ const FailedText = ({ view }: { readonly view: BackupView }): ReactElement => {
 };
 
 /** What a screen reader hears of a run: its start and its end, never the ticking numbers. */
-const announcementOf = (state: BackupBannerState): string => {
-  const { status } = state.view;
-  switch (state.face) {
-    case 'running':
-      return 'Database backup started';
-    case 'finished':
-      return `Backup finished, ${status.sizeBytes === null ? 'size unknown' : formatSize(status.sizeBytes)} in ${
-        status.durationMs === null ? 'unknown time' : formatRunDuration(status.durationMs)
-      }`;
-    case 'failed':
-      return '';
+const announcementOf = ({ face, view }: BackupBannerState): string => {
+  if (face === 'running') {
+    return 'Database backup started';
   }
+  if (face === 'failed') {
+    return '';
+  }
+  const size = view.status.sizeBytes === null ? 'size unknown' : formatSize(view.status.sizeBytes);
+  const duration =
+    view.status.durationMs === null ? 'unknown time' : formatRunDuration(view.status.durationMs);
+  return `Backup finished, ${size} in ${duration}`;
+};
+
+const faceTones: Record<BannerFace, BannerTone> = {
+  running: 'neutral',
+  finished: 'ok',
+  failed: 'crit',
 };
 
 /**
@@ -186,12 +198,12 @@ export const BackupBanner = ({ state }: { readonly state: BackupBannerState }): 
       return undefined;
     }
     const timer = setTimeout(() => latestDismiss.current(), FINISHED_VISIBLE_MS);
-    return () => clearTimeout(timer);
+    return (): void => clearTimeout(timer);
   }, [face, held]);
 
   const banner = (
     <Banner
-      tone={face === 'running' ? 'neutral' : face === 'finished' ? 'ok' : 'crit'}
+      tone={faceTones[face]}
       role={face === 'failed' ? 'alert' : 'none'}
       icon={
         face === 'running' ? (

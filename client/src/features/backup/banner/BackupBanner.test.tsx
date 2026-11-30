@@ -3,6 +3,7 @@ import { afterEach, expect, jest, test } from 'bun:test';
 
 import type { BackupStatus } from '@shared/validation/Backup';
 
+import type { FakeBackupHub } from '../testServer';
 import { BackupHarness, backupView, fakeBackupHub } from '../testServer';
 import { FINISHED_VISIBLE_MS } from './BackupBanner';
 
@@ -39,12 +40,37 @@ const tick = async (ms: number): Promise<void> => {
   });
 };
 
-const runningStatus = (startedAt: string, bytesUploaded: number): BackupStatus =>
+const expectNoBannerOnLoad = async (hub: FakeBackupHub): Promise<void> => {
+  render(<BackupHarness transport={hub.transport} path="/sessions" />);
+  await tick(0);
+  expect(screen.queryByRole('status')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
+};
+
+// the pointer on the finished banner holds it past 10 s; once it leaves, 10 s run again and it goes
+const expectHeldWhileHoveredThenGone = async (): Promise<void> => {
+  const banner = screen.getByRole('button', { name: 'Dismiss' }).parentElement as Element;
+  fireEvent.mouseEnter(banner);
+  await tick(FINISHED_VISIBLE_MS + 5_000);
+  expect(screen.getByText('Backup finished.')).toBeDefined();
+  fireEvent.mouseLeave(banner);
+  await tick(FINISHED_VISIBLE_MS - 1_000);
+  expect(screen.getByText('Backup finished.')).toBeDefined();
+  await tick(1_001);
+  expect(screen.queryByText('Backup finished.')).toBeNull();
+};
+
+const runningStatus = (
+  startedAt: string,
+  bytesUploaded: number,
+  lastSuccessDurationMs: number | null,
+): BackupStatus =>
   status({
     state: 'running',
     startedAt,
     bytesUploaded,
     lastSuccessSizeBytes: 1.29 * GB,
+    lastSuccessDurationMs,
   });
 
 // Bug: the admin sees nothing while a backup runs (the banner is not on the shell), the byte count
@@ -59,16 +85,21 @@ test('the admin sees a run go from running to finished and clear itself; a non-a
 
   // on a whole second, as the clock reads whole seconds
   const startedAt = new Date(Math.floor(Date.now() / 1_000) * 1_000).toISOString();
-  act(() => hub.push(backupView({ ...configured, status: runningStatus(startedAt, 0) })));
+  act(() => hub.push(backupView({ ...configured, status: runningStatus(startedAt, 0, null) })));
   await tick(0);
   expect(screen.getByText('Backing up the database.')).toBeDefined();
   expect(screen.getByText(/nothing uploaded yet/)).toBeDefined();
   expect(screen.getByText('0:00')).toBeDefined();
+  // no earlier duration known: last backup's size alone, with no "in …"
+  expect(screen.getByText(/last backup/).textContent).toBe('last backup 1.29 GB');
 
-  act(() => hub.push(backupView({ ...configured, status: runningStatus(startedAt, 312 * MB) })));
+  act(() =>
+    hub.push(backupView({ ...configured, status: runningStatus(startedAt, 312 * MB, 302_000) })),
+  );
   await tick(3_000);
   expect(screen.getByText('312 MB')).toBeDefined();
-  expect(screen.getByText('1.29 GB')).toBeDefined();
+  // last backup's size and how long it took, the rough guide to how long this one has left
+  expect(screen.getByText(/last backup/).textContent).toBe('last backup 1.29 GB in 5m 2s');
   expect(screen.getByText('0:03')).toBeDefined();
   expect(screen.queryByText(/%/)).toBeNull();
   expect(screen.getByRole('link', { name: 'Settings › Backups' }).getAttribute('href')).toBe(
@@ -92,29 +123,14 @@ test('the admin sees a run go from running to finished and clear itself; a non-a
   expect(screen.getByText('5m 2s')).toBeDefined();
   expect(screen.queryByText('Backing up the database.')).toBeNull();
 
-  // the pointer on it holds it past 10 s; once it leaves, the 10 s run again and it goes
-  fireEvent.mouseEnter(screen.getByRole('button', { name: 'Dismiss' }).parentElement as Element);
-  await tick(FINISHED_VISIBLE_MS + 5_000);
-  expect(screen.getByText('Backup finished.')).toBeDefined();
-  fireEvent.mouseLeave(screen.getByRole('button', { name: 'Dismiss' }).parentElement as Element);
-  await tick(FINISHED_VISIBLE_MS - 1_000);
-  expect(screen.getByText('Backup finished.')).toBeDefined();
-  await tick(1_001);
-  expect(screen.queryByText('Backup finished.')).toBeNull();
+  await expectHeldWhileHoveredThenGone();
 
-  // a page opened after the run, with yesterday's success as the last run: no banner
+  // a page opened after the run, with yesterday's success as the last run: no banner; and anyone
+  // but the admin gets no row, no region, nothing
   cleanup();
-  render(<BackupHarness transport={fakeBackupHub(finished).transport} path="/sessions" />);
-  await tick(0);
-  expect(screen.queryByText('Backup finished.')).toBeNull();
-
-  // anyone but the admin gets no row, no region, nothing
+  await expectNoBannerOnLoad(fakeBackupHub(finished));
   cleanup();
-  const other = fakeBackupHub(backupView(configured), { admin: false });
-  render(<BackupHarness transport={other.transport} path="/sessions" />);
-  await tick(0);
-  expect(screen.queryByRole('status')).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
+  await expectNoBannerOnLoad(fakeBackupHub(backupView(configured), { admin: false }));
 });
 
 // Bug: a failed backup (no safe copy for the day) clears itself like a success, is lost on reload,
