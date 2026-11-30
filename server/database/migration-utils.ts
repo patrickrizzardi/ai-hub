@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import type { Transaction } from 'sequelize';
-import { MIGRATIONS_DIR } from './migration-list';
+import { MIGRATIONS_DIR, RENAMED_MIGRATIONS } from './migration-list';
 import { sequelize } from './models';
 import SequelizeMeta from './models/SequelizeMeta';
 
@@ -20,9 +20,26 @@ export interface Migration {
 export const metaTableExists = async (transaction?: Transaction): Promise<boolean> =>
   sequelize.getQueryInterface().tableExists(META_TABLE, transaction ? { transaction } : {});
 
+// Rewrites a recorded name from before a rename to the file's current name (RENAMED_MIGRATIONS),
+// keeping the row: the migration's table is already there, so it must not run again. A record
+// holding both names is left as it is; the runners then stop on the one with no file.
+const adoptRenamedMigrations = async (): Promise<void> => {
+  for (const [oldName, newName] of Object.entries(RENAMED_MIGRATIONS)) {
+    await sequelize.query(
+      `UPDATE "sequelizeMeta" SET "table" = :newName
+        WHERE "table" = :oldName
+          AND NOT EXISTS (SELECT 1 FROM "sequelizeMeta" WHERE "table" = :newName)`,
+      { replacements: { oldName, newName } },
+    );
+  }
+};
+
+// Callers hold the migration lock (withMigrationLock): this writes when the record has a renamed
+// migration under its old name.
 export const appliedMigrations = async (): Promise<Set<string>> => {
   // Migration 0 creates the meta table, so on a fresh database nothing can be applied yet.
   if (!(await metaTableExists())) return new Set();
+  await adoptRenamedMigrations();
   const rows = await SequelizeMeta.findAll();
   return new Set(rows.map((row) => row.table));
 };

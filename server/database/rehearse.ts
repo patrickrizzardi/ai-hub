@@ -5,7 +5,7 @@ import pg from 'pg';
 import { loadStep } from '../migration-tests/step';
 import type { Step } from '../migration-tests/step';
 import { serverConfig, withAdmin } from './admin';
-import { listMigrations } from './migration-list';
+import { currentMigrationName, listMigrations } from './migration-list';
 import {
   SCRATCH_PREFIX,
   assertDistinct,
@@ -109,14 +109,15 @@ const identityOf = async (query: Query): Promise<DatabaseIdentity> => {
   return row;
 };
 
-// The migrations a database has recorded, in no particular order; none when it has no record.
+// The migrations a database has recorded, under their current names (a renamed migration counts as
+// recorded), in no particular order; none when it has no record.
 const recordedMigrations = async (query: Query): Promise<Set<string>> => {
   const [exists] = await query<{ found: boolean }>(
     `SELECT to_regclass('public."sequelizeMeta"') IS NOT NULL AS "found"`,
   );
   if (exists?.found !== true) return new Set();
   const rows = await query<{ table: string }>('SELECT "table" FROM "sequelizeMeta"');
-  return new Set(rows.map((row) => row.table));
+  return new Set(rows.map((row) => currentMigrationName(row.table)));
 };
 
 // The pending migrations of `real`, refusing (exit 2) when it records one this checkout lacks.

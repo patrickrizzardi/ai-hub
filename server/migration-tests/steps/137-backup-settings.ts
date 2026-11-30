@@ -3,7 +3,7 @@ import type { Queries } from '../db';
 import type { Step } from '../step';
 
 /*
- * Migration 133 (backupSettings). High tier (migration; credentials at rest; data integrity). A pure
+ * Migration 137 (backupSettings). High tier (migration; credentials at rest; data integrity). A pure
  * add: no row is lost or rewritten, which the chain's judgement of the up shows with no declaration
  * here. The down drops the table with the settings in it, its documented effect.
  */
