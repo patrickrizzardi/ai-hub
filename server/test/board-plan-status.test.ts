@@ -355,4 +355,25 @@ describe('a card move moves its plan in the same write', () => {
     await board.updateTask(user, open.id, { planId: to, version: open.version });
     expect((await planRow(from)).status).toBe('done');
   });
+  // Bug caught: two writes naming the same plan each taking the card's foreign-key share lock on the
+  // plan row, then each waiting to lock it for the status sync: a deadlock Postgres breaks by
+  // aborting one write.
+  test('concurrent cards created on one plan, and cards swapped between two plans, all commit', async () => {
+    const planId = await newPlan();
+    await Promise.all(Array.from({ length: 8 }, () => card(planId)));
+    expect((await planRow(planId)).status).toBe('queued');
+    const [one, two] = [await newPlan(), await newPlan()];
+    const swaps = await Promise.all(
+      Array.from({ length: 6 }, async () => {
+        const [inOne, inTwo] = [await card(one), await card(two)];
+        return [inOne, inTwo] as const;
+      }),
+    );
+    await Promise.all(
+      swaps.flatMap(([inOne, inTwo]) => [
+        board.updateTask(user, inOne.id, { planId: two, version: inOne.version }),
+        board.updateTask(user, inTwo.id, { planId: one, version: inTwo.version }),
+      ]),
+    );
+  });
 });

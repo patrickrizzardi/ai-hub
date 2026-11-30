@@ -14,7 +14,7 @@ import type {
 } from '../../../shared/validation/Board';
 import { publishRowUpdated } from '../library/rowUpdated';
 import { escapePromptText } from '../notes/promptText';
-import { isReopen, syncPlanStatus } from './planStatus';
+import { isReopen, queuePlanSync, settlePlans } from './planStatus';
 import { BoardError } from './errors';
 import type { MoveActor } from './permission';
 import type { VerificationRound } from './verify';
@@ -79,6 +79,9 @@ export interface Write {
   changes: Array<BoardChange>;
   // the verifier rounds the write started (verify.ts startRound), launched after the commit
   verifications: Array<VerificationRound>;
+  // the plans whose cards the write changed, settled at the end of its transaction (planStatus.ts):
+  // plan id to whether a card was reopened
+  planSyncs: Map<number, boolean>;
 }
 
 type ChangeListener = (userId: number, changes: ReadonlyArray<BoardChange>) => void;
@@ -132,9 +135,19 @@ export const inBoardTransaction = async <T>(
   const changed = new Set<number>();
   const changes: Array<BoardChange> = [];
   const verifications: Array<VerificationRound> = [];
-  const result = await sequelize.transaction(async (transaction) =>
-    work({ userId, transaction, changed, changes, verifications }),
-  );
+  const result = await sequelize.transaction(async (transaction) => {
+    const write: Write = {
+      userId,
+      transaction,
+      changed,
+      changes,
+      verifications,
+      planSyncs: new Map(),
+    };
+    const worked = await work(write);
+    await settlePlans(write);
+    return worked;
+  });
   // committed: nothing below may fail the caller, whose write is done
   await committed?.(result).catch((error: unknown) => {
     console.error(`A post-commit step of user ${userId}'s board write failed`, error);
@@ -313,7 +326,7 @@ const spentTrigger = (task: Task, to: TaskStatus): Partial<TaskAttributes> =>
 
 /*
  * Moves a locked card to a status, writing its history line; bumps the version, and brings the
- * card's plan up to date with its cards (planStatus.ts syncPlanStatus). Every status change
+ * card's plan up to date with its cards (planStatus.ts queuePlanSync). Every status change
  * of every path (a move, an accept, the hub's own) comes through here, so this is where a card of a
  * plan the owner has not approved is refused any start: a move from a status before work into one
  * the work reaches (STARTED), whoever makes it, answers 409 with the card (holdingPlan, heldText).
@@ -364,8 +377,9 @@ export const setStatus = async (write: Write, task: Task, change: StatusChange):
     { transaction: write.transaction },
   );
   write.changed.add(task.id);
-  // the plan follows its cards in this same transaction (planStatus.ts)
-  await syncPlanStatus(write, task.planId, { reopened: isReopen(from, to) });
+  // the plan follows its cards in this same transaction, once the write's cards are all locked
+  // (planStatus.ts)
+  queuePlanSync(write, task.planId, { reopened: isReopen(from, to) });
   write.changes.push({
     kind: 'moved',
     taskId: task.id,

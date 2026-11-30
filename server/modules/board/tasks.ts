@@ -23,7 +23,7 @@ import type { MoveActor } from './permission';
 import { applyTodoChanges, publishTodos } from './todos';
 import type { TodoChanges } from './todos';
 import { assertFileTriggerRoom, prepareFileTrigger } from './triggers';
-import { syncPlanStatus } from './planStatus';
+import { queuePlanSync } from './planStatus';
 import type { PreparedFileTrigger } from './triggers';
 import { viewOfTask } from './views';
 import { assertSees } from './visibility';
@@ -239,7 +239,7 @@ export const insertTask = async (
     { transaction: write.transaction },
   );
   write.changed.add(task.id);
-  await syncPlanStatus(write, task.planId, { reopened: false });
+  queuePlanSync(write, task.planId, { reopened: false });
   return task;
 };
 
@@ -369,9 +369,9 @@ const applyFields = async (
   await task.update({ ...values, version: task.version + 1 }, { transaction: write.transaction });
   write.changed.add(task.id);
   if (task.planId !== previousPlan) {
-    // the card left one plan and joined another: each follows its cards (planStatus.ts), in id order
-    const plans = [previousPlan, task.planId].filter((id) => id !== null).sort((a, b) => a - b);
-    for (const planId of plans) await syncPlanStatus(write, planId, { reopened: false });
+    // the card left one plan and joined another: each follows its cards (planStatus.ts)
+    queuePlanSync(write, previousPlan, { reopened: false });
+    queuePlanSync(write, task.planId, { reopened: false });
   }
   if (
     wasInProgress &&

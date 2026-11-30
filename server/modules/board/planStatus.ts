@@ -6,10 +6,18 @@ import { publishPlan, tellFinished } from './planEvents';
 import type { Write } from './write';
 
 /*
- * A plan's status follows its cards, with nobody touching it. syncPlanStatus runs inside the write
- * that changed a card (write.ts setStatus, a card created on the plan, a card moved onto or off it),
- * so the plan and the card change in one transaction. The plan's row is locked, and its cards are
- * counted after that lock is taken, so two cards closing at once each see the other closed.
+ * A plan's status follows its cards, with nobody touching it. queuePlanSync notes the plan of each
+ * card a write changed (write.ts setStatus, a card created on the plan, a card moved onto or off it);
+ * settlePlans, the last step of the write's transaction (write.ts inBoardTransaction), brings each
+ * noted plan up to date, so the plan and the card change in one transaction.
+ *
+ * Lock order, one for every card write: cards first (the card the request names, then the cards its
+ * side effects touch), plans last, in id order. That is why the plan is not synced where the card
+ * changes: a plan lock taken before the side effects' cards would meet a write holding such a card
+ * and waiting for the plan. The plan's row is locked FOR NO KEY UPDATE, not FOR UPDATE: a card
+ * written onto the plan holds a key share on its row (the foreign key), and two writes each holding
+ * one and asking for FOR UPDATE would wait for each other. NO KEY UPDATE does not conflict with a key
+ * share. The cards are counted after the lock, so two cards closing at once each see the other closed.
  *
  *  1. The first card to start (inProgress, needsReview, inReview or done) moves a backlog or queued
  *     plan to inProgress.
@@ -95,19 +103,35 @@ const countCards = async (write: Write, planId: number): Promise<CardCounts> => 
 export const PLAN_MOVED_BY = 'the hub, from its cards';
 
 /*
- * Brings the plan up to date with its cards inside the caller's write. Does nothing for a card with
- * no plan. O(1) queries: one row lock, one count, at most one update.
+ * Notes that the plan's cards changed in this write, for settlePlans. Does nothing for a card with
+ * no plan. `reopened` is remembered if any change of the write reopened a card. O(1) time and memory.
  */
-export const syncPlanStatus = async (
+export const queuePlanSync = (
   write: Write,
   planId: number | null,
   { reopened }: { reopened: boolean },
-): Promise<void> => {
+): void => {
   if (planId === null) return;
+  write.planSyncs.set(planId, reopened || write.planSyncs.get(planId) === true);
+};
+
+/*
+ * Brings every plan the write noted up to date with its cards, in plan id order, inside the write's
+ * transaction. O(p) queries for p noted plans: one row lock, one count, at most one update each.
+ */
+export const settlePlans = async (write: Write): Promise<void> => {
+  const planIds = [...write.planSyncs.keys()].sort((a, b) => a - b);
+  for (const planId of planIds) {
+    await syncPlan(write, planId, write.planSyncs.get(planId) === true);
+  }
+  write.planSyncs.clear();
+};
+
+const syncPlan = async (write: Write, planId: number, reopened: boolean): Promise<void> => {
   const plan = await BoardPlan.findOne({
     where: { id: planId, userId: write.userId },
     transaction: write.transaction,
-    lock: write.transaction.LOCK.UPDATE,
+    lock: write.transaction.LOCK.NO_KEY_UPDATE,
   });
   if (plan === null) return;
   const next = nextPlanStatus(plan, await countCards(write, planId), reopened);
