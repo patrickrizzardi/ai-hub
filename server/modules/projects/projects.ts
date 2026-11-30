@@ -28,6 +28,7 @@ import { readSecret } from '../secrets/store';
 import Worktree from '../../database/models/Worktree';
 import { liveWorktreeStatuses } from '../../../shared/validation/Worktree';
 import { WorktreeError } from '../worktrees/errors';
+import { seedEmptyRepo } from '../worktrees/seedEmpty';
 import { fetchRepo } from '../worktrees/fetch';
 import { assessLoss, exists, HUB_IDENTITY, removeWorktree } from '../worktrees/lifecycle';
 import { withProjectLock } from '../worktrees/lock';
@@ -53,7 +54,7 @@ import { newWorkspacePath, projectsRoot, removeWorkspace } from './workspace';
  * empty first commit on main by the hub (so a worktree has a branch to start from), no remote, the
  * workspace checked out of it, and a row that is 'ready'. With a githubUrl it inserts the row at once
  * with status 'cloning' and answers; the clone (a fetch of every branch into the hub's repository,
- * then the checkout) runs after the response (runClone),
+ * then the checkout, and for a repository with no commit the start seedEmpty.ts gives it) runs after the response (runClone),
  * and when it ends the row becomes 'ready', or 'failed' with fixed text, and the finished row is
  * pushed to the owner as a "row updated" message (library/rowUpdated.ts), as
  * .claude/rules/transport-and-state.md has it. A project is launched in only once it is 'ready'
@@ -190,6 +191,8 @@ const makeCheckout = async (project: Project, token: string | null): Promise<voi
     await repoGit.setLocalDefault(repoDir, 'main');
   } else {
     await fetchRepo(view, token);
+    // a GitHub repository with no commit gets the start a project with none gets (seedEmpty.ts)
+    await seedEmptyRepo(view, HUB_IDENTITY);
   }
   await syncShared(view);
 };

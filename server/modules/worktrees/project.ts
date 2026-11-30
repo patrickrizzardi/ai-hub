@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import Project from '../../database/models/Project';
 import { GithubUrlSchema } from '../../../shared/validation/Project';
 import * as v from 'valibot';
-import { UNPUBLISHED_REF } from '../git/hubRepo';
+import { SEEDED_REF, UNPUBLISHED_REF } from '../git/hubRepo';
 import { repoGit } from '../git/repoGit';
 import { hasPath } from '../git/repoGitRun';
 import { repoPath } from './paths';
@@ -108,7 +108,8 @@ export const branchRefsOfProject = async (
 };
 
 /*
- * A project given a GitHub repository that was empty (projects/attach.ts) keeps its work on the hub
+ * A project given a GitHub repository that was empty (projects/attach.ts), or made from one
+ * (worktrees/seedEmpty.ts), keeps its work on the hub
  * repository's own default branch until the push that publishes it there (gated.ts push), which
  * takes away the attach's mark (git/hubRepo.ts UNPUBLISHED_REF). While the mark is there, GitHub's
  * default branch as last fetched is judged against the hub's on every read (worktrees/relation.ts,
@@ -116,7 +117,9 @@ export const branchRefsOfProject = async (
  * branch that has gained the hub's whole history since (someone published it) answers null, and the
  * project follows GitHub like any other; one that gained other history (a README made on GitHub,
  * say) answers the branch with the refusal's words, so the shared folder and new worktrees stay on
- * the hub's branch, and nothing is published. Null for every project without the mark.
+ * the hub's branch, and nothing is published; except the hub's start of an empty repository
+ * (seedEmpty.ts, git/hubRepo.ts SEEDED_REF), which holds no work, so GitHub's history is followed
+ * (null). Null for every project without the mark.
  */
 export const unpublishedDefault = async (
   project: Pick<RepoProject, 'id' | 'github'>,
@@ -134,6 +137,10 @@ export const unpublishedDefault = async (
     'attached',
   );
   if (relation.kind === 'follows') return null;
+  // the hub's start of an empty repository holds no work, so GitHub's own history wins over it
+  if (relation.kind === 'refused' && (await repoGit.tipOf(repoDir, SEEDED_REF)) !== null) {
+    return null;
+  }
   return { branch, refusal: relation.kind === 'refused' ? relation.text : null };
 };
 
