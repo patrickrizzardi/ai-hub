@@ -28,7 +28,7 @@ import { clipped } from './steps';
  *    up by one, as does the plan row's version (board/plans.ts writePlan); its command and signal
  *    paragraph says what was reopened, by which plan and card. A question may be reopened again by
  *    another round; each reopening is its own entry. Nothing in the planning tool answers a reopened
- *    question again yet (.claude/plans/parked.md, "Re-answering a reopened parent answer"): the owner
+ *    question again yet (board card #1352): the owner
  *    edits the plan, or a new strategic plan supersedes it;
  *  - every child plan of the parent that is neither done nor cancelled is flagged in its situation
  *    paragraph, and every open card on those plans in its notes, with the question, the finding and
