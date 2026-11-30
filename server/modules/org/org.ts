@@ -28,6 +28,9 @@ import type {
   OrgShape,
 } from '../../../shared/validation/Org';
 import { LibraryError } from '../library/errors';
+import { holdChartLock, withChartLock } from './chartLock';
+
+export { holdChartLock };
 
 /*
  * A user's org chart (shared/validation/Org.ts): every way to read and write it. Every read and
@@ -57,8 +60,6 @@ import { LibraryError } from '../library/errors';
 // The transaction option for a query, when one was given.
 const inTransaction = (transaction?: Transaction): { transaction?: Transaction } =>
   transaction === undefined ? {} : { transaction };
-
-const LOCK_NAMESPACE = 3501; // any constant; the two-key form keeps it apart from the migration lock
 
 const seatNotFound = (): LibraryError => new LibraryError('No such seat', 'notFound');
 const lineNotFound = (): LibraryError => new LibraryError('No such line', 'notFound');
@@ -192,32 +193,6 @@ const chartOf = async (userId: number, transaction: Transaction): Promise<Chart>
     }),
   ];
   return { seats, lines };
-};
-
-// Takes the user's chart lock in this transaction, held until it ends; taking it again in the same
-// transaction does not wait. An agent's delete takes it too (library/agents.ts deleteAgent).
-export const holdChartLock = async (userId: number, transaction: Transaction): Promise<void> => {
-  await sequelize.query('SELECT pg_advisory_xact_lock(:namespace, :userId)', {
-    replacements: { namespace: LOCK_NAMESPACE, userId },
-    transaction,
-  });
-};
-
-// Runs `work` holding the user's chart lock until its transaction ends: `outer`'s when given (the
-// lock is then taken in it, or already held), else a transaction of its own.
-const withChartLock = async <T>(
-  userId: number,
-  work: (transaction: Transaction) => Promise<T>,
-  outer?: Transaction,
-): Promise<T> => {
-  if (outer !== undefined) {
-    await holdChartLock(userId, outer);
-    return work(outer);
-  }
-  return sequelize.transaction(async (transaction) => {
-    await holdChartLock(userId, transaction);
-    return work(transaction);
-  });
 };
 
 // Throws the checker's refusal: an unknown seat as 'notFound', every rule as a 'conflict'.
