@@ -1,6 +1,8 @@
 import type { ReactElement, ReactNode } from 'react';
 
+import { Icon } from '@/components/ui/Icon';
 import { Tooltip } from '@/components/ui/Tooltip';
+import { clamp } from '@/lib/clamp';
 import { cx } from '@/lib/cx';
 
 import type { TileChange } from '../logic/format';
@@ -21,17 +23,34 @@ export interface TileModel {
   /** What the figure counts, for the tile whose label could be read two ways. */
   readonly tip?: string;
   readonly change: TileChange;
+  /**
+   * A bar under the figure (the Machine tab's use against the machine): `percent` is how full it
+   * is, and `warn` turns it amber and puts a warning mark before the line under it, so the
+   * warning is not carried by the colour alone.
+   */
+  readonly meter?: { readonly percent: number; readonly warn: boolean };
 }
+
+/** The colour of a tile's change line: amber when warning, --dim when the line asks for it, else the quiet --faint. */
+const changeTone = (change: TileChange, warn: boolean): string => {
+  if (warn) {
+    return 'text-warn';
+  }
+  return change.kind === 'plain' && change.dim === true ? 'text-dim' : 'text-faint';
+};
 
 const Change = ({
   change,
   against,
+  warn = false,
 }: {
   readonly change: TileChange;
+  readonly warn?: boolean;
   /** What the range before is called ("last week to Fri 15:00"); empty for all time. */
   readonly against: string;
 }): ReactElement => (
-  <span className="text-small leading-[1.3] text-faint">
+  <span className={cx('text-small leading-[1.3]', changeTone(change, warn))}>
+    {warn ? <Icon name="warn" size={13} className="mr-1 inline align-[-2px]" /> : null}
     {change.kind === 'none' ? 'No earlier range to compare' : null}
     {change.kind === 'plain' ? change.text : null}
     {change.kind === 'empty' ? `None ${against}` : null}
@@ -60,6 +79,21 @@ const Big = ({
   );
   return tip === undefined ? figure : <Tooltip content={tip}>{figure}</Tooltip>;
 };
+
+const TileMeter = ({
+  percent,
+  warn,
+}: {
+  readonly percent: number;
+  readonly warn: boolean;
+}): ReactElement => (
+  <div aria-hidden="true" className="h-1 overflow-hidden rounded-round bg-surface-3">
+    <i
+      className={cx('block h-full', warn ? 'bg-warn' : 'bg-acc')}
+      style={{ width: `${clamp(percent, 0, 100)}%` }}
+    />
+  </div>
+);
 
 export const Small = ({ children }: { readonly children: ReactNode }): ReactElement => (
   <small className="ml-1 text-ui font-medium tracking-normal text-dim">{children}</small>
@@ -106,7 +140,8 @@ export const Tiles = ({
           {tile.value}
           {tile.unit === undefined ? null : <Small>{tile.unit}</Small>}
         </Big>
-        <Change change={tile.change} against={against} />
+        {tile.meter === undefined ? null : <TileMeter {...tile.meter} />}
+        <Change change={tile.change} against={against} warn={tile.meter?.warn === true} />
       </section>
     ))}
   </div>

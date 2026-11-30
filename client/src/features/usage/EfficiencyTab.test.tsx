@@ -311,6 +311,7 @@ test('the tab strip moves by keyboard', async () => {
     'Rules and picker',
     'Waiting',
     'Trends',
+    'Machine',
   ]);
   expect(tabs[0]?.getAttribute('aria-selected')).toBe('true');
 
@@ -330,9 +331,9 @@ test('the tab strip moves by keyboard', async () => {
 
   await user.keyboard('{End}');
   await waitFor(() => {
-    expect(screen.getByRole('tab', { name: 'Trends' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'Machine' }).getAttribute('aria-selected')).toBe('true');
   });
-  expect(document.activeElement === screen.getByRole('tab', { name: 'Trends' })).toBe(true);
+  expect(document.activeElement === screen.getByRole('tab', { name: 'Machine' })).toBe(true);
 
   await user.keyboard('{Home}');
   await waitFor(() => {

@@ -6,7 +6,7 @@ import type { UsageTabId } from '../logic/tabs';
 import { tabOf, usageTabs } from '../logic/tabs';
 
 /*
- * The page's tab strip and the panel under it (docs/mockups/usage.html, `tabStrip`): the eight
+ * The page's tab strip and the panel under it (docs/mockups/usage.html, `tabStrip`): the nine
  * tabs in the mockup's order as an ARIA tablist. Arrow keys, Home and End move the selection and
  * focus together (roving tabindex), and the panel is a `tabpanel` labelled by its tab; the panel is
  * a Tab stop (Radix's) and keeps the page's focus ring. On a phone the strip scrolls sideways inside

@@ -1,6 +1,7 @@
 import { createAttachments } from './attachments';
 import type { Attachments } from './attachments';
 import { createDaemon } from './daemon';
+import type { Daemon } from './daemon';
 import { createInstances } from './instances';
 import type { Instances, InstancesOptions } from './instances';
 import { createProjectTools } from './projectTools';
@@ -17,6 +18,11 @@ import type { RuntimeEnvs } from './runtimeEnv';
  * the host the daemon publishes ports on.
  */
 
+// How long the resource sampler waits for the daemon's answer to one stats call: well inside its 5 s
+// cycle, so a daemon that hangs costs the cycle its services' figures and not the cycle itself.
+const STATS_CALL_TIMEOUT_MS = 4000;
+
+let statsClient: Daemon | null = null;
 let instances: Instances | null = null;
 let attachments: Attachments | null = null;
 let runtime: RuntimeEnvs | null = null;
@@ -24,6 +30,15 @@ let projectTools: ProjectTools | null = null;
 let catalog: Registry = registry;
 let timing: Pick<InstancesOptions, 'clock' | 'pollMs' | 'startTimeoutMs' | 'recoveryReportMs'> = {};
 let toolClock: ProjectToolsOptions['clock'] = undefined;
+
+// The daemon client the resource sampler reads container stats through (modules/resourceUsage),
+// over the same socket with a deadline of its own; made on first use.
+export const statsDaemon = (): Daemon => {
+  statsClient ??= createDaemon(Bun.env['SERVICES_SOCKET'] ?? '/services-sock/docker.sock', {
+    callTimeoutMs: STATS_CALL_TIMEOUT_MS,
+  });
+  return statsClient;
+};
 
 export const serviceInstances = (): Instances => {
   instances ??= createInstances({

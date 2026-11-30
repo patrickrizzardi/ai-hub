@@ -13,6 +13,7 @@ export const usageTabs = [
   { id: 'rules', label: 'Rules and picker' },
   { id: 'waiting', label: 'Waiting' },
   { id: 'trends', label: 'Trends' },
+  { id: 'machine', label: 'Machine' },
 ] as const;
 
 export type UsageTabId = (typeof usageTabs)[number]['id'];

@@ -7,6 +7,7 @@ import { useMediaQuery } from '@/lib/useMediaQuery';
 import { browserTimeZone, useUsageReconnect } from './api/queries';
 import { useAccountInView } from './api/useAccountInView';
 import { EfficiencyView } from './components/EfficiencyView';
+import { MachineView } from './components/MachineView';
 import type { ViewProps } from './components/pageParts';
 import { QualityView } from './components/QualityView';
 import { ReliabilityView } from './components/ReliabilityView';
@@ -25,9 +26,10 @@ import { useUsageAddress } from './logic/useUsageAddress';
 
 /*
  * The Usage page (docs/mockups/usage.html): where the user's tokens, time and cache go, on one Claude
- * account at a time. An account line and a strip of eight tabs head it; Spend is the page as it began
+ * account at a time. An account line and a strip of nine tabs head it; Spend is the page as it began
  * (SpendView.tsx) and every other tab has a view of its own (QualityView.tsx, EfficiencyView.tsx,
- * ToolsView.tsx, ReliabilityView.tsx, RulesView.tsx, WaitingView.tsx, TrendsView.tsx). The tab, the
+ * ToolsView.tsx, ReliabilityView.tsx, RulesView.tsx, WaitingView.tsx, TrendsView.tsx,
+ * MachineView.tsx, which covers the machine and not an account). The tab, the
  * account (when it is not the default), the range and the rest of what a tab keeps live in the
  * address (?tab=efficiency&account=3&range=last), so a link or a reload opens the same view; the
  * account and range follow every tab but Rules and picker, whose figures are the user's own and
@@ -91,6 +93,8 @@ const view = (tab: UsageTabId, shared: ViewProps, views: LensViews): ReactElemen
       return <WaitingView {...shared} />;
     case 'trends':
       return <TrendsView {...shared} />;
+    case 'machine':
+      return <MachineView {...shared} />;
     case 'spend':
     default:
       return <SpendView {...shared} views={views} />;

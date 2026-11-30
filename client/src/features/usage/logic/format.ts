@@ -86,7 +86,9 @@ export type TileChange =
   | { readonly kind: 'none' } // nothing to compare with: all time
   | { readonly kind: 'empty' } // the earlier range had none
   | { readonly kind: 'change'; readonly text: string }
-  | { readonly kind: 'plain'; readonly text: string }; // a line in place of a change (a tile that compares with nothing)
+  // a line in place of a change (a tile that compares with nothing); `dim` sets it in the --dim grey
+  // (6:1 on the page) where the usual --faint is 3.2:1, for a tile whose line is a figure to read
+  | { readonly kind: 'plain'; readonly text: string; readonly dim?: boolean };
 
 /** A change as a share of what it was (0.12 is "+12%", -0.08 is "−8%"), rounded to a whole percent; a fall carries a true minus sign. */
 export const formatChangeRatio = (ratio: number): string => {
