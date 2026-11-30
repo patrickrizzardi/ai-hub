@@ -1,3 +1,4 @@
+import { assignLevels, spreadClear } from '@/components/canvas/bandLanes';
 import type { Point } from '@/components/canvas/routing';
 
 import { LEVEL_PITCH, NODE_H, NODE_W } from './geometry';
@@ -31,10 +32,6 @@ const BAND_TOP = 12;
 const TURN_RISE = 20;
 /** Ports keep this far in from the parent's corners. */
 const PORT_MARGIN = 8;
-/** A port keeps this far from any gutter lane, so its drop never runs along one. */
-const PORT_CLEAR = 1.5;
-/** Two runs on one y keep this far apart. */
-const RUN_GAP = 8;
 
 /** One delegate to place: its subtree's width, where the card's centre is in it, and how tall it is. */
 export interface BlockChild {
@@ -70,81 +67,6 @@ interface Entry {
   /** Where its run across the band sits, as a count of lanes below the first. */
   level: number;
 }
-
-/** n positions spread evenly over [low, high], leaving out PORT_CLEAR around each `avoid` point. */
-const spreadClear = (
-  low: number,
-  high: number,
-  avoid: ReadonlyArray<number>,
-  n: number,
-): Array<number> => {
-  const free: Array<readonly [number, number]> = [];
-  let from = low;
-  for (const x of [...avoid].sort((a, b) => a - b)) {
-    if (x + PORT_CLEAR > from && x - PORT_CLEAR < high) {
-      if (x - PORT_CLEAR > from) {
-        free.push([from, x - PORT_CLEAR]);
-      }
-      from = Math.max(from, x + PORT_CLEAR);
-    }
-  }
-  if (high > from) {
-    free.push([from, high]);
-  }
-  const total = free.reduce((sum, [a, b]) => sum + (b - a), 0);
-  // lanes crowding out the whole edge (hundreds of delegates in one column) leave nothing to avoid
-  const ranges: ReadonlyArray<readonly [number, number]> = total > 0 ? free : [[low, high]];
-  const length = total > 0 ? total : high - low;
-  return Array.from({ length: n }, (_, i) => {
-    let left = (length * (i + 0.5)) / n;
-    for (const [a, b] of ranges) {
-      if (left <= b - a) {
-        return a + left;
-      }
-      left -= b - a;
-    }
-    return high;
-  });
-};
-
-const runOf = (entry: Entry): readonly [number, number] =>
-  [Math.min(entry.portX, entry.laneX), Math.max(entry.portX, entry.laneX)] as const;
-
-const runsOverlap = (a: Entry, b: Entry): boolean => {
-  const [aLow, aHigh] = runOf(a);
-  const [bLow, bHigh] = runOf(b);
-  return aLow - RUN_GAP < bHigh && bLow - RUN_GAP < aHigh;
-};
-
-/**
- * Gives each line its lane in the band. Lines leaning the same way are placed in the order a line
- * further from the parent's middle comes first, each below every placed line its run overlaps, which
- * is the order that crosses nothing; a lane already holding a run too close is skipped. O(n^2) time
- * in the delegates, O(n) memory.
- */
-const assignLevels = (entries: ReadonlyArray<Entry>): number => {
-  const left = entries.filter((entry) => entry.laneX < entry.portX);
-  const right = entries.filter((entry) => entry.laneX > entry.portX).reverse();
-  const placed: Array<Entry> = [];
-  let deepest = 0;
-  for (const group of [left, right]) {
-    const sameWay: Array<Entry> = [];
-    for (const entry of group) {
-      let level = Math.max(
-        0,
-        ...sameWay.filter((other) => runsOverlap(entry, other)).map((other) => other.level + 1),
-      );
-      while (placed.some((other) => other.level === level && runsOverlap(entry, other))) {
-        level += 1;
-      }
-      entry.level = level;
-      deepest = Math.max(deepest, level);
-      sameWay.push(entry);
-      placed.push(entry);
-    }
-  }
-  return deepest;
-};
 
 /**
  * The block for `rows` of delegates (the first row full, each later one no longer): where every
