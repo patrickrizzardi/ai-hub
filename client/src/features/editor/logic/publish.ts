@@ -23,7 +23,8 @@ export interface PublishLine {
 
 /**
  * The group's line for a status. Commits not on GitHub offer Push (solid once nothing is left to
- * commit); none left and GitHub's copy at HEAD offer Open PR… while the branch has no pull request;
+ * commit); none left and GitHub's copy at HEAD offer Open PR… (solid once nothing is left to
+ * commit) while the branch has no pull request;
  * none left but GitHub's copy not at HEAD (the branch holds only commits its base already has)
  * offers nothing, because there is nothing to push and a pull request would be refused.
  */
@@ -41,7 +42,7 @@ export const publishLine = (publish: WorktreePublishView, uncommitted: number): 
   return {
     status: { kind: 'onGithub' },
     action: publish.pullRequest === null ? 'openPr' : null,
-    solid: true,
+    solid: uncommitted === 0,
   };
 };
 

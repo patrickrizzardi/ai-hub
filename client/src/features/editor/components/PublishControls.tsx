@@ -118,7 +118,7 @@ export const GitGroup = ({
   } else if (line.action === 'openPr') {
     button = (
       <Tooltip content="Opens a pull request from this branch on GitHub">
-        <Button className={phoneButton} onClick={onOpenPr}>
+        <Button variant={variant} className={phoneButton} onClick={onOpenPr}>
           Open PR…
         </Button>
       </Tooltip>
