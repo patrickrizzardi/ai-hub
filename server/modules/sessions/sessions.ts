@@ -161,18 +161,27 @@ export const sessionsAtAndBelow = async (
  * Every session below the session, at any depth, the session itself left out: the ones its agent
  * dispatched or consulted, the ones those dispatched in turn, and so on down the parent links. The
  * walk is UNION, not UNION ALL, so a cycle someone wrote into the table by hand ends it instead of
- * looping, as in TREE_SQL.
+ * looping, as in TREE_SQL. With skipHandedOver, a session the owner handed over (handover.ts) is
+ * the owner's own top-level session: it and everything below it are left out, as findAllSessions
+ * topLevel counts it a top lead.
  */
-export const sessionsBelow = async (userId: number, rootId: string): Promise<Array<string>> => {
+export const sessionsBelow = async (
+  userId: number,
+  rootId: string,
+  { skipHandedOver = false }: { skipHandedOver?: boolean } = {},
+): Promise<Array<string>> => {
   const rows = await sequelize.query<{ id: string }>(
     `WITH RECURSIVE "down" AS (
-       SELECT "id" FROM "sessions" WHERE "parentSessionId" = :rootId AND "userId" = :userId
+       SELECT "id" FROM "sessions"
+       WHERE "parentSessionId" = :rootId AND "userId" = :userId
+         AND (NOT :skipHandedOver OR "handedOver" = false)
        UNION
        SELECT "s"."id" FROM "sessions" AS "s"
        JOIN "down" ON "s"."parentSessionId" = "down"."id" AND "s"."userId" = :userId
+       WHERE NOT :skipHandedOver OR "s"."handedOver" = false
      )
      SELECT "id" FROM "down" WHERE "id" <> :rootId`,
-    { replacements: { rootId, userId }, type: QueryTypes.SELECT },
+    { replacements: { rootId, userId, skipHandedOver }, type: QueryTypes.SELECT },
   );
   return rows.map((row) => row.id);
 };

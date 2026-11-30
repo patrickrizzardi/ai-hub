@@ -26,13 +26,14 @@ const retireTip = (session: SessionView, held: boolean): string => {
   }
   return session.retired
     ? 'Puts the session back in the All filter.'
-    : 'Moves the session to the Retired filter and out of All. Sending it a message brings it back.';
+    : 'Moves the session and every agent it dispatched, at any depth, to the Retired filter and out of All; refused while one of them is running. Sending the session a message brings it back, and only it.';
 };
 
 /**
  * The session header's rename and retire controls. Rename swaps the title for a field with Save and
- * Cancel; Retire sets the session aside (it leaves every filter but Retired) and Bring back undoes
- * it. Sending the session a message brings it back too. A session already handed off keeps only
+ * Cancel; Retire sets the session aside with everything it dispatched (they leave every filter but
+ * Retired; a running sub-agent refuses it, and the refusal shows under the buttons) and Bring back
+ * undoes it for that session only. Sending the session a message brings it back too. A session already handed off keeps only
  * Rename: it is retired for good and its successor carries on, so Bring back would put a second
  * live session beside it.
  */
@@ -80,6 +81,9 @@ export const SessionEditControls = ({
               </Button>
             </Tooltip>
           ) : null}
+          {error === null ? null : (
+            <span className="w-full text-small text-crit">{error.message}</span>
+          )}
         </>
       ) : (
         <form
