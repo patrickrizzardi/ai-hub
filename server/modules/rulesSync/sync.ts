@@ -25,6 +25,7 @@ import {
 } from './conflicts';
 import { commitToDefault, openSyncBranch, publishToGithub, publishToHubRepo } from './publish';
 import type { OpenBranch, SyncBase } from './publish';
+import { isOwnerFix, ownerFixText } from './ownerFix';
 import { readRuleFiles, RulesFolderTooBig } from './repoFiles';
 import type { RepoRuleFile } from './repoFiles';
 import { canonRuleFile, freeRulePath, renderRuleFile } from './ruleFile';
@@ -55,13 +56,20 @@ import type { Outcome } from './threeWay';
  * a request to merge it, the one every merge into the base branch is: it runs at once when the
  * project's merge switch is off (L then moves at once, where the default branch has the content),
  * else it waits in the owner's Inbox, and L moves in the first pass after the owner approves it.
- * A path with an open conflict or an unimportable file is left as the default branch has it.
+ * A path with an open conflict or an unimportable file is left as the default branch has it, except
+ * an unimportable file the owner fixed on its card (unimportable.ts, ownerFix.ts): the hub has its
+ * rule, and the fixed file is sent until the default branch holds it.
  */
 
 const passScope = new AsyncLocalStorage<true>();
 
 // Whether the caller is inside a pass: a write the pass itself makes asks for no new pass.
 export const insideSyncPass = (): boolean => passScope.getStore() === true;
+
+// Runs `work` as part of a pass: a project rule it writes asks for no pass of its own (the owner's
+// fix of an unimportable file, unimportable.ts, imports its rule this way and then runs the pass).
+export const withinSyncPass = async <T>(work: () => Promise<T>): Promise<T> =>
+  passScope.run(true, work);
 
 interface PathState {
   path: string;
@@ -121,7 +129,8 @@ export const hubTextOf = (rule: Rule, path: string): string => {
   return canon.ok ? canon.text : rendered;
 };
 
-const baseOf = async (project: RepoProject): Promise<SyncBase | null> => {
+// The default branch the pass judges: its name and tip in the hub's repository; null when there is none.
+export const baseOf = async (project: RepoProject): Promise<SyncBase | null> => {
   const repoDir = repoPath(project.id);
   if (!(await hasPath(join(repoDir, 'HEAD')))) return null;
   const held = await unpublishedDefault(project);
@@ -335,6 +344,13 @@ const hubDeletedRule = (state: PathState): boolean =>
  * the path settled first. O(1) database reads per path with a question, none for the rest.
  */
 const resolve = async (pass: Pass, state: PathState): Promise<Resolution> => {
+  // the owner's fix of this very file is waiting for the default branch: send it, ask nothing (a file
+  // refused for its name alone reads fine, so this comes before the file's validity)
+  if (ownerFixText(state.record, state.rule, rawOf(state.file)) !== null) {
+    return { act: 'none', hold: false };
+  }
+  // a fix the default branch has taken in (or a file that moved on since) is the path as any other
+  if (isOwnerFix(state.record)) await saveRecord(pass, state, NO_CONFLICT);
   if (state.invalid !== null) {
     await askUnimportable(pass, state, state.invalid);
     return { act: 'none', hold: true };
@@ -543,7 +559,8 @@ const exchange = async (
     } else if (resolution.act === 'import' || resolution.act === 'adopt') {
       wanted.set(state.path, { text: state.canon?.text ?? null, hold: false });
     } else {
-      wanted.set(state.path, { text: state.hub, hold: false });
+      const fixed = ownerFixText(state.record, state.rule, rawOf(state.file));
+      wanted.set(state.path, { text: fixed ?? state.hub, hold: false });
     }
   }
   const sent = await exportChanges(pass, wanted);
