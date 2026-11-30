@@ -58,7 +58,8 @@ import { ensureHeldStarter } from './heldRestore';
  * The holds are the session's stored flags (migrations 43 and 126), mirrored in process memory where
  * every delivery to the session checks them (turns.ts holdDeliveries). The flags are written first
  * and the mirror set right after, with nothing awaited between, so the two never disagree; the
- * mirror is loaded from the flags at start (restorePauses), so a restart keeps a held session held,
+ * mirror is loaded from the flags at start (restorePauses), so a restart keeps a held session held
+ * (a session that is not held, whose run the restart cut, starts again by itself, restartResume.ts),
  * and heldRestore.ts gives it back what it held. One session's holds and releases run one at a time, in
  * the order they came, and never wait behind its messages, which are handed over in an order of their
  * own (dispatch.ts). Holding a held session, and releasing one that is not held, changes nothing and

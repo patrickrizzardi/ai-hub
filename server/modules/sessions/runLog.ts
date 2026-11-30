@@ -39,9 +39,12 @@ import type { TurnEnded } from './turns';
  * failed with the kind restart: the restart killed the process running it. Each is announced to the
  * onRunClosed listeners as any run's close is, so its tool calls are captured. What is not recovered:
  * the run's work after its last stored transcript entry, and a report a dispatched session owed
- * its dispatcher, which was held in process memory (reports.ts) and is never delivered. The reply a later recovery would
+ * its dispatcher, which was held in process memory (reports.ts): the cut run's own is never
+ * delivered, and restartResume.ts sets the dispatcher again for the run that follows. The reply a later recovery would
  * hand back is the one stored on each closed run. The sessions whose runs it closed are kept
- * (restartCutSessions), so heldRestore.ts can queue a carry-on message for the ones that are held.
+ * (restartCutSessions), so heldRestore.ts can queue a carry-on message for the ones that are held and restartResume.ts can
+ * start the ones that are not. Only rows still open at start count as cut: every way a run ends
+ * closes its row (above), so a run that ended before the restart is never started again.
  */
 
 export const RESTARTED_MESSAGE = 'The hub restarted while this run was going.';

@@ -68,7 +68,11 @@ import type { TurnEnded } from './turns';
  * (shared/validation/Session.ts), noted when each run starts (noteRunMode), so the dispatcher is
  * told it waits for approval rather than that the work is done.
  *
- * Process memory, like the turns: a restart forgets waiters, dispatchers and unfinished reports.
+ * Process memory, like the turns: a restart forgets waiters, dispatchers and unfinished reports. The
+ * dispatcher of a session whose run the restart cut is set again from the database, so the report
+ * of the run that follows is delivered once (restartResume.ts restoreCutDispatchers); a waiter is
+ * not, its wait ended with the run that made it, and the report then reaches its dispatcher as a
+ * hub message.
  * How each run ended and its closing reply are also stored with the run (runLog.ts), which is
  * where a later recovery of an undelivered report would read them from.
  */

@@ -20,6 +20,7 @@ import { releaseOrphanedHeld, restoreHeld } from './modules/sessions/heldRestore
 import { restorePauses } from './modules/sessions/pause';
 import { restoreAllPauses } from './modules/sessions/pauseAll';
 import { reconcileRuns } from './modules/sessions/runLog';
+import { restoreCutDispatchers, resumeCutSessions } from './modules/sessions/restartResume';
 import { startDetachedCollection } from './modules/sessions/sshJobs';
 import { activeKeyring } from './modules/secrets/crypto';
 import { startServicesReconcile } from './modules/services/services';
@@ -94,6 +95,8 @@ await restoreAllPauses();
 // and what the paused sessions held stays held, in order (modules/sessions/heldRestore.ts)
 const restoredHeld = await restoreHeld();
 if (restoredHeld > 0) console.warn(`Restored ${restoredHeld} message(s) held for paused sessions`);
+// and the report a cut session owes its dispatcher is owed again (modules/sessions/restartResume.ts)
+await restoreCutDispatchers();
 // and a session handed over before it reports to its receiver (modules/sessions/handover.ts)
 await restoreHandovers();
 // and the toolchain installs and removals a stopped hub left half done in the cache's staging
@@ -127,6 +130,17 @@ await app.listen();
 // what is held is stored before the hub stops (modules/sessions/heldRestore.ts, heldStore.ts)
 await releaseOrphanedHeld();
 flushHeldOnSignals();
+// and every session whose run the restart cut, and that no hold stops, starts again with the
+// restart's carry-on message, one at a time under the running limits, in the background so the
+// rest of the start does not wait for them (modules/sessions/restartResume.ts)
+resumeCutSessions().then(
+  ({ started }) => {
+    if (started > 0) console.warn(`Started ${started} session(s) the restart cut off again`);
+  },
+  (error: unknown) => {
+    console.error('Starting the sessions the restart cut off failed', error);
+  },
+);
 // the Editor's proxy, on a port and an origin of its own (modules/editor/proxy.ts), and every editor
 // stopped when the hub is told to stop
 await startEditorProxy();
