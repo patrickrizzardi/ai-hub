@@ -53,7 +53,7 @@ export const storeNewSession = async (
   return null;
 };
 
-const TITLE_LENGTH = 80;
+export const TITLE_LENGTH = 80;
 
 // A session's title, made from the message that starts it: whitespace collapsed to single spaces,
 // cut to TITLE_LENGTH characters (whole code points, so no character is split in half).

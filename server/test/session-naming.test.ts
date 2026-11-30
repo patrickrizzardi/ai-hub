@@ -159,7 +159,7 @@ test('with the setting off, no title call is made and the title stays the first 
 // Bug caught: the new title never written, written to the wrong session, not pushed to open
 // clients (the sidebar would need a reload), or no usage row. Medium tier (the exit check's flow):
 // a started session gets a 1 to 5 word title, pushed as its fresh row, with a usage row.
-test('with the setting on, a started session gets a 1 to 5 word title pushed to the client and a usage row', async () => {
+test('with the setting on, a started session gets a complete title pushed to the client and a usage row', async () => {
   const owner = await setUpOwner(true);
   titleWith = async () => Promise.resolve(answering('"Fix the login redirect bug now please."'));
   const sessionId = await startSession(owner);
@@ -170,9 +170,9 @@ test('with the setting on, a started session gets a 1 to 5 word title pushed to 
       m.row?.id === sessionId &&
       m.row.title !== FIRST_TITLE,
   );
-  expect(pushed.row.title).toBe('Fix the login redirect bug');
+  expect(pushed.row.title).toBe('Fix the login redirect bug now please');
   expect(titleCalls.at(-1)).toBe(FIRST_MESSAGE);
-  expect(await titleOf(owner.user, sessionId)).toBe('Fix the login redirect bug');
+  expect(await titleOf(owner.user, sessionId)).toBe('Fix the login redirect bug now please');
   expect(await callRows(sessionId)).toEqual([
     {
       purpose: 'session-title',
@@ -229,8 +229,9 @@ describe('a call that gives nothing usable keeps the first-message title', () =>
   });
 });
 
-// Bug caught: a title the model made that is quoted, punctuated, longer than 5 words, on several
-// lines or empty reaching the sidebar as it came. High tier (validator of untrusted model output).
+// Bug caught: a title cut mid-phrase ("Removing CoS, moving Tessa to", "Fix login redirect loop and")
+// by a hard 5-word cut, and a quoted, punctuated, multi-line or empty answer reaching the sidebar as
+// it came. High tier (validator of untrusted model output).
 describe('parseTitle', () => {
   const cases: Array<[string, string, string | null]> = [
     ['plain', 'Login redirect loop', 'Login redirect loop'],
@@ -239,8 +240,32 @@ describe('parseTitle', () => {
     ['markdown emphasis', '**Login redirect loop**', 'Login redirect loop'],
     ['trailing punctuation', 'Why does login loop?!', 'Why does login loop'],
     ['exactly 5 words', 'one two three four five', 'one two three four five'],
-    ['6 words cut to 5', 'one two three four five six', 'one two three four five'],
-    ['cut word ending in a comma', 'one two three four five, six', 'one two three four five'],
+    [
+      '6 complete words are kept whole',
+      'Remove CoS and move Tessa today',
+      'Remove CoS and move Tessa today',
+    ],
+    [
+      'the failing shape: a 7-word answer is not cut at 5',
+      'Removing CoS, moving Tessa to Mechanic role',
+      'Removing CoS, moving Tessa to Mechanic role',
+    ],
+    ['the failing shape: ends on "and"', 'Fix login redirect loop and', 'Fix login redirect loop'],
+    [
+      'the failing shape: ends on "to"',
+      'Removing CoS, moving Tessa to',
+      'Removing CoS, moving Tessa',
+    ],
+    ['ends on "of"', 'Review of', 'Review'],
+    ['ends on "with"', 'Pair the sessions with', 'Pair the sessions'],
+    ['ends on "for"', 'Prompt for', 'Prompt'],
+    ['ends on "the"', 'Rename the', 'Rename'],
+    ['ends on a connective in capitals', 'Fix login AND', 'Fix login'],
+    ['ends on a connective before a comma', 'Fix login, and,', 'Fix login'],
+    ['several connectives in a row', 'Fix login and then to', 'Fix login'],
+    ['a phrasal "in" is part of the phrase', 'Fix sign in', 'Fix sign in'],
+    ['a connective inside is kept', 'Fix login and cache bug', 'Fix login and cache bug'],
+    ['only a connective', 'and', null],
     ['extra whitespace', '  one   two\tthree  ', 'one two three'],
     ['first line only', 'Login loop\nThis title says the login loops.', 'Login loop'],
     ['leading blank lines', '\n\nLogin loop', 'Login loop'],
@@ -252,9 +277,14 @@ describe('parseTitle', () => {
     expect(parseTitle(answer)).toBe(expected);
   });
 
-  test('a title is never longer than a session title may be', () => {
-    const long = Array.from({ length: 5 }, () => 'x'.repeat(40)).join(' ');
-    expect(parseTitle(long)).toBe(sessionTitle(long));
-    expect(Array.from(parseTitle(long) ?? '').length).toBeLessThanOrEqual(80);
+  test('an answer longer than a title may be loses whole words, never half a word', () => {
+    const word = 'x'.repeat(30);
+    const long = Array.from({ length: 5 }, () => word).join(' ');
+    // 30 + 1 + 30 = 61 characters fit and a third word would make 92
+    expect(parseTitle(long)).toBe(`${word} ${word}`);
+  });
+
+  test('a single word longer than a title is no title', () => {
+    expect(parseTitle('x'.repeat(100))).toBeNull();
   });
 });
