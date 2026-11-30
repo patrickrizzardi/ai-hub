@@ -11,6 +11,8 @@ import type { SocketLike, Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
 import { SettingsLayout } from '../settings/SettingsLayout';
 import { useBackupSocket } from './api/useBackupSocket';
+import { BackupBanner } from './banner/BackupBanner';
+import { useBackupBanner } from './banner/useBackupBanner';
 import { BackupPage } from './BackupPage';
 
 /*
@@ -38,6 +40,9 @@ export const backupView = (over: Partial<BackupView> = {}): BackupView => ({
     finishedAt: null,
     durationMs: null,
     sizeBytes: null,
+    bytesUploaded: null,
+    lastSuccessSizeBytes: null,
+    lastSuccessDurationMs: null,
     error: null,
     objectKey: null,
   },
@@ -133,7 +138,13 @@ const SocketMount = (): null => {
   return null;
 };
 
-/** Settings with its sidebar, open at `path`, wired to `transport` with the backup socket the app shell holds. */
+// what the app shell does with the banner: a row above the page for the admin, nothing for anyone else
+const BannerMount = (): ReactElement | null => {
+  const banner = useBackupBanner();
+  return banner === null ? null : <BackupBanner state={banner} />;
+};
+
+/** Settings with its sidebar, open at `path`, wired to `transport` with the backup socket and banner the app shell holds. */
 export const BackupHarness = ({
   transport,
   path = '/settings/backups',
@@ -152,6 +163,7 @@ export const BackupHarness = ({
       <TransportProvider transport={transport}>
         <SocketMount />
         <MemoryRouter initialEntries={[path]}>
+          <BannerMount />
           <Routes>
             <Route path="settings" element={<SettingsLayout />}>
               <Route path="backups" element={<BackupPage />} />

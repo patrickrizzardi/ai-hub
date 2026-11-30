@@ -76,6 +76,8 @@ export const clientFor = (target: S3Target): S3Client =>
 
 /*
  * Uploads the pieces as one object and answers the bytes sent. O(n) time, bounded memory (above).
+ * options.partBytes is the part size (default PART_BYTES); options.onProgress gets the bytes sent so far after each piece is written and flushed; it must be cheap
+ * and must not throw.
  * If the source throws, the upload is ended and the error rethrown; the object that ends up in the
  * bucket is the caller's to delete.
  */
@@ -83,8 +85,9 @@ export const uploadStream = async (
   client: S3Client,
   key: string,
   pieces: AsyncIterable<Uint8Array>,
-  partBytes = PART_BYTES,
+  options: { partBytes?: number; onProgress?: (bytesSent: number) => void } = {},
 ): Promise<number> => {
+  const { partBytes = PART_BYTES, onProgress } = options;
   const writer = client.file(key).writer({
     partSize: partBytes,
     queueSize: PART_QUEUE,
@@ -96,6 +99,7 @@ export const uploadStream = async (
       await writer.write(piece);
       bytesSent += piece.length;
       await writer.flush();
+      onProgress?.(bytesSent);
     }
   } catch (error) {
     // the upload is ended so no part is left uploading; the failure being reported is the source's

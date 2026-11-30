@@ -40,6 +40,10 @@ export interface BackupJob {
   alsoSecret?: ReadonlyArray<string>;
   // an upload part size other than the default, for a test that needs several parts
   partBytes?: number;
+  // the object's key when the caller has made it already (to log it before the upload starts)
+  objectKey?: string;
+  // told the bytes sent so far after each piece; see uploadStream
+  onProgress?: (bytesSent: number) => void;
 }
 
 export type BackupOutcome =
@@ -81,7 +85,7 @@ const applyRetention = async (
 
 export const backupToBucket = async (job: BackupJob): Promise<BackupOutcome> => {
   const client = clientFor(job.target);
-  const objectKey = newObjectKey(job.keyPrefix, job.now());
+  const objectKey = job.objectKey ?? newObjectKey(job.keyPrefix, job.now());
   const secrets = [
     job.target.accessKeyId,
     job.target.secretAccessKey,
@@ -96,7 +100,10 @@ export const backupToBucket = async (job: BackupJob): Promise<BackupOutcome> => 
       throw new Error('The current encryption key version is not in the keyring');
     }
     const sealed = encryptChunks(job.dump, { rawKey, keyVersion: job.keyring.current });
-    const bytesSent = await uploadStream(client, objectKey, sealed, job.partBytes);
+    const bytesSent = await uploadStream(client, objectKey, sealed, {
+      ...(job.partBytes === undefined ? {} : { partBytes: job.partBytes }),
+      ...(job.onProgress === undefined ? {} : { onProgress: job.onProgress }),
+    });
     const bytesInBucket = await sizeInBucket(client, objectKey);
     if (bytesInBucket !== bytesSent) {
       throw new Error(

@@ -20,6 +20,7 @@ const banners: Record<BannerTone, { box: string; icon: string; name: IconName }>
 export const Banner = ({
   tone,
   role = 'status',
+  icon,
   children,
 }: {
   readonly tone: BannerTone;
@@ -28,6 +29,8 @@ export const Banner = ({
    * `none` is a banner placed inside a live region its page keeps mounted, which announces it.
    */
   readonly role?: 'status' | 'alert' | 'note' | 'none';
+  /** Replaces the tone's icon, for a banner whose lead is live, such as the `Spinner` of a run in progress. */
+  readonly icon?: ReactNode;
   readonly children: ReactNode;
 }): ReactElement => {
   const look = banners[tone];
@@ -39,7 +42,11 @@ export const Banner = ({
         look.box,
       )}
     >
-      <Icon name={look.name} size={16} className={cx('mt-0.5', look.icon)} />
+      {icon === undefined ? (
+        <Icon name={look.name} size={16} className={cx('mt-0.5', look.icon)} />
+      ) : (
+        icon
+      )}
       <span>{children}</span>
     </div>
   );

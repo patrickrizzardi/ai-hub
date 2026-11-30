@@ -1,13 +1,17 @@
 import { QueryTypes } from 'sequelize';
 import * as v from 'valibot';
 import { sequelize } from '../../database/models';
-import { BackupPatchSchema } from '../../../shared/validation/Backup';
+import {
+  BackupPatchSchema,
+  ENDPOINT_REPEATS_BUCKET_MESSAGE,
+  endpointRepeatsBucket,
+} from '../../../shared/validation/Backup';
 import type { BackupView } from '../../../shared/validation/Backup';
 import { hubAdminUserId, isHubAdmin } from '../hostAccess/hubAdmin';
 import { publishRowUpdated } from '../library/rowUpdated';
 import { activeKeyring, openBound, sealBound } from '../secrets/crypto';
 import type { Sealed } from '../secrets/crypto';
-import { attempt, fail, invalidInput, notAllowed, succeed } from './errors';
+import { attempt, BackupError, fail, invalidInput, notAllowed, succeed } from './errors';
 import type { BackupResult } from './errors';
 import type { S3Target } from './s3';
 
@@ -22,7 +26,8 @@ import type { S3Target } from './s3';
  * error holds either: the view says only whether each is set.
  *
  * Every change to the row pushes the fresh view to the admin's open clients as a rowUpdated
- * 'backup' (shared/validation/RowUpdated.ts), after the write has committed.
+ * 'backup' (shared/validation/RowUpdated.ts), after the write has committed; so does each progress
+ * write of a running upload (recordProgress), which run.ts throttles.
  */
 
 interface Row {
@@ -42,6 +47,9 @@ interface Row {
   lastRunFinishedAt: Date | null;
   lastRunResult: 'running' | 'succeeded' | 'failed' | null;
   lastRunSizeBytes: number | null;
+  lastSuccessSizeBytes: number | null;
+  lastSuccessDurationMs: number | null;
+  lastRunUploadedBytes: number | null;
   lastRunError: string | null;
   lastRunObjectKey: string | null;
   updatedAt: Date;
@@ -92,6 +100,9 @@ const viewOf = (row: Row): BackupView => ({
         ? row.lastRunFinishedAt.getTime() - row.lastRunStartedAt.getTime()
         : null,
     sizeBytes: row.lastRunSizeBytes,
+    bytesUploaded: row.lastRunResult === 'running' ? (row.lastRunUploadedBytes ?? 0) : null,
+    lastSuccessSizeBytes: row.lastSuccessSizeBytes,
+    lastSuccessDurationMs: row.lastSuccessDurationMs,
     error: row.lastRunError,
     objectKey: row.lastRunObjectKey,
   },
@@ -151,6 +162,24 @@ const assignmentsOf = (
   return assignments;
 };
 
+// The refusal for a save that leaves the endpoint's host starting with the bucket's name, judged on
+// the values the row will hold after the save: the patch's where it has one, else the stored one.
+// The one place the rule is applied, so it holds whichever of the two fields is being saved.
+const endpointRepeatingBucket = async (
+  patch: v.InferOutput<typeof BackupPatchSchema>,
+): Promise<BackupError | null> => {
+  if (patch.endpointUrl === undefined && patch.bucket === undefined) return null;
+  const stored = await readRow();
+  const endpointUrl = patch.endpointUrl === undefined ? stored.endpointUrl : patch.endpointUrl;
+  const bucket = patch.bucket === undefined ? stored.bucket : patch.bucket;
+  if (endpointUrl === null || bucket === null || !endpointRepeatsBucket(endpointUrl, bucket)) {
+    return null;
+  }
+  return new BackupError('Invalid input', 'invalid', {
+    issues: [{ path: 'endpointUrl', message: ENDPOINT_REPEATS_BUCKET_MESSAGE }],
+  });
+};
+
 export const updateBackup = async (
   userId: number,
   body: unknown,
@@ -159,6 +188,8 @@ export const updateBackup = async (
     if (!isHubAdmin(userId)) return fail(notAllowed());
     const parsed = v.safeParse(BackupPatchSchema, body);
     if (!parsed.success) return fail(invalidInput(parsed.issues));
+    const repeated = await endpointRepeatingBucket(parsed.output);
+    if (repeated !== null) return fail(repeated);
     const assignments = assignmentsOf(parsed.output);
     if (assignments.length > 0) {
       const sets = assignments.map(([column], index) => `"${column}" = $${index + 1}`);
@@ -221,8 +252,8 @@ export const claimRun = async (startedAt: Date): Promise<boolean> => {
   const [claimed] = await sequelize.query(
     `UPDATE "backupSettings"
         SET "lastRunResult" = 'running', "lastRunStartedAt" = $1, "lastRunFinishedAt" = NULL,
-            "lastRunSizeBytes" = NULL, "lastRunError" = NULL, "lastRunObjectKey" = NULL,
-            "updatedAt" = now()
+            "lastRunSizeBytes" = NULL, "lastRunUploadedBytes" = 0, "lastRunError" = NULL,
+            "lastRunObjectKey" = NULL, "updatedAt" = now()
       WHERE "id" = 1 AND "lastRunResult" IS DISTINCT FROM 'running'
       RETURNING "id"`,
     { bind: [startedAt], type: QueryTypes.SELECT },
@@ -240,11 +271,33 @@ export interface RunOutcome {
   objectKey: string | null;
 }
 
+// Records a running upload's progress and pushes it. Does nothing once the run has ended, so a
+// write that lands late never revives a finished run's numbers.
+export const recordProgress = async (bytesUploaded: number): Promise<void> => {
+  const [updated] = await sequelize.query(
+    `UPDATE "backupSettings" SET "lastRunUploadedBytes" = $1
+      WHERE "id" = 1 AND "lastRunResult" = 'running'
+      RETURNING "id"`,
+    { bind: [bytesUploaded], type: QueryTypes.SELECT },
+  );
+  if (updated !== undefined) await publishCurrent();
+};
+
+// Closes the claimed run. lastSuccessSizeBytes and lastSuccessDurationMs (start of the run to its
+// end) follow every run that left a verified object in the bucket (objectKey set), which includes a
+// run whose only failure was retention: that backup is good. A run that left none keeps the earlier
+// values.
 export const finishRun = async (outcome: RunOutcome): Promise<void> => {
   await sequelize.query(
     `UPDATE "backupSettings"
         SET "lastRunResult" = $1, "lastRunFinishedAt" = $2, "lastRunSizeBytes" = $3,
-            "lastRunError" = $4, "lastRunObjectKey" = $5, "updatedAt" = now()
+            "lastRunError" = $4, "lastRunObjectKey" = $5, "lastRunUploadedBytes" = NULL,
+            "lastSuccessSizeBytes" = CASE WHEN $5::text IS NOT NULL AND $3::bigint IS NOT NULL
+                                          THEN $3::bigint ELSE "lastSuccessSizeBytes" END,
+            "lastSuccessDurationMs" = CASE WHEN $5::text IS NOT NULL AND $3::bigint IS NOT NULL
+                                           THEN round(extract(epoch FROM $2::timestamptz - "lastRunStartedAt") * 1000)::bigint
+                                           ELSE "lastSuccessDurationMs" END,
+            "updatedAt" = now()
       WHERE "id" = 1 AND "lastRunResult" = 'running'`,
     {
       bind: [
@@ -264,6 +317,7 @@ export const failInterruptedRun = async (finishedAt: Date): Promise<boolean> => 
   const [closed] = await sequelize.query(
     `UPDATE "backupSettings"
         SET "lastRunResult" = 'failed', "lastRunFinishedAt" = $1, "updatedAt" = now(),
+            "lastRunUploadedBytes" = NULL,
             "lastRunError" = 'Interrupted: the hub stopped before the run finished'
       WHERE "id" = 1 AND "lastRunResult" = 'running'
       RETURNING "id"`,

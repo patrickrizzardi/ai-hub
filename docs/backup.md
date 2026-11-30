@@ -39,6 +39,9 @@ Also keep the bucket's endpoint, region, bucket name and key prefix: the restore
    `https://s3.eu-west-1.amazonaws.com`), the region, the bucket, an optional key prefix, the access
    key id and secret access key, the daily run time (**UTC**) and the retention in days (default 14).
    The keys are write-only: the page can replace them and never shows them.
+   DigitalOcean's page shows the endpoint with the bucket in front
+   (`https://hub-backups.nyc3.digitaloceanspaces.com`): leave the bucket name out of the endpoint and
+   put it in the Bucket field. A save whose endpoint host starts with the bucket is refused.
 4. The first run starts within a minute of saving, if the run time has already passed today. The page
    shows the last run: when, the result, the size of the object, how long it took and the error if
    it failed.
@@ -66,7 +69,27 @@ A run is `pg_dump` → compress → encrypt → upload, as one stream, with no t
    are older than the retention. It never deletes the new object, files someone else put in the
    bucket, or anything in a folder below the prefix, and it does nothing when the run failed.
 
-Objects are named `<prefix>/hub-backup-<UTC time>-<random>.dump.enc`.
+Objects are named `<prefix>/hub-backup-2026-11-30-T-17-44-13Z-<random>.dump.enc` (UTC, dashes only:
+a colon in a file name cannot be saved on Windows). Backups made before that are named
+`hub-backup-20261130T174413Z-<random>.dump.enc`; both formats are read, for retention and for the
+restore. The two do not sort together as text, so "oldest" and "latest" go by the time in the name.
+
+### Progress and the log
+
+While a run is going, the Backups view (`GET /api/v1/backup`, and the push the page receives)
+carries, in `status`: `startedAt`, `bytesUploaded` (encrypted bytes sent so far, `null` when no run
+is going), `lastSuccessSizeBytes` (the size of the last backup that succeeded) and
+`lastSuccessDurationMs` (how long it took). A failed run clears neither of the last two. The hub pushes it to the admin's open pages at most every 2 seconds while the upload
+runs, and once more when the run ends. The field list is in `shared/validation/Backup.ts`.
+
+A run logs one line when it starts and one when it succeeds; a failure keeps its error line:
+
+```text
+Database backup started: hub/prod/hub-backup-2026-11-30-T-17-44-13Z-ab12cd34.dump.enc
+Database backup succeeded: hub/prod/hub-backup-2026-11-30-T-17-44-13Z-ab12cd34.dump.enc, 1385000000 bytes, 301000 ms
+```
+
+They hold the object key, the size in bytes and the duration in milliseconds, and no secret.
 
 A failed run is recorded with its error (the bucket keys, the encryption key and the database
 password are taken out of it), logged, and not retried before the next scheduled time. A hub that
@@ -111,7 +134,7 @@ and secret access key, and `SECRETS_ENCRYPTION_KEY`.
    ```sh
    bun scripts/restore-backup.ts --list
    bun scripts/restore-backup.ts
-   bun scripts/restore-backup.ts --object hub/prod/hub-backup-20261130T030000Z-ab12cd34.dump.enc
+   bun scripts/restore-backup.ts --object hub/prod/hub-backup-2026-11-30-T-03-00-00Z-ab12cd34.dump.enc
    ```
 
    Inside a running hub container the client programs are in `/opt/hub-pg`: add
@@ -121,6 +144,23 @@ and secret access key, and `SECRETS_ENCRYPTION_KEY`.
    new stack's `.env` (`POSTGRES_DB`, `POSTGRES_PASSWORD`), keep the same `SECRETS_ENCRYPTION_KEY`
    (the sealed secrets in the database open only with it), and start the hub. Run
    `bun run migrate` if the checkout is newer than the backup.
+
+### Testing a restore while the hub is running: `--use-hub-settings`
+
+When the hub is up, the bucket's details and keys are already in its database. Run the script from
+the hub's checkout (after `bun install`) with the hub's own environment: `POSTGRES_*` to reach its
+database and `SECRETS_ENCRYPTION_KEY` to open the sealed keys. Then only the target is needed:
+
+```sh
+bun scripts/restore-backup.ts --use-hub-settings --list
+bun scripts/restore-backup.ts --use-hub-settings --target-url postgres://USER:PASSWORD@HOST:5432/hub_restored
+```
+
+Use it only for a test restore of a hub that is alive. After a wipe the hub database is gone and
+holds nothing to read, so use the environment variables above, which read nothing from the hub and
+are unchanged. `--use-hub-settings` refuses to be combined with `--endpoint`, `--region`, `--bucket`
+or `--prefix`, and does not read the `BACKUP_S3_*` variables. `--target-url` is still required and a
+non-empty target is still refused.
 
 What the script does and refuses:
 
