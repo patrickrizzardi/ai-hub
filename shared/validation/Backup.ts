@@ -34,6 +34,9 @@ import * as v from 'valibot';
  *    failed run does not clear it (`sizeBytes` is the last run's, and is null after a failure or
  *    while running). Measure a running upload against it: the size is an estimate, since the
  *    database grows, so `bytesUploaded` can pass it.
+ *  - `lastSuccessDurationMs`: how long that backup took, in milliseconds, from the start of its run
+ *    to the end of its verified upload. Set and kept exactly like `lastSuccessSizeBytes`: null until
+ *    a backup has succeeded, and a failed run does not clear it.
  * Between pushes the numbers do not change; the client may animate between them.
  *
  * An endpoint whose host begins with the bucket name (https://hub-backups.nyc3.digitaloceanspaces.com
@@ -151,7 +154,7 @@ export const backupRunStates = ['never', 'running', 'succeeded', 'failed'] as co
 
 // The last run: 'never' before the first, and every other field null then. sizeBytes is the size of
 // the encrypted object in the bucket, null while running and after a failure; durationMs is set once
-// the run has ended. bytesUploaded and lastSuccessSizeBytes are the progress data (see Progress above).
+// the run has ended. bytesUploaded, lastSuccessSizeBytes and lastSuccessDurationMs are the progress data (see Progress above).
 export const BackupStatusSchema = v.object({
   state: v.picklist(backupRunStates),
   startedAt: v.nullable(v.string()),
@@ -160,6 +163,7 @@ export const BackupStatusSchema = v.object({
   sizeBytes: v.nullable(v.number()),
   bytesUploaded: v.nullable(v.number()),
   lastSuccessSizeBytes: v.nullable(v.number()),
+  lastSuccessDurationMs: v.nullable(v.number()),
   error: v.nullable(v.string()),
   objectKey: v.nullable(v.string()),
 });
