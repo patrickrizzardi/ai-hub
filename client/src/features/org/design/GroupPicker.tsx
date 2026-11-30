@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Field';
@@ -39,6 +39,12 @@ export const GroupPicker = ({ label, seatIds, current, tools }: GroupPickerProps
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const picker = useRef<HTMLDivElement>(null);
+  const nameForm = useRef<HTMLFormElement>(null);
+  // set while "New group…" was just chosen: the menu closing must not take focus off the name field
+  const nameWanted = useRef(false);
+  const focusPicker = (): void =>
+    picker.current?.querySelector<HTMLElement>('[role=combobox]')?.focus();
 
   const run = async (work: Promise<string | null>): Promise<boolean> => {
     setPending(true);
@@ -49,6 +55,7 @@ export const GroupPicker = ({ label, seatIds, current, tools }: GroupPickerProps
   };
   const choose = (value: string): void => {
     if (value === NEW) {
+      nameWanted.current = true;
       setCreating(true);
       setError(null);
       return;
@@ -58,12 +65,14 @@ export const GroupPicker = ({ label, seatIds, current, tools }: GroupPickerProps
   };
   const create = async (): Promise<void> => {
     if (await run(tools.createAndAssign(draft, seatIds))) {
+      // the form is about to go, so focus goes back to the picker it came from
+      focusPicker();
       setCreating(false);
       setDraft('');
     }
   };
   return (
-    <div className="grid gap-2.5">
+    <div ref={picker} className="grid gap-2.5">
       <Field label={label}>
         {(id) => (
           <Select
@@ -71,6 +80,13 @@ export const GroupPicker = ({ label, seatIds, current, tools }: GroupPickerProps
             value={selectValue(current)}
             placeholder="Choose a group"
             busy={pending}
+            onCloseAutoFocus={(event) => {
+              if (nameWanted.current) {
+                nameWanted.current = false;
+                event.preventDefault();
+                nameForm.current?.querySelector<HTMLElement>('input')?.focus();
+              }
+            }}
             onValueChange={choose}
             options={[
               ...tools.groups.map((group) => ({ value: String(group.id), label: group.name })),
@@ -82,6 +98,7 @@ export const GroupPicker = ({ label, seatIds, current, tools }: GroupPickerProps
       </Field>
       {creating ? (
         <form
+          ref={nameForm}
           className="grid gap-2"
           onSubmit={(event) => {
             event.preventDefault();
@@ -112,6 +129,7 @@ export const GroupPicker = ({ label, seatIds, current, tools }: GroupPickerProps
               variant="secondary"
               size="sm"
               onClick={() => {
+                focusPicker();
                 setCreating(false);
                 setError(null);
               }}

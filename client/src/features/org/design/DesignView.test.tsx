@@ -575,11 +575,19 @@ test('a rectangle of seats goes into a new group, which is renamed and deleted, 
   const assign = async (name: string): Promise<void> => {
     await user.click(screen.getByRole('combobox', { name: 'Assign to group' }));
     await user.click(await screen.findByRole('option', { name: 'New group…' }));
+    // typing a name must reach the field, not the closed picker (which would pick a group by letter)
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'New group name' })),
+    );
     await user.type(screen.getByRole('textbox', { name: 'New group name' }), name);
     await user.click(screen.getByRole('button', { name: 'Create group' }));
   };
   await assign('Research');
   await screen.findByRole('button', { name: 'Research group' });
+  // the form is gone, and focus went back to the picker it came from
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Assign to group' })),
+  );
   expect(
     hub.requests
       .filter((r) => r.method === 'POST' && r.path.startsWith('/org/groups'))
@@ -603,6 +611,8 @@ test('a rectangle of seats goes into a new group, which is renamed and deleted, 
   await user.click(screen.getByRole('button', { name: 'Rename' }));
   await screen.findByRole('button', { name: 'Lab group' });
   expect(screen.queryByRole('button', { name: 'Research group' })).toBeNull();
+  // Rename went disabled, so focus stays on the name field
+  expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Group name' }));
 
   // deleting asks first, and says the seats are ungrouped and stay put
   await user.click(screen.getByRole('button', { name: 'Delete group' }));
@@ -611,6 +621,8 @@ test('a rectangle of seats goes into a new group, which is renamed and deleted, 
   await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
   expect((await screen.findByRole('status')).textContent).toContain('Deleted the Lab group');
   expect(screen.queryByRole('button', { name: 'Lab group' })).toBeNull();
+  // the Delete button went with the group's panel: focus lands in the side column, not on the page
+  await waitFor(() => expect(document.activeElement).not.toBe(document.body));
   expect(hub.requests.filter((r) => r.method === 'DELETE').map((r) => r.path)).toEqual([
     '/org/groups/1',
   ]);

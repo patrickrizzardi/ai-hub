@@ -656,14 +656,7 @@ export const Inspector = ({
     );
   }
   if (group !== undefined) {
-    return (
-      <OrgGroupPanel
-        key={`${group.id}:${group.name}`}
-        group={group}
-        seats={seats}
-        tools={groupTools}
-      />
-    );
+    return <OrgGroupPanel key={group.id} group={group} seats={seats} tools={groupTools} />;
   }
   if (seat !== undefined) {
     return (

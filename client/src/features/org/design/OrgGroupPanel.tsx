@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -27,11 +27,17 @@ export const OrgGroupPanel = ({
   const [draft, setDraft] = useState(group.name);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
   const members = [...seats.values()].filter((seat) => seat.groupId === group.id);
   const save = async (): Promise<void> => {
     setPending(true);
-    setError(await tools.rename(group.id, draft));
+    const reason = await tools.rename(group.id, draft);
+    setError(reason);
     setPending(false);
+    if (reason === null) {
+      // Rename goes disabled now that the name is saved, so focus stays on the field
+      form.current?.querySelector<HTMLElement>('input')?.focus();
+    }
   };
   return (
     <>
@@ -41,6 +47,7 @@ export const OrgGroupPanel = ({
       </Header>
       <div className="min-h-0 flex-1 overflow-auto">
         <form
+          ref={form}
           className="grid gap-2 border-b border-line px-3.5 py-[11px]"
           onSubmit={(event) => {
             event.preventDefault();

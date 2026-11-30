@@ -210,23 +210,30 @@ const Editor = ({
           <Rules />
         </Panel>
         <Panel tone="rail" aria-label="Selection">
-          <Inspector
-            selection={editor.selection}
-            seats={seats}
-            lines={chart.lines}
-            ownerLines={chart.ownerLines}
-            ownerName={chart.ownerName}
-            consultCount={chart.lines.filter((line) => line.kind === 'consult').length}
-            unattached={
-              unattachedIds(
-                drawing.seats.map((seat) => seat.id),
-                drawing.lines,
-                drawing.ownerLines,
-              ).size
-            }
-            actions={editor.actions}
-            groupTools={editor.groupTools}
-          />
+          {/* where a closing confirm puts focus when the button that opened it went with its panel */}
+          <div
+            data-focus-landing
+            tabIndex={-1}
+            className="flex min-h-0 flex-1 flex-col outline-none"
+          >
+            <Inspector
+              selection={editor.selection}
+              seats={seats}
+              lines={chart.lines}
+              ownerLines={chart.ownerLines}
+              ownerName={chart.ownerName}
+              consultCount={chart.lines.filter((line) => line.kind === 'consult').length}
+              unattached={
+                unattachedIds(
+                  drawing.seats.map((seat) => seat.id),
+                  drawing.lines,
+                  drawing.ownerLines,
+                ).size
+              }
+              actions={editor.actions}
+              groupTools={editor.groupTools}
+            />
+          </div>
         </Panel>
       </Regions>
       <RemoveSeatDialog editor={editor} />
