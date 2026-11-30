@@ -82,6 +82,8 @@ export type EnvValueKind = (typeof envValueKinds)[number];
  *                        namesCollide): on MySQL equal, or one extending the other with `_`
  *                        (`shop`, `shop_test`); on Postgres and Dragonfly equal only
  *   startFailed          the instance did not start
+ *   startStopped         the owner's Stop ended the start (the instance is left stopped, its data kept);
+ *                        not a failure, so a tool's retry cooldown does not apply
  *   entryFixed           a default variable's value kind cannot change, nor a default be removed
  *   databaseFixed        edit: the first database (the one the default variables carry) cannot be
  *                        removed, nor a name the attachment does not have
@@ -111,6 +113,7 @@ export const servicesErrorCodes = [
   'sessionScopeNeedsSession',
   'databaseNamesOverlap',
   'startFailed',
+  'startStopped',
   'entryFixed',
   'databaseFixed',
   'databaseCarried',

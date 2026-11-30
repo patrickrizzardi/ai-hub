@@ -477,16 +477,78 @@ describe('the one door', () => {
     fake.behaviour.logs = ['LOG:  redo in progress'];
     const instance = await instances.findOrCreate(postgres18());
     const attempt = errorOf(instances.ensureRunning(instance.id));
+    // a second caller that joins the start gets its ending too
+    const joined = errorOf(instances.ensureRunning(instance.id));
     await eventually(
       async () => instances.find(instance.id),
       (view) => view.recovery != null,
     );
     const stopped = await instances.stop(instance.id).done;
     expect([stopped.state, stopped.failure, stopped.recovery]).toEqual(['stopped', null, null]);
-    expect(((await attempt) as Error).message).toBe(
-      'Postgres 18 did not start: It was stopped while it was starting',
-    );
+    // a stopped start is not a failed one (services_start's cooldown reads the code)
+    for (const error of [await attempt, await joined]) {
+      expect(error).toBeInstanceOf(modules.errors.ServicesError);
+      expect(error).not.toBeInstanceOf(modules.startError.ServiceStartError);
+      expect((error as Error).message).toBe(
+        'Postgres 18 did not start: It was stopped while it was starting',
+      );
+      expect((error as { code: string }).code).toBe('startStopped');
+    }
     expect([onlyContainer().status, fake.volumes.size]).toEqual(['exited', 1]);
+  });
+
+  // High tier (the lifecycle's lock, and the data a wipe deletes). Bug caught: a wipe or a removal of
+  // a recovering instance queued behind the start's lock for up to the 10 minute cap (here a minute,
+  // so the test times out).
+  test('a wipe or removal while a start shows a recovery ends the start at once and deletes the data', async () => {
+    const instances = make({ startTimeoutMs: 20, startingCapMs: 60_000, recoveryReportMs: 5 });
+    fake.behaviour.health = 'never';
+    const wiped = await instances.findOrCreate(postgres18());
+    const removed = await instances.findOrCreate(postgres18());
+    const attempts = [wiped, removed].map(async ({ id }) => errorOf(instances.ensureRunning(id)));
+    for (const { id } of [wiped, removed]) {
+      await eventually(
+        async () => instances.find(id),
+        (view) => view.recovery != null,
+      );
+    }
+    const view = await instances.wipe(wiped.id).done;
+    await instances.remove(removed.id, async () => Promise.resolve());
+    expect([view.state, view.recovery, view.wipedAt === null]).toEqual(['stopped', null, false]);
+    for (const attempt of attempts) {
+      expect(((await attempt) as { code: string }).code).toBe('startStopped');
+    }
+    expect([fake.containers.size, fake.volumes.size]).toEqual([0, 0]);
+  });
+
+  // High tier (a lease's session keeps its start). Bug caught: a wipe or removal that a lease
+  // refuses still ending the start of the session that holds it, so a refused owner click kills the
+  // agent's start with "stopped while it was starting".
+  test('a wipe or removal a lease refuses leaves the recovering start running', async () => {
+    const instances = make({ startTimeoutMs: 20, startingCapMs: 60_000, recoveryReportMs: 5 });
+    fake.behaviour.health = 'never';
+    const instance = await instances.findOrCreate(postgres18());
+    const lease = instances.acquireLease(instance.id, 'session-a');
+    const attempt = errorOf(instances.ensureRunning(instance.id));
+    await eventually(
+      async () => instances.find(instance.id),
+      (view) => view.recovery != null,
+    );
+    // both queue behind the start's lock, which they must not end: the lease refuses them
+    const wipeRefused = errorOf(instances.wipe(instance.id).done);
+    const removeRefused = errorOf(instances.remove(instance.id, async () => Promise.resolve()));
+    await Bun.sleep(30);
+    expect((await instances.find(instance.id)).recovery).not.toBeNull();
+    // the start ends only with the owner's Stop (no lease check), after which the queued ones run
+    const stopped = instances.stop(instance.id).done;
+    expect(((await attempt) as { code: string }).code).toBe('startStopped');
+    await stopped;
+    expect([(await wipeRefused) instanceof Error, (await removeRefused) instanceof Error]).toEqual([
+      true,
+      true,
+    ]);
+    lease.release();
+    expect(await modules.model.count({ where: { id: instance.id } })).toBe(1);
   });
 
   // High tier (a data volume's admin access). Bug caught: a container made before the start period
