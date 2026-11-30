@@ -56,6 +56,11 @@ export const makeNote = (id: number, overrides: Partial<Note> = {}): Note => ({
   expiresAt: null,
   lastConfirmedAt: daysAgo(5),
   archivedAt: null,
+  lastEditedByKind: null,
+  lastEditedByAgentId: null,
+  archivedByKind: null,
+  archivedByAgentId: null,
+  archiveReason: null,
   version: 1,
   headerTokens: 30,
   contentTokens: 100,
@@ -163,8 +168,11 @@ export const fakeNotesServer = (
     if (path === '/agents') return json(agents);
     if (path === '/roles') return json(roles);
     if (path === '/projects') return json(projects);
-    if (path === '/notes?state=all') {
-      return server.failNotes ? json({ error: 'The hub is down' }, 500) : json([...notes.values()]);
+    if (path.startsWith('/notes?state=all')) {
+      // one page holds every note a test seeds, which is far below the hub's page size
+      return server.failNotes
+        ? json({ error: 'The hub is down' }, 500)
+        : json({ notes: [...notes.values()], nextBefore: null });
     }
     if (path === '/notes' && method === 'POST') {
       const parsed = v.safeParse(NoteInputSchema, body);

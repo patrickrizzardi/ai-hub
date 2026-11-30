@@ -11,6 +11,7 @@ import {
 import { applyTextEdits } from '../../../shared/utils/textEdits';
 import type {
   NoteAttributes,
+  NoteEditor,
   NoteShare,
   NoteTrigger,
   NoteView,
@@ -53,8 +54,8 @@ import {
   archiveNote,
   confirmNote,
   createNote,
+  findEveryNote,
   findNote,
-  findNotes,
   updateNote,
 } from '../notes/notes';
 import { renderPromptNoteFull, renderPromptNoteHeader } from '../notes/promptText';
@@ -158,6 +159,18 @@ const roleNamesOf = async (
   return names;
 };
 
+// Who, in the words the note tools show the caller: 'you' for the caller itself.
+const actorLabel = (
+  kind: 'owner' | 'agent' | 'hub' | null,
+  agentId: number | null,
+  callerAgentId: number,
+): string => {
+  if (kind === null) return 'unknown';
+  if (kind !== 'agent') return kind === 'owner' ? 'the owner' : 'the hub';
+  if (agentId === null) return 'a deleted agent';
+  return agentId === callerAgentId ? 'you' : `agent ${agentId}`;
+};
+
 const shownOf = (
   note: NoteAttributes,
   roleNames: Array<string>,
@@ -174,6 +187,15 @@ const shownOf = (
   lastConfirmedAt: note.lastConfirmedAt,
   version: note.version,
   ownNote: note.agentId === callerAgentId,
+  lastEditedBy: actorLabel(note.lastEditedByKind, note.lastEditedByAgentId, callerAgentId),
+  archived:
+    note.archivedAt === null
+      ? null
+      : {
+          at: note.archivedAt,
+          by: actorLabel(note.archivedByKind, note.archivedByAgentId, callerAgentId),
+          reason: note.archiveReason,
+        },
   headerTokens: note.headerTokens,
   contentTokens: note.contentTokens,
 });
@@ -368,6 +390,9 @@ const storeCounts = async (view: NoteView, cost: NoteCost): Promise<void> => {
   if (!stored.ok) console.error(`Storing the counts of note ${view.id} failed`, stored.error);
 };
 
+// A note write by an agent's tool is the agent's own.
+const agentEditor = (caller: Caller): NoteEditor => ({ kind: 'agent', agentId: caller.agentId });
+
 const noteCreate =
   (caller: Caller, limits: HubToolLimits): NoteOps['noteCreate'] =>
   async (input) => {
@@ -409,7 +434,7 @@ const noteCreate =
               replaced: null,
             })
           : null;
-      const created = orRefuse(await createNote(caller.userId, raw));
+      const created = orRefuse(await createNote(caller.userId, raw, agentEditor(caller)));
       await storeCounts(created, cost);
       return { view: created, budget };
     };
@@ -599,7 +624,9 @@ const noteUpdate =
               replaced,
             })
           : null;
-      const updated = orRefuse(await updateNote(caller.userId, current.id, raw));
+      const updated = orRefuse(
+        await updateNote(caller.userId, current.id, raw, agentEditor(caller)),
+      );
       await storeCounts(updated, cost);
       return { view: updated, budget };
     };
@@ -612,12 +639,14 @@ const noteUpdate =
 
 const noteArchive =
   (caller: Caller): NoteOps['noteArchive'] =>
-  async (id) => {
+  async (id, reason) => {
     await stillGranted(caller, 'mcp__hub__delete_note');
     await refuseInCleanupSession(caller);
     const scope = await scopeOf(caller);
     await ownInAudience(caller, scope, id);
-    const view = orRefuse(await archiveNote(caller.userId, id));
+    const view = orRefuse(
+      await archiveNote(caller.userId, id, { editor: agentEditor(caller), reason }),
+    );
     const names = await roleNamesOf(caller.userId, [view.id]);
     return {
       note: showView(view, names.get(view.id) ?? [], caller.agentId),
@@ -647,7 +676,7 @@ const archivedNotesRead =
     await stillGranted(caller, 'mcp__hub__read_archived_notes');
     const scope = await scopeOf(caller);
     const own = orRefuse(
-      await findNotes(caller.userId, { agentId: String(caller.agentId), state: 'archived' }),
+      await findEveryNote(caller.userId, { agentId: String(caller.agentId), state: 'archived' }),
     ).filter((note) => note.projectId === null || note.projectId === scope.projectId);
     if (id === undefined) {
       const names = await roleNamesOf(

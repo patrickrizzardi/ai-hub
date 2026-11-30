@@ -18,6 +18,11 @@ export default class Note
   declare readonly expiresAt: Date | null;
   declare readonly lastConfirmedAt: Date;
   declare readonly archivedAt: Date | null;
+  declare readonly lastEditedByKind: NoteAttributes['lastEditedByKind'];
+  declare readonly lastEditedByAgentId: number | null;
+  declare readonly archivedByKind: NoteAttributes['archivedByKind'];
+  declare readonly archivedByAgentId: number | null;
+  declare readonly archiveReason: string | null;
   declare readonly version: number;
   declare readonly headerTokens: number | null;
   declare readonly contentTokens: number | null;
@@ -47,6 +52,12 @@ Note.init(
     expiresAt: { type: DataTypes.DATE, allowNull: true },
     lastConfirmedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     archivedAt: { type: DataTypes.DATE, allowNull: true },
+    // who wrote the note last, who archived it and why (migration 139; notes/notes.ts)
+    lastEditedByKind: { type: DataTypes.TEXT, allowNull: true },
+    lastEditedByAgentId: { type: DataTypes.BIGINT, allowNull: true },
+    archivedByKind: { type: DataTypes.TEXT, allowNull: true },
+    archivedByAgentId: { type: DataTypes.BIGINT, allowNull: true },
+    archiveReason: { type: DataTypes.TEXT, allowNull: true },
     // raised by the notes module on every write (notes/notes.ts)
     version: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
     // Null until measured; the database nulls them when their text changes (migration 97).

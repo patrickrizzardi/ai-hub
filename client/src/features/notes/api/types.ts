@@ -13,6 +13,12 @@ import type { Wire } from '../../library/api/types';
 /** A note as it arrives over HTTP or the socket: every date an ISO string. */
 export type Note = Wire<NoteView>;
 
+/** One page of GET /notes: newest first, `nextBefore` the id to ask for the next page, null on the last. */
+export interface NotePage {
+  readonly notes: Array<Note>;
+  readonly nextBefore: number | null;
+}
+
 /** One agent's always-on use in one project, as GET /notes/budget/overview answers. */
 export type BudgetRow = NoteBudgetOverviewRow;
 

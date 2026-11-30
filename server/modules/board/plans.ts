@@ -13,11 +13,14 @@ import type {
   TaskStatus,
 } from '../../../shared/validation/Board';
 import { sequelize } from '../../database/models';
-import { publishRowUpdated } from '../library/rowUpdated';
 import { ownAgentIds } from '../org/verifiers';
 import { BoardError } from './errors';
-import { pageOfPlan, viewOfPlan } from './views';
+import { publishPlan, tellFinished } from './planEvents';
+import { pageOfPlan } from './views';
 import { defined } from './write';
+
+export { onPlanFinished, publishPlan, tellFinished } from './planEvents';
+export type { FinishedPlan } from './planEvents';
 
 /*
  * Board plans: a row (title, project, status, markdown body and the plan record's fields,
@@ -208,11 +211,6 @@ export const insertPlan = async (
   );
 };
 
-// Tells the user's clients a plan changed, without its body or record fields.
-export const publishPlan = (userId: number, plan: BoardPlan): void => {
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'boardPlan', row: viewOfPlan(plan) });
-};
-
 export const createPlan = async (
   userId: number,
   input: BoardPlanCreate,
@@ -252,7 +250,9 @@ const lockPlanLinks = async (
  * the reference checks and the version bump of an edit. `version`, when given, must match the row
  * (409 with the current plan otherwise); the planning module writes its own plan row with none.
  * `check`, when given, sees the locked row after the version check and refuses by throwing (an
- * agent's edit keeps the intent this way, agentPlans.ts). Answers the plan and the status it had
+ * agent's edit keeps the intent this way, agentPlans.ts). `byHand` is true for the owner's edit and
+ * an agent's cancel: a status they change is then recorded as set by hand (statusByHand), which a
+ * later card move does not override (planStatus.ts). Answers the plan and the status it had
  * before. The caller publishes the plan once its transaction commits.
  */
 export const writePlan = async (
@@ -263,7 +263,13 @@ export const writePlan = async (
     version,
     fields,
     check,
-  }: { version?: number; fields: PlanFields; check?: (locked: BoardPlan) => void },
+    byHand = false,
+  }: {
+    version?: number;
+    fields: PlanFields;
+    check?: (locked: BoardPlan) => void;
+    byHand?: boolean;
+  },
 ): Promise<{ plan: BoardPlan; from: TaskStatus }> => {
   await lockPlanLinks(userId, fields, transaction);
   const locked = await BoardPlan.findOne({
@@ -282,47 +288,16 @@ export const writePlan = async (
   check?.(locked);
   await assertReferences(userId, id, fields, transaction);
   const from = locked.status;
+  const statusSetByHand = byHand && fields.status !== undefined && fields.status !== from;
   await locked.update(
-    { ...columnsOf(fields, locked), version: locked.version + 1 },
+    {
+      ...columnsOf(fields, locked),
+      ...(statusSetByHand ? { statusByHand: true } : {}),
+      version: locked.version + 1,
+    },
     { transaction },
   );
   return { plan: locked, from };
-};
-
-// A plan an edit moved into done or cancelled, told once the edit has committed, with who moved it
-// in the words a message says it ("the user", or "agent Lead #12" for archive_plan).
-export interface FinishedPlan {
-  id: number;
-  title: string;
-  status: TaskStatus;
-  by: string;
-}
-
-type PlanFinishedListener = (userId: number, plan: FinishedPlan) => void;
-
-const planFinishedListeners = new Set<PlanFinishedListener>();
-
-// sessions/boardWake.ts wakes the sessions watching the plan; a listener's failure fails no edit.
-export const onPlanFinished = (listener: PlanFinishedListener): void => {
-  planFinishedListeners.add(listener);
-};
-
-const FINISHED: ReadonlyArray<TaskStatus> = ['done', 'cancelled'];
-
-export const tellFinished = (
-  userId: number,
-  plan: BoardPlan,
-  from: TaskStatus,
-  by = 'the user',
-): void => {
-  if (!FINISHED.includes(plan.status) || FINISHED.includes(from)) return;
-  for (const listener of planFinishedListeners) {
-    try {
-      listener(userId, { id: plan.id, title: plan.title, status: plan.status, by });
-    } catch (error) {
-      console.error(`A plan listener failed for user ${userId}`, error);
-    }
-  }
 };
 
 // The owner's PATCH, and an agent's edit_plan with its `check` (writePlan).
@@ -337,6 +312,7 @@ export const updatePlan = async (
     writePlan(transaction, userId, id, {
       version,
       fields,
+      byHand: true,
       ...(check === undefined ? {} : { check }),
     }),
   );

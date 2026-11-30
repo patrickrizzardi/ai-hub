@@ -12,7 +12,7 @@ import type {
   TaskStatus,
 } from '../../../shared/validation/Board';
 
-// A plan row on the task board (migrations 52, 61, 82 to 84, 93 and 94; shared/validation/Board.ts).
+// A plan row on the task board (migrations 52, 61, 82 to 84, 93, 94 and 138; shared/validation/Board.ts).
 // Every plan belongs to one of its user's projects (migration 93).
 export interface BoardPlanAttributes {
   id: number;
@@ -43,6 +43,9 @@ export interface BoardPlanAttributes {
   // board/planApproval.ts), set by the hub only; null for a plan that is not gated
   approval: BoardPlanView['approval'];
   approvalTaskId: number | null;
+  // true once the owner or an agent set the status by hand; a status the hub derived from the plan's
+  // cards leaves it false (migration 138; board/planStatus.ts)
+  statusByHand: boolean;
   version: number;
   createdAt: Date;
   updatedAt: Date;
@@ -77,6 +80,7 @@ export default class BoardPlan
   declare readonly aar: StoredAar | null;
   declare readonly approval: BoardPlanView['approval'];
   declare readonly approvalTaskId: number | null;
+  declare readonly statusByHand: boolean;
   declare readonly version: number;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
@@ -110,6 +114,7 @@ BoardPlan.init(
     approval: { type: DataTypes.TEXT, allowNull: true },
     // with userId, a composite key to tasks, so it is the user's own card
     approvalTaskId: { type: DataTypes.BIGINT, allowNull: true },
+    statusByHand: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
     version: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     updatedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },

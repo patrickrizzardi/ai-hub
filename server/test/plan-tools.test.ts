@@ -1350,6 +1350,33 @@ describe('a planning session abandoned before it commits', () => {
     expect((await Task.findByPk(taskId))?.status).toBe('done');
   });
 
+  // High tier (data integrity: a plan's status follows its cards, planStatus.ts). Bug caught: the
+  // cards cancelled with the abandoned plan flipping it back to inProgress, or to done over a card
+  // the session had already finished, instead of leaving it cancelled.
+  test('leaves the plan it cancelled cancelled while its cards close', async () => {
+    const { session, planId } = await filePlan();
+    const { default: Task } = await import('../database/models/Task');
+    const { default: BoardPlan } = await import('../database/models/BoardPlan');
+    for (const status of ['done', 'queued', 'queued'] as const) {
+      await Task.create({
+        userId: user,
+        planId,
+        planSessionId: session.id,
+        title: `Session card ${status}`,
+        notes: 'filed by the session',
+        status,
+      });
+    }
+    const ended = await planner('plan_abandon', {
+      planSessionId: session.id,
+      reason: 'Changed my mind',
+    });
+    expect(ended).not.toContain('No plan row was cancelled');
+    const after = await BoardPlan.findByPk(planId);
+    expect(after?.status).toBe('cancelled');
+    expect(after?.statusByHand).toBe(true);
+  });
+
   // High tier (as above). Bug caught: a plan someone else put a card on cancelled under them.
   test('keeps a plan with a foreign card', async () => {
     const { session, planId } = await filePlan();
@@ -2458,6 +2485,14 @@ describe('a plan an agent edits or cancels', () => {
       `**Cancelled** by agent Worker #${workerId}: no longer needed`,
     );
     expect(row?.paragraphs?.intent).toBe(PLAN_INTENT);
+    // Bug caught: an agent's cancel not recorded as set by hand (planStatus.ts rule 6), so a card
+    // added afterwards, with a done card on the plan, moved the plan back to inProgress.
+    const { createTask } = await import('../modules/board/tasks');
+    await createTask(user, { kind: 'owner' }, { title: 'Late card', planId, status: 'queued' });
+    expect((await BoardPlan.findByPk(planId))?.toJSON()).toMatchObject({
+      status: 'cancelled',
+      statusByHand: true,
+    });
   });
 
   // Medium tier. Bug caught: read_board still listing cancelled plans (or hiding one asked for by

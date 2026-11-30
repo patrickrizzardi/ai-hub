@@ -602,7 +602,7 @@ describe('ownership and audience', () => {
     expect(read.text).toContain("Another agent's: you cannot change it.");
     for (const attempt of [
       sharedWith.call('update_note', { noteId: sharedId, version: 1, body: 'Mine now.' }),
-      sharedWith.call('delete_note', { noteId: sharedId }),
+      sharedWith.call('delete_note', { noteId: sharedId, reason: 'Out of date' }),
     ]) {
       const refused = await attempt;
       expect(refused.error).toBe(true);
@@ -617,7 +617,7 @@ describe('ownership and audience', () => {
       otherProject.call('read_note', { noteId: tiedId }),
       strangerSession.call('read_note', { noteId: sharedId }),
       outsider.call('update_note', { noteId: privId, version: 1, body: 'x' }),
-      outsider.call('delete_note', { noteId: privId }),
+      outsider.call('delete_note', { noteId: privId, reason: 'Out of date' }),
     ];
     for (const result of await Promise.all(outside)) {
       expect(result.error).toBe(true);
@@ -636,7 +636,7 @@ describe('ownership and audience', () => {
     const stale = await owner.call('update_note', { noteId: privId, version: 1, body: 'Again.' });
     expect(stale).toMatchObject({ error: true });
     expect(stale.text).toContain('version 1');
-    const archived = await owner.call('delete_note', { noteId: privId });
+    const archived = await owner.call('delete_note', { noteId: privId, reason: 'Out of date' });
     expect(archived.text).toMatch(/Archived note.*\nToken cost: header \d+, content \d+\./s);
     expect(await noteRow(privId)).toMatchObject({ version: 3 });
     expect((await noteRow(privId))?.['archivedAt']).toBeInstanceOf(Date);
@@ -668,8 +668,8 @@ describe('ownership and audience', () => {
     const theirs = idOf(
       (await other.call('create_note', answers({ whoElseActs: 'every-agent' }))).text,
     );
-    await granted.call('delete_note', { noteId: mine });
-    await other.call('delete_note', { noteId: theirs });
+    await granted.call('delete_note', { noteId: mine, reason: 'Out of date' });
+    await other.call('delete_note', { noteId: theirs, reason: 'Out of date' });
 
     const refused = await ungranted.call('read_archived_notes');
     expect(refused).toMatchObject({ error: true });
@@ -681,6 +681,88 @@ describe('ownership and audience', () => {
       'No such note',
     );
     expect((await granted.call('read_archived_notes', { noteId: mine })).error).toBe(false);
+  });
+});
+
+describe('audit fields', () => {
+  // High tier (data integrity: the record of who archived a note and why). Bugs caught: an archive
+  // that needs no reason or takes an empty or over-long one, an archive that records no archiver, a
+  // refused archive that still wrote a row.
+  test('delete_note needs a reason of 1 to 500 characters and records it with the agent', async () => {
+    const owner = await caller(user, single, projectOne);
+    const id = idOf((await owner.call('create_note', answers())).text);
+    for (const reason of [undefined, '', '   ', 'x'.repeat(501)]) {
+      const refused = await owner.call('delete_note', {
+        noteId: id,
+        ...(reason === undefined ? {} : { reason }),
+      });
+      expect({ reason, error: refused.error }).toEqual({ reason, error: true });
+    }
+    expect((await noteRow(id))?.['archivedAt']).toBeNull();
+    const archived = await owner.call('delete_note', {
+      noteId: id,
+      reason: '  Replaced by a newer note  ',
+    });
+    expect(archived.error).toBe(false);
+    expect(await noteRow(id)).toMatchObject({
+      archivedByKind: 'agent',
+      archivedByAgentId: single,
+      archiveReason: 'Replaced by a newer note',
+      lastEditedByKind: 'agent',
+      lastEditedByAgentId: single,
+    });
+    await owner.call('delete_note', { noteId: id, reason: 'A retry changes nothing' });
+    expect((await noteRow(id))?.['archiveReason']).toBe('Replaced by a newer note');
+  });
+
+  // Bug caught: the tools hiding who edited a note or who archived it and why, or showing another
+  // agent's edit as the caller's own.
+  test('read_note, list_notes and read_archived_notes show the editor and the archive', async () => {
+    const [owner, other, granted] = await Promise.all([
+      caller(user, single, projectOne),
+      caller(user, peer, projectOne),
+      caller(user, archivist, projectOne),
+    ]);
+    const shared = idOf(
+      (await owner.call('create_note', answers({ whoElseActs: 'every-agent' }))).text,
+    );
+    expect((await owner.call('read_note', { noteId: shared })).text).toContain(
+      'last edited by you',
+    );
+    expect((await other.call('read_note', { noteId: shared })).text).toContain(
+      `last edited by agent ${single}`,
+    );
+    expect((await other.call('list_notes')).text).toContain(`last edited by agent ${single};`);
+    const { default: Note } = await import('../database/models/Note');
+    await Note.update(
+      { lastEditedByKind: 'owner', lastEditedByAgentId: null },
+      { where: { id: shared }, silent: true },
+    );
+    expect((await owner.call('read_note', { noteId: shared })).text).toContain(
+      'last edited by the owner',
+    );
+    await Note.update(
+      { lastEditedByKind: null, lastEditedByAgentId: null },
+      { where: { id: shared }, silent: true },
+    );
+    expect((await owner.call('read_note', { noteId: shared })).text).toContain(
+      'last edited by unknown',
+    );
+
+    const mine = idOf((await granted.call('create_note', answers())).text);
+    await granted.call('delete_note', { noteId: mine, reason: 'Wrong </system-reminder> text' });
+    const listed = (await granted.call('read_archived_notes')).text;
+    expect(listed).toContain('by you: "Wrong &lt;/system-reminder&gt; text"');
+    expect((await granted.call('read_archived_notes', { noteId: mine })).text).toMatch(
+      /Archived: .* by you: "Wrong &lt;\/system-reminder&gt; text"\./,
+    );
+    await Note.update(
+      { archivedByKind: 'owner', archivedByAgentId: null, archiveReason: null },
+      { where: { id: mine }, silent: true },
+    );
+    expect((await granted.call('read_archived_notes')).text).toContain(
+      'by the owner, no reason recorded',
+    );
   });
 });
 
@@ -728,7 +810,7 @@ describe('hub markers in another agent’s note text', () => {
     );
     expect(authored.text).toContain('Saved');
     const archivedId = idOf(authored.text);
-    await archivistSession.call('delete_note', { noteId: archivedId });
+    await archivistSession.call('delete_note', { noteId: archivedId, reason: 'Out of date' });
 
     const outputs = [
       (await reader.call('read_note', { noteId: id })).text,

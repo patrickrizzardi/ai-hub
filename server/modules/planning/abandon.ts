@@ -71,6 +71,9 @@ export const cancelSessionPlan = async (
   if (others > 0) return null;
   const { plan: cancelled, from } = await writePlan(transaction, userId, planId, {
     fields: { status: 'cancelled' },
+    // a deliberate cancel, not one derived from the cards: the session's cards closed below must
+    // not move the plan again (planStatus.ts rule 6)
+    byHand: true,
   });
   for (const { id } of open) {
     await closeFiled(

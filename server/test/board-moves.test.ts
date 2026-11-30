@@ -76,6 +76,37 @@ const put = async (user: number, id: number, to: TaskStatus, version?: number): 
 const taskRows = (kind: string): Array<TaskView> =>
   published.flatMap((message) => (message.kind === 'task' && kind === 'task' ? [message.row] : []));
 
+describe('who a card moved into blocked waits on', () => {
+  const eventsOf = async (
+    taskId: number,
+  ): Promise<Array<{ toStatus: string; blockedBy: string | null }>> => {
+    const { default: TaskEvent } = await import('../database/models/TaskEvent');
+    const rows = await TaskEvent.findAll({ where: { taskId }, order: [['id', 'ASC']] });
+    return rows.map((row) => ({ toStatus: row.toStatus, blockedBy: row.blockedBy }));
+  };
+
+  // Bug caught: a move into blocked whose history line does not say who the card waits on (so the
+  // owner's waiting count has to guess), or a line for any other move that carries one.
+  test('every move into blocked records blockedBy on its history line, and no other line does', async () => {
+    const user = await h.newUser();
+    const lead = await seeded(user, 'inProgress');
+    await board.moveTask(user, owner, lead.id, { to: 'blocked', reason: 'stuck' });
+    await put(user, lead.id, 'inProgress');
+    await board.moveTask(user, owner, lead.id, {
+      to: 'blocked',
+      reason: 'needs Chief',
+      blockedBy: 'patrick',
+    });
+    await board.moveTask(user, owner, lead.id, { to: 'inProgress', decision: 'approved' });
+    expect(await eventsOf(lead.id)).toEqual([
+      { toStatus: 'blocked', blockedBy: 'lead' },
+      { toStatus: 'inProgress', blockedBy: null },
+      { toStatus: 'blocked', blockedBy: 'patrick' },
+      { toStatus: 'inProgress', blockedBy: null },
+    ]);
+  });
+});
+
 describe('the dependency gate on queued to inProgress', () => {
   // Bug caught: a card starting while a dependency is short of the gate, a card refused when its
   // dependency is at or past the gate, or a status outside the flow (blocked, parked, cancelled)

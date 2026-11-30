@@ -48,13 +48,31 @@ test('a pushed note is laid over the list when newer, dropped when older, and re
 // before it and replaces it. Tier: High (the race the shared queue exists to close).
 test('a note pushed during a read is laid over that read’s answer', async () => {
   const client = new QueryClient();
-  let answer: (notes: Array<Note>) => void = () => undefined;
+  let answer: (page: { notes: Array<Note>; nextBefore: null }) => void = () => undefined;
   const request = (async () =>
-    new Promise<Array<Note>>((resolve) => {
+    new Promise<{ notes: Array<Note>; nextBefore: null }>((resolve) => {
       answer = resolve;
     })) as unknown as Request;
   const reading = loadNotes(client, request);
   swapNote(client, aNote({ id: 1, version: 2, title: 'Pushed mid-read' }));
-  answer([aNote({ id: 1, version: 1, title: 'From the answer' })]);
+  answer({ notes: [aNote({ id: 1, version: 1, title: 'From the answer' })], nextBefore: null });
   expect((await reading)[0]?.title).toBe('Pushed mid-read');
+});
+
+// Bug: the list stops at the first page of GET /notes, so the Notes page cannot reach an older note,
+// or it asks for the same page twice. Tier: Medium (a user flow over the paging contract).
+test('the list follows nextBefore until the last page, so every note is reached', async () => {
+  const client = new QueryClient();
+  const asked: Array<string> = [];
+  const pages = new Map<string | null, { notes: Array<Note>; nextBefore: number | null }>([
+    [null, { notes: [aNote({ id: 3 }), aNote({ id: 2 })], nextBefore: 2 }],
+    ['2', { notes: [aNote({ id: 1 })], nextBefore: null }],
+  ]);
+  const request = (async (_method: string, path: string) => {
+    asked.push(path);
+    return pages.get(new URLSearchParams(path.split('?')[1]).get('before'));
+  }) as unknown as Request;
+  const notes = await loadNotes(client, request);
+  expect(notes.map((note) => note.id)).toEqual([3, 2, 1]);
+  expect(asked).toEqual(['/notes?state=all&limit=200', '/notes?state=all&limit=200&before=2']);
 });

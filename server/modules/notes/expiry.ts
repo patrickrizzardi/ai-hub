@@ -2,7 +2,7 @@ import { Op, literal } from 'sequelize';
 import Note from '../../database/models/Note';
 import { attempt, succeed } from './errors';
 import type { NoteResult } from './errors';
-import { publishNotes, viewsOfNotes } from './notes';
+import { EXPIRED_REASON, publishNotes, viewsOfNotes } from './notes';
 
 /*
  * The expiry pass: archives every live note whose `expiresAt` has passed, so the owner's list shows
@@ -28,7 +28,13 @@ export const archiveExpiredNotes = async (
 ): Promise<NoteResult<{ archived: number }>> => {
   const archived = await attempt(async () => {
     const [, rows] = await Note.update(
-      { archivedAt: now, version: literal('"version" + 1') },
+      {
+        archivedAt: now,
+        archivedByKind: 'hub',
+        archivedByAgentId: null,
+        archiveReason: EXPIRED_REASON,
+        version: literal('"version" + 1'),
+      },
       { where: { archivedAt: null, expiresAt: { [Op.lte]: now } }, returning: true },
     );
     return rows;

@@ -15,14 +15,44 @@ import { ageText, ArchivedTag, dayText, TriggerTag, UnconfirmedFlag } from './At
 import { FooterNote, PanelFrame } from './PanelFrame';
 
 /*
- * One note, read (docs/mockups/notes.html). The hub keeps no "updated by" and no archive reason on a
- * note, so the panel shows what the note does hold: when it was written and its version.
+ * One note, read (docs/mockups/notes.html). Who last edited it is said in its Updated line, and who
+ * archived it and why in the archive notice, as plain text: a note written or archived before the
+ * hub recorded them says nothing of either.
  */
 
 const dateTime = (iso: string): string =>
   new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' }).format(
     new Date(iso),
   );
+
+/** Who last edited the note, in words after "by"; null when the hub did not record it. */
+const editorText = (note: Note, names: Names): string | null => {
+  if (note.lastEditedByKind === null) {
+    return null;
+  }
+  if (note.lastEditedByKind === 'owner') {
+    return 'you';
+  }
+  return note.lastEditedByAgentId === null
+    ? 'a deleted agent'
+    : names.agent(note.lastEditedByAgentId);
+};
+
+/** Who archived the note and why, as the archive notice's sentence parts; empty when not recorded. */
+const archiverText = (note: Note, names: Names): string => {
+  switch (note.archivedByKind) {
+    case null:
+      return '';
+    case 'owner':
+      return ' by you';
+    case 'hub':
+      return ' by the hub, as its expiry passed';
+    case 'agent':
+      return ` by ${note.archivedByAgentId === null ? 'a deleted agent' : names.agent(note.archivedByAgentId)}`;
+    default:
+      return '';
+  }
+};
 
 const costMeaning = (note: Note, cost: number | null): string => {
   if (cost === null) {
@@ -103,8 +133,12 @@ export const NoteReadView = ({
       )}
       {note.archivedAt === null ? null : (
         <InlineNotice tone="info" boxed>
-          <b>Archived {dayText(note.archivedAt, now)}.</b> It reaches no session until you restore
-          it.
+          <b>
+            Archived {dayText(note.archivedAt, now)}
+            {archiverText(note, names)}.
+          </b>{' '}
+          {note.archiveReason === null ? '' : `Reason: ${note.archiveReason}. `}It reaches no
+          session until you restore it.
         </InlineNotice>
       )}
       <div>
@@ -138,7 +172,10 @@ export const NoteReadView = ({
           {note.expiresAt === null ? 'Never' : `${dayText(note.expiresAt, now)}; archived that day`}
         </dd>
         <dt className="text-dim">Updated</dt>
-        <dd className="m-0 text-prose max-[640px]:mb-2">{dateTime(note.updatedAt)}</dd>
+        <dd className="m-0 text-prose max-[640px]:mb-2">
+          {dateTime(note.updatedAt)}
+          {editorText(note, names) === null ? '' : `, by ${editorText(note, names)}`}
+        </dd>
         <dt className="text-dim">Version</dt>
         <dd className="m-0 font-mono text-prose">{note.version}</dd>
       </dl>

@@ -1,6 +1,6 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
-import type { ActorKind, TaskStatus } from '../../../shared/validation/Board';
+import type { ActorKind, BlockedBy, TaskStatus } from '../../../shared/validation/Board';
 
 // One status change of a card, the card's history (migration 52; shared/validation/Board.ts).
 export interface TaskEventAttributes {
@@ -13,6 +13,9 @@ export interface TaskEventAttributes {
   actorAgentId: number | null;
   actorSessionId: string | null;
   note: string | null;
+  // on a move into blocked, who the card waits on (migration 139); null on any other event, and on
+  // a move into blocked from before that migration
+  blockedBy: BlockedBy | null;
   at: Date;
 }
 
@@ -33,6 +36,7 @@ export default class TaskEvent
   declare readonly actorAgentId: number | null;
   declare readonly actorSessionId: string | null;
   declare readonly note: string | null;
+  declare readonly blockedBy: BlockedBy | null;
   declare readonly at: Date;
 }
 
@@ -47,6 +51,7 @@ TaskEvent.init(
     actorAgentId: { type: DataTypes.BIGINT, allowNull: true },
     actorSessionId: { type: DataTypes.UUID, allowNull: true },
     note: { type: DataTypes.TEXT, allowNull: true },
+    blockedBy: { type: DataTypes.TEXT, allowNull: true },
     at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
   },
   {

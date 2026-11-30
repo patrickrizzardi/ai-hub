@@ -25,6 +25,13 @@ export interface NoteShown {
   lastConfirmedAt: Date;
   version: number;
   ownNote: boolean;
+  // who wrote the note last, in words for the caller: 'the owner', 'you', 'agent 7', 'a deleted
+  // agent', or 'unknown' for a note written before the hub recorded it
+  lastEditedBy: string;
+  // set on an archived note: when, by whom in the same words plus 'the hub' (the expiry pass), and
+  // the reason; null reason when the owner archived it from the Notes page or the archive is from
+  // before the hub recorded one
+  archived: { at: Date; by: string; reason: string | null } | null;
   // null until the hub has measured the note
   headerTokens: number | null;
   contentTokens: number | null;
@@ -89,8 +96,9 @@ export interface NoteUpdateInput {
 export interface NoteOps {
   noteCreate: (input: NoteCreateInput) => Promise<NoteWritten>;
   noteUpdate: (input: NoteUpdateInput) => Promise<NoteWritten>;
-  // archives one of the caller's own notes; it is never deleted
-  noteArchive: (id: number) => Promise<NoteWritten>;
+  // archives one of the caller's own notes, recording the reason (1 to 500 characters); it is never
+  // deleted
+  noteArchive: (id: number, reason: string) => Promise<NoteWritten>;
   // one note of the caller's audience, whole; confirms it
   noteRead: (id: number) => Promise<NoteDetail>;
   // the caller's audience
