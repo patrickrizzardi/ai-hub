@@ -511,11 +511,14 @@ export const createDaemon = (socketPath: string, options: DaemonOptions = {}): D
       if (typeof cpuNanos !== 'number' || typeof usage !== 'number' || typeof limit !== 'number') {
         throw new DaemonError(`GET ${routeOf(path)}: the answer has no CPU or memory figures`, 200);
       }
-      // cgroup v2 names the reclaimable cache inactive_file, v1 total_inactive_file
+      // usage counts the page cache; `docker stats` subtracts the reclaimable part of it: cgroup v2
+      // names it inactive_file, v1 total_inactive_file (or, on an old kernel, cache)
       const memoryStats = found.memory_stats?.stats ?? {};
-      const cache = [memoryStats['inactive_file'], memoryStats['total_inactive_file']].find(
-        (value) => typeof value === 'number',
-      );
+      const cache = [
+        memoryStats['inactive_file'],
+        memoryStats['total_inactive_file'],
+        memoryStats['cache'],
+      ].find((value) => typeof value === 'number');
       const pids = found.pids_stats?.current;
       return {
         cpuNanos,

@@ -369,6 +369,70 @@ const row = (fields: Partial<HistoryRow>): HistoryRow => ({
   ...fields,
 });
 
+describe('a container’s memory', () => {
+  // Bug caught: the raw Engine API usage (it includes the page cache: 2.39 GB shown for a 425 MB
+  // container) reported as the container's memory, on either cgroup version, or a negative figure
+  // when the cache is the larger.
+  const shapes: Array<[string, Record<string, number>, number]> = [
+    ['cgroup v2: inactive_file', { inactive_file: 600, file: 900 }, 400],
+    ['cgroup v1: total_inactive_file', { total_inactive_file: 300, cache: 800 }, 700],
+    ['old v1: cache only', { cache: 250 }, 750],
+    ['no cache figure', {}, 1000],
+    ['cache larger than usage', { inactive_file: 5000 }, 0],
+  ];
+  for (const [shape, stats, expected] of shapes) {
+    test(`excludes the page cache, ${shape}`, async () => {
+      const found = fake.containers.get(containerName(instance));
+      if (found === undefined) throw new Error('the fake container is missing');
+      found.stats = {
+        cpu_stats: { cpu_usage: { total_usage: 1 } },
+        memory_stats: { usage: 1000, limit: 4000, stats },
+        pids_stats: { current: 1 },
+      };
+      const read = await createDaemon(fake.socket).containerStats(containerName(instance));
+      expect(read?.memoryBytes).toBe(expected);
+    });
+  }
+});
+
+describe('writing a minute whose project was deleted', () => {
+  // Bug caught: one project or user deleted between a reading and the minute's write failing the
+  // foreign key for the whole batch, so every other project and the machine row lost the minute.
+  test('saves the other rows and skips only those of the deleted project or user', async () => {
+    const doomedUser = await h.newUser();
+    const doomedProject = await h.newProject(doomedUser, 'Doomed');
+    await sql(`DELETE FROM "projects" WHERE "id" = $1`, [doomedProject]);
+    await sql(`DELETE FROM "users" WHERE "id" = $1`, [doomedUser]);
+    const minute = new Date('2026-11-30T15:00:00Z');
+    await saveRows([
+      row({
+        minute,
+        scope: 'machine',
+        subjectId: '',
+        cpuCores: 1,
+        capacityCores: 4,
+        capacityMemoryBytes: 8,
+      }),
+      row({ minute, subjectId: 'kept', userId: owner, projectId: project }),
+      row({ minute, subjectId: 'kept-no-project', userId: owner, projectId: null }),
+      row({ minute, subjectId: 'gone-project', userId: owner, projectId: doomedProject }),
+      row({ minute, subjectId: 'gone-user', userId: doomedUser, projectId: null }),
+      row({
+        minute,
+        scope: 'service',
+        subjectId: 'gone-service',
+        userId: owner,
+        projectId: doomedProject,
+      }),
+    ]);
+    const stored = await sql(
+      `SELECT "subjectId" FROM "resourceSamples" WHERE "minute" = $1 ORDER BY 1`,
+      [minute],
+    );
+    expect(stored.map((found) => found['subjectId'])).toEqual(['', 'kept', 'kept-no-project']);
+  });
+});
+
 describe('writing a minute twice', () => {
   // Bug caught: a restart inside a minute overwriting the first part with the second (the hour
   // before the restart averaged away), or adding a second row for the minute.
