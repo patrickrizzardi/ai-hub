@@ -9,7 +9,7 @@ import { TokenSummary } from '@/components/ui/TokenSummary';
 import type { SortState } from '@/lib/sort';
 import { sortRows } from '@/lib/sort';
 import type { TaskStatus } from '@shared/validation/Board';
-import { isAttachedHubTool } from '@shared/validation/Claude';
+import { isAttachedHubTool, isGitKitDefaultOn } from '@shared/validation/Claude';
 import type { Tool, ToolGroup } from '@shared/validation/ToolCatalog';
 
 import {
@@ -25,6 +25,7 @@ import type { HeldTools } from '../logic/hubTools';
 import {
   attachedHubToolHint,
   cleanupSessionLockTip,
+  gitKitLockTip,
   grantLockTip,
   hubToolLockTip,
   isGrantLockedHubTool,
@@ -149,9 +150,14 @@ export const ToolsTab = ({
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   // a line-granted hub tool is on when the lines grant it, any other tool when the list names it
   const isOn = (name: string): boolean => isToolOn(name, tools, granted, held);
-  // a tool is locked when the org lines or a cleanup session grant it, or a board setting holds it
-  const isLocked = (name: string): boolean => isGrantLockedHubTool(name) || held.has(name);
+  // a tool is locked when the org lines or a cleanup session grant it, a board setting holds it, or
+  // the git kit gives it to an agent holding Edit, Write or Bash
+  const isLocked = (name: string): boolean =>
+    isGrantLockedHubTool(name) || held.has(name) || isGitKitDefaultOn(name, tools);
   const lockTipOf = (name: string): string => {
+    if (isGitKitDefaultOn(name, tools) && !isGrantLockedHubTool(name) && !held.has(name)) {
+      return gitKitLockTip;
+    }
     const by = held.get(name);
     return by === undefined || isGrantLockedHubTool(name)
       ? grantLockTip(name)

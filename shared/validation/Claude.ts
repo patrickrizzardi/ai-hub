@@ -303,6 +303,48 @@ export const alwaysOnHubTools = [
 ] as const satisfies ReadonlyArray<HubToolName>;
 
 /*
+ * The built-in tools that make an agent a coding agent: one that holds any of them in its own tool
+ * list can change files, so it gets the git kit below by default.
+ */
+export const codingClaudeTools = ['Edit', 'Write', 'Bash'] as const satisfies ReadonlyArray<
+  (typeof claudeTools)[number]
+>;
+
+/*
+ * The git kit: the hub tools an agent holding Edit, Write or Bash has by default, so it can work in
+ * a worktree of its own and report a branch instead of reporting up that it has no git access
+ * (server/modules/org/reach.ts grantedHubTools). They stay attachable like any attached tool, so an
+ * agent with none of the coding tools still has them by a tick on its Tools tab. Every other git,
+ * pull request, issue and CI tool stays opt-in: the ones that publish (pr_create, pr_update,
+ * pr_comment, issue_create, issue_comment, ci_rerun_failed) and the ones that land or rewire
+ * (git_merge, pr_merge, git_attach_github).
+ */
+export const codingAgentHubTools = [
+  'mcp__hub__ci_logs',
+  'mcp__hub__git_commit',
+  'mcp__hub__git_diff',
+  'mcp__hub__git_log',
+  'mcp__hub__git_push',
+  'mcp__hub__git_status',
+  'mcp__hub__git_sync',
+  'mcp__hub__issue_read',
+  'mcp__hub__pr_checks',
+  'mcp__hub__pr_read',
+  'mcp__hub__wait_for_checks',
+  'mcp__hub__worktree_create',
+  'mcp__hub__worktree_remove',
+  'mcp__hub__worktree_status',
+] as const satisfies ReadonlyArray<(typeof attachedHubTools)[number]>;
+
+// Whether a tool list holds Edit, Write or Bash, which gives the agent the git kit by default.
+export const holdsCodingTool = (tools: ReadonlyArray<string>): boolean =>
+  tools.some((name) => (codingClaudeTools as ReadonlyArray<string>).includes(name));
+
+// Whether the git kit gives an agent with this tool list the named hub tool by default.
+export const isGitKitDefaultOn = (name: string, tools: ReadonlyArray<string>): boolean =>
+  (codingAgentHubTools as ReadonlyArray<string>).includes(name) && holdsCodingTool(tools);
+
+/*
  * The hub tools that file a Library change request for the owner's Inbox: the write and delete
  * tools. An agent holding any of them also has the three tools below, which list, read and
  * withdraw its own requests (server/modules/claude/tools/libraryChanges.ts). They are not
