@@ -24,6 +24,11 @@ import * as v from 'valibot';
  * `{ type: 'rowUpdated', kind: 'backup', row: BackupView }` (RowUpdated.ts), to the admin only. A
  * client reloads over GET on page load and after every reconnect.
  *
+ * An endpoint whose host begins with the bucket name (https://hub-backups.nyc3.digitaloceanspaces.com
+ * with the bucket hub-backups) is what DigitalOcean's page shows, but the hub puts the bucket in the
+ * host itself, so it is refused with 400 on the field `endpointUrl`, whether the endpoint or the
+ * bucket is the one being saved with the other already stored (endpointRepeatsBucket).
+ *
  * `configured` is whether the endpoint, region, bucket and both keys are all set: a daily run
  * needs all of them. `runsInThisEnvironment` is false everywhere but production (APP_ENV), where
  * the daily run never starts, so a dev stack never writes to the bucket.
@@ -117,6 +122,16 @@ export const BackupPatchSchema = v.strictObject({
     ),
   ),
 });
+
+export const ENDPOINT_REPEATS_BUCKET_MESSAGE =
+  'Remove the bucket name from the endpoint and put it in Bucket, e.g. https://nyc3.digitaloceanspaces.com';
+
+// Whether the endpoint's host starts with the bucket's name as its first label, which would put the
+// bucket in the address twice. Both values are the validated ones (an https origin, a bucket name).
+export const endpointRepeatsBucket = (endpointUrl: string, bucket: string): boolean => {
+  const host = URL.parse(endpointUrl)?.hostname;
+  return host !== undefined && host.split('.')[0] === bucket.toLowerCase();
+};
 
 export type BackupPatch = v.InferInput<typeof BackupPatchSchema>;
 

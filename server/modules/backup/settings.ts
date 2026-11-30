@@ -1,13 +1,17 @@
 import { QueryTypes } from 'sequelize';
 import * as v from 'valibot';
 import { sequelize } from '../../database/models';
-import { BackupPatchSchema } from '../../../shared/validation/Backup';
+import {
+  BackupPatchSchema,
+  ENDPOINT_REPEATS_BUCKET_MESSAGE,
+  endpointRepeatsBucket,
+} from '../../../shared/validation/Backup';
 import type { BackupView } from '../../../shared/validation/Backup';
 import { hubAdminUserId, isHubAdmin } from '../hostAccess/hubAdmin';
 import { publishRowUpdated } from '../library/rowUpdated';
 import { activeKeyring, openBound, sealBound } from '../secrets/crypto';
 import type { Sealed } from '../secrets/crypto';
-import { attempt, fail, invalidInput, notAllowed, succeed } from './errors';
+import { attempt, BackupError, fail, invalidInput, notAllowed, succeed } from './errors';
 import type { BackupResult } from './errors';
 import type { S3Target } from './s3';
 
@@ -151,6 +155,24 @@ const assignmentsOf = (
   return assignments;
 };
 
+// The refusal for a save that leaves the endpoint's host starting with the bucket's name, judged on
+// the values the row will hold after the save: the patch's where it has one, else the stored one.
+// The one place the rule is applied, so it holds whichever of the two fields is being saved.
+const endpointRepeatingBucket = async (
+  patch: v.InferOutput<typeof BackupPatchSchema>,
+): Promise<BackupError | null> => {
+  if (patch.endpointUrl === undefined && patch.bucket === undefined) return null;
+  const stored = await readRow();
+  const endpointUrl = patch.endpointUrl === undefined ? stored.endpointUrl : patch.endpointUrl;
+  const bucket = patch.bucket === undefined ? stored.bucket : patch.bucket;
+  if (endpointUrl === null || bucket === null || !endpointRepeatsBucket(endpointUrl, bucket)) {
+    return null;
+  }
+  return new BackupError('Invalid input', 'invalid', {
+    issues: [{ path: 'endpointUrl', message: ENDPOINT_REPEATS_BUCKET_MESSAGE }],
+  });
+};
+
 export const updateBackup = async (
   userId: number,
   body: unknown,
@@ -159,6 +181,8 @@ export const updateBackup = async (
     if (!isHubAdmin(userId)) return fail(notAllowed());
     const parsed = v.safeParse(BackupPatchSchema, body);
     if (!parsed.success) return fail(invalidInput(parsed.issues));
+    const repeated = await endpointRepeatingBucket(parsed.output);
+    if (repeated !== null) return fail(repeated);
     const assignments = assignmentsOf(parsed.output);
     if (assignments.length > 0) {
       const sets = assignments.map(([column], index) => `"${column}" = $${index + 1}`);

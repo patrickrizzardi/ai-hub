@@ -164,6 +164,52 @@ describe('the settings', () => {
     expect((await h.api(admin, 'PATCH', '/api/v1/backup', { enabled: true })).status).toBe(400);
   });
 
+  // Bug caught: DigitalOcean's displayed address (the bucket already in the host) saved, then
+  // failing at run time with the bucket in the address twice. Checked in one place, so it must hold
+  // whichever of the two fields is saved last, and in one save of both; a refused save stores
+  // nothing; an endpoint that merely resembles the bucket is not refused.
+  test('an endpoint whose host starts with the bucket is refused on endpointUrl, whichever field is saved', async () => {
+    const wording =
+      'Remove the bucket name from the endpoint and put it in Bucket, e.g. https://nyc3.digitaloceanspaces.com';
+    const withBucket = 'https://hub-backups.nyc3.digitaloceanspaces.com';
+    const refusedOnEndpoint = (response: { status: number; json: any }): void => {
+      expect(response.status).toBe(400);
+      expect(response.json.issues).toEqual([{ path: 'endpointUrl', message: wording }]);
+    };
+
+    // the endpoint saved with a bucket already stored
+    await h.api(admin, 'PATCH', '/api/v1/backup', { bucket: 'hub-backups' });
+    refusedOnEndpoint(await h.api(admin, 'PATCH', '/api/v1/backup', { endpointUrl: withBucket }));
+    expect((await h.api(admin, 'GET', '/api/v1/backup')).json.endpointUrl).toBeNull();
+
+    // the bucket saved with an endpoint already stored
+    await resetSettings();
+    expect(
+      (await h.api(admin, 'PATCH', '/api/v1/backup', { endpointUrl: withBucket })).status,
+    ).toBe(200);
+    refusedOnEndpoint(await h.api(admin, 'PATCH', '/api/v1/backup', { bucket: 'hub-backups' }));
+    expect((await h.api(admin, 'GET', '/api/v1/backup')).json.bucket).toBeNull();
+
+    // both in one save
+    await resetSettings();
+    refusedOnEndpoint(
+      await h.api(admin, 'PATCH', '/api/v1/backup', {
+        endpointUrl: withBucket,
+        bucket: 'hub-backups',
+      }),
+    );
+
+    // not refused: another bucket, the bare endpoint, and clearing the endpoint
+    await resetSettings();
+    for (const body of [
+      { endpointUrl: withBucket, bucket: 'hub-backups-2' },
+      { endpointUrl: 'https://nyc3.digitaloceanspaces.com', bucket: 'hub-backups' },
+      { endpointUrl: null },
+    ]) {
+      expect((await h.api(admin, 'PATCH', '/api/v1/backup', body)).status).toBe(200);
+    }
+  });
+
   // Bug caught: the access key id or the secret leaking from any answer or the push, stored in
   // clear, or opening when copied from one field to the other.
   test('the keys are write-only: sealed at rest, bound to their field, never returned or pushed', async () => {
