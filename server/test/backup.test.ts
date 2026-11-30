@@ -12,7 +12,7 @@ import { QueryTypes } from 'sequelize';
 import { decryptChunks } from '../modules/backup/crypto';
 import { backupTimeOf } from '../modules/backup/objects';
 import { runBackup } from '../modules/backup/run';
-import { claimRun, loadRunConfig } from '../modules/backup/settings';
+import { claimRun, failInterruptedRun, loadRunConfig } from '../modules/backup/settings';
 import { activeKeyring, SecretOpenError } from '../modules/secrets/crypto';
 import { startFakeS3 } from './fakeS3';
 import type { FakeS3 } from './fakeS3';
@@ -403,6 +403,27 @@ describe('a run', () => {
       logged.mockRestore();
     }
     expect(await status()).toMatchObject({ state: 'failed' });
+    expect(await claimRun(new Date())).toBe(true);
+  });
+
+  // Bug caught (High tier, data integrity): a run the hub's last process left 'running' (killed
+  // mid-run) blocking every later run for good, or the start-up close rewriting a run that had
+  // already ended or never started.
+  test('a run left going by a stopped hub is closed as failed at start-up, and only that one', async () => {
+    await configure();
+    expect(await failInterruptedRun(new Date())).toBe(false);
+    expect(await status()).toMatchObject({ state: 'never' });
+
+    expect(await claimRun(new Date())).toBe(true);
+    expect(await failInterruptedRun(new Date())).toBe(true);
+    const closed = await status();
+    expect(closed).toMatchObject({ state: 'failed' });
+    expect(closed.error).toContain('Interrupted');
+    expect(closed.finishedAt).not.toBeNull();
+    const closedError = closed.error;
+
+    expect(await failInterruptedRun(new Date())).toBe(false);
+    expect((await status()).error).toBe(closedError);
     expect(await claimRun(new Date())).toBe(true);
   });
 
