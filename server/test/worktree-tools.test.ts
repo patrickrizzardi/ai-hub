@@ -365,7 +365,8 @@ const openPull = async (
 
 describe('a session gets a worktree of its own', () => {
   // Bug caught: the worktree made from something other than the base on GitHub, a session given a
-  // second one, or the session left running in the project's shared folder.
+  // second one, or the session left running in the project's shared folder; or a worktree with no
+  // origin for read-only git, or one that holds the token.
   test('worktree_create checks out a new branch from GitHub and moves the session into it', async () => {
     const first = await caller();
     const made = await first.call('mcp__hub__worktree_create', { branch: 'agent/cart' });
@@ -374,6 +375,12 @@ describe('a session gets a worktree of its own', () => {
     expect(row.status).toBe('active');
     expect(row.path.startsWith(h.worktreeRoot)).toBe(true);
     expect(await Bun.file(join(row.path, 'README.md')).text()).toBe(`# ${SLUG}\n`);
+    // origin is the project's address with no credential in it, so `git ls-remote origin` has
+    // somewhere to ask and a shell push has nothing to authenticate with
+    const { repoPath } = await import('../modules/worktrees/paths');
+    const config = await Bun.file(join(repoPath(world.project), 'config')).text();
+    expect(config).toMatch(new RegExp(`\\[remote "origin"\\]\\n\\turl = \\S+/${SLUG}\\.git\\n`));
+    expect(config).not.toContain(TEST_GITHUB_TOKEN);
     await afterMove();
     expect(first.moves).toHaveLength(1);
     expect(first.moves[0]).toContain('bun install');

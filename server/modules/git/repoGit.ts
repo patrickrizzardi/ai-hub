@@ -20,6 +20,7 @@ import {
 import type { Identity, Remote, Runner } from './repoGitRun';
 import * as hubRepo from './hubRepo';
 import type { HubRepoGit } from './hubRepo';
+import { setOriginUrl } from './originRemote';
 import { log } from './repoGitLog';
 import { commitDiff, commitInfo } from './repoGitShow';
 import type { CommitInfo } from './repoGitShow';
@@ -649,6 +650,7 @@ export const createRepoGit = (options: RepoGitOptions = {}): RepoGit => {
   const methods: RepoGit = {
     ensureRepo,
     fetch: async (repoDir, slug, token) => fetchAll(remote, repoDir, { slug, token }),
+    setOriginUrl: async (repoDir, slug) => setOriginUrl(remote, repoDir, slug),
     learnRemoteHead: async (repoDir, slug, token) =>
       hubRepo.learnRemoteHead(remote, repoDir, { slug, token }),
     dropRemoteRefs: hubRepo.dropRemoteRefs,

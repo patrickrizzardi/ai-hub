@@ -17,6 +17,7 @@ import {
   worktreeGitDir,
 } from './repoGitRun';
 import type { Identity, Remote } from './repoGitRun';
+import { unsetOriginUrl } from './originRemote';
 import { nulList } from './repoGitInspect';
 
 /*
@@ -127,12 +128,13 @@ export const remoteDefault = async (repoDir: string): Promise<string | null> => 
 
 /*
  * Takes away every ref a fetch from GitHub wrote (refs/remotes/origin/*, refs/remotes/origin/HEAD
- * first, as a symbolic ref itself), and the unpublished mark: what an attach that did not go through
+ * first, as a symbolic ref itself), the origin remote's address, and the unpublished mark: what an attach that did not go through
  * leaves behind (projects/attach.ts), so the repository is the local project's again. Each is a
  * no-op once gone.
  */
 export const dropRemoteRefs = async (repoDir: string): Promise<void> => {
   await clearUnpublished(repoDir);
+  await unsetOriginUrl(repoDir);
   const head = await bare(repoDir, ['update-ref', '--no-deref', '-d', REMOTE_HEAD], {
     writes: true,
   });
@@ -272,6 +274,8 @@ export type MergeIntoResult =
 // The operations here as repoGit.ts serves them (RepoGit extends this), so a test's runner and
 // remote reach them the same way.
 export interface HubRepoGit {
+  // the repository's `origin` remote set to the project's GitHub address, no token
+  setOriginUrl: (repoDir: string, slug: string) => Promise<void>;
   // the branch GitHub's HEAD names, kept as refs/remotes/origin/HEAD (hubRepo.ts), or null
   learnRemoteHead: (repoDir: string, slug: string, token: string) => Promise<string | null>;
   // every refs/remotes/origin/* ref and the unpublished mark taken away (an attach undone)
