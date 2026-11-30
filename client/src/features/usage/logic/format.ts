@@ -31,6 +31,14 @@ export const formatUsageTokens = (count: number): string => {
   return String(Math.round(count));
 };
 
+/**
+ * A token count with a tenth of a thousand under 10k: "420", "2.9k", "9.2k", then as formatUsageTokens
+ * ("64k", "2.31M"). For counts small enough that whole thousands would hide the figure (a Haiku call
+ * of about 3k tokens).
+ */
+export const formatTokensTenths = (count: number): string =>
+  count >= 999.5 && count < 9_950 ? `${(count / 1e3).toFixed(1)}k` : formatUsageTokens(count);
+
 /** Agent time from seconds: "42s", "3m 5s", "14m", "2h 7m". */
 export const formatUsageSecs = (secs: number): string => {
   const whole = Math.round(secs);

@@ -5,13 +5,16 @@ import { efficiencyViews, trendMetrics, trendSplits } from '@shared/validation/U
 import { useSearchParams } from 'react-router';
 
 import { accountParamOf, idParamOf } from './account';
+import type { HaikuPurposeWord } from './haikuPurpose';
+import { purposeOf } from './haikuPurpose';
 import type { UsageTabId } from './tabs';
 import { tabOf } from './tabs';
 
 /*
  * What the page keeps in its address (?tab=efficiency&view=model&account=3&range=last&lens=tasks&agent=12):
  * the tab (absent for Spend), the account (absent for the default), the range (absent for this
- * week), Efficiency's view (absent for per agent), Trends' metric and split (?metric=time&split=model;
+ * week), the Rules and picker tab's purpose of Haiku call (?purpose=naming; absent for the
+ * relevance picker), Efficiency's view (absent for per agent), Trends' metric and split (?metric=time&split=model;
  * absent for tokens and per agent), and Spend's lens and open agent. A link or a
  * reload opens the same view, and a word the page does not know falls back to the default.
  * Changing one leaves the others where they are.
@@ -40,6 +43,7 @@ export interface UsageAddress {
   readonly range: UsageRangeName;
   readonly lens: UsageLens;
   readonly efficiencyView: EfficiencyView;
+  readonly purpose: HaikuPurposeWord;
   readonly metric: TrendMetric;
   readonly split: TrendSplit;
   readonly openId: number | null;
@@ -56,6 +60,7 @@ export const useUsageAddress = (): UsageAddress => {
     range: rangeOf(params.get('range')),
     lens,
     efficiencyView: efficiencyViewOf(params.get('view')),
+    purpose: purposeOf(params.get('purpose')),
     metric: trendMetricOf(params.get('metric')),
     split: trendSplitOf(params.get('split')),
     openId: lens === 'agents' ? agentOf(params.get('agent')) : null,
