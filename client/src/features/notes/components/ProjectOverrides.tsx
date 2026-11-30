@@ -174,9 +174,7 @@ export const ProjectOverrides = ({
   const opener = useRef<string | null>(null);
   useEffect(() => {
     if (editing === null && opener.current !== null) {
-      page.current
-        ?.querySelector<HTMLElement>(`[data-opener="${opener.current}"]`)
-        ?.focus();
+      page.current?.querySelector<HTMLElement>(`[data-opener="${opener.current}"]`)?.focus();
       opener.current = null;
     }
   }, [editing]);

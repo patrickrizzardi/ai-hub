@@ -26,6 +26,7 @@ import { NotesFilters } from './components/NotesFilters';
 import { NotesTable } from './components/NotesTable';
 import { SectionBody } from './components/SectionBody';
 import { OverBanner, OverBannerFailed } from './components/OverBanner';
+import { RefreshFailed } from './components/RefreshFailed';
 import { makeNames } from './logic/names';
 import type { NoteFilters } from './logic/notes';
 import {
@@ -338,24 +339,14 @@ export const NotesPage = (): ReactElement => {
               onDismiss={() => setNotice(null)}
             />
           )}
-          {notesQuery.isError && notes !== undefined ? (
-            <div className="px-[18px] py-3">
-              <Banner tone="crit" role="alert">
-                <b>Couldn’t refresh notes.</b> {describeFailure(notesQuery.error).message} The list
-                below is the last one the hub sent.{' '}
-                <Button variant="ghost" size="sm" onClick={() => void notesQuery.refetch()}>
-                  Try again
-                </Button>
-              </Banner>
-            </div>
-          ) : null}
+          <RefreshFailed read={notesQuery} />
           {list}
         </div>
         {panelOpen ? (
           <NotePanel
             key={selection}
             selection={selection}
-            notes={notes ?? null}
+            notes={notes}
             agents={agents ?? []}
             roles={roles ?? []}
             projects={projects ?? []}

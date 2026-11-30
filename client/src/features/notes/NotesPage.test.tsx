@@ -164,13 +164,13 @@ test('a failed re-read keeps the list and the open edit draft, and says it could
 
   server.failNotes = true;
   await client.invalidateQueries({ queryKey: notesKeys.list });
-  const notice = await screen.findByText(/Couldn’t refresh notes/);
+  await screen.findByText(/Couldn’t refresh notes/);
   expect(inputValue('Title')).toBe('Vite proxy strips /api (draft)');
   expect(screen.getByRole('row', { name: 'Router lazy-loads pages' })).toBeDefined();
 
   // Try again reads the list, and the notice goes
   server.failNotes = false;
-  await user.click(within(notice.closest('[role=alert]') as HTMLElement).getByRole('button'));
+  await user.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Try again' }));
   await screen.findByRole('row', { name: 'Router lazy-loads pages' });
   expect(screen.queryByText(/Couldn’t refresh notes/)).toBeNull();
   expect(inputValue('Title')).toBe('Vite proxy strips /api (draft)');
