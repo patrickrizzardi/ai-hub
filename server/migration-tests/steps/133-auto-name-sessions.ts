@@ -4,7 +4,7 @@ import type { Step } from '../step';
 /*
  * Migration 133 (hubSettings.autoNameSessions added). High tier (migration). It changes no existing
  * row: the hub's one settings row must read the new setting as "not stored" (null), so the
- * environment or the default (off) applies and no Haiku call is made until the owner turns it on.
+ * default (off) applies and no Haiku call is made until the owner turns it on.
  * It declares nothing, since nothing existing is dropped or rewritten.
  */
 

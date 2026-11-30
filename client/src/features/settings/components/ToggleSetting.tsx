@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 
-import type { HubToggleName, HubToggleSetting } from '@shared/validation/HubSettings';
+import type { HubToggleName, HubToggleSetting, ToggleSpec } from '@shared/validation/HubSettings';
 import { hubToggleSpecs } from '@shared/validation/HubSettings';
 
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
@@ -12,9 +12,6 @@ import { EditorStrip } from './EditorStrip';
 import { LedgerRow } from './LedgerRow';
 
 const onOff = (value: boolean): string => (value ? 'On' : 'Off');
-
-/** What the strip says beside the switch: who is refused, in words. */
-const ruleLine = 'On refuses workers only; leads still continue';
 
 /**
  * One on or off setting as a ledger row: Edit opens the On and Off switch in the editor strip, and
@@ -31,7 +28,7 @@ export const ToggleSetting = ({
   readonly drafts: SettingDrafts;
 }): ReactElement => {
   const text = toggleTexts[name];
-  const spec = hubToggleSpecs[name];
+  const spec: ToggleSpec = hubToggleSpecs[name];
   const editor = useSettingEditor(name, drafts);
   const builtIn = onOff(spec.fallback);
 
@@ -86,7 +83,7 @@ export const ToggleSetting = ({
             ) : (
               <span className="text-prose">Still in force: {onOff(setting.value)}</span>
             )}
-            <span className="text-small text-dim">{ruleLine}</span>
+            <span className="text-small text-dim">{text.ruleLine}</span>
           </div>
         }
       />
