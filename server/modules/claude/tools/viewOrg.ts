@@ -2,6 +2,7 @@ import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { failure, toolText } from './contract';
 import type { HubOps, OrgAgentEntry, OrgChartEntry, OrgLineEntry, OrgSeatEntry } from './contract';
+import { escapePromptText } from '../../notes/promptText';
 
 /*
  * view_org: the caller's user's org chart, read only, for an agent unsure how agents reach each
@@ -25,7 +26,7 @@ const inputSchema = {
 };
 
 const seatText = ({ name, agentId, description }: OrgSeatEntry): string =>
-  `${name} (agentId ${agentId})${description === null ? '' : `: ${description}`}`;
+  `${escapePromptText(name)} (agentId ${agentId})${description === null ? '' : `: ${escapePromptText(description)}`}`;
 
 const switchesOf = (line: OrgLineEntry): Array<string> =>
   line.kind === 'consult'
@@ -40,7 +41,7 @@ const lineText = (line: OrgLineEntry): string => {
   const arrow = line.kind === 'delegate' ? '->' : '<->';
   const switches = switchesOf(line);
   const kind = switches.length === 0 ? line.kind : `${line.kind}; ${switches.join(', ')}`;
-  return `- ${line.from.name} (agentId ${line.from.agentId}) ${arrow} ${line.to.name} (agentId ${line.to.agentId}) (${kind})`;
+  return `- ${escapePromptText(line.from.name)} (agentId ${line.from.agentId}) ${arrow} ${escapePromptText(line.to.name)} (agentId ${line.to.agentId}) (${kind})`;
 };
 
 const listed = (seats: Array<OrgSeatEntry>): Array<string> =>

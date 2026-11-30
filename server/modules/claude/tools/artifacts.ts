@@ -11,6 +11,7 @@ import { TEXT_EDIT_CALL_MAX } from '../../../../shared/validation/TextEdit';
 import { failure, toolText } from './contract';
 import type { HubOps } from './contract';
 import type { ArtifactWritten } from './artifactOps';
+import { escapePromptText } from '../../notes/promptText';
 
 /*
  * artifact_create, artifact_update and artifact_read: the agent's side of artifacts. An artifact is
@@ -225,14 +226,14 @@ export const artifactReadTool = (ops: HubOps): ReturnType<typeof tool<typeof rea
         read.frames.length === 0
           ? ['No frames at this version.']
           : read.frames.flatMap((frame) => [
-              `--- frame ${frame.id}: ${JSON.stringify(frame.label)} (${frame.kind}, width ${frame.width}), version ${read.version} ---`,
+              `--- frame ${frame.id}: ${JSON.stringify(escapePromptText(frame.label))} (${frame.kind}, width ${frame.width}), version ${read.version} ---`,
               frame.content,
             ]);
       return toolText(
         [
-          `Artifact ${read.id}: ${JSON.stringify(read.title)}`,
+          `Artifact ${read.id}: ${JSON.stringify(escapePromptText(read.title))}`,
           `Link: ${read.link}`,
-          `Project: ${read.projectName ?? 'none'}. Made by: ${read.creatorName ?? 'an agent that no longer exists'}.`,
+          `Project: ${read.projectName === null ? 'none' : escapePromptText(read.projectName)}. Made by: ${read.creatorName === null ? 'an agent that no longer exists' : escapePromptText(read.creatorName)}.`,
           `Latest version: ${read.latestVersion}. Frames below are as of version ${read.version}.`,
           '',
           marks,

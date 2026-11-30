@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { failure, toolText } from './contract';
 import type { HubOps, PauseOutcome, ResumeOutcome } from './contract';
 import type { CreatedHeld } from './pauseOutcome';
+import { escapePromptText } from '../../notes/promptText';
 
 /*
  * pause_agent and resume_agent: hold a dispatched session once the tool call it is running has finished,
@@ -70,7 +71,7 @@ const belowResumedText = (below: ResumeOutcome['below']): string =>
     : `\nAlso resumed, below it:\n${below
         .map((entry) => {
           if (entry.state === 'noPlace') {
-            return `- ${entry.sessionId}: still paused, no place to run its ${messagesText(entry.held)}: ${entry.reason}`;
+            return `- ${entry.sessionId}: still paused, no place to run its ${messagesText(entry.held)}: ${escapePromptText(entry.reason)}`;
           }
           if (entry.held === 0) return `- ${entry.sessionId}: resumed; no message was waiting.`;
           return entry.started

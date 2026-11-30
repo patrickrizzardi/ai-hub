@@ -2,6 +2,7 @@ import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { failure, toolText } from './contract';
 import type { HubOps } from './contract';
+import { escapePromptText } from '../../notes/promptText';
 
 /*
  * forward_image: passes an image of the calling session on to the session that dispatched it, or to
@@ -32,7 +33,7 @@ export const forwardImageTool = (ops: HubOps): ReturnType<typeof tool<typeof inp
     try {
       const sent = await ops.forwardImage(imageId, to);
       return toolText(
-        `Forwarded the image to ${to === 'owner' ? "the owner's main chat" : 'your dispatcher'}: session ${sent.sessionId} (${sent.agentName}). It is image ${sent.imageId} there.`,
+        `Forwarded the image to ${to === 'owner' ? "the owner's main chat" : 'your dispatcher'}: session ${sent.sessionId} (${escapePromptText(sent.agentName)}). It is image ${sent.imageId} there.`,
       );
     } catch (error) {
       return failure('Forward refused', error);

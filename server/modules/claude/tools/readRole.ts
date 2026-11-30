@@ -2,6 +2,7 @@ import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { failure, toolText } from './contract';
 import type { HubOps, LibraryRef, LibraryRoleEntry, LibraryRoleListEntry } from './contract';
+import { escapePromptText } from '../../notes/promptText';
 
 /*
  * read_role: the caller's user's roles, read only. With no roleId it lists every role with how many
@@ -34,18 +35,20 @@ const listText = (roles: Array<LibraryRoleListEntry>): string =>
         'Roles:',
         ...roles.map(
           ({ name, id, agents, rules, runbooks }) =>
-            `- ${name} (roleId ${id}): ${counted(agents, 'agent')}, ${counted(rules, 'rule')}, ${counted(runbooks, 'runbook')}`,
+            `- ${escapePromptText(name)} (roleId ${id}): ${counted(agents, 'agent')}, ${counted(rules, 'rule')}, ${counted(runbooks, 'runbook')}`,
         ),
         '',
         'Call read_role again with a roleId to see who holds one role and what it carries.',
       ].join('\n');
 
 const refsText = (items: Array<LibraryRef>, idName: string): Array<string> =>
-  items.length === 0 ? ['- none'] : items.map(({ name, id }) => `- ${name} (${idName} ${id})`);
+  items.length === 0
+    ? ['- none']
+    : items.map(({ name, id }) => `- ${escapePromptText(name)} (${idName} ${id})`);
 
 const roleText = (role: LibraryRoleEntry): string =>
   [
-    `${role.name} (roleId ${role.id})`,
+    `${escapePromptText(role.name)} (roleId ${role.id})`,
     '',
     'Agents that hold it:',
     ...refsText(role.agents, 'agentId'),
