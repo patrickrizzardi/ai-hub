@@ -41,6 +41,8 @@ export interface FakeContainer {
   startedAt: string;
   // the body of the create request, whole
   created: Record<string, unknown>;
+  // what GET .../stats answers, in the daemon's shape; a test sets it (zeros until then)
+  stats: Record<string, unknown> | null;
 }
 
 export interface FakeDaemonBehaviour {
@@ -154,6 +156,7 @@ export const startFakeDaemon = async (at?: string): Promise<FakeDaemon> => {
           volume: body.HostConfig.Mounts[0]?.Source ?? null,
           startedAt: '0001-01-01T00:00:00Z',
           created,
+          stats: null,
         });
         return json(201, { Id: id, Warnings: [] });
       },
@@ -171,6 +174,22 @@ export const startFakeDaemon = async (at?: string): Promise<FakeDaemon> => {
           behaviour.health
         ] as FakeContainer['health'];
         return empty(204);
+      },
+    ],
+    [
+      'GET',
+      /^\/containers\/([^/]+)\/stats$/,
+      (m) => {
+        const found = container(m[1] ?? '');
+        if (found === undefined) return json(404, { message: 'No such container' });
+        return json(
+          200,
+          found.stats ?? {
+            cpu_stats: { cpu_usage: { total_usage: 0 } },
+            memory_stats: { usage: 0, limit: 0, stats: {} },
+            pids_stats: { current: 0 },
+          },
+        );
       },
     ],
     [

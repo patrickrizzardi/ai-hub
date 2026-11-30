@@ -3,7 +3,7 @@ import { ServicesError } from './errors';
 /*
  * The services daemon's Engine API (services-host in compose.yml), over its unix socket, with just
  * the calls the services module makes: ping, pull, create, start, stop, rename, remove, inspect,
- * list, the tail of a container's logs, and volume create and remove. Bun's fetch takes a `unix`
+ * list, a container's resource use, the tail of a container's logs, and volume create and remove. Bun's fetch takes a `unix`
  * option, so no Docker client library is needed. Every path carries the API version, so an answer
  * keeps the shape this file reads whichever daemon version answers.
  *
@@ -105,6 +105,18 @@ export interface ContainerSummary {
   labels: Record<string, string>;
 }
 
+// One reading of a container's resource use (the resource sampler, modules/resourceUsage).
+export interface ContainerStats {
+  // the CPU time the container has used since it started, in nanoseconds; a rate is the difference
+  // between two readings over the time between them
+  cpuNanos: number;
+  // memory in use, bytes, without the page cache the kernel can take back (as `docker stats` shows)
+  memoryBytes: number;
+  // the container's memory limit, bytes (the machine's memory when it has none)
+  memoryLimitBytes: number;
+  pids: number;
+}
+
 export interface Daemon {
   ping: () => Promise<void>;
   // pulls repository:tag unless the daemon holds it already; rejects with the signal's reason once
@@ -119,6 +131,8 @@ export interface Daemon {
   inspectContainer: (name: string) => Promise<ContainerState | null>;
   // the containers carrying this label, running or not
   listContainers: (label: string) => Promise<Array<ContainerSummary>>;
+  // one reading of the container's resource use; null when there is no such container
+  containerStats: (name: string) => Promise<ContainerStats | null>;
   // the last `lines` lines of stdout and stderr together, oldest first
   logsTail: (name: string, lines: number) => Promise<Array<string>>;
   createVolume: (name: string, labels: Record<string, string>) => Promise<void>;
@@ -478,6 +492,37 @@ export const createDaemon = (socketPath: string, options: DaemonOptions = {}): D
         status: found.State,
         labels: found.Labels ?? {},
       }));
+    },
+
+    containerStats: async (container) => {
+      // one-shot: a single reading at once; without it the daemon waits a second to fill in the
+      // CPU time of the reading before (which the sampler takes from its own last reading)
+      const path = `/containers/${name(container)}/stats?stream=false&one-shot=true`;
+      const answer = await expect([200, 404], 'GET', path);
+      if (answer.status === 404) return null;
+      const found = jsonOf<{
+        cpu_stats?: { cpu_usage?: { total_usage?: unknown } };
+        memory_stats?: { usage?: unknown; limit?: unknown; stats?: Record<string, unknown> };
+        pids_stats?: { current?: unknown };
+      }>(answer.body);
+      const cpuNanos = found.cpu_stats?.cpu_usage?.total_usage;
+      const usage = found.memory_stats?.usage;
+      const limit = found.memory_stats?.limit;
+      if (typeof cpuNanos !== 'number' || typeof usage !== 'number' || typeof limit !== 'number') {
+        throw new DaemonError(`GET ${routeOf(path)}: the answer has no CPU or memory figures`, 200);
+      }
+      // cgroup v2 names the reclaimable cache inactive_file, v1 total_inactive_file
+      const memoryStats = found.memory_stats?.stats ?? {};
+      const cache = [memoryStats['inactive_file'], memoryStats['total_inactive_file']].find(
+        (value) => typeof value === 'number',
+      );
+      const pids = found.pids_stats?.current;
+      return {
+        cpuNanos,
+        memoryBytes: Math.max(0, usage - (cache ?? 0)),
+        memoryLimitBytes: limit,
+        pids: typeof pids === 'number' ? pids : 0,
+      };
     },
 
     logsTail: async (container, lines) => {
