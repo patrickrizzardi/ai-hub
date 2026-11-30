@@ -19,23 +19,26 @@ import type { HistoryRow } from './minuteAggregator';
  * statement binds its values.
  */
 
-const COLUMNS = [
-  'minute',
-  'scope',
-  'subjectId',
-  'userId',
-  'projectId',
-  'title',
-  'agentName',
-  'service',
-  'version',
-  'cpuCores',
-  'memoryBytes',
-  'memoryPeakBytes',
-  'capacityCores',
-  'capacityMemoryBytes',
-  'samples',
-] as const;
+// Each column with the type its bind is cast to: the rows are a VALUES list the INSERT selects
+// from, where a null bind has no type to infer from.
+const COLUMN_TYPES = {
+  minute: 'timestamptz',
+  scope: 'text',
+  subjectId: 'text',
+  userId: 'bigint',
+  projectId: 'bigint',
+  title: 'text',
+  agentName: 'text',
+  service: 'text',
+  version: 'text',
+  cpuCores: 'float8',
+  memoryBytes: 'bigint',
+  memoryPeakBytes: 'bigint',
+  capacityCores: 'integer',
+  capacityMemoryBytes: 'bigint',
+  samples: 'integer',
+} as const;
+const COLUMNS = Object.keys(COLUMN_TYPES) as Array<keyof typeof COLUMN_TYPES>;
 
 // A figure of two rows of one minute (a restart inside it) as the average over both rows'
 // readings; a null on one side takes the other's.
@@ -54,7 +57,9 @@ const mergedPeak = (column: string): string =>
 /*
  * Writes the rows in one statement. A row for a minute that already has one (the hub restarted
  * inside the minute) is merged into it: figures averaged over both rows' readings, the peak the
- * higher, the readings added. O(r) rows, one round trip.
+ * higher, the readings added. A row whose user or project was deleted since it was read is left
+ * out by the statement itself (its history would be cascaded away with it anyway), so one deleted
+ * project cannot fail the foreign key for every other row of the minute. O(r) rows, one round trip.
  */
 export const saveRows = async (rows: ReadonlyArray<HistoryRow>): Promise<void> => {
   if (rows.length === 0) return;
@@ -62,13 +67,18 @@ export const saveRows = async (rows: ReadonlyArray<HistoryRow>): Promise<void> =
   const tuples = rows.map((row) => {
     const placeholders = COLUMNS.map((column) => {
       bind.push(row[column]);
-      return `$${bind.length}`;
+      return `$${bind.length}::${COLUMN_TYPES[column]}`;
     });
     return `(${placeholders.join(', ')})`;
   });
   await sequelize.query(
     `INSERT INTO "resourceSamples" (${COLUMNS.map((column) => `"${column}"`).join(', ')})
-     VALUES ${tuples.join(', ')}
+     SELECT incoming.* FROM (VALUES ${tuples.join(', ')})
+       AS incoming (${COLUMNS.map((column) => `"${column}"`).join(', ')})
+      WHERE (incoming."userId" IS NULL
+             OR EXISTS (SELECT 1 FROM "users" WHERE "users"."id" = incoming."userId"))
+        AND (incoming."projectId" IS NULL
+             OR EXISTS (SELECT 1 FROM "projects" WHERE "projects"."id" = incoming."projectId"))
      ON CONFLICT ("minute", "scope", "subjectId") DO UPDATE SET
        "title" = EXCLUDED."title",
        "agentName" = EXCLUDED."agentName",
