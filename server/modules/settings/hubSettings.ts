@@ -19,6 +19,7 @@ import type {
   HubSettingName,
   HubSettingValues,
   HubToggleName,
+  ToggleSpec,
   HubToggleSetting,
   HubSettingsView,
 } from '../../../shared/validation/HubSettings';
@@ -145,7 +146,9 @@ const choiceOf = (name: HubChoiceName, row: Row): HubChoiceSetting => {
 // A toggle's value in the environment: 'true' or 'false' in any case; null when unset, empty or
 // anything else (ignored with a warning).
 const toggleFromEnvironment = (name: HubToggleName): boolean | null => {
-  const variable = hubToggleSpecs[name].env;
+  const spec: ToggleSpec = hubToggleSpecs[name];
+  const variable = spec.env;
+  if (variable === undefined) return null;
   const raw = Bun.env[variable]?.trim().toLowerCase() ?? '';
   if (raw === '') return null;
   if (raw === 'true') return true;
@@ -173,6 +176,7 @@ const viewOf = (row: Row): HubSettingsView => {
     ...(Object.fromEntries(entries) as Record<HubSettingName, HubSetting>),
     taskDependencyGate: choiceOf('taskDependencyGate', row),
     refuseContextLimitWorkers: toggleOf('refuseContextLimitWorkers', row),
+    autoNameSessions: toggleOf('autoNameSessions', row),
     updatedAt: row.updatedAt.toISOString(),
   };
 };
@@ -185,6 +189,7 @@ export const hubSettings = async (): Promise<HubSettingValues> => {
     ...(Object.fromEntries(entries) as Record<HubSettingName, number>),
     taskDependencyGate: choiceOf('taskDependencyGate', row).value,
     refuseContextLimitWorkers: toggleOf('refuseContextLimitWorkers', row).value,
+    autoNameSessions: toggleOf('autoNameSessions', row).value,
   };
 };
 

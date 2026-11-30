@@ -59,10 +59,18 @@ const fresh = (): HubSettingsView => {
     stored: null,
     fallback: refusal,
   };
+  const naming = hubToggleSpecs.autoNameSessions.fallback;
+  const namingToggle: HubToggleSetting = {
+    value: naming,
+    source: 'default',
+    stored: null,
+    fallback: naming,
+  };
   return {
     ...numeric,
     taskDependencyGate: choice,
     refuseContextLimitWorkers: toggle,
+    autoNameSessions: namingToggle,
     updatedAt: '2026-11-01T12:00:00.000Z',
   };
 };

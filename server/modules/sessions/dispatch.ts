@@ -17,6 +17,7 @@ import { sessionPlace } from './sessionPlace';
 import { checkChildStart, makeChildPlace } from './childStart';
 import type { Adopted } from './childStart';
 import { sessionTitle, storeNewSession } from './newSession';
+import { nameInBackground } from './sessionNamer';
 import type { ChildWorktree } from './childWorktree';
 import type { Replaced } from './replacementHandoff';
 import { scratchPath } from '../projects/workspace';
@@ -200,6 +201,9 @@ export type DispatchInput = DispatchTarget & {
   mode?: SessionMode;
   // a new session only: its title, when it is not to be made from the first message (a consultant's)
   title?: string;
+  // a new session only: true for the owner's own first message, which the autoNameSessions setting
+  // renames in the background (sessionNamer.ts); absent for every session an agent or the hub starts
+  nameWithHaiku?: boolean;
   // a new session only: its id, minted by the caller (a verifier's, board/verify.ts); absent, here
   newSessionId?: string;
   // a new session in a project only: the git worktree it starts in (see startSession)
@@ -421,6 +425,7 @@ const startSession = async (
     parentSessionId,
     mode = 'work',
     title: givenTitle,
+    nameWithHaiku,
     newSessionId,
     skipRelevance = false,
     interrupt = false,
@@ -447,7 +452,8 @@ const startSession = async (
     parentSessionId: parentSessionId ?? null,
     projectId,
   });
-  const title = sessionTitle((await loadRedactor(userId)).text(givenTitle ?? given));
+  const redactor = await loadRedactor(userId);
+  const title = sessionTitle(redactor.text(givenTitle ?? given));
   const consult = mode === 'consult';
   // what the agent is served and told now; every later message works both out again
   // a failed read is thrown as the database's own error, which the socket logs (ws/sessions.ts)
@@ -508,6 +514,13 @@ const startSession = async (
   // before any event of the new session, so a page following its dispatcher misses none of them
   if (parentSessionId !== undefined) followDispatched(userId, parentSessionId, id);
   publishSessionUpdated(userId, id);
+  nameInBackground(nameWithHaiku, {
+    userId,
+    agentId: agent.id,
+    sessionId: id,
+    originalTitle: title,
+    text: redactor.text(given),
+  });
   const emit = attach(id);
   const start = turnStarter(
     { sessionId: id, userId, options, mode, emit, scratch: noProject },

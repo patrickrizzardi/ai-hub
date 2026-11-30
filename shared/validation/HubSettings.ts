@@ -47,6 +47,13 @@ import type { DependencyGate } from './Board';
  *                      the same order: stored, environment, default. Only the setting lives here;
  *                      the refusal reads it from hubSettings()
  *
+ * autoNameSessions   on or off, off by default: when on, a session the owner starts with a message of
+ *                      their own is renamed in the background, once, to a title of 1 to 5 words
+ *                      that Haiku makes from that message (sessions/sessionNamer.ts); it costs one
+ *                      Haiku call per such session, so it is off until asked for. Its value is the
+ *                      stored one, else off: it has no environment variable. Sessions an
+ *                      agent dispatches keep the title made from their first message
+ *
  * taskDependencyGate  the status a card must be at or past for a card that depends on it to be
  *                      accepted: done, inReview or needsReview (Board.ts meetsGate). It is a
  *                      choice, not a number, so it sits beside the numeric settings
@@ -151,14 +158,25 @@ export const hubChoiceSpecs = {
 
 export type HubChoiceName = keyof typeof hubChoiceSpecs;
 
-// The settings that are on or off. Same sources and order as the others; an environment value is
-// 'true' or 'false' (any case), and anything else is ignored with a warning.
+export interface ToggleSpec {
+  // the environment variable read when nothing is stored; absent for a toggle that has none
+  env?: string;
+  fallback: boolean;
+}
+
+// The settings that are on or off. refuseContextLimitWorkers has the same sources and order as the
+// others; an environment value is 'true' or 'false' (any case), and anything else is ignored with a
+// warning. autoNameSessions has no environment variable: the stored value, else the default (the
+// project's Settings in Code rule allows env vars only for per-environment values and secrets).
 export const hubToggleSpecs = {
   refuseContextLimitWorkers: {
     env: 'HUB_REFUSE_WORKERS_PAST_CONTEXT',
     fallback: false,
   },
-} as const satisfies Record<string, { env: string; fallback: boolean }>;
+  autoNameSessions: {
+    fallback: false,
+  },
+} as const satisfies Record<string, ToggleSpec>;
 
 export type HubToggleName = keyof typeof hubToggleSpecs;
 
@@ -205,6 +223,7 @@ export const HubSettingsPatchSchema = v.strictObject({
   maxTurns: v.optional(v.nullable(settingValue('maxTurns'))),
   taskDependencyGate: v.optional(v.nullable(v.picklist(dependencyGates))),
   refuseContextLimitWorkers: v.optional(v.nullable(v.boolean())),
+  autoNameSessions: v.optional(v.nullable(v.boolean())),
 });
 
 export type HubSettingsPatch = v.InferOutput<typeof HubSettingsPatchSchema>;
@@ -250,6 +269,7 @@ export const HubSettingsSchema = v.object({
   maxTurns: HubSettingSchema,
   taskDependencyGate: HubChoiceSettingSchema,
   refuseContextLimitWorkers: HubToggleSettingSchema,
+  autoNameSessions: HubToggleSettingSchema,
   updatedAt: v.string(),
 });
 

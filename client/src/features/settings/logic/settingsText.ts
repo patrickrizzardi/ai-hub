@@ -105,11 +105,23 @@ export const choiceTexts: Readonly<Record<HubChoiceName, ChoiceText>> = {
   },
 };
 
-export const toggleTexts: Readonly<Record<HubToggleName, ChoiceText>> = {
+export interface ToggleText extends ChoiceText {
+  // what the editor strip says beside the switch
+  readonly ruleLine: string;
+}
+
+export const toggleTexts: Readonly<Record<HubToggleName, ToggleText>> = {
   refuseContextLimitWorkers: {
     label: 'Refuse continuing workers past the context limit',
     description:
       "When on, a worker's session (its agent dispatches no one) that has passed the Nudge a large context size can't be continued: a dispatch to it is refused, and the dispatcher is told to start a fresh agent instead. A lead's session (its agent has delegate lines in the org chart) still continues. When off, both continue.",
+    ruleLine: 'On refuses workers only; leads still continue',
+  },
+  autoNameSessions: {
+    label: 'Name new sessions with Haiku',
+    description:
+      'When on, a session you start with your own message is renamed a few seconds later to a title of 1 to 5 words that Haiku makes from that message. Each new session costs one Haiku call on your subscription, shown on the Usage page. A name you give the session first is kept. Sessions that agents dispatch keep the title made from their first message. When off, no call is made.',
+    ruleLine: 'On costs one Haiku call per session you start',
   },
 };
 
@@ -139,6 +151,7 @@ export const settingGroups: ReadonlyArray<SettingGroup> = [
   { title: 'Worktrees', numbers: ['worktreeIdleDays'], choices: [], toggles: [] },
   { title: 'Agent notes', numbers: ['noteBudgetTokens'], choices: [], toggles: [] },
   { title: 'Board', numbers: [], choices: ['taskDependencyGate'], toggles: [] },
+  { title: 'Sessions', numbers: [], choices: [], toggles: ['autoNameSessions'] },
 ];
 
 /** A number with thousands separators: 86400 as "86,400". */

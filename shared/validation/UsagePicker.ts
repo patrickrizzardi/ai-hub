@@ -11,8 +11,8 @@ import { CountTileSchema, RANGE_MESSAGE, UsageRateTileSchema } from './UsageTabs
  *
  *   GET /api/v1/usage/tabs/rules?range=&tz=&purpose=      UsagePicker
  *
- * A bad range, tz or purpose is a 400. `purpose` is optional and defaults to relevance, the only
- * purpose of model call the hub makes today (ModelCall.ts modelCallPurpose).
+ * A bad range, tz or purpose is a 400. `purpose` is optional and defaults to relevance, the
+ * picker's own purpose (ModelCall.ts modelCallPurpose).
  *
  * The figures belong to the user, not to a Claude account: the picker's calls and a rule's
  * injections are the user's own records, whichever account a session ran on. So this tab takes no
