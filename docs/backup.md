@@ -78,8 +78,8 @@ restore. The two do not sort together as text, so "oldest" and "latest" go by th
 
 While a run is going, the Backups view (`GET /api/v1/backup`, and the push the page receives)
 carries, in `status`: `startedAt`, `bytesUploaded` (encrypted bytes sent so far, `null` when no run
-is going) and `lastSuccessSizeBytes` (the size of the last backup that succeeded; a failed run does
-not clear it). The hub pushes it to the admin's open pages at most every 2 seconds while the upload
+is going), `lastSuccessSizeBytes` (the size of the last backup that succeeded) and
+`lastSuccessDurationMs` (how long it took). A failed run clears neither of the last two. The hub pushes it to the admin's open pages at most every 2 seconds while the upload
 runs, and once more when the run ends. The field list is in `shared/validation/Backup.ts`.
 
 A run logs one line when it starts and one when it succeeds; a failure keeps its error line:
