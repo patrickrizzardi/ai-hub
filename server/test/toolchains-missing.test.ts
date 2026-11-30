@@ -53,7 +53,6 @@ describe('the toolchains a project needs and lacks', () => {
     await ToolchainVersion.create({ toolchain: 'rust', version: '1.98.1', verified: true });
     await ProjectToolchain.create({
       projectId: project,
-      userId: owner,
       toolchain: 'rust',
       version: '1.98.1',
     });

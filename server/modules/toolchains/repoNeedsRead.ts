@@ -58,14 +58,11 @@ export const findMissingToolchains = async (
   if (!project.hubCheckout) throw unreadable("its folder is not the hub's checkout");
   const tip = await defaultTip(project.id, project.githubUrl !== null);
   if (tip === null) throw unreadable('it has no default branch yet');
-  let root: Awaited<ReturnType<typeof readRoot>>;
-  try {
-    root = await readRoot(repoPath(project.id), tip);
-  } catch (error) {
+  const root = await readRoot(repoPath(project.id), tip).catch((error: unknown) => {
     if (error instanceof ToolchainsError) throw error;
     console.error(`Reading the root of project ${project.id} at ${tip} failed`, error);
     throw unreadable('git could not read its default branch');
-  }
+  });
   const attached = new Set(
     (await ProjectToolchain.findAll({ where: { projectId }, attributes: ['toolchain'] })).map(
       (pick) => pick.toolchain,

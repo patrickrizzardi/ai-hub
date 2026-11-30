@@ -20,14 +20,17 @@ export const NEEDS_FILE_OF_TOOLCHAIN: ReadonlyArray<{ toolchain: string; file: s
 
 export const NVMRC_FILE = '.nvmrc';
 
+const parseJson = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
+
 // Whether a package.json's text names a Node engine. A text that is not a JSON object names none.
 export const namesNodeEngine = (packageJson: string): boolean => {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(packageJson);
-  } catch {
-    return false;
-  }
+  const parsed = parseJson(packageJson);
   if (typeof parsed !== 'object' || parsed === null) return false;
   const { engines } = parsed as { engines?: unknown };
   if (typeof engines !== 'object' || engines === null) return false;
