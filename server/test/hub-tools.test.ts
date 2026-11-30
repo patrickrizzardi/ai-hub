@@ -734,6 +734,8 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__git_log',
       'mcp__hub__git_merge',
       'mcp__hub__git_push',
+      'mcp__hub__git_read',
+      'mcp__hub__git_show',
       'mcp__hub__git_status',
       'mcp__hub__git_sync',
       'mcp__hub__issue_comment',
@@ -2638,6 +2640,56 @@ describe('library changes wait for the owner', () => {
     expect(await toldOf(run.sessionId, `Your change ${id} to the org chart`)).toContain(
       'was approved and applied. This message is from the hub',
     );
+    await socket.close();
+  });
+
+  // Medium tier (group edits through the same approval path). Bug caught: a group edit that is not
+  // applied with the rest of the request or out of order (assigning to a group added in the same
+  // request), an unknown group name accepted at proposal, or the pushed chart without the groups.
+  test('write_org group edits are applied on approval, in order, and pushed with the chart', async () => {
+    const w = await setUp();
+    const { call } = await writer(w);
+    const chartNow = async () => (await h.api(w.user, 'GET', '/api/v1/org')).json;
+    const refused = await call('write_org', {
+      reason: 'r',
+      edits: [{ op: 'assignSeatsToGroup', agentIds: [w.worker], group: 'Gaming' }],
+    });
+    expect([refused.isError, textOf(refused)]).toEqual([
+      true,
+      'Proposal refused: Edit 1 (Put Worker in the group "Gaming"): there is no group "Gaming". Add it with an addGroup edit before this one. There are no groups.',
+    ]);
+
+    const id = changeId(
+      await call('write_org', {
+        reason: 'group the pair',
+        edits: [
+          { op: 'addGroup', name: 'Gaming' },
+          { op: 'assignSeatsToGroup', agentIds: [w.manager, w.worker], group: 'gaming' },
+          { op: 'renameGroup', name: 'GAMING', newName: 'Software' },
+        ],
+      }),
+    );
+    expect((await chartNow()).groups).toEqual([]);
+    const socket = h.connect(w.user);
+    await socket.opened;
+    expect((await decide(w.user, id, 'approve')).status).toBe(200);
+    const after = await chartNow();
+    expect(after.groups).toMatchObject([{ name: 'Software' }]);
+    expect(
+      after.seats.map((seat: { agentId: number; groupId: number | null }) => [
+        seat.agentId,
+        seat.groupId,
+      ]),
+    ).toEqual(
+      expect.arrayContaining([
+        [w.manager, after.groups[0].id],
+        [w.worker, after.groups[0].id],
+      ]),
+    );
+    const pushed = await until(() =>
+      socket.received.find((message: { kind?: string }) => message.kind === 'orgChart'),
+    );
+    expect(pushed.row).toEqual(after);
     await socket.close();
   });
 

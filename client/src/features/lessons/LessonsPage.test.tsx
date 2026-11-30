@@ -188,6 +188,7 @@ test('approving and sending a lesson to the top agent, and sending an approved o
     maxRunning: null,
     x: null,
     y: null,
+    groupId: null,
     createdAt: '2026-10-01T00:00:00.000Z',
     updatedAt: '2026-10-01T00:00:00.000Z',
   });
@@ -232,6 +233,7 @@ test('approving and sending a lesson to the top agent, and sending an approved o
             updatedAt: '2026-10-01T00:00:00.000Z',
           },
         ],
+        groups: [],
         ownerName: 'Grace Hopper',
       },
     },

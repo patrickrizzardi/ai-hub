@@ -13,6 +13,7 @@ import { Tooltip } from '@/components/ui/Tooltip';
 import type { OrgChart } from '../api/types';
 import { lineKey, ownerLineKey, OWNER, SEAT_H, SEAT_W, unattachedIds } from '../logic/chart';
 import { CanvasOverlay } from './CanvasOverlay';
+import { GroupBoxLayer } from './GroupBoxLayer';
 import type { End } from './editorCore';
 import { membersOf } from './editorCore';
 import type { LinkRole } from './SeatNode';
@@ -236,6 +237,11 @@ export const ChartCanvas = ({
         <CanvasOverlay editor={editor} view={cameraView} size={size} />
       )}
     >
+      <GroupBoxLayer
+        boxes={editor.groupBoxes}
+        selectedId={selection?.kind === 'group' ? selection.id : null}
+        onSelect={editor.selectGroup}
+      />
       <LineLayer paths={paths} onSelect={editor.selectLine} />
       <BackBriefChips chart={chart} editor={editor} />
       {owner === undefined ? null : (

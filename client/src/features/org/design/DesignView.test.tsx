@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { MemoryRouter } from 'react-router';
 
@@ -9,7 +10,7 @@ import { TransportProvider } from '@/features/library/api/http';
 import { makeLibrary } from '@/features/library/testServer';
 import { afterEach, beforeAll, expect, test } from 'bun:test';
 
-import type { OrgChart, OrgLine, OrgOwnerLine, OrgSeat } from '../api/types';
+import type { OrgChart, OrgGroup, OrgLine, OrgOwnerLine, OrgSeat } from '../api/types';
 import { OrgPage } from '../OrgPage';
 
 afterEach(cleanup);
@@ -28,6 +29,7 @@ const seatRow = (id: number, agentId: number, x: number, y: number): OrgSeat => 
   maxRunning: null,
   x,
   y,
+  groupId: null,
   createdAt: stamp,
   updatedAt: stamp,
 });
@@ -49,6 +51,7 @@ const fakeHub = (
     seats: [seatRow(1, 3, 40, 200), seatRow(2, 1, 40, 400), ...(extra.seats ?? [])],
     lines: [...(extra.lines ?? [])],
     ownerLines: [],
+    groups: [],
     ownerName: 'Patrick',
   };
   const requests: Array<Recorded> = [];
@@ -96,6 +99,49 @@ const fakeHub = (
     }
     return null;
   };
+  // groups as the server answers: a name is trimmed and unique ignoring case (409), a delete ungroups its seats
+  const answerGroup = (method: string, path: string, body: unknown): Response | null => {
+    const name = (body as { name?: string } | undefined)?.name?.trim() ?? '';
+    const taken = (ignoring: number): boolean =>
+      chart.groups.some(
+        (row) => row.id !== ignoring && row.name.toLowerCase() === name.toLowerCase(),
+      );
+    const duplicate = (): Response => json({ error: `A group named ${name} already exists.` }, 409);
+    if (method === 'POST' && path === '/org/groups') {
+      if (taken(0)) {
+        return duplicate();
+      }
+      const group: OrgGroup = {
+        id: Math.max(0, ...chart.groups.map((row) => row.id)) + 1,
+        name,
+        createdAt: stamp,
+        updatedAt: stamp,
+      };
+      chart.groups.push(group);
+      return json(group, 201);
+    }
+    if (method === 'POST' && path === '/org/groups/assign') {
+      const wanted = body as { seatIds: Array<number>; groupId: number | null };
+      const moved = chart.seats.filter((row) => wanted.seatIds.includes(row.id));
+      moved.forEach((row) => Object.assign(row, { groupId: wanted.groupId }));
+      return json(moved);
+    }
+    const route = /^\/org\/groups\/(\d+)$/.exec(path);
+    const group = chart.groups.find((row) => row.id === Number(route?.[1]));
+    if (route === null || group === undefined) {
+      return null;
+    }
+    if (method === 'PATCH') {
+      if (taken(group.id)) {
+        return duplicate();
+      }
+      group.name = name;
+      return json(group);
+    }
+    chart.groups = chart.groups.filter((row) => row.id !== group.id);
+    chart.seats.filter((row) => row.groupId === group.id).forEach((row) => (row.groupId = null));
+    return new Response(null, { status: 204 });
+  };
   const answer = (url: string, init: RequestInit | undefined): Response => {
     const path = url.replace('/api/v1', '');
     const method = init?.method ?? 'GET';
@@ -124,6 +170,10 @@ const fakeHub = (
     const seatRoute = /^\/org\/seats\/(\d+)$/.exec(path);
     if (seatRoute !== null && (method === 'DELETE' || method === 'PATCH')) {
       return answerSeat(method, Number(seatRoute[1]), body);
+    }
+    const groupAnswered = answerGroup(method, path, body);
+    if (groupAnswered !== null) {
+      return groupAnswered;
     }
     const lineAnswer = answerLine(method, path, body);
     if (lineAnswer !== null) {
@@ -506,4 +556,78 @@ test('deleting a line asks first: Cancel keeps it, and the Delete key asks too b
   await waitFor(() => expect(deletes()).toEqual(['/org/lines/1']));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(within(executor).getByText('unattached')).toBeDefined();
+});
+
+// Bug: seats selected with a rectangle cannot be put in a new group in one request, the box does not
+// appear round them under the group's name, a refused name (duplicate) shows no reason, a rename or a
+// delete does not reach the box and the seats, or deleting a group moves or removes its seats.
+// Tier: Medium (user flow writing to the chart).
+test('a rectangle of seats goes into a new group, which is renamed and deleted, leaving the seats ungrouped', async () => {
+  const user = userEvent.setup({ delay: null });
+  const hub = fakeHub('unused');
+  render(<Harness transport={hub.transport} />);
+  await screen.findByRole('button', { name: 'planner seat' });
+  expect(screen.queryByRole('button', { name: /group$/ })).toBeNull();
+
+  // planner and executor are selected with a rectangle, and put in a new group in one request
+  drawBox({ x: 0, y: 160 }, { x: 300, y: 500 });
+  await screen.findByRole('heading', { name: '2 seats selected' });
+  const assign = async (name: string): Promise<void> => {
+    await user.click(screen.getByRole('combobox', { name: 'Assign to group' }));
+    await user.click(await screen.findByRole('option', { name: 'New group…' }));
+    // typing a name must reach the field, not the closed picker (which would pick a group by letter)
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'New group name' })),
+    );
+    await user.type(screen.getByRole('textbox', { name: 'New group name' }), name);
+    await user.click(screen.getByRole('button', { name: 'Create group' }));
+  };
+  await assign('Research');
+  await screen.findByRole('button', { name: 'Research group' });
+  // the form is gone, and focus went back to the picker it came from
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Assign to group' })),
+  );
+  expect(
+    hub.requests
+      .filter((r) => r.method === 'POST' && r.path.startsWith('/org/groups'))
+      .map((r) => [r.path, r.body]),
+  ).toEqual([
+    ['/org/groups', { name: 'Research' }],
+    ['/org/groups/assign', { seatIds: [1, 2], groupId: 1 }],
+  ]);
+  expect(hub.requests.filter((r) => r.method === 'GET' && r.path === '/org')).toHaveLength(1);
+
+  // a name that is taken (ignoring case) is refused, and the server's words show under the picker
+  await assign('research');
+  await screen.findByText('A group named research already exists.');
+
+  // the group's name selects the group: rename it, and the box takes the new name
+  await user.click(screen.getByRole('button', { name: 'Research group' }));
+  await screen.findByRole('heading', { name: 'Research' });
+  const nameField = screen.getByRole('textbox', { name: 'Group name' });
+  await user.clear(nameField);
+  await user.type(nameField, 'Lab');
+  await user.click(screen.getByRole('button', { name: 'Rename' }));
+  await screen.findByRole('button', { name: 'Lab group' });
+  expect(screen.queryByRole('button', { name: 'Research group' })).toBeNull();
+  // Rename went disabled, so focus stays on the name field
+  expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Group name' }));
+
+  // deleting asks first, and says the seats are ungrouped and stay put
+  await user.click(screen.getByRole('button', { name: 'Delete group' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Delete the Lab group?' });
+  expect(dialog.textContent).toContain('2 seats are ungrouped and stay where they are');
+  await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+  expect((await screen.findByRole('status')).textContent).toContain('Deleted the Lab group');
+  expect(screen.queryByRole('button', { name: 'Lab group' })).toBeNull();
+  // the Delete button went with the group's panel: focus lands in the side column, not on the page
+  await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+  expect(hub.requests.filter((r) => r.method === 'DELETE').map((r) => r.path)).toEqual([
+    '/org/groups/1',
+  ]);
+
+  // both seats are still there, and a single seat's picker reads None
+  await user.click(await screen.findByRole('button', { name: 'planner seat' }));
+  expect((await screen.findByRole('combobox', { name: 'Group' })).textContent).toContain('None');
 });

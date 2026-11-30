@@ -54,9 +54,11 @@ export interface ReconProject {
   hubCheckout: boolean;
 }
 
-interface Section {
+export interface Section {
   lines: Array<string>;
   citations: Array<string>;
+  // the request was refused (its first line says why), as opposed to answered with what is there
+  refused?: true;
 }
 
 interface Run {
@@ -69,6 +71,7 @@ interface Run {
 const refusal = (what: string, why: string): Section => ({
   lines: [`${what}: refused. ${why}`],
   citations: [],
+  refused: true,
 });
 
 // Why a path is not one recon reads, or its cleaned form (no trailing slash).
@@ -198,6 +201,19 @@ const readOne = async (run: Run, raw: string, fromLine: number): Promise<Section
   }
   return file(run, path, entry, fromLine);
 };
+
+/*
+ * One file or folder of one commit of the repository in `repoDir`, as recon reads a path: its path
+ * rules, its caps (RECON_CAPS) and its answer, for git_read, which names the commit itself (an
+ * agent's branch, tag or sha) instead of the default branch's tip. Citations are not meant to be
+ * used from here: a card's link is read against the commit the card was filed at.
+ */
+export const readPathAt = async (
+  repoDir: string,
+  sha: string,
+  path: string,
+  fromLine: number,
+): Promise<Section> => readOne({ repoDir, sha, left: RECON_CAPS.callBytes }, path, fromLine);
 
 const short = (text: string): string =>
   text.length > RECON_CAPS.hitText ? `${text.slice(0, RECON_CAPS.hitText)} [cut]` : text;

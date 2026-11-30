@@ -333,6 +333,7 @@ describe('the org chart over REST', () => {
       seats: [],
       lines: [],
       ownerLines: [],
+      groups: [],
       ownerName: await nameOf(stranger),
     });
     const attempts: Array<[string, string, unknown, string]> = [

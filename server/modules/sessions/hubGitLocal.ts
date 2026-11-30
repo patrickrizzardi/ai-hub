@@ -327,18 +327,18 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
           : text;
       }),
 
-    log: async ({ limit = 20 }) =>
+    log: async ({ limit = 20, bodies = false }) =>
       guarded('mcp__hub__git_log', async (fence) => {
         const { project, row, repoDir } = await anyWorktreeOf();
-        const entries = await repoGit.log(repoDir, row.path, Math.min(limit, 100));
+        const entries = await repoGit.log(repoDir, row.path, Math.min(limit, 100), { bodies });
         const { unpushed } = await assessLoss(row);
         if (entries.length === 0) return `The branch ${row.branch} has no commits yet.`;
         return [
           `The last ${entries.length} commits of ${row.branch}, newest first; ${unpushed} of the branch's commits are ${project.github === null ? `not merged into ${row.baseBranch} yet` : 'not on GitHub yet'}.`,
-          ...entries.map(
-            ({ sha, author, date, subject }) =>
-              `${short(sha)} ${date} ${fence(author)}: ${fence(subject)}`,
-          ),
+          ...entries.flatMap(({ sha, author, date, subject, body }) => [
+            `${short(sha)} ${date} ${fence(author)}: ${fence(subject)}`,
+            ...(body === '' ? [] : [fence(body)]),
+          ]),
         ].join('\n');
       }),
 

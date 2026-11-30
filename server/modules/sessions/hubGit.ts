@@ -4,6 +4,7 @@ import { gitContext } from './hubGitContext';
 import type { MoveSession } from './hubGitContext';
 import { githubOps } from './hubGitHub';
 import { localGitOps } from './hubGitLocal';
+import { readGitOps } from './hubGitRead';
 
 export type { MoveSession } from './hubGitContext';
 export { gitOutcome } from './hubGitContext';
@@ -38,5 +39,5 @@ export const gitOps = (
   moveSession: MoveSession,
 ): Pick<HubOps, 'git'> => {
   const ctx = gitContext(caller, moveSession);
-  return { git: { ...localGitOps(ctx), ...githubOps(ctx, limits) } };
+  return { git: { ...localGitOps(ctx), ...readGitOps(ctx), ...githubOps(ctx, limits) } };
 };

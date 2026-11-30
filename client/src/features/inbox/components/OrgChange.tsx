@@ -14,7 +14,7 @@ import { Section } from './DetailParts';
 
 type OrgDetail = Extract<LibraryChangeDetail, { kind: 'org' }>;
 
-const EMPTY = { seats: [], lines: [], ownerLines: [] };
+const EMPTY = { seats: [], lines: [], ownerLines: [], groups: [] };
 
 const chips = (entries: ReadonlyArray<ListEntry>): ReactElement | Array<ReactElement> =>
   entries.length === 0 ? (

@@ -84,10 +84,13 @@ const recency = (session: SessionView): number =>
 
 /**
  * How much a session wants a look, high first: 2 while a run is open (`run`, or `wait` on agents
- * it dispatched), 1 when it needs you (`ATTENTION`), else 0. A session with a parent is
+ * it dispatched) or an agent below it is live (`liveSessionIds`), 1 when it needs you (`ATTENTION`), else 0. A session with a parent is
  * dispatched, as the Running view reads it.
  */
-const runningTier = (session: SessionView): 0 | 1 | 2 => {
+const runningTier = ({ session, live }: SessionRow): 0 | 1 | 2 => {
+  if (live) {
+    return 2;
+  }
   const state = runState(session, session.parentSessionId !== null);
   if (state === 'run' || state === 'wait') {
     return 2;
@@ -111,7 +114,7 @@ export const sessionColumns: ReadonlyArray<SortColumn<SessionRow>> = [
     key: 'running',
     label: 'Running',
     kind: 'number',
-    value: (row) => runningTier(row.session),
+    value: runningTier,
     tieBreak: newestFirst,
   },
 ];
