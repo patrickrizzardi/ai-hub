@@ -59,7 +59,14 @@ const rowTokens = async (
   try {
     const usage = await query.getContextUsage();
     const row = usage.categories.find((c) => c.id === rowId);
-    if (row === undefined) throw new Error(`Context usage reported no ${rowId} row`);
+    // The CLI swallows a failed token-count call (a refused token, an unreachable API) and reports
+    // only the buffer and free-space rows, so a missing row means the count did not happen.
+    if (row === undefined) {
+      throw new Error(
+        `Context usage reported no ${rowId} row: the CLI's token-count call failed, ` +
+          'so the token was refused or the API could not be reached',
+      );
+    }
     return row.tokens;
   } finally {
     input.close();
