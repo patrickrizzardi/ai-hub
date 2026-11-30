@@ -4,7 +4,7 @@ import { newProject, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
- * Migration 138 (a plan's status follows its cards: boardPlans.statusByHand and the backfill record
+ * Migration 141 (a plan's status follows its cards: boardPlans.statusByHand and the backfill record
  * boardPlanStatusBackfills), over plans in every state its rules tell apart. High tier (migration;
  * the backfill rewrites existing data). The up rewrites boardPlans.status, version and updatedAt of
  * the plans it moves, which it declares; nothing else is lost or rewritten.

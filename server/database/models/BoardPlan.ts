@@ -12,7 +12,7 @@ import type {
   TaskStatus,
 } from '../../../shared/validation/Board';
 
-// A plan row on the task board (migrations 52, 61, 82 to 84, 93, 94 and 138; shared/validation/Board.ts).
+// A plan row on the task board (migrations 52, 61, 82 to 84, 93, 94 and 141; shared/validation/Board.ts).
 // Every plan belongs to one of its user's projects (migration 93).
 export interface BoardPlanAttributes {
   id: number;
@@ -44,7 +44,7 @@ export interface BoardPlanAttributes {
   approval: BoardPlanView['approval'];
   approvalTaskId: number | null;
   // true once the owner or an agent set the status by hand; a status the hub derived from the plan's
-  // cards leaves it false (migration 138; board/planStatus.ts)
+  // cards leaves it false (migration 141; board/planStatus.ts)
   statusByHand: boolean;
   version: number;
   createdAt: Date;
