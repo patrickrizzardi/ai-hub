@@ -369,7 +369,8 @@ describe('verification on finish', () => {
 
   // Bug caught (card #574): a verifier session answered "Card not found" for the card it was
   // launched to check, so claims citing its history went unchecked, and had no way to read the
-  // pull request's checks. High tier (authorization): the reach must stay that one card, for that
+  // pull request's checks; and (fixer round 1) the reads granted per agent, widening the lens
+  // agent's normal sessions. High tier (authorization): the reach must stay that one card, for that
   // session, and the grant must hold no write tool.
   test('a verifier session reads its own card and the checks, and no other card', async () => {
     const card = await queuedCard('Reader checks', { verifyLenses: ['reader'] });
@@ -400,9 +401,11 @@ describe('verification on finish', () => {
       'ci_rerun_failed',
     ];
     expect(names.filter((name) => writes.includes(name))).toEqual([]);
-    // the same agent in a session the hub did not launch for the card sees nothing of it
+    // the same agent in a session the hub did not launch is served none of the verifier's reads
+    // (the lens widens no normal session)
     const unlaunched = await startOwn(w.readerId, 'GATE rd-own check something');
-    expect(await toolsOf(unlaunched)('read_task', { id: card })).toContain('Card not found');
+    const ownNames = (unlaunched.options.hubTools?.tools ?? []).map((tool) => tool.name);
+    for (const read of ['read_task', 'pr_checks', 'ci_logs']) expect(ownNames).not.toContain(read);
   });
 
   // Bug caught: the third fail still letting the leader send the card back; an escalation not

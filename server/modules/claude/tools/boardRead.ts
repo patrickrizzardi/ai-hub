@@ -12,8 +12,8 @@ import type { HubOps } from './contract';
  * only. A card the agent does not see answers "Card not found", the same as a missing one.
  * read_plan: one plan whole, the page the owner's Plan page reads (board/agentReads.ts readPlanAs),
  * for a plan in a project attached to the agent; any other plan answers "Plan not found".
- * A verifier session (board/verify.ts) reads the card it was launched for, and that one only; its
- * agent's verifierLens grants it read_task for that (shared/validation/Claude.ts verifierHubTools).
+ * A verifier session (board/verify.ts) reads the card it was launched for, and that one only; the
+ * session itself is served read_task for that (sessions/hubGrant.ts verifierSessionGranted).
  * Granted by attaching each to the agent (shared/validation/Claude.ts attachedHubTools); read_plan,
  * unlike the other two, is never granted by the agent's board settings.
  */
