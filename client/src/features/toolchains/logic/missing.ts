@@ -22,7 +22,3 @@ export const attachedWords = (missing: ReadonlyArray<MissingToolchain>): string 
 /** The toolchains named in the strip: "Rust and Python". */
 export const missingNames = (missing: ReadonlyArray<MissingToolchain>): string =>
   joinWords(missing.map((one) => one.label));
-
-/** The files that asked for them, in the same order: "Cargo.toml, pyproject.toml". */
-export const missingFiles = (missing: ReadonlyArray<MissingToolchain>): string =>
-  missing.map((one) => one.file).join(', ');

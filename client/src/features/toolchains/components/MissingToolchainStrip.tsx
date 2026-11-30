@@ -1,11 +1,12 @@
 import type { ReactElement } from 'react';
+import { Fragment } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 
 import { useMissingToolchains } from '../api/queries';
-import { attachedWords, missingFiles, missingNames } from '../logic/missing';
+import { attachedWords, missingNames } from '../logic/missing';
 
 /**
  * The strip under a project's header when its repo needs a toolchain the project has not attached
@@ -46,7 +47,13 @@ export const MissingToolchainStrip = ({
       >
         <Icon name="warn" size={14} className="mr-1.5 inline align-[-2px]" />
         This repo uses <b>{missingNames(missing)}</b> (
-        <span className="font-mono">{missingFiles(missing)}</span>), but {attachedWords(missing)}.
+        {missing.map((one, index) => (
+          <Fragment key={one.toolchain}>
+            {index === 0 ? '' : ', '}
+            <span className="font-mono">{one.file}</span>
+          </Fragment>
+        ))}
+        ), but {attachedWords(missing)}.
       </InlineNotice>
     </div>
   );
