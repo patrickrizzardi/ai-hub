@@ -5,7 +5,10 @@ import type { Chief, Link, ProjectTree, TreeNode } from './sessionTrees';
 /*
  * Where each session of the Running view sits: one tree per project lead, side by side, each
  * session centred over the span of the ones it dispatched, a consultant to the right of whoever
- * asked. Ported from the approved mockup (docs/mockups/org-chart.html, "layout"). A session with no
+ * asked. A session's delegates stand in rows of at most ROW_MAX, one row under the next, so a session
+ * with ninety of them is a block that stays about square and reads at Fit, never a strip thousands
+ * of pixels wide. Ported from the approved mockup (docs/mockups/org-chart.html, "layout"), the
+ * rows being the one addition to it. A session with no
  * project (a chief) is a row above the trees it started, centred over the span of the leads and
  * chiefs it dispatched, with a delegate line down to each; the trees of one chief sit side by
  * side so those lines never cross another chief's. A chief that started no lead stands after the
@@ -18,6 +21,8 @@ import type { Chief, Link, ProjectTree, TreeNode } from './sessionTrees';
 export const NODE_W = 208;
 export const NODE_H = 88;
 const GAP_SIBLINGS = 40;
+/** A session's delegates stand in rows of at most this many, so a big tree stays about square. */
+const ROW_MAX = 8;
 const LEVEL_PITCH = 168;
 const GAP_TREES = 150;
 const GAP_CONSULT = 56;
@@ -74,33 +79,68 @@ const kidsOf = (nodes: ReadonlyArray<TreeNode>): Kids => {
   return kids;
 };
 
-const subtree = (id: string, kids: Kids): Placed => {
-  const below = kids.get(id) ?? [];
-  const delegates = below.filter((node) => node.via === 'delegate');
-  const consults = below.filter((node) => node.via === 'consult');
+/** `items` cut into runs of at most `size`, in order. */
+const inRuns = <T>(items: ReadonlyArray<T>, size: number): Array<Array<T>> => {
+  const runs: Array<Array<T>> = [];
+  for (let from = 0; from < items.length; from += size) {
+    runs.push(items.slice(from, from + size));
+  }
+  return runs;
+};
+
+/** One row of a session's delegates, side by side: each subtree and how far right it starts. */
+interface Row {
+  readonly parts: ReadonlyArray<{ readonly placed: Placed; readonly shift: number }>;
+  readonly span: number;
+  /** How many levels the row takes: its deepest subtree, counting the delegate's own row. */
+  readonly levels: number;
+}
+
+const rowOf = (nodes: ReadonlyArray<TreeNode>, kids: Kids): Row => {
   const parts: Array<{ placed: Placed; shift: number }> = [];
   let cursor = 0;
-  for (const child of delegates) {
+  for (const child of nodes) {
     const placed = subtree(child.session.id, kids);
     parts.push({ placed, shift: cursor });
     cursor += placed.w + GAP_SIBLINGS;
   }
-  const [first] = parts;
-  const last = parts.at(-1);
-  const span = parts.length > 0 ? cursor - GAP_SIBLINGS : 0;
+  const deepest = Math.max(
+    ...parts.flatMap(({ placed }) => [...placed.rel.values()].map((at) => at.d)),
+  );
+  return { parts, span: cursor - GAP_SIBLINGS, levels: deepest + 1 };
+};
+
+/**
+ * One session and everything below it. Its delegates stand in rows of at most ROW_MAX, each row
+ * starting at the left and under the levels the row above takes, and the session is centred over the
+ * first row, which is the full one. O(n) time and memory in the sessions below it.
+ */
+const subtree = (id: string, kids: Kids): Placed => {
+  const below = kids.get(id) ?? [];
+  const delegates = below.filter((node) => node.via === 'delegate');
+  const consults = below.filter((node) => node.via === 'consult');
+  const rows = inRuns(delegates, ROW_MAX).map((run) => rowOf(run, kids));
+  const [firstRow] = rows;
+  const firstPart = firstRow?.parts[0];
+  const lastPart = firstRow?.parts.at(-1);
+  const span = Math.max(0, ...rows.map((row) => row.span));
   const cx =
-    first === undefined || last === undefined
+    firstPart === undefined || lastPart === undefined
       ? NODE_W / 2
-      : (first.placed.cx + first.shift + last.placed.cx + last.shift) / 2;
+      : (firstPart.placed.cx + firstPart.shift + lastPart.placed.cx + lastPart.shift) / 2;
   const left = cx - NODE_W / 2;
   const right = cx + NODE_W / 2 + consults.length * (GAP_CONSULT + NODE_W);
   // a subtree whose first child hangs left of the parent's own column shifts everything right
   const pad = -Math.min(0, left);
   const rel = new Map<string, { x: number; d: number }>();
-  for (const { placed, shift } of parts) {
-    for (const [key, at] of placed.rel) {
-      rel.set(key, { x: at.x + shift + pad, d: at.d + 1 });
+  let top = 1;
+  for (const row of rows) {
+    for (const { placed, shift } of row.parts) {
+      for (const [key, at] of placed.rel) {
+        rel.set(key, { x: at.x + shift + pad, d: at.d + top });
+      }
     }
+    top += row.levels;
   }
   rel.set(id, { x: left + pad, d: 0 });
   consults.forEach((node, index) => {
