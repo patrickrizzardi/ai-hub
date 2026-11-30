@@ -3,6 +3,7 @@ import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   alwaysOnHubTools,
+  codingAgentHubTools,
   hubTools,
   isLineGrantedHubTool,
   isSshToolName,
@@ -627,6 +628,39 @@ describe('which hub tools an agent is served', () => {
       expect(read.json.grantedHubTools).toEqual([...alwaysOnHubTools]);
     }
   });
+
+  // High tier (authorization: which tools an agent may use). Bug caught: the git kit (worktree, git,
+  // pull request read and CI read tools plus commit, sync and push) missing for an agent that can
+  // change files, so it reports up that it has no git access; or given to an agent with no Edit,
+  // Write or Bash, or opening a tool outside the kit (git_merge, pr_create) for a coding agent.
+  test.each([['Edit'], ['Write'], ['Bash']])(
+    'an agent holding %s is served the git kit by default, and one without any of them is not',
+    async (codingTool) => {
+      const w = await setUp();
+      const [coder, reader, coderWithMerge] = await Promise.all([
+        extraAgent(w, `Coder ${codingTool}`, [codingTool]),
+        extraAgent(w, `Reader ${codingTool}`, ['Read', 'Grep', 'WebSearch']),
+        extraAgent(w, `Merger ${codingTool}`, [codingTool, 'mcp__hub__git_merge']),
+      ]);
+      const servedFor = async (agentId: number): Promise<Array<string>> => {
+        const run = await startOwn(w.user, agentId, w.alpha, `git kit ${agentId}`);
+        const served = (run.options.hubTools?.tools ?? []).map(
+          (tool: HubToolDefinition) => `mcp__hub__${tool.name}`,
+        );
+        const read = await h.api(w.user, 'GET', `/api/v1/agents/${agentId}`);
+        expect(read.json.grantedHubTools.toSorted()).toEqual(served.toSorted());
+        return served.toSorted();
+      };
+
+      expect(await servedFor(coder)).toEqual(
+        [...alwaysOnHubTools, ...codingAgentHubTools].toSorted(),
+      );
+      expect(await servedFor(reader)).toEqual([...alwaysOnHubTools].toSorted());
+      expect(await servedFor(coderWithMerge)).toEqual(
+        [...alwaysOnHubTools, ...codingAgentHubTools, 'mcp__hub__git_merge'].toSorted(),
+      );
+    },
+  );
 
   // High tier (authorization: which tools an agent may use). Bug caught, one row each: hub tools
   // served from the agent's definition instead of its seat's lines, so a definition with no line

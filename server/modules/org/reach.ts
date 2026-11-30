@@ -2,6 +2,8 @@ import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import {
   alwaysOnHubTools,
+  codingAgentHubTools,
+  holdsCodingTool,
   libraryChangeHubTools,
   libraryWriteHubTools,
   hubTools,
@@ -246,6 +248,8 @@ const agentGrantRowOf = async (
   boardScope: BoardScope;
   boardAdmin: boolean;
   verifier: boolean;
+  // the tool list holds Edit, Write or Bash (the git kit's condition; Claude.ts codingAgentHubTools)
+  codes: boolean;
 }> => {
   const [row] = await sequelize.query<{
     tools: Array<string>;
@@ -264,6 +268,7 @@ const agentGrantRowOf = async (
     boardScope: row?.boardScope ?? 'reach',
     boardAdmin: row?.boardAdmin ?? false,
     verifier: (row?.verifierLens ?? null) !== null,
+    codes: holdsCodingTool(row?.tools ?? []),
   };
 };
 
@@ -287,7 +292,8 @@ const boardGrantsOf = async (userId: number, agentId: number): Promise<Array<Tas
  * The agent's own tool list grants the attach-granted tools it names (attachedHubTools: view_org,
  * the library read and write tools and the board tools), seat or no seat; any other hub tool named
  * there grants nothing. Every agent that exists has the always-on tools (alwaysOnHubTools:
- * share_image), whatever its tool list and lines say.
+ * share_image), whatever its tool list and lines say. An agent whose tool list holds Edit, Write or
+ * Bash also has the git kit (codingAgentHubTools), and no other agent has it without ticking it.
  * An agent holding any library write or delete tool (libraryWriteHubTools) also has the tools that
  * list, read and withdraw its own change requests (libraryChangeHubTools), and no other agent does.
  * Its board settings grant the board tools they need (shared/validation/Board.ts boardHeldTools):
@@ -341,7 +347,7 @@ export const grantedHubTools = async (
 ): Promise<Array<HubToolName>> => {
   const [
     { seatId, lines },
-    { exists, attached, boardScope, boardAdmin, verifier },
+    { exists, attached, boardScope, boardAdmin, verifier, codes },
     grants,
     sshTools,
     askTools,
@@ -360,6 +366,7 @@ export const grantedHubTools = async (
     ...attached,
     ...(filesLibraryChanges ? libraryChangeHubTools : []),
     ...(exists ? alwaysOnHubTools : []),
+    ...(codes ? codingAgentHubTools : []),
     ...boardHeldTools({ boardScope, grants, boardAdmin }).map(({ tool }) => tool),
     ...(verifier ? (['mcp__hub__submit_verdict'] as const) : []),
     ...sshTools,
