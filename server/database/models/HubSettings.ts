@@ -8,7 +8,7 @@ import type {
 
 // The hub's one settings row (migration 24; cacheMissTokens from migration 33, taskDependencyGate from 51,
 // worktreeIdleDays from 71, noteBudgetTokens from 97, maxTurns and
-// refuseContextLimitWorkers from 120): a nullable column
+// refuseContextLimitWorkers from 120, autoNameSessions from 133): a nullable column
 // per setting, null when not stored.
 export type HubSettingsAttributes = Record<HubSettingName, number | null> &
   Record<HubChoiceName, string | null> &
@@ -33,6 +33,7 @@ export default class HubSettings
   declare readonly maxTurns: number | null;
   declare readonly taskDependencyGate: string | null;
   declare readonly refuseContextLimitWorkers: boolean | null;
+  declare readonly autoNameSessions: boolean | null;
   declare readonly updatedAt: Date;
 }
 
@@ -52,6 +53,7 @@ HubSettings.init(
     maxTurns: { ...setting },
     taskDependencyGate: { type: DataTypes.TEXT, allowNull: true },
     refuseContextLimitWorkers: { type: DataTypes.BOOLEAN, allowNull: true },
+    autoNameSessions: { type: DataTypes.BOOLEAN, allowNull: true },
     updatedAt: { type: DataTypes.DATE, allowNull: false },
   },
   {

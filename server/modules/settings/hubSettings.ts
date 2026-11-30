@@ -173,6 +173,7 @@ const viewOf = (row: Row): HubSettingsView => {
     ...(Object.fromEntries(entries) as Record<HubSettingName, HubSetting>),
     taskDependencyGate: choiceOf('taskDependencyGate', row),
     refuseContextLimitWorkers: toggleOf('refuseContextLimitWorkers', row),
+    autoNameSessions: toggleOf('autoNameSessions', row),
     updatedAt: row.updatedAt.toISOString(),
   };
 };
@@ -185,6 +186,7 @@ export const hubSettings = async (): Promise<HubSettingValues> => {
     ...(Object.fromEntries(entries) as Record<HubSettingName, number>),
     taskDependencyGate: choiceOf('taskDependencyGate', row).value,
     refuseContextLimitWorkers: toggleOf('refuseContextLimitWorkers', row).value,
+    autoNameSessions: toggleOf('autoNameSessions', row).value,
   };
 };
 

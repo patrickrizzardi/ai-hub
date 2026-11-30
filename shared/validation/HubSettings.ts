@@ -47,6 +47,12 @@ import type { DependencyGate } from './Board';
  *                      the same order: stored, environment, default. Only the setting lives here;
  *                      the refusal reads it from hubSettings()
  *
+ * autoNameSessions   on or off, off by default: when on, a session the owner starts with a message of
+ *                      their own is renamed in the background, once, to a title of 1 to 5 words
+ *                      that Haiku makes from that message (sessions/sessionNamer.ts); it costs one
+ *                      Haiku call per such session, so it is off until asked for. Sessions an
+ *                      agent dispatches keep the title made from their first message
+ *
  * taskDependencyGate  the status a card must be at or past for a card that depends on it to be
  *                      accepted: done, inReview or needsReview (Board.ts meetsGate). It is a
  *                      choice, not a number, so it sits beside the numeric settings
@@ -158,6 +164,10 @@ export const hubToggleSpecs = {
     env: 'HUB_REFUSE_WORKERS_PAST_CONTEXT',
     fallback: false,
   },
+  autoNameSessions: {
+    env: 'HUB_AUTO_NAME_SESSIONS',
+    fallback: false,
+  },
 } as const satisfies Record<string, { env: string; fallback: boolean }>;
 
 export type HubToggleName = keyof typeof hubToggleSpecs;
@@ -205,6 +215,7 @@ export const HubSettingsPatchSchema = v.strictObject({
   maxTurns: v.optional(v.nullable(settingValue('maxTurns'))),
   taskDependencyGate: v.optional(v.nullable(v.picklist(dependencyGates))),
   refuseContextLimitWorkers: v.optional(v.nullable(v.boolean())),
+  autoNameSessions: v.optional(v.nullable(v.boolean())),
 });
 
 export type HubSettingsPatch = v.InferOutput<typeof HubSettingsPatchSchema>;
@@ -250,6 +261,7 @@ export const HubSettingsSchema = v.object({
   maxTurns: HubSettingSchema,
   taskDependencyGate: HubChoiceSettingSchema,
   refuseContextLimitWorkers: HubToggleSettingSchema,
+  autoNameSessions: HubToggleSettingSchema,
   updatedAt: v.string(),
 });
 
