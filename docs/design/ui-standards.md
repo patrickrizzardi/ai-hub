@@ -107,7 +107,7 @@ Locked decisions for the hub's interface. A line lands here only after Patrick a
 
 ## Org chart
 
-- Approved design: `docs/mockups/org-chart.html`. Its own top-bar section, with Design, Running and States views.
+- Approved design: `docs/mockups/org-chart.html`. Its own top-bar section, with Design, Running and States views. It opens on Design; Running is `?view=running`.
 - Both views are one infinite canvas: no scrollbars and no grid. Drag on empty space pans, and so do the plain wheel, Space with a drag, and the arrow keys. Ctrl or Cmd with the wheel zooms toward the pointer; Ctrl = and Ctrl − zoom; Ctrl 0 resets to 100%; Shift 1 fits everything. Zoom runs from 25% to 200%. The canvas carries zoom controls, a minimap and a shortcuts popover.
 - Design: seats drag freely and snap to 8px. A delegate line is drawn from a seat's bottom handle, a consult line from a side handle, and a line from You (the owner) to a seat from the owner's bottom handle; it changes only what the seat's agent is told. A line the chart's rules refuse (a loop, a line back up its chain, a duplicate, a level at or above the leader's) is refused with the reason; a seat dropped on another seat is put back. Where a line routes never refuses anything. Each line has its own lane and port and avoids every box and every other line where a route exists; one with no such route is still drawn, in its normal colour, on a fallback that may cross other lines. Red is only for a line or a drop being dragged that would be refused.
 - Running: one tree per project, side by side. Each tree is rooted at that project's lead, and lines draw in as it dispatches. The "Running now" sidebar sits beside the canvas.
