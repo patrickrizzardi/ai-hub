@@ -4,7 +4,7 @@ import type { Queries } from '../db';
 import type { Step } from '../step';
 
 /*
- * Migration 138 (resourceSamples). High tier (migration; data integrity: the owner reads what ran
+ * Migration 140 (resourceSamples). High tier (migration; data integrity: the owner reads what ran
  * when the machine ran short from these rows). A pure add: no row is lost or rewritten, which the
  * chain's judgement of the up shows with no declaration here. The down drops the table with the
  * history in it, its documented effect.

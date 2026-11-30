@@ -14,7 +14,7 @@ import { MINUTE_MS } from './minuteAggregator';
 import type { HistoryRow } from './minuteAggregator';
 
 /*
- * The history table (resourceSamples, migration 138): writing the minutes the aggregator closes,
+ * The history table (resourceSamples, migration 140): writing the minutes the aggregator closes,
  * pruning what is older than 7 days, and reading one project's history for the endpoint. Every
  * statement binds its values.
  */
