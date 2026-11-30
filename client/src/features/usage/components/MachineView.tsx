@@ -60,7 +60,7 @@ export const MachineView = ({ timeZone, phone }: ViewProps): ReactElement => {
             {`Machine: ${live.machine.cores} cores, ${formatMemory(live.machine.memoryTotalBytes)}`}
           </span>
         )}
-        <span className="text-small text-faint">Covers this machine, not a Claude account.</span>
+        <span className="text-small text-dim">Covers this machine, not a Claude account.</span>
       </div>
       <LiveRegion role="alert" className="px-4 pt-3 max-[700px]:px-3.5">
         {answer.error === null ? null : (

@@ -38,6 +38,7 @@ export const MachineTiles = ({ live }: { readonly live: ResourceUsageLive }): Re
           ...(hubCpu === null ? {} : { meter: { percent: hubCpu * 100, warn: false } }),
           change: {
             kind: 'plain',
+            dim: true,
             text:
               machine === null
                 ? 'The machine’s total could not be read'
@@ -58,6 +59,7 @@ export const MachineTiles = ({ live }: { readonly live: ResourceUsageLive }): Re
               }),
           change: {
             kind: 'plain',
+            dim: true,
             text:
               machine === null || machineMemoryShare === null
                 ? 'The machine’s total could not be read'
@@ -67,12 +69,12 @@ export const MachineTiles = ({ live }: { readonly live: ResourceUsageLive }): Re
         {
           name: 'Sessions running',
           value: hub.sessions,
-          change: { kind: 'plain', text: sessionBreakdown(live) },
+          change: { kind: 'plain', dim: true, text: sessionBreakdown(live) },
         },
         {
           name: 'Services running',
           value: hub.services,
-          change: { kind: 'plain', text: serviceBreakdown(live) },
+          change: { kind: 'plain', dim: true, text: serviceBreakdown(live) },
         },
       ]}
     />

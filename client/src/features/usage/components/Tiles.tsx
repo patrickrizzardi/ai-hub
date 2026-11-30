@@ -31,6 +31,14 @@ export interface TileModel {
   readonly meter?: { readonly percent: number; readonly warn: boolean };
 }
 
+/** The colour of a tile's change line: amber when warning, --dim when the line asks for it, else the quiet --faint. */
+const changeTone = (change: TileChange, warn: boolean): string => {
+  if (warn) {
+    return 'text-warn';
+  }
+  return change.kind === 'plain' && change.dim === true ? 'text-dim' : 'text-faint';
+};
+
 const Change = ({
   change,
   against,
@@ -41,7 +49,7 @@ const Change = ({
   /** What the range before is called ("last week to Fri 15:00"); empty for all time. */
   readonly against: string;
 }): ReactElement => (
-  <span className={cx('text-small leading-[1.3]', warn ? 'text-warn' : 'text-faint')}>
+  <span className={cx('text-small leading-[1.3]', changeTone(change, warn))}>
     {warn ? <Icon name="warn" size={13} className="mr-1 inline align-[-2px]" /> : null}
     {change.kind === 'none' ? 'No earlier range to compare' : null}
     {change.kind === 'plain' ? change.text : null}
