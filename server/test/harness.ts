@@ -39,11 +39,13 @@ import { standInForSignIn } from './signInStandIn';
  *    signed in, unless the file asks for the real sign-in, and where the hub's git
  *    (modules/git/repoGit.ts) finds github.com (see below).
  *
- * Run it where the compose network is: `docker compose run --rm server bun run test` (a single file:
- * `bun test <file>`, which loads the same preload). A file
- * that uses the harness must run in its own module registry, which `bun test --parallel` (the
- * package.json test script) and a run of a single file both give; two harness files in one
- * non-isolated process would share the first file's database connection.
+ * Run it where Postgres and Dragonfly are: `bun run test` (run-suite.ts) in a hub sandbox, or
+ * `docker compose run --rm server bun run test` in the compose stack; the connection comes from
+ * DB_ADMIN_USER, DB_ADMIN_PASSWORD and REDIS_URL (connection-env.ts). `bun run test <file> <file>`
+ * runs just those, and `bun test <file>` one file, which loads the same preload. A file that uses
+ * the harness must run in its own module registry, which `bun test --parallel` (what `bun run test`
+ * runs) and a run of a single file both give; two harness files in one non-isolated process would
+ * share the first file's database connection (`bun test --isolate` separates them).
  *
  * The sign-in seam: a real sign-in costs a bcrypt hash per user, so by default hooks/auth.ts is
  * swapped for a requireUser that reads the user from an `x-test-user` header (none refuses, as no

@@ -4,7 +4,7 @@ import type { SessionView } from '@/features/sessions/api/types';
 import type { WorktreeView } from '@shared/validation/Worktree';
 
 import { sessionEntry } from '../../sessions/testServer';
-import { pickedRow, worktreeRows } from './worktrees';
+import { baseOf, pickedRow, worktreeRows } from './worktrees';
 
 const stamp = '2026-11-06T12:00:00.000Z';
 const NOW = Date.parse(stamp) + 2 * 3_600_000;
@@ -20,6 +20,7 @@ const worktree = (
   sessionId,
   branch: `branch-${id}`,
   baseBranch: 'dev',
+  defaultBranch: 'main',
   path: `/worktrees/${id}`,
   status: 'active',
   attention: null,
@@ -91,3 +92,25 @@ test('the owner’s worktrees come first, newest first, and the first of them op
   });
   expect(pickedRow(withMine, 2)?.worktree.id).toBe(2);
 });
+
+// Medium tier (the picker's "New worktree from" rows). Catches: a base that is the default branch
+// named as its own row beside "from the default branch" (the same thing twice), a base that is not
+// the default (or a default the hub could not read) dropped, or a project with no worktree given one.
+test.each([
+  ['it is not the default branch', 'dev', 'main', 'dev'],
+  ['it is the default branch', 'main', 'main', null],
+  ['the default branch is not known', 'dev', null, 'dev'],
+] as const)(
+  'the base to make from is named when %s',
+  (_what, baseBranch, defaultBranch, expected) => {
+    const context = { sessions: [], agentName: () => null, now: NOW };
+
+    const rows = worktreeRows(
+      1,
+      [{ ...worktree(5, null, 'owner'), baseBranch, defaultBranch }],
+      context,
+    );
+
+    expect([baseOf(rows), baseOf([])]).toEqual([expected, null]);
+  },
+);

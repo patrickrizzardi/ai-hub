@@ -21,10 +21,8 @@ export const useSuggestionsSocket = (): void => {
         applySuggestion(client, message.row);
       }
     },
-    onOpen: (afterGap) => {
-      if (afterGap) {
-        inBackground(client.invalidateQueries({ queryKey: suggestionKeys.list }));
-      }
+    onOpen: () => {
+      inBackground(client.invalidateQueries({ queryKey: suggestionKeys.list }));
     },
   });
 };

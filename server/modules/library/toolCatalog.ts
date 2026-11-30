@@ -1,5 +1,6 @@
 import type {
   alwaysOnHubTools,
+  libraryChangeHubTools,
   claudeTools,
   hubTools,
   sshAccessHubTools,
@@ -15,7 +16,7 @@ import type { ToolCatalog, ToolGroup } from '../../../shared/validation/ToolCata
  * lives only here; the CLI name stays the tool's identity everywhere else (the agent's stored
  * tools, its prompt). The two records below are exhaustive over the name lists, so adding a tool
  * to shared/validation/Claude.ts fails the build here until it has a category, a label and a
- * description; the SSH tools (sshAccessHubTools, sshRequestHubTools) are left out because the user's per-agent SSH access and the owner's per-agent request switch give them, not a tick; the always-on hub tools (alwaysOnHubTools: share_image and the note tools) are the
+ * description; the SSH tools (sshAccessHubTools, sshRequestHubTools) are left out because the user's per-agent SSH access and the owner's per-agent request switch give them, not a tick; the library change tools (libraryChangeHubTools), which an agent has while it holds a library write or delete tool and no one ticks; the always-on hub tools (alwaysOnHubTools: share_image and the note tools) are the
  * exception, since every agent has them and no one picks them. Token costs are not part of the catalog.
  */
 
@@ -71,6 +72,7 @@ const CUSTOM: Record<
   Exclude<
     (typeof hubTools)[number],
     | (typeof alwaysOnHubTools)[number]
+    | (typeof libraryChangeHubTools)[number]
     | (typeof sshAccessHubTools)[number]
     | (typeof sshRequestHubTools)[number]
   >,
@@ -456,7 +458,7 @@ const CUSTOM: Record<
     category: 'git',
     label: 'GitHub PR Create',
     description:
-      "Opens a pull request from the worktree's branch; needs the owner's approval, unless the project auto-approves",
+      "Opens a pull request from the worktree's branch, or from any branch pushed to the project's repository; needs the owner's approval, unless the project auto-approves",
   },
   mcp__hub__pr_read: {
     category: 'git',
@@ -471,7 +473,8 @@ const CUSTOM: Record<
   mcp__hub__pr_update: {
     category: 'git',
     label: 'GitHub PR Update',
-    description: "Changes the title, body or state of the worktree's own pull request",
+    description:
+      "Changes the title, body or state of a pull request, or takes a draft out of draft: the worktree branch's own, or any pushed branch's",
   },
   mcp__hub__pr_merge: {
     category: 'git',
@@ -503,22 +506,25 @@ const CUSTOM: Record<
     category: 'git',
     label: 'GitHub PR Checks',
     description:
-      "Shows pass, fail or pending for every CI check of the worktree's own pull request",
+      "Shows pass, fail or pending for every CI check of a branch's pull request: the worktree's own, or any pushed branch's",
   },
   mcp__hub__ci_logs: {
     category: 'git',
     label: 'GitHub CI Logs',
-    description: "Reads a failing Actions job's log, trimmed to the failing step",
+    description:
+      "Reads a failing Actions job's log of a branch's pull request, trimmed to the failing step",
   },
   mcp__hub__wait_for_checks: {
     category: 'git',
     label: 'GitHub Wait For Checks',
-    description: "Waits until the own pull request's checks finish",
+    description:
+      "Waits until a branch's pull request checks finish: the worktree's own, or any pushed branch's",
   },
   mcp__hub__ci_rerun_failed: {
     category: 'git',
     label: 'GitHub CI Rerun Failed',
-    description: 'Reruns the failed Actions jobs of the own pull request',
+    description:
+      "Reruns the failed Actions jobs of a branch's pull request: the worktree's own, or any pushed branch's",
   },
   mcp__hub__recon: {
     category: 'git',

@@ -62,7 +62,8 @@ first, then the rapid operational sequence.
    messages in this user's sessions (stored session messages); a proposal creates a card blocked on
    patrick, "Approve intent: <text>", reusing the board's approval flow, and the session waits
    (status awaiting) until he answers, then the wake continues it. R4's paths must exist in the
-   project's workspace. R6 refuses an unknown that names no search.
+   project's workspace, unless marked `new: true` (a path the plan creates, refused when it exists;
+   O3 and O9 take the mark too). R6 refuses an unknown that names no search.
 5. **Route**: the routing answers pick the outcome in code that reads the rule from the decisions
    doc: just a card (create one card with the objective, exit test as its acceptance check, and the
    steps work and right), rapid operational, MDMP, or strategic. MDMP and strategic are not built:

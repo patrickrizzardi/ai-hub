@@ -14,7 +14,7 @@
     "migrate:fresh": "bun rollback --all; bun migrate",
     "type-check": "cd server; tsc --noEmit -p tsconfig.json",
     "lint": "oxlint . --config .oxlintrc.json --fix",
-    "test": "bun test . --parallel=8 --timeout=2500",
+    "test": "bun server/test/run-suite.ts",
     "test:migrations": "bun test ./server/migration-tests/chain.migration.ts --timeout=2500",
     "migrate:rehearse": "bash scripts/migrate-rehearse.sh",
     "eval:relevance": "bun scripts/relevance-picker-eval.ts",

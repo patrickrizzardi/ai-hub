@@ -30,7 +30,7 @@ let watcher: SocketClient;
 let ownerSocket: SocketClient;
 
 // the vendor's release list, read once a minute by the lookup: every Node version this file uses
-const NODE_RELEASES = ['26.13.0', '26.12.0', '26.11.0', '26.10.0'];
+const NODE_RELEASES = ['26.13.0', '26.12.0', '26.11.0', '26.10.0', '26.8.0'];
 
 // A Node release the fake serves: its SHASUMS256.txt (with `sums` instead, when given) and the
 // archive, whose answer waits for `gate` when one is given.
@@ -126,6 +126,20 @@ describe('the toolchain settings', () => {
   test('add a version, switch on, and every client is told', async () => {
     const before = await h.api(owner, 'GET', '/api/v1/toolchains');
     expect(before.status).toBe(200);
+    // each image tool is read, or says why it was not: never a version-less, error-less entry
+    expect(before.json.imageTools.map((one: { tool: string }) => one.tool)).toEqual([
+      'bun',
+      'git',
+      'curl',
+      'magick',
+    ]);
+    for (const one of before.json.imageTools as Array<{
+      version: string | null;
+      error: string | null;
+    }>) {
+      expect([one.version === null, one.error === null]).not.toEqual([true, true]);
+      expect([one.version === null, one.error === null]).not.toEqual([false, false]);
+    }
     expect(before.json.toolchains.map((one: { toolchain: string }) => one.toolchain)).toEqual([
       'node',
       'python',
@@ -335,13 +349,44 @@ describe("a project's picks and the removal rules", () => {
       [404, 'projectNotFound'],
     ]);
   });
+
+  // Medium tier. Bug caught: deleting a project removes its picks through the cascade without
+  // pushing the toolchain rows, so an open Settings page keeps "used by <deleted project>" on the
+  // version and keeps blocking Turn off and Remove from the list.
+  test('deleting a project pushes the toolchain rows it picked, without it', async () => {
+    await h.api(owner, 'POST', '/api/v1/toolchains/node/versions', { version: '26.13.0' });
+    const project = await h.newProject(owner, 'Doomed');
+    await h.api(owner, 'PUT', `/api/v1/projects/${project}/toolchains`, {
+      picks: [{ toolchain: 'node', version: '26.13.0' }],
+    });
+    await watcher.next(
+      toolchainPush('node', (row) =>
+        ((versionOf(row, '26.13.0')?.['usedBy'] ?? []) as Array<{ name: string }>).some(
+          ({ name }) => name === 'Doomed',
+        ),
+      ),
+    );
+    // the socket keeps every message, so only one that arrives after the delete counts
+    const beforeDelete = watcher.received.length;
+    expect((await h.api(owner, 'DELETE', `/api/v1/projects/${project}`)).status).toBe(204);
+    const freed = await watcher.next((message) => {
+      const isNew = watcher.received.indexOf(message) >= beforeDelete;
+      return (
+        isNew &&
+        toolchainPush('node', (row) => versionOf(row, '26.13.0')?.['usedBy'] !== undefined)(message)
+      );
+    });
+    expect(versionOf(freed.row, '26.13.0')?.['usedBy']).toEqual([]);
+    await h.api(owner, 'DELETE', '/api/v1/toolchains/node/versions/26.13.0');
+  });
 });
 
 describe('installs', () => {
   // Medium tier. Bug caught: an install that blocks the request, or whose end never reaches the
   // clients; an installed version without its size on disk, or a disk total that does not sum
   // them; a failure without its stable code, or remembered past a retry that succeeded; an install
-  // of a version not on the list started; files removed while a session holds the version, or
+  // row's order stamp not growing with the install's start and end (a late "installing" response
+  // then overwrites the pushed "failed"); an install of a version not on the list started; files removed while a session holds the version, or
   // while it installs, or the refusal not naming the session; a removal that leaves the version
   // reading installed; an install whose version left the list hidden from the row and the total.
   test('install, fail, retry, hold, and remove files', async () => {
@@ -372,15 +417,18 @@ describe('installs', () => {
     const installed = await watcher.next(
       toolchainPush('node', (row) => versionOf(row, '26.12.0')?.['state'] === 'installed'),
     );
+    // the pushed end outranks the response that said installing, even if it arrives before it
+    expect(installed.row.installRevision).toBeGreaterThan(started.json.installRevision);
     const size = versionOf(installed.row, '26.12.0')?.['diskBytes'] as number;
     expect(size).toBeGreaterThan(0);
     const total = await h.api(owner, 'GET', '/api/v1/toolchains');
     expect([total.json.toolchains[0].diskBytes, total.json.diskBytes]).toEqual([size, size]);
 
-    await h.api(owner, 'POST', '/api/v1/toolchains/node/versions/26.11.0/install');
+    const failing = await h.api(owner, 'POST', '/api/v1/toolchains/node/versions/26.11.0/install');
     const failed = await watcher.next(
       toolchainPush('node', (row) => versionOf(row, '26.11.0')?.['state'] === 'failed'),
     );
+    expect(failed.row.installRevision).toBeGreaterThan(failing.json.installRevision);
     expect(versionOf(failed.row, '26.11.0')?.['failure']).toMatchObject({
       code: 'checksumMismatch',
     });
@@ -446,5 +494,22 @@ describe('installs', () => {
       verified: false,
       failure: { code: 'versionNotFound' },
     });
+  });
+
+  // Medium tier. Bug caught: a failed install remembered past the version's removal from the list,
+  // so the version added again still reads failed with the old error and a launch skips it until
+  // Retry.
+  test('a failure is forgotten when the version leaves the list', async () => {
+    serveNode('26.8.0', { sums: `${'f'.repeat(64)}  node-v26.8.0-linux-x64.tar.gz\n` });
+    await h.api(owner, 'POST', '/api/v1/toolchains/node/versions', { version: '26.8.0' });
+    await h.api(owner, 'POST', '/api/v1/toolchains/node/versions/26.8.0/install');
+    await watcher.next(
+      toolchainPush('node', (row) => versionOf(row, '26.8.0')?.['state'] === 'failed'),
+    );
+    await h.api(owner, 'DELETE', '/api/v1/toolchains/node/versions/26.8.0');
+    const added = await h.api(owner, 'POST', '/api/v1/toolchains/node/versions', {
+      version: '26.8.0',
+    });
+    expect(versionOf(added.json, '26.8.0')).toMatchObject({ state: 'notInstalled', failure: null });
   });
 });

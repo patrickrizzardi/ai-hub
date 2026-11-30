@@ -36,12 +36,10 @@ export const useSecretsSocket = (): void => {
         swapSession(client, message.row);
       }
     },
-    onOpen: (afterGap) => {
-      if (afterGap) {
-        inBackground(client.invalidateQueries({ queryKey: secretKeys.all }));
-        inBackground(client.invalidateQueries({ queryKey: libraryKeys.projects }));
-        inBackground(client.invalidateQueries({ queryKey: sessionKeys.every }));
-      }
+    onOpen: () => {
+      inBackground(client.invalidateQueries({ queryKey: secretKeys.all }));
+      inBackground(client.invalidateQueries({ queryKey: libraryKeys.projects }));
+      inBackground(client.invalidateQueries({ queryKey: sessionKeys.every }));
     },
   });
 };

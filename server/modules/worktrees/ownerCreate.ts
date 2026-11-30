@@ -7,7 +7,7 @@ import { LibraryError } from '../library/errors';
 import { shownText } from './errors';
 import { createOwnerWorktree } from './lifecycle';
 import { repoProjectFrom } from './project';
-import { viewOf } from './store';
+import { viewWithDefault } from './store';
 
 /*
  * The owner's new worktree of their own (POST /api/v1/projects/:id/worktrees), from the Editor's
@@ -29,7 +29,7 @@ export const createByOwner = async (
   if (project === null) throw new LibraryError('No such project', 'notFound');
   const owner = await User.findByPk(userId, { attributes: ['name'] });
   try {
-    return viewOf(
+    return await viewWithDefault(
       await createOwnerWorktree({
         userId,
         project: repoProjectFrom(project),

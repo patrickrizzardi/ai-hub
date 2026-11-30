@@ -9,7 +9,7 @@ import type {
 
 import { isSameOrLater, removeRow, upsertLatestRow } from '../../library/api/cache';
 import { dropVariables, mergeVariables } from '../logic/variables';
-import { noteInstance } from './startLogs';
+import { dropStartLog, noteInstance } from './startLogs';
 
 /** Every key the services screens cache under; one place, so a swap and a fetch never disagree. */
 export const serviceKeys = {
@@ -79,8 +79,9 @@ export const swapInstance = (client: QueryClient, instance: ServiceInstanceView)
   );
 };
 
-/** An instance removed with the last attachment of its per-project service. */
+/** An instance removed with the last attachment of its per-project service, and its start's log. */
 export const dropInstance = (client: QueryClient, id: number): void => {
+  dropStartLog(client, id);
   client.setQueryData<Array<ServiceInstanceView>>(serviceKeys.instances, (list) =>
     removeRow(list, id),
   );

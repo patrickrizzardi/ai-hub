@@ -37,10 +37,8 @@ export const usePauseAllSocket = (): void => {
         client.setQueryData<PauseAllState>(pauseAllKey, message.row);
       }
     },
-    onOpen: (afterGap) => {
-      if (afterGap) {
-        inBackground(client.invalidateQueries({ queryKey: pauseAllKey }));
-      }
+    onOpen: () => {
+      inBackground(client.invalidateQueries({ queryKey: pauseAllKey }));
     },
   });
 };

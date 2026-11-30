@@ -21,10 +21,8 @@ export const useBoardSocket = (): void => {
         applyBoardPush(client, message);
       }
     },
-    onOpen: (afterGap) => {
-      if (afterGap) {
-        inBackground(client.invalidateQueries({ queryKey: boardKeys.all }));
-      }
+    onOpen: () => {
+      inBackground(client.invalidateQueries({ queryKey: boardKeys.all }));
     },
   });
 };

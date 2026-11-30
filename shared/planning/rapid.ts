@@ -10,9 +10,11 @@ import {
   SentenceText,
   ShortText,
   StoredHardToUndoSchema,
+  NewPathSchema,
   Text,
   UnknownsAnswerSchema,
 } from './answers';
+import { newPathsProblem, touchesProblem } from './checks';
 import { DocsAnswerSchema, docsProblem } from './docs';
 import { CitedSchema, foundIn } from './brainstorm';
 import { APPROACHES_MAX, ownerNotesOf, plannerAnswer } from './checkpoint';
@@ -98,11 +100,13 @@ export const ParkedAnswerSchema = v.strictObject({
 });
 export type ParkedAnswer = v.InferOutput<typeof ParkedAnswerSchema>;
 
-// O3: what exists today that the work touches, each a path, a table or an endpoint, with a note.
+// O3: what exists today that the work touches, each a path (or one the plan will create, marked
+// new), a table or an endpoint, with a note.
 export const SituationAnswerSchema = v.strictObject({
   items: list(
     v.strictObject({
       path: v.optional(TriggerPathSchema),
+      new: NewPathSchema,
       table: v.optional(ShortText),
       endpoint: v.optional(ShortText),
       note: Text,
@@ -209,7 +213,11 @@ export const CardsAnswerSchema = v.strictObject({
       owner: IdSchema,
       outcome: Text,
       touches: list(
-        v.strictObject({ path: v.optional(TriggerPathSchema), system: v.optional(ShortText) }),
+        v.strictObject({
+          path: v.optional(TriggerPathSchema),
+          new: NewPathSchema,
+          system: v.optional(ShortText),
+        }),
         RAPID_CAPS.cardLinks,
       ),
       waitsOn: v.optional(list(KeySchema, RAPID_CAPS.cardLinks)),
@@ -326,13 +334,14 @@ export const parkedProblem = (
     : `Every listed entry needs a mark (fired, waiting or overtaken); missing: ${missing.map((entry) => `"${entry}"`).join(', ')}`;
 };
 
-// O3: at least one item, each exactly one of path, table or endpoint.
+// O3: at least one item (a new path counts), each exactly one of path, table or endpoint.
 export const situationProblem = (answer: SituationAnswer): string | null => {
   if (answer.items.length === 0) {
-    return 'Name at least one file, table or endpoint the work touches';
+    return 'Name at least one file, table or endpoint the work touches (a path the plan creates is marked new: true)';
   }
   const bad = answer.items.findIndex((item) => given(item, ['path', 'table', 'endpoint']) !== 1);
-  return bad === -1 ? null : `Item ${bad + 1} needs exactly one of path, table or endpoint`;
+  if (bad !== -1) return `Item ${bad + 1} needs exactly one of path, table or endpoint`;
+  return newPathsProblem(answer.items, 'Item');
 };
 
 // O4 before the parent is read: each unsure item is a question, and a parent needs the intent it
@@ -533,16 +542,8 @@ const cardProblem = (
   if (card.touches.length > RAPID_CAPS.cardTouches) {
     return `Card ${card.key} touches ${card.touches.length} areas, more than ${RAPID_CAPS.cardTouches}: it is too big, split it`;
   }
-  if (card.touches.some((touch) => given(touch, ['path', 'system']) !== 1)) {
-    return `Each area card ${card.key} touches needs exactly one of path or system`;
-  }
-  const backwards = card.touches.find((touch) => {
-    const range = touch.path === undefined ? null : splitCitation(touch.path).range;
-    return range !== null && (range[0] < 1 || range[1] < range[0]);
-  });
-  if (backwards !== undefined) {
-    return `Card ${card.key} touches ${backwards.path ?? ''}: a line range runs from line 1 or later up to the same line or a later one, such as server/a.ts:12-30`;
-  }
+  const touched = touchesProblem(card.key, card.touches);
+  if (touched !== null) return touched;
   const deps = (card.dependsOn ?? []).map((dep) => dep.card);
   const depTwice = duplicate(deps);
   if (depTwice !== null) return `Card ${card.key} depends on ${depTwice} twice`;

@@ -271,20 +271,18 @@ export const useSessionSocket = ({
           assertNever(frame);
       }
     },
-    onOpen: (afterGap) => {
+    onOpen: () => {
       subscribed.current.clear();
       const lost = pendingStart.current;
-      if (afterGap && lost !== null) {
+      if (lost !== null) {
         // the reply went with the old connection: the session may exist, and the list will show it
         pendingStart.current = null;
         lost.onRefused(
           'The connection dropped before the hub answered, so it is not known whether the session started. Look for it in the list before you try again. What you wrote is still in the box.',
         );
       }
-      if (afterGap) {
-        store?.dispatch({ type: 'reset' });
-        inBackground(client.invalidateQueries({ queryKey: sessionKeys.all }));
-      }
+      store?.dispatch({ type: 'reset' });
+      inBackground(client.invalidateQueries({ queryKey: sessionKeys.all }));
       subscribeAll();
     },
   });

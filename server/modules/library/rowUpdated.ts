@@ -22,7 +22,9 @@ let listening: (userId: number) => boolean = () => false;
 
 /*
  * `audience` says whether a user has a client to send to at all (the transport: a connection on the
- * owner's channel); left out, every user counts as listening, as a test's own publisher wants.
+ * owner's channel). Two defaults, which differ on purpose: before this is ever called nobody
+ * listens (no publisher, so no push could reach anyone); a call that leaves `audience` out makes
+ * every user count as listening, as a test's own publisher wants.
  */
 export const setRowUpdatePublisher = (
   next: RowUpdatePublisher,
@@ -40,7 +42,9 @@ export const setRowUpdatePublisher = (
 export const hasListener = (userId: number): boolean => {
   try {
     return listening(userId);
-  } catch {
+  } catch (error) {
+    // read as listened to: a push wrongly skipped leaves a client stale, one wrongly read is a cost
+    console.error(`Checking whether user ${userId} has a client to push to failed`, error);
     return true;
   }
 };
