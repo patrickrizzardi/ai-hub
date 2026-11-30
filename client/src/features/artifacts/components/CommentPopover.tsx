@@ -110,7 +110,7 @@ export const CommentPopover = ({
         onChange={(event) => setComment(event.target.value)}
         onKeyDown={onKeyDown}
         aria-label={`Comment for mark ${number}`}
-        className="min-h-[72px] w-full resize-none rounded-control border-0 bg-surface p-2.5 text-ui leading-[1.45] text-fg ring-1 ring-acc-edge outline-none ring-inset"
+        className="min-h-[72px] w-full resize-none rounded-control border-0 bg-surface p-2.5 text-ui leading-[1.45] text-fg ring-1 ring-acc outline-none ring-inset"
       />
       <PointsAt element={element} />
       {problem === null ? null : (

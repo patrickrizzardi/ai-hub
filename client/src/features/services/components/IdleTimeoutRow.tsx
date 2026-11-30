@@ -101,7 +101,7 @@ const IdleEditor = ({
                   value={draft.draft}
                   readOnly={editor.busy}
                   aria-disabled={editor.busy}
-                  className={`${mono} py-2! leading-[1.4]! ring-acc-edge! aria-invalid:ring-crit! max-sm:h-11 max-sm:py-0! max-sm:text-[16px]!`}
+                  className={`${mono} py-2! leading-[1.4]! ring-acc! aria-invalid:ring-crit! max-sm:h-11 max-sm:py-0! max-sm:text-[16px]!`}
                   onChange={(event) => {
                     editor.change({ ...draft, draft: event.target.value });
                   }}
