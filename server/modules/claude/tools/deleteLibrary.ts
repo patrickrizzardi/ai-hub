@@ -16,7 +16,7 @@ import type { HubOps, ToolText } from './contract';
  */
 
 const APPROVAL =
-  'Nothing is deleted now: the call files the delete for the owner, who sees what it takes away, and returns at once ("Submitted as change N for the owner\'s approval"); the decision reaches you later as a hub message. An approved delete is permanent. Proposing again to delete the same item while your delete still waits replaces it; a waiting change to the item stays a separate request. Refused at once for an id that is not the owner\'s, or with 25 of your changes already waiting. If the item changes or goes before the owner decides, the delete can only be rejected.';
+  'Nothing is deleted now: the call files the delete for the owner, who sees what it takes away, and returns at once ("Submitted as change N for the owner\'s approval"); the decision reaches you later as a hub message. An approved delete is permanent. Proposing again to delete the same item while your delete still waits replaces it; a waiting change to the item stays a separate request. Refused at once for an id that is not the owner\'s, or with 25 of your changes already waiting. If the item changes or goes before the owner decides, the delete can only be rejected. To see or withdraw a delete while it waits, use list_library_changes, read_library_change and withdraw_library_change.';
 
 export const DELETE_AGENT_DESCRIPTION = `Propose deleting one of the owner's agents (give its agentId; read_agent shows the agents and their ids). ${APPROVAL} The agent's roles, attachments and exclusions go with it; the rules and runbooks it got stay in the library, and the sessions it ran keep their history. A session of it still running is not stopped.`;
 

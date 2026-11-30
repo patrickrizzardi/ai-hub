@@ -3,6 +3,7 @@ import type { ClaudeModel } from '../usage';
 import { wrapPart } from '../platformPrompt';
 import { measureHubToolTokens, measureTokens } from '../tokenMeter';
 import { hubToolsToMeasure } from '../tools';
+import { measuringPaused, noteMeasureFailure, noteMeasureSuccess } from './measureCooldown';
 import type { HubToolLimits } from '../tools/settings';
 
 /*
@@ -12,7 +13,8 @@ import type { HubToolLimits } from '../tools/settings';
  * one break between parts, the cost of the project folder's path) is measured with the token meter
  * the first time a breakdown needs it and kept, keyed by the text, so an edited text is measured
  * again and an unchanged one never. A measurement that fails is not kept: the breakdown reports
- * what depends on it as pending and the next request tries again.
+ * what depends on it as pending, and a request tries again once the user's retry window has passed
+ * (measureCooldown.ts), never on every request.
  *
  * Fixed, the numbers below: what the CLI puts in every request itself. The meter cannot see these
  * (it reports 8 tokens for a system line that costs 28, and nothing for the environment block or
@@ -82,11 +84,19 @@ export const SAMPLE_WORKSPACE_ID = 'ff6a0425-bcb7-4a9c-899f-017b0f279b68';
 const cache = new Map<string, Promise<number>>();
 
 // Measures the texts not measured yet, all in one call on the user's token, and keeps each count.
-// A count is the same whoever asks, so one user's measurement serves every later breakdown.
+// A count is the same whoever asks, so one user's measurement serves every later breakdown. While
+// the user's last attempt failed within the retry window nothing is started (measureCooldown.ts).
 const measureNew = (texts: Array<string>, userId: number): void => {
   const unseen = [...new Set(texts)].filter((text) => !cache.has(text));
-  if (unseen.length === 0) return;
+  if (unseen.length === 0 || measuringPaused(userId)) return;
   const batch = measureTokens(unseen, userId);
+  batch.then(
+    () => noteMeasureSuccess(userId),
+    (error: unknown) => {
+      noteMeasureFailure(userId);
+      console.error('Measuring a context breakdown constant failed', error);
+    },
+  );
   unseen.forEach((text, i) => {
     const count = batch.then((counts) => {
       const n = counts[i];
@@ -94,11 +104,8 @@ const measureNew = (texts: Array<string>, userId: number): void => {
       return n;
     });
     cache.set(text, count);
-    count.catch((error: unknown) => {
-      // not kept, so the next breakdown measures it again
-      cache.delete(text);
-      console.error('Measuring a context breakdown constant failed', error);
-    });
+    // not kept, so a later breakdown measures it again
+    count.catch(() => cache.delete(text));
   });
 };
 
@@ -113,7 +120,7 @@ const hubToolCache = new Map<string, Promise<number>>();
  * What these granted hub tools cost as the CLI is sent them (schemas and descriptions),
  * under these limits (the wait tool's description names the wait's length),
  * measured once per process for each set and wording, like the texts above; null when the
- * measurement failed, which the next breakdown tries again. 0 for none.
+ * measurement failed or is paused after a failure (measureCooldown.ts). 0 for none.
  */
 export const measureHubTools = async (
   granted: Array<HubToolName>,
@@ -124,13 +131,21 @@ export const measureHubTools = async (
   if (definitions.length === 0) return 0;
   const key = JSON.stringify(definitions.map(({ name, description }) => [name, description]));
   let count = hubToolCache.get(key);
+  // Only a measurement this call ran says anything about the user's token: a kept count answers
+  // without a CLI, so it must not end a pause another measurement's failure started.
+  let ranMeasurement = false;
   if (count === undefined) {
+    if (measuringPaused(userId)) return null;
     count = measureHubToolTokens(definitions, userId);
     hubToolCache.set(key, count);
+    ranMeasurement = true;
   }
   try {
-    return await count;
+    const tokens = await count;
+    if (ranMeasurement) noteMeasureSuccess(userId);
+    return tokens;
   } catch (error) {
+    noteMeasureFailure(userId);
     if (hubToolCache.get(key) === count) hubToolCache.delete(key);
     console.error('Measuring the hub tools failed', error);
     return null;

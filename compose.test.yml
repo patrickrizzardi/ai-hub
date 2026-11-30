@@ -16,6 +16,11 @@ services:
       # the sshd test service's keys and host key, read-only: what the host-access tests read
       - sshd_test_fixtures:/sshd-fixtures:ro
     environment:
+      # what the hub gives a sandbox, which the server tests read their Postgres and Dragonfly
+      # connection from (server/test/connection-env.ts); here they are the stack's own
+      DB_ADMIN_USER: 'admin'
+      DB_ADMIN_PASSWORD: '${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the root .env}'
+      REDIS_URL: 'redis://:${DRAGONFLY_PASSWORD:?set DRAGONFLY_PASSWORD in the root .env}@dragonfly:6379'
       # where the host-access tests find the sshd test service below (server/test/sshdFixtures.ts)
       SSHD_TEST_HOST: 'sshd-test'
       SSHD_TEST_PORT: '22'

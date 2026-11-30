@@ -43,10 +43,29 @@ const SCRATCH_PREFIX = 'hub_test_';
 // a scratch database older than this belongs to no live file: the suite runs in well under a minute
 const SCRATCH_MAX_AGE_MS = 10 * 60 * 1000;
 
-// `hub_test_<creation time in ms, base 36>_<random>`: the age is in the name, since Postgres keeps
-// no creation time
-export const scratchName = (): string =>
-  `${SCRATCH_PREFIX}${Date.now().toString(36)}_${crypto.randomUUID().replaceAll('-', '')}`;
+// Set by the suite runner (run-suite.ts) for the run it starts; every process of the run inherits it.
+const RUN_ID_ENV = 'HUB_TEST_RUN_ID';
+const RUN_ID_LENGTH = 8;
+const RUN_ID = /^[0-9a-f]{8}$/;
+
+// The run's id, or null for a file run alone with `bun test <file>`, whose databases only the age
+// sweep drops.
+const runIdOf = (): string | null => {
+  const runId = Bun.env[RUN_ID_ENV];
+  if (runId === undefined || runId === '') return null;
+  if (!RUN_ID.test(runId)) throw new Error(`${RUN_ID_ENV} is not a run id: ${runId}`);
+  return runId;
+};
+
+// `hub_test_<creation time in ms, base 36>_<32 hex>`: the age is in the name, since Postgres keeps
+// no creation time. Under the suite runner the first 8 of the 32 hex are the run's id, which is what
+// dropRun finds this run's databases by, without touching another run's on the same Postgres. The
+// whole name stays 50 characters: Postgres cuts an identifier at 63, and tests add a suffix.
+export const scratchName = (): string => {
+  const random = crypto.randomUUID().replaceAll('-', '');
+  const unique = `${runIdOf() ?? ''}${random}`.slice(0, 32);
+  return `${SCRATCH_PREFIX}${Date.now().toString(36)}_${unique}`;
+};
 
 // A scratch name, or one a test made from one by adding `_` and more (a scratch role's second
 // database): exactly the shape scratchName writes, so the sweep never takes another database for
@@ -141,6 +160,41 @@ export const ensureTemplate = async (): Promise<string> => {
     } finally {
       await client.query('SELECT pg_advisory_unlock($1)', [BUILD_LOCK_KEY]);
     }
+  });
+};
+
+export const newRunId = (): string =>
+  crypto.randomUUID().replaceAll('-', '').slice(0, RUN_ID_LENGTH);
+
+// The scratch names of the run `runId` in a catalog: the fourth `_` part of
+// `hub_test_<time>_<32 hex>` is the hex, whose first characters are the id. One selection for the
+// databases and the roles, so they cannot disagree about what belongs to a run.
+const namesOfRun = async (
+  client: pg.Client,
+  catalog: { table: 'pg_database'; column: 'datname' } | { table: 'pg_roles'; column: 'rolname' },
+  runId: string,
+): Promise<Array<string>> => {
+  const { rows } = await client.query<{ name: string }>(
+    `SELECT ${catalog.column}::text AS name FROM ${catalog.table} WHERE starts_with(${catalog.column}, $1) AND left(split_part(${catalog.column}::text, '_', 4), $2) = $3`,
+    [SCRATCH_PREFIX, RUN_ID_LENGTH, runId],
+  );
+  return rows.map(({ name }) => name).filter((name) => isScratchName(name));
+};
+
+// Drops every scratch database and role the run `runId` made, at the end of the run, when no file
+// of it is left to hold one: the checkpoint each DROP DATABASE forces is paid here, once the run's
+// files are done, instead of inside a hook. FORCE, as a file killed mid-run leaves its connection
+// open. Roles go after the databases they own. Returns how many databases it dropped.
+export const dropRun = async (runId: string): Promise<number> => {
+  if (!RUN_ID.test(runId)) throw new Error(`Not a run id: ${runId}`);
+  return withAdmin(async (client) => {
+    const databases = await namesOfRun(client, { table: 'pg_database', column: 'datname' }, runId);
+    for (const name of databases) {
+      await client.query(`DROP DATABASE IF EXISTS ${quoted(name)} WITH (FORCE)`);
+    }
+    const roles = await namesOfRun(client, { table: 'pg_roles', column: 'rolname' }, runId);
+    for (const name of roles) await client.query(`DROP ROLE IF EXISTS ${quoted(name)}`);
+    return databases.length;
   });
 };
 

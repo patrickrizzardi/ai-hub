@@ -89,7 +89,7 @@ const Chevrons = ({
       const found = lineOf(flow, running.sessions);
       const routed =
         found === null ? undefined : scene.lines.find((line) => line.id === found.sessionId);
-      if (found === null || routed === undefined || routed.err !== undefined) {
+      if (found === null || routed === undefined) {
         return null;
       }
       const pts = found.up ? [...routed.pts].reverse() : routed.pts;
@@ -302,7 +302,7 @@ export const RunningCanvas = ({
       {scene.lines.map((line) => {
         const node = sessions.get(line.id);
         const kind = node === undefined ? null : lineLabel(node.session);
-        return kind === null || line.err !== undefined ? null : (
+        return kind === null ? null : (
           <LineChip key={line.id} kind={kind} at={chipPoint(line.pts, 0.7)} />
         );
       })}

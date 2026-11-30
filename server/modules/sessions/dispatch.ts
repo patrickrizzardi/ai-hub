@@ -207,8 +207,9 @@ export type DispatchInput = DispatchTarget & {
   adopted?: Adopted; // a new session only: its row exists (handOff.ts), so it is updated
   // a new session only: the card it was sent for (sessions.sentForTaskId); the caller checked it saw it
   sentForTaskId?: number;
-  // a new session only: the dispatch_agent text as given, kept as sessions.originalBrief for a
-  // hand-off's successor (handOff.ts); absent for a session no agent dispatched
+  // a new session only: the dispatch_agent or consult text as given, kept as sessions.originalBrief
+  // for a hand-off's successor (handOff.ts) and as the mark of a dispatched session (sessions.ts
+  // findAllSessions); absent for a session no agent dispatched
   brief?: string;
   // true sends the message without running the relevance picker (relevance.ts)
   skipRelevance?: boolean;

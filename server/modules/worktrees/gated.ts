@@ -12,7 +12,7 @@ import { repoGit } from '../git/repoGit';
 import { GithubError, githubApi } from '../github/client';
 import { LibraryError } from '../library/errors';
 import { shownText, WorktreeError } from './errors';
-import { branchPath, isProtectedBranch, readPull, repoInfo } from './github';
+import { branchPath, isProtectedBranch, readPull, remoteBranchTip, repoInfo } from './github';
 import type { PullSummary } from './github';
 import { assessLoss, HUB_IDENTITY, markAttention, removeWorktree } from './lifecycle';
 import { withProjectLock } from './lock';
@@ -21,6 +21,7 @@ import { attachGithub } from '../projects/attach';
 import { fetchRepo } from './fetch';
 import { gitProjectOf, gitTokenOf, repoProjectOf, unpublishedDefault } from './project';
 import type { GitProject, RepoProject } from './project';
+import { openPull, prCreateOfBranch } from './pullOpen';
 import { pullOfWorktree } from './pull';
 import { refreshShared } from './shared';
 import { runningTurn } from '../sessions/turns';
@@ -42,6 +43,9 @@ import { publishWorktree } from './store';
  * (requestFields), and run here (runGitAction): by the tool at once when the project's switch for
  * that action is off (shared/validation/Project.ts waitsForOwner), or by the owner's approval of
  * the Inbox request (library/changes.ts, through gitChangeSpec in changeKinds.ts).
+ *
+ * A pull request opens for a worktree's branch, or with no worktree (worktreeId null, branch set) for
+ * any branch pushed to the project's repository (pullOpen.ts).
  *
  * Running re-reads everything it acts on and refuses, with a reason the owner or the agent reads,
  * what no longer holds: the worktree no longer the requesting session's (rowOf), the branch moved
@@ -206,12 +210,15 @@ const push = async (userId: number, fields: GitChangeFields): Promise<GitActionD
   });
 };
 
-interface CreatedPull {
-  number: number;
-  html_url?: string;
-}
+const prCreate = async (userId: number, fields: GitChangeFields): Promise<GitActionDone> =>
+  fields.worktreeId === null
+    ? prCreateOfBranch(userId, fields)
+    : prCreateOfWorktree(userId, fields);
 
-const prCreate = async (userId: number, fields: GitChangeFields): Promise<GitActionDone> => {
+const prCreateOfWorktree = async (
+  userId: number,
+  fields: GitChangeFields,
+): Promise<GitActionDone> => {
   const row = await liveRow(userId, fields);
   const project = await gitProjectOf(userId, row.projectId);
   const token = await gitTokenOf(userId);
@@ -225,53 +232,14 @@ const prCreate = async (userId: number, fields: GitChangeFields): Promise<GitAct
   const opened =
     already !== null && already.state === 'open'
       ? { number: already.number, url: already.url }
-      : await openPull(token, project, row, fields);
+      : await openPull(token, project, {
+          head: row.branch,
+          base: fields.base ?? row.baseBranch,
+          fields,
+        });
   await row.update({ prNumber: opened.number });
   publishWorktree(row);
   return { targetId: opened.number, text: `Opened pull request #${opened.number}: ${opened.url}` };
-};
-
-const openPull = async (
-  token: string,
-  project: GitProject,
-  row: Worktree,
-  fields: GitChangeFields,
-): Promise<{ number: number; url: string }> => {
-  const created = await githubApi.request<CreatedPull>(
-    token,
-    'POST',
-    `/repos/${project.slug}/pulls`,
-    {
-      title: fields.title ?? row.branch,
-      head: row.branch,
-      base: fields.base ?? row.baseBranch,
-      body: fields.content ?? '',
-      draft: fields.draft === true,
-    },
-  );
-  return {
-    number: created.number,
-    url: created.html_url ?? `https://github.com/${project.slug}/pull/${created.number}`,
-  };
-};
-
-// The commit a branch is at on GitHub, read now; null when GitHub has no such branch.
-const remoteBranchTip = async (
-  token: string,
-  project: GitProject,
-  branch: string,
-): Promise<string | null> => {
-  try {
-    const ref = await githubApi.request<{ object?: { sha?: string } }>(
-      token,
-      'GET',
-      `/repos/${project.slug}/git/ref/heads/${branchPath(branch)}`,
-    );
-    return ref.object?.sha ?? '';
-  } catch (error) {
-    if (error instanceof GithubError && error.kind === 'notFound') return null;
-    throw error;
-  }
 };
 
 // Why GitHub did not do something, in the hub's words: GitHub's own text is not quoted here, since
@@ -291,7 +259,7 @@ const deleteRemoteBranch = async (
   branch: string,
   mergedHead: string,
 ): Promise<string> => {
-  const tip = await remoteBranchTip(token, project, branch).catch((error: unknown) => ({
+  const tip = await remoteBranchTip(token, project.slug, branch).catch((error: unknown) => ({
     unread: githubFailure(error),
   }));
   if (typeof tip === 'object' && tip !== null) {
@@ -310,7 +278,7 @@ const deleteRemoteBranch = async (
     return `The branch ${branch} was deleted on GitHub.`;
   } catch (error) {
     if (error instanceof GithubError && (error.kind === 'notFound' || error.status === 422)) {
-      const gone = await remoteBranchTip(token, project, branch).then(
+      const gone = await remoteBranchTip(token, project.slug, branch).then(
         (now) => now === null,
         () => false,
       );

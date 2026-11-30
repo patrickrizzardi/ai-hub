@@ -379,10 +379,8 @@ export const useUsageReconnect = (): void => {
   const client = useQueryClient();
   useReconnectingSocket({
     onFrame: () => undefined,
-    onOpen: (afterGap) => {
-      if (afterGap) {
-        inBackground(client.invalidateQueries({ queryKey: usageKeys.all }));
-      }
+    onOpen: () => {
+      inBackground(client.invalidateQueries({ queryKey: usageKeys.all }));
     },
   });
 };

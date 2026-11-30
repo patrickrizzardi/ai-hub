@@ -1,3 +1,4 @@
+import { assertVersionForm } from './definition';
 import type { ToolchainDefinition } from './definition';
 import { ToolchainsError } from './errors';
 import { cappedText, discard, vendorFetch } from './vendor';
@@ -130,13 +131,7 @@ export const createVersionChecker = ({
 
   return {
     check: async (definition, version) => {
-      if (!definition.versionPattern.test(version)) {
-        throw new ToolchainsError(
-          `"${version}" is not a ${definition.label} version`,
-          'invalid',
-          'versionInvalid',
-        );
-      }
+      assertVersionForm(definition, version);
       // a definition that pins its own versions answers for the others without asking
       if (definition.versionSource.carried?.(version) === false) return 'notFound';
       const key = `${definition.name} ${version}`;

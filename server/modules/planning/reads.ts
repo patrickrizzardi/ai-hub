@@ -97,18 +97,39 @@ export const foundPaths = async (
   return root === null ? null : Promise.all(paths.map(async (path) => existsInside(root, path)));
 };
 
-// Why the paths cannot all be found in the caller's workspace, or null when they can.
+// A path an answer names, and whether the plan creates it (`new: true`).
+export interface NamedPath {
+  path: string;
+  new?: boolean | undefined;
+}
+
+/*
+ * Why the paths cannot all be accepted in the caller's workspace, or null when they can. A path
+ * that is not marked new must exist; one marked new must not (the mark has to be true), however
+ * many times it is named. O(n) reads of the workspace for n paths.
+ */
 export const pathsProblem = async (
   ctx: Pick<PlanContext, 'userId' | 'sessionId'>,
-  paths: ReadonlyArray<string>,
+  named: ReadonlyArray<NamedPath>,
 ): Promise<string | null> => {
-  if (paths.length === 0) return null;
-  const found = await foundPaths(ctx, paths);
+  // one entry per path and mark, so a path named twice is looked up once per mark
+  const unique = [
+    ...new Map(named.map((entry) => [`${entry.new === true}:${entry.path}`, entry])).values(),
+  ];
+  if (unique.length === 0) return null;
+  const found = await foundPaths(
+    ctx,
+    unique.map((entry) => entry.path),
+  );
   if (found === null) return NO_WORKSPACE;
-  const missing = paths.filter((_, index) => found[index] !== true);
-  return missing.length === 0
+  const missing = unique.filter((entry, index) => found[index] !== true && entry.new !== true);
+  if (missing.length > 0) {
+    return `Not in the project's workspace: ${missing.map((entry) => entry.path).join(', ')}. Paths are relative to the repository root; a path the plan will create is marked new: true`;
+  }
+  const there = unique.filter((entry, index) => found[index] === true && entry.new === true);
+  return there.length === 0
     ? null
-    : `Not in the project's workspace: ${missing.join(', ')}. Paths are relative to the repository root`;
+    : `${there.map((entry) => entry.path).join(', ')} exists already: a path that exists is not new, so leave out new: true`;
 };
 
 // The new plan's title, from R2's deliverable.

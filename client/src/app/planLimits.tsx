@@ -77,10 +77,8 @@ export const usePlanLimitsSocket = (): void => {
         }
       }
     },
-    onOpen: (afterGap) => {
-      if (afterGap) {
-        inBackground(client.invalidateQueries({ queryKey: planLimitsKey }));
-      }
+    onOpen: () => {
+      inBackground(client.invalidateQueries({ queryKey: planLimitsKey }));
     },
   });
 };

@@ -32,6 +32,7 @@ const session = (
   pause: 'none',
   hold: null,
   handedTo: null,
+  dispatched: false,
   verifiesTaskId: null,
   noProject: false,
   retired: false,
@@ -134,8 +135,10 @@ test.each(rows)('buildTrees: %s', (_name, sessions, expected) => {
 });
 
 // Bug: a project's Sessions tab that lists only what the owner started hides every lead an agent
-// dispatched into it, or lists a lead's own dispatches as leads of their own (or a verifier as one),
-// or disagrees with the Running view on who the lead is. Tier: High (the same pure lead rule).
+// dispatched into it, or lists anything below the highest session of the project (a dispatch of its
+// own, or a later session of the chain that comes back into it) or a verifier as a row. Chief's
+// rule: a session shows when it is in the project and no dispatcher above it, retired ones included,
+// is. Tier: High (pure row selection, table-driven).
 const leadRows: Array<[string, Array<SessionView>, Array<number>]> = [
   [
     'a chief of staff with no project dispatching into the project: one row, the dispatch',
@@ -155,6 +158,31 @@ const leadRows: Array<[string, Array<SessionView>, Array<number>]> = [
   [
     'a consult that crossed into the project is a row',
     [session(1, 8, null), session(2, 7, 1, 'consult')],
+    [2],
+  ],
+  [
+    'a chain project 7, project 8, project 7: only the first shows',
+    [session(1, 7, null), session(2, 8, 1), session(3, 7, 2)],
+    [1],
+  ],
+  [
+    'a chain project 7, no project, project 7: only the first shows',
+    [session(1, 7, null), noProject(2, 1), session(3, 7, 2)],
+    [1],
+  ],
+  [
+    'a project 7 session under a project 8 parent under a no-project parent shows, its dispatch back into 8 and 7 does not',
+    [noProject(1, null), session(2, 8, 1), session(3, 7, 2), session(4, 8, 3), session(5, 7, 4)],
+    [3],
+  ],
+  [
+    'a retired project 7 parent still hides what it dispatched',
+    [{ ...session(1, 7, null), retired: true }, session(2, 8, 1), session(3, 7, 2)],
+    [1],
+  ],
+  [
+    'a project 7 session with a project 8 parent retired and out of the rows shows',
+    [session(2, 7, 1)],
     [2],
   ],
   [

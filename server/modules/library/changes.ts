@@ -60,10 +60,10 @@ import { publishRowUpdated } from './rowUpdated';
  * update, or removes the item through its own delete, in the same transaction that marks the
  * request approved, so the item and the status never disagree. A deleted agent goes as the
  * Library's own delete takes it, a live session of it included: that session keeps running and
- * keeps its history, its agent cleared (sessions_agent_fkey). An
- * apply that throws rolls both back; the error is then recorded as applyError on the still-pending
- * request. rejectChange marks it rejected with the owner's note. Only a pending request can be
- * decided; a second decision, or one on a replaced request, is a 'conflict'.
+ * keeps its history, its agent cleared (sessions_agent_fkey). An apply that throws rolls both
+ * back; the error is then recorded as applyError on the still-pending request. rejectChange marks
+ * it rejected with the owner's note. Only a pending request can be decided; a second decision, or
+ * one on a replaced request, is a 'conflict'.
  *
  * An SSH access request (kind sshAccess, hostAccess/sshRequestSpec.ts) goes the same way, always a
  * create, replacing the agent's pending request of the kind whatever hours it asks for (replacesAny).
@@ -73,10 +73,10 @@ import { publishRowUpdated } from './rowUpdated';
  * decisionNote) when the owner switches asking off for the agent, or SSH off, and restored
  * (restoreChange) by the owner's Undo while nothing newer is waiting and nothing refuses it.
  *
- * Every write here (a new request, the one it replaced, a decision, an applyError) is pushed to the owner's clients as a
- * rowUpdated libraryChange with the request's entry, and an approval also pushes the item it
- * changed, as its own REST save would return it. Telling the proposing session is the caller's
- * (sessions/changeDecisions.ts), since that path belongs to the sessions module.
+ * Every write here (a new request, the one it replaced, a decision, an applyError) is pushed to the
+ * owner's clients as a rowUpdated libraryChange with the request's entry, and an approval also
+ * pushes the item it changed, as its own REST save would return it. Telling the proposing session
+ * is the caller's (sessions/changeDecisions.ts), since that path belongs to the sessions module.
  */
 
 export const MAX_PENDING_PER_AGENT = 25;
@@ -175,24 +175,24 @@ const checkCap = async (
   }
 };
 
-const ENTRY_COLUMNS = `"c"."id", "c"."kind", "c"."operation", "c"."targetId",
+export const ENTRY_COLUMNS = `"c"."id", "c"."kind", "c"."operation", "c"."targetId",
   COALESCE("c"."base"->>'name', "c"."proposed"->>'name') AS "targetName",
   "c"."proposerAgentId", "a"."name" AS "proposerAgentName", "c"."proposerSessionId", "c"."reason",
   "c"."status", "c"."changedFields", "c"."decisionNote", "c"."applyError", "c"."createdAt",
   "c"."decidedAt", "c"."replacedById", "c"."inChat"`;
 
-type EntryRow = Omit<LibraryChangeEntry, 'createdAt' | 'decidedAt'> & {
+export type EntryRow = Omit<LibraryChangeEntry, 'createdAt' | 'decidedAt'> & {
   createdAt: Date;
   decidedAt: Date | null;
 };
 
-const entryOf = ({ createdAt, decidedAt, ...row }: EntryRow): LibraryChangeEntry => ({
+export const entryOf = ({ createdAt, decidedAt, ...row }: EntryRow): LibraryChangeEntry => ({
   ...row,
   createdAt: createdAt.toISOString(),
   decidedAt: decidedAt?.toISOString() ?? null,
 });
 
-const STATUSES = {
+export const STATUSES = {
   pending: ['pending'],
   decided: ['approved', 'rejected', 'replaced', 'withdrawn'],
   all: ['pending', 'approved', 'rejected', 'replaced', 'withdrawn'],
@@ -310,7 +310,7 @@ export const findChange = async (userId: number, id: number): Promise<LibraryCha
   } as LibraryChangeDetail;
 };
 
-const publishChange = async (userId: number, id: number): Promise<void> => {
+export const publishChange = async (userId: number, id: number): Promise<void> => {
   publishRowUpdated(userId, {
     type: 'rowUpdated',
     kind: 'libraryChange',
@@ -454,7 +454,7 @@ export const proposeDelete = async (
 };
 
 // The request, locked for the transaction; refused unless it is the user's and still pending.
-const pendingChange = async (
+export const pendingChange = async (
   userId: number,
   id: number,
   transaction: Transaction,
@@ -673,10 +673,10 @@ export const withdrawPending = async (
 };
 
 /*
- * The owner's Undo of a withdrawal: the withdrawn request is pending again, as it was, with no
- * decision. Refused ('conflict') unless it is withdrawn, while its kind's own refusal holds (the
- * agent may ask, SSH is on, the user has a server), or while the agent has a newer request waiting,
- * since an agent has one at a time. 'notFound' for a request that is not the user's.
+ * The owner's Undo of a withdrawal: the withdrawn SSH access request is pending again, as it was.
+ * Refused ('conflict') unless it is withdrawn and SSH access (a Library change an agent withdrew
+ * stays withdrawn), while its refusal holds (the agent may ask, SSH is on, the user has a server),
+ * or while the agent has a newer request waiting. 'notFound' for a request not the user's.
  */
 export const restoreChange = async (userId: number, id: number): Promise<LibraryChangeDetail> => {
   await sequelize.transaction(async (transaction) => {
@@ -686,9 +686,9 @@ export const restoreChange = async (userId: number, id: number): Promise<Library
       transaction,
     });
     if (change === null) throw new LibraryError('No such change', 'notFound');
-    if (change.status !== 'withdrawn') {
+    if (change.status !== 'withdrawn' || change.kind !== 'sshAccess') {
       throw conflict(
-        `Change ${id} is ${change.status}, not withdrawn, so there is nothing to restore.`,
+        `Change ${id} is ${change.status} ${change.kind}, not a withdrawn SSH access request, so there is nothing to restore.`,
       );
     }
     if (change.proposerAgentId === null) {

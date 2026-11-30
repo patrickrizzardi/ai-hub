@@ -28,6 +28,7 @@ const grantWords: Record<HubToolGrantPath, string> = {
   'ssh-access': 'the SSH access the owner gives an agent',
   'ssh-request': 'the owner, unless switched off for the agent',
   'always-on': 'attach',
+  'library-changes': 'attach',
   attached: 'attach',
 };
 

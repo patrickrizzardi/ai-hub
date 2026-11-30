@@ -25,8 +25,10 @@ import type {
 } from '../../../shared/validation/Toolchains';
 import { publishHubRowUpdated, publishRowUpdated } from '../library/rowUpdated';
 import { namesOf } from '../services/errors';
+import { assertVersionForm } from './definition';
 import type { ToolchainDefinition } from './definition';
 import { ToolchainsError } from './errors';
+import { imageTools } from './imageTools';
 import { toolchains } from './toolchains';
 import type { Toolchains } from './toolchains';
 
@@ -137,6 +139,8 @@ const toolchainView = (
     versions,
     diskBytes: versions.reduce((sum, one) => sum + (one.diskBytes ?? 0), 0),
     updatedAt: setting?.updatedAt.toISOString() ?? null,
+    // read with the states above, in this one synchronous build, so the number and the states agree
+    installRevision: ctx.states.revisionOf(definition.name),
   };
 };
 
@@ -149,10 +153,11 @@ const ORDER: Order = [
 export const findToolchainsView = async (
   ctx: Toolchains = toolchains(),
 ): Promise<ToolchainsView> => {
-  const [settings, versions, uses] = await Promise.all([
+  const [settings, versions, uses, tools] = await Promise.all([
     ToolchainSetting.findAll(),
     ToolchainVersion.findAll({ order: ORDER }),
     usesOf({}),
+    imageTools(),
   ]);
   const views = ctx.registry.list().map((definition) =>
     toolchainView(ctx, definition, {
@@ -161,7 +166,11 @@ export const findToolchainsView = async (
       uses: uses.filter(({ toolchain }) => toolchain === definition.name),
     }),
   );
-  return { toolchains: views, diskBytes: views.reduce((sum, one) => sum + one.diskBytes, 0) };
+  return {
+    toolchains: views,
+    diskBytes: views.reduce((sum, one) => sum + one.diskBytes, 0),
+    imageTools: tools,
+  };
 };
 
 // One toolchain's row; an unknown toolchain throws ToolchainsError notFound.
@@ -195,6 +204,16 @@ export const publishToolchain = async (name: string, ctx: Toolchains): Promise<v
   }
 };
 
+// The rows of the toolchains a deleted project picked, which no longer name it among their users.
+// Never throws for a publish (publishToolchain logs); rejects only when the toolchains module
+// cannot be made (TOOLCHAINS_ROOT unset), which the caller reports.
+export const publishToolchains = async (
+  names: ReadonlyArray<string>,
+  ctx: Toolchains = toolchains(),
+): Promise<void> => {
+  await Promise.all(names.map(async (name) => publishToolchain(name, ctx)));
+};
+
 const changed = async (name: string, ctx: Toolchains): Promise<ToolchainView> => {
   const view = await findToolchainView(name, ctx);
   publishHubRowUpdated({ type: 'rowUpdated', kind: 'toolchain', row: view });
@@ -216,16 +235,6 @@ const touch = async (name: string, transaction: Transaction): Promise<void> => {
      ON CONFLICT ("toolchain") DO UPDATE SET "updatedAt" = now()`,
     { replacements: { name }, transaction },
   );
-};
-
-const checkForm = (definition: ToolchainDefinition, version: string): void => {
-  if (!definition.versionPattern.test(version)) {
-    throw new ToolchainsError(
-      `"${version}" is not a ${definition.label} version`,
-      'invalid',
-      'versionInvalid',
-    );
-  }
 };
 
 /*
@@ -298,7 +307,7 @@ export const checkToolchainVersion = async (
 ): Promise<ToolchainVersionCheck> => {
   const definition = ctx.registry.get(name);
   const { version } = v.parse(VersionCheckInputSchema, input);
-  checkForm(definition, version);
+  assertVersionForm(definition, version);
   refuseListed(
     definition,
     version,
@@ -322,7 +331,7 @@ export const addToolchainVersion = async (
 ): Promise<ToolchainVersionAdded> => {
   const definition = ctx.registry.get(name);
   const { version } = v.parse(VersionAddInputSchema, input);
-  checkForm(definition, version);
+  assertVersionForm(definition, version);
   // before the lookup, so a version already listed costs no call to the vendor
   refuseListed(
     definition,
@@ -361,7 +370,8 @@ export const addToolchainVersion = async (
 /*
  * Takes a version off a toolchain's allowed list and returns the row. Refused while any project
  * picks it (versionInUse, naming the projects). Its install, if any, stays in the cache and stays on
- * the row (allowed false) until its files are removed. A version not on the list changes nothing.
+ * the row (allowed false) until its files are removed; a failure the hub remembered for it is
+ * forgotten. A version not on the list changes nothing.
  */
 export const removeToolchainVersion = async (
   name: string,
@@ -370,6 +380,7 @@ export const removeToolchainVersion = async (
 ): Promise<ToolchainView> => {
   const definition = ctx.registry.get(name);
   const version = v.parse(ToolchainVersionSchema, rawVersion);
+  let removed = 0;
   await sequelize.transaction(async (transaction) => {
     await lockToolchain(definition.name, transaction);
     await sequelize.query('LOCK TABLE "projectToolchains" IN SHARE MODE', { transaction });
@@ -381,12 +392,15 @@ export const removeToolchainVersion = async (
         'versionInUse',
       );
     }
-    const removed = await ToolchainVersion.destroy({
+    removed = await ToolchainVersion.destroy({
       where: { toolchain: definition.name, version },
       transaction,
     });
     if (removed > 0) await touch(definition.name, transaction);
   });
+  // after the commit: the version is no longer listed, so an old failure of it is not shown again
+  // if the owner adds it back (state.ts forget)
+  if (removed > 0) ctx.states.forget(definition, version);
   return changed(definition.name, ctx);
 };
 
@@ -403,7 +417,7 @@ export const installToolchainVersion = async (
 ): Promise<ToolchainView> => {
   const definition = ctx.registry.get(name);
   const version = v.parse(ToolchainVersionSchema, rawVersion);
-  checkForm(definition, version);
+  assertVersionForm(definition, version);
   const allowed = await ToolchainVersion.findOne({
     where: { toolchain: definition.name, version },
   });
@@ -477,7 +491,7 @@ export const removeToolchainFiles = async (
 ): Promise<ToolchainView> => {
   const definition = ctx.registry.get(name);
   const version = v.parse(ToolchainVersionSchema, rawVersion);
-  checkForm(definition, version);
+  assertVersionForm(definition, version);
   const removal = ctx.states.removeFiles(definition, version);
   if ('refused' in removal) {
     if (removal.refused === 'installing') {

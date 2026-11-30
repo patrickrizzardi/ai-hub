@@ -1,66 +1,5 @@
 # Parked
 
-## checkRepo's digest cache hashes other bytes than git lists, and reads the config unbounded
-
-- **What** — Two gaps in the safe-config cache of `checkRepo` (`server/modules/git/repoGitRun.ts`).
-  (A) The digest comes from the hub's own reads of the config (before and after the listing),
-  while git lists the file in a read of its own in between, so a writer alternating unsafe, safe,
-  unsafe bytes can get an unsafe file's digest kept as safe, for every repository with those bytes
-  until the hub restarts. The fix is to hash and list the same bytes (hand them to git on stdin
-  with `git config --file -`, or list a copy only the hub can write) and drop the second read.
-  (B) `digestOf` reads with no size limit, no regular-file check and no timeout, so a config that
-  is a FIFO, or a symlink to `/dev/zero`, hangs the check or exhausts the hub's memory. The fix is
-  an lstat that refuses anything but a regular file, and a byte limit on the read.
-- **Why deferred** — Neither is reachable today: an agent gets the repository bound read-only
-  (`server/modules/claude/confine.ts` 259), `sandboxed()` makes only the worktree's own git folder
-  writable, and `checkTree` walks a conversion's scratch repository before the hub runs git in it.
-  The cache removes 62 of pr_merge's 125 git spawns; reverting the commit that added it (debf3ac)
-  is the other way out.
-- **Cost later** — Once anything untrusted can write a repository's config, (A) lets git run on a config
-  holding keys outside SAFE_KEYS, which the check exists to refuse, and (B) lets it stall
-  every git of that project or take the hub down. Fixing both is about an hour: stdin on the
-  listing spawn, an lstat and a capped read.
-- **Trigger** — Any change that lets an agent or another untrusted process write a repository's
-  own config (a change to the sandbox's binds or to `sandboxed()`), or the next edit to `checkRepo`.
-
-## The push audience check can leave a fresh page stale, and reads oddly at its edges
-
-- **What** — Four notes on the "no client, no read" check of pushed rows
-  (`server/modules/library/rowUpdated.ts` `hasListener`, used by `pushView` in
-  `server/modules/sessions/sessions.ts` and `pushAgents` in `server/modules/library/agentStatus.ts`).
-  (1) A socket's first open reports `afterGap=false`, so a change that commits in the few
-  milliseconds around a fresh page's first open is skipped and stays stale until the next change to that row or a reload; the fix is
-  to check for a listener after the read, or to re-read on a first open. (2) The module's default
-  audience is `() => false` while no publisher was ever set, but `() => true` for a publisher set
-  without one, and the comment above `setRowUpdatePublisher` reads as if the second were the only
-  default. (3) `hasListener` swallows an error from the audience silently; it should log it. (4)
-  The doc comment above `pushing` in `sessions.ts` has a 163-character line.
-- **Why deferred** — The review graded the change clear: (1) needs a page load and a write landing
-  in the same few milliseconds, and the row heals on its next change; (2) to (4) are wording and a
-  log line, none of them a wrong value.
-- **Cost later** — An owner who opens a page as an agent saves can see one row a step behind until
-  it changes again or the page reloads; a broken audience function fails quietly, every push then
-  read as if someone listened. Each fix is minutes; (1) is the only one with a design choice.
-- **Trigger** — The first report of a stale row right after a page load, or the next edit to
-  `rowUpdated.ts`.
-
-## Three things the suite speed pass left untested
-
-- **What** — (1) The `afterEach` in `server/test/worktree-reconcile.test.ts` marks every live
-  worktree row removed after each test, so the sweep test no longer shows that live rows it did not
-  make survive the pass, and a test that leaks a live row goes unseen. (2) Nothing tests that
-  `pushView` and `pushAgents` read nothing when the owner has no client connected. (3) Nothing tests
-  that `checkRepo`'s cache is keyed on the config's bytes and not its path: a test that checks a
-  repository safe, then plants an unsafe key in the same repository's config and expects a refusal.
-- **Why deferred** — The round's review graded the tests clear; each is a new test, and (1) needs a
-  live row of another test's kind kept on purpose rather than the old leftovers, which made the
-  sweep pass reconcile 188 gits.
-- **Cost later** — A change that keys the cache on the path, or that drops the listener check, or a
-  sweep that deletes a live folder outside its own test's rows, passes the suite. Each test is
-  under an hour.
-- **Trigger** — The next edit to `worktree-reconcile.test.ts`, to the push functions' tests, or to
-  `checkRepo`.
-
 ## Agent sandbox: what the confinement leaves open
 
 - **What** — Every agent process now runs inside bubblewrap (`server/modules/claude/confine.ts`,
@@ -144,25 +83,6 @@
 - **Trigger** — The first project whose agent needs an ssh connection (a deploy target or a remote
   that is not GitHub), or any change that lets the proxy tunnel to a port other than 443 and 80.
 
-## The image tools' versions on the Toolchains page are typed in the client
-
-- **What** — Settings › Toolchains lists Bun, git, curl and ImageMagick under "Built into the image"
-  with a version each. The hub reports no tool versions, so they are constants in
-  `client/src/features/toolchains/logic/catalogText.tsx` (`imageTools`), set from what the image's
-  `bun`, `git`, `curl` and `magick` print.
-- **Why deferred** — Reading them from the image means the hub running each `--version` at its start
-  (or the build writing them down) and a new field in `GET /toolchains` for four values that change
-  only when the base image or Debian's package list does; the page was built client-only.
-- **Cost later** — A base-image bump that moves git, curl or Bun, or a Debian security update that
-  moves ImageMagick (7.1.1-43 is `+deb13u14`, and a rebuild takes the newest), leaves the page naming
-  versions the image no longer has, a wrong claim on a page about what agents run. The fix is the hub
-  reading the versions and sending them in `ToolchainsView`, and the client dropping the constants.
-- **Trigger** — A change that moves git, curl, Bun or ImageMagick (a base-image bump, an image
-  rebuild that takes a newer Debian package, or an apt list change that reinstalls them), or a fifth
-  tool listed under "Built into the image". Checked when ImageMagick, the fourth, was added with the
-  media toolchains' apt layer: git 2.47.3, curl 8.14.1 and Bun 1.4.4 were unchanged, and ImageMagick
-  was added as 7.1.1-43.
-
 ## Toolchain caches are neither counted nor capped
 
 - **What** — A project's toolchain caches (`/toolchains/.cache/<projectId>/<name>`,
@@ -222,87 +142,6 @@
   the stand-ins.
 - **Trigger** — The owner asking for install progress or a last-used time, or the first install the
   owner finds slow enough to wonder whether it is hung.
-
-## Deleting a project leaves an open Settings › Toolchains page stale
-
-- **What** — `deleteProject` (`server/modules/projects/projects.ts`) destroys the project row inside
-  its transaction, and the project's picks go with it through `ON DELETE CASCADE` on
-  `projectToolchains.projectId` (migration `server/database/migrations/80-toolchains.ts`). Nothing
-  pushes the toolchain rows those picks belonged to, so a Settings › Toolchains page that is already
-  open keeps "used by <deleted project>" on each version the project picked, and keeps blocking
-  "Turn off" and "Remove from list" on the strength of it. The hub's own answer is right; only the
-  page's copy is old, until the page is reloaded or the socket reconnects (both re-read over GET).
-- **Why deferred** — The fix is for `deleteProject` to read which toolchains the project picked
-  before the destroy and call `publishToolchain` (`toolchains/settings.ts`) for each after the
-  transaction commits. That adds a call from the projects module into the toolchains module on a
-  delete path that already reaches worktrees, services and the cache removal, for a label that a
-  reload clears and that one owner on one tab sees.
-- **Cost later** — An owner who deletes a project and then tries to switch a toolchain off or remove
-  a version from the page already open is told it is in use by a project that no longer exists, with
-  nothing on the page saying why; the cure is a reload nobody is told to do. The fix is about ten
-  lines in `deleteProject` and one test (delete a project that picks a version, expect the toolchain
-  row pushed without it).
-- **Trigger** — The next edit to `deleteProject`, the first report of a stale "used by" after a
-  delete, or a second user (a second open tab of the owner's already shows it).
-
-## A remembered install failure outlives the version's removal from the list
-
-- **What** — The failure the hub remembers for a version (`failed` in `createInstallStates`,
-  `server/modules/toolchains/state.ts`) is forgotten only when `install()` runs again, which is a
-  Retry. Removing a version from the list and adding it again does not touch it, so the re-added
-  version still reads failed with the old message, and a launch skips it (a launch never retries a
-  failed version, `launch.ts installFor`) until the owner presses Retry on the row.
-- **Why deferred** — Forgetting needs a new method on `InstallStates` and a call to it from the add
-  or remove path in `toolchains/settings.ts`, with a decision on which of the two clears it (removal
-  is the cleaner moment: the old failure then belongs to a version no longer listed). It touches the
-  install state's contract, which the launch and the Settings page both read, and a failed version
-  has a one-click remedy in the row.
-- **Cost later** — An owner who removes a version after a vendor outage and adds it back sees the
-  outage's error on a version that was never tried again, and every launch of a project that picks
-  it starts without it and tells the agent it "could not be installed", until Retry. No data is at
-  risk. The fix is the method, its call, and one test (fail an install, remove from the list, add
-  again, expect notInstalled).
-- **Trigger** — The next edit to `state.ts` or to the add or remove version functions in
-  `settings.ts`, or the first report of an old failure on a version that was re-added.
-
-## An install's "installing" row can overwrite the push that said it failed
-
-- **What** — `swapToolchain` (`client/src/features/toolchains/api/cache.ts`) keeps an incoming
-  toolchain row when its `updatedAt` is the same as or later than the held one's. An install's
-  start or end does not move `updatedAt` (it moves only when the toolchain's settings change), so
-  for rows about installs the order of arrival decides. If the response to the install request,
-  carrying the row that says "installing", reaches the client after the pushed row that says
-  "failed", the card goes back to "installing" and stays there until the page is reloaded. It takes
-  a failure fast enough to overtake the response, such as a vendor 404 on a version the hub could
-  not verify.
-- **Why deferred** — The fix is a version on the row that orders it: the hub stamps `updatedAt` (or
-  a counter) on every install-state change, `ToolchainView` carries it, and the client compares
-  it. That changes the shared view type, the server's row builder and the client comparison, each
-  with its tests, to close a window that needs both messages inside a few milliseconds, and the
-  reload recovers it.
-- **Cost later** — A card stuck on "installing" for a version that failed: no Retry button, its
-  projects' launches reading it as missing, and an owner waiting on an install that is over. The
-  fix is the stamp and its comparison, plus one test (apply the failed row, then the installing row
-  with the same time, expect failed).
-- **Trigger** — The next edit to `swapToolchain` or to `ToolchainView`'s time field, the first
-  report of a card stuck on installing, or a second user installing from another tab.
-
-## The version-form check is written three times
-
-- **What** — The same check, "this is not a `<label>` version" (`ToolchainsError`, `invalid`,
-  `versionInvalid`, against `definition.versionPattern`), is written out in `checkForm`
-  (`server/modules/toolchains/settings.ts`), in `checkVersion` (`install.ts`) and inline in
-  `check` (`versions.ts`), word for word.
-- **Why deferred** — One shared function has to live somewhere all three import: beside
-  `versionPattern` in `definition.ts`, or exported from `install.ts`, which `settings.ts` does not
-  import for this today. Which place owns it is a small design choice, and moving it touches three
-  modules this round's review fixes do not otherwise change.
-- **Cost later** — The three can drift: a changed message or code in one gives a different
-  `versionInvalid` answer depending on which route the version came in by, and a test of one proves
-  nothing of the other two. The fix is one helper and three one-line calls, with the existing tests
-  covering it.
-- **Trigger** — The next edit to any of the three, any change to the `versionInvalid` message or
-  code, or a fourth place that checks a version's form.
 
 ## A pick ticked while a save is in flight is dropped without a word
 
@@ -484,34 +323,6 @@ definition.ts`) fails its start like any other, and the failed start's stop ends
   authentication error rather than a clear "the wipe did not finish", and has to wipe again.
 - **Trigger** — The first wipe or removal seen failing at its volume removal in real use, or the
   next migration that touches `serviceInstances`.
-
-## The Services page's start log: three small review notes
-
-- **What** — (1) A GET of the instances answered after a push that already merged newer lines
-  (`client/src/features/services/api/queries.ts` `useServiceInstances`, `startLogs.ts` `nextLog`)
-  carries the older last ten lines, and `mergeLog` finds no overlap at the end of what is held, so
-  it can append lines already shown, out of order. The cache's `updatedAt` ordering guard does not
-  cover it, since a recovery push does not move `updatedAt`. The recovery clock is not affected: it
-  only moves forward on a newer report. (2) `dropInstance` (`api/cache.ts`), on a removed instance,
-  leaves that instance's entry in the start log store (`startLogs.ts`), held until the page reloads.
-  (3) After a websocket reconnect, the GET carries the hub's stored `elapsedMs`, a snapshot from the
-  last report (up to about 5 s old), and the clock (`startLogs.ts` `nextLog`, `logic/instances.ts`)
-  accepts it as newer than its own running count, so the visible clock steps back by up to that much
-  until the next push.
-- **Why deferred** — (1) needs a GET to be answered after a push about the same start, a window of
-  one request's round trip once in each five-second report; the cure is an order on the recovery
-  itself (a report number or `elapsedMs` compared before the merge), a change to the merge this
-  round did not review. (2) is one small entry per removed instance, gone on reload. (3) is a
-  display step the next push corrects, and no stored value is wrong; the cure is either computing
-  `elapsedMs` when the hub answers (`viewOf`, a server change) or keeping the larger of the running
-  count and the new report (a client change), and each belongs with the merge change in (1).
-- **Cost later** — (1) A few repeated log lines in a recovering start's live log after a reconnect
-  or a page focus refetch, and a paused log's "N new lines" counting them. (2) Memory held for
-  removed instances in a tab kept open for days. (3) A recovery clock that jumps back by up to 5 s
-  after a reconnect or a fresh page load.
-- **Trigger** — (1) A repeated or out-of-order line seen in a recovering start's log, or the next
-  edit to `nextLog` or `mergeLog`; (2) the next edit to `dropInstance` or to the start log store;
-  (3) a recovery clock seen jumping back, or the next edit to `viewOf`.
 
 ## A clone has no size limit
 

@@ -63,11 +63,11 @@ const mountSocket = (): { sockets: Array<SocketLike>; invalidated: Array<unknown
   return { sockets, invalidated };
 };
 
-// Bug: the first attempt fails and a retry connects later, and the page skips the re-read, so whatever was pushed in the gap is missed until a reload. Tier: Medium (live sync of every library row).
-test('an open after a failed first attempt re-reads the library, and a clean first open does not', () => {
-  const clean = mountSocket();
-  clean.sockets[0]?.onopen?.(new Event('open'));
-  expect(clean.invalidated).toEqual([]);
+// Bug: a change that committed between a fresh page's first read and its socket's first open was never pushed to that page, and a first open skipped the re-read, so the row stayed stale until its next change or a reload. Every open, the first included, re-reads. Tier: Medium (live sync of every library row).
+test('every socket open re-reads the library: the first, and one after a failed attempt', () => {
+  const first = mountSocket();
+  first.sockets[0]?.onopen?.(new Event('open'));
+  expect(first.invalidated).toEqual([{ queryKey: libraryKeys.all }]);
   cleanup();
 
   const flaky = mountSocket();
@@ -117,6 +117,7 @@ test('only a well-formed rowUpdated frame is read, with its dates left as string
     sessionId: null,
     branch: 'agent/cart',
     baseBranch: 'main',
+    defaultBranch: 'main',
     path: '/worktrees/x',
     status: 'needsAttention' as const,
     attention: 'It holds 1 uncommitted change.',

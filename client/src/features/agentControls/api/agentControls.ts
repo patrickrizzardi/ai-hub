@@ -136,11 +136,9 @@ export const useControlsWatch = (scope: ControlsScope): ControlsWatch => {
         client.setQueryData<ControlsPreview>(key, preview);
       }
     },
-    onOpen: (afterGap) => {
+    onOpen: () => {
       connection.send(JSON.stringify({ type: 'controlsWatch', scope }));
-      if (afterGap) {
-        inBackground(client.invalidateQueries({ queryKey: key }));
-      }
+      inBackground(client.invalidateQueries({ queryKey: key }));
     },
   });
   return {

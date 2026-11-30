@@ -4,8 +4,10 @@ import type {
   LibraryDeletableKind,
 } from '../../../shared/validation/LibraryChange';
 import { HubToolError } from '../claude/tools/contract';
-import type { HubCaller, HubOps } from '../claude/tools/contract';
+import type { LibraryChangeOps } from '../claude/tools/libraryChangeOps';
+import type { HubCaller } from '../claude/tools/contract';
 import { proposeChange, proposeDelete } from '../library/changes';
+import { findOwnChange, findOwnChanges, withdrawOwnChange } from '../library/ownChanges';
 import { LibraryError } from '../library/errors';
 import { issuesText } from '../validation/issueText';
 import { stillGranted } from './hubGrant';
@@ -13,7 +15,8 @@ import { stillGranted } from './hubGrant';
 /*
  * The hub operations behind write_agent, write_rule, write_runbook, write_role and write_project
  * (claude/tools/writeLibrary.ts), write_org (writeOrg.ts), and behind delete_agent, delete_rule, delete_runbook and
- * delete_role (deleteLibrary.ts, library/changes.ts proposeDelete),
+ * delete_role (deleteLibrary.ts, library/changes.ts proposeDelete), and behind list_library_changes,
+ * read_library_change and withdraw_library_change (claude/tools/libraryChanges.ts; library/ownChanges.ts: only the caller's own requests),
  * bound to the calling session's user, agent and session, which become the request's owner and
  * proposer. It records the change for the owner's approval through the library module
  * (library/changes.ts proposeChange) and never applies it; a proposal for an item the agent
@@ -54,9 +57,7 @@ export const asToolError = (error: unknown): unknown => {
   return error;
 };
 
-export const libraryWriteOps = (
-  caller: HubCaller & { agentId: number },
-): Pick<HubOps, 'proposeLibraryChange' | 'proposeLibraryDelete'> => ({
+export const libraryWriteOps = (caller: HubCaller & { agentId: number }): LibraryChangeOps => ({
   proposeLibraryChange: async (proposal) => {
     await stillGranted(caller, TOOL[proposal.kind]);
     try {
@@ -71,6 +72,30 @@ export const libraryWriteOps = (
     try {
       const { entry, replaced } = await proposeDelete(caller, proposal);
       return { changeId: entry.id, replacedChangeId: replaced.at(-1) ?? null };
+    } catch (error) {
+      throw asToolError(error);
+    }
+  },
+  listLibraryChanges: async (status) => {
+    await stillGranted(caller, 'mcp__hub__list_library_changes');
+    try {
+      return await findOwnChanges(caller, { status });
+    } catch (error) {
+      throw asToolError(error);
+    }
+  },
+  readLibraryChange: async (changeId) => {
+    await stillGranted(caller, 'mcp__hub__read_library_change');
+    try {
+      return await findOwnChange(caller, changeId);
+    } catch (error) {
+      throw asToolError(error);
+    }
+  },
+  withdrawLibraryChange: async (changeId) => {
+    await stillGranted(caller, 'mcp__hub__withdraw_library_change');
+    try {
+      return await withdrawOwnChange(caller, changeId);
     } catch (error) {
       throw asToolError(error);
     }

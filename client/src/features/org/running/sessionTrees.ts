@@ -62,17 +62,51 @@ const leadsOf = (sessions: ReadonlyArray<SessionView>): Array<SessionView> => {
 };
 
 /**
- * The leads of one project, oldest first: what the project's Sessions tab lists and Talk to lead
- * picks from, by the same rule as the Running view's trees (`isLead`). A lead's dispatches in its
- * own project are not leads, two concurrent leads are two, and a consult that crossed in is one.
- * A verifier session is left out: the hub started it for a card, so nobody talks to it as a lead.
- * O(n log n) time, O(n) memory: sorts a copy.
+ * Whether any dispatcher above `session`, as far up as the rows go, runs in `projectId`. A dispatcher
+ * that is not among `all` ends the walk, and a visited set ends it on a dispatch loop in the rows.
+ * O(depth) time, O(depth) memory.
+ */
+const hasAncestorIn = (
+  session: SessionView,
+  projectId: number,
+  all: ReadonlyMap<string, SessionView>,
+): boolean => {
+  const seen = new Set<string>([session.id]);
+  let above = dispatcherOf(session, all);
+  while (above !== undefined && !seen.has(above.id)) {
+    if (above.projectId === projectId) {
+      return true;
+    }
+    seen.add(above.id);
+    above = dispatcherOf(above, all);
+  }
+  return false;
+};
+
+/**
+ * What the project's Sessions tab lists and Talk to lead picks from, oldest first: the sessions in
+ * the project with no session of the project anywhere above them, retired ones included. So the
+ * highest session in the project shows whatever sits above it in another project or in none, and
+ * nothing below it shows, even a later session of the chain that comes back into the project. This
+ * is Chief's rule for the tab, not the Running view's `isLead`, which also makes a session that
+ * re-enters the project a lead. A verifier session is left out: the hub started it for a card, so
+ * nobody talks to it as a lead. O(n * depth + n log n) time, O(n) memory: indexes the rows, walks
+ * each candidate's dispatchers, sorts a copy.
  */
 export const projectLeads = (
   sessions: ReadonlyArray<SessionView>,
   projectId: number,
-): Array<SessionView> =>
-  leadsOf(sessions).filter((lead) => lead.projectId === projectId && lead.verifiesTaskId === null);
+): Array<SessionView> => {
+  const all = new Map(sessions.map((session) => [session.id, session]));
+  return [...sessions]
+    .sort(byCreation)
+    .filter(
+      (session) =>
+        session.projectId === projectId &&
+        session.verifiesTaskId === null &&
+        !hasAncestorIn(session, projectId, all),
+    );
+};
 
 /**
  * One tree per lead, grouped by project and oldest lead first within one. A tree holds the lead and

@@ -2783,6 +2783,102 @@ describe('renaming and retiring a session', () => {
   });
 });
 
+describe('retiring a session with sub-agents', () => {
+  let owner: { user: number; projectId: number; agentId: number };
+  let socket: SocketClient;
+
+  beforeAll(async () => {
+    owner = await setUpUser();
+    socket = await opened(h.connect(owner.user));
+  });
+
+  afterAll(async () => {
+    await socket.close();
+  });
+
+  const retiredOf = async (...ids: Array<string>): Promise<Array<boolean>> => {
+    const { default: Session } = await import('../database/models/Session');
+    return Promise.all(ids.map(async (id) => (await Session.findByPk(id))?.retired ?? false));
+  };
+
+  // A lead, its child and the child's child, the way a dispatch links them (parentSessionId).
+  const tree = async (
+    grandchildText: string,
+  ): Promise<{ lead: string; child: string; grandchild: string }> => {
+    const lead = await startSession(socket, owner.agentId, owner.projectId);
+    const child = await startSession(socket, owner.agentId, owner.projectId);
+    const before = calls.length;
+    socket.send({
+      type: 'send',
+      agentId: owner.agentId,
+      projectId: owner.projectId,
+      text: grandchildText,
+    });
+    let grandchild: string | undefined;
+    for (let i = 0; i < 1000 && grandchild === undefined; i += 1) {
+      grandchild = calls.slice(before).find((call) => call.prompt === grandchildText)?.session.id;
+      if (grandchild === undefined) await h.api(owner.user, 'GET', '/api/v1/health');
+    }
+    if (grandchild === undefined) throw new Error('the grandchild never started');
+    const { sequelize } = await import('../database/models');
+    await sequelize.query(`UPDATE "sessions" SET "parentSessionId" = :parent WHERE "id" = :id`, {
+      replacements: { parent: lead, id: child },
+    });
+    await sequelize.query(`UPDATE "sessions" SET "parentSessionId" = :parent WHERE "id" = :id`, {
+      replacements: { parent: child, id: grandchild },
+    });
+    return { lead, child, grandchild };
+  };
+
+  // High tier (data integrity: one write over a tree). Bug caught (card #845): sub-agents never
+  // retired with their lead, so they pile up with their scratch databases; a retire that reaches only
+  // the first level; a bring-back that also brings back the sub-agents.
+  test('retires the whole idle tree, at any depth, and bringing the lead back leaves them retired', async () => {
+    const { lead, child, grandchild } = await tree('grandchild turn that ends on its own');
+    for (let i = 0; i < 1000; i += 1) {
+      const view = await h.api(owner.user, 'GET', `/api/v1/sessions/${grandchild}`);
+      if (view.json.state === 'idle' && view.json.runCount === 1) break;
+    }
+    const retired = await h.api(owner.user, 'PATCH', `/api/v1/sessions/${lead}`, { retired: true });
+    expect(retired.status).toBe(200);
+    expect(await retiredOf(lead, child, grandchild)).toEqual([true, true, true]);
+
+    const back = await h.api(owner.user, 'PATCH', `/api/v1/sessions/${lead}`, { retired: false });
+    expect(back.status).toBe(200);
+    expect(await retiredOf(lead, child, grandchild)).toEqual([false, true, true]);
+  });
+
+  // High tier (data integrity). Bug caught (card #845): a retire that goes ahead while a sub-agent
+  // is mid-run, or one refused after retiring part of the tree, or a refusal that does not say which
+  // sub-agent to stop.
+  test('refuses while a grandchild runs, names it, and retires nothing', async () => {
+    const { lead, child, grandchild } = await tree(`${HOLD} grandchild still working`);
+    await h.api(owner.user, 'PATCH', `/api/v1/sessions/${grandchild}`, { title: 'Index rebuild' });
+    const refused = await h.api(owner.user, 'PATCH', `/api/v1/sessions/${lead}`, { retired: true });
+    expect(refused.status).toBe(409);
+    expect(refused.json.error).toContain('"Index rebuild" (Helper, session ' + grandchild + ')');
+    expect(refused.json.error).not.toContain(child);
+    expect(await retiredOf(lead, child, grandchild)).toEqual([false, false, false]);
+
+    held.get(grandchild)?.release();
+  });
+
+  // High tier (data integrity). Bug caught (card #845): the cascade following parentSessionId through
+  // a session the owner handed over, which is his own top-level session (findAllSessions, migration
+  // 130): retiring the lead retired it, or was refused by its running sub-agent.
+  test('leaves a handed-over session below the lead, and its running subtree, alone', async () => {
+    const { lead, child, grandchild } = await tree(`${HOLD} grandchild of a handed-over session`);
+    const { default: Session } = await import('../database/models/Session');
+    await Session.update({ handedOver: true }, { where: { id: child } });
+
+    const retired = await h.api(owner.user, 'PATCH', `/api/v1/sessions/${lead}`, { retired: true });
+    expect(retired.status).toBe(200);
+    expect(await retiredOf(lead, child, grandchild)).toEqual([true, false, false]);
+
+    held.get(grandchild)?.release();
+  });
+});
+
 describe('asking a session to hand off', () => {
   let owner: { user: number; projectId: number; agentId: number };
   let other: number;

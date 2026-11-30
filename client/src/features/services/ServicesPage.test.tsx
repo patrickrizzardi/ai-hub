@@ -120,7 +120,10 @@ test('a recovering start opens its log, pauses and resumes with the new lines co
   render(<ServicesHarness transport={server.transport} />);
   await postgres();
   const since = new Date(Date.now() - 192_000).toISOString();
+  // each report of one start is later than the last (the hub's elapsedMs counts up)
+  let elapsedMs = 185_000;
   const recovering = (logLines: Array<string>, at: string): void => {
+    elapsedMs += 5_000;
     act(() => {
       server.push({
         type: 'rowUpdated',
@@ -128,7 +131,7 @@ test('a recovering start opens its log, pauses and resumes with the new lines co
         row: instanceOf(1, 1, {
           state: 'starting',
           leases: 2,
-          recovery: { since, elapsedMs: 190_000, logLines },
+          recovery: { since, elapsedMs, logLines },
           updatedAt: at,
         }),
       });

@@ -22,7 +22,7 @@ let attachments: Attachments | null = null;
 let runtime: RuntimeEnvs | null = null;
 let projectTools: ProjectTools | null = null;
 let catalog: Registry = registry;
-let timing: Pick<InstancesOptions, 'clock' | 'pollMs'> = {};
+let timing: Pick<InstancesOptions, 'clock' | 'pollMs' | 'startTimeoutMs' | 'recoveryReportMs'> = {};
 let toolClock: ProjectToolsOptions['clock'] = undefined;
 
 export const serviceInstances = (): Instances => {
@@ -68,7 +68,7 @@ export const serviceProjectTools = (): ProjectTools => {
  */
 export const useServiceCatalog = (
   next: Registry,
-  using: Pick<InstancesOptions, 'clock' | 'pollMs'> & {
+  using: Pick<InstancesOptions, 'clock' | 'pollMs' | 'startTimeoutMs' | 'recoveryReportMs'> & {
     toolClock?: ProjectToolsOptions['clock'];
   } = {},
 ): void => {
