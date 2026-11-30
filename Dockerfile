@@ -1,6 +1,6 @@
 FROM oven/bun:1.4.4
 
-# cspell:words lzstd ltinfo lxml libpolly libclang libzstd libncurses libxml libtinfo libstdc llvm libc libgbm libllvm libz mesa gallium libnspr libnss libatk libdbus libxcomposite libxdamage libxext libxfixes libx libxrandr libxcb libasound libatspi libxkbcommon libgl libsm libegl unsquashfs EEVEE
+# cspell:words poppler lzstd ltinfo lxml libpolly libclang libzstd libncurses libxml libtinfo libstdc llvm libc libgbm libllvm libz mesa gallium libnspr libnss libatk libdbus libxcomposite libxdamage libxext libxfixes libx libxrandr libxcb libasound libatspi libxkbcommon libgl libsm libegl unsquashfs EEVEE
 
 # openssh-client is host access's transport (server/modules/hostAccess): the stock ssh programs, run
 # as child processes by the hub. They are moved out of /usr/bin into /opt/hub-ssh right after the
@@ -74,6 +74,15 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends \
     llvm-18-dev clang-18 libclang-rt-18-dev libpolly-18-dev zlib1g-dev libzstd-dev libncurses-dev \
     libxml2-dev \
+  && rm -rf /var/lib/apt/lists/*
+
+# The everyday tools an agent's Bash keeps missing, from Debian's own repository like the layers
+# above (the base image is the pin; apt versions follow it): python3 for scripts, patch for diffs,
+# poppler-utils for pdftotext and the other PDF readers, procps for ps, pgrep and free. Like the
+# other tools here they sit under /usr, which the agent sandbox mounts. python3 is the image's own
+# interpreter, not a toolchain: no pip, no virtual environments.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends python3 patch poppler-utils procps \
   && rm -rf /var/lib/apt/lists/*
 
 # Where project workspaces live (PROJECTS_ROOT, modules/projects/workspace.ts), where sessions'
