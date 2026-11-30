@@ -7,13 +7,17 @@ import type {
   WorktreeChangesView,
   WorktreeCommitResult,
   WorktreeDiscardResult,
+  WorktreeOpenPull,
+  WorktreePublishView,
+  WorktreePullRequestResult,
+  WorktreePushResult,
   WorktreeView,
 } from '@shared/validation/Worktree';
 
 import { libraryKeys, swapWorktree } from '../../library/api/cache';
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
-import { editorKeys, openAnswer, swapChanges } from './cache';
+import { editorKeys, openAnswer, swapChanges, swapPublish } from './cache';
 
 /*
  * The Editor section's reads and writes (server/transport/http/editor.ts and worktrees.ts). An
@@ -204,6 +208,8 @@ export const useCommitChanges = (
     mutationFn: async (body) => request('POST', `/worktrees/${worktreeId}/commit`, body),
     onSuccess: (result) => {
       swapChanges(client, result.changes);
+      // a new commit changes how many are not on GitHub
+      inBackground(client.invalidateQueries({ queryKey: editorKeys.publish(worktreeId) }));
     },
     onError: reread(client, worktreeId),
   });
@@ -221,5 +227,53 @@ export const useDiscardChanges = (
       swapChanges(client, result.changes);
     },
     onError: reread(client, worktreeId),
+  });
+};
+
+/**
+ * Where an owner worktree's branch stands against GitHub: how many commits are not there, whether
+ * its copy is at HEAD, and the pull request the hub recorded. The hub answers from its own
+ * repository and never calls GitHub, so it is read again every CHANGES_POLL_MS while `live`, as
+ * the changes are. A project with no GitHub repository answers `github: false`.
+ */
+export const usePublishStatus = (
+  worktreeId: number,
+  enabled: boolean,
+  live: boolean,
+): UseQueryResult<WorktreePublishView, ApiError> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: editorKeys.publish(worktreeId),
+    queryFn: async () => request('GET', `/worktrees/${worktreeId}/publish`),
+    enabled,
+    refetchInterval: live ? CHANGES_POLL_MS : false,
+  });
+};
+
+/** Pushes the worktree's branch to GitHub, never forced; the answered status is swapped in. */
+export const usePushBranch = (
+  worktreeId: number,
+): UseMutationResult<WorktreePushResult, ApiError, void> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async () => request('POST', `/worktrees/${worktreeId}/push`),
+    onSuccess: (result) => {
+      swapPublish(client, result.publish);
+    },
+  });
+};
+
+/** Opens a pull request from the worktree's branch, or answers the one it already has. */
+export const useOpenPullRequest = (
+  worktreeId: number,
+): UseMutationResult<WorktreePullRequestResult, ApiError, WorktreeOpenPull> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (pull) => request('POST', `/worktrees/${worktreeId}/pull-request`, pull),
+    onSuccess: (result) => {
+      swapPublish(client, result.publish);
+    },
   });
 };

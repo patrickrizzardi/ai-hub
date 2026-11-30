@@ -8,7 +8,7 @@ import { Tooltip } from '@/components/ui/Tooltip';
 import { describeFailure } from '@/lib/failure';
 import { inBackground } from '@/lib/background';
 import type { EditorView } from '@shared/validation/Editor';
-import type { WorktreeView } from '@shared/validation/Worktree';
+import type { WorktreePublishView, WorktreeView } from '@shared/validation/Worktree';
 
 import type { ApiError } from '../library/api/http';
 import type { Project } from '../library/api/types';
@@ -18,10 +18,14 @@ import {
   useCreateOwnerWorktree,
   useEditorFrameUrl,
   useEditorView,
+  usePublishStatus,
+  usePushBranch,
   useStopEditor,
   useWorktreeChanges,
 } from './api/queries';
 import { ClosePrompt, CommitDialog, RemoveDialog } from './components/EditorDialogs';
+import type { PushBranch } from './components/PublishControls';
+import { GitGroup, OpenPullDialog, PushBand } from './components/PublishControls';
 import { EditorDot, WorktreePicker } from './components/WorktreePicker';
 import type { WorktreeRow } from './logic/worktrees';
 import { agentsLine, baseOf, uncommittedLine } from './logic/worktrees';
@@ -31,8 +35,9 @@ import type { EditorWorktrees } from './useEditorWorktrees';
  * A project's Editor section (docs/editor.md, ui-standards "## Editor"): VS Code in the browser on
  * one of the project's worktrees, framed from the hub's editor origin under the hub bar. The hub
  * bar picks the worktree, says its branch, how many agents are working and what it holds
- * uncommitted, and holds Commit… and Close editor: the editor's own repository access is
- * read-only, so commits and discards go through the hub here.
+ * uncommitted, and holds the git group (the owner's own worktree only: Push, Open PR… and the pull
+ * request's link, components/PublishControls.tsx), Commit… and Close editor: the editor's own
+ * repository access is read-only, so commits, discards and pushes go through the hub here.
  *
  * The section opens the worktree's editor while it shows (the open is idempotent), and keeps the
  * frame while another section shows, so a switch back finds VS Code as it was. It opens the owner's
@@ -153,26 +158,38 @@ const HubBar = ({
   rows,
   row,
   uncommitted,
+  publish,
+  push,
   creating,
   onPick,
   onNew,
   onRemove,
   onCommit,
+  onOpenPr,
   onClose,
 }: {
   readonly rows: ReadonlyArray<WorktreeRow>;
   readonly row: WorktreeRow;
   readonly uncommitted: number;
+  /** The owner's branch against GitHub; null for an agent's worktree or a project with no GitHub repository, which show no git group. */
+  readonly publish: WorktreePublishView | null;
+  readonly push: PushBranch;
   readonly creating: boolean;
   readonly onPick: (worktreeId: number) => void;
   readonly onNew: (base: string | null) => void;
   readonly onRemove: () => void;
   readonly onCommit: () => void;
+  readonly onOpenPr: () => void;
   readonly onClose: () => void;
 }): ReactElement => {
   const phoneButton = 'max-[760px]:order-5 max-[760px]:flex-1 max-[760px]:basis-0 max-[760px]:py-3';
   const commit = (
-    <Button className={phoneButton} disabled={uncommitted === 0} onClick={onCommit}>
+    <Button
+      variant={uncommitted === 0 ? 'secondary' : 'primary'}
+      className={phoneButton}
+      disabled={uncommitted === 0}
+      onClick={onCommit}
+    >
       Commit…
     </Button>
   );
@@ -218,6 +235,9 @@ const HubBar = ({
           {uncommittedLine(uncommitted)}
         </span>
       </Tooltip>
+      {publish === null ? null : (
+        <GitGroup publish={publish} uncommitted={uncommitted} push={push} onOpenPr={onOpenPr} />
+      )}
       {uncommitted === 0 ? (
         commit
       ) : (
@@ -285,7 +305,7 @@ const CreateBand = ({ create }: { readonly create: CreateOwn }): ReactElement | 
   );
 };
 
-type Asking = null | 'close' | 'commit' | 'commitThenClose' | 'remove';
+type Asking = null | 'close' | 'commit' | 'commitThenClose' | 'remove' | 'openPr';
 
 /** The Editor section of one project, once it is ready and has a worktree to open. */
 const OpenEditor = ({
@@ -309,9 +329,13 @@ const OpenEditor = ({
 }): ReactElement => {
   const view = useEditorView(project.id, row.worktree.id, visible);
   const changes = useWorktreeChanges(row.worktree.id, visible);
+  // only the owner's own worktree has a git group: agents push their own
+  const publish = usePublishStatus(row.worktree.id, row.mine, visible);
+  const push = usePushBranch(row.worktree.id);
   const stop = useStopEditor(project.id);
   const [asking, setAsking] = useState<Asking>(null);
   const files = changes.data?.files.length ?? 0;
+  const published = publish.data?.github === true ? publish.data : null;
   const leave = (stopIt: boolean): void => {
     setAsking(null);
     if (stopIt) {
@@ -325,11 +349,14 @@ const OpenEditor = ({
         rows={rows}
         row={row}
         uncommitted={files}
+        publish={published}
+        push={push}
         creating={create.isPending}
         onPick={onPick}
         onNew={onNew}
         onRemove={() => setAsking('remove')}
         onCommit={() => setAsking('commit')}
+        onOpenPr={() => setAsking('openPr')}
         onClose={() => {
           if (files === 0) {
             leave(true);
@@ -339,6 +366,7 @@ const OpenEditor = ({
         }}
       />
       <CreateBand create={create} />
+      <PushBand push={push} />
       {row.running ? <RunningBand row={row} /> : null}
       <Frame
         project={project}
@@ -370,6 +398,9 @@ const OpenEditor = ({
             }
           }}
         />
+      ) : null}
+      {asking === 'openPr' && published !== null ? (
+        <OpenPullDialog row={row} publish={published} onClose={() => setAsking(null)} />
       ) : null}
       {asking === 'remove' ? (
         <RemoveDialog row={row} onClose={() => setAsking(null)} onRemoved={() => setAsking(null)} />

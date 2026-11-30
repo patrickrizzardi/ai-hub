@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 
 import type { EditorView } from '@shared/validation/Editor';
-import type { WorktreeChangesView } from '@shared/validation/Worktree';
+import type { WorktreeChangesView, WorktreePublishView } from '@shared/validation/Worktree';
 
 /**
  * Every key the Editor section caches under; one place, so a swap and a fetch never disagree. All
@@ -15,6 +15,8 @@ export const editorKeys = {
     ['library', 'editor', 'view', projectId, worktreeId] as const,
   /** One worktree's uncommitted files (GET /worktrees/:id/changes). */
   changes: (worktreeId: number) => ['library', 'editor', 'changes', worktreeId] as const,
+  /** One owner worktree's standing against GitHub (GET /worktrees/:id/publish, then a push or an Open PR's answer). */
+  publish: (worktreeId: number) => ['library', 'editor', 'publish', worktreeId] as const,
   /**
    * The ticketed url one launch's frame loads (POST .../ticket). Outside the library's prefix on
    * purpose: a ticket is good once, and a re-read would reload the frame.
@@ -50,4 +52,9 @@ export const openAnswer = (client: QueryClient, row: EditorView, sentAt: number)
 /** A worktree's changes as a commit or a discard answered them, swapped in with no refetch. */
 export const swapChanges = (client: QueryClient, view: WorktreeChangesView): void => {
   client.setQueryData<WorktreeChangesView>(editorKeys.changes(view.worktreeId), view);
+};
+
+/** A worktree's standing against GitHub as a push or an Open PR answered it, swapped in with no refetch. */
+export const swapPublish = (client: QueryClient, view: WorktreePublishView): void => {
+  client.setQueryData<WorktreePublishView>(editorKeys.publish(view.worktreeId), view);
 };

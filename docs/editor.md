@@ -321,6 +321,14 @@ sections (`/projects/:id/editor`, `features/projects/ProjectsPage.tsx`). What it
   The rows wait for the sessions and agents to load; the section opens the one picked on this
   visit, else the first, which is the owner's own when there is one. A running agent's worktree
   shows the amber band; nothing locks it.
+- the owner's own worktree's standing against GitHub (`GET /api/v1/worktrees/:id/publish`), read
+  with the changes every 10 seconds, after a commit and from a push's or an Open PR's answer (no
+  refetch). It drives the hub bar's git group (`components/PublishControls.tsx`, states in
+  `logic/publish.ts`): "N commits not on GitHub" with Push, then "On GitHub · no pull request" with
+  Open PR…, then the pull request's link. Push is the bar's one solid button once nothing is left to
+  commit. A refused push shows the hub's words in a strip under the bar. Open PR… is a dialog (title
+  from the latest commit, Into the worktree's base or the default branch, description). The group is
+  hidden on an agent's worktree and where the project has no GitHub repository.
 - the open worktree's changes, read again every 10 seconds while the section shows (nothing pushes
   file changes); the Editor tab's amber count is that worktree's uncommitted files, on every section,
   so after a reload it counts the owner's own worktree when there is one.

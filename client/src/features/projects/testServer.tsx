@@ -14,7 +14,11 @@ import type {
 import type { EditorView } from '@shared/validation/Editor';
 import { DEFAULT_GIT_APPROVALS } from '@shared/validation/Project';
 import type { AttachmentView } from '@shared/validation/ServiceAttachment';
-import type { WorktreeChangesView, WorktreeView } from '@shared/validation/Worktree';
+import type {
+  WorktreeChangesView,
+  WorktreePublishView,
+  WorktreeView,
+} from '@shared/validation/Worktree';
 
 import type { SessionsServer } from '../sessions/testServer';
 import type { SocketLike, Transport } from '../library/api/http';
@@ -45,12 +49,56 @@ import { ProjectsPage } from './ProjectsPage';
  * seeded kept worktrees. The Editor's routes: GET /worktrees answers the seeded live worktrees (the
  * sessions they belong to are the secrets hub's, `secrets.sessions`) and any made since, POST
  * /projects/:id/worktrees makes one of the owner's (patrick-<project id>, from the base sent or
- * main) and answers it 201, GET /worktrees/:id/changes the seeded changes (none by default);
+ * main) and answers it 201, GET /worktrees/:id/changes the seeded changes (none by default),
+ * GET /worktrees/:id/publish the seeded standing against GitHub (a project with no GitHub repository by
+ * default), and POST /worktrees/:id/push and /pull-request move it on as the hub's do;
  * POST /projects/:id/editor answers a starting editor whose url names the worktree, POST
  * /projects/:id/editor/:worktreeId/ticket that url with a new `?ticket=ticket-<worktreeId>-<n>`
  * each time (n counts the tickets this server has minted), and DELETE
  * /projects/:id/editor/:worktreeId a stopped one. The editor's later states arrive by `pushEditor`.
  */
+
+/**
+ * The Editor's publish routes for an owner worktree: its standing against GitHub (a project with no
+ * GitHub repository until seeded), which a push and an Open PR move on as the hub's do.
+ */
+const publishAnswer = (
+  publishes: Map<number, WorktreePublishView>,
+  method: string,
+  path: string,
+): Response | undefined => {
+  const route = /^\/worktrees\/(\d+)\/(publish|push|pull-request)$/.exec(path);
+  if (route === null) {
+    return undefined;
+  }
+  const id = Number(route[1]);
+  const held = publishes.get(id) ?? {
+    worktreeId: id,
+    branch: 'branch',
+    baseBranch: 'main',
+    github: false,
+    head: null,
+    unpushed: 0,
+    onGithub: false,
+    latestSubject: null,
+    pullRequest: null,
+  };
+  if (method === 'GET' && route[2] === 'publish') {
+    return json(held);
+  }
+  if (method === 'POST' && route[2] === 'push') {
+    const pushed = { ...held, unpushed: 0, onGithub: true };
+    publishes.set(id, pushed);
+    return json({ outcome: 'pushed', sha: 'abc', publish: pushed });
+  }
+  if (method === 'POST' && route[2] === 'pull-request') {
+    const pullRequest = { number: 612, url: 'https://github.test/pull/612' };
+    const opened = { ...held, pullRequest };
+    publishes.set(id, opened);
+    return json({ ...pullRequest, alreadyOpen: false, publish: opened }, 201);
+  }
+  return undefined;
+};
 
 type Library = ReturnType<typeof makeLibrary>;
 
@@ -69,6 +117,8 @@ export interface ProjectsSeed {
   readonly keptWorktrees?: ReadonlyArray<WorktreeView>;
   /** The live worktrees (GET /worktrees), of any project. */
   readonly worktrees?: ReadonlyArray<WorktreeView>;
+  /** Each owner worktree's standing against GitHub (GET /worktrees/:id/publish), by worktree id; a project with no GitHub repository when left out. */
+  readonly publish?: Readonly<Record<number, WorktreePublishView>>;
   /** Each worktree's uncommitted files, by worktree id. */
   readonly changes?: Readonly<Record<number, WorktreeChangesView>>;
   /** The org's allowed verifier agents (GET /org/verifiers); none when left out. */
@@ -246,6 +296,10 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
   // answers a starting editor, a stop a stopped one, and a worktree's changes are the seeded ones or
   // none
   const liveWorktrees = [...(seed.worktrees ?? [])];
+  // each owner worktree's standing against GitHub, which a push and an Open PR move on
+  const publishes = new Map<number, WorktreePublishView>(
+    Object.entries(seed.publish ?? {}).map(([id, view]) => [Number(id), view]),
+  );
   // tickets minted so far, so each one the fake answers is new
   let tickets = 0;
   const editorAnswer = (method: string, path: string, body: unknown): Response | undefined => {
@@ -306,6 +360,10 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
         url: null,
       };
       return json(stopped);
+    }
+    const publishing = publishAnswer(publishes, method, path);
+    if (publishing !== undefined) {
+      return publishing;
     }
     const changed = /^\/worktrees\/(\d+)\/changes$/.exec(path);
     if (method === 'GET' && changed !== null) {
