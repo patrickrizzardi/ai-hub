@@ -26,6 +26,8 @@ export const fetchRepo = async (project: RepoProject, token: string | null): Pro
   if (project.github !== null) {
     if (token === null) throw new Error('A fetch from GitHub needs the token');
     const repoDir = repoPath(project.id);
+    // before the fetch, so an agent's `git ls-remote origin` works even when the fetch fails
+    await repoGit.setOriginUrl(repoDir, project.github.slug);
     await repoGit.fetch(repoDir, project.github.slug, token);
     // the default branch matters only to the shared folder, which only a converted project has
     if (project.hubCheckout) await repoGit.learnRemoteHead(repoDir, project.github.slug, token);

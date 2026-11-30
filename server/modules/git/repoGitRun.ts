@@ -24,7 +24,9 @@ export const LIST_CAP = 1024 * 1024;
 export const WORKTREE_READ_CAP = 8 * 1024 * 1024;
 
 // The keys a hub-made repository's config may hold: what `git init --bare` writes, and nothing
-// that runs a program, reads another file or reaches another address.
+// that runs a program or reads another file. The one address is remote.origin.url, which the hub
+// writes for a project on GitHub (hubRepo.ts setOriginUrl) so an agent's read-only git has an
+// origin; no hub run reads it, each is handed its address, and GIT_ALLOW_PROTOCOL bounds any.
 const SAFE_KEYS = new Set([
   'core.repositoryformatversion',
   'core.filemode',
@@ -33,6 +35,7 @@ const SAFE_KEYS = new Set([
   'core.ignorecase',
   'core.precomposeunicode',
   'core.symlinks',
+  'remote.origin.url',
 ]);
 
 // Settings on every run, at command-line rank, so no file can turn them back on. The submodule
