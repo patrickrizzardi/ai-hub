@@ -107,18 +107,6 @@ services:
       # `off` stops the hub asking a model which relevance rules a message needs (no call, no usage
       # row); unset leaves it on (server/modules/sessions/relevance.ts)
       RELEVANCE_PICKER: '${RELEVANCE_PICKER:-}'
-      # the hub's settings when none is stored (PATCH /api/v1/settings stores one); unset means the
-      # defaults: 8 running sessions per user, a 1800 s cap on one hub tool call, the run nudge at
-      # 1800 s of active time, the context nudge at 300000 tokens, the stall watchdog at 600 s, the
-      # cache-miss notice above 128 tokens missed, a retired session's clean worktree removed after 7
-      # idle days (0 turns the last five off; shared/validation/HubSettings.ts)
-      HUB_MAX_RUNNING_SESSIONS: '${HUB_MAX_RUNNING_SESSIONS:-}'
-      HUB_TOOL_TIMEOUT_SECONDS: '${HUB_TOOL_TIMEOUT_SECONDS:-}'
-      HUB_RUN_NUDGE_SECONDS: '${HUB_RUN_NUDGE_SECONDS:-}'
-      HUB_CONTEXT_NUDGE_TOKENS: '${HUB_CONTEXT_NUDGE_TOKENS:-}'
-      HUB_STALL_SECONDS: '${HUB_STALL_SECONDS:-}'
-      HUB_CACHE_MISS_TOKENS: '${HUB_CACHE_MISS_TOKENS:-}'
-      HUB_WORKTREE_IDLE_DAYS: '${HUB_WORKTREE_IDLE_DAYS:-}'
       # the one user id that may ssh to internal addresses (private ranges, the hub's own host);
       # unset or empty means nobody is hub admin (server/modules/hostAccess/hubAdmin.ts)
       HUB_ADMIN_USER_ID: '${HUB_ADMIN_USER_ID:-}'

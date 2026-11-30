@@ -10,6 +10,11 @@ import { sequelize } from '../models';
  * touched; an empty variable is ignored; a value out of bounds is skipped, as the resolver ignored
  * it. Only variable names are logged, never values.
  *
+ * Deploy order matters: compose.yml stops passing these variables to the server service, so run
+ * this migration (in the running server container, `bun run migrate:rehearse` then `bun run
+ * migrate`) before the container is recreated from the new compose.yml; after that the variables
+ * are gone from its environment and nothing is adopted.
+ *
  * The bounds are copied here, as they stood when the environment layer went, so this migration
  * does not move when shared/validation/HubSettings.ts does.
  *

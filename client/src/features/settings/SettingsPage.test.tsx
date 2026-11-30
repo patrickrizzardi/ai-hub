@@ -129,7 +129,7 @@ test('the refuse-workers row is Off by default, picking On changes nothing until
   expect(within(inForce).getByText('Off')).toBeDefined();
   expect(within(source).getByText('Default')).toBeDefined();
   // the page's counts include the toggle: 12 settings, all default
-  expect(screen.getByRole('status').textContent).toBe('0 stored · 0 from environment · 12 default');
+  expect(screen.getByRole('status').textContent).toBe('0 stored · 12 default');
 
   await user.click(within(row).getByRole('button', { name: `Edit ${label}` }));
   await user.click(within(row).getByRole('radio', { name: 'On' }));
@@ -142,7 +142,7 @@ test('the refuse-workers row is Off by default, picking On changes nothing until
   await within(source).findByText('Stored');
   expect(server.requests.at(-1)?.body).toEqual({ refuseContextLimitWorkers: true });
   expect(within(inForce).getByText('On')).toBeDefined();
-  expect(screen.getByRole('status').textContent).toBe('1 stored · 0 from environment · 11 default');
+  expect(screen.getByRole('status').textContent).toBe('1 stored · 11 default');
 
   await user.click(within(row).getByRole('button', { name: `Use default for ${label}` }));
   await within(source).findByText('Default');

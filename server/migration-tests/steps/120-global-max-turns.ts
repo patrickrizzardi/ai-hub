@@ -6,7 +6,7 @@ import type { Step } from '../step';
  * Migration 120 (hubSettings.maxTurns and refuseContextLimitWorkers added; agents.maxTurns, 113,
  * dropped), over two agents from before it, one with a per-agent cap of 120 and one with none.
  * High tier (migration; it drops a column that held owner-set values). The agents must survive the
- * drop, the new settings must read as "not stored" so the environment or default applies, and the
+ * drop, the new settings must read as "not stored" so the default applies, and the
  * down must bring the column back empty with 113's check.
  *
  * Dropped values (the live database's agents.maxTurns, read with
@@ -36,7 +36,7 @@ const step: Step = {
   },
 
   // Bug caught: an agent lost with the column, the column or its check left behind, or a new
-  // setting that reads as stored (it must be null, so HUB_MAX_TURNS or the default applies).
+  // setting that reads as stored (it must be null, so the default applies).
   afterUp: async (db) => {
     expect(
       await db.count(`SELECT count(*)::int AS "n" FROM "agents" WHERE "id" = ANY($1)`, [

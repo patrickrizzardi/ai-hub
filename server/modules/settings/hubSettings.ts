@@ -19,7 +19,6 @@ import type {
   HubSettingName,
   HubSettingValues,
   HubToggleName,
-  ToggleSpec,
   HubToggleSetting,
   HubSettingsView,
 } from '../../../shared/validation/HubSettings';
@@ -28,18 +27,16 @@ import type {
  * The one owner of the hub's settings (shared/validation/HubSettings.ts): everything that needs a
  * setting asks hubSettings() on each use, and only updateHubSettings writes them.
  *
- * A value comes from, in order: the stored row (migration 24), the environment variable, the
- * default. A stored null, an unset or empty variable, and a value outside the setting's bounds
- * (with a warning, once per value) all fall through to the next. So a hub with nothing stored runs
- * exactly as the environment and compose.yml say.
+ * A value comes from the stored row (migration 24), else the default. A stored null, and a stored
+ * value outside the setting's bounds (with a warning, once per value), fall through to the
+ * default. No environment variable is read: the Settings page is the only override.
  *
  * The row is cached in this process and dropped on every write, which is enough while the hub is
  * one process: nothing else writes the row. A second hub process sharing the database would need
- * the cache to expire or listen for changes. The environment is read on every call, so a test or an
- * operator changing a variable sees it at once.
+ * the cache to expire or listen for changes.
  *
- * A choice setting (taskDependencyGate) follows the same order with its option list as the bounds;
- * a toggle (refuseContextLimitWorkers) the same, with 'true' or 'false' as the only values.
+ * A choice setting (taskDependencyGate) follows the same sources with its option list as the
+ * bounds; a toggle (refuseContextLimitWorkers, autoNameSessions) the same, with true or false.
  *
  * Transport: HTTP only (transport/http/settings.ts). A PATCH returns the full settings, which the
  * client swaps into its state; no websocket message is sent, because nothing changes the settings
@@ -79,17 +76,6 @@ const warnOnce = (key: string, message: string): void => {
   console.warn(message);
 };
 
-// The environment's value for the setting; null when unset, empty or out of bounds.
-const fromEnvironment = (name: HubSettingName): number | null => {
-  const variable = hubSettingSpecs[name].env;
-  const raw = Bun.env[variable]?.trim() ?? '';
-  if (raw === '') return null;
-  const value = Number(raw);
-  if (isAllowedValue(name, value)) return value;
-  warnOnce(`${variable}=${raw}`, `${variable}=${raw} is out of bounds for ${name}; ignored`);
-  return null;
-};
-
 // The stored value; null when nothing is stored or what is stored is out of bounds.
 const fromRow = (name: HubSettingName, row: Row): number | null => {
   const value = row[name];
@@ -100,16 +86,10 @@ const fromRow = (name: HubSettingName, row: Row): number | null => {
 };
 
 const settingOf = (name: HubSettingName, row: Row): HubSetting => {
-  const env = fromEnvironment(name);
-  const fallback = env ?? hubSettingSpecs[name].fallback;
+  const { fallback } = hubSettingSpecs[name];
   const stored = fromRow(name, row);
   if (stored !== null) return { value: stored, source: 'stored', stored, fallback };
-  return {
-    value: fallback,
-    source: env === null ? 'default' : 'environment',
-    stored: null,
-    fallback,
-  };
+  return { value: fallback, source: 'default', stored: null, fallback };
 };
 
 // A choice setting's value if it is one of the setting's options, else null.
@@ -119,13 +99,7 @@ const optionOf = (name: HubChoiceName, value: string | null | undefined): Depend
 };
 
 const choiceOf = (name: HubChoiceName, row: Row): HubChoiceSetting => {
-  const { env: variable, fallback: defaultValue } = hubChoiceSpecs[name];
-  const raw = Bun.env[variable]?.trim() ?? '';
-  const env = raw === '' ? null : optionOf(name, raw);
-  if (raw !== '' && env === null) {
-    warnOnce(`${variable}=${raw}`, `${variable}=${raw} is not an option for ${name}; ignored`);
-  }
-  const fallback = env ?? defaultValue;
+  const { fallback } = hubChoiceSpecs[name];
   const storedRaw = row[name];
   const stored = optionOf(name, storedRaw);
   if (storedRaw !== null && stored === null) {
@@ -135,39 +109,14 @@ const choiceOf = (name: HubChoiceName, row: Row): HubChoiceSetting => {
     );
   }
   if (stored !== null) return { value: stored, source: 'stored', stored, fallback };
-  return {
-    value: fallback,
-    source: env === null ? 'default' : 'environment',
-    stored: null,
-    fallback,
-  };
-};
-
-// A toggle's value in the environment: 'true' or 'false' in any case; null when unset, empty or
-// anything else (ignored with a warning).
-const toggleFromEnvironment = (name: HubToggleName): boolean | null => {
-  const spec: ToggleSpec = hubToggleSpecs[name];
-  const variable = spec.env;
-  if (variable === undefined) return null;
-  const raw = Bun.env[variable]?.trim().toLowerCase() ?? '';
-  if (raw === '') return null;
-  if (raw === 'true') return true;
-  if (raw === 'false') return false;
-  warnOnce(`${variable}=${raw}`, `${variable}=${raw} is not true or false for ${name}; ignored`);
-  return null;
+  return { value: fallback, source: 'default', stored: null, fallback };
 };
 
 const toggleOf = (name: HubToggleName, row: Row): HubToggleSetting => {
-  const env = toggleFromEnvironment(name);
-  const fallback = env ?? hubToggleSpecs[name].fallback;
+  const { fallback } = hubToggleSpecs[name];
   const stored = row[name];
   if (stored !== null) return { value: stored, source: 'stored', stored, fallback };
-  return {
-    value: fallback,
-    source: env === null ? 'default' : 'environment',
-    stored: null,
-    fallback,
-  };
+  return { value: fallback, source: 'default', stored: null, fallback };
 };
 
 const viewOf = (row: Row): HubSettingsView => {

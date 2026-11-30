@@ -23,6 +23,7 @@ import type { Sender } from '../../shared/validation/Transcript';
 import type { SessionMode, SessionView } from '../../shared/validation/Session';
 import * as v from 'valibot';
 import Session from '../database/models/Session';
+import { updateHubSettings } from '../modules/settings/hubSettings';
 import { startHarness } from './harness';
 import type { Harness, SocketClient } from './harness';
 import { textOf as messageText } from '../modules/claude/turnInput';
@@ -210,9 +211,11 @@ afterAll(async () => {
 });
 
 afterEach(async () => {
-  delete Bun.env['HUB_MAX_RUNNING_SESSIONS'];
-  delete Bun.env['HUB_TOOL_TIMEOUT_SECONDS'];
-  delete Bun.env['HUB_REFUSE_WORKERS_PAST_CONTEXT'];
+  await updateHubSettings({
+    maxRunningSessions: null,
+    waitTimeoutSeconds: null,
+    refuseContextLimitWorkers: null,
+  });
   const open = [...ownerSockets.values()];
   ownerSockets.clear();
   await Promise.all(open.map(async (socket) => socket.close()));
@@ -2889,11 +2892,11 @@ describe('how many sessions one user may run at once', () => {
   // High tier (a limit on one user's spend). Bug caught: the limit ignored, counted across all
   // users instead of per user, fixed in code rather than read from the setting, or counting a
   // message into a session that is already running as a new run.
-  test('refuses a dispatch at the limit set in the environment, per user', async () => {
+  test('refuses a dispatch at the stored limit, per user', async () => {
     const w = await setUp();
     const other = await setUp();
     await startOwn(other.user, other.worker, other.alpha, 'GATE cap-o busy elsewhere');
-    Bun.env['HUB_MAX_RUNNING_SESSIONS'] = '2';
+    await updateHubSettings({ maxRunningSessions: 2 });
     const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE cap-m manage');
     const call = toolsOf(manager);
     const first = dispatched(
@@ -2911,7 +2914,7 @@ describe('how many sessions one user may run at once', () => {
       `sessionId: ${first}`,
     );
 
-    Bun.env['HUB_MAX_RUNNING_SESSIONS'] = '3';
+    await updateHubSettings({ maxRunningSessions: 3 });
     dispatched(
       await call('dispatch_agent', { agentId: w.worker, projectId: w.beta, text: 'GATE cap-2' }),
     );
@@ -2992,7 +2995,7 @@ describe('a dispatched agent started in a worktree of its own', () => {
         }),
       );
     }
-    if (branch === 'feat/capped') Bun.env['HUB_MAX_RUNNING_SESSIONS'] = '1';
+    if (branch === 'feat/capped') await updateHubSettings({ maxRunningSessions: 1 });
     const { default: Session } = await import('../database/models/Session');
     const before = await Session.count({ where: { userId: w.user, agentId: coder } });
     const rows = await worktreeRows(gamma);
@@ -3401,7 +3404,7 @@ describe('getting the results back', () => {
   // CLI's timeout instead of "still running", or the child's later result lost, or sent twice,
   // instead of reaching the busy dispatcher once as a hub message.
   test('a wait that runs out leaves the child working, and its result reaches the busy dispatcher once', async () => {
-    Bun.env['HUB_TOOL_TIMEOUT_SECONDS'] = '5';
+    await updateHubSettings({ waitTimeoutSeconds: 5 });
     const w = await setUp();
     const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE late-m manage');
     const call = toolsOf(manager);
@@ -6080,7 +6083,7 @@ describe('continuing a session past the context limit', () => {
   };
 
   test('with the setting on, a worker past the limit is refused with its last checklist and the fresh-agent text', async () => {
-    Bun.env['HUB_REFUSE_WORKERS_PAST_CONTEXT'] = 'true';
+    await updateHubSettings({ refuseContextLimitWorkers: true });
     const { call, workerSession, release: releaseManager } = await nudgedWorkerAndLead('ctxw');
     const refused = await call('dispatch_agent', { sessionId: workerSession, text: 'more' });
     expect(refused.isError).toBe(true);
@@ -6093,7 +6096,7 @@ describe('continuing a session past the context limit', () => {
   });
 
   test("with the setting on, a lead's session past the limit continues", async () => {
-    Bun.env['HUB_REFUSE_WORKERS_PAST_CONTEXT'] = 'true';
+    await updateHubSettings({ refuseContextLimitWorkers: true });
     const { call, leadSession, release: releaseManager } = await nudgedWorkerAndLead('ctxl');
     const sent = await call('dispatch_agent', { sessionId: leadSession, text: 'ctxl again' });
     expect(sent.isError).toBeFalsy();

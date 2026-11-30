@@ -86,11 +86,11 @@ describe('the bounds of each setting', () => {
 });
 
 describe('reading and changing the settings', () => {
-  // Medium tier (the settings endpoints). Bug caught: the stored value not winning over the
-  // environment, the environment not winning over the default, null not clearing an override, a
+  // Medium tier (the settings endpoints). Bug caught: a setting still read from an environment
+  // variable, the stored value not winning over the default, null not clearing an override, a
   // PATCH answering with less than the full settings or with values a GET would not show, or an
   // invalid PATCH writing part of itself.
-  test('a stored value wins, then the environment, then the default; null clears', async () => {
+  test('a stored value wins, then the default; the environment is not read; null clears', async () => {
     const user = await h.newUser();
     const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
@@ -120,23 +120,18 @@ describe('reading and changing the settings', () => {
         fallback: 'done',
       });
 
+      // the former environment variables of the settings are not read: still the defaults
       Bun.env['HUB_TASK_DEPENDENCY_GATE'] = 'inReview';
       Bun.env['HUB_STALL_SECONDS'] = '120';
-      // out of bounds, so ignored with a warning
-      Bun.env['HUB_RUN_NUDGE_SECONDS'] = '3';
       Bun.env['HUB_CACHE_MISS_TOKENS'] = '0';
-      const fromEnv = (await h.api(user, 'GET', '/api/v1/settings')).json;
-      expect(fromEnv.cacheMissTokens.source).toBe('environment');
-      expect(fromEnv.cacheMissTokens.value).toBe(0);
-      expect(fromEnv.stallSeconds).toEqual({
-        value: 120,
-        source: 'environment',
-        stored: null,
-        fallback: 120,
-      });
-      expect(fromEnv.runNudgeSeconds.source).toBe('default');
-      expect(fromEnv.taskDependencyGate.source).toBe('environment');
-      expect(fromEnv.taskDependencyGate.value).toBe('inReview');
+      Bun.env['HUB_MAX_TURNS'] = '80';
+      Bun.env['HUB_REFUSE_WORKERS_PAST_CONTEXT'] = 'true';
+      const ignoredEnv = (await h.api(user, 'GET', '/api/v1/settings')).json;
+      expect(ignoredEnv.stallSeconds).toEqual(fresh.json.stallSeconds);
+      expect(ignoredEnv.cacheMissTokens).toEqual(fresh.json.cacheMissTokens);
+      expect(ignoredEnv.taskDependencyGate).toEqual(fresh.json.taskDependencyGate);
+      expect(ignoredEnv.maxTurns).toEqual(fresh.json.maxTurns);
+      expect(ignoredEnv.refuseContextLimitWorkers).toEqual(fresh.json.refuseContextLimitWorkers);
 
       const patched = await h.api(user, 'PATCH', '/api/v1/settings', {
         stallSeconds: 0,
@@ -149,20 +144,20 @@ describe('reading and changing the settings', () => {
         value: 'needsReview',
         source: 'stored',
         stored: 'needsReview',
-        fallback: 'inReview',
+        fallback: 'done',
       });
       expect(patched.json.stallSeconds).toEqual({
         value: 0,
         source: 'stored',
         stored: 0,
-        fallback: 120,
+        fallback: 600,
       });
       expect(patched.json.contextNudgeTokens.value).toBe(50_000);
       expect(patched.json.cacheMissTokens).toEqual({
         value: 512,
         source: 'stored',
         stored: 512,
-        fallback: 0,
+        fallback: 128,
       });
       expect(patched.json.maxRunningSessions.value).toBe(8);
       expect(await h.api(user, 'GET', '/api/v1/settings')).toMatchObject({ json: patched.json });
@@ -179,22 +174,21 @@ describe('reading and changing the settings', () => {
 
       const cleared = await h.api(user, 'PATCH', '/api/v1/settings', { stallSeconds: null });
       expect(cleared.json.stallSeconds).toEqual({
-        value: 120,
-        source: 'environment',
+        value: 600,
+        source: 'default',
         stored: null,
-        fallback: 120,
+        fallback: 600,
       });
       expect(cleared.json.contextNudgeTokens.value).toBe(50_000);
-      expect((await h.api(user, 'GET', '/api/v1/settings')).json.stallSeconds.value).toBe(120);
+      expect((await h.api(user, 'GET', '/api/v1/settings')).json.stallSeconds.value).toBe(600);
     } finally {
       warn.mockRestore();
     }
   });
 
   // Medium tier. Bug caught: Max turns defaulting to anything but 50, the toggle defaulting to on,
-  // a toggle environment value of any other text counting as a value, the stored value not
-  // winning, or null not clearing the stored value.
-  test('Max turns defaults to 50 and the refusal toggle to off; each follows the same order', async () => {
+  // the stored value not winning, or null not clearing the stored value.
+  test('Max turns defaults to 50 and the refusal toggle to off; a stored value wins', async () => {
     const user = await h.newUser();
     const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
@@ -206,27 +200,6 @@ describe('reading and changing the settings', () => {
         stored: null,
         fallback: false,
       });
-
-      Bun.env['HUB_MAX_TURNS'] = '80';
-      Bun.env['HUB_REFUSE_WORKERS_PAST_CONTEXT'] = 'TRUE';
-      const fromEnv = (await h.api(user, 'GET', '/api/v1/settings')).json;
-      expect(fromEnv.maxTurns).toEqual({
-        value: 80,
-        source: 'environment',
-        stored: null,
-        fallback: 80,
-      });
-      expect(fromEnv.refuseContextLimitWorkers.value).toBe(true);
-      expect(fromEnv.refuseContextLimitWorkers.source).toBe('environment');
-
-      // out of bounds, and not true or false: both ignored with a warning
-      Bun.env['HUB_MAX_TURNS'] = '0';
-      Bun.env['HUB_REFUSE_WORKERS_PAST_CONTEXT'] = 'yes';
-      const ignored = (await h.api(user, 'GET', '/api/v1/settings')).json;
-      expect(ignored.maxTurns.source).toBe('default');
-      expect(ignored.refuseContextLimitWorkers.source).toBe('default');
-      delete Bun.env['HUB_MAX_TURNS'];
-      delete Bun.env['HUB_REFUSE_WORKERS_PAST_CONTEXT'];
 
       const patched = await h.api(user, 'PATCH', '/api/v1/settings', {
         maxTurns: 120,
