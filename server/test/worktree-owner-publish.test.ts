@@ -275,17 +275,77 @@ test('a pull request opens from the pushed branch, and the open one is answered 
   expect(status.json.unpushed).toBe(1);
 });
 
-// Catches: input the schema should stop reaching GitHub (an empty title, a malformed base).
-test('a pull request with no title or a malformed base is refused with the field named', async () => {
+// High tier (untrusted input that is written to GitHub). Catches: input the schema should stop
+// reaching GitHub (an empty title, a malformed base, a title or description one past its cap, a NUL
+// in the description), or the cap itself refusing a value exactly at it.
+test.each<[string, Record<string, unknown>, string | null]>([
+  ['an empty title', { title: '   ' }, 'title'],
+  ['a title of 257 characters', { title: 'x'.repeat(257) }, 'title'],
+  ['a malformed base', { title: 'x', base: 'bad..name' }, 'base'],
+  ['a description of 60,001 characters', { title: 'x', body: 'y'.repeat(60_001) }, 'body'],
+  ['a NUL in the description', { title: 'x', body: 'a\0b' }, 'body'],
+  ['a title of exactly 256 characters', { title: 'x'.repeat(256) }, null],
+  ['a description of exactly 60,000 characters', { title: 'x', body: 'y'.repeat(60_000) }, null],
+])('a pull request with %s', async (_name, body, refusedField) => {
   const { id } = await ownerWorktreeWithCommit('bad.ts');
 
-  const noTitle = await openPull(id, { title: '   ' });
-  const badBase = await openPull(id, { title: 'x', base: 'bad..name' });
+  const answer = await openPull(id, body);
 
-  expect(noTitle.status).toBe(400);
-  expect(noTitle.json.issues[0].path).toBe('title');
-  expect(badBase.status).toBe(400);
-  expect(badBase.json.issues[0].path).toBe('base');
+  if (refusedField === null) {
+    // past the schema: refused later only because this branch is not pushed, with nothing named
+    expect(answer.status).toBe(409);
+    expect(answer.json.issues).toBeUndefined();
+  } else {
+    expect(answer.status).toBe(400);
+    expect(answer.json.issues[0].path).toBe(refusedField);
+  }
+});
+
+// Catches: a pull request opened for a branch GitHub has made protected after it was pushed (the
+// simplest open only checks that the tip matches), which would be a pull request into protected
+// work from the owner's token.
+test('a pushed branch that GitHub protects gets no pull request', async () => {
+  const { id, branch } = await ownerWorktreeWithCommit('prot.ts');
+  expect((await push(id)).status).toBe(200);
+  api.route('GET', `/repos/${slug}/branches/${branch}`, { body: { protected: true } });
+  const postsBefore = api.requests.filter((request) => request.method === 'POST').length;
+
+  const answer = await openPull(id, { title: 'x' });
+
+  expect(answer.status).toBe(409);
+  expect(answer.json.error).toContain('protected');
+  expect(api.requests.filter((request) => request.method === 'POST')).toHaveLength(postsBefore);
+});
+
+// Catches: an owner with no GitHub token pushing or opening a pull request with some other
+// credential, or the refusal not saying the token is what is missing.
+test('an owner with no GitHub token is refused a push and a pull request', async () => {
+  const lonely = await h.newUser();
+  await h.newGitToken(lonely);
+  const { default: Project } = await import('../database/models/Project');
+  const { newWorkspacePath } = await import('../modules/projects/workspace');
+  const workspacePath = newWorkspacePath();
+  await mkdir(workspacePath, { recursive: true });
+  const lonelyProject = await Project.create({
+    userId: lonely,
+    name: 'shop-lonely',
+    githubUrl: `https://github.com/${slug}`,
+    workspacePath,
+  });
+  const made = await h.api(lonely, 'POST', `/api/v1/projects/${lonelyProject.id}/worktrees`, {});
+  expect(made.status).toBe(201);
+  await commit(made.json.path, 'lonely.ts');
+  const { default: Secret } = await import('../database/models/Secret');
+  await Secret.destroy({ where: { userId: lonely, kind: 'git' } });
+
+  const pushed = await push(made.json.id, lonely);
+  const pull = await openPull(made.json.id, { title: 'x' }, lonely);
+
+  expect(pushed.status).toBe(409);
+  expect(pushed.json.error).toContain('no GitHub token');
+  expect(pull.status).toBe(409);
+  expect(pull.json.error).toContain('no GitHub token');
+  expect(await gitHubTip(made.json.branch)).toBeNull();
 });
 
 // Catches: a project with no GitHub repository answering a push as if it could (its branches live
