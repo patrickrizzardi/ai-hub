@@ -70,7 +70,7 @@ const CardSummary = ({
   );
 };
 
-interface ApprovalDetailProps {
+export interface ApprovalDetailProps {
   /** The card as it asks: as the hub holds it while it waits, as it was when it left once answered. */
   readonly task: TaskView;
   /** Set once the card left the waiting list: how, and when. */
