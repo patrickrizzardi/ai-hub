@@ -23,7 +23,9 @@ interface LoadedNotes {
   rolesOfAgent: Map<number, Set<number>>;
 }
 
-const groupRoles = (links: ReadonlyArray<{ key: number; roleId: number }>) => {
+const groupRoles = (
+  links: ReadonlyArray<{ key: number; roleId: number }>,
+): Map<number, Set<number>> => {
   const grouped = new Map<number, Set<number>>();
   for (const { key, roleId } of links) {
     const roles = grouped.get(key) ?? new Set<number>();

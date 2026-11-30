@@ -321,17 +321,22 @@ const checkBudget = async (
 ): Promise<NoteBudgetAfter> => {
   const scopes = await budgetScopesOf(caller, scope, write.projectId);
   const uses = orRefuse(await noteBudgetUses(caller.userId, scopes));
-  let answer: NoteBudgetAfter | undefined;
-  for (const [position, use] of uses.entries()) {
-    const judged = scopes[position];
-    if (judged === undefined) continue;
+  const usedAfter = (
+    judged: AudienceScope,
+    usedTokens: number,
+  ): { replacing: number; after: number } => {
     const replacing =
       write.replaced !== null &&
       (write.replaced.projectId === null || write.replaced.projectId === judged.projectId)
         ? write.replaced.headerTokens
         : 0;
-    const usedTokens = use.usedTokens - replacing + write.headerTokens;
-    if (use.budgetTokens > 0 && usedTokens > use.budgetTokens && write.headerTokens > replacing) {
+    return { replacing, after: usedTokens - replacing + write.headerTokens };
+  };
+  for (const [position, use] of uses.entries()) {
+    const judged = scopes[position];
+    if (judged === undefined) continue;
+    const { replacing, after } = usedAfter(judged, use.usedTokens);
+    if (use.budgetTokens > 0 && after > use.budgetTokens && write.headerTokens > replacing) {
       const projectName =
         position === 0 || judged.projectId === null
           ? undefined
@@ -346,10 +351,14 @@ const checkBudget = async (
         }),
       );
     }
-    if (position === 0) answer = { usedTokens, budgetTokens: use.budgetTokens };
   }
-  if (answer === undefined) throw new Error('The budget check judged no scope');
-  return answer;
+  // the session's scope is first; it is always judged
+  const [sessionUse] = uses;
+  if (sessionUse === undefined) throw new Error('The budget check judged no scope');
+  return {
+    usedTokens: usedAfter(scope, sessionUse.usedTokens).after,
+    budgetTokens: sessionUse.budgetTokens,
+  };
 };
 
 // Stores the measured counts on the written note. The write already stands, so a failure to store
@@ -392,11 +401,14 @@ const noteCreate =
     const { bodyTokens, ...cost } = await measured(caller.userId, note, limits.waitMs);
     assertBodyWithinLimit(bodyTokens);
     const write = async (): Promise<{ view: NoteView; budget: NoteBudgetAfter | null }> => {
-      const budget = trigger === 'ALWAYS' ? await checkBudget(caller, scope, {
+      const budget =
+        trigger === 'ALWAYS'
+          ? await checkBudget(caller, scope, {
               projectId,
               headerTokens: cost.headerTokens,
               replaced: null,
-            }) : null;
+            })
+          : null;
       const created = orRefuse(await createNote(caller.userId, raw));
       await storeCounts(created, cost);
       return { view: created, budget };
