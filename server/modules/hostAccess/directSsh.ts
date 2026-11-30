@@ -565,6 +565,10 @@ export const createDirectSsh = ({
       timeoutMs: Math.max(1, deadline - Date.now()),
       maxBytes: options.maxBytes,
       signal: options.signal,
+      // a detached run's output is the launcher's, not the command's
+      ...(options.detachedJobId === undefined && options.onOutput !== undefined
+        ? { onOutput: options.onOutput }
+        : {}),
     });
     if (!ran.ok || ran.value.exitCode !== SSH_FAILURE_EXIT_CODE) return ran;
     if (await isMasterAlive(target, connection.value)) return ran;

@@ -19,6 +19,8 @@
  *  - `run` caps each of stdout and stderr at `maxBytes` while reading, not after: past it the
  *    process is stopped, `truncated` is true and `exitCode` is -1 (the hub ended it, so there is no
  *    exit code of the command's own). `timeoutMs` bounds the whole call, connecting included.
+ *  - `onOutput` hears each piece of stdout and stderr as it is read, in order, up to the same
+ *    `maxBytes` of each stream that `run` keeps; the answer still holds the whole of it.
  *  - `detachedJobId` (a UUID the caller made) asks for a run that outlives its connection: the
  *    connector starts the command on the server, answers when it is started (exit code 0; any other
  *    code means nothing was started) with no output of the command's, and the command's result is
@@ -74,11 +76,18 @@ export interface ConnectAdapter {
 
 export type ServerCommand = { argv: Array<string> } | { shell: string };
 
+// Text of a command's output as it arrives, one call per piece read, in order within a stream.
+export type OutputListener = (stream: 'stdout' | 'stderr', text: string) => void;
+
 export interface RunOptions {
   timeoutMs: number;
   maxBytes: number;
   detachedJobId?: string;
   signal: AbortSignal;
+  // called with the command's own output while it runs, at most maxBytes of each stream (what
+  // `run` keeps), and never on a detached run, which answers only when started. A listener that
+  // throws ends the call as an error, so it must not
+  onOutput?: OutputListener;
 }
 
 export interface RunOutput {

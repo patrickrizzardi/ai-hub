@@ -37,7 +37,7 @@ const Note = ({ children }: { readonly children: React.ReactNode }): ReactElemen
 /**
  * An opened log row: the whole command, when it started and how long it took, the session that ran
  * it, and its scrubbed output in a captioned block with Copy. Read over GET when opened (the list
- * has no output), then kept live by the pushed row. Every text a server or an agent supplied goes
+ * has no output), then kept live by the pushed row, and by the pieces of output pushed while it runs. Every text a server or an agent supplied goes
  * through `neutraliseTerminalText` before it is drawn or copied.
  */
 export const CommandOutput = ({
@@ -91,8 +91,15 @@ export const CommandOutput = ({
         </Note>
       );
     }
-    if (row.status === 'running' || view.data.output === null) {
-      return <Note>Still running. Its output shows here when it ends.</Note>;
+    // a running command shows what it has written so far, in the same block; none yet is the note
+    if (view.data.output === null || (row.status === 'running' && view.data.output === '')) {
+      return (
+        <Note>
+          {row.status === 'running'
+            ? 'Still running. Its output shows here as it arrives.'
+            : 'Still running. Its output shows here when it ends.'}
+        </Note>
+      );
     }
     if (view.data.output === '') {
       return <Note>The command wrote no output.</Note>;
