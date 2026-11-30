@@ -5,10 +5,12 @@ import {
   formatCount,
   formatMs,
   formatRate,
+  formatTokensTenths,
   formatUsageTokens,
   formatUsd,
   rangeLabels,
 } from '../logic/format';
+import type { HaikuPurposeWord } from '../logic/haikuPurpose';
 import type { PickerAgentRow, RuleRow } from '../logic/rules';
 import {
   alwaysWords,
@@ -33,8 +35,10 @@ import { Facts, Hint, Lines, Section } from './TabSide';
  */
 
 /** The picker panel's labelled figures: the calls and their outcomes, each cap, latency, tokens, picks and dollars. */
-const panelFacts = (panel: PickerPanel): Array<Fact> => {
+const panelFacts = (panel: PickerPanel, purpose: HaikuPurposeWord): Array<Fact> => {
   const { tokens, tokensPerAnswered: per } = panel;
+  // a naming call is a few thousand tokens, so its figures keep a tenth of a thousand
+  const formatTokens = purpose === 'naming' ? formatTokensTenths : formatUsageTokens;
   const kinds = [
     ['Input tokens', 'input'],
     ['Cache write tokens', 'cacheWrite'],
@@ -62,24 +66,29 @@ const panelFacts = (panel: PickerPanel): Array<Fact> => {
     {
       key: 'perAnswered',
       label: 'Tokens per answered call',
-      value: per === null ? '·' : formatUsageTokens(per.total),
+      value: per === null ? '·' : formatTokens(per.total),
     },
-    { key: 'tokens', label: 'Tokens, every call', value: formatUsageTokens(tokens.total) },
+    { key: 'tokens', label: 'Tokens, every call', value: formatTokens(tokens.total) },
     ...kinds.map(([label, kind]) => ({
       key: `kind-${kind}`,
       label,
       tip: 'Per answered call, then added up over every call',
-      value: `${per === null ? '·' : formatUsageTokens(per[kind])} · ${formatUsageTokens(tokens[kind])}`,
+      value: `${per === null ? '·' : formatTokens(per[kind])} · ${formatTokens(tokens[kind])}`,
     })),
-    {
-      key: 'picked',
-      label: 'Offered rules picked',
-      tip: 'Rules picked over rules offered, across every answered call',
-      value:
-        panel.offered.rate === null
-          ? '·'
-          : `${formatRate(panel.offered.rate)} (${formatCount(panel.offered.picked)} of ${formatCount(panel.offered.offered)})`,
-    },
+    // a naming call is offered no rules
+    ...(purpose === 'naming'
+      ? []
+      : [
+          {
+            key: 'picked',
+            label: 'Offered rules picked',
+            tip: 'Rules picked over rules offered, across every answered call',
+            value:
+              panel.offered.rate === null
+                ? '·'
+                : `${formatRate(panel.offered.rate)} (${formatCount(panel.offered.picked)} of ${formatCount(panel.offered.offered)})`,
+          },
+        ]),
     {
       key: 'usd',
       label: 'Estimated dollars',
@@ -90,20 +99,25 @@ const panelFacts = (panel: PickerPanel): Array<Fact> => {
   ];
 };
 
-/** The picker's figures and its calls per bucket, with a marker where the cap changed. */
+/**
+ * The figures of the Haiku calls shown (the picker's, or session naming's, which has no rules
+ * offered) and their calls per bucket, with a marker where the cap changed.
+ */
 export const PickerPanels = ({
   data,
   timeZone,
+  purpose = 'picker',
 }: {
   readonly data: UsagePicker;
   readonly timeZone: string;
+  readonly purpose?: HaikuPurposeWord;
 }): ReactElement => {
   const rangeName = rangeLabels[data.range.name].toLowerCase();
   const columns = pickerColumns(data, timeZone);
   return (
     <PanelGrid>
-      <Panel title={`The picker, ${rangeName}`}>
-        <Facts facts={panelFacts(data.panel)} />
+      <Panel title={`${purpose === 'naming' ? 'Session naming' : 'The picker'}, ${rangeName}`}>
+        <Facts facts={panelFacts(data.panel, purpose)} />
         <Hint>
           Tokens by kind read per answered call, then in all. Dollars are the SDK’s estimate from a
           price table bundled with it, not a bill; tokens are the hard numbers.
@@ -112,7 +126,7 @@ export const PickerPanels = ({
       <Panel title={`Calls per ${data.size}`} wide>
         <Legend entries={pickerLegend} />
         <BarChart
-          label={`Picker calls per ${data.size}: answered, timed out and errored`}
+          label={`${purpose === 'naming' ? 'Naming' : 'Picker'} calls per ${data.size}: answered, timed out and errored`}
           focusable={columns.length <= FOCUSABLE_BUCKETS}
           format={(value) => String(Math.round(value))}
           columns={columns}

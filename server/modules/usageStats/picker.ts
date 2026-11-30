@@ -408,6 +408,7 @@ export const usagePicker = async (
         p95: tile(now, before, (t) => t.latencyP95),
       },
       picksPerCall: tile(now, before, (t) => t.picksPerCall),
+      tokens: tile(now, before, (t) => t.tokens.total),
       pickedNone: tile(now, before, (t) => t.pickedNone),
     },
     panel: panelOf(now, caps),

@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
+import { fakeSettingsRoute } from '../settings/testServer';
 import { Harness, json, rangeOf, spread, usageTransport } from './usageTestKit';
 
 afterEach(cleanup);
@@ -77,6 +78,7 @@ const claude: UsagePicker = {
       p95: { value: 4_000, previous: 3_500 },
     },
     picksPerCall: { value: 1.4, previous: 1.2 },
+    tokens: { value: 464_000, previous: 400_000 },
     pickedNone: { value: 0.2, previous: 0.3 },
   },
   panel: {
@@ -160,10 +162,52 @@ const claude: UsagePicker = {
   alwaysByTokens: [2],
 };
 
-const fakeRules = (): ReturnType<typeof usageTransport> =>
-  usageTransport((path) => {
+// Session naming's answer: 23 calls, none of the picker's rules, offers or agents
+const naming: UsagePicker = {
+  ...claude,
+  purpose: 'session-title',
+  tiles: {
+    calls: { value: 23, previous: 17, answeredShare: { value: 0.96, previous: 1 } },
+    timedOut: { value: 0, previous: 0, caps: [] },
+    latencyMs: {
+      average: { value: 1_400, previous: 1_500 },
+      p95: { value: 2_600, previous: 2_700 },
+    },
+    picksPerCall: { value: null, previous: null },
+    tokens: { value: 64_000, previous: 50_000 },
+    pickedNone: { value: null, previous: null },
+  },
+  panel: {
+    ...claude.panel,
+    calls: 23,
+    answered: 22,
+    timedOut: 0,
+    errored: 1,
+    caps: [{ timeoutMs: 15_000, calls: 23, timedOut: 0, timeoutRate: 0 }],
+    latencyMs: { average: 1_400, p95: 2_600 },
+    tokens: { input: 420, cacheWrite: 0, cacheRead: 55_000, output: 242, total: 64_000 },
+    tokensPerAnswered: { input: 20, cacheWrite: 0, cacheRead: 2_500, output: 11, total: 2_900 },
+    offered: { picked: 0, offered: 0, rate: null },
+    estimatedUsd: 0.02,
+  },
+  capChanges: [],
+  agents: [],
+  rules: [],
+  neverPicked: [],
+  alwaysByTokens: [],
+};
+
+const fakeRules = (
+  namingAnswer: () => Response = () => json(naming),
+): ReturnType<typeof usageTransport> => {
+  const settings = fakeSettingsRoute();
+  return usageTransport((path, url) => {
     if (path === '/usage/tabs/rules') {
-      return json(claude);
+      return url.searchParams.get('purpose') === 'session-title' ? namingAnswer() : json(claude);
+    }
+    const setting = settings(path, 'GET', undefined);
+    if (setting !== undefined) {
+      return setting;
     }
     if (path === '/agents') {
       return json([
@@ -178,6 +222,7 @@ const fakeRules = (): ReturnType<typeof usageTransport> =>
     }
     return undefined;
   });
+};
 
 const zone = encodeURIComponent(new Intl.DateTimeFormat().resolvedOptions().timeZone);
 
@@ -282,4 +327,69 @@ test('Rules and picker narrows its rules, shows a column and opens rows and the 
   expect(
     await screen.findByText('These calls were made by agents that have since been deleted.'),
   ).toBeTruthy();
+});
+
+// Medium tier (the "Haiku calls for" switch). Catches: choosing Session naming still reading the
+// picker's figures (the request must carry purpose=session-title), the picker-only panels (Picks per
+// call, the rule and agent tables) staying on screen for naming calls that have none, the switch's
+// counts missing, naming that is off giving no sign that its calls are old, and a failed read of the
+// naming calls leaving the picker's figures on screen under a naming switch.
+test('Session naming shows only its own figures, holds the choice in the address, and says when it cannot be read', async () => {
+  let namingFails = false;
+  const server = fakeRules(() =>
+    namingFails ? json({ error: 'The hub did not answer' }, 503) : json(naming),
+  );
+  const user = userEvent.setup();
+  render(<Harness transport={server.transport} at="/usage?tab=rules" />);
+
+  // the picker is the tab as it was, with each purpose's calls on the switch
+  expect(await screen.findByRole('table', { name: 'Rule effectiveness' })).toBeTruthy();
+  const choice = within(screen.getByRole('radiogroup', { name: 'Haiku calls for' }));
+  expect(await choice.findByRole('radio', { name: /Session naming\s*23/ })).toBeTruthy();
+  expect(
+    choice.getByRole('radio', { name: /Relevance picker\s*758/ }).getAttribute('aria-checked'),
+  ).toBe('true');
+
+  await user.click(choice.getByRole('radio', { name: /Session naming/ }));
+  await waitFor(() => {
+    expect(server.reads).toContain(`/usage/tabs/rules?purpose=session-title&range=week&tz=${zone}`);
+  });
+
+  // only the figures that apply: tokens instead of picks, no tables, no picker-only fact
+  const tokensTile = within(await screen.findByRole('region', { name: 'Tokens' }));
+  expect(tokensTile.getByText('64k')).toBeTruthy();
+  expect(tokensTile.getByText('2.9k per answered call')).toBeTruthy();
+  expect(
+    within(screen.getByRole('region', { name: 'Naming calls' })).getByText('96% answered'),
+  ).toBeTruthy();
+  expect(screen.queryByRole('region', { name: 'Picks per call' })).toBeNull();
+  expect(screen.queryByRole('table', { name: 'Rule effectiveness' })).toBeNull();
+  expect(screen.queryByRole('table', { name: 'Picker calls per agent' })).toBeNull();
+  const panel = within(screen.getByRole('region', { name: 'Session naming, this week' }));
+  expect(panel.getByText('Timed out at the 15 s cap')).toBeTruthy();
+  expect(panel.getByText('$0.020')).toBeTruthy();
+  expect(panel.queryByText('Offered rules picked')).toBeNull();
+  expect(
+    screen.getByRole('group', { name: 'Naming calls per day: answered, timed out and errored' }),
+  ).toBeTruthy();
+
+  // naming is off by default, and these calls were made while it was on
+  expect(await screen.findByText(/Naming is off now;/)).toBeTruthy();
+
+  // the failure to read the naming calls shows alone, with the switch still in place
+  namingFails = true;
+  await user.click(screen.getByRole('radio', { name: 'Last week' }));
+  await waitFor(() => {
+    expect(
+      screen.getAllByRole('alert').some((alert) => alert.textContent.includes('did not answer')),
+    ).toBe(true);
+  });
+  expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
+  expect(screen.getByRole('radio', { name: /Session naming/ }).getAttribute('aria-checked')).toBe(
+    'true',
+  );
+
+  // back to the picker: its tables again, and the address names no purpose
+  await user.click(screen.getByRole('radio', { name: /Relevance picker/ }));
+  expect(await screen.findByRole('table', { name: 'Rule effectiveness' })).toBeTruthy();
 });

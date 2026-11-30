@@ -12,6 +12,7 @@ import {
   formatSigned,
   formatTd,
   formatUsageSecs,
+  formatTokensTenths,
   formatUsageTokens,
   formatUsd,
   formatWeekShare,
@@ -38,6 +39,21 @@ test.each<[number, string]>([
   [12_400_000, '12.4M'],
 ])('formatUsageTokens(%p) is %s', (count, shown) => {
   expect(formatUsageTokens(count)).toBe(shown);
+});
+
+// Bug: a Haiku call's 2,900 tokens showing as "3k", or 9,950 as "10.0k" beside the "10k" the band
+// above gives. Tier: High (formatter).
+test.each<[number, string]>([
+  [420, '420'],
+  [999.4, '999'],
+  [1_000, '1.0k'],
+  [2_900, '2.9k'],
+  [9_949, '9.9k'],
+  [9_950, '10k'],
+  [64_000, '64k'],
+  [2_310_000, '2.31M'],
+])('formatTokensTenths(%p) is %s', (count, shown) => {
+  expect(formatTokensTenths(count)).toBe(shown);
 });
 
 // Bug: a duration at a unit's edge reads "60m" or "1m 60s" instead of rolling over. Tier: High (formatter).
