@@ -186,12 +186,11 @@ export interface Delivery extends Owned {
 }
 
 const keep = (hold: Hold, message: Held, next: NextStart, ahead = false): string => {
-  const position = ahead ? (hold.lowest -= 1) : (hold.highest += 1);
   if (ahead) hold.held.unshift(message);
   else hold.held.push(message);
   // false once any held message would have started the session's first turn (restored ones too)
   hold.next = { ...next, resume: !hold.held.some((held) => held.startsFirstTurn) };
-  persistHeld({ sessionId: next.owner.sessionId, userId: hold.userId }, message, position);
+  persistHeld({ sessionId: next.owner.sessionId, userId: hold.userId }, message, ahead);
   countsChanged(hold.userId);
   return message.id;
 };
@@ -664,9 +663,8 @@ export const holdAheadAfterRestart = (
     from: null,
     startsFirstTurn: false,
   };
-  hold.lowest -= 1;
   hold.held.unshift(entry);
-  persistHeld({ sessionId, userId }, entry, hold.lowest);
+  persistHeld({ sessionId, userId }, entry, true);
   countsChanged(userId);
   return true;
 };
@@ -679,18 +677,10 @@ export const holdAheadAfterRestart = (
 export const restoreHold = (
   sessionId: string,
   userId: number,
-  stored: ReadonlyArray<{ position: number; entry: Held }>,
+  stored: ReadonlyArray<Held>,
 ): void => {
   const flags = holding.get(sessionId)?.flags ?? NO_HOLDS;
-  const positions = stored.map(({ position }) => position);
-  holding.set(sessionId, {
-    held: stored.map(({ entry }) => entry),
-    next: null,
-    userId,
-    flags,
-    lowest: Math.min(1, ...positions),
-    highest: Math.max(0, ...positions),
-  });
+  holding.set(sessionId, { held: [...stored], next: null, userId, flags });
   countsChanged(userId);
 };
 

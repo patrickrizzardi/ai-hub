@@ -286,6 +286,13 @@ describe('held messages across a restart', () => {
     await heldStore.flushed(fine);
     expect(await storedCount(fine)).toBe(0);
     expect(await storedCount(broken)).toBe(1);
+    // the rows it left stored must not turn its next hold away (the new message once took position 1
+    // again and hit the table's unique key, telling the sender it was held in memory only)
+    await pauseModule.pauseSession(userId, broken, { by: 'owner' });
+    deliverTo(broken, 'held again', recorder().start);
+    deliverTo(broken, 'held once more', recorder().start);
+    await heldStore.flushed(broken);
+    expect(await storedCount(broken)).toBe(3);
   });
 
   // Bug caught: a kill that leaves its dropped messages stored, so the next restart brings back what

@@ -49,14 +49,10 @@ export interface Hold {
   // set means the hold exists only because the owner-wide hold covers the session (allHold.ts); such a
   // hold is made when a message first has to be held, and ends with the owner-wide hold
   flags: HoldFlags;
-  // the positions the held messages are stored under (heldStore.ts): the lowest taken and the highest,
-  // so a message held ahead of the rest takes one below and any other one above, and none is renumbered
-  lowest: number;
-  highest: number;
 }
 
-// A hold with nothing held yet (positions: the first message held takes 1, one held ahead takes 0).
-export const EMPTY_HOLD = { next: null, lowest: 1, highest: 0 } as const;
+// A hold with nothing held yet.
+export const EMPTY_HOLD = { next: null } as const;
 
 export const holding = new Map<string, Hold>();
 

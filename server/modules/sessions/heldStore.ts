@@ -17,8 +17,8 @@ import type { Held } from './holdState';
  * and the table follows the memory. flushed() is what a caller waits on to know its message is
  * stored (dispatch.ts waits only when the session has writes pending), flushAll() what the hub's
  * shutdown waits on. A write that fails is tried once more, then logged naming the session, and
- * makes the next flushed() of that session reject, so a sender is told its message is held in
- * memory only.
+ * makes a flushed() of that session that was waiting for it reject, so a sender is told its message
+ * is held in memory only.
  *
  * A message is stored as turns.ts holds it: the blocks of its final text, with the rules block, the
  * library note and the hub's wrapper already in it, so nothing is worked out again. An image's bytes
@@ -98,24 +98,36 @@ const enqueue = (sessionId: string, what: string, write: () => Promise<void>): v
   lines.set(sessionId, run);
 };
 
-// Stores a message just held, at its position. O(blocks) time.
+/*
+ * Stores a message just held, behind the session's stored ones, or ahead of them when `ahead`. The
+ * position is worked out from the rows the table holds (the session's writes run one at a time), not
+ * from the memory: rows left behind by a hand-over that failed, or a hold forgotten after a failed
+ * start, must not make a later hold collide with them. The insert does nothing when the row is
+ * there already, so the retry of an insert that committed (its answer lost) is not a failure.
+ * O(blocks) time.
+ */
 export const persistHeld = (
   { sessionId, userId }: { sessionId: string; userId: number },
   entry: Held,
-  position: number,
+  ahead: boolean,
 ): void => {
   enqueue(sessionId, `the held message ${entry.id}`, async () => {
     await sequelize.query(
       `INSERT INTO "heldMessages"
          ("sessionId", "id", "userId", "position", "shape", "blocks", "carried", "fromSessionId",
           "startsFirstTurn")
-       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9)`,
+       SELECT $1::uuid, $2::uuid, $3::bigint,
+              CASE WHEN $4::boolean THEN COALESCE(MIN("position"), 1) - 1
+                   ELSE COALESCE(MAX("position"), 0) + 1 END,
+              $5, $6::jsonb, $7::jsonb, $8::uuid, $9::boolean
+       FROM "heldMessages" WHERE "sessionId" = $1::uuid
+       ON CONFLICT ("sessionId", "id") DO NOTHING`,
       {
         bind: [
           sessionId,
           entry.id,
           userId,
-          position,
+          ahead,
           'text' in entry ? 'text' : 'prompt',
           JSON.stringify(blocksOf(entry).map(encodeMessage)),
           JSON.stringify('carried' in entry ? entry.carried : []),
@@ -149,15 +161,22 @@ export const forgetAllHeld = (sessionId: string): void => {
 
 /*
  * Resolves when every write asked for the session so far is done; null when none is pending, so a
- * caller with nothing to wait for pays nothing. Rejects, once, with what a failed write threw.
+ * caller with nothing to wait for pays nothing. Rejects with what a write that failed during the wait
+ * threw.
  */
 export const flushed = (sessionId: string): Promise<void> | null => {
   const line = lines.get(sessionId);
-  if (line === undefined) return null;
-  return line.then(() => {
-    const failed = failures.get(sessionId);
+  if (line === undefined) {
     failures.delete(sessionId);
-    if (failed !== undefined) {
+    return null;
+  }
+  // a write that failed before this call is not the caller's (it was logged when it failed); only
+  // the ones that fail while the caller waits are, so it is never told of an earlier, unrelated one
+  const alreadyFailed = failures.get(sessionId)?.length ?? 0;
+  return line.then(() => {
+    const failed = failures.get(sessionId)?.slice(alreadyFailed) ?? [];
+    if (!pending.has(sessionId)) failures.delete(sessionId);
+    if (failed.length > 0) {
       throw new Error(
         `A message held for session ${sessionId} could not be stored; it is held in memory only and a restart would lose it`,
         { cause: failed[0] },
@@ -267,18 +286,20 @@ const decodePrompt = (blocks: Array<Message>): TurnPrompt => {
 export interface StoredSession {
   sessionId: string;
   userId: number;
-  entries: Array<{ position: number; entry: Held }>;
+  entries: Array<Held>;
 }
 
 /*
- * Every stored message, grouped by session, each session's in the order it was held. Read once at
+ * Every stored message, grouped by session, the sessions in the order each was first held (so Resume
+ * all hands over in that order, turns.ts) and each session's messages in the order they were held. Read once at
  * start (heldRestore.ts). O(rows) time and memory, plus one query per session holding images.
  */
 export const loadStoredHeld = async (): Promise<Array<StoredSession>> => {
   const rows = await sequelize.query<HeldRow>(
     `SELECT "sessionId", "userId", "id", "position", "shape", "blocks", "carried",
             "fromSessionId", "startsFirstTurn"
-     FROM "heldMessages" ORDER BY "sessionId", "position"`,
+     FROM "heldMessages"
+     ORDER BY MIN("createdAt") OVER (PARTITION BY "sessionId"), "sessionId", "position"`,
     { type: QueryTypes.SELECT },
   );
   const bySession = new Map<string, Array<HeldRow>>();
@@ -301,7 +322,7 @@ export const loadStoredHeld = async (): Promise<Array<StoredSession>> => {
           row.shape === 'text' && text !== undefined
             ? { ...base, id: row.id, text }
             : { ...base, id: row.id, prompt: decodePrompt(blocks), carried: row.carried };
-        return { position: Number(row.position), entry };
+        return entry;
       }),
     });
   }
