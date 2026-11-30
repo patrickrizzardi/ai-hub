@@ -40,7 +40,8 @@ import type { TurnEnded } from './turns';
  * onRunClosed listeners as any run's close is, so its tool calls are captured. What is not recovered:
  * the run's work after its last stored transcript entry, and a report a dispatched session owed
  * its dispatcher, which was held in process memory (reports.ts) and is never delivered. The reply a later recovery would
- * hand back is the one stored on each closed run.
+ * hand back is the one stored on each closed run. The sessions whose runs it closed are kept
+ * (restartCutSessions), so heldRestore.ts can queue a carry-on message for the ones that are held.
  */
 
 export const RESTARTED_MESSAGE = 'The hub restarted while this run was going.';
@@ -226,7 +227,13 @@ export const openRun = (start: RunStart): RunRecord => {
  * Each closed run is announced to the onRunClosed listeners like any run's end, so the calls it made
  * before the restart are captured; the listeners have to be registered before this runs.
  */
+// The sessions (with their users) whose open runs the last reconcileRuns closed.
+const cutByRestart = new Map<string, number>();
+
+export const restartCutSessions = (): ReadonlyMap<string, number> => cutByRestart;
+
 export const reconcileRuns = async (): Promise<number> => {
+  cutByRestart.clear();
   const [closed, runs] = await Run.update(
     {
       endedAt: new Date(),
@@ -238,6 +245,7 @@ export const reconcileRuns = async (): Promise<number> => {
     { where: { endedAt: { [Op.is]: null } }, returning: true },
   );
   for (const run of runs) {
+    cutByRestart.set(run.sessionId, Number(run.userId));
     runClosed({
       runId: run.runId,
       sessionId: run.sessionId,

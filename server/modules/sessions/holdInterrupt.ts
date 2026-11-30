@@ -33,6 +33,17 @@ const noteOf = (verb: HoldVerb, by: Holder): string =>
 const carryOnOf = (verb: HoldVerb, by: Holder): string =>
   `${WHO[by]} ${verb === 'stop' ? 'stopped' : 'paused'} you while you were in the middle of a step, and has now resumed you. Carry on from where you stopped.`;
 
+/*
+ * The two blocks a held session's first message on resume starts with when a hub restart cut its
+ * run (heldRestore.ts): what happened, as the hub's note, and the line to carry on, the same pair
+ * an interrupt holds (interrupt below). A restart kills the process, so what a Stop says holds: a
+ * command that was running may have left partial changes, and text being written is gone.
+ */
+export const restartCarryOn = (): Array<string> => [
+  `<${PROMPT_TAGS.hubNote}>\nThe hub restarted and ended your previous step. A command that was running was killed part-way and may have left partial changes, even if its result says it was rejected; text you were still writing was discarded. Check the state before you continue.\n</${PROMPT_TAGS.hubNote}>`,
+  'The hub restarted while you were in the middle of a step, and you have now been resumed. Carry on from where you stopped.',
+];
+
 const interrupting = new Map<string, Promise<boolean>>();
 
 // The interrupt itself; interruptAndHold shares one per session.

@@ -24,6 +24,7 @@ import {
   runningTurn,
 } from './turns';
 import type { Released } from './turns';
+import { ensureHeldStarter } from './heldRestore';
 
 /*
  * Holding a session: it takes nothing new until it is released (shared/validation/Session.ts `pause`,
@@ -58,7 +59,7 @@ import type { Released } from './turns';
  * every delivery to the session checks them (turns.ts holdDeliveries). The flags are written first
  * and the mirror set right after, with nothing awaited between, so the two never disagree; the
  * mirror is loaded from the flags at start (restorePauses), so a restart keeps a held session held,
- * while what it held is lost with the process. One session's holds and releases run one at a time, in
+ * and heldRestore.ts gives it back what it held. One session's holds and releases run one at a time, in
  * the order they came, and never wait behind its messages, which are handed over in an order of their
  * own (dispatch.ts). Holding a held session, and releasing one that is not held, changes nothing and
  * answers as usual. The flags are written with updatedAt left alone, since updatedAt is the
@@ -286,6 +287,8 @@ export const resumeSession = async (
     // an agent's release frees only the agent's hold: a session only the owner holds was not held
     // as far as it is concerned
     const wasPaused = by === 'agent' ? stored.flags.agent : isHeld(stored.flags);
+    // before any write: a session that cannot start its restored messages keeps its hold
+    await ensureHeldStarter(session.id);
     await writeHold(userId, session.id, { ...stored, flags: releaseHold(stored.flags, by) });
     const released = releaseDeliveries(session.id, by);
     return { wasPaused, ...released, stillHeldByOwner: heldByOwner(session.id) };
@@ -308,6 +311,7 @@ const resumeHeldBy = async (
   rootId: string,
 ): Promise<Released | null> => {
   const resumed = await inPauseOrder(sessionId, async () => {
+    await ensureHeldStarter(sessionId);
     const [, changed] = await sequelize.query(
       `UPDATE "sessions"
          SET "agentHold" = false, "pausedBy" = NULL, "pausedByAgentId" = NULL,

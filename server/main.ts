@@ -15,6 +15,8 @@ import { sweepScratch } from './modules/projects/workspace';
 import { restoreHandovers } from './modules/sessions/handover';
 import { endChatHolds } from './modules/library/changes';
 import { endOpenQuestions } from './modules/sessions/ownerQuestions';
+import { flushHeldOnSignals } from './modules/sessions/heldStore';
+import { releaseOrphanedHeld, restoreHeld } from './modules/sessions/heldRestore';
 import { restorePauses } from './modules/sessions/pause';
 import { restoreAllPauses } from './modules/sessions/pauseAll';
 import { reconcileRuns } from './modules/sessions/runLog';
@@ -89,6 +91,9 @@ await sweepScratch();
 // and a session paused before the restart stays paused (modules/sessions/pause.ts)
 await restorePauses();
 await restoreAllPauses();
+// and what the paused sessions held stays held, in order (modules/sessions/heldRestore.ts)
+const restoredHeld = await restoreHeld();
+if (restoredHeld > 0) console.warn(`Restored ${restoredHeld} message(s) held for paused sessions`);
 // and a session handed over before it reports to its receiver (modules/sessions/handover.ts)
 await restoreHandovers();
 // and the toolchain installs and removals a stopped hub left half done in the cache's staging
@@ -118,6 +123,10 @@ await sweepOrphans(defaultWorkFolderPath()).then((swept) => {
 const trustedProxyHost = Bun.env['HUB_TRUSTED_PROXY_HOST'];
 const app = await createApp(trustedProxyHost === undefined ? {} : { trustedProxyHost });
 await app.listen();
+// what is held for a session that is no longer paused is handed over now that runs can start, and
+// what is held is stored before the hub stops (modules/sessions/heldRestore.ts, heldStore.ts)
+await releaseOrphanedHeld();
+flushHeldOnSignals();
 // the Editor's proxy, on a port and an origin of its own (modules/editor/proxy.ts), and every editor
 // stopped when the hub is told to stop
 await startEditorProxy();
