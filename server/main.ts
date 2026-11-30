@@ -24,6 +24,7 @@ import { reconcileRuns } from './modules/sessions/runLog';
 import { restoreCutDispatchers, resumeCutSessions } from './modules/sessions/restartResume';
 import { startDetachedCollection } from './modules/sessions/sshJobs';
 import { activeKeyring } from './modules/secrets/crypto';
+import { startResourceSampler } from './modules/resourceUsage/sampler';
 import { startServicesReconcile } from './modules/services/services';
 import { startToolCallCapture } from './modules/usageStats/toolCapture';
 import { sweepToolchainStaging } from './modules/toolchains/install';
@@ -181,6 +182,9 @@ startWorktreeReconcile();
 // service instances: adopts the containers the services daemon still runs and starts their idle
 // timers; the rest read stopped (modules/services/instances.ts)
 startServicesReconcile();
+// what each session, project and service container uses of the machine: a reading every 5 s for the
+// Usage page's Machine tab, and a history row per series per minute (modules/resourceUsage/sampler.ts)
+startResourceSampler();
 // every project's shared folder, the hub's read-only checkout of its default branch, fetched and
 // moved to that branch's tip, in the background (modules/worktrees/shared.ts)
 refreshAllShared().catch((error: unknown) => {
