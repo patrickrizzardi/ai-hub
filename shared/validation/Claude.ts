@@ -35,7 +35,7 @@ export const claudeTools = [
  * attached to them or to no project (change_project), and
  * propose changes to them, or deleting them, that apply only once the owner approves (write_agent,
  * write_rule, write_runbook, write_role, write_project for a project's description only, write_org
- * for the org chart's seats and lines,
+ * for the org chart's seats, lines and groups,
  * delete_agent, delete_rule, delete_runbook, delete_role, and list, read and withdraw their own
  * pending requests (list_library_changes, read_library_change, withdraw_library_change, which an agent
  * holding any of those has);

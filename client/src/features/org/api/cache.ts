@@ -2,7 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 
 import { removeRow, upsertRow } from '@/features/library/api/cache';
 
-import type { OrgChart, OrgLine, OrgOwnerLine, OrgSeat } from './types';
+import type { OrgChart, OrgGroup, OrgLine, OrgOwnerLine, OrgSeat } from './types';
 
 /**
  * The chart's key, which a seat or line write swaps its row into, and the org's verifier list's,
@@ -67,5 +67,37 @@ export const dropOwnerLine = (client: QueryClient, id: number): void => {
     chart === undefined
       ? undefined
       : { ...chart, ownerLines: removeRow(chart.ownerLines, id) ?? [] },
+  );
+};
+
+export const swapGroup = (client: QueryClient, group: OrgGroup): void => {
+  client.setQueryData<OrgChart>(orgKeys.chart, (chart) =>
+    chart === undefined ? undefined : { ...chart, groups: upsertRow(chart.groups, group) ?? [] },
+  );
+};
+
+/** The seats an assignment answered with, each swapped in by id. */
+export const swapSeats = (client: QueryClient, seats: ReadonlyArray<OrgSeat>): void => {
+  client.setQueryData<OrgChart>(orgKeys.chart, (chart) => {
+    if (chart === undefined) {
+      return undefined;
+    }
+    const answered = new Map(seats.map((seat) => [seat.id, seat]));
+    return { ...chart, seats: chart.seats.map((seat) => answered.get(seat.id) ?? seat) };
+  });
+};
+
+/** A group the server deleted: its seats stay and are ungrouped (the database nulls their groupId). */
+export const dropGroup = (client: QueryClient, id: number): void => {
+  client.setQueryData<OrgChart>(orgKeys.chart, (chart) =>
+    chart === undefined
+      ? undefined
+      : {
+          ...chart,
+          groups: removeRow(chart.groups, id) ?? [],
+          seats: chart.seats.map((seat) =>
+            seat.groupId === id ? { ...seat, groupId: null } : seat,
+          ),
+        },
   );
 };

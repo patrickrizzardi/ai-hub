@@ -2643,6 +2643,56 @@ describe('library changes wait for the owner', () => {
     await socket.close();
   });
 
+  // Medium tier (group edits through the same approval path). Bug caught: a group edit that is not
+  // applied with the rest of the request or out of order (assigning to a group added in the same
+  // request), an unknown group name accepted at proposal, or the pushed chart without the groups.
+  test('write_org group edits are applied on approval, in order, and pushed with the chart', async () => {
+    const w = await setUp();
+    const { call } = await writer(w);
+    const chartNow = async () => (await h.api(w.user, 'GET', '/api/v1/org')).json;
+    const refused = await call('write_org', {
+      reason: 'r',
+      edits: [{ op: 'assignSeatsToGroup', agentIds: [w.worker], group: 'Gaming' }],
+    });
+    expect([refused.isError, textOf(refused)]).toEqual([
+      true,
+      'Proposal refused: Edit 1 (Put Worker in the group "Gaming"): there is no group "Gaming". Add it with an addGroup edit before this one. There are no groups.',
+    ]);
+
+    const id = changeId(
+      await call('write_org', {
+        reason: 'group the pair',
+        edits: [
+          { op: 'addGroup', name: 'Gaming' },
+          { op: 'assignSeatsToGroup', agentIds: [w.manager, w.worker], group: 'gaming' },
+          { op: 'renameGroup', name: 'GAMING', newName: 'Software' },
+        ],
+      }),
+    );
+    expect((await chartNow()).groups).toEqual([]);
+    const socket = h.connect(w.user);
+    await socket.opened;
+    expect((await decide(w.user, id, 'approve')).status).toBe(200);
+    const after = await chartNow();
+    expect(after.groups).toMatchObject([{ name: 'Software' }]);
+    expect(
+      after.seats.map((seat: { agentId: number; groupId: number | null }) => [
+        seat.agentId,
+        seat.groupId,
+      ]),
+    ).toEqual(
+      expect.arrayContaining([
+        [w.manager, after.groups[0].id],
+        [w.worker, after.groups[0].id],
+      ]),
+    );
+    const pushed = await until(() =>
+      socket.received.find((message: { kind?: string }) => message.kind === 'orgChart'),
+    );
+    expect(pushed.row).toEqual(after);
+    await socket.close();
+  });
+
   test('write_rule files a pending change, and the approval applies it and tells the proposer', async () => {
     const w = await setUp();
     const { run, call } = await writer(w);

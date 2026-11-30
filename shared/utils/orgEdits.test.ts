@@ -34,6 +34,7 @@ const chart: OrgShape = {
     { from: PLANNER, to: RESEARCHER, kind: 'delegate' },
   ],
   ownerLines: [PLANNER, RESEARCHER],
+  groups: [{ name: 'Core', agentIds: [PLANNER] }],
 };
 
 const line = (
@@ -50,6 +51,34 @@ const line = (
 // nothing, a request whose edits undo each other); a refusal not naming its edit or not saying what
 // to do; an edit judged against the chart before the batch instead of after the edits before it.
 const refusals: Array<[string, Array<OrgEdit>, string]> = [
+  [
+    'a group name taken, ignoring case',
+    [{ op: 'addGroup', name: 'core' }],
+    'Edit 1 (Add the group "core"): a group named "core" exists already (names are compared ignoring case).',
+  ],
+  [
+    'a rename to a name another group holds',
+    [
+      { op: 'addGroup', name: 'Other' },
+      { op: 'renameGroup', name: 'Other', newName: 'CORE' },
+    ],
+    'Edit 2 (Rename the group "Other" to "CORE"): a group named "CORE" exists already (names are compared ignoring case).',
+  ],
+  [
+    'an unknown group, naming the groups there are',
+    [{ op: 'assignSeatsToGroup', agentIds: [LONE], group: 'Gaming' }],
+    'Edit 1 (Put Lone in the group "Gaming"): there is no group "Gaming". Add it with an addGroup edit before this one. The groups are "Core".',
+  ],
+  [
+    'an agent with no seat put in a group',
+    [{ op: 'assignSeatsToGroup', agentIds: [REVIEWER], group: 'Core' }],
+    'Edit 1 (Put Reviewer in the group "Core"): Reviewer has no seat. Add one with an addSeat edit before this one.',
+  ],
+  [
+    'seats put in the group they are in already',
+    [{ op: 'assignSeatsToGroup', agentIds: [PLANNER], group: 'core' }],
+    'These edits change nothing: the chart after them is the chart as it is now. Leave out the edits that undo each other.',
+  ],
   [
     'an agent not the owner',
     [{ op: 'addSeat', agentId: STRANGER }],
@@ -181,6 +210,7 @@ test('applies the edits in order, and says what the change does', () => {
       { from: PLANNER, to: REVIEWER, kind: 'delegate' },
     ],
     ownerLines: [PLANNER],
+    groups: [{ name: 'Core', agentIds: [PLANNER] }],
   };
   expect(result).toEqual({ shape: after });
 
@@ -198,5 +228,63 @@ test('applies the edits in order, and says what the change does', () => {
       { agentId: REVIEWER, gained: ['mcp__hub__ask_agent'], lost: [] },
       { agentId: LONE, gained: [], lost: ['mcp__hub__consult_agent'] },
     ],
+  });
+});
+
+// Bug caught: a seat left in two groups, or in a group it was moved out of; a removed seat or group
+// leaving a member or a name behind; a group edit judged against the chart before the batch.
+test('walks group edits: add, assign moves a seat, rename, remove ungroups, a removed seat leaves', () => {
+  const result = applyChartEdits(
+    chart,
+    [
+      { op: 'addGroup', name: 'Gaming' },
+      { op: 'assignSeatsToGroup', agentIds: [PLANNER, LONE], group: 'gaming' },
+      { op: 'renameGroup', name: 'Core', newName: 'Software' },
+      { op: 'assignSeatsToGroup', agentIds: [EXECUTOR], group: 'software' },
+      { op: 'removeSeat', agentId: LONE },
+    ],
+    agents,
+  );
+  expect(result).toMatchObject({
+    shape: {
+      groups: [
+        { name: 'Gaming', agentIds: [PLANNER] },
+        { name: 'Software', agentIds: [EXECUTOR] },
+      ],
+    },
+  });
+  expect(applyChartEdits(chart, [{ op: 'removeGroup', name: 'CORE' }], agents)).toMatchObject({
+    shape: { groups: [] },
+  });
+  expect(
+    applyChartEdits(
+      chart,
+      [{ op: 'assignSeatsToGroup', agentIds: [PLANNER], group: null }],
+      agents,
+    ),
+  ).toMatchObject({ shape: { groups: [{ name: 'Core', agentIds: [] }] } });
+});
+
+// Bug caught: a group changing what an agent is told or may do, through the effect the owner reads.
+test('a group edit has no effect on dispatch, consult, tools or attachment', () => {
+  const grouped = applyChartEdits(
+    chart,
+    [
+      { op: 'addGroup', name: 'Gaming' },
+      { op: 'assignSeatsToGroup', agentIds: [LONE], group: 'Gaming' },
+    ],
+    agents,
+  );
+  if ('refusal' in grouped) throw new Error(grouped.refusal);
+  expect(orgEffectOf(chart, grouped.shape)).toEqual({
+    seatsAdded: [],
+    seatsRemoved: [],
+    dispatchGained: [],
+    dispatchLost: [],
+    consultGained: [],
+    consultLost: [],
+    leaderless: [],
+    unattached: [],
+    tools: [],
   });
 });
