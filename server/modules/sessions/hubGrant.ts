@@ -1,5 +1,7 @@
-import { libraryWriteHubTools } from '../../../shared/validation/Claude';
+import TaskVerification from '../../database/models/TaskVerification';
+import { libraryWriteHubTools, verifierSessionHubTools } from '../../../shared/validation/Claude';
 import type {
+  HubToolName,
   alwaysOnHubTools,
   attachedHubTools,
   libraryChangeHubTools,
@@ -85,12 +87,35 @@ const refusedBy = (tool: AttachedTool): string => {
     : 'shows nothing';
 };
 
-// Refuses once the agent no longer has the tool, whatever its run was served.
+/*
+ * The read-only tools served to the session on top of its agent's grant because the hub launched it
+ * to verify a card (a taskVerifications row naming this session and this agent, board/verify.ts):
+ * verifierSessionHubTools, or none for any other session, the same agent's included.
+ */
+export const verifierSessionGranted = async ({
+  userId,
+  agentId,
+  sessionId,
+}: {
+  userId: number;
+  agentId: number;
+  sessionId: string;
+}): Promise<ReadonlyArray<HubToolName>> =>
+  (await TaskVerification.count({ where: { userId, agentId, sessionId } })) > 0
+    ? verifierSessionHubTools
+    : [];
+
+// Refuses once the agent no longer has the tool, whatever its run was served. A verifier session's
+// own reads (verifierSessionGranted) count as the session's grant.
 export const stillGranted = async (
-  { userId, agentId }: { userId: number; agentId: number },
+  caller: { userId: number; agentId: number; sessionId: string },
   tool: AttachedTool,
 ): Promise<void> => {
-  if (!(await grantedHubTools(userId, agentId)).includes(tool)) {
+  const [granted, verifierReads] = await Promise.all([
+    grantedHubTools(caller.userId, caller.agentId),
+    verifierSessionGranted(caller),
+  ]);
+  if (!granted.includes(tool) && !verifierReads.includes(tool)) {
     throw new HubToolError(
       `${tool.replace('mcp__hub__', '')} is no longer available to your agent, so it ${refusedBy(tool)}. If you still need it, ask the owner to give it back to you${BOARD_HELD_TOOLS.includes(tool) ? ', or to give you board access' : ''}.`,
     );

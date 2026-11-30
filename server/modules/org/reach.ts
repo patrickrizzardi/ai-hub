@@ -298,7 +298,9 @@ const boardGrantsOf = async (userId: number, agentId: number): Promise<Array<Tas
  * The user's SSH access for the agent (hostAccess/sshAccess.ts) grants the ssh tool while it is live,
  * and nothing else does: the tool list cannot name it (Agent.ts AgentToolsSchema).
  * Its verifierLens grants submit_verdict (board/verify.ts), which only a session launched to verify
- * a card can use on that card.
+ * a card can use on that card. The read-only tools a verifier checks claims with (read_task, pr_checks,
+ * ci_logs) are no per-agent grant: only the verifier session itself is served them
+ * (sessions/hubGrant.ts verifierSessionGranted), so the lens widens none of the agent's other sessions.
  * Reach is still checked on every call (above, and the attach-granted tools' own check,
  * sessions/hubGrant.ts), so a grant fixed at a session's start never reaches past what the chart,
  * the agent's tool list and its board settings allow now.
