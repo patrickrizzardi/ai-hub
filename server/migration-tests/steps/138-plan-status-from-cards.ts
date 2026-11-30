@@ -115,10 +115,7 @@ const idOf = (name: string): number => {
   return id;
 };
 
-const planOf = async (
-  q: Queries,
-  name: string,
-): Promise<{ status: unknown; version: unknown; statusByHand?: unknown }> => {
+const planOf = async (q: Queries, name: string): Promise<Record<string, unknown>> => {
   const id = idOf(name);
   const hasColumn =
     (await q.count(
@@ -172,9 +169,9 @@ const step: Step = {
   afterUp: async (db) => {
     for (const [name, one] of Object.entries(CASES)) {
       const row = await planOf(db, name);
-      expect({ name, status: row.status }).toEqual({ name, status: one.afterUp });
-      expect({ name, byHand: row.statusByHand }).toEqual({ name, byHand: one.statusByHand });
-      expect({ name, version: row.version }).toEqual({
+      expect({ name, status: row['status'] }).toEqual({ name, status: one.afterUp });
+      expect({ name, byHand: row['statusByHand'] }).toEqual({ name, byHand: one.statusByHand });
+      expect({ name, version: row['version'] }).toEqual({
         name,
         version: one.afterUp === one.status ? 1 : 2,
       });
@@ -213,7 +210,7 @@ const step: Step = {
     for (const [name, one] of Object.entries(CASES)) {
       const row = await planOf(db, name);
       const expected = name === MOVED_AFTER_UP ? 'inProgress' : one.status;
-      expect({ name, status: row.status }).toEqual({ name, status: expected });
+      expect({ name, status: row['status'] }).toEqual({ name, status: expected });
     }
     expect(
       await db.count(

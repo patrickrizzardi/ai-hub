@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { RowUpdatedMessage } from '../../shared/validation/RowUpdated';
 import type { TaskStatus, TaskView } from '../../shared/validation/Board';
+import type { FinishedPlan } from '../modules/board/planEvents';
 import type { CardCounts, PlanState } from '../modules/board/planStatus';
 import { nextPlanStatus } from '../modules/board/planStatus';
 import { startHarness } from './harness';
@@ -192,7 +193,7 @@ let board: Board;
 let user: number;
 let project: number;
 let published: Array<RowUpdatedMessage> = [];
-let finished: Array<{ id: number; status: string; by: string }> = [];
+let finished: Array<FinishedPlan> = [];
 let planRow: (id: number) => Promise<{ status: string; version: number; statusByHand: boolean }>;
 let newPlan: (fields?: { approval?: 'pending' | 'rejected' | 'approved' }) => Promise<number>;
 
