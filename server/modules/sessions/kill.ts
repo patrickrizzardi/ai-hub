@@ -1,7 +1,8 @@
 import { HubToolError } from '../claude/tools/contract';
 import type { AgentReport, HubOps, KillOutcome } from '../claude/tools/contract';
 import type { HubToolLimits } from '../claude/tools/settings';
-import { mayAddress, timeOrAbort } from './hubOps';
+import { mayAddress } from './hubOps';
+import { timeOrAbort } from './timeOrAbort';
 import type { HubContext } from './hubOps';
 import { dropHoldOf } from './pause';
 import { awaitReport } from './reports';

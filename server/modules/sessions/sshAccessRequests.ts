@@ -12,7 +12,7 @@ import { findChange, moveToInbox, proposeChange } from '../library/changes';
 import { asToolError } from './hubLibraryWrite';
 import { sshAccessDecisionSentence } from './hubMessage';
 import type { SshAccessDecision } from './hubMessage';
-import { timeOrAbort } from './hubOps';
+import { timeOrAbort } from './timeOrAbort';
 import { talksToOwnerDirectly } from './ownerQuestions';
 import { markSessionWaiting } from './sessions';
 

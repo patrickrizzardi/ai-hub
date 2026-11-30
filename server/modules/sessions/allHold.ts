@@ -1,3 +1,5 @@
+import { sessionChanged } from './holdWake';
+
 /*
  * What each user's owner-wide hold covers (pauseAll.ts): the `sessions` that had a run open when a
  * Pause all or Stop all was pressed, so an idle or done session is left alone; a later press adds
@@ -29,8 +31,10 @@ export const coveredByAllHold = (sessionId: string, userId: number): boolean => 
 // covers; the sessions named are added to it. O(sessions named) time.
 export const holdAllDeliveries = (userId: number, sessionIds: Iterable<string>): void => {
   const hold = allHolds.get(userId) ?? { every: false, sessions: new Set<string>() };
-  for (const sessionId of sessionIds) hold.sessions.add(sessionId);
+  const named = [...sessionIds];
+  for (const sessionId of named) hold.sessions.add(sessionId);
   allHolds.set(userId, hold);
+  for (const sessionId of named) sessionChanged(sessionId);
 };
 
 // The stored hold of a user, restored at startup (pauseAll.ts restoreAllPauses): it covers every
