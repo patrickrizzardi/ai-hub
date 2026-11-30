@@ -1,4 +1,4 @@
-import { ATTENTION } from '@/features/org/running/runStates';
+import { needsOwner } from '@/features/org/running/runStates';
 import type { RunningSession } from '@/features/org/running/useRunning';
 
 /** How a project reads in the rail's filter: something wants you, something works, or neither. */
@@ -12,7 +12,7 @@ export interface ProjectActivity {
   readonly state: ProjectState;
   /** Sessions with a run open: working now, or waiting on an agent they dispatched. */
   readonly working: number;
-  /** Sessions waiting for your answer, failed or stalled. */
+  /** Your own sessions waiting for your answer, failed or stalled (`needsOwner`). */
   readonly attention: number;
   /** Every session of the project the Running view holds, finished ones included. */
   readonly sessions: number;
@@ -44,7 +44,7 @@ export const activityByProject = (
   const out = new Map<number, ProjectActivity>();
   for (const [projectId, held] of byProject) {
     const working = held.filter(isWorking).length;
-    const attention = held.filter((session) => ATTENTION.has(session.state)).length;
+    const attention = held.filter(needsOwner).length;
     const [leadSince = null] = held
       .filter((session) => session.lead && isWorking(session))
       .flatMap((session) => (session.session.lastRunAt === null ? [] : [session.session.lastRunAt]))

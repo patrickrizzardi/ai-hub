@@ -5,7 +5,7 @@ import { Link } from 'react-router';
 
 import { buttonClasses } from '@/components/ui/Button';
 import { FilterChip } from '@/components/ui/FilterChip';
-import { ATTENTION, formatAge } from '@/features/org/running/runStates';
+import { ATTENTION, formatAge, needsOwner } from '@/features/org/running/runStates';
 import { SessionGlyph } from '@/features/org/running/SessionGlyph';
 import type { RunState } from '@/features/org/running/sessionTrees';
 import type { Running, RunningSession } from '@/features/org/running/useRunning';
@@ -27,28 +27,28 @@ const filters: ReadonlyArray<{
   readonly value: DockFilter;
   readonly label: string;
   readonly tip: string;
-  readonly keeps: ReadonlySet<RunState>;
+  readonly keeps: (node: RunningSession) => boolean;
 }> = [
   {
     value: 'live',
     label: 'Live',
     tip: 'Sessions working now, waiting on an agent, or waiting on you',
-    keeps: LIVE,
+    keeps: (node) => LIVE.has(node.state),
   },
   {
     value: 'need',
     label: 'Needs you',
     tip: 'Waiting for your answer, failed or stalled',
-    keeps: ATTENTION,
+    keeps: needsOwner,
   },
 ];
 
 /** Needs you first, then working, then the rest, each newest first. */
-const rank = (state: RunState): number => {
-  if (ATTENTION.has(state)) {
+const rank = (node: RunningSession): number => {
+  if (needsOwner(node)) {
     return 0;
   }
-  return state === 'run' ? 1 : 2;
+  return node.state === 'run' ? 1 : 2;
 };
 
 const recency = (node: RunningSession): string => node.session.lastRunAt ?? node.session.createdAt;
@@ -152,9 +152,9 @@ export const ActivityDock = ({
   const [filter, setFilter] = useState<DockFilter | null>('live');
   const mine = [...running.sessions.values()]
     .filter((node) => node.projectId === projectId)
-    .sort((a, b) => rank(a.state) - rank(b.state) || recency(b).localeCompare(recency(a)));
+    .sort((a, b) => rank(a) - rank(b) || recency(b).localeCompare(recency(a)));
   const keeps = filters.find((option) => option.value === filter)?.keeps;
-  const shown = keeps === undefined ? mine : mine.filter((node) => keeps.has(node.state));
+  const shown = keeps === undefined ? mine : mine.filter((node) => keeps(node));
   const pending = running.status === 'pending';
   let empty = 'Nothing is running in this project. Talk to its lead to start work.';
   if (pending) {
@@ -174,7 +174,7 @@ export const ActivityDock = ({
             key={option.value}
             pressed={filter === option.value}
             onPressedChange={(pressed) => setFilter(pressed ? option.value : null)}
-            count={mine.filter((node) => option.keeps.has(node.state)).length}
+            count={mine.filter((node) => option.keeps(node)).length}
             tip={option.tip}
             framed
             className={cx(option.value === 'need' && 'text-warn!')}
