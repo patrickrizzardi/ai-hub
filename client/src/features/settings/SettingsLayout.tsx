@@ -8,6 +8,7 @@ import { cx } from '@/lib/cx';
 import { hubChoiceNames, hubSettingNames, hubToggleNames } from '@shared/validation/HubSettings';
 
 import { useAccounts, useSecrets } from '../secrets/api/queries';
+import { useBackup } from '../backup/api/queries';
 import { useMcpServers } from '../mcpServers/api/queries';
 import { useServiceInstances } from '../services/api/queries';
 import { useToolchainsView } from '../toolchains/api/queries';
@@ -143,7 +144,25 @@ const McpServersCount = (): ReactElement | null => {
 };
 
 /**
- * Settings: a sidebar of its pages (Limits, Secrets, Services, Toolchains, MCP servers and Account) beside the
+ * The Backups entry, which only the hub admin gets: it is rendered once the hub has answered the
+ * backup read, and a 403 (or any failure, or no answer yet) leaves the sidebar with no sign of it.
+ */
+const BackupsItem = (): ReactElement | null => {
+  const backup = useBackup();
+  return backup.data === undefined ? null : (
+    <li>
+      <SideItem
+        to="/settings/backups"
+        icon="upload"
+        label="Backups"
+        hint="Daily database copy to S3"
+      />
+    </li>
+  );
+};
+
+/**
+ * Settings: a sidebar of its pages (Limits, Secrets, Services, Toolchains, MCP servers, Backups for the admin and Account) beside the
  * page in the address. The sidebar shows only inside Settings; on a phone it stacks above the page.
  */
 export const SettingsLayout = (): ReactElement => (
@@ -205,6 +224,7 @@ export const SettingsLayout = (): ReactElement => (
             count={<McpServersCount />}
           />
         </li>
+        <BackupsItem />
         <li>
           <SideItem
             to="/settings/account"

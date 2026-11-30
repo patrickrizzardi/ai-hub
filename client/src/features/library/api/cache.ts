@@ -239,7 +239,7 @@ const elsewhereKinds = [
   'mcpServer',
   // the Pause all bar owns its state (features/pauseAll; it reloads over GET /pause-all)
   'pauseAll',
-  // the Backups page owns its row (not built yet; it reloads over GET /backup)
+  // the Backups page owns its row (features/backup; it reloads over GET /backup)
   'backup',
 ] as const;
 
