@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 
 import type { Box, LineSpec } from './routing';
-import { routeScene, sceneFaults } from './routing';
+import { routeScene, segmentHitsBox, segmentsOf } from './routing';
+import { sceneFaults } from './sceneFaults';
 
 const box = (x: number, y: number): Box => ({ x, y, w: 144, h: 56 });
 const names = (id: string): string => id;
@@ -148,7 +149,7 @@ test('an across delegate leaves a side port and goes round the seat between its 
 // Running view had one with 94) either loses lines that have a clear path, when the router stops
 // searching for a port whose drop another line already runs beside, or draws a line through a seat
 // or along another line. Tier: High (geometry logic).
-test('a leader with more reports than ports keeps every other line and refuses the rest', () => {
+test('a leader with more reports than ports keeps every other line and flags the rest', () => {
   const boxes: Record<string, Box> = { lead: { x: 2000, y: 0, w: 208, h: 88 } };
   const delegates: Array<LineSpec> = [];
   for (let i = 0; i < 40; i += 1) {
@@ -161,4 +162,27 @@ test('a leader with more reports than ports keeps every other line and refuses t
   expect(routed).toHaveLength(20);
   expect(scene.errors).toHaveLength(20);
   expect(sceneFaults({ ...scene, lines: routed })).toEqual([]);
+});
+
+// Bug: a line with no clean route is drawn through a seat, or not drawn at all, so a valid line is
+// missing or unreadable on a crowded chart. Tier: High (geometry logic).
+test('a line with no clean route is still drawn, on a fallback that keeps out of every seat', () => {
+  const boxes: Record<string, Box> = { lead: { x: 2000, y: 0, w: 208, h: 88 } };
+  const delegates: Array<LineSpec> = [];
+  for (let i = 0; i < 40; i += 1) {
+    boxes[`r${i}`] = { x: i * 248, y: 256, w: 208, h: 88 };
+    delegates.push({ id: `d${i}`, from: 'lead', to: `r${i}` });
+  }
+  const scene = routeScene(boxes, { delegates, consults: [] }, names);
+  expect(scene.lines).toHaveLength(40);
+  const flagged = scene.lines.filter((line) => line.err !== undefined);
+  expect(flagged.length).toBeGreaterThan(0);
+  for (const line of flagged) {
+    expect(line.pts.length).toBeGreaterThanOrEqual(2);
+    for (const segment of segmentsOf(line.pts)) {
+      for (const placed of Object.values(boxes)) {
+        expect(segmentHitsBox(segment, placed, -0.6)).toBe(false);
+      }
+    }
+  }
 });

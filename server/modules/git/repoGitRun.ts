@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { lstat, readdir, readFile, rm } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { lstat, open, readdir, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { GitError } from './errors';
 import { baseEnv, configEnv, isSha, run, scrub } from './git';
@@ -251,33 +252,65 @@ export const fail = (
   throw new GitError(text, 'worktreeFailed', quoted);
 };
 
-// Every key a config file sets, read by git with includes off. GIT_DIR is named and the run is in
-// the repository, so git never looks for a repository around the hub's own working directory.
-const listKeys = async (repoDir: string, file: string): Promise<GitResult> =>
+// Every key in `config`, read by git from its stdin with includes off, so git lists exactly the
+// bytes the caller hashed and no other read of the file can differ. GIT_DIR is named and the run
+// is in the repository, so git never looks for a repository around the hub's own working directory.
+const listKeys = async (repoDir: string, config: Buffer): Promise<GitResult> =>
   spawnGit({
-    args: ['config', '--file', file, '--no-includes', '--null', '--name-only', '--list'],
+    args: ['config', '--file', '-', '--no-includes', '--null', '--name-only', '--list'],
     cwd: repoDir,
     env: { ...baseEnv({ allowProtocol: '' }), GIT_DIR: repoDir },
     timeoutMs: LOCAL_TIMEOUT_MS,
     stdoutCap: LIST_CAP,
+    stdin: config,
   });
 
 /*
- * The config files checkRepo has found safe, by the sha256 of their bytes. git lists the same keys
- * for the same bytes (includes are off, so nothing outside the file counts), so a check of a config
- * whose bytes are already known safe skips the git that lists them: every hub git ran two processes
- * before. A file counts as known only when its bytes were the same before and after the listing, so
- * a file that changed under the listing is listed again next time. Bounded: past the cap the set is
+ * The config files checkRepo has found safe, by the sha256 of their bytes. git lists the keys of
+ * the very bytes that were hashed (they go to git's stdin), and includes are off, so nothing
+ * outside those bytes counts: a check of a config whose bytes are already known safe skips the git
+ * that lists them, and every hub git ran two processes before. Bounded: past the cap the set is
  * emptied and each file is listed once more.
  */
 const safeConfigs = new Set<string>();
 const SAFE_CONFIGS_CAP = 1024;
+// far above any real config (git init writes under 200 bytes); a bigger file is not the hub's
+export const CONFIG_READ_CAP = 1024 * 1024;
 
-const digestOf = async (file: string): Promise<string | null> =>
-  readFile(file).then(
-    (bytes) => new Bun.CryptoHasher('sha256').update(bytes).digest('hex'),
-    () => null,
-  );
+/*
+ * The bytes of the config, or the reason they cannot be trusted as one. O_NOFOLLOW refuses a
+ * symlink, O_NONBLOCK keeps the open of a FIFO from waiting for a writer, and the regular-file
+ * check is on the opened handle (not a separate lstat), so the file cannot be swapped for a FIFO
+ * or a device between the check and the read. O(CONFIG_READ_CAP) time and memory.
+ */
+const readConfig = async (file: string): Promise<{ bytes: Buffer } | { refusal: string }> => {
+  // the flags are distinct bits, so their sum is their union (the lint bans the bitwise or)
+  const flags = constants.O_RDONLY + constants.O_NOFOLLOW + constants.O_NONBLOCK;
+  const handle = await open(file, flags).catch((err: unknown) => err as Error);
+  if (handle instanceof Error) {
+    return { refusal: `its config could not be opened: ${handle.message}` };
+  }
+  try {
+    if (!(await handle.stat()).isFile()) return { refusal: `${file} is not a regular file` };
+    const buffer = Buffer.alloc(CONFIG_READ_CAP + 1);
+    // one read may return less than the file holds (a network or FUSE mount, a signal), and a
+    // part of the file hashed and listed as the whole would be a wrong result: read to the end
+    let total = 0;
+    while (total < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, total, buffer.length - total, total);
+      if (bytesRead === 0) break;
+      total += bytesRead;
+    }
+    if (total > CONFIG_READ_CAP) {
+      return { refusal: `${file} is larger than ${CONFIG_READ_CAP} bytes` };
+    }
+    return { bytes: buffer.subarray(0, total) };
+  } catch (err) {
+    return { refusal: `its config could not be read: ${(err as Error).message}` };
+  } finally {
+    await handle.close();
+  }
+};
 
 /*
  * The repository's own layout and config, checked before anything runs in it: no alternates or
@@ -294,18 +327,19 @@ export const checkRepo = async (repoDir: string): Promise<void> => {
     if (await hasPath(join(repoDir, pointer))) refused(`${pointer} is there`);
   }
   const file = join(repoDir, 'config');
-  const before = await digestOf(file);
-  if (before !== null && safeConfigs.has(before)) return;
-  const result = await listKeys(repoDir, file);
+  const read = await readConfig(file);
+  if ('refusal' in read) return refused(read.refusal);
+  const digest = new Bun.CryptoHasher('sha256').update(read.bytes).digest('hex');
+  if (safeConfigs.has(digest)) return;
+  const result = await listKeys(repoDir, read.bytes);
   if (!result.ok) refused(`its config could not be read: ${result.stderr.trim()}`);
   const unsafe = result.stdout
     .toString('utf8')
     .split('\0')
     .filter((key) => key !== '' && !SAFE_KEYS.has(key.toLowerCase()));
   if (unsafe.length > 0) refused(`${file} sets ${unsafe.join(', ')}`);
-  if (before === null || (await digestOf(file)) !== before) return;
   if (safeConfigs.size >= SAFE_CONFIGS_CAP) safeConfigs.clear();
-  safeConfigs.add(before);
+  safeConfigs.add(digest);
 };
 
 // The .lock files under `dir` (recursively when `deep`), with their change times.

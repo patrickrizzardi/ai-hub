@@ -237,6 +237,7 @@ const keptWorktree = {
   sessionId: null,
   branch: 'agent/half-done',
   baseBranch: 'main',
+  defaultBranch: 'main',
   path: '/worktrees/31',
   status: 'needsAttention' as const,
   attention: 'Its pull request was merged, but it still holds 2 uncommitted changes.',

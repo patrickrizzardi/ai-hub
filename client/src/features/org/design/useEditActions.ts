@@ -16,7 +16,6 @@ import {
   freeSpot,
   lineChangeRefusal,
   OWNER,
-  sceneOf,
   unattachedByRemoving,
   unattachedIds,
 } from '../logic/chart';
@@ -168,7 +167,7 @@ export const useEditActions = (core: EditorCore, selection: Selection): EditActi
   const deleteOwnerLine = useDeleteOwnerLine();
   const [asked, setRemoving] = useState<ReadonlyArray<number> | null>(null);
   const [askedLine, setRemovingLine] = useState<LineTarget | null>(null);
-  const { drawing, built, seats, canvas, select, notify, clearTransient } = core;
+  const { drawing, seats, canvas, select, notify, clearTransient } = core;
   // The seats asked to be removed that the chart still has: one a second tab deleted, or one an
   // earlier part of this removal already took out, drops off, and the dialog closes once none is left.
   const removing = useMemo(() => {
@@ -300,15 +299,7 @@ export const useEditActions = (core: EditorCore, selection: Selection): EditActi
 
   const addSeat = (agent: Agent): void => {
     const view = canvas.current?.visibleRect() ?? { x: 0, y: 0, w: 800, h: 600 };
-    const had = new Set(built.errors);
-    const spot = freeSpot(drawing, view, (x, y) => {
-      const draft: Drawing = {
-        seats: [...drawing.seats, { id: -1, name: agent.name, x, y }],
-        lines: drawing.lines,
-        ownerLines: drawing.ownerLines,
-      };
-      return sceneOf(draft).errors.every((error) => had.has(error));
-    });
+    const spot = freeSpot(drawing, view);
     if (spot === null) {
       notify(
         'There is no free room near the middle of the view. Pan to an empty part of the canvas.',

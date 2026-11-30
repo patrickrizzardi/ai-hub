@@ -32,3 +32,17 @@ const madeAfter = (pull: PullSummary, row: Pick<Worktree, 'createdAt'>): boolean
   const made = Date.parse(pull.createdAt);
   return !Number.isNaN(made) && made > row.createdAt.getTime();
 };
+
+/*
+ * The pull request of a branch no worktree is asked about (a tool's `branch` field): what GitHub
+ * has with that branch as its head in the project's repository, an open one first, else the newest.
+ * No worktree row decides which is "its own", so a closed or merged one of an earlier use of the
+ * name can be the answer when no open one exists; the caller names the branch, and GitHub refuses a
+ * change it does not allow. One request, found by the head branch alone: whoever opened the pull
+ * request, whichever session or worktree.
+ */
+export const pullOfBranch = async (
+  token: string,
+  slug: string,
+  branch: string,
+): Promise<PullSummary | null> => ownPull(token, slug, branch, null);

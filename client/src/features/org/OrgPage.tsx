@@ -13,18 +13,18 @@ import { VerifiersView } from './verifiers/VerifiersView';
 
 /**
  * The Org chart page: Design and Running views over one canvas, the States key, and the org's
- * Verifiers list. The page opens on Running. The view is kept in the address (?view=design,
- * ?view=states, ?view=verifiers, nothing for Running), so Back, Forward and a link change it, and
- * each canvas view's camera is kept
- * while the page is open, so switching away and back finds the chart where it was.
+ * Verifiers list. The page opens on Design. The view is kept in the address (?view=running,
+ * ?view=states, ?view=verifiers, nothing for Design), so Back, Forward and a link change it, and
+ * each canvas view's camera is kept while the page is open, so switching away and back finds the
+ * chart where it was.
  */
 export const OrgPage = (): ReactElement => {
   const [params, setParams] = useSearchParams();
   const raw = params.get('view');
-  const view = orgViews.find((name) => name === raw) ?? 'running';
+  const view = orgViews.find((name) => name === raw) ?? 'design';
   const cameras = useRef<Partial<Record<OrgView, View>>>({});
   const props = {
-    onViewChange: (next: OrgView): void => setParams(next === 'running' ? {} : { view: next }),
+    onViewChange: (next: OrgView): void => setParams(next === 'design' ? {} : { view: next }),
     savedView: cameras.current[view] ?? null,
     onSaveView: (camera: View): void => {
       cameras.current[view] = camera;

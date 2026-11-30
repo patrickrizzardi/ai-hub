@@ -61,6 +61,11 @@ import { readRunbookTool } from './readRunbook';
 import { servicesStartTool, servicesStatusTool } from './services';
 import { sshTool } from './ssh';
 import { sshAccessRequestTool } from './sshAccessRequest';
+import {
+  listLibraryChangesTool,
+  readLibraryChangeTool,
+  withdrawLibraryChangeTool,
+} from './libraryChanges';
 import { sshProbeTool } from './sshProbe';
 import type { HubToolLimits } from './settings';
 import { stopAgentTool } from './stopAgent';
@@ -220,6 +225,9 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__view_org: (ops) => asMember(viewOrgTool(ops)),
   mcp__hub__wait_for_agents: (ops, limits) => asMember(waitForAgentsTool(ops, limits.waitMs)),
   mcp__hub__watch: (ops) => asMember(watchTool(ops)),
+  mcp__hub__list_library_changes: (ops) => asMember(listLibraryChangesTool(ops)),
+  mcp__hub__read_library_change: (ops) => asMember(readLibraryChangeTool(ops)),
+  mcp__hub__withdraw_library_change: (ops) => asMember(withdrawLibraryChangeTool(ops)),
   mcp__hub__write_agent: (ops) => asMember(writeAgentTool(ops)),
   mcp__hub__write_org: (ops) => asMember(writeOrgTool(ops)),
   mcp__hub__write_project: (ops) => asMember(writeProjectTool(ops)),
@@ -335,6 +343,9 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       handOff: notForUse,
       proposeLibraryChange: notForUse,
       proposeLibraryDelete: notForUse,
+      listLibraryChanges: notForUse,
+      readLibraryChange: notForUse,
+      withdrawLibraryChange: notForUse,
       boardRead: notForUse,
       taskRead: notForUse,
       planRead: notForUse,

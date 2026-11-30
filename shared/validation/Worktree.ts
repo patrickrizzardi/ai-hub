@@ -31,6 +31,8 @@ import * as v from 'valibot';
  *
  * GET /api/v1/worktrees?status=live|needsAttention|all   WorktreeView[], newest first, the
  *   signed-in user's only, both kinds; status defaults to live (active and needsAttention together).
+ *   Each view carries its project's `defaultBranch` (read again on every answer and push, no
+ *   network), so a client can tell a base that is the default branch from another.
  * POST /api/v1/projects/:id/worktrees  { base? }  makes a worktree of the owner's own in that
  *   project, answering its WorktreeView, 201. Its branch is the hub's choice: the owner's name and
  *   the project's, lowercased, joined by dashes (patrick-shop), with -2, -3 and on added while that
@@ -95,6 +97,10 @@ export const WorktreeViewSchema = v.object({
   sessionId: v.nullable(v.string()),
   branch: v.string(),
   baseBranch: v.string(),
+  // the project's default branch as the hub reads it now (GitHub's as last fetched, the hub's own
+  // while it is not published, or the hub repository's HEAD with no GitHub repository); null when
+  // the project has no repository yet or GitHub's default branch was never learned
+  defaultBranch: v.nullable(v.string()),
   path: v.string(),
   status: v.picklist(worktreeStatuses),
   // what holds a needsAttention worktree back, null for any other status

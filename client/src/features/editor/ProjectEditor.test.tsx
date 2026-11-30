@@ -13,13 +13,19 @@ const stamp = '2026-11-06T12:00:00.000Z';
 const RUNNING = '55555555-5555-4555-8555-555555555555';
 const WAITING = '66666666-6666-4666-8666-666666666666';
 
-const worktree = (id: number, sessionId: string, branch: string): WorktreeView => ({
+const worktree = (
+  id: number,
+  sessionId: string,
+  branch: string,
+  baseBranch = 'dev',
+): WorktreeView => ({
   id,
   projectId: 1,
   kind: 'agent',
   sessionId,
   branch,
-  baseBranch: 'dev',
+  baseBranch,
+  defaultBranch: 'main',
   path: `/worktrees/${id}`,
   status: 'active',
   attention: null,
@@ -248,3 +254,31 @@ test('the picker makes a worktree from the default branch or a typed base, and w
 
   await makeFromOtherBases(user, editor, server);
 });
+
+// Medium tier (the Editor tab's picker). Catches: "from <branch>" and "from the default branch" both
+// shown when the first worktree's base is the default branch (two rows doing the same thing), or the
+// "from <branch>" row hidden for a base that is not the default (the only way to make one from it).
+test.each([
+  ['the default branch', 'main', [/New worktree from the default branch/]],
+  ['another branch', 'dev', [/New worktree from dev/, /New worktree from the default branch/]],
+])(
+  'the picker, with the first base being %s, shows its rows to make from',
+  async (_name, base, rows) => {
+    const server = fakeProjectsServer({
+      secrets: { sessions: [sessionEntry(RUNNING, { agentId: 1, state: 'running' })] },
+      worktrees: [worktree(8, RUNNING, 'phase-3-delete', base)],
+      changes: { 8: changes(8, []) },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<ProjectsHarness transport={server.transport} entry="/projects/1" />);
+    const tabs = await screen.findByRole('tablist', { name: 'ai-hub sections' });
+    await user.click(within(tabs).getByRole('tab', { name: /^Editor/ }));
+    const editor = screen.getByRole('tabpanel', { name: /^Editor/ });
+
+    await user.click(await within(editor).findByRole('button', { name: /^Worktree: executor/ }));
+
+    const making = within(editor).getAllByRole('option', { name: /^New worktree from/ });
+    expect(making).toHaveLength(rows.length);
+    rows.forEach((row, index) => expect(making[index]?.textContent).toMatch(row));
+  },
+);

@@ -654,6 +654,7 @@ export const createRepoGit = (options: RepoGitOptions = {}): RepoGit => {
     dropRemoteRefs: hubRepo.dropRemoteRefs,
     markUnpublished: hubRepo.markUnpublished,
     clearUnpublished: hubRepo.clearUnpublished,
+    markSeeded: hubRepo.markSeeded,
     remoteDefault: hubRepo.remoteDefault,
     mergeBase: hubRepo.mergeBase,
     localDefault: hubRepo.localDefault,

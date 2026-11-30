@@ -5,6 +5,7 @@ import type {
   ObjectiveAnswer,
   UnknownsAnswer,
 } from './answers';
+import { splitCitation } from '../validation/Citation';
 
 /*
  * The mechanical checks on routing answers that need nothing but the answer: each says why the
@@ -59,11 +60,57 @@ export const intentProblem = (answer: IntentAnswer): string | null => {
   return null;
 };
 
-// R4, before the paths are looked up: at least one area, each a path or a system.
+/*
+ * Why `new` (a path the plan creates) is refused beside one of `items`, or null: it goes with a
+ * path, and with `cited` (O9's touches, which take a recon citation) a new path has no line range,
+ * because a file that does not exist has no lines to cite. `name` starts the message: "Area", "Item".
+ */
+export const newPathsProblem = (
+  items: ReadonlyArray<{ path?: string | undefined; new?: boolean | undefined }>,
+  name: string,
+  { cited = false }: { cited?: boolean } = {},
+): string | null => {
+  for (const [index, item] of items.entries()) {
+    if (item.new !== undefined && item.path === undefined) {
+      return `${name} ${index + 1} marks new with no path: new goes with a path`;
+    }
+    if (cited && item.new === true && splitCitation(item.path ?? '').range !== null) {
+      return `${name} ${index + 1} marks ${item.path ?? ''} new with a line range: a path the plan creates has no lines to cite`;
+    }
+  }
+  return null;
+};
+
+// Why what card `key` touches is refused: each area is exactly one of path or system, a path marked
+// new has no line range, and a recon citation's line range runs forward.
+export const touchesProblem = (
+  key: string,
+  touches: ReadonlyArray<{
+    path?: string | undefined;
+    system?: string | undefined;
+    new?: boolean | undefined;
+  }>,
+): string | null => {
+  if (touches.some((touch) => (touch.path === undefined) === (touch.system === undefined))) {
+    return `Each area card ${key} touches needs exactly one of path or system`;
+  }
+  const newProblem = newPathsProblem(touches, `Card ${key}'s area`, { cited: true });
+  if (newProblem !== null) return newProblem;
+  const backwards = touches.find((touch) => {
+    const range = touch.path === undefined ? null : splitCitation(touch.path).range;
+    return range !== null && (range[0] < 1 || range[1] < range[0]);
+  });
+  return backwards === undefined
+    ? null
+    : `Card ${key} touches ${backwards.path ?? ''}: a line range runs from line 1 or later up to the same line or a later one, such as server/a.ts:12-30`;
+};
+
+// R4, before the paths are looked up: at least one area, each a path (existing, or new) or a system.
 export const areasProblem = (answer: AreasAnswer): string | null => {
   if (answer.areas.length === 0) return 'Name at least one area the work touches';
   const bad = answer.areas.findIndex((area) => exactlyOne(area, ['path', 'system']) !== null);
-  return bad === -1 ? null : `Area ${bad + 1} needs exactly one of path or system`;
+  if (bad !== -1) return `Area ${bad + 1} needs exactly one of path or system`;
+  return newPathsProblem(answer.areas, 'Area');
 };
 
 // R5: a list or an explicit none.

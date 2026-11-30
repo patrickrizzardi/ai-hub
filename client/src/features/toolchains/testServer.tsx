@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { MemoryRouter } from 'react-router';
 import * as v from 'valibot';
 
+// cspell:words magick
+
 import type {
   ProjectToolchainsView,
   ToolchainsView,
@@ -45,6 +47,8 @@ const json = (body: unknown, status = 200): Response =>
 
 const stamp = '2026-11-01T12:00:00.000Z';
 const MB = 1024 * 1024;
+/** Like the hub's: a restarted hub's installRevision starts at its start time in ms. */
+const hubStartedAt = Date.parse('2026-11-01T08:00:00.000Z');
 
 export const versionOf = (
   version: string,
@@ -88,6 +92,7 @@ export const toolchainOf = ({
   versions,
   diskBytes: versions.reduce((sum, version) => sum + (version.diskBytes ?? 0), 0),
   updatedAt: stamp,
+  installRevision: hubStartedAt,
 });
 
 const storefront = { projectId: 1, name: 'Storefront' };
@@ -281,6 +286,7 @@ export const fakeToolchainsServer = ({
         ...current,
         versions: current.versions.map((one) => (one === held ? { ...one, ...next } : one)),
         updatedAt: touch(),
+        installRevision: current.installRevision + 1,
       });
     if (verb === 'install' && method === 'POST') {
       return json(change({ state: 'installing', failure: null }), 202);
@@ -339,6 +345,12 @@ export const fakeToolchainsServer = ({
       const all: ToolchainsView = {
         toolchains,
         diskBytes: toolchains.reduce((sum, held) => sum + held.diskBytes, 0),
+        imageTools: [
+          { tool: 'bun', label: 'Bun', version: '1.4.9', error: null },
+          { tool: 'git', label: 'git', version: '2.47.3', error: null },
+          { tool: 'curl', label: 'curl', version: null, error: 'curl was not found in the image' },
+          { tool: 'magick', label: 'ImageMagick', version: '7.1.1-43', error: null },
+        ],
       };
       return json(all);
     }
@@ -383,6 +395,7 @@ export const fakeToolchainsServer = ({
           one.version === version ? { ...one, ...change } : one,
         ),
         updatedAt: touch(),
+        installRevision: current.installRevision + 1,
       });
     },
     push: (frame) => {

@@ -33,10 +33,8 @@ export const useHostAccessSocket = (): void => {
         }
       }
     },
-    onOpen: (afterGap) => {
-      if (afterGap) {
-        inBackground(client.invalidateQueries({ queryKey: hostKeys.all }));
-      }
+    onOpen: () => {
+      inBackground(client.invalidateQueries({ queryKey: hostKeys.all }));
     },
   });
 };

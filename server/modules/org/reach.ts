@@ -2,6 +2,8 @@ import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import {
   alwaysOnHubTools,
+  libraryChangeHubTools,
+  libraryWriteHubTools,
   hubTools,
   isAttachedHubTool,
   isHubTool,
@@ -286,6 +288,8 @@ const boardGrantsOf = async (userId: number, agentId: number): Promise<Array<Tas
  * the library read and write tools and the board tools), seat or no seat; any other hub tool named
  * there grants nothing. Every agent that exists has the always-on tools (alwaysOnHubTools:
  * share_image), whatever its tool list and lines say.
+ * An agent holding any library write or delete tool (libraryWriteHubTools) also has the tools that
+ * list, read and withdraw its own change requests (libraryChangeHubTools), and no other agent does.
  * Its board settings grant the board tools they need (shared/validation/Board.ts boardHeldTools):
  * read_board, read_task and move_task for an agent with any boardGrants row, read_board and
  * read_task for boardScope 'all', read_board, read_task and update_task for a board admin
@@ -346,9 +350,13 @@ export const grantedHubTools = async (
     sshToolsFor(userId, agentId),
     sshRequestToolsFor(userId, agentId),
   ]);
+  const filesLibraryChanges = attached.some((name) =>
+    (libraryWriteHubTools as ReadonlyArray<string>).includes(name),
+  );
   const granted = new Set<HubToolName>([
     ...(seatId === null ? [] : toolsGrantedByLines(lines, seatId)),
     ...attached,
+    ...(filesLibraryChanges ? libraryChangeHubTools : []),
     ...(exists ? alwaysOnHubTools : []),
     ...boardHeldTools({ boardScope, grants, boardAdmin }).map(({ tool }) => tool),
     ...(verifier ? (['mcp__hub__submit_verdict'] as const) : []),

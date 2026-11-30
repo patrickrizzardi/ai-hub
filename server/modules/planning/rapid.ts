@@ -467,7 +467,7 @@ const cardInput = (
       `Card ${card.key} of plan #${plan.id} "${plan.title}".`,
       '',
       `**Outcome**: ${card.outcome}`,
-      `**Touches**: ${card.touches.map((touch) => touch.path ?? touch.system ?? '').join(', ')}`,
+      `**Touches**: ${card.touches.map((touch) => `${touch.path ?? touch.system ?? ''}${touch.new === true ? ' (new)' : ''}`).join(', ')}`,
       deps.length === 0 && waits.length === 0
         ? null
         : 'The hub queues this card once every card it waits on reaches the dependency gate.',

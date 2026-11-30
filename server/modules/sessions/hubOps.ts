@@ -128,7 +128,7 @@ export interface HubContext extends HubCaller {
           replaces?: Replaced;
           // the card the session is sent for (sessions.sentForTaskId), checked against the caller's sight
           sentForTaskId?: number;
-          // the call's text as given (sessions.originalBrief), before the hub adds anything to it
+          // the call's text as given (sessions.originalBrief), before the hub adds anything to it; a new consultant carries it too
           brief?: string;
         }
       | {
@@ -355,6 +355,8 @@ const resolveConsult = async (caller: OrgCaller, request: ConsultRequest): Promi
       mode: 'consult',
       // its first message opens with the hub's block, so the title is made from the question
       title: `${seat.name}: ${request.text}`,
+      // marks it as dispatched for good, which the top-level list reads (sessions.ts findAllSessions)
+      brief: request.text,
     },
     text: consultMessage(
       { name: asker.name, sessionId: caller.sessionId, hasProject: projectId !== null },
@@ -423,11 +425,16 @@ const createConsult =
 const createWait =
   (caller: OrgCaller, { waitMs }: HubToolLimits): HubOps['wait'] =>
   async (sessionIds, until, signal) => {
-    const above = await lineage(caller);
     const ids: Array<string> = [];
-    for (const id of sessionIds) {
-      const { sessionId: canonical } = await addressable(caller, id, above);
-      if (!ids.includes(canonical)) ids.push(canonical);
+    if (sessionIds === undefined) {
+      // no ids: every session the caller dispatched or asked that is running now
+      for (const { id } of await dispatchedSessions(caller)) if (isBusy(id)) ids.push(id);
+    } else {
+      const above = await lineage(caller);
+      for (const id of sessionIds) {
+        const { sessionId: canonical } = await addressable(caller, id, above);
+        if (!ids.includes(canonical)) ids.push(canonical);
+      }
     }
     // from the busy check to the waiter's registration nothing awaits, so no settle slips between
     const entries = new Map<string, WaitEntry>();
@@ -504,30 +511,32 @@ const statusOf = (session: Session): StatusEntry => ({
   pause: pauseOf(session.paused, runningTurn(session.id) !== undefined),
 });
 
+// The sessions the caller dispatched or asked that it may still address (see the header), oldest
+// first. O(1) queries.
+const dispatchedSessions = async (caller: OrgCaller): Promise<Array<Session>> => {
+  const [delegates, consultants] = await Promise.all([
+    delegateReach(caller.userId, caller.agentId),
+    consultReach(caller.userId, caller.agentId),
+  ]);
+  const agentIds = ({ targets }: DelegateReach): Array<number> =>
+    targets.map((target) => target.agentId);
+  return Session.findAll({
+    where: {
+      userId: caller.userId,
+      parentSessionId: caller.sessionId,
+      [Op.or]: [
+        { mode: ['work', 'brief'], agentId: agentIds(delegates) },
+        { mode: 'consult', agentId: agentIds(consultants) },
+      ],
+    },
+    order: [['createdAt', 'ASC']],
+  });
+};
+
 const createStatus =
   (caller: OrgCaller): HubOps['status'] =>
   async (sessionIds) => {
-    if (sessionIds === undefined) {
-      // the sessions it dispatched or asked that it may still address (see the header)
-      const [delegates, consultants] = await Promise.all([
-        delegateReach(caller.userId, caller.agentId),
-        consultReach(caller.userId, caller.agentId),
-      ]);
-      const agentIds = ({ targets }: DelegateReach): Array<number> =>
-        targets.map((target) => target.agentId);
-      const children = await Session.findAll({
-        where: {
-          userId: caller.userId,
-          parentSessionId: caller.sessionId,
-          [Op.or]: [
-            { mode: ['work', 'brief'], agentId: agentIds(delegates) },
-            { mode: 'consult', agentId: agentIds(consultants) },
-          ],
-        },
-        order: [['createdAt', 'ASC']],
-      });
-      return children.map(statusOf);
-    }
+    if (sessionIds === undefined) return (await dispatchedSessions(caller)).map(statusOf);
     const ids: Array<string> = [];
     for (const id of sessionIds) {
       const canonical = id.toLowerCase();
