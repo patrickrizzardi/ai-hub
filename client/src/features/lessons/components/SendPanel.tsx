@@ -220,7 +220,7 @@ const SessionRow = ({
         'row-span-2 size-3 rounded-round',
         on
           ? 'shadow-[inset_0_0_0_3.5px_var(--color-acc)]'
-          : 'shadow-[inset_0_0_0_1.5px_var(--color-line-strong)]',
+          : 'shadow-[inset_0_0_0_1.5px_var(--color-control-edge)]',
       )}
     />
     <span className="min-w-0 overflow-hidden text-ui leading-[1.35] font-medium text-ellipsis whitespace-nowrap text-fg">
