@@ -90,7 +90,9 @@ export const NotesPage = (): ReactElement => {
   const notes = notesQuery.data;
   const now = useMemo(() => new Date(), [notes]);
   const names = useMemo(() => makeNames(agents, projects, roles), [agents, projects, roles]);
-  const panelOpen = selection !== null && notesQuery.isSuccess;
+  // a failed re-read keeps the notes already held (status 'error', data kept): the page keeps
+  // showing them, and an open panel keeps its draft, rather than going to the error view
+  const panelOpen = selection !== null && notes !== undefined;
   /** The row or button that opened the panel: closing it gives focus back there. */
   const opener = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -215,7 +217,7 @@ export const NotesPage = (): ReactElement => {
         </div>
       );
     }
-    if (notesQuery.isError) {
+    if (notes === undefined) {
       return (
         <div className="px-[18px] py-3">
           <Banner tone="crit" role="alert">
@@ -336,6 +338,17 @@ export const NotesPage = (): ReactElement => {
               onDismiss={() => setNotice(null)}
             />
           )}
+          {notesQuery.isError && notes !== undefined ? (
+            <div className="px-[18px] py-3">
+              <Banner tone="crit" role="alert">
+                <b>Couldn’t refresh notes.</b> {describeFailure(notesQuery.error).message} The list
+                below is the last one the hub sent.{' '}
+                <Button variant="ghost" size="sm" onClick={() => void notesQuery.refetch()}>
+                  Try again
+                </Button>
+              </Banner>
+            </div>
+          ) : null}
           {list}
         </div>
         {panelOpen ? (

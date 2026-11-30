@@ -143,3 +143,35 @@ test('the owner reads the list, creates a note, edits through a conflict, and ar
   await editThroughConflict(user, server, client);
   await archiveAndRestore(user);
 }, 10_000);
+
+// Medium tier. Catches: a failed background re-read of the list (the hub briefly down when the
+// window regains focus) closing the open edit form, so the owner loses what they typed, and
+// replacing the list they were using with "Couldn't load notes".
+test('a failed re-read keeps the list and the open edit draft, and says it could not refresh', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = fakeNotesServer(seed());
+  const clients: Array<QueryClient> = [];
+  render(<NotesHarness transport={server.transport} onClient={(made) => clients.push(made)} />);
+  await checkList();
+  const [client] = clients;
+  if (client === undefined) {
+    throw new Error('The harness never handed over its query client');
+  }
+
+  await user.click(screen.getByRole('row', { name: 'Vite proxy strips /api' }));
+  await user.click(await screen.findByRole('button', { name: 'Edit' }));
+  await user.type(screen.getByRole('textbox', { name: 'Title' }), ' (draft)');
+
+  server.failNotes = true;
+  await client.invalidateQueries({ queryKey: notesKeys.list });
+  const notice = await screen.findByText(/Couldn’t refresh notes/);
+  expect(inputValue('Title')).toBe('Vite proxy strips /api (draft)');
+  expect(screen.getByRole('row', { name: 'Router lazy-loads pages' })).toBeDefined();
+
+  // Try again reads the list, and the notice goes
+  server.failNotes = false;
+  await user.click(within(notice.closest('[role=alert]') as HTMLElement).getByRole('button'));
+  await screen.findByRole('row', { name: 'Router lazy-loads pages' });
+  expect(screen.queryByText(/Couldn’t refresh notes/)).toBeNull();
+  expect(inputValue('Title')).toBe('Vite proxy strips /api (draft)');
+}, 10_000);
