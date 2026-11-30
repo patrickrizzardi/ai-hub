@@ -38,6 +38,7 @@ export default class Session
   declare readonly noProject: boolean;
   declare readonly retired: boolean;
   declare readonly replacedBySessionId: string | null;
+  declare readonly replacesSessionId: string | null;
   declare readonly originalBrief: string | null;
   declare readonly contextNudgedAt: Date | null;
   declare readonly createdAt: Date;
@@ -190,6 +191,13 @@ Session.init(
     // The session that took over when this one was handed off (migration 117,
     // sessions/handOff.ts); same user, enforced by a composite foreign key.
     replacedBySessionId: {
+      type: DataTypes.UUID,
+      allowNull: true,
+    },
+    // The session a replacement dispatch took over from (migration 133, sessions/dispatch.ts); null
+    // for every other session. Read by sessions/handOffConversation.ts so a chain's conversation
+    // includes the replaced session's; same user, enforced by a composite foreign key.
+    replacesSessionId: {
       type: DataTypes.UUID,
       allowNull: true,
     },
