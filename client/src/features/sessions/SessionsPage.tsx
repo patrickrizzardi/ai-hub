@@ -24,6 +24,7 @@ import { HandOffProvider } from './handOffState';
 import { useFollowHandOff } from './useFollowHandOff';
 import { useOpenSession } from './useOpenSession';
 import { useSessionActions } from './useSessionActions';
+import { useStickyDefault } from './useStickyDefault';
 
 /** Agent and project names for a session row; a loading or deleted one reads as a plain word. */
 const useNames = (): {
@@ -229,7 +230,8 @@ export const SessionsPage = ({ projectId, talk, onTalked }: SessionsPageProps): 
   const talkStarted = useRef(false);
 
   const { rows, newest } = rowsOf(sessions.data ?? [], names, projectId);
-  const shownId = params.get('id') ?? newest?.session.id ?? null;
+  const defaultId = useStickyDefault(newest?.session.id ?? null);
+  const shownId = params.get('id') ?? defaultId;
   // while a draft is open no session is
   const selectedId = draft === null ? shownId : null;
 
