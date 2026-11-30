@@ -6,16 +6,11 @@ import type { SessionImage } from '../../../shared/validation/SessionImage';
 import type { Message, PromptImage } from '../claude/turnInput';
 import { handOverWithImages } from '../images/send';
 import { toDelivered } from '../claude/context/libraryNote';
-import {
-  loadContextRows,
-  loadRelevanceNotes,
-  loadRelevanceRules,
-} from '../claude/context/loadContext';
+import { loadRelevanceNotes, loadRelevanceRules } from '../claude/context/loadContext';
 import { hubToolsFor } from '../claude/tools';
 import type { HubToolSet } from '../claude/tools';
 import { hubToolLimits } from '../claude/tools/settings';
 import { findAgent } from '../library/agents';
-import { LibraryError } from '../library/errors';
 import { unwrapNote } from '../notes/errors';
 import { resolveLaunchProject } from '../projects/launch';
 import { sessionPlace } from './sessionPlace';
@@ -39,6 +34,7 @@ import { carryingLibrary, readLibrary, refreshSeat, sessionGranted } from './lib
 import type { LibraryAtMessage } from './libraryDelivery';
 import { pickRelevantRules } from './relevance';
 import { startInterrupted } from './startInterrupted';
+import { continuedStarter, gone } from './continuedStarter';
 import { turnStarter } from './turnStarter';
 import type { Runner } from './turnStarter';
 import { buildRunOptions } from './runOptions';
@@ -537,9 +533,6 @@ const startSession = async (
   });
 };
 
-const gone = (): LibraryError =>
-  new LibraryError("This session's agent or project no longer exists", 'notFound');
-
 // Everything from the ownership check on runs in the session's order (inSessionOrder).
 const continueSession = async (
   {
@@ -593,46 +586,23 @@ const continueSession = async (
     };
     const emit = attach(session.id);
     // A running turn ignores options, so they are built only for a message that starts a turn:
-    // here when none is running, or after the pick if the running one ended meanwhile. The session's
-    // folder is read from its row each time: the run that ended meanwhile may have moved the
-    // session (change_project), and this turn starts where it was moved to, not where the session
-    // was when this message arrived, with that project's rules and runbooks (its glob rules are the
-    // turn's hook). This message's note and relevance pick stay those of the project it arrived in;
-    // the next message's note tells the session what the move changed.
-    const prepare = async (): Promise<StartTurn> => {
-      const current = await ownedSession(userId, sessionId);
-      const place = await sessionPlace(userId, agentId, current);
-      if (place === null) throw gone();
-      const turnRows =
-        current.projectId === session.projectId
-          ? rows
-          : unwrapNote(await loadContextRows(agent, current.projectId));
-      return turnStarter(
+    // here when none is running, or after the pick if the running one ended meanwhile (see
+    // continuedStarter for what a start reads again).
+    const prepare = async (): Promise<StartTurn> =>
+      continuedStarter(
         {
-          sessionId: session.id,
           userId,
-          // a session from before titles has none stored; it gets one made the same way, not saved
-          options: await buildRunOptions(agent, place.cwd, session.title ?? sessionTitle(text), {
-            hubTools: consult
-              ? null
-              : await hubToolsOf(
-                  granted,
-                  { userId, sessionId: session.id, agentId, attach },
-                  runner,
-                  picker,
-                ),
-            lineContext,
-            mode: current.mode,
-            rows: turnRows,
-            gitDir: place.gitDir,
-          }),
-          mode: current.mode,
-          emit,
-          scratch: current.noProject,
+          session,
+          agent,
+          lineContext,
+          rows,
+          attach,
+          titleFallback: text,
+          hubTools: async () =>
+            hubToolsOf(granted, { userId, sessionId: session.id, agentId, attach }, runner, picker),
         },
         runner,
       );
-    };
     const ready = runningTurn(session.id) === undefined ? await prepare() : null;
     // taken last, so a check above that refuses the send leaves them where they were
     const told = reportTo(session.id, onSent);
