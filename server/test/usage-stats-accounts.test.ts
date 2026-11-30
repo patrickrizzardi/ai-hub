@@ -247,9 +247,9 @@ describe("each account's week", () => {
   });
 });
 
-// Bug caught: the estimate, the list of reports or the 5-hour and weekly figures taken from the
+// Bug caught: the current week, the list of reports or the 5-hour and weekly figures taken from the
 // default account (or from whichever reported last) on the second account's page.
-test('each account has its own estimate, reports and plan-limit figures', async () => {
+test('each account has its own current week, reports and plan-limit figures', async () => {
   const { first, second } = await twoAccounts();
   const resets = at('2026-11-16T00:00:00.000Z');
   for (let i = 0; i < 5; i++) {
@@ -278,14 +278,10 @@ test('each account has its own estimate, reports and plan-limit figures', async 
   ]);
   const a = await summaryOf(first, 'week');
   const b = await summaryOf(second, 'week');
-  expect([a.perPercent?.state, a.reports.length, a.fiveHour?.percent, a.sevenDay?.percent]).toEqual(
-    ['calibrated', 5, 30, 31],
-  );
-  expect([b.perPercent?.state, b.perPercent?.reports, b.reports.length]).toEqual([
-    'learning',
-    1,
-    1,
-  ]);
+  expect([a.week?.report?.percent, a.week?.report?.tokens]).toEqual([10, 1_000_000]);
+  expect([a.reports.length, a.fiveHour?.percent, a.sevenDay?.percent]).toEqual([5, 30, 31]);
+  // the second account's one report has no usage in its week: it has an account, and no week yet
+  expect([b.week, b.reports.length]).toEqual([{ report: null }, 1]);
   expect([b.fiveHour?.percent, b.sevenDay?.percent]).toEqual([7, 8]);
 });
 
