@@ -319,8 +319,8 @@ export type ProjectToolchainsView = v.InferOutput<typeof ProjectToolchainsViewSc
  * has no pick of (any version counts as attached). Read from the root of the default branch in the
  * hub's repository, never deeper:
  *   Cargo.toml -> rust, package.json -> node, pyproject.toml -> python, go.mod -> go.
- * A package.json with no `engines.node` and no `.nvmrc` at the root is a Bun-only repo (the image
- * ships Bun) and asks for no node. `missing` is empty when nothing is missing, in the catalog's
+ * A package.json asks for node unless the repo is Bun-only: `bun.lock` or `bun.lockb` at the root and
+ * no `engines.node` and no `.nvmrc` (the image ships Bun). `missing` is empty when nothing is missing, in the catalog's
  * order; `commit` is the default branch's tip that was read.
  */
 export const MissingToolchainSchema = v.object({

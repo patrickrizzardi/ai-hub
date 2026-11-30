@@ -719,7 +719,8 @@ body and answer.
 
 `GET /projects/:id/toolchains/missing` reads only the root of the default branch in the hub's
 repository: `Cargo.toml` needs rust, `package.json` node, `pyproject.toml` python, `go.mod` go. A
-`package.json` with no `engines.node` and no `.nvmrc` is a Bun-only repo and needs no node. The
+`package.json` needs node unless the repo is Bun-only: `bun.lock` or `bun.lockb` at the root and no
+`engines.node` and no `.nvmrc`. The
 answer is `{ projectId, commit, missing: [{ toolchain, label, file }] }`, empty when nothing is
 missing; a repository the hub cannot read (not ready, not the hub's checkout, no default branch, a
 git failure) answers 409 `repoUnreadable`, never an empty list.

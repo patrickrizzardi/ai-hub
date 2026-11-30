@@ -39,20 +39,27 @@ describe('neededByRoot', () => {
     expect(neededByRoot(names('README.md', 'src'), null)).toEqual([]);
   });
 
-  test('a Bun-only package.json needs no node', () => {
-    expect(neededByRoot(names('package.json', 'bun.lock'), '{"name":"x"}')).toEqual([]);
-  });
+  const nodeNeeded = [{ toolchain: 'node', file: 'package.json' }];
 
-  test('a package.json with engines.node needs node', () => {
-    expect(neededByRoot(names('package.json'), '{"engines":{"node":"22"}}')).toEqual([
-      { toolchain: 'node', file: 'package.json' },
-    ]);
-  });
-
-  test('a package.json beside an .nvmrc needs node', () => {
-    expect(neededByRoot(names('package.json', '.nvmrc'), '{}')).toEqual([
-      { toolchain: 'node', file: 'package.json' },
-    ]);
+  test.each([
+    ['bun.lock', ['package.json', 'bun.lock'], '{"name":"x"}', []],
+    ['bun.lockb', ['package.json', 'bun.lockb'], '{"name":"x"}', []],
+    [
+      'an npm repo with no engines',
+      ['package.json', 'package-lock.json'],
+      '{"name":"x"}',
+      nodeNeeded,
+    ],
+    ['a package.json with no lockfile', ['package.json'], '{"name":"x"}', nodeNeeded],
+    [
+      'a bun.lock repo with engines.node',
+      ['package.json', 'bun.lock'],
+      '{"engines":{"node":"22"}}',
+      nodeNeeded,
+    ],
+    ['a bun.lock repo with an .nvmrc', ['package.json', 'bun.lock', '.nvmrc'], '{}', nodeNeeded],
+  ])('node need of %s', (_what, files, packageJson, expected) => {
+    expect(neededByRoot(names(...files), packageJson)).toEqual(expected);
   });
 
   test('an .nvmrc with no package.json needs nothing', () => {

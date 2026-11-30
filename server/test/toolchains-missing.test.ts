@@ -60,18 +60,25 @@ describe('the toolchains a project needs and lacks', () => {
   });
 
   // Bug caught: a Bun-only repo warned about node, or a repo that says it needs Node did not.
-  test('a package.json asks for node only with engines.node or an .nvmrc', async () => {
+  test('a package.json asks for node unless the repo is Bun-only', async () => {
     const { id: bunOnly } = await h.newHubProject(owner, 'bun-only');
     await commitToBranch(repoPath(bunOnly), 'main', {
       'package.json': '{"name":"x"}',
       'bun.lock': '',
     });
     expect(await missingOf(bunOnly)).toEqual([]);
-    const { id: engines } = await h.newHubProject(owner, 'node-engines');
-    await commitToBranch(repoPath(engines), 'main', {
-      'package.json': '{"engines":{"node":">=22"}}',
+    const { id: npm } = await h.newHubProject(owner, 'npm-no-engines');
+    await commitToBranch(repoPath(npm), 'main', {
+      'package.json': '{"name":"x"}',
+      'package-lock.json': '{}',
     });
-    expect(await missingOf(engines)).toEqual(['node']);
+    expect(await missingOf(npm)).toEqual(['node']);
+    const { id: bunEngines } = await h.newHubProject(owner, 'bun-with-engines');
+    await commitToBranch(repoPath(bunEngines), 'main', {
+      'package.json': '{"engines":{"node":">=22"}}',
+      'bun.lock': '',
+    });
+    expect(await missingOf(bunEngines)).toEqual(['node']);
     const { id: nvmrc } = await h.newHubProject(owner, 'node-nvmrc');
     await commitToBranch(repoPath(nvmrc), 'main', { 'package.json': '{}', '.nvmrc': '22\n' });
     expect(await missingOf(nvmrc)).toEqual(['node']);

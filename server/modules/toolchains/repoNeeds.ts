@@ -6,8 +6,9 @@ import type { MissingToolchain } from '../../../shared/validation/Toolchains';
  *
  *   Cargo.toml -> rust, package.json -> node, pyproject.toml -> python, go.mod -> go
  *
- * A package.json asks for node only when it says it needs Node: an `engines.node` field, or an
- * `.nvmrc` beside it. A repo with neither is Bun-only, and the image ships Bun.
+ * A package.json asks for node unless the repo is Bun-only: a `bun.lock` or `bun.lockb` at the root
+ * and neither an `engines.node` field nor an `.nvmrc`. The image ships Bun. A package.json with no
+ * Bun lockfile (npm, yarn, pnpm) asks for node whatever it says.
  */
 
 // The root file that asks for each toolchain, in the order the answer lists them.
@@ -19,6 +20,7 @@ export const NEEDS_FILE_OF_TOOLCHAIN: ReadonlyArray<{ toolchain: string; file: s
 ];
 
 export const NVMRC_FILE = '.nvmrc';
+export const BUN_LOCKFILES: ReadonlyArray<string> = ['bun.lock', 'bun.lockb'];
 
 const parseJson = (text: string): unknown => {
   try {
@@ -50,7 +52,11 @@ export const neededByRoot = (
   NEEDS_FILE_OF_TOOLCHAIN.filter(({ toolchain, file }) => {
     if (!rootNames.has(file)) return false;
     if (toolchain !== 'node') return true;
-    return rootNames.has(NVMRC_FILE) || (packageJson !== null && namesNodeEngine(packageJson));
+    const isBunOnly =
+      BUN_LOCKFILES.some((lockfile) => rootNames.has(lockfile)) &&
+      !rootNames.has(NVMRC_FILE) &&
+      !(packageJson !== null && namesNodeEngine(packageJson));
+    return !isBunOnly;
   });
 
 // The needs no pick covers, with the catalog's label (`labelOf`), keeping the order.
