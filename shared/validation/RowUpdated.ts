@@ -2,6 +2,7 @@ import * as v from 'valibot';
 import { AccountViewSchema } from './Account';
 import { AgentListViewSchema } from './Agent';
 import { ArtifactSchema } from './Artifact';
+import { BackupViewSchema } from './Backup';
 import {
   BoardPlanViewSchema,
   TaskTodoRemovedSchema,
@@ -9,7 +10,7 @@ import {
   TaskViewSchema,
 } from './Board';
 import { EditorViewSchema } from './Editor';
-import { HostCommandViewSchema } from './HostCommand';
+import { HostCommandOutputChunkSchema, HostCommandViewSchema } from './HostCommand';
 import { HubSuggestionViewSchema } from './HubSuggestion';
 import { LessonViewSchema } from './Lesson';
 import { LibraryChangeEntrySchema } from './LibraryChange';
@@ -197,6 +198,13 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
     kind: v.literal('hostCommand'),
     row: HostCommandViewSchema,
   }),
+  // a piece of the output of a command that is running (HostCommand.ts HostCommandOutputChunk), to
+  // the user who owns it. Not a whole row: the client appends it to the running row it holds
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('hostCommandOutput'),
+    row: HostCommandOutputChunkSchema,
+  }),
   // an agent's SSH access that was granted, replaced or revoked (SshAccess.ts SshAccessView, the
   // row GET /api/v1/agents/:id/ssh-access answers with), to the user who owns the agent
   v.object({
@@ -235,6 +243,9 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
     kind: v.literal('pauseAll'),
     row: PauseAllStateSchema,
   }),
+  // the database backup's settings or the status of its run changed (Backup.ts BackupView, the row
+  // GET /api/v1/backup answers with), to the hub admin only
+  v.object({ type: v.literal('rowUpdated'), kind: v.literal('backup'), row: BackupViewSchema }),
 ]);
 
 export type RowUpdatedMessage = v.InferOutput<typeof RowUpdatedMessageSchema>;

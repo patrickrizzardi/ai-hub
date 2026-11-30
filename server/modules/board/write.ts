@@ -13,6 +13,7 @@ import type {
   TaskStatus,
 } from '../../../shared/validation/Board';
 import { publishRowUpdated } from '../library/rowUpdated';
+import { escapePromptText } from '../notes/promptText';
 import { BoardError } from './errors';
 import type { MoveActor } from './permission';
 import type { VerificationRound } from './verify';
@@ -260,7 +261,7 @@ export const holdingPlan = async (
 
 // Why a card of a held plan does not start, for whoever tried: the agent is told to stand still.
 export const heldText = (taskId: number, cardPlanId: number, held: HoldingPlan): string => {
-  const plan = `plan #${held.id} "${held.title}"`;
+  const plan = `plan #${held.id} "${escapePromptText(held.title)}"`;
   const whose = held.depth === 0 ? `its ${plan}` : `its plan #${cardPlanId} carries ${plan}, which`;
   if (held.approval === 'rejected') {
     return `Card #${taskId} cannot start: ${whose} was rejected by the owner, so none of its cards start`;

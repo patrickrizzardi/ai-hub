@@ -148,6 +148,12 @@ const specs: Record<LibraryChangeKind, ReadonlyArray<FieldSpec>> = {
     { key: 'method', label: 'Merge method', shape: 'text', mono: true },
     { key: 'labels', label: 'Labels', shape: 'list' },
   ],
+  // a toolchain an agent asks to have attached: the project it goes on, which toolchain, and which version
+  toolchain: [
+    { key: 'projectName', label: 'Project', shape: 'text' },
+    { key: 'toolchainLabel', label: 'Toolchain', shape: 'text' },
+    { key: 'version', label: 'Version', shape: 'text', mono: true },
+  ],
 };
 
 /** The long text each kind keeps beside its other fields, shown as a diff; a role and a project have none. */
@@ -162,6 +168,7 @@ const textKeys: Record<LibraryChangeKind, { key: 'definition' | 'content'; label
     sshAccess: null,
     // the body of the pull request or issue it opens
     git: { key: 'content', label: 'Body' },
+    toolchain: null,
   };
 
 /** A rule's trigger is a kind plus, for a glob trigger, its globs: two rows of the table. */

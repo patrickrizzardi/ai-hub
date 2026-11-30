@@ -80,6 +80,8 @@ export interface NotesServer {
   readonly notes: Map<number, Note>;
   /** While true, GET /notes/budget/overview answers 500, as a hub that cannot count would. */
   failOverview: boolean;
+  /** While true, GET /notes?state=all answers 500, as a hub that is briefly down would. */
+  failNotes: boolean;
   /** Another writer edits a note: its version rises and the page is not told. */
   readonly change: (id: number, edit: Partial<Note>) => void;
 }
@@ -161,7 +163,9 @@ export const fakeNotesServer = (
     if (path === '/agents') return json(agents);
     if (path === '/roles') return json(roles);
     if (path === '/projects') return json(projects);
-    if (path === '/notes?state=all') return json([...notes.values()]);
+    if (path === '/notes?state=all') {
+      return server.failNotes ? json({ error: 'The hub is down' }, 500) : json([...notes.values()]);
+    }
     if (path === '/notes' && method === 'POST') {
       const parsed = v.safeParse(NoteInputSchema, body);
       if (!parsed.success) return json(issuesOf(parsed.issues), 400);
@@ -219,6 +223,7 @@ export const fakeNotesServer = (
 
   const server: NotesServer = {
     failOverview: false,
+    failNotes: false,
     requests,
     notes,
     change: (id, edit) => {

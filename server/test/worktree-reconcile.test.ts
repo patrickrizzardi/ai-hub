@@ -293,7 +293,7 @@ describe('what makes the reconcile pass remove a worktree', () => {
     // the session retired and idle this many days (less lessMs milliseconds), or live
     retiredDays: number | null;
     lessMs?: number;
-    idleDays: string | undefined;
+    idleDays: number | undefined;
     midTurn: boolean;
     // an uncommitted file in the worktree
     unsaved: boolean;
@@ -342,10 +342,10 @@ describe('what makes the reconcile pass remove a worktree', () => {
       { ...live, retiredDays: 7, lessMs: 1, idleDays: undefined, unsaved: true },
       'active',
     ],
-    ['retired and idle past a set 2 days', { ...live, retiredDays: 3, idleDays: '2' }, 'abandoned'],
+    ['retired and idle past a set 2 days', { ...live, retiredDays: 3, idleDays: 2 }, 'abandoned'],
     [
       'retired and idle, with idle removal off (0)',
-      { ...live, retiredDays: 30, idleDays: '0', unsaved: true },
+      { ...live, retiredDays: 30, idleDays: 0, unsaved: true },
       'active',
     ],
     [
@@ -382,9 +382,8 @@ describe('what makes the reconcile pass remove a worktree', () => {
     }
     const { reconcileWorktrees } = await import('../modules/worktrees/reconcile');
     const { runningTurn } = await import('../modules/sessions/turns');
-    const before = Bun.env['HUB_WORKTREE_IDLE_DAYS'];
-    if (scenario.idleDays === undefined) delete Bun.env['HUB_WORKTREE_IDLE_DAYS'];
-    else Bun.env['HUB_WORKTREE_IDLE_DAYS'] = scenario.idleDays;
+    const { updateHubSettings } = await import('../modules/settings/hubSettings');
+    await updateHubSettings({ worktreeIdleDays: scenario.idleDays ?? null });
     setSystemTime(new Date());
     try {
       if (scenario.retiredDays !== null) {
@@ -393,8 +392,7 @@ describe('what makes the reconcile pass remove a worktree', () => {
       await reconcileWorktrees([row]);
     } finally {
       setSystemTime();
-      if (before === undefined) delete Bun.env['HUB_WORKTREE_IDLE_DAYS'];
-      else Bun.env['HUB_WORKTREE_IDLE_DAYS'] = before;
+      await updateHubSettings({ worktreeIdleDays: null });
       const turn = runningTurn(sessionId);
       releases.get(sessionId)?.();
       await turn?.done.catch(() => undefined);

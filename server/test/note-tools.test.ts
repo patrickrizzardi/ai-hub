@@ -371,6 +371,39 @@ describe('create_note refusals', () => {
   });
 });
 
+describe('always-on budget across projects', () => {
+  // High tier (the always-on budget). Bug caught: a global always-on note written in a project with
+  // room accepted though it loads in another project of the agent whose lower override it passes.
+  test('a global always-on note is refused when it would go over another project’s budget', async () => {
+    const [home, tight] = await Promise.all([
+      h.newProject(user, 'Roomy home'),
+      h.newProject(user, 'Tight budget'),
+    ]);
+    const traveller = await h.newAgent(user, { name: 'Traveller', projectIds: [home, tight] });
+    const session = await caller(user, traveller, home);
+    const setBudget = async (projectId: number, tokens: number): Promise<void> => {
+      const res = await h.api(user, 'PUT', `/api/v1/notes/budget/projects/${projectId}`, {
+        tokens,
+      });
+      expect(res.status).toBe(200);
+    };
+    await setBudget(home, 0);
+    await setBudget(tight, 20);
+    const before = await noteCount();
+    const global = answers({ mustNeverBeMissed: true, appliesTo: 'any-project' });
+    const refused = await session.call('create_note', global);
+    expect(refused.error).toBe(true);
+    expect(refused.text).toContain('"Tight budget"');
+    expect(await noteCount()).toBe(before);
+    // a note of the home project alone never loads in the tight one
+    const local = await session.call('create_note', answers({ mustNeverBeMissed: true }));
+    expect(local.error).toBe(false);
+    await setBudget(tight, 0);
+    const allowed = await session.call('create_note', global);
+    expect(allowed.error).toBe(false);
+  });
+});
+
 describe('limits and concurrency', () => {
   // High tier (limit boundary). Bug caught: an off-by-one that refuses a body of exactly the limit.
   test('a body of exactly 10000 tokens is saved, one more is refused', async () => {

@@ -1,4 +1,4 @@
-import { renderHeader } from '../../../../shared/utils/libraryText';
+import { renderPromptHeader } from '../../library/promptText';
 import { wrapPart } from '../platformPrompt';
 import { PROMPT_TAGS } from '../promptTags';
 import type { ContextPiece } from './piece';
@@ -8,7 +8,7 @@ import type { ContextPiece } from './piece';
  * and never its body, ordered by name, all inside a `runbooks` tag (wrapPart, platformPrompt.ts).
  * An agent with no runbooks gets no section at all.
  *
- * Each line is renderHeader(runbook), the same function the count worker measures a runbook's
+ * Each line is renderPromptHeader(runbook), the same function the count worker measures a runbook's
  * `headerTokens` on (library/tokenCounts.ts), so a stored count is the count of the line sent.
  * `tokens` is the sum of those stored counts. It leaves out the introduction, the line breaks and
  * the tag's wrapper, which are fixed hub text with no stored count: the introduction is
@@ -42,7 +42,7 @@ export const runbookIndex = (runbooks: Array<IndexedRunbook>): ContextPiece | nu
       source: 'runbookIndex',
       version: VERSION,
       runbookIds: byName.map((runbook) => runbook.id),
-      text: wrapPart(TAG, [INTRODUCTION, '', ...byName.map(renderHeader)].join('\n')),
+      text: wrapPart(TAG, [INTRODUCTION, '', ...byName.map(renderPromptHeader)].join('\n')),
     },
     label: 'Runbooks',
     tokens: counts.includes(null) ? null : counts.reduce<number>((sum, n) => sum + (n ?? 0), 0),

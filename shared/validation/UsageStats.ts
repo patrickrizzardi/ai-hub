@@ -162,23 +162,25 @@ export const UsageWindowSchema = v.object({
 });
 
 /*
- * How many tokens 1% of the account's weekly window holds, learned from that account's own reports
- * (modules/claude/planLimitHistory.ts tokensPerPercent; PlanLimits.ts TokensPerPercent).
+ * The account's current week, from its newest weekly report (modules/claude/planLimitHistory.ts
+ * currentWeekReport). A row's share of the week is `percent` times the row's tokens over `tokens`.
+ *  - percent     the percent the report gave
+ *  - tokens      the account's tokens from resetsAt minus 7 days to measuredAt
+ *  - resetsAt    ISO, when the week resets
+ *  - measuredAt  ISO time the hub read the report
  */
-export const TokensPerPercentSchema = v.object({
-  state: v.picklist(['calibrated', 'learning']),
-  tokensPer1: v.nullable(v.number()),
-  spread: v.nullable(v.number()),
-  reports: v.number(),
-  needed: v.literal(5),
+export const WeekReportSchema = v.object({
+  percent: v.number(),
+  tokens: v.number(),
+  resetsAt: v.string(),
+  measuredAt: v.string(),
 });
 
 /*
- * A weekly report of the account, newest first, with what the estimator reads from it:
+ * A weekly report of the account, newest first, for the page's list:
  *  - tokens      the account's tokens from its window's start (resetsAt minus 7 days) to
  *                measuredAt; null with no resetsAt
  *  - tokensPer1  tokens over percent; null with no tokens or a percent of 0
- *  - sample      whether the estimator counts it (5% or more, with a resetsAt)
  */
 export const UsageReportSchema = v.object({
   id: v.number(),
@@ -187,7 +189,6 @@ export const UsageReportSchema = v.object({
   measuredAt: v.string(),
   tokens: v.nullable(v.number()),
   tokensPer1: v.nullable(v.number()),
-  sample: v.boolean(),
 });
 
 // A tile's figure in the range and in the previous one (null for `all`).
@@ -200,7 +201,9 @@ export const UsagePointSchema = v.object({ hour: v.number(), tokens: v.number() 
  * What GET /usage/summary answers, for the one account:
  *  - fiveHour, sevenDay  the account's latest report of each window; null until a run on it
  *                        reported that window
- *  - perPercent          null when the caller has no account to count
+ *  - week                null when the caller has no account to count; otherwise `report` is the
+ *                        account's current week (null with no weekly report for the week that has
+ *                        not reset yet, or when the week holds no tokens)
  *  - reports             the account's last 14 weekly reports
  *  - tiles               tokens, secs and runs over every run; findings over finished
  *                        verifications (a pass or fail verdict; a 'none' run, or one still going,
@@ -208,13 +211,13 @@ export const UsagePointSchema = v.object({ hour: v.number(), tokens: v.number() 
  *  - weekly              the weekly chart: `start` is the current window's start (the `week`
  *                        range's from); `current` is the cumulative tokens every 3 hours from it
  *                        up to now, plus a last point at now; `previous` the same across the 7 days
- *                        before it (hours 0 to 168). Divide by perPercent for percent.
+ *                        before it (hours 0 to 168). Scale by week.report for percent.
  */
 export const UsageSummarySchema = v.object({
   range: UsageRangeSchema,
   fiveHour: v.nullable(UsageWindowSchema),
   sevenDay: v.nullable(UsageWindowSchema),
-  perPercent: v.nullable(TokensPerPercentSchema),
+  week: v.nullable(v.object({ report: v.nullable(WeekReportSchema) })),
   reports: v.array(UsageReportSchema),
   tiles: v.object({
     tokens: UsageTileSchema,
@@ -231,6 +234,7 @@ export const UsageSummarySchema = v.object({
 });
 
 export type UsageWindow = v.InferOutput<typeof UsageWindowSchema>;
+export type WeekReport = v.InferOutput<typeof WeekReportSchema>;
 export type UsageReport = v.InferOutput<typeof UsageReportSchema>;
 export type UsagePoint = v.InferOutput<typeof UsagePointSchema>;
 export type UsageSummary = v.InferOutput<typeof UsageSummarySchema>;

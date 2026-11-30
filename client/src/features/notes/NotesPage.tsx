@@ -26,6 +26,7 @@ import { NotesFilters } from './components/NotesFilters';
 import { NotesTable } from './components/NotesTable';
 import { SectionBody } from './components/SectionBody';
 import { OverBanner, OverBannerFailed } from './components/OverBanner';
+import { RefreshFailed } from './components/RefreshFailed';
 import { makeNames } from './logic/names';
 import type { NoteFilters } from './logic/notes';
 import {
@@ -90,7 +91,9 @@ export const NotesPage = (): ReactElement => {
   const notes = notesQuery.data;
   const now = useMemo(() => new Date(), [notes]);
   const names = useMemo(() => makeNames(agents, projects, roles), [agents, projects, roles]);
-  const panelOpen = selection !== null && notesQuery.isSuccess;
+  // a failed re-read keeps the notes already held (status 'error', data kept): the page keeps
+  // showing them, and an open panel keeps its draft, rather than going to the error view
+  const panelOpen = selection !== null && notes !== undefined;
   /** The row or button that opened the panel: closing it gives focus back there. */
   const opener = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -215,7 +218,7 @@ export const NotesPage = (): ReactElement => {
         </div>
       );
     }
-    if (notesQuery.isError) {
+    if (notes === undefined) {
       return (
         <div className="px-[18px] py-3">
           <Banner tone="crit" role="alert">
@@ -336,13 +339,14 @@ export const NotesPage = (): ReactElement => {
               onDismiss={() => setNotice(null)}
             />
           )}
+          <RefreshFailed read={notesQuery} />
           {list}
         </div>
         {panelOpen ? (
           <NotePanel
             key={selection}
             selection={selection}
-            notes={notes ?? null}
+            notes={notes}
             agents={agents ?? []}
             roles={roles ?? []}
             projects={projects ?? []}

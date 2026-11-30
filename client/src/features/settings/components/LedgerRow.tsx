@@ -1,7 +1,7 @@
 import type { ReactElement, ReactNode } from 'react';
 import { useRef } from 'react';
 
-import type { HubSetting } from '@shared/validation/HubSettings';
+import type { ServicesView } from '@shared/validation/Services';
 
 import type { BadgeTone } from '@/components/ui/Badge';
 import { Badge } from '@/components/ui/Badge';
@@ -11,7 +11,9 @@ import { useFocusFallback } from '@/lib/focus';
 
 import type { SettingEditor } from '../useSettingEditor';
 
-type Source = HubSetting['source'];
+// The hub settings have two sources; the services idle timeout (its own Settings page, still read
+// from the environment) has a third.
+type Source = ServicesView['idleMinutes']['source'];
 
 export const sourceTones: Record<Source, { readonly text: string; readonly tone: BadgeTone }> = {
   stored: { text: 'Stored', tone: 'strong' },

@@ -22,6 +22,7 @@ import type { SshUntil } from '../../../shared/validation/SshUntil';
 import type { Redactor } from '../secrets/redact';
 import { loadRedactor } from '../secrets/userRedactor';
 import { alreadyEnded, attempt, noSuchCommand, parseInput } from './errors';
+import { liveOutputOf } from './liveOutput';
 import type { HostAccessResult } from './errors';
 
 /*
@@ -47,6 +48,9 @@ import type { HostAccessResult } from './errors';
  * failCommand is exactly what was stored, so the agent sees what the log shows. If the redactor
  * cannot be loaded the write is refused as 'failed' and nothing is stored: the row stays running
  * until the next start marks it interrupted, never holding text that was not scrubbed.
+ *
+ * While a command runs its output is shown live (liveOutput.ts, HostCommand.ts), never stored until
+ * the row is closed.
  *
  * Each user reads only their own rows (listCommands, findCommand); another user's row is 'notFound'.
  * What is read, or pushed when a row ends, is scrubbed again with the values the user holds then, so
@@ -500,7 +504,11 @@ export const listCommands = async (
   });
 };
 
-// One of the user's own commands with its output. Another user's is 'notFound'.
+/*
+ * One of the user's own commands with its output. Another user's is 'notFound'. A command that is
+ * still running here has its output so far (liveOutput.ts), scrubbed again with the user's values
+ * as they stand now; any other has the stored output, null until it ends.
+ */
 export const findCommand = async (
   userId: number,
   id: number,
@@ -511,7 +519,9 @@ export const findCommand = async (
       { bind: [id, userId], type: QueryTypes.SELECT },
     );
     if (row === undefined) throw noSuchCommand();
-    return shownView(await loadRedactor(userId), viewOf(row));
+    const live = row.status === 'running' ? liveOutputOf(userId, id) : null;
+    const view = viewOf(row);
+    return shownView(await loadRedactor(userId), live === null ? view : { ...view, output: live });
   });
 
 // A detached command whose result has not been collected (status detachedPending), as the collector

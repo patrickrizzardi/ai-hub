@@ -1,14 +1,13 @@
-import type { TokensPerPercent } from '@shared/validation/PlanLimits';
-import type { UsagePoint } from '@shared/validation/UsageStats';
+import type { UsagePoint, WeekReport } from '@shared/validation/UsageStats';
 
-import { perPercentOf } from './format';
+import { tokensPerPercentOf } from './format';
 
 /*
  * The header's weekly chart (docs/mockups/usage.html, weekChart): this week's cumulative use and
- * last week's, against the limit, with the line on pace to reset. The server sends tokens; with a
- * calibrated estimate they are divided by its tokens per 1% and drawn in percent of the limit.
- * While the estimate learns there is no percent to draw, so the chart keeps tokens and has no
- * limit line.
+ * last week's, against the limit, with the line on pace to reset. The server sends tokens; with
+ * this week's report they are divided by its tokens per 1% and drawn in percent of the limit. With
+ * no report (or one of 0%) there is no percent to draw, so the chart keeps tokens and has no limit
+ * line.
  */
 
 /** Hours in a weekly window: the chart's x axis runs 0 to this. */
@@ -48,23 +47,24 @@ export const weeklyChart = (
     readonly current: ReadonlyArray<UsagePoint>;
     readonly previous: ReadonlyArray<UsagePoint>;
   },
-  per: TokensPerPercent | null,
+  week: WeekReport | null,
   pacePercent: number | null,
 ): WeeklyChart => {
-  const perPercent = perPercentOf(per);
-  const scale = (tokens: number): number => (perPercent === null ? tokens : tokens / perPercent);
+  const tokensPerPercent = tokensPerPercentOf(week);
+  const scale = (tokens: number): number =>
+    tokensPerPercent === null ? tokens : tokens / tokensPerPercent;
   const current = weekly.current.map((point) => [point.hour, scale(point.tokens)] as const);
   const previous = weekly.previous.map((point) => [point.hour, scale(point.tokens)] as const);
   const now = lastOf(current);
   const lastWeek = lastOf(previous)?.[1] ?? null;
   let pace: number | null = null;
-  if (perPercent !== null) {
+  if (tokensPerPercent !== null) {
     pace = pacePercent;
   } else if (now !== null && now[0] > 0 && pacePercent !== null) {
     pace = (now[1] * weekHours) / now[0];
   }
   const highest = Math.max(now?.[1] ?? 0, pace ?? 0, lastWeek ?? 0);
-  if (perPercent !== null) {
+  if (tokensPerPercent !== null) {
     // the mockup's 110%, raised to fit a week that runs past the limit
     const top = Math.max(110, highest * 1.05);
     return {

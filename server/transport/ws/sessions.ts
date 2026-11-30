@@ -258,6 +258,7 @@ const handle = async (app: YinzerFlow, ws: WsSocket, message: ClientMessage): Pr
           agentId: message.agentId,
           projectId: message.projectId ?? null,
           text,
+          nameWithHaiku: true,
           skipRelevance,
           interrupt,
           onSent,

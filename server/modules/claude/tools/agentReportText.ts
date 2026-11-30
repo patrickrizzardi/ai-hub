@@ -1,6 +1,7 @@
 import { CLOSING_REPLY_MARKER } from '../../../../shared/validation/ToolEvent';
 import type { TurnTokens } from '../usage';
 import type { AgentReport, AskedQuestion, ReportContext } from './contract';
+import { escapePromptText } from '../../notes/promptText';
 
 /*
  * A finished or questioning session as the dispatching agent reads it: how it ended, the hub's
@@ -74,6 +75,6 @@ export const reportText = (report: AgentReport): string =>
 // A question asked of the caller as the agent reads it, in wait_for_agents and agent_status.
 export const questionText = ({ questionId, sessionId, agentName, text }: AskedQuestion): string =>
   [
-    `Session ${sessionId} (${agentName}) asks you a question (questionId ${questionId}). It is blocked until you answer it with answer_agent:`,
+    `Session ${sessionId} (${escapePromptText(agentName)}) asks you a question (questionId ${questionId}). It is blocked until you answer it with answer_agent:`,
     text.trim(),
   ].join('\n');

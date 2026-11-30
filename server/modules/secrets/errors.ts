@@ -19,3 +19,21 @@ export class SecretsError extends Error {
     this.reasons = reasons;
   }
 }
+
+// The fields of a stored secret that name it, never its value.
+export interface UnreadableSecret {
+  kind: string;
+  id: number;
+  name: string;
+  envName: string | null;
+}
+
+// What a user is told of a secret the hub's key cannot open: which one (its name, and its id for a
+// kind with no variable name; never its value) and what to do. A project secret is named by its
+// variable, as an agent sees it.
+export const unreadableSecretMessage = (row: UnreadableSecret): string => {
+  if (row.kind === 'project') {
+    return `The project secret ${row.envName ?? ''} ("${row.name}") can't be read with the hub's key. Enter its value again in the project's secrets, or delete it, then send the message again.`;
+  }
+  return `The ${row.kind} secret "${row.name}" (id ${row.id}) can't be read with the hub's key. Enter its value again in the secrets page, or delete it, then send the message again.`;
+};

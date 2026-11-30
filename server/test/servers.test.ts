@@ -390,7 +390,9 @@ describe("a server's key", () => {
       answers.push(serverEvents);
       expect((await harness.api(user, 'GET', `${api}/secrets?kind=server`)).status).toBe(400);
       // the scrub set holds the stored key, so an agent's output cannot show it
-      const entries = await store.redactionEntries(user);
+      const entries = await (
+        await import('../modules/secrets/redactionEntries')
+      ).redactionEntries(user);
       expect(entries.map(({ value }) => value)).toEqual([second]);
       // the generic reader refuses a server key; only readServerKey opens it
       await expect(store.readSecret(user, rows[0]?.id ?? 0)).rejects.toMatchObject({

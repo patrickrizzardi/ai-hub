@@ -7,7 +7,7 @@ import {
   compareLabel,
   formatUsageTokens,
   formatWeekShare,
-  perPercentOf,
+  weekSharePercent,
   tileChange,
 } from '../logic/format';
 import { Tiles } from './Tiles';
@@ -24,10 +24,11 @@ export const UsageTiles = ({
   readonly summary: UsageSummary;
   readonly timeZone: string;
 }): ReactElement => {
-  const { tiles, perPercent } = summary;
-  const share = formatWeekShare(tiles.tokens.value, perPercent);
-  const per = perPercentOf(perPercent);
-  const whole = per !== null && tiles.tokens.value / per >= 99.95;
+  const { tiles } = summary;
+  const week = summary.week?.report ?? null;
+  const share = formatWeekShare(tiles.tokens.value, week);
+  const percent = weekSharePercent(tiles.tokens.value, week);
+  const whole = percent !== null && percent >= 99.95;
   const change = (tile: { readonly value: number; readonly previous: number | null }): TileChange =>
     tileChange(tile.value, tile.previous);
   return (
@@ -38,7 +39,7 @@ export const UsageTiles = ({
           name: 'Tokens',
           value: formatUsageTokens(tiles.tokens.value),
           unit: share === null ? undefined : `${share} ${whole ? 'of limit' : 'of a week'}`,
-          tip: weekShareTip(perPercent),
+          tip: weekShareTip(week),
           change: change(tiles.tokens),
         },
         {

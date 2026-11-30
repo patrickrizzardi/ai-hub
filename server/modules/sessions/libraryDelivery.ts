@@ -17,9 +17,10 @@ import type { CurrentLibraryItem } from '../claude/context/libraryNote';
 import { loadContextRows } from '../claude/context/loadContext';
 import type { ContextRows } from '../claude/context/loadContext';
 import { isCleanupSession } from '../notes/cleanups';
-import { succeed } from '../notes/errors';
+import { attempt, NoteError, succeed } from '../notes/errors';
 import type { NoteResult } from '../notes/errors';
 import { grantedHubTools } from '../org/reach';
+import { verifierSessionGranted } from './hubGrant';
 
 /*
  * How a change to the library reaches a session that is already running (claude/context/
@@ -125,9 +126,11 @@ export interface SessionLibrary {
  * gives, never as a library missing its notes.
  */
 /*
- * The hub tools a session is served: those its agent is granted (`granted`, readLibrary's) and, in
- * a notes cleanup session (notes/cleanups.ts), propose_notes_cleanup, which no agent's grant
- * includes. A consult session is served none. In hubTools order.
+ * The hub tools a session is served: those its agent is granted (`granted`, readLibrary's); in a
+ * notes cleanup session (notes/cleanups.ts), propose_notes_cleanup, which no agent's grant
+ * includes; and in a session the hub launched to verify a card, the verifier's read-only tools
+ * (hubGrant.ts verifierSessionGranted), which no agent's grant includes either. A consult session
+ * is served none. In hubTools order.
  */
 export const sessionGranted = async (
   granted: Array<HubToolName>,
@@ -136,13 +139,22 @@ export const sessionGranted = async (
   if (session.consult) return succeed(granted);
   const cleanup = await isCleanupSession(session.userId, session.sessionId, session.agentId);
   if (!cleanup.ok) return cleanup;
-  if (!cleanup.value) return succeed(granted);
-  return succeed(
-    hubTools.filter(
-      (name) =>
-        granted.includes(name) || (cleanupSessionHubTools as ReadonlyArray<string>).includes(name),
-    ),
-  );
+  const verifierReads = await attempt(async () => {
+    try {
+      return await verifierSessionGranted(session);
+    } catch (error) {
+      throw new NoteError("The session's verifications could not be read", 'failed', {
+        cause: error,
+      });
+    }
+  });
+  if (!verifierReads.ok) return verifierReads;
+  const served = new Set<string>([
+    ...granted,
+    ...(cleanup.value ? cleanupSessionHubTools : []),
+    ...verifierReads.value,
+  ]);
+  return succeed(hubTools.filter((name) => served.has(name)));
 };
 
 export const readLibrary = async (

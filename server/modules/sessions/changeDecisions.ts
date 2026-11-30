@@ -3,7 +3,7 @@ import { approveChange, rejectChange } from '../library/changes';
 import { LibraryError } from '../library/errors';
 import { moveSession, sendHubMessage } from './dispatch';
 import { afterSshApprovalRefused, afterSshDecision } from './sshAccessDecisions';
-import { gitDecisionMessage, libraryDecisionMessage } from './hubMessage';
+import { gitDecisionMessage, libraryDecisionMessage, toolchainDecisionMessage } from './hubMessage';
 import { gitOutcome } from './hubGit';
 
 /*
@@ -18,6 +18,9 @@ import { gitOutcome } from './hubGit';
  *
  * An SSH access request (kind sshAccess) is logged, and its agent told, by sshAccessRequests.ts
  * afterSshDecision.
+ *
+ * A toolchain request (kind toolchain, toolchains/toolchainRequestSpec.ts) is told in its own words
+ * (hubMessage.ts toolchainDecisionMessage), always by a hub message: it never waits in a chat.
  *
  * A git request (kind git, worktrees/gated.ts) is told in its own words (gitDecisionMessage): what
  * the approval did, read back from what it acted on. One whose approval took the session's worktree
@@ -57,6 +60,21 @@ const tell = (userId: number, change: LibraryChangeDetail): void => {
     return;
   }
   if (change.proposerSessionId === null || change.status === 'pending') return;
+  if (change.kind === 'toolchain') {
+    const text = toolchainDecisionMessage({
+      changeId: change.id,
+      name: change.proposed.name,
+      status: change.status === 'approved' ? 'approved' : 'rejected',
+      note: change.decisionNote,
+    });
+    sendHubMessage(userId, change.proposerSessionId, text, null).catch((error: unknown) => {
+      console.error(
+        `Telling session ${change.proposerSessionId} of toolchain request ${change.id} failed`,
+        error,
+      );
+    });
+    return;
+  }
   if (change.kind === 'git') {
     const sessionId = change.proposerSessionId;
     tellGit(userId, sessionId, change).catch((error: unknown) => {

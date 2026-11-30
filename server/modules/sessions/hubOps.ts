@@ -43,15 +43,16 @@ import {
   withdrawQuestion,
 } from './questions';
 import type { Question } from './questions';
-import { awaitReport, lastActivity, messageFlow, reportTo } from './reports';
+import { awaitReport, lastActivity, messageFlow, observeReport, reportTo } from './reports';
 import type { ReportWaiter } from './reports';
 import type { Replaced } from './replacementHandoff';
 import { pauseOf } from './runState';
-import { markSessionWaiting, publishSessionUpdated } from './sessions';
+import { markSessionWaiting, publishSessionUpdated, sessionsBelow } from './sessions';
 import { reservePlaces } from './places';
 import { coveredByAllHold } from './allHold';
 import { flushed } from './heldStore';
 import { busyFor, holdFlagsOf, isBusy, runningTurn, sendInto } from './turns';
+import { escapePromptText } from '../notes/promptText';
 
 /*
  * The hub operations behind the hub tools (claude/tools/), bound to the session whose agent calls
@@ -64,8 +65,10 @@ import { busyFor, holdFlagsOf, isBusy, runningTurn, sendInto } from './turns';
  * existing session may be addressed (sent to, waited on, looked at, stopped, paused and resumed,
  * pause.ts) only when the caller's own session dispatched it and the caller's seat still has a
  * delegate line to its definition: mayAddress. Reach is direct, so a grandchild is its own
- * dispatcher's to address, not the caller's, with one exception: a stop aimed at a session also
- * stops every session below it, at any depth (stop.ts). A session the user started, a sibling's and another
+ * dispatcher's to address, not the caller's, with two exceptions: a stop aimed at a session also
+ * stops every session below it, at any depth (stop.ts), and agent_status and wait_for_agents may
+ * be given the id of any session below the caller at any depth (belowSight), to see it and observe
+ * its report without taking it. A session the user started, a sibling's and another
  * user's are never reachable. An agent whose definition has no seat reaches nothing. Removing a
  * line cuts the dispatcher off from the sessions it dispatched along it; their results still reach
  * it when they finish.
@@ -184,6 +187,29 @@ export const reachable = async (caller: OrgCaller, id: string): Promise<Addresse
 export const mayAddress = async (caller: OrgCaller, targetId: string): Promise<boolean> =>
   (await reachable(caller, targetId)) !== null;
 
+/*
+ * Sight of the sessions below the caller's own delegates: any session dispatched below the caller at
+ * any depth, along the same walk kill_agent follows (sessions.ts sessionsBelow; a session the owner
+ * handed over is the owner's own and left out). The caller's own children are not part of it: they
+ * stay behind their org line (mayAddress), so a removed line still cuts them off. It gives sight only, in agent_status and
+ * wait_for_agents: a send, kill, stop, pause or resume still needs mayAddress. The walk runs once,
+ * on the first id that is not a direct child; O(tree size) queries then.
+ */
+const belowSight = (caller: OrgCaller): ((id: string) => Promise<boolean>) => {
+  let below: Promise<Set<string>> | null = null;
+  return async (id) => {
+    below ??= sessionsBelow(caller.userId, caller.sessionId, { skipHandedOver: true }).then(
+      (ids) => new Set(ids),
+    );
+    if (!(await below).has(id)) return false;
+    const row = await Session.findOne({
+      attributes: ['parentSessionId'],
+      where: { id, userId: caller.userId },
+    });
+    return row !== null && row.parentSessionId !== caller.sessionId;
+  };
+};
+
 const deadlock = (): HubToolError =>
   new HubToolError(
     'that is your own session or one above you; it is waiting on you, so you would wait on each other',
@@ -204,7 +230,7 @@ const addressable = async (
 };
 
 const agentList = (targets: Array<DelegateTarget>): string =>
-  targets.map(({ name, agentId }) => `${name} (agentId ${agentId})`).join(', ');
+  targets.map(({ name, agentId }) => `${escapePromptText(name)} (agentId ${agentId})`).join(', ');
 
 // The seat of a new agent the caller may dispatch, or a refusal naming those it may.
 const dispatchable = ({ seated, targets }: DelegateReach, agentId: number): DelegateTarget => {
@@ -430,33 +456,57 @@ const createConsult =
   async (request) =>
     sendResolved(ctx, await resolveConsult(caller, request));
 
+// The sessions a wait is on: the ids given, each one the caller may address or (observed, not taken;
+// see belowSight) one below its delegates, or with none given every running session it dispatched.
+const waitTargets = async (
+  caller: OrgCaller,
+  sessionIds: Array<string> | undefined,
+): Promise<{ ids: Array<string>; observed: Set<string> }> => {
+  const ids: Array<string> = [];
+  const observed = new Set<string>();
+  if (sessionIds === undefined) {
+    // no ids: every session the caller dispatched or asked that is running now
+    for (const { id } of await dispatchedSessions(caller)) if (isBusy(id)) ids.push(id);
+    return { ids, observed };
+  }
+  const above = await lineage(caller);
+  const isBelow = belowSight(caller);
+  for (const id of sessionIds) {
+    const canonical = id.toLowerCase();
+    if (!above.has(canonical) && UUID.test(canonical) && !(await mayAddress(caller, canonical))) {
+      if (!(await isBelow(canonical))) throw notFound();
+      observed.add(canonical);
+    } else await addressable(caller, canonical, above);
+    if (!ids.includes(canonical)) ids.push(canonical);
+  }
+  return { ids, observed };
+};
+
 const createWait =
   (caller: OrgCaller, { waitMs }: HubToolLimits): HubOps['wait'] =>
   async (sessionIds, until, signal) => {
-    const ids: Array<string> = [];
-    if (sessionIds === undefined) {
-      // no ids: every session the caller dispatched or asked that is running now
-      for (const { id } of await dispatchedSessions(caller)) if (isBusy(id)) ids.push(id);
-    } else {
-      const above = await lineage(caller);
-      for (const id of sessionIds) {
-        const { sessionId: canonical } = await addressable(caller, id, above);
-        if (!ids.includes(canonical)) ids.push(canonical);
-      }
-    }
+    const { ids, observed } = await waitTargets(caller, sessionIds);
     // from the busy check to the waiter's registration nothing awaits, so no settle slips between
     const entries = new Map<string, WaitEntry>();
     // each with the owner taking it back (handover.ts), which ends the wait on it as a report would
-    const pending = new Map<string, { waiter: ReportWaiter; back: TakeBackWaiter }>();
+    const pending = new Map<string, { waiter: ReportWaiter; back: TakeBackWaiter | null }>();
     for (const id of ids) {
-      if (isBusy(id)) {
+      if (!isBusy(id)) {
+        entries.set(
+          id,
+          observed.has(id)
+            ? { sessionId: id, state: 'idle', below: true }
+            : { sessionId: id, state: 'idle' },
+        );
+      } else if (observed.has(id)) pending.set(id, { waiter: observeReport(id), back: null });
+      else {
         const waiter = awaitReport(id);
         pending.set(id, { waiter, back: awaitTakeBack(id, () => waiter.taken() !== null) });
-      } else entries.set(id, { sessionId: id, state: 'idle' });
+      }
     }
     const enough = new AbortController();
     const reports = [...pending.values()].map(async ({ waiter, back }) =>
-      Promise.race([waiter.report, back.report]),
+      back === null ? waiter.report : Promise.race([waiter.report, back.report]),
     );
     (until === 'any' ? Promise.race(reports) : Promise.all(reports)).then(
       () => {
@@ -488,8 +538,8 @@ const createWait =
     for (const question of asked) markDelivered(question.id);
     // a report or take-back already handed over is this wait's; the rest go on to their dispatcher
     for (const [id, { waiter, back }] of pending) {
-      back.stop();
-      const report = waiter.taken() ?? back.taken();
+      back?.stop();
+      const report = waiter.taken() ?? back?.taken() ?? null;
       if (waiter.taken() === null) waiter.cancel();
       entries.set(
         id,
@@ -546,9 +596,15 @@ const createStatus =
   async (sessionIds) => {
     if (sessionIds === undefined) return (await dispatchedSessions(caller)).map(statusOf);
     const ids: Array<string> = [];
+    const isBelow = belowSight(caller);
     for (const id of sessionIds) {
       const canonical = id.toLowerCase();
-      if (!(await mayAddress(caller, canonical))) throw notFound();
+      if (
+        !(await mayAddress(caller, canonical)) &&
+        !(UUID.test(canonical) && (await isBelow(canonical)))
+      ) {
+        throw notFound();
+      }
       if (!ids.includes(canonical)) ids.push(canonical);
     }
     const rows = await Session.findAll({ where: { userId: caller.userId, id: ids } });

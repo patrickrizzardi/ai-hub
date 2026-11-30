@@ -147,7 +147,7 @@ const CUSTOM: Record<
     category: 'board',
     label: 'Board Submit Verdict',
     description:
-      "Records a verifier session's pass or fail on the card it was launched to check; granted by the agent's verifier lens",
+      "Records a verifier session's pass or fail on the card it was launched to check; granted by the agent's verifier lens; the verifier session alone is also served read_task (that card only), pr_checks and ci_logs",
   },
   mcp__hub__report_understanding: {
     category: 'board',

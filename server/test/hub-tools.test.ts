@@ -3,6 +3,7 @@ import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   alwaysOnHubTools,
+  codingAgentHubTools,
   hubTools,
   isLineGrantedHubTool,
   isSshToolName,
@@ -23,6 +24,7 @@ import type { Sender } from '../../shared/validation/Transcript';
 import type { SessionMode, SessionView } from '../../shared/validation/Session';
 import * as v from 'valibot';
 import Session from '../database/models/Session';
+import { updateHubSettings } from '../modules/settings/hubSettings';
 import { startHarness } from './harness';
 import type { Harness, SocketClient } from './harness';
 import { textOf as messageText } from '../modules/claude/turnInput';
@@ -210,9 +212,11 @@ afterAll(async () => {
 });
 
 afterEach(async () => {
-  delete Bun.env['HUB_MAX_RUNNING_SESSIONS'];
-  delete Bun.env['HUB_TOOL_TIMEOUT_SECONDS'];
-  delete Bun.env['HUB_REFUSE_WORKERS_PAST_CONTEXT'];
+  await updateHubSettings({
+    maxRunningSessions: null,
+    waitTimeoutSeconds: null,
+    refuseContextLimitWorkers: null,
+  });
   const open = [...ownerSockets.values()];
   ownerSockets.clear();
   await Promise.all(open.map(async (socket) => socket.close()));
@@ -374,7 +378,7 @@ const dispatched = (result: ToolText): string => {
 describe('what the org chart lets a dispatcher reach', () => {
   // High tier (authorization). Bug caught, one row each: a dispatch of a definition its seat has no
   // delegate line to (another user's agent included), with no list of the ones it may dispatch; a
-  // grandchild reached past its own dispatcher; a session the user started (a sibling) reached
+  // grandchild addressed (sent to, killed, stopped, paused) past its own dispatcher; a session the user started (a sibling) reached
   // because its definition is on the line; another user's, a missing or a malformed session told
   // apart from each other; a send or wait into itself or its dispatcher not refused with the
   // deadlock reason; a removed line still reaching what was dispatched along it; a session whose
@@ -442,6 +446,10 @@ describe('what the org chart lets a dispatcher reach', () => {
         ['pause_agent', { sessionId: target }],
         ['resume_agent', { sessionId: target }],
       ] as const) {
+        // sight and observation reach the grandchild (its own test, 'a session below…'); no more
+        if (target === grandchild && (tool === 'wait_for_agents' || tool === 'agent_status')) {
+          continue;
+        }
         const answer = await call(tool, input);
         expect([
           target,
@@ -627,6 +635,39 @@ describe('which hub tools an agent is served', () => {
       expect(read.json.grantedHubTools).toEqual([...alwaysOnHubTools]);
     }
   });
+
+  // High tier (authorization: which tools an agent may use). Bug caught: the git kit (worktree, git,
+  // pull request read and CI read tools plus commit, sync and push) missing for an agent that can
+  // change files, so it reports up that it has no git access; or given to an agent with no Edit,
+  // Write or Bash, or opening a tool outside the kit (git_merge, pr_create) for a coding agent.
+  test.each([['Edit'], ['Write'], ['Bash']])(
+    'an agent holding %s is served the git kit by default, and one without any of them is not',
+    async (codingTool) => {
+      const w = await setUp();
+      const [coder, reader, coderWithMerge] = await Promise.all([
+        extraAgent(w, `Coder ${codingTool}`, [codingTool]),
+        extraAgent(w, `Reader ${codingTool}`, ['Read', 'Grep', 'WebSearch']),
+        extraAgent(w, `Merger ${codingTool}`, [codingTool, 'mcp__hub__git_merge']),
+      ]);
+      const servedFor = async (agentId: number): Promise<Array<string>> => {
+        const run = await startOwn(w.user, agentId, w.alpha, `git kit ${agentId}`);
+        const served = (run.options.hubTools?.tools ?? []).map(
+          (tool: HubToolDefinition) => `mcp__hub__${tool.name}`,
+        );
+        const read = await h.api(w.user, 'GET', `/api/v1/agents/${agentId}`);
+        expect(read.json.grantedHubTools.toSorted()).toEqual(served.toSorted());
+        return served.toSorted();
+      };
+
+      expect(await servedFor(coder)).toEqual(
+        [...alwaysOnHubTools, ...codingAgentHubTools].toSorted(),
+      );
+      expect(await servedFor(reader)).toEqual([...alwaysOnHubTools].toSorted());
+      expect(await servedFor(coderWithMerge)).toEqual(
+        [...alwaysOnHubTools, ...codingAgentHubTools, 'mcp__hub__git_merge'].toSorted(),
+      );
+    },
+  );
 
   // High tier (authorization: which tools an agent may use). Bug caught, one row each: hub tools
   // served from the agent's definition instead of its seat's lines, so a definition with no line
@@ -2889,11 +2930,11 @@ describe('how many sessions one user may run at once', () => {
   // High tier (a limit on one user's spend). Bug caught: the limit ignored, counted across all
   // users instead of per user, fixed in code rather than read from the setting, or counting a
   // message into a session that is already running as a new run.
-  test('refuses a dispatch at the limit set in the environment, per user', async () => {
+  test('refuses a dispatch at the stored limit, per user', async () => {
     const w = await setUp();
     const other = await setUp();
     await startOwn(other.user, other.worker, other.alpha, 'GATE cap-o busy elsewhere');
-    Bun.env['HUB_MAX_RUNNING_SESSIONS'] = '2';
+    await updateHubSettings({ maxRunningSessions: 2 });
     const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE cap-m manage');
     const call = toolsOf(manager);
     const first = dispatched(
@@ -2911,7 +2952,7 @@ describe('how many sessions one user may run at once', () => {
       `sessionId: ${first}`,
     );
 
-    Bun.env['HUB_MAX_RUNNING_SESSIONS'] = '3';
+    await updateHubSettings({ maxRunningSessions: 3 });
     dispatched(
       await call('dispatch_agent', { agentId: w.worker, projectId: w.beta, text: 'GATE cap-2' }),
     );
@@ -2992,7 +3033,7 @@ describe('a dispatched agent started in a worktree of its own', () => {
         }),
       );
     }
-    if (branch === 'feat/capped') Bun.env['HUB_MAX_RUNNING_SESSIONS'] = '1';
+    if (branch === 'feat/capped') await updateHubSettings({ maxRunningSessions: 1 });
     const { default: Session } = await import('../database/models/Session');
     const before = await Session.count({ where: { userId: w.user, agentId: coder } });
     const rows = await worktreeRows(gamma);
@@ -3124,6 +3165,98 @@ describe('a replacement dispatch taking over the worktree of the session it repl
     expect(again.options.cwd).not.toBe(before.path);
     expect(again.options.readOnlyProject).toBe(true);
     for (const gate of ['ho-new', 'ho-ok']) release(gate);
+  });
+
+  // High tier (data a session would lose: what its predecessor was told). Bugs caught: a replacement
+  // whose first message lacks the replaced session's conversation (only the brief and the three
+  // handoff fields reach it); a replacement later handed off with hand_off whose first message is
+  // carried again as a Dispatcher message (or dropped with the replaced session's conversation in
+  // it), so the successor sees the handoff text twice or never sees the older conversation.
+  test('a replacement starts with the old session’s conversation, and a later hand-off carries each message once', async () => {
+    const world = await handoffWorld('ho-conv');
+    const { coder, gamma, call, w } = world;
+    const old = await idleCoderWithWorktree(world, 'ho-conv-old');
+    const oldRun = runs.find((run) => run.sessionId === old);
+    if (oldRun === undefined) throw new Error('the old session never ran');
+    const at = (second: number): string => `2026-10-31T06:00:0${second}.000Z`;
+    const textMessage = (
+      role: 'user' | 'assistant',
+      second: number,
+      text: string,
+      uuid: string = crypto.randomUUID(),
+    ): Record<string, unknown> => ({
+      type: role,
+      uuid,
+      timestamp: at(second),
+      message: {
+        role,
+        content: role === 'user' ? text : [{ type: 'text', text }],
+      },
+    });
+    const { sessionStore } = await import('../modules/claude/sessionStore');
+    await sessionStore.append({ projectKey: 'unused', sessionId: old }, [
+      textMessage('user', 1, 'GATE ho-conv-old', oldRun.openingId),
+      textMessage('user', 2, 'what does that mean'),
+      textMessage('assistant', 3, 'It means the page ships.'),
+    ] as never);
+
+    const fresh = dispatched(
+      await call('dispatch_agent', {
+        agentId: coder,
+        projectId: gamma,
+        text: 'GATE ho-conv-new carry on',
+        replacesSessionId: old,
+        handoff,
+      }),
+    );
+    const freshRun = await until(() => runs.find((run) => run.sessionId === fresh));
+    const {
+      handoffText,
+      originalBriefText,
+      DISPATCHER_HANDOFF_HEADER,
+      PREDECESSOR_HANDOFF_HEADER,
+    } = await import('../modules/sessions/replacementHandoff');
+    const { CONVERSATION_HEADER } = await import('../modules/sessions/handOffConversation');
+    // the brief as given, the takeover note, the old session's conversation word for word (its own
+    // first message, the brief it was dispatched with, included), then the dispatcher's handoff
+    const oldConversation = `Session ${old}:\n\nDispatcher:\nGATE ho-conv-old\n\nOwner:\nwhat does that mean\n\nAgent:\nIt means the page ships.`;
+    const noteEnd = freshRun.prompt.indexOf(CONVERSATION_HEADER);
+    expect(noteEnd).toBeGreaterThan(0);
+    expect(freshRun.prompt.startsWith('GATE ho-conv-new carry on\n\n')).toBe(true);
+    expect(freshRun.prompt.slice(0, noteEnd)).toContain(
+      `You took over the worktree of session ${old}`,
+    );
+    expect(freshRun.prompt.slice(noteEnd)).toBe(
+      [
+        `${CONVERSATION_HEADER}\n${oldConversation}`,
+        handoffText(handoff, DISPATCHER_HANDOFF_HEADER),
+      ].join('\n\n'),
+    );
+
+    // the replacement's own conversation: its first message as the CLI stored it, then two more
+    await sessionStore.append({ projectKey: 'unused', sessionId: fresh }, [
+      textMessage('user', 1, freshRun.prompt, freshRun.openingId),
+      textMessage('user', 2, 'and the next page?'),
+      textMessage('assistant', 3, 'It ships tomorrow.'),
+    ] as never);
+    const { handOffSession } = await import('../modules/sessions/handOff');
+    const view = await handOffSession(w.user, fresh, { ...handoff, traps: 'second hop' });
+    const successorRun = await until(() => runs.find((run) => run.sessionId === view.id));
+    const successorStart = successorRun.prompt.indexOf(
+      originalBriefText('GATE ho-conv-new carry on'),
+    );
+    expect(successorStart).toBeGreaterThan(0);
+    // the replaced session's conversation and the replacement's own, each message once; the
+    // replacement's first message (note, conversation, dispatcher handoff) is not one of them
+    expect(successorRun.prompt.slice(successorStart)).toBe(
+      [
+        originalBriefText('GATE ho-conv-new carry on'),
+        `${CONVERSATION_HEADER}\n${oldConversation}\n\nSession ${fresh}:\n\nOwner:\nand the next page?\n\nAgent:\nIt ships tomorrow.`,
+        handoffText({ ...handoff, traps: 'second hop' }, PREDECESSOR_HANDOFF_HEADER),
+      ].join('\n\n'),
+    );
+    expect(successorRun.prompt).not.toContain(DISPATCHER_HANDOFF_HEADER);
+    for (const gate of ['ho-conv-old', 'ho-conv-new', 'ho-conv']) release(gate);
   });
 
   // High tier (a race that gives one folder to two writers). Bug caught: a message to the old
@@ -3401,7 +3534,7 @@ describe('getting the results back', () => {
   // CLI's timeout instead of "still running", or the child's later result lost, or sent twice,
   // instead of reaching the busy dispatcher once as a hub message.
   test('a wait that runs out leaves the child working, and its result reaches the busy dispatcher once', async () => {
-    Bun.env['HUB_TOOL_TIMEOUT_SECONDS'] = '5';
+    await updateHubSettings({ waitTimeoutSeconds: 5 });
     const w = await setUp();
     const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE late-m manage');
     const call = toolsOf(manager);
@@ -3587,6 +3720,67 @@ describe('getting the results back', () => {
     expect(runs.filter((run) => run.sessionId === leadId)).toHaveLength(1);
     expect([lead.sent, manager.sent]).toEqual([[], []]);
     release('scB-m');
+  });
+  // High tier (authorization). Bug caught, one row each: agent_status or wait_for_agents refusing a
+  // session two levels down ("No such session", card #444); a wait there taking the report its own
+  // dispatcher is owed, so the worker-lead is never told its worker finished; the wait or the
+  // status reaching a session outside the caller's own dispatch tree (a session the owner started,
+  // or another user's); sight being read as the right to send to, kill or pause it.
+  test('a session below the delegates is seen and observed by the lead, which takes nothing and reaches no further', async () => {
+    const { w, manager, lead, workerId } = await threeLevels('scC');
+    const outsider = await startOwn(w.user, w.worker, w.alpha, 'GATE scC-o alone');
+    const other = await setUp();
+    const foreign = await startOwn(other.user, other.worker, other.alpha, 'GATE scC-f theirs');
+    const call = toolsOf(manager);
+
+    expect(textOf(await call('agent_status', { sessionIds: [workerId] }))).toContain(
+      `Session ${workerId}`,
+    );
+    expect(textOf(await call('agent_status', { sessionIds: [workerId] }))).toContain('running');
+
+    const reports = await import('../modules/sessions/reports');
+    const observing = spyOn(reports, 'observeReport');
+    const waiting = call('wait_for_agents', { sessionIds: [workerId] });
+    await until(() => (observing.mock.calls.length === 1 ? true : undefined));
+    observing.mockRestore();
+    release('scC-w');
+    const answer = textOf(await waiting);
+    expect(answer).toContain(`Session ${workerId}: finished.`);
+    expect(answer).toContain('Its closing reply:\ndone: GATE scC-w work');
+    // the worker-lead is still sent the report it is owed, once; the wait took nothing from it
+    const [heard] = await until(() => (lead.sent.length > 0 ? lead.sent : undefined));
+    expect(heard).toContain(`Session ${workerId}: finished.`);
+    expect([lead.sent.length, manager.sent]).toEqual([1, []]);
+    expect(textOf(await call('wait_for_agents', { sessionIds: [workerId] }))).toBe(
+      `Session ${workerId}: idle; its last result went to the agent that dispatched it.`,
+    );
+
+    // outside the subtree: sight and wait refused, and sight below gives no send, kill or pause
+    for (const target of [outsider.sessionId, foreign.sessionId]) {
+      for (const tool of ['agent_status', 'wait_for_agents']) {
+        const refused = await call(tool, { sessionIds: [target] });
+        expect([
+          target,
+          tool,
+          refused.isError,
+          textOf(refused).endsWith(': No such session'),
+        ]).toEqual([target, tool, true, true]);
+      }
+    }
+    for (const [tool, input] of [
+      ['dispatch_agent', { sessionId: workerId, text: 'hi' }],
+      ['kill_agent', { sessionId: workerId }],
+      ['pause_agent', { sessionId: workerId }],
+    ] as const) {
+      expect([tool, textOf(await call(tool, input)).endsWith(': No such session')]).toEqual([
+        tool,
+        true,
+      ]);
+    }
+    release('scC-l');
+    release('scC-m');
+    release('scC-o');
+    release('scC-f');
   });
 });
 
@@ -6080,7 +6274,7 @@ describe('continuing a session past the context limit', () => {
   };
 
   test('with the setting on, a worker past the limit is refused with its last checklist and the fresh-agent text', async () => {
-    Bun.env['HUB_REFUSE_WORKERS_PAST_CONTEXT'] = 'true';
+    await updateHubSettings({ refuseContextLimitWorkers: true });
     const { call, workerSession, release: releaseManager } = await nudgedWorkerAndLead('ctxw');
     const refused = await call('dispatch_agent', { sessionId: workerSession, text: 'more' });
     expect(refused.isError).toBe(true);
@@ -6093,7 +6287,7 @@ describe('continuing a session past the context limit', () => {
   });
 
   test("with the setting on, a lead's session past the limit continues", async () => {
-    Bun.env['HUB_REFUSE_WORKERS_PAST_CONTEXT'] = 'true';
+    await updateHubSettings({ refuseContextLimitWorkers: true });
     const { call, leadSession, release: releaseManager } = await nudgedWorkerAndLead('ctxl');
     const sent = await call('dispatch_agent', { sessionId: leadSession, text: 'ctxl again' });
     expect(sent.isError).toBeFalsy();

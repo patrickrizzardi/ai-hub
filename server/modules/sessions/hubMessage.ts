@@ -1,5 +1,6 @@
 import type { Decision } from '../../../shared/validation/Board';
 import type { SshUntil } from '../../../shared/validation/SshAccess';
+import { escapePromptText } from '../notes/promptText';
 import { PROMPT_TAGS } from '../claude/promptTags';
 import { questionText, reportText } from '../claude/tools/agentReportText';
 import { endSentence } from '../claude/tools/contract';
@@ -108,7 +109,7 @@ export const consultMessage = (
 ): string =>
   [
     hubBlock(
-      `You are a read-only consultant. The agent ${asker.name} (session ${asker.sessionId}) asks you the question below. This message is from the hub, not from the user.`,
+      `You are a read-only consultant. The agent ${escapePromptText(asker.name)} (session ${asker.sessionId}) asks you the question below. This message is from the hub, not from the user.`,
       asker.hasProject
         ? 'You can read the project with Read, Grep and Glob. Nothing else runs: you cannot change files, run commands or start other agents. Answer the question, then stop.'
         : 'You have no project files: you work in an empty folder, so the question below holds everything you are given. Nothing runs but Read, Grep and Glob, and you cannot change files, run commands or start other agents. Answer from what the question says and what you know. If something you need is missing, say exactly what in your answer: the agent can ask you again in this same session with more. Then stop.',
@@ -138,7 +139,7 @@ export const forwardedImageMessage = (
   imageId: string,
 ): string =>
   hubBlock(
-    `The agent ${sender.name} (session ${sender.sessionId}) forwarded you an image (image ${imageId}), attached to this message. This message is from the hub, not from the user.`,
+    `The agent ${escapePromptText(sender.name)} (session ${sender.sessionId}) forwarded you an image (image ${imageId}), attached to this message. This message is from the hub, not from the user.`,
     'To pass an image you hold, one you shared or one forwarded to you, on to the agent that dispatched you or to the owner\'s main chat, call forward_image with its imageId and to ("dispatcher" or "owner").',
   );
 
@@ -153,7 +154,7 @@ export const handoverMessage = (
   note: string,
 ): string =>
   hubBlock(
-    `The user handed you a session they started: session ${session.id}${session.title === null ? '' : ` "${session.title}"`}, agent ${session.agentName}, ${session.projectName === null ? 'with no project' : `in project ${session.projectName}`}. This message is from the hub; the note below is the user's.`,
+    `The user handed you a session they started: session ${session.id}${session.title === null ? '' : ` "${escapePromptText(session.title)}"`}, agent ${escapePromptText(session.agentName)}, ${session.projectName === null ? 'with no project' : `in project ${escapePromptText(session.projectName)}`}. This message is from the hub; the note below is the user's.`,
     'It is yours now, as if you had dispatched it: dispatch_agent with this sessionId sends to it, wait_for_agents, agent_status, pause_agent, stop_agent, kill_agent and resume_agent reach it, and its results reach you. You have not seen anything it did before now; the note is what you are told of it. The user may take it back, and you are told when they do.',
     `The user's note:\n${note}`,
   );
@@ -256,10 +257,10 @@ export type BoardWakeLine = {
 );
 
 const wakeLineText = (line: BoardWakeLine): string => {
-  const card = `Card #${line.id} "${line.title}"`;
+  const card = `Card #${line.id} "${escapePromptText(line.title)}"`;
   const through = line.via === 'card' ? 'you watch the card' : `you watch ${line.via}`;
   return line.kind === 'moved'
-    ? `${card} moved from ${line.from} to ${line.to}, by ${line.by}. Reason: ${line.reason === null ? 'none given.' : endSentence(line.reason)} (${through})`
+    ? `${card} moved from ${line.from} to ${line.to}, by ${line.by}. Reason: ${line.reason === null ? 'none given.' : endSentence(escapePromptText(line.reason))} (${through})`
     : `${card} is flagged: card #${line.dependencyId}, which it depends on, fell back to ${line.dependencyStatus}, moved by ${line.by}. Its own status is unchanged. (${through})`;
 };
 
@@ -272,11 +273,13 @@ const answerText = (answer: {
   decision: Decision | null;
   note: string | null;
 }): string => {
-  if (answer.decision === 'approved') return `Patrick approved #${answer.id} ${answer.title}.`;
-  if (answer.decision === 'rejected') {
-    return `Patrick rejected #${answer.id} ${answer.title}: ${endSentence(answer.note ?? '')}`;
+  if (answer.decision === 'approved') {
+    return `Patrick approved #${answer.id} ${escapePromptText(answer.title)}.`;
   }
-  return `The user answered card #${answer.id} "${answer.title}", which you blocked on them. Their answer: ${answer.reason === null ? 'none given.' : endSentence(answer.reason)}`;
+  if (answer.decision === 'rejected') {
+    return `Patrick rejected #${answer.id} ${escapePromptText(answer.title)}: ${endSentence(escapePromptText(answer.note ?? ''))}`;
+  }
+  return `The user answered card #${answer.id} "${escapePromptText(answer.title)}", which you blocked on them. Their answer: ${answer.reason === null ? 'none given.' : endSentence(escapePromptText(answer.reason))}`;
 };
 
 export const boardAnswerMessage = (answer: {
@@ -300,7 +303,7 @@ export const cardReassignedMessage = (card: {
   by: string;
 }): string =>
   hubBlock(
-    `Card #${card.id} "${card.title}" was reassigned to ${card.assignee ?? 'nobody'} by ${card.by} and is back in queued. You no longer hold it: stop work on it and do not move it. This message is from the hub, not from the user.`,
+    `Card #${card.id} "${escapePromptText(card.title)}" was reassigned to ${card.assignee ?? 'nobody'} by ${card.by} and is back in queued. You no longer hold it: stop work on it and do not move it. This message is from the hub, not from the user.`,
   );
 
 export const BOARD_WAKE_INTRO =
@@ -320,7 +323,7 @@ export const planWakeMessage = (plan: {
   by: string;
 }): string =>
   hubBlock(
-    `Plan #${plan.id} "${plan.title}", which you watch, is now ${plan.status}, moved by ${plan.by}. This message is from the hub, not from the user.`,
+    `Plan #${plan.id} "${escapePromptText(plan.title)}", which you watch, is now ${plan.status}, moved by ${plan.by}. This message is from the hub, not from the user.`,
     'unwatch stops these messages for the plan.',
   );
 
@@ -331,7 +334,7 @@ export const aarWakeMessage = (
   packWithQuestions: string,
 ): string =>
   hubBlock(
-    `Every card of plan #${plan.id} "${plan.title}", which your planning session made, is now done or cancelled, so its after action review begins. This message is from the hub, not from the user.`,
+    `Every card of plan #${plan.id} "${escapePromptText(plan.title)}", which your planning session made, is now done or cancelled, so its after action review begins. This message is from the hub, not from the user.`,
     ...packWithQuestions.split('\n'),
     'Answer with submit_aar. Afterwards record 0 to 3 lessons with record_lesson, each tied to a cause or sustain item you quoted; zero is fine.',
   );
@@ -343,7 +346,7 @@ export const heldPlanWakeMessage = (
   planSessionIds: ReadonlyArray<number>,
 ): string =>
   hubBlock(
-    `Plan #${plan.id} "${plan.title}", which the commit of your planning session${planSessionIds.length === 1 ? '' : 's'} ${planSessionIds.join(', ')} waited on, is now ${plan.status}, moved by ${plan.by}. This message is from the hub, not from the user.`,
+    `Plan #${plan.id} "${escapePromptText(plan.title)}", which the commit of your planning session${planSessionIds.length === 1 ? '' : 's'} ${planSessionIds.join(', ')} waited on, is now ${plan.status}, moved by ${plan.by}. This message is from the hub, not from the user.`,
     `Call plan_status with planSessionId ${planSessionIds.length === 1 ? String(planSessionIds[0]) : 'each of them'} to commit; a commit that still waits on another plan stays held, and you are woken again when that one finishes.`,
   );
 
@@ -357,7 +360,7 @@ export const understandingMessage = (report: {
   unclear: ReadonlyArray<string>;
 }): string =>
   hubBlock(
-    `The agent you dispatched on card #${report.id} "${report.title}" (session ${report.sessionId}) restated the card and listed what it could not settle. It is working on it and does not wait for you. This message is from the hub, not from the user.`,
+    `The agent you dispatched on card #${report.id} "${escapePromptText(report.title)}" (session ${report.sessionId}) restated the card and listed what it could not settle. It is working on it and does not wait for you. This message is from the hub, not from the user.`,
     `Restated: ${report.restatement}`,
     'Unclear:',
     ...report.unclear.map((item, index) => `${index + 1}. ${item}`),
@@ -366,7 +369,7 @@ export const understandingMessage = (report: {
 
 export const endOfTaskMessage = (cards: ReadonlyArray<{ id: number; title: string }>): string =>
   hubBlock(
-    `Your run ended while you still hold ${cards.map((card) => `card #${card.id} "${card.title}"`).join(', ')} in inProgress. This message is from the hub, not from the user.`,
+    `Your run ended while you still hold ${cards.map((card) => `card #${card.id} "${escapePromptText(card.title)}"`).join(', ')} in inProgress. This message is from the hub, not from the user.`,
     'Set its status now with move_task: needsReview when the work is ready for review, done when it is finished, or blocked with a reason when you cannot go on. If your run ends again with the card still inProgress, the hub moves it to blocked for your lead.',
   );
 
@@ -426,6 +429,39 @@ export const withoutHubMessage = (text: string): { text: string; fromHub: boolea
     return { text, fromHub: false };
   }
   return { text: trimmed.slice(OPEN.length + 1, -CLOSE.length - 1), fromHub: true };
+};
+
+/*
+ * The owner's decision on an agent's request for a toolchain (toolchains/toolchainRequestSpec.ts,
+ * changeDecisions.ts), as a hub message: approved, with when the toolchain is there (the next step
+ * the session runs, which is launched with the project's toolchains mounted), or rejected, with the
+ * owner's note when they wrote one, or withdrawn when the owner switched asking off for the agent
+ * (sessions/toolchainRequestSetting.ts). Never sent for a request that stays pending.
+ */
+export const toolchainDecisionMessage = (decision: {
+  changeId: number;
+  name: string;
+  status: 'approved' | 'rejected' | 'withdrawn';
+  // the owner's, for a rejection
+  note: string | null;
+}): string => {
+  const what = `Your toolchain request ${decision.changeId} (${decision.name})`;
+  if (decision.status === 'withdrawn') {
+    return hubBlock(
+      `${what} was withdrawn because the owner switched off asking for toolchains for your agent; nothing was attached and nobody will decide it. This message is from the hub, not from the user.`,
+    );
+  }
+  if (decision.status === 'approved') {
+    return hubBlock(
+      `${what} was approved by the owner: the toolchain is attached to the project. It is mounted when your next step starts, because the hub launches each step with the project's toolchains; this step's sandbox does not have it. This message is from the hub, not from the user.`,
+    );
+  }
+  return hubBlock(
+    decision.note === null
+      ? `${what} was rejected by the owner; nothing was attached. This message is from the hub, not from the user.`
+      : `${what} was rejected by the owner; nothing was attached. This message is from the hub; the note below is the user's.`,
+    ...(decision.note === null ? [] : [`The user's note:\n${decision.note}`]),
+  );
 };
 
 /*

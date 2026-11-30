@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { objectMessage } from './Secret';
 
 // cspell:words unsquashfs magick
 
@@ -43,6 +44,18 @@ import * as v from 'valibot';
  * PUT    /api/v1/projects/:id/toolchains                        ProjectToolchainsInput ->
  *        ProjectToolchainsView; 409 toolchainDisabled or versionNotAllowed for a pick the settings
  *        do not allow
+ * An agent asks for a toolchain with the tool toolchain_request (server/modules/sessions/
+ * toolchainRequests.ts): a request to attach one allowed version of one toolchain to the project of
+ * its own session, which the owner approves or rejects in the Inbox (a library change of kind
+ * toolchain, LibraryChange.ts); approving it adds the pick the PUT below makes. Every agent may ask
+ * unless the owner switched it off for that agent (an owner-only setting, not a tool-list entry):
+ * GET /api/v1/agents/:id/toolchain-request-setting   ToolchainRequestSetting; 404 for another
+ *        user's agent
+ * PUT /api/v1/agents/:id/toolchain-request-setting   ToolchainRequestSettingPut ->
+ *        ToolchainRequestSetting, applied at once. Turning it off withdraws the agent's waiting
+ *        requests (status withdrawn, each pushed as a libraryChange row, the agent told by a hub
+ *        message) and lists their ids in `withdrawnRequestIds`; turning it on lists none
+ * 400 for a bad body, naming the field in `issues`.
  * A version in a path is its canonical form, as the views list it (Python's `+` stays as it is).
  * Every change to a toolchain's row (settings, an install starting or ending, files removed, the
  * projects that pick a version) reaches every signed-in client as a rowUpdated of kind toolchain;
@@ -107,6 +120,8 @@ export type ToolchainFailureCode = (typeof toolchainFailureCodes)[number];
  *   toolchainInUse         the switch cannot go off while projects pick the toolchain (409)
  *   versionInUse           a version cannot leave the list while projects pick it (409)
  *   versionNotAllowed      not on the toolchain's allowed list (409)
+ *   versionAlreadyPicked   the project has the version attached already (409; an approved toolchain
+ *                          request for it)
  *   toolchainDisabled      a pick of a toolchain that is switched off (409)
  *   versionHeld            files cannot be removed while a running session holds the version (409)
  *   versionInstalling      files cannot be removed while the version installs (409)
@@ -120,6 +135,7 @@ export const toolchainsErrorCodes = [
   'toolchainInUse',
   'versionInUse',
   'versionNotAllowed',
+  'versionAlreadyPicked',
   'toolchainDisabled',
   'versionHeld',
   'versionInstalling',
@@ -290,3 +306,22 @@ export const ProjectToolchainsViewSchema = v.object({
 });
 
 export type ProjectToolchainsView = v.InferOutput<typeof ProjectToolchainsViewSchema>;
+
+export const ToolchainRequestSettingPutSchema = v.strictObject(
+  { canAsk: v.boolean('Must be true or false') },
+  objectMessage,
+);
+
+export type ToolchainRequestSettingPut = v.InferOutput<typeof ToolchainRequestSettingPutSchema>;
+
+export const ToolchainRequestSettingSchema = v.object({
+  agentId: v.number(),
+  // the owner's switch for this agent: false once switched off
+  canAsk: v.boolean(),
+  // when it was switched off; null while it is on
+  optedOutAt: v.nullable(v.string()),
+  // the requests this call withdrew
+  withdrawnRequestIds: v.array(v.number()),
+});
+
+export type ToolchainRequestSetting = v.InferOutput<typeof ToolchainRequestSettingSchema>;

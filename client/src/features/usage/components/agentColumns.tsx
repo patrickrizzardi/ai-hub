@@ -1,5 +1,4 @@
-import type { TokensPerPercent } from '@shared/validation/PlanLimits';
-import type { AgentUsageRow, UsageBuckets } from '@shared/validation/UsageStats';
+import type { AgentUsageRow, UsageBuckets, WeekReport } from '@shared/validation/UsageStats';
 import type { ReactElement, ReactNode } from 'react';
 
 import { Tooltip } from '@/components/ui/Tooltip';
@@ -125,7 +124,7 @@ const perRunColumn = (
 };
 
 export const agentTableColumns = (
-  per: TokensPerPercent | null,
+  week: WeekReport | null,
   buckets: UsageBuckets,
   timeZone: string,
 ): ReadonlyArray<AgentTableColumn> => {
@@ -179,10 +178,9 @@ export const agentTableColumns = (
       label: 'Of week',
       number: true,
       reviewer: false,
-      tip: weekShareTip(per),
+      tip: weekShareTip(week),
       className: 'text-dim',
-      cell: (row) =>
-        formatWeekShare(row.tokens, per) ?? <span className="text-faint">learning</span>,
+      cell: (row) => formatWeekShare(row.tokens, week) ?? <span className="text-faint">—</span>,
     },
     {
       key: 'secs',

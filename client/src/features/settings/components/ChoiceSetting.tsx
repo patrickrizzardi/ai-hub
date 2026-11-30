@@ -38,13 +38,6 @@ export const ChoiceSetting = ({
   if (setting.source === 'stored') {
     detail = <>Saved here · built-in {builtIn}</>;
     phoneDetail = detail;
-  } else if (setting.source === 'environment') {
-    detail = (
-      <>
-        <span className="font-mono text-prose">{spec.env}</span> · built-in {builtIn}
-      </>
-    );
-    phoneDetail = detail;
   }
 
   const { draft } = editor;

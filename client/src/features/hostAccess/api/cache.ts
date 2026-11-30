@@ -1,6 +1,9 @@
 import type { InfiniteData, QueryClient } from '@tanstack/react-query';
 
+import { inBackground } from '@/lib/background';
+
 import type {
+  HostCommandOutputChunk,
   HostCommandPage,
   HostCommandShow,
   HostCommandSummary,
@@ -139,4 +142,27 @@ export const swapCommand = (client: QueryClient, view: HostCommandView): void =>
   for (const show of shown) {
     swapInCommandPages(client, show, summary);
   }
+};
+
+/**
+ * A piece of a running command's output the hub pushed, appended to the running row held for it. A
+ * piece lands only when its offset is exactly the length of the output held; any other (a piece
+ * missed, or the row read over GET after the piece was cut) reads the row again, so the text shown
+ * is never a patchwork. A row not held, or no longer running, is left: the GET that opens it, or the
+ * finished row, has the text.
+ */
+export const appendCommandOutput = (client: QueryClient, chunk: HostCommandOutputChunk): void => {
+  const held = client.getQueryData<HostCommandView>(hostKeys.command(chunk.id));
+  if (held === undefined || held.status !== 'running') {
+    return;
+  }
+  const output = held.output ?? '';
+  if (chunk.offset !== output.length) {
+    inBackground(client.invalidateQueries({ queryKey: hostKeys.command(chunk.id) }));
+    return;
+  }
+  client.setQueryData<HostCommandView>(hostKeys.command(chunk.id), {
+    ...held,
+    output: output + chunk.text,
+  });
 };

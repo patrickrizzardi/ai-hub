@@ -1,5 +1,6 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
+import { escapePromptText } from '../../notes/promptText';
 import { durationText, questionText } from './agentReportText';
 import { failure, toolText } from './contract';
 import type { HubOps, StatusEntry } from './contract';
@@ -11,14 +12,16 @@ import type { HubOps, StatusEntry } from './contract';
  */
 
 export const AGENT_STATUS_DESCRIPTION =
-  'See how agents you dispatched or consulted are doing, without waiting or taking their results: for each session, whether it is running or idle, whether its back brief waits on your approval, whether you paused it, how long its current work has run, its context size when known, and when it last did something. Read the context size before you send an agent more work: the hub asks an agent to hand its work off to a fresh session (hand_off) once per session, the first time its context grows large, and the report it then gives says so and carries a hub note on its size. With no sessionIds it lists every one whose line from your seat still stands. Questions they asked you and you have not answered are listed first.';
+  'See how agents you dispatched or consulted are doing, without waiting or taking their results: for each session, whether it is running or idle, whether its back brief waits on your approval, whether you paused it, how long its current work has run, its context size when known, and when it last did something. Read the context size before you send an agent more work: the hub asks an agent to hand its work off to a fresh session (hand_off) once per session, the first time its context grows large, and the report it then gives says so and carries a hub note on its size. With no sessionIds it lists every one you dispatched or consulted whose line from your seat still stands. You may also give the sessionId of an agent below the ones you dispatched, at any depth (the ones they dispatched, and so on) to see how it is doing; a session outside your own dispatch tree answers "No such session". Seeing a session gives you no right to send to, kill, stop or pause it. Questions they asked you and you have not answered are listed first.';
 
 const inputSchema = {
   sessionIds: z
     .array(z.string())
     .max(50)
     .optional()
-    .describe('Up to 50 session ids; leave out for all of yours'),
+    .describe(
+      'Up to 50 session ids, yours or from further down your dispatch tree; leave out for all you dispatched yourself',
+    ),
 };
 
 const pauseText: Record<StatusEntry['pause'], string> = {
@@ -36,7 +39,7 @@ const entryText = (entry: StatusEntry, now: number): string => {
     entry.contextTokens === null || entry.contextWindow === null
       ? 'context size not known yet'
       : `context ${entry.contextTokens.toLocaleString('en-US')} of ${entry.contextWindow.toLocaleString('en-US')} tokens`;
-  const title = entry.title === null ? '' : ` "${entry.title}"`;
+  const title = entry.title === null ? '' : ` "${escapePromptText(entry.title)}"`;
   return `Session ${entry.sessionId}${title}: ${state}, ${context}, last active ${durationText(now - entry.lastActivity.getTime())} ago.`;
 };
 

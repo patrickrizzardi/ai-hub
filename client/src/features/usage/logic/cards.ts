@@ -1,4 +1,3 @@
-import type { TokensPerPercent } from '@shared/validation/PlanLimits';
 import type {
   AgentUsageRow,
   ChatUsageRow,
@@ -6,6 +5,7 @@ import type {
   TaskUsageRow,
   UsageLens,
   UsageTotals,
+  WeekReport,
 } from '@shared/validation/UsageStats';
 
 import type { LineAgent } from './expansion';
@@ -82,7 +82,7 @@ const perRunFigures = (
 /** Tokens, of week and time as the table shows them (a column the Columns menu hid is left off), then the per-run figures turned on. */
 const figuresOf = (
   totals: Pick<UsageTotals, 'tokens' | 'secs'>,
-  per: TokensPerPercent | null,
+  week: WeekReport | null,
   choice: ColumnChoice = {},
   extra: Array<CardFigure> = [],
 ): Array<CardFigure> => [
@@ -91,7 +91,7 @@ const figuresOf = (
     {
       column: 'ofWeek',
       label: 'Of week',
-      value: formatWeekShare(totals.tokens, per) ?? 'learning',
+      value: formatWeekShare(totals.tokens, week) ?? '—',
     },
     { column: 'secs', label: 'Time', value: formatUsageSecs(totals.secs) },
   ]
@@ -102,7 +102,7 @@ const figuresOf = (
 
 export const agentCard = (
   row: AgentUsageRow,
-  per: TokensPerPercent | null,
+  week: WeekReport | null,
   choice: ColumnChoice = {},
 ): CardModel => {
   const { reviewer } = row;
@@ -111,7 +111,7 @@ export const agentCard = (
     name: row.name,
     agent: row,
     chip: null,
-    figures: figuresOf(row, per, choice, perRunFigures(row, agentPerRun, choice)),
+    figures: figuresOf(row, week, choice, perRunFigures(row, agentPerRun, choice)),
     reviewer:
       reviewer === null
         ? null
@@ -129,40 +129,40 @@ export const agentCard = (
 
 export const chatCard = (
   row: ChatUsageRow,
-  per: TokensPerPercent | null,
+  week: WeekReport | null,
   choice: ColumnChoice = {},
 ): CardModel => ({
   key: row.key,
   name: row.name,
   agent: null,
   chip: chatStatusChip(row.status),
-  figures: figuresOf(row, per, choice, perRunFigures(row, lensPerRun, choice)),
+  figures: figuresOf(row, week, choice, perRunFigures(row, lensPerRun, choice)),
   reviewer: null,
 });
 
 export const taskCard = (
   row: TaskUsageRow,
-  per: TokensPerPercent | null,
+  week: WeekReport | null,
   choice: ColumnChoice = {},
 ): CardModel => ({
   key: row.key,
   name: row.name,
   agent: null,
   chip: taskStatusChip(row.status, row.blockedBy),
-  figures: figuresOf(row, per, choice, perRunFigures(row, lensPerRun, choice)),
+  figures: figuresOf(row, week, choice, perRunFigures(row, lensPerRun, choice)),
   reviewer: null,
 });
 
 export const planCard = (
   row: PlanUsageRow,
-  per: TokensPerPercent | null,
+  week: WeekReport | null,
   choice: ColumnChoice = {},
 ): CardModel => ({
   key: row.key,
   name: row.name,
   agent: null,
   chip: planStatusChip(row.status),
-  figures: figuresOf(row, per, choice, perRunFigures(row, lensPerRun, choice)),
+  figures: figuresOf(row, week, choice, perRunFigures(row, lensPerRun, choice)),
   reviewer: null,
 });
 
@@ -170,13 +170,13 @@ export const planCard = (
 export const outsideCard = (
   label: string,
   totals: UsageTotals,
-  per: TokensPerPercent | null,
+  week: WeekReport | null,
 ): CardModel => ({
   key: 'outside',
   name: label,
   agent: null,
   chip: null,
-  figures: figuresOf(totals, per),
+  figures: figuresOf(totals, week),
   reviewer: null,
 });
 

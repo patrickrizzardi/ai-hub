@@ -1,4 +1,3 @@
-import type { TokensPerPercent } from '@shared/validation/PlanLimits';
 import type {
   ChatUsageRow,
   PlanUsageRow,
@@ -6,6 +5,7 @@ import type {
   UsageLens,
   UsageRows,
   UsageTotals,
+  WeekReport,
 } from '@shared/validation/UsageStats';
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
@@ -59,7 +59,7 @@ import { chatTableColumns, planTableColumns, taskTableColumns } from './lensColu
 export interface LensListProps {
   readonly lens: UsageLens;
   readonly answer: UseQueryResult<UsageRows>;
-  readonly per: TokensPerPercent | null;
+  readonly week: WeekReport | null;
   /** The account, range and zone the list is read for. */
   readonly scope: UsageScope;
   /** The account's name, for the line shown when it ran nothing in the range. */
@@ -107,7 +107,7 @@ const RowsLens = <Row extends TableRow & UsageTotals, Column extends string>({
   beforeTable,
   shared,
 }: RowsLensProps<Row, Column>): ReactElement => {
-  const { per, scope, sort, onSortChange, filter, phone, choice } = shared;
+  const { week, scope, sort, onSortChange, filter, phone, choice } = shared;
   const view: LensView = { sort, filter, query: shared.query };
   const shown = assembleLens(spec, rows, outside, view);
   const emptyText =
@@ -132,7 +132,7 @@ const RowsLens = <Row extends TableRow & UsageTotals, Column extends string>({
           entries={shown.rows.map((row) => ({ card: card(row), expand: expandable(row) }))}
           emptyText={emptyText}
           outside={
-            shown.outside === null ? null : outsideCard(outsideRow.label, shown.outside, per)
+            shown.outside === null ? null : outsideCard(outsideRow.label, shown.outside, week)
           }
           openKeys={shared.openKeys}
           onActivate={shared.onToggle}
@@ -150,7 +150,7 @@ const RowsLens = <Row extends TableRow & UsageTotals, Column extends string>({
             emptyText={emptyText}
             outside={shown.outside}
             outsideRow={outsideRow}
-            per={per}
+            week={week}
             sort={sort}
             onSortChange={onSortChange}
             openKeys={shared.openKeys}
@@ -173,7 +173,7 @@ const AgentsLens = ({
   readonly rows: Extract<UsageRows, { lens: 'agents' }>['rows'];
   readonly buckets: Extract<UsageRows, { lens: 'agents' }>['buckets'];
 }): ReactElement => {
-  const { per, scope, sort, onSortChange, phone, openAgent, onOpenAgent, choice } = shared;
+  const { week, scope, sort, onSortChange, phone, openAgent, onOpenAgent, choice } = shared;
   const filter: AgentFilter = agentFilterOf(shared.filter);
   const shown = sortAgentRows(filterAgentRows(rows, filter, shared.query), sort);
   return (
@@ -193,7 +193,7 @@ const AgentsLens = ({
           sortOptions={sortOptionsFor('agents', choice)}
           sort={sort}
           onSortChange={onSortChange}
-          entries={shown.map((row) => ({ card: agentCard(row, per, choice), expand: null }))}
+          entries={shown.map((row) => ({ card: agentCard(row, week, choice), expand: null }))}
           emptyText={
             rows.length === 0
               ? 'No agent ran in this range.'
@@ -206,7 +206,7 @@ const AgentsLens = ({
         />
       ) : (
         <AgentsTable
-          columns={agentTableColumns(per, buckets, scope.tz)}
+          columns={agentTableColumns(week, buckets, scope.tz)}
           choice={choice}
           rows={shown}
           total={rows.length}
@@ -247,8 +247,8 @@ export const LensList = (shared: LensListProps): ReactElement => {
       <RowsLens<ChatUsageRow, (typeof chatSpec.columns)[number]>
         lens="chats"
         spec={chatSpec}
-        columns={chatTableColumns(shared.per)}
-        card={(row) => chatCard(row, shared.per, shared.choice)}
+        columns={chatTableColumns(shared.week)}
+        card={(row) => chatCard(row, shared.week, shared.choice)}
         expandable={(row) => ({ lens: 'chats', row })}
         rows={data.rows}
         outside={data.outside}
@@ -261,8 +261,8 @@ export const LensList = (shared: LensListProps): ReactElement => {
       <RowsLens<TaskUsageRow, (typeof taskSpec.columns)[number]>
         lens="tasks"
         spec={taskSpec}
-        columns={taskTableColumns(shared.per)}
-        card={(row) => taskCard(row, shared.per, shared.choice)}
+        columns={taskTableColumns(shared.week)}
+        card={(row) => taskCard(row, shared.week, shared.choice)}
         expandable={(row) => ({ lens: 'tasks', row })}
         rows={data.rows}
         outside={data.outside}
@@ -289,8 +289,8 @@ const PlansLens = ({
     <RowsLens<PlanUsageRow, (typeof planSpec.columns)[number]>
       lens="plans"
       spec={planSpec}
-      columns={planTableColumns(shared.per, colours)}
-      card={(row) => planCard(row, shared.per, shared.choice)}
+      columns={planTableColumns(shared.week, colours)}
+      card={(row) => planCard(row, shared.week, shared.choice)}
       expandable={(row) => ({ lens: 'plans', row })}
       rows={rows}
       outside={outside}

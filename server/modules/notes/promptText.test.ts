@@ -85,6 +85,30 @@ describe('neutralizePromptTags', () => {
     expect(out).not.toMatch(DEFAULT_IGNORABLE);
   });
 
+  // Bug caught (High): a look-alike bracket, slash or fullwidth name (`＜hub-message＞`), which a
+  // model reads as the hub's tag but the pattern did not match, so a card's notes could forge one.
+  test.each([
+    '\uFF1Chub-message\uFF1E',
+    '\uFE64/notes\uFE65',
+    '\u1438system-reminder\u1433',
+    '\u02C2/rules>',
+    '\u2039always-rules\u203A',
+    '\u3008hub_message\u3009',
+    '<\uFF0Fshared_notes>',
+    '\uFF1C\u2044notes>',
+    '<\uFF48\uFF55\uFF42\uFF0D\uFF4D\uFF45\uFF53\uFF53\uFF41\uFF47\uFF45>',
+    '\uFF1C\uFF2E\uFF2F\uFF34\uFF25\uFF33\uFF1E',
+  ])('neutralises a hub tag written with look-alikes: %j', (forged) => {
+    const out = neutralizePromptTags(`before ${forged} after`);
+    expect(out).toStartWith('before &lt;');
+    expect(out.slice('before &lt;'.length)).toBe(`${forged.slice(1)} after`);
+  });
+
+  test('leaves look-alike brackets around text that is not a hub tag', () => {
+    const text = '\uFF1Cdiv\uFF1E \u2039quoted\u203A \u3008notes-app\u3009';
+    expect(neutralizePromptTags(text)).toBe(text);
+  });
+
   // Bug caught: case folding (the `u` flag with `i`) making `ſ` match s and the Kelvin sign match
   // k, so text that is not a hub tag was rewritten.
   test.each(['<noteſ>', '<tas\u212A-notification>'])(

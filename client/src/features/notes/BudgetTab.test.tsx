@@ -99,3 +99,47 @@ test('the Notes tab says the budget could not be checked, and Try again brings t
   await screen.findByText(/is over its always-on budget in ai-hub by/);
   expect(screen.queryByText(/Couldn’t check the always-on budget/)).toBeNull();
 });
+
+// Medium tier. Catches: an override editor that opens, or closes, with focus lost to the page; a project override that cannot be set to Off from the Notes page, an Off
+// override sent as anything but 0, or one the page does not honour (the banner and "over" count
+// staying on in a project whose own budget is Off), or an Off override that cannot be edited back.
+test('the owner sets a project override to Off, and the project has no limit', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = fakeNotesServer(seed(), { hubBudget: 100 });
+  render(<NotesHarness transport={server.transport} />);
+
+  await screen.findByText(/is over its always-on budget in ai-hub by/);
+  await user.click(screen.getByRole('tab', { name: /Budget.*1 over/ }));
+  await user.click(screen.getByRole('button', { name: 'Add a project override' }));
+  // the editor opens with focus in it, not lost to the page
+  expect(document.activeElement).toBe(
+    screen.getByRole('combobox', { name: 'Project for the override' }),
+  );
+  await user.click(screen.getByRole('combobox', { name: 'Project for the override' }));
+  await user.click(await screen.findByRole('option', { name: 'ai-hub' }));
+  await user.click(screen.getByRole('radio', { name: 'Off' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+
+  await within(await screen.findByRole('row', { name: 'Frontend Engineer' })).findByText(
+    'No limit',
+  );
+  expect(requestsTo(server, 'PUT', '/notes/budget/projects/5')).toEqual([{ tokens: 0 }]);
+  expect(screen.queryByText(/is over its always-on budget/)).toBeNull();
+
+  // editing the Off override opens it on Off, with focus in the editor, and On with a number saves that number
+  await user.click(screen.getByRole('button', { name: 'Edit the ai-hub override' }));
+  expect(screen.getByRole('radio', { name: 'Off' }).getAttribute('aria-checked')).toBe('true');
+  expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Off' }));
+  await user.click(screen.getByRole('radio', { name: 'On' }));
+  await user.type(screen.getByRole('textbox', { name: 'Budget' }), '200');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await within(await screen.findByRole('row', { name: 'Frontend Engineer' })).findByText('80 left');
+  expect(requestsTo(server, 'PUT', '/notes/budget/projects/5')).toEqual([
+    { tokens: 0 },
+    { tokens: 200 },
+  ]);
+  // the editor has closed, and focus is back on the Edit button that opened it
+  expect(document.activeElement).toBe(
+    screen.getByRole('button', { name: 'Edit the ai-hub override' }),
+  );
+});

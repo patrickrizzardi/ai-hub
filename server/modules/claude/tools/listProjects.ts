@@ -1,6 +1,7 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { failure, toolText } from './contract';
 import type { HubOps, LibraryProjectEntry } from './contract';
+import { escapePromptText } from '../../notes/promptText';
 
 /*
  * list_projects: the caller's user's projects, read only, each with its one-line description, its
@@ -36,7 +37,7 @@ const listText = (projects: Array<LibraryProjectEntry>): string =>
         'Projects:',
         ...projects.map(
           (project) =>
-            `- ${project.name} (projectId ${project.id}; ${STATUS[project.status](project)}; at ${placeText(project)}): ${project.description === '' ? 'no description' : project.description}`,
+            `- ${escapePromptText(project.name)} (projectId ${project.id}; ${STATUS[project.status](project)}; at ${placeText(project)}): ${project.description === '' ? 'no description' : escapePromptText(project.description)}`,
         ),
       ].join('\n');
 

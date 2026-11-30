@@ -1,4 +1,3 @@
-import type { TokensPerPercent } from '@shared/validation/PlanLimits';
 import type {
   AgentUsageDetail,
   AgentUsageRow,
@@ -6,13 +5,13 @@ import type {
   UsageLens,
   UsageRangeName,
   UsageReport,
+  WeekReport,
 } from '@shared/validation/UsageStats';
 import type { ReactElement, ReactNode } from 'react';
 
 import { Icon } from '@/components/ui/Icon';
 import { IconButton } from '@/components/ui/IconButton';
 import { Tooltip } from '@/components/ui/Tooltip';
-import { cx } from '@/lib/cx';
 import { formatUsdMicros } from '@/lib/duration';
 
 import { estimateIntro, estimateMethod, stoppedRunsNote, weekShareTip } from '../logic/estimate';
@@ -23,7 +22,7 @@ import {
   formatUsageSecs,
   formatUsageTokens,
   formatWeekShare,
-  perPercentOf,
+  tokensPerPercentOf,
   rangeWords,
   runTime,
   verificationChip,
@@ -52,123 +51,101 @@ const ReportRow = ({
   readonly report: UsageReport;
   readonly timeZone: string;
   readonly now: number;
-}): ReactElement => {
-  const row = (
-    <div
-      {...(report.sample ? {} : { tabIndex: 0 })}
-      className={cx(
-        'grid grid-cols-[86px_1fr_auto_auto] gap-2.5 border-b border-line py-[7px] text-dim',
-        !report.sample && 'opacity-60',
-      )}
-    >
-      <span>{reportTime(report.measuredAt, timeZone, now)}</span>
-      <span>
-        <b className="font-medium text-fg">{report.percent}%</b>
-      </span>
-      <span>{report.tokens === null ? '—' : formatPerPercent(report.tokens)}</span>
-      <span>
-        <b className="font-medium text-fg">
-          {report.tokensPer1 === null ? '—' : formatPerPercent(report.tokensPer1)}
-        </b>
-      </span>
-    </div>
-  );
-  return report.sample ? (
-    row
-  ) : (
-    <Tooltip
-      content={
-        report.resetsAt === null
-          ? 'Not counted: the report did not say when the week resets'
-          : 'Not counted: under 5% of the week, too little to divide by'
-      }
-    >
-      {row}
-    </Tooltip>
-  );
-};
+}): ReactElement => (
+  <div className="grid grid-cols-[86px_1fr_auto_auto] gap-2.5 border-b border-line py-[7px] text-dim">
+    <span>{reportTime(report.measuredAt, timeZone, now)}</span>
+    <span>
+      <b className="font-medium text-fg">{report.percent}%</b>
+    </span>
+    <span>{report.tokens === null ? '—' : formatPerPercent(report.tokens)}</span>
+    <span>
+      <b className="font-medium text-fg">
+        {report.tokensPer1 === null ? '—' : formatPerPercent(report.tokensPer1)}
+      </b>
+    </span>
+  </div>
+);
 
 interface EstimatePanelProps {
   readonly lens: UsageLens;
-  /** The account in view, whose estimate and reports these are. */
+  /** The account in view, whose week and reports these are. */
   readonly accountName: string | null;
-  readonly per: TokensPerPercent | null;
+  readonly week: WeekReport | null;
   readonly reports: ReadonlyArray<UsageReport>;
   readonly timeZone: string;
   readonly now: number;
 }
 
-/** What the estimate stands at: no account, still learning, or its figure. */
-const EstimateStanding = ({ per }: { readonly per: TokensPerPercent | null }): ReactElement => {
-  if (per === null) {
-    return <>You have no Claude account for it to learn from.</>;
+/** What the split stands at: no account, no report for the week yet, or its figure. */
+const EstimateStanding = ({
+  week,
+  hasAccount,
+}: {
+  readonly week: WeekReport | null;
+  readonly hasAccount: boolean;
+}): ReactElement => {
+  if (!hasAccount) {
+    return <>You have no Claude account to split.</>;
   }
-  const perPercent = perPercentOf(per);
-  if (perPercent === null && per.reports >= per.needed) {
-    return (
-      <>{`It has ${per.reports} such reports, but their weeks hold no counted tokens yet, so it shows no share.`}</>
-    );
+  const tokensPerPercent = tokensPerPercentOf(week);
+  if (week === null) {
+    return <>It has no weekly report for the current week yet, so it shows no share.</>;
   }
-  if (perPercent === null) {
-    return (
-      <>{`It needs ${per.needed} such reports before it shows any share; it has ${per.reports}.`}</>
-    );
+  if (tokensPerPercent === null) {
+    return <>This week’s report reads 0%, so every “of week” figure is 0%.</>;
   }
   return (
     <>
-      Across {per.reports} reports that is about <b>{formatPerPercent(perPercent)}</b> per 1%
-      {per.spread === null ? '' : `, give or take ${formatPerPercent(per.spread)}`}, so every “of
-      week” figure on this page is an estimate.
+      This week’s report reads {week.percent}% for {formatPerPercent(week.tokens)} tokens, about{' '}
+      <b>{formatPerPercent(tokensPerPercent)}</b> per 1%, so every “of week” figure on this page is
+      an estimate.
     </>
   );
 };
 
-/** The column with no agent open: how the estimate works, and its reports. */
+/** The column with no agent open: how the share of the week is worked out, and the reports. */
 export const EstimatePanel = ({
   lens,
   accountName,
-  per,
+  week,
   reports,
   timeZone,
   now,
-}: EstimatePanelProps): ReactElement => {
-  const learning = per !== null && perPercentOf(per) === null;
-  return (
-    <div className={panel}>
-      <Section title="How the share of the week is worked out">
-        <Hint>
-          {estimateIntro(accountName)} {estimateMethod} <EstimateStanding per={per} />{' '}
-          {stoppedRunsNote}
-        </Hint>
-      </Section>
-      <Section title={`Plan-limit reports${learning ? `, ${per.reports} of ${per.needed}` : ''}`}>
-        {reports.length === 0 ? (
-          <Hint>
-            No weekly report from this account yet. A run on it reports one with every request it
-            makes.
-          </Hint>
-        ) : (
-          <div className="grid font-mono text-small leading-none">
-            <div className="grid grid-cols-[86px_1fr_auto_auto] gap-2.5 border-b border-line py-[7px] font-sans text-micro font-medium text-faint">
-              <span>When</span>
-              <span>Weekly</span>
-              <span>Tokens</span>
-              <span>Per 1%</span>
-            </div>
-            {reports.map((report) => (
-              <ReportRow key={report.id} report={report} timeZone={timeZone} now={now} />
-            ))}
-          </div>
-        )}
-      </Section>
+}: EstimatePanelProps): ReactElement => (
+  <div className={panel}>
+    <Section title="How the share of the week is worked out">
       <Hint>
-        {lens === 'agents'
-          ? 'Pick an agent to see its runs and the findings it reports most.'
-          : 'Open a row to see the agents beneath it.'}
+        {estimateIntro(accountName)} {estimateMethod}{' '}
+        <EstimateStanding week={week} hasAccount={accountName !== null} /> {stoppedRunsNote}
       </Hint>
-    </div>
-  );
-};
+    </Section>
+    <Section title="Plan-limit reports">
+      {reports.length === 0 ? (
+        <Hint>
+          No weekly report from this account yet. A run on it reports one with every request it
+          makes.
+        </Hint>
+      ) : (
+        <div className="grid font-mono text-small leading-none">
+          <div className="grid grid-cols-[86px_1fr_auto_auto] gap-2.5 border-b border-line py-[7px] font-sans text-micro font-medium text-faint">
+            <span>When</span>
+            <span>Weekly</span>
+            <span>Tokens</span>
+            <span>Per 1%</span>
+          </div>
+          {reports.map((report) => (
+            <ReportRow key={report.id} report={report} timeZone={timeZone} now={now} />
+          ))}
+        </div>
+      )}
+    </Section>
+    <Hint>
+      {lens === 'agents'
+        ? 'Pick an agent to see its runs and the findings it reports most.'
+        : 'Open a row to see the agents beneath it.'}
+    </Hint>
+  </div>
+);
 
 /** A chat with no title: named after the agent when the run is the chat itself. */
 const chatName = (run: AgentUsageRun, agentName: string): string => {
@@ -233,7 +210,7 @@ interface AgentDetailProps {
   /** The name to head the panel with while its detail loads. */
   readonly name: string;
   readonly failed: string | null;
-  readonly per: TokensPerPercent | null;
+  readonly week: WeekReport | null;
   readonly range: UsageRangeName;
   readonly timeZone: string;
   readonly now: number;
@@ -301,7 +278,7 @@ export const AgentDetail = ({
   detail,
   name,
   failed,
-  per,
+  week,
   range,
   timeZone,
   now,
@@ -340,7 +317,7 @@ export const AgentDetail = ({
       <AgentFigures
         detail={detail}
         row={detail.row}
-        per={per}
+        week={week}
         inRange={inRange}
         timeZone={timeZone}
         now={now}
@@ -360,14 +337,14 @@ export const AgentDetail = ({
 const AgentFigures = ({
   detail,
   row,
-  per,
+  week,
   inRange,
   timeZone,
   now,
 }: {
   readonly detail: AgentUsageDetail;
   readonly row: AgentUsageRow;
-  readonly per: TokensPerPercent | null;
+  readonly week: WeekReport | null;
   readonly inRange: string;
   readonly timeZone: string;
   readonly now: number;
@@ -375,7 +352,7 @@ const AgentFigures = ({
   const { breakdown } = detail;
   const { reviewer } = row;
   const finished = reviewer?.finished ?? 0;
-  const share = formatWeekShare(row.tokens, per);
+  const share = formatWeekShare(row.tokens, week);
   const most = detail.findings[0]?.count ?? 1;
   return (
     <>
@@ -389,9 +366,7 @@ const AgentFigures = ({
           {formatUsageTokens(row.tokens)}
         </Tipped>
         <dt>Of week</dt>
-        <Tipped tip={weekShareTip(per)}>
-          {share ?? <span className="text-faint">learning</span>}
-        </Tipped>
+        <Tipped tip={weekShareTip(week)}>{share ?? <span className="text-faint">—</span>}</Tipped>
         <dt>Time</dt>
         <dd>{formatUsageSecs(row.secs)}</dd>
         <dt>Per run</dt>

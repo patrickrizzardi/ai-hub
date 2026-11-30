@@ -232,6 +232,7 @@ const elsewhereKinds = [
   'noteCleanup',
   // the server command log's page owns its rows (not built yet; the log reloads over GET)
   'hostCommand',
+  'hostCommandOutput',
   // the server and SSH access pages own their rows (not built yet; they reload over GET)
   'sshAccess',
   'server',
@@ -239,6 +240,8 @@ const elsewhereKinds = [
   'mcpServer',
   // the Pause all bar owns its state (features/pauseAll; it reloads over GET /pause-all)
   'pauseAll',
+  // the Backups page owns its row (features/backup; it reloads over GET /backup)
+  'backup',
 ] as const;
 
 type ElsewhereKind = (typeof elsewhereKinds)[number];

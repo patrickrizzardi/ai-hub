@@ -1,6 +1,7 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { failure, toolText } from './contract';
 import type { DispatchTargetEntry, HubOps } from './contract';
+import { escapePromptText } from '../../notes/promptText';
 
 /*
  * list_agents: the agents the caller's seat may dispatch, each with a one-line description of what
@@ -14,7 +15,9 @@ export const LIST_AGENTS_DESCRIPTION =
   'List the agents you may dispatch with dispatch_agent: for each, its agentId, its name, a one-line description of what the agent is for, the projects you can start it in (projectId and name), and any project attached to it that is not ready yet (still being cloned, failed, or its folder gone), which dispatch_agent refuses. An agent with no project listed can still be started with no projectId. Takes no input; call it before dispatching to get the agentId and projectId to pass.';
 
 const projectsText = (projects: DispatchTargetEntry['projects']): string =>
-  projects.map(({ projectId, name }) => `${name} (projectId ${projectId})`).join(', ');
+  projects
+    .map(({ projectId, name }) => `${escapePromptText(name)} (projectId ${projectId})`)
+    .join(', ');
 
 const entryText = (entry: DispatchTargetEntry): string => {
   const parts = [
@@ -27,8 +30,8 @@ const entryText = (entry: DispatchTargetEntry): string => {
     ...(entry.backBrief ? ['it sends a back brief for your approval before it starts'] : []),
     ...(entry.maxRunning === null ? [] : [`at most ${entry.maxRunning} of it run at once`]),
   ];
-  const described = entry.description === null ? '' : `${entry.description}; `;
-  return `- ${entry.name} (agentId ${entry.agentId}): ${described}${parts.join('; ')}`;
+  const described = entry.description === null ? '' : `${escapePromptText(entry.description)}; `;
+  return `- ${escapePromptText(entry.name)} (agentId ${entry.agentId}): ${described}${parts.join('; ')}`;
 };
 
 export const listAgentsTool = (ops: HubOps): ReturnType<typeof tool<Record<string, never>>> =>

@@ -44,23 +44,28 @@ import type { DependencyGate } from './Board';
  *                      a session at or over contextNudgeTokens whose agent dispatches no one (a
  *                      worker, by the org chart), and a lead's session continues. A toggle, not a
  *                      number, so it sits beside the choice settings (hubToggleSpecs) and follows
- *                      the same order: stored, environment, default. Only the setting lives here;
+ *                      the same sources. Only the setting lives here;
  *                      the refusal reads it from hubSettings()
+ *
+ * autoNameSessions   on or off, off by default: when on, a session the owner starts with a message of
+ *                      their own is renamed in the background, once, to a title of 1 to 5 words
+ *                      that Haiku makes from that message (sessions/sessionNamer.ts); it costs one
+ *                      Haiku call per such session, so it is off until asked for. Its value is the
+ *                      stored one, else off. Sessions an
+ *                      agent dispatches keep the title made from their first message
  *
  * taskDependencyGate  the status a card must be at or past for a card that depends on it to be
  *                      accepted: done, inReview or needsReview (Board.ts meetsGate). It is a
  *                      choice, not a number, so it sits beside the numeric settings
- *                      (hubChoiceSpecs) and follows the same order: stored, environment, default
+ *                      (hubChoiceSpecs) and follows the same sources
  *
  * A run is one message to the agent's closing reply (the code calls it a turn).
  *
- * A stored value wins; a stored null means "not set here", and the value then comes from the
- * environment variable, else the default. The bounds below apply to both.
+ * A value is the stored one, else the default; a stored null means "not set here". No environment
+ * variable is read: the Settings page is the only override. The bounds below apply to a stored value.
  */
 
 interface SettingSpec {
-  // the environment variable read when nothing is stored
-  env: string;
   fallback: number;
   min: number;
   max: number;
@@ -72,63 +77,54 @@ const DAY_SECONDS = 86_400;
 
 export const hubSettingSpecs = {
   maxRunningSessions: {
-    env: 'HUB_MAX_RUNNING_SESSIONS',
     fallback: 8,
     min: 1,
     max: 100,
     zeroAllowed: false,
   },
   waitTimeoutSeconds: {
-    env: 'HUB_TOOL_TIMEOUT_SECONDS',
     fallback: 1800,
     min: 5,
     max: DAY_SECONDS,
     zeroAllowed: false,
   },
   runNudgeSeconds: {
-    env: 'HUB_RUN_NUDGE_SECONDS',
     fallback: 1800,
     min: 5,
     max: DAY_SECONDS,
     zeroAllowed: true,
   },
   contextNudgeTokens: {
-    env: 'HUB_CONTEXT_NUDGE_TOKENS',
     fallback: 300_000,
     min: 1000,
     max: 1_000_000,
     zeroAllowed: true,
   },
   stallSeconds: {
-    env: 'HUB_STALL_SECONDS',
     fallback: 600,
     min: 5,
     max: DAY_SECONDS,
     zeroAllowed: true,
   },
   cacheMissTokens: {
-    env: 'HUB_CACHE_MISS_TOKENS',
     fallback: 128,
     min: 1,
     max: 1_000_000,
     zeroAllowed: true,
   },
   worktreeIdleDays: {
-    env: 'HUB_WORKTREE_IDLE_DAYS',
     fallback: 7,
     min: 1,
     max: 365,
     zeroAllowed: true,
   },
   noteBudgetTokens: {
-    env: 'HUB_NOTE_BUDGET_TOKENS',
     fallback: 2000,
     min: 1,
     max: 200_000,
     zeroAllowed: true,
   },
   maxTurns: {
-    env: 'HUB_MAX_TURNS',
     fallback: 50,
     min: 1,
     max: 200,
@@ -136,29 +132,33 @@ export const hubSettingSpecs = {
   },
 } as const satisfies Record<string, SettingSpec>;
 
-// The settings that pick one of a list instead of a number. Same sources and order as the numeric
-// ones; a stored or environment value outside the list is ignored with a warning.
+// The settings that pick one of a list instead of a number. Same sources as the numeric ones; a
+// stored value outside the list is ignored with a warning.
 export const hubChoiceSpecs = {
   taskDependencyGate: {
-    env: 'HUB_TASK_DEPENDENCY_GATE',
     fallback: 'done',
     options: dependencyGates,
   },
 } as const satisfies Record<
   string,
-  { env: string; fallback: DependencyGate; options: ReadonlyArray<DependencyGate> }
+  { fallback: DependencyGate; options: ReadonlyArray<DependencyGate> }
 >;
 
 export type HubChoiceName = keyof typeof hubChoiceSpecs;
 
-// The settings that are on or off. Same sources and order as the others; an environment value is
-// 'true' or 'false' (any case), and anything else is ignored with a warning.
+export interface ToggleSpec {
+  fallback: boolean;
+}
+
+// The settings that are on or off: the stored value, else the default.
 export const hubToggleSpecs = {
   refuseContextLimitWorkers: {
-    env: 'HUB_REFUSE_WORKERS_PAST_CONTEXT',
     fallback: false,
   },
-} as const satisfies Record<string, { env: string; fallback: boolean }>;
+  autoNameSessions: {
+    fallback: false,
+  },
+} as const satisfies Record<string, ToggleSpec>;
 
 export type HubToggleName = keyof typeof hubToggleSpecs;
 
@@ -191,7 +191,7 @@ const settingValue = (name: HubSettingName): v.GenericSchema<number> =>
 
 /*
  * PATCH /api/v1/settings: any subset of the settings; null clears a stored value so the
- * environment or the default applies again. An unknown name is refused.
+ * default applies again. An unknown name is refused.
  */
 export const HubSettingsPatchSchema = v.strictObject({
   maxRunningSessions: v.optional(v.nullable(settingValue('maxRunningSessions'))),
@@ -205,6 +205,7 @@ export const HubSettingsPatchSchema = v.strictObject({
   maxTurns: v.optional(v.nullable(settingValue('maxTurns'))),
   taskDependencyGate: v.optional(v.nullable(v.picklist(dependencyGates))),
   refuseContextLimitWorkers: v.optional(v.nullable(v.boolean())),
+  autoNameSessions: v.optional(v.nullable(v.boolean())),
 });
 
 export type HubSettingsPatch = v.InferOutput<typeof HubSettingsPatchSchema>;
@@ -214,17 +215,17 @@ export const HubSettingSchema = v.object({
   // the value in force
   value: v.number(),
   // where it comes from
-  source: v.picklist(['stored', 'environment', 'default']),
+  source: v.picklist(['stored', 'default']),
   // what is stored, null when nothing is
   stored: v.nullable(v.number()),
-  // what applies when nothing is stored: the environment's value, else the default
+  // what applies when nothing is stored: the default
   fallback: v.number(),
 });
 
 // A choice setting as GET and PATCH return it, in the numeric settings' shape with a text value.
 export const HubChoiceSettingSchema = v.object({
   value: v.picklist(dependencyGates),
-  source: v.picklist(['stored', 'environment', 'default']),
+  source: v.picklist(['stored', 'default']),
   stored: v.nullable(v.picklist(dependencyGates)),
   fallback: v.picklist(dependencyGates),
 });
@@ -232,7 +233,7 @@ export const HubChoiceSettingSchema = v.object({
 // A toggle setting as GET and PATCH return it, in the numeric settings' shape with a boolean value.
 export const HubToggleSettingSchema = v.object({
   value: v.boolean(),
-  source: v.picklist(['stored', 'environment', 'default']),
+  source: v.picklist(['stored', 'default']),
   stored: v.nullable(v.boolean()),
   fallback: v.boolean(),
 });
@@ -250,6 +251,7 @@ export const HubSettingsSchema = v.object({
   maxTurns: HubSettingSchema,
   taskDependencyGate: HubChoiceSettingSchema,
   refuseContextLimitWorkers: HubToggleSettingSchema,
+  autoNameSessions: HubToggleSettingSchema,
   updatedAt: v.string(),
 });
 

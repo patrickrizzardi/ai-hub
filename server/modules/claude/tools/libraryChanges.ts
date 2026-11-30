@@ -7,6 +7,7 @@ import type {
 } from '../../../../shared/validation/LibraryChange';
 import { failure, toolText } from './contract';
 import type { HubOps, ToolText } from './contract';
+import { escapePromptText } from '../../notes/promptText';
 
 /*
  * list_library_changes, read_library_change and withdraw_library_change: the caller's own Library
@@ -47,7 +48,7 @@ const listInput = {
 };
 
 const whatOf = ({ kind, operation, targetName, targetId }: LibraryChangeEntry): string =>
-  `${kind} ${operation} "${targetName}"${targetId === null ? '' : ` (id ${targetId})`}`;
+  `${kind} ${operation} "${escapePromptText(targetName)}"${targetId === null ? '' : ` (id ${targetId})`}`;
 
 const statusOf = ({ status, replacedById, decidedAt }: LibraryChangeEntry): string => {
   if (status === 'pending') return 'pending';
@@ -68,7 +69,7 @@ const detailText = (change: LibraryChangeDetail): string =>
     `Change ${change.id}: ${whatOf(change)}`,
     `Status: ${statusOf(change)}${change.status === 'pending' && change.stale ? ' (stale: the item changed since you proposed, so the owner can only reject it)' : ''}`,
     `Filed: ${change.createdAt}`,
-    `Reason: ${change.reason}`,
+    `Reason: ${escapePromptText(change.reason)}`,
     `Changed fields: ${change.changedFields.length === 0 ? 'none' : change.changedFields.join(', ')}`,
     ...(change.decisionNote === null || change.decisionNote === ''
       ? []

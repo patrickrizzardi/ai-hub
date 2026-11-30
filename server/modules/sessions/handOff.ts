@@ -245,7 +245,9 @@ export const handOffSession = async (
   handingOff.add(old.id);
   try {
     // read before anything is written, so a transcript that cannot be read leaves no successor
-    const conversation = await conversationText(userId, old);
+    const conversation = await conversationText(userId, old, {
+      briefIsShown: old.originalBrief !== null,
+    });
     const made = await transfer(old, userId, given, conversation);
     made.publishWorktree();
     const asked = followInMemory(userId, old, made);

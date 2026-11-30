@@ -16,11 +16,10 @@ import { ToggleSetting } from './components/ToggleSetting';
 import { settingGroups } from './logic/settingsText';
 import { isUnsaved, useSettingDrafts } from './useSettingEditor';
 
-const sources: ReadonlyArray<HubSetting['source']> = ['stored', 'environment', 'default'];
+const sources: ReadonlyArray<HubSetting['source']> = ['stored', 'default'];
 
 const sourceMeaning: Record<HubSetting['source'], string> = {
   stored: 'saved on this page',
-  environment: "the hub's configuration",
   default: 'built in',
 };
 
@@ -52,7 +51,7 @@ const everySetting = [...hubSettingNames, ...hubChoiceNames, ...hubToggleNames];
 
 /** How many settings each source supplies. */
 const sourceCounts = (view: HubSettingsView): Record<HubSetting['source'], number> => {
-  const counts = { stored: 0, environment: 0, default: 0 };
+  const counts = { stored: 0, default: 0 };
   for (const name of everySetting) {
     counts[view[name].source] += 1;
   }
@@ -112,8 +111,7 @@ export const SettingsPage = (): ReactElement => {
             </span>
           )}
           <span>
-            {counts.stored} stored · {counts.environment}{' '}
-            <span className="max-sm:hidden">from </span>environment · {counts.default} default
+            {counts.stored} stored · {counts.default} default
           </span>
         </div>
       </header>

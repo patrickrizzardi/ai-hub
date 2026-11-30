@@ -112,6 +112,10 @@ export const SessionSchema = v.object({
   // server/modules/sessions/handOff.ts); the old session is retired and a wait or message to it is
   // answered "handed off to <this id>". Null for every other session.
   replacedBySessionId: v.nullable(v.pipe(v.string(), v.uuid())),
+  // The session a replacement dispatch took over from (migration 134,
+  // server/modules/sessions/dispatch.ts), which a later hand-off reads to carry its conversation
+  // too. Null for every other session. Never sent to a client (SessionViewSchema below leaves it out).
+  replacesSessionId: v.nullable(v.pipe(v.string(), v.uuid())),
   // The text of the dispatch_agent call that started the session, exactly as given; a hand-off
   // copies it to the successor, whose first message carries it (migration 128,
   // server/modules/sessions/handOff.ts). Null for a session the owner started and for rows from
@@ -152,6 +156,7 @@ export type SessionCreationAttributes = Optional<
   | 'noProject'
   | 'retired'
   | 'replacedBySessionId'
+  | 'replacesSessionId'
   | 'originalBrief'
   | 'contextNudgedAt'
   | 'createdAt'
@@ -280,6 +285,7 @@ export const SessionViewSchema = v.object({
     'pausedByAgentId',
     'holdStopped',
     'handedOver',
+    'replacesSessionId',
     'originalBrief',
     'contextNudgedAt',
     'createdAt',

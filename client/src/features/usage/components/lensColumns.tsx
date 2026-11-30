@@ -1,5 +1,9 @@
-import type { TokensPerPercent } from '@shared/validation/PlanLimits';
-import type { ChatUsageRow, PlanUsageRow, TaskUsageRow } from '@shared/validation/UsageStats';
+import type {
+  ChatUsageRow,
+  PlanUsageRow,
+  TaskUsageRow,
+  WeekReport,
+} from '@shared/validation/UsageStats';
 import { formatUsdMicros } from '@/lib/duration';
 
 import { weekShareTip } from '../logic/estimate';
@@ -60,7 +64,7 @@ const perRunColumns = <Row extends HasSpread>(): Array<TableColumn<Row>> =>
 
 /** The tokens, of week and time columns every lens has. */
 const figures = <Row extends { readonly tokens: number; readonly secs: number }>(
-  per: TokensPerPercent | null,
+  week: WeekReport | null,
   secsTip: string,
   tokensTip?: string,
 ): [TableColumn<Row>, TableColumn<Row>, TableColumn<Row>] => [
@@ -80,9 +84,9 @@ const figures = <Row extends { readonly tokens: number; readonly secs: number }>
     sortable: true,
     number: true,
     slot: 'ofWeek',
-    tip: weekShareTip(per),
+    tip: weekShareTip(week),
     className: 'text-dim',
-    cell: (row) => <OfWeek tokens={row.tokens} per={per} />,
+    cell: (row) => <OfWeek tokens={row.tokens} week={week} />,
   },
   {
     key: 'secs',
@@ -96,9 +100,7 @@ const figures = <Row extends { readonly tokens: number; readonly secs: number }>
   },
 ];
 
-export const chatTableColumns = (
-  per: TokensPerPercent | null,
-): Array<TableColumn<ChatUsageRow>> => [
+export const chatTableColumns = (week: WeekReport | null): Array<TableColumn<ChatUsageRow>> => [
   {
     key: 'name',
     label: 'Chat',
@@ -114,7 +116,7 @@ export const chatTableColumns = (
     cell: (row) => row.subAgents,
   },
   ...figures<ChatUsageRow>(
-    per,
+    week,
     'Agent time: every run’s wall time added, so runs side by side count twice',
   ),
   {
@@ -131,9 +133,7 @@ export const chatTableColumns = (
   cost<ChatUsageRow>(),
 ];
 
-export const taskTableColumns = (
-  per: TokensPerPercent | null,
-): Array<TableColumn<TaskUsageRow>> => [
+export const taskTableColumns = (week: WeekReport | null): Array<TableColumn<TaskUsageRow>> => [
   {
     key: 'name',
     label: 'Task',
@@ -163,7 +163,7 @@ export const taskTableColumns = (
     tip: 'Problems its verifiers reported, every round counted',
     cell: (row) => row.findings,
   },
-  ...figures<TaskUsageRow>(per, 'Agent time: the worker and every verifier run added up'),
+  ...figures<TaskUsageRow>(week, 'Agent time: the worker and every verifier run added up'),
   {
     key: 'status',
     label: 'Status',
@@ -176,11 +176,11 @@ export const taskTableColumns = (
 ];
 
 export const planTableColumns = (
-  per: TokensPerPercent | null,
+  week: WeekReport | null,
   colours: ReadonlyMap<string, string>,
 ): Array<TableColumn<PlanUsageRow>> => {
   const [tokens, ofWeek, secs] = figures<PlanUsageRow>(
-    per,
+    week,
     'Agent time across its tasks and planning chats',
     'Its tasks and its planning chats',
   );

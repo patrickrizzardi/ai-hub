@@ -20,6 +20,7 @@ import type { PlanEditOps } from './planEditOps';
 import type { PlanReadOps } from './planReadOps';
 import type { ReconOps } from './reconOps';
 import type { SshOps } from './sshOps';
+import type { ToolchainOps } from './toolchainOps';
 import type { ExecutionOps } from './executionOps';
 import type { ArtifactOps } from './artifactOps';
 import type { LibraryChangeOps } from './libraryChangeOps';
@@ -143,8 +144,9 @@ export interface AgentReport {
 export type WaitEntry =
   | { sessionId: string; state: 'finished'; report: AgentReport }
   | { sessionId: string; state: 'running'; runMs: number }
-  // not running, and its last result has already reached the dispatcher
-  | { sessionId: string; state: 'idle' }
+  // not running, and its last result has already reached the dispatcher; `below` is set for a
+  // session below the caller's own delegates, whose result went to its own dispatcher, not the caller
+  | { sessionId: string; state: 'idle'; below?: true }
   // a question an agent the caller dispatched is blocked on (ask_agent); sessionId is the asker's
   | ({ state: 'question' } & AskedQuestion);
 
@@ -383,6 +385,7 @@ export interface ServicesOps {
 export interface HubOps
   extends
     SshOps,
+    ToolchainOps,
     ExecutionOps,
     AarOps,
     PlanEditOps,
@@ -405,7 +408,7 @@ export interface HubOps
     until: 'all' | 'any',
     signal: AbortSignal | undefined,
   ) => Promise<Array<WaitEntry>>;
-  // no ids: the sessions the caller dispatched itself
+  // no ids: the sessions the caller dispatched itself; given ids may also be below them (hubOps.ts belowSight)
   status: (sessionIds: Array<string> | undefined) => Promise<Array<StatusEntry>>;
   // the agents the caller's seat may dispatch, by name, with their projects
   agents: () => Promise<Array<DispatchTargetEntry>>;
@@ -542,7 +545,7 @@ export interface HubOps
 // (hubAgents.ts), pause, stop and resume (pause.ts), kill (kill.ts), a question to the owner (ownerQuestions.ts),
 // the org chart (hubOrg.ts), the library reads roles and projects (hubLibrary.ts), the library change
 // proposals (hubLibraryWrite.ts), the task board (hubBoard.ts), guided planning (hubPlan.ts), the session's own project (hubProject.ts), its
-// git worktree and GitHub repository (hubGit.ts), its project's services (hubServices.ts), its servers over SSH (hubSsh.ts), its code (hubRecon.ts), its notes (hubNotes.ts).
+// git worktree and GitHub repository (hubGit.ts), its project's services (hubServices.ts), its servers over SSH (hubSsh.ts), its toolchain requests (toolchainRequests.ts), its code (hubRecon.ts), its notes (hubNotes.ts).
 export type OpsMadeElsewhere =
   | 'agents'
   | 'pause'
@@ -598,6 +601,7 @@ export type OpsMadeElsewhere =
   | 'ssh'
   | 'sshProbe'
   | 'sshAccessRequest'
+  | 'toolchainRequest'
   | keyof NoteOps
   | keyof ArtifactOps
   | keyof LibraryChangeOps

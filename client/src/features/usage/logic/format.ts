@@ -1,6 +1,6 @@
 import type { TaskStatus } from '@shared/validation/Board';
-import type { TokensPerPercent } from '@shared/validation/PlanLimits';
 import type {
+  WeekReport,
   ChatUsageRow,
   UsageRange,
   UsageRangeName,
@@ -48,22 +48,27 @@ export const formatUsageSecs = (secs: number): string => {
 export const formatPerPercent = (tokens: number): string =>
   tokens >= 999_500 ? `${(tokens / 1e6).toFixed(1)}M` : formatUsageTokens(tokens);
 
-/** The estimate's tokens per 1%, or null while it is learning or the user has no default account. */
-export const perPercentOf = (per: TokensPerPercent | null): number | null =>
-  per !== null && per.state === 'calibrated' && per.tokensPer1 !== null && per.tokensPer1 > 0
-    ? per.tokensPer1
-    : null;
+/** This week's tokens per 1% of the limit, or null with no week report or a report of 0%. */
+export const tokensPerPercentOf = (week: WeekReport | null): number | null =>
+  week !== null && week.percent > 0 ? week.tokens / week.percent : null;
+
+/**
+ * A row's percent of the weekly limit: the report's percent times the row's tokens over the week's
+ * tokens, so rows that add up to the week's tokens add up to the reported percent. Null with no
+ * week report.
+ */
+export const weekSharePercent = (tokens: number, week: WeekReport | null): number | null =>
+  week === null ? null : (week.percent * tokens) / week.tokens;
 
 /**
  * Tokens as a share of the weekly limit: "≈ 0.4%", "≈ <0.1%", "≈ 12%", and "≈ 1.3 weeks" from a
- * whole week up. Null while the estimate is learning: no share is shown until it has its reports.
+ * whole week up. Null with no week report: no share is shown until the account has one.
  */
-export const formatWeekShare = (tokens: number, per: TokensPerPercent | null): string | null => {
-  const perPercent = perPercentOf(per);
-  if (perPercent === null) {
+export const formatWeekShare = (tokens: number, week: WeekReport | null): string | null => {
+  const percent = weekSharePercent(tokens, week);
+  if (percent === null) {
     return null;
   }
-  const percent = tokens / perPercent;
   if (percent === 0) {
     return '0%';
   }

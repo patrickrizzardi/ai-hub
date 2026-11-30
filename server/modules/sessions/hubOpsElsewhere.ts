@@ -20,6 +20,7 @@ import { reconOps } from './hubRecon';
 import { servicesOps } from './hubServices';
 import { sshOps } from './hubSsh';
 import { sshAccessRequestOps } from './sshAccessRequests';
+import { toolchainRequestOps } from './toolchainRequests';
 import { pauseOps } from './pause';
 import { killOps } from './kill';
 
@@ -50,6 +51,7 @@ export const opsMadeElsewhere = (
   ...servicesOps(caller, limits),
   ...sshOps(caller, limits),
   ...sshAccessRequestOps(caller, limits),
+  ...toolchainRequestOps(caller),
   ...reconOps(caller),
   ...noteToolOps(caller, limits),
   ...noteCleanupOps(caller, limits),

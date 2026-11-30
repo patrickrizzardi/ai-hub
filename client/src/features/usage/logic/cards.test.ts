@@ -1,17 +1,15 @@
-import type { TokensPerPercent } from '@shared/validation/PlanLimits';
-import type { AgentUsageRow, TaskUsageRow } from '@shared/validation/UsageStats';
+import type { AgentUsageRow, TaskUsageRow, WeekReport } from '@shared/validation/UsageStats';
 import { expect, test } from 'bun:test';
 
 import { agentCard, outsideCard, taskCard } from './cards';
 
-const calibrated: TokensPerPercent = {
-  state: 'calibrated',
-  tokensPer1: 1_000_000,
-  spread: 0,
-  reports: 6,
-  needed: 5,
+// 1M tokens per 1%
+const reported: WeekReport = {
+  percent: 10,
+  tokens: 10_000_000,
+  resetsAt: '2026-11-12T00:00:00.000Z',
+  measuredAt: '2026-11-11T00:00:00.000Z',
 };
-const learning: TokensPerPercent = { ...calibrated, state: 'learning', tokensPer1: null };
 
 const agent: AgentUsageRow = {
   key: '2',
@@ -31,10 +29,10 @@ const agent: AgentUsageRow = {
 
 // Low tier (the phone's card model, presentation mapping): the card is the only place a phone shows an agent's figures,
 // so a figure in the wrong slot or a reviewer line on a non-reviewer would mislead. Catches: the
-// reviewer figures missing or in the wrong order, "learning" replaced by a made-up share, and a
+// reviewer figures missing or in the wrong order, a dash replaced by a made-up share, and a
 // figure an agent lacks printed as a number.
 test('an agent card: name and model first, then tokens, of week and time, then reviewer figures', () => {
-  const card = agentCard(agent, calibrated);
+  const card = agentCard(agent, reported);
   expect(card.name).toBe('code-reviewer');
   expect(card.agent).toEqual(agent);
   expect(card.figures).toEqual([
@@ -48,15 +46,15 @@ test('an agent card: name and model first, then tokens, of week and time, then r
     { label: 'Found some', value: '80%' },
     { label: 'Rounds', value: '·' },
   ]);
-  expect(agentCard({ ...agent, reviewer: null }, calibrated).reviewer).toBeNull();
+  expect(agentCard({ ...agent, reviewer: null }, reported).reviewer).toBeNull();
 });
 
-test('while the estimate learns, a card says so instead of showing a share', () => {
-  expect(agentCard(agent, learning).figures[1]).toEqual({ label: 'Of week', value: 'learning' });
+test('with no week report, a card shows a dash instead of a share', () => {
+  expect(agentCard(agent, null).figures[1]).toEqual({ label: 'Of week', value: '—' });
   expect(
     outsideCard('Outside any chat', { runs: 1, tokens: 500, secs: 30, costMicros: 0 }, null)
       .figures[1]?.value,
-  ).toBe('learning');
+  ).toBe('—');
 });
 
 test('a task card carries its status chip and no model chip', () => {
@@ -74,7 +72,7 @@ test('a task card carries its status chip and no model chip', () => {
     status: 'blocked',
     blockedBy: 'patrick',
   };
-  const card = taskCard(row, calibrated);
+  const card = taskCard(row, reported);
   expect(card.chip?.label).toBe('Needs you');
   expect(card.agent).toBeNull();
   expect(card.reviewer).toBeNull();

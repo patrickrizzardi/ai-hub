@@ -10,10 +10,9 @@ import type {
   NoteBudgetUse,
   ProjectNoteBudget as ProjectNoteBudgetView,
 } from '../../../shared/validation/Note';
-import { hubSettings } from '../settings/hubSettings';
-import { findAudienceNotes } from './audience';
+import { noteBudgetUses } from './budgetBulk';
 import type { AudienceScope } from './audience';
-import { attempt, fail, noSuchNote, parseInput, succeed } from './errors';
+import { attempt, fail, NoteError, noSuchNote, parseInput, succeed } from './errors';
 import type { NoteResult } from './errors';
 
 /*
@@ -28,34 +27,20 @@ import type { NoteResult } from './errors';
  * not.
  */
 
-const budgetOf = async (
-  scope: AudienceScope,
-): Promise<{ budgetTokens: number; budgetSource: 'project' | 'hub' }> => {
-  if (scope.projectId !== null) {
-    const own = await ProjectNoteBudget.findOne({
-      where: { projectId: scope.projectId, userId: scope.userId },
-    });
-    if (own !== null) return { budgetTokens: own.tokens, budgetSource: 'project' };
-  }
-  return { budgetTokens: (await hubSettings()).noteBudgetTokens, budgetSource: 'hub' };
-};
-
-// O(n) time and O(n) memory in the audience's always-on notes.
+/*
+ * The use of one scope: budgetBulk.ts noteBudgetUses for a single scope, so this route, the
+ * overview, the agent tools and the budget check all take one computation. Five queries.
+ */
 export const noteBudgetUse = async (
   scope: AudienceScope,
   now?: Date,
 ): Promise<NoteResult<NoteBudgetUse>> => {
-  const audience = await findAudienceNotes(scope, {
-    trigger: 'ALWAYS',
-    ...(now === undefined ? {} : { now }),
-  });
-  if (!audience.ok) return audience;
-  return attempt(async () => ({
-    ...(await budgetOf(scope)),
-    usedTokens: audience.value.reduce((sum, note) => sum + (note.headerTokens ?? 0), 0),
-    unmeasuredNotes: audience.value.filter((note) => note.headerTokens === null).length,
-    alwaysOnNotes: audience.value.length,
-  }));
+  const uses = await noteBudgetUses(scope.userId, [scope], now);
+  if (!uses.ok) return uses;
+  const [use] = uses.value;
+  return use === undefined
+    ? fail(new NoteError('The budget of one scope came back empty', 'failed'))
+    : succeed(use);
 };
 
 /*
@@ -83,8 +68,9 @@ export const findNoteBudgetUse = async (
  * GET /api/v1/notes/budget/overview: `noteBudgetUse` for every agent of the caller in each of the
  * caller's projects and in a session with no project, so the page and the agent tools compute one
  * number. Both id lists are read with the user's id, so another user's agents and projects can
- * never appear. O(agents x projects) calls to noteBudgetUse, each one audience query; they are
- * started together and the connection pool queues them.
+ * never appear. Seven queries however many agents and projects there are (two id lists, then
+ * budgetBulk.ts noteBudgetUses); the rows are computed in memory, O(agents x projects x always-on
+ * notes) time.
  */
 export const findNoteBudgetOverview = async (
   userId: number,
@@ -101,13 +87,13 @@ export const findNoteBudgetOverview = async (
   const scopes: Array<AudienceScope> = owned.value.agentIds.flatMap((agentId) =>
     [null, ...owned.value.projectIds].map((projectId) => ({ userId, agentId, projectId })),
   );
-  const uses = await Promise.all(scopes.map(async (scope) => noteBudgetUse(scope)));
+  const uses = await noteBudgetUses(userId, scopes);
+  if (!uses.ok) return uses;
   const rows: Array<NoteBudgetOverviewRow> = [];
-  for (const [position, use] of uses.entries()) {
+  for (const [position, use] of uses.value.entries()) {
     const scope = scopes[position];
-    if (!use.ok) return use;
     if (scope === undefined) continue;
-    rows.push({ agentId: scope.agentId, projectId: scope.projectId, ...use.value });
+    rows.push({ agentId: scope.agentId, projectId: scope.projectId, ...use });
   }
   return succeed(rows);
 };

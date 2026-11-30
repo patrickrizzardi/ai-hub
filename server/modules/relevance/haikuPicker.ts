@@ -1,20 +1,11 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
 import * as v from 'valibot';
-import { cliSettings, withToken } from '../claude/settings';
 import { escapePromptText } from '../notes/promptText';
 import { PickFailure } from './picker';
-import { resultOnCli } from './warmPool';
-import type {
-  IndexedNote,
-  IndexedRule,
-  PickAnswer,
-  PickCall,
-  PickUsage,
-  RulePicker,
-} from './picker';
+import { callHaiku } from './haikuCall';
+import type { IndexedNote, IndexedRule, PickAnswer, PickCall, RulePicker } from './picker';
 
 /*
  * The relevance picker on Haiku, through the Claude Agent SDK: one call per message, no tools, one
@@ -254,25 +245,6 @@ export const pickerFolder = (): string => {
   return folder;
 };
 
-// What the result reports: tokens summed over every model the call used (one, in practice), and
-// the SDK's cost estimate.
-const usageOf = (result: SDKResultMessage): { model: string | null; usage: PickUsage | null } => {
-  const models = Object.entries(result.modelUsage);
-  if (models.length === 0) return { model: null, usage: null };
-  const sum = (pick: (u: (typeof models)[number][1]) => number): number =>
-    models.reduce((total, [, u]) => total + pick(u), 0);
-  return {
-    model: models[0]?.[0] ?? null,
-    usage: {
-      inputTokens: sum((u) => u.inputTokens),
-      cacheWriteTokens: sum((u) => u.cacheCreationInputTokens),
-      cacheReadTokens: sum((u) => u.cacheReadInputTokens),
-      outputTokens: sum((u) => u.outputTokens),
-      estimatedUsd: Number.isFinite(result.total_cost_usd) ? result.total_cost_usd : null,
-    },
-  };
-};
-
 const pick = async (
   message: string,
   rules: Array<IndexedRule>,
@@ -282,27 +254,17 @@ const pick = async (
   // the session's Claude token; this process runs no tool, so it travels in the CLI's environment
   const claudeToken = await token();
   const systemPrompt = pickerSystemPrompt(rules, notes);
-  const m = await resultOnCli({
+  const called = await callHaiku({
     token: claudeToken,
+    model: PICKER_MODEL,
     systemPrompt,
     prompt: `<message>\n${message}\n</message>`,
+    cwd: pickerFolder(),
+    title: TITLE,
     signal,
-    options: {
-      model: PICKER_MODEL,
-      tools: [],
-      maxTurns: 1,
-      effort: 'low',
-      settingSources: [],
-      settings: cliSettings,
-      skills: [],
-      env: withToken(claudeToken),
-      cwd: pickerFolder(),
-      title: TITLE,
-      persistSession: false,
-    },
   });
-  if (m === null) throw new PickFailure('The pick ended without a result', null, null);
-  const { model, usage } = usageOf(m);
+  if (called === null) throw new PickFailure('The pick ended without a result', null, null);
+  const { message: m, model, usage } = called;
   if (m.subtype !== 'success') {
     throw new PickFailure(`The pick ended ${m.subtype}`, model, usage);
   }

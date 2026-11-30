@@ -12,6 +12,7 @@ import type {
   measureTokens,
 } from '../modules/claude/tokenMeter';
 import type { RulePicker } from '../modules/relevance/picker';
+import type { SessionTitleModel } from '../modules/sessions/sessionTitleModel';
 import type { GitApprovalKey } from '../../shared/validation/Project';
 import { isScratchName } from './template-database';
 import { seedAgentLibrary, seedRole, seedRule, seedRunbook } from './seeds';
@@ -69,7 +70,8 @@ import { standInForSignIn } from './signInStandIn';
  * The picker seam, optional: with `picker` given, the relevance picker every dispatch asks
  * (modules/relevance/haikuPicker.ts, a model call) is that one instead, so a test decides what it
  * picks, how long it takes and whether it fails, and spends nothing. What the hub does with a pick
- * (the timeout, the record, the appended text, the usage row) stays the real code.
+ * (the timeout, the record, the appended text, the usage row) stays the real code. `titleModel` does
+ * the same for the Haiku call that names a session (sessionTitleModel.ts).
  *
  * The token seam: the measureTokens the token counts are taken with (modules/claude/tokenMeter.ts)
  * is always replaced. The real one boots a CLI process per measurement and asks Anthropic's
@@ -353,6 +355,7 @@ export interface HarnessOptions {
   measureToolTokens?: typeof measureToolTokens;
   // replaces the relevance picker
   picker?: RulePicker;
+  titleModel?: SessionTitleModel; // replaces the session namer's Haiku call
   // the address of a fake GitHub API the token Test and the git tools call instead of api.github.com
   githubApi?: string;
   // the address of a local git server (http) the worktree git fetches from and pushes to instead of
@@ -477,6 +480,13 @@ export const startScratchDatabase = async (): Promise<ScratchDatabase> => {
   };
 };
 
+// One export of a module of the hub replaced by the caller's own (none: left as it is).
+const replaceExport = async (path: string, name: string, replacement: unknown): Promise<void> => {
+  if (replacement === undefined) return;
+  const real = (await import(path)) as Record<string, unknown>;
+  await mock.module(path, () => ({ ...real, [name]: replacement }));
+};
+
 // The agent and picker seams the caller asked for, and the token and git seams always (see the header).
 const replaceSeams = async (options: HarnessOptions, fixtureRoot: string): Promise<void> => {
   await closeImageRegistries();
@@ -486,14 +496,9 @@ const replaceSeams = async (options: HarnessOptions, fixtureRoot: string): Promi
     await mock.module('../modules/claude/execute', () => ({ ...realExecute, startTurn: runner }));
   }
 
-  if (options.picker !== undefined) {
-    const { picker } = options;
-    const realPicker = await import('../modules/relevance/haikuPicker');
-    await mock.module('../modules/relevance/haikuPicker', () => ({
-      ...realPicker,
-      haikuPicker: picker,
-    }));
-  }
+  await replaceExport('../modules/relevance/haikuPicker', 'haikuPicker', options.picker);
+  const titleModule = '../modules/sessions/sessionTitleModel';
+  await replaceExport(titleModule, 'haikuTitleModel', options.titleModel);
 
   // always replaced: saving an agent or rule starts the real meter in the background, and each of
   // its measurements boots a CLI process, which costs a second of CPU and reaches no network here

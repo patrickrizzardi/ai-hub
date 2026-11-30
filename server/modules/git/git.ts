@@ -108,7 +108,17 @@ const PIPE_SETTLE_MS = 500;
 export const readCapped = async (
   stream: ReadableStream<Uint8Array>,
   cap: number,
-  { stop, settled }: { stop?: () => void; settled: Promise<void> },
+  {
+    stop,
+    settled,
+    onChunk,
+  }: {
+    stop?: () => void;
+    settled: Promise<void>;
+    // each piece as it is kept, in order and never past the cap: a reader that shows output while
+    // it still arrives (ssh live output) takes it here
+    onChunk?: (kept: Uint8Array) => void;
+  },
 ): Promise<{ bytes: Buffer; overflowed: boolean }> => {
   const chunks: Array<Uint8Array> = [];
   let size = 0;
@@ -122,7 +132,9 @@ export const readCapped = async (
       return { bytes: Buffer.concat(chunks), overflowed };
     }
     if (!overflowed && size + value.byteLength > cap) {
-      chunks.push(value.subarray(0, cap - size));
+      const kept = value.subarray(0, cap - size);
+      chunks.push(kept);
+      if (kept.byteLength > 0) onChunk?.(kept);
       overflowed = true;
       if (stop !== undefined) {
         stop();
@@ -132,6 +144,7 @@ export const readCapped = async (
     } else if (!overflowed) {
       chunks.push(value);
       size += value.byteLength;
+      if (value.byteLength > 0) onChunk?.(value);
     }
   }
 };

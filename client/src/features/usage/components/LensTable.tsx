@@ -1,5 +1,4 @@
-import type { TokensPerPercent } from '@shared/validation/PlanLimits';
-import type { UsageTotals } from '@shared/validation/UsageStats';
+import type { UsageTotals, WeekReport } from '@shared/validation/UsageStats';
 import type { KeyboardEvent, ReactElement, ReactNode } from 'react';
 
 import { SortableTableHeader } from '@/components/ui/SortableTableHeader';
@@ -50,13 +49,11 @@ export interface TableRow {
 /** "≈ 0.4%", or "learning" while the estimate has too few reports. */
 export const OfWeek = ({
   tokens,
-  per,
+  week,
 }: {
   readonly tokens: number;
-  readonly per: TokensPerPercent | null;
-}): ReactElement => (
-  <>{formatWeekShare(tokens, per) ?? <span className="text-faint">learning</span>}</>
-);
+  readonly week: WeekReport | null;
+}): ReactElement => <>{formatWeekShare(tokens, week) ?? <span className="text-faint">—</span>}</>;
 
 const subCell = 'border-b border-line bg-bg py-1.5 text-label whitespace-nowrap';
 
@@ -73,12 +70,12 @@ const Tree = ({ depth }: { readonly depth: number }): ReactElement => (
 const SubRow = ({
   line,
   columns,
-  per,
+  week,
   statusColumn,
 }: {
   readonly line: ExpansionLine;
   readonly columns: ReadonlyArray<TableColumn<never>>;
-  readonly per: TokensPerPercent | null;
+  readonly week: WeekReport | null;
   /** Plans put a task's chip in the status column; the others put it after the name. */
   readonly statusColumn: boolean;
 }): ReactElement => {
@@ -90,7 +87,7 @@ const SubRow = ({
       return formatUsageTokens(line.tokens);
     }
     if (column.slot === 'ofWeek') {
-      return <OfWeek tokens={line.tokens} per={per} />;
+      return <OfWeek tokens={line.tokens} week={week} />;
     }
     if (column.slot === 'secs') {
       return formatUsageSecs(line.secs);
@@ -155,13 +152,13 @@ const OpenRows = ({
   open,
   columns,
   scope,
-  per,
+  week,
 }: {
   readonly open: ExpandableRow;
   readonly columns: ReadonlyArray<TableColumn<never>>;
   /** What the open rows' details are read for. */
   readonly scope: UsageScope;
-  readonly per: TokensPerPercent | null;
+  readonly week: WeekReport | null;
 }): ReactElement => {
   const expansion = useExpansion(open, scope);
   if (expansion.phase !== 'ready') {
@@ -199,7 +196,7 @@ const OpenRows = ({
           head={section.head}
           lines={section.lines}
           columns={columns}
-          per={per}
+          week={week}
           statusColumn={open.lens === 'plans'}
         />
       ))}
@@ -211,13 +208,13 @@ const SectionRows = ({
   head,
   lines,
   columns,
-  per,
+  week,
   statusColumn,
 }: {
   readonly head: string | null;
   readonly lines: ReadonlyArray<ExpansionLine>;
   readonly columns: ReadonlyArray<TableColumn<never>>;
-  readonly per: TokensPerPercent | null;
+  readonly week: WeekReport | null;
   readonly statusColumn: boolean;
 }): ReactElement => (
   <>
@@ -232,7 +229,13 @@ const SectionRows = ({
       </tr>
     )}
     {lines.map((line) => (
-      <SubRow key={line.key} line={line} columns={columns} per={per} statusColumn={statusColumn} />
+      <SubRow
+        key={line.key}
+        line={line}
+        columns={columns}
+        week={week}
+        statusColumn={statusColumn}
+      />
     ))}
   </>
 );
@@ -249,7 +252,7 @@ interface LensTableProps<Row extends TableRow> {
   readonly emptyText: string;
   readonly outside: UsageTotals | null;
   readonly outsideRow: { readonly label: string; readonly tip: string };
-  readonly per: TokensPerPercent | null;
+  readonly week: WeekReport | null;
   readonly sort: SortState;
   readonly onSortChange: (sort: SortState) => void;
   readonly openKeys: ReadonlySet<string>;
@@ -269,7 +272,7 @@ export const LensTable = <Row extends TableRow>({
   emptyText,
   outside,
   outsideRow,
-  per,
+  week,
   sort,
   onSortChange,
   openKeys,
@@ -289,7 +292,7 @@ export const LensTable = <Row extends TableRow>({
       return formatUsageTokens(outsideTotals.tokens);
     }
     if (column.slot === 'ofWeek') {
-      return <OfWeek tokens={outsideTotals.tokens} per={per} />;
+      return <OfWeek tokens={outsideTotals.tokens} week={week} />;
     }
     if (column.slot === 'secs') {
       return formatUsageSecs(outsideTotals.secs);
@@ -345,7 +348,7 @@ export const LensTable = <Row extends TableRow>({
                 onToggle={onToggle}
                 onRowKey={onRowKey}
                 expandable={expandable}
-                per={per}
+                week={week}
                 scope={scope}
               />
             );
@@ -386,7 +389,7 @@ const RowAndOpen = <Row extends TableRow>({
   onToggle,
   onRowKey,
   expandable,
-  per,
+  week,
   scope,
 }: {
   readonly row: Row;
@@ -395,7 +398,7 @@ const RowAndOpen = <Row extends TableRow>({
   readonly onToggle: (key: string) => void;
   readonly onRowKey: (event: KeyboardEvent<HTMLTableRowElement>, key: string) => void;
   readonly expandable: (row: Row) => ExpandableRow;
-  readonly per: TokensPerPercent | null;
+  readonly week: WeekReport | null;
   /** What the open rows' details are read for. */
   readonly scope: UsageScope;
 }): ReactElement => (
@@ -422,7 +425,7 @@ const RowAndOpen = <Row extends TableRow>({
         </td>
       ))}
     </tr>
-    {open ? <OpenRows open={expandable(row)} columns={columns} scope={scope} per={per} /> : null}
+    {open ? <OpenRows open={expandable(row)} columns={columns} scope={scope} week={week} /> : null}
   </>
 );
 

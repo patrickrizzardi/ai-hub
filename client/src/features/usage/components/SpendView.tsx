@@ -44,7 +44,7 @@ export const SpendView = ({
   const summary = useUsageSummary(scope);
   const lenses = useUsageRows(scope);
   const detail = useAgentUsage(openId, scope);
-  const per = summary.data?.perPercent ?? null;
+  const week = summary.data?.week?.report ?? null;
   const agentRows = lenses.agents.data?.lens === 'agents' ? lenses.agents.data.rows : [];
   const openName = agentRows.find((row) => Number(row.key) === openId)?.name ?? 'Agent';
   const tableId = `spend-${lens}`;
@@ -97,7 +97,7 @@ export const SpendView = ({
         <LensList
           lens={lens}
           answer={lenses[lens]}
-          per={per}
+          week={week}
           scope={scope}
           accountName={accountName}
           query={query}
@@ -126,7 +126,7 @@ export const SpendView = ({
           <EstimatePanel
             lens={lens}
             accountName={accountName}
-            per={per}
+            week={week}
             reports={summary.data?.reports ?? []}
             timeZone={timeZone}
             now={now}
@@ -136,7 +136,7 @@ export const SpendView = ({
             detail={detail.data}
             name={openName}
             failed={detail.error === null ? null : readFailure(detail.error)}
-            per={per}
+            week={week}
             range={range}
             timeZone={timeZone}
             now={now}

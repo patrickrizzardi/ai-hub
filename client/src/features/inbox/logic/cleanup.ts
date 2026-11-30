@@ -64,11 +64,15 @@ export const notesNamed = (
     return { id, title: note !== undefined && note.exists ? note.title : `Note ${id} (deleted)` };
   });
 
+/** A budget of 0 is Off: the project or hub has no limit, so there is no figure to name. */
+export const budgetLimitText = (budgetTokens: number): string =>
+  budgetTokens > 0 ? `of ${budgetTokens} tokens` : '(no budget limit)';
+
 /** The one line a list row shows under the title: "3 changes · 539 → 443 of 500 tokens". */
 export const cleanupLine = (cleanup: NoteCleanup): string =>
   cleanup.budget === null
     ? changeCount(cleanup.changes.length)
-    : `${changeCount(cleanup.changes.length)} · ${cleanup.budget.before} → ${cleanup.budget.after} of ${cleanup.budget.tokens} tokens`;
+    : `${changeCount(cleanup.changes.length)} · ${cleanup.budget.before} → ${cleanup.budget.after} ${budgetLimitText(cleanup.budget.tokens)}`;
 
 /**
  * The other agents a change reaches because a note it touches is shared with them (a role or every

@@ -1,5 +1,6 @@
 import type { TaskStatus, TaskView } from '../../../../shared/validation/Board';
 import { spikeOf } from '../../board/spike';
+import { escapePromptText, neutralizePromptTags } from '../../notes/promptText';
 
 /*
  * How the board's cards read to an agent (read_board, read_task and the board writes): the meaning
@@ -54,8 +55,10 @@ export const refText = ({ id, status }: { id: number; status: TaskStatus }): str
 // One card on one line, for the board's list.
 export const cardLine = (task: TaskView, statusOf: ReadonlyMap<number, TaskStatus>): string => {
   const parts = [
-    `#${task.id} ${task.status} "${task.title}"`,
-    task.assignedAgent === null ? 'unassigned' : `agent ${task.assignedAgent.name}`,
+    `#${task.id} ${task.status} "${escapePromptText(task.title)}"`,
+    task.assignedAgent === null
+      ? 'unassigned'
+      : `agent ${escapePromptText(task.assignedAgent.name)}`,
     ...(task.planId === null ? [] : [`plan ${task.planId}`]),
     ...(task.projectId === null ? [] : [`project ${task.projectId}`]),
     ...(task.dependsOn.length === 0
@@ -77,26 +80,26 @@ export const cardLine = (task: TaskView, statusOf: ReadonlyMap<number, TaskStatu
 
 // What a card's trigger waits for, with its note when it has one.
 const triggerLine = (task: TaskView): string => {
-  const note = task.triggerText === null ? '' : ` (${task.triggerText})`;
+  const note = task.triggerText === null ? '' : ` (${escapePromptText(task.triggerText)})`;
   if (task.triggerKind === 'cardDone') {
     return `card #${task.triggerTaskId ?? '?'} reaches done${note}`;
   }
   if (task.triggerKind === 'date') return `the time ${task.triggerAt ?? '?'} comes${note}`;
   if (task.triggerKind === 'fileChange') {
-    return `a commit touching ${task.triggerPath ?? '?'} lands on the project's main branch${note}`;
+    return `a commit touching ${escapePromptText(task.triggerPath ?? '?')} lands on the project's main branch${note}`;
   }
-  return task.triggerText ?? '';
+  return escapePromptText(task.triggerText ?? '');
 };
 
 // A card in full, without its notes, checklist or history (read_task adds those).
 export const cardHeader = (task: TaskView): Array<string> => [
-  `#${task.id} "${task.title}"`,
-  `Status: ${task.status}${task.status === 'blocked' ? ` (blocked on ${task.blockedBy ?? 'lead'}: ${task.blockedReason ?? 'no reason given'})` : ''}`,
+  `#${task.id} "${escapePromptText(task.title)}"`,
+  `Status: ${task.status}${task.status === 'blocked' ? ` (blocked on ${task.blockedBy ?? 'lead'}: ${escapePromptText(task.blockedReason ?? 'no reason given')})` : ''}`,
   `Version: ${task.version}`,
-  `Assigned to: ${task.assignedAgent === null ? 'nobody' : `${task.assignedAgent.name} (agentId ${task.assignedAgent.id})`}`,
+  `Assigned to: ${task.assignedAgent === null ? 'nobody' : `${escapePromptText(task.assignedAgent.name)} (agentId ${task.assignedAgent.id})`}`,
   `Project: ${task.projectId ?? 'none'}   Plan: ${task.planId ?? 'none'}`,
-  ...(task.exitTest === null ? [] : [`Exit test: ${task.exitTest}`]),
-  ...(task.links.length === 0 ? [] : [`Links: ${task.links.join(', ')}`]),
+  ...(task.exitTest === null ? [] : [`Exit test: ${neutralizePromptTags(task.exitTest)}`]),
+  ...(task.links.length === 0 ? [] : [`Links: ${task.links.map(escapePromptText).join(', ')}`]),
   ...(task.triggerKind === null
     ? []
     : [`Trigger: ${triggerLine(task)}${task.triggerFiredAt === null ? '' : ' (fired)'}`]),
@@ -114,9 +117,14 @@ export const claimLines = (task: TaskView): Array<string> => {
   const spike = spikeOf(task.notes);
   if (task.claims === null || task.claims.length === 0) return [];
   return [
-    ...(spike === null ? [] : [`Predicted (before the spike started): ${spike.predicted}`]),
+    ...(spike === null
+      ? []
+      : [`Predicted (before the spike started): ${neutralizePromptTags(spike.predicted)}`]),
     spike === null ? 'Claims:' : 'Findings:',
-    ...task.claims.map((claim) => `- ${claim.criterion}: ${claim.evidence}`),
+    ...task.claims.map(
+      (claim) =>
+        `- ${neutralizePromptTags(claim.criterion)}: ${neutralizePromptTags(claim.evidence)}`,
+    ),
     '',
   ];
 };

@@ -1,4 +1,4 @@
-import { hubToolGrantPath } from '@shared/validation/Claude';
+import { hubToolGrantPath, isGitKitDefaultOn } from '@shared/validation/Claude';
 import type { Tool, ToolGroup } from '@shared/validation/ToolCatalog';
 import type { BoardToolReason } from '@shared/validation/Board';
 
@@ -23,6 +23,10 @@ export const grantLockTip = (name: string): string =>
 /** What an attach-granted hub tool's details add: ticking it here is what grants it. */
 export const attachedHubToolHint = 'Granted by attaching it here, whatever the org lines.';
 
+/** Why a git kit tool's box cannot be unticked: the agent holds Edit, Write or Bash, which gives it the kit. */
+export const gitKitLockTip =
+  'On by default for an agent that has Edit, Write or Bash, so it can work in a worktree and push its branch. Remove those tools to turn it off.';
+
 /**
  * The CLI name to show beside a tool's label so the owner can match it to a prompt; none when the
  * label is the name (the built-in tools), which would only repeat it.
@@ -36,7 +40,8 @@ export type HeldTools = ReadonlyMap<string, BoardToolReason>;
 /**
  * Whether an agent has the tool: a line-granted hub tool when the org lines grant it, a
  * cleanup-session one never (no setting grants it), any other (an attach-granted hub tool
- * included) when it is listed.
+ * included) when it is listed. A git kit tool is also on for an agent whose list holds Edit, Write
+ * or Bash.
  */
 export const isToolOn = (
   name: string,
@@ -46,7 +51,11 @@ export const isToolOn = (
 ): boolean => {
   const path = hubToolGrantPath(name);
   if (path === 'cleanup-session') return false;
-  return held.has(name) || (path === 'lines' ? granted : tools).includes(name);
+  return (
+    held.has(name) ||
+    isGitKitDefaultOn(name, tools) ||
+    (path === 'lines' ? granted : tools).includes(name)
+  );
 };
 
 /** How many catalog tools the agent has, as the Tools tab and its badge both show. */

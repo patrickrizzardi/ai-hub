@@ -21,6 +21,7 @@ import { carsOf, stripScale } from '../../notes/logic/budget';
 import type { Names } from '../../notes/logic/names';
 import { makeNames } from '../../notes/logic/names';
 import {
+  budgetLimitText,
   carsAfter,
   changedSentence,
   changeCount,
@@ -70,7 +71,8 @@ const BeforeAfter = ({
     return (
       <Banner tone="warn" role="alert">
         <b>The notes did not load.</b> {describeFailure(notes.error).message} The strips need them;
-        the figures are {budget.before} now and {budget.after} after, of {budget.tokens}.
+        the figures are {budget.before} now and {budget.after} after{' '}
+        {budgetLimitText(budget.tokens)}.
       </Banner>
     );
   }
@@ -93,7 +95,7 @@ const BeforeAfter = ({
         />
       </span>
       <span className="text-right font-mono text-ui">
-        {used} / {budget.tokens}
+        {budget.tokens > 0 ? `${used} / ${budget.tokens}` : `${used}`}
       </span>
     </div>
   );
@@ -175,7 +177,7 @@ const Outcome = ({
         applied together.{' '}
         {cleanup.budget === null
           ? ''
-          : `${agent} is at ${cleanup.budget.after} of ${cleanup.budget.tokens} tokens. `}
+          : `${agent} is at ${cleanup.budget.after} ${budgetLimitText(cleanup.budget.tokens)}. `}
         The session was told.
       </Banner>
     );

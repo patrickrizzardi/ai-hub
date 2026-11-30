@@ -74,7 +74,8 @@ export const claudeTools = [
  * propose_notes_cleanup is granted by neither: only a notes cleanup session (shared/validation/
  * NoteCleanup.ts) is served it, whatever the agent's tools say (sessions/libraryDelivery.ts). The agent's board settings
  * also grant read_board, read_task, move_task and update_task, on top of its tool list (Board.ts boardHeldTools),
- * and a verifierLens on the agent grants submit_verdict (Agent.ts).
+ * and a verifierLens on the agent grants submit_verdict (Agent.ts); a verifier session is also served
+ * the read-only tools it checks claims with (verifierSessionHubTools).
  */
 export const hubTools = [
   'mcp__hub__accept_task',
@@ -164,6 +165,7 @@ export const hubTools = [
   'mcp__hub__submit_aar',
   'mcp__hub__submit_verdict',
   'mcp__hub__suggest_hub_change',
+  'mcp__hub__toolchain_request',
   'mcp__hub__unwatch',
   'mcp__hub__update_note',
   'mcp__hub__update_task',
@@ -275,6 +277,21 @@ export const attachedHubTools = [
 ] as const satisfies ReadonlyArray<HubToolName>;
 
 /*
+ * The read-only hub tools a verifier session (a session the hub launched to verify a card, named by
+ * a taskVerifications row: server/modules/board/verify.ts) is served on top of its agent's grant
+ * (server/modules/sessions/hubGrant.ts verifierSessionGranted). They go to that session only, never
+ * to the agent's other sessions, so a verifierLens widens no normal session's reads. read_task
+ * answers there for the card it was launched for and no other (server/modules/board/visibility.ts);
+ * pr_checks and ci_logs read the CI of a pushed branch's pull request with their branch field. The
+ * verdict itself, submit_verdict, is the lens's per-agent grant (server/modules/org/reach.ts).
+ */
+export const verifierSessionHubTools = [
+  'mcp__hub__ci_logs',
+  'mcp__hub__pr_checks',
+  'mcp__hub__read_task',
+] as const satisfies ReadonlyArray<HubToolName>;
+
+/*
  * The hub tools every agent has, whatever its tool list, its seat or its org lines say: the three
  * artifact tools (artifact_create, artifact_update, artifact_read: any agent of the user reads and
  * updates any artifact of the user, an artifact being a canvas of frames; modules/artifacts/), share_image,
@@ -299,8 +316,51 @@ export const alwaysOnHubTools = [
   'mcp__hub__list_notes',
   'mcp__hub__read_note',
   'mcp__hub__share_image',
+  'mcp__hub__toolchain_request',
   'mcp__hub__update_note',
 ] as const satisfies ReadonlyArray<HubToolName>;
+
+/*
+ * The built-in tools that make an agent a coding agent: one that holds any of them in its own tool
+ * list can change files, so it gets the git kit below by default.
+ */
+export const codingClaudeTools = ['Edit', 'Write', 'Bash'] as const satisfies ReadonlyArray<
+  (typeof claudeTools)[number]
+>;
+
+/*
+ * The git kit: the hub tools an agent holding Edit, Write or Bash has by default, so it can work in
+ * a worktree of its own and report a branch instead of reporting up that it has no git access
+ * (server/modules/org/reach.ts grantedHubTools). They stay attachable like any attached tool, so an
+ * agent with none of the coding tools still has them by a tick on its Tools tab. Every other git,
+ * pull request, issue and CI tool stays opt-in: the ones that publish (pr_create, pr_update,
+ * pr_comment, issue_create, issue_comment, ci_rerun_failed) and the ones that land or rewire
+ * (git_merge, pr_merge, git_attach_github).
+ */
+export const codingAgentHubTools = [
+  'mcp__hub__ci_logs',
+  'mcp__hub__git_commit',
+  'mcp__hub__git_diff',
+  'mcp__hub__git_log',
+  'mcp__hub__git_push',
+  'mcp__hub__git_status',
+  'mcp__hub__git_sync',
+  'mcp__hub__issue_read',
+  'mcp__hub__pr_checks',
+  'mcp__hub__pr_read',
+  'mcp__hub__wait_for_checks',
+  'mcp__hub__worktree_create',
+  'mcp__hub__worktree_remove',
+  'mcp__hub__worktree_status',
+] as const satisfies ReadonlyArray<(typeof attachedHubTools)[number]>;
+
+// Whether a tool list holds Edit, Write or Bash, which gives the agent the git kit by default.
+export const holdsCodingTool = (tools: ReadonlyArray<string>): boolean =>
+  tools.some((name) => (codingClaudeTools as ReadonlyArray<string>).includes(name));
+
+// Whether the git kit gives an agent with this tool list the named hub tool by default.
+export const isGitKitDefaultOn = (name: string, tools: ReadonlyArray<string>): boolean =>
+  (codingAgentHubTools as ReadonlyArray<string>).includes(name) && holdsCodingTool(tools);
 
 /*
  * The hub tools that file a Library change request for the owner's Inbox: the write and delete
