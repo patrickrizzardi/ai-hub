@@ -703,6 +703,9 @@ export const TaskEventViewSchema = v.object({
   actorSessionId: v.nullable(v.string()),
   actorName: v.nullable(v.string()),
   note: v.nullable(v.string()),
+  // on a move into blocked, who the card waits on; null on any other line, and on a move into
+  // blocked from before the hub recorded it (migration 139)
+  blockedBy: v.nullable(v.picklist(blockedByValues)),
   at: v.string(),
 });
 

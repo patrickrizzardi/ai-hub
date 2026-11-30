@@ -327,6 +327,8 @@ export const setStatus = async (write: Write, task: Task, change: StatusChange):
   }
   const heldBy = task.acceptedSessionId;
   const now = new Date();
+  // who a card moved into blocked waits on; the card and its history line record the same
+  const blockedBy = to === 'blocked' ? (change.blockedBy ?? 'lead') : null;
   await task.update(
     {
       status: to,
@@ -335,7 +337,7 @@ export const setStatus = async (write: Write, task: Task, change: StatusChange):
       // leaving inProgress clears the accepting session (a check holds it to inProgress)
       acceptedSessionId:
         to === 'inProgress' ? (change.acceptedSessionId ?? task.acceptedSessionId) : null,
-      blockedBy: to === 'blocked' ? (change.blockedBy ?? 'lead') : null,
+      blockedBy,
       blockedReason: to === 'blocked' ? note : null,
       ...spentTrigger(task, to),
       triggerFiredAt: triggerFiredAtAfter(task, change, now),
@@ -356,6 +358,7 @@ export const setStatus = async (write: Write, task: Task, change: StatusChange):
       actorAgentId: actor.kind === 'agent' ? actor.agentId : null,
       actorSessionId: actor.kind === 'agent' ? actor.sessionId : null,
       note,
+      blockedBy,
       at: now,
     },
     { transaction: write.transaction },

@@ -100,6 +100,7 @@ export const findHistory = async (
     actorSessionId: event.actorSessionId,
     actorName: nameOf(event),
     note: event.note,
+    blockedBy: event.blockedBy,
     at: event.at.toISOString(),
   }));
 };

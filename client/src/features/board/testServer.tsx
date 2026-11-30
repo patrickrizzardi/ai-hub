@@ -118,6 +118,7 @@ export const fakeBoardServer = (initial: {
       actorSessionId: null,
       actorName: 'Patrick',
       note: text,
+      blockedBy: to === 'blocked' ? 'lead' : null,
       at: new Date().toISOString(),
     };
     history.set(taskId, [...(history.get(taskId) ?? []), event]);
