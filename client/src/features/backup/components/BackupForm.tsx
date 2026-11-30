@@ -160,7 +160,7 @@ export const BackupForm = ({ view }: { readonly view: BackupView }): ReactElemen
           onChange={(endpointUrl) => edit({ endpointUrl })}
           error={fieldError('endpointUrl')}
           placeholder="https://nyc3.digitaloceanspaces.com"
-          hint="An https address with no path: DigitalOcean Spaces or AWS S3."
+          hint="If your provider's endpoint starts with the bucket name, like https://my-bucket.nyc3.digitaloceanspaces.com, remove the bucket name so it looks like https://nyc3.digitaloceanspaces.com, and put my-bucket in Bucket."
         />
         <TextField
           label="Region"
