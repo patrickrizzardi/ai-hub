@@ -387,6 +387,25 @@ describe('a run', () => {
     expect(failed.error).not.toContain(SECRET_ACCESS_KEY);
   });
 
+  // Bug caught (High tier, data integrity): a throw after the claim (the dump cannot even start)
+  // leaving the status row 'running' for good, which blocks every later run until a restart.
+  test('a run whose dump cannot start is closed as failed, not left running', async () => {
+    await configure();
+    const logged = spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const report = await runBackup({
+        startDump: () => {
+          throw new Error('POSTGRES_PASSWORD is not set');
+        },
+      });
+      expect(report).toMatchObject({ outcome: 'failed', objectKey: null });
+    } finally {
+      logged.mockRestore();
+    }
+    expect(await status()).toMatchObject({ state: 'failed' });
+    expect(await claimRun(new Date())).toBe(true);
+  });
+
   // Bug caught: a bucket that refuses the completing request counted as uploaded.
   test('a bucket that fails the upload fails the run', async () => {
     await configure();

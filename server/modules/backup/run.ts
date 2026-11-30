@@ -2,8 +2,10 @@ import { activeKeyring } from '../secrets/crypto';
 import type { Keyring } from '../secrets/crypto';
 import { dumpConnectionFromEnv, pgDumpCommand, runDump } from './dump';
 import { backupToBucket } from './engine';
+import type { BackupOutcome } from './engine';
 import { claimRun, finishRun, loadRunConfig } from './settings';
 import type { RunConfig } from './settings';
+import type { S3Target } from './s3';
 
 /*
  * One scheduled run: claim it (one at a time; a run already going is skipped), run the backup
@@ -34,6 +36,36 @@ const defaultDeps = (): RunDeps => ({
   keyring: activeKeyring(),
 });
 
+// Everything after the claim is inside the try: a throw here (the dump's setup without a database
+// password, an unusable endpoint) must still close the claimed run, or the row stays 'running'
+// and blocks every later run until the hub restarts. backupToBucket scrubs its own errors; the
+// ones caught here are thrown before any bucket key is used, so they hold no secret.
+const backupAfterClaim = async (
+  config: RunConfig,
+  deps: RunDeps,
+  target: S3Target,
+): Promise<BackupOutcome> => {
+  try {
+    return await backupToBucket({
+      target,
+      keyPrefix: config.keyPrefix,
+      retentionDays: config.retentionDays,
+      keyring: deps.keyring,
+      dump: deps.startDump(),
+      now: deps.now,
+      alsoSecret: [Bun.env['POSTGRES_PASSWORD'] ?? ''],
+      ...(deps.partBytes === undefined ? {} : { partBytes: deps.partBytes }),
+    });
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+      objectKey: null,
+      sizeBytes: null,
+    };
+  }
+};
+
 export const runBackup = async (overrides: Partial<RunDeps> = {}): Promise<RunReport> => {
   const deps = { ...defaultDeps(), ...overrides };
   const config = deps.config ?? (await loadRunConfig());
@@ -42,16 +74,7 @@ export const runBackup = async (overrides: Partial<RunDeps> = {}): Promise<RunRe
     return { outcome: 'skipped', reason: 'a run is already going' };
   }
 
-  const outcome = await backupToBucket({
-    target: config.target,
-    keyPrefix: config.keyPrefix,
-    retentionDays: config.retentionDays,
-    keyring: deps.keyring,
-    dump: deps.startDump(),
-    now: deps.now,
-    alsoSecret: [Bun.env['POSTGRES_PASSWORD'] ?? ''],
-    ...(deps.partBytes === undefined ? {} : { partBytes: deps.partBytes }),
-  });
+  const outcome = await backupAfterClaim(config, deps, config.target);
   await finishRun({
     result: outcome.ok ? 'succeeded' : 'failed',
     finishedAt: deps.now(),
