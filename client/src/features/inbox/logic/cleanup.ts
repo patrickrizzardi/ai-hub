@@ -115,6 +115,12 @@ export const noteOfMerge = (
   expiresAt: null,
   lastConfirmedAt: at,
   archivedAt: null,
+  // the stand-in of a note the owner has not approved yet: nobody has edited or archived it
+  lastEditedByKind: null,
+  lastEditedByAgentId: null,
+  archivedByKind: null,
+  archivedByAgentId: null,
+  archiveReason: null,
   version: 1,
   headerTokens: change.headerTokens,
   contentTokens: change.contentTokens,

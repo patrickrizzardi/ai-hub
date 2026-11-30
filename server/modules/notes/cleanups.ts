@@ -6,7 +6,7 @@ import Note from '../../database/models/Note';
 import NoteCleanup from '../../database/models/NoteCleanup';
 import Project from '../../database/models/Project';
 import { NoteUpdateSchema } from '../../../shared/validation/Note';
-import type { NoteInput, NoteView } from '../../../shared/validation/Note';
+import type { NoteEditor, NoteInput, NoteView } from '../../../shared/validation/Note';
 import {
   NoteCleanupApproveSchema,
   NoteCleanupListQuerySchema,
@@ -48,6 +48,10 @@ import {
  */
 
 const ACTIVE = ['started', 'open'] as const;
+
+// An approved proposal writes its notes as the owner: they decided it, whoever proposed it. An
+// archive keeps the proposal's reason; a merged original says which note replaced it.
+const OWNER: NoteEditor = { kind: 'owner' };
 
 const options = (transaction: Transaction | undefined): { transaction?: Transaction } =>
   transaction === undefined ? {} : { transaction };
@@ -385,7 +389,12 @@ const applyChanges = async (cleanup: NoteCleanup, transaction: Transaction): Pro
   const applied: Applied = { views: [], counted: [], changes: [] };
   for (const change of cleanup.changes) {
     if (change.kind === 'archive') {
-      const archived = await archiveNoteInTransaction(userId, change.noteId, transaction);
+      const archived = await archiveNoteInTransaction(
+        userId,
+        change.noteId,
+        { editor: OWNER, reason: change.reason },
+        transaction,
+      );
       if (archived.written) applied.views.push(archived.view);
       applied.changes.push(change);
     } else if (change.kind === 'narrow') {
@@ -397,13 +406,14 @@ const applyChanges = async (cleanup: NoteCleanup, transaction: Transaction): Pro
       const update = parseInput(NoteUpdateSchema, narrowedUpdate(current, change));
       if (!update.ok) throw update.error;
       applied.views.push(
-        await updateNoteInTransaction(userId, change.noteId, update.value, transaction),
+        await updateNoteInTransaction(userId, change.noteId, update.value, OWNER, transaction),
       );
       applied.changes.push(change);
     } else {
       const created = await createNoteInTransaction(
         userId,
         mergedNote(cleanup.agentId, change),
+        OWNER,
         transaction,
       );
       applied.views.push(created);
@@ -415,7 +425,12 @@ const applyChanges = async (cleanup: NoteCleanup, transaction: Transaction): Pro
         });
       }
       for (const noteId of change.noteIds) {
-        const archived = await archiveNoteInTransaction(userId, noteId, transaction);
+        const archived = await archiveNoteInTransaction(
+          userId,
+          noteId,
+          { editor: OWNER, reason: `Merged into note ${created.id}` },
+          transaction,
+        );
         if (archived.written) applied.views.push(archived.view);
       }
       applied.changes.push({ ...change, createdNoteId: created.id });

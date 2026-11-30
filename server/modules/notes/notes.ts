@@ -8,19 +8,21 @@ import Project from '../../database/models/Project';
 import Role from '../../database/models/Role';
 import {
   NOTE_PAGE_MAX,
+  NoteArchiveReasonSchema,
   NoteInputSchema,
   NoteListQuerySchema,
   NoteUpdateSchema,
 } from '../../../shared/validation/Note';
 import type {
   NoteAttributes,
+  NoteEditor,
   NoteInput,
   NotePage,
   NoteUpdate,
   NoteView,
 } from '../../../shared/validation/Note';
 import { publishRowUpdated } from '../library/rowUpdated';
-import { attempt, invalidField, NoteError, noSuchNote, parseInput } from './errors';
+import { attempt, fail, invalidField, NoteError, noSuchNote, parseInput, succeed } from './errors';
 import type { NoteResult } from './errors';
 
 /*
@@ -39,7 +41,9 @@ import type { NoteResult } from './errors';
  * wait for each other, and an update made on a version other than the current one is refused with
  * a 'conflict' that carries the current note. `version` rises by one with every write that
  * changes the row; a retried archive or restore that finds the note already there changes
- * nothing and answers the note as it is. A note's owner agent never changes. Notes are never
+ * nothing and answers the note as it is. A note's owner agent never changes. Every create, update,
+ * archive and restore names who makes it (a NoteEditor) and records it as the note's last editor
+ * (migration 139); a confirmation and the hub's expiry pass are no edit and record none. Notes are never
  * deleted here: archiving is how they leave, and the owner can restore them.
  */
 
@@ -137,16 +141,63 @@ const replaceRoles = async (
 
 const raiseVersion = literal('"version" + 1');
 
+// The columns that record who wrote the note last (migration 139).
+const editedBy = (editor: NoteEditor): Partial<NoteAttributes> => ({
+  lastEditedByKind: editor.kind,
+  lastEditedByAgentId: editor.kind === 'agent' ? editor.agentId : null,
+});
+
+// Who archives a note and why. `reason` is required of an agent (delete_note) and null for the
+// owner's archive from the Notes page, which has no reason field.
+export interface NoteArchiver {
+  editor: NoteEditor;
+  reason: string | null;
+}
+
+// The reason a note the expiry pass archives carries.
+export const EXPIRED_REASON = 'Its expiry date passed';
+
+// The columns that record an archive (migration 139): the archiver, and the reason or null.
+const archivedByColumns = (archiver: NoteArchiver): Partial<NoteAttributes> => ({
+  archivedByKind: archiver.editor.kind,
+  archivedByAgentId: archiver.editor.kind === 'agent' ? archiver.editor.agentId : null,
+  archiveReason: archiver.reason,
+});
+
+const CLEARED_ARCHIVE: Partial<NoteAttributes> = {
+  archivedByKind: null,
+  archivedByAgentId: null,
+  archiveReason: null,
+};
+
+/*
+ * The archiver with its reason checked: an agent must give one (1 to 500 characters), the owner may
+ * give none. Answers the refusal naming `reason`.
+ */
+const checkedArchiver = (editor: NoteEditor, reason: string | null): NoteResult<NoteArchiver> => {
+  if (reason === null) {
+    return editor.kind === 'agent'
+      ? fail(invalidField('reason', 'An agent archives a note with a reason'))
+      : succeed({ editor, reason: null });
+  }
+  const parsed = parseInput(NoteArchiveReasonSchema, reason);
+  return parsed.ok ? succeed({ editor, reason: parsed.value }) : fail(parsed.error);
+};
+
 /*
  * Makes a note for one of the user's agents: a fixed number of queries in one transaction (the
  * role links go in as one insert); the note starts at version 1 with its counts null.
  */
-export const createNote = async (userId: number, input: unknown): Promise<NoteResult<NoteView>> => {
+export const createNote = async (
+  userId: number,
+  input: unknown,
+  editor: NoteEditor,
+): Promise<NoteResult<NoteView>> => {
   const parsed = parseInput(NoteInputSchema, input);
   if (!parsed.ok) return parsed;
   const result = await attempt(async () =>
     sequelize.transaction(async (transaction) =>
-      createNoteInTransaction(userId, parsed.value, transaction),
+      createNoteInTransaction(userId, parsed.value, editor, transaction),
     ),
   );
   if (result.ok) publishNotes([result.value]);
@@ -162,12 +213,13 @@ export const createNote = async (userId: number, input: unknown): Promise<NoteRe
 export const createNoteInTransaction = async (
   userId: number,
   input: NoteInput,
+  editor: NoteEditor,
   transaction: Transaction,
 ): Promise<NoteView> => {
   const { roleIds, ...fields } = input;
   await assertOwned(userId, { ...fields, roleIds }, transaction);
   const created = await Note.create(
-    { ...fields, userId, lastConfirmedAt: new Date() },
+    { ...fields, userId, lastConfirmedAt: new Date(), ...editedBy(editor) },
     { transaction },
   );
   await replaceRoles(userId, created.id, roleIds, transaction);
@@ -183,12 +235,13 @@ export const updateNote = async (
   userId: number,
   id: number,
   input: unknown,
+  editor: NoteEditor,
 ): Promise<NoteResult<NoteView>> => {
   const parsed = parseInput(NoteUpdateSchema, input);
   if (!parsed.ok) return parsed;
   const result = await attempt(async () =>
     sequelize.transaction(async (transaction) =>
-      updateNoteInTransaction(userId, id, parsed.value, transaction),
+      updateNoteInTransaction(userId, id, parsed.value, editor, transaction),
     ),
   );
   if (result.ok) publishNotes([result.value]);
@@ -200,6 +253,7 @@ export const updateNoteInTransaction = async (
   userId: number,
   id: number,
   input: NoteUpdate,
+  editor: NoteEditor,
   transaction: Transaction,
 ): Promise<NoteView> => {
   const { roleIds, version, projectId, expiresAt, ...fields } = input;
@@ -219,6 +273,7 @@ export const updateNoteInTransaction = async (
       projectId: nextProjectId,
       ...(expiresAt === undefined ? {} : { expiresAt }),
       lastConfirmedAt: new Date(),
+      ...editedBy(editor),
       version: raiseVersion,
     },
     { where: { id, userId }, returning: true, transaction },
@@ -229,14 +284,22 @@ export const updateNoteInTransaction = async (
 };
 
 /*
- * Archives a note: it reaches no session and the expiry pass leaves it alone. A note that is
+ * Archives a note: it reaches no session and the expiry pass leaves it alone. The archive records
+ * who archived it and why (an agent must give a reason of 1 to 500 characters; the owner's archive
+ * from the Notes page has none), and the archiver counts as the note's last editor. A note that is
  * already archived is answered as it is, with no write, so a retry changes nothing.
  */
-export const archiveNote = async (userId: number, id: number): Promise<NoteResult<NoteView>> => {
+export const archiveNote = async (
+  userId: number,
+  id: number,
+  { editor, reason }: NoteArchiver,
+): Promise<NoteResult<NoteView>> => {
+  const archiver = checkedArchiver(editor, reason);
+  if (!archiver.ok) return archiver;
   const changed: { view: NoteView | null } = { view: null };
   const result = await attempt(async () =>
     sequelize.transaction(async (transaction) => {
-      const archived = await archiveNoteInTransaction(userId, id, transaction);
+      const archived = await archiveNoteInTransaction(userId, id, archiver.value, transaction);
       if (archived.written) changed.view = archived.view;
       return archived.view;
     }),
@@ -252,6 +315,7 @@ export const archiveNote = async (userId: number, id: number): Promise<NoteResul
 export const archiveNoteInTransaction = async (
   userId: number,
   id: number,
+  archiver: NoteArchiver,
   transaction: Transaction,
 ): Promise<{ view: NoteView; written: boolean }> => {
   const current = await lockNote(userId, id, transaction);
@@ -259,7 +323,12 @@ export const archiveNoteInTransaction = async (
     return { view: await viewOfNote(current, transaction), written: false };
   }
   const [, [updated]] = await Note.update(
-    { archivedAt: new Date(), version: raiseVersion },
+    {
+      archivedAt: new Date(),
+      ...archivedByColumns(archiver),
+      ...editedBy(archiver.editor),
+      version: raiseVersion,
+    },
     { where: { id, userId }, returning: true, transaction },
   );
   if (updated === undefined) throw noSuchNote();
@@ -272,7 +341,11 @@ export const archiveNoteInTransaction = async (
  * expiresAt null, and the owner sets a new date with an update. A note that is not archived is
  * answered as it is, with no write.
  */
-export const restoreNote = async (userId: number, id: number): Promise<NoteResult<NoteView>> => {
+export const restoreNote = async (
+  userId: number,
+  id: number,
+  editor: NoteEditor,
+): Promise<NoteResult<NoteView>> => {
   const changed: { view: NoteView | null } = { view: null };
   const result = await attempt(async () =>
     sequelize.transaction(async (transaction) => {
@@ -282,6 +355,8 @@ export const restoreNote = async (userId: number, id: number): Promise<NoteResul
       const [, [updated]] = await Note.update(
         {
           archivedAt: null,
+          ...CLEARED_ARCHIVE,
+          ...editedBy(editor),
           ...(passed ? { expiresAt: null } : {}),
           version: raiseVersion,
         },

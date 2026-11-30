@@ -31,6 +31,13 @@ export type NoteTrigger = (typeof noteTriggers)[number];
 export const noteShares = ['none', 'role', 'all'] as const;
 export type NoteShare = (typeof noteShares)[number];
 
+// Who wrote a note last, and who archived it: the owner (the Notes page), an agent (its note tools),
+// or the hub itself (the expiry pass archives; it never edits).
+export const noteEditorKinds = ['owner', 'agent'] as const;
+export type NoteEditorKind = (typeof noteEditorKinds)[number];
+export const noteArchiverKinds = ['owner', 'agent', 'hub'] as const;
+export type NoteArchiverKind = (typeof noteArchiverKinds)[number];
+
 // Hard limits shared by the owner's Notes page and the agent's note tools.
 export const NOTE_TITLE_MAX = 80;
 export const NOTE_READ_WHEN_MAX = 300;
@@ -41,6 +48,9 @@ export const NOTE_READ_WHEN_PREFIX = 'Read when';
 // that (10,000 tokens is at most about 40,000 characters of English), so it never refuses a body
 // the token limit allows.
 export const NOTE_BODY_MAX = 60_000;
+
+// The reason delete_note requires, 1 to 500 characters.
+export const NOTE_ARCHIVE_REASON_MAX = 500;
 
 export const NoteTitleSchema = v.pipe(LibraryNameSchema, v.maxLength(NOTE_TITLE_MAX));
 
@@ -106,6 +116,17 @@ export const NoteSchema = v.object({
   lastConfirmedAt: v.date(),
   // set when the note is archived, by its owner or by the expiry pass; null for a live note
   archivedAt: v.nullable(v.date()),
+  // who wrote the note last (create, edit, archive or restore; never the hub's expiry pass), and for
+  // an agent which one (null for the owner, or an agent deleted since). Both null on a note written
+  // before migration 139, whose editor was not recorded.
+  lastEditedByKind: v.nullable(v.picklist(noteEditorKinds)),
+  lastEditedByAgentId: v.nullable(v.number()),
+  // who archived the note and why; all null on a live note, and the three of a note archived before
+  // migration 139 too. The owner's archive from the Notes page has no reason: kind 'owner', reason
+  // null. An agent's archive (delete_note) always has one, and the expiry pass's kind is 'hub'.
+  archivedByKind: v.nullable(v.picklist(noteArchiverKinds)),
+  archivedByAgentId: v.nullable(v.number()),
+  archiveReason: v.nullable(v.string()),
   version: v.number(),
   // tokens of the header (title and readWhen) and of the full text; null until measured, and again
   // after the text changes (migration 97)
@@ -133,6 +154,11 @@ export type NoteCreationAttributes = Optional<
   | 'expiresAt'
   | 'lastConfirmedAt'
   | 'archivedAt'
+  | 'lastEditedByKind'
+  | 'lastEditedByAgentId'
+  | 'archivedByKind'
+  | 'archivedByAgentId'
+  | 'archiveReason'
   | 'version'
   | 'headerTokens'
   | 'contentTokens'
@@ -200,6 +226,22 @@ export const NoteEditListSchema = v.pipe(
   v.minLength(1, 'Give at least one edit'),
   v.maxLength(TEXT_EDIT_CALL_MAX, `At most ${TEXT_EDIT_CALL_MAX} edits per call`),
 );
+
+// An archive's reason: 1 to 500 characters once trimmed. An agent's archive requires one; the owner's
+// archive from the Notes page has none.
+export const NoteArchiveReasonSchema = v.pipe(
+  v.string(),
+  v.trim(),
+  v.minLength(1, 'A reason is required'),
+  v.maxLength(NOTE_ARCHIVE_REASON_MAX, `At most ${NOTE_ARCHIVE_REASON_MAX} characters`),
+);
+
+/*
+ * Who makes a note write, as the notes module takes it (server/modules/notes/notes.ts): the owner, or
+ * the agent whose tool wrote it. Every note write names one, so no write can leave the editor
+ * unrecorded.
+ */
+export type NoteEditor = { kind: 'owner' } | { kind: 'agent'; agentId: number };
 
 export type NoteInput = v.InferOutput<typeof NoteInputSchema>;
 export type NoteUpdate = v.InferOutput<typeof NoteUpdateSchema>;

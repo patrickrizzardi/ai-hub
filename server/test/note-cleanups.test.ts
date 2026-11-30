@@ -130,16 +130,20 @@ const seedNote = async (seed: Seed): Promise<number> => {
   const { createNote } = await import('../modules/notes/notes');
   const { default: Note } = await import('../database/models/Note');
   seq += 1;
-  const created = await createNote(seed.owner ?? user, {
-    agentId: seed.agentId,
-    title: seed.title ?? `Note about topic number ${seq} ${crypto.randomUUID().slice(0, 8)}`,
-    readWhen: `Read when working on topic ${seq}`,
-    body: `Body of note ${seq}.`,
-    trigger: seed.trigger ?? 'ALWAYS',
-    share: seed.share ?? 'none',
-    roleIds: seed.roleIds ?? [],
-    projectId: seed.projectId === undefined ? project : seed.projectId,
-  });
+  const created = await createNote(
+    seed.owner ?? user,
+    {
+      agentId: seed.agentId,
+      title: seed.title ?? `Note about topic number ${seq} ${crypto.randomUUID().slice(0, 8)}`,
+      readWhen: `Read when working on topic ${seq}`,
+      body: `Body of note ${seq}.`,
+      trigger: seed.trigger ?? 'ALWAYS',
+      share: seed.share ?? 'none',
+      roleIds: seed.roleIds ?? [],
+      projectId: seed.projectId === undefined ? project : seed.projectId,
+    },
+    { kind: 'owner' },
+  );
   if (!created.ok) throw created.error;
   if (seed.headerTokens !== undefined) {
     await Note.update(
@@ -581,13 +585,18 @@ describe('approving a cleanup', () => {
     );
     const { updateNote } = await import('../modules/notes/notes');
     const touched = await noteRow(made.own[1] ?? 0);
-    const edited = await updateNote(user, touched.id, {
-      version: touched.version,
-      title: touched.title,
-      readWhen: touched.readWhen,
-      body: 'Edited by the owner meanwhile.',
-      trigger: 'ALWAYS',
-    });
+    const edited = await updateNote(
+      user,
+      touched.id,
+      {
+        version: touched.version,
+        title: touched.title,
+        readWhen: touched.readWhen,
+        body: 'Edited by the owner meanwhile.',
+        trigger: 'ALWAYS',
+      },
+      { kind: 'owner' },
+    );
     expect(edited.ok).toBe(true);
     const before = await Promise.all(
       [made.shared, ...made.own].map(async (id) => (await noteRow(id)) as Json),

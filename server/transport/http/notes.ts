@@ -14,6 +14,7 @@ import {
   restoreNote,
   updateNote,
 } from '../../modules/notes/notes';
+import type { NoteEditor } from '../../../shared/validation/Note';
 import type { AuthedContext } from '../hooks/auth';
 import { idParam } from './params';
 
@@ -27,6 +28,10 @@ import { idParam } from './params';
  * measurement lands, and every write also pushes the note to the owner's open clients as a
  * 'rowUpdated' message.
  */
+
+// Every write on these routes is the signed-in owner's; the Notes page has no reason field, so an
+// archive here records the owner and no reason.
+const OWNER: NoteEditor = { kind: 'owner' };
 
 export const registerNoteRoutes = (api: RouteGroup): void => {
   // ?agentId=<id>, ?projectId=<id>|none, ?state=active|archived|all (default active), and the
@@ -56,20 +61,20 @@ export const registerNoteRoutes = (api: RouteGroup): void => {
   );
 
   api.post('/notes', async (ctx: AuthedContext) => {
-    const note = unwrapNote(await createNote(ctx.state.userId, ctx.request.body));
+    const note = unwrapNote(await createNote(ctx.state.userId, ctx.request.body, OWNER));
     ctx.response.setStatusCode(httpStatusCode.created);
     return note;
   });
 
   api.put('/notes/:id', async (ctx: AuthedContext) =>
-    unwrapNote(await updateNote(ctx.state.userId, idParam(ctx), ctx.request.body)),
+    unwrapNote(await updateNote(ctx.state.userId, idParam(ctx), ctx.request.body, OWNER)),
   );
 
   api.post('/notes/:id/archive', async (ctx: AuthedContext) =>
-    unwrapNote(await archiveNote(ctx.state.userId, idParam(ctx))),
+    unwrapNote(await archiveNote(ctx.state.userId, idParam(ctx), { editor: OWNER, reason: null })),
   );
 
   api.post('/notes/:id/restore', async (ctx: AuthedContext) =>
-    unwrapNote(await restoreNote(ctx.state.userId, idParam(ctx))),
+    unwrapNote(await restoreNote(ctx.state.userId, idParam(ctx), OWNER)),
   );
 };

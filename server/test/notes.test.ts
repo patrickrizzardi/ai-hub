@@ -784,6 +784,87 @@ describe('paging GET /notes', () => {
   });
 });
 
+describe('audit fields over REST', () => {
+  const rowOf = async (id: number): Promise<Json> => {
+    const { default: Note } = await import('../database/models/Note');
+    return (await Note.findByPk(id))?.get({ plain: true });
+  };
+
+  // High tier (data integrity). Bugs caught: an owner write that records no editor or the agent as
+  // editor, an owner archive that invents a reason, a restore that keeps the old archive record, and
+  // a note the hub's expiry archived that reads as unarchived-by-anyone.
+  test('the owner is recorded as editor and archiver, a restore clears the archive, expiry is the hub', async () => {
+    const w = await world();
+    const made = await createNote(w.user, w.viewer, { expiresAt: future() });
+    expect(made).toMatchObject({
+      lastEditedByKind: 'owner',
+      lastEditedByAgentId: null,
+      archivedByKind: null,
+      archivedByAgentId: null,
+      archiveReason: null,
+    });
+    const edit = {
+      version: made.version,
+      title: 'Edited',
+      readWhen: 'Read when editing',
+      body: 'x',
+      trigger: 'RELEVANCE',
+    };
+    expect((await h.api(w.user, 'PUT', `/api/v1/notes/${made.id}`, edit)).json).toMatchObject({
+      lastEditedByKind: 'owner',
+    });
+    const archived = (await h.api(w.user, 'POST', `/api/v1/notes/${made.id}/archive`)).json;
+    expect(archived).toMatchObject({
+      archivedByKind: 'owner',
+      archivedByAgentId: null,
+      archiveReason: null,
+    });
+    expect((await h.api(w.user, 'POST', `/api/v1/notes/${made.id}/restore`)).json).toMatchObject({
+      archivedAt: null,
+      archivedByKind: null,
+      archiveReason: null,
+      lastEditedByKind: 'owner',
+    });
+
+    // an agent's edit is recorded as the agent's, then the hub's expiry pass archives the note
+    const { Note } = { Note: (await import('../database/models/Note')).default };
+    await Note.update(
+      {
+        lastEditedByKind: 'agent',
+        lastEditedByAgentId: w.viewer,
+        expiresAt: new Date(Date.now() - 1000),
+      },
+      { where: { id: made.id }, silent: true },
+    );
+    const { archiveExpiredNotes } = await import('../modules/notes/expiry');
+    await archiveExpiredNotes();
+    expect(await rowOf(made.id)).toMatchObject({
+      archivedByKind: 'hub',
+      archivedByAgentId: null,
+      archiveReason: 'Its expiry date passed',
+      lastEditedByKind: 'agent',
+      lastEditedByAgentId: w.viewer,
+    });
+  });
+
+  // Bug caught: the database accepting an archive record on a live note or a reason over 500
+  // characters, which the module would then have to catch alone.
+  test('the database refuses an archive record on a live note and a reason past 500 characters', async () => {
+    const w = await world();
+    const made = await createNote(w.user, w.viewer);
+    const { default: Note } = await import('../database/models/Note');
+    await expect(
+      Note.update({ archiveReason: 'why' }, { where: { id: made.id }, silent: true }),
+    ).rejects.toThrow();
+    await expect(
+      Note.update(
+        { archivedAt: new Date(), archivedByKind: 'owner', archiveReason: 'x'.repeat(501) },
+        { where: { id: made.id }, silent: true },
+      ),
+    ).rejects.toThrow();
+  });
+});
+
 describe('token counts', () => {
   // Bug caught (High tier, data integrity): a count that is not filled after a save, one that
   // stays after the text it measured changed, or an edit of the body wiping the header's count.

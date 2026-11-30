@@ -1,6 +1,7 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import {
+  NOTE_ARCHIVE_REASON_MAX,
   NOTE_READ_WHEN_MAX,
   NOTE_READ_WHEN_PREFIX,
   NOTE_TITLE_MAX,
@@ -73,16 +74,16 @@ ${STYLE}
 ${TOKEN_COST} It counts tokens, so it can take several seconds. It cannot archive a note (delete_note does) or change its owner.`;
 
 export const DELETE_NOTE_DESCRIPTION =
-  "Archive one of your own notes: it reaches no session from then on, and its text is kept. Nothing is ever deleted: the owner can restore an archived note, and you can read your archived notes only if the owner attached read_archived_notes to you. A note you did not write is refused. A note you cannot see (another project's, archived or expired) answers that there is no such note. Use it when a note is out of date or wrong; use update_note to correct one instead. Answers at once with the note's id and token cost (its header and content tokens, as measured).";
+  "Archive one of your own notes: it reaches no session from then on, and its text is kept. Nothing is ever deleted: the owner can restore an archived note, and you can read your archived notes only if the owner attached read_archived_notes to you. A note you did not write is refused. A note you cannot see (another project's, archived or expired) answers that there is no such note. Use it when a note is out of date or wrong; use update_note to correct one instead. `reason` is required, 1 to 500 characters: why you archive it. The hub records it with you as the archiver, and the owner reads both beside the note. Answers at once with the note's id and token cost (its header and content tokens, as measured).";
 
 export const READ_NOTE_DESCRIPTION =
-  "Read one note whole: its title, readWhen, scope, who sees it, trigger, expiry, version and body. Reads only the notes you can see (list_notes lists them): your own, those shared with you (by a role you hold, or with every agent), global ones and this session's project's; a note outside that answers that there is no such note, the same as one that does not exist. Reading counts as confirming the note's text is still true (lastConfirmedAt becomes now), so read it when you rely on it, and update_note it when it is wrong. Changes nothing else. Answers at once.";
+  "Read one note whole: its title, readWhen, scope, who sees it, trigger, expiry, version, who last edited it (you, another agent, the owner, or unknown for a note written before the hub recorded it) and body. Reads only the notes you can see (list_notes lists them): your own, those shared with you (by a role you hold, or with every agent), global ones and this session's project's; a note outside that answers that there is no such note, the same as one that does not exist. Reading counts as confirming the note's text is still true (lastConfirmedAt becomes now), so read it when you rely on it, and update_note it when it is wrong. Changes nothing else. Answers at once.";
 
 export const LIST_NOTES_DESCRIPTION =
-  "List the notes you can see: your own, those shared with you (by a role you hold, or with every agent), global ones and this session's project's. Not archived or expired ones. Each line gives the note's id, title, readWhen, scope (global or a project), who sees it, trigger (always-on or relevance), expiry, version, whether you own it (only the owner can update_note or delete_note it) and its token costs when measured. The body is not listed: read_note reads one. Takes no input. Answers at once.";
+  "List the notes you can see: your own, those shared with you (by a role you hold, or with every agent), global ones and this session's project's. Not archived or expired ones. Each line gives the note's id, title, readWhen, scope (global or a project), who sees it, trigger (always-on or relevance), expiry, version, who last edited it, whether you own it (only the owner can update_note or delete_note it) and its token costs when measured. The body is not listed: read_note reads one. Takes no input. Answers at once.";
 
 export const READ_ARCHIVED_NOTES_DESCRIPTION =
-  "Read your own archived notes: the ones you wrote that were archived, by delete_note, by the owner or by expiry, in this session's project and the global ones. Only the owner attaches this tool; without it a call is refused. With no noteId it lists them (id, title, readWhen, scope, expiry); with a noteId it reads that note whole. A note that is not yours, not archived, or in another project answers that there is no such note. It changes nothing, restores nothing (the owner restores notes) and does not confirm the note; to bring a note back, write a new one (create_note). Answers at once.";
+  "Read your own archived notes: the ones you wrote that were archived, by delete_note, by the owner or by expiry, in this session's project and the global ones. Only the owner attaches this tool; without it a call is refused. With no noteId it lists them (id, title, readWhen, scope, expiry, version, who last edited it, and who archived it, when and why: you, the owner or the hub's expiry pass, with the reason when one was recorded); with a noteId it reads that note whole, with the same. A note that is not yours, not archived, or in another project answers that there is no such note. It changes nothing, restores nothing (the owner restores notes) and does not confirm the note; to bring a note back, write a new one (create_note). Answers at once.";
 
 const noteId = z.number().int().positive();
 
@@ -217,6 +218,18 @@ const updateInput = {
 
 const idInput = { noteId: noteId.describe('The note, from list_notes') };
 
+const deleteInput = {
+  noteId: noteId.describe('The note to archive, from list_notes; it must be yours'),
+  reason: z
+    .string()
+    .trim()
+    .min(1)
+    .max(NOTE_ARCHIVE_REASON_MAX)
+    .describe(
+      `Why you archive it, 1 to ${NOTE_ARCHIVE_REASON_MAX} characters. Required. The owner reads it beside the archived note`,
+    ),
+};
+
 const archivedInput = {
   noteId: noteId
     .optional()
@@ -241,15 +254,25 @@ const readWhenText = (note: { readWhen: string }): string => escapePromptText(no
 // Body: markdown that holds code, so only the hub's own tags are neutralised.
 const bodyText = (note: { body: string }): string => neutralizePromptTags(note.body);
 
+// Who archived the note, when and why, or '' for a live note. The reason is an agent's or the
+// cleanup's text, so it is escaped as any note text is.
+const archivedText = (note: NoteShown): string =>
+  note.archived === null
+    ? ''
+    : `archived ${note.archived.at.toISOString()} by ${note.archived.by}${note.archived.reason === null ? ', no reason recorded' : `: "${escapePromptText(note.archived.reason)}"`}`;
+
 const noteLine = (note: NoteShown): string =>
-  `- Note ${note.id} "${titleText(note)}" (${note.trigger === 'ALWAYS' ? 'always-on' : 'relevance'}; ${placeText(note)}; ${note.ownNote ? 'yours' : "another agent's"}; expires ${note.expiresAt === null ? 'never' : note.expiresAt.toISOString()}; version ${note.version}; header tokens ${countText(note.headerTokens)}, content tokens ${countText(note.contentTokens)}): ${readWhenText(note)}`;
+  `- Note ${note.id} "${titleText(note)}" (${note.trigger === 'ALWAYS' ? 'always-on' : 'relevance'}; ${placeText(note)}; ${note.ownNote ? 'yours' : "another agent's"}; expires ${note.expiresAt === null ? 'never' : note.expiresAt.toISOString()}; version ${note.version}; last edited by ${note.lastEditedBy}${note.archived === null ? '' : `; ${archivedText(note)}`}; header tokens ${countText(note.headerTokens)}, content tokens ${countText(note.contentTokens)}): ${readWhenText(note)}`;
 
 const detailText = (note: NoteDetail): string =>
   [
     `Note ${note.id}: ${titleText(note)}`,
     readWhenText(note),
     `Where: ${placeText(note)}. Trigger: ${note.trigger === 'ALWAYS' ? 'always-on' : 'relevance'}. Expires: ${note.expiresAt === null ? 'never' : note.expiresAt.toISOString()}. ${note.ownNote ? 'Yours.' : "Another agent's: you cannot change it."}`,
-    `Version ${note.version}; last confirmed ${note.lastConfirmedAt.toISOString()}.`,
+    `Version ${note.version}; last confirmed ${note.lastConfirmedAt.toISOString()}; last edited by ${note.lastEditedBy}.`,
+    ...(note.archived === null
+      ? []
+      : [`Archived: ${archivedText(note).replace(/^archived /, '')}.`]),
     '',
     bodyText(note),
   ].join('\n');
@@ -292,14 +315,19 @@ export const updateNoteTool = (ops: HubOps): ReturnType<typeof tool<typeof updat
     },
   );
 
-export const deleteNoteTool = (ops: HubOps): ReturnType<typeof tool<typeof idInput>> =>
-  tool('delete_note', DELETE_NOTE_DESCRIPTION, idInput, async ({ noteId: id }): Result => {
-    try {
-      return toolText(writtenText('Archived', await ops.noteArchive(id)));
-    } catch (error) {
-      return failure('Archive refused', error);
-    }
-  });
+export const deleteNoteTool = (ops: HubOps): ReturnType<typeof tool<typeof deleteInput>> =>
+  tool(
+    'delete_note',
+    DELETE_NOTE_DESCRIPTION,
+    deleteInput,
+    async ({ noteId: id, reason }): Result => {
+      try {
+        return toolText(writtenText('Archived', await ops.noteArchive(id, reason)));
+      } catch (error) {
+        return failure('Archive refused', error);
+      }
+    },
+  );
 
 export const readNoteTool = (ops: HubOps): ReturnType<typeof tool<typeof idInput>> =>
   tool('read_note', READ_NOTE_DESCRIPTION, idInput, async ({ noteId: id }): Result => {
