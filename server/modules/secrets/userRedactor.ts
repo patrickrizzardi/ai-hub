@@ -1,6 +1,6 @@
 import { createRedactor, NO_REDACTION } from './redact';
 import type { RedactionEntry, Redactor } from './redact';
-import { redactionEntries } from './store';
+import { redactionEntries } from './redactionEntries';
 
 /*
  * Each user's redactor (redact.ts), built from every secret value the secrets store holds for them

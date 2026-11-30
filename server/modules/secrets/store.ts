@@ -26,12 +26,11 @@ import type {
 } from '../../../shared/validation/Secret';
 import { publishRowUpdated } from '../library/rowUpdated';
 import { activeKeyring, open, seal, SecretOpenError } from './crypto';
-import { SecretsError } from './errors';
+import { SecretsError, unreadableSecretMessage } from './errors';
 import { guarded } from './guarded';
 import { recordEvents } from './events';
 import type { EventInput } from './events';
 import { githubCheck } from './github';
-import type { RedactionEntry } from './redact';
 
 /*
  * The secrets store: every way to write a secret, list what is stored, and read one value back.
@@ -42,7 +41,7 @@ import type { RedactionEntry } from './redact';
  * a time through readSecret (the GitHub token for a clone or a git tool's call, a turn's Claude token)
  * or readServerKey (a server's SSH key, for the connector), a project's set through
  * projectEnvironment (its agents' variables), and every secret value of a user through
- * redactionEntries (the scrubbing pass, userRedactor.ts); nothing that answers a request or writes a
+ * redactionEntries (redactionEntries.ts, the scrubbing pass of userRedactor.ts); nothing that answers a request or writes a
  * log line ever holds one. The one value a view carries is a plain project variable's (plain
  * configuration, not a secret: secretViews opens it), and redactionEntries leaves those out. Reads
  * that build a view load no ciphertext but a plain variable's (VIEW_ATTRIBUTES, plainValues.ts). A
@@ -612,10 +611,7 @@ export const projectEnvironment = async (
     } catch (error) {
       if (!(error instanceof SecretOpenError)) throw error;
       console.error(`Project secret ${row.id} (${name}) would not open for a turn`, error);
-      throw new SecretsError(
-        `The project secret ${name} ("${row.name}") can't be read with the hub's key. Enter its value again in the project's secrets, or delete it, then send the message again.`,
-        'conflict',
-      );
+      throw new SecretsError(unreadableSecretMessage(row), 'conflict');
     }
     used.push(row);
   }
@@ -637,30 +633,6 @@ export const projectEnvironment = async (
     console.error(`Pushing the secrets of project ${projectId} after a read failed`, error);
   }
   return env;
-};
-
-/*
- * Every secret value the user holds, each with the name it is shown as when scrubbed: a project
- * secret's variable name, else its own name (the GitHub token, an account's name for its token).
- * A plain project variable is configuration, not a secret, and is left out, so its value passes
- * through agent output as written. For the redaction pass alone (userRedactor.ts), which is not a
- * use: nothing is stamped or pushed. A value that will not open is left out and logged by id;
- * scrubbing the rest goes on.
- */
-export const redactionEntries = async (userId: number): Promise<Array<RedactionEntry>> => {
-  const rows = await Secret.findAll({ where: { userId, plain: false } });
-  // a user with nothing stored needs no key
-  if (rows.length === 0) return [];
-  const keyring = activeKeyring();
-  return rows.flatMap((row) => {
-    try {
-      const value = open(keyring, row, { userId, kind: row.kind, id: row.id });
-      return [{ label: row.envName ?? row.name, value }];
-    } catch (error) {
-      console.error(`Secret ${row.id} would not open for redaction`, error);
-      return [];
-    }
-  });
 };
 
 /*
