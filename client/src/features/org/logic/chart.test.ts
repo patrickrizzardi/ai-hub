@@ -242,10 +242,17 @@ test('faultsAdded refuses a pair newly overlapping, and not one that already was
 });
 
 // the walled chart after seat 5 was dropped under seat 1: the line from seat 1 to seat 2 has no clean
-// route, and seat 6 stands alone and free to take a line
+// route, and seat 6 stands alone and free to take a line. Seats 7 and 8 close the two 16px channels
+// beside seat 5 below it, which the router's gap routes would otherwise slip down.
 const crowded: Drawing = {
   ...walled,
-  seats: [...walled.seats.filter((row) => row.id !== 5), seat(5, 0, 272), seat(6, 800, 500)],
+  seats: [
+    ...walled.seats.filter((row) => row.id !== 5),
+    seat(5, 0, 272),
+    seat(6, 800, 500),
+    seat(7, -72, 344),
+    seat(8, 88, 344),
+  ],
 };
 
 // Bug: a line the shared checker (and so the server) accepts is refused in the editor, or shown
