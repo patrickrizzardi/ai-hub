@@ -1,14 +1,22 @@
 // cspell:words psqlrc
 /*
  * Restores an AI Hub database backup from the S3-compatible bucket into a database you name.
- * Works on a fresh machine where the hub and its database are gone: it reads nothing from the hub,
- * only the bucket's details, the bucket's keys and SECRETS_ENCRYPTION_KEY, and it needs only bun,
- * this repository's server/modules/backup/ files and the PostgreSQL client programs (pg_restore,
- * psql) of major version 16 or newer. docs/backup.md has the step-by-step.
+ * Works on a fresh machine where the hub and its database are gone: by default it reads nothing from
+ * the hub, only the bucket's details, the bucket's keys and SECRETS_ENCRYPTION_KEY, and it needs
+ * only bun, this repository's server/modules/backup/ files and the PostgreSQL client programs
+ * (pg_restore, psql) of major version 16 or newer. docs/backup.md has the step-by-step.
  *
  *   bun scripts/restore-backup.ts --list
  *   bun scripts/restore-backup.ts --target-url postgres://user:password@host:5432/hub_restored
- *   bun scripts/restore-backup.ts --target-url ... --object hub/hub-backup-20261130T030000Z-ab12cd34.dump.enc
+ *   bun scripts/restore-backup.ts --target-url ... --object hub/hub-backup-2026-11-30-T-03-00-00Z-ab12cd34.dump.enc
+ *   bun scripts/restore-backup.ts --use-hub-settings --target-url postgres://...   (the hub is running)
+ *
+ * --use-hub-settings reads the endpoint, region, bucket, prefix and the two sealed bucket keys from
+ * the live hub database (the same POSTGRES_* variables the hub uses) and opens the keys with
+ * SECRETS_ENCRYPTION_KEY, so a test restore while the hub is running needs only --target-url. It
+ * needs `bun install` (it loads the hub's own settings code), and it refuses to be combined with
+ * --endpoint, --region, --bucket or --prefix: the bucket's details come from one place or the other.
+ * The BACKUP_S3_* variables are not read then.
  *
  * Settings, from flags or from the environment named here (a secret is only ever read from the
  * environment, so it never shows in `ps`):
@@ -58,6 +66,7 @@ const parsed = parseArgs({
     region: { type: 'string' },
     bucket: { type: 'string' },
     prefix: { type: 'string' },
+    'use-hub-settings': { type: 'boolean', default: false },
     'target-url': { type: 'string' },
     object: { type: 'string' },
     list: { type: 'boolean', default: false },
@@ -101,16 +110,51 @@ const keyOfVersion = (version: number): Buffer | undefined => {
     : keyFromEnv(variable);
 };
 
-const target = (): S3Target => ({
-  endpointUrl: setting(parsed.values.endpoint, 'BACKUP_S3_ENDPOINT', 'The endpoint'),
-  region: setting(parsed.values.region, 'BACKUP_S3_REGION', 'The region'),
-  bucket: setting(parsed.values.bucket, 'BACKUP_S3_BUCKET', 'The bucket'),
-  accessKeyId: secretFromEnv('BACKUP_S3_ACCESS_KEY_ID'),
-  secretAccessKey: secretFromEnv('BACKUP_S3_SECRET_ACCESS_KEY'),
+interface BucketSource {
+  target: S3Target;
+  keyPrefix: string;
+}
+
+const sourceFromEnvironment = (): BucketSource => ({
+  target: {
+    endpointUrl: setting(parsed.values.endpoint, 'BACKUP_S3_ENDPOINT', 'The endpoint'),
+    region: setting(parsed.values.region, 'BACKUP_S3_REGION', 'The region'),
+    bucket: setting(parsed.values.bucket, 'BACKUP_S3_BUCKET', 'The bucket'),
+    accessKeyId: secretFromEnv('BACKUP_S3_ACCESS_KEY_ID'),
+    secretAccessKey: secretFromEnv('BACKUP_S3_SECRET_ACCESS_KEY'),
+  },
+  keyPrefix: (parsed.values.prefix ?? Bun.env['BACKUP_S3_PREFIX'] ?? '').replace(/\/+$/, ''),
 });
 
-const keyPrefix = (): string =>
-  (parsed.values.prefix ?? Bun.env['BACKUP_S3_PREFIX'] ?? '').replace(/\/+$/, '');
+// The hub's stored settings, read through the hub's own code (settings.ts loadRunConfig), imported
+// only here so the default path stays free of the hub's database layer.
+const sourceFromHub = async (): Promise<BucketSource> => {
+  for (const flag of ['endpoint', 'region', 'bucket', 'prefix'] as const) {
+    if (parsed.values[flag] !== undefined) {
+      throw new UsageError(
+        `--use-hub-settings reads the bucket's details from the hub, so --${flag} cannot be given with it`,
+      );
+    }
+  }
+  const { sequelize } = await import('../server/database/models');
+  const { loadRunConfig } = await import('../server/modules/backup/settings');
+  try {
+    const config = await loadRunConfig();
+    if (config.target === null) {
+      throw new UsageError(
+        "The hub's backup settings are not complete (endpoint, region, bucket and both keys): set them on the Backups page, or restore with the BACKUP_S3_* variables",
+      );
+    }
+    return { target: config.target, keyPrefix: config.keyPrefix };
+  } catch (error) {
+    if (error instanceof UsageError) throw error;
+    throw new UsageError(
+      `Could not read the backup settings from the hub database: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  } finally {
+    await sequelize.close();
+  }
+};
 
 const program = (name: string): string => {
   const directory = parsed.values['pg-bin-dir'] ?? Bun.env['HUB_PG_BIN_DIR'];
@@ -190,8 +234,8 @@ const objectsIn = async (database: Database): Promise<number> => {
 
 const backupKeys = async (
   client: ReturnType<typeof clientFor>,
+  prefix: string,
 ): Promise<Array<{ key: string; size: number; madeAt: Date | null }>> => {
-  const prefix = keyPrefix();
   const listed = await listObjects(client, listPrefixOf(prefix));
   const keys = backupKeysOldestFirst(
     prefix,
@@ -248,8 +292,11 @@ const restore = async (
 };
 
 const main = async (): Promise<void> => {
-  const client = clientFor(target());
-  const backups = await backupKeys(client);
+  const source = parsed.values['use-hub-settings']
+    ? await sourceFromHub()
+    : sourceFromEnvironment();
+  const client = clientFor(source.target);
+  const backups = await backupKeys(client, source.keyPrefix);
 
   if (parsed.values.list) {
     if (backups.length === 0) console.log('No backups found under that prefix.');
