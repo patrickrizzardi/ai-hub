@@ -171,7 +171,7 @@ const Picker = ({
           onChange={(event) => setFind(event.target.value)}
           placeholder="Find an agent"
           aria-label="Find an agent"
-          className="min-w-0 flex-1 border-0 bg-transparent text-ui text-fg outline-none placeholder:text-faint"
+          className="min-w-0 flex-1 border-0 bg-transparent text-ui text-fg outline-none placeholder:text-placeholder"
         />
         <button
           type="button"

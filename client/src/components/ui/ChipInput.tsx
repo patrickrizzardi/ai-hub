@@ -73,7 +73,7 @@ export const ChipInput = ({
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={onKeyDown}
         onBlur={keep}
-        className="min-w-[120px] flex-1 border-0 bg-transparent px-1 py-0.5 text-ui leading-normal text-fg outline-none placeholder:text-faint"
+        className="min-w-[120px] flex-1 border-0 bg-transparent px-1 py-0.5 text-ui leading-normal text-fg outline-none placeholder:text-placeholder"
         {...rest}
       />
     </div>

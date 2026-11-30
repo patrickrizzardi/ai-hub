@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, test } from 'bun:test';
 
 import { Markdown } from './Markdown';
@@ -97,4 +97,29 @@ test('a section tag on its own line is a tag label and the text between tags rea
     '<role>\nkept as written\n</role>',
     '<div>\na real element stays code\n</div>',
   ]);
+});
+
+// Bug: a ```diff block an agent writes in chat shows as flat text, so the reader cannot tell removed
+// from added lines the way the Inbox diff shows them. Tier: Medium (user flow).
+test('a diff block marks removed and added lines and leaves other blocks as written', () => {
+  render(
+    <Markdown
+      source={[
+        '```diff',
+        '@@ -1,2 +1,2 @@',
+        '-const limit = 5',
+        '+const limit = 50',
+        '```',
+        '',
+        '```bash',
+        '-not a diff',
+        '```',
+      ].join('\n')}
+    />,
+  );
+
+  const diff = screen.getByRole('table', { name: 'Diff' });
+  expect(within(diff).getByRole('row', { name: /Removed: const limit = 5$/ })).toBeTruthy();
+  expect(within(diff).getByRole('row', { name: /Added: const limit = 50$/ })).toBeTruthy();
+  expect(screen.getByText('-not a diff').tagName).toBe('CODE');
 });

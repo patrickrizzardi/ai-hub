@@ -56,7 +56,7 @@ export const WaitPulse = (): ReactElement => (
 );
 
 const textBoxClass =
-  'w-full resize-y rounded-control border border-line bg-bg px-2.5 py-[9px] font-sans text-body leading-normal text-fg placeholder:text-faint focus-visible:border-acc-edge focus-visible:shadow-[0_0_0_2px_var(--color-acc-soft)] focus-visible:outline-none';
+  'w-full resize-y rounded-control border border-control-edge bg-bg px-2.5 py-[9px] font-sans text-body leading-normal text-fg placeholder:text-placeholder focus-visible:border-acc focus-visible:shadow-[0_0_0_2px_var(--color-acc-soft)] focus-visible:outline-none';
 
 // The question above the options or the box: the agent's markdown at the card's reading weight.
 const openQuestionClass = 'block w-full px-3 pt-2 font-medium text-pretty text-fg';
@@ -97,7 +97,7 @@ const OptionRow = ({
     <span
       aria-hidden="true"
       className={cx(
-        'box-border grid size-4 flex-none place-items-center border-[1.5px] border-faint bg-surface',
+        'box-border grid size-4 flex-none place-items-center border-[1.5px] border-control-edge bg-surface',
         type === 'radio'
           ? 'rounded-round group-has-checked:border-acc'
           : 'rounded-chip group-has-checked:border-acc group-has-checked:bg-acc',

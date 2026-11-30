@@ -152,3 +152,44 @@ export const InlineDiffRow = ({
     </div>
   );
 };
+
+/*
+ * A diff typed as text (a ```diff block in a message) has no line numbers to trust, so its rows
+ * carry only the sign gutter. It shares the inline layout's tints and signs; the hunk header gets
+ * its own band and the file headers dim text.
+ */
+export type PlainDiffChange = 'same' | 'removed' | 'added' | 'hunk' | 'file';
+
+const plainTints = {
+  same: { row: '', text: '', sign: '', signColor: '', word: '' },
+  removed: { ...inlineTints.removed, text: '' },
+  added: { ...inlineTints.added, text: '' },
+  hunk: { row: 'bg-surface', text: 'text-dim', sign: '', signColor: '', word: '' },
+  file: { row: '', text: 'text-dim', sign: '', signColor: '', word: '' },
+} as const;
+
+/** One row of a diff with no line numbers: a sign gutter and the line. */
+export const PlainDiffRow = ({
+  change,
+  text,
+}: {
+  readonly change: PlainDiffChange;
+  /** The line without its leading sign. */
+  readonly text: string;
+}): ReactElement => {
+  const tint = plainTints[change];
+  return (
+    <div role="row" className={cx('grid grid-cols-[18px_minmax(0,1fr)]', tint.row)}>
+      <span aria-hidden="true" className={cx('text-center select-none', tint.signColor)}>
+        {tint.sign}
+      </span>
+      <span
+        role="cell"
+        className={cx('pr-3.5 pl-0.5 [overflow-wrap:anywhere] whitespace-pre-wrap', tint.text)}
+      >
+        {tint.word === '' ? null : <span className="sr-only">{tint.word}</span>}
+        {shown(text)}
+      </span>
+    </div>
+  );
+};

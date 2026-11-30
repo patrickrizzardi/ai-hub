@@ -123,7 +123,7 @@ export const Combobox = ({
       <div
         className={cx(
           fieldSurface,
-          open && 'ring-acc-edge',
+          open && 'ring-acc',
           'flex min-h-9 flex-wrap items-center gap-1.5 px-2 py-1.5',
         )}
       >
@@ -143,7 +143,7 @@ export const Combobox = ({
           }}
           onFocus={() => setOpen(true)}
           onKeyDown={onKeyDown}
-          className="min-w-[120px] flex-1 border-0 bg-transparent px-1 py-0.5 text-ui leading-normal text-fg outline-none placeholder:text-faint"
+          className="min-w-[120px] flex-1 border-0 bg-transparent px-1 py-0.5 text-ui leading-normal text-fg outline-none placeholder:text-placeholder"
           {...rest}
         />
       </div>
