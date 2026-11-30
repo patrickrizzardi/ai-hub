@@ -5,6 +5,7 @@ import Session from '../../database/models/Session';
 import Task from '../../database/models/Task';
 import TaskDependency from '../../database/models/TaskDependency';
 import TaskEvent from '../../database/models/TaskEvent';
+import TaskVerification from '../../database/models/TaskVerification';
 import type { TaskStatus } from '../../../shared/validation/Board';
 import { delegateReach } from '../org/reach';
 import { BoardError } from './errors';
@@ -23,6 +24,10 @@ import { BoardError } from './errors';
  *    itself). A worker is not the card's assignee, so without this it could not read the card it was
  *    sent for. It is that card only: not its dependencies, siblings or plan, and not for any other
  *    session of the same agent.
+ *  - for a call made by a verifier session (a taskVerifications row naming the session and the
+ *    agent, written when the hub launched it, board/verify.ts), the card it was launched to verify:
+ *    without it the verifier could not read the claims and history it is checking. That card only,
+ *    and only for that session; it grants no write (permission.ts decides those on its own).
  * A card outside that answers "Card not found", the same as a card that does not exist or belongs to
  * someone else, so an agent cannot probe the board for what it may not see.
  *
@@ -40,32 +45,37 @@ export interface Sighted {
   ids: ReadonlySet<number>;
 }
 
-// The card the session was dispatched for, or null. The session must be the agent's own, of this user.
-const sentForOf = async (
+// The cards the session was dispatched for or launched to verify. The session must be the agent's
+// own, of this user; a verification row counts only when it names both.
+const sessionCardsOf = async (
   userId: number,
   agentId: number,
   sessionId: string | undefined,
-): Promise<number | null> =>
-  sessionId === undefined
-    ? null
-    : ((
-        await Session.findOne({
-          attributes: ['sentForTaskId'],
-          where: { id: sessionId, userId, agentId },
-        })
-      )?.sentForTaskId ?? null);
+): Promise<Array<number>> => {
+  if (sessionId === undefined) return [];
+  const [session, verifications] = await Promise.all([
+    Session.findOne({ attributes: ['sentForTaskId'], where: { id: sessionId, userId, agentId } }),
+    TaskVerification.findAll({ attributes: ['taskId'], where: { userId, agentId, sessionId } }),
+  ]);
+  return [
+    ...(session?.sentForTaskId === undefined || session.sentForTaskId === null
+      ? []
+      : [session.sentForTaskId]),
+    ...verifications.map((row) => row.taskId),
+  ];
+};
 
 export const sightOf = async (
   userId: number,
   agentId: number,
   sessionId?: string,
 ): Promise<Sighted> => {
-  const [agent, reach, grants, cards, sentFor] = await Promise.all([
+  const [agent, reach, grants, cards, sessionCards] = await Promise.all([
     Agent.findOne({ attributes: ['boardScope', 'boardAdmin'], where: { id: agentId, userId } }),
     delegateReach(userId, agentId),
     BoardGrant.findAll({ where: { userId, agentId } }),
     Task.findAll({ attributes: ['id', 'status', 'assignedAgentId'], where: { userId } }),
-    sentForOf(userId, agentId, sessionId),
+    sessionCardsOf(userId, agentId, sessionId),
   ]);
   const reports = new Set(reach.targets.map((target) => target.agentId));
   const granted = new Set(grants.map((grant) => grant.status));
@@ -84,7 +94,7 @@ export const sightOf = async (
     ...own,
     ...dependencies.map((dependency) => dependency.dependsOnId),
     ...created.map((event) => event.taskId),
-    ...(sentFor === null ? [] : [sentFor]),
+    ...sessionCards,
     ...cards
       .filter(
         (card) =>

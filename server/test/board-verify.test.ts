@@ -137,6 +137,7 @@ interface World {
   workerId: number;
   secId: number;
   codeId: number;
+  readerId: number;
 }
 
 let w: World;
@@ -170,6 +171,13 @@ beforeAll(async () => {
     await agent('Worker'),
   ];
   const [secId, codeId] = [await agent('Sec', 'security'), await agent('Code', 'code')];
+  // a verifier whose own tool list names no board or CI tool: what it can read, its lens grants
+  const readerId = await h.newAgent(user, {
+    name: 'Reader',
+    tools: ['Read'],
+    projectIds: [project],
+  });
+  await Agent.update({ verifierLens: 'reader' }, { where: { id: readerId } });
   const [bossSeat, leadSeat, workerSeat] = [
     await h.newSeat(user, bossId),
     await h.newSeat(user, leadId),
@@ -177,9 +185,9 @@ beforeAll(async () => {
   ];
   await h.newLine(user, bossSeat, leadSeat);
   await h.newLine(user, leadSeat, workerSeat);
-  w = { user, project, bossId, leadId, workerId, secId, codeId };
+  w = { user, project, bossId, leadId, workerId, secId, codeId, readerId };
   const allowed = await h.api(user, 'PUT', '/api/v1/org/verifiers', {
-    verifierAgentIds: [secId, codeId],
+    verifierAgentIds: [secId, codeId, readerId],
   });
   expect(allowed.status).toBe(200);
 });
@@ -357,6 +365,44 @@ describe('verification on finish', () => {
       await toolsOf(own)('submit_verdict', { taskId: card, verdict: 'pass', findings: [] }),
     ).toContain(`Only a verifier session the hub launched for card #${card}`);
     expect((await cardOf(card)).status).toBe('needsReview');
+  });
+
+  // Bug caught (card #574): a verifier session answered "Card not found" for the card it was
+  // launched to check, so claims citing its history went unchecked, and had no way to read the
+  // pull request's checks. High tier (authorization): the reach must stay that one card, for that
+  // session, and the grant must hold no write tool.
+  test('a verifier session reads its own card and the checks, and no other card', async () => {
+    const card = await queuedCard('Reader checks', { verifyLenses: ['reader'] });
+    const other = await queuedCard('Not for the reader');
+    await finishedBy('rd', card);
+    const [verifier] = await verifierRuns(card, 1);
+    if (verifier === undefined) throw new Error('one verifier');
+    const call = toolsOf(verifier);
+    const own = await call('read_task', { id: card });
+    expect(own).toContain('server/test/x.test.ts: 3 pass');
+    expect(own).toContain('needsReview');
+    expect(own).toMatch(/History:[\s\S]*verif/i);
+    expect(await call('read_task', { id: other })).toContain('Card not found');
+    const names = (verifier.options.hubTools?.tools ?? []).map((tool) => tool.name);
+    for (const read of ['read_task', 'pr_checks', 'ci_logs', 'submit_verdict']) {
+      expect(names).toContain(read);
+    }
+    const writes = [
+      'accept_task',
+      'move_task',
+      'update_task',
+      'create_task',
+      'git_commit',
+      'git_push',
+      'pr_create',
+      'pr_comment',
+      'pr_merge',
+      'ci_rerun_failed',
+    ];
+    expect(names.filter((name) => writes.includes(name))).toEqual([]);
+    // the same agent in a session the hub did not launch for the card sees nothing of it
+    const unlaunched = await startOwn(w.readerId, 'GATE rd-own check something');
+    expect(await toolsOf(unlaunched)('read_task', { id: card })).toContain('Card not found');
   });
 
   // Bug caught: the third fail still letting the leader send the card back; an escalation not

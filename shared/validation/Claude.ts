@@ -74,7 +74,8 @@ export const claudeTools = [
  * propose_notes_cleanup is granted by neither: only a notes cleanup session (shared/validation/
  * NoteCleanup.ts) is served it, whatever the agent's tools say (sessions/libraryDelivery.ts). The agent's board settings
  * also grant read_board, read_task, move_task and update_task, on top of its tool list (Board.ts boardHeldTools),
- * and a verifierLens on the agent grants submit_verdict (Agent.ts).
+ * and a verifierLens on the agent grants submit_verdict and the read-only checks tools of a verifier
+ * (verifierHubTools; Agent.ts).
  */
 export const hubTools = [
   'mcp__hub__accept_task',
@@ -272,6 +273,20 @@ export const attachedHubTools = [
   'mcp__hub__write_role',
   'mcp__hub__write_rule',
   'mcp__hub__write_runbook',
+] as const satisfies ReadonlyArray<HubToolName>;
+
+/*
+ * The hub tools an agent's verifierLens grants (server/modules/org/reach.ts grantedHubTools): the
+ * verdict, and the three reads a verifier checks a worker's claims with. read_task answers only for
+ * what the session sees (a verifier session sees the card it was launched for and no other,
+ * server/modules/board/visibility.ts); pr_checks and ci_logs read the CI of a pushed branch's pull
+ * request with their branch field. No write tool is granted by a lens.
+ */
+export const verifierHubTools = [
+  'mcp__hub__ci_logs',
+  'mcp__hub__pr_checks',
+  'mcp__hub__read_task',
+  'mcp__hub__submit_verdict',
 ] as const satisfies ReadonlyArray<HubToolName>;
 
 /*

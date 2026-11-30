@@ -4,6 +4,7 @@ import {
   alwaysOnHubTools,
   libraryChangeHubTools,
   libraryWriteHubTools,
+  verifierHubTools,
   hubTools,
   isAttachedHubTool,
   isHubTool,
@@ -298,7 +299,9 @@ const boardGrantsOf = async (userId: number, agentId: number): Promise<Array<Tas
  * The user's SSH access for the agent (hostAccess/sshAccess.ts) grants the ssh tool while it is live,
  * and nothing else does: the tool list cannot name it (Agent.ts AgentToolsSchema).
  * Its verifierLens grants submit_verdict (board/verify.ts), which only a session launched to verify
- * a card can use on that card.
+ * a card can use on that card, and the read-only tools a verifier checks claims with: read_task, which
+ * a verifier session answers for the card it was launched to verify and no other (board/visibility.ts),
+ * and pr_checks and ci_logs, which read the CI of a pushed branch's pull request and change nothing.
  * Reach is still checked on every call (above, and the attach-granted tools' own check,
  * sessions/hubGrant.ts), so a grant fixed at a session's start never reaches past what the chart,
  * the agent's tool list and its board settings allow now.
@@ -359,7 +362,7 @@ export const grantedHubTools = async (
     ...(filesLibraryChanges ? libraryChangeHubTools : []),
     ...(exists ? alwaysOnHubTools : []),
     ...boardHeldTools({ boardScope, grants, boardAdmin }).map(({ tool }) => tool),
-    ...(verifier ? (['mcp__hub__submit_verdict'] as const) : []),
+    ...(verifier ? verifierHubTools : []),
     ...sshTools,
     ...askTools,
   ]);
