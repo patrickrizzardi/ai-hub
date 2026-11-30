@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import type { Turn, TurnResult } from '../modules/claude/execute';
 import type { StartTurn } from '../modules/sessions/turns';
 import { startScratchDatabase } from './harness';
@@ -293,6 +293,102 @@ describe('held messages across a restart', () => {
     deliverTo(broken, 'held once more', recorder().start);
     await heldStore.flushed(broken);
     expect(await storedCount(broken)).toBe(3);
+  });
+
+  // Bug caught (found in review of #850): Resume all after a restart handed the sessions over in
+  // UUID order, not the order each was first held, so the owner's pauses were resumed in a shuffled
+  // order. The ids are chosen so that their sort order is the reverse of the order they were held.
+  test('after a restart Resume all hands sessions over in the order each was first held', async () => {
+    const [low, middle, high] = [
+      crypto.randomUUID(),
+      crypto.randomUUID(),
+      crypto.randomUUID(),
+    ].sort();
+    const heldOrder = [high, low, middle] as Array<string>;
+    for (const id of heldOrder) await Session.create({ id, accountId, userId });
+    // Pause all, not a pause per session: a session's own pause makes its hold at restore in the
+    // order the database lists the sessions, while one the owner-wide hold covers gets its hold from
+    // the stored messages, which is the order under test
+    for (const id of heldOrder) deliverTo(id, 'working', recorder().start);
+    await pauseAllModule.pauseAll(userId);
+    for (const id of heldOrder) {
+      deliverTo(id, `held for ${id}`, recorder().start);
+      await heldStore.flushed(id);
+    }
+    const startedOrder: Array<string> = [];
+    const runs = new Map(
+      heldOrder.map((id) => {
+        const run = recorder();
+        return [
+          id,
+          {
+            ...run,
+            start: ((...args: Parameters<StartTurn>) => {
+              startedOrder.push(id);
+              return run.start(...args);
+            }) as StartTurn,
+          },
+        ] as const;
+      }),
+    );
+    await restart(runs);
+    await pauseAllModule.resumeAll(userId);
+    expect(startedOrder).toEqual(heldOrder);
+  });
+
+  // Bug caught (found in review of #850): a write that failed twice for a message nobody waited on
+  // (a hub nudge) was kept and then made the next, unrelated sender's flushed() reject, telling it
+  // its message was held in memory only when it was stored. A later hold must be reported as stored.
+  test('a held write that failed earlier does not fail a later sender', async () => {
+    const sessionId = await newSession();
+    await pauseModule.pauseSession(userId, sessionId, { by: 'owner' });
+    const realQuery = sequelize.query.bind(sequelize) as (...args: Array<unknown>) => unknown;
+    let failing = true;
+    const spy = spyOn(sequelize, 'query').mockImplementation(((...args: Array<unknown>) => {
+      const [sql] = args;
+      if (failing && typeof sql === 'string' && sql.includes('INSERT INTO "heldMessages"')) {
+        return Promise.reject(new Error('the database refused the insert'));
+      }
+      return realQuery(...args);
+    }) as never);
+    try {
+      deliverTo(sessionId, 'nudge nobody waits for', recorder().start);
+      expect(await heldStore.flushAll(2000)).toEqual([]);
+      failing = false;
+      deliverTo(sessionId, 'a later message', recorder().start);
+      await heldStore.flushed(sessionId);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await storedCount(sessionId)).toBe(1);
+  });
+
+  // Bug caught (found in review of #850): an insert that committed but whose answer was lost was tried
+  // again, hit the primary key and was reported as "could not be stored" for a message that is stored.
+  test('an insert that committed but lost its answer is not reported as a failed store', async () => {
+    const sessionId = await newSession();
+    await pauseModule.pauseSession(userId, sessionId, { by: 'owner' });
+    const realQuery = sequelize.query.bind(sequelize) as (
+      ...args: Array<unknown>
+    ) => Promise<unknown>;
+    let answerLost = false;
+    const spy = spyOn(sequelize, 'query').mockImplementation((async (...args: Array<unknown>) => {
+      const [sql] = args;
+      const outcome = await realQuery(...args);
+      if (!answerLost && typeof sql === 'string' && sql.includes('INSERT INTO "heldMessages"')) {
+        answerLost = true;
+        throw new Error('the connection dropped after the commit');
+      }
+      return outcome;
+    }) as never);
+    try {
+      deliverTo(sessionId, 'stored once', recorder().start);
+      await heldStore.flushed(sessionId);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(answerLost).toBe(true);
+    expect(await storedCount(sessionId)).toBe(1);
   });
 
   // Bug caught: a kill that leaves its dropped messages stored, so the next restart brings back what
