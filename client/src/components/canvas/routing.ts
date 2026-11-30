@@ -303,12 +303,18 @@ const routeDelegate = (
 const routeDelegates = (
   ctx: Context,
   delegates: ReadonlyArray<LineSpec>,
-  nameOf: (id: string) => string,
-  sink: Sink,
+  options: {
+    readonly nameOf: (id: string) => string;
+    readonly sink: Sink;
+    readonly useGaps: boolean;
+  },
 ): void => {
+  const { nameOf, sink, useGaps } = options;
   const landing = landingXs(ctx.boxes, delegates);
   const families = familiesOf(ctx.boxes, delegates);
-  const gaps = planGutters(ctx, linesNeedingGap(ctx, families, landing));
+  const gaps = useGaps
+    ? planGutters(ctx, linesNeedingGap(ctx, families, landing))
+    : new Map<string, GutterLane>();
   for (const family of families) {
     const runX = (spec: LineSpec): number =>
       gaps.get(spec.id)?.laneX ?? centreX(boxOf(ctx.boxes, spec.to));
@@ -559,14 +565,12 @@ export interface SceneLines {
   readonly across?: ReadonlyArray<LineSpec>;
 }
 
-/**
- * Routes every line between `boxes`. Delegates are routed first (they own the lanes under their
- * parent), then the side lines: the consults and the across delegates. `nameOf` words the errors.
- */
-export const routeScene = (
+/** Routes every line once, with the gap lanes planned or not. */
+const routeOnce = (
   boxes: Readonly<Record<string, Box>>,
   { delegates, consults, across = [] }: SceneLines,
   nameOf: (id: string) => string,
+  useGaps: boolean,
 ): Scene => {
   const all = Object.entries(boxes).map(([id, box]) => ({ id, box }));
   const ctx: Context = {
@@ -576,7 +580,7 @@ export const routeScene = (
     taken: noneTaken(),
   };
   const sink: Sink = { lines: [], errors: [] };
-  routeDelegates(ctx, delegates, nameOf, sink);
+  routeDelegates(ctx, delegates, { nameOf, sink, useGaps });
   routeSideLines(
     ctx,
     [
@@ -587,4 +591,25 @@ export const routeScene = (
     sink,
   );
   return { boxes, lines: sink.lines, errors: sink.errors };
+};
+
+/**
+ * Routes every line between `boxes`. Delegates are routed first (they own the lanes under their
+ * parent), then the side lines: the consults and the across delegates. `nameOf` words the errors.
+ */
+export const routeScene = (
+  boxes: Readonly<Record<string, Box>>,
+  lines: SceneLines,
+  nameOf: (id: string) => string,
+): Scene => {
+  const withGaps = routeOnce(boxes, lines, nameOf, true);
+  if (withGaps.errors.length === 0) {
+    return withGaps;
+  }
+  // Gap lanes under the parents can crowd the lanes a later line needed, so a scene with a line
+  // left on its fallback is routed again without them (dogleg among the seats, else round the
+  // chart) and the one with fewer such lines is kept, the gap one on a tie. Only a scene that
+  // already failed pays for the second pass: O(1) extra routing passes.
+  const withoutGaps = routeOnce(boxes, lines, nameOf, false);
+  return withoutGaps.errors.length < withGaps.errors.length ? withoutGaps : withGaps;
 };

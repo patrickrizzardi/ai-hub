@@ -156,3 +156,27 @@ test('a line keeps its route when an unrelated seat moves', () => {
     expect(routeOf(moved, id)).toEqual(routeOf(before, id));
   }
 });
+
+// Bug: a gap lane taken by one line crowds the lanes under the parent that a later line needed, so a
+// scene the dogleg-and-outer routes could route cleanly was left with a line on its fallback, sharing
+// a segment. Tier: High (geometry logic).
+test('a scene that gap lanes crowd into a fault is routed the way that leaves none', () => {
+  const boxes: Record<string, Box> = {
+    p0: seat(0, 100),
+    s1: seat(968, 200),
+    s3: seat(363, 230),
+    s4: seat(1144, 230),
+    s5: seat(88, 200),
+    s6: seat(0, 430),
+    s7: seat(1144, 730),
+    s8: seat(384, 630),
+  };
+  const delegates: Array<LineSpec> = ['s1', 's4', 's5', 's7', 's8'].map((to) => ({
+    id: `d-${to}`,
+    from: 'p0',
+    to,
+  }));
+  const scene = routeScene(boxes, { delegates, consults: [] }, names);
+  expect(sceneFaults(scene)).toEqual([]);
+  expect(scene.errors).toEqual([]);
+});
