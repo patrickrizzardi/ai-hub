@@ -415,6 +415,9 @@ describe('watching', () => {
   test('a plan watch from the watch tool wakes the lead for a card in that plan', async () => {
     const plan = await newPlan('Watched plan');
     const card = await queuedCard('In the plan', plan);
+    // a second open card keeps the plan open: with one card, cancelling it would also finish the
+    // plan, and the watcher would be told that too (planStatus.ts)
+    await queuedCard('Still open', plan);
     const lead = await startOwn(w.leadId, 'GATE pw-l lead');
     expect(await toolsOf(lead)('watch', { kind: 'plan', id: plan })).toContain(`${plan}`);
     await ownerMove(card, 'cancelled');
