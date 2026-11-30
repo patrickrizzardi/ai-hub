@@ -134,7 +134,8 @@
     "docs/mockups/**",
     // Agent working files (plans, rules, scripts), not product code.
     ".claude/**",
-    "cspell.json"
+    "cspell.json",
+    "backups/**"
   ],
   /**
    * useGitignore - use .gitignore file(s) to exclude files and folders
