@@ -416,5 +416,7 @@ describe('the endpoint', () => {
       1,
       110,
     ]);
+    // the Tokens tile of the naming view is the panel's tokens, each in its own purpose
+    expect([naming.tiles.tokens.value, picker.tiles.tokens.value]).toEqual([61, 110]);
   });
 });

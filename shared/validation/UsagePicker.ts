@@ -275,6 +275,7 @@ export const RuleEffectSchema = v.object({
  *                       `caps` holds each cap's rate (the panel's caps); empty with one cap or none.
  *      latencyMs        average and 95th percentile over every call
  *      picksPerCall     rules picked per answered call
+ *      tokens           the calls' tokens summed, every call (the session-naming view's tile)
  *      pickedNone       the share of answered calls that picked no rule
  *  - panel        the picker panel
  *  - size, buckets  hour for `today`, day for every other range; the buckets in order, one for each
@@ -296,6 +297,7 @@ export const UsagePickerSchema = v.object({
     timedOut: v.object({ ...UsageRateTileSchema.entries, caps: v.array(PickerCapSchema) }),
     latencyMs: v.object({ average: UsageRateTileSchema, p95: UsageRateTileSchema }),
     picksPerCall: UsageRateTileSchema,
+    tokens: UsageRateTileSchema,
     pickedNone: UsageRateTileSchema,
   }),
   panel: PickerPanelSchema,
