@@ -67,7 +67,8 @@ const resetSettings = async (): Promise<void> => {
       "accessKeyIdCiphertext" = NULL, "accessKeyIdNonce" = NULL, "accessKeyIdKeyVersion" = NULL,
       "secretAccessKeyCiphertext" = NULL, "secretAccessKeyNonce" = NULL, "secretAccessKeyKeyVersion" = NULL,
       "lastRunStartedAt" = NULL, "lastRunFinishedAt" = NULL, "lastRunResult" = NULL,
-      "lastRunSizeBytes" = NULL, "lastRunError" = NULL, "lastRunObjectKey" = NULL`);
+      "lastRunSizeBytes" = NULL, "lastRunError" = NULL, "lastRunObjectKey" = NULL,
+      "lastSuccessSizeBytes" = NULL, "lastRunUploadedBytes" = NULL`);
 };
 
 beforeEach(resetSettings);
@@ -334,6 +335,13 @@ describe('a run', () => {
       .replace(/\.\d+Z$/, 'Z');
     return `${prefix}/hub-backup-${when}-deadbeef.dump.enc`;
   };
+  // the readable name a run writes now, for an object made `daysAgo` days ago
+  const newFormatBackup = (daysAgo: number, prefix = 'hub/prod'): string =>
+    `${prefix}/hub-backup-${new Date(Date.now() - daysAgo * 24 * 3600 * 1000)
+      .toISOString()
+      .replace(/\.\d+Z$/, 'Z')
+      .replace('T', '-T-')
+      .replaceAll(':', '-')}-deadbeef.dump.enc`;
   const put = (key: string): void => {
     fake.objects.set(key, { bytes: new Uint8Array(5), lastModified: new Date() });
   };
@@ -346,14 +354,15 @@ describe('a run', () => {
     await configure();
     const dump = Buffer.alloc(DUMP_BYTES, 0x5a);
     crypto.getRandomValues(dump.subarray(0, 1024 * 1024));
-    const expired = oldBackup(20);
+    const expired = newFormatBackup(20);
+    const expiredOldFormat = oldBackup(21);
     const young = oldBackup(3);
     const strangers = [
       'hub/prod/readme.txt',
       oldBackup(40, 'hub/prod/archive'),
       oldBackup(40, 'hub/other'),
     ];
-    for (const key of [expired, young, ...strangers]) put(key);
+    for (const key of [expired, expiredOldFormat, young, ...strangers]) put(key);
     const socket = h.connect(admin);
     await socket.opened;
 
@@ -363,6 +372,7 @@ describe('a run', () => {
     if (report.outcome === 'skipped' || report.objectKey === null)
       throw new Error('no object made');
     expect(backupTimeOf('hub/prod', report.objectKey)).not.toBeNull();
+    expect(report.objectKey).toMatch(/hub-backup-\d{4}-\d{2}-\d{2}-T-\d{2}-\d{2}-\d{2}Z-/);
     // several parts, each at least the 5 MiB S3 minimum but the last
     expect(fake.partSizes.length).toBeGreaterThanOrEqual(3);
     expect(fake.partSizes.slice(0, -1).every((size) => size === 5 * 1024 * 1024)).toBe(true);
@@ -370,7 +380,7 @@ describe('a run', () => {
     const stored = fake.objects.get(report.objectKey)?.bytes ?? new Uint8Array();
     expect(Buffer.from(stored).includes(dump.subarray(0, 4096))).toBe(false);
     expect((await readBack(report.objectKey)).equals(dump)).toBe(true);
-    // retention
+    // retention: an expired backup of either name format goes, the others stay
     expect([...fake.objects.keys()].toSorted()).toEqual(
       [young, ...strangers, report.objectKey].toSorted(),
     );
@@ -385,6 +395,104 @@ describe('a run', () => {
     await socket.next((m) => m.kind === 'backup' && m.row.status.state === 'running');
     await socket.next((m) => m.kind === 'backup' && m.row.status.state === 'succeeded');
     await socket.close();
+  });
+
+  const progressFrames = (messages: ReadonlyArray<{ kind?: string; row?: any }>) =>
+    messages.filter(
+      (m) =>
+        m.kind === 'backup' && m.row.status.state === 'running' && m.row.status.bytesUploaded > 0,
+    );
+
+  // Bug caught: no progress reaching the page during a run, an unthrottled push on every piece (a
+  // database write and a frame per MiB), progress sent to a user who is not the admin, a running
+  // view with no start time or last-success size to measure against, progress left on a finished
+  // run, and a run that logs no start or success line, or logs a secret.
+  test('pushes the upload progress to the admin only, throttled, and logs a start and a success line', async () => {
+    await configure();
+    const dump = Buffer.alloc(6 * 1024 * 1024, 0x5a);
+    const adminSocket = h.connect(admin);
+    const ordinarySocket = h.connect(ordinary);
+    await Promise.all([adminSocket.opened, ordinarySocket.opened]);
+    const logged = spyOn(console, 'log').mockImplementation(() => undefined);
+    let first: Awaited<ReturnType<typeof runBackup>>;
+    let lines: Array<string>;
+    try {
+      first = await runBackup({ startDump: dumpOf(dump), progressIntervalMs: 3_600_000 });
+    } finally {
+      lines = logged.mock.calls.map((call) => String(call[0]));
+      logged.mockRestore();
+    }
+    if (first.outcome !== 'succeeded' || first.objectKey === null)
+      throw new Error('no object made');
+    await adminSocket.next((m) => m.kind === 'backup' && m.row.status.state === 'succeeded');
+
+    // an hour between pushes: the first progress report gets through, the rest are held back
+    expect(progressFrames(adminSocket.received)).toHaveLength(1);
+    const [midRun] = progressFrames(adminSocket.received);
+    expect(midRun?.row.status.startedAt).not.toBeNull();
+    expect(midRun?.row.status.bytesUploaded).toBeGreaterThan(0);
+    const finished = await status();
+    expect(finished).toMatchObject({ state: 'succeeded', bytesUploaded: null });
+    expect(finished.lastSuccessSizeBytes).toBe(finished.sizeBytes);
+    expect(midRun?.row.status.bytesUploaded).toBeLessThanOrEqual(finished.sizeBytes);
+    // the admin's page is told the run started (zero bytes) and the end
+    expect(
+      adminSocket.received.some(
+        (m) =>
+          m.kind === 'backup' &&
+          m.row.status.state === 'running' &&
+          m.row.status.bytesUploaded === 0,
+      ),
+    ).toBe(true);
+    expect(ordinarySocket.received.some((m) => m.kind === 'backup')).toBe(false);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe(`Database backup started: ${first.objectKey}`);
+    expect(lines[1]).toMatch(
+      new RegExp(
+        `^Database backup succeeded: ${first.objectKey}, ${finished.sizeBytes} bytes, \\d+ ms$`,
+      ),
+    );
+    expect(lines.join('\n')).not.toContain(SECRET_ACCESS_KEY);
+
+    // with no wait between pushes every piece is reported: the interval is what held them back
+    adminSocket.received.length = 0;
+    await runBackup({ startDump: dumpOf(dump), progressIntervalMs: 0 });
+    await adminSocket.next((m) => m.kind === 'backup' && m.row.status.state === 'succeeded');
+    expect(progressFrames(adminSocket.received).length).toBeGreaterThan(1);
+    await adminSocket.close();
+    await ordinarySocket.close();
+  });
+
+  // Bug caught: the last successful size kept in the columns a failed run overwrites, so the banner
+  // has nothing to measure against right after a failure; a running view that drops it.
+  test('the size of the last success survives a failed run and shows while the next one runs', async () => {
+    await configure();
+    const first = await runBackup({ startDump: dumpOf(Buffer.alloc(2048, 3)) });
+    if (first.outcome !== 'succeeded') throw new Error('the first run did not succeed');
+    const { sizeBytes: successSize } = await status();
+    expect(successSize).toBeGreaterThan(0);
+
+    const logged = spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await runBackup({ startDump: dumpOf(Buffer.alloc(2048, 3), 'pg_dump: stopped') });
+    } finally {
+      logged.mockRestore();
+    }
+    expect(await status()).toMatchObject({
+      state: 'failed',
+      sizeBytes: null,
+      bytesUploaded: null,
+      lastSuccessSizeBytes: successSize,
+    });
+
+    expect(await claimRun(new Date())).toBe(true);
+    expect(await status()).toMatchObject({
+      state: 'running',
+      sizeBytes: null,
+      bytesUploaded: 0,
+      lastSuccessSizeBytes: successSize,
+    });
+    expect((await status()).startedAt).not.toBeNull();
   });
 
   // Bug caught: a vendor that answers 200 and stores less (the read-back skipped) counted as a

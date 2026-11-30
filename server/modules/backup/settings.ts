@@ -26,7 +26,8 @@ import type { S3Target } from './s3';
  * error holds either: the view says only whether each is set.
  *
  * Every change to the row pushes the fresh view to the admin's open clients as a rowUpdated
- * 'backup' (shared/validation/RowUpdated.ts), after the write has committed.
+ * 'backup' (shared/validation/RowUpdated.ts), after the write has committed; so does each progress
+ * write of a running upload (recordProgress), which run.ts throttles.
  */
 
 interface Row {
@@ -46,6 +47,8 @@ interface Row {
   lastRunFinishedAt: Date | null;
   lastRunResult: 'running' | 'succeeded' | 'failed' | null;
   lastRunSizeBytes: number | null;
+  lastSuccessSizeBytes: number | null;
+  lastRunUploadedBytes: number | null;
   lastRunError: string | null;
   lastRunObjectKey: string | null;
   updatedAt: Date;
@@ -96,6 +99,8 @@ const viewOf = (row: Row): BackupView => ({
         ? row.lastRunFinishedAt.getTime() - row.lastRunStartedAt.getTime()
         : null,
     sizeBytes: row.lastRunSizeBytes,
+    bytesUploaded: row.lastRunResult === 'running' ? (row.lastRunUploadedBytes ?? 0) : null,
+    lastSuccessSizeBytes: row.lastSuccessSizeBytes,
     error: row.lastRunError,
     objectKey: row.lastRunObjectKey,
   },
@@ -245,8 +250,8 @@ export const claimRun = async (startedAt: Date): Promise<boolean> => {
   const [claimed] = await sequelize.query(
     `UPDATE "backupSettings"
         SET "lastRunResult" = 'running', "lastRunStartedAt" = $1, "lastRunFinishedAt" = NULL,
-            "lastRunSizeBytes" = NULL, "lastRunError" = NULL, "lastRunObjectKey" = NULL,
-            "updatedAt" = now()
+            "lastRunSizeBytes" = NULL, "lastRunUploadedBytes" = 0, "lastRunError" = NULL,
+            "lastRunObjectKey" = NULL, "updatedAt" = now()
       WHERE "id" = 1 AND "lastRunResult" IS DISTINCT FROM 'running'
       RETURNING "id"`,
     { bind: [startedAt], type: QueryTypes.SELECT },
@@ -264,11 +269,29 @@ export interface RunOutcome {
   objectKey: string | null;
 }
 
+// Records a running upload's progress and pushes it. Does nothing once the run has ended, so a
+// write that lands late never revives a finished run's numbers.
+export const recordProgress = async (bytesUploaded: number): Promise<void> => {
+  const [updated] = await sequelize.query(
+    `UPDATE "backupSettings" SET "lastRunUploadedBytes" = $1
+      WHERE "id" = 1 AND "lastRunResult" = 'running'
+      RETURNING "id"`,
+    { bind: [bytesUploaded], type: QueryTypes.SELECT },
+  );
+  if (updated !== undefined) await publishCurrent();
+};
+
+// Closes the claimed run. lastSuccessSizeBytes follows every run that left a verified object in the
+// bucket (objectKey set), which includes a run whose only failure was retention: that backup is good.
+// A run that left none keeps the earlier size.
 export const finishRun = async (outcome: RunOutcome): Promise<void> => {
   await sequelize.query(
     `UPDATE "backupSettings"
         SET "lastRunResult" = $1, "lastRunFinishedAt" = $2, "lastRunSizeBytes" = $3,
-            "lastRunError" = $4, "lastRunObjectKey" = $5, "updatedAt" = now()
+            "lastRunError" = $4, "lastRunObjectKey" = $5, "lastRunUploadedBytes" = NULL,
+            "lastSuccessSizeBytes" = CASE WHEN $5::text IS NOT NULL AND $3::bigint IS NOT NULL
+                                          THEN $3::bigint ELSE "lastSuccessSizeBytes" END,
+            "updatedAt" = now()
       WHERE "id" = 1 AND "lastRunResult" = 'running'`,
     {
       bind: [
@@ -288,6 +311,7 @@ export const failInterruptedRun = async (finishedAt: Date): Promise<boolean> => 
   const [closed] = await sequelize.query(
     `UPDATE "backupSettings"
         SET "lastRunResult" = 'failed', "lastRunFinishedAt" = $1, "updatedAt" = now(),
+            "lastRunUploadedBytes" = NULL,
             "lastRunError" = 'Interrupted: the hub stopped before the run finished'
       WHERE "id" = 1 AND "lastRunResult" = 'running'
       RETURNING "id"`,

@@ -24,6 +24,18 @@ import * as v from 'valibot';
  * `{ type: 'rowUpdated', kind: 'backup', row: BackupView }` (RowUpdated.ts), to the admin only. A
  * client reloads over GET on page load and after every reconnect.
  *
+ * Progress. While a run is going (`status.state === 'running'`) the same push is sent again as the
+ * upload advances, at most about once every 2 seconds, and once more when the run ends. The
+ * banner's data, all in `status`:
+ *  - `startedAt`: when the run started (ISO time, UTC).
+ *  - `bytesUploaded`: bytes of the encrypted object sent so far; 0 when the run starts, and null
+ *    whenever no run is going. It counts the same bytes as `sizeBytes`, so the two compare.
+ *  - `lastSuccessSizeBytes`: the size of the last backup that succeeded, null until one has. A
+ *    failed run does not clear it (`sizeBytes` is the last run's, and is null after a failure or
+ *    while running). Measure a running upload against it: the size is an estimate, since the
+ *    database grows, so `bytesUploaded` can pass it.
+ * Between pushes the numbers do not change; the client may animate between them.
+ *
  * An endpoint whose host begins with the bucket name (https://hub-backups.nyc3.digitaloceanspaces.com
  * with the bucket hub-backups) is what DigitalOcean's page shows, but the hub puts the bucket in the
  * host itself, so it is refused with 400 on the field `endpointUrl`, whether the endpoint or the
@@ -138,13 +150,16 @@ export type BackupPatch = v.InferInput<typeof BackupPatchSchema>;
 export const backupRunStates = ['never', 'running', 'succeeded', 'failed'] as const;
 
 // The last run: 'never' before the first, and every other field null then. sizeBytes is the size of
-// the encrypted object in the bucket; durationMs is set once the run has ended.
+// the encrypted object in the bucket, null while running and after a failure; durationMs is set once
+// the run has ended. bytesUploaded and lastSuccessSizeBytes are the progress data (see Progress above).
 export const BackupStatusSchema = v.object({
   state: v.picklist(backupRunStates),
   startedAt: v.nullable(v.string()),
   finishedAt: v.nullable(v.string()),
   durationMs: v.nullable(v.number()),
   sizeBytes: v.nullable(v.number()),
+  bytesUploaded: v.nullable(v.number()),
+  lastSuccessSizeBytes: v.nullable(v.number()),
   error: v.nullable(v.string()),
   objectKey: v.nullable(v.string()),
 });

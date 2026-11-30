@@ -38,6 +38,8 @@ export const backupView = (over: Partial<BackupView> = {}): BackupView => ({
     finishedAt: null,
     durationMs: null,
     sizeBytes: null,
+    bytesUploaded: null,
+    lastSuccessSizeBytes: null,
     error: null,
     objectKey: null,
   },
