@@ -27,7 +27,7 @@ import {
 
 /*
  * The configured server, not yet listening. What the library already does is configuration here
- * and not code: security headers, body parsing limits, request ids, the cookie parser and the rate
+ * and not code: security headers, body parsing limits (MAX_REQUEST_BODY_BYTES), request ids, the cookie parser and the rate
  * limiter (counters kept in Dragonfly). What it cannot know is ours: who the caller is
  * (hooks/auth.ts), which client a request counts under behind the LAN proxy (clientAddress.ts),
  * which origins may change anything (hooks/origin.ts), what a thrown error means
@@ -39,6 +39,20 @@ import {
  * token that only a lookup proves (modules/auth/sessions.ts), so a signature would add nothing. CORS
  * stays off: the browser reaches the API through the client's own origin.
  */
+
+/*
+ * The most a request body may be, for JSON and for every other kind the library parses. The largest
+ * JSON the hub takes over this server is a board card's notes, up to 200,000 characters (shared/
+ * validation/Board.ts): 200 KB as ASCII, up to 800 KB when every character is 4 bytes, so 1 MiB
+ * leaves room for the worst case plus JSON overhead. Artifact frames (2 MB) never come this way (the
+ * agents' tools run in the process) and image bytes go through the media listener (chunks of at
+ * most 512 KB). The library sizes its socket buffer from the largest of its three limits, and its
+ * defaults (256 KB JSON, 1 MB form, 50 MB multipart) made that buffer 50 MB, held for a request
+ * that sign-in had not yet refused; the hub takes no multipart upload, so all three are this one
+ * value and the buffer is this plus 64 KB of headers (a body past that is answered 413; one between the
+ * limit and that is cut off by its parser with no answer). Tested: server/test/request-body-limit.test.ts.
+ */
+export const MAX_REQUEST_BODY_BYTES = 1024 * 1024;
 
 export interface AppOptions {
   // bcrypt's cost (modules/auth/users.ts BCRYPT_COST unless given); the tests hash at a low one
@@ -96,6 +110,11 @@ export const createApp = async (options: AppOptions = {}): Promise<YinzerFlow> =
     // this choice, not a missing setting
     ipSecurity: { trustedProxies: [] },
     cookieParser: { enabled: true },
+    bodyParser: {
+      json: { maxSize: MAX_REQUEST_BODY_BYTES },
+      urlEncoded: { maxSize: MAX_REQUEST_BODY_BYTES },
+      fileUploads: { maxFileSize: MAX_REQUEST_BODY_BYTES, maxTotalSize: MAX_REQUEST_BODY_BYTES },
+    },
     websocket: websocketOptions(allowedOrigins),
   });
 
