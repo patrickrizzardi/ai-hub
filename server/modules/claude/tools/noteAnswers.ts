@@ -190,9 +190,20 @@ export const duplicateRefusal = (title: string, existing: { id: number; title: s
 export const bodyTokensRefusal = (bodyTokens: number): string =>
   `The note body is ${bodyTokens} tokens, over the limit of ${NOTE_BODY_TOKENS_MAX}. Compress it (answer first, drop what the reader can look up), or split it into several notes. Nothing was saved.`;
 
+/*
+ * The refusal of an always-on note over the budget. A global note counts in every project the agent
+ * works in, so when it is over in a project other than the session's, `projectName` names that
+ * project (narrowing the note to the session's project is still a way out).
+ */
 export const budgetRefusal = (budget: {
   budgetTokens: number;
   usedTokens: number;
   headerTokens: number;
-}): string =>
-  `An always-on note is loaded into every session, and your always-on notes already use ${budget.usedTokens} of your ${budget.budgetTokens}-token budget; this note's title and readWhen would add ${budget.headerTokens}. Ways out: make it a relevance note (mustNeverBeMissed false), narrow it (a shorter title and readWhen, or only this project), update or archive an existing always-on note (list_notes shows them; delete_note archives), or ask the owner to raise the budget. Nothing was saved.`;
+  projectName?: string;
+}): string => {
+  const where =
+    budget.projectName === undefined
+      ? ''
+      : ` in the project "${budget.projectName}" (a global note counts in every project you work in)`;
+  return `An always-on note is loaded into every session, and your always-on notes already use ${budget.usedTokens} of your ${budget.budgetTokens}-token budget${where}; this note's title and readWhen would add ${budget.headerTokens}. Ways out: make it a relevance note (mustNeverBeMissed false), narrow it (a shorter title and readWhen, or only this project), update or archive an existing always-on note (list_notes shows them; delete_note archives), or ask the owner to raise the budget. Nothing was saved.`;
+};
