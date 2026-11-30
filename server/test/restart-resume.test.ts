@@ -266,10 +266,11 @@ describe('sessions whose run a restart cut', () => {
     expect(afterwards[0]?.prompt).not.toContain(`Session ${reported}`);
   });
 
-  // Bug caught (card #856): every cut session started at once could pass the width limit. With the
-  // limit at 3 and five cut sessions whose runs stay open, three start and two are left idle and
-  // named; nothing throws and the limit is not exceeded.
-  test('starting many cut sessions keeps to the running limit', async () => {
+  // Bug caught (card #856): a cut session that found no place under the running limit was logged
+  // and left idle for good ("they all didn't resume"); started all at once they could also pass the
+  // limit. With the limit at 3 and five cut sessions whose runs stay open, three start at once, the
+  // limit is not exceeded, and the other two start, once each, as the first runs end.
+  test('cut sessions beyond the running limit start as places free up', async () => {
     const w = await setUp();
     const sessions: Array<string> = [];
     for (let count = 0; count < 5; count += 1)
@@ -279,14 +280,27 @@ describe('sessions whose run a restart cut', () => {
       await leaveRunOpen(w.user, sessionId);
     }
     Bun.env['HUB_MAX_RUNNING_SESSIONS'] = '3';
-    const before = runs.length;
+    const before = new Map(sessions.map((id) => [id, runsOf(id).length]));
+    const startedNow = (): Array<string> =>
+      sessions.filter((id) => runsOf(id).length > before.get(id)!);
 
     const resumed = await restart(w.user);
 
     expect(resumed.started).toBe(3);
-    expect(resumed.left).toHaveLength(2);
-    expect(resumed.left[0]?.why).toContain('the most allowed at once (3)');
-    expect(runs.length - before).toBe(3);
+    expect(resumed.left).toEqual([]);
+    expect(resumed.waiting).toHaveLength(2);
+    expect(startedNow()).toHaveLength(3);
     expect(turns.runningCount(w.user)).toBe(3);
+
+    // places free up: each run that ends lets one waiting session start
+    for (const sessionId of startedNow()) gates.get(sessionId)?.();
+    await until(() => (startedNow().length === 5 ? true : undefined));
+    await Bun.sleep(50);
+    expect(startedNow()).toHaveLength(5);
+    for (const sessionId of sessions) {
+      expect(runsOf(sessionId).length - before.get(sessionId)!).toBe(1);
+      expect(runsOf(sessionId).at(-1)?.prompt).toContain(RESTART_NOTE);
+    }
+    expect(turns.runningCount(w.user)).toBeLessThanOrEqual(3);
   });
 });

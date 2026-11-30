@@ -1,6 +1,7 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import Session from '../../database/models/Session';
+import { HubToolError } from '../claude/tools/contract';
 import { hubSettings } from '../settings/hubSettings';
 import { seatCapsOf } from '../org/reach';
 import { coveredByAllHold } from './allHold';
@@ -11,7 +12,7 @@ import { isHeld } from './holdRules';
 import { reservePlaces } from './places';
 import { reportTo } from './reports';
 import { restartCutSessions } from './runLog';
-import { holdFlagsOf } from './turns';
+import { holdFlagsOf, onCountsChange } from './turns';
 
 /*
  * What a hub restart does with the sessions whose run it cut (runLog.ts reconcileRuns): every one
@@ -31,8 +32,10 @@ import { holdFlagsOf } from './turns';
  *
  * The width limit and the seat's cap are kept as a dispatch keeps them (places.ts reservePlaces):
  * the sessions start one at a time, each taking a place until its run counts as running. A session
- * that finds none, because the limit or a cap was lowered since the run it lost, is logged and left
- * idle, as a dispatch or a resume that finds none is refused.
+ * that finds none (the limit or a cap is lower than the runs the restart cut, or full) is kept, and
+ * tried again whenever a run ends and frees a place (turns.ts onCountsChange), until every one has
+ * started or been dropped: retired, held since (its carry-on is held for Resume), or its agent gone.
+ * Each starts once: a session leaves the list as its attempt succeeds or is dropped.
  *
  * The report a restarted session owes its dispatcher: reports.ts keeps who is owed it in process
  * memory, which the restart emptied. restoreCutDispatchers sets it again from the database, for the
@@ -112,38 +115,135 @@ export interface Resumed {
   started: number;
   // the sessions left as they were, each with why, for the log
   left: Array<{ sessionId: string; why: string }>;
+  // the sessions that found no place under the running limit or their seat's cap, which start as
+  // places free up (see the header); not counted in started or left
+  waiting: Array<string>;
 }
+
+// The cut sessions that found no place and are still to start, in the order they were tried.
+const waiting = new Map<string, Cut>();
+
+const warnNotStarted = (sessionId: string, why: string): void => {
+  console.warn(`Session ${sessionId} was not started again after the restart: ${why}`);
+};
+
+type Attempt = { kind: 'started' } | { kind: 'wait' } | { kind: 'left'; why: string };
+
+/*
+ * One try at starting a cut session that no hold stops: it takes its places, then sends the
+ * carry-on. 'wait' only when reservePlaces refuses (limit or seat cap full); any other failure is
+ * 'left'. Never throws.
+ */
+const attemptStart = async (
+  { id, userId, agentId }: Cut,
+  maxRunningSessions: number,
+): Promise<Attempt> => {
+  let release = (): void => undefined;
+  try {
+    const seat = agentId === null ? undefined : (await seatCapsOf(userId, [agentId])).get(agentId);
+    if (seat === undefined) return { kind: 'left', why: 'its agent is gone' };
+    try {
+      release = await reservePlaces(userId, seat, maxRunningSessions);
+    } catch (error) {
+      if (error instanceof HubToolError) return { kind: 'wait' };
+      throw error;
+    }
+    await sendHubMessage(userId, id, restartCarryOn().join('\n\n'), null);
+    return { kind: 'started' };
+  } catch (error) {
+    return { kind: 'left', why: error instanceof Error ? error.message : String(error) };
+  } finally {
+    release();
+  }
+};
+
+// The user's waiting sessions are being tried; a change that lands meanwhile asks for another pass.
+const draining = new Map<number, 'again' | 'running'>();
+
+/*
+ * A place freed or a hold changed for the user: tries each of its waiting sessions once, in order.
+ * A session that is retired or whose agent is gone since, or that a hold now covers (its carry-on
+ * is held for Resume), is dropped; one that still finds no place stays. Never throws.
+ * O(waiting sessions) time per pass.
+ */
+const drainWaiting = async (userId: number): Promise<void> => {
+  if (draining.has(userId)) {
+    draining.set(userId, 'again');
+    return;
+  }
+  draining.set(userId, 'running');
+  try {
+    do {
+      draining.set(userId, 'running');
+      for (const cut of [...waiting.values()].filter((entry) => entry.userId === userId)) {
+        if (!waiting.has(cut.id)) continue;
+        const row = await Session.findByPk(cut.id, { attributes: ['retired', 'agentId'] });
+        if (row === null || row.retired || isHeldNow(cut.id, userId)) {
+          waiting.delete(cut.id);
+          continue;
+        }
+        const { maxRunningSessions } = await hubSettings();
+        const attempt = await attemptStart({ ...cut, agentId: row.agentId }, maxRunningSessions);
+        if (attempt.kind === 'wait') continue;
+        waiting.delete(cut.id);
+        if (attempt.kind === 'started') {
+          console.warn(`Session ${cut.id} was started again after the restart, as a place freed`);
+        } else warnNotStarted(cut.id, attempt.why);
+      }
+    } while (draining.get(userId) === 'again');
+  } catch (error) {
+    console.error('Starting the waiting sessions the restart cut off failed', error);
+  } finally {
+    draining.delete(userId);
+  }
+};
+
+// drainWaiting without waiting for it; its failure is logged, as it catches its own.
+const drainSoon = (userId: number): void => {
+  drainWaiting(userId).catch((error: unknown) => {
+    console.error('Starting the waiting sessions the restart cut off failed', error);
+  });
+};
+
+// Registered with the first session that waits: every end of a run frees its place through this
+// (turns.ts onCountsChange), so the next waiting session starts then.
+let listening = false;
+const startOnFreedPlaces = (): void => {
+  if (listening) return;
+  listening = true;
+  onCountsChange((userId) => {
+    if ([...waiting.values()].some((entry) => entry.userId === userId)) drainSoon(userId);
+  });
+};
 
 /*
  * Starts the run of every cut session that is not held (see the header), once the app can start
- * runs. Never throws: a session that cannot start is in `left` and logged, the rest go on.
+ * runs. Never throws: a session that cannot start is in `left` and logged, the rest go on; one
+ * that finds no place is in `waiting` and starts as places free up.
  * O(cut sessions) time, one at a time.
  */
 export const resumeCutSessions = async (): Promise<Resumed> => {
-  const resumed: Resumed = { started: 0, left: [] };
-  const left = (sessionId: string, why: string): void => {
-    resumed.left.push({ sessionId, why });
-    console.warn(`Session ${sessionId} was not started again after the restart: ${why}`);
-  };
+  const resumed: Resumed = { started: 0, left: [], waiting: [] };
   const sessions = (await cutSessions()).filter(({ retired }) => !retired);
   const { maxRunningSessions } = await hubSettings();
-  for (const { id, userId, agentId } of sessions) {
-    if (isHeldNow(id, userId)) continue;
-    let release = (): void => undefined;
-    try {
-      const seat =
-        agentId === null ? undefined : (await seatCapsOf(userId, [agentId])).get(agentId);
-      if (seat === undefined) {
-        left(id, 'its agent is gone');
-        continue;
-      }
-      release = await reservePlaces(userId, seat, maxRunningSessions);
-      await sendHubMessage(userId, id, restartCarryOn().join('\n\n'), null);
-      resumed.started += 1;
-    } catch (error) {
-      left(id, error instanceof Error ? error.message : String(error));
-    } finally {
-      release();
+  for (const cut of sessions) {
+    if (isHeldNow(cut.id, cut.userId)) continue;
+    const attempt = await attemptStart(cut, maxRunningSessions);
+    if (attempt.kind === 'started') resumed.started += 1;
+    else if (attempt.kind === 'left') {
+      resumed.left.push({ sessionId: cut.id, why: attempt.why });
+      warnNotStarted(cut.id, attempt.why);
+    } else {
+      waiting.set(cut.id, cut);
+      resumed.waiting.push(cut.id);
+      console.warn(`Session ${cut.id} waits for a place to start again after the restart`);
+    }
+  }
+  if (waiting.size > 0) {
+    startOnFreedPlaces();
+    // a place may have freed while the rest were being tried
+    for (const userId of new Set([...waiting.values()].map((entry) => entry.userId))) {
+      drainSoon(userId);
     }
   }
   return resumed;

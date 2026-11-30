@@ -131,11 +131,15 @@ await app.listen();
 await releaseOrphanedHeld();
 flushHeldOnSignals();
 // and every session whose run the restart cut, and that no hold stops, starts again with the
-// restart's carry-on message, one at a time under the running limits, in the background so the
-// rest of the start does not wait for them (modules/sessions/restartResume.ts)
+// restart's carry-on message, one at a time under the running limits (those that find no place
+// start as places free up), in the background so the rest of the start does not wait for them
+// (modules/sessions/restartResume.ts)
 resumeCutSessions().then(
-  ({ started }) => {
+  ({ started, waiting }) => {
     if (started > 0) console.warn(`Started ${started} session(s) the restart cut off again`);
+    if (waiting.length > 0) {
+      console.warn(`${waiting.length} more session(s) start as places under the limits free up`);
+    }
   },
   (error: unknown) => {
     console.error('Starting the sessions the restart cut off failed', error);
