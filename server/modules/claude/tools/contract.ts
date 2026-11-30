@@ -490,8 +490,10 @@ export interface HubOps
   // the same, for a read-only consultant run in the caller's project, or in a scratch folder of its
   // own when the caller has no project
   consult: (request: ConsultRequest) => Promise<{ sessionId: string; paused: boolean }>;
+  // no ids: every session the caller dispatched or asked that is running now; an empty answer
+  // means none is running and no question is open
   wait: (
-    sessionIds: Array<string>,
+    sessionIds: Array<string> | undefined,
     until: 'all' | 'any',
     signal: AbortSignal | undefined,
   ) => Promise<Array<WaitEntry>>;
