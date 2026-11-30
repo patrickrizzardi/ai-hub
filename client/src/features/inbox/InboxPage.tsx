@@ -10,13 +10,15 @@ import { cx } from '@/lib/cx';
 import { useAnswered, useChanges, useStaleIds, useWaiting } from './api/queries';
 import { useRuleCards } from './api/ruleCards';
 import { useCleanupLists } from '../notes/api/cleanups';
+import { useScheduledLists } from '../scheduler/api/queries';
+import { ScheduledDetail } from '../scheduler/components/InboxItem';
 import { CardDetail } from './components/CardDetail';
 import { ChangeDetail } from './components/ChangeDetail';
 import { CleanupDetail } from './components/CleanupDetail';
 import type { InboxFilter } from './components/ChangeList';
 import { ChangeList } from './components/ChangeList';
 import type { Selected } from './logic/items';
-import { findApproval, findCleanup, mergeItems } from './logic/items';
+import { findApproval, findCleanup, findScheduled, mergeItems } from './logic/items';
 
 const phoneQuery = '(max-width: 760px)';
 
@@ -28,8 +30,9 @@ const onPhone = (): boolean =>
  * fills the rest; at phone width the list and the item take turns, with a back button and the
  * actions pinned to the bottom. An item is a library change request an agent proposed
  * with a write tool (approve applies it, reject sends the agent the owner's note), a card blocked on
- * the owner, or a notes cleanup
- * proposal (approved or rejected whole; Reject opens the chat with the cleanup session).
+ * the owner, a notes cleanup
+ * proposal (approved or rejected whole; Reject opens the chat with the cleanup session), or a scheduled
+ * job's report (Done moves it to Read).
  *
  * The first waiting item opens by itself (on a phone the list shows first), and what is open stays
  * open: a newer request arriving does not take the screen from the one being read, and a decided
@@ -40,10 +43,12 @@ export const InboxPage = (): ReactElement => {
   const cards = useWaiting();
   const answered = useAnswered();
   const cleanups = useCleanupLists();
+  const scheduledRuns = useScheduledLists();
   const entries = changes.data ?? [];
   const waitingCards = cards.data ?? [];
   const items = mergeItems(entries, waitingCards, answered, {
     cleanups: { open: cleanups.open, decided: cleanups.decided },
+    scheduled: { open: scheduledRuns.open, read: scheduledRuns.read },
   });
   // which of the waiting cards are unimportable-rule cards, which open their own view
   const ruleCards = useRuleCards(waitingCards.map((waiting) => waiting.id));
@@ -54,6 +59,7 @@ export const InboxPage = (): ReactElement => {
   const problems = [
     cards.isError ? 'The cards waiting on you did not load.' : null,
     cleanups.failed ? 'The notes cleanups waiting on you did not load.' : null,
+    scheduledRuns.failed ? 'The scheduled jobs’ reports did not load.' : null,
   ].filter((problem) => problem !== null);
   const listProblem = problems.length === 0 ? null : problems.join(' ');
 
@@ -96,6 +102,7 @@ export const InboxPage = (): ReactElement => {
   };
   const card = findApproval([...items.open, ...items.decided], selected);
   const cleanup = findCleanup([...cleanups.open, ...cleanups.decided], selected);
+  const scheduled = findScheduled([...scheduledRuns.open, ...scheduledRuns.read], selected);
 
   const renderDetail = (): ReactElement => {
     if (selected === null) {
@@ -118,6 +125,23 @@ export const InboxPage = (): ReactElement => {
           onBack={goBack}
           onOpen={(id) => open({ kind: 'change', id })}
           onDecided={() => setDecidedOpen(true)}
+        />
+      );
+    }
+    if (selected.kind === 'scheduled') {
+      return scheduled === undefined ? (
+        <EmptyState
+          className="m-auto"
+          title="This report is not in the Inbox"
+          description="It was marked done long ago, or it is not in the Inbox any more."
+        />
+      ) : (
+        <ScheduledDetail
+          key={`scheduled-${selected.id}`}
+          run={scheduled}
+          focusTitle={focusTitle}
+          onBack={goBack}
+          onDone={() => setDecidedOpen(true)}
         />
       );
     }
@@ -183,6 +207,8 @@ export const InboxPage = (): ReactElement => {
             answered={answered}
             openCleanups={cleanups.open}
             decidedCleanups={cleanups.decided}
+            openScheduled={scheduledRuns.open}
+            readScheduled={scheduledRuns.read}
             cardsProblem={listProblem}
             staleIds={staleIds}
             selected={selected}

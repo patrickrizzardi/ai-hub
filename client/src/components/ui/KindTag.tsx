@@ -2,7 +2,7 @@ import type { ReactElement } from 'react';
 
 import { cx } from '@/lib/cx';
 
-export type Kind = 'change' | 'review' | 'approval' | 'lesson' | 'cleanup';
+export type Kind = 'change' | 'review' | 'approval' | 'lesson' | 'cleanup' | 'scheduled';
 
 const kinds: Record<Kind, string> = {
   // a change request: the raised fill with a strong hairline, neutral because it asks for a verdict
@@ -15,6 +15,17 @@ const kinds: Record<Kind, string> = {
   lesson: 'bg-ok-soft text-ok',
   // a notes cleanup an over-budget agent proposed: the consult violet, as the mockup draws it
   cleanup: 'bg-line-consult/15 text-[#cfb6ff]',
+  // a scheduled job's report: the queued-card blue, the one kind colour not already taken
+  scheduled: 'bg-st-queued/16 text-[#9db8f7]',
+};
+
+const kindWords: Record<Kind, string> = {
+  change: 'change',
+  review: 'review',
+  approval: 'approval',
+  lesson: 'lesson',
+  cleanup: 'Notes cleanup',
+  scheduled: 'Scheduled job',
 };
 
 /**
@@ -35,6 +46,6 @@ export const KindTag = ({
       className,
     )}
   >
-    {kind === 'cleanup' ? 'Notes cleanup' : kind}
+    {kindWords[kind]}
   </span>
 );

@@ -1,5 +1,6 @@
 import type { TaskView } from '@shared/validation/Board';
 import type { LibraryChangeEntry } from '@shared/validation/LibraryChange';
+import type { ScheduledRunDetail } from '@shared/validation/Scheduler';
 import type { ReactElement, ReactNode, Ref } from 'react';
 
 import { Badge } from '@/components/ui/Badge';
@@ -20,6 +21,7 @@ import {
   isAccessRequest,
 } from '../../hostAccess/logic/accessRequest';
 import { useAgents, useProjects } from '../../library/api/queries';
+import { ScheduledRow } from '../../scheduler/components/InboxItem';
 import { useChange } from '../api/queries';
 import type { NoteCleanup } from '../../notes/api/types';
 import type { InboxItem, Selected } from '../logic/items';
@@ -31,13 +33,14 @@ import { askerName, cardRef } from '../logic/waiting';
 import { Ago } from './DetailParts';
 
 /** The kinds an item can be filtered to. */
-export type InboxFilter = 'all' | 'change' | 'approval' | 'cleanup';
+export type InboxFilter = 'all' | 'change' | 'approval' | 'cleanup' | 'scheduled';
 
 const filters: ReadonlyArray<{ readonly value: InboxFilter; readonly label: string }> = [
   { value: 'all', label: 'All' },
   { value: 'change', label: 'Changes' },
   { value: 'approval', label: 'Approvals' },
   { value: 'cleanup', label: 'Notes cleanup' },
+  { value: 'scheduled', label: 'Scheduled jobs' },
 ];
 
 const Mark = ({
@@ -200,6 +203,9 @@ interface ChangeListProps {
   /** The notes cleanups waiting on the owner, and the decided ones (approved, rejected, refused). */
   readonly openCleanups: ReadonlyArray<NoteCleanup>;
   readonly decidedCleanups: ReadonlyArray<NoteCleanup>;
+  /** The scheduled jobs' reports waiting on the owner, and the ones Done moved to Read. */
+  readonly openScheduled: ReadonlyArray<ScheduledRunDetail>;
+  readonly readScheduled: ReadonlyArray<ScheduledRunDetail>;
   /** Why the waiting cards or cleanups could not be read, when they could not. */
   readonly cardsProblem: string | null;
   /** The waiting requests an approval would refuse. */
@@ -214,7 +220,7 @@ interface ChangeListProps {
 }
 
 /**
- * The left list: what waits on the user (library changes, cards and notes cleanups together, newest
+ * The left list: what waits on the user (library changes, cards, notes cleanups and scheduled jobs' reports together, newest
  * first), then a folded "Decided" group holding what was approved, rejected, refused, replaced,
  * dismissed or answered elsewhere.
  * Filter chips narrow both.
@@ -225,6 +231,8 @@ export const ChangeList = ({
   answered,
   openCleanups,
   decidedCleanups,
+  openScheduled,
+  readScheduled,
   cardsProblem,
   staleIds,
   selected,
@@ -237,6 +245,7 @@ export const ChangeList = ({
 }: ChangeListProps): ReactElement => {
   const all = mergeItems(entries, cards, answered, {
     cleanups: { open: openCleanups, decided: decidedCleanups },
+    scheduled: { open: openScheduled, read: readScheduled },
   });
   const waitingAll = all.open.length;
   const count = (kind: InboxFilter): number =>
@@ -245,6 +254,16 @@ export const ChangeList = ({
   const decided = all.decided.filter((item) => filter === 'all' || item.kind === filter);
 
   const row = (item: InboxItem): ReactElement => {
+    if (item.kind === 'scheduled') {
+      return (
+        <ScheduledRow
+          key={`scheduled-${item.id}`}
+          run={item.run}
+          selected={isSelected(item, selected)}
+          onSelect={() => onSelect({ kind: 'scheduled', id: item.id })}
+        />
+      );
+    }
     if (item.kind === 'cleanup') {
       return (
         <CleanupRow
