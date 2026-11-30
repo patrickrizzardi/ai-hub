@@ -1,6 +1,6 @@
 import type { UseMutationResult } from '@tanstack/react-query';
-import type { ReactElement } from 'react';
-import { useState } from 'react';
+import type { ReactElement, RefObject } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { Banner } from '@/components/ui/Banner';
 import { Button } from '@/components/ui/Button';
@@ -78,14 +78,30 @@ export const GitGroup = ({
   publish,
   uncommitted,
   push,
+  landing,
   onOpenPr,
 }: {
   readonly publish: WorktreePublishView;
   readonly uncommitted: number;
   readonly push: PushBranch;
+  /**
+   * The group's status line, which takes focus when the button that held it goes away (Push, then
+   * Open PR…, are removed once the pull request exists) and is where Open PR…'s dialog returns
+   * focus to when its opener is gone: focus never falls to the page body.
+   */
+  readonly landing: RefObject<HTMLSpanElement | null>;
   readonly onOpenPr: () => void;
 }): ReactElement => {
   const line = publishLine(publish, uncommitted);
+  const hadButton = useRef(line.action !== null);
+  useEffect(() => {
+    const hasButton = line.action !== null;
+    // a removed focused element leaves focus on the body; focus inside the dialog stays there
+    if (hadButton.current && !hasButton && document.activeElement === document.body) {
+      landing.current?.focus();
+    }
+    hadButton.current = hasButton;
+  }, [line.action, landing]);
   const { status } = line;
   const link = <PullRequestLink publish={publish} />;
   const words = statusWords(publish, status);
@@ -127,8 +143,10 @@ export const GitGroup = ({
   return (
     <span className="inline-flex items-center gap-2.5 border-l border-line-strong pl-3.5 max-[760px]:contents">
       <span
+        ref={landing}
+        tabIndex={-1}
         role="status"
-        className="text-label leading-normal text-dim max-[760px]:order-5 max-[760px]:basis-full"
+        className="text-label leading-normal text-dim outline-none max-[760px]:order-5 max-[760px]:basis-full"
       >
         {words}
         {publish.pullRequest === null ? null : <> · {link}</>}

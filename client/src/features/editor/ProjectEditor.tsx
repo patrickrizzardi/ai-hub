@@ -1,8 +1,9 @@
 import type { UseMutationResult } from '@tanstack/react-query';
-import type { ReactElement } from 'react';
-import { useState } from 'react';
+import type { ReactElement, RefObject } from 'react';
+import { useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
+import { FocusReturnContext } from '@/components/ui/Dialog';
 import { Spinner } from '@/components/ui/Spinner';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { describeFailure } from '@/lib/failure';
@@ -160,6 +161,7 @@ const HubBar = ({
   uncommitted,
   publish,
   push,
+  gitLanding,
   creating,
   onPick,
   onNew,
@@ -174,6 +176,7 @@ const HubBar = ({
   /** The owner's branch against GitHub; null for an agent's worktree or a project with no GitHub repository, which show no git group. */
   readonly publish: WorktreePublishView | null;
   readonly push: PushBranch;
+  readonly gitLanding: RefObject<HTMLSpanElement | null>;
   readonly creating: boolean;
   readonly onPick: (worktreeId: number) => void;
   readonly onNew: (base: string | null) => void;
@@ -236,7 +239,13 @@ const HubBar = ({
         </span>
       </Tooltip>
       {publish === null ? null : (
-        <GitGroup publish={publish} uncommitted={uncommitted} push={push} onOpenPr={onOpenPr} />
+        <GitGroup
+          publish={publish}
+          uncommitted={uncommitted}
+          push={push}
+          landing={gitLanding}
+          onOpenPr={onOpenPr}
+        />
       )}
       {uncommitted === 0 ? (
         commit
@@ -332,6 +341,7 @@ const OpenEditor = ({
   // only the owner's own worktree has a git group: agents push their own
   const publish = usePublishStatus(row.worktree.id, row.mine, visible);
   const push = usePushBranch(row.worktree.id);
+  const gitLanding = useRef<HTMLSpanElement>(null);
   const stop = useStopEditor(project.id);
   const [asking, setAsking] = useState<Asking>(null);
   const files = changes.data?.files.length ?? 0;
@@ -351,6 +361,7 @@ const OpenEditor = ({
         uncommitted={files}
         publish={published}
         push={push}
+        gitLanding={gitLanding}
         creating={create.isPending}
         onPick={onPick}
         onNew={onNew}
@@ -400,7 +411,9 @@ const OpenEditor = ({
         />
       ) : null}
       {asking === 'openPr' && published !== null ? (
-        <OpenPullDialog row={row} publish={published} onClose={() => setAsking(null)} />
+        <FocusReturnContext.Provider value={gitLanding}>
+          <OpenPullDialog row={row} publish={published} onClose={() => setAsking(null)} />
+        </FocusReturnContext.Provider>
       ) : null}
       {asking === 'remove' ? (
         <RemoveDialog row={row} onClose={() => setAsking(null)} onRemoved={() => setAsking(null)} />

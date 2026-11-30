@@ -53,7 +53,7 @@ const openEditor = async (
 
 // Medium tier (the Editor's publish flow, the exit test of card #520). Catches: the count of commits
 // not on GitHub missing, Push not posting or its refusal not shown in the hub's words with Dismiss,
-// the pushed state not showing without a reload, Open PR… not offered once pushed, the dialog not
+// focus dropping to the page when Open PR… goes away, the pushed state not showing without a reload, Open PR… not offered once pushed, the dialog not
 // prefilled from the latest commit or not sending title, base and description, and the pull
 // request's link missing afterwards.
 test('the owner sees what is not on GitHub, pushes it, opens a pull request and gets its link', async () => {
@@ -96,6 +96,8 @@ test('the owner sees what is not on GitHub, pushes it, opens a pull request and 
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   const link = await within(editor).findByRole('link', { name: 'PR #612 ↗' });
   expect(link.getAttribute('href')).toBe('https://github.test/pull/612');
+  // Open PR… left with the pull request, so the dialog returned focus to the group's status line
+  expect(document.activeElement).toBe(link.closest('[role="status"]'));
   expect(within(editor).queryByRole('button', { name: 'Open PR…' })).toBeNull();
   expect(server.sent('POST', '/worktrees/9/pull-request')).toEqual([
     {
@@ -120,4 +122,28 @@ test('a project with no GitHub repository shows no git group', async () => {
   await waitFor(() => expect(server.sent('GET', '/worktrees/9/publish').length).toBeGreaterThan(0));
   expect(within(editor).queryByRole('button', { name: 'Push' })).toBeNull();
   expect(within(editor).queryByText(/not on GitHub/)).toBeNull();
+});
+
+// Medium tier (keyboard use of the git group). Catches: focus falling to the page when Push goes
+// away because the push left nothing to do on a branch that already has a pull request.
+test('focus stays in the git group when a push removes the Push button', async () => {
+  const server = fakeProjectsServer({
+    worktrees: [ownWorktree],
+    publish: {
+      9: standing({
+        unpushed: 1,
+        pullRequest: { number: 612, url: 'https://github.test/pull/612' },
+      }),
+    },
+  });
+  const user = userEvent.setup({ delay: null });
+  const editor = await openEditor(server, user);
+
+  const push = await within(editor).findByRole('button', { name: 'Push' });
+  push.focus();
+  await user.keyboard('{Enter}');
+
+  const link = await within(editor).findByRole('link', { name: 'PR #612 ↗' });
+  await waitFor(() => expect(within(editor).queryByRole('button', { name: 'Push' })).toBeNull());
+  expect(document.activeElement).toBe(link.closest('[role="status"]'));
 });
