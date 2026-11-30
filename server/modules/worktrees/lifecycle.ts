@@ -57,8 +57,8 @@ import { holdForRemoval, liveWorktreeOf, publishWorktree } from './store';
  * createOwnerWorktree makes one of the owner's own (kind owner, no session) the same way, from the
  * same base, under the same lock: the hub picks its branch (ownerBranchName, with -2, -3 and on
  * while the name is taken by any branch, local or on GitHub, or a live worktree), and it always
- * starts as a new branch at the base's tip. Nothing pushes it; its commits count as unsaved until
- * the owner removes it.
+ * starts as a new branch at the base's tip. Only the owner pushes it (ownerPublish.ts); its commits
+ * count as unsaved until GitHub has them or the owner removes it.
  *
  * assessLoss says what removing a worktree would throw away: uncommitted changes, a merge in
  * progress, and commits on its HEAD (or, with the folder gone, on its local branch) that are on

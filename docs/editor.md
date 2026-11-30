@@ -269,7 +269,7 @@ row's id, as `GET /api/v1/worktrees` lists it.
 `POST /api/v1/projects/:id/worktrees { base? }` makes a worktree of the owner's (201, its
 `WorktreeView`); `DELETE /api/v1/worktrees/:id` removes one of either kind.
 
-The hub bar's git is three routes on the worktree (`shared/validation/Worktree.ts` has them and
+The hub bar's git is six routes on the worktree (`shared/validation/Worktree.ts` has them and
 their shapes), each the owner's own live worktree only, run under the project's git lock beside the
 agents' git tools (`worktrees/ownerChanges.ts`):
 
@@ -288,6 +288,26 @@ agents' git tools (`worktrees/ownerChanges.ts`):
 
 Both writes refuse during a merge and while the worktree is removed or being removed, and answer
 the worktree's changes as they are afterwards.
+
+The other three publish what the owner committed (`worktrees/ownerPublish.ts`; their shapes and
+refusals are in `shared/validation/Worktree.ts`). Each is for the owner's own worktree of kind `owner`
+only: another user's or a missing one answers 404, an agent's 409 (agents push their own). No approval
+waits, since the owner is the approver.
+
+- `GET /api/v1/worktrees/:id/publish` answers `WorktreePublishView`: `unpushed` (commits on neither
+  GitHub's copy of the branch nor its base), `onGithub` (GitHub's copy is at HEAD), `latestSubject`
+  (the title prefill), `pullRequest` (`{ number, url }` the hub recorded, or null), and `github`
+  (false in a project with no GitHub repository, where the group is hidden). It reads the hub's
+  repository only, never GitHub.
+- `POST /api/v1/worktrees/:id/push` pushes HEAD to the branch of the same name with the stored GitHub
+  token (`repoGit.push`), never forced. 409 for no GitHub repository, no token, the default or a
+  protected branch, no commit, a default branch not on GitHub yet, and GitHub refusing a
+  non-fast-forward (the error says the branch there has commits this one lacks and that nothing was
+  pushed). Answers `{ outcome: 'pushed' | 'upToDate', sha, publish }`.
+- `POST /api/v1/worktrees/:id/pull-request { title, base?, body?, draft? }` opens a pull request from
+  the branch (which must be on GitHub at its latest commit) into `base` (default: the worktree's base
+  branch). 201 with `{ number, url, alreadyOpen: false, publish }`; when the branch has an open pull
+  request already, 200 with that one and `alreadyOpen: true`.
 
 ## The tab
 
@@ -351,10 +371,9 @@ on GitHub, or a live worktree. The section then opens it.
   (`DELETE /api/v1/worktrees/:id`): its editor stops first, and a worktree holding uncommitted
   changes or commits kept nowhere else is refused with what it holds (`lost`) and a token, which the
   second ask sends back.
-- **Nothing pushes it.** Commit… commits on its branch as for any worktree; in a project on GitHub
-  every such commit counts as unsaved, so removing it asks. Pushing it, opening a pull request from
-  it or merging it is not built (`.claude/plans/parked.md`, "Editor: the owner's worktree is never
-  pushed or merged").
+- **Only the owner pushes it.** Commit… commits on its branch as for any worktree; in a project on
+  GitHub a commit counts as unsaved until GitHub has it, so removing it asks. The owner pushes it and
+  opens its pull request from the hub bar (the publish routes above). Merging it is not built.
 - **No agent reaches it.** An agent's tools find a worktree by their own session, which an owner
   worktree never has; a git request naming one is refused (`worktrees/gated.ts`); and an agent's
   `worktree_create` or dispatch on the branch an owner worktree has checked out is refused. Its
