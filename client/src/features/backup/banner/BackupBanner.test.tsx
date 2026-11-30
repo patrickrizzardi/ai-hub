@@ -5,7 +5,7 @@ import type { BackupStatus } from '@shared/validation/Backup';
 
 import type { FakeBackupHub } from '../testServer';
 import { BackupHarness, backupView, fakeBackupHub } from '../testServer';
-import { FINISHED_VISIBLE_MS } from './BackupBanner';
+import { FINISHED_VISIBLE_MS, LEAVE_MS } from './BackupBanner';
 
 afterEach(() => {
   cleanup();
@@ -57,6 +57,9 @@ const expectHeldWhileHoveredThenGone = async (): Promise<void> => {
   await tick(FINISHED_VISIBLE_MS - 1_000);
   expect(screen.getByText('Backup finished.')).toBeDefined();
   await tick(1_001);
+  // the strip fades out, then its row collapses
+  expect(screen.getByText('Backup finished.')).toBeDefined();
+  await tick(LEAVE_MS);
   expect(screen.queryByText('Backup finished.')).toBeNull();
 };
 
@@ -166,6 +169,7 @@ test('a failed run stays until dismissed, survives a reload, and a later failure
   expect(screen.getByRole('alert')).toBeDefined();
 
   fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+  await tick(LEAVE_MS);
   expect(screen.queryByRole('alert')).toBeNull();
   cleanup();
   render(<BackupHarness transport={hub.transport} path="/sessions" />);

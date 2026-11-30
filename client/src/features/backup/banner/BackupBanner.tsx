@@ -18,6 +18,8 @@ import type { BackupBannerState, BannerFace } from './useBackupBanner';
 
 /** A finished banner clears itself after this long, unless the pointer or focus is in it. */
 export const FINISHED_VISIBLE_MS = 10_000;
+/** How long the strip fades out before its row collapses (the Notes frame's "Strip leaves"). */
+export const LEAVE_MS = 100;
 /** A running banner marks its byte count as old once the hub has been silent this long. */
 const STALE_AFTER_SECONDS = 30;
 
@@ -187,19 +189,31 @@ export const BackupBanner = ({ state }: { readonly state: BackupBannerState }): 
   const [pointerInside, setPointerInside] = useState(false);
   const [focusInside, setFocusInside] = useState(false);
   const held = pointerInside || focusInside;
-  // the timer must not restart when the parent renders (dismiss is a new function each time)
+  // the face that is fading out; a new face arriving meanwhile cancels the exit
+  const [leavingFace, setLeavingFace] = useState<BannerFace | null>(null);
+  const leaving = leavingFace === face;
+  // the timers must not restart when the parent renders (dismiss is a new function each time)
   const latestDismiss = useRef(dismiss);
   useEffect(() => {
     latestDismiss.current = dismiss;
   });
 
   useEffect(() => {
-    if (face !== 'finished' || held) {
+    if (face !== 'finished' || held || leaving) {
       return undefined;
     }
-    const timer = setTimeout(() => latestDismiss.current(), FINISHED_VISIBLE_MS);
+    const timer = setTimeout(() => setLeavingFace(face), FINISHED_VISIBLE_MS);
     return (): void => clearTimeout(timer);
-  }, [face, held]);
+  }, [face, held, leaving]);
+
+  // the row collapses once the fade-out is done
+  useEffect(() => {
+    if (!leaving) {
+      return undefined;
+    }
+    const timer = setTimeout(() => latestDismiss.current(), LEAVE_MS);
+    return (): void => clearTimeout(timer);
+  }, [leaving]);
 
   // A live region that arrives already holding its text is announced inconsistently, so the
   // hidden text is put in once the region is in the page.
@@ -245,7 +259,9 @@ export const BackupBanner = ({ state }: { readonly state: BackupBannerState }): 
           setFocusInside(false);
         }
       }}
-      className="flex items-start gap-2.5 bg-region px-[18px] py-2 max-[640px]:px-3.5"
+      className={`flex items-start gap-2.5 bg-region px-[18px] py-2 max-[640px]:px-3.5 ${
+        leaving ? 'animate-banner-out' : ''
+      }`}
     >
       <span className="sr-only">{announcement}</span>
       <div key={face} className="min-w-0 flex-1 animate-banner-in">
@@ -255,7 +271,7 @@ export const BackupBanner = ({ state }: { readonly state: BackupBannerState }): 
         variant="ghost"
         iconOnly
         aria-label="Dismiss"
-        onClick={dismiss}
+        onClick={() => setLeavingFace(face)}
         className="max-[640px]:-mx-1.5 max-[640px]:-my-1 max-[640px]:size-11"
       >
         <Icon name="close" size={14} />
