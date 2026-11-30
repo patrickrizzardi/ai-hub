@@ -41,3 +41,12 @@ export type ResumeOutcome =
       heldByOwner: boolean;
       below: Array<ResumedBelow>;
     };
+
+// The holds a session was created under, each of whom releases it (null in a dispatch's answer when
+// none): `owner` the owner's own Pause or Stop on the caller, `ownerWide` his Pause all or Stop all,
+// `agent` a lead's pause_agent or stop_agent.
+export interface CreatedHeld {
+  owner: boolean;
+  ownerWide: boolean;
+  agent: boolean;
+}

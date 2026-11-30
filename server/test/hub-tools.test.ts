@@ -4018,6 +4018,7 @@ describe('pausing down the tree', () => {
     );
     const bornId = /^sessionId: (\S+)\nThis agent was created held/.exec(answer)?.[1] ?? '';
     expect(bornId).not.toBe('');
+    expect(answer).toContain('resume_agent on the agent that was held releases it');
     await h.api(t.w.user, 'GET', '/api/v1/health');
     expect(runsOf(bornId)).toHaveLength(0);
     const { default: Session } = await import('../database/models/Session');

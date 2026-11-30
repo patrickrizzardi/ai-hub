@@ -13,6 +13,8 @@ import type { EffectiveAccount } from './account';
 import { isAsking } from './questions';
 import { onRunChange } from './runLog';
 import { holdOf, markWaiting, pauseOf, runActivity } from './runState';
+import { currentToolCall, onToolCallsChange } from './toolCalls';
+import { isPaused, runningStarter } from './turns';
 import type { RunActivity, WaitReason } from './runState';
 
 /*
@@ -51,6 +53,18 @@ const NO_ACTIVITY: RunActivity = {
   askingOwner: false,
 };
 
+const HUB_TOOL_PREFIX = 'mcp__hub__';
+
+// The tool call a pausing session waits on, named as the header shows it (SessionView.openToolName).
+const waitingToolOf = (session: Session, activity: RunActivity): string | null => {
+  if (pauseOf(session.paused && !session.retired, activity.state !== 'idle') !== 'pausing') {
+    return null;
+  }
+  const name = currentToolCall(session.id)?.name;
+  if (name === undefined) return null;
+  return name.startsWith(HUB_TOOL_PREFIX) ? name.slice(HUB_TOOL_PREFIX.length) : name;
+};
+
 const toView = (
   session: Session,
   activity: RunActivity,
@@ -72,6 +86,7 @@ const toView = (
   state: activity.state,
   // read from the same state as `state`, so the two never disagree within one row
   pause: pauseOf(session.paused && !session.retired, activity.state !== 'idle'),
+  openToolName: waitingToolOf(session, activity),
   hold: holdOf(session),
   // a parent the owner set by handing the session over, never a dispatcher (handover.ts)
   handedTo: session.handedOver ? session.parentSessionId : null,
@@ -469,5 +484,10 @@ export const publishSessionAndAbove = (sessionId: string): void => {
 // session above it when a usage row of it is written; the app wires it once at start.
 export const watchSessions = (): void => {
   onRunChange(publishSessionUpdated);
+  // a pausing session's view names the call it waits on, so it changes with the call
+  onToolCallsChange((sessionId) => {
+    const owner = runningStarter(sessionId)?.owner;
+    if (owner !== undefined && isPaused(sessionId)) publishSessionUpdated(owner.userId, sessionId);
+  });
   onUsageRecorded(publishSessionAndAbove);
 };

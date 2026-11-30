@@ -201,6 +201,11 @@ export type SessionCreationAttributes = Optional<
  *                 Read from the stored pause (migration 43) and whether a run is open, so a session
  *                 whose run closes while it is paused goes from pausing straight to paused. The
  *                 pause survives a hub restart; what was held does not
+ *  - openToolName the tool call a pausing session is waiting on, by name (a hub tool without its
+ *                 mcp__hub__ prefix), read from the hub's open calls and pushed as they change while
+ *                 the session is pausing; null when the session is not pausing or no call is open.
+ *                 It lets the header say what a pausing session waits for on a page loaded after the
+ *                 call began, which has no live event of it
  *  - hold        who holds the session (AgentControls.ts SessionHold): the owner, an agent
  *                 (agentId), or both; whether a Stop set it. null while `pause` is none, and always
  *                 for a retired session: retiring a session clears its hold
@@ -284,6 +289,7 @@ export const SessionViewSchema = v.object({
   updatedAt: v.string(),
   state: SessionStateSchema,
   pause: SessionPauseSchema,
+  openToolName: v.nullable(v.string()),
   hold: v.nullable(SessionHoldSchema),
   handedTo: v.nullable(v.pipe(v.string(), v.uuid())),
   dispatched: v.boolean(),

@@ -33,7 +33,7 @@ import type { RunErrorKind, RunOutcome } from '../../../../shared/validation/Run
 import type { SessionPause } from '../../../../shared/validation/Session';
 import type { SessionImage } from '../../../../shared/validation/SessionImage';
 import type { TurnTokens } from '../usage';
-import type { PauseOutcome, ResumeOutcome } from './pauseOutcome';
+import type { CreatedHeld, PauseOutcome, ResumeOutcome } from './pauseOutcome';
 import type { LibraryMcpServerEntry } from './libraryMcp';
 
 export type { PausedBelow, PauseOutcome, ResumedBelow, ResumeOutcome } from './pauseOutcome';
@@ -394,10 +394,10 @@ export interface HubOps
     ArtifactOps,
     LibraryChangeOps {
   // starts the run and answers once the message is handed over, with the session it went to
-  dispatch: (request: DispatchRequest) => Promise<{ sessionId: string; paused: boolean }>;
+  dispatch: (request: DispatchRequest) => Promise<{ sessionId: string; held: CreatedHeld | null }>;
   // the same, for a read-only consultant run in the caller's project, or in a scratch folder of its
   // own when the caller has no project
-  consult: (request: ConsultRequest) => Promise<{ sessionId: string; paused: boolean }>;
+  consult: (request: ConsultRequest) => Promise<{ sessionId: string; held: CreatedHeld | null }>;
   // no ids: every session the caller dispatched or asked that is running now; an empty answer
   // means none is running and no question is open
   wait: (
