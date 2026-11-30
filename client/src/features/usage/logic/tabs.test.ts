@@ -30,5 +30,6 @@ test('every tab survives a trip through the address, Spend leaves it out, and th
     'rules',
     'waiting',
     'trends',
+    'machine',
   ]);
 });
