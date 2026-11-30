@@ -319,12 +319,16 @@ from growing the use. `server/modules/notes/budget.ts:19-29`
   budget **and** the header grew; a note whose header does not grow is never refused, so lowering the
   budget does not lock an agent out of fixing a note. The owner's REST writes, a role change, a new
   shared note from another agent and a lowered budget can all put an agent over; nothing then stops
-  its notes loading. `server/modules/sessions/hubNotes.ts:273-297,339`;
+  its notes loading. A **global** always-on note loads in every project, so it is judged in the
+  session's project and in every other project the agent is attached to; the refusal names the project
+  that would go over. A project note is judged in its own project only.
+  `server/modules/sessions/hubNotes.ts` (`checkBudget`);
   `server/modules/notes/notes.ts:142-173`
 - **Read**: `GET /api/v1/notes/budget?agentId=&projectId=<id|none>` (both required) answers one pair:
   `budgetTokens`, `budgetSource`, `usedTokens`, `unmeasuredNotes`, `alwaysOnNotes`.
   `GET /api/v1/notes/budget/overview` answers one such row for every agent of the owner in each project
-  and in none. An agent or project that is not the owner's is a 404. `server/modules/notes/budget.ts:61-113`;
+  and in none, in a fixed number of queries however many agents and projects there are
+  (`server/modules/notes/budgetBulk.ts`). An agent or project that is not the owner's is a 404. `server/modules/notes/budget.ts:61-113`;
   `shared/validation/Note.ts:229-278`
 
 **Over-budget banner.** The Notes page shows it while any (agent, project) row of the overview has a

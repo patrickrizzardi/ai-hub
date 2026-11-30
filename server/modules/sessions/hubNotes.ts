@@ -1,5 +1,7 @@
+import AgentProject from '../../database/models/AgentProject';
 import AgentRole from '../../database/models/AgentRole';
 import NoteRole from '../../database/models/NoteRole';
+import Project from '../../database/models/Project';
 import Role from '../../database/models/Role';
 import {
   NoteEditListSchema,
@@ -41,7 +43,7 @@ import type {
 } from '../claude/tools/noteOps';
 import { findAudienceNotes } from '../notes/audience';
 import type { AudienceScope } from '../notes/audience';
-import { noteBudgetUse } from '../notes/budget';
+import { noteBudgetUses } from '../notes/budgetBulk';
 import { withBudgetLock } from '../notes/budgetLock';
 import { storeNoteCounts } from '../notes/counts';
 import { isCleanupSession } from '../notes/cleanups';
@@ -276,29 +278,87 @@ export const assertBodyWithinLimit = (bodyTokens: number): void => {
 };
 
 /*
- * For an always-on note: refuses when the session's always-on use, less what the note already
- * counts for (`replacing`, its stored header tokens when it is an always-on note of the audience),
- * plus its new header, is over the budget; a budget of 0 is off, and a note whose header does not
- * grow is never refused, so an owner lowering the budget does not lock the agent out of fixing a
- * note. Answers the use after the write.
+ * The scopes an always-on write is judged in: the session's own, and, for a global note (which
+ * loads in every project the agent works in), each other project the agent is attached to, so the
+ * note cannot push the agent over a lower override of a project the write was not made in. The
+ * session's scope is first.
+ */
+const budgetScopesOf = async (
+  caller: Caller,
+  scope: AudienceScope,
+  noteProjectId: number | null,
+): Promise<Array<AudienceScope>> => {
+  if (noteProjectId !== null) return [scope];
+  const links = await AgentProject.findAll({
+    where: { agentId: caller.agentId, userId: caller.userId },
+    order: [['projectId', 'ASC']],
+  });
+  const others = links
+    .map((link) => link.projectId)
+    .filter((projectId) => projectId !== scope.projectId);
+  return [scope, ...others.map((projectId) => ({ ...scope, projectId }))];
+};
+
+// The note an always-on write replaces: what it counts for now, in the scopes it loads in.
+interface ReplacedNote {
+  projectId: number | null;
+  headerTokens: number;
+}
+
+/*
+ * For an always-on note: refuses when, in any scope the note loads in (budgetScopesOf), the use
+ * less what the note already counts for there (`replaced`, its stored header tokens when it is an
+ * always-on note that loads in that scope) plus its new header is over that scope's budget; a
+ * budget of 0 is off, and a note whose header does not grow is never refused, so an owner lowering
+ * the budget does not lock the agent out of fixing a note. The refusal for a project other than the
+ * session's names it. Answers the use after the write in the session's scope. Two queries for the
+ * scopes, then five for all of them together (budgetBulk.ts), however many projects.
  */
 const checkBudget = async (
+  caller: Caller,
   scope: AudienceScope,
-  headerTokens: number,
-  replacing: number,
+  write: { projectId: number | null; headerTokens: number; replaced: ReplacedNote | null },
 ): Promise<NoteBudgetAfter> => {
-  const use = orRefuse(await noteBudgetUse(scope));
-  const usedTokens = use.usedTokens - replacing + headerTokens;
-  if (use.budgetTokens > 0 && usedTokens > use.budgetTokens && headerTokens > replacing) {
-    throw new HubToolError(
-      budgetRefusal({
-        budgetTokens: use.budgetTokens,
-        usedTokens: use.usedTokens - replacing,
-        headerTokens,
-      }),
-    );
+  const scopes = await budgetScopesOf(caller, scope, write.projectId);
+  const uses = orRefuse(await noteBudgetUses(caller.userId, scopes));
+  const usedAfter = (
+    judged: AudienceScope,
+    usedTokens: number,
+  ): { replacing: number; after: number } => {
+    const replacing =
+      write.replaced !== null &&
+      (write.replaced.projectId === null || write.replaced.projectId === judged.projectId)
+        ? write.replaced.headerTokens
+        : 0;
+    return { replacing, after: usedTokens - replacing + write.headerTokens };
+  };
+  for (const [position, use] of uses.entries()) {
+    const judged = scopes[position];
+    if (judged === undefined) continue;
+    const { replacing, after } = usedAfter(judged, use.usedTokens);
+    if (use.budgetTokens > 0 && after > use.budgetTokens && write.headerTokens > replacing) {
+      const projectName =
+        position === 0 || judged.projectId === null
+          ? undefined
+          : (await Project.findOne({ where: { id: judged.projectId, userId: caller.userId } }))
+              ?.name;
+      throw new HubToolError(
+        budgetRefusal({
+          budgetTokens: use.budgetTokens,
+          usedTokens: use.usedTokens - replacing,
+          headerTokens: write.headerTokens,
+          ...(projectName === undefined ? {} : { projectName }),
+        }),
+      );
+    }
   }
-  return { usedTokens, budgetTokens: use.budgetTokens };
+  // the session's scope is first; it is always judged
+  const [sessionUse] = uses;
+  if (sessionUse === undefined) throw new Error('The budget check judged no scope');
+  return {
+    usedTokens: usedAfter(scope, sessionUse.usedTokens).after,
+    budgetTokens: sessionUse.budgetTokens,
+  };
 };
 
 // Stores the measured counts on the written note. The write already stands, so a failure to store
@@ -341,7 +401,14 @@ const noteCreate =
     const { bodyTokens, ...cost } = await measured(caller.userId, note, limits.waitMs);
     assertBodyWithinLimit(bodyTokens);
     const write = async (): Promise<{ view: NoteView; budget: NoteBudgetAfter | null }> => {
-      const budget = trigger === 'ALWAYS' ? await checkBudget(scope, cost.headerTokens, 0) : null;
+      const budget =
+        trigger === 'ALWAYS'
+          ? await checkBudget(caller, scope, {
+              projectId,
+              headerTokens: cost.headerTokens,
+              replaced: null,
+            })
+          : null;
       const created = orRefuse(await createNote(caller.userId, raw));
       await storeCounts(created, cost);
       return { view: created, budget };
@@ -519,10 +586,19 @@ const noteUpdate =
       note,
       textChanged,
     );
-    const replacing = current.trigger === 'ALWAYS' ? (current.headerTokens ?? 0) : 0;
+    const replaced =
+      current.trigger === 'ALWAYS'
+        ? { projectId: current.projectId, headerTokens: current.headerTokens ?? 0 }
+        : null;
     const write = async (): Promise<{ view: NoteView; budget: NoteBudgetAfter | null }> => {
       const budget =
-        raw.trigger === 'ALWAYS' ? await checkBudget(scope, cost.headerTokens, replacing) : null;
+        raw.trigger === 'ALWAYS'
+          ? await checkBudget(caller, scope, {
+              projectId: raw.projectId,
+              headerTokens: cost.headerTokens,
+              replaced,
+            })
+          : null;
       const updated = orRefuse(await updateNote(caller.userId, current.id, raw));
       await storeCounts(updated, cost);
       return { view: updated, budget };

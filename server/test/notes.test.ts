@@ -393,6 +393,119 @@ describe('budget overview', () => {
   });
 });
 
+describe('budget overview queries', () => {
+  // Bug caught (Medium tier, load): the overview running a query per (agent, project) pair, so the
+  // Budget tab's one call grows with agents x projects; also the in-memory audience rule drifting
+  // from the audience query for a role-shared note.
+  test('the query count does not grow with agents and projects, and role-shared notes count', async () => {
+    const { sequelize } = await import('../database/models');
+    const w = await world();
+    await createNote(w.user, w.peer, {
+      trigger: 'ALWAYS',
+      title: 'Role shared',
+      share: 'role',
+      roleIds: [w.roleA],
+    });
+    await measureNotes();
+    const queriesOfOverview = async (): Promise<number> => {
+      let count = 0;
+      const hookName = `count-${crypto.randomUUID()}`;
+      sequelize.addHook('afterQuery', hookName, () => {
+        count += 1;
+      });
+      try {
+        const res = await h.api(w.user, 'GET', '/api/v1/notes/budget/overview');
+        expect(res.status).toBe(200);
+        const viewerRow = (res.json as Array<Json>).find(
+          (row) => row.agentId === w.viewer && row.projectId === null,
+        );
+        const holdingRow = (res.json as Array<Json>).find(
+          (row) => row.agentId === w.holding && row.projectId === null,
+        );
+        expect(viewerRow?.alwaysOnNotes).toBe(1);
+        expect(holdingRow?.alwaysOnNotes).toBe(0);
+      } finally {
+        sequelize.removeHook('afterQuery', hookName);
+      }
+      return count;
+    };
+    const small = await queriesOfOverview();
+    await Promise.all([
+      h.newAgent(w.user, { name: 'Extra one' }),
+      h.newAgent(w.user, { name: 'Extra two' }),
+      h.newProject(w.user, 'Extra project one'),
+      h.newProject(w.user, 'Extra project two'),
+    ]);
+    expect(await queriesOfOverview()).toBe(small);
+  });
+});
+
+describe('budget use and the audience query', () => {
+  // Bug caught (High tier, the always-on budget): budgetBulk.ts, the one computation of the use,
+  // applying the audience rule in memory differently from the audience query that loads the notes
+  // (role-shared, global, project, expired, archived, another agent's private note, an override).
+  test('the use of every agent in every project is the audience query’s always-on notes', async () => {
+    const { findAudienceNotes } = await import('../modules/notes/audience');
+    const { noteBudgetUses } = await import('../modules/notes/budgetBulk');
+    const w = await world();
+    const archived = await createNote(w.user, w.viewer, { trigger: 'ALWAYS', title: 'Archived' });
+    await Promise.all([
+      createNote(w.user, w.viewer, { trigger: 'ALWAYS', title: 'Own' }),
+      createNote(w.user, w.peer, { trigger: 'ALWAYS', title: 'Private of peer' }),
+      createNote(w.user, w.peer, { trigger: 'ALWAYS', title: 'Everyone', share: 'all' }),
+      createNote(w.user, w.peer, {
+        trigger: 'ALWAYS',
+        title: 'Role A',
+        share: 'role',
+        roleIds: [w.roleA],
+      }),
+      createNote(w.user, w.peer, {
+        trigger: 'ALWAYS',
+        title: 'Role B in two',
+        share: 'role',
+        roleIds: [w.roleB],
+        projectId: w.p2,
+      }),
+      createNote(w.user, w.viewer, { trigger: 'ALWAYS', title: 'In one', projectId: w.p1 }),
+      createNote(w.user, w.viewer, { trigger: 'ALWAYS', title: 'Expiring', expiresAt: future() }),
+      createNote(w.user, w.viewer, { trigger: 'RELEVANCE', title: 'Not always-on' }),
+    ]);
+    await h.api(w.user, 'POST', `/api/v1/notes/${archived.id}/archive`);
+    await measureNotes();
+    const scopes = [w.viewer, w.peer, w.holding].flatMap((agentId) =>
+      [null, w.p1, w.p2].map((projectId) => ({ userId: w.user, agentId, projectId })),
+    );
+    // a moment after every expiry the notes above carry, so an expired one is judged too
+    const later = new Date(Date.now() + 2 * DAY_MS);
+    for (const now of [new Date(), later]) {
+      const uses = await noteBudgetUses(w.user, scopes, now);
+      if (!uses.ok) throw uses.error;
+      for (const [position, scope] of scopes.entries()) {
+        const audience = await findAudienceNotes(scope, { trigger: 'ALWAYS', now });
+        if (!audience.ok) throw audience.error;
+        expect(uses.value[position]).toMatchObject({
+          alwaysOnNotes: audience.value.length,
+          usedTokens: audience.value.reduce((sum, note) => sum + (note.headerTokens ?? 0), 0),
+          unmeasuredNotes: audience.value.filter((note) => note.headerTokens === null).length,
+        });
+      }
+    }
+  });
+
+  // Bug caught (High tier): a project override of 0 (Off) read as "no override" and replaced by the
+  // hub-wide budget.
+  test('an override of 0 is the project’s budget, not the hub-wide one', async () => {
+    const w = await world();
+    await h.api(w.user, 'PUT', `/api/v1/notes/budget/projects/${w.p1}`, { tokens: 0 });
+    const res = await h.api(
+      w.user,
+      'GET',
+      `/api/v1/notes/budget?agentId=${w.viewer}&projectId=${w.p1}`,
+    );
+    expect(res.json).toMatchObject({ budgetTokens: 0, budgetSource: 'project' });
+  });
+});
+
 describe('expiry pass', () => {
   // Bug caught (High tier, data integrity): the pass archiving a note with no or a future expiry,
   // missing one that is due, or a restored note being archived again at the next pass.
