@@ -565,6 +565,13 @@ describe('what the org chart lets a dispatcher reach', () => {
     const orphans = await Session.findAll({ where: { id: [child, successor ?? ''] } });
     expect(orphans.map((row) => row.parentSessionId)).toEqual([null, null]);
     expect(await idsOf()).toEqual(owners.filter((id) => id !== manager.sessionId).toSorted());
+    // the view says so too, which the client's live swap reads (an orphan has no parent to show it)
+    for (const id of [child, successor ?? '']) {
+      expect((await h.api(w.user, 'GET', `/api/v1/sessions/${id}`)).json.dispatched).toBe(true);
+    }
+    expect((await h.api(w.user, 'GET', `/api/v1/sessions/${root.sessionId}`)).json.dispatched).toBe(
+      false,
+    );
     for (const gate of ['tl-m', 'tl-r', 'tl-o', 'tl-root', 'tl-c']) release(gate);
   });
 

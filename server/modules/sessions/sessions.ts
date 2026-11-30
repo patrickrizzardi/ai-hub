@@ -76,6 +76,8 @@ const toView = (
   // a parent the owner set by handing the session over, never a dispatcher (handover.ts)
   handedTo: session.handedOver ? session.parentSessionId : null,
   // a verifier has no parent on purpose, so "no parent" does not mean the owner started it
+  // the brief marks an agent's dispatch for good, though its parent link can be nulled
+  dispatched: session.originalBrief !== null,
   verifiesTaskId: verifiesTaskId ?? null,
   lastOutcome: activity.lastOutcome,
   lastRunAt: activity.lastRunAt?.toISOString() ?? null,

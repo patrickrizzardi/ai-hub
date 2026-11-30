@@ -74,6 +74,7 @@ export const sessionEntry = (
   pause: 'none',
   hold: null,
   handedTo: null,
+  dispatched: false,
   verifiesTaskId: null,
   retired: false,
   replacedBySessionId: null,
@@ -517,12 +518,11 @@ export const fakeSessionsServer = (
     return path === `/sessions/${held.id}/tree` ? json([held]) : undefined;
   };
 
-  /** GET /sessions: every session, or with topLevel only what you started, as the hub lists them. */
+  /** GET /sessions: every session, or with topLevel no dispatched one but a handed-over one, as the hub lists them. */
   const listRoute = (topLevel: boolean): Response =>
     json(
       topLevel && !topLevelAnswersEvery
-        ? // no dispatched session, but a handed-over one
-          [...tree.slice(0, 1), ...others].filter(
+        ? [...tree.slice(0, 1), ...others].filter(
             (entry) => entry.parentSessionId === null || entry.handedTo !== null,
           )
         : [...tree, receiver, ...others],

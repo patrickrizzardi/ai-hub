@@ -31,6 +31,7 @@ const session = (
   pause: 'none',
   hold: null,
   handedTo: null,
+  dispatched: false,
   verifiesTaskId: null,
   noProject: false,
   retired: false,
