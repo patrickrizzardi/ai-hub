@@ -194,7 +194,7 @@ Session.init(
       type: DataTypes.UUID,
       allowNull: true,
     },
-    // The session a replacement dispatch took over from (migration 133, sessions/dispatch.ts); null
+    // The session a replacement dispatch took over from (migration 134, sessions/dispatch.ts); null
     // for every other session. Read by sessions/handOffConversation.ts so a chain's conversation
     // includes the replaced session's; same user, enforced by a composite foreign key.
     replacesSessionId: {

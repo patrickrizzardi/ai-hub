@@ -112,7 +112,7 @@ export const SessionSchema = v.object({
   // server/modules/sessions/handOff.ts); the old session is retired and a wait or message to it is
   // answered "handed off to <this id>". Null for every other session.
   replacedBySessionId: v.nullable(v.pipe(v.string(), v.uuid())),
-  // The session a replacement dispatch took over from (migration 133,
+  // The session a replacement dispatch took over from (migration 134,
   // server/modules/sessions/dispatch.ts), which a later hand-off reads to carry its conversation
   // too. Null for every other session. Never sent to a client (SessionViewSchema below leaves it out).
   replacesSessionId: v.nullable(v.pipe(v.string(), v.uuid())),

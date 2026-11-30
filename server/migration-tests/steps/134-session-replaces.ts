@@ -3,7 +3,7 @@ import { newAccount, newSession, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
- * Migration 133 (sessions.replacesSessionId, the session a replacement dispatch took over from).
+ * Migration 134 (sessions.replacesSessionId, the session a replacement dispatch took over from).
  * High tier (migration; a wrong link makes a hand-off carry a stranger's conversation): existing
  * sessions replace none, a replaced session of another user is refused by the database, and deleting
  * the replaced session keeps the new one with the link cleared.
