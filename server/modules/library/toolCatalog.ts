@@ -373,7 +373,7 @@ const CUSTOM: Record<
     category: 'library',
     label: 'Library Write Org Chart',
     description:
-      "Proposes seats and lines for the org chart, several as one request; it waits for the owner's approval",
+      "Proposes seats, lines and groups for the org chart, several as one request; it waits for the owner's approval",
   },
   mcp__hub__write_project: {
     category: 'library',

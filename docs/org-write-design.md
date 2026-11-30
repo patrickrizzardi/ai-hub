@@ -31,15 +31,25 @@ agents stay separate, and approving one makes the others stale.
 (`read_agent` and `view_org` show them), a seat added earlier in the same request included. Order
 matters: a seat is added before a line to it.
 
-| Edit              | Fields                     | Applied with                                                      |
-| ----------------- | -------------------------- | ----------------------------------------------------------------- |
-| `addSeat`         | agentId                    | `createSeat` (no position: the editor places it under its leader) |
-| `removeSeat`      | agentId                    | `deleteSeat` (its lines and its line from you go with it)         |
-| `addLine`         | from, to (agent ids), kind | `createLine` (back brief off, closing checklist on)               |
-| `removeLine`      | from, to, kind             | `deleteLine`                                                      |
-| `changeLineKind`  | from, to, kind, newKind    | `updateLine` (a back brief goes off with a change to consult)     |
-| `addOwnerLine`    | agentId                    | `createOwnerLine`                                                 |
-| `removeOwnerLine` | agentId                    | `deleteOwnerLine`                                                 |
+| Edit                 | Fields                     | Applied with                                                      |
+| -------------------- | -------------------------- | ----------------------------------------------------------------- |
+| `addSeat`            | agentId                    | `createSeat` (no position: the editor places it under its leader) |
+| `removeSeat`         | agentId                    | `deleteSeat` (its lines and its line from you go with it)         |
+| `addLine`            | from, to (agent ids), kind | `createLine` (back brief off, closing checklist on)               |
+| `removeLine`         | from, to, kind             | `deleteLine`                                                      |
+| `changeLineKind`     | from, to, kind, newKind    | `updateLine` (a back brief goes off with a change to consult)     |
+| `addOwnerLine`       | agentId                    | `createOwnerLine`                                                 |
+| `removeOwnerLine`    | agentId                    | `deleteOwnerLine`                                                 |
+| `addGroup`           | name                       | `createGroup`                                                     |
+| `renameGroup`        | name, newName              | `renameGroup`                                                     |
+| `removeGroup`        | name                       | `deleteGroup` (its seats are left in no group)                    |
+| `assignSeatsToGroup` | agentIds, group \| null    | `assignSeatsToGroup` (a seat is in at most one group; null: none) |
+
+A group is named by its name (ignoring case, trimmed, 1 to 60 characters, unique per owner), since
+an agent has no group ids; a group added earlier in the request can be assigned to. Groups are
+cosmetic: they change nothing an agent is told, its tools, lines or permissions, so `orgEffectOf`
+ignores them and `view_org` does not show them. A refusal for an unknown group names the groups
+there are, which is how a proposing agent learns them.
 
 A line is never moved in place: moving or redirecting one is a `removeLine` and an `addLine` in
 the same request. A consult line can be named in either direction. A line's back brief and closing
@@ -100,5 +110,5 @@ switches. Hub tools other than through lines. Anything about another user's char
   named by its owner: `targetId` is the user's id, and the replacement and stale paths work as they
   do for every other kind.
 - `base` is the chart's shape (`name` "Org chart", the seated agent ids, the lines by agent ids,
-  the agents with a line from you); `proposed` is the shape after plus the edits. `changedFields`
+  the agents with a line from you, the groups with their seats' agent ids); `proposed` is the shape after plus the edits. `changedFields`
   holds one entry per edit (its kind of edit), which is what the list row counts.

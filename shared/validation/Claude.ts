@@ -35,7 +35,7 @@ export const claudeTools = [
  * attached to them or to no project (change_project), and
  * propose changes to them, or deleting them, that apply only once the owner approves (write_agent,
  * write_rule, write_runbook, write_role, write_project for a project's description only, write_org
- * for the org chart's seats and lines,
+ * for the org chart's seats, lines and groups,
  * delete_agent, delete_rule, delete_runbook, delete_role;
  * server/modules/library/changes.ts), and work the task board
  * (read_board, read_task, read_plan, accept_task, report_understanding, move_task, update_task, create_task,
