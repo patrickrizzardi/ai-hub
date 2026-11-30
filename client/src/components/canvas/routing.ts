@@ -12,10 +12,13 @@
  * quickly, is in collisions.ts.
  */
 
-import type { BoxIndex, Placed, Segment, Taken } from './collisions';
-import { boxIndex, hitsAnyBox, near, noneTaken, overlapsTaken, takeSegment } from './collisions';
+import { boxIndex, near, noneTaken, overlapsTaken } from './collisions';
+import { chartEdges, detourRoutes, outerDetour, placeholderOuterPath } from './outerRoutes';
+import type { Context, Side, Strictness } from './routeKit';
+import { boxOf, claim, clear, LANE0, LANE_STEP } from './routeKit';
 
 export { segmentHitsBox, segmentsOverlap } from './collisions';
+export { cleanPath, segmentsOf } from './routeKit';
 
 export type Point = readonly [number, number];
 
@@ -54,110 +57,11 @@ export interface Scene {
  * height or above it is routed round the outside of the chart.
  */
 export const GAP_MIN = 48;
-// first lane below a box, then the spacing between lanes
-const LANE0 = 9;
-const LANE_STEP = 8;
-// how many lanes under the delegator and above the target a route is tried on: a fallback that may
-// cross lines goes further, to get past seats that wall the nearest lanes in
-const LANES = 6;
-const FALLBACK_LANES = 14;
-
-/** The path with consecutive duplicate points dropped. */
-export const cleanPath = (pts: ReadonlyArray<Point>): Array<Point> => {
-  const [first, ...rest] = pts;
-  if (first === undefined) {
-    return [];
-  }
-  const out: Array<Point> = [first];
-  for (const point of rest) {
-    const last = out.at(-1) ?? first;
-    if (Math.abs(last[0] - point[0]) > 0.01 || Math.abs(last[1] - point[1]) > 0.01) {
-      out.push(point);
-    }
-  }
-  return out;
-};
-
-/** The straight pieces of a path, each from one corner to the next. */
-export const segmentsOf = (pts: ReadonlyArray<Point>): Array<Segment> => {
-  const clean = cleanPath(pts);
-  const out: Array<Segment> = [];
-  for (let i = 0; i < clean.length - 1; i += 1) {
-    const a = clean[i];
-    const b = clean[i + 1];
-    if (a !== undefined && b !== undefined) {
-      out.push([a, b]);
-    }
-  }
-  return out;
-};
-
 /** Where routing puts what it finds. */
 interface Sink {
   readonly lines: Array<RoutedLine>;
   readonly errors: Array<string>;
 }
-
-interface Context {
-  readonly boxes: Readonly<Record<string, Box>>;
-  readonly index: BoxIndex;
-  readonly edges: { readonly left: number; readonly right: number };
-  readonly taken: Taken;
-}
-
-const boxOf = (boxes: Readonly<Record<string, Box>>, id: string): Box => {
-  const box = boxes[id];
-  if (box === undefined) {
-    throw new Error(`The router was given a line to ${id}, which has no box`);
-  }
-  return box;
-};
-
-/** Which of a route's faults rule it out: a box is always one, a line alongside it only for a clean route. */
-type Strictness = 'clean' | 'crossLines';
-
-const clear = (
-  ctx: Context,
-  pts: ReadonlyArray<Point>,
-  skip: ReadonlySet<string>,
-  strictness: Strictness,
-): boolean =>
-  segmentsOf(pts).every(
-    (segment) =>
-      !hitsAnyBox(ctx.index, segment, (id) => skip.has(id)) &&
-      (strictness === 'crossLines' || !overlapsTaken(ctx.taken, segment)),
-  );
-
-/*
- * Whether a path is clear when its own two boxes are exempt only where it meets them: the first
- * segment may leave `from`, the last may enter `to`, and no other segment may cross either, so a
- * lane can never run through the delegator or the target.
- */
-const clearAtEnds = (
-  ctx: Context,
-  pts: ReadonlyArray<Point>,
-  ends: { readonly from: string; readonly to: string },
-  strictness: Strictness,
-): boolean => {
-  const { from, to } = ends;
-  const segments = segmentsOf(pts);
-  const last = segments.length - 1;
-  return segments.every(
-    (segment, i) =>
-      !hitsAnyBox(
-        ctx.index,
-        segment,
-        (id) => (id === from && i === 0) || (id === to && i === last),
-      ) &&
-      (strictness === 'crossLines' || !overlapsTaken(ctx.taken, segment)),
-  );
-};
-
-const claim = (ctx: Context, pts: ReadonlyArray<Point>): void => {
-  for (const segment of segmentsOf(pts)) {
-    takeSegment(ctx.taken, segment);
-  }
-};
 
 const centreX = (box: Box): number => box.x + box.w / 2;
 
@@ -330,142 +234,6 @@ const plainDrop = (port: Port, bottom: number, top: number): Array<Point> =>
         [port.targetX, bottom + LANE0],
         [port.targetX, top],
       ];
-
-/** A delegate line's two ends: the boxes, the port it leaves from and where it lands. */
-interface Ends {
-  readonly from: string;
-  readonly to: string;
-  readonly portX: number;
-  readonly targetX: number;
-}
-
-/** The outer edges of every box: the first lane beyond the chart runs 16px past them. */
-const chartEdges = (
-  all: ReadonlyArray<Placed>,
-): { readonly left: number; readonly right: number } => ({
-  left: Math.min(...all.map(({ box }) => box.x)),
-  right: Math.max(...all.map(({ box }) => box.x + box.w)),
-});
-
-/** Where the lane beyond the chart's edge runs, `o` steps out from the first one. */
-const laneX = (edges: { left: number; right: number }, side: Side, o: number): number =>
-  side === 'l' ? edges.left - 16 - LANE_STEP * o : edges.right + 16 + LANE_STEP * o;
-
-/** One outer detour's lanes: `y1` under the delegator, `x` beyond the chart, `y2` above the target. */
-interface Lanes {
-  readonly x: number;
-  readonly y1: number;
-  readonly y2: number;
-}
-
-/*
- * Down from the delegator's bottom to its lane under it, out to the lane beyond the outer edge of
- * every box, along it (up or down) to the lane above the target, across, and down onto the target's
- * top edge, so the arrowhead always points down.
- */
-const outerPath = (ends: Ends, from: Box, to: Box, { x, y1, y2 }: Lanes): Array<Point> =>
-  cleanPath([
-    [ends.portX, from.y + from.h],
-    [ends.portX, y1],
-    [x, y1],
-    [x, y2],
-    [ends.targetX, y2],
-    [ends.targetX, to.y],
-  ]);
-
-const pathLength = (pts: ReadonlyArray<Point>): number =>
-  segmentsOf(pts).reduce((sum, [a, b]) => sum + Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]), 0);
-
-/** The outer path on the first lanes of the left side: the last resort for a line with no route at all. */
-const placeholderOuterPath = (ctx: Context, ends: Ends): Array<Point> => {
-  const from = boxOf(ctx.boxes, ends.from);
-  const to = boxOf(ctx.boxes, ends.to);
-  return outerPath(ends, from, to, {
-    x: laneX(ctx.edges, 'l', 0),
-    y1: from.y + from.h + LANE0,
-    y2: to.y - LANE0,
-  });
-};
-
-/**
- * The shortest outer detour on either side that is clear by `strictness`, or null when every lane
- * tried is blocked. A lane
- * under the delegator level with the lane above the target is skipped: the line would run out to
- * the edge and back along itself.
- */
-const outerDetour = (ctx: Context, ends: Ends, strictness: Strictness): Array<Point> | null => {
-  const lanes = strictness === 'clean' ? LANES : FALLBACK_LANES;
-  const under = boxOf(ctx.boxes, ends.from);
-  const target = boxOf(ctx.boxes, ends.to);
-  const { edges } = ctx;
-  let best: Array<Point> | null = null;
-  let bestLength = Infinity;
-  for (const side of ['l', 'r'] as const) {
-    for (let a = 0; a < lanes; a += 1) {
-      const y1 = under.y + under.h + LANE0 + LANE_STEP * a;
-      for (let b = 0; b < lanes; b += 1) {
-        const y2 = target.y - LANE0 - LANE_STEP * b;
-        if (Math.abs(y2 - y1) < 5) {
-          continue;
-        }
-        // each step out lengthens the path, so the first clear one is this lane pair's best, and a
-        // step that is already no shorter than the best so far ends the pair
-        for (let o = 0; o < 6; o += 1) {
-          const pts = outerPath(ends, under, target, { x: laneX(edges, side, o), y1, y2 });
-          const length = pathLength(pts);
-          if (length >= bestLength) {
-            break;
-          }
-          if (clearAtEnds(ctx, pts, ends, strictness)) {
-            best = pts;
-            bestLength = length;
-            break;
-          }
-        }
-      }
-    }
-  }
-  return best;
-};
-
-type Side = 'l' | 'r';
-
-/*
- * A way round when neither the straight line nor the one-lane dogleg is clear: down to a lane under
- * the parent, out to a lane along the left or right edge of every box, down it, back in along a lane
- * above the child, and down onto the child. The narrowest detour is tried first.
- */
-const detourRoutes = function* (
-  ctx: Context,
-  span: { portX: number; bottom: number; targetX: number; top: number },
-): Generator<Array<Point>> {
-  const { portX, bottom, targetX, top } = span;
-  const { left, right } = ctx.edges;
-  const edges: Array<number> = [];
-  for (let j = 0; j < 6; j += 1) {
-    edges.push(left - 16 - LANE_STEP * j, right + 16 + LANE_STEP * j);
-  }
-  const middle = (portX + targetX) / 2;
-  edges.sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle));
-  for (const x of edges) {
-    for (let a = 0; a < 4; a += 1) {
-      for (let b = 0; b < 4; b += 1) {
-        const y1 = bottom + LANE0 + LANE_STEP * a;
-        const y2 = top - LANE0 - LANE_STEP * b;
-        if (y2 - y1 >= 5) {
-          yield [
-            [portX, bottom],
-            [portX, y1],
-            [x, y1],
-            [x, y2],
-            [targetX, y2],
-            [targetX, top],
-          ];
-        }
-      }
-    }
-  }
-};
 
 interface ConsultPlan {
   readonly spec: LineSpec;
