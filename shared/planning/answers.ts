@@ -89,11 +89,21 @@ export interface StoredIntent {
   approved?: boolean;
 }
 
-// R4: the areas the work touches, each a path in the project's workspace or a named system, and
-// how many agents work on it.
+// A path the plan will create: `new: true` beside the path, checked to be missing from the project's
+// workspace (server/modules/planning/reads.ts pathsProblem). Without it a path must exist already.
+export const NewPathSchema = v.optional(v.boolean());
+
+// R4: the areas the work touches, each a path in the project's workspace (or one the plan will
+// create, marked new) or a named system, and how many agents work on it.
 export const AreasAnswerSchema = v.strictObject({
   areas: v.pipe(
-    v.array(v.strictObject({ path: v.optional(TriggerPathSchema), system: v.optional(ShortText) })),
+    v.array(
+      v.strictObject({
+        path: v.optional(TriggerPathSchema),
+        new: NewPathSchema,
+        system: v.optional(ShortText),
+      }),
+    ),
     v.maxLength(AREAS_MAX),
   ),
   agents: v.pipe(v.number(), v.safeInteger(), v.minValue(1), v.maxValue(AGENTS_MAX)),
