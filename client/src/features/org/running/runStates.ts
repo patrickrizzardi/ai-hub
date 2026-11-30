@@ -1,4 +1,7 @@
+import { isOwnerStarted } from '@/features/sessions/logic/ownerStarted';
+
 import type { RunState } from './sessionTrees';
+import type { RunningSession } from './useRunning';
 
 /** Every state's name, and what it says in a tooltip (the mockup's key). */
 export const stateInfo: Record<RunState, { readonly label: string; readonly tip: string }> = {
@@ -24,6 +27,16 @@ export const stateInfo: Record<RunState, { readonly label: string; readonly tip:
  */
 /** The states that want the user: shown in a tree's "needs you" count. */
 export const ATTENTION: ReadonlySet<RunState> = new Set<RunState>(['need', 'fail', 'stall']);
+
+/**
+ * Whether a session wants Chief: its state is in `ATTENTION` and Chief's own run is the one that
+ * must act, a session nobody dispatched or one handed to an agent (`isOwnerStarted`). A dispatched
+ * session's failure or stall goes to its dispatcher, as its question already reads `wait` in
+ * `runState`. The one rule behind every "needs you" count outside the Running chart, which keeps
+ * drawing every `ATTENTION` state under its lead.
+ */
+export const needsOwner = (node: Pick<RunningSession, 'state' | 'session'>): boolean =>
+  ATTENTION.has(node.state) && isOwnerStarted(node.session);
 
 export const LEAD_TIP =
   'Project lead: the session that crossed into this project. Its own project is set, and whatever dispatched it works outside the project, or you started it here. Any agent can be a lead; the agent you talk to with no project never is.';
