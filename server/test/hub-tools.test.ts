@@ -3126,6 +3126,98 @@ describe('a replacement dispatch taking over the worktree of the session it repl
     for (const gate of ['ho-new', 'ho-ok']) release(gate);
   });
 
+  // High tier (data a session would lose: what its predecessor was told). Bugs caught: a replacement
+  // whose first message lacks the replaced session's conversation (only the brief and the three
+  // handoff fields reach it); a replacement later handed off with hand_off whose first message is
+  // carried again as a Dispatcher message (or dropped with the replaced session's conversation in
+  // it), so the successor sees the handoff text twice or never sees the older conversation.
+  test('a replacement starts with the old session’s conversation, and a later hand-off carries each message once', async () => {
+    const world = await handoffWorld('ho-conv');
+    const { coder, gamma, call, w } = world;
+    const old = await idleCoderWithWorktree(world, 'ho-conv-old');
+    const oldRun = runs.find((run) => run.sessionId === old);
+    if (oldRun === undefined) throw new Error('the old session never ran');
+    const at = (second: number): string => `2026-10-31T06:00:0${second}.000Z`;
+    const textMessage = (
+      role: 'user' | 'assistant',
+      second: number,
+      text: string,
+      uuid: string = crypto.randomUUID(),
+    ): Record<string, unknown> => ({
+      type: role,
+      uuid,
+      timestamp: at(second),
+      message: {
+        role,
+        content: role === 'user' ? text : [{ type: 'text', text }],
+      },
+    });
+    const { sessionStore } = await import('../modules/claude/sessionStore');
+    await sessionStore.append({ projectKey: 'unused', sessionId: old }, [
+      textMessage('user', 1, 'GATE ho-conv-old', oldRun.openingId),
+      textMessage('user', 2, 'what does that mean'),
+      textMessage('assistant', 3, 'It means the page ships.'),
+    ] as never);
+
+    const fresh = dispatched(
+      await call('dispatch_agent', {
+        agentId: coder,
+        projectId: gamma,
+        text: 'GATE ho-conv-new carry on',
+        replacesSessionId: old,
+        handoff,
+      }),
+    );
+    const freshRun = await until(() => runs.find((run) => run.sessionId === fresh));
+    const {
+      handoffText,
+      originalBriefText,
+      DISPATCHER_HANDOFF_HEADER,
+      PREDECESSOR_HANDOFF_HEADER,
+    } = await import('../modules/sessions/replacementHandoff');
+    const { CONVERSATION_HEADER } = await import('../modules/sessions/handOffConversation');
+    // the brief as given, the takeover note, the old session's conversation word for word (its own
+    // first message, the brief it was dispatched with, included), then the dispatcher's handoff
+    const oldConversation = `Session ${old}:\n\nDispatcher:\nGATE ho-conv-old\n\nOwner:\nwhat does that mean\n\nAgent:\nIt means the page ships.`;
+    const noteEnd = freshRun.prompt.indexOf(CONVERSATION_HEADER);
+    expect(noteEnd).toBeGreaterThan(0);
+    expect(freshRun.prompt.startsWith('GATE ho-conv-new carry on\n\n')).toBe(true);
+    expect(freshRun.prompt.slice(0, noteEnd)).toContain(
+      `You took over the worktree of session ${old}`,
+    );
+    expect(freshRun.prompt.slice(noteEnd)).toBe(
+      [
+        `${CONVERSATION_HEADER}\n${oldConversation}`,
+        handoffText(handoff, DISPATCHER_HANDOFF_HEADER),
+      ].join('\n\n'),
+    );
+
+    // the replacement's own conversation: its first message as the CLI stored it, then two more
+    await sessionStore.append({ projectKey: 'unused', sessionId: fresh }, [
+      textMessage('user', 1, freshRun.prompt, freshRun.openingId),
+      textMessage('user', 2, 'and the next page?'),
+      textMessage('assistant', 3, 'It ships tomorrow.'),
+    ] as never);
+    const { handOffSession } = await import('../modules/sessions/handOff');
+    const view = await handOffSession(w.user, fresh, { ...handoff, traps: 'second hop' });
+    const successorRun = await until(() => runs.find((run) => run.sessionId === view.id));
+    const successorStart = successorRun.prompt.indexOf(
+      originalBriefText('GATE ho-conv-new carry on'),
+    );
+    expect(successorStart).toBeGreaterThan(0);
+    // the replaced session's conversation and the replacement's own, each message once; the
+    // replacement's first message (note, conversation, dispatcher handoff) is not one of them
+    expect(successorRun.prompt.slice(successorStart)).toBe(
+      [
+        originalBriefText('GATE ho-conv-new carry on'),
+        `${CONVERSATION_HEADER}\n${oldConversation}\n\nSession ${fresh}:\n\nOwner:\nand the next page?\n\nAgent:\nIt ships tomorrow.`,
+        handoffText({ ...handoff, traps: 'second hop' }, PREDECESSOR_HANDOFF_HEADER),
+      ].join('\n\n'),
+    );
+    expect(successorRun.prompt).not.toContain(DISPATCHER_HANDOFF_HEADER);
+    for (const gate of ['ho-conv-old', 'ho-conv-new', 'ho-conv']) release(gate);
+  });
+
   // High tier (a race that gives one folder to two writers). Bug caught: a message to the old
   // session landing between the takeover's idle check and its write, so a run starts in the folder
   // the new session now holds. Either order is right: the takeover refused with a run going, or the

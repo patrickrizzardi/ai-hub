@@ -3,11 +3,12 @@ import { sequelize } from '../../database/models';
 import { TRANSCRIPT_MAX_LIMIT } from '../../../shared/validation/Transcript';
 import type { Transcript } from '../../../shared/validation/Transcript';
 import { LibraryError } from '../library/errors';
-import { PREDECESSOR_HANDOFF_HEADER } from './replacementHandoff';
+import { DISPATCHER_HANDOFF_HEADER, PREDECESSOR_HANDOFF_HEADER } from './replacementHandoff';
 import { findTranscript } from './transcript';
 
 /*
- * The conversation a hand-off carries to the successor (handOff.ts): what the owner and the
+ * The conversation a hand-off carries to the successor (handOff.ts), or a replacement dispatch to
+ * the session that replaces another (childStart.ts): what the owner and the
  * dispatcher said to the sessions of the chain and what those sessions answered, word for word and
  * in order, read from the stored transcripts the way the session view reads them (transcript.ts
  * findTranscript, so the hub's rules, notes and library blocks are already cut off). Text only: tool
@@ -16,14 +17,19 @@ import { findTranscript } from './transcript';
  * of the owner's or the dispatcher's.
  *
  * A chain old -> first -> second is read as one conversation per session, oldest first, so the
- * third session gets each one once. Two messages of a session are not conversation and are skipped:
- *  - the first message of a chain's first session when the chain was dispatched, which is the
- *    original brief that the first message holds on its own (replacementHandoff.ts originalBriefText);
- *  - the first message of every later session, which is the hand-off that session received and so
+ * third session gets each one once. A replacement dispatch links the new session to the one it
+ * replaces (sessions.replacesSessionId), so that session and its own chain come before it. Two
+ * messages of a session are not conversation and are skipped:
+ *  - the first message of a chain's first session when the brief the successor is shown is that
+ *    session's own, which the first message holds on its own (replacementHandoff.ts
+ *    originalBriefText);
+ *  - the first message of every later session, which is the hand-off or the replacement handoff that
+ *    session received (it carries PREDECESSOR_HANDOFF_HEADER or DISPATCHER_HANDOFF_HEADER) and so
  *    holds the conversation of the sessions before it already.
  *
- * Nothing is cut or summarised. A transcript that cannot be read fails the hand-off with an error
- * saying so, before anything is written; no size limit applies, so none can drop text.
+ * Nothing is cut or summarised. A transcript that cannot be read fails the hand-off or the
+ * replacement dispatch with an error saying so, before anything is written; no size limit applies,
+ * so none can drop text.
  */
 
 export const CONVERSATION_HEADER =
@@ -35,21 +41,31 @@ type Message = Extract<Transcript['messages'][number], { type: 'message' }>;
 
 const SPEAKER = { owner: 'Owner', dispatcher: 'Dispatcher', agent: 'Agent' } as const;
 
-// The session and every session it replaced, oldest first. One recursive query: O(n) time and
-// memory in the length of the chain.
-const lineageOf = async (userId: number, sessionId: string): Promise<Array<string>> => {
-  const rows = await sequelize.query<{ id: string }>(
+// A session of a chain and whether it was started by a replacement dispatch.
+interface LineageEntry {
+  id: string;
+  replacement: boolean;
+}
+
+// The session and every session it replaced, by hand-off (replacedBySessionId) or by replacement
+// dispatch (replacesSessionId), oldest first. One recursive query: O(n) time and memory in the
+// length of the chain.
+const lineageOf = async (userId: number, sessionId: string): Promise<Array<LineageEntry>> => {
+  const rows = await sequelize.query<{ id: string; replacesSessionId: string | null }>(
     `WITH RECURSIVE "chain" AS (
-       SELECT "id", 0 AS "depth" FROM "sessions" WHERE "id" = :sessionId AND "userId" = :userId
+       SELECT "id", "replacesSessionId", 0 AS "depth" FROM "sessions"
+       WHERE "id" = :sessionId AND "userId" = :userId
        UNION ALL
-       SELECT "earlier"."id", "chain"."depth" + 1
-       FROM "sessions" AS "earlier" JOIN "chain" ON "earlier"."replacedBySessionId" = "chain"."id"
+       SELECT "earlier"."id", "earlier"."replacesSessionId", "chain"."depth" + 1
+       FROM "sessions" AS "earlier"
+       JOIN "chain" ON "earlier"."replacedBySessionId" = "chain"."id"
+         OR "earlier"."id" = "chain"."replacesSessionId"
        WHERE "earlier"."userId" = :userId
      )
-     SELECT "id" FROM "chain" ORDER BY "depth" DESC`,
+     SELECT "id", "replacesSessionId" FROM "chain" ORDER BY "depth" DESC`,
     { replacements: { sessionId, userId }, type: QueryTypes.SELECT },
   );
-  return rows.map(({ id }) => id);
+  return rows.map(({ id, replacesSessionId }) => ({ id, replacement: replacesSessionId !== null }));
 };
 
 // Every message entry of the session's main transcript, in order. One query per
@@ -71,19 +87,21 @@ const messagesOf = async (userId: number, sessionId: string): Promise<Array<Mess
   }
 };
 
-// Whether the first user message of a session is not conversation (see the header).
-const isFirstMessageCarried = (
-  text: string,
-  chainStart: boolean,
-  chainWasDispatched: boolean,
-): boolean => (chainStart ? chainWasDispatched : text.includes(PREDECESSOR_HANDOFF_HEADER));
+// Whether the first user message of a session is not conversation (see the header). A replacement
+// carries the header wherever it stands in the chain, a chain's first session only when it is one
+// a dispatch started and whose brief the successor is shown.
+const isFirstMessageCarried = (text: string, chainStart: boolean, briefIsShown: boolean): boolean =>
+  text.includes(PREDECESSOR_HANDOFF_HEADER) ||
+  text.includes(DISPATCHER_HANDOFF_HEADER) ||
+  (chainStart && briefIsShown);
 
 interface Chain {
   // the dispatcher of the chain's sessions and every session it replaced: the senders whose
   // messages are the dispatcher's
   dispatcherIds: Set<string>;
-  // whether the chain's first session was dispatched, so its first message is the original brief
-  dispatched: boolean;
+  // whether the chain's first session was dispatched and the successor is shown its brief, so its
+  // first message is that original brief
+  briefIsShown: boolean;
 }
 
 // The speaker of a message to carry, or null for one that is not conversation.
@@ -107,7 +125,7 @@ const sessionConversation = async (
   const firstUser = messages.find((message) => message.role === 'user');
   const skipped =
     firstUser !== undefined &&
-    isFirstMessageCarried(firstUser.text, position === 0, chain.dispatched)
+    isFirstMessageCarried(firstUser.text, position === 0, chain.briefIsShown)
       ? firstUser
       : null;
   return messages.flatMap((message) => {
@@ -118,35 +136,38 @@ const sessionConversation = async (
 };
 
 /*
- * The conversation text for the first message of the successor of `old`, in the order of the header.
- * O(total transcript size) time and memory: reads and holds every message of the chain.
+ * The conversation text for the first message of the session that takes over from `old`, in the order
+ * of the header. `briefIsShown` says whether that message holds the original brief the chain was
+ * dispatched with (a hand-off's does; a replacement dispatch's holds the new brief instead, so the
+ * chain's own first message stays conversation). O(total transcript size) time and memory: reads and
+ * holds every message of the chain.
  */
 export const conversationText = async (
   userId: number,
-  old: { id: string; parentSessionId: string | null; originalBrief: string | null },
+  old: { id: string; parentSessionId: string | null },
+  { briefIsShown }: { briefIsShown: boolean },
 ): Promise<string> => {
   try {
-    const [sessionIds, dispatcherIds] = await Promise.all([
+    const [lineage, dispatcherLineage] = await Promise.all([
       lineageOf(userId, old.id),
       old.parentSessionId === null ? [] : lineageOf(userId, old.parentSessionId),
     ]);
+    // a replacement in the chain starts a new brief, so the first session's first message is not it
     const chain: Chain = {
-      dispatcherIds: new Set(dispatcherIds),
-      dispatched: old.originalBrief !== null,
+      dispatcherIds: new Set(dispatcherLineage.map(({ id }) => id)),
+      briefIsShown: briefIsShown && !lineage.some(({ replacement }) => replacement),
     };
     const conversations = await Promise.all(
-      sessionIds.map(async (sessionId, position) =>
-        sessionConversation(userId, sessionId, position, chain),
-      ),
+      lineage.map(async ({ id }, position) => sessionConversation(userId, id, position, chain)),
     );
     const parts = conversations.flatMap((lines, position) =>
-      lines.length === 0 ? [] : [`Session ${sessionIds[position]}:\n\n${lines.join('\n\n')}`],
+      lines.length === 0 ? [] : [`Session ${lineage[position]?.id}:\n\n${lines.join('\n\n')}`],
     );
     return `${CONVERSATION_HEADER}\n${parts.length === 0 ? NO_CONVERSATION_TEXT : parts.join('\n\n')}`;
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error);
     throw new LibraryError(
-      `The hand-off was refused because the conversation to carry could not be read: ${why}`,
+      `Nothing was changed because the conversation to carry could not be read: ${why}`,
       'conflict',
     );
   }

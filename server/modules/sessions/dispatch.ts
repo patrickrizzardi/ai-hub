@@ -14,7 +14,7 @@ import { findAgent } from '../library/agents';
 import { unwrapNote } from '../notes/errors';
 import { resolveLaunchProject } from '../projects/launch';
 import { sessionPlace } from './sessionPlace';
-import { checkChildStart, makeChildPlace } from './childStart';
+import { checkChildStart, makeChildPlace, withReplacedConversation } from './childStart';
 import type { Adopted } from './childStart';
 import { sessionTitle, storeNewSession } from './newSession';
 import { nameInBackground } from './sessionNamer';
@@ -445,6 +445,8 @@ const startSession = async (
   const id = newSessionId ?? crypto.randomUUID();
   const noProject = projectId === null;
   await checkChildStart({ userId, projectId, mode }, { worktree, replaces });
+  // read before the session's row exists, so a transcript that cannot be read leaves nothing behind
+  const { replacement, replacesSessionId } = await withReplacedConversation(userId, replaces);
   const launched = noProject
     ? { cwd: scratchPath(id), gitDir: undefined }
     : await resolveLaunchProject(userId, agent.id, projectId);
@@ -489,6 +491,7 @@ const startSession = async (
       parentSessionId: parentSessionId ?? null,
       sentForTaskId: sentForTaskId ?? null,
       originalBrief: brief ?? null,
+      replacesSessionId,
       lineContext,
       grantedHubTools: granted,
       deliveredLibrary: toDelivered(items),
@@ -501,7 +504,10 @@ const startSession = async (
   const made =
     projectId === null
       ? null
-      : await makeChildPlace({ userId, sessionId: id, projectId }, { worktree, replaces, adopted });
+      : await makeChildPlace(
+          { userId, sessionId: id, projectId },
+          { worktree, replaces: replacement, adopted },
+        );
   const { cwd, gitDir } = made ?? launched;
   const text = made === null ? given : `${given}\n\n${made.note}`;
   const options = await buildRunOptions(agent, cwd, title, {
