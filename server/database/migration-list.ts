@@ -9,6 +9,20 @@ import { join } from 'node:path';
 
 export const MIGRATIONS_DIR = join(import.meta.dir, 'migrations');
 
+/*
+ * Migrations whose file was renamed after a database had already applied it: the name that database
+ * recorded in sequelizeMeta, mapped to the file's current name. The runners and the rehearsal read
+ * the record through this map (migration-utils.ts adoptRenamedMigrations rewrites it), so a renamed
+ * migration is not run a second time and is not reported as a file the checkout lacks.
+ * 133-backup-settings clashed with 133-auto-name-sessions, which has the older claim to 133.
+ */
+export const RENAMED_MIGRATIONS: Readonly<Record<string, string>> = {
+  '133-backup-settings': '137-backup-settings',
+};
+
+export const currentMigrationName = (recordedName: string): string =>
+  RENAMED_MIGRATIONS[recordedName] ?? recordedName;
+
 const prefixOf = (name: string): number => Number.parseInt(name, 10);
 
 // Migration names are the file names without ".ts", ordered by their numeric prefix.

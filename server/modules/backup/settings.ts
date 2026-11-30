@@ -12,7 +12,7 @@ import type { BackupResult } from './errors';
 import type { S3Target } from './s3';
 
 /*
- * The backup's one settings row (migration 133) and everything that reads or writes it: the admin's
+ * The backup's one settings row (migration 137) and everything that reads or writes it: the admin's
  * view and edit (findBackup, updateBackup, which refuse anyone but the hub admin, whoever calls),
  * and the run's own reads and status writes (loadRunConfig, claimRun, finishRun, failInterruptedRun),
  * which have no caller to check: only the scheduler and the run call them.
