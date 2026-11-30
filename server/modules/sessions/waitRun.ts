@@ -27,13 +27,24 @@ interface WaitRun {
   signal: AbortSignal | undefined;
   waitMs: number;
 }
+// The entry of a session that runs nothing: idle, marked with its holder when a hold stands on it (a
+// held session's run ends at its tool call, so it is idle while it owes its result).
+const idleEntry = (
+  sessionId: string,
+  holder: 'owner' | 'lead' | null,
+  below: boolean,
+): WaitEntry => ({
+  sessionId,
+  state: 'idle',
+  ...(below ? { below: true as const } : {}),
+  ...(holder === null ? {} : { held: holder }),
+});
+
 // The entry of a session the wait is on that gave no report: still running (held, when a hold stands
 // on it, and by whom), or no longer running (killed, or its result went elsewhere).
 const unreported = (sessionId: string, userId: number, below: boolean): WaitEntry => {
-  if (!isBusy(sessionId)) {
-    return below ? { sessionId, state: 'idle', below: true } : { sessionId, state: 'idle' };
-  }
   const holder = holderOf(sessionId, userId);
+  if (!isBusy(sessionId)) return idleEntry(sessionId, holder, below);
   return {
     sessionId,
     state: 'running',
@@ -58,17 +69,13 @@ type Pending = Map<string, { waiter: ReportWaiter; back: TakeBackWaiter | null }
 const register = (
   ids: Array<string>,
   observed: Set<string>,
+  userId: number,
 ): { entries: Map<string, WaitEntry>; pending: Pending } => {
   const entries = new Map<string, WaitEntry>();
   const pending: Pending = new Map();
   for (const id of ids) {
     if (!isBusy(id)) {
-      entries.set(
-        id,
-        observed.has(id)
-          ? { sessionId: id, state: 'idle', below: true }
-          : { sessionId: id, state: 'idle' },
-      );
+      entries.set(id, idleEntry(id, holderOf(id, userId), observed.has(id)));
     } else if (observed.has(id)) pending.set(id, { waiter: observeReport(id), back: null });
     else {
       const waiter = awaitReport(id);
@@ -108,7 +115,7 @@ export const runWait = async (
   caller: HubCaller,
   { ids, observed, until, signal, waitMs }: WaitRun,
 ): Promise<Array<WaitEntry>> => {
-  const { entries, pending } = register(ids, observed);
+  const { entries, pending } = register(ids, observed, caller.userId);
   const enough = new AbortController();
   const reports = [...pending.values()].map(async ({ waiter, back }) =>
     back === null ? waiter.report : Promise.race([waiter.report, back.report]),
@@ -168,6 +175,10 @@ export const runWait = async (
   const ending: Array<WaitEntry> = [];
   if (held.signal.aborted && early) ending.push({ state: 'heldEarly' });
   else if (stalled.signal.aborted && early) ending.push({ state: 'nothingRunning' });
+  // every session was idle from the start and some are held: tell the lead not to wait on them again
+  else if (pending.size === 0 && listed.some((entry) => entry.state === 'idle' && entry.held)) {
+    ending.push({ state: 'nothingRunning' });
+  }
   return [
     ...asked.map((question): WaitEntry => ({ state: 'question', ...askedOf(question) })),
     ...listed,

@@ -50,7 +50,14 @@ const HELD_EARLY_TEXT =
 const NOTHING_RUNNING_TEXT =
   "Nothing you wait on is running, so this wait stopped early. A paused or stopped agent's result reaches you as a <hub-message> when it is resumed and finishes: do not call wait_for_agents on these again now, end your step or do other work.";
 
+const holderText = (holder: 'owner' | 'lead'): string =>
+  `paused or stopped by ${holder === 'owner' ? 'the owner' : 'a lead'} and runs nothing until it is resumed`;
+
 const entryText = (entry: WaitEntry): string => {
+  if (entry.state === 'idle' && entry.held !== undefined) {
+    const goesTo = entry.below === true ? 'the agent that dispatched it' : 'you';
+    return `Session ${entry.sessionId}: idle; it is ${holderText(entry.held)}, and a result it still owes reaches ${goesTo} as a <hub-message> when it is resumed and finishes.`;
+  }
   if (entry.state === 'idle' && entry.below === true) {
     return `Session ${entry.sessionId}: idle; its last result went to the agent that dispatched it.`;
   }
@@ -60,9 +67,7 @@ const entryText = (entry: WaitEntry): string => {
   if (entry.state === 'nothingRunning') return NOTHING_RUNNING_TEXT;
   if (entry.state === 'running') {
     return `Session ${entry.sessionId}: still running (${durationText(entry.runMs)} so far)${
-      entry.held === undefined
-        ? ''
-        : `; it is paused or stopped by ${entry.held === 'owner' ? 'the owner' : 'a lead'} and runs nothing until it is resumed`
+      entry.held === undefined ? '' : `; it is ${holderText(entry.held)}`
     }.`;
   }
   return `Session ${entry.sessionId}: idle; its last result already reached you.`;

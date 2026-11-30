@@ -3,6 +3,7 @@ import type { RunOptions, startTurn, TurnPrompt } from '../modules/claude/execut
 import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
 import { textOf as messageText } from '../modules/claude/turnInput';
+import { isBusy } from '../modules/sessions/turns';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 
@@ -868,6 +869,8 @@ describe('a wait_for_agents ends when nothing it waits on can report', () => {
     children: number;
     // done before the wait begins
     before?: Step['act'];
+    // the wait names its children (a wait with no ids covers only the agents still running)
+    named?: boolean;
     steps: Array<Step>;
     texts: Array<string>;
   }
@@ -929,6 +932,20 @@ describe('a wait_for_agents ends when nothing it waits on can report', () => {
       steps: [],
       texts: [CLOSING, 'paused or stopped by the owner'],
     },
+    {
+      // a hold cuts a run at its tool call, leaving the session idle and owing its result: the answer
+      // must still name the holder and say not to wait on it again (not "its result already reached you")
+      name: 'a child held and already idle when the wait begins is marked held, with the closing line',
+      children: 1,
+      named: true,
+      before: async (w, children, tag) => {
+        await pauseChild(0)(w, children, tag);
+        release(`c0-${tag}`);
+        await until(() => (isBusy(children[0] as string) ? undefined : true), 'the child to idle');
+      },
+      steps: [],
+      texts: [CLOSING, 'idle; it is paused or stopped by the owner', 'when it is resumed'],
+    },
   ];
 
   test.each(cases)('$name', async (held) => {
@@ -949,7 +966,10 @@ describe('a wait_for_agents ends when nothing it waits on can report', () => {
     await toolCallsOpen(children);
     await held.before?.(w, children, tag);
     let text: string | null = null;
-    const answered = toolsOf(leadRun)('wait_for_agents', {}).then((out) => {
+    const answered = toolsOf(leadRun)(
+      'wait_for_agents',
+      held.named === true ? { sessionIds: children } : {},
+    ).then((out) => {
       text = out;
       return out;
     });
