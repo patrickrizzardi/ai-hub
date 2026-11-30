@@ -169,7 +169,7 @@ export const ByJobTable = ({
   return (
     <>
       <div className="overflow-x-auto">
-        <table className={tableClass}>
+        <table aria-label="By job" className={tableClass}>
           <thead>
             <tr>
               {header('Job', 'job', 'text')}
