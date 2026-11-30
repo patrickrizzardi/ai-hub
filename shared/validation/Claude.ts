@@ -165,6 +165,7 @@ export const hubTools = [
   'mcp__hub__submit_aar',
   'mcp__hub__submit_verdict',
   'mcp__hub__suggest_hub_change',
+  'mcp__hub__toolchain_request',
   'mcp__hub__unwatch',
   'mcp__hub__update_note',
   'mcp__hub__update_task',
@@ -315,6 +316,7 @@ export const alwaysOnHubTools = [
   'mcp__hub__list_notes',
   'mcp__hub__read_note',
   'mcp__hub__share_image',
+  'mcp__hub__toolchain_request',
   'mcp__hub__update_note',
 ] as const satisfies ReadonlyArray<HubToolName>;
 

@@ -61,6 +61,7 @@ import { readRunbookTool } from './readRunbook';
 import { servicesStartTool, servicesStatusTool } from './services';
 import { sshTool } from './ssh';
 import { sshAccessRequestTool } from './sshAccessRequest';
+import { toolchainRequestTool } from './toolchainRequest';
 import {
   listLibraryChangesTool,
   readLibraryChangeTool,
@@ -269,6 +270,7 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__ssh: (ops, limits) => asMember(sshTool(ops, limits)),
   mcp__hub__ssh_probe: (ops, limits) => asMember(sshProbeTool(ops, limits)),
   mcp__hub__ssh_access_request: (ops, limits) => asMember(sshAccessRequestTool(ops, limits.waitMs)),
+  mcp__hub__toolchain_request: (ops) => asMember(toolchainRequestTool(ops)),
 };
 
 // The hub tools one run gets, with the timeout the CLI is to enforce on each call.
@@ -382,6 +384,7 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       ssh: notForUse,
       sshProbe: notForUse,
       sshAccessRequest: notForUse,
+      toolchainRequest: notForUse,
       noteCreate: notForUse,
       noteUpdate: notForUse,
       noteArchive: notForUse,

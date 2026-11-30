@@ -62,8 +62,15 @@ import type { SshAccessLevel, SshUntil } from './SshAccess';
  *   decidedAt set, decisionNote the reason. GET /api/v1/sessions/:id/ssh-access-requests answers a
  *   session's requests whole, oldest first (LibraryChangeDetail[], 404 for another user's session).
  *
- * An agent lists, reads and withdraws its own requests of the kinds above, git and SSH access
- * excepted, with list_library_changes, read_library_change and withdraw_library_change
+ * A toolchain request (kind toolchain; the tool toolchain_request, ToolchainRequestChangeFieldsSchema
+ * below) asks the owner to attach one allowed toolchain version to the asking session's project.
+ * It waits in the Inbox only (never in a chat), an agent has one waiting at a time (a new one
+ * replaces it), and approving it writes the project's pick (Toolchains.ts) in the approval's
+ * transaction; the approval is refused, leaving it pending, while the toolchain is off, the version
+ * is no longer allowed or the project is gone. The agent is told the decision by a hub message.
+ *
+ * An agent lists, reads and withdraws its own requests of the kinds above, git, SSH access and
+ * toolchain requests excepted, with list_library_changes, read_library_change and withdraw_library_change
  * (server/modules/library/ownChanges.ts): a withdrawn one is status withdrawn, decidedAt set,
  * decisionNote "Withdrawn by the agent that proposed it.", and the owner can no longer approve it.
  *
@@ -82,6 +89,7 @@ export const libraryChangeKinds = [
   'org',
   'git',
   'sshAccess',
+  'toolchain',
 ] as const;
 export const libraryChangeOperations = ['create', 'update', 'delete'] as const;
 export const libraryChangeStatuses = [
@@ -94,10 +102,11 @@ export const libraryChangeStatuses = [
 
 export type LibraryChangeKind = (typeof libraryChangeKinds)[number];
 // The kinds a delete tool may propose removing; a project and the org chart never are by request,
-// and a git action or an SSH access request is never deleted, only approved or rejected.
+// and a git action, an SSH access request or a toolchain request is never deleted, only approved or
+// rejected.
 export type LibraryDeletableKind = Exclude<
   LibraryChangeKind,
-  'project' | 'org' | 'git' | 'sshAccess'
+  'project' | 'org' | 'git' | 'sshAccess' | 'toolchain'
 >;
 export type LibraryChangeOperation = (typeof libraryChangeOperations)[number];
 export type LibraryChangeStatus = (typeof libraryChangeStatuses)[number];
@@ -305,6 +314,28 @@ export const SshAccessChangeFieldsSchema = v.object({
 
 export type SshAccessChangeFields = v.InferOutput<typeof SshAccessChangeFieldsSchema>;
 
+/*
+ * An agent's request for a toolchain (server/modules/toolchains/toolchainRequestSpec.ts; migration
+ * 133; the tool is toolchain_request). It is only ever a create: approving it attaches one allowed
+ * version of one toolchain to the agent's project (the project's pick, Toolchains.ts), and the
+ * request's targetId is then the project's id. `name` is the request in one line ("Rust 1.98.1 for
+ * project Foo"); `projectId` is the agent's session's project when it asked, never one the agent
+ * names.
+ */
+export const ToolchainRequestChangeFieldsSchema = v.object({
+  name: v.string(),
+  agentId: v.number(),
+  agentName: v.string(),
+  projectId: v.number(),
+  projectName: v.string(),
+  // the catalog key ("rust"), its label ("Rust") and the version, in its canonical form
+  toolchain: v.string(),
+  toolchainLabel: v.string(),
+  version: v.string(),
+});
+
+export type ToolchainRequestChangeFields = v.InferOutput<typeof ToolchainRequestChangeFieldsSchema>;
+
 // The fields of a stored change as they are read: an agent's tool list without the hub tools that
 // were retired since the change was made (Claude.ts retiredHubTools), and no MCP servers for an
 // agent change filed before agents had them. The stored row is not touched.
@@ -326,7 +357,8 @@ export type LibraryChangeFields =
   | OrgChartFields
   | OrgProposedFields
   | GitChangeFields
-  | SshAccessChangeFields;
+  | SshAccessChangeFields
+  | ToolchainRequestChangeFields;
 
 /*
  * One request as the list shows it. targetId is the item changed; a create has none until it is
@@ -463,6 +495,17 @@ export const LibraryChangeDetailSchema = v.variant('kind', [
     stale: v.boolean(),
     impact: v.null(),
   }),
+  // `stale` is true while approving would be refused (the agent or project is gone, the toolchain
+  // is switched off, the version is no longer allowed, or the project has it attached already)
+  v.object({
+    ...LibraryChangeEntrySchema.entries,
+    kind: v.literal('toolchain'),
+    base: v.null(),
+    proposed: ToolchainRequestChangeFieldsSchema,
+    current: v.null(),
+    stale: v.boolean(),
+    impact: v.null(),
+  }),
 ]);
 
 export type LibraryChangeDetail = v.InferOutput<typeof LibraryChangeDetailSchema>;
@@ -546,13 +589,20 @@ export type LibraryChangeProposal = { targetId: number | null; reason: string } 
         chatUntil: string | null;
       };
     }
+  // a toolchain request: the agent and the toolchain version; the hub reads its session's project
+  // and fills in the rest
+  | {
+      kind: 'toolchain';
+      targetId: null;
+      fields: { agentId: number; projectId: number; toolchain: string; version: string };
+    }
 );
 
-// What a library write tool may propose: everything but a git action and an SSH access request,
-// which only their own tools ask for.
+// What a library write tool may propose: everything but a git action, an SSH access request and a
+// toolchain request, which only their own tools ask for.
 export type LibraryToolProposal = Exclude<
   LibraryChangeProposal,
-  { kind: 'git' } | { kind: 'sshAccess' }
+  { kind: 'git' } | { kind: 'sshAccess' } | { kind: 'toolchain' }
 >;
 
 /*

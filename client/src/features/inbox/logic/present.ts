@@ -24,6 +24,9 @@ export const kindWord = (kind: LibraryChangeKind): string => {
   if (kind === 'org') {
     return 'org chart';
   }
+  if (kind === 'toolchain') {
+    return 'toolchain';
+  }
   return kind === 'sshAccess' ? 'SSH access' : kind;
 };
 
@@ -37,7 +40,7 @@ export const changeSummary = (entry: LibraryChangeEntry): string => {
     const count = entry.changedFields.length;
     return `org chart: ${count} ${count === 1 ? 'change' : 'changes'}`;
   }
-  if (entry.kind === 'sshAccess') {
+  if (entry.kind === 'sshAccess' || entry.kind === 'toolchain') {
     return entry.targetName;
   }
   if (entry.operation === 'delete') {
@@ -77,6 +80,12 @@ export const staleMessage = (detail: LibraryChangeDetail): { lead: string; rest:
       rest: `Check that your SSH switch is on, that you have a server, and that ${who} can still ask for access (its Tools tab). Or reject it.`,
     };
   }
+  if (detail.kind === 'toolchain') {
+    return {
+      lead: 'Approving would be refused right now.',
+      rest: `Check that ${detail.proposed.toolchainLabel} is switched on in Settings › Toolchains with ${detail.proposed.version} on its allowed list, that project ${detail.proposed.projectName} still exists and does not have it attached already. Or reject it.`,
+    };
+  }
   const rest = 'Approving is off; reject it and the agent can propose again.';
   if (detail.operation === 'create') {
     return {
@@ -104,6 +113,9 @@ export const staleMessage = (detail: LibraryChangeDetail): { lead: string; rest:
 
 /** The hint beside a disabled Approve. */
 export const staleHint = (detail: LibraryChangeDetail): string => {
+  if (detail.kind === 'toolchain') {
+    return 'Approving is off until the toolchain version can be attached to the project.';
+  }
   if (detail.kind === 'sshAccess') {
     return 'Approving is off until SSH is on, you have a server and the agent can ask.';
   }
@@ -119,6 +131,9 @@ export const staleHint = (detail: LibraryChangeDetail): string => {
 export const appliedMessage = (detail: LibraryChangeDetail): string => {
   if (detail.kind === 'sshAccess') {
     return `${proposerName(detail)} now has ${detail.proposed.name}.`;
+  }
+  if (detail.kind === 'toolchain') {
+    return `${detail.proposed.toolchainLabel} ${detail.proposed.version} is now attached to project ${detail.proposed.projectName}.`;
   }
   return detail.kind === 'org'
     ? 'The org chart is updated.'

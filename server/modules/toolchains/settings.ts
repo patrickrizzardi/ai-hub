@@ -555,10 +555,116 @@ export const findProjectToolchains = async (
   return picksView(projectId, ctx);
 };
 
+// One write of a project's picks at a time; held until the transaction ends, and taken again at no cost.
+const lockProjectPicks = async (projectId: number, transaction: Transaction): Promise<void> => {
+  await sequelize.query('SELECT pg_advisory_xact_lock(hashtext(:key))', {
+    replacements: { key: `projectToolchains:${projectId}` },
+    transaction,
+  });
+};
+
+interface PickChange {
+  before: ProjectToolchainsView;
+  after: ProjectToolchainsView;
+}
+
 /*
- * Replaces a project's picks with the list given and returns them: a pick kept keeps its place, a
- * new one is added, and one left out is removed. Every pick must be an allowed version
- * (versionNotAllowed) of a toolchain in the catalog (unknownToolchain) that is switched on
+ * Writes a project's whole pick list inside the caller's transaction and answers the picks before
+ * and after: a pick kept keeps its place, a new one is added, and one left out is removed. Every
+ * pick must be an allowed version (versionNotAllowed) of a toolchain that is switched on
+ * (toolchainDisabled); a refusal throws, and the caller's transaction then writes nothing. The
+ * project's picks are locked for the transaction, so concurrent writes run one after another.
+ * O(picks) queries, all over indexed keys.
+ */
+const writePicksIn = async (
+  projectId: number,
+  picks: ReadonlyArray<{ toolchain: string; version: string }>,
+  ctx: Toolchains,
+  transaction: Transaction,
+): Promise<PickChange> => {
+  const toolchainList = picks.map(({ toolchain }) => toolchain);
+  const versionList = picks.map(({ version }) => version);
+  const label = (toolchain: string): string => ctx.registry.find(toolchain)?.label ?? toolchain;
+  await lockProjectPicks(projectId, transaction);
+  const was = await picksView(projectId, ctx, transaction);
+  // each picked version locked on the allowed list until this commits
+  const allowed = await sequelize.query<{ toolchain: string; version: string }>(
+    `SELECT v."toolchain", v."version"
+         FROM "toolchainVersions" v
+         JOIN unnest($1::text[], $2::text[]) AS p ("toolchain", "version")
+           ON p."toolchain" = v."toolchain" AND p."version" = v."version"
+          FOR KEY SHARE OF v`,
+    { type: QueryTypes.SELECT, bind: [toolchainList, versionList], transaction },
+  );
+  const missing = picks.filter(
+    (pick) =>
+      !allowed.some((row) => row.toolchain === pick.toolchain && row.version === pick.version),
+  );
+  const [first] = missing;
+  if (first !== undefined) {
+    throw new ToolchainsError(
+      `${label(first.toolchain)} ${first.version} is not an allowed version; allow it in Settings › Toolchains first`,
+      'conflict',
+      'versionNotAllowed',
+    );
+  }
+  await sequelize.query(
+    `DELETE FROM "projectToolchains" t
+        WHERE t."projectId" = $1
+          AND NOT EXISTS (SELECT 1 FROM unnest($2::text[], $3::text[]) AS p ("toolchain", "version")
+                           WHERE p."toolchain" = t."toolchain" AND p."version" = t."version")`,
+    { bind: [projectId, toolchainList, versionList], transaction },
+  );
+  await sequelize.query(
+    `INSERT INTO "projectToolchains" ("projectId", "toolchain", "version")
+       SELECT $1, p."toolchain", p."version" FROM unnest($2::text[], $3::text[]) AS p ("toolchain", "version")
+       ON CONFLICT DO NOTHING`,
+    { bind: [projectId, toolchainList, versionList], transaction },
+  );
+  // after the write: a switch-off that committed first is seen here, and one that comes after
+  // waits for this commit behind its share lock, then sees these picks
+  const off = await sequelize.query<{ toolchain: string }>(
+    `SELECT DISTINCT p."toolchain" FROM unnest($1::text[]) AS p ("toolchain")
+         LEFT JOIN "toolchainSettings" s ON s."toolchain" = p."toolchain"
+        WHERE s."enabled" IS NOT TRUE
+        ORDER BY p."toolchain"`,
+    { type: QueryTypes.SELECT, bind: [toolchainList], transaction },
+  );
+  const [disabled] = off;
+  if (disabled !== undefined) {
+    throw new ToolchainsError(
+      `${label(disabled.toolchain)} is switched off in Settings › Toolchains; turn it on there first`,
+      'conflict',
+      'toolchainDisabled',
+    );
+  }
+  return { before: was, after: await picksView(projectId, ctx, transaction) };
+};
+
+// After the commit of a pick write: the project's picks to its owner's clients, and the rows of
+// the toolchains whose picks changed, which name this project among their users.
+const publishPickChange = async (
+  userId: number,
+  { before, after }: PickChange,
+  ctx: Toolchains,
+): Promise<void> => {
+  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'projectToolchains', row: after });
+  const key = ({ toolchain, version }: { toolchain: string; version: string }): string =>
+    `${toolchain} ${version}`;
+  const had = new Set(before.picks.map(key));
+  const has = new Set(after.picks.map(key));
+  const moved = new Set(
+    [
+      ...before.picks.filter((pick) => !has.has(key(pick))),
+      ...after.picks.filter((pick) => !had.has(key(pick))),
+    ].map(({ toolchain }) => toolchain),
+  );
+  await Promise.all([...moved].map(async (toolchain) => publishToolchain(toolchain, ctx)));
+};
+
+/*
+ * Replaces a project's picks with the list given and returns them. Every pick must be an allowed
+ * version (versionNotAllowed) of a toolchain in the catalog (unknownToolchain) that is switched on
  * (toolchainDisabled); a refusal writes nothing. Invalid input throws ValiError (400); another
  * user's project answers 404.
  */
@@ -575,80 +681,51 @@ export const replaceProjectToolchains = async (
     }
   }
   await ownProject(userId, projectId);
-  const toolchainList = picks.map(({ toolchain }) => toolchain);
-  const versionList = picks.map(({ version }) => version);
-  const label = (toolchain: string): string => ctx.registry.find(toolchain)?.label ?? toolchain;
-  const { before, after } = await sequelize.transaction(async (transaction) => {
-    await sequelize.query('SELECT pg_advisory_xact_lock(hashtext(:key))', {
-      replacements: { key: `projectToolchains:${projectId}` },
-      transaction,
-    });
-    const was = await picksView(projectId, ctx, transaction);
-    // each picked version locked on the allowed list until this commits
-    const allowed = await sequelize.query<{ toolchain: string; version: string }>(
-      `SELECT v."toolchain", v."version"
-         FROM "toolchainVersions" v
-         JOIN unnest($1::text[], $2::text[]) AS p ("toolchain", "version")
-           ON p."toolchain" = v."toolchain" AND p."version" = v."version"
-          FOR KEY SHARE OF v`,
-      { type: QueryTypes.SELECT, bind: [toolchainList, versionList], transaction },
-    );
-    const missing = picks.filter(
-      (pick) =>
-        !allowed.some((row) => row.toolchain === pick.toolchain && row.version === pick.version),
-    );
-    const [first] = missing;
-    if (first !== undefined) {
-      throw new ToolchainsError(
-        `${label(first.toolchain)} ${first.version} is not an allowed version; allow it in Settings › Toolchains first`,
-        'conflict',
-        'versionNotAllowed',
-      );
-    }
-    await sequelize.query(
-      `DELETE FROM "projectToolchains" t
-        WHERE t."projectId" = $1
-          AND NOT EXISTS (SELECT 1 FROM unnest($2::text[], $3::text[]) AS p ("toolchain", "version")
-                           WHERE p."toolchain" = t."toolchain" AND p."version" = t."version")`,
-      { bind: [projectId, toolchainList, versionList], transaction },
-    );
-    await sequelize.query(
-      `INSERT INTO "projectToolchains" ("projectId", "toolchain", "version")
-       SELECT $1, p."toolchain", p."version" FROM unnest($2::text[], $3::text[]) AS p ("toolchain", "version")
-       ON CONFLICT DO NOTHING`,
-      { bind: [projectId, toolchainList, versionList], transaction },
-    );
-    // after the write: a switch-off that committed first is seen here, and one that comes after
-    // waits for this commit behind its share lock, then sees these picks
-    const off = await sequelize.query<{ toolchain: string }>(
-      `SELECT DISTINCT p."toolchain" FROM unnest($1::text[]) AS p ("toolchain")
-         LEFT JOIN "toolchainSettings" s ON s."toolchain" = p."toolchain"
-        WHERE s."enabled" IS NOT TRUE
-        ORDER BY p."toolchain"`,
-      { type: QueryTypes.SELECT, bind: [toolchainList], transaction },
-    );
-    const [disabled] = off;
-    if (disabled !== undefined) {
-      throw new ToolchainsError(
-        `${label(disabled.toolchain)} is switched off in Settings › Toolchains; turn it on there first`,
-        'conflict',
-        'toolchainDisabled',
-      );
-    }
-    return { before: was, after: await picksView(projectId, ctx, transaction) };
-  });
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'projectToolchains', row: after });
-  // the toolchains whose picks changed, whose rows name this project among their users
-  const key = ({ toolchain, version }: { toolchain: string; version: string }): string =>
-    `${toolchain} ${version}`;
-  const had = new Set(before.picks.map(key));
-  const has = new Set(after.picks.map(key));
-  const moved = new Set(
-    [
-      ...before.picks.filter((pick) => !has.has(key(pick))),
-      ...after.picks.filter((pick) => !had.has(key(pick))),
-    ].map(({ toolchain }) => toolchain),
+  const change = await sequelize.transaction(async (transaction) =>
+    writePicksIn(projectId, picks, ctx, transaction),
   );
-  await Promise.all([...moved].map(async (toolchain) => publishToolchain(toolchain, ctx)));
-  return after;
+  await publishPickChange(userId, change, ctx);
+  return change.after;
+};
+
+/*
+ * Adds one pick to a project's picks inside the caller's transaction (an approved toolchain request,
+ * toolchainRequestSpec.ts), keeping every pick it has. The pick is checked as a replace checks it
+ * (versionNotAllowed, toolchainDisabled), and a pick the project has already is refused
+ * (versionAlreadyPicked). Nothing is published: the caller does that after its commit
+ * (publishProjectPicks).
+ */
+export const addProjectPickIn = async (
+  projectId: number,
+  pick: { toolchain: string; version: string },
+  transaction: Transaction,
+  ctx: Toolchains = toolchains(),
+): Promise<void> => {
+  await lockProjectPicks(projectId, transaction);
+  const { picks } = await picksView(projectId, ctx, transaction);
+  if (
+    picks.some(({ toolchain, version }) => toolchain === pick.toolchain && version === pick.version)
+  ) {
+    throw new ToolchainsError(
+      `${pick.toolchain} ${pick.version} is attached to the project already`,
+      'conflict',
+      'versionAlreadyPicked',
+    );
+  }
+  await writePicksIn(projectId, [...picks, pick], ctx, transaction);
+};
+
+// A project's picks and the rows of the toolchains it picks, to the clients, after a write the
+// caller committed. Never throws for a publish (publishToolchain logs); the picks are read now.
+export const publishProjectPicks = async (
+  userId: number,
+  projectId: number,
+  ctx: Toolchains = toolchains(),
+): Promise<void> => {
+  const view = await picksView(projectId, ctx);
+  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'projectToolchains', row: view });
+  await publishToolchains(
+    view.picks.map(({ toolchain }) => toolchain),
+    ctx,
+  );
 };
