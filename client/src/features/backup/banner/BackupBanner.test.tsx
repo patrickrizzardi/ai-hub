@@ -153,6 +153,8 @@ test('a failed run stays until dismissed, survives a reload, and a later failure
   await tick(0);
 
   const alert = screen.getByRole('alert');
+  // the alert's text is read whole when it appears, so no region inside it is switched off
+  expect(document.querySelector('[aria-live="off"]')).toBeNull();
   expect(alert.textContent).toContain('Backup failed after 2m 41s.');
   expect(alert.textContent).toContain(
     'Upload failed: 403 AccessDenied from nyc3.digitaloceanspaces.com',

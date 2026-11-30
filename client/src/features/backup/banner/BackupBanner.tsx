@@ -201,6 +201,14 @@ export const BackupBanner = ({ state }: { readonly state: BackupBannerState }): 
     return (): void => clearTimeout(timer);
   }, [face, held]);
 
+  // A live region that arrives already holding its text is announced inconsistently, so the
+  // hidden text is put in once the region is in the page.
+  const spoken = announcementOf(state);
+  const [announcement, setAnnouncement] = useState('');
+  useEffect(() => {
+    setAnnouncement(spoken);
+  }, [spoken]);
+
   const banner = (
     <Banner
       tone={faceTones[face]}
@@ -213,7 +221,12 @@ export const BackupBanner = ({ state }: { readonly state: BackupBannerState }): 
         ) : undefined
       }
     >
-      <span aria-live="off" className="[overflow-wrap:anywhere]">
+      <span
+        // the ticking numbers stay out of the strip's status region; a failure has none, and an
+        // alert's text must be read whole when it appears
+        aria-live={face === 'failed' ? undefined : 'off'}
+        className="[overflow-wrap:anywhere]"
+      >
         {face === 'running' ? <RunningText view={view} receivedAt={receivedAt} /> : null}
         {face === 'finished' ? <FinishedText view={view} /> : null}
         {face === 'failed' ? <FailedText view={view} /> : null}
@@ -234,7 +247,7 @@ export const BackupBanner = ({ state }: { readonly state: BackupBannerState }): 
       }}
       className="flex items-start gap-2.5 bg-region px-[18px] py-2 max-[640px]:px-3.5"
     >
-      <span className="sr-only">{announcementOf(state)}</span>
+      <span className="sr-only">{announcement}</span>
       <div key={face} className="min-w-0 flex-1 animate-banner-in">
         {banner}
       </div>
