@@ -25,8 +25,9 @@ const tick = async (): Promise<void> => {
   try {
     const config = await loadRunConfig();
     if (config.target === null || config.isRunning) return;
-    if (!isDue({ now: new Date(), runTime: config.runTime, lastStartedAt: config.lastStartedAt }))
+    if (!isDue({ now: new Date(), runTime: config.runTime, lastStartedAt: config.lastStartedAt })) {
       return;
+    }
     await runBackup({ config });
   } catch (error) {
     // runBackup records its own failures; this is a failure to read the settings at all

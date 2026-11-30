@@ -38,8 +38,9 @@ export const runBackup = async (overrides: Partial<RunDeps> = {}): Promise<RunRe
   const deps = { ...defaultDeps(), ...overrides };
   const config = deps.config ?? (await loadRunConfig());
   if (config.target === null) return { outcome: 'skipped', reason: 'the backup is not configured' };
-  if (!(await claimRun(deps.now())))
+  if (!(await claimRun(deps.now()))) {
     return { outcome: 'skipped', reason: 'a run is already going' };
+  }
 
   const outcome = await backupToBucket({
     target: config.target,

@@ -36,8 +36,9 @@ export class DumpError extends Error {}
 // The connection the hub itself uses (database/models/index.ts), read from the same variables.
 export const dumpConnectionFromEnv = (): DumpConnection => {
   const password = Bun.env['POSTGRES_PASSWORD'];
-  if (password === undefined || password === '')
+  if (password === undefined || password === '') {
     throw new DumpError('POSTGRES_PASSWORD is not set');
+  }
   return {
     host: Bun.env['POSTGRES_HOST'] ?? 'postgres',
     port: Bun.env['POSTGRES_PORT'] ?? '5432',

@@ -100,8 +100,9 @@ const viewOf = (row: Row): BackupView => ({
 
 const pushToAdmin = (view: BackupView): void => {
   const adminId = hubAdminUserId();
-  if (adminId !== null)
+  if (adminId !== null) {
     publishRowUpdated(adminId, { type: 'rowUpdated', kind: 'backup', row: view });
+  }
 };
 
 // Reads the row and pushes it: after every write the run makes, for the admin's open page.
