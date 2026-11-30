@@ -25,6 +25,11 @@ import { hubSettingSpecs } from './HubSettings';
  *                   one-parent and loop rules), and the owner can start any agent whether or not
  *                   its seat has one. A seat may have an owner line and a delegate line in at once.
  *
+ * A group (orgGroups, migration 130) is a named box the Design view draws round some seats; a seat
+ * is in at most one (orgSeats.groupId). It is cosmetic: nothing an agent is told, no tool, no line
+ * and no permission reads it, and it belongs to the chart, not to an agent definition. Deleting a
+ * group ungroups its seats.
+ *
  * A seat's maxRunning caps how many sessions of its definition may run at once when an agent
  * dispatches it; null is no cap. The hub's maxRunningSessions setting still caps all of a user's
  * sessions together. x and y are where the editor drew the seat; null until placed.
@@ -67,6 +72,40 @@ const CoordinateSchema = v.nullable(
     v.maxValue(COORDINATE_LIMIT, `A position must be at most ${COORDINATE_LIMIT}`),
   ),
 );
+
+export const GROUP_NAME_MAX = 60;
+
+// Trimmed, 1 to 60 characters. Unique per owner ignoring case, which only the database can check.
+export const GroupNameSchema = v.pipe(
+  v.string('A group name must be text'),
+  v.trim(),
+  v.minLength(1, 'A group name cannot be empty'),
+  v.maxLength(GROUP_NAME_MAX, `A group name can be at most ${GROUP_NAME_MAX} characters`),
+);
+
+// POST /org/groups and PATCH /org/groups/:id (a rename).
+export const OrgGroupInputSchema = v.strictObject(
+  { name: GroupNameSchema },
+  'A group is an object of name only',
+);
+
+export type OrgGroupInput = v.InferOutput<typeof OrgGroupInputSchema>;
+
+// POST /org/groups/assign: put seats in a group, or in none with groupId null. A seat in another
+// group moves; a seat is in at most one.
+export const OrgGroupAssignSchema = v.strictObject(
+  {
+    seatIds: v.pipe(
+      v.array(IdSchema),
+      v.minLength(1, 'seatIds must name at least one seat'),
+      v.check((ids) => new Set(ids).size === ids.length, 'seatIds names a seat twice'),
+    ),
+    groupId: v.nullable(IdSchema),
+  },
+  'An assignment is an object of seatIds and groupId only',
+);
+
+export type OrgGroupAssign = v.InferOutput<typeof OrgGroupAssignSchema>;
 
 // POST /org/seats: place an agent in the chart.
 export const OrgSeatInputSchema = v.strictObject(
@@ -136,6 +175,7 @@ export const OrgSeatViewSchema = v.object({
   maxRunning: v.nullable(v.number()),
   x: v.nullable(v.number()),
   y: v.nullable(v.number()),
+  groupId: v.nullable(v.number()),
   createdAt: v.string(),
   updatedAt: v.string(),
 });
@@ -172,12 +212,22 @@ export const OrgOwnerLineViewSchema = v.object({
 
 export type OrgOwnerLineView = v.InferOutput<typeof OrgOwnerLineViewSchema>;
 
-// GET /org: the user's whole chart, seats, lines and owner lines each by id, and the owner's name
-// (the user's name) for the You node.
+export const OrgGroupViewSchema = v.object({
+  id: v.number(),
+  name: v.string(),
+  createdAt: v.string(),
+  updatedAt: v.string(),
+});
+
+export type OrgGroupView = v.InferOutput<typeof OrgGroupViewSchema>;
+
+// GET /org: the user's whole chart, seats, lines, owner lines and groups each by id, and the owner's
+// name (the user's name) for the You node.
 export const OrgChartViewSchema = v.object({
   seats: v.array(OrgSeatViewSchema),
   lines: v.array(OrgLineViewSchema),
   ownerLines: v.array(OrgOwnerLineViewSchema),
+  groups: v.array(OrgGroupViewSchema),
   ownerName: v.string(),
 });
 
@@ -186,13 +236,20 @@ export type OrgChartView = v.InferOutput<typeof OrgChartViewSchema>;
 /*
  * The chart's shape by agent id, what a write_org request is checked against and judged stale by
  * (docs/org-write-design.md): the agents with a seat, every line by its two ends' agents, and the
- * agents whose seat has a line from the owner, each list in ascending order. An agent has at most
- * one seat, so its id names its seat. Positions, maxRunning and a line's switches are not in it.
+ * agents whose seat has a line from the owner, each list in ascending order, and the groups with
+ * the agents whose seat is in each (groups by name, ignoring case; members ascending). An agent has
+ * at most one seat, so its id names its seat. Positions, maxRunning and a line's switches are not
+ * in it. A change stored before groups existed has no groups: read as none.
  */
+export const OrgShapeGroupSchema = v.object({ name: v.string(), agentIds: v.array(v.number()) });
+
+export type OrgShapeGroup = v.InferOutput<typeof OrgShapeGroupSchema>;
+
 export const OrgShapeSchema = v.object({
   seats: v.array(v.number()),
   lines: v.array(v.object({ from: v.number(), to: v.number(), kind: OrgLineKindSchema })),
   ownerLines: v.array(v.number()),
+  groups: v.optional(v.array(OrgShapeGroupSchema), []),
 });
 
 export type OrgShape = v.InferOutput<typeof OrgShapeSchema>;
@@ -205,7 +262,9 @@ const LineEnds = { from: IdSchema, to: IdSchema, kind: OrgLineKindSchema };
 /*
  * One edit of a write_org request, each seat named by its agent's id. A line is never moved in
  * place: moving one is a removeLine and an addLine. A new line takes the defaults (no back brief,
- * a closing checklist); switches, positions and maxRunning are the owner's alone.
+ * a closing checklist); switches, positions and maxRunning are the owner's alone. A group is named
+ * by its name (ignoring case), a seat in it by its agent's id; a group added earlier in the same
+ * request can be assigned to. assignSeatsToGroup with group null takes the seats out of any group.
  */
 export const OrgEditSchema = v.variant(
   'op',
@@ -217,8 +276,24 @@ export const OrgEditSchema = v.variant(
     v.strictObject({ op: v.literal('changeLineKind'), ...LineEnds, newKind: OrgLineKindSchema }),
     v.strictObject({ op: v.literal('addOwnerLine'), agentId: IdSchema }),
     v.strictObject({ op: v.literal('removeOwnerLine'), agentId: IdSchema }),
+    v.strictObject({ op: v.literal('addGroup'), name: GroupNameSchema }),
+    v.strictObject({
+      op: v.literal('renameGroup'),
+      name: GroupNameSchema,
+      newName: GroupNameSchema,
+    }),
+    v.strictObject({ op: v.literal('removeGroup'), name: GroupNameSchema }),
+    v.strictObject({
+      op: v.literal('assignSeatsToGroup'),
+      agentIds: v.pipe(
+        v.array(IdSchema),
+        v.minLength(1, 'agentIds must name at least one agent'),
+        v.check((ids) => new Set(ids).size === ids.length, 'agentIds names an agent twice'),
+      ),
+      group: v.nullable(GroupNameSchema),
+    }),
   ],
-  'op must be addSeat, removeSeat, addLine, removeLine, changeLineKind, addOwnerLine or removeOwnerLine',
+  'op must be addSeat, removeSeat, addLine, removeLine, changeLineKind, addOwnerLine, removeOwnerLine, addGroup, renameGroup, removeGroup or assignSeatsToGroup',
 );
 
 export type OrgEdit = v.InferOutput<typeof OrgEditSchema>;
@@ -236,6 +311,15 @@ export interface OrgSeatAttributes {
   maxRunning: number | null;
   x: number | null;
   y: number | null;
+  groupId: number | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface OrgGroupAttributes {
+  id: number;
+  userId: number;
+  name: string;
   createdAt: Date;
   updatedAt: Date;
 }

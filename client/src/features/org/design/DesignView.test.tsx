@@ -28,6 +28,7 @@ const seatRow = (id: number, agentId: number, x: number, y: number): OrgSeat => 
   maxRunning: null,
   x,
   y,
+  groupId: null,
   createdAt: stamp,
   updatedAt: stamp,
 });
@@ -49,6 +50,7 @@ const fakeHub = (
     seats: [seatRow(1, 3, 40, 200), seatRow(2, 1, 40, 400), ...(extra.seats ?? [])],
     lines: [...(extra.lines ?? [])],
     ownerLines: [],
+    groups: [],
     ownerName: 'Patrick',
   };
   const requests: Array<Recorded> = [];
