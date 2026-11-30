@@ -1,7 +1,6 @@
 import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 
 import type { Scene } from '@/components/canvas/routing';
-import { routeScene } from '@/components/canvas/routing';
 import { useAgents, useProjects } from '@/features/library/api/queries';
 import { useAllSessions, useSessionTrees } from '@/features/sessions/api/queries';
 import type { FlowMessage, SessionTreeEntry, SessionView } from '@/features/sessions/api/types';
@@ -13,6 +12,7 @@ import { useNow } from '@/lib/clock';
 
 import type { RunLayout } from './layout';
 import { layoutTrees } from './layout';
+import { routeRunning } from './routeRunning';
 import type { Chief, Link, ProjectTree, RunState, Via } from './sessionTrees';
 import { buildChiefs, buildLinks, buildTrees, dispatcherOf, runState } from './sessionTrees';
 
@@ -90,7 +90,14 @@ export interface RunningChart {
   readonly drawing: boolean;
 }
 
-const noLayout: RunLayout = { boxes: {}, labels: [], delegates: [], consults: [], across: [] };
+const noLayout: RunLayout = {
+  boxes: {},
+  labels: [],
+  delegates: [],
+  consults: [],
+  across: [],
+  routed: [],
+};
 
 /**
  * The Running canvas's boxes and lines, for the view that draws them; the Projects page reads the
@@ -103,7 +110,7 @@ const noLayout: RunLayout = { boxes: {}, labels: [], delegates: [], consults: []
 export const useRunningChart = ({ trees, chiefs, links }: Running): RunningChart => {
   const latest = useMemo(() => layoutTrees(trees, chiefs, links), [trees, chiefs, links]);
   const layout = useDeferredValue(latest, noLayout);
-  const scene = useMemo(() => routeScene(layout.boxes, layout, () => 'a session'), [layout]);
+  const scene = useMemo(() => routeRunning(layout, () => 'a session'), [layout]);
   const drawing = layout === noLayout && Object.keys(latest.boxes).length > 0;
   return { layout, scene, drawing };
 };
