@@ -303,4 +303,39 @@ describe('sessions whose run a restart cut', () => {
     }
     expect(turns.runningCount(w.user)).toBeLessThanOrEqual(3);
   });
+
+  // Bug caught (card #856): a cut session waiting for a place that was then paused was dropped from
+  // the waiting list with no carry-on held, so its Resume started nothing and it never went on.
+  // Limit 1, two cut sessions: one starts, one waits; the waiting one is paused; a place frees and
+  // nothing starts for it, its carry-on held; its Resume starts it once with the note.
+  test('a waiting cut session paused before a place frees is started once by its Resume', async () => {
+    const w = await setUp();
+    const first = await endedSession(w, 'work first');
+    const second = await endedSession(w, 'work second');
+    for (const sessionId of [first, second]) {
+      gated.add(sessionId);
+      await leaveRunOpen(w.user, sessionId);
+    }
+    Bun.env['HUB_MAX_RUNNING_SESSIONS'] = '1';
+    const before = new Map([first, second].map((id) => [id, runsOf(id).length]));
+    const added = (id: string): Array<Run> => runsOf(id).slice(before.get(id));
+
+    const resumed = await restart(w.user);
+
+    expect(resumed.started).toBe(1);
+    expect(resumed.waiting).toHaveLength(1);
+    const [startedId, waitingId] = added(first).length === 1 ? [first, second] : [second, first];
+    await pauseModule.pauseSession(w.user, waitingId, { by: 'owner' });
+
+    gates.get(startedId)?.();
+    await until(() => (turns.heldCount(waitingId) === 1 ? true : undefined));
+    await Bun.sleep(50);
+    expect(added(waitingId)).toHaveLength(0);
+
+    await pauseModule.resumeSession(w.user, waitingId, 'owner');
+    await until(() => (added(waitingId).length > 0 ? true : undefined));
+    await Bun.sleep(50);
+    expect(added(waitingId)).toHaveLength(1);
+    expect(added(waitingId)[0]?.prompt).toContain(RESTART_NOTE);
+  });
 });

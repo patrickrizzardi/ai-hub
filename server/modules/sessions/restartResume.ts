@@ -7,12 +7,13 @@ import { seatCapsOf } from '../org/reach';
 import { coveredByAllHold } from './allHold';
 import { sendHubMessage } from './dispatch';
 import { receiverDispatcher } from './handover';
+import { flushed } from './heldStore';
 import { restartCarryOn } from './holdInterrupt';
 import { isHeld } from './holdRules';
 import { reservePlaces } from './places';
 import { reportTo } from './reports';
 import { restartCutSessions } from './runLog';
-import { holdFlagsOf, onCountsChange } from './turns';
+import { holdAheadAfterRestart, holdFlagsOf, onCountsChange } from './turns';
 
 /*
  * What a hub restart does with the sessions whose run it cut (runLog.ts reconcileRuns): every one
@@ -160,10 +161,23 @@ const attemptStart = async (
 // The user's waiting sessions are being tried; a change that lands meanwhile asks for another pass.
 const draining = new Map<number, 'again' | 'running'>();
 
+// A waiting session a hold has covered since: it is handed the carry-on through the hold, ahead of
+// what it holds and stored like any held message, as heldRestore.ts does for a held cut session, so
+// its Resume starts it once (a dropped session would sit idle for good). Never throws.
+const holdCarryOn = async ({ id, userId }: Cut): Promise<void> => {
+  try {
+    if (!holdAheadAfterRestart(id, userId, restartCarryOn())) return;
+    await flushed(id);
+    console.warn(`Session ${id} was held while it waited; the restart carry-on waits for Resume`);
+  } catch (error) {
+    console.error(`Holding the restart carry-on of session ${id} failed`, error);
+  }
+};
+
 /*
  * A place freed or a hold changed for the user: tries each of its waiting sessions once, in order.
- * A session that is retired or whose agent is gone since, or that a hold now covers (its carry-on
- * is held for Resume), is dropped; one that still finds no place stays. Never throws.
+ * A session that is retired or whose agent is gone since, is dropped; one that a hold now covers is dropped
+ * too, its carry-on held for Resume (holdCarryOn); one that still finds no place stays. Never throws.
  * O(waiting sessions) time per pass.
  */
 const drainWaiting = async (userId: number): Promise<void> => {
@@ -178,8 +192,13 @@ const drainWaiting = async (userId: number): Promise<void> => {
       for (const cut of [...waiting.values()].filter((entry) => entry.userId === userId)) {
         if (!waiting.has(cut.id)) continue;
         const row = await Session.findByPk(cut.id, { attributes: ['retired', 'agentId'] });
-        if (row === null || row.retired || isHeldNow(cut.id, userId)) {
+        if (row === null || row.retired) {
           waiting.delete(cut.id);
+          continue;
+        }
+        if (isHeldNow(cut.id, userId)) {
+          waiting.delete(cut.id);
+          await holdCarryOn(cut);
           continue;
         }
         const { maxRunningSessions } = await hubSettings();
