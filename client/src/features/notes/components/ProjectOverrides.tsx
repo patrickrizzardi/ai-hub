@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import { Banner } from '@/components/ui/Banner';
 import { Button } from '@/components/ui/Button';
@@ -24,6 +24,9 @@ import {
 import type { Names } from '../logic/names';
 
 type Editing = { readonly kind: 'edit'; readonly projectId: number } | { readonly kind: 'add' };
+
+// the editor's first control, which takes focus when it opens: the project select when adding, else the switch
+const FIRST_CONTROL = '[role=combobox]:not([disabled]), [role=radio][tabindex="0"]';
 
 const grouped = (tokens: number): string => tokens.toLocaleString('en-US');
 
@@ -51,6 +54,11 @@ const OverrideEditor = ({
   readonly onCancel: () => void;
 }): ReactElement => {
   const id = useId();
+  const form = useRef<HTMLFormElement>(null);
+  // the Edit or Add button that opened the editor has gone, so focus would be lost to the page
+  useEffect(() => {
+    form.current?.querySelector<HTMLElement>(FIRST_CONTROL)?.focus();
+  }, []);
   const [projectId, setProjectId] = useState<number | null>(fixedProjectId);
   const [off, setOff] = useState(initialTokens === String(OFF_BUDGET));
   const [text, setText] = useState(initialTokens === String(OFF_BUDGET) ? '' : initialTokens);
@@ -69,6 +77,7 @@ const OverrideEditor = ({
   };
   return (
     <form
+      ref={form}
       noValidate
       className="grid gap-2 border-b border-line py-2.5"
       onSubmit={(event) => {
@@ -160,6 +169,17 @@ export const ProjectOverrides = ({
 }): ReactElement => {
   const save = useProjectBudget();
   const [editing, setEditing] = useState<Editing | null>(null);
+  const page = useRef<HTMLDivElement>(null);
+  /** What opened the editor, so closing it gives focus back there: the button that opened it is unmounted while it is open. */
+  const opener = useRef<string | null>(null);
+  useEffect(() => {
+    if (editing === null && opener.current !== null) {
+      page.current
+        ?.querySelector<HTMLElement>(`[data-opener="${opener.current}"]`)
+        ?.focus();
+      opener.current = null;
+    }
+  }, [editing]);
   const overrides = overridesOf(rows);
   const free = projects.filter(
     (project) => !overrides.some((override) => override.projectId === project.id),
@@ -169,7 +189,7 @@ export const ProjectOverrides = ({
     save.mutate({ projectId, tokens }, { onSuccess: () => setEditing(null) });
   };
   return (
-    <div>
+    <div ref={page}>
       <span className="mb-1.5 block text-label font-medium text-dim">Project overrides</span>
       <div className="border-t border-line">
         {overrides.length === 0 && editing?.kind !== 'add' ? (
@@ -220,9 +240,11 @@ export const ProjectOverrides = ({
                 <button
                   type="button"
                   aria-label={`Edit the ${name} override`}
+                  data-opener={`edit-${override.projectId}`}
                   className="cursor-pointer border-0 bg-transparent p-0 text-ui text-acc hover:text-acc-2"
                   onClick={() => {
                     save.reset();
+                    opener.current = `edit-${override.projectId}`;
                     setEditing({ kind: 'edit', projectId: override.projectId });
                   }}
                 >
@@ -271,9 +293,11 @@ export const ProjectOverrides = ({
       {editing?.kind === 'add' || free.length === 0 ? null : (
         <button
           type="button"
+          data-opener="add"
           className="mt-2 inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-ui text-acc hover:text-acc-2"
           onClick={() => {
             save.reset();
+            opener.current = 'add';
             setEditing({ kind: 'add' });
           }}
         >
