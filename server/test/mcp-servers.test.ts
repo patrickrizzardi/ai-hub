@@ -132,8 +132,8 @@ describe('an MCP server', () => {
       false,
     );
 
-    const store = await import('../modules/secrets/store');
-    expect((await store.redactionEntries(user)).map(({ value }) => value)).toContain(KEY);
+    const { redactionEntries } = await import('../modules/secrets/redactionEntries');
+    expect((await redactionEntries(user)).map(({ value }) => value)).toContain(KEY);
   });
 
   // High tier (untrusted input). Bug caught: a name or url the hub would connect to or prefix tools

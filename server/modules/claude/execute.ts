@@ -3,7 +3,6 @@ import type { Options, Query, SDKResultMessage, WarmQuery } from '@anthropic-ai/
 import Session from '../../database/models/Session';
 import { NO_REDACTION } from '../secrets/redact';
 import type { Redactor } from '../secrets/redact';
-import { loadRedaction } from '../secrets/userRedactor';
 import { hubSettings } from '../settings/hubSettings';
 import {
   CONTEXT_NUDGE_MESSAGE,
@@ -21,7 +20,7 @@ import { createBlockStream } from './blockStream';
 import type { BlockStream, TurnBlock } from './blockStream';
 import { bashTimeoutEnv } from './bashTimeout';
 import { cliEnv } from './settings';
-import { accessOf, NO_SERVICES, redactingStore, turnAccount } from './turnAccess';
+import { accessOf, NO_SERVICES, redactingStore, turnAccount, turnRedaction } from './turnAccess';
 import { NO_TOOLCHAINS } from '../toolchains/launch';
 import type { LaunchToolchains } from '../toolchains/launch';
 import { projectOrStopped, stoppedBeforeSpawn } from './stopBeforeSpawn';
@@ -582,7 +581,7 @@ export const startTurn = (
       const [limits, account, loaded] = await Promise.all([
         hubSettings(),
         turnAccount(session),
-        loadRedaction(session.userId),
+        turnRedaction(session.userId),
       ]);
       ({ redactor } = loaded);
       const live: LiveSession = { ...session, accountId: account.accountId };

@@ -5,7 +5,7 @@ import type { ServiceRoute } from '../sandbox/egress';
 import { SecretsError } from '../secrets/errors';
 import type { RedactionEntry, Redactor } from '../secrets/redact';
 import { projectEnvironment } from '../secrets/store';
-import { withLaunchValues } from '../secrets/userRedactor';
+import { loadRedaction, withLaunchValues } from '../secrets/userRedactor';
 import { ServicesError } from '../services/errors';
 import { serviceRuntime } from '../services/services';
 import { ServiceStartError } from '../services/startError';
@@ -209,6 +209,22 @@ export const turnAccount = async (session: {
   } catch (error) {
     if (error instanceof LibraryError) {
       throw new TurnError(error.message, { kind: 'unknown', cause: error });
+    }
+    throw error;
+  }
+};
+
+// The user's scrubbing set for the turn (secrets/userRedactor.ts). A secret that will not open
+// cannot be scrubbed, so the turn is refused with the load's own message, which names the secret
+// and says to enter it again, rather than run with output that could carry its value.
+export const turnRedaction = async (
+  userId: number,
+): Promise<Awaited<ReturnType<typeof loadRedaction>>> => {
+  try {
+    return await loadRedaction(userId);
+  } catch (error) {
+    if (error instanceof SecretsError) {
+      throw new TurnError(error.message, { kind: 'auth', cause: error });
     }
     throw error;
   }
