@@ -18,6 +18,7 @@ import {
   runningCoveredIds,
   runningSessionIds,
 } from './turns';
+import { ensureHeldStarters } from './heldRestore';
 
 /*
  * The owner's Pause all, Stop all, Kill all and Resume all (shared/validation/PauseAll.ts,
@@ -303,6 +304,8 @@ export const killAll = async (
  */
 export const resumeAll = async (userId: number): Promise<PauseAllState> =>
   inUserOrder(userId, async () => {
+    // restored holds get their starters first; one that cannot get it is left out (heldRestore.ts)
+    await ensureHeldStarters(userId);
     await sequelize.query(`UPDATE "users" SET "allPausedAt" = NULL WHERE "id" = :userId`, {
       replacements: { userId },
     });

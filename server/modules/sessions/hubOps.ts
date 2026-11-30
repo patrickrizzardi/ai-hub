@@ -50,6 +50,7 @@ import { pauseOf } from './runState';
 import { markSessionWaiting, publishSessionUpdated } from './sessions';
 import { reservePlaces } from './places';
 import { coveredByAllHold } from './allHold';
+import { flushed } from './heldStore';
 import { busyFor, holdFlagsOf, isBusy, runningTurn, sendInto } from './turns';
 
 /*
@@ -575,6 +576,8 @@ const sendQuestion = async (ctx: HubContext, question: Question): Promise<void> 
   const sendId = sendInto(question.answererId, text, question.askerId);
   if (sendId !== null) {
     markSent(question.id, sendId);
+    // a question held for a paused answerer is stored before the asker waits on it
+    await flushed(question.answererId);
     return;
   }
   const opensRun = !isBusy(question.answererId);
