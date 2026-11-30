@@ -4,6 +4,7 @@ import { signalOf } from './contract';
 import type { HubOps } from './contract';
 import { FENCED, gatedText, ON_GITHUB, OWN_WORKTREE, reasonField, runGitTool, TOKEN } from './git';
 import { OWNER_MARKDOWN, OWNER_MARKDOWN_FIELD } from '../../../../shared/ownerText';
+import { BRANCH_NAME_RULE } from '../../../../shared/validation/Worktree';
 
 /*
  * The GitHub tools: pull requests (pr_create, pr_read, pr_comment, pr_update, pr_merge), issues
@@ -11,23 +12,28 @@ import { OWNER_MARKDOWN, OWNER_MARKDOWN_FIELD } from '../../../../shared/ownerTe
  * wait_for_checks, ci_rerun_failed). They reach GitHub's REST API from the hub with the owner's
  * GitHub token (sessions/hubGit.ts, github/client.ts); the agent never holds the token. The
  * repository is always the session's project's own, and the pull request a tool acts on when none
- * is named is the one of the session's own worktree branch. Each is granted by attaching it to the
+ * is named is the one of the session's own worktree branch, or of the branch the `branch` field names
+ * (pr_create, pr_update and the CI tools): any branch pushed to that repository, no worktree needed,
+ * the pull request found by its head branch on GitHub. Each is granted by attaching it to the
  * agent (shared/validation/Claude.ts attachedHubTools).
  *
  * wait_for_checks's description names the hub's wait cap, so it is built from the setting in force
  * for the run, as wait_for_agents's is.
  */
 
+// What the tools with a `branch` field say about whose branch they act on, in place of OWN_WORKTREE.
+const NAMED_BRANCH = `With no branch named it works on this session's own worktree branch. With branch it works on that branch with no worktree needed, wherever the branch is checked out (another session's worktree included) or not at all, but only a branch of this session's project's repository on GitHub: the repository is always that project's own, and no tool takes a repository, remote or address. A pull request is found by its head branch on GitHub, whichever session or worktree opened it.`;
+
 const OWN_REPO =
   "It works in this session's project's GitHub repository only; no tool takes a repository or address.";
 
-export const PR_CREATE_DESCRIPTION = `Open a pull request from this session's worktree branch into its base branch (or the base you name), with your title and body. The branch must be pushed first, at its latest commit (git_push), and still be there when the request runs; when it already has an open pull request, that one is shown instead and nothing is opened (change it with pr_update). ${OWN_WORKTREE} ${ON_GITHUB} ${TOKEN} ${gatedText('Opening it', 'opening pull requests', false)} The owner's secret values are taken out of what you send before it reaches GitHub. Body: ${OWNER_MARKDOWN} ${FENCED}`;
+export const PR_CREATE_DESCRIPTION = `Open a pull request from a branch into a base branch, with your title and body. With no branch named, the branch is this session's worktree branch, opened into its base branch (or the base you name). With branch, it is that branch of this project's GitHub repository, wherever it is checked out (another session's worktree included) or not at all, and no worktree of yours is needed; its base is the base of the worktree that holds it, else the repository's default branch, unless you name one. The branch must be pushed first (git_push, from the worktree that holds it), your own worktree's at its latest commit, and still be at that commit when the request runs; when it already has an open pull request, that one is shown instead and nothing is opened (change it with pr_update). A pull request is never opened from the repository's default branch or a protected branch. ${ON_GITHUB} ${TOKEN} ${gatedText('Opening it', 'opening pull requests', false)} The owner's secret values are taken out of what you send before it reaches GitHub. Body: ${OWNER_MARKDOWN} ${FENCED}`;
 
 export const PR_READ_DESCRIPTION = `Read a pull request of the project's repository: its state, whether GitHub can merge it, its head commit, its body, every review (its author, verdict and summary text), and of its conversation comments the count with the last 20 shown. Reviews and comments are read page by page, up to 2,000 of each (a comment count past that says "more than"). Comments made on lines of code inside a review are not read. Left without a number, it reads your worktree branch's own pull request. ${OWN_REPO} ${ON_GITHUB} ${TOKEN} Reading only; it answers at once, at most 60,000 characters. Its checks are in pr_checks. ${FENCED}`;
 
 export const PR_COMMENT_DESCRIPTION = `Add a comment to a pull request of the project's repository: your worktree branch's own when you name no number, else the one you name. It needs no approval and answers at once with the comment's address. ${OWN_REPO} ${ON_GITHUB} ${TOKEN} It cannot edit or delete a comment, and a comment on an issue is issue_comment. The owner's secret values are taken out of what you send before it reaches GitHub. ${FENCED}`;
 
-export const PR_UPDATE_DESCRIPTION = `Change your worktree branch's own pull request: its title or body, or close or reopen it with state. Only what you give changes; a call that gives none of them is refused. It needs no approval and answers at once with the pull request as it is then. It cannot change another branch's pull request, or a merged one; it cannot change the base branch (open a new pull request into the other base with pr_create), and it cannot merge (pr_merge does). ${OWN_WORKTREE} ${ON_GITHUB} ${TOKEN} The owner's secret values are taken out of what you send before it reaches GitHub. ${FENCED}`;
+export const PR_UPDATE_DESCRIPTION = `Change a pull request: its title or body, close or reopen it with state, or take a draft out of draft with readyForReview. Only what you give changes; a call that gives none of them is refused. It acts on the pull request of this session's worktree branch, or with branch on the pull request of that branch. It needs no approval and answers at once with the pull request as it is then. It cannot change a merged pull request, it cannot change the base branch (open a new pull request into the other base with pr_create), and it cannot merge (pr_merge does). ${NAMED_BRANCH} ${ON_GITHUB} ${TOKEN} The owner's secret values are taken out of what you send before it reaches GitHub. ${FENCED}`;
 
 export const PR_MERGE_DESCRIPTION = `Merge your worktree branch's own pull request into its base on GitHub, by squash, merge or rebase as the repository allows (the first of squash, merge, rebase it allows when you name none; a method it does not allow is refused at once, naming those it does). Only the pull request of your own worktree's branch is merged, never another one; a closed one is refused, and one merged already is answered as merged. By default the pull request's branch on GitHub is deleted after the merge (deleteBranch: false keeps it), but only while it is still at the merged commit: a branch someone pushed to since is kept, and the answer says so. When everything in your worktree is in the pull request, the worktree and its local branch are then removed and your session works in the project's shared folder, which is read-only; one with work that is not in it is kept and marked as needing the owner's attention. The worktree is never removed while your session has a run going: a merge done during your own step (when no approval is needed) leaves it in place until that run ends, and the hub's clean-up then removes it, if everything in it is in the pull request; a merge the owner approves while your session is running leaves it the same way. GitHub refuses a merge its checks or reviews block, and says why. A pull request that moves on to a new commit after you ask is not merged. ${OWN_WORKTREE} ${ON_GITHUB} ${TOKEN} ${gatedText('A merge', 'merges into the base branch', true)}`;
 
@@ -39,16 +45,34 @@ export const ISSUE_COMMENT_DESCRIPTION = `Add a comment to an issue of the proje
 
 export const ISSUE_CREATE_DESCRIPTION = `Open a new issue in the project's repository with your title, body and labels; the labels go to GitHub as you name them, and what GitHub does with one the repository lacks is GitHub's. ${OWN_REPO} ${ON_GITHUB} ${TOKEN} ${gatedText('Opening it', 'opening issues', false)} The owner's secret values are taken out of what you send before it reaches GitHub. Body: ${OWNER_MARKDOWN}`;
 
-export const PR_CHECKS_DESCRIPTION = `Show the CI of your worktree branch's own pull request, for its head commit: every GitHub Actions job, every other check run and every plain commit status (the latest per context), read page by page to the end (up to 2,000 of each), each as pass, fail, pending or skipped, with an Actions job's jobId for ci_logs, and how many workflow runs on that commit have not finished. ${OWN_WORKTREE} ${ON_GITHUB} ${TOKEN} Reading only; it answers at once. To wait for pending checks without spending turns, use wait_for_checks. ${FENCED}`;
+export const PR_CHECKS_DESCRIPTION = `Show the CI of the pull request of this session's worktree branch (or with branch, of that branch), for its head commit: every GitHub Actions job, every other check run and every plain commit status (the latest per context), read page by page to the end (up to 2,000 of each), each as pass, fail, pending or skipped, with an Actions job's jobId for ci_logs, and how many workflow runs on that commit have not finished. ${NAMED_BRANCH} ${ON_GITHUB} ${TOKEN} Reading only; it answers at once. To wait for pending checks without spending turns, use wait_for_checks. ${FENCED}`;
 
-export const CI_LOGS_DESCRIPTION = `Read the log of one GitHub Actions job of your worktree branch's own pull request, by the jobId pr_checks shows: from the start of its failing step on, the last 300 lines at most; a job with no failed step gives the last 300 lines of its whole log. Only the last 2 MB of a log are read. What comes back is after GitHub's own masking and the hub's scrubbing of the owner's secret values. A job that did not run on the pull request's head commit is refused, and so is a log GitHub redirects to anywhere but its own log storage over https. ${OWN_WORKTREE} ${ON_GITHUB} ${TOKEN} It needs the token's Actions read permission. Reading only; it answers once the log is read. ${FENCED}`;
+export const CI_LOGS_DESCRIPTION = `Read the log of one GitHub Actions job of the pull request of this session's worktree branch (or with branch, of that branch), by the jobId pr_checks shows: from the start of its failing step on, the last 300 lines at most; a job with no failed step gives the last 300 lines of its whole log. Only the last 2 MB of a log are read. What comes back is after GitHub's own masking and the hub's scrubbing of the owner's secret values. A job that did not run on the pull request's head commit is refused, and so is a log GitHub redirects to anywhere but its own log storage over https. ${NAMED_BRANCH} ${ON_GITHUB} ${TOKEN} It needs the token's Actions read permission. Reading only; it answers once the log is read. ${FENCED}`;
 
 export const waitForChecksDescription = (waitMs: number): string =>
-  `Wait until every check of your worktree branch's own pull request has finished, then show them as pr_checks does. The hub looks every 15 seconds (every 60 while the owner's token has fewer than 300 GitHub requests left this hour), so this one call replaces polling. It answers that every check finished only once no check and no workflow run on the head commit is pending, two looks in a row saw the same finished checks, and at least 30 seconds have passed since the hub last recorded a change to your worktree (a push among them), so a job that registers late is not missed; when no check has registered by then, it answers that none did. A wait lasts at most ${Math.round(waitMs / 60_000)} minutes; checks still running or not started by then are shown as they are, and you can wait again. When your step is stopped during the wait, it ends early with the checks as they are. ${OWN_WORKTREE} ${ON_GITHUB} ${TOKEN} Reading only. ${FENCED}`;
+  `Wait until every check of the pull request of this session's worktree branch (or with branch, of that branch) has finished, then show them as pr_checks does. The hub looks every 15 seconds (every 60 while the owner's token has fewer than 300 GitHub requests left this hour), so this one call replaces polling. It answers that every check finished only once no check and no workflow run on the head commit is pending, two looks in a row saw the same finished checks, and at least 30 seconds have passed since the hub last recorded a change to your worktree (a push among them; for a branch you hold no worktree on, since the wait began), so a job that registers late is not missed; when no check has registered by then, it answers that none did. A wait lasts at most ${Math.round(waitMs / 60_000)} minutes; checks still running or not started by then are shown as they are, and you can wait again. When your step is stopped during the wait, it ends early with the checks as they are. ${NAMED_BRANCH} ${ON_GITHUB} ${TOKEN} Reading only. ${FENCED}`;
 
-export const CI_RERUN_FAILED_DESCRIPTION = `Ask GitHub to rerun the failed jobs of every finished GitHub Actions run on your worktree branch's own pull request's head commit. It asks for each run in turn, and one GitHub refuses does not stop the others: the answer names the runs whose reruns GitHub took and, for each one it refused, why. It needs no approval and answers once every run has been asked; follow the reruns with wait_for_checks. It cannot rerun other checks, or another branch's. ${OWN_WORKTREE} ${ON_GITHUB} ${TOKEN} It needs the token's Actions read and write permission. ${FENCED}`;
+export const CI_RERUN_FAILED_DESCRIPTION = `Ask GitHub to rerun the failed jobs of every finished GitHub Actions run on the head commit of the pull request of this session's worktree branch (or with branch, of that branch). It asks for each run in turn, and one GitHub refuses does not stop the others: the answer names the runs whose reruns GitHub took and, for each one it refused, why. It needs no approval and answers once every run has been asked; follow the reruns with wait_for_checks. It cannot rerun other checks, or those of another pull request. ${NAMED_BRANCH} ${ON_GITHUB} ${TOKEN} It needs the token's Actions read and write permission. ${FENCED}`;
 
 const number = z.number().int().positive();
+
+// What every tool with a `branch` field says about it; `whose` names what it is the branch of.
+const branchField = (whose: string, left: string): z.ZodOptional<z.ZodString> =>
+  z
+    .string()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe(
+      `${whose}: a branch already pushed to this project's GitHub repository, wherever it is checked out, with no worktree needed (${BRANCH_NAME_RULE}); ${left}`,
+    );
+
+const ownBranchOrNamed = {
+  branch: branchField(
+    'The branch to act on',
+    "left out, your own worktree's branch (an error when you have no worktree)",
+  ),
+};
 
 const prCreate = {
   title: z.string().min(1).max(256).describe('The title, up to 256 characters'),
@@ -62,12 +86,16 @@ const prCreate = {
     .max(200)
     .optional()
     .describe(
-      "The branch to merge into, a branch name as worktree_create's branch field takes it (not HEAD; letters, digits and . _ / -, at most 200 characters); left out, your worktree's base branch",
+      "The branch to merge into, a branch name as worktree_create's branch field takes it (not HEAD; letters, digits and . _ / -, at most 200 characters); left out, the base branch of the worktree that holds the head branch, else the repository's default branch",
     ),
   draft: z
     .boolean()
     .optional()
     .describe('true opens it as a draft; left out or false, ready for review'),
+  branch: branchField(
+    'The head branch of the pull request',
+    "left out, your own worktree's branch (an error when you have no worktree)",
+  ),
   reason: reasonField,
 };
 
@@ -89,6 +117,13 @@ const prUpdate = {
     .enum(['open', 'closed'])
     .optional()
     .describe('"closed" closes it without merging, "open" reopens it; left out, kept'),
+  readyForReview: z
+    .literal(true)
+    .optional()
+    .describe(
+      'true takes a draft pull request out of draft, ready for review (nothing happens to one that is not a draft); left out, kept. Only true is accepted: a pull request is never turned back into a draft',
+    ),
+  ...ownBranchOrNamed,
 };
 
 const prMerge = {
@@ -151,6 +186,7 @@ const issueCreate = {
 
 const ciLogs = {
   jobId: number.describe("The GitHub Actions job's id, as pr_checks shows it"),
+  ...ownBranchOrNamed,
 };
 
 const readOnly = { annotations: { readOnlyHint: true } };
@@ -212,12 +248,12 @@ export const issueCreateTool = (ops: HubOps): ReturnType<typeof tool<typeof issu
     runGitTool('Issue not opened')(async () => ops.git.issueCreate(input)),
   );
 
-export const prChecksTool = (ops: HubOps): ReturnType<typeof tool<Record<string, never>>> =>
+export const prChecksTool = (ops: HubOps): ReturnType<typeof tool<typeof ownBranchOrNamed>> =>
   tool(
     'pr_checks',
     PR_CHECKS_DESCRIPTION,
-    {},
-    async () => runGitTool('Checks not read')(async () => ops.git.checks()),
+    ownBranchOrNamed,
+    async (input) => runGitTool('Checks not read')(async () => ops.git.checks(input)),
     readOnly,
   );
 
@@ -233,17 +269,17 @@ export const ciLogsTool = (ops: HubOps): ReturnType<typeof tool<typeof ciLogs>> 
 export const waitForChecksTool = (
   ops: HubOps,
   waitMs: number,
-): ReturnType<typeof tool<Record<string, never>>> =>
+): ReturnType<typeof tool<typeof ownBranchOrNamed>> =>
   tool(
     'wait_for_checks',
     waitForChecksDescription(waitMs),
-    {},
-    async (_input, extra) =>
-      runGitTool('Wait refused')(async () => ops.git.waitForChecks(signalOf(extra))),
+    ownBranchOrNamed,
+    async (input, extra) =>
+      runGitTool('Wait refused')(async () => ops.git.waitForChecks(signalOf(extra), input)),
     readOnly,
   );
 
-export const ciRerunFailedTool = (ops: HubOps): ReturnType<typeof tool<Record<string, never>>> =>
-  tool('ci_rerun_failed', CI_RERUN_FAILED_DESCRIPTION, {}, async () =>
-    runGitTool('Rerun refused')(async () => ops.git.ciRerunFailed()),
+export const ciRerunFailedTool = (ops: HubOps): ReturnType<typeof tool<typeof ownBranchOrNamed>> =>
+  tool('ci_rerun_failed', CI_RERUN_FAILED_DESCRIPTION, ownBranchOrNamed, async (input) =>
+    runGitTool('Rerun refused')(async () => ops.git.ciRerunFailed(input)),
   );

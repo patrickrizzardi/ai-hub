@@ -1,4 +1,4 @@
-import type { DiffMode } from '../../git/repoGit';
+import type { GitOps } from './gitOps';
 import type {
   BlockedBy,
   Claim,
@@ -365,98 +365,8 @@ export interface LibraryRoleEntry extends LibraryRef {
   runbooks: Array<LibraryRef>;
 }
 
-/*
- * The git and GitHub tools' operations (sessions/hubGit.ts), bound to the calling session: its own
- * worktree, its own project's GitHub repository, its own branch's pull request. Each answers with the
- * text the agent reads, already capped and scrubbed of the user's secret values; a refusal is a
- * HubToolError. The gated ones (push, prCreate, prMerge, issueCreate, merge, and worktreeRemove of a
- * worktree holding unsaved work) answer at once: done, when the project lets them run without the
- * owner, or submitted for the owner's approval, the decision following as a hub message.
- */
-export type { DiffMode };
-export type PullState = 'open' | 'closed';
-export type IssueState = 'open' | 'closed' | 'all';
-
-export interface GitOps {
-  worktreeCreate: (input: { branch: string; base?: string | undefined }) => Promise<string>;
-  worktreeStatus: () => Promise<string>;
-  worktreeRemove: (input: { reason?: string | undefined }) => Promise<string>;
-  status: () => Promise<string>;
-  diff: (input: { mode: DiffMode; paths?: Array<string> | undefined }) => Promise<string>;
-  log: (input: { limit?: number | undefined }) => Promise<string>;
-  commit: (input: {
-    message: string;
-    paths?: Array<string> | undefined;
-    trailers?: Array<string> | undefined;
-  }) => Promise<string>;
-  push: (input: { reason?: string | undefined }) => Promise<string>;
-  sync: (input: { abort?: boolean | undefined }) => Promise<string>;
-  merge: (input: { reason?: string | undefined }) => Promise<string>;
-  attachGithub: (input: { url: string; reason?: string | undefined }) => Promise<string>;
-  prCreate: (input: {
-    title: string;
-    body: string;
-    base?: string | undefined;
-    draft?: boolean | undefined;
-    reason?: string | undefined;
-  }) => Promise<string>;
-  prRead: (input: { number?: number | undefined }) => Promise<string>;
-  prComment: (input: { body: string; number?: number | undefined }) => Promise<string>;
-  prUpdate: (input: {
-    title?: string | undefined;
-    body?: string | undefined;
-    state?: PullState | undefined;
-  }) => Promise<string>;
-  prMerge: (input: {
-    method?: 'merge' | 'squash' | 'rebase' | undefined;
-    deleteBranch?: boolean | undefined;
-    reason?: string | undefined;
-  }) => Promise<string>;
-  issueRead: (input: { number: number }) => Promise<string>;
-  issueList: (input: {
-    state?: IssueState | undefined;
-    labels?: Array<string> | undefined;
-    limit?: number | undefined;
-  }) => Promise<string>;
-  issueComment: (input: { number: number; body: string }) => Promise<string>;
-  issueCreate: (input: {
-    title: string;
-    body: string;
-    labels?: Array<string> | undefined;
-    reason?: string | undefined;
-  }) => Promise<string>;
-  checks: () => Promise<string>;
-  ciLogs: (input: { jobId: number }) => Promise<string>;
-  waitForChecks: (signal: AbortSignal | undefined) => Promise<string>;
-  ciRerunFailed: () => Promise<string>;
-}
-
-export const gitOpNames = [
-  'worktreeCreate',
-  'worktreeStatus',
-  'worktreeRemove',
-  'status',
-  'diff',
-  'log',
-  'commit',
-  'push',
-  'sync',
-  'merge',
-  'attachGithub',
-  'prCreate',
-  'prRead',
-  'prComment',
-  'prUpdate',
-  'prMerge',
-  'issueRead',
-  'issueList',
-  'issueComment',
-  'issueCreate',
-  'checks',
-  'ciLogs',
-  'waitForChecks',
-  'ciRerunFailed',
-] as const satisfies ReadonlyArray<keyof GitOps>;
+export { gitOpNames } from './gitOps';
+export type { DiffMode, GitOps, IssueState, PullState } from './gitOps';
 
 /*
  * The Services tools' operations (sessions/hubServices.ts over services/projectTools.ts), bound to

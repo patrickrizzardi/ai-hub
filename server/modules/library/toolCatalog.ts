@@ -456,7 +456,7 @@ const CUSTOM: Record<
     category: 'git',
     label: 'GitHub PR Create',
     description:
-      "Opens a pull request from the worktree's branch; needs the owner's approval, unless the project auto-approves",
+      "Opens a pull request from the worktree's branch, or from any branch pushed to the project's repository; needs the owner's approval, unless the project auto-approves",
   },
   mcp__hub__pr_read: {
     category: 'git',
@@ -471,7 +471,8 @@ const CUSTOM: Record<
   mcp__hub__pr_update: {
     category: 'git',
     label: 'GitHub PR Update',
-    description: "Changes the title, body or state of the worktree's own pull request",
+    description:
+      "Changes the title, body or state of a pull request, or takes a draft out of draft: the worktree branch's own, or any pushed branch's",
   },
   mcp__hub__pr_merge: {
     category: 'git',
@@ -503,22 +504,25 @@ const CUSTOM: Record<
     category: 'git',
     label: 'GitHub PR Checks',
     description:
-      "Shows pass, fail or pending for every CI check of the worktree's own pull request",
+      "Shows pass, fail or pending for every CI check of a branch's pull request: the worktree's own, or any pushed branch's",
   },
   mcp__hub__ci_logs: {
     category: 'git',
     label: 'GitHub CI Logs',
-    description: "Reads a failing Actions job's log, trimmed to the failing step",
+    description:
+      "Reads a failing Actions job's log of a branch's pull request, trimmed to the failing step",
   },
   mcp__hub__wait_for_checks: {
     category: 'git',
     label: 'GitHub Wait For Checks',
-    description: "Waits until the own pull request's checks finish",
+    description:
+      "Waits until a branch's pull request checks finish: the worktree's own, or any pushed branch's",
   },
   mcp__hub__ci_rerun_failed: {
     category: 'git',
     label: 'GitHub CI Rerun Failed',
-    description: 'Reruns the failed Actions jobs of the own pull request',
+    description:
+      "Reruns the failed Actions jobs of a branch's pull request: the worktree's own, or any pushed branch's",
   },
   mcp__hub__recon: {
     category: 'git',
