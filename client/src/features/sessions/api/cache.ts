@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 
 import { inBackground } from '@/lib/background';
 
+import { isOwnerStarted } from '../logic/ownerStarted';
 import type { SessionTreeEntry, SessionView } from './types';
 
 /** Every key the Sessions page caches under; one place, so a swap and a fetch never disagree. */
@@ -32,10 +33,7 @@ export const sessionKeys = {
 export const swapSession = (client: QueryClient, entry: SessionTreeEntry): void => {
   // a session the owner handed over has a parent now, and stays in the owner's own list; a
   // verifier has none and is still not the owner's (topLevel leaves it out on the server)
-  if (
-    (entry.parentSessionId === null || entry.handedTo !== null) &&
-    entry.verifiesTaskId === null
-  ) {
+  if (isOwnerStarted(entry)) {
     client.setQueryData<Array<SessionView>>(sessionKeys.list, (list) => {
       if (list === undefined) {
         return undefined;
