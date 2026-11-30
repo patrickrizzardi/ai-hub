@@ -5,7 +5,7 @@ import { LibraryError } from '../library/errors';
 
 /*
  * Whether an agent may ask for a toolchain (shared/validation/Toolchains.ts has the setting and its
- * routes; migration 133 the table of the owner's opt-outs). Every agent may, by default, except one
+ * routes; migration 135 the table of the owner's opt-outs). Every agent may, by default, except one
  * the owner switched asking off for (a row in toolchainRequestOptOuts, owner-only: nothing an agent
  * or its save writes). Read again on every call of the tool, so a switch turned off stops the next
  * call at once. These functions throw on a database error and a LibraryError 'notFound' for an agent

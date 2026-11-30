@@ -59,7 +59,7 @@ export const down = async (transaction: Transaction): Promise<void> => {
     { type: QueryTypes.SELECT, transaction },
   );
   if (removed.length > 0) {
-    console.log(`Migration 133 down: deleted ${removed.length} toolchain requests`);
+    console.log(`Migration 135 down: deleted ${removed.length} toolchain requests`);
   }
   await sequelize.query(
     `ALTER TABLE "libraryChanges"

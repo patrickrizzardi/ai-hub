@@ -17,7 +17,7 @@ import { toolchains } from './toolchains';
 /*
  * What the library change pipeline (library/changeKinds.ts, kind toolchain) needs of an agent's
  * request for a toolchain: how the request is read and checked, why an approval is refused, and what
- * approving does. The request is only ever a create (migration 133's
+ * approving does. The request is only ever a create (migration 135's
  * libraryChanges_toolchain_create_only): nothing exists until the owner approves, which adds the
  * version to the project's picks (settings.ts addProjectPickIn, the write the project's Toolchains
  * tab makes) in the approval's own transaction, so the pick and the request's status never disagree.

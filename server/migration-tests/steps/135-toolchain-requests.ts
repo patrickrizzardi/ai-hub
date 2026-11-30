@@ -4,7 +4,7 @@ import type { Queries } from '../db';
 import type { Step } from '../step';
 
 /*
- * Migration 133 (toolchain requests: libraryChanges kind toolchain), over two users with an agent each, and a
+ * Migration 135 (toolchain requests: libraryChanges kind toolchain), over two users with an agent each, and a
  * pending rule request from before it. High tier (migration; what an approval of a request may
  * write is decided by these rows): the constraints keep a toolchain request a create, a kind outside
  * the list out, and an opt-out under another user's agent.
