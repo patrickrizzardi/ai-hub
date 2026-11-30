@@ -23,6 +23,7 @@ import { assertSees } from '../board/visibility';
 import { applyDefaultWatch, heldCards, unwatchAs, watchAs } from '../board/watches';
 import { HubToolError } from '../claude/tools/contract';
 import type { HubCaller, HubOps } from '../claude/tools/contract';
+import { escapePromptText, neutralizePromptTags } from '../notes/promptText';
 import { issuesText } from '../validation/issueText';
 import { understandingMessage } from './hubMessage';
 import { stillGranted } from './hubGrant';
@@ -63,7 +64,7 @@ type Caller = HubCaller & { agentId: number };
 // The card a conflict carries, in the words the agent reads.
 const currentText = (task: TaskView, withNotes: boolean): string =>
   withNotes
-    ? `Current card #${task.id}: "${task.title}", ${task.status}, version ${task.version}. Current notes:\n${task.notes === '' ? '(empty)' : task.notes}`
+    ? `Current card #${task.id}: "${escapePromptText(task.title)}", ${task.status}, version ${task.version}. Current notes:\n${task.notes === '' ? '(empty)' : neutralizePromptTags(task.notes)}`
     : `Current card #${task.id}: ${task.status}, version ${task.version}.`;
 
 const asToolError = (error: unknown, withNotes = false): unknown => {

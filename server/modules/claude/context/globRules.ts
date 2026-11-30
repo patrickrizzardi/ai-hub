@@ -1,6 +1,6 @@
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { HookCallback } from '@anthropic-ai/claude-agent-sdk';
-import { renderRule } from '../../../../shared/utils/libraryText';
+import { renderPromptRule } from '../../library/promptText';
 import { triggerBy } from '../../../../shared/validation/Rule';
 import type { RuleAttributes } from '../../../../shared/validation/Rule';
 import type { RunOptions } from '../execute';
@@ -31,7 +31,7 @@ import type { RunOptions } from '../execute';
 // When recording fails nothing is sent and the failure is logged: the turn goes on, and the rule
 // is sent at the next matching call that records it.
 //
-// Text: each rule as renderRule renders it, the same text an ALWAYS rule is sent as and its
+// Text: each rule as renderPromptRule renders it, the same text an ALWAYS rule is sent as and its
 // contentTokens is measured on. Several rules matched by one call are joined by a blank line, in
 // name order. A rule edited after it was sent is not sent again in that session: the copy already
 // in the conversation stays, and a second one would only add to every later call.
@@ -110,7 +110,7 @@ export const globRules = (
     return {
       hookSpecificOutput: {
         hookEventName: 'PostToolUse',
-        additionalContext: fresh.map(renderRule).join('\n\n'),
+        additionalContext: fresh.map(renderPromptRule).join('\n\n'),
       },
     };
   };

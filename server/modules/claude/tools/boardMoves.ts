@@ -8,6 +8,7 @@ import {
 } from '../../../../shared/validation/Board';
 import { CLAIM_EVIDENCE_MAX } from '../../../../shared/validation/ClaimEvidence';
 import type { TaskView } from '../../../../shared/validation/Board';
+import { escapePromptText } from '../../notes/promptText';
 import { failure, toolText } from './contract';
 import type { HubOps } from './contract';
 import { OWNER_ASK, OWNER_MARKDOWN, OWNER_MARKDOWN_FIELD } from '../../../../shared/ownerText';
@@ -192,7 +193,7 @@ export const reportUnderstandingTool = (ops: HubOps): ReturnType<typeof tool<typ
   tool('report_understanding', REPORT_UNDERSTANDING_DESCRIPTION, reportInput, async (request) => {
     try {
       const { id, title, told } = await ops.taskUnderstanding(request);
-      const logged = `Logged on card #${id} "${title}".`;
+      const logged = `Logged on card #${id} "${escapePromptText(title)}".`;
       const went = {
         'nobody needed': 'Nothing was unclear, so nobody was messaged.',
         dispatcher: 'The session that dispatched you has the list.',

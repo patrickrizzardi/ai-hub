@@ -2,7 +2,7 @@ import { Op } from 'sequelize';
 import Agent from '../../database/models/Agent';
 import Rule from '../../database/models/Rules';
 import Runbook from '../../database/models/Runbook';
-import { renderHeader, renderRule } from '../../../shared/utils/libraryText';
+import { renderPromptHeader, renderPromptRule } from './promptText';
 import { isHubTool } from '../../../shared/validation/Claude';
 import { measureTokens, measureToolTokens } from '../claude/tokenMeter';
 import { findUnmeasuredNoteIds, measureNote } from '../notes/counts';
@@ -60,12 +60,12 @@ const writeCount = async (
 };
 
 /*
- * The text a row's contentTokens is measured on. A rule is sent in full, as renderRule renders it
+ * The text a row's contentTokens is measured on. A rule is sent in full, as renderPromptRule renders it
  * (context/alwaysRules.ts), so its count is the count of that text, name included. A runbook's
  * body is not sent yet, so its count is of the body alone.
  */
 const contentText = (table: LibraryTable, row: { name: string; content: string }): string =>
-  table === 'rules' ? renderRule(row) : row.content;
+  table === 'rules' ? renderPromptRule(row) : row.content;
 
 export const storeContentTokens = async (
   table: LibraryTable,
@@ -109,7 +109,7 @@ export const measureRow = async (table: LibraryTable, id: number): Promise<void>
   if (!needHeader && !needContent) return;
 
   const [header = 0, content = 0] = await measureTokens(
-    [needHeader ? renderHeader(row) : '', needContent ? contentText(table, row) : ''],
+    [needHeader ? renderPromptHeader(row) : '', needContent ? contentText(table, row) : ''],
     row.userId,
   );
   // each store says whether it landed: it does not when the text changed under the measurement

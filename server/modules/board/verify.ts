@@ -8,6 +8,7 @@ import TaskVerification from '../../database/models/TaskVerification';
 import Worktree from '../../database/models/Worktree';
 import { VERIFY_FAIL_LIMIT } from '../../../shared/validation/Board';
 import type { Claim, TaskView, Verdict } from '../../../shared/validation/Board';
+import { escapePromptText, neutralizePromptTags } from '../notes/promptText';
 import { delegateReach } from '../org/reach';
 import { hubSettings } from '../settings/hubSettings';
 import { BoardError } from './errors';
@@ -144,14 +145,18 @@ const workerBranch = async (write: Write, task: Task, sessionId: string): Promis
       )?.branch ?? null);
 
 // The verifier's first message: the card and the claims, nothing of the worker's run.
-const framingOf = (task: Task, claims: ReadonlyArray<Claim>, branch: string | null): string =>
+export const framingOf = (
+  task: Task,
+  claims: ReadonlyArray<Claim>,
+  branch: string | null,
+): string =>
   [
-    `You are verifying card #${task.id} "${task.title}". Another agent finished it and made the claims below. Check each claim against its evidence: read the project (it is mounted read-only), run what you can, and judge whether the claim holds. Do not fix anything.`,
+    `You are verifying card #${task.id} "${escapePromptText(task.title)}". Another agent finished it and made the claims below. Check each claim against its evidence: read the project (it is mounted read-only), run what you can, and judge whether the claim holds. Do not fix anything.`,
     branch === null
       ? "The worker's changes are in the project as you see it."
       : `The worker's changes are on branch ${branch}; read them with git (git log ${branch}, git show ${branch}:<path>, git diff HEAD...${branch}).`,
-    `Exit test:\n${task.exitTest ?? '(none)'}`,
-    `Claims:\n${claims.map((claim, index) => `${index + 1}. ${claim.criterion}\n   Evidence: ${claim.evidence}`).join('\n')}`,
+    `Exit test:\n${neutralizePromptTags(task.exitTest ?? '(none)')}`,
+    `Claims:\n${claims.map((claim, index) => `${index + 1}. ${neutralizePromptTags(claim.criterion)}\n   Evidence: ${neutralizePromptTags(claim.evidence)}`).join('\n')}`,
     `When you are done, call submit_verdict once with taskId ${task.id}: verdict "pass" when every claim holds, "fail" when any does not, with findings saying what you found (for a fail, what is wrong and where). Ending without a verdict leaves the decision to the worker's leader.`,
   ].join('\n\n');
 

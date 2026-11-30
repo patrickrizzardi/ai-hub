@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { taskStatuses } from '../../../../shared/validation/Board';
 import type { BoardPlanPageView, BoardPlanView } from '../../../../shared/validation/Board';
 import type { AgentBoard, AgentTaskDetail } from '../../board/agentReads';
+import { escapePromptText, neutralizePromptTags } from '../../notes/promptText';
 import { cardHeader, cardLine, claimLines, refText, statusLegend } from './boardText';
 import { failure, toolText } from './contract';
 import type { HubOps } from './contract';
@@ -69,7 +70,7 @@ const boardText = (board: AgentBoard): string => {
           'Plans:',
           ...board.plans.map(
             (plan) =>
-              `- plan ${plan.id} "${plan.title}" (${plan.status}${approvalText(plan)}), version ${plan.version}, project ${plan.projectId}`,
+              `- plan ${plan.id} "${escapePromptText(plan.title)}" (${plan.status}${approvalText(plan)}), version ${plan.version}, project ${plan.projectId}`,
           ),
         ]),
     ...(board.cancelledPlans === 0
@@ -87,22 +88,25 @@ const boardText = (board: AgentBoard): string => {
 const detailText = ({ task, dependencies, todos, history }: AgentTaskDetail): string =>
   [
     ...cardHeader(task),
-    `Waits on: ${dependencies.length === 0 ? 'nothing' : dependencies.map((dep) => `${refText(dep)}${dep.title === null ? '' : ` "${dep.title}"`}`).join(', ')}`,
+    `Waits on: ${dependencies.length === 0 ? 'nothing' : dependencies.map((dep) => `${refText(dep)}${dep.title === null ? '' : ` "${escapePromptText(dep.title)}"`}`).join(', ')}`,
     '',
     'Checklist:',
     ...(todos.length === 0
       ? ['- none']
-      : todos.map((todo) => `- [${todo.done ? 'x' : ' '}] ${todo.text} (stepId ${todo.id})`)),
+      : todos.map(
+          (todo) =>
+            `- [${todo.done ? 'x' : ' '}] ${escapePromptText(todo.text)} (stepId ${todo.id})`,
+        )),
     '',
     ...claimLines(task),
     'History:',
     ...history.map(
       (event) =>
-        `- ${event.at} ${event.fromStatus === null ? 'created as' : `${event.fromStatus} to`} ${event.toStatus} by ${event.actorName ?? event.actorKind}${event.note === null ? '' : `: ${event.note}`}`,
+        `- ${event.at} ${event.fromStatus === null ? 'created as' : `${event.fromStatus} to`} ${event.toStatus} by ${event.actorName ?? event.actorKind}${event.note === null ? '' : `: ${neutralizePromptTags(event.note)}`}`,
     ),
     '',
     'Notes:',
-    task.notes === '' ? '(empty)' : task.notes,
+    task.notes === '' ? '(empty)' : neutralizePromptTags(task.notes),
   ].join('\n');
 
 const planLine = (label: string, value: string | number | null): string =>
@@ -110,34 +114,43 @@ const planLine = (label: string, value: string | number | null): string =>
 
 const planText = (plan: BoardPlanPageView): string =>
   [
-    `Plan ${plan.id} "${plan.title}"`,
+    `Plan ${plan.id} "${escapePromptText(plan.title)}"`,
     planLine('Status', plan.status),
     planLine('Version', plan.version),
     planLine('Project', plan.projectId),
     `${planLine('Level', plan.level)}   ${planLine('Style', plan.style)}   ${planLine('Rigor', plan.rigor)}`,
     `${planLine('Parent plan', plan.parentPlanId)}   ${planLine('Supersedes plan', plan.supersedesPlanId)}`,
     `Created: ${plan.createdAt}   Updated: ${plan.updatedAt}`,
-    ...(plan.intentSource === null ? [] : [`Intent source: ${plan.intentSource}`]),
+    ...(plan.intentSource === null
+      ? []
+      : [`Intent source: ${escapePromptText(plan.intentSource)}`]),
     ...(plan.intentReading === null
       ? []
       : [
-          `Planner's reading of the intent: ${plan.intentReading.reading}`,
+          `Planner's reading of the intent: ${neutralizePromptTags(plan.intentReading.reading)}`,
           ...(plan.intentReading.unsure.length === 0
             ? ['Unsure: nothing']
-            : ['Unsure:', ...plan.intentReading.unsure.map((question) => `- ${question}`)]),
+            : [
+                'Unsure:',
+                ...plan.intentReading.unsure.map(
+                  (question) => `- ${neutralizePromptTags(question)}`,
+                ),
+              ]),
         ]),
     '',
     'Measures:',
     ...(plan.measures.length === 0
       ? ['- none']
-      : plan.measures.map((measure) => `- ${measure.kind}: ${measure.text}`)),
+      : plan.measures.map((measure) => `- ${measure.kind}: ${neutralizePromptTags(measure.text)}`)),
     ...(plan.styleFields === null
       ? []
-      : ['', 'Style fields:', JSON.stringify(plan.styleFields, null, 2)]),
+      : ['', 'Style fields:', neutralizePromptTags(JSON.stringify(plan.styleFields, null, 2))]),
     '',
     'Body:',
-    plan.body === '' ? '(empty)' : plan.body,
-    ...(plan.aar === null ? [] : ['', 'After action review:', JSON.stringify(plan.aar, null, 2)]),
+    plan.body === '' ? '(empty)' : neutralizePromptTags(plan.body),
+    ...(plan.aar === null
+      ? []
+      : ['', 'After action review:', neutralizePromptTags(JSON.stringify(plan.aar, null, 2))]),
   ].join('\n');
 
 export const readBoardTool = (ops: HubOps): ReturnType<typeof tool<typeof boardInput>> =>

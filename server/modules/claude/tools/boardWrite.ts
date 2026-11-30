@@ -1,5 +1,6 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
+import { escapePromptText } from '../../notes/promptText';
 import { cardHeader } from './boardText';
 import { failure, toolText } from './contract';
 import type { HubOps } from './contract';
@@ -125,7 +126,7 @@ export const updateTaskTool = (ops: HubOps): ReturnType<typeof tool<typeof updat
             ...(todos.length === 0
               ? []
               : [
-                  `Checklist changed: ${todos.map((todo) => `${todo.text} (stepId ${todo.id}, ${todo.done ? 'done' : 'open'})`).join('; ')}`,
+                  `Checklist changed: ${todos.map((todo) => `${escapePromptText(todo.text)} (stepId ${todo.id}, ${todo.done ? 'done' : 'open'})`).join('; ')}`,
                 ]),
           ].join('\n'),
         );
