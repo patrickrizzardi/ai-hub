@@ -82,7 +82,7 @@ const TextField = ({
             autoComplete="off"
             spellCheck={false}
             aria-invalid={error === null ? undefined : true}
-            aria-describedby={`${id}-note`}
+            aria-describedby={error === null ? undefined : `${id}-note`}
             onChange={(event) => onChange(event.target.value)}
           />
           <FieldError id={`${id}-note`} message={error} />
