@@ -2862,6 +2862,21 @@ describe('retiring a session with sub-agents', () => {
 
     held.get(grandchild)?.release();
   });
+
+  // High tier (data integrity). Bug caught (card #845): the cascade following parentSessionId through
+  // a session the owner handed over, which is his own top-level session (findAllSessions, migration
+  // 130): retiring the lead retired it, or was refused by its running sub-agent.
+  test('leaves a handed-over session below the lead, and its running subtree, alone', async () => {
+    const { lead, child, grandchild } = await tree(`${HOLD} grandchild of a handed-over session`);
+    const { default: Session } = await import('../database/models/Session');
+    await Session.update({ handedOver: true }, { where: { id: child } });
+
+    const retired = await h.api(owner.user, 'PATCH', `/api/v1/sessions/${lead}`, { retired: true });
+    expect(retired.status).toBe(200);
+    expect(await retiredOf(lead, child, grandchild)).toEqual([true, false, false]);
+
+    held.get(grandchild)?.release();
+  });
 });
 
 describe('asking a session to hand off', () => {

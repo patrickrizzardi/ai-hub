@@ -18,6 +18,9 @@ import { sessionsBelow } from './sessions';
  * state (runState.ts runActivity), so the refusal matches what the owner sees. The check and the
  * write are not one atomic step: a run opening between them is retired with its session, as a retire
  * of a session with a run going always was.
+ *
+ * A session the owner handed over (handover.ts) is the owner's own top-level session, so the cascade
+ * skips it and its whole subtree: neither retired nor counted in the refusal.
  */
 
 // A sub-agent that is running, for the refusal text.
@@ -39,7 +42,7 @@ export const sessionsToRetireBelow = async (
   userId: number,
   rootId: string,
 ): Promise<Array<string>> => {
-  const below = await sessionsBelow(userId, rootId);
+  const below = await sessionsBelow(userId, rootId, { skipHandedOver: true });
   if (below.length === 0) return below;
   const activity = await runActivity(below);
   const runningIds = below.filter((id) => (activity.get(id)?.state ?? 'idle') !== 'idle');
