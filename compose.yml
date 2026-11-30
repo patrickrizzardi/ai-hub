@@ -107,6 +107,15 @@ services:
       # `off` stops the hub asking a model which relevance rules a message needs (no call, no usage
       # row); unset leaves it on (server/modules/sessions/relevance.ts)
       RELEVANCE_PICKER: '${RELEVANCE_PICKER:-}'
+      # The hub's settings (limits, nudges, stall watchdog, worktree idle days, note budget, max turns,
+      # dependency gate, context-limit refusal) are no longer read from variables here: the Settings
+      # page is the only override. Deploy order: migration 136 stores any HUB_MAX_RUNNING_SESSIONS,
+      # HUB_TOOL_TIMEOUT_SECONDS, HUB_RUN_NUDGE_SECONDS, HUB_CONTEXT_NUDGE_TOKENS, HUB_STALL_SECONDS,
+      # HUB_CACHE_MISS_TOKENS, HUB_WORKTREE_IDLE_DAYS, HUB_NOTE_BUDGET_TOKENS, HUB_MAX_TURNS,
+      # HUB_TASK_DEPENDENCY_GATE and HUB_REFUSE_WORKERS_PAST_CONTEXT found in the RUNNING server
+      # container's environment, so run `bash scripts/migrate-rehearse.sh` and `docker compose exec
+      # server bun run migrate` BEFORE `docker compose up -d` recreates the container from this file;
+      # after that the values are gone and nothing is adopted (it logs the names it stored)
       # the one user id that may ssh to internal addresses (private ranges, the hub's own host);
       # unset or empty means nobody is hub admin (server/modules/hostAccess/hubAdmin.ts)
       HUB_ADMIN_USER_ID: '${HUB_ADMIN_USER_ID:-}'
