@@ -33,6 +33,8 @@ const LOOKALIKE_CHARACTERS: Readonly<Record<string, string>> = {
   '\u27E8': '<', // mathematical left angle bracket
   '\u276E': '<', // heavy left-pointing angle quotation mark ornament
   '\u29FC': '<', // left-pointing curved angle bracket
+  '\u1438': '<', // Canadian syllabics pa
+  '\u02C2': '<', // modifier letter left arrowhead
   '\uFF1E': '>', // fullwidth greater-than
   '\uFE65': '>', // small greater-than
   '\u203A': '>', // single right-pointing angle quotation mark
@@ -41,6 +43,8 @@ const LOOKALIKE_CHARACTERS: Readonly<Record<string, string>> = {
   '\u27E9': '>', // mathematical right angle bracket
   '\u276F': '>', // heavy right-pointing angle quotation mark ornament
   '\u29FD': '>', // right-pointing curved angle bracket
+  '\u1433': '>', // Canadian syllabics po
+  '\u02C3': '>', // modifier letter right arrowhead
   '\uFF06': '&', // fullwidth ampersand
   '\uFE60': '&', // small ampersand
 };
@@ -73,17 +77,34 @@ export const renderPromptNoteHeader = (note: { title: string; readWhen: string }
   });
 
 // An opening or closing tag of the hub's (claude/promptTags.ts, the list every builder takes its
-// tag from): `<`, optional spaces, an optional `/` (or the JSON-escaped `\/`), optional spaces, the
-// name, and then anything but more name (so `<notes-app>` and `<rulesets>` are not matched,
-// `<notes >` and `<NOTES>` are). A model reads `-` and `_` alike, so either stands for both
-// (`<hub_message>`, `<shared-notes>`). Tag names hold only letters, `-` and `_`, so they need no
-// other regex escaping. The spaces after the slash sit inside its optional group, so no run of
-// spaces can be split between two `\s*` (that split backtracked quadratically: a 60k body of `<`
-// and spaces took seconds); each `<` is tried in time linear in the spaces after it.
-const PROMPT_TAG_NAME_PATTERN = PROMPT_TAG_NAMES.map((name) => name.replaceAll(/[-_]/g, '[-_]'));
+// tag from): `<` or a look-alike of it (LOOKALIKE_CHARACTERS: a model reads `＜hub-message＞` as
+// the tag), optional spaces, an optional `/` (or the JSON-escaped `\/`, or a look-alike slash),
+// optional spaces, the name, and then anything but more name (so `<notes-app>` and `<rulesets>` are
+// not matched, `<notes >` and `<NOTES>` are). A model reads `-` and `_` alike, so either stands for
+// both (`<hub_message>`, `<shared-notes>`), and a fullwidth letter, `－` or `＿` for its ASCII form
+// (a fullwidth `notes`). Other similar glyphs (a Cyrillic letter) are not matched. The spaces after the
+// slash sit inside its optional group, so no run of spaces can be split between two `\s*` (that
+// split backtracked quadratically: a 60k body of `<` and spaces took seconds); each `<` is tried in
+// time linear in the spaces after it.
+const FULLWIDTH_OFFSET = 0xfee0;
+const fullwidth = (character: string): string =>
+  String.fromCharCode(character.charCodeAt(0) + FULLWIDTH_OFFSET);
+const tagNameCharacterPattern = (character: string): string =>
+  character === '-' || character === '_'
+    ? '[-_\uFF0D\uFF3F]'
+    : `[${character}${character.toUpperCase()}${fullwidth(character)}${fullwidth(character.toUpperCase())}]`;
+const PROMPT_TAG_NAME_PATTERN = PROMPT_TAG_NAMES.map((name) =>
+  [...name].map(tagNameCharacterPattern).join(''),
+);
+const OPENING_BRACKETS = [
+  '<',
+  ...Object.keys(LOOKALIKE_CHARACTERS).filter((key) => LOOKALIKE_CHARACTERS[key] === '<'),
+].join('');
+// `/`, fullwidth solidus, fraction slash, division slash, big solidus
+const SLASHES = '/\uFF0F\u2044\u2215\u29F8';
 const PROMPT_TAG_PATTERN = new RegExp(
-  `<(\\s*(?:\\\\?/\\s*)?(?:${PROMPT_TAG_NAME_PATTERN.join('|')}))(?![\\w-])`,
-  'gi',
+  `[${OPENING_BRACKETS}](\\s*(?:\\\\?[${SLASHES}]\\s*)?(?:${PROMPT_TAG_NAME_PATTERN.join('|')}))(?![\\w-])`,
+  'g',
 );
 
 // Unicode default-ignorable code points (the Default_Ignorable_Code_Point property: all format
@@ -99,10 +120,9 @@ const DEFAULT_IGNORABLE_CHARACTERS = /\p{Default_Ignorable_Code_Point}/gu;
  * removed first, so none can hide a tag from the pattern; this changes only the sent text, never
  * the stored note. Cost: an emoji ZWJ or variation-selector sequence, or a soft hyphen, reaches
  * the model as its separate characters. Every other byte is left as written, so code
- * (`Array<string>`, `a < b && c > d`, `<div>`) reads unchanged. Each hub tag's `<` becomes `&lt;`,
- * which the model reads as the same text, but which can no longer close the block the body sits in
- * or open one of the hub's own.
- * Visible lookalikes (fullwidth `＜`) are not matched. O(n) time and memory in the body.
+ * (`Array<string>`, `a < b && c > d`, `<div>`) reads unchanged. Each hub tag's `<`, or look-alike
+ * `＜`, becomes `&lt;`, which the model reads as the same text, but which can no longer close the
+ * block the body sits in or open one of the hub's own. O(n) time and memory in the body.
  */
 export const neutralizePromptTags = (body: string): string =>
   body.replaceAll(DEFAULT_IGNORABLE_CHARACTERS, '').replaceAll(PROMPT_TAG_PATTERN, '&lt;$1');
