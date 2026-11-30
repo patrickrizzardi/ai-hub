@@ -43,11 +43,15 @@ export const BackupPage = (): ReactElement => {
           cleared, never shown.
         </p>
         <p className="m-0 text-ui leading-normal text-dim">
-          Restoring doesn’t use this page. A restore is for when the hub’s database is gone, and
-          these settings are stored in that database, so the restore script reads the bucket
-          details, the two keys and SECRETS_ENCRYPTION_KEY from environment variables instead. Keep
-          all of them outside the hub, such as in a password manager. The steps are in
-          docs/backup.md.
+          A restore after the hub’s database is lost can’t read this page, because these settings
+          are stored in that database: the restore script then takes the bucket details, the two
+          keys and SECRETS_ENCRYPTION_KEY from environment variables, so keep all of them outside
+          the hub, such as in a password manager. While the hub is running,{' '}
+          <code className="font-mono">--use-hub-settings</code> reads them from here instead. The
+          steps are in docs/backup.md.
+        </p>
+        <p className="m-0 text-ui leading-normal text-dim">
+          Backups only run when the hub’s APP_ENV is set to production.
         </p>
       </header>
       <LastRun status={backup.data.status} />
