@@ -34,7 +34,9 @@ import { withProjectLock } from '../worktrees/lock';
 import { repoPath, reposRoot } from '../worktrees/paths';
 import { repoProjectFrom } from '../worktrees/project';
 import { syncShared } from '../worktrees/shared';
+import ProjectToolchain from '../../database/models/ProjectToolchain';
 import { removeProjectCaches } from '../toolchains/launch';
+import { publishToolchains } from '../toolchains/settings';
 import { removeProjectEditorData } from '../editor/editors';
 import { newWorkspacePath, projectsRoot, removeWorkspace } from './workspace';
 
@@ -405,8 +407,10 @@ const assertNoPlans = async (
  * any instance of its own nothing attaches; refused, with
  * nothing dropped, while a session holds one (attachments.ts). The transaction refuses again if any
  * attachment or instance row is left, so none is lost to the cascade with its container still
- * running and its port handed out again. Once the row is gone, so are the project's toolchain caches
- * (toolchains/launch.ts removeProjectCaches) and its editors' extensions (editor/editors.ts
+ * running and its port handed out again. Once the row is gone, the toolchains it picked are pushed
+ * again without it (its picks went with the row, so an open Settings › Toolchains page would
+ * still name it as a user), its toolchain caches go (toolchains/launch.ts removeProjectCaches),
+ * and so do its editors' extensions (editor/editors.ts
  * removeProjectEditorData); a failure there is logged, and the project stays deleted. Its editors
  * stopped already, each with its worktree's removal (worktrees/lifecycle.ts).
  */
@@ -415,6 +419,7 @@ export const deleteProject = async (userId: number, id: number): Promise<void> =
   await assertNoPlans(userId, id);
   await clearWorktrees(userId, id, found.githubUrl !== null);
   await withProjectLock(id, async () => {
+    let pickedToolchains: Array<string> = [];
     const made = await Worktree.count({
       where: { projectId: id, status: { [Op.in]: [...liveWorktreeStatuses] } },
     });
@@ -443,9 +448,20 @@ export const deleteProject = async (userId: number, id: number): Promise<void> =
           'conflict',
         );
       }
+      // read before the destroy: the picks go with the row (ON DELETE CASCADE)
+      pickedToolchains = (
+        await ProjectToolchain.findAll({
+          where: { projectId: id },
+          attributes: ['toolchain'],
+          transaction,
+        })
+      ).map(({ toolchain }) => toolchain);
       await project.destroy({ transaction });
       // A path outside PROJECTS_ROOT is left alone (removeWorkspace refuses it): the row still goes.
       if (project.workspacePath !== null) await removeWorkspace(project.workspacePath);
+    });
+    await publishToolchains([...new Set(pickedToolchains)]).catch((error: unknown) => {
+      console.error(`Publishing the toolchains of deleted project ${id} failed`, error);
     });
     await removeProjectCaches(id).catch((error: unknown) => {
       console.error(`Removing the toolchain caches of deleted project ${id} failed`, error);

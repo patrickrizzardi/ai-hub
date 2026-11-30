@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 import { useState } from 'react';
 
-import type { ToolchainsView } from '@shared/validation/Toolchains';
+import type { ImageToolView, ToolchainsView } from '@shared/validation/Toolchains';
 
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Icon } from '@/components/ui/Icon';
@@ -13,7 +13,8 @@ import { SshCard } from '../hostAccess/components/SshCard';
 
 import { useToolchainsView } from './api/queries';
 import { ToolchainCard } from './components/ToolchainCard';
-import { imageTools } from './logic/catalogText';
+import type { ImageToolText } from './logic/catalogText';
+import { imageToolText } from './logic/catalogText';
 import { formatSize } from './logic/format';
 import { diskSplit, diskTotal, failedAnchors, toolchainCounts } from './logic/summary';
 
@@ -120,8 +121,18 @@ const DiskPanel = ({ view }: { readonly view: ToolchainsView }): ReactElement =>
   );
 };
 
-/** What ships with the image: always on, never changed here. */
-const BuiltIntoImage = (): ReactElement => (
+/** What a tool with no entry of its own says: the hub reports a tool this page has no words for. */
+const genericImageToolText: ImageToolText = { line: 'Ships with the image, so it’s always on' };
+
+/**
+ * What ships with the image: always on, never changed here. Each version is the hub's reading from
+ * when it started; a tool it could not read shows the hub's reason where the version goes.
+ */
+const BuiltIntoImage = ({
+  tools,
+}: {
+  readonly tools: ReadonlyArray<ImageToolView>;
+}): ReactElement => (
   <section aria-label="Built into the image" className="flex flex-col gap-3">
     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
       <h3 className="m-0 text-ui leading-[1.2] font-medium text-dim">Built into the image</h3>
@@ -130,36 +141,39 @@ const BuiltIntoImage = (): ReactElement => (
       </span>
     </div>
     <div className="overflow-hidden rounded-control bg-panel ring-1 ring-line ring-inset">
-      {imageTools.map((tool, index) => (
-        <div
-          key={tool.name}
-          id={tool.name.toLowerCase()}
-          className={index === 0 ? undefined : 'border-t border-line'}
-        >
-          <div className="px-1.5 pt-1.5 pb-0.5">
-            <Switch
-              checked
-              locked
-              onCheckedChange={() => undefined}
-              label={tool.name}
-              figure={
-                <span className="inline-flex items-center gap-1.5 text-dim">
-                  <Icon name="lock" size={12} className="text-faint" />
-                  {tool.version}
-                </span>
-              }
-              description={tool.line}
-            />
-          </div>
-          {tool.extra === undefined ? (
-            <div className="pb-1.5" />
-          ) : (
-            <div className="px-2.5 pr-3 pb-3 pl-[50px] text-small leading-[1.4] text-dim">
-              {tool.extra}
+      {tools.map((tool, index) => {
+        const text = imageToolText[tool.tool] ?? genericImageToolText;
+        return (
+          <div
+            key={tool.tool}
+            id={tool.label.toLowerCase()}
+            className={index === 0 ? undefined : 'border-t border-line'}
+          >
+            <div className="px-1.5 pt-1.5 pb-0.5">
+              <Switch
+                checked
+                locked
+                onCheckedChange={() => undefined}
+                label={tool.label}
+                figure={
+                  <span className="inline-flex items-center gap-1.5 text-dim">
+                    <Icon name="lock" size={12} className="text-faint" />
+                    {tool.version ?? tool.error}
+                  </span>
+                }
+                description={text.line}
+              />
             </div>
-          )}
-        </div>
-      ))}
+            {text.extra === undefined ? (
+              <div className="pb-1.5" />
+            ) : (
+              <div className="px-2.5 pr-3 pb-3 pl-[50px] text-small leading-[1.4] text-dim">
+                {text.extra}
+              </div>
+            )}
+          </div>
+        );
+      })}
     </div>
   </section>
 );
@@ -211,7 +225,7 @@ export const ToolchainsPage = (): ReactElement => {
         Hub-wide: what you allow here, every user’s projects can use.
       </ZoneHead>
       <DiskPanel view={view.data} />
-      <BuiltIntoImage />
+      <BuiltIntoImage tools={view.data.imageTools} />
       <section aria-label="Catalog" className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
           <h2 className="m-0 text-ui leading-[1.2] font-medium text-dim">Catalog</h2>

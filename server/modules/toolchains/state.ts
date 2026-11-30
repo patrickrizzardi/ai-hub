@@ -14,9 +14,9 @@ import type { Installed, Installer } from './install';
  *  - installed is read from the volume on every look (install.ts, the version's pin), so it is
  *    true whoever installed it and survives a restart;
  *  - installing is an install this process has under way;
- *  - failed is the last install's failure, kept in memory until the install is retried or the hub
- *    restarts (nothing is left on the volume by a failed install, so there is nothing to read
- *    back), or a folder at the version's path the hub did not install, read from the volume;
+ *  - failed is the last install's failure, kept in memory until the install is retried, the version
+ *    leaves the owner's list (forget) or the hub restarts (nothing is left on the volume by a
+ *    failed install, so there is nothing to read back), or a folder at the version's path the hub did not install, read from the volume;
  *  - anything else is notInstalled.
  * An install in this process outranks what the volume says, and what the volume holds outranks a
  * remembered failure (another process may have installed the version since).
@@ -58,6 +58,22 @@ export interface InstallStates {
    * install's error, whose failure stateOf answers from then on.
    */
   install: (definition: ToolchainDefinition, version: string) => Promise<Installed>;
+  /*
+   * Drops the remembered failure of a version, called when the version leaves the allowed list, so
+   * adding it again starts from notInstalled rather than an old outage's error. An install under
+   * way, an install in the cache and a folder the hub did not install are untouched: they are read
+   * from the process and the volume, not remembered.
+   */
+  forget: (definition: ToolchainDefinition, version: string) => void;
+  /*
+   * A number that grows with every change of this process's install states of the toolchain: an
+   * install starting, ending or failing, a failure forgotten, files removed. Whoever holds two
+   * rows of one toolchain keeps the one with the larger number, whatever order they arrived in.
+   * Counted up from the process's start time in milliseconds, so a restarted hub's rows outrank
+   * every row of an earlier run, and never repeated within a run. A toolchain with no change yet
+   * answers the start value.
+   */
+  revisionOf: (name: string) => number;
   hold: (name: string, version: string, holder: string) => Hold;
   // who holds the version now, as each hold named itself, one entry per holder
   holders: (name: string, version: string) => Array<string>;
@@ -115,6 +131,16 @@ export const createInstallStates = ({
   const failed = new Map<string, ToolchainFailure>();
   const holds = new Map<string, Map<number, string>>();
   let lastHold = 0;
+  const startRevision = now().getTime();
+  let lastRevision = startRevision;
+  const revisions = new Map<string, number>();
+
+  // Stamps a change of the toolchain's install states; the clock is only the starting point, the
+  // counter is what keeps two changes in one millisecond apart.
+  const stamp = (name: string): void => {
+    lastRevision += 1;
+    revisions.set(name, lastRevision);
+  };
 
   const stateOf: InstallStates['stateOf'] = (definition, version) => {
     const key = keyOf(definition.name, version);
@@ -147,15 +173,18 @@ export const createInstallStates = ({
     const started = installer.install(definition, version).then(
       (done) => {
         installing.delete(key);
+        stamp(definition.name);
         return done;
       },
       (error: unknown) => {
         installing.delete(key);
         failed.set(key, failureOf(definition, version, error, now().toISOString()));
+        stamp(definition.name);
         throw error;
       },
     );
     installing.set(key, started);
+    stamp(definition.name);
     return started;
   };
 
@@ -167,6 +196,10 @@ export const createInstallStates = ({
     stateOf,
     onDisk: (definition) => installer.versions(definition),
     install,
+    forget: (definition, version) => {
+      if (failed.delete(keyOf(definition.name, version))) stamp(definition.name);
+    },
+    revisionOf: (name) => revisions.get(name) ?? startRevision,
     hold: (name, version, holder) => {
       const key = keyOf(name, version);
       lastHold += 1;
@@ -187,7 +220,10 @@ export const createInstallStates = ({
       if (installing.has(keyOf(definition.name, version))) return { refused: 'installing' };
       const held = holders(definition.name, version);
       if (held.length > 0) return { refused: 'held', holders: held };
-      return { removed: installer.remove(definition, version) };
+      const removed = installer.remove(definition, version).finally(() => {
+        stamp(definition.name);
+      });
+      return { removed };
     },
   };
 };
