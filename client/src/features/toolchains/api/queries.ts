@@ -1,7 +1,9 @@
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect } from 'react';
 
 import type {
+  ProjectMissingToolchainsView,
   ProjectToolchainsInput,
   ProjectToolchainsView,
   ToolchainsView,
@@ -159,4 +161,31 @@ export const useSavePicks = (
       swapPicks(client, view);
     },
   });
+};
+
+/**
+ * The toolchains the project's repo needs and has not attached (GET /projects/:id/toolchains/missing).
+ * It is a warning, not a page: a repo the hub cannot read (409 `repoUnreadable`) is logged and shows
+ * nothing, and is not retried. `enabled` false asks nothing (a project with no checkout yet). A push
+ * of the project's picks reads it again (useToolchainsSocket).
+ */
+export const useMissingToolchains = (
+  projectId: number,
+  enabled: boolean,
+): UseQueryResult<ProjectMissingToolchainsView, ApiError> => {
+  const request = useRequest();
+  const query = useQuery<ProjectMissingToolchainsView, ApiError>({
+    queryKey: toolchainKeys.missing(projectId),
+    queryFn: async () =>
+      request<ProjectMissingToolchainsView>('GET', `/projects/${projectId}/toolchains/missing`),
+    enabled,
+    retry: false,
+  });
+  const { error } = query;
+  useEffect(() => {
+    if (error !== null) {
+      console.error(`Could not read the toolchains project ${projectId} needs`, error);
+    }
+  }, [error, projectId]);
+  return query;
 };

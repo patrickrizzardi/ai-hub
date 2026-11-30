@@ -15,6 +15,8 @@ export const toolchainKeys = {
   view: ['toolchains', 'view'] as const,
   /** One project's picks (GET /projects/:id/toolchains). */
   picks: (projectId: number) => ['toolchains', 'picks', projectId] as const,
+  /** The toolchains one project's repo needs that it has not attached (GET /projects/:id/toolchains/missing). */
+  missing: (projectId: number) => ['toolchains', 'missing', projectId] as const,
 };
 
 /**
@@ -52,4 +54,12 @@ export const swapToolchain = (client: QueryClient, row: ToolchainView): void => 
 /** A project's picks as the hub answered or pushed them. */
 export const swapPicks = (client: QueryClient, view: ProjectToolchainsView): void => {
   client.setQueryData<ProjectToolchainsView>(toolchainKeys.picks(view.projectId), view);
+};
+
+/**
+ * A project's picks changed, so what its repo is missing may have changed with them (the hub pushes
+ * the picks, never the missing list): the warning reads it again, and clears after an attach.
+ */
+export const refreshMissing = async (client: QueryClient, projectId: number): Promise<void> => {
+  await client.invalidateQueries({ queryKey: toolchainKeys.missing(projectId) });
 };

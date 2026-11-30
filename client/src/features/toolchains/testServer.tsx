@@ -7,6 +7,7 @@ import * as v from 'valibot';
 // cspell:words magick
 
 import type {
+  MissingToolchain,
   ProjectToolchainsView,
   ToolchainsView,
   ToolchainVersionView,
@@ -123,11 +124,30 @@ const sshCardAnswer = (method: string, path: string): Response | undefined => {
 
 const sshCardPath = /^\/(?:server-settings|servers|agents|host\/commands)(?:[/?]|$)/;
 
+/** What Game server's repo is missing: what it needs less what it picks, or the hub's refusal to read it. */
+const missingView = (
+  needs: ReadonlyArray<MissingToolchain>,
+  picks: ProjectToolchainsView['picks'],
+  repoUnreadable: boolean,
+): Response =>
+  repoUnreadable
+    ? json(
+        { error: "The hub can't read Game server's default branch", code: 'repoUnreadable' },
+        409,
+      )
+    : json({
+        projectId: 2,
+        commit: 'a'.repeat(40),
+        missing: needs.filter((need) => !picks.some((pick) => pick.toolchain === need.toolchain)),
+      });
+
 export interface ToolchainsServer {
   readonly transport: Transport;
   readonly requests: Array<Recorded>;
   /** Sends one frame down every open socket, as the hub's push would. */
   readonly push: (frame: unknown) => void;
+  /** Replaces the picks the hub holds for Game server (a push of them follows from the test). */
+  readonly setPicks: (next: ProjectToolchainsView['picks']) => void;
   /** The toolchain as the hub now holds it, for a push of the row that changed. */
   readonly rowOf: (toolchain: string) => ToolchainView;
   /** Replaces a version's state in the hub's copy, returning the row to push. */
@@ -145,9 +165,15 @@ export interface ToolchainsServer {
  */
 export const fakeToolchainsServer = ({
   empty = false,
+  needs = [],
+  repoUnreadable = false,
 }: {
   /** Nothing allowed anywhere: every toolchain on or off with no versions. */
   readonly empty?: boolean;
+  /** What Game server's repo needs; the missing list is these less the toolchains it picks. */
+  readonly needs?: ReadonlyArray<MissingToolchain>;
+  /** The hub cannot read Game server's repo: the missing list answers 409 repoUnreadable. */
+  readonly repoUnreadable?: boolean;
 } = {}): ToolchainsServer => {
   const requests: Array<Recorded> = [];
   const sockets: Array<SocketLike> = [];
@@ -337,6 +363,17 @@ export const fakeToolchainsServer = ({
     return json({ projectId: 2, picks });
   };
 
+  /** Game server's own Toolchains routes: its picks, a change of them, and what its repo is missing. */
+  const projectAnswer = (method: string, path: string, body: unknown): Response | undefined => {
+    if (method === 'GET' && path === '/projects/2/toolchains') {
+      return json({ projectId: 2, picks });
+    }
+    if (method === 'GET' && path === '/projects/2/toolchains/missing') {
+      return missingView(needs, picks, repoUnreadable);
+    }
+    return method === 'PUT' && path === '/projects/2/toolchains' ? putPicks(body) : undefined;
+  };
+
   const answer = (method: string, path: string, body: unknown): Response => {
     const view = /^\/toolchains\/([a-z-]+)$/.exec(path);
     const add = /^\/toolchains\/([a-z-]+)\/(versions|check-version)$/.exec(path);
@@ -357,11 +394,9 @@ export const fakeToolchainsServer = ({
     if (method === 'GET' && path === '/projects') {
       return json([storefront, gameServer].map(({ projectId, name }) => ({ id: projectId, name })));
     }
-    if (method === 'GET' && path === '/projects/2/toolchains') {
-      return json({ projectId: 2, picks });
-    }
-    if (method === 'PUT' && path === '/projects/2/toolchains') {
-      return putPicks(body);
+    const project = projectAnswer(method, path, body);
+    if (project !== undefined) {
+      return project;
     }
     if (method === 'PATCH' && view?.[1] !== undefined) {
       return patch(view[1], body);
@@ -397,6 +432,9 @@ export const fakeToolchainsServer = ({
         updatedAt: touch(),
         installRevision: current.installRevision + 1,
       });
+    },
+    setPicks: (next) => {
+      picks = next;
     },
     push: (frame) => {
       for (const socket of sockets) {

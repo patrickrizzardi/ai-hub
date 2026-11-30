@@ -15,6 +15,8 @@ interface InlineNoticeProps {
   readonly tip?: string;
   /** Buttons at the right, such as Cancel and Add. */
   readonly actions?: ReactNode;
+  /** On a phone the actions take their own line under the text, each as wide as the line. */
+  readonly actionsFullOnPhone?: boolean;
   readonly children: ReactNode;
 }
 
@@ -33,6 +35,7 @@ export const InlineNotice = ({
   boxed = false,
   tip,
   actions,
+  actionsFullOnPhone = false,
   children,
 }: InlineNoticeProps): ReactElement => {
   const text = (
@@ -51,7 +54,16 @@ export const InlineNotice = ({
       )}
     >
       {tip === undefined ? text : <Tooltip content={tip}>{text}</Tooltip>}
-      {actions === undefined ? null : <span className="ml-auto flex gap-2">{actions}</span>}
+      {actions === undefined ? null : (
+        <span
+          className={cx(
+            'ml-auto flex gap-2',
+            actionsFullOnPhone && 'max-sm:ml-0 max-sm:w-full max-sm:*:flex-1',
+          )}
+        >
+          {actions}
+        </span>
+      )}
     </div>
   );
 };
