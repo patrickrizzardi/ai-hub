@@ -4,9 +4,9 @@ import { sequelize } from '../models';
 /*
  * Max turns becomes one hub setting. Adds the two columns of hubSettings that hold the new
  * settings (shared/validation/HubSettings.ts), both null until the owner stores a value:
- *  - maxTurns: the most turns one run of any agent may take; null means the default, 50 (it meant HUB_MAX_TURNS until migration 135)
+ *  - maxTurns: the most turns one run of any agent may take; null means the default, 50 (it meant HUB_MAX_TURNS until migration 136)
  *  - refuseContextLimitWorkers: whether a session past the context nudge is refused a continuation
- *    when its agent dispatches no one; null means off (it meant the variable of that name until migration 135)
+ *    when its agent dispatches no one; null means off (it meant the variable of that name until migration 136)
  * and drops agents.maxTurns (migration 113), with its check. A per-agent cap beside a hub-wide one
  * would be two caps for one safety net, and the owner chose to set it once for the hub.
  *

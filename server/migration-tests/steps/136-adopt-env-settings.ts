@@ -2,7 +2,7 @@ import { expect } from 'bun:test';
 import type { Step } from '../step';
 
 /*
- * Migration 135 (environment values of hub settings stored before the environment layer goes).
+ * Migration 136 (environment values of hub settings stored before the environment layer goes).
  * High tier (migration; it writes settings that change live behaviour). The step sets five variables
  * for the up, over the settings row from before it:
  *  - HUB_MAX_RUNNING_SESSIONS=4, HUB_TASK_DEPENDENCY_GATE=inReview and
