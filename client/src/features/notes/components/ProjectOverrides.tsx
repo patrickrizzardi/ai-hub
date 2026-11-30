@@ -4,6 +4,7 @@ import { useId, useState } from 'react';
 import { Banner } from '@/components/ui/Banner';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import type { SelectOption } from '@/components/ui/Select';
 import { Select } from '@/components/ui/Select';
 import { TextInput } from '@/components/ui/TextInput';
@@ -12,14 +13,25 @@ import { describeFailure } from '@/lib/failure';
 import type { Project } from '../../library/api/types';
 import { useProjectBudget } from '../api/queries';
 import type { BudgetRow } from '../api/types';
-import { BUDGET_MAX, BUDGET_MIN, hasBudget, overridesOf, parseBudget } from '../logic/budget';
+import {
+  BUDGET_MAX,
+  BUDGET_MIN,
+  hasBudget,
+  OFF_BUDGET,
+  overridesOf,
+  parseBudget,
+} from '../logic/budget';
 import type { Names } from '../logic/names';
 
 type Editing = { readonly kind: 'edit'; readonly projectId: number } | { readonly kind: 'add' };
 
 const grouped = (tokens: number): string => tokens.toLocaleString('en-US');
 
-/** One override's editor: a project (when adding) and a number of tokens, checked here and again by the hub. */
+/**
+ * One override's editor: a project (when adding), an On and Off switch (the pattern of the hub-wide
+ * budget's editor on the Settings page; Off saves 0, no limit in that project) and a number of
+ * tokens, checked here and again by the hub.
+ */
 const OverrideEditor = ({
   projects,
   fixedProjectId,
@@ -40,19 +52,20 @@ const OverrideEditor = ({
 }): ReactElement => {
   const id = useId();
   const [projectId, setProjectId] = useState<number | null>(fixedProjectId);
-  const [text, setText] = useState(initialTokens);
+  const [off, setOff] = useState(initialTokens === String(OFF_BUDGET));
+  const [text, setText] = useState(initialTokens === String(OFF_BUDGET) ? '' : initialTokens);
   const [checked, setChecked] = useState(false);
   const parsed = parseBudget(text);
-  const error = checked && 'error' in parsed ? parsed.error : undefined;
+  const error = checked && !off && 'error' in parsed ? parsed.error : undefined;
   const options: Array<SelectOption> = projects.map((project) => ({
     value: String(project.id),
     label: project.name,
   }));
   const save = (): void => {
     setChecked(true);
-    if ('tokens' in parsed && projectId !== null) {
-      onSave(projectId, parsed.tokens);
-    }
+    if (projectId === null) return;
+    if (off) onSave(projectId, OFF_BUDGET);
+    else if ('tokens' in parsed) onSave(projectId, parsed.tokens);
   };
   return (
     <form
@@ -75,6 +88,16 @@ const OverrideEditor = ({
             />
           </div>
         ) : null}
+        <SegmentedControl
+          framed
+          aria-label="Override budget"
+          segments={[
+            { value: 'on', label: 'On' },
+            { value: 'off', label: 'Off' },
+          ]}
+          value={off ? 'off' : 'on'}
+          onValueChange={(next) => setOff(next === 'off')}
+        />
         <label htmlFor={`${id}-tokens`} className="text-ui text-dim">
           Budget
         </label>
@@ -82,6 +105,7 @@ const OverrideEditor = ({
           id={`${id}-tokens`}
           inputMode="numeric"
           value={text}
+          disabled={off}
           onChange={(event) => setText(event.target.value)}
           aria-invalid={error !== undefined}
           aria-describedby={`${id}-hint`}
@@ -98,14 +122,14 @@ const OverrideEditor = ({
       </div>
       <div id={`${id}-hint`} className="text-small text-dim">
         Allowed {grouped(BUDGET_MIN)} to {grouped(BUDGET_MAX)}. It replaces the hub-wide budget in
-        that project only.
+        that project only. Off saves 0, so no agent has an always-on budget there.
       </div>
       {error === undefined ? null : (
         <div role="alert" className="text-ui text-crit">
           {error}
         </div>
       )}
-      {checked && projectId === null && 'tokens' in parsed ? (
+      {checked && projectId === null && (off || 'tokens' in parsed) ? (
         <div role="alert" className="text-ui text-crit">
           Choose a project.
         </div>

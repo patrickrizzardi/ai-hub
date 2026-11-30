@@ -14,8 +14,11 @@ import { reaches } from './notes';
 export const BUDGET_MIN = 1;
 export const BUDGET_MAX = 200_000;
 
+/** The budget the hub stores for Off: no limit. */
+export const OFF_BUDGET = 0;
+
 /** Whether a budget limits anything: 0 is Off. */
-export const hasBudget = (budgetTokens: number): boolean => budgetTokens > 0;
+export const hasBudget = (budgetTokens: number): boolean => budgetTokens > OFF_BUDGET;
 
 export const isOver = (row: Pick<BudgetRow, 'budgetTokens' | 'usedTokens'>): boolean =>
   hasBudget(row.budgetTokens) && row.usedTokens > row.budgetTokens;
