@@ -21,6 +21,7 @@ import { forgetToolCalls } from './toolCalls';
  * The turns running in this process, by session id: at most one per session. A message for a
  * session whose turn is still running is folded into it (Turn.send); otherwise it starts a new
  * turn. Process memory, so a restart forgets them; the turns themselves die with the process too.
+ * A session whose run the restart cut starts a new run at start unless it is held (restartResume.ts).
  *
  * deliver is synchronous from the lookup to the registration, so two messages for one session can
  * never start two turns. When a turn ends with messages the model never received, they are
@@ -72,7 +73,8 @@ import { forgetToolCalls } from './toolCalls';
  * dropped), so a restart keeps them with the pause (migration 43): heldRestore.ts puts them back,
  * each hold gets the starter of its turn when it is released, and a message is lost only if the
  * process dies in the milliseconds between holding it and its insert. The turns die with the
- * process, so a run cut by a restart before the hold ended it holds nothing.
+ * process, so a run cut by a restart before the hold ended it holds nothing (heldRestore.ts queues the
+ * carry-on for a held session; a session that is not held starts it at once, restartResume.ts).
  *
  * The owner-wide hold (allHold.ts, pauseAll.ts) holds the same way, beside a session's own
  * pause, for the sessions it covers: the sessions that had a run open when a Pause all or Stop all
