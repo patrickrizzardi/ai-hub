@@ -22,9 +22,11 @@ export const TITLE_CALL_INPUT_CHARACTERS = 2000;
 
 export const TITLE_CALL_INSTRUCTIONS =
   "You name a chat session. The user's first message arrives inside <message> tags. Answer with " +
-  'a title for the session of 1 to 5 words that says what the message is about, in the ' +
-  "message's language. Plain words: no quotes, no trailing punctuation, no explanation. Answer " +
-  'with the title only.';
+  "a title for the session that says what the message is about, in the message's language. " +
+  'Aim for 1 to 5 words, and use up to 8 when that is what it takes to say it completely: the ' +
+  'title must be a complete phrase and never end on a connecting word such as "and", "to", "of", ' +
+  '"with" or "for". Plain words: no quotes, no trailing punctuation, no explanation. Answer with ' +
+  'the title only.';
 
 // Given, the CLI spends no second call of its own on naming the session.
 const TITLE = 'Session title';

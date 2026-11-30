@@ -5,17 +5,21 @@ import { recordModelCall } from '../modelCalls/modelCalls';
 import type { PickUsage } from '../relevance/picker';
 import { hubSettings } from '../settings/hubSettings';
 import { accountForTurn } from './account';
-import { sessionTitle } from './newSession';
+import { TITLE_LENGTH } from './newSession';
+import { isListedSession } from './listedRow';
 import { publishSessionUpdated } from './sessions';
 import { haikuTitleModel, TitleFailure } from './sessionTitleModel';
 import type { SessionTitleModel } from './sessionTitleModel';
 
 /*
- * Names a session the owner started with a message of their own, once, in the background (the
- * autoNameSessions setting, shared/validation/HubSettings.ts). The session is created and started
+ * Names a new session the owner's session list shows as a row, once, in the background (the
+ * autoNameSessions setting, shared/validation/HubSettings.ts): one the owner started with a message
+ * of their own, or one an agent dispatched that is the top of its project (listedRow.ts, the rule
+ * the list is drawn by). The session is created and started
  * with the title made from its first message (newSession.ts sessionTitle), and nothing waits for
  * this: it runs after the start, and a Haiku call (sessionTitleModel.ts) turns the first message, with
- * the owner's secrets scrubbed by the caller, into a title of 1 to 5 words.
+ * the owner's secrets scrubbed by the caller, into a short title (the prompt asks for 1 to 5
+ * words; parseTitle never cuts to a count).
  *
  * The new title is written only while the session still has the title it started with (a
  * conditional update), so a name the owner gave it meanwhile wins. A call that fails, times out, or
@@ -27,25 +31,71 @@ import type { SessionTitleModel } from './sessionTitleModel';
  * Off (the default), nothing here makes a call or writes a row.
  */
 
-// The most words a title keeps; more are cut.
-export const TITLE_MAX_WORDS = 5;
-
 // What a title may start or end with and not keep: quotes, emphasis marks and sentence punctuation.
 const EDGE_MARKS = /^[\s"'`“”‘’*_#]+|[\s"'`“”‘’*_#.,;:!?…。]+$/gu;
 
 const stripEdges = (text: string): string => text.replaceAll(EDGE_MARKS, '');
 
+// Words a phrase cannot end on: a title that ends on one was cut, so it loses them. Only words that
+// need something after them: not "in" or "on" ("Log in"), nor "that" or "her" ("Fix that"). English
+// only; a cut title in another language keeps its end.
+const DANGLING_WORDS = new Set([
+  'a',
+  'an',
+  'the',
+  'and',
+  'or',
+  'but',
+  'nor',
+  'to',
+  'of',
+  'at',
+  'by',
+  'for',
+  'with',
+  'from',
+  'into',
+  'onto',
+  'than',
+  'then',
+  'via',
+  'vs',
+  'versus',
+  'plus',
+  'which',
+  'if',
+  'when',
+  'while',
+  'my',
+  'our',
+  'your',
+  'their',
+  'its',
+]);
+
+const endsDangling = (words: Array<string>): boolean => {
+  const last = words.at(-1);
+  return last !== undefined && DANGLING_WORDS.has(last.replaceAll(EDGE_MARKS, '').toLowerCase());
+};
+
 /*
- * The title in a model's answer: its first non-empty line, with quotes and trailing punctuation
- * stripped, cut to TITLE_MAX_WORDS words and to the title length (sessionTitle); null when nothing
- * is left. O(n) time and memory in the answer.
+ * The title in a model's answer: its first non-empty line with quotes and trailing punctuation
+ * stripped; null when nothing is left. The words are never cut to a count (the prompt steers the
+ * count, sessionTitleModel.ts), because a complete six-word title beats a cut five-word one. Only
+ * an answer longer than a title may be loses whole words from its end, and a title that ends on a
+ * connective (and, to, of, with, ...) loses those too, since it is a phrase that was left open.
+ * O(n) time and memory in the answer.
  */
 export const parseTitle = (answer: string): string | null => {
   const firstLine = answer.split('\n').find((line) => line.trim() !== '') ?? '';
   const words = stripEdges(firstLine)
     .split(/\s+/)
     .filter((word) => word !== '');
-  const title = sessionTitle(stripEdges(words.slice(0, TITLE_MAX_WORDS).join(' ')));
+  while (words.length > 0 && Array.from(words.join(' ')).length > TITLE_LENGTH) {
+    words.pop();
+  }
+  while (endsDangling(words)) words.pop();
+  const title = stripEdges(words.join(' '));
   return title === '' ? null : title;
 };
 
@@ -161,6 +211,7 @@ export const nameSession = async (
 ): Promise<void> => {
   try {
     if (!(await hubSettings()).autoNameSessions) return;
+    if (!(await isListedSession(input.userId, input.sessionId))) return;
     const result = await askTitleModel(titleModel, input);
     try {
       await record(input, titleModel, result);
@@ -185,7 +236,7 @@ export const nameSession = async (
   }
 };
 
-// Starts nameSession when the owner started the session (`requested`), without waiting for it: the
+// Starts nameSession when the caller asks for it (`requested`), without waiting for it: the
 // start never waits for the name.
 export const nameInBackground = (requested: boolean | undefined, input: NamingInput): void => {
   if (requested === true) nameSession(input).catch(() => undefined);

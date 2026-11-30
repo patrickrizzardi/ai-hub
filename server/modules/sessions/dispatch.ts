@@ -201,8 +201,8 @@ export type DispatchInput = DispatchTarget & {
   mode?: SessionMode;
   // a new session only: its title, when it is not to be made from the first message (a consultant's)
   title?: string;
-  // a new session only: true for the owner's own first message, which the autoNameSessions setting
-  // renames in the background (sessionNamer.ts); absent for every session an agent or the hub starts
+  // a new session only: true for the owner's own first message or a delegate an agent dispatches;
+  // the autoNameSessions setting renames it in the background when the list shows it (sessionNamer.ts)
   nameWithHaiku?: boolean;
   // a new session only: its id, minted by the caller (a verifier's, board/verify.ts); absent, here
   newSessionId?: string;

@@ -1,4 +1,5 @@
 import type { SessionView } from '@/features/sessions/api/types';
+import { isProjectLead } from '@shared/utils/sessionList';
 
 /*
  * The Running view's model: the user's sessions as one tree per project lead, the sessions with no
@@ -62,28 +63,6 @@ const leadsOf = (sessions: ReadonlyArray<SessionView>): Array<SessionView> => {
 };
 
 /**
- * Whether any dispatcher above `session`, as far up as the rows go, runs in `projectId`. A dispatcher
- * that is not among `all` ends the walk, and a visited set ends it on a dispatch loop in the rows.
- * O(depth) time, O(depth) memory.
- */
-const hasAncestorIn = (
-  session: SessionView,
-  projectId: number,
-  all: ReadonlyMap<string, SessionView>,
-): boolean => {
-  const seen = new Set<string>([session.id]);
-  let above = dispatcherOf(session, all);
-  while (above !== undefined && !seen.has(above.id)) {
-    if (above.projectId === projectId) {
-      return true;
-    }
-    seen.add(above.id);
-    above = dispatcherOf(above, all);
-  }
-  return false;
-};
-
-/**
  * What the project's Sessions tab lists and Talk to lead picks from, oldest first: the sessions in
  * the project with no session of the project anywhere above them, retired ones included. So the
  * highest session in the project shows whatever sits above it in another project or in none, and
@@ -100,12 +79,7 @@ export const projectLeads = (
   const all = new Map(sessions.map((session) => [session.id, session]));
   return [...sessions]
     .sort(byCreation)
-    .filter(
-      (session) =>
-        session.projectId === projectId &&
-        session.verifiesTaskId === null &&
-        !hasAncestorIn(session, projectId, all),
-    );
+    .filter((session) => isProjectLead(session, projectId, (id) => all.get(id)));
 };
 
 /**
