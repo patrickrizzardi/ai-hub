@@ -82,6 +82,7 @@ test('the owner makes worktrees of their own from the default branch, and a base
     projectId,
     branch: 'patrick-shop-front',
     baseBranch: 'main',
+    defaultBranch: 'main',
     status: 'active',
   });
   expect(second.json.branch).toBe('patrick-shop-front-2');
@@ -98,6 +99,11 @@ test('the owner makes worktrees of their own from the default branch, and a base
   const everyRow = (await h.api(userId, 'GET', '/api/v1/worktrees?status=all')).json;
   expect(everyRow).toHaveLength(2);
   expect(everyRow.map((row: { baseBranch: string }) => row.baseBranch)).toEqual(['main', 'main']);
+  // the list carries the project's default branch, which the Editor compares each base with
+  expect(everyRow.map((row: { defaultBranch: string }) => row.defaultBranch)).toEqual([
+    'main',
+    'main',
+  ]);
   expect((await readdir(h.worktreeRoot)).filter((name) => name !== '.repos').sort()).toEqual(
     everyRow.map((row: { path: string }) => row.path.split('/').pop()).sort(),
   );

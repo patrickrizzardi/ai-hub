@@ -6,7 +6,7 @@ import { LibraryError } from '../library/errors';
 import { WorktreeError } from './errors';
 import { assessLoss, LossRefused, removeWorktree } from './lifecycle';
 import type { Loss } from './lifecycle';
-import { viewOf } from './store';
+import { viewWithDefault } from './store';
 
 /*
  * The owner's removal of one worktree (DELETE /api/v1/worktrees/:id): the way out of a worktree no
@@ -63,7 +63,7 @@ export const removeByOwner = async (
       approved: loss.lost === null ? null : loss.fingerprint,
       notWhileRunning: true,
     });
-    return viewOf(removed);
+    return await viewWithDefault(removed);
   } catch (error) {
     // work that appeared since the owner looked (an editor's last save while it stopped) is asked
     // about again, with its own token

@@ -154,6 +154,22 @@ export const baseRefOf = async (
     ? `refs/heads/${branch}`
     : branchRefOf(project, branch);
 
+/*
+ * The project's default branch as the hub reads it without the network: the hub repository's own
+ * (HEAD) with no GitHub repository, the hub's own while the project's is not published yet
+ * (unpublishedDefault), else GitHub's as last fetched (refs/remotes/origin/HEAD). Null when the
+ * project is gone, has no repository yet, or GitHub's was never learned. Cost: a few local git
+ * reads, no space beyond the answer.
+ */
+export const defaultBranchOf = async (projectId: number): Promise<string | null> => {
+  const project = await branchRefsOfProject(projectId);
+  if (project === null) return null;
+  const repoDir = repoPath(project.id);
+  if (!(await hasPath(join(repoDir, 'HEAD')))) return null;
+  if (project.github === null) return repoGit.localDefault(repoDir);
+  return (await unpublishedDefault(project))?.branch ?? repoGit.remoteDefault(repoDir);
+};
+
 export const NO_GIT_TOKEN =
   'The owner has no GitHub token in Settings › Secrets, so the hub cannot reach GitHub for this. The owner has to add one.';
 
