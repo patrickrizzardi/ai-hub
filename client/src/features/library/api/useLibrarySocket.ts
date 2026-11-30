@@ -21,10 +21,8 @@ export const useLibrarySocket = (): void => {
         inBackground(applyRowUpdated(client, message));
       }
     },
-    onOpen: (afterGap) => {
-      if (afterGap) {
-        inBackground(client.invalidateQueries({ queryKey: libraryKeys.all }));
-      }
+    onOpen: () => {
+      inBackground(client.invalidateQueries({ queryKey: libraryKeys.all }));
     },
   });
 };

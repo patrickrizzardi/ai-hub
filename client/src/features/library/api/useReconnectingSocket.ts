@@ -23,11 +23,12 @@ export interface SocketHandlers {
   /** One text frame from the server. */
   readonly onFrame: (data: unknown) => void;
   /**
-   * The socket is open. `afterGap` is true when an earlier attempt failed or closed first, so
-   * pushes may have been missed and the page must re-read what it shows over GET. A first attempt
-   * that opens at once reports false: the page just loaded.
+   * The socket is open, the first time as much as after a drop: the page must re-read what it
+   * shows over GET. A change that commits before the socket opens is caught by that read and one
+   * after it is pushed, so no change falls between the page's first read and the first push. The
+   * server cannot close that window: it has no way to know what the page already read.
    */
-  readonly onOpen: (afterGap: boolean) => void;
+  readonly onOpen: () => void;
 }
 
 export interface SocketConnection {
@@ -40,11 +41,11 @@ const closed: SocketConnection = { send: (): boolean => false };
 /**
  * The user's socket, kept open: a drop is retried with a doubling delay up to 30 s, which starts
  * again from 1 s only once a socket has stayed open for 30 s, so a socket closed right after it
- * opens backs off as one that never opened does. Each open
- * reports whether it follows a gap. A close that may mean the sign-in ended calls the transport's
- * onSessionLost, and the gate unmounts the socket when nobody is signed in, so a signed-out browser
- * never keeps retrying. The latest handlers are always the ones called, so a page can
- * pass fresh closures every render without reopening the socket.
+ * opens backs off as one that never opened does. Each open, the first too, calls onOpen. A close
+ * that may mean the sign-in ended calls the transport's onSessionLost, and the gate unmounts the
+ * socket when nobody is signed in, so a signed-out browser never keeps retrying. The latest
+ * handlers are always the ones called, so a page can pass fresh closures every render without
+ * reopening the socket.
  */
 export const useReconnectingSocket = (handlers: SocketHandlers): SocketConnection => {
   const { openSocket, onSessionLost } = useTransport();
@@ -59,8 +60,6 @@ export const useReconnectingSocket = (handlers: SocketHandlers): SocketConnectio
       return undefined;
     }
     let stopped = false;
-    // true once an attempt has failed or closed: the next open may follow a gap in the pushes
-    let missedPushes = false;
     let delay = retryFrom;
     // when the current socket opened; null while it has not
     let openedAt: number | null = null;
@@ -82,9 +81,7 @@ export const useReconnectingSocket = (handlers: SocketHandlers): SocketConnectio
             return true;
           },
         };
-        const gap = missedPushes;
-        missedPushes = false;
-        latest.current.onOpen(gap);
+        latest.current.onOpen();
       };
       attempt.onmessage = (event): void => latest.current.onFrame(event.data);
       attempt.onclose = (event): void => {
@@ -99,7 +96,6 @@ export const useReconnectingSocket = (handlers: SocketHandlers): SocketConnectio
           latestSessionLost.current?.();
         }
         open.current = closed;
-        missedPushes = true;
         if (openedAt !== null && Date.now() - openedAt >= stableOpen) {
           delay = retryFrom;
         }

@@ -40,10 +40,8 @@ export const useServicesSocket = (): void => {
         dropAttachment(client, message.row.id);
       }
     },
-    onOpen: (afterGap) => {
-      if (afterGap) {
-        inBackground(client.invalidateQueries({ queryKey: serviceKeys.all }));
-      }
+    onOpen: () => {
+      inBackground(client.invalidateQueries({ queryKey: serviceKeys.all }));
     },
   });
 };

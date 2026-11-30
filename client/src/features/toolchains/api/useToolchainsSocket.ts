@@ -23,10 +23,8 @@ export const useToolchainsSocket = (): void => {
         swapPicks(client, message.row);
       }
     },
-    onOpen: (afterGap) => {
-      if (afterGap) {
-        inBackground(client.invalidateQueries({ queryKey: toolchainKeys.all }));
-      }
+    onOpen: () => {
+      inBackground(client.invalidateQueries({ queryKey: toolchainKeys.all }));
     },
   });
 };

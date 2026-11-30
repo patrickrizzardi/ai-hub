@@ -20,10 +20,8 @@ export const useMcpServersSocket = (): void => {
         swapMcpServer(client, message.row);
       }
     },
-    onOpen: (afterGap) => {
-      if (afterGap) {
-        inBackground(client.invalidateQueries({ queryKey: mcpKeys.all }));
-      }
+    onOpen: () => {
+      inBackground(client.invalidateQueries({ queryKey: mcpKeys.all }));
     },
   });
 };
