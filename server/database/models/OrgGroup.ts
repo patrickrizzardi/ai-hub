@@ -3,7 +3,7 @@ import { sequelize } from '.';
 import type { Optional } from '../../../shared/utils/Optional';
 import type { OrgGroupAttributes } from '../../../shared/validation/Org';
 
-// A named box round some seats of a user's org chart (migration 130; shared/validation/Org.ts).
+// A named box round some seats of a user's org chart (migration 131; shared/validation/Org.ts).
 export default class OrgGroup
   extends Model<OrgGroupAttributes, Optional<OrgGroupAttributes, 'id' | 'createdAt' | 'updatedAt'>>
   implements OrgGroupAttributes

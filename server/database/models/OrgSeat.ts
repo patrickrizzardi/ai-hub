@@ -35,7 +35,7 @@ OrgSeat.init(
     x: { type: DataTypes.DOUBLE, allowNull: true },
     y: { type: DataTypes.DOUBLE, allowNull: true },
     // with userId, a composite foreign key to orgGroups (id, userId), ON DELETE SET NULL (migration
-    // 130); a seat is in at most one group
+    // 131); a seat is in at most one group
     groupId: { type: DataTypes.BIGINT, allowNull: true },
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     updatedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },

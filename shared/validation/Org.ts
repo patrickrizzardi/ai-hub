@@ -25,7 +25,7 @@ import { hubSettingSpecs } from './HubSettings';
  *                   one-parent and loop rules), and the owner can start any agent whether or not
  *                   its seat has one. A seat may have an owner line and a delegate line in at once.
  *
- * A group (orgGroups, migration 130) is a named box the Design view draws round some seats; a seat
+ * A group (orgGroups, migration 131) is a named box the Design view draws round some seats; a seat
  * is in at most one (orgSeats.groupId). It is cosmetic: nothing an agent is told, no tool, no line
  * and no permission reads it, and it belongs to the chart, not to an agent definition. Deleting a
  * group ungroups its seats.

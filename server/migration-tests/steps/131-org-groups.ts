@@ -4,12 +4,12 @@ import { newSeat, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
- * Migration 130 (orgGroups, orgSeats.groupId), over two users' charts. High tier: a group name
+ * Migration 131 (orgGroups, orgSeats.groupId), over two users' charts. High tier: a group name
  * rule and a key that keeps a seat out of another user's group, and a delete that must ungroup,
  * never delete, a seat. It changes no existing row, so it declares nothing.
  */
 
-const MIGRATION = '130-org-groups';
+const MIGRATION = '131-org-groups';
 const fixture = { owner: 0, stranger: 0, first: 0, second: 0, theirs: 0 };
 
 const insertGroup = async (q: Queries, userId: number, name: string): Promise<string | null> =>

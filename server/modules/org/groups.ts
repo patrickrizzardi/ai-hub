@@ -18,7 +18,7 @@ import { groupView, seatView } from './orgViews';
  * as one that does not exist does, naming which one. Every write takes the chart lock and an
  * optional transaction, so an approved write_org request replays its group edits through these
  * same writes inside the approval's transaction (org.ts writeChartEdits). A name is unique per user
- * ignoring case, which the database enforces (migration 130) and a refused write answers as a
+ * ignoring case, which the database enforces (migration 131) and a refused write answers as a
  * 'conflict'.
  */
 
@@ -69,7 +69,7 @@ export const renameGroup = async (
   });
 };
 
-// The database sets groupId to null on the group's seats (migration 130).
+// The database sets groupId to null on the group's seats (migration 131).
 export const deleteGroup = async (
   userId: number,
   id: number,
