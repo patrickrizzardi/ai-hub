@@ -2,6 +2,7 @@ import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { failure, toolText } from './contract';
 import type { HubOps, PauseOutcome, ResumeOutcome } from './contract';
+import type { CreatedHeld } from './pauseOutcome';
 
 /*
  * pause_agent and resume_agent: hold a dispatched session once the tool call it is running has finished,
@@ -23,9 +24,22 @@ export const RESUME_AGENT_DESCRIPTION = [
 ].join('\n\n');
 
 // Added to the answer of a dispatch or consult that created its session held, because the caller is
-// held (sessions/pause.ts heldByPausedParent).
-export const PAUSED_AT_START =
-  '\nThis agent was created held, because you are paused or stopped, or held by a hold above you: its first message waits and it starts no run until that hold is released with resume_agent (or by the owner, if he holds it).';
+// held (sessions/pause.ts heldByPausedParent, allHold.ts). Says what releases each hold, since the
+// session starts only when none stands.
+export const createdHeldText = ({ owner, ownerWide, agent }: CreatedHeld): string => {
+  const releases = [
+    ...(ownerWide
+      ? ["Held by the owner's Pause all or Stop all: the owner's Resume all releases it."]
+      : []),
+    ...(owner ? ["Held by the owner's Pause or Stop on you: the owner's Resume releases it."] : []),
+    ...(agent
+      ? [
+          "Held by a lead's pause_agent or stop_agent on you or an agent above you: resume_agent on the agent that was held releases it.",
+        ]
+      : []),
+  ];
+  return `\nThis agent was created held: its first message waits and it starts no run until every hold on it is released.\n${releases.join('\n')}`;
+};
 
 const inputSchema = {
   sessionId: z.string().describe('The session'),

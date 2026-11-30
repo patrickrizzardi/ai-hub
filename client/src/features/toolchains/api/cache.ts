@@ -18,9 +18,12 @@ export const toolchainKeys = {
 };
 
 /**
- * One toolchain's row, answered by a write or pushed, swapped into the list where it stands. Only
- * the settings carry a time, so a row dated the same as the held one replaces it, which is what
- * lets an install's end land on its version; a row from before the held one changes nothing.
+ * One toolchain's row, answered by a write or pushed, swapped into the list where it stands. Installs
+ * do not move updatedAt, so installRevision orders them first: a row with a smaller one is older
+ * than the held row, whichever arrived first (an "installing" answer landing after the push that
+ * said the install failed), and changes nothing. Rows of one revision are ordered by the settings'
+ * time: a row dated the same as the held one replaces it, which is what lets an install's end land
+ * on its version, and a row from before the held one changes nothing.
  */
 export const swapToolchain = (client: QueryClient, row: ToolchainView): void => {
   client.setQueryData<ToolchainsView>(toolchainKeys.view, (held) => {
@@ -32,6 +35,9 @@ export const swapToolchain = (client: QueryClient, row: ToolchainView): void => 
       toolchains: held.toolchains.map((toolchain) => {
         if (toolchain.toolchain !== row.toolchain) {
           return toolchain;
+        }
+        if (row.installRevision !== toolchain.installRevision) {
+          return row.installRevision > toolchain.installRevision ? row : toolchain;
         }
         const newer =
           toolchain.updatedAt === null ||

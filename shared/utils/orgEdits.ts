@@ -15,6 +15,10 @@ import type { Chart, LineCandidate } from './orgChart';
  * to remove, a second line from the owner to one seat, and edits that change nothing (a kind
  * changed to itself, or a request whose chart after is the chart before). The refusal names the
  * edit by its number and says what to do instead, for the agent that proposed it.
+ *
+ * A group is cosmetic (shared/validation/Org.ts): its edits are walked and refused like any other
+ * (a name taken ignoring case, a group that is not there, a seat that is missing), but nothing in
+ * orgEffectOf reads groups, since they grant and change no permission.
  */
 
 type NameOf = (agentId: number) => string;
@@ -40,8 +44,18 @@ export const editSentence = (edit: OrgEdit, nameOf: NameOf, owner: string): stri
     case 'addOwnerLine':
       return `Add a line from ${owner} to ${nameOf(edit.agentId)}`;
     case 'removeOwnerLine':
-    default:
       return `Remove the line from ${owner} to ${nameOf(edit.agentId)}`;
+    case 'addGroup':
+      return `Add the group "${edit.name}"`;
+    case 'renameGroup':
+      return `Rename the group "${edit.name}" to "${edit.newName}"`;
+    case 'removeGroup':
+      return `Remove the group "${edit.name}" (its seats are left ungrouped)`;
+    case 'assignSeatsToGroup':
+    default:
+      return edit.group === null
+        ? `Take ${edit.agentIds.map(nameOf).join(', ')} out of their group`
+        : `Put ${edit.agentIds.map(nameOf).join(', ')} in the group "${edit.group}"`;
   }
 };
 
@@ -50,22 +64,33 @@ interface HeldLine extends LineCandidate {
 }
 
 /** The agent ids an edit names. */
-const agentsOf = (edit: OrgEdit): Array<number> =>
-  'agentId' in edit ? [edit.agentId] : [edit.from, edit.to];
+const agentsOf = (edit: OrgEdit): Array<number> => {
+  if ('agentId' in edit) return [edit.agentId];
+  if ('agentIds' in edit) return edit.agentIds;
+  if ('from' in edit) return [edit.from, edit.to];
+  return [];
+};
 
 const sorted = (ids: Iterable<number>): Array<number> => [...ids].sort((a, b) => a - b);
+
+/** A group's name as groups are compared: ignoring case. */
+const groupKey = (name: string): string => name.toLowerCase();
 
 /** The shape as stored: each list in ascending order, so two equal charts are equal values. */
 const shapeOf = (
   seats: ReadonlySet<number>,
   lines: ReadonlyArray<LineCandidate>,
   owners: ReadonlySet<number>,
+  groups: ReadonlyArray<{ name: string; agentIds: Iterable<number> }>,
 ): OrgShape => ({
   seats: sorted(seats),
   lines: lines
     .map(({ fromSeatId, toSeatId, kind }) => ({ from: fromSeatId, to: toSeatId, kind }))
     .sort((a, b) => a.from - b.from || a.to - b.to || (a.kind < b.kind ? -1 : 1)),
   ownerLines: sorted(owners),
+  groups: groups
+    .map(({ name, agentIds }) => ({ name, agentIds: sorted(agentIds) }))
+    .sort((a, b) => (groupKey(a.name) < groupKey(b.name) ? -1 : 1)),
 });
 
 /** A shape with each list in the stored order, wherever it was read from. */
@@ -74,6 +99,7 @@ export const orderedShape = (shape: OrgShape): OrgShape =>
     new Set(shape.seats),
     shape.lines.map(({ from, to, kind }) => ({ fromSeatId: from, toSeatId: to, kind })),
     new Set(shape.ownerLines),
+    shape.groups,
   );
 
 const sameShape = (a: OrgShape, b: OrgShape): boolean =>
@@ -86,6 +112,8 @@ interface Draft {
   lines: Array<HeldLine>;
   nextId: number;
   readonly nameOf: NameOf;
+  // by groupKey; each seat is in at most one group
+  groups: Map<string, { name: string; agentIds: Set<number> }>;
 }
 
 // The line by its ends and kind; a consult line in either direction.
@@ -137,6 +165,7 @@ const seatStep = (draft: Draft, edit: SeatEdit): string | null => {
       if (!seated) return `${name} has no seat, so there is none to remove.`;
       draft.seats.delete(edit.agentId);
       draft.owners.delete(edit.agentId);
+      for (const group of draft.groups.values()) group.agentIds.delete(edit.agentId);
       draft.lines = draft.lines.filter(
         (l) => l.fromSeatId !== edit.agentId && l.toSeatId !== edit.agentId,
       );
@@ -179,6 +208,67 @@ const lineStep = (draft: Draft, edit: LineEdit): string | null => {
   return fault;
 };
 
+type GroupEdit = Extract<
+  OrgEdit,
+  { op: 'addGroup' | 'renameGroup' | 'removeGroup' | 'assignSeatsToGroup' }
+>;
+
+// Names the groups there are: view_org does not show groups, so this refusal is how a proposing
+// agent learns the names it can use.
+const missingGroup = (draft: Draft, name: string): string => {
+  const held = [...draft.groups.values()].map((group) => `"${group.name}"`);
+  return `there is no group "${name}". Add it with an addGroup edit before this one. ${
+    held.length === 0 ? 'There are no groups.' : `The groups are ${held.join(', ')}.`
+  }`;
+};
+
+// A group added, renamed, removed, or seats put in one, applied to the draft; why it cannot be, or null.
+const groupStep = (draft: Draft, edit: GroupEdit): string | null => {
+  switch (edit.op) {
+    case 'addGroup':
+      if (draft.groups.has(groupKey(edit.name))) {
+        return `a group named "${edit.name}" exists already (names are compared ignoring case).`;
+      }
+      draft.groups.set(groupKey(edit.name), { name: edit.name, agentIds: new Set() });
+      return null;
+    case 'renameGroup': {
+      const held = draft.groups.get(groupKey(edit.name));
+      if (held === undefined) return missingGroup(draft, edit.name);
+      const taken = draft.groups.has(groupKey(edit.newName));
+      if (taken && groupKey(edit.newName) !== groupKey(edit.name)) {
+        return `a group named "${edit.newName}" exists already (names are compared ignoring case).`;
+      }
+      if (held.name === edit.newName) {
+        return `the group is named "${edit.name}" already, so this changes nothing.`;
+      }
+      draft.groups.delete(groupKey(edit.name));
+      draft.groups.set(groupKey(edit.newName), { ...held, name: edit.newName });
+      return null;
+    }
+    case 'removeGroup':
+      if (!draft.groups.delete(groupKey(edit.name))) return missingGroup(draft, edit.name);
+      return null;
+    case 'assignSeatsToGroup':
+    default: {
+      const target = edit.group === null ? undefined : draft.groups.get(groupKey(edit.group));
+      if (edit.group !== null && target === undefined) return missingGroup(draft, edit.group);
+      const unseatedId = edit.agentIds.find((id) => !draft.seats.has(id));
+      if (unseatedId !== undefined) return unseated(draft, unseatedId);
+      for (const group of draft.groups.values()) {
+        for (const id of edit.agentIds) group.agentIds.delete(id);
+      }
+      for (const id of edit.agentIds) target?.agentIds.add(id);
+      return null;
+    }
+  }
+};
+
+const isGroupEdit = (edit: OrgEdit): edit is GroupEdit =>
+  edit.op === 'addGroup' ||
+  edit.op === 'renameGroup' ||
+  edit.op === 'removeGroup' ||
+  edit.op === 'assignSeatsToGroup';
+
 const isLineEdit = (edit: OrgEdit): edit is LineEdit =>
   edit.op === 'addLine' || edit.op === 'removeLine' || edit.op === 'changeLineKind';
 
@@ -202,11 +292,20 @@ export const applyChartEdits = (
     })),
     nextId: shape.lines.length + 1,
     nameOf: (id) => agents.get(id) ?? `agent ${id}`,
+    groups: new Map(
+      shape.groups.map(({ name, agentIds }) => [
+        groupKey(name),
+        { name, agentIds: new Set(agentIds) },
+      ]),
+    ),
   };
   for (const [index, edit] of edits.entries()) {
     const stranger = agentsOf(edit).find((id) => !agents.has(id));
-    const step = (): string | null =>
-      isLineEdit(edit) ? lineStep(draft, edit) : seatStep(draft, edit);
+    const step = (): string | null => {
+      if (isLineEdit(edit)) return lineStep(draft, edit);
+      if (isGroupEdit(edit)) return groupStep(draft, edit);
+      return seatStep(draft, edit);
+    };
     const fault =
       stranger === undefined
         ? step()
@@ -217,7 +316,7 @@ export const applyChartEdits = (
       };
     }
   }
-  const after = shapeOf(draft.seats, draft.lines, draft.owners);
+  const after = shapeOf(draft.seats, draft.lines, draft.owners, [...draft.groups.values()]);
   if (sameShape(after, shape)) {
     return {
       refusal:

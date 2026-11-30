@@ -23,6 +23,8 @@ export const CONTAINER_LABEL = 'ai-hub.service-instance';
 
 const LOG_LINES = 40;
 
+const BYTES_PER_MB = 1024 * 1024;
+
 // How many raw lines are read before a service's probe noise is taken out of them: Postgres
 // writes two such lines a second while it recovers, so the 40 lines a failure shows would be all
 // noise after 20 s without a wider read.
@@ -84,6 +86,10 @@ export const createServiceContainer = async (
     volume: { name: volumeName(row), path: definition.dataPath(row.version) },
     healthcheck: definition.healthcheck,
     stopTimeoutSeconds,
+    sharedMemoryBytes:
+      definition.sharedMemoryMb === undefined
+        ? undefined
+        : definition.sharedMemoryMb * BYTES_PER_MB,
   });
   signal.throwIfAborted();
 };

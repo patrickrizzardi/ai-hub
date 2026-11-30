@@ -123,7 +123,7 @@ export const SessionHeader = ({
         {session.askingOwner || session.pause !== 'none' ? null : (
           <RunStateBadge live={live} retired={session.retired} agentsRunning={agentsRunning} />
         )}
-        <HoldChip session={session} waitingFor={openToolName} />
+        <HoldChip session={session} waitingFor={openToolName ?? session.openToolName} />
         {verbsShown ? (
           <>
             <span aria-hidden="true" className="h-5 w-px flex-none bg-line-strong max-sm:hidden" />

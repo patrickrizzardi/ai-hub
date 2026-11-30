@@ -293,12 +293,16 @@ describe('owner verbs, per agent', () => {
     // not interrupted while the tool call runs
     expect(run.cancelled).toBe(false);
     expect(run.finished).toBe(false);
+    // Bug caught (#700 item 6): a page loaded while pausing has no live event of the open call, so
+    // the header read "waiting for its tool call"; the view names it
+    expect(await session(w, id)).toMatchObject({ pause: 'pausing', openToolName: 'Bash' });
     // a message sent meanwhile waits
     await ownerSend(w, id, 'second');
     release('p1');
     await until(() => (run.finished ? true : undefined), 'run to end after tool call');
     expect(run.toolResults).toEqual(['p1']);
     await settle();
+    expect(await session(w, id)).toMatchObject({ pause: 'paused', openToolName: null });
     expect((await session(w, id)).hold).toMatchObject({ owner: true, stopped: false });
     expect(runsOf(id)).toHaveLength(1);
     const resumed = await control(w, id, 'resume');
@@ -570,6 +574,9 @@ describe('hold release', () => {
       text: 'child-of-held',
     });
     expect(afterHold).toContain('created held');
+    // bug caught (#698 item 2): the note named resume_agent, which never releases the owner's hold
+    expect(afterHold).toContain("the owner's Resume releases it");
+    expect(afterHold).not.toContain('resume_agent');
     await settle();
     expect(runs.find((r) => r.prompt === 'child-of-held')).toBeUndefined();
     await control(w, leadRun.sessionId, 'resume');
@@ -624,6 +631,60 @@ describe('hold release', () => {
     expect((await session(w, workerId)).hold).toBeNull();
     finish('a-mgr');
     finish('a-lead');
+  });
+
+  // Bug caught (#698 item 2): a dispatch under Pause all (here the stored hold a restart brings back,
+  // which covers every session) told the lead the new agent starts when the pause is resumed with
+  // resume_agent; it starts on the owner's Resume all. Medium tier.
+  test('an agent dispatched during Pause all is told Resume all releases it, and starts then', async () => {
+    const w = await setUp();
+    const leadRun = await ownerStart(w, w.lead, 'TOOL pa-lead');
+    const { sequelize } = await import('../database/models');
+    await sequelize.query(`UPDATE "users" SET "allPausedAt" = now() WHERE "id" = :userId`, {
+      replacements: { userId: w.user },
+    });
+    await (await import('../modules/sessions/pauseAll')).restoreAllPauses();
+    const answer = await toolsOf(leadRun)('dispatch_agent', {
+      agentId: w.worker,
+      projectId: w.project,
+      text: 'born-in-pause-all',
+    });
+    expect(answer).toContain('created held');
+    expect(answer).toContain("the owner's Resume all releases it");
+    expect(answer).not.toContain('resume_agent');
+    await settle();
+    expect(runs.find((run) => run.prompt === 'born-in-pause-all')).toBeUndefined();
+    await h.api(w.user, 'POST', '/api/v1/pause-all/resume');
+    await until(
+      () => runs.find((run) => run.prompt === 'born-in-pause-all'),
+      'new agent after Resume all',
+    );
+    finish('pa-lead');
+  });
+
+  // Bug caught (#700 note 7a): a lead's kill_agent on a session the owner holds dropped the messages
+  // waiting behind the owner's hold, though kill_agent says the owner's hold stands and they wait.
+  test("a lead's kill_agent on an owner-held session keeps its messages for the owner's Resume", async () => {
+    const w = await setUp();
+    const leadRun = await ownerStart(w, w.lead, 'TOOL ka-lead');
+    const call = toolsOf(leadRun);
+    const workerId = /sessionId: (\S+)/.exec(
+      await call('dispatch_agent', { agentId: w.worker, projectId: w.project, text: 'TOOL ka-w' }),
+    )?.[1] as string;
+    await until(() => runsOf(workerId)[0]);
+    await control(w, workerId, 'stop');
+    await call('dispatch_agent', { sessionId: workerId, text: 'waits-for-owner' });
+    await call('pause_agent', { sessionId: workerId });
+    expect((await session(w, workerId)).hold).toMatchObject({ owner: true, agentHold: true });
+    await call('kill_agent', { sessionId: workerId });
+    // the agent's hold ended with the kill; the owner's stands
+    expect((await session(w, workerId)).hold).toMatchObject({ owner: true, agentHold: false });
+    await settle();
+    expect(runsOf(workerId)).toHaveLength(1);
+    await control(w, workerId, 'resume');
+    const second = await until(() => runsOf(workerId)[1], 'worker run after owner resume');
+    expect(second.blocks.join('|')).toContain('waits-for-owner');
+    finish('ka-lead');
   });
 
   test('double Pause arms once: one note, one follow-up', async () => {

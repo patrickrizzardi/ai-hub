@@ -15,6 +15,8 @@ import { WorktreeError } from './errors';
 import { isProtectedBranch, repoInfo } from './github';
 import { fetchHeld, fetchRepo } from './fetch';
 import { withProjectLock } from './lock';
+import { seedEmptyRepo } from './seedEmpty';
+import { refreshShared } from './shared';
 import { isRepoPath, isWorktreePath, newWorktreePath, repoPath, reposRoot } from './paths';
 import type { RepoProject } from './project';
 import {
@@ -39,8 +41,10 @@ import { holdForRemoval, liveWorktreeOf, publishWorktree } from './store';
  * a new local branch out at the base's tip on GitHub, or, when the branch already exists on GitHub,
  * at that branch's tip, so a session can pick up a branch another session pushed. The default
  * branch and a protected branch are refused: work reaches them through a pull request. A project
- * given a GitHub repository that was still empty (projects/attach.ts) starts its worktrees from the
- * hub's own default branch until the first push publishes it (project.ts unpublishedDefault). In a
+ * given a GitHub repository that was still empty (projects/attach.ts), or made from one, starts its
+ * worktrees from the hub's own default branch until the first push publishes it (project.ts
+ * unpublishedDefault); one made from an empty repository has no commit yet, so the create gives it
+ * the start seedEmpty.ts describes first. In a
  * project with no GitHub repository the hub's repository is where its branches live: the base is
  * always its default branch, a branch already there is checked out as it is (so a session picks up
  * one an earlier worktree or the conversion left), and a new one starts at the default branch's
@@ -302,25 +306,33 @@ const refuseMergeOnly = async (
 
 // Under the project's lock: the hub's repository, made if it is not there yet and fetched, and the
 // base's tip, read after the fetch (a GitHub repository that got its first branch meanwhile is the
-// base).
+// base). A GitHub repository with no branch that the hub has no commit for either is given the
+// start seedEmpty.ts describes, and the plan is made again from it, since the base is then the
+// hub's own main and not what GitHub names as its default.
 const baseUnderLock = async (
   project: RepoProject,
-  { base, token }: CreatePlan,
-): Promise<{ repoDir: string; baseRef: string; baseTip: string }> => {
+  planned: CreatePlan,
+  replan: () => Promise<CreatePlan>,
+): Promise<{ repoDir: string; baseRef: string; baseTip: string; plan: CreatePlan }> => {
   const repoDir = repoPath(project.id);
   await mkdir(reposRoot(), { recursive: true });
   await repoGit.ensureRepo(repoDir);
-  await fetchRepo(project, token);
-  const baseRef = await baseRefOf(project, base);
+  await fetchRepo(project, planned.token);
+  let plan = planned;
+  if (project.github !== null && (await seedEmptyRepo(project, HUB_IDENTITY))) {
+    await refreshShared(project);
+    plan = await replan();
+  }
+  const baseRef = await baseRefOf(project, plan.base);
   const baseTip = await repoGit.tipOf(repoDir, baseRef);
   if (baseTip === null) {
     throw new WorktreeError(
       project.github === null
         ? notConverted(project.name)
-        : `The base branch ${base} does not exist on GitHub.`,
+        : `The base branch ${plan.base} does not exist on GitHub.`,
     );
   }
-  return { repoDir, baseRef, baseTip };
+  return { repoDir, baseRef, baseTip, plan };
 };
 
 export const createWorktree = async ({
@@ -341,12 +353,16 @@ export const createWorktree = async ({
     );
   }
   const inHub = project.github === null;
-  const plan = await planOf(userId, project, givenBase);
-  await refuseMergeOnly(project, branch, plan);
-  const { base } = plan;
+  const planned = await planOf(userId, project, givenBase);
+  await refuseMergeOnly(project, branch, planned);
   const ownRef = branchRefOf(project, branch);
   return withProjectLock(project.id, async () => {
-    const { repoDir, baseRef, baseTip } = await baseUnderLock(project, plan);
+    const { repoDir, baseRef, baseTip, plan } = await baseUnderLock(project, planned, async () =>
+      planOf(userId, project, givenBase),
+    );
+    // the start made under the lock changes the default branch the branch is judged against
+    if (plan !== planned) await refuseMergeOnly(project, branch, plan);
+    const { base } = plan;
     // the branch where it is kept: on GitHub, or (with no GitHub repository) the hub's own
     const remoteTip = await repoGit.tipOf(repoDir, ownRef);
     const clash = await repoGit.refClash(repoDir, branch);
@@ -448,10 +464,12 @@ export const createOwnerWorktree = async ({
   if (givenBase !== undefined && !isBranchName(givenBase)) {
     throw branchRefusal('The base branch', givenBase);
   }
-  const plan = await planOf(userId, project, givenBase);
+  const planned = await planOf(userId, project, givenBase);
   const stem = ownerBranchName(ownerName, project.name);
   return withProjectLock(project.id, async () => {
-    const { repoDir, baseRef, baseTip } = await baseUnderLock(project, plan);
+    const { repoDir, baseRef, baseTip, plan } = await baseUnderLock(project, planned, async () =>
+      planOf(userId, project, givenBase),
+    );
     let branch: string | null = null;
     for (let suffix = 1; branch === null && suffix <= MAX_OWNER_SUFFIX; suffix += 1) {
       const name = suffix === 1 ? stem : `${stem}-${suffix}`;

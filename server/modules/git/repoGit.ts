@@ -20,6 +20,9 @@ import {
 import type { Identity, Remote, Runner } from './repoGitRun';
 import * as hubRepo from './hubRepo';
 import type { HubRepoGit } from './hubRepo';
+import { log } from './repoGitLog';
+import { commitDiff, commitInfo } from './repoGitShow';
+import type { CommitInfo } from './repoGitShow';
 import {
   commitsNotIn,
   fingerprint as fingerprintOf,
@@ -111,6 +114,8 @@ export interface LogEntry {
   author: string;
   date: string;
   subject: string;
+  // the message after the subject line, trimmed; '' when the commit has none or bodies were not asked
+  body: string;
 }
 
 export type DiffMode = 'unstaged' | 'staged' | 'base';
@@ -162,7 +167,20 @@ export interface RepoGit extends HubRepoGit {
     path: string,
     input: { mode: DiffMode; baseRef: string; paths: Array<string>; cap: number },
   ) => Promise<Capped>;
-  log: (repoDir: string, path: string, limit: number) => Promise<Array<LogEntry>>;
+  log: (
+    repoDir: string,
+    path: string,
+    limit: number,
+    options?: { bodies?: boolean },
+  ) => Promise<Array<LogEntry>>;
+  // one commit by its full sha, read from the bare repository, so no worktree is needed: its author,
+  // date and whole message, and its diff (cut at `cap` bytes, limited to `paths` when given)
+  commitInfo: (repoDir: string, sha: string) => Promise<CommitInfo>;
+  commitDiff: (
+    repoDir: string,
+    sha: string,
+    input: { paths: Array<string>; cap: number },
+  ) => Promise<Capped>;
   // commits HEAD has that `ref` lacks, and the other way round
   aheadBehind: (
     repoDir: string,
@@ -401,37 +419,6 @@ const diff = async (
   return { text: result.stdout.toString('utf8'), truncated: result.overflowed };
 };
 
-const log = async (repoDir: string, path: string, limit: number): Promise<Array<LogEntry>> => {
-  const result = await local({
-    repoDir,
-    path,
-    args: [
-      'log',
-      '--no-color',
-      `--max-count=${Math.max(1, Math.floor(limit))}`,
-      '--format=%H%x1f%an%x1f%aI%x1f%s%x1e',
-      'HEAD',
-      '--',
-    ],
-  });
-  if (!result.ok) {
-    // a branch with no commit has no log; anything else is a failure, not an empty log
-    if (/does not have any commits|bad default revision|unknown revision/.test(result.stderr)) {
-      return [];
-    }
-    fail(`log in ${path}`, result);
-  }
-  return result.stdout
-    .toString('utf8')
-    .split('\x1e')
-    .map((record) => record.trim())
-    .filter((record) => record !== '')
-    .map((record) => {
-      const [sha = '', author = '', date = '', subject = ''] = record.split('\x1f');
-      return { sha, author, date, subject };
-    });
-};
-
 const aheadBehind = async (
   repoDir: string,
   path: string,
@@ -667,6 +654,7 @@ export const createRepoGit = (options: RepoGitOptions = {}): RepoGit => {
     dropRemoteRefs: hubRepo.dropRemoteRefs,
     markUnpublished: hubRepo.markUnpublished,
     clearUnpublished: hubRepo.clearUnpublished,
+    markSeeded: hubRepo.markSeeded,
     remoteDefault: hubRepo.remoteDefault,
     mergeBase: hubRepo.mergeBase,
     localDefault: hubRepo.localDefault,
@@ -695,6 +683,8 @@ export const createRepoGit = (options: RepoGitOptions = {}): RepoGit => {
     status,
     diff,
     log,
+    commitInfo,
+    commitDiff,
     aheadBehind,
     commit,
     push: async (repoDir, input) => push(remote, repoDir, input),

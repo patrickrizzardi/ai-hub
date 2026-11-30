@@ -6,6 +6,7 @@ import type { Turn, TurnResult } from '../claude/execute';
 import { promptOf, textOf } from '../claude/turnInput';
 import type { Message, TurnPrompt } from '../claude/turnInput';
 import { coveredByAllHold, endAllHold } from './allHold';
+import { heldDropped } from './heldDropped';
 import { sessionIdle, sessionRunning } from './liveAgents';
 import { holdingParty, isHeld, NO_HOLDS, placeHold, releaseHold } from './holdRules';
 import type { HoldFlags, Holder, Release } from './holdRules';
@@ -695,19 +696,26 @@ export const releaseDeliveries = (sessionId: string, by: Release): Released => {
 };
 
 /*
- * Kill's side of a hold: releases the session's own hold `by` like releaseDeliveries, but drops every
- * message it held instead of handing them over; how many were dropped. The session's hold ends when
- * nothing else holds it, the owner-wide hold aside, which keeps holding what comes next for a session it covers.
+ * Kill's side of a hold: releases the session's own hold `by` like releaseDeliveries, and drops the
+ * messages it held instead of handing them over; how many were dropped. An agent's kill (killByAgent)
+ * drops them only when no hold stands after it: while the owner's hold or the owner-wide hold still
+ * holds the session they stay for the owner's Resume (kill_agent says so); the owner's kill drops them
+ * whatever stands. An idle session that lost them is announced (heldDropped.ts).
  */
 export const dropHeld = (sessionId: string, by: Release): number => {
   const hold = holding.get(sessionId);
   if (hold === undefined) return 0;
-  const dropped = hold.held.length;
-  hold.held = [];
-  hold.next = null;
   hold.flags = releaseHold(hold.flags, by);
-  if (!isHeld(hold.flags) && !coveredByAllHold(sessionId, hold.userId)) holding.delete(sessionId);
+  const stillHeld = isHeld(hold.flags) || coveredByAllHold(sessionId, hold.userId);
+  const keepsMessages = by === 'killByAgent' && stillHeld;
+  const dropped = keepsMessages ? 0 : hold.held.length;
+  if (!keepsMessages) {
+    hold.held = [];
+    hold.next = null;
+  }
+  if (!stillHeld) holding.delete(sessionId);
   countsChanged(hold.userId);
+  if (!keepsMessages && !isBusy(sessionId)) heldDropped(sessionId);
   return dropped;
 };
 

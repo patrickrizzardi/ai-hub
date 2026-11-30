@@ -6,12 +6,23 @@ import { Tooltip } from '@/components/ui/Tooltip';
 
 import { ownerLabel } from '../logic/chart';
 import { Header } from '../SideHeader';
+import { GroupPicker } from './GroupPicker';
 import type { InspectorActions, SeatInfo } from './Inspector';
+import type { GroupTools } from './useGroupActions';
 
 /*
  * The side column when no single seat or line is selected: a group of seats, or the chart as a
  * whole (Inspector.tsx picks which).
  */
+
+/* The group every one of these seats is in: null when none is, undefined when they differ. */
+const commonGroup = (
+  ids: ReadonlyArray<number>,
+  seats: ReadonlyMap<number, SeatInfo>,
+): number | null | undefined => {
+  const groups = new Set(ids.map((id) => seats.get(id)?.groupId ?? null));
+  return groups.size === 1 ? [...groups][0] : undefined;
+};
 
 /* Two or more seats: who they are, how to move them together, and a way to remove them all. */
 export const GroupPanel = ({
@@ -20,12 +31,14 @@ export const GroupPanel = ({
   ownerName,
   seats,
   actions,
+  groupTools,
 }: {
   readonly ids: ReadonlyArray<number>;
   readonly owner: boolean;
   readonly ownerName: string;
   readonly seats: ReadonlyMap<number, SeatInfo>;
   readonly actions: InspectorActions;
+  readonly groupTools: GroupTools;
 }): ReactElement => {
   const names = [
     ...(owner ? [ownerLabel(ownerName)] : []),
@@ -42,6 +55,14 @@ export const GroupPanel = ({
         </span>
       </Header>
       <div className="min-h-0 flex-1 overflow-auto">
+        <div className="border-b border-line px-3.5 py-[11px]">
+          <GroupPicker
+            label="Assign to group"
+            seatIds={ids}
+            current={commonGroup(ids, seats)}
+            tools={groupTools}
+          />
+        </div>
         <div className="px-3.5 py-[11px]">
           <Tooltip content="Removes the selected seats and their lines. Their delegates become unattached. You are never removed.">
             <Button variant="danger" size="sm" onClick={() => actions.askRemoveSeats(ids)}>

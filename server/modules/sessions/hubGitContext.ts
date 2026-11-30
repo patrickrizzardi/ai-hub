@@ -4,6 +4,7 @@ import Worktree from '../../database/models/Worktree';
 import type { attachedHubTools } from '../../../shared/validation/Claude';
 import type { GitChangeFields } from '../../../shared/validation/LibraryChange';
 import { waitsForOwner } from '../../../shared/validation/Project';
+import { isBranchName } from '../../../shared/validation/Worktree';
 import { HubToolError } from '../claude/tools/contract';
 import { shortSha } from '../git/git';
 import type { HubCaller } from '../claude/tools/contract';
@@ -18,7 +19,7 @@ import type { PullSummary } from '../worktrees/github';
 import { agentIdentity } from '../worktrees/lifecycle';
 import { repoPath } from '../worktrees/paths';
 import { asGithub, repoProjectOf } from '../worktrees/project';
-import { pullOfWorktree } from '../worktrees/pull';
+import { pullOfBranch, pullOfWorktree } from '../worktrees/pull';
 import type { GitProject, RepoProject } from '../worktrees/project';
 import { liveWorktreeOf, publishWorktree } from '../worktrees/store';
 import { stillGranted } from './hubGrant';
@@ -130,8 +131,23 @@ export interface GitContext {
   moveSoon: (text: string) => void;
   // what the agent sends to GitHub (a body, a comment), the user's secret values taken out
   scrubOut: (text: string) => Promise<string>;
-  // the worktree branch's own pull request, or a refusal saying to open one
-  pullOrRefuse: (token: string, project: GitProject, row: Worktree) => Promise<PullSummary>;
+  // what a pull request tool acts on: the named branch, or the session's own worktree branch when
+  // none is named (see PullTarget)
+  targetOf: (branch: string | undefined) => Promise<PullTarget>;
+  // the target branch's pull request, or a refusal saying to open one
+  pullOrRefuse: (token: string, target: PullTarget) => Promise<PullSummary>;
+}
+
+/*
+ * The branch a pull request tool works on, in the session's project on GitHub. `row` is the
+ * session's own live worktree on that branch, whether it was named or not, and null for a branch
+ * only named: any branch of the project's repository, wherever it is checked out or not at all.
+ * The pull request is found by the branch alone (worktrees/pull.ts), never by who opened it.
+ */
+export interface PullTarget {
+  project: GitProject;
+  branch: string;
+  row: Worktree | null;
 }
 
 // The actions a project's switch lets run at once, in the "Done at once" answer's words.
@@ -287,18 +303,43 @@ export const gitContext = (
     return `Done at once: the owner lets ${RUNS_AT_ONCE[fields.action]} in ${project.name} run without approval. ${done.text}`;
   };
 
-  const pullOrRefuse = async (
-    token: string,
-    project: GitProject,
-    row: Worktree,
-  ): Promise<PullSummary> => {
-    const pull = await pullOfWorktree(token, project.slug, row);
+  const targetOf = async (branch: string | undefined): Promise<PullTarget> => {
+    if (branch === undefined) {
+      if ((await liveWorktreeOf(userId, sessionId)) === null) {
+        throw new HubToolError(
+          'This session has no worktree in its project, and no branch was named. Name a branch pushed to GitHub in the branch field, or create a worktree with worktree_create to work on its branch.',
+        );
+      }
+      const { project, row } = await worktreeOf();
+      return { project, branch: row.branch, row };
+    }
+    if (!isBranchName(branch)) {
+      throw new HubToolError(`${JSON.stringify(branch)} is not a branch name.`);
+    }
+    const project = await projectOf();
+    const own = await liveWorktreeOf(userId, sessionId);
+    const ownOnBranch =
+      own !== null &&
+      own.projectId === project.id &&
+      own.removalReason === null &&
+      own.branch === branch;
+    return { project, branch, row: ownOnBranch ? own : null };
+  };
+
+  const pullOrRefuse = async (token: string, target: PullTarget): Promise<PullSummary> => {
+    const { project, branch, row } = target;
+    const pull =
+      row === null
+        ? await pullOfBranch(token, project.slug, branch)
+        : await pullOfWorktree(token, project.slug, row);
     if (pull === null) {
       throw new HubToolError(
-        `Your branch ${row.branch} has no pull request yet. Push it (git_push) and open one (pr_create) first.`,
+        row === null
+          ? `The branch ${branch} has no pull request in this project's repository. Open one with pr_create.`
+          : `Your branch ${branch} has no pull request yet. Push it (git_push) and open one (pr_create) first.`,
       );
     }
-    if (row.prNumber !== pull.number) {
+    if (row !== null && row.prNumber !== pull.number) {
       await row.update({ prNumber: pull.number });
       publishWorktree(row);
     }
@@ -319,6 +360,7 @@ export const gitContext = (
     submitted,
     moveSoon,
     scrubOut,
+    targetOf,
     pullOrRefuse,
   };
 };

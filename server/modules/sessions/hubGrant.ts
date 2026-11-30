@@ -1,4 +1,9 @@
-import type { alwaysOnHubTools, attachedHubTools } from '../../../shared/validation/Claude';
+import { libraryWriteHubTools } from '../../../shared/validation/Claude';
+import type {
+  alwaysOnHubTools,
+  attachedHubTools,
+  libraryChangeHubTools,
+} from '../../../shared/validation/Claude';
 import { HubToolError } from '../claude/tools/contract';
 import { grantedHubTools } from '../org/reach';
 
@@ -10,20 +15,12 @@ import { grantedHubTools } from '../org/reach';
  * owner unticked on the agent's Tools tab would keep answering until that run ended.
  */
 
-type AttachedTool = (typeof attachedHubTools)[number] | (typeof alwaysOnHubTools)[number];
+type AttachedTool =
+  | (typeof attachedHubTools)[number]
+  | (typeof alwaysOnHubTools)[number]
+  | (typeof libraryChangeHubTools)[number];
 
-const WRITE_TOOLS: ReadonlyArray<AttachedTool> = [
-  'mcp__hub__delete_agent',
-  'mcp__hub__delete_role',
-  'mcp__hub__delete_rule',
-  'mcp__hub__delete_runbook',
-  'mcp__hub__write_agent',
-  'mcp__hub__write_org',
-  'mcp__hub__write_project',
-  'mcp__hub__write_role',
-  'mcp__hub__write_rule',
-  'mcp__hub__write_runbook',
-];
+const WRITE_TOOLS: ReadonlyArray<AttachedTool> = libraryWriteHubTools;
 
 const BOARD_WRITE_TOOLS: ReadonlyArray<AttachedTool> = [
   'mcp__hub__accept_task',
@@ -82,6 +79,7 @@ const refusedBy = (tool: AttachedTool): string => {
     return 'saves nothing';
   }
   if (WRITE_TOOLS.includes(tool)) return 'submits nothing';
+  if (tool === 'mcp__hub__withdraw_library_change') return 'withdraws nothing';
   return BOARD_WRITE_TOOLS.includes(tool) || GIT_WRITE_TOOLS.includes(tool)
     ? 'changes nothing'
     : 'shows nothing';

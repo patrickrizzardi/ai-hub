@@ -53,20 +53,33 @@ const chips: ReadonlyArray<{ value: SessionChip; label: string; tip?: string }> 
   },
 ];
 
+/**
+ * The colour and words of a row's dot, one per meaning: needs you, paused, stopped, waiting on an
+ * agent, running, failed, idle. A hold (`pause` paused) reads from `hold.stopped`: a Stop is a pause
+ * that interrupted the step first. A killed session carries no hold, so it stays idle.
+ */
 const dotFor = (
   session: SessionView,
   live: boolean,
 ): { status: DotStatus; label: string; pulse: boolean } => {
   const status = agentStatus(session);
-  if (status === 'running') {
-    return { status: 'ok', label: 'running', pulse: true };
-  }
   if (status === 'waiting') {
     return { status: 'warn', label: 'waiting for an answer', pulse: true };
   }
-  // idle itself, with an agent below it running: live, as the Live filter counts it
+  if (session.pause === 'paused') {
+    return session.hold?.stopped === true
+      ? { status: 'stopped', label: 'stopped', pulse: false }
+      : { status: 'held', label: 'paused', pulse: false };
+  }
+  if (session.state === 'waiting') {
+    return { status: 'wait', label: 'waiting on its agents', pulse: true };
+  }
+  if (status === 'running') {
+    return { status: 'ok', label: 'running', pulse: true };
+  }
+  // idle itself, with an agent below it running: it waits on them, as the Live filter counts it
   if (live) {
-    return { status: 'ok', label: 'agents under it are running', pulse: true };
+    return { status: 'wait', label: 'agents under it are running', pulse: true };
   }
   return status === 'failed'
     ? { status: 'crit', label: 'last run failed', pulse: false }

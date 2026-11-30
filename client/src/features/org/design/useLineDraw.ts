@@ -167,10 +167,7 @@ export const useLineDraw = (core: EditorCore, refusal: Refusal | null): LineDraw
     const ends: Array<End> = [OWNER, ...drawing.seats.map((seat) => seat.id)];
     for (const key of ends) {
       if (key !== linkSrc) {
-        out.set(
-          key,
-          checkLine(drawing, { from: linkSrc, to: key, kind: linkKind }, { route: false }),
-        );
+        out.set(key, checkLine(drawing, { from: linkSrc, to: key, kind: linkKind }));
       }
     }
     return out;

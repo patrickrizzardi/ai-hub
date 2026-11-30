@@ -28,13 +28,16 @@ import { readSecret } from '../secrets/store';
 import Worktree from '../../database/models/Worktree';
 import { liveWorktreeStatuses } from '../../../shared/validation/Worktree';
 import { WorktreeError } from '../worktrees/errors';
+import { seedEmptyRepo } from '../worktrees/seedEmpty';
 import { fetchRepo } from '../worktrees/fetch';
 import { assessLoss, exists, HUB_IDENTITY, removeWorktree } from '../worktrees/lifecycle';
 import { withProjectLock } from '../worktrees/lock';
 import { repoPath, reposRoot } from '../worktrees/paths';
 import { repoProjectFrom } from '../worktrees/project';
 import { syncShared } from '../worktrees/shared';
+import ProjectToolchain from '../../database/models/ProjectToolchain';
 import { removeProjectCaches } from '../toolchains/launch';
+import { publishToolchains } from '../toolchains/settings';
 import { removeProjectEditorData } from '../editor/editors';
 import { newWorkspacePath, projectsRoot, removeWorkspace } from './workspace';
 
@@ -51,7 +54,7 @@ import { newWorkspacePath, projectsRoot, removeWorkspace } from './workspace';
  * empty first commit on main by the hub (so a worktree has a branch to start from), no remote, the
  * workspace checked out of it, and a row that is 'ready'. With a githubUrl it inserts the row at once
  * with status 'cloning' and answers; the clone (a fetch of every branch into the hub's repository,
- * then the checkout) runs after the response (runClone),
+ * then the checkout, and for a repository with no commit the start seedEmpty.ts gives it) runs after the response (runClone),
  * and when it ends the row becomes 'ready', or 'failed' with fixed text, and the finished row is
  * pushed to the owner as a "row updated" message (library/rowUpdated.ts), as
  * .claude/rules/transport-and-state.md has it. A project is launched in only once it is 'ready'
@@ -188,6 +191,8 @@ const makeCheckout = async (project: Project, token: string | null): Promise<voi
     await repoGit.setLocalDefault(repoDir, 'main');
   } else {
     await fetchRepo(view, token);
+    // a GitHub repository with no commit gets the start a project with none gets (seedEmpty.ts)
+    await seedEmptyRepo(view, HUB_IDENTITY);
   }
   await syncShared(view);
 };
@@ -405,8 +410,10 @@ const assertNoPlans = async (
  * any instance of its own nothing attaches; refused, with
  * nothing dropped, while a session holds one (attachments.ts). The transaction refuses again if any
  * attachment or instance row is left, so none is lost to the cascade with its container still
- * running and its port handed out again. Once the row is gone, so are the project's toolchain caches
- * (toolchains/launch.ts removeProjectCaches) and its editors' extensions (editor/editors.ts
+ * running and its port handed out again. Once the row is gone, the toolchains it picked are pushed
+ * again without it (its picks went with the row, so an open Settings › Toolchains page would
+ * still name it as a user), its toolchain caches go (toolchains/launch.ts removeProjectCaches),
+ * and so do its editors' extensions (editor/editors.ts
  * removeProjectEditorData); a failure there is logged, and the project stays deleted. Its editors
  * stopped already, each with its worktree's removal (worktrees/lifecycle.ts).
  */
@@ -415,6 +422,7 @@ export const deleteProject = async (userId: number, id: number): Promise<void> =
   await assertNoPlans(userId, id);
   await clearWorktrees(userId, id, found.githubUrl !== null);
   await withProjectLock(id, async () => {
+    let pickedToolchains: Array<string> = [];
     const made = await Worktree.count({
       where: { projectId: id, status: { [Op.in]: [...liveWorktreeStatuses] } },
     });
@@ -443,9 +451,20 @@ export const deleteProject = async (userId: number, id: number): Promise<void> =
           'conflict',
         );
       }
+      // read before the destroy: the picks go with the row (ON DELETE CASCADE)
+      pickedToolchains = (
+        await ProjectToolchain.findAll({
+          where: { projectId: id },
+          attributes: ['toolchain'],
+          transaction,
+        })
+      ).map(({ toolchain }) => toolchain);
       await project.destroy({ transaction });
       // A path outside PROJECTS_ROOT is left alone (removeWorkspace refuses it): the row still goes.
       if (project.workspacePath !== null) await removeWorkspace(project.workspacePath);
+    });
+    await publishToolchains([...new Set(pickedToolchains)]).catch((error: unknown) => {
+      console.error(`Publishing the toolchains of deleted project ${id} failed`, error);
     });
     await removeProjectCaches(id).catch((error: unknown) => {
       console.error(`Removing the toolchain caches of deleted project ${id} failed`, error);

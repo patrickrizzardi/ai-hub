@@ -317,6 +317,11 @@ export const postgres: ServiceDefinition = {
     major(version) >= 18 ? '/var/lib/postgresql' : '/var/lib/postgresql/data',
   clientTls: () => false,
   memoryMb: 512,
+  // Postgres puts the dynamic shared memory of parallel queries in /dev/shm, and Docker's default
+  // 64 MB ran out under many test databases at once ("could not resize shared memory segment ...
+  // No space left on device"), after which a backend crashed and the server crash-recovered.
+  // Pages are only taken from the host's memory when used, so the size is a ceiling, not a cost.
+  sharedMemoryMb: 1024,
   command: (memoryMb) => [
     'postgres',
     '-c',

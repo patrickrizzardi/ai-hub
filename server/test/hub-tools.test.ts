@@ -530,6 +530,51 @@ describe('what the org chart lets a dispatcher reach', () => {
     }
   });
 
+  // High tier (the owner's own list is a rule the owner set). Bug caught: a session an agent
+  // dispatched listed as top-level once its dispatcher's row was deleted (the parent FK nulls the
+  // parent), or an owner's session, one handed over to an agent, or a hand-off successor of a
+  // dispatched session wrongly dropped by the dispatched mark.
+  test('the top-level list leaves out a dispatched session whose dispatcher was deleted, and keeps the owner’s own', async () => {
+    const w = await setUp();
+    const { default: Session } = await import('../database/models/Session');
+    const { handOverSession } = await import('../modules/sessions/handover');
+    const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE tl-m');
+    const receiver = await startOwn(w.user, w.manager, w.alpha, 'GATE tl-r');
+    const owned = await startOwn(w.user, w.worker, w.alpha, 'GATE tl-o');
+    const root = await startOwn(w.user, w.worker, w.alpha, 'GATE tl-root');
+    await handOverSession(w.user, owned.sessionId, { toSessionId: receiver.sessionId, note: 'x' });
+    const child = dispatched(
+      await toolsOf(manager)('dispatch_agent', {
+        agentId: w.worker,
+        projectId: w.beta,
+        text: 'GATE tl-c',
+      }),
+    );
+    const childRun = await until(() => runs.find((run) => run.sessionId === child));
+    const result = await toolsOf(childRun)('hand_off', { state: 'a', remaining: 'b', traps: 'c' });
+    const [, successor] = /^Handed off to session (\S+)\./.exec(textOf(result)) ?? [];
+    const idsOf = async (): Promise<Array<string>> =>
+      (await h.api(w.user, 'GET', '/api/v1/sessions?topLevel=true')).json
+        .map((view: { id: string }) => view.id)
+        .toSorted();
+    const owners = [manager, receiver, owned, root].map((run) => run.sessionId);
+    expect(await idsOf()).toEqual(owners.toSorted());
+
+    // the dispatcher's row deleted by hand: the FK nulls the parent of the child and its successor
+    await Session.destroy({ where: { id: manager.sessionId } });
+    const orphans = await Session.findAll({ where: { id: [child, successor ?? ''] } });
+    expect(orphans.map((row) => row.parentSessionId)).toEqual([null, null]);
+    expect(await idsOf()).toEqual(owners.filter((id) => id !== manager.sessionId).toSorted());
+    // the view says so too, which the client's live swap reads (an orphan has no parent to show it)
+    for (const id of [child, successor ?? '']) {
+      expect((await h.api(w.user, 'GET', `/api/v1/sessions/${id}`)).json.dispatched).toBe(true);
+    }
+    expect((await h.api(w.user, 'GET', `/api/v1/sessions/${root.sessionId}`)).json.dispatched).toBe(
+      false,
+    );
+    for (const gate of ['tl-m', 'tl-r', 'tl-o', 'tl-root', 'tl-c']) release(gate);
+  });
+
   // High tier (authorization: the owner's own path must not be narrowed by the chart). Bug caught:
   // the owner refused a definition that sits under another seat or has no seat at all, a session
   // the owner started recorded with a parent (so the sessions page would hide it), or a dispatched
@@ -640,6 +685,8 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__delete_rule',
       'mcp__hub__delete_runbook',
       'mcp__hub__edit_plan',
+      // the tools to list, read and withdraw its own change requests, which holding any write tool gives
+      'mcp__hub__list_library_changes',
       'mcp__hub__list_projects',
       'mcp__hub__move_task',
       'mcp__hub__plan_abandon',
@@ -654,6 +701,7 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__read_archived_notes',
       'mcp__hub__read_board',
       'mcp__hub__read_cancelled_plans',
+      'mcp__hub__read_library_change',
       'mcp__hub__read_plan',
       'mcp__hub__read_role',
       'mcp__hub__read_rule',
@@ -670,6 +718,7 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__update_task',
       'mcp__hub__view_org',
       'mcp__hub__watch',
+      'mcp__hub__withdraw_library_change',
       'mcp__hub__write_agent',
       'mcp__hub__write_org',
       'mcp__hub__write_project',
@@ -685,6 +734,8 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__git_log',
       'mcp__hub__git_merge',
       'mcp__hub__git_push',
+      'mcp__hub__git_read',
+      'mcp__hub__git_show',
       'mcp__hub__git_status',
       'mcp__hub__git_sync',
       'mcp__hub__issue_comment',
@@ -2592,6 +2643,56 @@ describe('library changes wait for the owner', () => {
     await socket.close();
   });
 
+  // Medium tier (group edits through the same approval path). Bug caught: a group edit that is not
+  // applied with the rest of the request or out of order (assigning to a group added in the same
+  // request), an unknown group name accepted at proposal, or the pushed chart without the groups.
+  test('write_org group edits are applied on approval, in order, and pushed with the chart', async () => {
+    const w = await setUp();
+    const { call } = await writer(w);
+    const chartNow = async () => (await h.api(w.user, 'GET', '/api/v1/org')).json;
+    const refused = await call('write_org', {
+      reason: 'r',
+      edits: [{ op: 'assignSeatsToGroup', agentIds: [w.worker], group: 'Gaming' }],
+    });
+    expect([refused.isError, textOf(refused)]).toEqual([
+      true,
+      'Proposal refused: Edit 1 (Put Worker in the group "Gaming"): there is no group "Gaming". Add it with an addGroup edit before this one. There are no groups.',
+    ]);
+
+    const id = changeId(
+      await call('write_org', {
+        reason: 'group the pair',
+        edits: [
+          { op: 'addGroup', name: 'Gaming' },
+          { op: 'assignSeatsToGroup', agentIds: [w.manager, w.worker], group: 'gaming' },
+          { op: 'renameGroup', name: 'GAMING', newName: 'Software' },
+        ],
+      }),
+    );
+    expect((await chartNow()).groups).toEqual([]);
+    const socket = h.connect(w.user);
+    await socket.opened;
+    expect((await decide(w.user, id, 'approve')).status).toBe(200);
+    const after = await chartNow();
+    expect(after.groups).toMatchObject([{ name: 'Software' }]);
+    expect(
+      after.seats.map((seat: { agentId: number; groupId: number | null }) => [
+        seat.agentId,
+        seat.groupId,
+      ]),
+    ).toEqual(
+      expect.arrayContaining([
+        [w.manager, after.groups[0].id],
+        [w.worker, after.groups[0].id],
+      ]),
+    );
+    const pushed = await until(() =>
+      socket.received.find((message: { kind?: string }) => message.kind === 'orgChart'),
+    );
+    expect(pushed.row).toEqual(after);
+    await socket.close();
+  });
+
   test('write_rule files a pending change, and the approval applies it and tells the proposer', async () => {
     const w = await setUp();
     const { run, call } = await writer(w);
@@ -2648,6 +2749,96 @@ describe('library changes wait for the owner', () => {
     });
     expect(pushed).toEqual([['pending', 'approved'], 'Write plainly.']);
     await socket.close();
+  });
+
+  // High tier (authorization and data integrity). Bug caught: an agent seeing or withdrawing a
+  // request another agent filed, a withdrawal leaving the request approvable in the owner's Inbox,
+  // a decided request being withdrawn after the fact, and the owner's Undo reviving a withdrawn
+  // Library change.
+  test('an agent lists, reads and withdraws its own change, which the owner can then no longer approve, and no other agent can', async () => {
+    const w = await setUp();
+    const mine = await writer(w, 'Mine');
+    const other = await writer(w, 'Other');
+    const rule = await created(w.user, 'rule', ruleBody('Tone'));
+    const id = changeId(
+      await mine.call('write_rule', { ruleId: rule, reason: 'clearer', content: 'Write plainly.' }),
+    );
+
+    const listed = textOf(await mine.call('list_library_changes', {}));
+    expect(listed).toContain(`- change ${id}: rule update "Tone" (id ${rule}); pending; filed `);
+    expect(textOf(await other.call('list_library_changes', { status: 'all' }))).toBe(
+      'You have no all Library change requests.',
+    );
+    const read = textOf(await mine.call('read_library_change', { changeId: id }));
+    expect(read).toContain('Status: pending');
+    expect(read).toContain('Reason: clearer');
+    expect(read).toContain('"content": "Write plainly."');
+
+    // another agent's request, and one that is missing: refused, each with its own reason
+    for (const tool of ['read_library_change', 'withdraw_library_change']) {
+      const refused = await other.call(tool, { changeId: id });
+      expect([refused.isError, textOf(refused)]).toEqual([
+        true,
+        expect.stringContaining(`Change ${id} was proposed by another agent`),
+      ]);
+    }
+    const missing = await mine.call('withdraw_library_change', { changeId: id + 1000 });
+    expect([missing.isError, textOf(missing)]).toEqual([
+      true,
+      `Could not withdraw the change: No such change ${id + 1000}`,
+    ]);
+    expect((await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json.status).toBe(
+      'pending',
+    );
+
+    const withdrawn = await mine.call('withdraw_library_change', { changeId: id });
+    expect(textOf(withdrawn)).toStartWith(`Withdrew change ${id} (rule update "Tone"`);
+    expect((await h.api(w.user, 'GET', '/api/v1/library-changes')).json).toEqual([]);
+    const decided = (await h.api(w.user, 'GET', '/api/v1/library-changes?status=decided')).json;
+    expect(
+      decided.map((change: LibraryChangeEntry) => [change.id, change.status, change.decisionNote]),
+    ).toEqual([[id, 'withdrawn', 'Withdrawn by the agent that proposed it.']]);
+    const approval = await decide(w.user, id, 'approve');
+    expect([approval.status, approval.json.error ?? approval.json.message]).toEqual([
+      409,
+      `Change ${id} was withdrawn already.`,
+    ]);
+    expect((await h.api(w.user, 'GET', `/api/v1/rules/${rule}`)).json.content).toBe(
+      'The Tone text.',
+    );
+
+    // the decided ones stay readable, and a decided one cannot be withdrawn
+    expect(textOf(await mine.call('list_library_changes', {}))).toBe(
+      'You have no pending Library change requests.',
+    );
+    expect(textOf(await mine.call('list_library_changes', { status: 'decided' }))).toContain(
+      `change ${id}: rule update "Tone" (id ${rule}); withdrawn at `,
+    );
+    expect(textOf(await mine.call('read_library_change', { changeId: id }))).toContain(
+      "Owner's note: Withdrawn by the agent that proposed it.",
+    );
+    const again = await mine.call('withdraw_library_change', { changeId: id });
+    expect([again.isError, textOf(again)]).toEqual([
+      true,
+      `Could not withdraw the change: Change ${id} was withdrawn already.`,
+    ]);
+    // the owner's Undo is for a withdrawn SSH access request only: it must not revive this one
+    const undo = await h.api(w.user, 'POST', `/api/v1/library-changes/${id}/restore`);
+    expect([undo.status, undo.json.error ?? undo.json.message]).toEqual([
+      409,
+      expect.stringContaining(`Change ${id} is withdrawn`),
+    ]);
+    expect((await h.api(w.user, 'GET', '/api/v1/library-changes')).json).toEqual([]);
+    const second = changeId(
+      await mine.call('write_rule', { ruleId: rule, reason: 'again', content: 'Plainly.' }),
+    );
+    expect((await decide(w.user, second, 'approve')).status).toBe(200);
+    const approved = await mine.call('withdraw_library_change', { changeId: second });
+    expect([approved.isError, textOf(approved)]).toEqual([
+      true,
+      `Could not withdraw the change: Change ${second} was approved already.`,
+    ]);
+    expect((await h.api(w.user, 'GET', `/api/v1/rules/${rule}`)).json.content).toBe('Plainly.');
   });
 });
 
@@ -3176,6 +3367,36 @@ describe('getting the results back', () => {
     expect(runs.filter((run) => run.sessionId === manager.sessionId)).toHaveLength(1);
   });
 
+  // Medium tier (the wait flow). Bug caught: a wait with no ids refused, or taking only some of
+  // the dispatched sessions, or listing a session that is not running, or blocking when none runs
+  // instead of answering at once with what it found (card #442).
+  test('a wait with no ids takes every running child, and answers at once when none runs', async () => {
+    const w = await setUp();
+    const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE all-m manage');
+    const call = toolsOf(manager);
+    expect(textOf(await call('wait_for_agents', {}))).toContain('nothing to wait for');
+    const one = dispatched(
+      await call('dispatch_agent', { agentId: w.worker, projectId: w.alpha, text: 'GATE all-1' }),
+    );
+    const two = dispatched(
+      await call('dispatch_agent', { agentId: w.worker, projectId: w.beta, text: 'GATE all-2' }),
+    );
+    const reports = await import('../modules/sessions/reports');
+    const registered = spyOn(reports, 'awaitReport');
+    const waiting = call('wait_for_agents', {});
+    await until(() => (registered.mock.calls.length === 2 ? true : undefined));
+    registered.mockRestore();
+    release('all-2');
+    release('all-1');
+    const answer = textOf(await waiting);
+    expect(answer).toContain(`Session ${one}: finished.`);
+    expect(answer).toContain(`Session ${two}: finished.`);
+    // both finished, so nothing runs now and the next wait with no ids is the answer at once
+    expect(textOf(await call('wait_for_agents', {}))).toContain('nothing to wait for');
+    release('all-m');
+    await until(() => (manager.finished ? true : undefined));
+  });
+
   // Medium tier. Bug caught: a wait that ran out of time stopping the child, answering with the
   // CLI's timeout instead of "still running", or the child's later result lost, or sent twice,
   // instead of reaching the busy dispatcher once as a hub message.
@@ -3479,6 +3700,12 @@ describe('consulting along consult lines', () => {
     const view = await h.api(w.user, 'GET', `/api/v1/sessions/${consultant}`);
     expect(view.json.parentSessionId).toBe(askerRun.sessionId);
     expect(view.json.title).toBe('Expert: Which file holds the config?');
+    // Bug caught: a consultant carrying no brief, so the top-level list cannot tell it was dispatched
+    // once its asker's row is gone (sessions.ts findAllSessions)
+    const { default: SessionRow } = await import('../database/models/Session');
+    expect((await SessionRow.findByPk(consultant))?.originalBrief).toBe(
+      'Which file holds the config?',
+    );
     expect(textOf(await call('agent_status', {}))).toContain(consultant);
 
     const [answer] = await until(() => (askerRun.sent.length > 0 ? askerRun.sent : undefined));
@@ -3843,6 +4070,7 @@ describe('pausing down the tree', () => {
     );
     const bornId = /^sessionId: (\S+)\nThis agent was created held/.exec(answer)?.[1] ?? '';
     expect(bornId).not.toBe('');
+    expect(answer).toContain('resume_agent on the agent that was held releases it');
     await h.api(t.w.user, 'GET', '/api/v1/health');
     expect(runsOf(bornId)).toHaveLength(0);
     const { default: Session } = await import('../database/models/Session');
@@ -5020,6 +5248,8 @@ describe('handing a session off to a successor', () => {
     traps: 'the fixture clock is frozen',
   };
 
+  const at = (second: number): string => `2026-10-31T06:00:0${second}.000Z`;
+
   // High tier (data integrity: ownership of work, run in one transaction). Bug caught: any one
   // transfer left on the old session (a child still reporting to it, a question nobody can answer,
   // a watch or held card, the worktree), the successor not starting from the handoff, the old
@@ -5073,10 +5303,88 @@ describe('handing a session off to a successor', () => {
       { replacements: { user: w.user, old, card: card?.id } },
     );
 
-    // a message the dispatcher sent mid-run, which the successor must not be given
+    // a message the dispatcher sent mid-run
     dispatched(
       await toolsOf(manager)('dispatch_agent', { sessionId: old, text: 'GATE ho-mid-run' }),
     );
+    // what the CLI stored of the old session: the brief, the owner asking what something means and
+    // the reply (each with tool traffic and thinking around it), and the dispatcher's mid-run message
+    const { sessionStore } = await import('../modules/claude/sessionStore');
+    await sessionStore.append({ projectKey: 'unused', sessionId: old }, [
+      {
+        type: 'user',
+        uuid: oldRun.openingId,
+        timestamp: at(1),
+        message: { role: 'user', content: 'GATE ho-old' },
+      },
+      {
+        type: 'assistant',
+        uuid: crypto.randomUUID(),
+        timestamp: at(2),
+        message: {
+          role: 'assistant',
+          content: [{ type: 'thinking', thinking: 'GATE ho-thinking', signature: 'x' }],
+        },
+      },
+      {
+        type: 'assistant',
+        uuid: crypto.randomUUID(),
+        timestamp: at(3),
+        message: {
+          role: 'assistant',
+          content: [{ type: 'tool_use', id: 'toolu_ho', name: 'Read', input: { file_path: '/x' } }],
+        },
+      },
+      {
+        type: 'user',
+        uuid: crypto.randomUUID(),
+        timestamp: at(4),
+        message: {
+          role: 'user',
+          content: [
+            { type: 'tool_result', tool_use_id: 'toolu_ho', content: 'GATE ho-tool-result' },
+          ],
+        },
+      },
+      {
+        type: 'user',
+        uuid: crypto.randomUUID(),
+        timestamp: at(5),
+        message: { role: 'user', content: 'what does that mean' },
+      },
+      {
+        type: 'assistant',
+        uuid: crypto.randomUUID(),
+        timestamp: at(6),
+        message: {
+          role: 'assistant',
+          content: [{ type: 'text', text: 'It means the page ships.' }],
+        },
+      },
+      {
+        type: 'attachment',
+        uuid: crypto.randomUUID(),
+        timestamp: at(7),
+        attachment: {
+          type: 'queued_command',
+          commandMode: 'prompt',
+          prompt: oldRun.sent[1],
+          source_uuid: oldRun.sentIds[1],
+        },
+      },
+      // the child's question the hub wrapped as its own: not the owner's or the dispatcher's words
+      {
+        type: 'attachment',
+        uuid: crypto.randomUUID(),
+        timestamp: at(8),
+        attachment: {
+          type: 'queued_command',
+          commandMode: 'prompt',
+          prompt: oldRun.sent[0],
+          source_uuid: oldRun.sentIds[0],
+        },
+      },
+    ]);
 
     const { handOffSession } = await import('../modules/sessions/handOff');
     const view = await handOffSession(w.user, old, handoff);
@@ -5098,18 +5406,34 @@ describe('handing a session off to a successor', () => {
     ]).toEqual([lead, gamma.id, 'work', manager.sessionId]);
     expect([oldRow?.retired, oldRow?.replacedBySessionId]).toEqual([true, view.id]);
     expect(childRow?.parentSessionId).toBe(view.id);
+    // a hand-off retires only the old session: its working child moved to the successor, not retired
+    expect(childRow?.retired).toBe(false);
     const firstRun = await until(() => runs.find((run) => run.sessionId === view.id));
-    // the worktree note, then the original brief exactly as dispatched, then the handoff; and
-    // not the dispatcher's mid-run message
+    // the worktree note, then the original brief exactly as dispatched, then the conversation word
+    // for word (the owner's question and the reply, the dispatcher's mid-run message; the brief's
+    // own message, the thinking, the call and its result left out), then the handoff
     const noteEnd = firstRun.prompt.indexOf(originalBriefText('GATE ho-old'));
     expect(noteEnd).toBeGreaterThan(0);
     expect(firstRun.prompt.slice(0, noteEnd)).toContain(
       `You took over the worktree of session ${old}`,
     );
+    const { CONVERSATION_HEADER } = await import('../modules/sessions/handOffConversation');
     expect(firstRun.prompt.slice(noteEnd)).toBe(
-      `${originalBriefText('GATE ho-old')}\n\n${handoffText(handoff, PREDECESSOR_HANDOFF_HEADER)}`,
+      [
+        originalBriefText('GATE ho-old'),
+        `${CONVERSATION_HEADER}\nSession ${old}:\n\nOwner:\nwhat does that mean\n\nAgent:\nIt means the page ships.\n\nDispatcher:\nGATE ho-mid-run`,
+        handoffText(handoff, PREDECESSOR_HANDOFF_HEADER),
+      ].join('\n\n'),
     );
-    expect(firstRun.prompt).not.toContain('GATE ho-mid-run');
+    for (const left of [
+      'GATE ho-thinking',
+      'GATE ho-tool-result',
+      'toolu_ho',
+      '/x',
+      'Which branch?',
+    ]) {
+      expect(firstRun.prompt.slice(noteEnd)).not.toContain(left);
+    }
     expect(firstRun.prompt).not.toContain('Handoff from the agent that dispatched you');
     expect(firstRun.prompt).toContain(`You took over the worktree of session ${old}`);
     const { liveWorktreeOf } = await import('../modules/worktrees/store');
@@ -5193,7 +5517,34 @@ describe('handing a session off to a successor', () => {
     const childRun = await until(() => runs.find((run) => run.sessionId === child));
 
     const { handOffSession } = await import('../modules/sessions/handOff');
+    const { sessionStore } = await import('../modules/claude/sessionStore');
+    const saidIn = async (sessionId: string, opening: string, said: string): Promise<void> => {
+      await sessionStore.append({ projectKey: 'unused', sessionId }, [
+        {
+          type: 'user',
+          uuid: crypto.randomUUID(),
+          timestamp: at(1),
+          message: { role: 'user', content: opening },
+        },
+        {
+          type: 'user',
+          uuid: crypto.randomUUID(),
+          timestamp: at(2),
+          message: { role: 'user', content: `owner says ${said}` },
+        },
+        {
+          type: 'assistant',
+          uuid: crypto.randomUUID(),
+          timestamp: at(3),
+          message: { role: 'assistant', content: [{ type: 'text', text: `agent says ${said}` }] },
+        },
+      ]);
+    };
+    await saidIn(old, 'GATE ho2-old', 'ho2-in-old');
     const first = await handOffSession(w.user, old, handoff);
+    // what the first successor stored: the hand-off it was started with, then its own conversation
+    const firstRun = await until(() => runs.find((run) => run.sessionId === first.id));
+    await saidIn(first.id, firstRun.prompt, 'ho2-in-first');
     // the running child dispatches below itself, and that session's report wakes the child
     const leaf = dispatched(
       await toolsOf(childRun)('dispatch_agent', {
@@ -5211,6 +5562,24 @@ describe('handing a session off to a successor', () => {
       const successorRun = await until(() => runs.find((run) => run.sessionId === successor.id));
       expect(successorRun.prompt).toContain(originalBriefText('GATE ho2-old'));
     }
+    // the third session gets the brief and each session's conversation once, and only its own
+    // predecessor's handoff: the first session's carried conversation is not carried again
+    const secondRun = await until(() => runs.find((run) => run.sessionId === second.id));
+    const occurrences = (text: string): number => secondRun.prompt.split(text).length - 1;
+    const { PREDECESSOR_HANDOFF_HEADER } = await import('../modules/sessions/replacementHandoff');
+    expect(
+      [
+        originalBriefText('GATE ho2-old'),
+        'owner says ho2-in-old',
+        'agent says ho2-in-old',
+        'owner says ho2-in-first',
+        'agent says ho2-in-first',
+        PREDECESSOR_HANDOFF_HEADER,
+      ].map(occurrences),
+    ).toEqual([1, 1, 1, 1, 1, 1]);
+    expect(secondRun.prompt.indexOf(`Session ${old}:`)).toBeLessThan(
+      secondRun.prompt.indexOf(`Session ${first.id}:`),
+    );
 
     release('ho2-child');
     const reported = (sessionId: string): boolean =>
@@ -5407,7 +5776,7 @@ describe('handing a session off to a successor', () => {
   // still running; every process ends with its run, so the jobs were lost and rerun from zero.
   // Medium tier. Bug caught (audit of 87 hand-offs): successors lacking the brief and the owner's
   // words, given 8-char ids artifact_read refuses, and unaware of approvals waiting on the owner.
-  test('the nudge and hand_off ask for full ids, what waits on others and the brief quoted', async () => {
+  test('the nudge and hand_off ask for full ids, what waits on others, and say the brief and conversation are carried', async () => {
     const { CONTEXT_NUDGE_TEXT, HAND_OFF_NOW_TEXT } =
       await import('../modules/sessions/hubMessage');
     const { HAND_OFF_DESCRIPTION } = await import('../modules/claude/tools/handOff');
@@ -5421,13 +5790,14 @@ describe('handing a session off to a successor', () => {
       expect(text).toContain('gets your original brief');
       expect(text).not.toContain('never sees the brief');
     }
-    // the successor does get the first brief, and not the messages sent after it
+    // the successor gets the first brief and the conversation
     expect(HAND_OFF_DESCRIPTION).toContain(
       'the brief your dispatcher gave you when it started you',
     );
     expect(HAND_OFF_DESCRIPTION).toContain(
-      'not the messages your dispatcher or the owner sent you',
+      'the conversation of your session (and of the sessions before it in your chain), word for word',
     );
+    expect(HAND_OFF_DESCRIPTION).not.toContain('not your conversation');
   });
 
   test('the nudge and hand_off say to hand off only at a safe point and to keep job results', async () => {

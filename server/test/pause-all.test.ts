@@ -376,6 +376,80 @@ describe('Stop all and Pause all', () => {
     expect(blocks).toContain('left over');
   });
 
+  // Bug caught (#698 item 3, a bug that shipped; Medium tier): a Pause all that cuts a worker's run
+  // sent its lead an "interrupted before it finished" report, then a second report when the worker
+  // finished after Resume all. The lead gets one report, when the worker finishes, counting the cut.
+  test('Pause all of a worker owes its dispatcher one report, when the worker finishes', async () => {
+    const reports = await import('../modules/sessions/reports');
+    const toolCalls = await import('../modules/sessions/toolCalls');
+    const sessionId = await newSession();
+    const reported: Array<{ ended: string; interruptions: number }> = [];
+    reports.reportTo(sessionId, {
+      wake: (report) => {
+        reported.push({ ended: report.ended, interruptions: report.interruptions });
+      },
+    });
+    const { promise: finishing, resolve: finish } = Promise.withResolvers<TurnResult>();
+    const turnsStarted: Array<Turn> = [
+      fakeTurn(),
+      { send: () => null, cancel: () => {}, done: finishing },
+    ];
+    const start: StartTurn = () => turnsStarted.shift() ?? fakeTurn();
+    deliverTo(sessionId, 'work', start);
+    toolCalls.noteToolUse(sessionId, {
+      id: 'call-report',
+      name: 'Bash',
+      label: 'sleep',
+      startedAt: new Date().toISOString(),
+    });
+    await pauseAllModule.pauseAll(userId);
+    toolCalls.noteToolResult(sessionId, 'call-report');
+    await Bun.sleep(50);
+    expect(turns.runningTurn(sessionId)).toBeUndefined();
+    expect(reported).toEqual([]);
+    await pauseAllModule.resumeAll(userId);
+    expect(turns.runningTurn(sessionId)).toBeDefined();
+    finish(result());
+    await Bun.sleep(50);
+    expect(reported).toEqual([{ ended: 'finished', interruptions: 1 }]);
+  });
+
+  // Bug caught (Medium tier): a worker cut by Pause all, then killed while held, left its cut run
+  // counted, so the report of the work it was given afterwards said it was interrupted once.
+  test('a kill of a worker held after a cut leaves its next report no interruption', async () => {
+    const reports = await import('../modules/sessions/reports');
+    const toolCalls = await import('../modules/sessions/toolCalls');
+    const sessionId = await newSession();
+    const reported: Array<number> = [];
+    const dispatcher = {
+      wake: (report: { interruptions: number }) => {
+        reported.push(report.interruptions);
+      },
+    };
+    reports.reportTo(sessionId, dispatcher);
+    deliverTo(sessionId, 'work', () => fakeTurn());
+    toolCalls.noteToolUse(sessionId, {
+      id: 'call-kill',
+      name: 'Bash',
+      label: 'sleep',
+      startedAt: new Date().toISOString(),
+    });
+    await pauseAllModule.pauseAll(userId);
+    toolCalls.noteToolResult(sessionId, 'call-kill');
+    await Bun.sleep(50);
+    expect(turns.heldCount(sessionId)).toBe(1);
+    turns.dropAllHeld(userId);
+    expect(reported).toEqual([]);
+    reports.reportTo(sessionId, dispatcher);
+    deliverTo(sessionId, 'new work', () => ({
+      send: () => null,
+      cancel: () => {},
+      done: Promise.resolve(result()),
+    }));
+    await Bun.sleep(50);
+    expect(reported).toEqual([0]);
+  });
+
   // Bug caught: the pause reaching another user's sessions.
   test("holds only the pressing user's sessions", async () => {
     await restoreHoldOfEverySession();

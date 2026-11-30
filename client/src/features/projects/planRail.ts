@@ -1,6 +1,6 @@
 import type { BoardView, TaskView } from '@shared/validation/Board';
 
-import { ATTENTION } from '@/features/org/running/runStates';
+import { needsOwner } from '@/features/org/running/runStates';
 import type { RunningSession } from '@/features/org/running/useRunning';
 import { isWaiting } from '@/lib/cards';
 
@@ -45,7 +45,7 @@ const wantsOwner = (card: TaskView, sessions: ReadonlyMap<string, RunningSession
   }
   const session =
     card.acceptedSessionId === null ? undefined : sessions.get(card.acceptedSessionId);
-  return session !== undefined && ATTENTION.has(session.state);
+  return session !== undefined && needsOwner(session);
 };
 
 /** The state line of a set of cards, the most pressing thing first. */

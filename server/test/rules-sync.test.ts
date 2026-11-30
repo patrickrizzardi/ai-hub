@@ -520,3 +520,45 @@ describe('a project with no GitHub repository: the merge switch on', () => {
     expect(files.has(ruleFilePath('Asked Four'))).toBe(true);
   });
 });
+
+// One project with the merge switch on, whose sync request the owner merges outside the hub (as a
+// pull request is merged on GitHub), so the hub has not yet recorded the file as agreed.
+describe('a project with no GitHub repository: a rule deleted before its merge was seen', () => {
+  // Bug caught (card #592): a rule deleted in the hub after its file reached the default branch but
+  // before a pass recorded it as agreed was imported back as a new rule (Yinz rule 3524 became
+  // 3550), and its file stayed in the repository.
+  test('the file is removed through the sync request and the rule is not imported back', async () => {
+    const m = await modules();
+    const project = await h.newHubProject(user, 'Deleted');
+    const repo = m.repoPath(project.id);
+    const name = 'Gone Soon';
+    const created = await h.api(user, 'POST', '/api/v1/rules', {
+      name,
+      description: 'D',
+      content: 'text',
+      trigger: { by: 'ALWAYS' },
+      projectId: project.id,
+    });
+    expect(created.status).toBe(201);
+    await m.withProjectLock(project.id, async () => undefined);
+    const record = await m.RuleSyncFile.findOne({ where: { projectId: project.id } });
+    expect(record?.syncedText).toBeNull();
+    await commitToBranch(repo, 'main', { [ruleFilePath(name)]: ruleFileText(name, 'text') });
+
+    expect((await h.api(user, 'DELETE', `/api/v1/rules/${created.json.id}`)).status).toBe(204);
+    await m.withProjectLock(project.id, async () => undefined);
+
+    expect(await m.Rule.count({ where: { userId: user, projectId: project.id } })).toBe(0);
+    const [pending] = (
+      await m.LibraryChange.findAll({ where: { userId: user, kind: 'git' } })
+    ).filter(
+      (change) =>
+        change.status === 'pending' &&
+        (change.proposed as { projectId: number }).projectId === project.id,
+    );
+    expect(pending).toBeDefined();
+    const { branch } = pending?.proposed as { branch: string };
+    const onBranch = await m.repoGit.tipOf(repo, `refs/heads/${branch}`);
+    expect((await m.readRuleFiles(repo, onBranch ?? '')).has(ruleFilePath(name))).toBe(false);
+  });
+});

@@ -35,8 +35,10 @@ export const claudeTools = [
  * attached to them or to no project (change_project), and
  * propose changes to them, or deleting them, that apply only once the owner approves (write_agent,
  * write_rule, write_runbook, write_role, write_project for a project's description only, write_org
- * for the org chart's seats and lines,
- * delete_agent, delete_rule, delete_runbook, delete_role;
+ * for the org chart's seats, lines and groups,
+ * delete_agent, delete_rule, delete_runbook, delete_role, and list, read and withdraw their own
+ * pending requests (list_library_changes, read_library_change, withdraw_library_change, which an agent
+ * holding any of those has);
  * server/modules/library/changes.ts), and work the task board
  * (read_board, read_task, read_plan, accept_task, report_understanding, move_task, update_task, create_task,
  * watch, unwatch), verify finished cards (submit_verdict), review a finished plan (read_aar_pack, submit_aar), record and review after action review lessons (record_lesson, review_lesson;
@@ -49,7 +51,7 @@ export const claudeTools = [
  * hub with the owner's GitHub token, and in a project with no GitHub repository a merge into its
  * default branch in the hub's own repository, and a request to give such a project a GitHub
  * repository (worktree_create, worktree_status, worktree_remove,
- * git_status, git_diff, git_log, git_commit, git_push, git_sync, git_merge, git_attach_github,
+ * git_status, git_diff, git_log, git_show, git_read, git_commit, git_push, git_sync, git_merge, git_attach_github,
  * pr_create, pr_read,
  * pr_comment, pr_update,
  * pr_merge, issue_read, issue_list, issue_comment, issue_create, pr_checks, ci_logs,
@@ -104,6 +106,8 @@ export const hubTools = [
   'mcp__hub__git_log',
   'mcp__hub__git_merge',
   'mcp__hub__git_push',
+  'mcp__hub__git_read',
+  'mcp__hub__git_show',
   'mcp__hub__git_status',
   'mcp__hub__git_sync',
   'mcp__hub__hand_off',
@@ -113,6 +117,7 @@ export const hubTools = [
   'mcp__hub__issue_read',
   'mcp__hub__kill_agent',
   'mcp__hub__list_agents',
+  'mcp__hub__list_library_changes',
   'mcp__hub__list_notes',
   'mcp__hub__list_projects',
   'mcp__hub__move_task',
@@ -136,6 +141,7 @@ export const hubTools = [
   'mcp__hub__read_archived_notes',
   'mcp__hub__read_board',
   'mcp__hub__read_cancelled_plans',
+  'mcp__hub__read_library_change',
   'mcp__hub__read_note',
   'mcp__hub__read_plan',
   'mcp__hub__read_role',
@@ -165,6 +171,7 @@ export const hubTools = [
   'mcp__hub__wait_for_agents',
   'mcp__hub__wait_for_checks',
   'mcp__hub__watch',
+  'mcp__hub__withdraw_library_change',
   'mcp__hub__worktree_create',
   'mcp__hub__worktree_remove',
   'mcp__hub__worktree_status',
@@ -209,6 +216,8 @@ export const attachedHubTools = [
   'mcp__hub__git_log',
   'mcp__hub__git_merge',
   'mcp__hub__git_push',
+  'mcp__hub__git_read',
+  'mcp__hub__git_show',
   'mcp__hub__git_status',
   'mcp__hub__git_sync',
   'mcp__hub__issue_comment',
@@ -294,6 +303,32 @@ export const alwaysOnHubTools = [
 ] as const satisfies ReadonlyArray<HubToolName>;
 
 /*
+ * The hub tools that file a Library change request for the owner's Inbox: the write and delete
+ * tools. An agent holding any of them also has the three tools below, which list, read and
+ * withdraw its own requests (server/modules/claude/tools/libraryChanges.ts). They are not
+ * attachable: the tool list cannot grant them on its own, and an agent that holds no write or delete
+ * tool has nothing of its own to list.
+ */
+export const libraryWriteHubTools = [
+  'mcp__hub__delete_agent',
+  'mcp__hub__delete_role',
+  'mcp__hub__delete_rule',
+  'mcp__hub__delete_runbook',
+  'mcp__hub__write_agent',
+  'mcp__hub__write_org',
+  'mcp__hub__write_project',
+  'mcp__hub__write_role',
+  'mcp__hub__write_rule',
+  'mcp__hub__write_runbook',
+] as const satisfies ReadonlyArray<(typeof attachedHubTools)[number]>;
+
+export const libraryChangeHubTools = [
+  'mcp__hub__list_library_changes',
+  'mcp__hub__read_library_change',
+  'mcp__hub__withdraw_library_change',
+] as const satisfies ReadonlyArray<HubToolName>;
+
+/*
  * The hub tools the user's per-agent SSH access grants (shared/validation/SshAccess.ts,
  * server/modules/hostAccess/sshAccess.ts): the agent has them only while its access is live, and which
  * ones by its level: observe gives ssh_probe, admin gives ssh_probe and ssh. They are not attachable:
@@ -358,6 +393,9 @@ export const isAlwaysOnHubTool = (name: string): boolean =>
 export const isCleanupSessionHubTool = (name: string): boolean =>
   (cleanupSessionHubTools as ReadonlyArray<string>).includes(name);
 
+export const isLibraryChangeHubTool = (name: string): boolean =>
+  (libraryChangeHubTools as ReadonlyArray<string>).includes(name);
+
 export const isSshAccessHubTool = (name: string): name is SshAccessHubToolName =>
   (sshAccessHubTools as ReadonlyArray<string>).includes(name);
 
@@ -381,7 +419,13 @@ export const sshToolInListMessage = (name: string): string =>
 
 /** How a hub tool reaches an agent; each hub tool has exactly one path. */
 export type HubToolGrantPath =
-  'attached' | 'always-on' | 'cleanup-session' | 'ssh-access' | 'ssh-request' | 'lines';
+  | 'attached'
+  | 'always-on'
+  | 'cleanup-session'
+  | 'library-changes'
+  | 'ssh-access'
+  | 'ssh-request'
+  | 'lines';
 
 /** The grant path of a hub tool; undefined for a name that is not a hub tool (a built-in tool). */
 export const hubToolGrantPath = (name: string): HubToolGrantPath | undefined => {
@@ -389,6 +433,7 @@ export const hubToolGrantPath = (name: string): HubToolGrantPath | undefined => 
   if (isAttachedHubTool(name)) return 'attached';
   if (isAlwaysOnHubTool(name)) return 'always-on';
   if (isCleanupSessionHubTool(name)) return 'cleanup-session';
+  if (isLibraryChangeHubTool(name)) return 'library-changes';
   if (isSshAccessHubTool(name)) return 'ssh-access';
   if (isSshRequestHubTool(name)) return 'ssh-request';
   return 'lines';

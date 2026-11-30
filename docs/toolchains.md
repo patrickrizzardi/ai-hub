@@ -330,8 +330,11 @@ read `fonts.ts` again. A version with no row looks up as not found without a req
 
 Not a toolchain: Debian's own `imagemagick` (7.1.1-43, `+deb13u14`), installed in the image's third
 apt layer with `--no-install-recommends`, like git and curl. It is on every agent's PATH as `magick`,
-with no pick and no install, and the Settings page lists it under "Built into the image". Updates are
-Debian's security updates, through the image's rebuilds. `fonts-dejavu-core` comes with it, so `-font
+with no pick and no install, and the Settings page lists it under "Built into the image", with the
+version the hub read from `magick --version` (as for Bun, git and curl, in `GET /toolchains`'s
+`imageTools`, `server/modules/toolchains/imageTools.ts`: read once after the hub starts; a tool whose
+version cannot be read has a null `version` and an `error`). Updates are Debian's security updates,
+through the image's rebuilds. `fonts-dejavu-core` comes with it, so `-font
 DejaVu-Sans` works; a bare `-annotate` with no `-font` fails with `unable to read font`.
 
 The image ships its own `policy.xml` (`docker/imagemagick-policy.xml`, copied over
@@ -543,7 +546,8 @@ Install state is per version (`server/modules/toolchains/state.ts`):
 - `failed`: the last install's failure, with a stable code (`checksumMismatch`, `unverifiable`,
   `versionNotFound`, `hostRefused`, `vendorFailed`, `archiveRefused`, `noDiskSpace`, or
   `installFailed` for anything else, whose details go to the hub's log) and a plain message, and
-  when it failed. It is kept in the hub's memory until the install is retried or the hub restarts.
+  when it failed. It is kept in the hub's memory until the install is retried, the version leaves
+  the allowed list or the hub restarts.
   A folder at the path that the hub did not install also reads failed (`notHubInstall`) until its
   files are removed.
 
@@ -552,6 +556,12 @@ holds whoever installed the version and across restarts, and an install's own si
 the toolchain's and the hub's disk totals without walking the cache. A version that leaves the list
 keeps its files; its row stays on the page (not allowed, still installed, still counted) until its
 files are removed.
+
+Every toolchain row carries `installRevision`, a number that grows with each install start, end or
+failure, failure forgotten and file removal of that toolchain (a restarted hub's start above every
+earlier run's). Install changes do not move `updatedAt`, so a client holding two rows of one
+toolchain keeps the one with the larger `installRevision` (a response that says "installing" can
+reach it after the push that says "failed"), and orders rows of equal revision by `updatedAt`.
 
 Removing a version's files is refused while it installs (`versionInstalling`) and while a running
 session holds it (`versionHeld`, naming the sessions). A hold is a session's claim on a version it

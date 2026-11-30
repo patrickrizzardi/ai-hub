@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,6 +7,7 @@ import { GitError } from '../modules/git/errors';
 import { baseEnv, configEnv, run } from '../modules/git/git';
 import { createRepoGit } from '../modules/git/repoGit';
 import type { RepoGit } from '../modules/git/repoGit';
+import { CONFIG_READ_CAP } from '../modules/git/repoGitRun';
 import type { Runner } from '../modules/git/repoGitRun';
 import { basicAuth, git, startGitHost } from './fakeGithub';
 import type { GitHost } from './fakeGithub';
@@ -262,6 +263,41 @@ describe('a repository setting the hub never wrote', () => {
       expect(await refusalOf(repoGit.status(w.repoDir, w.path))).toBe('repoRefused');
     });
     expect(await host.tip(w.owner, 'r', 'agent/x')).toBeNull();
+  });
+
+  // Bug caught: the safe-config cache keyed on the repository's path instead of the config's
+  // bytes, so a repository checked safe stays trusted after an unsafe key is planted in the same
+  // config and git then runs the planted program. Tier: High (the sandbox boundary).
+  test('a config checked safe, then given an unsafe key: refused again', async () => {
+    const w = await world();
+    await repoGit.status(w.repoDir, w.path);
+    await repoGit.status(w.repoDir, w.path);
+    await appendConfig(join(w.repoDir, 'config'), `[core]\n\tfsmonitor = touch ${w.marker}\n`);
+    await quietly(async () => {
+      expect(await refusalOf(repoGit.status(w.repoDir, w.path))).toBe('repoRefused');
+    });
+    expect(existsSync(w.marker)).toBe(false);
+  });
+
+  // Bug caught: the check reading a config that is not a plain small file with no limit: a FIFO
+  // hangs it, a symlink to /dev/zero fills the hub's memory, an oversized file is read whole.
+  // Each must be refused with git never started. Tier: High (untrusted input, the sandbox
+  // boundary).
+  test.each([
+    ['a FIFO', async (config: string) => Bun.spawn(['mkfifo', config]).exited],
+    ['a symlink to /dev/zero', async (config: string) => symlink('/dev/zero', config)],
+    [
+      'a file past the read limit',
+      async (config: string) => writeFile(config, `#${'x'.repeat(CONFIG_READ_CAP)}\n`),
+    ],
+  ])('a config that is %s: refused, not read', async (_name, plantConfig) => {
+    const w = await world();
+    const config = join(w.repoDir, 'config');
+    await rm(config);
+    await plantConfig(config);
+    await quietly(async () => {
+      expect(await refusalOf(repoGit.status(w.repoDir, w.path))).toBe('repoRefused');
+    });
   });
 
   // Bug caught: a rewrite in the repository's config honoured, sending the push and the token's
@@ -975,6 +1011,24 @@ describe('what the hub reads of a git it ran', () => {
       (error: unknown) => (error instanceof GitError ? error.message : String(error)),
     );
     expect(said).toContain('more changes than the hub reads');
+  });
+
+  // Bug caught: a worktree whose untracked listing passed the old 1 MiB read (about 15,000 paths,
+  // one untracked node_modules) refused as "more changes than the hub reads" though it fits the
+  // 8 MiB read. 5,000 paths of 240 characters list about 1.2 MiB. Tier: High (the read that guards
+  // removals must not refuse a worktree it can read whole).
+  test('a status past the old 1 MiB read, under the new cap, is read whole', async () => {
+    const w = await world();
+    const folder = join(w.path, 'many');
+    await mkdir(folder);
+    const total = 5000;
+    await Promise.all(
+      Array.from({ length: total }, (_, i) =>
+        writeFile(join(folder, `${String(i).padStart(5, '0')}${'x'.repeat(235)}`), ''),
+      ),
+    );
+    const state = await repoGit.status(w.repoDir, w.path);
+    expect(state.entries.length).toBe(total + 1);
   });
 });
 

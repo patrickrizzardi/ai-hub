@@ -70,9 +70,11 @@ export const sessionRow = (
   runCount: 1,
   asking: false,
   askingOwner: false,
+  openToolName: null,
   pause: 'none',
   hold: null,
   handedTo: null,
+  dispatched: false,
   verifiesTaskId: null,
   noProject: over.projectId === null,
   retired: false,
@@ -91,7 +93,13 @@ export interface LessonsWorld {
   readonly suggestions?: ReadonlyArray<HubSuggestionView>;
 }
 
-const emptyChart: OrgChartView = { seats: [], lines: [], ownerLines: [], ownerName: owner.name };
+const emptyChart: OrgChartView = {
+  seats: [],
+  lines: [],
+  ownerLines: [],
+  groups: [],
+  ownerName: owner.name,
+};
 
 export const fakeLessonsServer = (
   plans: ReadonlyArray<PlanReviewRow>,
