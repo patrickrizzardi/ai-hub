@@ -42,6 +42,13 @@ export const BackupPage = (): ReactElement => {
           (DigitalOcean Spaces or AWS). The two keys are sealed: once saved they can be replaced or
           cleared, never shown.
         </p>
+        <p className="m-0 text-ui leading-normal text-dim">
+          Restoring doesn’t use this page. A restore is for when the hub’s database is gone, and
+          these settings are stored in that database, so the restore script reads the bucket
+          details, the two keys and SECRETS_ENCRYPTION_KEY from environment variables instead. Keep
+          all of them outside the hub, such as in a password manager. The steps are in
+          docs/backup.md.
+        </p>
       </header>
       <LastRun status={backup.data.status} />
       <BackupForm view={backup.data} />
