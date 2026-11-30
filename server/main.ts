@@ -1,3 +1,4 @@
+import { closeInterruptedBackup, startBackupScheduler } from './modules/backup/scheduler';
 import { startTriggerSweep } from './modules/board/triggers';
 import { stopEditorsOnSignals, sweepEditorScratch } from './modules/editor/editors';
 import { startEditorProxy } from './modules/editor/proxy';
@@ -59,6 +60,11 @@ startToolCallCapture();
 // (modules/sessions/runLog.ts), so no session reads as running when nothing runs it.
 const closed = await reconcileRuns();
 if (closed > 0) console.warn(`Closed ${closed} run(s) the last hub process left open`);
+// and a database backup run the last process left going, which no process is running
+// (modules/backup/scheduler.ts)
+await closeInterruptedBackup().catch((error: unknown) => {
+  console.error('Closing the interrupted database backup run failed', error);
+});
 // and the questions those runs were waiting on: their calls are gone, so nobody can answer them
 // (modules/sessions/ownerQuestions.ts)
 const ended = await endOpenQuestions();
@@ -145,6 +151,9 @@ startImageSweep();
 startCountWorker();
 // notes past their expiry date archived, at start and every ten minutes (modules/notes/expiry.ts)
 startNoteExpirySweep();
+// the daily database backup to the S3-compatible bucket, in production only, a tick every minute
+// (modules/backup/scheduler.ts, docs/backup.md)
+startBackupScheduler();
 // parked cards whose date has come or whose watched files changed on main (modules/board/triggers.ts)
 startTriggerSweep();
 // sessions' git worktrees: finishes removals a restart cut short, removes merged and abandoned

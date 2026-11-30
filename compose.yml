@@ -94,6 +94,10 @@ services:
       POSTGRES_PASSWORD: '${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the root .env}'
       DRAGONFLY_URL: 'redis://:${DRAGONFLY_PASSWORD:?set DRAGONFLY_PASSWORD in the root .env}@dragonfly:6379'
       SECRETS_ENCRYPTION_KEY: '${SECRETS_ENCRYPTION_KEY:?set SECRETS_ENCRYPTION_KEY in the root .env}'
+      # `production` on the hub that holds the real data: only then does the daily database backup
+      # to the S3-compatible bucket run (server/modules/backup/, docs/backup.md), so a dev stack or a
+      # worktree never writes to the bucket. Unset or anything else is not production
+      APP_ENV: '${APP_ENV:-}'
       # the origins a browser may open the hub's websockets from and send writes from
       # (server/transport/ws/options.ts, server/transport/hooks/origin.ts); unset, the hub refuses
       # every browser's socket and every browser's write, sign-in included. The default is this

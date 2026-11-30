@@ -2,6 +2,7 @@ import * as v from 'valibot';
 import { AccountViewSchema } from './Account';
 import { AgentListViewSchema } from './Agent';
 import { ArtifactSchema } from './Artifact';
+import { BackupViewSchema } from './Backup';
 import {
   BoardPlanViewSchema,
   TaskTodoRemovedSchema,
@@ -235,6 +236,9 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
     kind: v.literal('pauseAll'),
     row: PauseAllStateSchema,
   }),
+  // the database backup's settings or the status of its run changed (Backup.ts BackupView, the row
+  // GET /api/v1/backup answers with), to the hub admin only
+  v.object({ type: v.literal('rowUpdated'), kind: v.literal('backup'), row: BackupViewSchema }),
 ]);
 
 export type RowUpdatedMessage = v.InferOutput<typeof RowUpdatedMessageSchema>;
