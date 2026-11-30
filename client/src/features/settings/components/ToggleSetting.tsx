@@ -35,12 +35,6 @@ export const ToggleSetting = ({
   let detail = <>Built in</>;
   if (setting.source === 'stored') {
     detail = <>Saved here · built-in {builtIn}</>;
-  } else if (setting.source === 'environment') {
-    detail = (
-      <>
-        <span className="font-mono text-prose">{spec.env}</span> · built-in {builtIn}
-      </>
-    );
   }
 
   const { draft } = editor;

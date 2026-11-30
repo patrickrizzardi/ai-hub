@@ -305,7 +305,7 @@ from growing the use. `server/modules/notes/budget.ts:19-29`
   nothing and is counted in `unmeasuredNotes`, so a use with unmeasured notes is a floor.
   `server/modules/notes/budget.ts:43-59`
 - **Hub-wide budget**: the setting `noteBudgetTokens`, per agent. Whole number 1 to 200,000, or
-  **0 = Off: no limit**. Value order: stored, environment variable `HUB_NOTE_BUDGET_TOKENS`, default 2,000. Set it with
+  **0 = Off: no limit**. Value: the stored one, else the default 2,000. Set it with
   `PATCH /api/v1/settings`; `null` clears the stored value. `shared/validation/HubSettings.ts:31-35,110-116,140-146,163-173`;
   `server/modules/settings/hubSettings.ts:22-30`
 - **Per-project override**: replaces the hub-wide budget for that project only. `PUT /api/v1/notes/budget/projects/:projectId`

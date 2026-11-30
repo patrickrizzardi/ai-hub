@@ -130,7 +130,7 @@ describe('EnvNameSchema', () => {
     ['RELEVANCE_PICKER', true],
     ['RATE_LIMIT_MAX', true],
     ['PROJECTS_ROOT', true],
-    ['HUB_STALL_SECONDS', true],
+    ['HUB_ADMIN_USER_ID', true],
     ['DATABASE_URL', true],
     ['DB_PASSWORD', true],
     ['REDIS_URL', true],

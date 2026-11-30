@@ -52,25 +52,15 @@ const Force = ({
 /** The source column's line under the chip, on a wide screen and on a phone. */
 const sourceLines = ({
   source,
-  env,
   builtIn,
   off,
   reading,
 }: {
   readonly source: HubSetting['source'];
-  readonly env: string;
   readonly builtIn: ReactNode;
   readonly off: boolean;
   readonly reading: string | null;
 }): { readonly detail: ReactNode; readonly phoneDetail: ReactNode } => {
-  if (source === 'environment') {
-    const line = (
-      <>
-        <span className={`${mono} text-prose`}>{env}</span> · built-in {builtIn}
-      </>
-    );
-    return { detail: line, phoneDetail: line };
-  }
   if (source === 'stored') {
     // the phone puts the reading here, where the wide screen's In force column shows it
     let lead: ReactNode = reading ?? 'Saved here';
@@ -115,7 +105,6 @@ export const NumberSetting = ({
     text.unit === 'seconds' && !off && setting.value >= 60 ? readingOf(setting.value) : null;
   const lines = sourceLines({
     source: setting.source,
-    env: spec.env,
     builtIn: <span className={mono}>{grouped(spec.fallback)}</span>,
     off,
     reading,
