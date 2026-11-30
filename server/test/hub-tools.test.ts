@@ -374,7 +374,7 @@ const dispatched = (result: ToolText): string => {
 describe('what the org chart lets a dispatcher reach', () => {
   // High tier (authorization). Bug caught, one row each: a dispatch of a definition its seat has no
   // delegate line to (another user's agent included), with no list of the ones it may dispatch; a
-  // grandchild reached past its own dispatcher; a session the user started (a sibling) reached
+  // grandchild addressed (sent to, killed, stopped, paused) past its own dispatcher; a session the user started (a sibling) reached
   // because its definition is on the line; another user's, a missing or a malformed session told
   // apart from each other; a send or wait into itself or its dispatcher not refused with the
   // deadlock reason; a removed line still reaching what was dispatched along it; a session whose
@@ -442,6 +442,10 @@ describe('what the org chart lets a dispatcher reach', () => {
         ['pause_agent', { sessionId: target }],
         ['resume_agent', { sessionId: target }],
       ] as const) {
+        // sight and observation reach the grandchild (its own test, 'a session below…'); no more
+        if (target === grandchild && (tool === 'wait_for_agents' || tool === 'agent_status')) {
+          continue;
+        }
         const answer = await call(tool, input);
         expect([
           target,
@@ -3587,6 +3591,67 @@ describe('getting the results back', () => {
     expect(runs.filter((run) => run.sessionId === leadId)).toHaveLength(1);
     expect([lead.sent, manager.sent]).toEqual([[], []]);
     release('scB-m');
+  });
+  // High tier (authorization). Bug caught, one row each: agent_status or wait_for_agents refusing a
+  // session two levels down ("No such session", card #444); a wait there taking the report its own
+  // dispatcher is owed, so the worker-lead is never told its worker finished; the wait or the
+  // status reaching a session outside the caller's own dispatch tree (a session the owner started,
+  // or another user's); sight being read as the right to send to, kill or pause it.
+  test('a session below the delegates is seen and observed by the lead, which takes nothing and reaches no further', async () => {
+    const { w, manager, lead, workerId } = await threeLevels('scC');
+    const outsider = await startOwn(w.user, w.worker, w.alpha, 'GATE scC-o alone');
+    const other = await setUp();
+    const foreign = await startOwn(other.user, other.worker, other.alpha, 'GATE scC-f theirs');
+    const call = toolsOf(manager);
+
+    expect(textOf(await call('agent_status', { sessionIds: [workerId] }))).toContain(
+      `Session ${workerId}`,
+    );
+    expect(textOf(await call('agent_status', { sessionIds: [workerId] }))).toContain('running');
+
+    const reports = await import('../modules/sessions/reports');
+    const observing = spyOn(reports, 'observeReport');
+    const waiting = call('wait_for_agents', { sessionIds: [workerId] });
+    await until(() => (observing.mock.calls.length === 1 ? true : undefined));
+    observing.mockRestore();
+    release('scC-w');
+    const answer = textOf(await waiting);
+    expect(answer).toContain(`Session ${workerId}: finished.`);
+    expect(answer).toContain('Its closing reply:\ndone: GATE scC-w work');
+    // the worker-lead is still sent the report it is owed, once; the wait took nothing from it
+    const [heard] = await until(() => (lead.sent.length > 0 ? lead.sent : undefined));
+    expect(heard).toContain(`Session ${workerId}: finished.`);
+    expect([lead.sent.length, manager.sent]).toEqual([1, []]);
+    expect(textOf(await call('wait_for_agents', { sessionIds: [workerId] }))).toBe(
+      `Session ${workerId}: idle; its last result went to the agent that dispatched it.`,
+    );
+
+    // outside the subtree: sight and wait refused, and sight below gives no send, kill or pause
+    for (const target of [outsider.sessionId, foreign.sessionId]) {
+      for (const tool of ['agent_status', 'wait_for_agents']) {
+        const refused = await call(tool, { sessionIds: [target] });
+        expect([
+          target,
+          tool,
+          refused.isError,
+          textOf(refused).endsWith(': No such session'),
+        ]).toEqual([target, tool, true, true]);
+      }
+    }
+    for (const [tool, input] of [
+      ['dispatch_agent', { sessionId: workerId, text: 'hi' }],
+      ['kill_agent', { sessionId: workerId }],
+      ['pause_agent', { sessionId: workerId }],
+    ] as const) {
+      expect([tool, textOf(await call(tool, input)).endsWith(': No such session')]).toEqual([
+        tool,
+        true,
+      ]);
+    }
+    release('scC-l');
+    release('scC-m');
+    release('scC-o');
+    release('scC-f');
   });
 });
 

@@ -31,6 +31,9 @@ import type { TurnEnded } from './turns';
  *     first settle after the card has left inProgress reports to it as before;
  *  3. otherwise, for a session no agent dispatched, it is dropped: the user watches it live.
  * A wait that took it clears the dispatcher, so it is never also sent as a hub message.
+ * A wait on a session below the caller's own delegates (observeReport) only observes: it is shown
+ * the report as the settle hands it on, and takes nothing, so the session's own dispatcher is
+ * still owed it exactly as if nobody had waited.
  *
  * A dispatcher is also not sent the report when a watch already woke it, during the runs since the
  * session last settled, for a status change of a card the session held (noteWatchWake, from
@@ -89,6 +92,9 @@ const lastActive = new Map<string, Date>();
 
 type Waiter = (report: AgentReport) => void;
 const waiters = new Map<string, Set<Waiter>>();
+// Listeners that see a report without taking it (observeReport): the report still goes where it was
+// owed.
+const observers = new Map<string, Set<Waiter>>();
 
 export interface Dispatcher {
   // the session the report is delivered into, when it is one; absent for one that delivers nowhere
@@ -232,6 +238,14 @@ const wokenByWatch = async (
   return woken.some((sessions) => sessions.has(to));
 };
 
+// Shows the report to every observer of the session, which keep nothing from it.
+const showToObservers = (report: AgentReport): void => {
+  const watching = observers.get(report.sessionId);
+  if (watching === undefined) return;
+  observers.delete(report.sessionId);
+  for (const observer of watching) observer(report);
+};
+
 // Hands the report to every wait on the session; false when nobody waits.
 const handToWaiters = (report: AgentReport): boolean => {
   const { sessionId } = report;
@@ -312,6 +326,7 @@ const hand = (given: AgentReport): void => {
   const dispatcher = dispatchers.get(report.sessionId);
   const wakes = watchWakes.get(report.sessionId) ?? [];
   watchWakes.delete(report.sessionId);
+  showToObservers(report);
   const waited = handToWaiters(report);
   handOn(report, {
     dispatcher: waited ? undefined : dispatcher,
@@ -396,28 +411,40 @@ export interface ReportWaiter {
   cancel: () => void;
 }
 
-/*
- * Waits for the session's next report. Registered synchronously, so a caller that checked the
- * session is busy and then calls this cannot miss a settle in between. A caller giving up checks
- * taken() before cancel(): a report handed over in the same tick is the caller's, and nobody else
- * will be sent it.
- */
-export const awaitReport = (sessionId: string): ReportWaiter => {
+// Registers one listener for the session's next report in `registry`; the listener is dropped by
+// the handing over, or by cancel.
+const listenForReport = (registry: Map<string, Set<Waiter>>, sessionId: string): ReportWaiter => {
   const { promise, resolve } = Promise.withResolvers<AgentReport>();
   let taken: AgentReport | null = null;
   const take: Waiter = (report) => {
     taken = report;
     resolve(report);
   };
-  const waiting = waiters.get(sessionId) ?? new Set<Waiter>();
-  waiters.set(sessionId, waiting);
+  const waiting = registry.get(sessionId) ?? new Set<Waiter>();
+  registry.set(sessionId, waiting);
   waiting.add(take);
   return {
     report: promise,
     taken: () => taken,
     cancel: () => {
       waiting.delete(take);
-      if (waiting.size === 0 && waiters.get(sessionId) === waiting) waiters.delete(sessionId);
+      if (waiting.size === 0 && registry.get(sessionId) === waiting) registry.delete(sessionId);
     },
   };
 };
+
+/*
+ * Waits for the session's next report. Registered synchronously, so a caller that checked the
+ * session is busy and then calls this cannot miss a settle in between. A caller giving up checks
+ * taken() before cancel(): a report handed over in the same tick is the caller's, and nobody else
+ * will be sent it.
+ */
+export const awaitReport = (sessionId: string): ReportWaiter => listenForReport(waiters, sessionId);
+
+/*
+ * Like awaitReport, but takes nothing: the report is also given to whoever it was owed to (the
+ * session's waits, else its dispatcher). For a caller that may see how a session below it ended
+ * without being that session's dispatcher. taken() says the report was seen.
+ */
+export const observeReport = (sessionId: string): ReportWaiter =>
+  listenForReport(observers, sessionId);

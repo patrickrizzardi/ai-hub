@@ -143,8 +143,9 @@ export interface AgentReport {
 export type WaitEntry =
   | { sessionId: string; state: 'finished'; report: AgentReport }
   | { sessionId: string; state: 'running'; runMs: number }
-  // not running, and its last result has already reached the dispatcher
-  | { sessionId: string; state: 'idle' }
+  // not running, and its last result has already reached the dispatcher; `below` is set for a
+  // session below the caller's own delegates, whose result went to its own dispatcher, not the caller
+  | { sessionId: string; state: 'idle'; below?: true }
   // a question an agent the caller dispatched is blocked on (ask_agent); sessionId is the asker's
   | ({ state: 'question' } & AskedQuestion);
 
@@ -405,7 +406,7 @@ export interface HubOps
     until: 'all' | 'any',
     signal: AbortSignal | undefined,
   ) => Promise<Array<WaitEntry>>;
-  // no ids: the sessions the caller dispatched itself
+  // no ids: the sessions the caller dispatched itself; given ids may also be below them (hubOps.ts belowSight)
   status: (sessionIds: Array<string> | undefined) => Promise<Array<StatusEntry>>;
   // the agents the caller's seat may dispatch, by name, with their projects
   agents: () => Promise<Array<DispatchTargetEntry>>;
