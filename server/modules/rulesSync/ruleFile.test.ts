@@ -1,5 +1,13 @@
 import { describe, expect, test } from 'bun:test';
-import { canonRuleFile, freeRulePath, parseRuleFile, renderRuleFile } from './ruleFile';
+import {
+  canonRuleFile,
+  checkRuleFields,
+  freeRulePath,
+  parseRuleFile,
+  readRuleFileCandidate,
+  renderRuleFile,
+  rewriteRuleFields,
+} from './ruleFile';
 import type { RuleFileFields } from './ruleFile';
 
 /*
@@ -189,5 +197,82 @@ describe('freeRulePath', () => {
   test('numbers a clash, ignoring case', () => {
     const taken = new Set(['.claude/rules/a.md', '.claude/rules/A-2.md']);
     expect(freeRulePath('a', taken)).toBe('.claude/rules/a-3.md');
+  });
+});
+
+const LONG = 'x'.repeat(300);
+
+describe('readRuleFileCandidate and checkRuleFields', () => {
+  // Bug caught: an over-long description cut to fit instead of refused (the owner must fix it), or
+  // the file's own value lost so the card could not show it.
+  test('keeps a description over the limit as written and the library refuses it by field', () => {
+    const read = readRuleFileCandidate(
+      `---\nname: big\ndescription: ${LONG}\n---\n\nBody\n`,
+      '.claude/rules/big.md',
+    );
+    if (!read.ok) throw new Error('expected a candidate');
+    expect(read.candidate.description).toBe(LONG);
+    expect(read.candidate.hasFrontmatter).toBe(true);
+    const checked = checkRuleFields(read.candidate);
+    expect(checked.ok).toBe(false);
+    if (!checked.ok) expect(checked.issues.map((issue) => issue.field)).toEqual(['description']);
+  });
+
+  test('a file with no frontmatter says so and takes its name from the stem', () => {
+    const read = readRuleFileCandidate('## Branching\n', '.claude/rules/branching.md');
+    if (!read.ok) throw new Error('expected a candidate');
+    expect(read.candidate).toMatchObject({ hasFrontmatter: false, name: 'branching' });
+  });
+
+  test('a frontmatter that is not YAML is a refusal', () => {
+    expect(readRuleFileCandidate('---\nname: [\n---\nBody', '.claude/rules/a.md').ok).toBe(false);
+  });
+});
+
+describe('rewriteRuleFields', () => {
+  // Bug caught: a rename that touches more than `name:` (the body, the other fields) so the pull
+  // request shows changes nobody asked for, or a rewrite the parser reads differently.
+  test('a rename changes only the name line and keeps the body and the other fields', () => {
+    const text =
+      '---\nname: deploy\ndescription: Steps to deploy\npaths:\n  - deploy/**\n---\n\n## Deploy\n\n- keep   this  spacing\n';
+    const rewritten = rewriteRuleFields(text, { name: 'deploy-staging' });
+    if (!rewritten.ok) throw new Error('expected a rewrite');
+    expect(rewritten.text).toBe(text.replace('name: deploy\n', 'name: deploy-staging\n'));
+    expect(parseRuleFile(rewritten.text, '.claude/rules/deploy.md')).toMatchObject({
+      ok: true,
+      fields: { name: 'deploy-staging', trigger: { by: 'GLOB', globs: ['deploy/**'] } },
+    });
+  });
+
+  test('a description is replaced in place and a long one becomes valid', () => {
+    const text = `---\nname: big\ndescription: ${LONG}\n---\n\nBody\n`;
+    const rewritten = rewriteRuleFields(text, { description: 'Short and clear' });
+    if (!rewritten.ok) throw new Error('expected a rewrite');
+    expect(rewritten.text).toBe('---\nname: big\ndescription: Short and clear\n---\n\nBody\n');
+  });
+
+  test('a file with no frontmatter gets one with the new name and keeps its text', () => {
+    const text = '## Branching\n\nText\n';
+    const rewritten = rewriteRuleFields(text, { name: 'branching-yinz' });
+    if (!rewritten.ok) throw new Error('expected a rewrite');
+    expect(rewritten.text).toBe('---\nname: branching-yinz\n---\n\n## Branching\n\nText\n');
+    expect(parseRuleFile(rewritten.text, '.claude/rules/branching.md')).toMatchObject({
+      ok: true,
+      fields: { name: 'branching-yinz', description: 'Branching' },
+    });
+  });
+
+  test('a value that needs quoting survives the round trip', () => {
+    const description = 'Applies when: writing "quoted" things, #tags and a: b';
+    const rewritten = rewriteRuleFields('Body\n', { name: 'q', description });
+    if (!rewritten.ok) throw new Error('expected a rewrite');
+    expect(parseRuleFile(rewritten.text, '.claude/rules/q.md')).toMatchObject({
+      ok: true,
+      fields: { name: 'q', description },
+    });
+  });
+
+  test('a frontmatter that is not YAML is refused, never overwritten', () => {
+    expect(rewriteRuleFields('---\nname: [\n---\nBody', { name: 'x' }).ok).toBe(false);
   });
 });
