@@ -5020,6 +5020,8 @@ describe('handing a session off to a successor', () => {
     traps: 'the fixture clock is frozen',
   };
 
+  const at = (second: number): string => `2026-10-31T06:00:0${second}.000Z`;
+
   // High tier (data integrity: ownership of work, run in one transaction). Bug caught: any one
   // transfer left on the old session (a child still reporting to it, a question nobody can answer,
   // a watch or held card, the worktree), the successor not starting from the handoff, the old
@@ -5073,10 +5075,88 @@ describe('handing a session off to a successor', () => {
       { replacements: { user: w.user, old, card: card?.id } },
     );
 
-    // a message the dispatcher sent mid-run, which the successor must not be given
+    // a message the dispatcher sent mid-run
     dispatched(
       await toolsOf(manager)('dispatch_agent', { sessionId: old, text: 'GATE ho-mid-run' }),
     );
+    // what the CLI stored of the old session: the brief, the owner asking what something means and
+    // the reply (each with tool traffic and thinking around it), and the dispatcher's mid-run message
+    const { sessionStore } = await import('../modules/claude/sessionStore');
+    await sessionStore.append({ projectKey: 'unused', sessionId: old }, [
+      {
+        type: 'user',
+        uuid: oldRun.openingId,
+        timestamp: at(1),
+        message: { role: 'user', content: 'GATE ho-old' },
+      },
+      {
+        type: 'assistant',
+        uuid: crypto.randomUUID(),
+        timestamp: at(2),
+        message: {
+          role: 'assistant',
+          content: [{ type: 'thinking', thinking: 'GATE ho-thinking', signature: 'x' }],
+        },
+      },
+      {
+        type: 'assistant',
+        uuid: crypto.randomUUID(),
+        timestamp: at(3),
+        message: {
+          role: 'assistant',
+          content: [{ type: 'tool_use', id: 'toolu_ho', name: 'Read', input: { file_path: '/x' } }],
+        },
+      },
+      {
+        type: 'user',
+        uuid: crypto.randomUUID(),
+        timestamp: at(4),
+        message: {
+          role: 'user',
+          content: [
+            { type: 'tool_result', tool_use_id: 'toolu_ho', content: 'GATE ho-tool-result' },
+          ],
+        },
+      },
+      {
+        type: 'user',
+        uuid: crypto.randomUUID(),
+        timestamp: at(5),
+        message: { role: 'user', content: 'what does that mean' },
+      },
+      {
+        type: 'assistant',
+        uuid: crypto.randomUUID(),
+        timestamp: at(6),
+        message: {
+          role: 'assistant',
+          content: [{ type: 'text', text: 'It means the page ships.' }],
+        },
+      },
+      {
+        type: 'attachment',
+        uuid: crypto.randomUUID(),
+        timestamp: at(7),
+        attachment: {
+          type: 'queued_command',
+          commandMode: 'prompt',
+          prompt: oldRun.sent[1],
+          source_uuid: oldRun.sentIds[1],
+        },
+      },
+      // the child's question the hub wrapped as its own: not the owner's or the dispatcher's words
+      {
+        type: 'attachment',
+        uuid: crypto.randomUUID(),
+        timestamp: at(8),
+        attachment: {
+          type: 'queued_command',
+          commandMode: 'prompt',
+          prompt: oldRun.sent[0],
+          source_uuid: oldRun.sentIds[0],
+        },
+      },
+    ]);
 
     const { handOffSession } = await import('../modules/sessions/handOff');
     const view = await handOffSession(w.user, old, handoff);
@@ -5099,17 +5179,31 @@ describe('handing a session off to a successor', () => {
     expect([oldRow?.retired, oldRow?.replacedBySessionId]).toEqual([true, view.id]);
     expect(childRow?.parentSessionId).toBe(view.id);
     const firstRun = await until(() => runs.find((run) => run.sessionId === view.id));
-    // the worktree note, then the original brief exactly as dispatched, then the handoff; and
-    // not the dispatcher's mid-run message
+    // the worktree note, then the original brief exactly as dispatched, then the conversation word
+    // for word (the owner's question and the reply, the dispatcher's mid-run message; the brief's
+    // own message, the thinking, the call and its result left out), then the handoff
     const noteEnd = firstRun.prompt.indexOf(originalBriefText('GATE ho-old'));
     expect(noteEnd).toBeGreaterThan(0);
     expect(firstRun.prompt.slice(0, noteEnd)).toContain(
       `You took over the worktree of session ${old}`,
     );
+    const { CONVERSATION_HEADER } = await import('../modules/sessions/handOffConversation');
     expect(firstRun.prompt.slice(noteEnd)).toBe(
-      `${originalBriefText('GATE ho-old')}\n\n${handoffText(handoff, PREDECESSOR_HANDOFF_HEADER)}`,
+      [
+        originalBriefText('GATE ho-old'),
+        `${CONVERSATION_HEADER}\nSession ${old}:\n\nOwner:\nwhat does that mean\n\nAgent:\nIt means the page ships.\n\nDispatcher:\nGATE ho-mid-run`,
+        handoffText(handoff, PREDECESSOR_HANDOFF_HEADER),
+      ].join('\n\n'),
     );
-    expect(firstRun.prompt).not.toContain('GATE ho-mid-run');
+    for (const left of [
+      'GATE ho-thinking',
+      'GATE ho-tool-result',
+      'toolu_ho',
+      '/x',
+      'Which branch?',
+    ]) {
+      expect(firstRun.prompt.slice(noteEnd)).not.toContain(left);
+    }
     expect(firstRun.prompt).not.toContain('Handoff from the agent that dispatched you');
     expect(firstRun.prompt).toContain(`You took over the worktree of session ${old}`);
     const { liveWorktreeOf } = await import('../modules/worktrees/store');
@@ -5193,7 +5287,34 @@ describe('handing a session off to a successor', () => {
     const childRun = await until(() => runs.find((run) => run.sessionId === child));
 
     const { handOffSession } = await import('../modules/sessions/handOff');
+    const { sessionStore } = await import('../modules/claude/sessionStore');
+    const saidIn = async (sessionId: string, opening: string, said: string): Promise<void> => {
+      await sessionStore.append({ projectKey: 'unused', sessionId }, [
+        {
+          type: 'user',
+          uuid: crypto.randomUUID(),
+          timestamp: at(1),
+          message: { role: 'user', content: opening },
+        },
+        {
+          type: 'user',
+          uuid: crypto.randomUUID(),
+          timestamp: at(2),
+          message: { role: 'user', content: `owner says ${said}` },
+        },
+        {
+          type: 'assistant',
+          uuid: crypto.randomUUID(),
+          timestamp: at(3),
+          message: { role: 'assistant', content: [{ type: 'text', text: `agent says ${said}` }] },
+        },
+      ]);
+    };
+    await saidIn(old, 'GATE ho2-old', 'ho2-in-old');
     const first = await handOffSession(w.user, old, handoff);
+    // what the first successor stored: the hand-off it was started with, then its own conversation
+    const firstRun = await until(() => runs.find((run) => run.sessionId === first.id));
+    await saidIn(first.id, firstRun.prompt, 'ho2-in-first');
     // the running child dispatches below itself, and that session's report wakes the child
     const leaf = dispatched(
       await toolsOf(childRun)('dispatch_agent', {
@@ -5211,6 +5332,24 @@ describe('handing a session off to a successor', () => {
       const successorRun = await until(() => runs.find((run) => run.sessionId === successor.id));
       expect(successorRun.prompt).toContain(originalBriefText('GATE ho2-old'));
     }
+    // the third session gets the brief and each session's conversation once, and only its own
+    // predecessor's handoff: the first session's carried conversation is not carried again
+    const secondRun = await until(() => runs.find((run) => run.sessionId === second.id));
+    const occurrences = (text: string): number => secondRun.prompt.split(text).length - 1;
+    const { PREDECESSOR_HANDOFF_HEADER } = await import('../modules/sessions/replacementHandoff');
+    expect(
+      [
+        originalBriefText('GATE ho2-old'),
+        'owner says ho2-in-old',
+        'agent says ho2-in-old',
+        'owner says ho2-in-first',
+        'agent says ho2-in-first',
+        PREDECESSOR_HANDOFF_HEADER,
+      ].map(occurrences),
+    ).toEqual([1, 1, 1, 1, 1, 1]);
+    expect(secondRun.prompt.indexOf(`Session ${old}:`)).toBeLessThan(
+      secondRun.prompt.indexOf(`Session ${first.id}:`),
+    );
 
     release('ho2-child');
     const reported = (sessionId: string): boolean =>
@@ -5407,7 +5546,7 @@ describe('handing a session off to a successor', () => {
   // still running; every process ends with its run, so the jobs were lost and rerun from zero.
   // Medium tier. Bug caught (audit of 87 hand-offs): successors lacking the brief and the owner's
   // words, given 8-char ids artifact_read refuses, and unaware of approvals waiting on the owner.
-  test('the nudge and hand_off ask for full ids, what waits on others and the brief quoted', async () => {
+  test('the nudge and hand_off ask for full ids, what waits on others, and say the brief and conversation are carried', async () => {
     const { CONTEXT_NUDGE_TEXT, HAND_OFF_NOW_TEXT } =
       await import('../modules/sessions/hubMessage');
     const { HAND_OFF_DESCRIPTION } = await import('../modules/claude/tools/handOff');
@@ -5421,13 +5560,14 @@ describe('handing a session off to a successor', () => {
       expect(text).toContain('gets your original brief');
       expect(text).not.toContain('never sees the brief');
     }
-    // the successor does get the first brief, and not the messages sent after it
+    // the successor gets the first brief and the conversation
     expect(HAND_OFF_DESCRIPTION).toContain(
       'the brief your dispatcher gave you when it started you',
     );
     expect(HAND_OFF_DESCRIPTION).toContain(
-      'not the messages your dispatcher or the owner sent you',
+      'the conversation of your session (and of the sessions before it in your chain), word for word',
     );
+    expect(HAND_OFF_DESCRIPTION).not.toContain('not your conversation');
   });
 
   test('the nudge and hand_off say to hand off only at a safe point and to keep job results', async () => {

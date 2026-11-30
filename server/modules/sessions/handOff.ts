@@ -7,6 +7,7 @@ import { LibraryError } from '../library/errors';
 import { liveWorktreeOf } from '../worktrees/store';
 import { sendHubMessage, dispatch, hubAttachOf } from './dispatch';
 import type { ChildPlace } from './childStart';
+import { conversationText } from './handOffConversation';
 import { moveHandovers, receiverDispatcher } from './handover';
 import type { HoldFlags } from './holdRules';
 import { holdDeliveries } from './turns';
@@ -51,7 +52,8 @@ import { takeOverWorktree } from './worktreeHandoff';
  * wake-up starts one, with the worktree note and the handoff as its first message, and the
  * questions are put in front of it. The first message is, in order: the worktree note (if any), the
  * original brief the chain was dispatched with (sessions.originalBrief, copied to each successor, so
- * a chain keeps the first one; replacementHandoff.ts originalBriefText), then the handoff.
+ * a chain keeps the first one; replacementHandoff.ts originalBriefText), the conversation of the
+ * chain's sessions (handOffConversation.ts, read before the transaction), then the handoff.
  *
  * Refused, each naming its reason (a 409; a session that is not the user's is the same 404 as one
  * that does not exist): a retired session, a consult session, one already handed off or being handed
@@ -103,7 +105,12 @@ interface Made {
 }
 
 // The one transaction (see the header); everything it writes commits together or not at all.
-const transfer = async (old: Session, userId: number, handoff: Handoff): Promise<Made> => {
+const transfer = async (
+  old: Session,
+  userId: number,
+  handoff: Handoff,
+  conversation: string,
+): Promise<Made> => {
   const successorId = crypto.randomUUID();
   const ids = { userId, sessionId: successorId, projectId: old.projectId ?? 0 };
   return sequelize.transaction(async (transaction) => {
@@ -181,8 +188,12 @@ const transfer = async (old: Session, userId: number, handoff: Handoff): Promise
       { retired: true, replacedBySessionId: successorId },
       { where: { id: old.id, userId }, transaction, silent: true },
     );
-    // after the worktree's note: the original brief, then the handoff (childStart.ts, the same order)
-    const afterNote = `${originalBriefText(old.originalBrief)}\n\n${handoffText(handoff, PREDECESSOR_HANDOFF_HEADER)}`;
+    // after the worktree's note: the original brief, the conversation, then the handoff
+    const afterNote = [
+      originalBriefText(old.originalBrief),
+      conversation,
+      handoffText(handoff, PREDECESSOR_HANDOFF_HEADER),
+    ].join('\n\n');
     return {
       successorId,
       holds: { owner: held.ownerHold, agent: held.agentHold },
@@ -233,7 +244,9 @@ export const handOffSession = async (
   if (handingOff.has(old.id)) throw conflict('This session is already being handed off.');
   handingOff.add(old.id);
   try {
-    const made = await transfer(old, userId, given);
+    // read before anything is written, so a transcript that cannot be read leaves no successor
+    const conversation = await conversationText(userId, old);
+    const made = await transfer(old, userId, given, conversation);
     made.publishWorktree();
     const asked = followInMemory(userId, old, made);
     publishSessionAndAbove(made.successorId);
