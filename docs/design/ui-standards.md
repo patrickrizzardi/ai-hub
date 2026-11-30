@@ -144,6 +144,16 @@ Locked decisions for the hub's interface. A line lands here only after Patrick a
 - "Close editor" with uncommitted files asks: Commit, Keep for later, or Discard (which asks again; in an agent's running worktree that second ask also says some of the files may be the agent's work in progress). Nothing is committed or thrown away on its own; kept changes stay flagged everywhere until dealt with, and the Editor tab carries an amber count of the uncommitted files in the worktree the editor has open, yours unless you picked another.
 - Phone width: the hub bar stacks with the picker across the full width, VS Code fills the tab, and the explorer opens over the editor from the activity bar's Explorer icon instead of sitting beside it.
 
+## Backup banner
+
+- Approved design: hub artifact `fb0e318b-173e-4e6f-851d-4aeff3d20727`, version 2 (frames Running, Just finished, Failed, Notes). The hub admin sees it on every page while a database backup runs; other users get no row at all.
+- Placement: a row of the app shell between the top bar and the work area, holding the shared `Banner` with a ghost icon-only Dismiss beside it (the `NoticeBar` layout, `OverBanner`'s padding plus 8px above and below; 58px on a desktop). It pushes the page down and never covers it.
+- Running: the neutral banner with the cyan spinner in the icon slot (`Banner` takes an optional icon). "Backing up the database." then the bytes uploaded, last backup's size, and the elapsed clock with the start time; sizes and times in Geist Mono tabular figures. No progress bar and no percentage (decided: the final size is unknown until the dump ends, so any fraction would be invented). Variants: starting with nothing uploaded, no earlier backup to compare, and a dimmed byte count with "no update for N s" after 30 s without an update. Dismiss hides it for this run only.
+- Finished: the `ok` banner with the size, the duration and "checked in the bucket". It clears itself 10 s after it appears; hover or focus inside holds the timer. The Last run card on Settings › Backups keeps the result.
+- Failed: the `crit` banner (`role="alert"`) with the duration, the bytes sent, the server's error text verbatim, "Earlier backups are untouched" and the next run time. It stays across pages and reloads until dismissed or the next run starts; dismissal is remembered per run in the browser.
+- Every face links to Settings › Backups. There is no cancel and no "run now". The ticking numbers are not announced; only the start and the end are.
+- Phone width: the start time drops (the clock stays), the link takes its own line, and Dismiss is 44×44.
+
 ## Still open
 
 - Per-turn plan share: a turn in a session shows tokens and dollars only. The SDK reports no plan share per turn; the Usage page's shares of the week are estimates from each account's newest weekly plan-limit report, so a per-turn "% of weekly" would be that same estimate, which no session view shows.
