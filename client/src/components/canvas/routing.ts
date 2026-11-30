@@ -2,8 +2,10 @@
  * Line routing for a canvas of boxes, ported from the approved mockup (docs/mockups/org-chart.html,
  * "router"). Every line is orthogonal, gets its own lane and its own port, and never enters a box
  * or shares a segment with another line, so a leader with five reports draws five separate lines
- * and never one trunk. A line that cannot be routed comes back with `err` (a reason in words) and a
- * placeholder path; the caller decides whether that blocks an edit.
+ * and never one trunk. A line with no such route is still drawn: it comes back with `err` (a reason
+ * in words) and a fallback path that keeps out of every box where it can but may cross or run along
+ * other lines. `err` only says the route is not a clean one; it never makes a line illegal, so no
+ * caller may refuse an edit on it.
  *
  * Pure: boxes in, paths out. The design view uses it for seats; the running view reuses it for its
  * session nodes. What a route may not touch, and how that is checked
@@ -11,16 +13,7 @@
  */
 
 import type { BoxIndex, Placed, Segment, Taken } from './collisions';
-import {
-  boxIndex,
-  hitsAnyBox,
-  near,
-  noneTaken,
-  overlapsTaken,
-  segmentHitsBox,
-  segmentsOverlap,
-  takeSegment,
-} from './collisions';
+import { boxIndex, hitsAnyBox, near, noneTaken, overlapsTaken, takeSegment } from './collisions';
 
 export { segmentHitsBox, segmentsOverlap } from './collisions';
 
@@ -46,7 +39,7 @@ export interface RoutedLine {
   readonly from: string;
   readonly to: string;
   readonly pts: ReadonlyArray<Point>;
-  /** Why the line has no clear path; `pts` is then only where it would have gone. */
+  /** Why the line has no clean route; `pts` is then a fallback that may cross other lines. */
   readonly err?: string;
 }
 
@@ -64,6 +57,10 @@ export const GAP_MIN = 48;
 // first lane below a box, then the spacing between lanes
 const LANE0 = 9;
 const LANE_STEP = 8;
+// how many lanes under the delegator and above the target a route is tried on: a fallback that may
+// cross lines goes further, to get past seats that wall the nearest lanes in
+const LANES = 6;
+const FALLBACK_LANES = 14;
 
 /** The path with consecutive duplicate points dropped. */
 export const cleanPath = (pts: ReadonlyArray<Point>): Array<Point> => {
@@ -116,10 +113,19 @@ const boxOf = (boxes: Readonly<Record<string, Box>>, id: string): Box => {
   return box;
 };
 
-const clear = (ctx: Context, pts: ReadonlyArray<Point>, skip: ReadonlySet<string>): boolean =>
+/** Which of a route's faults rule it out: a box is always one, a line alongside it only for a clean route. */
+type Strictness = 'clean' | 'crossLines';
+
+const clear = (
+  ctx: Context,
+  pts: ReadonlyArray<Point>,
+  skip: ReadonlySet<string>,
+  strictness: Strictness,
+): boolean =>
   segmentsOf(pts).every(
     (segment) =>
-      !hitsAnyBox(ctx.index, segment, (id) => skip.has(id)) && !overlapsTaken(ctx.taken, segment),
+      !hitsAnyBox(ctx.index, segment, (id) => skip.has(id)) &&
+      (strictness === 'crossLines' || !overlapsTaken(ctx.taken, segment)),
   );
 
 /*
@@ -130,9 +136,10 @@ const clear = (ctx: Context, pts: ReadonlyArray<Point>, skip: ReadonlySet<string
 const clearAtEnds = (
   ctx: Context,
   pts: ReadonlyArray<Point>,
-  from: string,
-  to: string,
+  ends: { readonly from: string; readonly to: string },
+  strictness: Strictness,
 ): boolean => {
+  const { from, to } = ends;
   const segments = segmentsOf(pts);
   const last = segments.length - 1;
   return segments.every(
@@ -141,7 +148,8 @@ const clearAtEnds = (
         ctx.index,
         segment,
         (id) => (id === from && i === 0) || (id === to && i === last),
-      ) && !overlapsTaken(ctx.taken, segment),
+      ) &&
+      (strictness === 'crossLines' || !overlapsTaken(ctx.taken, segment)),
   );
 };
 
@@ -271,47 +279,57 @@ const routeDelegates = (
       ]);
       if (child.y - bottom < GAP_MIN) {
         // beside, overlapping in height, or above: round the outside of the chart is its own shape
-        const pts = portBlocked ? null : outerDetour(ctx, ends);
+        const pts = portBlocked ? null : outerDetour(ctx, ends, 'clean');
         if (pts !== null) {
           claim(ctx, pts);
           lines.push({ ...base, pts });
           continue;
         }
-        lines.push({ ...base, pts: placeholderOuterPath(ctx, ends), err });
+        const fallback = outerDetour(ctx, ends, 'crossLines') ?? placeholderOuterPath(ctx, ends);
+        lines.push({ ...base, pts: fallback, err });
         errors.push(err);
         continue;
       }
       // below with room: the plain drop, else round the chart by a lane along its edge, else the
       // outer route (which can also climb back up to the target)
-      const pts = portBlocked
-        ? null
-        : (firstClear(ctx, plainRoutes(port, bottom, child.y), skip) ??
-          firstClear(ctx, detourRoutes(ctx, { portX, bottom, targetX, top: child.y }), skip) ??
-          outerDetour(ctx, ends));
+      const routesFor = (strictness: Strictness): Array<Point> | null =>
+        firstClear(ctx, plainRoutes(port, bottom, child.y), skip, strictness) ??
+        firstClear(
+          ctx,
+          detourRoutes(ctx, { portX, bottom, targetX, top: child.y }),
+          skip,
+          strictness,
+        ) ??
+        outerDetour(ctx, ends, strictness);
+      const pts = portBlocked ? null : routesFor('clean');
       if (pts !== null) {
         claim(ctx, pts);
         lines.push({ ...base, pts });
         continue;
       }
-      lines.push({
-        ...base,
-        pts: port.straight
-          ? [
-              [portX, bottom],
-              [portX, child.y],
-            ]
-          : [
-              [portX, bottom],
-              [portX, bottom + LANE0],
-              [targetX, bottom + LANE0],
-              [targetX, child.y],
-            ],
-        err,
-      });
+      // no clean route: draw it anyway, across other lines if it must. It claims nothing, so it never
+      // takes a lane from a line that has a clean route. Only when every route runs into a seat does
+      // it go straight down through one.
+      const fallback = routesFor('crossLines') ?? plainDrop(port, bottom, child.y);
+      lines.push({ ...base, pts: fallback, err });
       errors.push(err);
     }
   }
 };
+
+/** The route of last resort: the line's own shape with no check at all, so it can never be missing. */
+const plainDrop = (port: Port, bottom: number, top: number): Array<Point> =>
+  port.straight
+    ? [
+        [port.portX, bottom],
+        [port.portX, top],
+      ]
+    : [
+        [port.portX, bottom],
+        [port.portX, bottom + LANE0],
+        [port.targetX, bottom + LANE0],
+        [port.targetX, top],
+      ];
 
 /** A delegate line's two ends: the boxes, the port it leaves from and where it lands. */
 interface Ends {
@@ -358,7 +376,7 @@ const outerPath = (ends: Ends, from: Box, to: Box, { x, y1, y2 }: Lanes): Array<
 const pathLength = (pts: ReadonlyArray<Point>): number =>
   segmentsOf(pts).reduce((sum, [a, b]) => sum + Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]), 0);
 
-/** The outer path on the first lanes of the left side: where a line with no clear path is drawn. */
+/** The outer path on the first lanes of the left side: the last resort for a line with no route at all. */
 const placeholderOuterPath = (ctx: Context, ends: Ends): Array<Point> => {
   const from = boxOf(ctx.boxes, ends.from);
   const to = boxOf(ctx.boxes, ends.to);
@@ -370,20 +388,22 @@ const placeholderOuterPath = (ctx: Context, ends: Ends): Array<Point> => {
 };
 
 /**
- * The shortest clear outer detour on either side, or null when every lane tried is blocked. A lane
+ * The shortest outer detour on either side that is clear by `strictness`, or null when every lane
+ * tried is blocked. A lane
  * under the delegator level with the lane above the target is skipped: the line would run out to
  * the edge and back along itself.
  */
-const outerDetour = (ctx: Context, ends: Ends): Array<Point> | null => {
+const outerDetour = (ctx: Context, ends: Ends, strictness: Strictness): Array<Point> | null => {
+  const lanes = strictness === 'clean' ? LANES : FALLBACK_LANES;
   const under = boxOf(ctx.boxes, ends.from);
   const target = boxOf(ctx.boxes, ends.to);
   const { edges } = ctx;
   let best: Array<Point> | null = null;
   let bestLength = Infinity;
   for (const side of ['l', 'r'] as const) {
-    for (let a = 0; a < 6; a += 1) {
+    for (let a = 0; a < lanes; a += 1) {
       const y1 = under.y + under.h + LANE0 + LANE_STEP * a;
-      for (let b = 0; b < 6; b += 1) {
+      for (let b = 0; b < lanes; b += 1) {
         const y2 = target.y - LANE0 - LANE_STEP * b;
         if (Math.abs(y2 - y1) < 5) {
           continue;
@@ -396,7 +416,7 @@ const outerDetour = (ctx: Context, ends: Ends): Array<Point> | null => {
           if (length >= bestLength) {
             break;
           }
-          if (clearAtEnds(ctx, pts, ends.from, ends.to)) {
+          if (clearAtEnds(ctx, pts, ends, strictness)) {
             best = pts;
             bestLength = length;
             break;
@@ -507,14 +527,15 @@ const spreadSidePorts = (
   }
 };
 
-/* The first of a few candidate routes that is clear, or null. */
+/* The first of a few candidate routes that is clear by `strictness`, or null. */
 const firstClear = (
   ctx: Context,
   candidates: Iterable<Array<Point>>,
   skip: ReadonlySet<string>,
+  strictness: Strictness,
 ): Array<Point> | null => {
   for (const candidate of candidates) {
-    if (clear(ctx, candidate, skip)) {
+    if (clear(ctx, candidate, skip, strictness)) {
       return candidate;
     }
   }
@@ -621,20 +642,26 @@ const routeSideLines = (
         side,
       );
     const err = `The ${kind} line from ${nameOf(plan.spec.from)} to ${nameOf(plan.spec.to)} has no clear path: another seat or line is in the way.`;
-    const planned = firstClear(
-      ctx,
-      plan.mode === 'Z' ? zRoutes(xa, xb, y1, y2) : cRoutes({ xa, xb, y1, y2 }, plan.fromSide),
-      skip,
-    );
-    const pts = planned ?? firstClear(ctx, around('r'), skip) ?? firstClear(ctx, around('l'), skip);
+    const routesFor = (strictness: Strictness): Array<Point> | null =>
+      firstClear(
+        ctx,
+        plan.mode === 'Z' ? zRoutes(xa, xb, y1, y2) : cRoutes({ xa, xb, y1, y2 }, plan.fromSide),
+        skip,
+        strictness,
+      ) ??
+      firstClear(ctx, around('r'), skip, strictness) ??
+      firstClear(ctx, around('l'), skip, strictness);
+    const pts = routesFor('clean');
     if (pts !== null) {
       claim(ctx, pts);
       lines.push({ ...base, pts });
       continue;
     }
-    lines.push({
-      ...base,
-      pts: near(y1, y2, 0.5)
+    // no clean route: draw it anyway, across other lines if it must; it claims nothing, so it never
+    // takes a lane from a line that has a clean route
+    const fallback =
+      routesFor('crossLines') ??
+      (near(y1, y2, 0.5)
         ? [
             [xa, y1],
             [xb, y2],
@@ -643,9 +670,8 @@ const routeSideLines = (
             [xa, y1],
             [xa, y2],
             [xb, y2],
-          ],
-      err,
-    });
+          ]);
+    lines.push({ ...base, pts: fallback, err });
     errors.push(err);
   }
 };
@@ -688,36 +714,4 @@ export const routeScene = (
     sink,
   );
   return { boxes, lines: sink.lines, errors: sink.errors };
-};
-
-/**
- * The faults in a routed scene, each in words: a line with no route, a segment inside a box, two
- * lines sharing a segment. Empty when the scene is clean.
- */
-export const sceneFaults = (scene: Scene): Array<string> => {
-  const faults: Array<string> = [];
-  const tolerance = 0.6;
-  for (const line of scene.lines) {
-    if (line.err !== undefined) {
-      faults.push(`line ${line.id} has no route: ${line.err}`);
-    }
-    segmentsOf(line.pts).forEach((segment, index) => {
-      for (const [id, box] of Object.entries(scene.boxes)) {
-        if (segmentHitsBox(segment, box, -tolerance)) {
-          faults.push(`line ${line.id} segment ${index} enters box ${id}`);
-        }
-      }
-    });
-  }
-  scene.lines.forEach((a, i) => {
-    for (const b of scene.lines.slice(i + 1)) {
-      const shared = segmentsOf(a.pts).some((s) =>
-        segmentsOf(b.pts).some((t) => segmentsOverlap(s, t, tolerance)),
-      );
-      if (shared) {
-        faults.push(`lines ${a.id} and ${b.id} share a segment`);
-      }
-    }
-  });
-  return faults;
 };
