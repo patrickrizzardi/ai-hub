@@ -11,8 +11,8 @@ import * as v from 'valibot';
  *          an hour and it holds nothing unsaved, or when the agent or the owner removes it.
  *   owner  the owner's own, made from the Editor (POST /api/v1/projects/:id/worktrees). It has no
  *          session, so nothing a session does or stops doing removes it, and no agent's tool lists or
- *          touches it. Only the owner commits in it (the Editor's hub bar) or removes it; nothing
- *          pushes it.
+ *          touches it. Only the owner commits in it, pushes it, opens its pull request (the
+ *          Editor's hub bar) or removes it.
  *
  * status:
  *   active          live: its folder is there and its session works in it
@@ -44,8 +44,8 @@ import * as v from 'valibot';
  * DELETE /api/v1/worktrees/:id  { acknowledgeLostWork?, lossToken? }  the owner's removal of one
  *   live worktree of either kind, its folder and its local branch, answering the row as removed,
  *   its editor stopped first. One that holds work not on GitHub (uncommitted changes, unpushed
- *   commits, a merge in progress; every commit of an owner worktree on GitHub counts, since nothing
- *   pushes it; in a project with no GitHub repository, commits not merged into its base) is
+ *   commits not on GitHub, a merge in progress; in a project with no GitHub repository, commits not
+ *   merged into its base) is
  *   refused 409, saying what (`lost`, in words), with a lossToken naming exactly that work; it is
  *   removed only when the request
  *   sends acknowledgeLostWork true and that lossToken, and the work is still exactly that. One whose
@@ -181,8 +181,8 @@ export const WorktreeRemoveSchema = v.object({
  *   branch as the owner (a deletion as one), answering WorktreeCommitResult. `paths` is the list the
  *   owner saw, and must be exactly the paths changed now: refused 409, changing nothing, when one was
  *   added or went since (git commits the whole index, so a commit of fewer would carry files the
- *   owner never saw). A file whose contents changed since is committed as it is now. Pushing is the
- *   agents' git tools' job, never this.
+ *   owner never saw). A file whose contents changed since is committed as it is now. Never pushes
+ *   (the publish routes below do).
  * POST /api/v1/worktrees/:id/discard  { token }  throws away every change the list named when it
  *   answered `token`: tracked files go back to HEAD, untracked files are deleted, ignored files are
  *   kept. Refused 409, changing nothing, when anything changed since (the worktree's agent may still
@@ -250,6 +250,122 @@ export type WorktreeCommitResult = v.InferOutput<typeof WorktreeCommitResultSche
 export const WorktreeDiscardSchema = v.object({
   token: v.pipe(v.string('token must be the one the changes list gave'), v.minLength(1)),
 });
+
+/*
+ * The owner's own push and pull request, from the Editor's hub bar (server/modules/worktrees/
+ * ownerPublish.ts). Each route is for the signed-in user's own worktree of kind owner, live, with
+ * its folder there: another user's or a missing worktree answers 404; an agent's worktree (the
+ * agents push their own, through their git tools) and one that is removed, being removed, or whose
+ * folder is gone answer 409. No approval waits: the owner is the approver. Each refusal below
+ * answers { error } with words written to be shown.
+ *
+ * GET  /api/v1/worktrees/:id/publish  WorktreePublishView: where the branch stands against GitHub,
+ *   read from the hub's repository as last fetched or pushed, with no call to GitHub. Answers 200
+ *   in a project with no GitHub repository too, with `github` false: the Editor hides the push
+ *   group there, and the routes below refuse.
+ * POST /api/v1/worktrees/:id/push  (no body)  pushes the worktree's committed HEAD to the branch of
+ *   the same name on GitHub with the hub's stored GitHub token, never forced, answering
+ *   WorktreePushResult. 409, pushing nothing, for: a project with no GitHub repository; no GitHub
+ *   token saved; a branch that is the repository's default or protected on GitHub; a branch with no
+ *   commit; a project whose default branch is not on GitHub yet. GitHub refusing
+ *   because the branch there has commits this one lacks (non-fast-forward) answers 409 with an
+ *   error saying so and that nothing was pushed. A branch already at that commit on GitHub answers
+ *   200 with outcome upToDate. Runs under the project's git lock, one at a time with the agents'
+ *   own git.
+ * POST /api/v1/worktrees/:id/pull-request  WorktreeOpenPullSchema  opens a pull request from the
+ *   worktree's branch into `base` (default: the worktree's baseBranch), answering
+ *   WorktreePullRequestResult, 201 when it made one. If the branch already has an open pull request
+ *   that one is answered, 200, alreadyOpen true, and the body's fields are ignored. 409, opening
+ *   nothing, for: the same refusals as the push except the non-fast-forward; a branch not on
+ *   GitHub at its latest commit (push it first); a branch that is the default or protected. GitHub
+ *   refusing the pull request (no changes between the branches, a base that is not there) answers
+ *   409 with GitHub's reason in the error. Invalid input answers 400 with `issues`.
+ * Both writes record the pull request or pushed commit on the worktree and send its row as a
+ * `worktree` rowUpdated, as the agents' pushes do.
+ */
+
+export const WorktreePullRequestRefSchema = v.object({
+  number: v.number(),
+  url: v.string(),
+});
+
+export type WorktreePullRequestRef = v.InferOutput<typeof WorktreePullRequestRefSchema>;
+
+export const WorktreePublishViewSchema = v.object({
+  worktreeId: v.number(),
+  branch: v.string(),
+  // the branch a pull request goes into by default (the worktree's base)
+  baseBranch: v.string(),
+  // the project has a GitHub repository; false: nothing pushes, the group is hidden
+  github: v.boolean(),
+  // the worktree's committed HEAD; null for a branch with no commit
+  head: v.nullable(v.string()),
+  // commits on the branch that are on neither GitHub's copy of it (as last fetched or pushed) nor
+  // its base: the count the bar shows as "not on GitHub"
+  unpushed: v.number(),
+  // GitHub's copy of the branch is exactly at HEAD (false with no GitHub repository)
+  onGithub: v.boolean(),
+  // the subject line of the latest commit, for the pull request title's prefill; null with none
+  latestSubject: v.nullable(v.string()),
+  // the pull request the hub recorded for this branch when it opened or found one (a pull request
+  // made on GitHub's own site is found when Open PR is pressed); null before one
+  pullRequest: v.nullable(WorktreePullRequestRefSchema),
+});
+
+export type WorktreePublishView = v.InferOutput<typeof WorktreePublishViewSchema>;
+
+export const WorktreePushResultSchema = v.object({
+  // pushed: GitHub took new commits; upToDate: it already had this commit
+  outcome: v.picklist(['pushed', 'upToDate']),
+  // the commit GitHub's branch is at now
+  sha: v.string(),
+  publish: WorktreePublishViewSchema,
+});
+
+export type WorktreePushResult = v.InferOutput<typeof WorktreePushResultSchema>;
+
+// POST /api/v1/worktrees/:id/pull-request
+export const WorktreeOpenPullSchema = v.object({
+  title: v.pipe(
+    v.string('title must be text'),
+    v.trim(),
+    v.minLength(1, 'Write a title for the pull request'),
+    v.maxLength(256, 'A pull request title is at most 256 characters'),
+  ),
+  // left out: the worktree's baseBranch
+  base: v.optional(
+    v.pipe(
+      v.string('base must be a branch name'),
+      v.check(
+        isBranchName,
+        (issue) =>
+          `base must be a branch name, but "${issue.input}" is not one: ${BRANCH_NAME_RULE}`,
+      ),
+    ),
+  ),
+  // left out: no description
+  body: v.optional(
+    v.pipe(
+      v.string('body must be text'),
+      v.maxLength(60_000, 'A pull request description is at most 60,000 characters'),
+      v.check((text) => !text.includes('\0'), 'A description cannot hold a NUL character'),
+    ),
+    '',
+  ),
+  // left out: a ready pull request, not a draft
+  draft: v.optional(v.boolean('draft must be true or false'), false),
+});
+
+export type WorktreeOpenPull = v.InferInput<typeof WorktreeOpenPullSchema>;
+
+export const WorktreePullRequestResultSchema = v.object({
+  ...WorktreePullRequestRefSchema.entries,
+  // the branch already had an open pull request, which is the one answered; nothing was made
+  alreadyOpen: v.boolean(),
+  publish: WorktreePublishViewSchema,
+});
+
+export type WorktreePullRequestResult = v.InferOutput<typeof WorktreePullRequestResultSchema>;
 
 export const WorktreeDiscardResultSchema = v.object({
   // the paths thrown away, as the list named them

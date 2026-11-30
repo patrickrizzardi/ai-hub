@@ -151,8 +151,7 @@ export const ClosePrompt = ({
 
 /**
  * Commit…: a message, and every file the list shows, committed on the worktree's branch as the
- * owner through the hub's own git (the editor cannot write the repository). Pushing stays with the
- * agents' git tools.
+ * owner through the hub's own git (the editor cannot write the repository). Push is in the hub bar.
  */
 export const CommitDialog = ({
   row,
@@ -187,7 +186,7 @@ export const CommitDialog = ({
       busy={commit.isPending}
       focusFirstField
       title={`Commit ${count}`}
-      description={`On ${row.worktree.branch}, as you, through the hub. The editor itself cannot write to git; pushing stays with the agents’ git tools.`}
+      description={`On ${row.worktree.branch}, as you, through the hub. The editor itself cannot write to git; Push is in the bar above once it is committed.`}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={commit.isPending}>
@@ -313,7 +312,7 @@ export const RemoveDialog = ({
       <p className="m-0 text-ui leading-[1.45] text-dim">
         {loss === null
           ? 'If it holds anything not kept elsewhere, the hub says what before anything goes.'
-          : 'Removing it throws that away for good. Nothing pushes your worktree, so to keep the work, cancel: the worktree stays until you remove it.'}
+          : 'Removing it throws that away for good. Unless you pushed it, nothing keeps that work elsewhere, so to keep it, cancel: the worktree stays until you remove it.'}
       </p>
     </Dialog>
   );
