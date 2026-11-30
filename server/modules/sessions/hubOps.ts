@@ -514,10 +514,11 @@ const createWait =
       try {
         await timeOrAbort(waitMs, enough.signal, signal, held.signal);
       } finally {
+        // withdrawn on every way out, so no listener stays in the registry (holdWake.ts)
+        held.stop();
         resume();
       }
-    }
-    held.stop();
+    } else held.stop();
     // from here to the return nothing awaits, so a question asked after stop() is not heard by this
     // wait and goes out as a hub message instead (createAsk)
     listening.stop();
