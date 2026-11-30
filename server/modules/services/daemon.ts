@@ -74,6 +74,8 @@ export interface ContainerSpec {
   healthcheck: HealthcheckConfig;
   // seconds the daemon waits after SIGTERM before it kills the container
   stopTimeoutSeconds: number;
+  // the size of the container's /dev/shm in bytes; left out, the daemon's default (64 MB)
+  sharedMemoryBytes?: number | undefined;
 }
 
 export type ContainerStatus =
@@ -426,6 +428,7 @@ export const createDaemon = (socketPath: string, options: DaemonOptions = {}): D
             PortBindings: { [port]: [{ HostPort: String(spec.hostPort) }] },
             Mounts: [{ Type: 'volume', Source: spec.volume.name, Target: spec.volume.path }],
             RestartPolicy: { Name: 'unless-stopped' },
+            ...(spec.sharedMemoryBytes === undefined ? {} : { ShmSize: spec.sharedMemoryBytes }),
           },
         },
       });
