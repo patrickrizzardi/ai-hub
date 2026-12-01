@@ -24,7 +24,7 @@ import { AgentRing, KindChip } from './Atoms';
  * their loading, error and empty states are one.
  */
 
-const columns: ReadonlyArray<{ label: string; key: string; end?: true }> = [
+const allColumns: ReadonlyArray<{ label: string; key: string; end?: true }> = [
   { label: 'Title', key: 'title' },
   { label: 'Kind', key: 'kind' },
   { label: 'Frames', key: 'frames', end: true },
@@ -34,7 +34,7 @@ const columns: ReadonlyArray<{ label: string; key: string; end?: true }> = [
   { label: 'Updated', key: 'updated', end: true },
 ];
 
-const SkeletonRows = (): ReactElement => (
+const SkeletonRows = ({ columns }: { readonly columns: typeof allColumns }): ReactElement => (
   <tbody aria-hidden="true">
     {Array.from({ length: 8 }, (_, row) => (
       <tr key={row}>
@@ -64,6 +64,8 @@ interface ArtifactListProps {
   readonly onSortChange: (sort: SortState) => void;
   /** What shows when the page's filters leave none of the rows `rows` holds; a list with no filter has none. */
   readonly noMatch?: ReactElement;
+  /** Leave out the Project column and the phone cards' project: every row is one project's already. */
+  readonly hideProject?: boolean;
 }
 
 /** The list's loading strip, its error or empty state, or its rows. */
@@ -74,10 +76,14 @@ export const ArtifactList = ({
   sort,
   onSortChange,
   noMatch,
+  hideProject = false,
 }: ArtifactListProps): ReactElement => {
   const navigate = useNavigate();
   const now = useNow();
   const loading = query.isPending;
+  const columns = hideProject
+    ? allColumns.filter((column) => column.key !== 'project')
+    : allColumns;
   const open = (id: string): void => {
     inBackground(Promise.resolve(navigate(`/artifacts/${id}`)));
   };
@@ -140,7 +146,7 @@ export const ArtifactList = ({
             </tr>
           </thead>
           {loading ? (
-            <SkeletonRows />
+            <SkeletonRows columns={columns} />
           ) : (
             <tbody>
               {shown.map(({ artifact, agent, project }) => (
@@ -169,14 +175,16 @@ export const ArtifactList = ({
                   <td className="border-b border-line px-3.5 text-right font-mono whitespace-nowrap text-prose">
                     {artifact.frameCount}
                   </td>
-                  <td
-                    className={cx(
-                      'border-b border-line px-3.5 whitespace-nowrap',
-                      project === null ? 'text-dim' : 'text-prose',
-                    )}
-                  >
-                    {project ?? 'No project'}
-                  </td>
+                  {hideProject ? null : (
+                    <td
+                      className={cx(
+                        'border-b border-line px-3.5 whitespace-nowrap',
+                        project === null ? 'text-dim' : 'text-prose',
+                      )}
+                    >
+                      {project ?? 'No project'}
+                    </td>
+                  )}
                   <td className="border-b border-line px-3.5 whitespace-nowrap text-prose">
                     <span className="inline-flex items-center gap-[7px]">
                       <AgentRing name={agent} />
@@ -209,7 +217,7 @@ export const ArtifactList = ({
                   <span className="font-mono">
                     {artifact.frameCount} {artifact.frameCount === 1 ? 'frame' : 'frames'}
                   </span>
-                  <span>{project ?? 'No project'}</span>
+                  {hideProject ? null : <span>{project ?? 'No project'}</span>}
                   <span>{agent}</span>
                   <span className="font-mono">v{artifact.latestVersion}</span>
                   <span>{updatedText(artifact.updatedAt, now)}</span>

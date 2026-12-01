@@ -30,6 +30,7 @@ import type { Recorded } from '../library/testServer';
 import { fakeServer, makeLibrary } from '../library/testServer';
 import type { SecretsSeed } from '../secrets/testServer';
 import { secretsHub } from '../secrets/testServer';
+import { ArtifactsPage } from '../artifacts/ArtifactsPage';
 import { ProjectsPage } from './ProjectsPage';
 
 /*
@@ -630,6 +631,7 @@ export const ProjectsHarness = ({
               <Route path="/projects/:projectId" element={<ProjectsPage />} />
               <Route path="/projects/:projectId/:section" element={<ProjectsPage />} />
               <Route path="/library" element={<LibraryPage />} />
+              <Route path="/artifacts" element={<ArtifactsPage />} />
             </Routes>
           </MemoryRouter>
         </TransportProvider>

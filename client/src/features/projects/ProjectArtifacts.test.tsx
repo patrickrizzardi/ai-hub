@@ -59,3 +59,20 @@ test("the Artifacts tab lists only that project's artifacts and takes a live one
   expect(screen.queryByText('Elsewhere page')).toBeNull();
   expect(within(screen.getByRole('tab', { name: /^Artifacts/ })).getByText('3')).toBeTruthy();
 });
+
+// Medium tier. Catches: the Project column (every row there is that project) showing on the tab, or
+// the prop that hides it also hiding the column on the Artifacts page.
+test('the Project column is absent on the project tab and present on the Artifacts page', async () => {
+  const server = fakeProjectsServer({ artifacts: seeded });
+  const tab = render(
+    <ProjectsHarness transport={server.transport} entry="/projects/1/artifacts" />,
+  );
+  await screen.findByRole('link', { name: 'Rail redesign' });
+  expect(screen.queryByRole('columnheader', { name: /^Project/ })).toBeNull();
+  expect(screen.getByRole('columnheader', { name: /^Made by/ })).toBeTruthy();
+  tab.unmount();
+
+  render(<ProjectsHarness transport={server.transport} entry="/artifacts" />);
+  await screen.findByRole('link', { name: 'Rail redesign' });
+  expect(screen.getByRole('columnheader', { name: /^Project/ })).toBeTruthy();
+});

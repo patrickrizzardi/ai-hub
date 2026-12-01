@@ -21,6 +21,7 @@ export const ProjectArtifacts = ({ projectId }: { readonly projectId: number }):
       <ArtifactList
         query={artifacts}
         rows={rows}
+        hideProject
         shown={visibleRows(rows, 'all', '', sort)}
         sort={sort}
         onSortChange={setSort}
