@@ -271,6 +271,8 @@ interface TurnRun {
   aborted: () => boolean;
   // records a result of the turn's process as its own share (usage.ts trackUsage)
   record: UsageTracker['record'];
+  // the user's secret values scrubbed from a text that was never streamed
+  scrub: (text: string) => string;
   // told when the model begins a nudge of the hub's, once per nudge
   nudgeBegun: (kind: HubNudge['kind']) => void;
 }
@@ -382,7 +384,8 @@ const finishTurn = async (
  * interrupts it, the run watchdog sees its frames, the session stays running, and a send() meanwhile
  * is kept pending (the input is closed) to be carried to the next turn. A message the CLI starts
  * in the drain is delivered; one it never starts is undelivered. The drain's events are not
- * streamed (the transcript holds it). Every result of the run, the drain's too, is recorded as usage
+ * streamed (the transcript holds it), but its answer, the last assistant text before each of its
+ * results, is added to the turn's blocks marked `drained`, so the run's reply carries it. Every result of the run, the drain's too, is recorded as usage
  * in order (noteResult) and counts toward the outcome (runOutcome.ts).
  */
 const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> => {
@@ -401,6 +404,8 @@ const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> =>
     run.pending.clear();
   };
   let draining = false;
+  // the main loop's latest assistant text in the drain, which the drain's next result closes
+  let drainText = '';
   try {
     for await (const m of response) {
       run.watch.note(m);
@@ -409,6 +414,11 @@ const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> =>
         continue;
       }
       if (m.type === 'result') {
+        if (draining && drainText.trim() !== '') {
+          // the drain's frames are not streamed, so its answer joins the turn's blocks here
+          run.stream.blocks.push({ kind: 'answer', text: run.scrub(drainText), drained: true });
+        }
+        drainText = '';
         await noteResult(m);
         if (run.pending.size === 0 || results.outcome?.cancelled === true) {
           settle();
@@ -419,7 +429,15 @@ const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> =>
         continue;
       }
       // the drain's other frames are the transcript's
-      if (draining) continue;
+      if (draining) {
+        if (m.type === 'assistant' && m.parent_tool_use_id === null) {
+          const text = m.message.content
+            .flatMap((block) => (block.type === 'text' ? [block.text] : []))
+            .join('');
+          if (text.trim() !== '') drainText = text;
+        }
+        continue;
+      }
       // the plan's usage windows, reported on every request of a subscription run (planLimits.ts)
       if (m.type === 'rate_limit_event') {
         notePlanLimits(run.session.accountId, m.rate_limit_info);
@@ -674,6 +692,7 @@ export const startTurn = (
         closeInput,
         aborted: () => abort.signal.aborted,
         record: tracked.record,
+        scrub: (text) => redactor.text(text),
         nudgeBegun: (kind) => {
           if (kind === 'context') marking = markContextNudged(session.id);
         },

@@ -7,10 +7,13 @@ type Emit = (event: SessionEventBody) => void;
 
 // One thinking or answer block of a turn, in stream order. A turn holds several when the model
 // thinks, answers, calls a tool and goes again; `block` on the live events is the index here.
-// text is empty for a block that streamed no deltas.
+// text is empty for a block that streamed no deltas. `drained` is set on an answer the CLI wrote
+// after the turn's result, in a late turn of its own (execute.ts readStream): it was never streamed
+// live, and is added at the end of the turn.
 export interface TurnBlock {
   kind: 'thinking' | 'answer';
   text: string;
+  drained?: true;
 }
 
 // Only thinking and text blocks carry text a UI shows; tool calls and redacted thinking do not.

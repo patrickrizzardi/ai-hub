@@ -133,6 +133,16 @@ const answer = (text: string): Array<Frame> => {
   ];
 };
 
+// The assistant message the CLI sends once it has the whole answer; the drain's frames are all the
+// hub sees of a late turn (readStream does not stream them).
+const assistantText = (text: string): Frame => ({
+  type: 'assistant',
+  parent_tool_use_id: null,
+  uuid: crypto.randomUUID(),
+  session_id: 'unused',
+  message: { role: 'assistant', content: [{ type: 'text', text }] },
+});
+
 // The session as the hub keeps it, with the turns it started and what each emitted.
 interface Seat {
   sessionId: string;
@@ -383,5 +393,61 @@ describe('a hub message sent into a turn in its last moments', () => {
     expect(reported).toHaveLength(1);
     expect(reported[0]).toContain('REPORT-B task B is done');
     expect(reported[0]).toContain('REPORT-A task A is done');
+  });
+
+  // Medium tier. Bug caught: a follow-up the CLI answers in the drain (after the turn's result) never
+  // reaches the dispatcher: the report's reply is built from the streamed blocks, and the drain's
+  // frames are not streamed, so the report carried only the first answer.
+  test('a follow-up answered in the drain reaches the dispatcher with the first answer', async () => {
+    const worker = await seat();
+    const { reportTo } = await import('../modules/sessions/reports');
+    const { reportText } = await import('../modules/claude/tools/agentReportText');
+    const { deliver } = await import('../modules/sessions/turns');
+    const reported: Array<string> = [];
+    reportTo(worker.sessionId, { wake: (report) => reported.push(reportText(report)) });
+    scripts.push(async function* (prompt) {
+      const first = await prompt.next();
+      yield init;
+      yield lifecycle(first.value.uuid ?? '', 'started');
+      yield* answer('REPORT-A task A is done');
+      yield assistantText('REPORT-A task A is done');
+      deliver(owned(worker.sessionId), 'task B please', worker.start, true);
+      const followUp = await prompt.next();
+      yield lifecycle(followUp.value.uuid ?? '', 'queued');
+      yield result();
+      yield lifecycle(followUp.value.uuid ?? '', 'started');
+      yield assistantText('REPORT-B task B is done');
+      yield result();
+      for (let next = await prompt.next(); next.done !== true; next = await prompt.next()) {
+        // the hub ended the CLI's input after the first result
+      }
+    });
+    deliver(owned(worker.sessionId), 'task A please', worker.start, false);
+    await until(() => reported.length > 0);
+    expect(worker.turns).toHaveLength(1);
+    expect(reported).toHaveLength(1);
+    expect(reported[0]).toContain('REPORT-A task A is done');
+    expect(reported[0]).toContain('REPORT-B task B is done');
+  });
+
+  // Medium tier. Bug caught: a single run's reply changed by the several-replies format.
+  test('one run with no drain reads as its closing reply alone', async () => {
+    const worker = await seat();
+    const { reportTo } = await import('../modules/sessions/reports');
+    const { reportText } = await import('../modules/claude/tools/agentReportText');
+    const { deliver } = await import('../modules/sessions/turns');
+    const reported: Array<string> = [];
+    reportTo(worker.sessionId, { wake: (report) => reported.push(reportText(report)) });
+    scripts.push(async function* (prompt) {
+      const first = await prompt.next();
+      yield init;
+      yield lifecycle(first.value.uuid ?? '', 'started');
+      yield* answer('ONLY reply');
+      yield result();
+    });
+    deliver(owned(worker.sessionId), 'task please', worker.start, false);
+    await until(() => reported.length > 0);
+    expect(reported[0]).toContain('Its closing reply:\nONLY reply');
+    expect(reported[0]).not.toContain('Reply 1 of');
   });
 });

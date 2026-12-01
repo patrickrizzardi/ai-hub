@@ -127,7 +127,9 @@ export interface AgentReport {
   // how the last run ended, the same as its row in the runs table says
   ended: RunOutcome;
   interruptions: number;
-  // the last answer block of the last run; empty when it wrote none
+  // the closing reply of every run since the session last settled, in order, each with the answer
+  // to a late message it ran after its result; one reply as it is, several as "Reply i of n:" parts
+  // (sessions/runLog.ts joinReplies); empty when none wrote one
   reply: string;
   // why the last run failed, when it did: the classifier's short reason (claude/runError.ts)
   error: string | null;

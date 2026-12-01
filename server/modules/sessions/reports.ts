@@ -6,7 +6,7 @@ import type { FlowMessage } from '../../../shared/validation/Socket';
 import type { AgentReport } from '../claude/tools/contract';
 import type { TurnTokens } from '../claude/usage';
 import { publishFlow } from '../library/rowUpdated';
-import { endingOf } from './runLog';
+import { endingOf, joinReplies, repliesOf } from './runLog';
 import { heldCount, isBusy, isPaused, onSettled, onTurnEnd } from './turns';
 import { onHeldDropped } from './heldDropped';
 import type { TurnEnded } from './turns';
@@ -136,11 +136,14 @@ const contextOf = (last: TurnEnded): AgentReport['context'] => {
   return { tokens: result.contextUsed, window: result.contextMax, nudged: result.contextNudged };
 };
 
-// The report of the session's runs since it last settled: how the last one ended, its reply.
+// The report of the session's runs since it last settled: how the last one ended, and the replies
+// of every run in order (joinReplies), since a follow-up that reached the session as a run ended
+// starts another before the session settles and the dispatcher is told once.
 const reportOf = (sessionId: string, { runs, tokens }: Work, runMs: number): AgentReport | null => {
   const last = runs.at(-1);
   if (last === undefined) return null;
-  const { outcome, error, errorKind, reply } = endingOf(last);
+  const { outcome, error, errorKind } = endingOf(last);
+  const reply = joinReplies(runs.flatMap(repliesOf));
   return {
     sessionId,
     ended: outcome,
