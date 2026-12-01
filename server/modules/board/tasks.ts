@@ -181,6 +181,18 @@ export const linkPlannedTask = async (
   }
 };
 
+// Sets the dependencies of a card a plan files already started, for work that ran before the plan
+// committed (planning/rapid.ts): like linkPlannedTask, with the existence and cycle checks and no
+// agent's sight, but the card is not queued by the hub, since it is past the backlog.
+export const linkRecordedTask = async (
+  write: Write,
+  task: Task,
+  dependsOn: ReadonlyArray<number>,
+): Promise<void> => {
+  if (task.status !== 'inProgress') throw new Error(`Recorded card ${task.id} is not inProgress`);
+  await setDependencies(write, task, dependsOn);
+};
+
 // Creates a card inside the caller's write, after the checks of the file header, and answers the
 // row; the planning module (planning/) creates the cards a plan session makes this way, in the same
 // transaction as the session's own write. `filedBy` names the planning session that files the card
@@ -195,6 +207,16 @@ export const insertTask = async (
     planSessionId?: number | undefined;
     baseCommit?: string | null | undefined;
     verifyLenses?: ReadonlyArray<string> | undefined;
+    // for a card the plan files for work that already ran (planning/rapid.ts): the card starts
+    // inProgress, and its one creation history line (from nothing to inProgress) is stamped `at`,
+    // made by the session that did the work, with this note
+    opening?:
+      | {
+          at: Date;
+          note: string;
+          actor: Extract<Actor, { kind: 'agent' }>;
+        }
+      | undefined;
   },
 ): Promise<Task> => {
   const { userId } = write;
@@ -204,7 +226,7 @@ export const insertTask = async (
     await assertMayAssign(write, actor, null, assignee);
     await assertMayDepend(write, actor, { task: null, assignee }, input.dependsOn ?? []);
   }
-  const status = input.status ?? 'backlog';
+  const status = filedBy?.opening === undefined ? (input.status ?? 'backlog') : 'inProgress';
   const task = await Task.create(
     {
       ...defined({
@@ -226,15 +248,19 @@ export const insertTask = async (
   );
   // a new card has no dependents, so its dependencies cannot make a cycle
   await setDependencies(write, task, input.dependsOn ?? []);
+  const opener = filedBy?.opening?.actor ?? actor;
   await TaskEvent.create(
     {
       taskId: task.id,
       userId,
       fromStatus: null,
       toStatus: status,
-      actorKind: actor.kind,
-      actorAgentId: actor.kind === 'agent' ? actor.agentId : null,
-      actorSessionId: actor.kind === 'agent' ? actor.sessionId : null,
+      actorKind: opener.kind,
+      actorAgentId: opener.kind === 'agent' ? opener.agentId : null,
+      actorSessionId: opener.kind === 'agent' ? opener.sessionId : null,
+      ...(filedBy?.opening === undefined
+        ? {}
+        : { at: filedBy.opening.at, note: filedBy.opening.note }),
     },
     { transaction: write.transaction },
   );

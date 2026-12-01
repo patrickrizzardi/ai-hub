@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 import {
+  ClaimsSchema,
   IntentReadingTextSchema,
   IntentUnsureSchema,
   PlanMeasureSchema,
@@ -16,8 +17,13 @@ import {
 } from './answers';
 import { newPathsProblem, touchesProblem } from './checks';
 import { DocsAnswerSchema, docsProblem } from './docs';
-import { CitedSchema, foundIn } from './brainstorm';
+import { CitedSchema } from './brainstorm';
 import { APPROACHES_MAX, ownerNotesOf, plannerAnswer } from './checkpoint';
+import { duplicate, given } from './listChecks';
+import { claimsProblem, ranBeforeKeysOf, ranBeforeProblem, RanBeforeSchema } from './ranBefore';
+import { spikesProblem, unprovenSeams } from './spikes';
+
+export { ranBeforeKeysOf, spikesProblem, unprovenSeams };
 
 /*
  * The rapid operational questions (.claude/plans/planning-tool-decisions.md, "Rapid operational
@@ -234,6 +240,8 @@ export const CardsAnswerSchema = v.strictObject({
       fromParked: v.optional(list(ShortText, RAPID_CAPS.cardLinks)),
       // the R5 item this card carries out, by its number from 1
       hardToUndo: v.optional(IdSchema),
+      // work that finished before the plan committed (ranBefore.ts)
+      ranBefore: v.optional(RanBeforeSchema),
     }),
     RAPID_CAPS.cards,
   ),
@@ -248,6 +256,8 @@ export const AcceptanceAnswerSchema = v.strictObject({
     v.strictObject({
       card: KeySchema,
       checks: v.pipe(v.array(Text), v.maxLength(RAPID_CAPS.acceptanceChecks)),
+      // a ranBefore card's claims, one per done criterion (ranBefore.ts)
+      claims: v.optional(ClaimsSchema),
     }),
     RAPID_CAPS.cards,
   ),
@@ -282,18 +292,6 @@ export const CommandAnswerSchema = v.strictObject({
   ),
 });
 export type CommandAnswer = v.InferOutput<typeof CommandAnswerSchema>;
-
-const given = (fields: Record<string, unknown>, names: ReadonlyArray<string>): number =>
-  names.filter((name) => fields[name] !== undefined).length;
-
-const duplicate = (values: ReadonlyArray<string | number>): string | number | null => {
-  const seen = new Set<string | number>();
-  for (const value of values) {
-    if (seen.has(value)) return value;
-    seen.add(value);
-  }
-  return null;
-};
 
 // O1: every flagged plan has exactly one call, no call names a plan that was not flagged, and at
 // most one is superseded (a plan records one superseded plan).
@@ -384,96 +382,6 @@ export const foundationProblem = (answer: FoundationAnswer): string | null => {
   return bad === undefined
     ? null
     : `Seam "${bad.seam}" needs exactly one of proven (the run that proves it), unproven: true, or notApplicable (why)`;
-};
-
-// The O6 seams that are unproven, by name; each needs a spike.
-export const unprovenSeams = (foundation: FoundationAnswer | undefined): Array<string> =>
-  (foundation?.seams ?? []).filter((seam) => seam.unproven === true).map((seam) => seam.seam);
-
-interface SpikeNeeds {
-  unknowns: number;
-  seams: ReadonlyArray<string>;
-  // the owner's notes on the unknowns and spikes card, which a spike they asked for quotes
-  ownerNotes?: ReadonlyArray<string>;
-}
-
-type Spike = SpikesAnswer['spikes'][number];
-type Cut = NonNullable<SpikesAnswer['cut']>[number];
-
-// One spike's own problems: what it covers exists, and its exit questions are questions.
-const spikeProblem = (spike: Spike, needs: SpikeNeeds): string | null => {
-  if (given(spike.covers, ['unknown', 'seam', 'owner']) !== 1) {
-    return `Spike ${spike.key} needs covers with exactly one of unknown (its number in R6), seam (its name in O6) or owner (the owner's words asking for it)`;
-  }
-  const { unknown, seam, owner } = spike.covers;
-  if (unknown !== undefined && unknown > needs.unknowns) {
-    return `Spike ${spike.key} covers unknown ${unknown}, and R6 lists ${needs.unknowns}`;
-  }
-  if (seam !== undefined && !needs.seams.includes(seam)) {
-    return `Spike ${spike.key} covers seam "${seam}", which is not an unproven seam in O6`;
-  }
-  if (owner !== undefined && !(needs.ownerNotes ?? []).some((note) => foundIn(note, owner))) {
-    return `Spike ${spike.key} covers owner "${owner}", which is not in the owner's notes on the unknowns and spikes card: copy their words exactly`;
-  }
-  const notQuestion = spike.exitQuestions.find((question) => !question.trim().endsWith('?'));
-  return notQuestion === undefined
-    ? null
-    : `Spike ${spike.key}'s exit question "${notQuestion}" is not a question: end it with a question mark`;
-};
-
-// One cut's problems: it names one unknown or seam that exists.
-const cutProblem = (cut: Cut, needs: SpikeNeeds): string | null => {
-  if (given(cut, ['unknown', 'seam']) !== 1) {
-    return 'Each cut needs exactly one of unknown (its number in R6) or seam (its name in O6)';
-  }
-  if (cut.unknown !== undefined && cut.unknown > needs.unknowns) {
-    return `The cut names unknown ${cut.unknown}, and R6 lists ${needs.unknowns}`;
-  }
-  return cut.seam !== undefined && !needs.seams.includes(cut.seam)
-    ? `The cut names seam "${cut.seam}", which is not an unproven seam in O6`
-    : null;
-};
-
-// Whether a need (`name`) is spiked or cut, exactly one of the two.
-const coverProblem = (name: string, spiked: boolean, cut: boolean): string | null => {
-  if (spiked && cut) return `${name} is both spiked and cut: do one`;
-  return spiked || cut
-    ? null
-    : `${name} has no spike: every one gets a spike, or is cut with why for the owner to see`;
-};
-
-/*
- * O7: every R6 unknown (1 to `unknowns`) and every unproven seam has a spike or is cut with why,
- * never both; each spike covers one that exists, or what the owner asked for in their own words
- * (found in `ownerNotes`, their notes on the unknowns and spikes card); keys are unique, and each
- * exit question is a question.
- */
-export const spikesProblem = (answer: SpikesAnswer, needs: SpikeNeeds): string | null => {
-  const twice = duplicate(answer.spikes.map((spike) => spike.key));
-  if (twice !== null) return `Spike key ${twice} is used twice`;
-  const cuts = answer.cut ?? [];
-  const own = [
-    ...answer.spikes.map((spike) => spikeProblem(spike, needs)),
-    ...cuts.map((cut) => cutProblem(cut, needs)),
-  ].find((why) => why !== null);
-  if (own !== undefined) return own;
-  for (let unknown = 1; unknown <= needs.unknowns; unknown += 1) {
-    const why = coverProblem(
-      `R6 unknown ${unknown}`,
-      answer.spikes.some((spike) => spike.covers.unknown === unknown),
-      cuts.some((entry) => entry.unknown === unknown),
-    );
-    if (why !== null) return why;
-  }
-  for (const seam of needs.seams) {
-    const why = coverProblem(
-      `Unproven seam "${seam}"`,
-      answer.spikes.some((spike) => spike.covers.seam === seam),
-      cuts.some((entry) => entry.seam === seam),
-    );
-    if (why !== null) return why;
-  }
-  return null;
 };
 
 // Whether two workspace paths overlap: the same path, or one a folder holding the other.
@@ -587,6 +495,8 @@ export const cardsProblem = (answer: CardsAnswer, context: CardsContext): string
     const why = cardProblem(card, keys, context);
     if (why !== null) return why;
   }
+  const ranBeforeWhy = ranBeforeProblem(cards);
+  if (ranBeforeWhy !== null) return ranBeforeWhy;
   const reach = reachOf(cards);
   const looped = keys.find((key) => reach.get(key)?.has(key) === true);
   if (looped !== undefined) {
@@ -615,10 +525,12 @@ export const cardsProblem = (answer: CardsAnswer, context: CardsContext): string
     : `The fired parked entry "${missed}" joins the scope: name it in fromParked of the card that takes it on`;
 };
 
-// O10: every card of O9 has at least one check, each card named once, and none that is not a card.
+// O10: every card of O9 has at least one check, each card named once, and none that is not a card;
+// a ranBefore card (`ranBeforeKeys`) carries claims and no other card does (ranBefore.ts).
 export const acceptanceProblem = (
   answer: AcceptanceAnswer,
   cardKeys: ReadonlyArray<string>,
+  ranBeforeKeys: ReadonlyArray<string> = [],
 ): string | null => {
   const named = answer.checks.map((entry) => entry.card);
   const twice = duplicate(named);
@@ -628,9 +540,10 @@ export const acceptanceProblem = (
   const missing = cardKeys.find(
     (key) => (answer.checks.find((entry) => entry.card === key)?.checks.length ?? 0) === 0,
   );
-  return missing === undefined
-    ? null
-    : `Card ${missing} has no done criterion: name what proves it done`;
+  if (missing !== undefined) {
+    return `Card ${missing} has no done criterion: name what proves it done`;
+  }
+  return claimsProblem(answer.checks, ranBeforeKeys);
 };
 
 // O11: environment names unique (each environment's lifecycle is the shape).
@@ -720,7 +633,7 @@ export const commitProblem = (
   const acceptance = shaped('O10', AcceptanceAnswerSchema);
   if (failed(acceptance)) return acceptance;
   const cardKeys = cards.cards.map((card) => card.key);
-  const acceptanceWhy = acceptanceProblem(acceptance, cardKeys);
+  const acceptanceWhy = acceptanceProblem(acceptance, cardKeys, ranBeforeKeysOf(cards.cards));
   if (acceptanceWhy !== null) return { key: 'O10', why: acceptanceWhy };
   return closingProblem(answered, cardKeys);
 };

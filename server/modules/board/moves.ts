@@ -254,6 +254,38 @@ const withVerifiers = async (
   };
 };
 
+/*
+ * Finishes an inProgress card whose work already ran, as the plan commit files it (planning/rapid.ts
+ * ranBefore): the same finish an agent's move_task makes, by the same code (the claims rule, the
+ * verifiers, the dependency side effects), except that the history line is stamped `at` and the
+ * actor is the agent that did the work, in the session that did it. Lands on done, or on needsReview
+ * with a verifier round started (launched after the write commits) when the card's lenses apply.
+ */
+export const finishRecorded = async (
+  write: Write,
+  task: Task,
+  finish: {
+    actor: Extract<MoveActor, { kind: 'agent' }>;
+    at: Date;
+    note: string;
+    claims: Array<Claim> | undefined;
+  },
+): Promise<void> => {
+  const { actor, at, note } = finish;
+  const { taskDependencyGate: gate } = await hubSettings();
+  const claims = await checkedClaims(write, task, { actor, to: 'done', claims: finish.claims });
+  const landing = await withVerifiers(write, task, actor, { to: 'done', note, claims });
+  await setStatus(write, task, {
+    to: landing.to,
+    actor,
+    note: landing.note,
+    at,
+    ...defined({ claims }),
+  });
+  await landing.startRound();
+  await applySideEffects(write, task, 'inProgress', gate);
+};
+
 // Accepting a spike starts its time box: tasks.timeBoxAt, which board/triggers.ts turns into a
 // wake of the accepting session when it comes.
 const startTimeBox = async (write: Write, task: Task, via: MoveVia): Promise<void> => {

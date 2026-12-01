@@ -4,6 +4,9 @@ import { ObjectiveAnswerSchema, SENTENCE_TEXT_MAX, SHORT_TEXT_MAX } from './answ
 import { docCandidates, DocsAnswerSchema, docsCriteria, docsProblem } from './docs';
 import { parkedCardsFor, parkedLabel, similarPlans } from './ledger';
 import {
+  acceptanceProblem,
+  AcceptanceAnswerSchema,
+  CardsAnswerSchema,
   cardsProblem,
   commitProblem,
   FoundationAnswerSchema,
@@ -146,6 +149,112 @@ describe('O9 cards', () => {
     const problem = cardsProblem({ cards: [...cards] }, context);
     if (expected === null) expect(problem).toBeNull();
     else expect(problem).toContain(expected);
+  });
+});
+
+const SESSION = '11111111-1111-4111-8111-111111111111';
+const EVIDENCE = 'a'.repeat(40);
+const ranBefore = (extra: object = {}) => ({
+  ranBefore: { sessionIds: [SESSION], evidence: EVIDENCE, ...extra },
+});
+
+describe('O9 ranBefore cards', () => {
+  // High tier (validator). Bug caught: a ranBefore entry with no session or a malformed sha stored,
+  // so the commit reads run records for nothing; a finished card that waits on a spike or depends on
+  // work that has not run, which would be finished before what it needs.
+  test('takes a session list and a sha, and nothing else', () => {
+    const parse = (value: object) => v.safeParse(CardsAnswerSchema, { cards: [card('C1', value)] });
+    expect(parse(ranBefore()).success).toBe(true);
+    expect(parse(ranBefore({ sessionIds: [] })).success).toBe(false);
+    expect(parse(ranBefore({ sessionIds: Array(51).fill(SESSION) })).success).toBe(false);
+    expect(parse(ranBefore({ sessionIds: ['not-a-uuid'] })).success).toBe(false);
+    expect(parse(ranBefore({ evidence: 'main' })).success).toBe(false);
+    expect(parse(ranBefore({ evidence: 'abc12' })).success).toBe(false);
+    expect(parse(ranBefore({ at: '2026-01-01' })).success).toBe(false);
+    expect(parse(ranBefore({ evidence: 'abc1234' })).success).toBe(true);
+  });
+
+  test('names each session once, waits on no spike and depends only on ranBefore cards', () => {
+    const on = () => ({ card: 'C1', reason: 'output' as const, why: 'needs it' });
+    const context = { ...NO_CONTEXT, spikeKeys: ['S1'] };
+    expect(
+      cardsProblem(
+        { cards: [card('C1', ranBefore({ sessionIds: [SESSION, SESSION] }))] },
+        NO_CONTEXT,
+      ),
+    ).toContain(`names session ${SESSION} twice`);
+    expect(
+      cardsProblem({ cards: [card('C1', { ...ranBefore(), waitsOn: ['S1'] })] }, context),
+    ).toContain('cannot wait on spike S1');
+    // a card that did not run before may depend on a ranBefore card, and the reverse is refused
+    expect(
+      cardsProblem(
+        { cards: [card('C1', ranBefore()), card('C2', { dependsOn: [on()] })] },
+        NO_CONTEXT,
+      ),
+    ).toBeNull();
+    expect(
+      cardsProblem(
+        {
+          cards: [
+            card('C1', { dependsOn: [{ card: 'C2', reason: 'output', why: 'needs it' }] }),
+            card('C2', ranBefore({})),
+          ],
+        },
+        NO_CONTEXT,
+      ),
+    ).toBeNull();
+    expect(
+      cardsProblem(
+        {
+          cards: [
+            card('C1', {}),
+            card('C2', { ...ranBefore(), dependsOn: [{ card: 'C1', reason: 'output', why: 'x' }] }),
+          ],
+        },
+        NO_CONTEXT,
+      ),
+    ).toContain('depends on C1, which did not');
+    expect(
+      cardsProblem(
+        {
+          cards: [card('C1', ranBefore()), card('C2', { ...ranBefore(), dependsOn: [on()] })],
+        },
+        NO_CONTEXT,
+      ),
+    ).toBeNull();
+  });
+});
+
+describe('O10 claims', () => {
+  const claims = [{ criterion: 'bun run test C1', evidence: 'server/test/c1.test.ts: 3 pass' }];
+  const answer = (entries: Array<object>) =>
+    v.parse(AcceptanceAnswerSchema, {
+      checks: entries.map((entry) => ({ checks: ['bun run test C1'], ...entry })),
+    });
+  // High tier (validator). Bug caught: a finished card committed with no claims, so its verifiers
+  // and its leader have nothing to check; claims on a card that did not run, silently dropped.
+  test('requires claims on a ranBefore card and on no other', () => {
+    expect(acceptanceProblem(answer([{ card: 'C1' }]), ['C1'], ['C1'])).toContain(
+      'ran before the plan, so finishing it needs claims',
+    );
+    expect(acceptanceProblem(answer([{ card: 'C1', claims: [] }]), ['C1'], ['C1'])).toContain(
+      'needs claims',
+    );
+    expect(acceptanceProblem(answer([{ card: 'C1', claims }]), ['C1'], ['C1'])).toBeNull();
+    expect(acceptanceProblem(answer([{ card: 'C1', claims }]), ['C1'])).toContain(
+      'takes no claims',
+    );
+    expect(acceptanceProblem(answer([{ card: 'C1' }]), ['C1'])).toBeNull();
+  });
+
+  test('refuses a claim with no evidence', () => {
+    const bad = (claim: object) =>
+      v.safeParse(AcceptanceAnswerSchema, {
+        checks: [{ card: 'C1', checks: ['x'], claims: [claim] }],
+      }).success;
+    expect(bad({ criterion: 'x', evidence: '' })).toBe(false);
+    expect(bad({ criterion: 'x', evidence: 'a test' })).toBe(true);
   });
 });
 

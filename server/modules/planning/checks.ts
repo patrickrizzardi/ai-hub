@@ -33,6 +33,7 @@ import {
   overlapProblem,
   ParkedAnswerSchema,
   parkedProblem,
+  ranBeforeKeysOf,
   SituationAnswerSchema,
   situationProblem,
   SpikesAnswerSchema,
@@ -108,6 +109,7 @@ import {
   pathsProblem,
 } from './reads';
 import type { PlanContext } from './reads';
+import { readRanBefore } from './ranBefore';
 import {
   ApproachAnswerSchema,
   approachProblem,
@@ -425,6 +427,8 @@ const checkCards = reading(CardsAnswerSchema, async (ctx, answer) => {
     hardToUndo: hard?.items?.length ?? 0,
   });
   if (why !== null) return why;
+  const ranBefore = await readRanBefore(ctx, answer.cards);
+  if ('problem' in ranBefore) return ranBefore.problem;
   const paths = answer.cards.flatMap((card) =>
     card.touches.flatMap((touch) =>
       touch.path === undefined ? [] : [{ path: splitCitation(touch.path).path, new: touch.new }],
@@ -439,6 +443,7 @@ const checkAcceptance = reading(AcceptanceAnswerSchema, async (ctx, answer) => {
     acceptanceProblem(
       answer,
       cards.map((card) => card.key),
+      ranBeforeKeysOf(cards),
     ),
   );
 });
