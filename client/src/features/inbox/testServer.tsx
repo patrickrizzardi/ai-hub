@@ -85,6 +85,8 @@ const entryOf = (
   decidedAt: null,
   replacedById: null,
   inChat: false,
+  authors: [],
+  clash: null,
   ...over,
 });
 
@@ -108,6 +110,7 @@ export const agentUpdate = (
   proposed: { ...docReviewer, ...change },
   current: docReviewer,
   stale: false,
+  blocker: null,
   impact: null,
 });
 
@@ -127,6 +130,7 @@ export const runbookCreate = (over: Partial<LibraryChangeEntry> = {}): LibraryCh
   proposed: runbookFields,
   current: null,
   stale: false,
+  blocker: null,
   impact: null,
 });
 
@@ -168,6 +172,7 @@ export const gitRequest = (
   },
   current: null,
   stale: false,
+  blocker: null,
   impact: null,
 });
 
@@ -183,6 +188,7 @@ export const staleUpdate = (): LibraryChangeDetail => ({
     { defaultModel: 'sonnet' },
   ),
   stale: true,
+  blocker: null,
 });
 
 /** A delete of an agent that is in a live session right now. */
@@ -198,6 +204,7 @@ export const agentDelete = (): LibraryChangeDetail => ({
   proposed: { ...docReviewer, name: 'Release Notes Writer' },
   current: { ...docReviewer, name: 'Release Notes Writer' },
   stale: false,
+  blocker: null,
   impact: { kind: 'agent', live: true },
 });
 
@@ -215,6 +222,7 @@ export const roleDelete = (): LibraryChangeDetail => ({
   proposed: { name: 'writers' },
   current: { name: 'writers' },
   stale: false,
+  blocker: null,
   impact: {
     kind: 'role',
     role: { id: 10, name: 'writers' },
@@ -265,6 +273,7 @@ export const orgChange = (): LibraryChangeDetail => {
     },
     current: base,
     stale: false,
+    blocker: null,
     impact: null,
   };
 };
@@ -275,6 +284,7 @@ export const entryOfDetail = (detail: LibraryChangeDetail): LibraryChangeEntry =
     proposed: _proposed,
     current: _current,
     stale: _stale,
+    blocker: _blocker,
     impact: _impact,
     ...entry
   } = detail;

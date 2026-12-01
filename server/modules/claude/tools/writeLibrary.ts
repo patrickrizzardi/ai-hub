@@ -6,6 +6,7 @@ import { triggerBy } from '../../../../shared/validation/Rule';
 import type { LibraryToolProposal } from '../../../../shared/validation/LibraryChange';
 import { failure, toolText } from './contract';
 import type { HubOps, ToolText } from './contract';
+import type { ProposeOutcome } from './libraryChangeOps';
 
 /*
  * write_agent, write_rule, write_runbook and write_role: propose a new agent, rule, runbook or role
@@ -18,17 +19,18 @@ import type { HubOps, ToolText } from './contract';
  * for the owner (sessions/hubLibraryWrite.ts, library/changes.ts) and returns at once with its
  * number; the owner approves or rejects it from the Inbox, the hub applies an approved one, and the
  * proposing session is sent a hub message with the decision (sessions/changeDecisions.ts). A field
- * left out keeps the item's value; a list given replaces the whole list. A second proposal for the
- * same item replaces the agent's earlier pending one, and the reply names it. The proposal is checked
+ * left out keeps the item's value; a list given replaces the whole list. A proposal for an item that
+ * already has a pending change is merged into that card, and the reply names it and its authors; a
+ * clash is refused (onPending writes on top of the card). The proposal is checked
  * as the item's own save checks it, so a refusal comes back as this call's error and the owner never
  * sees it. Granted by attaching each to the agent (shared/validation/Claude.ts attachedHubTools).
  */
 
 // How every proposal is filed and decided (library/changes.ts proposeChange), for every write tool.
 const SUBMITTED =
-  "Nothing changes now: the call files the change for the owner and returns at once (\"Submitted as change N for the owner's approval\"); the decision reaches you later as a hub message. Carry on meanwhile. Proposing again for the same item while your change to it still waits replaces that change; a decided one is never touched. Refused at once, with the reason: what the item's own save refuses, an id that is not the owner's, a change that changes nothing, or 25 of your changes already waiting. If the item changes before the owner decides, the change can only be rejected. To see or withdraw a change while it waits, use list_library_changes, read_library_change and withdraw_library_change. An approved change reaches the running sessions of the agents that have the item with the next message each is sent; no new session is needed.";
+  "Nothing changes now: the call files the change for the owner and returns at once (\"Submitted as change N for the owner's approval\"); the decision reaches you later as a hub message. Carry on meanwhile. The owner sees one card per item: when the item already has a change waiting, from you or from another agent, your change is merged into that card (the answer says so and names the agents who wrote to it) and your reason is added beside theirs, so a field you leave out never undoes what the card already asks for. Your change clashes with the waiting one when the same field, or the same lines of a text, is changed to something different: the call is then refused, nothing changes, and the answer gives the waiting version of the clashing fields. Call again with onPending set to that change's number and the fields you want: they replace its values and the rest of the card stays. If the item changes before the owner decides, the change is reapplied onto the item as it is then and applies when that is clean; when it is not, the hub sends the change back to you in a message to write again, and your write lands on the same change, so the owner never has to reject it. Refused at once, with the reason: what the item's own save refuses, an id that is not the owner's, a change that changes nothing, or 25 of the changes waiting that you wrote to. To see or withdraw a change while it waits, use list_library_changes, read_library_change and withdraw_library_change (a change that also holds another agent's work cannot be withdrawn). An approved change reaches the running sessions of the agents that have the item with the next message each is sent; no new session is needed.";
 
-const APPROVAL = `${SUBMITTED} A field left out keeps its value (for a new item, its default) and a list replaces the whole list, so a repeated proposal repeats every field you want changed (a new item is matched by its name). A new item's id comes in the approval message.`;
+const APPROVAL = `${SUBMITTED} A field left out keeps its value (for a new item, its default) and a list replaces the whole list, so a proposal names every field you want changed (a new item is matched by its name, and two agents proposing the same new name write to one card). A new item's id comes in the approval message.`;
 
 // How roles work (library/agentLibrary.ts), told to every write tool before it proposes one.
 const ROLE_MEANING =
@@ -72,6 +74,15 @@ const reason = z
   .string()
   .min(1)
   .describe('Why you propose this change, up to 2000 characters; the owner reads it beside it');
+
+const onPending = z
+  .number()
+  .int()
+  .positive()
+  .optional()
+  .describe(
+    'The number of the waiting change for this item that a refusal named, when you write on top of it: the fields you give replace its values and the rest of it stays. Leave out unless a refusal told you to; it is refused when that change is not waiting for this item',
+  );
 
 const ids = (what: string): z.ZodOptional<z.ZodArray<z.ZodNumber>> =>
   z
@@ -117,6 +128,7 @@ const agentRoles = z
 const agentInput = {
   agentId: targetId('agent'),
   reason,
+  onPending,
   name: nameOf('; agent names may repeat'),
   description: z
     .string()
@@ -160,6 +172,7 @@ const agentInput = {
 const ruleInput = {
   ruleId: targetId('rule'),
   reason,
+  onPending,
   name: nameOf(', unique among rules'),
   description: z
     .string()
@@ -183,6 +196,7 @@ const ruleInput = {
 const runbookInput = {
   runbookId: targetId('runbook'),
   reason,
+  onPending,
   name: nameOf(', unique among runbooks'),
   description: z
     .string()
@@ -196,6 +210,7 @@ const runbookInput = {
 const roleInput = {
   roleId: targetId('role'),
   reason,
+  onPending,
   name: z
     .string()
     .optional()
@@ -205,9 +220,27 @@ const roleInput = {
 const projectInput = {
   projectId: z.number().int().positive().describe('The project whose description to change'),
   reason,
+  onPending,
   description: z
     .string()
     .describe("The project's new description: one line, at most 255 characters; empty clears it"),
+};
+
+// What the call answers once the change is filed: a new card, one that replaced the agent's earlier
+// request (a kind that is not folded), or the card it was merged into and who else wrote to it.
+export const submittedText = ({
+  changeId,
+  replacedChangeId,
+  foldedInto,
+  authors,
+}: ProposeOutcome): string => {
+  let outcome = 'It is a new inbox item.';
+  if (foldedInto !== null) {
+    outcome = `It was merged into change ${foldedInto}, the one inbox item waiting for this (written by ${authors.join(', ')}): your fields are on it with your reason beside the others'.`;
+  } else if (replacedChangeId !== null) {
+    outcome = `It replaced your earlier change ${replacedChangeId}, which was still waiting, so the owner has one inbox item for this and it is your newest version.`;
+  }
+  return `Submitted as change ${changeId} for the owner's approval. ${outcome} You will get a message with the decision.`;
 };
 
 // Files the proposal and answers with its number, or the refusal; write_org's too (writeOrg.ts).
@@ -216,14 +249,9 @@ export const submitChange = async (
   proposal: LibraryToolProposal,
 ): Promise<ToolText> => {
   try {
-    const { changeId, replacedChangeId } = await ops.proposeLibraryChange(proposal);
-    const outcome =
-      replacedChangeId === null
-        ? 'It is a new inbox item.'
-        : `It replaced your earlier change ${replacedChangeId}, which was still waiting, so the owner has one inbox item for this and it is your newest version.`;
-    return toolText(
-      `Submitted as change ${changeId} for the owner's approval. ${outcome} You will get a message with the decision.`,
-    );
+    const { changeId, replacedChangeId, foldedInto, authors } =
+      await ops.proposeLibraryChange(proposal);
+    return toolText(submittedText({ changeId, replacedChangeId, foldedInto, authors }));
   } catch (error) {
     return failure('Proposal refused', error);
   }
@@ -234,8 +262,14 @@ export const writeAgentTool = (ops: HubOps): ReturnType<typeof tool<typeof agent
     'write_agent',
     WRITE_AGENT_DESCRIPTION,
     agentInput,
-    async ({ agentId, reason: why, ...fields }) =>
-      submitChange(ops, { kind: 'agent', targetId: agentId ?? null, reason: why, fields }),
+    async ({ agentId, reason: why, onPending: pending, ...fields }) =>
+      submitChange(ops, {
+        kind: 'agent',
+        targetId: agentId ?? null,
+        reason: why,
+        onPending: pending,
+        fields,
+      }),
   );
 
 export const writeRuleTool = (ops: HubOps): ReturnType<typeof tool<typeof ruleInput>> =>
@@ -243,8 +277,14 @@ export const writeRuleTool = (ops: HubOps): ReturnType<typeof tool<typeof ruleIn
     'write_rule',
     WRITE_RULE_DESCRIPTION,
     ruleInput,
-    async ({ ruleId, reason: why, ...fields }) =>
-      submitChange(ops, { kind: 'rule', targetId: ruleId ?? null, reason: why, fields }),
+    async ({ ruleId, reason: why, onPending: pending, ...fields }) =>
+      submitChange(ops, {
+        kind: 'rule',
+        targetId: ruleId ?? null,
+        reason: why,
+        onPending: pending,
+        fields,
+      }),
   );
 
 export const writeRunbookTool = (ops: HubOps): ReturnType<typeof tool<typeof runbookInput>> =>
@@ -252,8 +292,14 @@ export const writeRunbookTool = (ops: HubOps): ReturnType<typeof tool<typeof run
     'write_runbook',
     WRITE_RUNBOOK_DESCRIPTION,
     runbookInput,
-    async ({ runbookId, reason: why, ...fields }) =>
-      submitChange(ops, { kind: 'runbook', targetId: runbookId ?? null, reason: why, fields }),
+    async ({ runbookId, reason: why, onPending: pending, ...fields }) =>
+      submitChange(ops, {
+        kind: 'runbook',
+        targetId: runbookId ?? null,
+        reason: why,
+        onPending: pending,
+        fields,
+      }),
   );
 
 export const writeRoleTool = (ops: HubOps): ReturnType<typeof tool<typeof roleInput>> =>
@@ -261,8 +307,14 @@ export const writeRoleTool = (ops: HubOps): ReturnType<typeof tool<typeof roleIn
     'write_role',
     WRITE_ROLE_DESCRIPTION,
     roleInput,
-    async ({ roleId, reason: why, ...fields }) =>
-      submitChange(ops, { kind: 'role', targetId: roleId ?? null, reason: why, fields }),
+    async ({ roleId, reason: why, onPending: pending, ...fields }) =>
+      submitChange(ops, {
+        kind: 'role',
+        targetId: roleId ?? null,
+        reason: why,
+        onPending: pending,
+        fields,
+      }),
   );
 
 export const writeProjectTool = (ops: HubOps): ReturnType<typeof tool<typeof projectInput>> =>
@@ -270,11 +322,12 @@ export const writeProjectTool = (ops: HubOps): ReturnType<typeof tool<typeof pro
     'write_project',
     WRITE_PROJECT_DESCRIPTION,
     projectInput,
-    async ({ projectId, reason: why, description }) =>
+    async ({ projectId, reason: why, onPending: pending, description }) =>
       submitChange(ops, {
         kind: 'project',
         targetId: projectId,
         reason: why,
+        onPending: pending,
         fields: { description },
       }),
   );

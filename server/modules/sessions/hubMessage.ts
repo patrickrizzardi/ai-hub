@@ -197,6 +197,28 @@ export const libraryDecisionMessage = (decision: {
 };
 
 /*
+ * A library change the agent wrote to that could not be applied because the item changed under it
+ * (changeDecisions.ts): the owner has not decided. The agent is told what clashed and to write the
+ * item again with the same write tool; the write lands on the same change, so the owner sees one
+ * card. `redoTool` is the tool that writes that kind of item.
+ */
+export const libraryReturnedMessage = (returned: {
+  changeId: number;
+  kind: string;
+  name: string;
+  redoTool: string;
+  clash: string;
+}): string => {
+  const chart = returned.kind === 'org';
+  const item = chart ? 'the org chart' : `${returned.kind} ${returned.name}`;
+  return hubBlock(
+    `Your change ${returned.changeId} to ${item} could not be applied: the ${chart ? 'chart' : returned.kind} changed since it was written. The owner has not decided on it; it is waiting for you. This message is from the hub, not from the user.`,
+    `What clashed:\n${returned.clash}`,
+    `Read the ${chart ? 'chart' : returned.kind} as it is now, then write it again with ${returned.redoTool}, giving the fields you want it to have. Your write lands on change ${returned.changeId}, which the owner then sees as one card.`,
+  );
+};
+
+/*
  * The owner's decision on a git action an agent's tool asked for (worktrees/gated.ts,
  * changeDecisions.ts): approved and done, with what was done (the pull request's or issue's number
  * and address, the commit pushed, the worktree removed); approved but failing when it ran is never

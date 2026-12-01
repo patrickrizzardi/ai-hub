@@ -369,6 +369,35 @@ export type LibraryChangeFields =
  * approval could not be applied, null otherwise. replacedById is the request that replaced this
  * one (status replaced), null otherwise.
  */
+export const LibraryChangeAuthorSchema = v.object({
+  agentId: v.nullable(v.number()),
+  agentName: v.nullable(v.string()),
+  sessionId: v.nullable(v.string()),
+  reason: v.string(),
+  createdAt: v.string(),
+  // true once the hub sent this author's session the card back to redo (LibraryChangeClashSchema)
+  asked: v.boolean(),
+});
+
+export type LibraryChangeAuthor = v.InferOutput<typeof LibraryChangeAuthorSchema>;
+
+/*
+ * Why a pending card cannot be approved: an approval (or a later proposal) found the item changed
+ * under it in a way its changes cannot be reapplied to. `text` says what clashed. `redoable` is
+ * false when no one can redo it (the item is gone). `beingUpdatedBy` names the authors the hub has
+ * sent the card back to: while it is not empty the card reads "being updated by ..." and offers no
+ * Approve; when it is empty the card can only be dismissed (rejected). The card stays one card:
+ * the author's next write for the item lands on it and clears the clash.
+ */
+export const LibraryChangeClashSchema = v.object({
+  text: v.string(),
+  since: v.string(),
+  redoable: v.boolean(),
+  beingUpdatedBy: v.array(v.string()),
+});
+
+export type LibraryChangeClash = v.InferOutput<typeof LibraryChangeClashSchema>;
+
 export const LibraryChangeEntrySchema = v.object({
   id: v.number(),
   kind: v.picklist(libraryChangeKinds),
@@ -390,6 +419,11 @@ export const LibraryChangeEntrySchema = v.object({
   // whose call waits for the owner's answer); the Inbox list does not carry it, a push of it is not
   // for the Inbox
   inChat: v.boolean(),
+  // every contribution to the card, oldest first (a card several agents wrote to shows each one's
+  // reason); proposerAgentId, proposerAgentName, proposerSessionId and reason are the latest one's
+  authors: v.array(LibraryChangeAuthorSchema),
+  // null while the card can be approved; see LibraryChangeClashSchema
+  clash: v.nullable(LibraryChangeClashSchema),
 });
 
 export type LibraryChangeEntry = v.InferOutput<typeof LibraryChangeEntrySchema>;
@@ -427,6 +461,7 @@ export const LibraryChangeDetailSchema = v.variant('kind', [
     proposed: AgentChangeFieldsSchema,
     current: v.nullable(AgentChangeFieldsSchema),
     stale: v.boolean(),
+    blocker: v.nullable(v.string()),
     impact: v.nullable(LibraryDeleteImpactSchema),
   }),
   v.object({
@@ -436,6 +471,7 @@ export const LibraryChangeDetailSchema = v.variant('kind', [
     proposed: RuleChangeFieldsSchema,
     current: v.nullable(RuleChangeFieldsSchema),
     stale: v.boolean(),
+    blocker: v.nullable(v.string()),
     impact: v.nullable(LibraryDeleteImpactSchema),
   }),
   v.object({
@@ -445,6 +481,7 @@ export const LibraryChangeDetailSchema = v.variant('kind', [
     proposed: RunbookChangeFieldsSchema,
     current: v.nullable(RunbookChangeFieldsSchema),
     stale: v.boolean(),
+    blocker: v.nullable(v.string()),
     impact: v.nullable(LibraryDeleteImpactSchema),
   }),
   v.object({
@@ -454,6 +491,7 @@ export const LibraryChangeDetailSchema = v.variant('kind', [
     proposed: RoleChangeFieldsSchema,
     current: v.nullable(RoleChangeFieldsSchema),
     stale: v.boolean(),
+    blocker: v.nullable(v.string()),
     impact: v.nullable(LibraryDeleteImpactSchema),
   }),
   v.object({
@@ -463,6 +501,7 @@ export const LibraryChangeDetailSchema = v.variant('kind', [
     proposed: ProjectChangeFieldsSchema,
     current: v.nullable(ProjectChangeFieldsSchema),
     stale: v.boolean(),
+    blocker: v.nullable(v.string()),
     impact: v.nullable(LibraryDeleteImpactSchema),
   }),
   v.object({
@@ -472,6 +511,7 @@ export const LibraryChangeDetailSchema = v.variant('kind', [
     proposed: OrgProposedFieldsSchema,
     current: v.nullable(OrgChartFieldsSchema),
     stale: v.boolean(),
+    blocker: v.nullable(v.string()),
     impact: v.nullable(LibraryDeleteImpactSchema),
   }),
   v.object({
@@ -481,6 +521,7 @@ export const LibraryChangeDetailSchema = v.variant('kind', [
     proposed: GitChangeFieldsSchema,
     current: v.null(),
     stale: v.boolean(),
+    blocker: v.nullable(v.string()),
     impact: v.null(),
   }),
   // `current` is the agent's standing access now while the request is pending, null once decided;
@@ -493,6 +534,7 @@ export const LibraryChangeDetailSchema = v.variant('kind', [
     proposed: SshAccessChangeFieldsSchema,
     current: v.nullable(SshAccessStandingSchema),
     stale: v.boolean(),
+    blocker: v.nullable(v.string()),
     impact: v.null(),
   }),
   // `stale` is true while approving would be refused (the agent or project is gone, the toolchain
@@ -504,6 +546,7 @@ export const LibraryChangeDetailSchema = v.variant('kind', [
     proposed: ToolchainRequestChangeFieldsSchema,
     current: v.null(),
     stale: v.boolean(),
+    blocker: v.nullable(v.string()),
     impact: v.null(),
   }),
 ]);
@@ -562,7 +605,13 @@ type Given<T> = { [K in keyof T]?: T[K] | undefined };
  * create gives it none. A rule's or runbook's projectId left out keeps its project, or for a create
  * makes it global; null makes it global. A project is always an update by id, and its description is all it gives.
  */
-export type LibraryChangeProposal = { targetId: number | null; reason: string } & (
+export type LibraryChangeProposal = {
+  targetId: number | null;
+  reason: string;
+  // the pending change the agent has read and writes on top of (its clashing fields are replaced by
+  // the ones given); only the pending card of the same item is accepted
+  onPending?: number | undefined;
+} & (
   | { kind: 'agent'; fields: Given<AgentChangeFields> }
   | {
       kind: 'rule';
@@ -634,4 +683,5 @@ export interface LibraryChangeAttributes {
   decidedAt: Date | null;
   replacedById: number | null;
   inChat: boolean;
+  clash: { text: string; since: string; redoable: boolean } | null;
 }

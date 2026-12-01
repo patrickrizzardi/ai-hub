@@ -29,6 +29,7 @@ import {
   OrgChartFieldsSchema,
   OrgProposedFieldsSchema,
 } from '../../../shared/validation/LibraryChange';
+import type { FieldKind } from '../../../shared/utils/threeWayMerge';
 import { applyChartEdits } from '../../../shared/utils/orgEdits';
 import { OrgEditsSchema } from '../../../shared/validation/Org';
 import type { OrgShape } from '../../../shared/validation/Org';
@@ -145,7 +146,49 @@ export interface KindSpec {
   ) => Promise<LibraryChangeFields>;
   // whether a new request starts in the chat of the session that asked, not in the Inbox
   startsInChat?: (proposed: LibraryChangeFields) => boolean;
+  // how each field merges when a request is folded into another or reapplied onto the item as it is
+  // now (shared/utils/threeWayMerge.ts). A kind without it is not folded (its request is a whole
+  // action or grant, not a change to an item), except the org chart, which merges by replaying its
+  // edits (changeFold.ts)
+  fields?: Readonly<Record<string, FieldKind>>;
 }
+
+const agentFieldKinds = {
+  name: 'scalar',
+  // one line
+  description: 'scalar',
+  definition: 'text',
+  defaultModel: 'scalar',
+  defaultEffort: 'scalar',
+  tools: 'set',
+  roleIds: 'set',
+  ruleIds: 'set',
+  runbookIds: 'set',
+  projectIds: 'set',
+  mcpServerIds: 'set',
+  excludedRuleIds: 'set',
+  excludedRunbookIds: 'set',
+  defaultWatch: 'scalar',
+  boardScope: 'scalar',
+} as const satisfies Record<keyof AgentChangeFields, FieldKind>;
+
+const ruleFieldKinds = {
+  name: 'scalar',
+  // one line
+  description: 'scalar',
+  content: 'text',
+  trigger: 'scalar',
+  roleIds: 'set',
+  projectId: 'scalar',
+} as const satisfies Record<keyof RuleChangeFields, FieldKind>;
+
+const runbookFieldKinds = {
+  name: 'scalar',
+  description: 'scalar',
+  content: 'text',
+  roleIds: 'set',
+  projectId: 'scalar',
+} as const satisfies Record<keyof RunbookChangeFields, FieldKind>;
 
 // Throws unless every role id is one of the user's roles, naming the ones that are not; the same
 // test as a REST save's (roles.ts assertRolesOwned), worded for the agent that proposed them.
@@ -282,7 +325,10 @@ const toolchainNotByRequest = (what: string): LibraryError =>
 
 // The user's agents by id, with their names: whom an org request may seat, and how its refusals
 // name them.
-const agentNames = async (userId: number, transaction: Transaction): Promise<Map<number, string>> =>
+export const agentNames = async (
+  userId: number,
+  transaction: Transaction,
+): Promise<Map<number, string>> =>
   new Map(
     (await Agent.findAll({ attributes: ['id', 'name'], where: { userId }, transaction })).map(
       ({ id, name }) => [id, name],
@@ -315,6 +361,7 @@ export const specs: Record<LibraryChangeKind, KindSpec> = {
     push: async (userId, id) => pushAgents(userId, [id]),
     remove: async (userId, id, transaction) => deleteAgent(userId, id, transaction),
     impact: async (_userId, id) => Promise.resolve({ kind: 'agent', live: isAgentLive(id) }),
+    fields: agentFieldKinds,
   },
   rule: {
     current: async (userId, id, transaction, lock) => {
@@ -355,6 +402,7 @@ export const specs: Record<LibraryChangeKind, KindSpec> = {
       kind: 'rule',
       agentCount: (await findRule(userId, id)).agentCount,
     }),
+    fields: ruleFieldKinds,
   },
   runbook: {
     current: async (userId, id, transaction, lock) => {
@@ -393,6 +441,7 @@ export const specs: Record<LibraryChangeKind, KindSpec> = {
       kind: 'runbook',
       agentCount: (await findRunbook(userId, id)).agentCount,
     }),
+    fields: runbookFieldKinds,
   },
   role: {
     current: async (userId, id, transaction, lock) => {
@@ -419,6 +468,7 @@ export const specs: Record<LibraryChangeKind, KindSpec> = {
     },
     remove: async (userId, id, transaction) => deleteRole(userId, id, transaction),
     impact: async (userId, id) => ({ kind: 'role', ...(await roleDeleteImpact(userId, id)) }),
+    fields: { name: 'scalar' },
   },
   project: {
     current: async (userId, id, transaction, lock) => {
@@ -455,6 +505,8 @@ export const specs: Record<LibraryChangeKind, KindSpec> = {
     // table, and no tool proposes one
     remove: async () => Promise.reject(notByRequest('deleted')),
     impact: async () => Promise.reject(notByRequest('deleted')),
+    // the name is carried unchanged, so only the one-line description can clash
+    fields: { name: 'scalar', description: 'scalar' },
   },
   org: {
     // the user's one chart: the approval reads it under the chart lock, which the Design page's

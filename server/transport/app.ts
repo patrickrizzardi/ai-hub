@@ -3,7 +3,9 @@ import type { Context } from 'yinzerflow';
 import type { ErrorResponseBody } from '../../shared/validation/ErrorResponse';
 import { watchLiveAgents } from '../modules/library/agentStatus';
 import { watchProjectRules } from '../modules/rulesSync/trigger';
+import { setCardReturnedListener } from '../modules/library/cardReturned';
 import { setHubRowUpdatePublisher, setRowUpdatePublisher } from '../modules/library/rowUpdated';
+import { askAuthorsToRedo } from '../modules/sessions/changeDecisions';
 import { watchTaskBoard } from '../modules/sessions/boardWake';
 import { watchSshAccessEnds } from '../modules/sessions/sshAccessBoardEnds';
 import { setFollowDispatched, setHubAttach } from '../modules/sessions/dispatch';
@@ -150,6 +152,8 @@ export const createApp = async (options: AppOptions = {}): Promise<YinzerFlow> =
     },
     (userId) => app.subscriberCount(userChannel(userId)) > 0,
   );
+  // a Library change request the item changed under goes back to its authors' sessions
+  setCardReturnedListener(askAuthorsToRedo);
   // and what is the hub's rather than one user's (the services' rows) to every connection
   setHubRowUpdatePublisher((message) => {
     app.publish(HUB_CHANNEL, JSON.stringify(message));

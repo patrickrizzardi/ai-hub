@@ -30,6 +30,9 @@ const sshRequest: LibraryChangeDetail = {
   decidedAt: null,
   replacedById: null,
   inChat: false,
+  authors: [],
+  clash: null,
+  blocker: null,
   base: null,
   proposed: {
     name: 'SSH access for 4 hours',
