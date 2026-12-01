@@ -1,7 +1,10 @@
 import { QueryTypes } from 'sequelize';
 import type { Transaction } from 'sequelize';
 import { sequelize } from '../../database/models';
-import type { LibraryChangeAuthor } from '../../../shared/validation/LibraryChange';
+import type {
+  LibraryChangeAuthor,
+  LibraryChangeFields,
+} from '../../../shared/validation/LibraryChange';
 
 /*
  * Who contributed to a Library change request (libraryChangeAuthors, migration 143): one row per
@@ -11,10 +14,25 @@ import type { LibraryChangeAuthor } from '../../../shared/validation/LibraryChan
  * is taken up again. Every query is bound to the user.
  */
 
+/*
+ * What one author's write proposed, on its own (libraryChangeAuthors."entry", migration 144): the item
+ * as the author read it (null for a create), the item with only its fields applied, and the names of
+ * the fields it set (null: every field). A replace rebuilds the card from these (changeReplace.ts).
+ */
+export interface AuthorEntry {
+  base: LibraryChangeFields | null;
+  proposed: LibraryChangeFields;
+  given: Array<string> | null;
+}
+
 export interface AuthorRow {
   agentId: number | null;
   sessionId: string | null;
   reason: string;
+  // null for a contribution that is never rebuilt: a delete
+  entry?: AuthorEntry | null;
+  // when it was written, for a contribution copied to a replacing request; left out: now
+  createdAt?: Date;
 }
 
 export const addAuthor = async (
@@ -23,10 +41,21 @@ export const addAuthor = async (
   author: AuthorRow,
   transaction: Transaction,
 ): Promise<void> => {
+  const { entry, createdAt, ...who } = author;
   await sequelize.query(
-    `INSERT INTO "libraryChangeAuthors" ("userId", "changeId", "proposerAgentId", "proposerSessionId", "reason")
-     VALUES (:userId, :changeId, :agentId, :sessionId, :reason)`,
-    { replacements: { userId, changeId, ...author }, type: QueryTypes.INSERT, transaction },
+    `INSERT INTO "libraryChangeAuthors" ("userId", "changeId", "proposerAgentId", "proposerSessionId", "reason", "entry", "createdAt")
+     VALUES (:userId, :changeId, :agentId, :sessionId, :reason, :entry::jsonb, COALESCE(:createdAt::timestamptz, now()))`,
+    {
+      replacements: {
+        userId,
+        changeId,
+        ...who,
+        createdAt: createdAt?.toISOString() ?? null,
+        entry: entry === undefined || entry === null ? null : JSON.stringify(entry),
+      },
+      type: QueryTypes.INSERT,
+      transaction,
+    },
   );
 };
 
@@ -94,24 +123,6 @@ export const isAuthor = async (
     )
   ).length > 0;
 
-// Whether every contribution to the request is the agent's: it then cannot clash with anyone but
-// its own earlier write, so a new write of its own replaces that (an author editing its own work).
-export const isOnlyAuthor = async (
-  userId: number,
-  changeId: number,
-  agentId: number | null,
-  transaction: Transaction,
-): Promise<boolean> =>
-  agentId !== null &&
-  (
-    await sequelize.query(
-      `SELECT 1 FROM "libraryChangeAuthors"
-       WHERE "userId" = :userId AND "changeId" = :changeId
-         AND "proposerAgentId" IS DISTINCT FROM :agentId LIMIT 1`,
-      { replacements: { userId, changeId, agentId }, type: QueryTypes.SELECT, transaction },
-    )
-  ).length === 0;
-
 // The names of the request's authors that still exist, each once, in the order they first wrote.
 export const authorNames = async (userId: number, changeId: number): Promise<Array<string>> => {
   const authors = (await authorsOf(userId, [changeId])).get(changeId) ?? [];
@@ -163,3 +174,21 @@ export const markAsked = async (
     },
   );
 };
+
+export interface StoredAuthor extends AuthorRow {
+  id: number;
+  entry: AuthorEntry | null;
+  createdAt: Date;
+}
+
+// O(authors): the request's author rows with the entry each wrote, oldest first.
+export const storedAuthorsOf = async (
+  userId: number,
+  changeId: number,
+  transaction: Transaction,
+): Promise<Array<StoredAuthor>> =>
+  sequelize.query<StoredAuthor>(
+    `SELECT "id", "proposerAgentId" AS "agentId", "proposerSessionId" AS "sessionId", "reason", "entry", "createdAt"
+     FROM "libraryChangeAuthors" WHERE "userId" = :userId AND "changeId" = :changeId ORDER BY "id"`,
+    { replacements: { userId, changeId }, type: QueryTypes.SELECT, transaction },
+  );

@@ -2465,7 +2465,7 @@ describe('library changes wait for the owner', () => {
 
   const foldCases: Array<[string, FoldCase]> = [
     [
-      'the same agent, the org chart again',
+      'another agent, the org chart again',
       {
         earlier: (r) => [
           r.first,
@@ -2473,7 +2473,7 @@ describe('library changes wait for the owner', () => {
           { reason: 'r', edits: [{ op: 'addSeat', agentId: r.spare }] },
         ],
         later: (r) => [
-          r.first,
+          r.second,
           'write_org',
           {
             reason: 'r',
@@ -2483,7 +2483,7 @@ describe('library changes wait for the owner', () => {
             ],
           },
         ],
-        foldsWith: ['First'],
+        foldsWith: ['First', 'Second'],
         changed: ['addSeat', 'addOwnerLine'],
       },
     ],
@@ -2532,24 +2532,24 @@ describe('library changes wait for the owner', () => {
       },
     ],
     [
-      'the same agent, the same rule',
+      'another agent, the same rule again',
       {
         earlier: (r) => [r.first, 'write_rule', { ruleId: r.rule, reason: 'r', content: 'First.' }],
         later: (r) => [
-          r.first,
+          r.second,
           'write_rule',
           { ruleId: r.rule, reason: 'r', description: 'Applies always' },
         ],
-        foldsWith: ['First'],
+        foldsWith: ['First', 'Second'],
         changed: ['description', 'content'],
       },
     ],
     [
-      'the same agent, a new runbook of the same name',
+      'another agent, a new runbook of the same name',
       {
         earlier: (r) => [r.first, 'write_runbook', newRunbook],
-        later: (r) => [r.first, 'write_runbook', { ...newRunbook, content: '1. Go now' }],
-        foldsWith: ['First'],
+        later: (r) => [r.second, 'write_runbook', newRunbook],
+        foldsWith: ['First', 'Second'],
         changed: ['name', 'description', 'content', 'roleIds', 'projectId'],
       },
     ],
