@@ -242,6 +242,9 @@ const elsewhereKinds = [
   'pauseAll',
   // the Backups page owns its row (features/backup; it reloads over GET /backup)
   'backup',
+  // the Scheduler's jobs and runs: the Inbox socket keeps them (features/scheduler/api/cache.ts)
+  'scheduledJob',
+  'scheduledRun',
 ] as const;
 
 type ElsewhereKind = (typeof elsewhereKinds)[number];

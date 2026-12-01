@@ -15,6 +15,7 @@ import { McpServersPage } from '@/features/mcpServers/McpServersPage';
 import { NotesPage } from '@/features/notes/NotesPage';
 import { OrgPage } from '@/features/org/OrgPage';
 import { ProjectsPage } from '@/features/projects/ProjectsPage';
+import { SchedulerPage } from '@/features/scheduler/SchedulerPage';
 import { SecretsPage } from '@/features/secrets/SecretsPage';
 import { ServicesPage } from '@/features/services/ServicesPage';
 import { SessionsPage } from '@/features/sessions/SessionsPage';
@@ -33,6 +34,7 @@ export const router = createBrowserRouter(
       { index: true, element: <Navigate to="/hub" replace /> },
       { path: 'hub', element: <HubPage /> },
       { path: 'board', element: <BoardPage /> },
+      { path: 'scheduler', element: <SchedulerPage /> },
       { path: 'inbox', element: <InboxPage /> },
       { path: 'lessons', element: <LessonsPage /> },
       { path: 'notes', element: <NotesPage /> },

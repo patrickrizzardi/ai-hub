@@ -1,12 +1,13 @@
 import type { TaskView } from '@shared/validation/Board';
 import type { LibraryChangeEntry } from '@shared/validation/LibraryChange';
+import type { ScheduledRunDetail } from '@shared/validation/Scheduler';
 
 import type { NoteCleanup } from '../../notes/api/types';
 import type { Answered } from './waiting';
 
-/** What is open in the detail: a library change, a card or a notes cleanup, whose ids are separate number spaces. */
+/** What is open in the detail: a library change, a card, a notes cleanup or a scheduled job's run, whose ids are separate number spaces. */
 export interface Selected {
-  readonly kind: 'change' | 'approval' | 'cleanup';
+  readonly kind: 'change' | 'approval' | 'cleanup' | 'scheduled';
   readonly id: number;
 }
 
@@ -33,6 +34,13 @@ export type InboxItem =
       /** When it entered the list: proposed for an open one, decided for a decided one. */
       readonly at: string;
       readonly cleanup: NoteCleanup;
+    }
+  | {
+      readonly kind: 'scheduled';
+      readonly id: number;
+      /** When the run reported: sorts the rows newest first. */
+      readonly at: string;
+      readonly run: ScheduledRunDetail;
     };
 
 /** Whether `item` is the one `selected` names. */
@@ -59,6 +67,13 @@ export const findCleanup = (
 ): NoteCleanup | undefined =>
   selected?.kind === 'cleanup' ? cleanups.find((one) => one.id === selected.id) : undefined;
 
+/** The scheduled run `selected` names: waiting or read. */
+export const findScheduled = (
+  runs: ReadonlyArray<ScheduledRunDetail>,
+  selected: Selected | null,
+): ScheduledRunDetail | undefined =>
+  selected?.kind === 'scheduled' ? runs.find((one) => one.id === selected.id) : undefined;
+
 const newestFirst = (a: InboxItem, b: InboxItem): number =>
   Date.parse(b.at) - Date.parse(a.at) || b.id - a.id || a.kind.localeCompare(b.kind);
 
@@ -75,9 +90,21 @@ export const mergeItems = (
       readonly open: ReadonlyArray<NoteCleanup>;
       readonly decided: ReadonlyArray<NoteCleanup>;
     };
+    /** The scheduled jobs' reports waiting on the owner, and the ones Done moved to Read. */
+    readonly scheduled?: {
+      readonly open: ReadonlyArray<ScheduledRunDetail>;
+      readonly read: ReadonlyArray<ScheduledRunDetail>;
+    };
   } = {},
 ): { open: Array<InboxItem>; decided: Array<InboxItem> } => {
   const cleanups = more.cleanups ?? { open: [], decided: [] };
+  const scheduled = more.scheduled ?? { open: [], read: [] };
+  const scheduledItem = (run: ScheduledRunDetail): InboxItem => ({
+    kind: 'scheduled',
+    id: run.id,
+    at: run.settledAt ?? run.dueAt,
+    run,
+  });
   const changes = entries.map((entry): InboxItem => ({
     kind: 'change',
     id: entry.id,
@@ -108,11 +135,13 @@ export const mergeItems = (
     ...changes.filter((item) => item.kind === 'change' && item.entry.status === 'pending'),
     ...waiting,
     ...cleanups.open.map((one) => cleanup(one, one.proposedAt ?? one.createdAt)),
+    ...scheduled.open.map(scheduledItem),
   ];
   const decided = [
     ...changes.filter((item) => item.kind === 'change' && item.entry.status !== 'pending'),
     ...gone,
     ...cleanups.decided.map((one) => cleanup(one, one.decidedAt ?? one.updatedAt)),
+    ...scheduled.read.map(scheduledItem),
   ];
   return { open: open.sort(newestFirst), decided: decided.sort(newestFirst) };
 };

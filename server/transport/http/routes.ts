@@ -26,6 +26,7 @@ import { registerRoleRoutes } from './roles';
 import { registerRunbookRoutes } from './runbooks';
 import { registerRuleRoutes } from './rules';
 import { registerRuleSyncRoutes } from './ruleSync';
+import { registerSchedulerRoutes } from './scheduler';
 import { registerSecretRoutes } from './secrets';
 import { registerServiceRoutes } from './services';
 import { registerSessionRoutes } from './sessions';
@@ -53,6 +54,7 @@ export const registerRoutes = (app: YinzerFlow, auth: AuthRouteOptions): void =>
     registerNoteRoutes(api);
     registerArtifactRoutes(api);
     registerNoteCleanupRoutes(api);
+    registerSchedulerRoutes(api);
     registerRoleRoutes(api);
     registerToolRoutes(api);
     registerAgentRoutes(api);

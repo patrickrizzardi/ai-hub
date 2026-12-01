@@ -1,5 +1,6 @@
 import { closeInterruptedBackup, startBackupScheduler } from './modules/backup/scheduler';
 import { startTriggerSweep } from './modules/board/triggers';
+import { startScheduleSweep } from './modules/scheduler/sweep';
 import { stopEditorsOnSignals, sweepEditorScratch } from './modules/editor/editors';
 import { startEditorProxy } from './modules/editor/proxy';
 import { closeServerConnectionsOnSignals } from './modules/hostAccess/serverConnector';
@@ -175,6 +176,9 @@ startNoteExpirySweep();
 startBackupScheduler();
 // parked cards whose date has come or whose watched files changed on main (modules/board/triggers.ts)
 startTriggerSweep();
+// scheduled agent starts: due jobs fired, waiting runs started, finished runs settled into History
+// and the Inbox (modules/scheduler/sweep.ts)
+startScheduleSweep();
 // sessions' git worktrees: finishes removals a restart cut short, removes merged and abandoned
 // clean ones, marks the rest needsAttention, and again every few minutes and after each run
 // (modules/worktrees/reconcile.ts)

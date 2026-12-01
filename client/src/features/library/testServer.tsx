@@ -668,6 +668,8 @@ const routes: Array<[string, RegExp, Handler]> = [
       }),
   ],
   ['GET', /^\/library-changes$/, () => json([])],
+  // the Inbox's scheduled jobs' reports: none
+  ['GET', /^\/scheduled-runs\/inbox$/, () => json([])],
   ['GET', /^\/projects$/, (library) => json(library.projects)],
   // the Board tab's verifier lens says whether the org's list allows the agent
   ['GET', /^\/org\/verifiers$/, () => json({ verifierAgentIds: [], updatedAt: null })],

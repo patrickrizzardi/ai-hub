@@ -42,6 +42,8 @@ const stringTimeKinds = new Set([
   'sshAccess',
   'question',
   'backup',
+  'scheduledJob',
+  'scheduledRun',
 ]);
 
 /**

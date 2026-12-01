@@ -5,6 +5,7 @@ import type { LibraryChangeDetail, LibraryChangeEntry } from '@shared/validation
 import type { SshUntil } from '@shared/validation/SshAccess';
 
 import { useOpenCleanups } from '../../notes/api/cleanups';
+import { useScheduledInbox } from '../../scheduler/api/queries';
 import { libraryKeys } from '@/features/library/api/cache';
 import { inBackground } from '@/lib/background';
 import { conflictCard } from '@/lib/failure';
@@ -54,17 +55,19 @@ export const useStaleIds = (ids: ReadonlyArray<number>): ReadonlySet<number> => 
 };
 
 /**
- * How many items wait on the user, library changes, cards and notes cleanups: the top bar's badge. Zero until the
+ * How many items wait on the user, library changes, cards, notes cleanups and scheduled jobs' reports: the top bar's badge. Zero until the
  * lists are read.
  */
 export const usePendingCount = (): number => {
   const { data } = useChanges();
   const cards = useWaiting().data;
   const cleanups = useOpenCleanups().data;
+  const scheduled = useScheduledInbox('open').data;
   return (
     (data?.filter((entry) => entry.status === 'pending').length ?? 0) +
     (cards?.length ?? 0) +
-    (cleanups?.length ?? 0)
+    (cleanups?.length ?? 0) +
+    (scheduled?.length ?? 0)
   );
 };
 
