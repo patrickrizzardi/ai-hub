@@ -1,6 +1,6 @@
 import type { ScheduledJobView } from '@shared/validation/Scheduler';
 import type { ReactElement } from 'react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { Banner } from '@/components/ui/Banner';
 import { Icon } from '@/components/ui/Icon';
@@ -51,6 +51,7 @@ export const JobEditor = ({ job, onBack, onCreated, onDeleted }: JobEditorProps)
   const form = useJobForm(job, now, timeZone, onCreated);
   const runs = useJobRuns(job?.id ?? 0, LAST_RUNS);
   const [deleting, setDeleting] = useState(false);
+  const nameField = useRef<HTMLInputElement>(null);
   const note = finishedNote(job, form.changes.length > 0);
 
   return (
@@ -75,7 +76,12 @@ export const JobEditor = ({ job, onBack, onCreated, onDeleted }: JobEditorProps)
           <SkipWarning warning={job.warning} timeZone={job.timeZone} now={now} />
         )}
         <div className="grid max-w-[780px] gap-[18px]">
-          <JobFields draft={form.draft} onChange={form.edit} />
+          <JobFields
+            draft={form.draft}
+            onChange={form.edit}
+            nameRef={nameField}
+            focusName={job === null}
+          />
           <RepeatsPicker
             draft={form.draft.schedule}
             onChange={(schedule) => form.edit({ schedule })}
@@ -104,6 +110,11 @@ export const JobEditor = ({ job, onBack, onCreated, onDeleted }: JobEditorProps)
         isNew={job === null}
         onDelete={() => setDeleting(true)}
         onCancel={onBack}
+        onDiscard={() => {
+          form.discard();
+          // Discard leaves with the footer's buttons: focus goes back to the form, not to the page
+          nameField.current?.focus();
+        }}
       />
       {job === null ? null : (
         <DeleteJobDialog

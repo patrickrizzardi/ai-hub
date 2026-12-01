@@ -77,9 +77,10 @@ export const RunsSection = ({
               framed
               pressed={view === one}
               onPressedChange={() => onViewChange(one)}
-              count={viewCount(one, stats, jobFilter)}
             >
-              {runViewLabels[one]}
+              {/* the count reads in the label's colour (frame 10): FilterChip's own count is the
+                  faint step, which is 3.07:1 on a chip and fails AA */}
+              {runViewLabels[one]} {viewCount(one, stats, jobFilter)}
             </FilterChip>
           ))}
         </div>

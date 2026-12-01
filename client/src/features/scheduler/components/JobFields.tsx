@@ -1,5 +1,5 @@
 import { JOB_BRIEF_MAX, JOB_NAME_MAX } from '@shared/validation/Scheduler';
-import type { ReactElement } from 'react';
+import type { ReactElement, Ref } from 'react';
 
 import { Field } from '@/components/ui/Field';
 import type { SelectOption } from '@/components/ui/Select';
@@ -18,9 +18,15 @@ import { NO_PROJECT } from '../logic/draft';
 export const JobFields = ({
   draft,
   onChange,
+  nameRef,
+  focusName,
 }: {
   readonly draft: JobDraft;
   readonly onChange: (changed: Partial<JobDraft>) => void;
+  /** The name field, so the editor can put focus back in it. */
+  readonly nameRef: Ref<HTMLInputElement>;
+  /** A new job opens with focus on its name, so typing starts at once. */
+  readonly focusName: boolean;
 }): ReactElement => {
   const agents = useAgents().data ?? [];
   const projects = useProjects().data ?? [];
@@ -48,6 +54,8 @@ export const JobFields = ({
           {(id) => (
             <TextInput
               id={id}
+              ref={nameRef}
+              autoFocus={focusName}
               value={draft.name}
               maxLength={JOB_NAME_MAX}
               placeholder="Dependency audit"

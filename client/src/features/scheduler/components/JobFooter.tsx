@@ -24,12 +24,15 @@ export const JobFooter = ({
   isNew,
   onDelete,
   onCancel,
+  onDiscard,
 }: {
   readonly form: JobForm;
   readonly isNew: boolean;
   readonly onDelete: () => void;
   /** A new job's Cancel: back to the list. */
   readonly onCancel: () => void;
+  /** A saved job's Discard: the edits are dropped. */
+  readonly onDiscard: () => void;
 }): ReactElement => {
   const dirty = isNew || form.changes.length > 0;
   return (
@@ -50,7 +53,7 @@ export const JobFooter = ({
           <Button
             variant="ghost"
             className="max-[760px]:min-h-11 max-[760px]:flex-1"
-            onClick={isNew ? onCancel : form.discard}
+            onClick={isNew ? onCancel : onDiscard}
           >
             {isNew ? 'Cancel' : 'Discard'}
           </Button>
