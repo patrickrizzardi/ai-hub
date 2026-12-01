@@ -67,8 +67,16 @@ export const startRun = async (runId: number, now: Date): Promise<StartResult> =
     return { kind: 'gone' };
   }
   const { userId } = run;
-  const job = await ScheduledJob.findOne({ where: { id: run.jobId, userId } });
-  if (job === null) return { kind: 'gone' };
+  const job =
+    run.jobId === null ? null : await ScheduledJob.findOne({ where: { id: run.jobId, userId } });
+  if (job === null) {
+    // the job (or its agent or project) was deleted while the run waited: nothing was started, so
+    // nothing is kept
+    await ScheduledRun.destroy({
+      where: { id: run.id, userId, startedAt: { [Op.is]: null }, settledAt: { [Op.is]: null } },
+    });
+    return { kind: 'gone' };
+  }
   const seat = (await seatCapsOf(userId, [job.agentId])).get(job.agentId);
   if (seat === undefined) {
     await failRun(run, now, "The job's agent no longer exists");

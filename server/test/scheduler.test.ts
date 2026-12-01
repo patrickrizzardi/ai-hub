@@ -244,8 +244,9 @@ describe('the routes', () => {
     const [run] = [
       await (async (): Promise<Json> => {
         const inserted = await sql(
-          `INSERT INTO "scheduledRuns" ("jobId", "userId", "dueAt", "status", "settledAt")
-           VALUES ($1, $2, now(), 'missed', now()) RETURNING "id"`,
+          `INSERT INTO "scheduledRuns"
+             ("jobId", "userId", "jobName", "agentName", "dueAt", "status", "settledAt")
+           VALUES ($1, $2, 'Stale branches', 'Scout', now(), 'missed', now()) RETURNING "id"`,
           [job.id, user],
         );
         return inserted[0];
@@ -274,6 +275,95 @@ describe('the routes', () => {
     expect(theirAgent.status).toBe(400);
     expect(theirAgent.json.issues[0].path).toBe('agentId');
     expect((await h.api(user, 'GET', `/api/v1/scheduled-jobs/${job.id}`)).status).toBe(200);
+  });
+});
+
+describe('deleting a job', () => {
+  // Bug (data loss, approved frame 12): the runs of a deleted job wiped with it, or a run left
+  // reading wrongly (no name, a broken History, Inbox or By job row) once its job is gone.
+  test('its runs stay in History, in the Inbox and in the By job table, with the names it had', async () => {
+    const job = await createJob({ name: 'Doomed' });
+    const now = new Date();
+    await dueAt(job.id, new Date(now.getTime() - minutes(5 * 60)));
+    await sweep(now);
+    const settled = await sql(
+      `INSERT INTO "scheduledRuns" ("jobId", "userId", "jobName", "agentName", "projectName", "dueAt",
+         "status", "startedAt", "settledAt", "outcome", "inboxState", "agentCount", "totalTokens")
+       VALUES ($1, $2, 'Doomed', 'Scout', 'Shop', now(), 'ran', now(), now(), 'reportedFindings',
+         'open', 2, 500) RETURNING "id"`,
+      [job.id, user],
+    );
+    const settledId = Number(settled[0]?.['id']);
+    await h.api(user, 'PATCH', `/api/v1/scheduled-jobs/${job.id}`, { name: 'Renamed doomed' });
+
+    expect((await h.api(user, 'DELETE', `/api/v1/scheduled-jobs/${job.id}`)).status).toBe(204);
+    expect((await h.api(user, 'GET', `/api/v1/scheduled-jobs/${job.id}`)).status).toBe(404);
+
+    const history = (await h.api(user, 'GET', '/api/v1/scheduled-runs')).json.filter(
+      (run: Json) => run.jobName === 'Renamed doomed',
+    );
+    expect(history).toHaveLength(2);
+    for (const run of history) expect(run.jobId).toBeNull();
+    const detail = (await h.api(user, 'GET', `/api/v1/scheduled-runs/${settledId}`)).json;
+    expect(detail).toMatchObject({
+      jobId: null,
+      jobName: 'Renamed doomed',
+      agentName: 'Scout',
+      projectName: 'Shop',
+      status: 'ran',
+      phase: 'settled',
+      outcome: 'reportedFindings',
+      inboxState: 'open',
+    });
+
+    const inbox = (await h.api(user, 'GET', '/api/v1/scheduled-runs/inbox')).json;
+    expect(inbox.map((run: Json) => run.id)).toContain(settledId);
+    const done = await h.api(user, 'POST', `/api/v1/scheduled-runs/${settledId}/read`);
+    expect(done.json.inboxState).toBe('read');
+
+    const stats = (await h.api(user, 'GET', '/api/v1/scheduled-runs/stats')).json;
+    const row = stats.find((one: Json) => one.jobName === 'Renamed doomed');
+    expect(row).toMatchObject({ jobId: null });
+    expect(row.counts).toMatchObject({ runs: 2, reportedFindings: 1, missed: 1 });
+  });
+
+  // Bug: a run still waiting for a place when its job is deleted staying waiting for ever (nothing
+  // can start it), or starting a session for a job that is gone.
+  test('a run that was only waiting for a place goes with the job; a running one stays', async () => {
+    const { agentId, release } = await oneAtATime('Deleted while waiting');
+    const first = await createJob({ agentId });
+    const second = await createJob({ agentId, name: 'Waits' });
+    const now = new Date();
+    await dueAt(first.id, new Date(now.getTime() - 1000));
+    await dueAt(second.id, new Date(now.getTime() - 1000));
+    const before = started.length;
+    await sweep(now);
+    expect(started.length).toBe(before + 1);
+    expect((await runsOf(second.id))[0].phase).toBe('waiting');
+    const [firstRun] = await runsOf(first.id);
+
+    expect((await h.api(user, 'DELETE', `/api/v1/scheduled-jobs/${second.id}`)).status).toBe(204);
+    expect((await h.api(user, 'DELETE', `/api/v1/scheduled-jobs/${first.id}`)).status).toBe(204);
+    const afterFirst = (await h.api(user, 'GET', `/api/v1/scheduled-runs/${firstRun.id}`)).json;
+    expect(afterFirst).toMatchObject({ jobId: null, phase: 'running' });
+    const waiting = await sql(
+      `SELECT 1 FROM "scheduledRuns" WHERE "userId" = $1 AND "jobName" = 'Waits'`,
+      [user],
+    );
+    expect(waiting).toHaveLength(0);
+
+    release();
+    await until(async () => closedRuns(firstRun.sessionId));
+    await sweep(now);
+    expect(started.length).toBe(before + 1);
+  });
+
+  // Bug: a job deleted by one user reaching another user's runs, or deleting twice answering 204.
+  test('another user cannot delete it, and a second delete is a 404', async () => {
+    const job = await createJob();
+    expect((await h.api(stranger, 'DELETE', `/api/v1/scheduled-jobs/${job.id}`)).status).toBe(404);
+    expect((await h.api(user, 'DELETE', `/api/v1/scheduled-jobs/${job.id}`)).status).toBe(204);
+    expect((await h.api(user, 'DELETE', `/api/v1/scheduled-jobs/${job.id}`)).status).toBe(404);
   });
 });
 
@@ -465,8 +555,9 @@ describe('settling a run', () => {
     });
     await sql(`UPDATE "runs" SET "reply" = $1 WHERE "runId" = $2`, [closing.reply, rootRunId]);
     const inserted = await sql(
-      `INSERT INTO "scheduledRuns" ("jobId", "userId", "dueAt", "status", "startedAt", "sessionId")
-       VALUES ($1, $2, $3, 'ran', $3, $4) RETURNING "id"`,
+      `INSERT INTO "scheduledRuns"
+         ("jobId", "userId", "jobName", "agentName", "dueAt", "status", "startedAt", "sessionId")
+       VALUES ($1, $2, 'Stale branches', 'Scout', $3, 'ran', $3, $4) RETURNING "id"`,
       [job.id, user, new Date(FINISHED_AT.getTime() - 130_000), rootId],
     );
     return { jobId: job.id, runId: Number(inserted[0]?.['id']), rootId, childId };

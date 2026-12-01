@@ -145,17 +145,24 @@ export const ScheduledDetail = ({
                 </Link>
               </>
             )}
-            {' · '}
-            <Link to={`/scheduler?job=${run.jobId}`} className={linkClass}>
-              Open the job
-            </Link>
+            {run.jobId === null ? null : (
+              <>
+                {' · '}
+                <Link to={`/scheduler?job=${run.jobId}`} className={linkClass}>
+                  Open the job
+                </Link>
+              </>
+            )}
           </>
         }
       />
       <div className="grid min-h-0 flex-1 content-start gap-5 overflow-auto px-5 pt-[18px] pb-6 max-[760px]:px-4">
         {open ? null : (
           <Banner tone="ok" role="status">
-            <b>Done.</b> The session and the job are still linked above.
+            <b>Done.</b>{' '}
+            {run.jobId === null
+              ? 'The session is still linked above.'
+              : 'The session and the job are still linked above.'}
           </Banner>
         )}
         <EndedBadly run={run} />

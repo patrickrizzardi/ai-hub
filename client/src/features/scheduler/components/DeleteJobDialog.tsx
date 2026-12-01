@@ -7,7 +7,7 @@ import { Dialog } from '@/components/ui/Dialog';
 import { describeFailure } from '@/lib/failure';
 import { useDeleteJob } from '../api/queries';
 
-/** The delete confirmation (docs/mockups frame 12). Deleting takes the job's History with it. */
+/** The delete confirmation (docs/mockups frame 12). Deleting the job leaves its runs in History. */
 export const DeleteJobDialog = ({
   job,
   open,
@@ -30,7 +30,7 @@ export const DeleteJobDialog = ({
       description={`No more runs are made. ${
         runs === 0
           ? 'It has no runs yet.'
-          : `Its ${runs} ${runs === 1 ? 'run goes' : 'runs go'} from History with it; their sessions stay.`
+          : `Its ${runs} ${runs === 1 ? 'run stays' : 'runs stay'} in History and ${runs === 1 ? 'its session stays' : 'their sessions stay'}.`
       }`}
       busy={remove.isPending}
       notice={failure === null ? undefined : <span role="alert">{failure}</span>}

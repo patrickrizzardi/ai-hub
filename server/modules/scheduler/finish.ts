@@ -8,7 +8,7 @@ import { pushJob, pushRun } from './push';
  * not report nothing found. Only a run that has not settled changes, so a second call is harmless.
  */
 export const failRun = async (
-  run: { id: number; userId: number; jobId: number },
+  run: { id: number; userId: number; jobId: number | null },
   now: Date,
   reason: string,
 ): Promise<void> => {

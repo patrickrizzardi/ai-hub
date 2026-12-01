@@ -38,7 +38,7 @@ const FAILURE_TEXT: Record<string, string> = {
 interface StartedRun {
   id: number;
   userId: number;
-  jobId: number;
+  jobId: number | null;
   sessionId: string;
   startedAt: Date;
 }

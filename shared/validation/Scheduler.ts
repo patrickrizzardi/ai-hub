@@ -239,7 +239,8 @@ export type ScheduledJobView = v.InferOutput<typeof ScheduledJobViewSchema>;
 
 const RunViewFields = {
   id: v.number(),
-  jobId: v.number(),
+  // null once the job is deleted: the run stays in History with the names the job last had
+  jobId: v.nullable(v.number()),
   jobName: v.string(),
   // the due time this run answers, or the time of Run now
   dueAt: v.string(),
@@ -281,9 +282,10 @@ export const ScheduledRunDetailSchema = v.object({
 });
 export type ScheduledRunDetail = v.InferOutput<typeof ScheduledRunDetailSchema>;
 
-// The By job table: counts over a range, one row per job that has runs in it.
+// The By job table: counts over a range, one row per job that has runs in it. The runs of deleted
+// jobs come as one row per job name, with a null jobId.
 export const JobStatsRowSchema = v.object({
-  jobId: v.number(),
+  jobId: v.nullable(v.number()),
   jobName: v.string(),
   counts: JobCountsSchema,
 });

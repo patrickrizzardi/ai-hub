@@ -9,8 +9,12 @@ import type {
 // One run of a scheduled job (migration 142, server/modules/scheduler).
 interface ScheduledRunAttributes {
   id: number;
-  jobId: number;
+  // null once the job is deleted: the run stays in History with its own copy of the names
+  jobId: number | null;
   userId: number;
+  jobName: string;
+  agentName: string;
+  projectName: string | null;
   dueAt: Date;
   manual: boolean;
   status: ScheduledRunStatus;
@@ -35,7 +39,7 @@ interface ScheduledRunAttributes {
 
 export type ScheduledRunCreationAttributes = Pick<
   ScheduledRunAttributes,
-  'jobId' | 'userId' | 'dueAt' | 'status'
+  'jobId' | 'userId' | 'jobName' | 'agentName' | 'projectName' | 'dueAt' | 'status'
 > &
   Partial<ScheduledRunAttributes>;
 
@@ -44,8 +48,11 @@ export default class ScheduledRun
   implements ScheduledRunAttributes
 {
   declare readonly id: number;
-  declare readonly jobId: number;
+  declare readonly jobId: number | null;
   declare readonly userId: number;
+  declare readonly jobName: string;
+  declare readonly agentName: string;
+  declare readonly projectName: string | null;
   declare readonly dueAt: Date;
   declare readonly manual: boolean;
   declare readonly status: ScheduledRunStatus;
@@ -71,9 +78,13 @@ export default class ScheduledRun
 ScheduledRun.init(
   {
     id: { type: DataTypes.BIGINT, autoIncrement: true, primaryKey: true },
-    // with userId, a composite key to scheduledJobs (migration 142)
-    jobId: { type: DataTypes.BIGINT, allowNull: false },
+    // with userId, a composite key to scheduledJobs, set null when the job is deleted (migration 142)
+    jobId: { type: DataTypes.BIGINT, allowNull: true },
     userId: { type: DataTypes.BIGINT, allowNull: false },
+    // the job's names when the run was made (refreshed when the job is deleted)
+    jobName: { type: DataTypes.TEXT, allowNull: false },
+    agentName: { type: DataTypes.TEXT, allowNull: false },
+    projectName: { type: DataTypes.TEXT, allowNull: true },
     dueAt: { type: DataTypes.DATE, allowNull: false },
     manual: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
     status: { type: DataTypes.TEXT, allowNull: false },

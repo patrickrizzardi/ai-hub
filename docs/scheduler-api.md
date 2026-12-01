@@ -29,20 +29,20 @@ runs. A wall-clock time the clock skips (spring forward) runs once, after the ga
 
 ## Routes
 
-| route                              | answers                                                                                                                                                                |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /scheduled-jobs`              | `ScheduledJobView[]`, by name                                                                                                                                          |
-| `POST /scheduled-jobs`             | 201 `ScheduledJobView`. Body `ScheduledJobInput`: `name`, `agentId`, `projectId` (null: no project), `brief`, `schedule`, `timeZone`, `enabled` (default true)         |
-| `GET /scheduled-jobs/:id`          | `ScheduledJobView`                                                                                                                                                     |
-| `PATCH /scheduled-jobs/:id`        | `ScheduledJobView`. Any of the input fields; `schedule` and `timeZone` go together. `enabled` is the on/off switch                                                     |
-| `DELETE /scheduled-jobs/:id`       | 204; the job's History goes with it                                                                                                                                    |
-| `POST /scheduled-jobs/:id/run-now` | `ScheduledRunDetail`, the run started; works on an off job                                                                                                             |
-| `POST /scheduled-jobs/preview`     | `{ nextRunAt: string[] }`, the next 3 due times of `{ schedule, timeZone }`                                                                                            |
-| `GET /scheduled-runs`              | History: `ScheduledRunView[]`, newest first. Query `jobId`, `status`, `outcome`, `since` (ISO), `before` (a run id, for the next page), `limit` (default 100, max 500) |
-| `GET /scheduled-runs/stats`        | the By job table: `JobStatsRow[]`, one per job with runs. Query `since` (Last 7 or 30 days; none is all time)                                                          |
-| `GET /scheduled-runs/inbox`        | `ScheduledRunDetail[]`, the Inbox items. Query `state` `open` (default), `read` or `all`                                                                               |
-| `GET /scheduled-runs/:id`          | `ScheduledRunDetail`                                                                                                                                                   |
-| `POST /scheduled-runs/:id/read`    | `ScheduledRunDetail` with `inboxState` `read`: the Inbox item's Done. 409 for a run that is not in the Inbox                                                           |
+| route                              | answers                                                                                                                                                                     |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /scheduled-jobs`              | `ScheduledJobView[]`, by name                                                                                                                                               |
+| `POST /scheduled-jobs`             | 201 `ScheduledJobView`. Body `ScheduledJobInput`: `name`, `agentId`, `projectId` (null: no project), `brief`, `schedule`, `timeZone`, `enabled` (default true)              |
+| `GET /scheduled-jobs/:id`          | `ScheduledJobView`                                                                                                                                                          |
+| `PATCH /scheduled-jobs/:id`        | `ScheduledJobView`. Any of the input fields; `schedule` and `timeZone` go together. `enabled` is the on/off switch                                                          |
+| `DELETE /scheduled-jobs/:id`       | 204; the job's runs stay in History (`jobId` null), see Runs                                                                                                                |
+| `POST /scheduled-jobs/:id/run-now` | `ScheduledRunDetail`, the run started; works on an off job                                                                                                                  |
+| `POST /scheduled-jobs/preview`     | `{ nextRunAt: string[] }`, the next 3 due times of `{ schedule, timeZone }`                                                                                                 |
+| `GET /scheduled-runs`              | History: `ScheduledRunView[]`, newest first. Query `jobId`, `status`, `outcome`, `since` (ISO), `before` (a run id, for the next page), `limit` (default 100, max 500)      |
+| `GET /scheduled-runs/stats`        | the By job table: `JobStatsRow[]`, one per job with runs, and one per name for the runs of deleted jobs (`jobId` null). Query `since` (Last 7 or 30 days; none is all time) |
+| `GET /scheduled-runs/inbox`        | `ScheduledRunDetail[]`, the Inbox items. Query `state` `open` (default), `read` or `all`                                                                                    |
+| `GET /scheduled-runs/:id`          | `ScheduledRunDetail`                                                                                                                                                        |
+| `POST /scheduled-runs/:id/read`    | `ScheduledRunDetail` with `inboxState` `read`: the Inbox item's Done. 409 for a run that is not in the Inbox                                                                |
 
 Errors: 400 with `issues: [{ path, message }]` (a schedule with no next run answers on `schedule`;
 a project not attached to the agent on `projectId`), 404, and 409 `{ error }` for Run now while the
@@ -60,6 +60,13 @@ unreported and failed runs, `skipped`, `missed`, `averageTokens`). Skipped and m
 outcome and no tokens, so the three outcome counts and the average leave them out.
 
 ## Runs
+
+Deleting a job leaves its runs in History. A run keeps its own copy of the job's name, agent name and
+project name (taken when the run is made and again when the job is deleted), so a run whose job is
+gone has `jobId` null and still reads properly: `jobName`, `agentName` and `projectName` come from
+the copy. A run that was only waiting for a place when its job went is removed with it, as nothing
+started. Deleting a job's agent or project deletes the job the same way. The Inbox item of such a run
+has no job to open; History's `jobId` filter takes ids of jobs that exist.
 
 `status`: `ran`, `skipped` (the previous run was still going or waiting) or `missed` (the hub was
 down when due; one row per gap, never a late start). For `ran`, `phase` is `waiting` (for a place

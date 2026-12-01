@@ -9,7 +9,9 @@ import { findRunDetails } from './runViews';
  * a client that misses the push reloads over GET.
  */
 
-export const pushJob = async (userId: number, jobId: number): Promise<void> => {
+// A run whose job is deleted (jobId null) has no job row to push.
+export const pushJob = async (userId: number, jobId: number | null): Promise<void> => {
+  if (jobId === null) return;
   try {
     if (!hasListener(userId)) return;
     const job = await ScheduledJob.findOne({ where: { id: jobId, userId } });

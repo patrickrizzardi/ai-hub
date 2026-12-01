@@ -21,10 +21,15 @@ import { treeTotals } from './treeTotals';
 
 interface RunRow {
   id: number;
-  jobId: number;
+  // null once the job is deleted
+  jobId: number | null;
+  // the run's own copy of the names (r.*); shown* are what is read back, see SELECT_RUNS
   jobName: string;
   agentName: string;
   projectName: string | null;
+  shownJobName: string;
+  shownAgentName: string;
+  shownProjectName: string | null;
   dueAt: Date;
   manual: boolean;
   status: ScheduledRunStatus;
@@ -45,11 +50,15 @@ interface RunRow {
   inboxState: ScheduledInboxState | null;
 }
 
+// The names are the job's, agent's and project's now while the job exists, and the run's own copy
+// (taken when it was made, refreshed when the job was deleted) after.
 const SELECT_RUNS = `
-SELECT "r".*, "j"."name" AS "jobName", "a"."name" AS "agentName", "p"."name" AS "projectName"
+SELECT "r".*, COALESCE("j"."name", "r"."jobName") AS "shownJobName",
+  COALESCE("a"."name", "r"."agentName") AS "shownAgentName",
+  CASE WHEN "j"."id" IS NULL THEN "r"."projectName" ELSE "p"."name" END AS "shownProjectName"
 FROM "scheduledRuns" AS "r"
-JOIN "scheduledJobs" AS "j" ON "j"."id" = "r"."jobId" AND "j"."userId" = "r"."userId"
-JOIN "agents" AS "a" ON "a"."id" = "j"."agentId" AND "a"."userId" = "j"."userId"
+LEFT JOIN "scheduledJobs" AS "j" ON "j"."id" = "r"."jobId" AND "j"."userId" = "r"."userId"
+LEFT JOIN "agents" AS "a" ON "a"."id" = "j"."agentId" AND "a"."userId" = "j"."userId"
 LEFT JOIN "projects" AS "p" ON "p"."id" = "j"."projectId" AND "p"."userId" = "j"."userId"`;
 
 export interface RunFilter {
@@ -115,7 +124,7 @@ const liveFigures = async (userId: number, rows: Array<RunRow>): Promise<Array<R
 const toView = (row: RunRow): ScheduledRunView => ({
   id: row.id,
   jobId: row.jobId,
-  jobName: row.jobName,
+  jobName: row.shownJobName,
   dueAt: row.dueAt.toISOString(),
   manual: row.manual,
   status: row.status,
@@ -143,8 +152,8 @@ const toDetail = (row: RunRow): ScheduledRunDetail => ({
   assumptions: row.assumptions,
   report: row.reply,
   error: row.error,
-  agentName: row.agentName,
-  projectName: row.projectName,
+  agentName: row.shownAgentName,
+  projectName: row.shownProjectName,
 });
 
 // History rows: the runs matching the filter, newest first.
@@ -161,18 +170,19 @@ export const findRunDetails = async (
 ): Promise<Array<ScheduledRunDetail>> =>
   (await liveFigures(userId, await selectRows(userId, filter))).map(toDetail);
 
-// The By job table: one row per job with a run in the range, by name.
+// The By job table: one row per job with a run in the range, by name; the runs of deleted jobs
+// are one row per name, with a null jobId.
 export const findJobStats = async (
   userId: number,
   since: string | undefined,
 ): Promise<Array<JobStatsRow>> => {
-  const rows = await sequelize.query<CountsRow & { jobId: number; jobName: string }>(
-    `SELECT "r"."jobId", "j"."name" AS "jobName", ${COUNT_COLUMNS}
+  const rows = await sequelize.query<CountsRow & { jobId: number | null; jobName: string }>(
+    `SELECT "r"."jobId", COALESCE("j"."name", "r"."jobName") AS "jobName", ${COUNT_COLUMNS}
      FROM "scheduledRuns" AS "r"
-     JOIN "scheduledJobs" AS "j" ON "j"."id" = "r"."jobId" AND "j"."userId" = "r"."userId"
+     LEFT JOIN "scheduledJobs" AS "j" ON "j"."id" = "r"."jobId" AND "j"."userId" = "r"."userId"
      WHERE "r"."userId" = :userId ${since === undefined ? '' : 'AND "r"."dueAt" >= :since'}
-     GROUP BY "r"."jobId", "j"."name"
-     ORDER BY "j"."name", "r"."jobId"`,
+     GROUP BY "r"."jobId", COALESCE("j"."name", "r"."jobName")
+     ORDER BY COALESCE("j"."name", "r"."jobName"), "r"."jobId"`,
     { replacements: { userId, since }, type: QueryTypes.SELECT },
   );
   return rows.map((row) => ({

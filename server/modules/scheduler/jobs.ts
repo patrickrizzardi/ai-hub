@@ -19,6 +19,7 @@ import { SchedulerError, invalidField, noSuchJob } from './errors';
 import { viewsOfJobs } from './jobViews';
 import { pushJob, pushRun } from './push';
 import { findRunDetails } from './runViews';
+import { namesOfJob, refreshRunNames } from './snapshot';
 import { startRun } from './start';
 
 /*
@@ -151,10 +152,28 @@ export const updateJob = async (
   return findJob(userId, id);
 };
 
-// Deletes the job and, with it, its history (the key's cascade).
+/*
+ * Deletes the job. Its runs stay in History (approved frame 12): they take the job's last names
+ * and the key sets their jobId to null. A run that was only waiting for a place never started
+ * anything, so it is removed with the job, and a run already going or settled stays and finishes.
+ * The job's row is locked first, so a sweep firing it is either done before or sees it gone.
+ */
 export const deleteJob = async (userId: number, id: number): Promise<void> => {
-  const deleted = await ScheduledJob.destroy({ where: { id, userId } });
-  if (deleted === 0) throw noSuchJob();
+  await sequelize.transaction(async (transaction) => {
+    const job = await ownedJob(userId, id, transaction);
+    await refreshRunNames(job, transaction);
+    await ScheduledRun.destroy({
+      where: {
+        jobId: id,
+        userId,
+        status: 'ran',
+        startedAt: { [Op.is]: null },
+        settledAt: { [Op.is]: null },
+      },
+      transaction,
+    });
+    await job.destroy({ transaction });
+  });
 };
 
 /*
@@ -175,7 +194,14 @@ export const runNow = async (userId: number, id: number): Promise<ScheduledRunDe
       throw new SchedulerError('A run of this job is still going', 'conflict');
     }
     return ScheduledRun.create(
-      { jobId: job.id, userId, dueAt: now, manual: true, status: 'ran' },
+      {
+        jobId: job.id,
+        userId,
+        ...(await namesOfJob(job, transaction)),
+        dueAt: now,
+        manual: true,
+        status: 'ran',
+      },
       { transaction },
     );
   });

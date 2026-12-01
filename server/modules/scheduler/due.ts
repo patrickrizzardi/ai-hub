@@ -5,6 +5,7 @@ import ScheduledRun from '../../database/models/ScheduledRun';
 import type { ScheduledRunCreationAttributes } from '../../database/models/ScheduledRun';
 import { nextDue } from '../../../shared/utils/schedule';
 import { pushJob, pushRun } from './push';
+import { namesOfJob } from './snapshot';
 
 /*
  * The due jobs, acted on once each time they come due. A job is due when it is on and its
@@ -36,7 +37,12 @@ const fireJob = async (jobId: number, now: Date): Promise<Fired | null> =>
     });
     if (job === null || job.nextRunAt === null) return null;
     const dueAt = job.nextRunAt;
-    const base = { jobId: job.id, userId: job.userId, dueAt };
+    const base = {
+      jobId: job.id,
+      userId: job.userId,
+      dueAt,
+      ...(await namesOfJob(job, transaction)),
+    };
     const unsettled = await ScheduledRun.findOne({
       where: { jobId: job.id, status: 'ran', settledAt: { [Op.is]: null } },
       order: [['id', 'DESC']],

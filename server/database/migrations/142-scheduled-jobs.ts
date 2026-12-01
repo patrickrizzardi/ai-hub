@@ -9,9 +9,14 @@ import { sequelize } from '../models';
  * (shared/utils/schedule.ts), `timeZone` the IANA zone its wall-clock times are read in, and
  * `nextRunAt` the next due time the sweep acts on (null when the job is off, or a once job has
  * fired). A job belongs to the owner's agent and project (composite keys, so both are the owner's);
- * deleting either deletes the job and, through the next key, its history.
+ * deleting either deletes the job, and the job's runs stay in History (approved frame 12).
  *
- * scheduledRuns: one row per due time the sweep acted on, or per Run now. `status` is 'ran' (a
+ * scheduledRuns: one row per due time the sweep acted on, or per Run now. The run keeps its own
+ * copy of the job's name, agent name and project name (`jobName`, `agentName`, `projectName`,
+ * written when the run is made), so a run whose job is gone still reads properly; `jobId` is then
+ * null (ON DELETE SET NULL on the jobId column only: userId is NOT NULL and stays, and a null
+ * jobId is not checked by the key). Its own key to users takes the runs with the owner, which the
+ * job's cascade used to. `status` is 'ran' (a
  * session was, or will be, started: startedAt and sessionId stay null while it waits for a place),
  * 'skipped' (the job's previous run was still going; blockedByRunId names it) or 'missed' (the hub
  * was down). A skipped or missed row is settled when written. A ran row is settled (settledAt) once
@@ -19,7 +24,8 @@ import { sequelize } from '../models';
  * state are written then. `inboxState` is null for a run that never reached the Inbox, 'open' while
  * it waits for the owner, 'read' once the owner marked it.
  *
- * The down drops both tables, with the history in them.
+ * The down drops both tables, with the history in them; both are new here, so no earlier data is
+ * lost by it.
  */
 const run = async (transaction: Transaction, sql: string): Promise<void> => {
   await sequelize.query(sql, { transaction });
@@ -67,8 +73,11 @@ export const up = async (transaction: Transaction): Promise<void> => {
     transaction,
     `CREATE TABLE "scheduledRuns" (
        "id" BIGSERIAL PRIMARY KEY,
-       "jobId" BIGINT NOT NULL,
-       "userId" BIGINT NOT NULL,
+       "jobId" BIGINT,
+       "userId" BIGINT NOT NULL REFERENCES "users" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+       "jobName" TEXT NOT NULL CHECK (length("jobName") >= 1),
+       "agentName" TEXT NOT NULL,
+       "projectName" TEXT,
        "dueAt" TIMESTAMP WITH TIME ZONE NOT NULL,
        "manual" BOOLEAN NOT NULL DEFAULT FALSE,
        "status" TEXT NOT NULL CHECK ("status" IN ('ran', 'skipped', 'missed')),
@@ -91,7 +100,7 @@ export const up = async (transaction: Transaction): Promise<void> => {
        "createdAt" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
        "updatedAt" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
        CONSTRAINT "scheduledRuns_job_fkey" FOREIGN KEY ("jobId", "userId")
-         REFERENCES "scheduledJobs" ("id", "userId") ON DELETE CASCADE ON UPDATE CASCADE,
+         REFERENCES "scheduledJobs" ("id", "userId") ON DELETE SET NULL ("jobId") ON UPDATE CASCADE,
        CONSTRAINT "scheduledRuns_skipped_missed_check" CHECK (
          "status" = 'ran' OR ("startedAt" IS NULL AND "sessionId" IS NULL AND "outcome" IS NULL
            AND "settledAt" IS NOT NULL AND "inboxState" IS NULL)
@@ -109,10 +118,16 @@ export const up = async (transaction: Transaction): Promise<void> => {
     `CREATE UNIQUE INDEX "scheduledRuns_sessionId_key" ON "scheduledRuns" ("sessionId")
        WHERE "sessionId" IS NOT NULL`,
   );
-  // a job's history, newest first, and the cascade from jobs
+  // a job's history, newest first, and the key's action when a job is deleted
   await run(
     transaction,
-    `CREATE INDEX "scheduledRuns_jobId_dueAt_idx" ON "scheduledRuns" ("jobId", "dueAt" DESC)`,
+    `CREATE INDEX "scheduledRuns_jobId_dueAt_idx" ON "scheduledRuns" ("jobId", "dueAt" DESC)
+       WHERE "jobId" IS NOT NULL`,
+  );
+  // the owner's History (every run, newest first) and the cascade from users
+  await run(
+    transaction,
+    `CREATE INDEX "scheduledRuns_userId_id_idx" ON "scheduledRuns" ("userId", "id" DESC)`,
   );
   // the sweep's reads: runs waiting for a place or for their tree to go idle
   await run(

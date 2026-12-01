@@ -8,7 +8,8 @@ import type { Step } from '../step';
  * Migration 142 (scheduledJobs, scheduledRuns), over a user with an agent and a project and a
  * second user with the same. High tier (migration; the keys keep one user's job off another's agent
  * and project, the checks keep a skipped or missed run from claiming a session or an Inbox item, an
- * Inbox item from a quiet outcome, and a settled run from having no outcome). A pure add: no row
+ * Inbox item from a quiet outcome, and a settled run from having no outcome; a deleted job leaves
+ * its runs, with their own copy of the names, and a deleted user takes them). A pure add: no row
  * is lost or rewritten, which the chain's judgement of the up shows with no declaration here.
  */
 
@@ -53,7 +54,8 @@ const step: Step = {
   // Bug caught (data integrity): a job naming another user's agent or project, an empty name or
   // brief, a schedule of an unknown kind, a skipped or missed run holding a session or an
   // outcome, a quiet outcome in the Inbox, a settled run with no outcome, a session on two runs,
-  // and a deleted job, agent or project leaving its runs behind.
+  // a deleted job losing its runs (they stay, jobId null, owner and names kept), a deleted agent
+  // leaving its job behind, and a deleted user leaving runs behind.
   afterUp: async (db) => {
     await db.probe(async (q) => {
       expect(await insert(q, 'scheduledJobs', job())).toBeNull();
@@ -83,6 +85,9 @@ const step: Step = {
       const run = (fields: Record<string, unknown> = {}): Record<string, unknown> => ({
         jobId,
         userId: fixture.user,
+        jobName: 'Nightly check',
+        agentName: 'Scout',
+        projectName: 'Shop',
         dueAt: NOW,
         status: 'ran',
         ...fields,
@@ -142,20 +147,94 @@ const step: Step = {
         'scheduledRuns_outcome_check',
       );
 
-      // deleting the job takes its history with it
+      expect(await insert(q, 'scheduledRuns', run({ jobName: '' }))).toBe(
+        'scheduledRuns_jobName_check',
+      );
+
+      // deleting the job keeps its history: the jobId is set null, the owner and names stay
+      const before = await q.count(
+        `SELECT count(*)::int AS "n" FROM "scheduledRuns" WHERE "jobId" = $1`,
+        [jobId],
+      );
+      expect(before).toBeGreaterThan(0);
       await q.rows(`DELETE FROM "scheduledJobs" WHERE "id" = $1`, [jobId]);
       expect(
         await q.count(`SELECT count(*)::int AS "n" FROM "scheduledRuns" WHERE "jobId" = $1`, [
           jobId,
         ]),
       ).toBe(0);
+      expect(
+        await q.count(
+          `SELECT count(*)::int AS "n" FROM "scheduledRuns"
+            WHERE "jobId" IS NULL AND "userId" = $1 AND "jobName" = 'Nightly check'
+              AND "agentName" = 'Scout' AND "projectName" = 'Shop'`,
+          [fixture.user],
+        ),
+      ).toBe(before);
     });
+    // a deleted agent deletes its job; the job's runs stay
     await db.probe(async (q) => {
       expect(await insert(q, 'scheduledJobs', job())).toBeNull();
+      const jobId = Number(
+        (
+          await q.one(
+            `SELECT "id" FROM "scheduledJobs" WHERE "agentId" = $1 ORDER BY "id" DESC LIMIT 1`,
+            [fixture.agent],
+          )
+        )['id'],
+      );
+      expect(
+        await insert(q, 'scheduledRuns', {
+          jobId,
+          userId: fixture.user,
+          jobName: 'Nightly check',
+          agentName: 'Scout',
+          dueAt: NOW,
+          status: 'missed',
+          settledAt: NOW,
+        }),
+      ).toBeNull();
       await q.rows(`DELETE FROM "agents" WHERE "id" = $1`, [fixture.agent]);
       expect(
         await q.count(`SELECT count(*)::int AS "n" FROM "scheduledJobs" WHERE "agentId" = $1`, [
           fixture.agent,
+        ]),
+      ).toBe(0);
+      expect(
+        await q.count(
+          `SELECT count(*)::int AS "n" FROM "scheduledRuns"
+            WHERE "jobId" IS NULL AND "userId" = $1 AND "status" = 'missed'`,
+          [fixture.user],
+        ),
+      ).toBeGreaterThan(0);
+    });
+    // a deleted user takes the runs, which no longer reach it through a job
+    await db.probe(async (q) => {
+      expect(await insert(q, 'scheduledJobs', job())).toBeNull();
+      const jobId = Number(
+        (
+          await q.one(
+            `SELECT "id" FROM "scheduledJobs" WHERE "userId" = $1 ORDER BY "id" DESC LIMIT 1`,
+            [fixture.user],
+          )
+        )['id'],
+      );
+      expect(
+        await insert(q, 'scheduledRuns', {
+          jobId,
+          userId: fixture.user,
+          jobName: 'Nightly check',
+          agentName: 'Scout',
+          dueAt: NOW,
+          status: 'missed',
+          settledAt: NOW,
+        }),
+      ).toBeNull();
+      await q.rows(`DELETE FROM "scheduledJobs" WHERE "id" = $1`, [jobId]);
+      await q.rows(`DELETE FROM "users" WHERE "id" = $1`, [fixture.user]);
+      expect(
+        await q.count(`SELECT count(*)::int AS "n" FROM "scheduledRuns" WHERE "userId" = $1`, [
+          fixture.user,
         ]),
       ).toBe(0);
     });
