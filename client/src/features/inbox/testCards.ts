@@ -69,6 +69,7 @@ export const approvedLesson = (over: Partial<LessonView> = {}): LessonView => ({
   reviewedByAgentId: 3,
   dispatchedSessionId: null,
   dispatchedAt: null,
+  appliedByAgentId: null,
   fromPlanId: 4,
   appliedPlanIds: [],
   version: 2,

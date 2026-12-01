@@ -47,6 +47,7 @@ const lesson = (id: number, over: Partial<LessonView> = {}): LessonView => ({
   reviewedByAgentId: null,
   dispatchedSessionId: null,
   dispatchedAt: null,
+  appliedByAgentId: null,
   fromPlanId: 1,
   appliedPlanIds: [],
   version: 1,
