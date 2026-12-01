@@ -1,4 +1,5 @@
 import {
+  AgentChangeFieldsSchema,
   LibraryChangeDetailSchema,
   LibraryChangeEntrySchema,
 } from '@shared/validation/LibraryChange';
@@ -23,23 +24,37 @@ export class UnreadableChangeError extends ApiError {
   }
 }
 
-const readAs = <Schema extends v.GenericSchema>(
-  schema: Schema,
-  body: unknown,
-): v.InferOutput<Schema> => {
+/*
+ * An agent request filed before agents had a default watch and a read access stores neither in its
+ * `base` and `proposed`; the hub still sends them that way (hub-tools.test.ts, "a pending request
+ * whose base predates a library field"), and the page shows the row as unchanged. So those two
+ * fields may be absent there, and no other.
+ */
+const StoredAgentFieldsSchema = v.partial(AgentChangeFieldsSchema, ['defaultWatch', 'boardScope']);
+const [agentDetailSchema, ...otherDetailSchemas] = LibraryChangeDetailSchema.options;
+const StoredDetailSchema = v.variant('kind', [
+  v.object({
+    ...agentDetailSchema.entries,
+    base: v.nullable(StoredAgentFieldsSchema),
+    proposed: StoredAgentFieldsSchema,
+  }),
+  ...otherDetailSchemas,
+]);
+
+const readAs = <Output>(schema: v.GenericSchema, body: unknown): Output => {
   const result = v.safeParse(schema, body);
   const [issue] = result.issues ?? [];
   if (issue !== undefined) {
     throw new UnreadableChangeError(issue);
   }
   // the body as it arrived, not the parse's copy: the schema checks, it does not reshape
-  return body;
+  return body as Output;
 };
 
 /** O(entries) time: the list GET's body as entries, or an UnreadableChangeError naming the failing field. */
 export const readEntries = (body: unknown): Array<LibraryChangeEntry> =>
-  readAs(v.array(LibraryChangeEntrySchema), body);
+  readAs<Array<LibraryChangeEntry>>(v.array(LibraryChangeEntrySchema), body);
 
 /** One request whole as the hub answered it, or an UnreadableChangeError naming the failing field. */
 export const readDetail = (body: unknown): LibraryChangeDetail =>
-  readAs(LibraryChangeDetailSchema, body);
+  readAs<LibraryChangeDetail>(StoredDetailSchema, body);
