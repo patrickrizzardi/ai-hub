@@ -147,6 +147,12 @@ test.each([
     '▸ Working',
   ],
   ['not paused reads its outcome', { lastOutcome: 'stopped' as const }, 'Stopped'],
+  // Bug: a hand-off cancels the old run, which the row records as stopped, so the dispatch card read "Stopped" for a session that handed off. Tier: High (same formatter).
+  [
+    'a handed-off session reads Handed off though its run was stopped',
+    { lastOutcome: 'stopped' as const, replacedBySessionId: uuid(2) },
+    'Handed off',
+  ],
 ])('stepLine: %s', (_, change, line) => {
   expect(stepLine({ ...session(1, null, 'Agent'), ...change }, 0, undefined, 0)).toBe(line);
 });
