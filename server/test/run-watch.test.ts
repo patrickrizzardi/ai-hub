@@ -386,13 +386,16 @@ describe('the context size nudge', () => {
       const pushed = first.fake.nextPrompt();
       // 500 + 300 + 190 + 10 = 1000, exactly the threshold
       first.fake.feed(...step(500, 300, 190));
-      expect((await pushed).message.content).toBe(nudge);
+      const sent = await pushed;
+      expect(sent.message.content).toBe(nudge);
+      // the session is marked once the model begins the nudge, not when it is pushed
+      first.fake.feed(lifecycle(sent.uuid ?? ''));
       first.fake.feed(...step(900, 300, 200), ...step(1000, 300, 200));
       await first.fake.idle();
       await finish(first);
       expect(texts(first.fake).filter((text) => text === nudge)).toHaveLength(1);
 
-      // the session is marked once the nudge has gone, before its run reports as ended
+      // the session is marked once the model began the nudge, before its run reports as ended
       const { default: Session } = await import('../database/models/Session');
       expect((await Session.findByPk(first.sessionId))?.contextNudgedAt).toBeInstanceOf(Date);
 
@@ -416,6 +419,36 @@ describe('the context size nudge', () => {
   });
 });
 
+describe('the context nudge at the end of a run', () => {
+  // Medium tier. Bug caught (seen live: a worker's context nudge sat after its final answer, never
+  // read): the nudge is pushed into the CLI at the first step over the threshold, which can be the
+  // run's last. The run then ends before the CLI began the nudge (it is not in `pending`, so the
+  // result settles the turn and the CLI is closed), yet the session was already marked nudged, so
+  // no later run asks again: the agent is never told. Whatever the fix does (carry the nudge into the
+  // drain, or leave the session unmarked), a session marked nudged must be one whose model began it.
+  test('a session is marked nudged only when its model began the nudge', async () => {
+    await only({ contextNudgeTokens: 1000 });
+    const log = spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      const nudge = hubMessages.CONTEXT_NUDGE_MESSAGE;
+      const first = await startRun();
+      const pushed = first.fake.nextPrompt();
+      first.fake.feed(...step(1200, 0, 0));
+      expect((await pushed).message.content).toBe(nudge);
+      // the final answer ends the run; the CLI never began the nudge
+      first.fake.feed(result('completed'));
+      const ended = await first.turn.done;
+      expect(first.events.filter((event) => event.type === 'nudge')).toEqual([]);
+      expect(ended.contextNudged).toBe(false);
+      const { default: Session } = await import('../database/models/Session');
+      const marked = (await Session.findByPk(first.sessionId))?.contextNudgedAt instanceof Date;
+      expect(marked).toBe(ended.contextNudged);
+    } finally {
+      log.mockRestore();
+    }
+  });
+});
+
 // Runs one message of the session through turns.ts, as a dispatched session runs, lets `drive` play
 // the fake CLI's side, ends the run, and answers with the run's result and the report its
 // dispatcher is handed (sessions/reports.ts).
@@ -426,7 +459,11 @@ const runAndReport = async (
   const { deliver } = await import('../modules/sessions/turns');
   const { reportTo } = await import('../modules/sessions/reports');
   const reports: Array<AgentReport> = [];
-  reportTo(sessionId, { wake: (report) => reports.push(report) });
+  reportTo(sessionId, {
+    wake: (report) => {
+      reports.push(report);
+    },
+  });
   const events: Array<SessionEvent> = [];
   let turn: Turn | null = null;
   current = null;
@@ -534,7 +571,11 @@ describe('the stall watchdog', () => {
       const sessionId = await ownedSession();
       jest.useFakeTimers();
       const reports: Array<AgentReport> = [];
-      reportTo(sessionId, { wake: (report) => reports.push(report) });
+      reportTo(sessionId, {
+        wake: (report) => {
+          reports.push(report);
+        },
+      });
       const events: Array<SessionEvent> = [];
       let turn: Turn | null = null;
       current = null;

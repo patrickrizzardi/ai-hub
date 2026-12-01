@@ -13,7 +13,9 @@ import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
  *  - The context nudge (contextNudgeTokens): the first time that the context after a model step is
  *    at or over it, the same ask, worded for a large context. It goes once per SESSION, not once
  *    per run: a run that resumes a session which was nudged before (`contextNudged`, stored on the
- *    session row, execute.ts) is never nudged for its context, however large it starts. Otherwise a
+ *    session row once the model has begun the nudge, execute.ts) is never nudged for its context,
+ *    however large it starts; a run that ended before the model began it leaves the session
+ *    un-nudged, so its next run asks at its first step. Otherwise a
  *    session that stays large would be told to wrap up and start no new work at the first step of
  *    every task it is given. A run that starts over the threshold, in a session never nudged, asks
  *    at its first step. The reading is the one the session's context event carries (execute.ts), so

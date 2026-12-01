@@ -6,7 +6,7 @@ import type { FlowMessage } from '../../../shared/validation/Socket';
 import type { AgentReport } from '../claude/tools/contract';
 import type { TurnTokens } from '../claude/usage';
 import { publishFlow } from '../library/rowUpdated';
-import { endingOf } from './runLog';
+import { endingOf, joinReplies, repliesOf } from './runLog';
 import { heldCount, isBusy, isPaused, onSettled, onTurnEnd } from './turns';
 import { onHeldDropped } from './heldDropped';
 import type { TurnEnded } from './turns';
@@ -99,8 +99,9 @@ const observers = new Map<string, Set<Waiter>>();
 export interface Dispatcher {
   // the session the report is delivered into, when it is one; absent for one that delivers nowhere
   to?: string;
-  // delivers the report into the dispatcher's own session; never throws
-  wake: (report: AgentReport) => void;
+  // delivers the report into the dispatcher's own session; never throws. It may answer with a
+  // promise of the send, which rejects when the send failed: the report is then still owed (owed)
+  wake: (report: AgentReport) => void | Promise<void>;
 }
 
 const dispatchers = new Map<string, Dispatcher>();
@@ -136,11 +137,14 @@ const contextOf = (last: TurnEnded): AgentReport['context'] => {
   return { tokens: result.contextUsed, window: result.contextMax, nudged: result.contextNudged };
 };
 
-// The report of the session's runs since it last settled: how the last one ended, its reply.
+// The report of the session's runs since it last settled: how the last one ended, and the replies
+// of every run in order (joinReplies), since a follow-up that reached the session as a run ended
+// starts another before the session settles and the dispatcher is told once.
 const reportOf = (sessionId: string, { runs, tokens }: Work, runMs: number): AgentReport | null => {
   const last = runs.at(-1);
   if (last === undefined) return null;
-  const { outcome, error, errorKind, reply } = endingOf(last);
+  const { outcome, error, errorKind } = endingOf(last);
+  const reply = joinReplies(runs.flatMap(repliesOf));
   return {
     sessionId,
     ended: outcome,
@@ -258,11 +262,43 @@ const handToWaiters = (report: AgentReport): boolean => {
   return true;
 };
 
+// The report of a session whose wake-up send failed, by session: the dispatcher's next wait on the
+// session takes it (takeOwedReport). The latest settle's only, and dropped when a later wake-up
+// of the session goes out.
+const owed = new Map<string, AgentReport>();
+
+// Whether the session has a report its dispatcher was never given.
+export const hasOwedReport = (sessionId: string): boolean => owed.has(sessionId);
+
+// The report owed for the session, given once; null when none.
+export const takeOwedReport = (sessionId: string): AgentReport | null => {
+  const report = owed.get(sessionId) ?? null;
+  owed.delete(sessionId);
+  return report;
+};
+
+// Sends the report to the dispatcher. The entry is dropped at once, as the send may bind the session
+// to a dispatcher again; a send that fails puts it back (unless the session has a newer one) and
+// keeps the report owed, and the flow is published only for a send that worked.
 const wakeDispatcher = (report: AgentReport, dispatcher: Dispatcher | undefined): void => {
   if (dispatcher === undefined) return;
-  if (dispatchers.get(report.sessionId) === dispatcher) dispatchers.delete(report.sessionId);
-  dispatcher.wake(report);
-  flowOf(report);
+  const { sessionId } = report;
+  if (dispatchers.get(sessionId) === dispatcher) dispatchers.delete(sessionId);
+  owed.delete(sessionId);
+  const sent = dispatcher.wake(report);
+  if (sent === undefined) {
+    flowOf(report);
+    return;
+  }
+  sent.then(
+    () => {
+      flowOf(report);
+    },
+    () => {
+      if (!dispatchers.has(sessionId)) dispatchers.set(sessionId, dispatcher);
+      owed.set(sessionId, report);
+    },
+  );
 };
 
 // The report spent without a wake-up: the dispatcher heard through its watch.
@@ -322,6 +358,9 @@ const hand = (given: AgentReport): void => {
   const successor = handedOff.get(given.sessionId);
   const report =
     successor === undefined ? given : { ...given, reply: `handed off to ${successor}` };
+  // this settle's report supersedes one owed from an earlier settle, whichever way it is given
+  // (a wake-up, a wait, a kill, or spent through a watch), so a later wait never gets the old one
+  owed.delete(report.sessionId);
   // the dispatcher as the session settled; a wait that takes the report clears it
   const dispatcher = dispatchers.get(report.sessionId);
   const wakes = watchWakes.get(report.sessionId) ?? [];

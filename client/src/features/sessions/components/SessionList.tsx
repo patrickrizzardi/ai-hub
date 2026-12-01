@@ -81,6 +81,9 @@ const dotFor = (
   if (live) {
     return { status: 'wait', label: 'agents under it are running', pulse: true };
   }
+  if (session.replacedBySessionId !== null) {
+    return { status: 'idle', label: 'handed off', pulse: false };
+  }
   return status === 'failed'
     ? { status: 'crit', label: 'last run failed', pulse: false }
     : { status: 'idle', label: 'idle', pulse: false };

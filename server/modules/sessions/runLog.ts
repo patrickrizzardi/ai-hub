@@ -59,11 +59,37 @@ export interface RunEnding {
   reply: string;
 }
 
+/*
+ * What one run answered, oldest first: its last answer block, then the answer of each late turn the
+ * CLI ran after its result (a message pushed as it ended, claude/execute.ts readStream), skipping
+ * empty ones. O(blocks).
+ */
+export const repliesOf = (run: TurnEnded): Array<string> => {
+  const blocks = (run.result?.blocks ?? []).filter(
+    (block) => block.kind === 'answer' && block.text.trim() !== '',
+  );
+  const own = blocks.findLast((block) => block.drained !== true);
+  return [
+    ...(own === undefined ? [] : [own.text]),
+    ...blocks.filter((b) => b.drained === true).map((b) => b.text),
+  ];
+};
+
+/*
+ * One reply as the report and the row carry it. A single reply is itself, as it always was; several
+ * (a run that answered a late message too, or several runs before one settle) are each labelled
+ * `Reply i of n:` so none is taken for the whole answer.
+ */
+export const joinReplies = (replies: ReadonlyArray<string>): string =>
+  replies.length <= 1
+    ? (replies[0] ?? '')
+    : replies
+        .map((reply, i) => `Reply ${i + 1} of ${replies.length}:\n${reply.trim()}`)
+        .join('\n\n');
+
 // How the run ended, as its report and its row both say it.
 export const endingOf = (run: TurnEnded): RunEnding => {
-  const reply =
-    run.result?.blocks.findLast((block) => block.kind === 'answer' && block.text.trim() !== '')
-      ?.text ?? '';
+  const reply = joinReplies(repliesOf(run));
   if (run.stalled) return { outcome: 'stalled', error: null, errorKind: 'stall', reply };
   if (run.result === null) {
     const { kind, detail } = run.failure ?? UNKNOWN_FAILURE;

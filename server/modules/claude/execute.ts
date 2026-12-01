@@ -17,6 +17,9 @@ import { claimSession, markContextNudged } from './sessionRow';
 import { sessionStore } from './sessionStore';
 import { spawnCli } from './spawnCli';
 import { createBlockStream } from './blockStream';
+import { createDrainReply } from './drainReply';
+import { trackMainFrame } from './mainFrame';
+import type { DrainReply } from './drainReply';
 import type { BlockStream, TurnBlock } from './blockStream';
 import { bashTimeoutEnv } from './bashTimeout';
 import { cliEnv } from './settings';
@@ -35,7 +38,6 @@ import { createTurnInput, promptOf } from './turnInput';
 import type { Message, TurnInput, TurnPrompt } from './turnInput';
 import { createContextTracker, contextEvent, contextWindow } from './contextTracker';
 import type { ContextTracker } from './contextTracker';
-import { notePlanLimits } from './planLimits';
 import { classifyRunError, TurnError } from './runError';
 import type { RunFailure } from './runError';
 import { createRunWatch } from './runWatch';
@@ -234,7 +236,7 @@ interface HubNudge {
 }
 
 // Everything the stream loop needs to know about one running turn.
-interface TurnRun {
+export interface TurnRun {
   session: LiveSession;
   runId: string;
   max: number;
@@ -271,6 +273,10 @@ interface TurnRun {
   aborted: () => boolean;
   // records a result of the turn's process as its own share (usage.ts trackUsage)
   record: UsageTracker['record'];
+  // the answers the CLI gives in the drain, which are never streamed (drainReply.ts)
+  drain: DrainReply;
+  // told when the model begins a nudge of the hub's, once per nudge
+  nudgeBegun: (kind: HubNudge['kind']) => void;
 }
 
 /*
@@ -288,6 +294,7 @@ const trackDelivery = (c: CommandLifecycle, run: TurnRun): void => {
   if (nudge !== undefined) {
     run.hubSent.delete(c.command_uuid);
     run.nudgesTaken.add(nudge.kind);
+    run.nudgeBegun(nudge.kind);
     run.emit({ type: 'nudge', ...nudge });
     return;
   }
@@ -379,8 +386,9 @@ const finishTurn = async (
  * interrupts it, the run watchdog sees its frames, the session stays running, and a send() meanwhile
  * is kept pending (the input is closed) to be carried to the next turn. A message the CLI starts
  * in the drain is delivered; one it never starts is undelivered. The drain's events are not
- * streamed (the transcript holds it). Every result of the run, the drain's too, is recorded as usage
- * in order (noteResult) and counts toward the outcome (runOutcome.ts).
+ * streamed (the transcript holds it), but its answer is added to the turn's blocks (drainReply.ts)
+ * so the run's reply carries it. Every result of the run, the drain's too, is recorded as usage in
+ * order (noteResult) and counts toward the outcome (runOutcome.ts).
  */
 const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> => {
   const results: { outcome: Outcome | null } = { outcome: null };
@@ -406,6 +414,7 @@ const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> =>
         continue;
       }
       if (m.type === 'result') {
+        if (draining) run.drain.close();
         await noteResult(m);
         if (run.pending.size === 0 || results.outcome?.cancelled === true) {
           settle();
@@ -416,22 +425,11 @@ const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> =>
         continue;
       }
       // the drain's other frames are the transcript's
-      if (draining) continue;
-      // the plan's usage windows, reported on every request of a subscription run (planLimits.ts)
-      if (m.type === 'rate_limit_event') {
-        notePlanLimits(run.session.accountId, m.rate_limit_info);
+      if (draining) {
+        run.drain.note(m);
         continue;
       }
-      run.models.note(m);
-      run.requests.note(m);
-      run.tools.note(m);
-      // only raw API stream events from the main loop carry live deltas and usage
-      if (m.type !== 'stream_event' || m.parent_tool_use_id !== null) continue;
-      run.context.handle(m.event);
-      run.requests.handle(m.event);
-      const used = run.context.used();
-      if (used !== null) run.watch.context(used);
-      run.stream.handle(m.event);
+      trackMainFrame(m, run);
     }
   } catch (error) {
     // past the result only an abort is expected to end the read; any other error is logged
@@ -543,8 +541,10 @@ export const startTurn = (
       if (control.isFinished() || inputClosed) return;
       const held = holdNudge?.(message) === true;
       // A held nudge (a paused session) reaches the model in the resumed run's first message, so it
-      // counts as sent: the resumed run, which starts over the threshold, must not ask again.
-      if (kind === 'context') marking = markContextNudged(session.id);
+      // counts as sent: the resumed run, which starts over the threshold, must not ask again. A
+      // pushed one counts only once the model begins it (nudgeBegun below): a run that ends first
+      // never read it, and the session's next run must ask again.
+      if (held && kind === 'context') marking = markContextNudged(session.id);
       if (held) return;
       const text = kind === 'run' ? RUN_NUDGE_TEXT : CONTEXT_NUDGE_TEXT;
       hubSent.set(input.push(message, 'next'), { kind, text });
@@ -669,6 +669,10 @@ export const startTurn = (
         closeInput,
         aborted: () => abort.signal.aborted,
         record: tracked.record,
+        drain: createDrainReply(stream.blocks, (text) => redactor.text(text)),
+        nudgeBegun: (kind) => {
+          if (kind === 'context') marking = markContextNudged(session.id);
+        },
       });
       emit({
         type: 'turnEnd',
