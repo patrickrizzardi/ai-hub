@@ -26,6 +26,11 @@ const auditRuns = [
   settledRun(4, audit, { outcome: 'madeChanges', dueAt: '2025-11-29T07:30:00.000Z' }),
 ];
 
+// Tier: Medium (the one flow test of the feature, the network mocked at HTTP). Bugs caught: the
+// picker sending a different schedule or zone than the one the owner chose, the Next run line
+// disagreeing with the hub, Run now or the switch not reaching the hub or the page, the By job
+// table and History saying "wasted" for quiet runs or losing the three outcome counts, and an Inbox
+// report that Done does not finish.
 test('the owner makes a weekly job, runs it, switches it off, reads History and finishes an Inbox report', async () => {
   setSystemTime(saturday);
   const server = fakeSchedulerServer([audit], auditRuns);

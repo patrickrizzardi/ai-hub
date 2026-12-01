@@ -10,6 +10,14 @@ import {
   scheduleWords,
 } from './words';
 
+/*
+ * The words the page shows for times and schedules. Tier: High (client-side formatters; a wrong
+ * word tells the owner a wrong time for a run that starts an agent). Bugs caught: a time read in
+ * UTC or the browser's zone instead of the job's, "today" or "tomorrow" off by one near midnight,
+ * a weekday list out of order, a unit or plural wrong, and a cron expression worded as something it
+ * is not (it must say nothing for a shape it does not read).
+ */
+
 const zone = 'Europe/London';
 // Saturday 29 November 2025, 16:00 in London (winter, UTC+0)
 const saturdayAfternoon = new Date('2025-11-29T16:00:00.000Z');

@@ -437,16 +437,22 @@ describe('the sweep', () => {
     );
   });
 
+  // Bug: a once job running twice, or turning itself on again; an off job running at all. Asserted
+  // on this job's own runs: the sweeps below run ahead of the clock and also reach the jobs other
+  // tests left (an hourly one can fall due inside that gap), so a count of all starts would pass or
+  // fail by the time of day the suite runs.
   test('a once job runs once and turns itself off; an off job never runs', async () => {
     const once = await createJob({
       schedule: { kind: 'once', at: new Date(Date.now() + minutes(10)).toISOString() },
     });
     const off = await createJob({ enabled: false });
-    const before = started.length;
     const now = new Date(Date.now() + minutes(10) + 5000);
     await sweep(now);
     await sweep(new Date(now.getTime() + minutes(60 * 24)));
-    expect(started.length).toBe(before + 1);
+    const onceRuns = await runsOf(once.id);
+    expect(onceRuns).toHaveLength(1);
+    expect(onceRuns[0]).toMatchObject({ status: 'ran', manual: false });
+    expect(started.map((one) => one.sessionId)).toContain(onceRuns[0].sessionId);
     expect(await runsOf(off.id)).toHaveLength(0);
     const view = (await h.api(user, 'GET', `/api/v1/scheduled-jobs/${once.id}`)).json;
     expect(view).toMatchObject({ enabled: false, nextRunAt: null, finished: true });

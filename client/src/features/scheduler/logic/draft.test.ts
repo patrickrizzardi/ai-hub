@@ -10,6 +10,14 @@ import {
   simpleChoiceOf,
 } from './draft';
 
+/*
+ * The job form's draft, turned into the schedule the hub saves. Tier: High (a reducer from text
+ * fields to the untrusted input of a rule that starts agents). Bugs caught: a field of another
+ * repeat saved or reported as a change, a weekly job with no day or a past once job sent to the
+ * hub, an every-N-hours job starting at the wrong instant, and a cron expression that says a
+ * simple schedule shown as an opaque one.
+ */
+
 const now = new Date(2025, 10, 29, 16, 0);
 const base = defaultScheduleDraft(now);
 const draftOf = (over: Partial<ScheduleDraft>): ScheduleDraft => ({ ...base, ...over });

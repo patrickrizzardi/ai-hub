@@ -4,6 +4,13 @@ import type { JobStatsRow } from '@shared/validation/Scheduler';
 
 import { contextShare, queryOfView, sinceOf, splitOf, statusWord, viewCount } from './history';
 
+/*
+ * What the History tab counts and asks for. Tier: High (client-side reducers: a chip or split
+ * bar that disagrees with the table tells the owner a wrong cost-benefit of a job). Bugs caught:
+ * a range that moves every render (so every render is a new request), a chip asking for a status
+ * and an outcome at once, counts off the wrong jobs, a division by a zero window or sum.
+ */
+
 const countsOf = (over: Partial<JobStatsRow['counts']>): JobStatsRow['counts'] => ({
   runs: 0,
   skipped: 0,
