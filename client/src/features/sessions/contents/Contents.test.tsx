@@ -12,11 +12,11 @@ import { ContentsMenu } from './ContentsMenu';
 import { ContentsOutline } from './ContentsOutline';
 import type { ContentsModel } from './useContentsModel';
 
-let unstub = (): void => undefined;
+let removeLayoutStub = (): void => undefined;
 beforeAll(() => {
-  unstub = stubChatLayout();
+  removeLayoutStub = stubChatLayout();
 });
-afterAll(() => unstub());
+afterAll(() => removeLayoutStub());
 afterEach(() => {
   cleanup();
   setSystemTime();
@@ -25,7 +25,7 @@ afterEach(() => {
 const turns = 100;
 
 /** 100 turns of a question and a reply with one heading: 300 rows, past the window's 120. */
-const longChat = (): ReturnType<typeof stored>[] =>
+const longChat = (): Array<ReturnType<typeof stored>> =>
   Array.from({ length: turns }, (_, turn) => [
     stored(turn * 2, 'user', `Question ${turn}`),
     stored(turn * 2 + 1, 'assistant', `## Plan ${turn}\nDoing it.`),

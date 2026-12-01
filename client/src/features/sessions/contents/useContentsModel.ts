@@ -211,7 +211,7 @@ export const useContentsModel = ({
     aligning.current = null;
     const area = element.getBoundingClientRect();
     const height = element.clientHeight > 0 ? element.clientHeight : area.height;
-    const top = targetOf(row, wanted.ordinal).getBoundingClientRect().top;
+    const { top } = targetOf(row, wanted.ordinal).getBoundingClientRect();
     element.scrollTop += top - (area.top + height * readingLine) + landAbove;
   }, [scroller]);
   useLayoutEffect(align);
