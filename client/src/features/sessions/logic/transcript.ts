@@ -65,6 +65,8 @@ export type Entry =
       who: string;
       whoTip: string;
       undelivered: boolean;
+      /** When the server stored it, in ms; absent for a message only the live stream has. */
+      sentAt?: number | undefined;
     }
   | {
       kind: 'agent';
@@ -583,6 +585,7 @@ export const assembleTranscript = ({
         who: atom.body.who,
         whoTip: atom.body.whoTip,
         undelivered: atom.body.undelivered,
+        sentAt: atom.ms ?? undefined,
       });
       continue;
     }

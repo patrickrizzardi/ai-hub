@@ -37,8 +37,16 @@ export type ListRow =
   | { readonly type: 'group'; readonly key: string; readonly label: string }
   | { readonly type: 'point'; readonly key: string; readonly point: ContentsPoint };
 
-const groupLabel = (turn: number, hereTurn: number | null): string => {
-  const name = turn === 0 ? 'Before your first message' : `Turn ${turn}`;
+/** A message's send time as the clock on the wall reads it, as the mockup's group lines do: "13:58". */
+const clockOf = (at: number): string =>
+  new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+
+const groupLabel = (turn: number, turnAt: number | null, hereTurn: number | null): string => {
+  let name = 'Before your first message';
+  if (turn !== 0) {
+    // a message only the live stream has carries no server time yet
+    name = turnAt === null ? `Turn ${turn}` : `${clockOf(turnAt)} · turn ${turn}`;
+  }
   return turn === hereTurn ? `${name} · you are here` : name;
 };
 
@@ -54,11 +62,11 @@ export const listRows = (
   let turn: number | null = null;
   for (const point of points) {
     if (point.turn !== turn) {
-      turn = point.turn;
+      ({ turn } = point);
       rows.push({
         type: 'group',
         key: `turn-${turn}`,
-        label: groupLabel(turn, hereTurn),
+        label: groupLabel(turn, point.turnAt, hereTurn),
       });
     }
     rows.push({ type: 'point', key: point.key, point });

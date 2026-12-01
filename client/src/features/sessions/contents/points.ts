@@ -23,6 +23,8 @@ export interface ContentsPoint {
   readonly ordinal: number;
   /** How many of your messages come at or before this point; 0 before the first. */
   readonly turn: number;
+  /** When the message that opened this point's turn was sent, in ms; null before the first, or when the chat does not know. */
+  readonly turnAt: number | null;
 }
 
 interface Heading {
@@ -118,9 +120,11 @@ export const contentsPoints = (
 ): ReadonlyArray<ContentsPoint> => {
   const points: Array<ContentsPoint> = [];
   let turn = 0;
+  let turnAt: number | null = null;
   rows.forEach((row, rowIndex) => {
     if (row.kind === 'user' && isFromOwner(row.entry)) {
       turn += 1;
+      turnAt = row.entry.sentAt ?? null;
       points.push({
         key: row.key,
         rowKey: row.key,
@@ -129,6 +133,7 @@ export const contentsPoints = (
         text: lineOf(row.entry.text, row.entry.images.length > 0),
         ordinal: 0,
         turn,
+        turnAt,
       });
       return;
     }
@@ -142,6 +147,7 @@ export const contentsPoints = (
           text: heading.text,
           ordinal,
           turn,
+          turnAt,
         });
       });
     }
@@ -163,7 +169,8 @@ export const samePoints = (
       point.kind === other.kind &&
       point.text === other.text &&
       point.rowIndex === other.rowIndex &&
-      point.turn === other.turn
+      point.turn === other.turn &&
+      point.turnAt === other.turnAt
     );
   });
 

@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 
 import type { Row } from '../logic/rows';
 import type { Entry, Part } from '../logic/transcript';
+import { listRows } from './listRows';
 import { contentsPoints, headingsOf } from './points';
 
 // Bug: a "heading" the agent wrote inside a code block (a shell comment, a markdown sample) shows in the
@@ -45,10 +46,10 @@ test.each([
   { name: 'a hash inside the words stays', text: '# C# and F#', want: ['1:C# and F#'] },
   { name: 'an empty heading is skipped', text: '#\n# \n## Fine', want: ['2:Fine'] },
 ])('headings of $name', ({ text, want }) => {
-  expect(headingsOf(text).map(({ level, text: words }) => `${level}:${words}`)).toEqual(want);
+  expect(headingsOf(text).map(({ level, text: words }) => `${level}:${words}`)).toEqual([...want]);
 });
 
-const userRow = (key: string, who: string, text: string): Row => {
+const userRow = (key: string, who: string, text: string, sentAt?: number): Row => {
   const entry: Extract<Entry, { kind: 'user' }> = {
     kind: 'user',
     key,
@@ -57,6 +58,7 @@ const userRow = (key: string, who: string, text: string): Row => {
     who,
     whoTip: '',
     undelivered: false,
+    sentAt,
   };
   return { kind: 'user', key, lead: 'entry', entry };
 };
@@ -86,4 +88,19 @@ test('the contents hold your messages and the h1/h2 of the agent text, each unde
     'f1#1 h2 t1 Detail',
     'u2 you t2 Stop',
   ]);
+});
+
+// Bug: the menu's turn lines show "Turn N" when the message carries its own time, or show a time for a
+// message the server has not stored yet (a live one has none).
+// Tier: Medium (what a reader sees on the menu's group lines).
+test('a turn line leads with the time your message was stored, and reads "Turn N" without one', () => {
+  const rows: ReadonlyArray<Row> = [
+    userRow('u1', 'You', 'Stored', Date.parse('2026-11-30T13:58:00')),
+    partRow({ kind: 'final', key: 'f1', text: '## Detail' }),
+    userRow('u2', 'You', 'Live, not stored yet'),
+  ];
+  const lines = listRows(contentsPoints(rows, new Map()), 1)
+    .filter((row) => row.type === 'group')
+    .map((row) => row.label);
+  expect(lines).toEqual(['13:58 · turn 1 · you are here', 'Turn 2']);
 });
