@@ -299,6 +299,9 @@ export interface StatusChange {
   fired?: boolean;
   // what an agent claimed in finishing the card (moves.ts checkedClaims); kept on the card
   claims?: Array<Claim>;
+  // when the move happened, for a move the hub records after the fact (planning/ranBefore.ts); left
+  // out, now
+  at?: Date;
 }
 
 // Parking again starts the trigger afresh; a fired trigger keeps its mark on the backlog card.
@@ -339,7 +342,7 @@ export const setStatus = async (write: Write, task: Task, change: StatusChange):
     if (held !== null) throw await taskConflict(write, task, heldText(task.id, task.planId, held));
   }
   const heldBy = task.acceptedSessionId;
-  const now = new Date();
+  const now = change.at ?? new Date();
   // who a card moved into blocked waits on; the card and its history line record the same
   const blockedBy = to === 'blocked' ? (change.blockedBy ?? 'lead') : null;
   await task.update(
