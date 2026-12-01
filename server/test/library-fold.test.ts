@@ -457,6 +457,54 @@ describe('one card per item, whoever writes to it', () => {
     expect((await detailOf(w.user, card)).proposed.content).toBe('1. Test');
   });
 
+  // Bug caught (Chief, 2026-12-01): a second agent's create of the same new rule, or its update of a
+  // rule another agent already has a card for, ending up as a second pending Inbox card that Chief
+  // had to approve or reject without knowing which was the old one. Tier: High (the approval queue).
+  test('two agents proposing the same new rule, or one rule update, leave one pending card each', async () => {
+    const w = await world();
+    const creation = (content: string) => ({
+      name: 'Library Approved Duplicates',
+      description: 'Duplicates',
+      content,
+      trigger: 'ALWAYS',
+      roleIds: [],
+    });
+    const created = submitted(
+      await w.alice.call('write_rule', { reason: 'author', ...creation('one\ntwo') }),
+    ).id;
+    const fixed = await w.bob.call('write_rule', { reason: 'fixer', ...creation('one\nTWO') });
+    expect(textOf(fixed)).toContain(`Change ${created}`);
+    const onTop = await w.bob.call('write_rule', {
+      reason: 'fixer',
+      ...creation('one\nTWO'),
+      onPending: created,
+    });
+    expect(submitted(onTop)).toEqual({ id: created, merged: true });
+    expect(await pendingIds(w.user)).toEqual([created]);
+    expect((await detailOf(w.user, created)).authors).toHaveLength(2);
+
+    const rule = await createdId(w.user, 'rules', ruleBody({ name: 'Testing SOP' }));
+    const first = submitted(
+      await w.alice.call('write_rule', {
+        ruleId: rule,
+        reason: 'author',
+        content: withLine(FIVE_TEXT, 1, 'TWO'),
+      }),
+    ).id;
+    const second = submitted(
+      await w.bob.call('write_rule', {
+        ruleId: rule,
+        reason: 'fixer',
+        content: withLine(FIVE_TEXT, 1, 'TWO'),
+        description: 'Fixed',
+      }),
+    );
+    expect(second).toEqual({ id: first, merged: true });
+    expect((await pendingIds(w.user)).toSorted((a, b) => a - b)).toEqual(
+      [created, first].toSorted((a, b) => a - b),
+    );
+  });
+
   // Bug caught: an agent's tool list or its roles classified as a plain value, so two agents each
   // adding one tool clash (or the second replaces the first's) instead of the card holding both; a
   // clashing scalar on an agent merged silently.
