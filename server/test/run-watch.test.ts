@@ -386,13 +386,16 @@ describe('the context size nudge', () => {
       const pushed = first.fake.nextPrompt();
       // 500 + 300 + 190 + 10 = 1000, exactly the threshold
       first.fake.feed(...step(500, 300, 190));
-      expect((await pushed).message.content).toBe(nudge);
+      const sent = await pushed;
+      expect(sent.message.content).toBe(nudge);
+      // the session is marked once the model begins the nudge, not when it is pushed
+      first.fake.feed(lifecycle(sent.uuid ?? ''));
       first.fake.feed(...step(900, 300, 200), ...step(1000, 300, 200));
       await first.fake.idle();
       await finish(first);
       expect(texts(first.fake).filter((text) => text === nudge)).toHaveLength(1);
 
-      // the session is marked once the nudge has gone, before its run reports as ended
+      // the session is marked once the model began the nudge, before its run reports as ended
       const { default: Session } = await import('../database/models/Session');
       expect((await Session.findByPk(first.sessionId))?.contextNudgedAt).toBeInstanceOf(Date);
 

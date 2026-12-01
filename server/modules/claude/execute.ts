@@ -271,6 +271,8 @@ interface TurnRun {
   aborted: () => boolean;
   // records a result of the turn's process as its own share (usage.ts trackUsage)
   record: UsageTracker['record'];
+  // told when the model begins a nudge of the hub's, once per nudge
+  nudgeBegun: (kind: HubNudge['kind']) => void;
 }
 
 /*
@@ -288,6 +290,7 @@ const trackDelivery = (c: CommandLifecycle, run: TurnRun): void => {
   if (nudge !== undefined) {
     run.hubSent.delete(c.command_uuid);
     run.nudgesTaken.add(nudge.kind);
+    run.nudgeBegun(nudge.kind);
     run.emit({ type: 'nudge', ...nudge });
     return;
   }
@@ -543,8 +546,10 @@ export const startTurn = (
       if (control.isFinished() || inputClosed) return;
       const held = holdNudge?.(message) === true;
       // A held nudge (a paused session) reaches the model in the resumed run's first message, so it
-      // counts as sent: the resumed run, which starts over the threshold, must not ask again.
-      if (kind === 'context') marking = markContextNudged(session.id);
+      // counts as sent: the resumed run, which starts over the threshold, must not ask again. A
+      // pushed one counts only once the model begins it (nudgeBegun below): a run that ends first
+      // never read it, and the session's next run must ask again.
+      if (held && kind === 'context') marking = markContextNudged(session.id);
       if (held) return;
       const text = kind === 'run' ? RUN_NUDGE_TEXT : CONTEXT_NUDGE_TEXT;
       hubSent.set(input.push(message, 'next'), { kind, text });
@@ -669,6 +674,9 @@ export const startTurn = (
         closeInput,
         aborted: () => abort.signal.aborted,
         record: tracked.record,
+        nudgeBegun: (kind) => {
+          if (kind === 'context') marking = markContextNudged(session.id);
+        },
       });
       emit({
         type: 'turnEnd',
