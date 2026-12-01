@@ -58,7 +58,10 @@ const STAYS_PENDING = 'It stays pending: reject it, and the agent can propose ag
  * cards the agent wrote to, throws (ValiError or LibraryError) and writes no row.
  *
  * A proposal for an item that already has a pending request (same kind and targetId and operation;
- * for a create, same kind and name), from any agent or session, is folded into that one card
+ * for a create, same kind and name), from any agent or session, never makes a second card. From the
+ * same job as one of its authors (sameJob.ts) it is a revision: it replaces that author's
+ * contribution (changePropose.ts replaceCard, a new card and the old one 'replaced'), the other
+ * authors' edits made again on top. From an unrelated job it is folded into that one card
  * (foldProposal): the card's `base` becomes the item as it is now, its `proposed` the merge of the
  * card's changes and the proposal's, and the proposer is added to the card's authors with its
  * reason (libraryChangeAuthors); the proposer columns hold the latest. A proposal that clashes with

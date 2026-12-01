@@ -1,8 +1,9 @@
 import type { RouteGroup } from 'yinzerflow';
 import { httpStatusCode } from 'yinzerflow';
-import { getArtifact, listArtifacts } from '../../modules/artifacts/artifacts';
+import { getArtifact, listArtifacts, listArtifactsMadeBy } from '../../modules/artifacts/artifacts';
 import { unwrapArtifact } from '../../modules/artifacts/errors';
 import { createMark, deleteMark } from '../../modules/artifacts/marks';
+import { ownedSession, sessionsInTreeAndHandOffChain } from '../../modules/sessions/sessions';
 import type { AuthedContext } from '../hooks/auth';
 import { idParam } from './params';
 
@@ -17,11 +18,21 @@ import { idParam } from './params';
  */
 
 export const registerArtifactRoutes = (api: RouteGroup): void => {
-  // ?projectId=<id>|none; no projectId lists every artifact that is not archived. Rows carry no
+  // ?projectId=<id>|none narrows to one project (none: artifacts of no project); no projectId lists every artifact that is not archived. Rows carry no
   // content.
   api.get('/artifacts', async (ctx: AuthedContext) =>
     unwrapArtifact(await listArtifacts(ctx.state.userId, ctx.request.query)),
   );
+
+  // The artifacts made by the session and by every session in its tree and hand-off chain, in the
+  // shape and order of GET /artifacts. A session that is not the caller's is a 404.
+  api.get('/sessions/:id/artifacts', async (ctx: AuthedContext) => {
+    const { userId } = ctx.state;
+    const session = await ownedSession(userId, ctx.request.params?.['id'] ?? '');
+    return unwrapArtifact(
+      await listArtifactsMadeBy(userId, await sessionsInTreeAndHandOffChain(userId, session.id)),
+    );
+  });
 
   // ?version=N, the latest when left out; an archived artifact is readable
   api.get('/artifacts/:id', async (ctx: AuthedContext) =>

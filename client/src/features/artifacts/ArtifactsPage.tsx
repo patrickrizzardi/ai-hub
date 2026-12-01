@@ -1,33 +1,20 @@
 import type { ReactElement } from 'react';
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router';
 
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { FilterChip } from '@/components/ui/FilterChip';
-import { Icon } from '@/components/ui/Icon';
 import { SearchBox } from '@/components/ui/SearchBox';
-import { SortableTableHeader } from '@/components/ui/SortableTableHeader';
-import { Spinner } from '@/components/ui/Spinner';
-import { inBackground } from '@/lib/background';
-import { useNow } from '@/lib/clock';
-import { cx } from '@/lib/cx';
 import type { SortState } from '@/lib/sort';
 
 import { useProjects } from '../library/api/queries';
 import { useLibrarySocket } from '../library/api/useLibrarySocket';
 import { useArtifacts } from './api/queries';
-import { AgentRing, KindChip, useArtifactNames } from './components/Atoms';
+import { useArtifactRows } from './api/useArtifactRows';
+import { ArtifactList } from './components/ArtifactList';
 import { PageHead } from './components/PageHead';
-import type { ListRow, ProjectFilter } from './logic/list';
-import {
-  countFor,
-  defaultSort,
-  filterNameOf,
-  sortKinds,
-  updatedText,
-  visibleRows,
-} from './logic/list';
+import type { ProjectFilter } from './logic/list';
+import { countFor, defaultSort, filterNameOf, visibleRows } from './logic/list';
 
 /*
  * The Artifacts page (docs/mockups/artifacts.html, screen 1): every artifact an agent made, one row
@@ -36,52 +23,15 @@ import {
  * is no New button.
  */
 
-const columns: ReadonlyArray<{ label: string; key: string; end?: true }> = [
-  { label: 'Title', key: 'title' },
-  { label: 'Kind', key: 'kind' },
-  { label: 'Frames', key: 'frames', end: true },
-  { label: 'Project', key: 'project' },
-  { label: 'Made by', key: 'agent' },
-  { label: 'Version', key: 'version', end: true },
-  { label: 'Updated', key: 'updated', end: true },
-];
-
-const SkeletonRows = (): ReactElement => (
-  <tbody aria-hidden="true">
-    {Array.from({ length: 8 }, (_, row) => (
-      <tr key={row}>
-        {columns.map((column) => (
-          <td key={column.key} className="h-12 border-b border-line px-3.5">
-            <span
-              className={cx(
-                'block h-2.5 animate-pulse-dot rounded-chip bg-hover',
-                column.end === true && 'ml-auto',
-              )}
-              style={{ width: column.key === 'title' ? `${40 + ((row * 17) % 45)}%` : 72 }}
-            />
-          </td>
-        ))}
-      </tr>
-    ))}
-  </tbody>
-);
-
 export const ArtifactsPage = (): ReactElement => {
   useLibrarySocket();
-  const navigate = useNavigate();
-  const now = useNow();
   const artifacts = useArtifacts();
   const projects = useProjects();
-  const names = useArtifactNames();
   const [filter, setFilter] = useState<ProjectFilter>('all');
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortState>(defaultSort);
 
-  const rows: Array<ListRow> = (artifacts.data ?? []).map((artifact) => ({
-    artifact,
-    agent: names.agentName(artifact.createdByAgentId),
-    project: names.projectName(artifact.projectId),
-  }));
+  const rows = useArtifactRows(artifacts.data);
   const loading = artifacts.isPending;
   const shown = visibleRows(rows, filter, query, sort);
   const filterName = filterNameOf(filter, projects.data ?? []);
@@ -92,170 +42,29 @@ export const ArtifactsPage = (): ReactElement => {
     ...(projects.data ?? []).map((project) => ({ value: project.id, label: project.name })),
   ];
 
-  const open = (id: string): void => {
-    inBackground(Promise.resolve(navigate(`/artifacts/${id}`)));
-  };
-
-  const body = ((): ReactElement => {
-    if (artifacts.isError) {
-      return (
-        <EmptyState
-          className="mx-auto max-w-[520px] py-16"
-          icon={<Icon name="warn" size={28} className="text-crit" />}
-          title="Artifacts could not be loaded"
-          description={`${artifacts.error.message} Nothing is lost: artifacts are kept in the hub’s database. Try again in a moment.`}
-          action={
-            <Button onClick={() => void artifacts.refetch()}>
-              <Icon name="retry" size={14} />
-              Try again
-            </Button>
-          }
-        />
-      );
-    }
-    if (!loading && rows.length === 0) {
-      return (
-        <EmptyState
-          className="mx-auto max-w-[520px] py-16"
-          icon={<Icon name="art" size={28} />}
-          title="No artifacts yet"
-          description="When an agent makes a mockup, report or page with artifact_create, it appears here with its project, its maker and every version. Ask for one in any chat, for example “Draft the pricing page as an artifact”."
-          action={
-            <Link to="/sessions" className="inline-flex">
-              <Button variant="secondary">
-                <Icon name="chat" size={14} />
-                Open a chat
-              </Button>
-            </Link>
-          }
-        />
-      );
-    }
-    if (!loading && shown.length === 0) {
-      const elsewhere = rows.length - countFor(rows, filter);
-      return (
-        <EmptyState
-          className="mx-auto max-w-[520px] py-16"
-          title={query.trim() === '' ? `No artifacts in ${filterName}` : 'No artifact matches'}
-          description={
-            query.trim() === ''
-              ? `No agent has made an artifact in this project yet. ${elsewhere} ${elsewhere === 1 ? 'artifact is' : 'artifacts are'} in other projects.`
-              : 'Nothing matches that search. Clear it, or try a part of the title or the agent’s name.'
-          }
-          action={
-            <Button
-              variant="secondary"
-              onClick={() => {
-                setFilter('all');
-                setQuery('');
-              }}
-            >
-              Show all projects
-            </Button>
-          }
-        />
-      );
-    }
+  const noMatch = ((): ReactElement => {
+    const elsewhere = rows.length - countFor(rows, filter);
     return (
-      <>
-        <table className="w-full border-collapse text-ui max-sm:hidden">
-          <thead>
-            <tr>
-              {columns.map((column) => (
-                <SortableTableHeader
-                  key={column.key}
-                  as="th"
-                  label={column.label}
-                  sortKey={column.key}
-                  kind={sortKinds[column.key] ?? 'text'}
-                  sort={sort}
-                  onSortChange={setSort}
-                  {...(column.end === true ? { align: 'end' as const } : {})}
-                  className="sticky top-0 border-b border-line-solid bg-rail px-3.5 py-2.5 text-left text-small font-medium"
-                />
-              ))}
-            </tr>
-          </thead>
-          {loading ? (
-            <SkeletonRows />
-          ) : (
-            <tbody>
-              {shown.map(({ artifact, agent, project }) => (
-                <tr
-                  key={artifact.id}
-                  onClick={() => open(artifact.id)}
-                  className="cursor-pointer hover:bg-surface-2"
-                >
-                  <td className="h-12 min-w-[280px] border-b border-line px-3.5">
-                    <Link
-                      to={`/artifacts/${artifact.id}`}
-                      title={artifact.title}
-                      onClick={(event) => event.stopPropagation()}
-                      className="line-clamp-1 font-medium text-fg no-underline hover:underline hover:decoration-acc-edge"
-                    >
-                      {artifact.title}
-                    </Link>
-                  </td>
-                  <td className="border-b border-line px-3.5">
-                    <span className="inline-flex gap-1.5">
-                      {artifact.kinds.map((kind) => (
-                        <KindChip key={kind} kind={kind} />
-                      ))}
-                    </span>
-                  </td>
-                  <td className="border-b border-line px-3.5 text-right font-mono whitespace-nowrap text-prose">
-                    {artifact.frameCount}
-                  </td>
-                  <td
-                    className={cx(
-                      'border-b border-line px-3.5 whitespace-nowrap',
-                      project === null ? 'text-dim' : 'text-prose',
-                    )}
-                  >
-                    {project ?? 'No project'}
-                  </td>
-                  <td className="border-b border-line px-3.5 whitespace-nowrap text-prose">
-                    <span className="inline-flex items-center gap-[7px]">
-                      <AgentRing name={agent} />
-                      {agent}
-                    </span>
-                  </td>
-                  <td className="border-b border-line px-3.5 text-right font-mono whitespace-nowrap text-prose">
-                    v{artifact.latestVersion}
-                  </td>
-                  <td className="border-b border-line px-3.5 text-right whitespace-nowrap text-prose">
-                    {updatedText(artifact.updatedAt, now)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          )}
-        </table>
-        <ul className="m-0 list-none p-0 sm:hidden">
-          {shown.map(({ artifact, agent, project }) => (
-            <li key={artifact.id}>
-              <Link
-                to={`/artifacts/${artifact.id}`}
-                className="grid gap-1 border-b border-line px-4 py-3 text-fg no-underline"
-              >
-                <span className="line-clamp-2 text-body font-medium">{artifact.title}</span>
-                <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-small text-dim">
-                  {artifact.kinds.map((kind) => (
-                    <KindChip key={kind} kind={kind} />
-                  ))}
-                  <span className="font-mono">
-                    {artifact.frameCount} {artifact.frameCount === 1 ? 'frame' : 'frames'}
-                  </span>
-                  <span>{project ?? 'No project'}</span>
-                  <span>{agent}</span>
-                  <span className="font-mono">v{artifact.latestVersion}</span>
-                  <span>{updatedText(artifact.updatedAt, now)}</span>
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </>
+      <EmptyState
+        className="mx-auto max-w-[520px] py-16"
+        title={query.trim() === '' ? `No artifacts in ${filterName}` : 'No artifact matches'}
+        description={
+          query.trim() === ''
+            ? `No agent has made an artifact in this project yet. ${elsewhere} ${elsewhere === 1 ? 'artifact is' : 'artifacts are'} in other projects.`
+            : 'Nothing matches that search. Clear it, or try a part of the title or the agent’s name.'
+        }
+        action={
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setFilter('all');
+              setQuery('');
+            }}
+          >
+            Show all projects
+          </Button>
+        }
+      />
     );
   })();
 
@@ -292,16 +101,14 @@ export const ArtifactsPage = (): ReactElement => {
           </FilterChip>
         ))}
       </div>
-      {loading ? (
-        <div
-          role="status"
-          className="flex items-center gap-2 border-b border-line px-5 py-2.5 text-ui text-dim"
-        >
-          <Spinner size={13} label="Loading artifacts…" />
-          Loading artifacts…
-        </div>
-      ) : null}
-      <div className="min-h-0 flex-1 overflow-auto">{body}</div>
+      <ArtifactList
+        query={artifacts}
+        rows={rows}
+        shown={shown}
+        sort={sort}
+        onSortChange={setSort}
+        noMatch={noMatch}
+      />
     </div>
   );
 };

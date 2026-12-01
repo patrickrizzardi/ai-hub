@@ -17,6 +17,12 @@ import { TEXT_EDIT_CALL_MAX, TextEditSchema } from './TextEdit';
  * Routes, under /api/v1, for the owner only:
  *   GET    /artifacts?projectId=<id>|none   ArtifactView[] (no content), unarchived only, newest
  *                                           edit first; with no projectId, every project and none
+ *   GET    /sessions/:id/artifacts          ArtifactView[], same shape and order: the artifacts made
+ *                                           by the session and by every session below it at any
+ *                                           depth, and by its hand-off chain (the sessions it was
+ *                                           handed off to or replaced, and the ones that did that
+ *                                           to it) with theirs; 404 for a session that is not the
+ *                                           caller's. Its length is the count.
  *   GET    /artifacts/:id?version=N         ArtifactDetailView: the row, `version` (the latest when
  *                                           left out), `versions`, `frames` as of that version
  *                                           (content included) and every mark of

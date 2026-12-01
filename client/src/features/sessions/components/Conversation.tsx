@@ -26,6 +26,7 @@ import type { ContentsModel } from '../contents/useContentsModel';
 import { ContinuedIn, HAND_OFF_HOLD_NOTE, HandedOffNotice } from './HandOffControl';
 import { ImagesButton } from './ImagesButton';
 import { ImageViewerProvider } from './ImageViewer';
+import { SessionArtifactsButton } from './SessionArtifactsButton';
 import { SessionHeader } from './SessionHeader';
 import { SessionAccessRequests } from '../../hostAccess/components/SessionAccessRequests';
 import { SessionStream } from './SessionStream';
@@ -171,6 +172,7 @@ export const Conversation = ({
           {...(listed.length === 0
             ? {}
             : { images: <ImagesButton count={listed.length} unseen={unseen} /> })}
+          artifacts={<SessionArtifactsButton sessionId={session.id} />}
         />
         {handedOffFrom === null ? null : (
           <HandedOffNotice

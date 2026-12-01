@@ -20,17 +20,18 @@ import type { ProposeOutcome } from './libraryChangeOps';
  * number; the owner approves or rejects it from the Inbox, the hub applies an approved one, and the
  * proposing session is sent a hub message with the decision (sessions/changeDecisions.ts). A field
  * left out keeps the item's value; a list given replaces the whole list. A proposal for an item that
- * already has a pending change is merged into that card, and the reply names it and its authors; a
- * clash is refused (onPending writes on top of the card). The proposal is checked
+ * already has a pending change replaces it when it is from the same job as one of its authors (a
+ * revision), else is merged into that card, and the reply names it and its authors; a clash is
+ * refused (onPending writes on top of the card). The proposal is checked
  * as the item's own save checks it, so a refusal comes back as this call's error and the owner never
  * sees it. Granted by attaching each to the agent (shared/validation/Claude.ts attachedHubTools).
  */
 
 // How every proposal is filed and decided (library/changes.ts proposeChange), for every write tool.
 const SUBMITTED =
-  "Nothing changes now: the call files the change for the owner and returns at once (\"Submitted as change N for the owner's approval\"); the decision reaches you later as a hub message. Carry on meanwhile. The owner sees one card per item: when the item already has a change waiting, from you or from another agent, your change is merged into that card (the answer says so and names the agents who wrote to it) and your reason is added beside theirs, so a field you leave out never undoes what the card already asks for. When you are the only agent that wrote to the waiting change, your fields simply replace what it holds. When another agent wrote to it too, your change clashes with it when the same field, or the same lines of a text, is changed to something different: the call is then refused, nothing changes, and the answer gives the waiting version of the clashing fields. Call again with onPending set to that change's number and the fields you want: they replace its values and the rest of the card stays. If the item changes before the owner decides, the change is reapplied onto the item as it is then and applies when that is clean; when it is not, the hub sends the change back to you in a message to write again, and your write lands on the same change, so the owner never has to reject it. Refused at once, with the reason: what the item's own save refuses, an id that is not the owner's, a change that changes nothing, or 25 of the changes waiting that you wrote to. To see or withdraw a change while it waits, use list_library_changes, read_library_change and withdraw_library_change (a change that also holds another agent's work cannot be withdrawn). An approved change reaches the running sessions of the agents that have the item with the next message each is sent; no new session is needed.";
+  "Nothing changes now: the call files the change for the owner and returns at once (\"Submitted as change N for the owner's approval\"); the decision reaches you later as a hub message. Carry on meanwhile. The owner sees one card per item, never two. When the item already has a change waiting, what happens depends on who wrote it. From the same job as you (you, an earlier call of yours, an agent you dispatched or that dispatched you, an agent dispatched by the same agent session as you, or a session that took over from yours), your change is a revision: it replaces that change, the answer says which one, and the owner sees only yours. Your change is then built from your fields alone over the item as it is now, so a field you leave out keeps the item's value and does not keep what the replaced change set; give every field you want. What other, unrelated agents had merged into the waiting change stays on yours. The authors of the replaced change are told by a hub message. From an unrelated agent, your change is merged into that card (the answer says so and names the agents who wrote to it) and your reason is added beside theirs, so a field you leave out never undoes what the card already asks for. A merge clashes when the same field, or the same lines of a text, is changed to something different: the call is then refused, nothing changes, and the answer gives the waiting version of the clashing fields. Call again with onPending set to that change's number and the fields you want: they replace its values and the rest of the card stays (a write with onPending is always merged, never a revision). A revision whose result does not merge with another agent's edits on the waiting change is refused too, and the waiting change goes back to its authors to write again. If the item changes before the owner decides, the change is reapplied onto the item as it is then and applies when that is clean; when it is not, the hub sends the change back to you in a message to write again, and your write lands on the same change, so the owner never has to reject it. Refused at once, with the reason: what the item's own save refuses, an id that is not the owner's, a change that changes nothing, or 25 of the changes waiting that you wrote to. To see or withdraw a change while it waits, use list_library_changes, read_library_change and withdraw_library_change (a change that also holds another agent's work cannot be withdrawn). An approved change reaches the running sessions of the agents that have the item with the next message each is sent; no new session is needed.";
 
-const APPROVAL = `${SUBMITTED} A field left out keeps its value (for a new item, its default) and a list replaces the whole list, so a proposal names every field you want changed (a new item is matched by its name, and two agents proposing the same new name write to one card). A new item's id comes in the approval message.`;
+const APPROVAL = `${SUBMITTED} A field left out keeps its value (for a new item, its default) and a list replaces the whole list, so a proposal names every field you want changed (a new item is matched by its name: two agents proposing the same new name write to one card, or the later replaces the earlier when they are the same job). A new item's id comes in the approval message.`;
 
 // How roles work (library/agentLibrary.ts), told to every write tool before it proposes one.
 const ROLE_MEANING =
@@ -81,7 +82,7 @@ const onPending = z
   .positive()
   .optional()
   .describe(
-    'The number of the waiting change for this item that a refusal named, when you write on top of it: the fields you give replace its values and the rest of it stays. Leave out unless a refusal told you to; it is refused when that change is not waiting for this item',
+    'The number of the waiting change for this item that a refusal named, when you write on top of it: the fields you give replace its values and the rest of it stays, and your write is merged into it even when it is from your own job (without it, a change from your own job is replaced by yours). Leave out unless a refusal told you to; it is refused when that change is not waiting for this item',
   );
 
 const ids = (what: string): z.ZodOptional<z.ZodArray<z.ZodNumber>> =>
@@ -238,7 +239,7 @@ export const submittedText = ({
   if (foldedInto !== null) {
     outcome = `It was merged into change ${foldedInto}, the one inbox item waiting for this (written by ${authors.join(', ')}): your fields are on it with your reason beside the others'.`;
   } else if (replacedChangeId !== null) {
-    outcome = `It replaced your earlier change ${replacedChangeId}, which was still waiting, so the owner has one inbox item for this and it is your newest version.`;
+    outcome = `It replaced change ${replacedChangeId}, which was still waiting (yours, or from the same job as you), so the owner has one inbox item for this and it is your newest version.${authors.length > 1 ? ` It also holds the edits other agents made to that change (written by ${authors.join(', ')}).` : ''}`;
   }
   return `Submitted as change ${changeId} for the owner's approval. ${outcome} You will get a message with the decision.`;
 };

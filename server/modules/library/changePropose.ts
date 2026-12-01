@@ -18,19 +18,28 @@ import {
   clearAsked,
   countPendingAuthored,
   isAuthor,
-  isOnlyAuthor,
+  storedAuthorsOf,
 } from './changeAuthors';
-import { foldProposal, isFoldable } from './changeFold';
+import type { AuthorEntry, StoredAuthor } from './changeAuthors';
+import { entryOf, foldProposal, givenFields, isFoldable, rebuildAround } from './changeFold';
 import type { PendingCard } from './changeFold';
 import { changedFieldsOf, conflict, specs } from './changeKinds';
 import { findEntry, publishChange } from './changeRead';
+import { cardReplaced } from './cardReplaced';
+import type { CardReplacedNotice } from './cardReplaced';
 import { cardReturned } from './cardReturned';
 import { LibraryError } from './errors';
 import { publishRowUpdated } from './rowUpdated';
+import { sameJobAuthors } from './sameJob';
 
 /*
- * Proposing a Library change or a delete: a new request, or a fold into the item's pending request
- * (changes.ts has the whole story; changeFold.ts the merge). proposeChange and proposeDelete are
+ * Proposing a Library change or a delete: a new request, a fold into the item's pending request, or
+ * a replacement of it (changes.ts has the whole story; changeFold.ts the merge). A proposal for an
+ * item that has a pending request is the same job as one of its authors (sameJob.ts: the same agent,
+ * a hand-off lineage, a dispatcher and its dispatched, or siblings) or it is not. The same job
+ * revises: its proposal becomes a new request and the old is replaced, the other authors' edits made
+ * again on top of it (changeFold.ts rebuildAround). An unrelated job folds into the request, as
+ * before. Either way the item never has two pending requests. proposeChange and proposeDelete are
  * called by the hub op bound to the proposing session (sessions/hubLibraryWrite.ts) and by the hub's
  * own proposals (git actions, SSH access and toolchain requests, which are never folded).
  */
@@ -281,6 +290,7 @@ const writeToCard = async (
     proposed: LibraryChangeFields;
     changedFields: Array<string>;
   } | null,
+  entry: AuthorEntry | null,
   transaction: Transaction,
 ): Promise<void> => {
   const { userId } = proposer;
@@ -301,14 +311,20 @@ const writeToCard = async (
   await addAuthor(
     userId,
     card.id,
-    { agentId: proposer.agentId, sessionId: proposer.sessionId, reason },
+    { agentId: proposer.agentId, sessionId: proposer.sessionId, reason, entry },
     transaction,
   );
 };
 
 // The transaction's outcome: a card written to or made, or a card sent back to its authors.
 type Filed =
-  | { id: number; replaced: Array<number>; foldedInto: number | null }
+  | {
+      id: number;
+      replaced: Array<number>;
+      foldedInto: number | null;
+      // a request replaced by a revision: its authors are told after the commit
+      told?: CardReplacedNotice;
+    }
   | { returned: number; text: string };
 
 const publishFiled = async (userId: number, filed: Filed): Promise<Proposed> => {
@@ -320,8 +336,10 @@ const publishFiled = async (userId: number, filed: Filed): Promise<Proposed> => 
   const entry = await findEntry(userId, filed.id);
   publishRowUpdated(userId, { type: 'rowUpdated', kind: 'libraryChange', row: entry });
   for (const old of filed.replaced) await publishChange(userId, old);
+  if (filed.told !== undefined) await cardReplaced(userId, filed.told);
   // read after the commit: the authors it names include the one this proposal just added
-  const authors = filed.foldedInto === null ? [] : await authorNames(userId, filed.foldedInto);
+  const named = filed.foldedInto ?? (filed.told === undefined ? null : filed.id);
+  const authors = named === null ? [] : await authorNames(userId, named);
   return { entry, replaced: filed.replaced, foldedInto: filed.foldedInto, authors };
 };
 
@@ -332,13 +350,15 @@ interface NewCard {
   targetId: number | null;
   base: LibraryChangeFields | null;
   proposed: LibraryChangeFields;
+  // the fields the proposal set, kept with the author's entry of a create
+  given?: Record<string, unknown>;
   reason: string;
 }
 
 // A new request for an item that has no pending one (or of a kind that is not folded, which replaces
 // the same agent's earlier one), checked as a proposal is.
 const newCard = async (
-  { proposer, kind, operation, targetId, base, proposed, reason }: NewCard,
+  { proposer, kind, operation, targetId, base, proposed, given, reason }: NewCard,
   transaction: Transaction,
 ): Promise<Filed> => {
   const { userId } = proposer;
@@ -378,7 +398,18 @@ const newCard = async (
   await addAuthor(
     userId,
     row.id,
-    { agentId: proposer.agentId, sessionId: proposer.sessionId, reason },
+    {
+      agentId: proposer.agentId,
+      sessionId: proposer.sessionId,
+      reason,
+      entry: isFoldable(kind)
+        ? {
+            base,
+            proposed,
+            given: operation === 'create' && given !== undefined ? [...givenFields(given)] : null,
+          }
+        : null,
+    },
     transaction,
   );
   return {
@@ -394,6 +425,8 @@ interface FoldInto {
   operation: LibraryChangeOperation;
   targetId: number | null;
   base: LibraryChangeFields | null;
+  // the item with the proposal's fields applied, the proposal on its own (null for the org chart)
+  fresh: LibraryChangeFields | null;
   card: LibraryChange;
   reason: string;
   transaction: Transaction;
@@ -406,6 +439,7 @@ const foldIntoCard = async ({
   operation,
   targetId,
   base,
+  fresh,
   card,
   reason,
   transaction,
@@ -431,8 +465,7 @@ const foldIntoCard = async ({
       } satisfies PendingCard,
     },
     proposal.fields,
-    proposal.onPending !== undefined ||
-      (await isOnlyAuthor(userId, card.id, proposer.agentId, transaction)),
+    proposal.onPending !== undefined,
   );
   if ('cardClash' in folded) {
     await markClash(userId, card.id, { text: folded.cardClash, redoable: true }, transaction);
@@ -453,8 +486,135 @@ const foldIntoCard = async ({
       `With this, change ${card.id} would change nothing: the ${proposal.kind} already has these fields. To take back what it asks, withdraw it if it is only yours.`,
     );
   }
-  await writeToCard({ proposer, card, reason }, { base, proposed, changedFields }, transaction);
+  // on top of the card (onPending), the entry is the whole result; otherwise the proposal on its own
+  const entry =
+    proposal.onPending === undefined
+      ? entryOf(proposal.kind, base, fresh, proposal.fields)
+      : { base, proposed, given: null };
+  await writeToCard(
+    { proposer, card, reason },
+    { base, proposed, changedFields },
+    entry,
+    transaction,
+  );
   return { id: card.id, replaced: [], foldedInto: card.id };
+};
+
+interface ReplaceCard {
+  proposer: Proposer;
+  proposal: LibraryChangeProposal;
+  operation: LibraryChangeOperation;
+  targetId: number | null;
+  base: LibraryChangeFields | null;
+  fresh: LibraryChangeFields | null;
+  card: LibraryChange;
+  // every author row of the card, oldest first, and the positions of those that are the proposer's job
+  authors: Array<StoredAuthor>;
+  sameJob: ReadonlySet<number>;
+  reason: string;
+  transaction: Transaction;
+}
+
+/*
+ * A revision: the proposal is from the same job as some of the card's authors, so it replaces what
+ * they wrote. The card is made again as the proposal on the item as it is now plus every other
+ * job's contribution merged back in (changeFold.ts rebuildAround), stored as a new request, with the
+ * other jobs' author rows copied onto it; the old one becomes 'replaced', pointing at the new. One
+ * that cannot be merged sends the old request back to its authors and refuses the proposal, as a
+ * fold does. O(authors * fields merged).
+ */
+const replaceCard = async ({
+  proposer,
+  proposal,
+  operation,
+  targetId,
+  base,
+  fresh,
+  card,
+  authors,
+  sameJob,
+  reason,
+  transaction,
+}: ReplaceCard): Promise<Filed> => {
+  const { userId } = proposer;
+  const { kind } = proposal;
+  const spec = specs[kind];
+  const kept = authors.filter((_author, position) => !sameJob.has(position));
+  const rebuilt = await rebuildAround(
+    { userId, transaction, kind, operation, targetId, current: base },
+    { fresh, given: proposal.fields },
+    kept,
+  );
+  if ('cardClash' in rebuilt) {
+    await markClash(userId, card.id, { text: rebuilt.cardClash, redoable: true }, transaction);
+    return {
+      returned: card.id,
+      text: `Your change replaces what change ${card.id} for this ${kind} holds from you, but the edits other agents made to it do not merge with yours: ${rebuilt.cardClash}\nIts authors are being asked to redo it. Nothing of yours was written; try again once it is back with the owner.`,
+    };
+  }
+  const { proposed } = rebuilt;
+  await spec.owned(userId, targetId, proposed, transaction);
+  if (await spec.nameTaken(userId, proposed.name, targetId, transaction)) {
+    throw conflict(`name: you already have a ${kind} named ${proposed.name}`);
+  }
+  const changedFields = spec.changed?.(base, proposed) ?? changedFieldsOf(base, proposed);
+  if (changedFields.length === 0) {
+    throw conflict(`This changes nothing: the ${kind} already has these fields.`);
+  }
+  // the old card stops counting for the agent when it wrote to it; it is made new below
+  const replacing = (await isAuthor(userId, card.id, proposer.agentId, transaction)) ? 1 : 0;
+  await checkCap(proposer, replacing, transaction);
+  const row = await LibraryChange.create(
+    {
+      userId,
+      proposerSessionId: proposer.sessionId,
+      proposerAgentId: proposer.agentId,
+      kind,
+      operation,
+      targetId,
+      base,
+      proposed,
+      changedFields,
+      reason,
+    },
+    { transaction },
+  );
+  for (const { agentId, sessionId, reason: keptReason, entry, createdAt } of kept) {
+    await addAuthor(
+      userId,
+      row.id,
+      { agentId, sessionId, reason: keptReason, entry, createdAt },
+      transaction,
+    );
+  }
+  await addAuthor(
+    userId,
+    row.id,
+    {
+      agentId: proposer.agentId,
+      sessionId: proposer.sessionId,
+      reason,
+      entry: entryOf(kind, base, fresh, proposal.fields),
+    },
+    transaction,
+  );
+  const replaced = await replacePending(userId, [card.id], row.id, transaction);
+  const keptSessions = new Set(kept.map(({ sessionId }) => sessionId));
+  const told = new Map<string, boolean>();
+  for (const { sessionId } of authors) {
+    if (sessionId === null || sessionId === proposer.sessionId) continue;
+    told.set(sessionId, keptSessions.has(sessionId) || told.get(sessionId) === true);
+  }
+  return {
+    id: row.id,
+    replaced,
+    foldedInto: null,
+    told: {
+      replacedId: card.id,
+      byId: row.id,
+      sessions: [...told].map(([sessionId, stays]) => ({ sessionId, kept: stays })),
+    },
+  };
 };
 
 export const proposeChange = async (
@@ -466,7 +626,7 @@ export const proposeChange = async (
   const spec = specs[proposal.kind];
   // the org chart is the user's one chart, so its id is the user's
   const targetId = proposal.kind === 'org' ? userId : proposal.targetId;
-  const operation = targetId === null ? 'create' : 'update';
+  const operation: LibraryChangeOperation = targetId === null ? 'create' : 'update';
   const foldable = isFoldable(proposal.kind);
   const filed = await sequelize.transaction(async (transaction): Promise<Filed> => {
     if (!agentAfterCard(proposer, foldable)) await holdProposer(proposer, transaction);
@@ -498,20 +658,38 @@ export const proposeChange = async (
       );
     }
     if (card !== null) {
-      return foldIntoCard({
+      // Naming the card in onPending asks to write on top of it, which is a fold; so does a card sent
+      // back to its authors: it stays one card they redo, not a new one every time.
+      const authors = await storedAuthorsOf(userId, card.id, transaction);
+      const sameJob =
+        proposal.onPending === undefined && card.clash === null
+          ? await sameJobAuthors(userId, proposer, authors, transaction)
+          : new Set<number>();
+      const step = {
         proposer,
         proposal,
         operation,
         targetId,
         base,
+        fresh,
         card,
         reason,
         transaction,
-      });
+      };
+      return sameJob.size > 0 ? replaceCard({ ...step, authors, sameJob }) : foldIntoCard(step);
     }
     fresh ??= spec.validate(operation, await spec.merge(base, proposal.fields, context));
     return newCard(
-      { proposer, kind: proposal.kind, operation, targetId, base, proposed: fresh, reason },
+      {
+        proposer,
+        kind: proposal.kind,
+        operation,
+        targetId,
+        base,
+        proposed: fresh,
+        given: proposal.fields,
+        reason,
+      },
       transaction,
     );
   });
@@ -539,7 +717,7 @@ export const proposeDelete = async (
     if (agentAfterCard(proposer, isFoldable(kind))) await holdProposer(proposer, transaction);
     if (card !== null) {
       await refuseNotAuthor(userId, card, proposer, transaction);
-      await writeToCard({ proposer, card, reason }, null, transaction);
+      await writeToCard({ proposer, card, reason }, null, null, transaction);
       return { id: card.id, replaced: [], foldedInto: card.id };
     }
     await checkCap(proposer, 0, transaction);

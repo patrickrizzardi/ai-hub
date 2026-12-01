@@ -33,6 +33,8 @@ interface SessionHeaderProps {
   readonly contents?: ReactNode;
   /** Among the header's buttons, before Rename: the session's Images button. */
   readonly images?: ReactNode;
+  /** After Images: the session's Artifacts button. */
+  readonly artifacts?: ReactNode;
   /** The session's context fill as the Agents pane shows it, for the Hand off confirm. */
   readonly contextText: string | null;
   /** The tool call its run has open, by name: what a pausing session is waiting for. */
@@ -84,6 +86,7 @@ export const SessionHeader = ({
   known,
   contents,
   images,
+  artifacts,
   contextText,
   openToolName = null,
 }: SessionHeaderProps): ReactElement => {
@@ -142,6 +145,7 @@ export const SessionHeader = ({
         {/* last in the wrapping row and pushed right, so a phone gives it a line of its own */}
         <span className="ml-auto flex flex-wrap items-center gap-1.5">
           {images}
+          {artifacts}
           <SessionEditControls
             // a rename in progress belongs to the session it was started on
             key={session.id}

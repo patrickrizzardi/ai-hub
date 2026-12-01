@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 
 import { inBackground } from '@/lib/background';
 
+import { sessionKeys } from '../../sessions/api/cache';
 import type { ArtifactDetail, ArtifactMark, ArtifactRow } from './types';
 
 /*
@@ -16,6 +17,8 @@ import type { ArtifactDetail, ArtifactMark, ArtifactRow } from './types';
 export const artifactKeys = {
   all: ['library', 'artifacts'] as const,
   list: ['library', 'artifacts', 'list'] as const,
+  /** One project's artifacts, the Projects page's Artifacts tab (GET /artifacts?projectId=). */
+  ofProject: (projectId: number) => ['library', 'artifacts', 'project', projectId] as const,
   detail: (id: string) => ['library', 'artifacts', 'detail', id] as const,
 };
 
@@ -39,11 +42,42 @@ export const layArtifact = (
     : [...list];
 };
 
-/** An artifact an agent made or changed: into the list, and an open viewer of it reads it again. */
+/**
+ * A session's tree's artifacts, the header button's list (GET /sessions/:id/artifacts). Under the
+ * sessions prefix, so the session socket's re-read after a gap re-reads it too.
+ */
+export const sessionArtifactKeys = {
+  prefix: ['sessions', 'artifacts'] as const,
+  ofSession: (sessionId: string) => ['sessions', 'artifacts', sessionId] as const,
+};
+
+/**
+ * An artifact an agent made or changed: into the full list, into its project's list, into the list
+ * of every session whose tree holds its maker, and an open viewer of it reads it again. Each list
+ * is touched only when it has been read: a list never read is fetched whole when it first shows.
+ * O(s * t) time for s cached session lists and trees of t entries.
+ */
 export const swapArtifact = (client: QueryClient, row: ArtifactRow): void => {
-  client.setQueryData<Array<ArtifactRow>>(artifactKeys.list, (list) =>
-    list === undefined ? undefined : layArtifact(list, row),
-  );
+  const lay = (list: Array<ArtifactRow> | undefined): Array<ArtifactRow> | undefined =>
+    list === undefined ? undefined : layArtifact(list, row);
+  client.setQueryData<Array<ArtifactRow>>(artifactKeys.list, lay);
+  if (row.projectId !== null) {
+    client.setQueryData<Array<ArtifactRow>>(artifactKeys.ofProject(row.projectId), lay);
+  }
+  for (const [key] of client.getQueriesData<Array<ArtifactRow>>({
+    queryKey: sessionArtifactKeys.prefix,
+  })) {
+    const sessionId = String(key[2]);
+    const tree = client.getQueryData<ReadonlyArray<{ readonly id: string }>>(
+      sessionKeys.tree(sessionId),
+    );
+    if (
+      row.createdBySessionId !== null &&
+      tree?.some((entry) => entry.id === row.createdBySessionId)
+    ) {
+      client.setQueryData<Array<ArtifactRow>>(key, lay);
+    }
+  }
   inBackground(client.invalidateQueries({ queryKey: artifactKeys.detail(row.id) }));
 };
 

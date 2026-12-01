@@ -201,6 +201,42 @@ export const sessionsBelow = async (
   return rows.map((row) => row.id);
 };
 
+/*
+ * The session, every session it was handed off to or replaced and every one that handed off to or
+ * was replaced by it (any number of links either way, a hand-off chain), and every session below
+ * any of those at any depth: the scope of what "this session's work" means to the owner, since a
+ * hand-off moves the old session's children to its successor but leaves what the old session made
+ * with the old session. Both walks are UNION, as in sessionsBelow, so a cycle written by hand ends
+ * them. O(n) time and memory in the sessions reached; empty for a root that is not the user's.
+ */
+export const sessionsInTreeAndHandOffChain = async (
+  userId: number,
+  rootId: string,
+): Promise<Array<string>> => {
+  const rows = await sequelize.query<{ id: string }>(
+    `WITH RECURSIVE "links" ("a", "b") AS (
+       SELECT "id", "replacedBySessionId" FROM "sessions"
+       WHERE "userId" = :userId AND "replacedBySessionId" IS NOT NULL
+       UNION
+       SELECT "id", "replacesSessionId" FROM "sessions"
+       WHERE "userId" = :userId AND "replacesSessionId" IS NOT NULL
+     ), "chain" AS (
+       SELECT "id" FROM "sessions" WHERE "id" = :rootId AND "userId" = :userId
+       UNION
+       SELECT CASE WHEN "links"."a" = "chain"."id" THEN "links"."b" ELSE "links"."a" END
+       FROM "links" JOIN "chain" ON "links"."a" = "chain"."id" OR "links"."b" = "chain"."id"
+     ), "down" AS (
+       SELECT "id" FROM "chain"
+       UNION
+       SELECT "s"."id" FROM "sessions" AS "s"
+       JOIN "down" ON "s"."parentSessionId" = "down"."id" AND "s"."userId" = :userId
+     )
+     SELECT "id" FROM "down"`,
+    { replacements: { rootId, userId }, type: QueryTypes.SELECT },
+  );
+  return rows.map((row) => row.id);
+};
+
 const VERIFIER_SESSION_IDS = `(SELECT "sessionId" FROM "taskVerifications")`;
 
 // Newest activity first; updatedAt is bumped by every finished turn. topLevel=true keeps only the

@@ -15,6 +15,8 @@ import { SessionsPage } from '@/features/sessions/SessionsPage';
 import { inBackground } from '@/lib/background';
 import { describeFailure } from '@/lib/failure';
 
+import { useProjectArtifacts } from '../artifacts/api/queries';
+import { ProjectArtifacts } from '../artifacts/ProjectArtifacts';
 import { ProjectEditor } from '../editor/ProjectEditor';
 import { useEditorWorktrees } from '../editor/useEditorWorktrees';
 import { DeleteDialog } from '../library/components/DeleteDialog';
@@ -169,6 +171,7 @@ const SectionTabs = ({
   readonly overviewTab: RefObject<HTMLButtonElement | null>;
 }): ReactElement => {
   const library = libraryCount(useProjectLibrary(project.id));
+  const artifactCount = useProjectArtifacts(project.id).data?.length;
   const picked = useProjectPicks(project.id).data?.picks.length ?? 0;
   const board = useBoard({ kind: 'project', projectId: project.id });
   const live = board.data === undefined ? 0 : liveCount(buildTree(board.data));
@@ -203,6 +206,13 @@ const SectionTabs = ({
         {...(library === undefined ? {} : { count: library })}
       >
         Library
+      </TabsTrigger>
+      <TabsTrigger
+        value="artifacts"
+        className={trigger}
+        {...(artifactCount === undefined ? {} : { count: artifactCount })}
+      >
+        Artifacts
       </TabsTrigger>
       <TabsTrigger
         value="credentials"
@@ -358,6 +368,9 @@ const ProjectWorkspace = ({
             <ProjectLibrary project={project} state={library} key={project.id} />
           </div>
         </TabsContent>
+        <TabsContent value="artifacts" className="flex min-h-0 flex-1 flex-col">
+          <ProjectArtifacts projectId={project.id} key={project.id} />
+        </TabsContent>
         <TabsContent value="credentials" className="flex min-h-0 flex-1 flex-col">
           <ProjectCredentials project={project} />
         </TabsContent>
@@ -448,7 +461,7 @@ const RemoveProjectDialog = ({
 
 /**
  * The Projects page: every project down the left, and the one in the address (/projects/:projectId,
- * or /projects/:projectId/library, /credentials, /toolchains, /git and /editor for its other sections) filling the rest: its
+ * or /projects/:projectId/library, /artifacts, /credentials, /toolchains, /git and /editor for its other sections) filling the rest: its
  * header with the section tabs, then the section. /projects alone opens the first project in the
  * rail's order, and a section word that is not one opens the project's Overview. New project creates one and selects
  * it (its attach to the agents ticked runs on its own, `createProject.ts`); a GitHub project shows
