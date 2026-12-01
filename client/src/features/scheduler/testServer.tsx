@@ -87,6 +87,7 @@ export const settledRun = (
   peakContextWindow: 200_000,
   peakContextAgentName: job.agentName,
   blockedByRunId: null,
+  skipReason: null,
   inboxState: when.outcome === 'nothingFound' ? null : 'open',
   assumptions: [],
   report: null,

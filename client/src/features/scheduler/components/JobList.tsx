@@ -45,8 +45,8 @@ const RowStatus = ({
   if (job.warning !== null) {
     return (
       <span className={cx(line, 'text-warn')}>
-        <span aria-hidden="true">⚠ </span>Skipped {shortMoment(job.warning.dueAt, job.timeZone)}:
-        the last run was still going
+        <span aria-hidden="true">⚠ </span>Skipped {shortMoment(job.warning.dueAt, job.timeZone)}:{' '}
+        {job.warning.reason ?? 'the last run was still going'}
       </span>
     );
   }

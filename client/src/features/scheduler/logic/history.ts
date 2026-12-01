@@ -154,10 +154,12 @@ export const statusWord = (run: Pick<ScheduledRunView, 'status' | 'phase'>): str
   return run.status === 'skipped' ? 'Skipped' : 'Missed';
 };
 
-/** Why a skipped or missed run did not run. */
-export const statusReason = (run: Pick<ScheduledRunView, 'status'>): string | null => {
+/** Why a skipped or missed run did not run: the hub's reason when it gave one (Pause all was on). */
+export const statusReason = (
+  run: Pick<ScheduledRunView, 'status' | 'skipReason'>,
+): string | null => {
   if (run.status === 'skipped') {
-    return 'last run still going';
+    return run.skipReason ?? 'last run still going';
   }
   return run.status === 'missed' ? 'the hub was down' : null;
 };
