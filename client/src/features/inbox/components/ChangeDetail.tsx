@@ -1,4 +1,3 @@
-import { Banner } from '@/components/ui/Banner';
 import type { LibraryChangeDetail } from '@shared/validation/LibraryChange';
 import type { ReactElement, Ref } from 'react';
 import { useEffect, useRef, useState } from 'react';
@@ -23,20 +22,16 @@ import type { UntilDraft } from '../../hostAccess/components/useUntilDraft';
 import { useUntilDraft } from '../../hostAccess/components/useUntilDraft';
 import { useChange, useDecideChange } from '../api/queries';
 import { textChange } from '../logic/changedFields';
-import {
-  appliedMessage,
-  kindWord,
-  operationWord,
-  proposerName,
-  staleHint,
-  staleMessage,
-} from '../logic/present';
+import { authorNames, cardMode, kindWord, operationWord, staleHint } from '../logic/present';
+import { Authors } from './Authors';
+import type { Fresh } from './DetailBanners';
+import { DetailBanners, freshAfter } from './DetailBanners';
 import { ChangeFields } from './ChangeFields';
 import { DecisionBlock } from './DecisionBlock';
 import { DeleteImpact } from './DeleteImpact';
-import { Ago, DetailHeader, linkClass, Quote, Section } from './DetailParts';
+import { Ago, DetailHeader, linkClass } from './DetailParts';
 import { OrgChange } from './OrgChange';
-import { DetailFooter } from './DetailFooter';
+import { DetailFooter, DismissFooter } from './DetailFooter';
 import { GitRequest } from './GitRequest';
 import { TextDiff } from './TextDiff';
 
@@ -76,9 +71,6 @@ const idleHint = (detail: LibraryChangeDetail): string =>
     ? 'Nothing is deleted until you approve. It cannot be undone.'
     : 'Nothing applies until you approve.';
 
-/** What the owner just did to the request open on screen, confirmed above its body. */
-type Fresh = 'applied' | 'sent' | null;
-
 const Header = ({
   detail,
   titleRef,
@@ -91,6 +83,7 @@ const Header = ({
   // the session the request came from, named by its title once that is read
   const session = useSession(detail.proposerSessionId);
   const waiting = detail.status === 'pending';
+  const mode = cardMode(detail);
   return (
     <DetailHeader
       titleRef={titleRef}
@@ -107,6 +100,8 @@ const Header = ({
           {detail.kind === 'sshAccess' ? <Badge>{detail.proposed.level}</Badge> : null}
           {detail.status === 'withdrawn' ? <Badge>Withdrawn</Badge> : null}
           {waiting && detail.stale ? <Badge tone="warn">Stale</Badge> : null}
+          {waiting && mode === 'updating' ? <Badge tone="warn">Being updated</Badge> : null}
+          {waiting && mode === 'dismiss' ? <Badge tone="warn">Nobody can update it</Badge> : null}
           {detail.status === 'approved' ? <Badge tone="ok">Approved</Badge> : null}
           {detail.status === 'rejected' ? <Badge tone="crit">Rejected</Badge> : null}
           {detail.status === 'replaced' ? <Badge>Replaced</Badge> : null}
@@ -114,9 +109,9 @@ const Header = ({
       }
       meta={
         <>
-          <b className="font-semibold text-fg">{proposerName(detail)}</b>{' '}
+          <b className="font-semibold text-fg">{authorNames(detail)}</b>{' '}
           {detail.kind === 'sshAccess' ? 'asked' : 'proposed'} <Ago iso={detail.createdAt} />
-          {detail.proposerSessionId === null ? null : (
+          {detail.proposerSessionId === null || detail.authors.length > 1 ? null : (
             <>
               {' · '}
               <Link to={`/sessions?id=${detail.proposerSessionId}`} className={linkClass}>
@@ -221,8 +216,9 @@ export const ChangeDetail = ({
     );
   }
 
-  const who = proposerName(detail);
+  const who = authorNames(detail);
   const waiting = detail.status === 'pending';
+  const mode = cardMode(detail);
   const text = textChange(detail);
   const trimmed = note.trim();
   const settle = (next: Fresh): void => {
@@ -242,12 +238,11 @@ export const ChangeDetail = ({
         ...(how === 'approve' && draft.edited !== undefined ? { until: draft.edited } : {}),
       },
       {
-        onSuccess: () => settle(how === 'approve' ? 'applied' : 'sent'),
+        onSuccess: (decided) => settle(freshAfter(how, decided, mode === 'dismiss')),
         onError: (error) => setProblem(error.message),
       },
     );
   };
-  const stale = waiting && detail.stale ? staleMessage(detail) : null;
 
   return (
     <>
@@ -256,38 +251,9 @@ export const ChangeDetail = ({
         ref={bodyRef}
         className="grid min-h-0 flex-1 content-start gap-[22px] overflow-auto px-5 pt-[18px] pb-7 max-[760px]:gap-5 max-[760px]:px-4 max-[760px]:pt-4 max-[760px]:pb-6"
       >
-        {fresh === 'applied' ? (
-          <Banner tone="ok">
-            <b>Applied.</b> {appliedMessage(detail)}
-          </Banner>
-        ) : null}
-        {fresh === 'sent' ? (
-          <Banner tone="neutral">
-            <b>Rejection sent.</b> {who}{' '}
-            {detail.decisionNote === null
-              ? 'can propose again.'
-              : 'reads your note and can propose again.'}
-          </Banner>
-        ) : null}
-        {problem === null ? null : (
-          <Banner tone="warn" role="alert">
-            {problem}
-          </Banner>
-        )}
-        {stale === null ? null : (
-          <Banner tone="warn" role="note">
-            <b>{stale.lead}</b> {stale.rest}
-          </Banner>
-        )}
-        {waiting && detail.applyError !== null ? (
-          <Banner tone="warn" role="note">
-            <b>The last approval could not be applied.</b> {detail.applyError}
-          </Banner>
-        ) : null}
+        <DetailBanners detail={detail} fresh={fresh} problem={problem} />
         {waiting ? null : <DecisionBlock detail={detail} onOpen={onOpen} />}
-        <Section title={`Reason from ${who}`} label="Reason">
-          <Quote>{detail.reason}</Quote>
-        </Section>
+        <Authors detail={detail} />
         <WhatChanges detail={detail} draft={draft} />
         {detail.kind === 'git' ? <GitRequest detail={detail} /> : null}
         {detail.kind === 'git' ||
@@ -303,7 +269,14 @@ export const ChangeDetail = ({
           />
         )}
       </div>
-      {waiting ? (
+      {waiting && mode === 'dismiss' ? (
+        <DismissFooter
+          hint="Nobody can update this request. Dismiss it to close it."
+          busy={decide.isPending}
+          onDismiss={() => run('reject')}
+        />
+      ) : null}
+      {waiting && mode === 'decide' ? (
         <DetailFooter
           proposer={who}
           approveOff={detail.stale}

@@ -38,9 +38,10 @@ export const useChange = (id: number | null): UseQueryResult<LibraryChangeDetail
 };
 
 /**
- * Which of the waiting requests an approval would refuse. The list entry cannot say (staleness is
- * worked out against the item as it is now), so each waiting request is read whole, under the
- * key the detail pane reads, which is then already held when one is opened.
+ * Which of the given waiting requests an approval would refuse. Only a request the server does not
+ * fold (git, SSH access, toolchain) can be refused; a Library request is rebased, or carries its
+ * `clash` on the list entry. The list entry cannot say, so each given request is read whole, under
+ * the key the detail pane reads, which is then already held when one is opened.
  */
 export const useStaleIds = (ids: ReadonlyArray<number>): ReadonlySet<number> => {
   const request = useRequest();

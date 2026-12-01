@@ -32,6 +32,7 @@ export const entryOf = (detail: LibraryChangeDetail): LibraryChangeEntry => {
     proposed: _proposed,
     current: _current,
     stale: _stale,
+    blocker: _blocker,
     impact: _impact,
     ...entry
   } = detail;

@@ -69,49 +69,33 @@ export const longAge = (iso: string, now: number): string => formatAgo(now - Dat
 const capitalized = (word: string): string => `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
 
 /**
- * Why an approval would be refused, for the banner on a stale pending request: the item changed
- * after the proposal, is gone, or (for a create) its name is taken now.
+ * Why an approval would be refused, for the banner on a stale pending request. Only a request the
+ * server does not fold (a git action, SSH access, a toolchain) can be stale; a Library request
+ * (agent, rule, runbook, role, project, org chart) is rebased on approval or sent back to its
+ * authors instead (cardMode).
  */
 export const staleMessage = (detail: LibraryChangeDetail): { lead: string; rest: string } => {
-  const who = proposerName(detail);
+  const lead = 'Approving would be refused right now.';
   if (detail.kind === 'sshAccess') {
     return {
-      lead: 'Approving would be refused right now.',
-      rest: `Check that your SSH switch is on, that you have a server, and that ${who} can still ask for access (its Tools tab). Or reject it.`,
+      lead,
+      rest: `Check that your SSH switch is on, that you have a server, and that ${proposerName(detail)} can still ask for access (its Tools tab). Or reject it.`,
     };
   }
   if (detail.kind === 'toolchain') {
     return {
-      lead: 'Approving would be refused right now.',
+      lead,
       rest: `Check that ${detail.proposed.toolchainLabel} is switched on in Settings › Toolchains with ${detail.proposed.version} on its allowed list, that project ${detail.proposed.projectName} still exists and does not have it attached already. Or reject it.`,
     };
   }
-  const rest = 'Approving is off; reject it and the agent can propose again.';
-  if (detail.operation === 'create') {
-    return {
-      lead: `You already have another ${kindWord(detail.kind)} named ${detail.proposed.name}.`,
-      rest,
-    };
-  }
-  if (detail.operation === 'delete') {
-    return {
-      lead:
-        detail.current === null
-          ? `The ${kindWord(detail.kind)} ${who} wanted to delete is gone already.`
-          : `This ${kindWord(detail.kind)} changed after ${who} proposed deleting it.`,
-      rest,
-    };
-  }
-  return {
-    lead:
-      detail.current === null
-        ? `The ${kindWord(detail.kind)} ${who} wanted to change no longer exists.`
-        : `This ${kindWord(detail.kind)} changed after ${who} proposed this.`,
-    rest,
-  };
+  return { lead, rest: `${detail.blocker ?? 'The request no longer applies.'} Or reject it.` };
 };
 
-/** The hint beside a disabled Approve. */
+/** A request of a kind the server does not fold (git action, SSH access, toolchain) can still be refused on approval. */
+export const canBeRefused = (entry: LibraryChangeEntry): boolean =>
+  entry.kind === 'git' || entry.kind === 'sshAccess' || entry.kind === 'toolchain';
+
+/** The hint beside a disabled Approve of a request that is not folded. */
 export const staleHint = (detail: LibraryChangeDetail): string => {
   if (detail.kind === 'toolchain') {
     return 'Approving is off until the toolchain version can be attached to the project.';
@@ -119,12 +103,31 @@ export const staleHint = (detail: LibraryChangeDetail): string => {
   if (detail.kind === 'sshAccess') {
     return 'Approving is off until SSH is on, you have a server and the agent can ask.';
   }
-  if (detail.operation === 'create') {
-    return `Approving is off until the ${kindWord(detail.kind)} name is free.`;
+  return 'Approving is off until the request can be applied.';
+};
+
+/**
+ * What the owner can do with a waiting request: `decide` (Approve and Reject; approving rebases the
+ * request onto the item as it is now), `updating` (it clashed on approval and is with its authors:
+ * no button), or `dismiss` (it clashed and no author can redo it: Dismiss is the only button).
+ */
+export type CardMode = 'decide' | 'updating' | 'dismiss';
+
+export const cardMode = (entry: LibraryChangeEntry): CardMode => {
+  if (entry.clash === null) {
+    return 'decide';
   }
-  return detail.operation === 'delete'
-    ? `Deleting is off: the ${kindWord(detail.kind)} is not as it was when this was proposed.`
-    : `Approving is off until the ${kindWord(detail.kind)} matches what was proposed.`;
+  return entry.clash.redoable && entry.clash.beingUpdatedBy.length > 0 ? 'updating' : 'dismiss';
+};
+
+/** "Doc Reviewer", "Doc Reviewer and Rule Writer", "A, B and C": every author of a card, once. */
+export const authorNames = (entry: LibraryChangeEntry): string => {
+  const names = [...new Set(entry.authors.map((author) => author.agentName ?? 'Deleted agent'))];
+  const last = names.pop();
+  if (last === undefined) {
+    return proposerName(entry);
+  }
+  return names.length === 0 ? last : `${names.join(', ')} and ${last}`;
 };
 
 /** What an approval did, for the confirmation: "Agent Doc Reviewer is updated." */

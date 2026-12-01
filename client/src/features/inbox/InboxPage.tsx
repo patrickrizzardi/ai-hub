@@ -19,6 +19,7 @@ import type { InboxFilter } from './components/ChangeList';
 import { ChangeList } from './components/ChangeList';
 import type { Selected } from './logic/items';
 import { findApproval, findCleanup, findScheduled, mergeItems } from './logic/items';
+import { canBeRefused } from './logic/present';
 
 const phoneQuery = '(max-width: 760px)';
 
@@ -53,7 +54,9 @@ export const InboxPage = (): ReactElement => {
   // which of the waiting cards are unimportable-rule cards, which open their own view
   const ruleCards = useRuleCards(waitingCards.map((waiting) => waiting.id));
   const staleIds = useStaleIds(
-    entries.filter((entry) => entry.status === 'pending').map((entry) => entry.id),
+    entries
+      .filter((entry) => entry.status === 'pending' && canBeRefused(entry))
+      .map((entry) => entry.id),
   );
 
   const problems = [
