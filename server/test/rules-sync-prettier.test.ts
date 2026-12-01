@@ -311,6 +311,43 @@ describe('a Prettier configuration the hub cannot use', () => {
     expect(JSON.stringify(cards[0]?.notes)).toContain(`project ${project.id} (Refused)`);
   });
 
+  // Bug caught: Prettier's config search walking up out of the scratch copy (a repository with no
+  // config of its own, or getFileInfo's own resolve for the .prettierignore check) and importing a
+  // prettier.config.js or .editorconfig found above it, in the temp folder, inside the hub.
+  test('nothing above the scratch copy is loaded or run', async () => {
+    const { mkdtemp, writeFile, readdir } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const planted = await mkdtemp(join(tmpdir(), 'planted-'));
+    await writeFile(
+      join(planted, 'prettier.config.js'),
+      `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(join(planted, 'ran'))}, '');\nexport default { semi: false };\n`,
+    );
+    await writeFile(join(planted, '.editorconfig'), 'root = true\n[*]\nindent_style = tab\n');
+    const savedTmp = process.env['TMPDIR'];
+    process.env['TMPDIR'] = planted;
+    try {
+      const unconfigured = await newProject('Walk up', {
+        'package.json': JSON.stringify({ devDependencies: { prettier: '^3.0.0' } }),
+      });
+      await saveRule(unconfigured.id, 'Walk Rule', BODY);
+      const ignoring = await newProject('Walk up ignore', {
+        '.prettierrc': JSON.stringify({ singleQuote: true }),
+        '.prettierignore': 'nothing-here.md\n',
+      });
+      await saveRule(ignoring.id, 'Ignore Walk Rule', BODY);
+      const walked = textOf(await mainFiles(unconfigured), '.claude/rules/walk-rule.md');
+      expect(walked).toContain('const greeting = "hello";\n');
+      expect(await prettierPasses(walked, 'x.md', {})).toBe(true);
+      const ignored = textOf(await mainFiles(ignoring), '.claude/rules/ignore-walk-rule.md');
+      expect(ignored).toContain("const greeting = 'hello';\n");
+      expect(await readdir(planted)).not.toContain('ran');
+    } finally {
+      if (savedTmp === undefined) delete process.env['TMPDIR'];
+      else process.env['TMPDIR'] = savedTmp;
+    }
+  });
+
   // Bug caught: a plugin named by the repository loaded (its code run) or crashing a markdown format.
   test('plugins are dropped and the rest of the config applies', async () => {
     const project = await newProject('Plugins', {

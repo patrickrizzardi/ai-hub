@@ -143,8 +143,8 @@ const readText = async (repoDir: string, entry: TreeEntry, where: string): Promi
 interface Materialized {
   config: Map<string, string>;
   ignore: string | null;
-  // whether the repository has a Prettier configuration file or "prettier" key
-  configured: boolean;
+  // the one configuration file Prettier would take, relative to the scratch copy; null when none
+  configPath: string | null;
   // whether the root package.json lists `prettier` as a dependency or devDependency
   usesPrettier: boolean;
 }
@@ -169,9 +169,9 @@ const materialize = async (
     config.set(path, await readText(repoDir, editorconfig, `${label}: ${path}`));
   }
   // Prettier searches from the file's folder upward and takes the first folder with a configuration
-  let configured = false;
+  let configPath: string | null = null;
   for (const folder of [...FOLDERS].reverse()) {
-    if (configured) break;
+    if (configPath !== null) break;
     const files = folders.get(folder) ?? new Map<string, TreeEntry>();
     for (const name of [...DATA_CONFIGS, ...CODE_CONFIGS, TOML_CONFIG]) {
       const entry = files.get(name);
@@ -191,7 +191,7 @@ const materialize = async (
       } else {
         config.set(atIn(folder, name), text);
       }
-      configured = true;
+      configPath = atIn(folder, name);
       break;
     }
   }
@@ -201,7 +201,7 @@ const materialize = async (
     listsPrettier(await readText(repoDir, rootPackage, `${label}: package.json`), label);
   // a repository that does not use Prettier gets the hub's options alone: its .editorconfig is
   // about other tools' files, and the hub's standard is what such a repository is given
-  if (!configured && !usesPrettier) {
+  if (configPath === null && !usesPrettier) {
     for (const path of [...config.keys()]) config.delete(path);
   }
   const ignoreEntry = folders.get('')?.get(IGNORE_FILE);
@@ -209,7 +209,7 @@ const materialize = async (
     ignoreEntry === undefined
       ? null
       : await readText(repoDir, ignoreEntry, `${label}: ${IGNORE_FILE}`);
-  return { config, ignore, configured, usesPrettier };
+  return { config, ignore, configPath, usesPrettier };
 };
 
 // Whether a package.json (already known to be valid JSON when it was searched for a "prettier" key)
@@ -259,6 +259,17 @@ const writeInto = async (root: string, files: Map<string, string>): Promise<void
   }
 };
 
+/*
+ * Prettier searches for its configuration and the `.editorconfig` root from the file's folder up to
+ * the filesystem's root, and loads what it finds there: a `prettier.config.js` or a package.json
+ * "prettier" string above the scratch copy (in the temp folder, or `/`) would be imported and run
+ * inside the hub. So the scratch copy is never searched from: the configuration is named outright
+ * (the repository's own, or EMPTY_CONFIG when it has none), `getFileInfo` resolves none, and a
+ * PROJECT_ROOT_MARKER (Prettier's own: a `.git` entry) ends the `.editorconfig` search at the copy.
+ */
+const EMPTY_CONFIG = '.hub-empty-prettierrc.json';
+const PROJECT_ROOT_MARKER = '.git';
+
 // What Prettier does with one file: leave it alone, or format it with these options.
 type Settings = { ignored: true } | { ignored: false; options: Options };
 
@@ -276,12 +287,24 @@ const settingsFor = async (
       await writeInto(ignoreRoot, new Map([[IGNORE_FILE, material.ignore]]));
       const info = await getFileInfo(join(ignoreRoot, path), {
         ignorePath: join(ignoreRoot, IGNORE_FILE),
+        resolveConfig: false,
       });
       if (info.ignored) return { ignored: true };
     }
+    if (material.configPath === null && !material.usesPrettier) {
+      return { ignored: false, options: HUB_PRETTIER_OPTIONS };
+    }
     const configRoot = join(scratch, 'config');
-    await writeInto(configRoot, material.config);
+    await writeInto(
+      configRoot,
+      new Map([
+        ...material.config,
+        [PROJECT_ROOT_MARKER, ''],
+        ...(material.configPath === null ? [[EMPTY_CONFIG, '{}'] as const] : []),
+      ]),
+    );
     const resolved = await resolveConfig(join(configRoot, path), {
+      config: join(configRoot, material.configPath ?? EMPTY_CONFIG),
       editorconfig: true,
       useCache: false,
     }).catch((error: unknown) => {
@@ -294,9 +317,6 @@ const settingsFor = async (
         `${label}: its Prettier configuration (${[...material.config.keys()].join(', ')}) cannot be read (${why})`,
       );
     });
-    if (!material.configured && !material.usesPrettier) {
-      return { ignored: false, options: HUB_PRETTIER_OPTIONS };
-    }
     // Prettier's defaults when the repository uses Prettier with no options of its own
     if (resolved === null) return { ignored: false, options: {} };
     const { plugins: _plugins, ...options } = resolved;
