@@ -2323,8 +2323,13 @@ describe('library changes wait for the owner', () => {
       true,
       "Proposal refused: You already have 25 changes waiting for the owner's decision, the most one agent may have. Wait for the owner to decide on them before you propose more.",
     ]);
-    const [mergedInto] = folded(await call('write_runbook', { ...book(1), content: 'c again' }));
-    expect(mergedInto).toBe(ids[0] ?? 0);
+    // the agent's own revision replaces its card: the count stays at 25, so it is not refused
+    const revision = await call('write_runbook', { ...book(1), content: 'c again' });
+    expect(textOf(revision)).toMatch(
+      new RegExp(
+        `^Submitted as change \\d+ for the owner's approval\\. It replaced change ${ids[0]},`,
+      ),
+    );
     expect((await call('write_runbook', book(26))).isError).toBe(true);
     const second = await writer(w, 'Second writer');
     changeId(await second.call('write_runbook', book(27)));
