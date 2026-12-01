@@ -645,6 +645,87 @@ describe('approving a card the item has moved away from', () => {
   });
 });
 
+describe('writes at the same moment', () => {
+  // Bug caught (data integrity): agents that all find no card for an item at the same moment each
+  // making one (the owner would approve twice and the second approval undo the first), or one
+  // agent's fold overwriting another's in the card's fields or authors.
+  test('three agents writing one rule together make one card holding all three edits and authors', async () => {
+    const w = await world();
+    const rule = await createdId(w.user, 'rules', ruleBody());
+    const edits: Array<[Writer, number]> = [
+      [w.alice, 0],
+      [w.bob, 2],
+      [w.carol, 4],
+    ];
+    const answers = await Promise.all(
+      edits.map(async ([writer, line]) =>
+        writer.call('write_rule', {
+          ruleId: rule,
+          reason: `line ${line}`,
+          content: withLine(FIVE_TEXT, line, `LINE ${line}`),
+        }),
+      ),
+    );
+    const cards = answers.map((answer) => submitted(answer));
+    expect(new Set(cards.map((card) => card.id)).size).toBe(1);
+    expect(cards.filter((card) => !card.merged)).toHaveLength(1);
+    const [card] = cards;
+    if (card === undefined) throw new Error('no card');
+    expect(await pendingIds(w.user)).toEqual([card.id]);
+    const detail = await detailOf(w.user, card.id);
+    expect(detail.authors).toHaveLength(3);
+    expect(detail.proposed.content).toBe(
+      withLine(withLine(withLine(FIVE_TEXT, 0, 'LINE 0'), 2, 'LINE 2'), 4, 'LINE 4'),
+    );
+  });
+
+  // Bug caught: two agents creating the same runbook at the same moment making two cards.
+  test('two agents creating the same runbook together make one card', async () => {
+    const w = await world();
+    const body = { name: 'Ship', description: 'How to ship', content: '1. Build' };
+    const answers = await Promise.all([
+      w.alice.call('write_runbook', { reason: 'a', ...body }),
+      w.bob.call('write_runbook', { reason: 'b', ...body }),
+    ]);
+    const cards = answers.map((answer) => submitted(answer));
+    expect(new Set(cards.map((card) => card.id)).size).toBe(1);
+    expect(await pendingIds(w.user)).toHaveLength(1);
+  });
+
+  // Bug caught (lost edit): a write that reads the card just before the owner's approval and folds
+  // into it after, so the approval applies the card without it and the write is never seen again.
+  test('a write racing an approval is in the applied rule or on the one card still waiting', async () => {
+    const w = await world();
+    const rule = await createdId(w.user, 'rules', ruleBody());
+    const card = submitted(
+      await w.alice.call('write_rule', {
+        ruleId: rule,
+        reason: 'a',
+        content: withLine(FIVE_TEXT, 0, 'ONE'),
+      }),
+    ).id;
+    const [approved, written] = await Promise.all([
+      decide(w.user, card, 'approve'),
+      w.bob.call('write_rule', {
+        ruleId: rule,
+        reason: 'b',
+        content: withLine(FIVE_TEXT, 4, 'FIVE'),
+      }),
+    ]);
+    expect([approved.status, approved.json.status]).toEqual([200, 'approved']);
+    submitted(written);
+    const content = (await ruleOf(w.user, rule))['content'] as string;
+    expect(content.split('\n')[0]).toBe('ONE');
+    const waiting = await pendingIds(w.user);
+    expect(waiting.length).toBeLessThanOrEqual(1);
+    if (!content.includes('FIVE')) {
+      const [only] = waiting;
+      if (only === undefined) throw new Error('Bob’s write is neither applied nor waiting');
+      expect((await detailOf(w.user, only)).proposed.content).toContain('FIVE');
+    }
+  });
+});
+
 describe('the org chart', () => {
   // Bug caught: an org request refused as stale because the owner changed the chart elsewhere, or
   // applied though an edit it holds no longer works, or two agents' edits becoming two cards.
