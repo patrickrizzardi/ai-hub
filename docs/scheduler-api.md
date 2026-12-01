@@ -74,7 +74,8 @@ under the agent limit; the sweep retries every 30 s), `running` (until no sessio
 tree is running and the last run in it ended 30 s ago) or `settled`. At settlement, once:
 
 - `outcome`: `nothingFound`, `reportedFindings`, `madeChanges` (from the last `OUTCOME:` line of
-  the root session's closing reply), `unreported` (no valid line) or `failed` (the run errored, was
+  the root session's closing reply: a value that starts with the outcome, any case, ends at a word
+  boundary, so `Nothing found.` counts and text after it is ignored), `unreported` (no valid line) or `failed` (the run errored, was
   stopped or stalled, or could not be started; `error` says why).
 - `assumptions`: the lines under `ASSUMPTIONS:`; `report` is the whole closing reply.
 - The tree's figures: `agentCount` (sessions), `totalTokens` (input, output, cache read, cache
