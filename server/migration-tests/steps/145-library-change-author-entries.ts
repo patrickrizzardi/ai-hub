@@ -3,7 +3,7 @@ import { newAgent, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
- * Migration 144 (libraryChangeAuthors."entry"), over a pending rule update with two authors, a
+ * Migration 145 (libraryChangeAuthors."entry"), over a pending rule update with two authors, a
  * pending rule delete and a pending git action. High tier (migration; it backfills what a later
  * replace rebuilds a card from). A pure add plus a backfill: no row is lost or rewritten, which the
  * chain's judgement of the up shows with no declaration here. The down drops the column only.

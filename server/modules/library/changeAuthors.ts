@@ -15,7 +15,7 @@ import type {
  */
 
 /*
- * What one author's write proposed, on its own (libraryChangeAuthors."entry", migration 144): the item
+ * What one author's write proposed, on its own (libraryChangeAuthors."entry", migration 145): the item
  * as the author read it (null for a create), the item with only its fields applied, and the names of
  * the fields it set (null: every field). A replace rebuilds the card from these (changeReplace.ts).
  */
