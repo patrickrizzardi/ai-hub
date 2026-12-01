@@ -1,12 +1,17 @@
+import { Op } from 'sequelize';
+import type { Claim } from '../../../shared/validation/Board';
 import type { CardPlan, CommandAnswer, SpikePlan } from '../../../shared/planning/rapid';
 import { docsCriteria } from '../../../shared/planning/docs';
 import type { DocsAnswer } from '../../../shared/planning/docs';
 import type BoardPlan from '../../database/models/BoardPlan';
+import Run from '../../database/models/Run';
 import type Task from '../../database/models/Task';
-import { insertTask, linkPlannedTask } from '../board/tasks';
+import { finishRecorded } from '../board/moves';
+import { insertTask, linkPlannedTask, linkRecordedTask } from '../board/tasks';
 import { predictedLine, timeBoxLine } from '../board/spike';
 import { applyTodoChanges } from '../board/todos';
 import type { FinishContext } from './finish';
+import type { RanBeforeSpan } from './ranBefore';
 import { bulleted, lines } from './paragraphs';
 import { CARD_STEPS, clipped } from './steps';
 
@@ -38,6 +43,8 @@ export interface CardInput {
   links: ReadonlyArray<string>;
   // the verifier lenses a card needs (O12)
   verifyLenses: ReadonlyArray<string>;
+  // set on a card whose work ran before the plan committed (O9 ranBefore), read from the run records
+  ranBefore?: RanBeforeSpan;
 }
 
 // Creates one card of the plan, with its dependencies and steps, stamped with `baseCommit`: the
@@ -52,6 +59,9 @@ export const createCard = async (
   const { write, caller } = ctx;
   const actor = { kind: 'agent', agentId: caller.agentId, sessionId: caller.sessionId } as const;
   const own = input.owner === caller.agentId;
+  if (input.ranBefore !== undefined) {
+    return createRecordedCard(ctx, plan, input, { span: input.ranBefore, baseCommit });
+  }
   const task = await insertTask(
     write,
     actor,
@@ -76,6 +86,88 @@ export const createCard = async (
   if (input.dependsOn.length > 0) await linkPlannedTask(write, task, input.dependsOn);
   ctx.todos.push(...(await applyTodoChanges(write, task.id, { add: [...input.steps] })));
   return task;
+};
+
+const idsText = (ids: ReadonlyArray<string>): string => ids.join(', ');
+
+// The session that ended last: the one that finished the card.
+const lastSessionOf = (span: RanBeforeSpan, ended: ReadonlyMap<string, Date>): string =>
+  [...span.sessionIds].sort(
+    (a, b) => (ended.get(b)?.getTime() ?? 0) - (ended.get(a)?.getTime() ?? 0),
+  )[0] ??
+  span.sessionIds[0] ??
+  '';
+
+// A card for work that ran before the plan committed: it opens inProgress at the run records'
+// earliest start, as the owner agent in the first session, with no creation line, and no steps (the
+// work is done). commitRecorded finishes it once every card exists.
+const createRecordedCard = async (
+  ctx: FinishContext,
+  plan: BoardPlan,
+  input: CardInput,
+  { span, baseCommit }: { span: RanBeforeSpan; baseCommit: string | null },
+): Promise<Task> => {
+  const { write, caller } = ctx;
+  const [firstSession] = span.sessionIds;
+  if (firstSession === undefined) throw new Error('A ranBefore card names no session');
+  const own = input.owner === caller.agentId;
+  const task = await insertTask(
+    write,
+    { kind: 'agent', agentId: caller.agentId, sessionId: caller.sessionId },
+    {
+      title: clipped(input.title),
+      notes: [input.notes, '', `**Owner**: agent #${input.owner}`].join('\n'),
+      projectId: plan.projectId,
+      planId: plan.id,
+      assignedAgentId: own ? null : input.owner,
+      exitTest: input.exitTest,
+      links: [...input.links],
+    },
+    {
+      baseCommit,
+      verifyLenses: input.verifyLenses,
+      opening: {
+        at: span.startedAt,
+        actor: { kind: 'agent', agentId: input.owner, sessionId: firstSession },
+        note: `Recorded at plan commit from the runs of session${span.sessionIds.length === 1 ? '' : 's'} ${idsText(span.sessionIds)}, filed by the planner (agent #${caller.agentId}, session ${caller.sessionId}): the work ran before the plan committed.`,
+      },
+    },
+  );
+  if (input.dependsOn.length > 0) await linkRecordedTask(write, task, input.dependsOn);
+  return task;
+};
+
+// Finishes the recorded cards in dependency order, each at the run records' latest end (see
+// createRecordedCard).
+export const commitRecorded = async (
+  ctx: FinishContext,
+  recorded: ReadonlyArray<{
+    task: Task;
+    owner: number;
+    span: RanBeforeSpan;
+    claims: Array<Claim> | undefined;
+  }>,
+): Promise<void> => {
+  const { write, caller } = ctx;
+  const sessionIds = recorded.flatMap((card) => card.span.sessionIds);
+  const runs = await Run.findAll({
+    where: { userId: caller.userId, sessionId: { [Op.in]: sessionIds } },
+    transaction: write.transaction,
+  });
+  const ended = new Map<string, Date>();
+  for (const run of runs) {
+    const end = run.endedAt ?? run.startedAt;
+    const known = ended.get(run.sessionId);
+    if (known === undefined || end > known) ended.set(run.sessionId, end);
+  }
+  for (const { task, owner, span, claims } of recorded) {
+    await finishRecorded(write, task, {
+      actor: { kind: 'agent', agentId: owner, sessionId: lastSessionOf(span, ended) },
+      at: span.finishedAt,
+      note: `Finished before the plan committed: the last run of session${span.sessionIds.length === 1 ? '' : 's'} ${idsText(span.sessionIds)} ended then. Evidence commit ${span.evidence}.`,
+      claims,
+    });
+  }
 };
 
 export const spikeInput = (plan: BoardPlan, spike: SpikePlan): CardInput => ({
@@ -103,7 +195,13 @@ export const cardInput = (
     criteria,
     created,
     lenses,
-  }: { criteria: ReadonlyArray<string>; created: Created; lenses: ReadonlyArray<string> },
+    span,
+  }: {
+    criteria: ReadonlyArray<string>;
+    created: Created;
+    lenses: ReadonlyArray<string>;
+    span: RanBeforeSpan | undefined;
+  },
 ): CardInput => {
   const deps = card.dependsOn ?? [];
   const waits = card.waitsOn ?? [];
@@ -132,10 +230,14 @@ export const cardInput = (
       (card.fromParked ?? []).length === 0
         ? null
         : `**Takes on parked entries**:\n${bulleted(card.fromParked ?? [], '')}`,
+      span === undefined
+        ? null
+        : `**Ran before the plan committed**: sessions ${idsText(span.sessionIds)}; evidence commit ${span.evidence}.`,
     ]),
     owner: card.owner,
     exitTest: criteria.join('\n'),
-    steps: CARD_STEPS,
+    steps: span === undefined ? CARD_STEPS : [],
+    ...(span === undefined ? {} : { ranBefore: span }),
     links: card.touches.map((touch) => touch.path ?? touch.system ?? ''),
     verifyLenses: lenses,
     dependsOn: [

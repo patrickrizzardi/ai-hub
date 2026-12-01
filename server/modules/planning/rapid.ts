@@ -42,7 +42,9 @@ import { DOCS_LENS, docsVerifiers, planTitleOf } from './reads';
 import { linkChild } from './lineage';
 import { clipped } from './steps';
 import { PlanningError } from './errors';
-import { cardInput, createCard, docsInput, lensesOf, spikeInput } from './cards';
+import { cardInput, commitRecorded, createCard, docsInput, lensesOf, spikeInput } from './cards';
+import { readRanBefore } from './ranBefore';
+import type { RanBeforeSpan } from './ranBefore';
 import type { Created } from './cards';
 
 export { createCard };
@@ -80,6 +82,12 @@ export type { CardInput } from './cards';
  *    to the board's link cap, docs first), with the hub's done criteria (shared/planning/docs.ts
  *    docsCriteria) as its exit test and the docs lens when an allowed verifier carries it (none: its
  *    leader verifies it); a none answer's reason is written in the execution paragraph instead.
+ *    A card with ranBefore (planning/ranBefore.ts) is work that finished before this commit: it is
+ *    created inProgress at the earliest start of its sessions' runs (history line by the owner agent
+ *    in the first session, no creation line, no steps), and once every card exists it is finished
+ *    at the latest run end with O10's claims and the evidence sha (board/moves.ts finishRecorded:
+ *    done, or needsReview with its verifier round when O12 gave it lenses), which queues the cards
+ *    that wait on it. The runs are read again at the commit; a session with a run open refuses it.
  *    Each card is stamped with the commit the project's default branch is on (tasks.baseCommit,
  *    board/execution.ts), which accept_task compares the card's cited paths against. It then writes the plan row: every paragraph
  *    rendered from the answers, the measures, the level, style, intent and links, the planner's
@@ -393,7 +401,10 @@ const createCards = async (
   ctx: FinishContext,
   plan: BoardPlan,
   answered: Answered,
-  spikePlans: ReadonlyArray<SpikePlan>,
+  {
+    spikePlans,
+    spans,
+  }: { spikePlans: ReadonlyArray<SpikePlan>; spans: ReadonlyMap<string, RanBeforeSpan> },
 ): Promise<Created> => {
   const { caller } = ctx;
   const { cards } = v.parse(CardsAnswerSchema, answered['O9']);
@@ -408,16 +419,27 @@ const createCards = async (
     created.spikes.set(spike.key, task.id);
     if (spike.owner === caller.agentId) created.unassigned.push(task.id);
   }
+  const recorded: Array<Parameters<typeof commitRecorded>[1][number]> = [];
   for (const card of dependencyOrder(cards)) {
-    const criteria = checks.find((entry) => entry.card === card.key)?.checks ?? [];
+    const entry = checks.find((check) => check.card === card.key);
+    const span = spans.get(card.key);
     const task = await createCard(
       ctx,
       plan,
-      cardInput(plan, card, { criteria, created, lenses: lensesOf(verify, card.key) }),
+      cardInput(plan, card, {
+        criteria: entry?.checks ?? [],
+        created,
+        lenses: lensesOf(verify, card.key),
+        span,
+      }),
       baseCommit,
     );
     created.cards.set(card.key, task.id);
-    if (card.owner === caller.agentId) created.unassigned.push(task.id);
+    if (span !== undefined) {
+      recorded.push({ task, owner: card.owner, span, claims: entry?.claims });
+    } else if (card.owner === caller.agentId) {
+      created.unassigned.push(task.id);
+    }
   }
   if (docs.none !== true) {
     const lensed = (await docsVerifiers({ userId: caller.userId, planId: plan.id })).length > 0;
@@ -430,6 +452,8 @@ const createCards = async (
     created.docs = task.id;
     if (docs.owner === caller.agentId) created.unassigned.push(task.id);
   }
+  // after every card exists, so finishing a recorded card queues the cards that waited on it
+  await commitRecorded(ctx, recorded);
   return created;
 };
 
@@ -445,6 +469,16 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
     ctx.outcomes.push({ kind: 'commitRefused', key: problem.key, why: problem.why });
     return;
   }
+  const ranBefore = await readRanBefore(
+    caller,
+    v.parse(CardsAnswerSchema, answered['O9']).cards,
+    write.transaction,
+  );
+  if ('problem' in ranBefore) {
+    await ctx.reopen('O9', `The commit was refused: ${ranBefore.problem}`);
+    ctx.outcomes.push({ kind: 'commitRefused', key: 'O9', why: ranBefore.problem });
+    return;
+  }
   const held = await unfinishedFirst(ctx, answered);
   if (held.length > 0) {
     ctx.outcomes.push({ kind: 'held', planIds: held });
@@ -457,7 +491,7 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
   });
   if (plan === null) throw new Error(`Plan session ${session.id}'s plan is gone`);
   const spikePlans = v.parse(SpikesAnswerSchema, plannerAnswer(answered['O7'])).spikes;
-  const created = await createCards(ctx, plan, answered, spikePlans);
+  const created = await createCards(ctx, plan, answered, { spikePlans, spans: ranBefore.spans });
   const mission = v.parse(MissionAnswerSchema, plannerAnswer(answered['O4']));
   const paragraphs: PlanParagraphs = {
     situation: situationOf(answered),

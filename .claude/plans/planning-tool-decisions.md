@@ -278,10 +278,15 @@ One round of a line whose child type is experiment, planned as a child plan with
   is not frozen yet), and every card with no dependency is queued at once. _Check:_ every card has
   an owner; every dependency names its reason; two cards touching the same files either depend on
   each other or get split; dependencies have no loops; every spike blocks at least one card; a card
-  too big is refused with "split it".
+  too big is refused with "split it". A card for work that finished before the plan committed
+  carries `ranBefore` (the sessions that did it, and a commit on the default branch); the commit
+  writes its history from those sessions' run records (decided: a hub fix, Chief's call). _Check:_
+  sessions are the owner's agent's, in the planner's dispatch tree, with runs and none open; the
+  commit is on the default branch; it depends only on other `ranBefore` cards and waits on no spike.
 - **O10 Done criteria**: the commands, tests or measures that prove each card done, as text that
   becomes the card's exit test; the hub runs none of them. _Check:_ every card has at least one; a
-  reviewer grades their strength later.
+  reviewer grades their strength later; a `ranBefore` card also carries claims (the ones `move_task`
+  takes on finishing), and no other card does.
 - **O11 Support**: tools, environments (throwaway databases only), and what is out of scope
   (parked). _Check:_ every environment named is a throwaway.
 - **O12 Verifiers**: for each card, the verifier lenses it needs, picked from the lenses of the

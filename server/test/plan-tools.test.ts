@@ -1268,6 +1268,333 @@ describe('a rapid plan whose reading is unsure of nothing', () => {
   });
 });
 
+describe('cards for work that ran before the plan committed', () => {
+  const MINUTE = 60_000;
+  const OPEN = Date.UTC(2026, 10, 20, 10, 0, 0);
+  const at = (minutes: number): Date => new Date(OPEN + minutes * MINUTE);
+  let fieldhand: number;
+  let tip: string;
+  let sideCommit: string;
+
+  // A session of `agentId` dispatched by `parent`, with a run per [startMinute, endMinute | null].
+  const ranSession = async (
+    agentId: number,
+    parent: string | null,
+    spans: ReadonlyArray<readonly [number, number | null]>,
+  ): Promise<string> => {
+    const { default: Session } = await import('../database/models/Session');
+    const { default: Run } = await import('../database/models/Run');
+    const planner = await Session.findByPk(plannerSession);
+    const id = crypto.randomUUID();
+    await Session.create({
+      id,
+      accountId: planner?.accountId ?? 0,
+      userId: user,
+      agentId,
+      projectId: project,
+      parentSessionId: parent,
+    });
+    for (const [start, end] of spans) {
+      await Run.create({
+        runId: crypto.randomUUID(),
+        sessionId: id,
+        userId: user,
+        startedAt: at(start),
+        endedAt: end === null ? null : at(end),
+        ...(end === null ? {} : { outcome: 'finished' as const, reply: 'done' }),
+      });
+    }
+    return id;
+  };
+
+  const ranCard = (key: string, sessions: Array<string>, extra: object = {}): object => ({
+    key,
+    title: `Card ${key}`,
+    owner: fieldhand,
+    outcome: `${key} is built`,
+    touches: [{ path: key === 'R1' ? '.claude/plans' : 'docs/board.md' }],
+    ranBefore: { sessionIds: sessions, evidence: tip },
+    ...extra,
+  });
+
+  const CLAIMS = [{ criterion: 'bun run test R', evidence: 'server/test/r.test.ts: 3 pass' }];
+
+  beforeAll(async () => {
+    fieldhand = await h.newAgent(user, { name: 'Fieldhand', projectIds: [project] });
+    const plannerSeat = await h.newSeat(user, plannerId);
+    await h.newLine(user, plannerSeat, await h.newSeat(user, fieldhand));
+    const { projectTip } = await import('../modules/board/execution');
+    tip = (await projectTip(user, project)) ?? '';
+    const git = (args: Array<string>) =>
+      Bun.spawnSync(['git', '-C', repoPath(project), ...args], {
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: 't',
+          GIT_AUTHOR_EMAIL: 't@t',
+          GIT_COMMITTER_NAME: 't',
+          GIT_COMMITTER_EMAIL: 't@t',
+        },
+      })
+        .stdout.toString()
+        .trim();
+    // a commit no branch holds: it exists in the repository and is not on the default branch
+    sideCommit = git(['commit-tree', `${tip}^{tree}`, '-p', tip, '-m', 'side']);
+    expect(sideCommit).toMatch(/^[0-9a-f]{40}$/);
+  });
+
+  const answerCards = async (cards: Array<object>): Promise<string> => {
+    const session = await seedRapid(THROUGH('O8'), { O2: REVIEWED['O2'], O7: REVIEWED['O7'] });
+    return session.answer('O9', {
+      cards: [
+        { ...REVIEWED_CARD('C0', 'server/modules/planning'), waitsOn: ['S1'] },
+        { ...REVIEWED_CARD('C9', 'server/modules/board'), fromParked: [parkedEntry] },
+        ...cards,
+      ],
+    });
+  };
+
+  // High tier (untrusted input, data integrity). Bug caught: a card filed with times or agents the
+  // hub never recorded: a session of another owner, agent or dispatch tree, work still running, or
+  // evidence that is no commit on the default branch, each stored as a card history that lies.
+  test('refuses each way the sessions or the evidence do not show finished work', async () => {
+    const mine = await ranSession(fieldhand, plannerSession, [[0, 30]]);
+    const asOther = await ranSession(otherId, plannerSession, [[0, 30]]);
+    const outsider = await ranSession(fieldhand, leadSession, [[0, 30]]);
+    const noRun = await ranSession(fieldhand, plannerSession, []);
+    const open = await ranSession(fieldhand, plannerSession, [
+      [0, 30],
+      [40, null],
+    ]);
+    const refused = async (
+      sessions: Array<string>,
+      evidence = tip,
+      extra: object = {},
+    ): Promise<string> =>
+      answerCards([
+        ranCard('R1', sessions, { ranBefore: { sessionIds: sessions, evidence }, ...extra }),
+      ]);
+    const stranger = crypto.randomUUID();
+    expect(await refused([stranger])).toContain(
+      `session ${stranger} in ranBefore, which does not exist or is not the owner's`,
+    );
+    expect(await refused([asOther])).toContain(
+      `ran as agent ${otherId}: name only sessions of the owner`,
+    );
+    expect(await refused([outsider])).toContain(`Session ${outsider}`);
+    expect(await refused([outsider])).toContain('not in your dispatch tree');
+    expect(await refused([noRun])).toContain('has no run record');
+    expect(await refused([open])).toContain('file it without ranBefore');
+    expect(await refused([mine], 'f'.repeat(40))).toContain('is not a commit in the project');
+    expect(await refused([mine], sideCommit)).toContain("is not on the project's default branch");
+    // the shared validators refuse it in the same answer
+    expect(await refused([mine], tip, { waitsOn: ['S1'] })).toContain('cannot wait on spike S1');
+    expect(
+      await answerCards([
+        ranCard('R1', [mine]),
+        ranCard('R2', [mine], { dependsOn: [{ card: 'C9', reason: 'output', why: 'needs it' }] }),
+      ]),
+    ).toContain('depends on C9, which did not');
+    // a session of the owner, dispatched by the planner, with its runs finished, is taken
+    expect(await refused([mine])).toContain('Current question O10');
+  });
+
+  // High tier. Bug caught: a ran-before card committed with no claims, so nothing says where its
+  // proof lives and its verifiers have nothing to check.
+  test('asks O10 for claims on a ranBefore card and on no other', async () => {
+    const mine = await ranSession(fieldhand, plannerSession, [[0, 30]]);
+    const session = await seedRapid(THROUGH('O8'), {
+      R6: NO_UNKNOWNS,
+      O2: { marks: [] },
+      O7: { spikes: [], approved: true },
+      O9: { cards: [ranCard('R1', [mine]), REVIEWED_CARD('C1', 'server/modules/planning')] },
+    });
+    const checks = (first: object, second: object = {}) => ({
+      checks: [
+        { card: 'R1', checks: ['bun run test R'], ...first },
+        { card: 'C1', checks: ['bun run test C'], ...second },
+      ],
+    });
+    expect(await session.answer('O10', checks({}))).toContain('Card R1 ran before the plan');
+    expect(await session.answer('O10', checks({ claims: [] }))).toContain('needs claims');
+    expect(await session.answer('O10', checks({ claims: CLAIMS }, { claims: CLAIMS }))).toContain(
+      'Card C1 did not run before the plan, so it takes no claims',
+    );
+    expect(await session.answer('O10', checks({ claims: CLAIMS }))).toContain(
+      'Current question O11',
+    );
+  });
+
+  // High tier (data integrity). Bug caught: a card of finished work that shows "inProgress under a
+  // minute" (the creation line at commit time), times typed by the planner, the planner as the
+  // actor, claims or the evidence lost, a lensed card done with no verifier round, a dependent card
+  // never queued, and a session that started a new run after O9 answered going unnoticed.
+  test('commits the cards with their history from the run records', async () => {
+    await allowVerifiers();
+    const { default: BoardPlan } = await import('../database/models/BoardPlan');
+    const { default: Task } = await import('../database/models/Task');
+    const { default: TaskEvent } = await import('../database/models/TaskEvent');
+    const { default: TaskVerification } = await import('../database/models/TaskVerification');
+    const { default: Run } = await import('../database/models/Run');
+    const { compilePack } = await import('../modules/board/aar');
+    const planId = (
+      await BoardPlan.create({ userId: user, projectId: project, title: 'Plan finished work' })
+    ).id;
+    // A ran 10:00 to 11:00 and again 12:00 to 12:20; B, dispatched by A, 11:30 to 13:00; C 10:30 to 11:00
+    const first = await ranSession(fieldhand, plannerSession, [
+      [0, 60],
+      [120, 140],
+    ]);
+    const second = await ranSession(fieldhand, first, [[90, 180]]);
+    const third = await ranSession(fieldhand, plannerSession, [[30, 60]]);
+    const cards = [
+      ranCard('R1', [first, second], { touches: [{ path: 'server/modules/board/plans.ts' }] }),
+      ranCard('R2', [third], {
+        touches: [{ path: 'docs/board.md' }],
+        dependsOn: [{ card: 'R1', reason: 'output', why: 'it builds on R1' }],
+      }),
+      REVIEWED_CARD('C1', 'server/modules/planning', {
+        dependsOn: [{ card: 'R1', reason: 'output', why: 'it needs R1' }],
+      }),
+      REVIEWED_CARD('C2', 'server/modules/board', {
+        dependsOn: [{ card: 'R2', reason: 'output', why: 'it needs R2' }],
+      }),
+    ];
+    const session = await seedRapid(
+      THROUGH('O13'),
+      {
+        ...REVIEWED,
+        R6: NO_UNKNOWNS,
+        O2: { marks: [] },
+        O7: { spikes: [], approved: true },
+        O9: { cards },
+        O10: {
+          checks: [
+            { card: 'R1', checks: ['bun run test R1'], claims: CLAIMS },
+            { card: 'R2', checks: ['bun run test R2'], claims: CLAIMS },
+            { card: 'C1', checks: ['bun run test C1'] },
+            { card: 'C2', checks: ['bun run test C2'] },
+          ],
+        },
+        O12: {
+          verify: [
+            { card: 'R1', lenses: [] },
+            { card: 'R2', lenses: ['security'] },
+            { card: 'C1', lenses: [] },
+            { card: 'C2', lenses: [] },
+          ],
+        },
+        O13: { none: true, reason: 'the plan changes nothing anyone documents' },
+      },
+      planId,
+    );
+    // a session that started another run after O9 was answered refuses the commit, reopening O9
+    const stillGoing = await Run.create({
+      runId: crypto.randomUUID(),
+      sessionId: third,
+      userId: user,
+      startedAt: at(200),
+    });
+    const refusedCommit = await planner('plan_status', { planSessionId: session.id });
+    expect(refusedCommit).toContain('The commit was refused');
+    expect(refusedCommit).toContain('file it without ranBefore');
+    expect(await Task.count({ where: { planId } })).toBe(0);
+    await stillGoing.update({ endedAt: at(210), outcome: 'finished', reply: 'done' });
+    await session.answer('O9', { cards });
+    await session.answer('O10', {
+      checks: [
+        { card: 'R1', checks: ['bun run test R1'], claims: CLAIMS },
+        { card: 'R2', checks: ['bun run test R2'], claims: CLAIMS },
+        { card: 'C1', checks: ['bun run test C1'] },
+        { card: 'C2', checks: ['bun run test C2'] },
+      ],
+    });
+    await session.answer('O12', {
+      verify: [
+        { card: 'R1', lenses: [] },
+        { card: 'R2', lenses: ['security'] },
+        { card: 'C1', lenses: [] },
+        { card: 'C2', lenses: [] },
+      ],
+    });
+    await session.answer('O13', {
+      none: true,
+      reason: 'the plan changes nothing anyone documents',
+    });
+    expect(await approvedOn(session.id, await session.answer('O14', { ready: true }))).toContain(
+      'rapid operational questions, committed',
+    );
+
+    const made = new Map(
+      (await Task.findAll({ where: { planId } })).map((task) => [task.title, task]),
+    );
+    const card = (title: string): InstanceType<typeof Task> => {
+      const found = made.get(title);
+      if (found === undefined) throw new Error(`no card ${title}`);
+      return found;
+    };
+    const historyOf = async (title: string) =>
+      (await TaskEvent.findAll({ where: { taskId: card(title).id }, order: [['id', 'ASC']] })).map(
+        (event) => event.toJSON(),
+      );
+    // R1: no creation line; inProgress at the earliest run start by the owner agent in the first
+    // session; done at the latest run end by the owner agent, with the evidence sha in the note
+    const r1 = await historyOf('Card R1');
+    expect(r1.map((event) => [event.fromStatus, event.toStatus])).toEqual([
+      [null, 'inProgress'],
+      ['inProgress', 'done'],
+    ]);
+    expect(r1.map((event) => event.at.toISOString())).toEqual([
+      at(0).toISOString(),
+      at(180).toISOString(),
+    ]);
+    expect(r1.map((event) => [event.actorKind, event.actorAgentId])).toEqual([
+      ['agent', fieldhand],
+      ['agent', fieldhand],
+    ]);
+    expect(r1[0]?.actorSessionId).toBe(first);
+    expect(r1[0]?.note).toContain(`${first}, ${second}`);
+    expect(r1[0]?.note).toContain(`filed by the planner (agent #${plannerId}`);
+    expect(r1[1]?.actorSessionId).toBe(second);
+    expect(r1[1]?.note).toContain(`Evidence commit ${tip}`);
+    expect(card('Card R1').toJSON()).toMatchObject({
+      status: 'done',
+      claims: CLAIMS,
+      assignedAgentId: fieldhand,
+      acceptedSessionId: null,
+    });
+    // the after-action review reads the real time, 10:00 to 13:00
+    const pack = await compilePack(user, planId);
+    expect(pack.text).toContain('inProgress 3.0 h');
+    // R2 has a security lens: it waits in needsReview and a verifier round was started
+    const r2 = await historyOf('Card R2');
+    expect(r2.map((event) => [event.fromStatus, event.toStatus])).toEqual([
+      [null, 'inProgress'],
+      ['inProgress', 'needsReview'],
+    ]);
+    expect(r2.map((event) => event.at.toISOString())).toEqual([
+      at(30).toISOString(),
+      at(210).toISOString(),
+    ]);
+    expect(card('Card R2').toJSON()).toMatchObject({ status: 'needsReview', claims: CLAIMS });
+    const rounds = await TaskVerification.findAll({ where: { taskId: card('Card R2').id } });
+    expect(rounds.map((round) => [round.round, round.lens])).toEqual([[1, 'security']]);
+    // the verifier session launched after the commit, with the claims
+    const framing = await until(() =>
+      runs.find((entry) => entry.prompt.includes(`You are verifying card #${card('Card R2').id}`)),
+    );
+    expect(framing.prompt).toContain(CLAIMS[0]?.evidence ?? '');
+    expect(await TaskVerification.count({ where: { taskId: card('Card R1').id } })).toBe(0);
+    // the dependents: C1 (on R1, done) is queued; C2 (on R2, still in review) waits
+    expect(card('Card C1').status).toBe('queued');
+    expect(card('Card C2').status).toBe('backlog');
+    // steps are for work still to do
+    const { default: TaskTodo } = await import('../database/models/TaskTodo');
+    expect(await TaskTodo.count({ where: { taskId: card('Card R1').id } })).toBe(0);
+    // the plan follows its cards: work has started
+    expect((await BoardPlan.findByPk(planId))?.status).toBe('inProgress');
+  });
+});
+
 const HARD = {
   items: [
     { what: 'Rewrite every stored plan body', kind: 'data' },

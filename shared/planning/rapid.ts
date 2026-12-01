@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 import {
+  ClaimsSchema,
   IntentReadingTextSchema,
   IntentUnsureSchema,
   PlanMeasureSchema,
@@ -19,9 +20,10 @@ import { DocsAnswerSchema, docsProblem } from './docs';
 import { CitedSchema } from './brainstorm';
 import { APPROACHES_MAX, ownerNotesOf, plannerAnswer } from './checkpoint';
 import { duplicate, given } from './listChecks';
+import { claimsProblem, ranBeforeKeysOf, ranBeforeProblem, RanBeforeSchema } from './ranBefore';
 import { spikesProblem, unprovenSeams } from './spikes';
 
-export { spikesProblem, unprovenSeams };
+export { ranBeforeKeysOf, spikesProblem, unprovenSeams };
 
 /*
  * The rapid operational questions (.claude/plans/planning-tool-decisions.md, "Rapid operational
@@ -238,6 +240,8 @@ export const CardsAnswerSchema = v.strictObject({
       fromParked: v.optional(list(ShortText, RAPID_CAPS.cardLinks)),
       // the R5 item this card carries out, by its number from 1
       hardToUndo: v.optional(IdSchema),
+      // work that finished before the plan committed (ranBefore.ts)
+      ranBefore: v.optional(RanBeforeSchema),
     }),
     RAPID_CAPS.cards,
   ),
@@ -252,6 +256,8 @@ export const AcceptanceAnswerSchema = v.strictObject({
     v.strictObject({
       card: KeySchema,
       checks: v.pipe(v.array(Text), v.maxLength(RAPID_CAPS.acceptanceChecks)),
+      // a ranBefore card's claims, one per done criterion (ranBefore.ts)
+      claims: v.optional(ClaimsSchema),
     }),
     RAPID_CAPS.cards,
   ),
@@ -489,6 +495,8 @@ export const cardsProblem = (answer: CardsAnswer, context: CardsContext): string
     const why = cardProblem(card, keys, context);
     if (why !== null) return why;
   }
+  const ranBeforeWhy = ranBeforeProblem(cards);
+  if (ranBeforeWhy !== null) return ranBeforeWhy;
   const reach = reachOf(cards);
   const looped = keys.find((key) => reach.get(key)?.has(key) === true);
   if (looped !== undefined) {
@@ -517,10 +525,12 @@ export const cardsProblem = (answer: CardsAnswer, context: CardsContext): string
     : `The fired parked entry "${missed}" joins the scope: name it in fromParked of the card that takes it on`;
 };
 
-// O10: every card of O9 has at least one check, each card named once, and none that is not a card.
+// O10: every card of O9 has at least one check, each card named once, and none that is not a card;
+// a ranBefore card (`ranBeforeKeys`) carries claims and no other card does (ranBefore.ts).
 export const acceptanceProblem = (
   answer: AcceptanceAnswer,
   cardKeys: ReadonlyArray<string>,
+  ranBeforeKeys: ReadonlyArray<string> = [],
 ): string | null => {
   const named = answer.checks.map((entry) => entry.card);
   const twice = duplicate(named);
@@ -530,9 +540,10 @@ export const acceptanceProblem = (
   const missing = cardKeys.find(
     (key) => (answer.checks.find((entry) => entry.card === key)?.checks.length ?? 0) === 0,
   );
-  return missing === undefined
-    ? null
-    : `Card ${missing} has no done criterion: name what proves it done`;
+  if (missing !== undefined) {
+    return `Card ${missing} has no done criterion: name what proves it done`;
+  }
+  return claimsProblem(answer.checks, ranBeforeKeys);
 };
 
 // O11: environment names unique (each environment's lifecycle is the shape).
@@ -622,7 +633,7 @@ export const commitProblem = (
   const acceptance = shaped('O10', AcceptanceAnswerSchema);
   if (failed(acceptance)) return acceptance;
   const cardKeys = cards.cards.map((card) => card.key);
-  const acceptanceWhy = acceptanceProblem(acceptance, cardKeys);
+  const acceptanceWhy = acceptanceProblem(acceptance, cardKeys, ranBeforeKeysOf(cards.cards));
   if (acceptanceWhy !== null) return { key: 'O10', why: acceptanceWhy };
   return closingProblem(answered, cardKeys);
 };
