@@ -79,14 +79,6 @@ export const groupPlans = (
   };
 };
 
-/** The plans in the order the list draws them: writing, reviewed, open with lessons, not reviewed. */
-export const listedPlans = (groups: PlanGroups): ReadonlyArray<PlanReviewRow> => [
-  ...groups.writing,
-  ...groups.reviewed,
-  ...groups.openWithLessons,
-  ...groups.notReviewed,
-];
-
 /** The lessons whose plan is in the project filter; a lesson whose plan is unknown shows under All. */
 export const lessonsInProject = (
   lessons: ReadonlyArray<LessonView>,

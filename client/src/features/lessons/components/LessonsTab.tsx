@@ -4,25 +4,21 @@ import type { ReactElement } from 'react';
 import { useEffect, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router';
 
+import { EmptyState } from '@/components/ui/EmptyState';
 import { Icon } from '@/components/ui/Icon';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import { Spinner } from '@/components/ui/Spinner';
-import { cx } from '@/lib/cx';
 import { describeFailure } from '@/lib/failure';
 
 import { useAgents, useProjects } from '../../library/api/queries';
 import type { Agent } from '../../library/api/types';
 import type { LessonFilter, PlanGroups, ProjectFilter } from '../logic/review';
-import {
-  filterOfWord,
-  groupPlans,
-  lessonsByPlan,
-  listedPlans,
-  needsYouCounts,
-} from '../logic/review';
+import { filterOfWord, groupPlans, lessonsByPlan, needsYouCounts } from '../logic/review';
 import { AllLessons } from './AllLessons';
+import { None } from './Atoms';
 import { PlanList } from './PlanList';
-import { PlanReview } from './PlanReview';
+import { BackToPlans, PlanReview } from './PlanReview';
+import { TabSection } from './TabLayout';
 
 /*
  * The Lessons tab (docs/mockups/lessons-page-redesign.html), the first of the page's two tabs (the
@@ -35,17 +31,12 @@ import { PlanReview } from './PlanReview';
  */
 
 const NoPlans = (): ReactElement => (
-  <div className="grid flex-1 place-items-center bg-bg p-6">
-    <div className="grid max-w-[420px] justify-items-center gap-2 text-center">
-      <span className="mb-1 grid size-9 place-items-center rounded-round bg-surface-2 text-dim">
-        <Icon name="lessons" size={17} strokeWidth={1.8} />
-      </span>
-      <h2 className="m-0 text-heading font-semibold text-fg">No finished plans yet</h2>
-      <p className="m-0 text-[13.5px] leading-[1.55] text-dim">
-        When a plan&apos;s last card is done or cancelled, the hub asks the plan&apos;s leader what
-        went right, or what went wrong and why. The review and its lessons show here.
-      </p>
-    </div>
+  <div className="grid flex-1 place-items-center bg-bg">
+    <EmptyState
+      icon={<Icon name="lessons" size={17} strokeWidth={1.8} />}
+      title="No finished plans yet"
+      description="When a plan's last card is done or cancelled, the hub asks the plan's leader what went right, or what went wrong and why. The review and its lessons show here."
+    />
   </div>
 );
 
@@ -62,13 +53,13 @@ interface ByPlanProps {
   readonly project: string | null;
   /** How many of the lessons in the project shown need the owner. */
   readonly needs: { readonly decide: number; readonly ready: number };
-  /** Where the phone's strip leads: the Needs you filter of All lessons. */
+  /** Where the strip leads: the Needs you filter of All lessons. */
   readonly needsTo: string;
   readonly planTitle: (id: number) => string;
   readonly set: SetParams;
 }
 
-/** The plan list beside the picked plan's review; on a phone they take turns. */
+/** The plan cards; picking one swaps them for its review, and Plans brings them back. */
 const ByPlan = ({
   groups,
   plans,
@@ -83,53 +74,47 @@ const ByPlan = ({
   set,
 }: ByPlanProps): ReactElement => {
   const byPlan = lessonsByPlan(lessons);
-  const detail = useRef<HTMLDivElement>(null);
-  // a picked plan opens wherever it came from (a row of All lessons can name an unfinished plan);
-  // with none picked, a wide screen shows the first in the list
-  const picked =
-    plans.find((plan) => plan.id === pickedId) ??
-    (pickedId === null ? listedPlans(groups)[0] : undefined);
-  const turn = pickedId !== null;
+  const scroller = useRef<HTMLElement>(null);
+  // a picked plan opens wherever it came from (a card of All lessons can name an unfinished plan)
+  const picked = plans.find((plan) => plan.id === pickedId);
 
-  // a phone opening another plan starts at its top
+  // opening another plan starts at its top
   useEffect(() => {
-    detail.current?.scrollTo({ top: 0 });
+    scroller.current?.scrollTo({ top: 0 });
   }, [picked?.id]);
 
-  return (
-    <div className="grid min-h-0 flex-1 grid-cols-[360px_minmax(0,1fr)] bg-bg max-[720px]:block max-[720px]:overflow-auto">
+  if (pickedId === null) {
+    return (
       <PlanList
         groups={groups}
-        picked={picked?.id ?? null}
         project={project}
         lessonsOf={(planId) => byPlan.get(planId) ?? { total: 0, needs: 0 }}
         needs={needs}
         needsTo={needsTo}
         onPick={(planId) => set({ plan: String(planId) })}
-        {...(turn ? { className: 'max-[720px]:hidden' } : {})}
       />
-      <div
-        ref={detail}
-        className={cx('min-h-0 overflow-auto bg-bg', !turn && 'max-[720px]:hidden')}
-      >
-        {picked === undefined ? (
-          <p className="m-0 px-8 pt-[22px] text-ui text-faint">
-            {pickedId === null ? 'Pick a plan to read its review.' : 'This plan is not listed.'}
-          </p>
-        ) : (
-          <PlanReview
-            key={picked.id}
-            plan={picked}
-            projectName={projectName(picked.projectId)}
-            // in the order the review recorded them, as the leader wrote them
-            lessons={[...lessons.filter((lesson) => lesson.fromPlanId === picked.id)].reverse()}
-            agents={agents}
-            planTitle={planTitle}
-            onBack={() => set({ plan: null })}
-          />
-        )}
-      </div>
-    </div>
+    );
+  }
+  return (
+    <TabSection label="Plan review" ref={scroller}>
+      {picked === undefined ? (
+        <>
+          <BackToPlans onBack={() => set({ plan: null })} />
+          <None>This plan is not listed.</None>
+        </>
+      ) : (
+        <PlanReview
+          key={picked.id}
+          plan={picked}
+          projectName={projectName(picked.projectId)}
+          // in the order the review recorded them, as the leader wrote them
+          lessons={[...lessons.filter((lesson) => lesson.fromPlanId === picked.id)].reverse()}
+          agents={agents}
+          planTitle={planTitle}
+          onBack={() => set({ plan: null })}
+        />
+      )}
+    </TabSection>
   );
 };
 
@@ -197,6 +182,7 @@ export const LessonsTab = ({
     return (
       <AllLessons
         lessons={shownLessons}
+        agents={agents}
         filter={filterOfWord(params.get('status'))}
         onFilter={(next: LessonFilter) => set({ status: next === 'all' ? null : next })}
         planTitle={planTitle}
