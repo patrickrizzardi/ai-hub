@@ -6,6 +6,7 @@ import { LibraryError } from '../library/errors';
 import { seatCapsOf } from '../org/reach';
 import type { SeatCap } from '../org/reach';
 import { hubSettings } from '../settings/hubSettings';
+import { pausedAll } from '../sessions/allHold';
 import { dispatch } from '../sessions/dispatch';
 import { hubAttachOf } from '../sessions/hubAttach';
 import { reservePlaces } from '../sessions/places';
@@ -67,6 +68,8 @@ export const startRun = async (runId: number, now: Date): Promise<StartResult> =
     return { kind: 'gone' };
   }
   const { userId } = run;
+  // Pause all holds a waiting run, never drops it: the first sweep after Resume all starts it
+  if (pausedAll(userId)) return { kind: 'waiting', reason: 'Pause all is on' };
   const job =
     run.jobId === null ? null : await ScheduledJob.findOne({ where: { id: run.jobId, userId } });
   if (job === null) {

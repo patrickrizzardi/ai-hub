@@ -33,7 +33,7 @@ export const RunStatus = ({
   now,
   withReason = true,
 }: {
-  readonly run: Pick<ScheduledRunView, 'status' | 'phase' | 'startedAt'>;
+  readonly run: Pick<ScheduledRunView, 'status' | 'phase' | 'startedAt' | 'skipReason'>;
   readonly now: Date;
   /** Add why a skipped or missed run did not run. */
   readonly withReason?: boolean;

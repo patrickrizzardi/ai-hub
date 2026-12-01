@@ -46,7 +46,8 @@ runs. A wall-clock time the clock skips (spring forward) runs once, after the ga
 
 Errors: 400 with `issues: [{ path, message }]` (a schedule with no next run answers on `schedule`;
 a project not attached to the agent on `projectId`), 404, and 409 `{ error }` for Run now while the
-job's run is going (`A run of this job is still going`) or when no place under the running-agents
+job's run is going (`A run of this job is still going`), while Pause all is on (`Pause all is on, so
+nothing starts. Resume all first, then Run now.`) or when no place under the running-agents
 limit is free (the message says how many are running; nothing is queued).
 
 ## Job view
@@ -55,7 +56,7 @@ limit is free (the message says how many are running; nothing is queued).
 and for a once job that has fired), `finished` (a once job that ran), `running` and `runningSessionId`
 (a run is waiting or going), `warning` (set while the job's latest run was skipped: `runId`, `dueAt`,
 the blocking run and its session, and `blockedByStartedAt`, null when that run was still waiting for
-a place) and `counts` (`runs`, `nothingFound`, `reportedFindings`, `madeChanges`, `unfinished` for
+a place, and `reason`, the text of a skip that was not a run still going: `Pause all was on`) and `counts` (`runs`, `nothingFound`, `reportedFindings`, `madeChanges`, `unfinished` for
 unreported and failed runs, `skipped`, `missed`, `averageTokens`). Skipped and missed runs have no
 outcome and no tokens, so the three outcome counts and the average leave them out.
 
@@ -68,13 +69,18 @@ the copy. A run that was only waiting for a place when its job went is removed w
 started. Deleting a job's agent or project deletes the job the same way. The Inbox item of such a run
 has no job to open; History's `jobId` filter takes ids of jobs that exist.
 
-`status`: `ran`, `skipped` (the previous run was still going or waiting) or `missed` (the hub was
-down when due; one row per gap, never a late start). For `ran`, `phase` is `waiting` (for a place
+`status`: `ran`, `skipped` (the previous run was still going or waiting, or Pause all was on) or
+`missed` (the hub was down when due; one row per gap, never a late start). While Pause all is on
+(sessions/allHold.ts) the sweep logs each due job as `skipped` with `skipReason` `Pause all was on`
+(null for a skip because of a run still going), moves its next run on (a once job turns itself off)
+and starts nothing. A run already waiting for a place stays waiting, and the first sweep after
+Resume all starts it. For `ran`, `phase` is `waiting` (for a place
 under the agent limit; the sweep retries every 30 s), `running` (until no session of the dispatch
 tree is running and the last run in it ended 30 s ago) or `settled`. At settlement, once:
 
 - `outcome`: `nothingFound`, `reportedFindings`, `madeChanges` (from the last `OUTCOME:` line of
-  the root session's closing reply), `unreported` (no valid line) or `failed` (the run errored, was
+  the root session's closing reply: a value that starts with the outcome, any case, ends at a word
+  boundary, so `Nothing found.` counts and text after it is ignored), `unreported` (no valid line) or `failed` (the run errored, was
   stopped or stalled, or could not be started; `error` says why).
 - `assumptions`: the lines under `ASSUMPTIONS:`; `report` is the whole closing reply.
 - The tree's figures: `agentCount` (sessions), `totalTokens` (input, output, cache read, cache

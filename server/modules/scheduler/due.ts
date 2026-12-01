@@ -4,6 +4,7 @@ import ScheduledJob from '../../database/models/ScheduledJob';
 import ScheduledRun from '../../database/models/ScheduledRun';
 import type { ScheduledRunCreationAttributes } from '../../database/models/ScheduledRun';
 import { nextDue } from '../../../shared/utils/schedule';
+import { pausedAll } from '../sessions/allHold';
 import { pushJob, pushRun } from './push';
 import { namesOfJob } from './snapshot';
 
@@ -13,6 +14,8 @@ import { namesOfJob } from './snapshot';
  * transaction with the job's row locked (so two sweeps, or Run now beside a sweep, never both act):
  *  - more than MISSED_AFTER_MS late (the hub was down): one `missed` run, never a late start. One
  *    row however many due times the gap held; the job goes on from the next one after now;
+ *  - the owner's Pause all is on (sessions/allHold.ts): one `skipped` run whose reason says so, and
+ *    nothing starts; a run already waiting for a place is held by start.ts, not skipped;
  *  - the job's previous run has not settled (running, or waiting for a place): a `skipped` run that
  *    names it, and the job goes on from its next due time;
  *  - otherwise a `ran` run that waits for start.ts to give it a place.
@@ -20,6 +23,9 @@ import { namesOfJob } from './snapshot';
  */
 
 export const MISSED_AFTER_MS = 90_000;
+
+// Kept in the skipped run's `error` column and shown as its reason.
+export const PAUSED_SKIP_REASON = 'Pause all was on';
 
 interface Fired {
   userId: number;
@@ -51,7 +57,9 @@ const fireJob = async (jobId: number, now: Date): Promise<Fired | null> =>
     const late = now.getTime() - dueAt.getTime() > MISSED_AFTER_MS;
     let row: ScheduledRunCreationAttributes = { ...base, status: 'ran' };
     if (late) row = { ...base, status: 'missed', settledAt: now };
-    else if (unsettled !== null) {
+    else if (pausedAll(job.userId)) {
+      row = { ...base, status: 'skipped', settledAt: now, error: PAUSED_SKIP_REASON };
+    } else if (unsettled !== null) {
       row = { ...base, status: 'skipped', settledAt: now, blockedByRunId: unsettled.id };
     }
     const run = await ScheduledRun.create(row, { transaction });

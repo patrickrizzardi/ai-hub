@@ -65,22 +65,18 @@ export const NextRunLine = ({
     return <Line lead="Next run" strong={<span className="font-normal text-dim">…</span>} />;
   }
   const words = nextRunWords(first, now, timeZone);
+  // the start time, never a limit: "in under a minute · 14:05", "in 2 days · Mon 1 Dec 09:00"
+  const start = `${words.relative} · ${words.clock}`;
   const zone = `your time zone (${timeZone})`;
   if (schedule.kind === 'once') {
-    return (
-      <Line
-        lead="Runs"
-        strong={words.when}
-        rest={`${words.relative}, then the job turns itself off · ${zone}`}
-      />
-    );
+    return <Line lead="Next run" strong={start} rest={`then the job turns itself off · ${zone}`} />;
   }
   const following = [second, third]
     .filter((at): at is string => at !== undefined)
     .map((at) => clockLabel(new Date(at), timeZone));
   const rest =
     schedule.kind === 'everyNHours' && following.length > 0
-      ? `${words.relative} · then ${following.join(', ')}… · ${zone}`
-      : `${words.relative} · ${zone}`;
-  return <Line lead="Next run" strong={words.when} rest={rest} />;
+      ? `then ${following.join(', ')}… · ${zone}`
+      : zone;
+  return <Line lead="Next run" strong={start} rest={rest} />;
 };

@@ -2,7 +2,15 @@ import { describe, expect, test } from 'bun:test';
 
 import type { JobStatsRow } from '@shared/validation/Scheduler';
 
-import { contextShare, queryOfView, sinceOf, splitOf, statusWord, viewCount } from './history';
+import {
+  contextShare,
+  queryOfView,
+  sinceOf,
+  splitOf,
+  statusReason,
+  statusWord,
+  viewCount,
+} from './history';
 
 /*
  * What the History tab counts and asks for. Tier: High (client-side reducers: a chip or split
@@ -90,5 +98,17 @@ describe('statusWord', () => {
     expect(statusWord({ status: 'ran', phase: 'waiting' })).toBe('Waiting');
     expect(statusWord({ status: 'skipped', phase: null })).toBe('Skipped');
     expect(statusWord({ status: 'missed', phase: null })).toBe('Missed');
+  });
+});
+
+// Bug: a run skipped by Pause all reading "last run still going" in History, which sends the owner
+// looking for a run that is not there.
+describe('statusReason', () => {
+  test('a skipped run gives the hub’s reason, else the run in its way', () => {
+    expect(statusReason({ status: 'skipped', skipReason: 'Pause all was on' })).toBe(
+      'Pause all was on',
+    );
+    expect(statusReason({ status: 'skipped', skipReason: null })).toBe('last run still going');
+    expect(statusReason({ status: 'missed', skipReason: null })).toBe('the hub was down');
   });
 });

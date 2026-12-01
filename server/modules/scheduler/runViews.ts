@@ -144,6 +144,7 @@ const toView = (row: RunRow): ScheduledRunView => ({
   peakContextWindow: row.peakContextWindow,
   peakContextAgentName: row.peakContextAgentName,
   blockedByRunId: row.blockedByRunId,
+  skipReason: row.status === 'skipped' ? row.error : null,
   inboxState: row.inboxState,
 });
 
@@ -151,7 +152,8 @@ const toDetail = (row: RunRow): ScheduledRunDetail => ({
   ...toView(row),
   assumptions: row.assumptions,
   report: row.reply,
-  error: row.error,
+  // a skipped run's reason is `skipReason`; `error` is only why a run failed
+  error: row.status === 'skipped' ? null : row.error,
   agentName: row.shownAgentName,
   projectName: row.shownProjectName,
 });

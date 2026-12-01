@@ -9,7 +9,8 @@ import { scheduledRunText } from './runText';
  * High (a parser of untrusted input; it decides what reaches the Inbox). Bugs caught: a misspelt or
  * invented outcome taken as one of the three, the template echoed back taken as an answer, an
  * earlier OUTCOME line in the body beating the closing one, the word "none" listed as an
- * assumption, and a reply with no outcome line passing as nothing found.
+ * assumption, a reply with no outcome line passing as nothing found, and a quiet run that ends
+ * "Nothing found." read as unreported.
  */
 
 test.each<[string, string, AgentOutcome | null, Array<string>]>([
@@ -44,6 +45,11 @@ test.each<[string, string, AgentOutcome | null, Array<string>]>([
     'nothingFound',
     [],
   ],
+  ['trailing full stop', 'OUTCOME: Nothing found.', 'nothingFound', []],
+  ['trailing text', 'OUTCOME: Nothing found \u2014 all quiet', 'nothingFound', []],
+  ['emphasis and punctuation', '**OUTCOME:** _reported findings_: two', 'reportedFindings', []],
+  ['the value runs on from the outcome', 'OUTCOME: Nothing foundation', null, []],
+  ['a later mention does not count', 'OUTCOME: No changes, made changes soon', null, []],
   ['an invented outcome is none', 'OUTCOME: Success\nASSUMPTIONS: none', null, []],
   [
     'the template echoed back is none',

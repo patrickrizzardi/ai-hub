@@ -4,8 +4,9 @@ import type { AgentOutcome } from '../../../shared/validation/Scheduler';
  * What a scheduled run's closing reply says about itself (runText.ts asks for it): an OUTCOME line
  * with one of the three outcomes, and an ASSUMPTIONS list. Read leniently where it costs nothing
  * (any case, markdown emphasis around the label, a bullet before a list item, either order of the
- * two parts) and strictly where it matters: the OUTCOME value must be one of the three, so a reply
- * that says something else is `unreported`, never guessed at. The last OUTCOME line counts, since
+ * two parts, trailing punctuation or text after the outcome) and strictly where it matters: the
+ * OUTCOME value must start with one of the three, so a reply that says something else is
+ * `unreported`, never guessed at. The last OUTCOME line counts, since
  * the closing reply ends with it.
  */
 
@@ -26,13 +27,16 @@ const labelValue = (line: string, label: string): string | null => {
   return match === null ? null : (match[1] ?? '').trim();
 };
 
-const outcomeOf = (value: string): AgentOutcome | null => {
-  const key = value.toLowerCase().replaceAll(/[^a-z]/g, '');
-  const found = (Object.entries(OUTCOME_LABELS) as Array<[AgentOutcome, string]>).find(
-    ([, label]) => label.toLowerCase().replaceAll(/[^a-z]/g, '') === key,
-  );
-  return found === undefined ? null : found[0];
-};
+// The outcome a value starts with, at a word boundary: "Nothing found." and "Nothing found - all
+// quiet" read as nothingFound, "Nothing foundation" and "Success" as none. Anything after the
+// outcome is ignored.
+const OUTCOME_START = (Object.entries(OUTCOME_LABELS) as Array<[AgentOutcome, string]>).map(
+  ([outcome, label]) =>
+    [outcome, new RegExp(`^${label.replace(' ', '\\s+')}\\b`, 'i')] as [AgentOutcome, RegExp],
+);
+
+const outcomeOf = (value: string): AgentOutcome | null =>
+  OUTCOME_START.find(([, start]) => start.test(value))?.[0] ?? null;
 
 const NO_ASSUMPTIONS = new Set(['none', 'n/a', 'na', 'no assumptions', 'nothing']);
 
