@@ -4,9 +4,11 @@ import { markAsked } from '../library/changeAuthors';
 import { LibraryError } from '../library/errors';
 import { moveSession, sendHubMessage } from './dispatch';
 import { afterSshApprovalRefused, afterSshDecision } from './sshAccessDecisions';
+import type { CardReplacedNotice } from '../library/cardReplaced';
 import {
   gitDecisionMessage,
   libraryDecisionMessage,
+  libraryReplacedMessage,
   libraryReturnedMessage,
   toolchainDecisionMessage,
 } from './hubMessage';
@@ -28,6 +30,9 @@ import { gitOutcome } from './hubGit';
  * and those it reached are marked asked, so the card reads "being updated by" them. An author whose
  * session cannot take the message (deleted, retired) is not asked; when none is, nobody can redo the
  * card and it can only be dismissed. The author's write for the item lands on the same card.
+ *
+ * A request a revision from the same job replaced (library/changePropose.ts) is told to the sessions
+ * that wrote to it by tellReplaced.
  *
  * An SSH access request (kind sshAccess) is logged, and its agent told, by sshAccessRequests.ts
  * afterSshDecision.
@@ -160,6 +165,29 @@ export const askAuthorsToRedo = async (userId: number, changeId: number): Promis
   }
   await markAsked(userId, changeId, reached);
   await publishChange(userId, changeId);
+};
+
+/*
+ * Tells the sessions that wrote to a request a revision from the same job replaced which request took
+ * its place (library/changePropose.ts replaceCard). A session that cannot take the message (deleted,
+ * retired) is skipped. O(sessions) sends.
+ */
+export const tellReplaced = async (userId: number, notice: CardReplacedNotice): Promise<void> => {
+  for (const { sessionId, kept } of notice.sessions) {
+    try {
+      await sendHubMessage(
+        userId,
+        sessionId,
+        libraryReplacedMessage({ replacedId: notice.replacedId, byId: notice.byId, kept }),
+        null,
+      );
+    } catch (error) {
+      console.error(
+        `Telling session ${sessionId} change ${notice.replacedId} was replaced failed`,
+        error,
+      );
+    }
+  }
 };
 
 export const approveAndTell = async (

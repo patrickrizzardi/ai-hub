@@ -2324,8 +2324,13 @@ describe('library changes wait for the owner', () => {
       true,
       "Proposal refused: You already have 25 changes waiting for the owner's decision, the most one agent may have. Wait for the owner to decide on them before you propose more.",
     ]);
-    const [mergedInto] = folded(await call('write_runbook', { ...book(1), content: 'c again' }));
-    expect(mergedInto).toBe(ids[0] ?? 0);
+    // the agent's own revision replaces its card: the count stays at 25, so it is not refused
+    const revision = await call('write_runbook', { ...book(1), content: 'c again' });
+    expect(textOf(revision)).toMatch(
+      new RegExp(
+        `^Submitted as change \\d+ for the owner's approval\\. It replaced change ${ids[0]},`,
+      ),
+    );
     expect((await call('write_runbook', book(26))).isError).toBe(true);
     const second = await writer(w, 'Second writer');
     changeId(await second.call('write_runbook', book(27)));
@@ -2466,7 +2471,7 @@ describe('library changes wait for the owner', () => {
 
   const foldCases: Array<[string, FoldCase]> = [
     [
-      'the same agent, the org chart again',
+      'another agent, the org chart again',
       {
         earlier: (r) => [
           r.first,
@@ -2474,7 +2479,7 @@ describe('library changes wait for the owner', () => {
           { reason: 'r', edits: [{ op: 'addSeat', agentId: r.spare }] },
         ],
         later: (r) => [
-          r.first,
+          r.second,
           'write_org',
           {
             reason: 'r',
@@ -2484,7 +2489,7 @@ describe('library changes wait for the owner', () => {
             ],
           },
         ],
-        foldsWith: ['First'],
+        foldsWith: ['First', 'Second'],
         changed: ['addSeat', 'addOwnerLine'],
       },
     ],
@@ -2533,24 +2538,24 @@ describe('library changes wait for the owner', () => {
       },
     ],
     [
-      'the same agent, the same rule',
+      'another agent, the same rule again',
       {
         earlier: (r) => [r.first, 'write_rule', { ruleId: r.rule, reason: 'r', content: 'First.' }],
         later: (r) => [
-          r.first,
+          r.second,
           'write_rule',
           { ruleId: r.rule, reason: 'r', description: 'Applies always' },
         ],
-        foldsWith: ['First'],
+        foldsWith: ['First', 'Second'],
         changed: ['description', 'content'],
       },
     ],
     [
-      'the same agent, a new runbook of the same name',
+      'another agent, a new runbook of the same name',
       {
         earlier: (r) => [r.first, 'write_runbook', newRunbook],
-        later: (r) => [r.first, 'write_runbook', { ...newRunbook, content: '1. Go now' }],
-        foldsWith: ['First'],
+        later: (r) => [r.second, 'write_runbook', newRunbook],
+        foldsWith: ['First', 'Second'],
         changed: ['name', 'description', 'content', 'roleIds', 'projectId'],
       },
     ],

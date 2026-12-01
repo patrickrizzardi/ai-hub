@@ -4,6 +4,7 @@ import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
 import { textOf as messageText } from '../modules/claude/turnInput';
 import { sequelize } from '../database/models';
+import { sameJobAuthors } from '../modules/library/sameJob';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 
@@ -232,14 +233,19 @@ const pendingIds = async (user: number): Promise<Array<number>> =>
     (change: { id: number }) => change.id,
   );
 
-// The change number a submitted reply names, and whether it says it was merged into a card.
-const submitted = (result: ToolText): { id: number; merged: boolean } => {
+// The change number a submitted reply names, whether it says it was merged into a card, and the
+// change it says it replaced.
+const submitted = (result: ToolText): { id: number; merged: boolean; replaced?: number } => {
   const match =
-    /^Submitted as change (\d+) for the owner's approval\. (It is a new|It was merged)/.exec(
+    /^Submitted as change (\d+) for the owner's approval\. (It is a new|It was merged|It replaced change (\d+))/.exec(
       textOf(result),
     );
   if (match?.[1] === undefined) throw new Error(`not submitted: ${textOf(result)}`);
-  return { id: Number(match[1]), merged: match[2] === 'It was merged' };
+  return {
+    id: Number(match[1]),
+    merged: match[2] === 'It was merged',
+    ...(match[3] === undefined ? {} : { replaced: Number(match[3]) }),
+  };
 };
 
 const withLine = (base: string, index: number, text: string): string =>
@@ -247,6 +253,275 @@ const withLine = (base: string, index: number, text: string): string =>
     .split('\n')
     .map((line, at) => (at === index ? text : line))
     .join('\n');
+
+// Records that `parent` dispatched `child`, as dispatch_agent would (sessions.parentSessionId).
+const dispatchedBy = async (child: Writer, parent: Writer): Promise<void> => {
+  await sequelize.query(`UPDATE "sessions" SET "parentSessionId" = :parent WHERE "id" = :child`, {
+    replacements: { parent: parent.sessionId, child: child.sessionId },
+  });
+};
+
+// The words of a hub message a session was sent about change `changeId` being replaced.
+const replacedTold = async (writer: Writer, changeId: number): Promise<string> =>
+  toldOf(writer.sessionId, `Your change ${changeId} to the library was replaced by change`);
+
+describe('a revision from the same job replaces; another job folds in', () => {
+  const REVISED = withLine(FIVE_TEXT, 0, 'ONE');
+  // Bug caught (Chief, 2026-12-01): the Library Fixer, dispatched by the same lead as the Rule Author,
+  // revising the author's pending rule update left two pending cards. Tier: High (approval queue).
+  test('a sibling agent revising an update leaves one card holding exactly its text', async () => {
+    const w = await world();
+    const lead = await writerOf(w.user, w.project, 'Lead');
+    await dispatchedBy(w.alice, lead);
+    await dispatchedBy(w.bob, lead);
+    const rule = await createdId(w.user, 'rules', ruleBody());
+    const author = submitted(
+      await w.alice.call('write_rule', {
+        ruleId: rule,
+        reason: 'author',
+        content: `${REVISED}\nsix`,
+        description: 'By the author',
+      }),
+    ).id;
+    const fixer = submitted(
+      await w.bob.call('write_rule', { ruleId: rule, reason: 'fixer', content: REVISED }),
+    );
+    expect(fixer).toMatchObject({ merged: false, replaced: author });
+    expect(await pendingIds(w.user)).toEqual([fixer.id]);
+    const card = await detailOf(w.user, fixer.id);
+    // exactly the fixer's text: the line the fixer left out, and the author's other field, are gone
+    expect([card.proposed.content, card.proposed.description]).toEqual([REVISED, 'About tone']);
+    expect(card.authors.map((entry: { agentName: string }) => entry.agentName)).toEqual(['Bob']);
+    const old = await detailOf(w.user, author);
+    expect([old.status, old.replacedById]).toEqual(['replaced', fixer.id]);
+    expect(await replacedTold(w.alice, author)).toContain(`replaced by change ${fixer.id}`);
+    const approved = await decide(w.user, fixer.id, 'approve');
+    expect(approved.status).toBe(200);
+    expect(await ruleOf(w.user, rule)).toMatchObject({ content: REVISED });
+  });
+
+  // Bug caught (Chief, 2026-12-01): the same pair for a create: the Library Fixer's create of a rule
+  // the Rule Author already proposed was a second card.
+  test('a sibling agent proposing the same new rule replaces the author’s create', async () => {
+    const w = await world();
+    const lead = await writerOf(w.user, w.project, 'Lead');
+    await dispatchedBy(w.alice, lead);
+    await dispatchedBy(w.bob, lead);
+    const creation = (content: string) => ({
+      name: 'Library Approved Duplicates',
+      description: 'Duplicates',
+      content,
+      trigger: 'ALWAYS',
+      roleIds: [],
+    });
+    const author = submitted(
+      await w.alice.call('write_rule', { reason: 'author', ...creation('one\ntwo') }),
+    ).id;
+    const fixer = submitted(
+      await w.bob.call('write_rule', { reason: 'fixer', ...creation('one\nTWO') }),
+    );
+    expect(fixer).toMatchObject({ merged: false, replaced: author });
+    expect(await pendingIds(w.user)).toEqual([fixer.id]);
+    expect((await detailOf(w.user, fixer.id)).proposed.content).toBe('one\nTWO');
+    expect((await detailOf(w.user, author)).status).toBe('replaced');
+  });
+
+  // Bug caught: an unrelated agent's proposal replacing another job's card (its work lost with no
+  // one told), when only the same job's may.
+  test('an agent of another dispatcher folds in: one card, both authors', async () => {
+    const w = await world();
+    const leadOne = await writerOf(w.user, w.project, 'Lead one');
+    const leadTwo = await writerOf(w.user, w.project, 'Lead two');
+    await dispatchedBy(w.alice, leadOne);
+    await dispatchedBy(w.bob, leadTwo);
+    const rule = await createdId(w.user, 'rules', ruleBody());
+    const first = submitted(
+      await w.alice.call('write_rule', { ruleId: rule, reason: 'a', content: REVISED }),
+    ).id;
+    const second = submitted(
+      await w.bob.call('write_rule', { ruleId: rule, reason: 'b', description: 'By Bob' }),
+    );
+    expect(second).toEqual({ id: first, merged: true });
+    expect(await pendingIds(w.user)).toEqual([first]);
+    const card = await detailOf(w.user, first);
+    expect(card.authors.map((entry: { agentName: string }) => entry.agentName)).toEqual([
+      'Alice',
+      'Bob',
+    ]);
+    expect([card.proposed.content, card.proposed.description]).toEqual([REVISED, 'By Bob']);
+  });
+
+  // Bug caught (lost edit, either order): another job's merged edit dropped by the revision, or the
+  // card depending on which arrived first.
+  test('a revision and another job’s edit give the same card in either order', async () => {
+    const edit = withLine(FIVE_TEXT, 3, 'FOUR');
+    const expected = withLine(REVISED, 3, 'FOUR');
+    const finals: Array<Array<unknown>> = [];
+    for (const otherFirst of [true, false]) {
+      const w = await world();
+      const lead = await writerOf(w.user, w.project, 'Lead');
+      await dispatchedBy(w.alice, lead);
+      await dispatchedBy(w.bob, lead);
+      const rule = await createdId(w.user, 'rules', ruleBody());
+      const author = {
+        ruleId: rule,
+        reason: 'author',
+        content: `${REVISED}\nsix`,
+      };
+      const fixer = { ruleId: rule, reason: 'fixer', content: REVISED };
+      const other = { ruleId: rule, reason: 'other', content: edit, description: 'By Carol' };
+      const calls = [
+        async () => w.alice.call('write_rule', author),
+        async () => w.carol.call('write_rule', other),
+        async () => w.bob.call('write_rule', fixer),
+      ];
+      // the other job's edit before the revision, or after it
+      for (const call of otherFirst ? calls : [calls[0], calls[2], calls[1]]) {
+        const answer = await call?.();
+        expect(answer?.isError).not.toBe(true);
+      }
+      const [only, ...rest] = await pendingIds(w.user);
+      expect(rest).toEqual([]);
+      const card = await detailOf(w.user, only as number);
+      expect([card.proposed.content, card.proposed.description]).toEqual([expected, 'By Carol']);
+      expect(
+        card.authors.map((entry: { agentName: string }) => entry.agentName).toSorted(),
+      ).toEqual(['Bob', 'Carol']);
+      finals.push([card.proposed.content, card.proposed.description]);
+    }
+    expect(finals[0]).toEqual(finals[1]);
+  });
+
+  // Bug caught: a revision that cannot be merged with another job's edit guessing at it. The card
+  // goes back to its authors and nothing of the revision is stored.
+  test('a revision that clashes with another job’s edit sends the card back, unchanged', async () => {
+    const w = await world();
+    const lead = await writerOf(w.user, w.project, 'Lead');
+    await dispatchedBy(w.alice, lead);
+    await dispatchedBy(w.bob, lead);
+    const rule = await createdId(w.user, 'rules', ruleBody());
+    const card = submitted(
+      await w.alice.call('write_rule', {
+        ruleId: rule,
+        reason: 'author',
+        content: withLine(FIVE_TEXT, 2, 'THREE by Alice'),
+      }),
+    ).id;
+    await w.carol.call('write_rule', {
+      ruleId: rule,
+      reason: 'other',
+      content: withLine(FIVE_TEXT, 4, 'FIVE by Carol'),
+    });
+    const refused = await w.bob.call('write_rule', {
+      ruleId: rule,
+      reason: 'fixer',
+      content: withLine(FIVE_TEXT, 4, 'FIVE by Bob'),
+    });
+    expect(refused.isError).toBe(true);
+    expect(textOf(refused)).toContain('do not merge with yours');
+    expect(await pendingIds(w.user)).toEqual([card]);
+    expect((await detailOf(w.user, card)).clash).toMatchObject({ redoable: true });
+  });
+
+  // Bug caught: two proposals at the same moment, from the same job and another, making two pending
+  // cards (each finds none), or a revision racing a fold losing one. Tier: High (approval queue).
+  test('proposals fired at once for one rule leave exactly one pending card', async () => {
+    const w = await world();
+    const lead = await writerOf(w.user, w.project, 'Lead');
+    await dispatchedBy(w.alice, lead);
+    await dispatchedBy(w.bob, lead);
+    const rule = await createdId(w.user, 'rules', ruleBody());
+    const answers = await Promise.all([
+      w.alice.call('write_rule', {
+        ruleId: rule,
+        reason: 'a',
+        content: withLine(FIVE_TEXT, 0, 'A'),
+      }),
+      w.bob.call('write_rule', { ruleId: rule, reason: 'b', content: withLine(FIVE_TEXT, 0, 'B') }),
+      w.carol.call('write_rule', {
+        ruleId: rule,
+        reason: 'c',
+        content: withLine(FIVE_TEXT, 4, 'C'),
+      }),
+    ]);
+    expect(await pendingIds(w.user)).toHaveLength(1);
+    // a write that clashes with a merged edit is refused with the words that say so, never an error
+    for (const answer of answers) {
+      if (answer.isError === true) expect(textOf(answer)).toMatch(/onPending|do not merge/);
+    }
+  });
+
+  // Bug caught: the relation rule widened or narrowed: the root of the dispatch tree (shared by
+  // everything the owner starts) counting as the same job, or a hand-off successor not counting.
+  test('which proposers are the same job', async () => {
+    const w = await world();
+    const lead = await writerOf(w.user, w.project, 'Lead');
+    const grandchild = await writerOf(w.user, w.project, 'Grandchild');
+    const successor = await writerOf(w.user, w.project, 'Successor');
+    await dispatchedBy(w.alice, lead);
+    await dispatchedBy(w.bob, lead);
+    await dispatchedBy(grandchild, w.alice);
+    const handedFirst = await writerOf(w.user, w.project, 'HandedFirst');
+    const handedSecond = await writerOf(w.user, w.project, 'HandedSecond');
+    // two sessions the owner handed to one receiver are not dispatched by it (handover.ts)
+    await sequelize.query(
+      `UPDATE "sessions" SET "parentSessionId" = :receiver, "handedOver" = true WHERE "id" IN (:ids)`,
+      {
+        replacements: {
+          receiver: lead.sessionId,
+          ids: [handedFirst.sessionId, handedSecond.sessionId],
+        },
+      },
+    );
+    await sequelize.query(`UPDATE "sessions" SET "replacedBySessionId" = :next WHERE "id" = :old`, {
+      replacements: { next: successor.sessionId, old: w.carol.sessionId },
+    });
+    const contributor = (writer: Writer) => ({
+      agentId: writer.agentId,
+      sessionId: writer.sessionId,
+    });
+    const sameJob = async (proposer: Writer, author: Writer): Promise<boolean> =>
+      sequelize.transaction(async (transaction) =>
+        (
+          await sameJobAuthors(w.user, contributor(proposer), [contributor(author)], transaction)
+        ).has(0),
+      );
+    expect({
+      sibling: await sameJob(w.bob, w.alice),
+      dispatcher: await sameJob(lead, w.alice),
+      dispatched: await sameJob(w.alice, lead),
+      sameAgent: await sameJob(w.alice, w.alice),
+      handOffSuccessor: await sameJob(successor, w.carol),
+      handOffPredecessor: await sameJob(w.carol, successor),
+      unrelated: await sameJob(w.carol, w.bob),
+      cousin: await sameJob(grandchild, w.bob),
+      grandDispatcher: await sameJob(grandchild, lead),
+      handedOverSiblings: await sameJob(handedFirst, handedSecond),
+      handedOverToReceiver: await sameJob(handedFirst, lead),
+    }).toEqual({
+      sibling: true,
+      dispatcher: true,
+      dispatched: true,
+      sameAgent: true,
+      handOffSuccessor: true,
+      handOffPredecessor: true,
+      unrelated: false,
+      cousin: false,
+      grandDispatcher: false,
+      handedOverSiblings: false,
+      handedOverToReceiver: false,
+    });
+    const noSession = await sequelize.transaction(async (transaction) =>
+      sameJobAuthors(
+        w.user,
+        { agentId: null, sessionId: null },
+        [contributor(w.alice)],
+        transaction,
+      ),
+    );
+    expect(noSession.size).toBe(0);
+  });
+});
 
 describe('one card per item, whoever writes to it', () => {
   // Bug caught: a second agent's write for an item that already has a card becoming a second card
@@ -407,30 +682,36 @@ describe('one card per item, whoever writes to it', () => {
     expect(await pendingIds(w.user)).toEqual([card]);
   });
 
-  // Bug caught: an agent clashing with its own earlier write (it could never correct itself), or
-  // its earlier field lost when it writes another.
-  test('an agent writing again to its own card replaces its value and keeps its other fields', async () => {
+  // Bug caught: an agent revising its own card leaving two cards (Chief sees both), or the revision
+  // keeping the agent's earlier fields the revision does not give (its card is whole, not a patch).
+  test('an agent writing again to its own card replaces it: one card, the new one holds only the new write', async () => {
     const w = await world();
     const rule = await createdId(w.user, 'rules', ruleBody());
-    const card = submitted(
+    const first = submitted(
       await w.alice.call('write_rule', {
         ruleId: rule,
         reason: 'a',
         content: withLine(FIVE_TEXT, 0, 'First try'),
-        description: 'Kept',
+        description: 'Dropped',
       }),
     ).id;
-    const again = await w.alice.call('write_rule', {
-      ruleId: rule,
-      reason: 'better',
-      content: withLine(FIVE_TEXT, 0, 'Second try'),
-    });
-    expect(submitted(again)).toEqual({ id: card, merged: true });
-    const detail = await detailOf(w.user, card);
+    const again = submitted(
+      await w.alice.call('write_rule', {
+        ruleId: rule,
+        reason: 'better',
+        content: withLine(FIVE_TEXT, 0, 'Second try'),
+      }),
+    );
+    expect(again).toMatchObject({ merged: false, replaced: first });
+    expect(await pendingIds(w.user)).toEqual([again.id]);
+    const detail = await detailOf(w.user, again.id);
     expect([detail.proposed.content, detail.proposed.description]).toEqual([
       withLine(FIVE_TEXT, 0, 'Second try'),
-      'Kept',
+      'About tone',
     ]);
+    expect(detail.authors).toHaveLength(1);
+    const old = await detailOf(w.user, first);
+    expect([old.status, old.replacedById]).toEqual(['replaced', again.id]);
   });
 
   // Bug caught: two creates of one name making two cards, or merging when their content differs.
@@ -455,6 +736,54 @@ describe('one card per item, whoever writes to it', () => {
     expect(submitted(onTop)).toEqual({ id: card, merged: true });
     expect(await pendingIds(w.user)).toEqual([card]);
     expect((await detailOf(w.user, card)).proposed.content).toBe('1. Test');
+  });
+
+  // Bug caught (Chief, 2026-12-01): a second agent's create of the same new rule, or its update of a
+  // rule another agent already has a card for, ending up as a second pending Inbox card that Chief
+  // had to approve or reject without knowing which was the old one. Tier: High (the approval queue).
+  test('two agents proposing the same new rule, or one rule update, leave one pending card each', async () => {
+    const w = await world();
+    const creation = (content: string) => ({
+      name: 'Library Approved Duplicates',
+      description: 'Duplicates',
+      content,
+      trigger: 'ALWAYS',
+      roleIds: [],
+    });
+    const created = submitted(
+      await w.alice.call('write_rule', { reason: 'author', ...creation('one\ntwo') }),
+    ).id;
+    const fixed = await w.bob.call('write_rule', { reason: 'fixer', ...creation('one\nTWO') });
+    expect(textOf(fixed)).toContain(`Change ${created}`);
+    const onTop = await w.bob.call('write_rule', {
+      reason: 'fixer',
+      ...creation('one\nTWO'),
+      onPending: created,
+    });
+    expect(submitted(onTop)).toEqual({ id: created, merged: true });
+    expect(await pendingIds(w.user)).toEqual([created]);
+    expect((await detailOf(w.user, created)).authors).toHaveLength(2);
+
+    const rule = await createdId(w.user, 'rules', ruleBody({ name: 'Testing SOP' }));
+    const first = submitted(
+      await w.alice.call('write_rule', {
+        ruleId: rule,
+        reason: 'author',
+        content: withLine(FIVE_TEXT, 1, 'TWO'),
+      }),
+    ).id;
+    const second = submitted(
+      await w.bob.call('write_rule', {
+        ruleId: rule,
+        reason: 'fixer',
+        content: withLine(FIVE_TEXT, 1, 'TWO'),
+        description: 'Fixed',
+      }),
+    );
+    expect(second).toEqual({ id: first, merged: true });
+    expect((await pendingIds(w.user)).toSorted((a, b) => a - b)).toEqual(
+      [created, first].toSorted((a, b) => a - b),
+    );
   });
 
   // Bug caught: an agent's tool list or its roles classified as a plain value, so two agents each
@@ -846,7 +1175,8 @@ describe('writes at the same moment', () => {
       });
     });
     if (folding === undefined) throw new Error('the write never started');
-    expect(submitted(await folding)).toEqual({ id: card, merged: true });
+    // the agent's second write is a revision of its first: it replaces the card it waited for
+    expect(submitted(await folding)).toMatchObject({ merged: false, replaced: card });
   });
 
   // Bug caught (lost edit): a write that reads the card just before the owner's approval and folds
@@ -884,6 +1214,40 @@ describe('writes at the same moment', () => {
 });
 
 describe('the org chart', () => {
+  // Bug caught: an agent's revision of its org request leaving two cards, or dropping another
+  // agent's edits that were merged into the card meanwhile.
+  test('an agent’s revised edits replace its own and keep another agent’s', async () => {
+    const w = await world();
+    const [spare, other, third] = await Promise.all(
+      ['Spare', 'Other', 'Third'].map(async (name) =>
+        h.newAgent(w.user, { name, tools: ['Read'], projectIds: [w.project] }),
+      ),
+    );
+    if (spare === undefined || other === undefined || third === undefined) {
+      throw new Error('agents not made');
+    }
+    const first = submitted(
+      await w.alice.call('write_org', { reason: 'a', edits: [{ op: 'addSeat', agentId: spare }] }),
+    ).id;
+    expect(
+      submitted(
+        await w.bob.call('write_org', { reason: 'b', edits: [{ op: 'addSeat', agentId: other }] }),
+      ),
+    ).toEqual({ id: first, merged: true });
+    const revised = submitted(
+      await w.alice.call('write_org', {
+        reason: 'a, revised',
+        edits: [{ op: 'addSeat', agentId: third }],
+      }),
+    );
+    expect(revised).toMatchObject({ merged: false, replaced: first });
+    expect(await pendingIds(w.user)).toEqual([revised.id]);
+    expect((await detailOf(w.user, revised.id)).proposed.edits).toEqual([
+      { op: 'addSeat', agentId: third },
+      { op: 'addSeat', agentId: other },
+    ]);
+  });
+
   // Bug caught: an org request refused as stale because the owner changed the chart elsewhere, or
   // applied though an edit it holds no longer works, or two agents' edits becoming two cards.
   test('edits from two agents share a card; an edit the chart no longer takes sends it back', async () => {

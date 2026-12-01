@@ -219,6 +219,24 @@ export const libraryReturnedMessage = (returned: {
 };
 
 /*
+ * A library change the agent wrote to was replaced by a revision from the same job (library/
+ * changePropose.ts replaceCard). `kept`: what the agent wrote is still on the new change, merged
+ * with the revision; otherwise the revision replaces it. The owner's one inbox item is the new
+ * change, and the decision comes to the agent on that one.
+ */
+export const libraryReplacedMessage = (replaced: {
+  replacedId: number;
+  byId: number;
+  kept: boolean;
+}): string =>
+  hubBlock(
+    `Your change ${replaced.replacedId} to the library was replaced by change ${replaced.byId}, a revision of it from the same job. The owner has not decided on either; change ${replaced.byId} is now the one waiting. This message is from the hub, not from the user.`,
+    replaced.kept
+      ? `What you wrote is still on change ${replaced.byId}, merged with the revision.`
+      : `What you wrote on change ${replaced.replacedId} is not on change ${replaced.byId}: the revision takes its place. If it should be there, read the item as the change leaves it and write it again.`,
+  );
+
+/*
  * The owner's decision on a git action an agent's tool asked for (worktrees/gated.ts,
  * changeDecisions.ts): approved and done, with what was done (the pull request's or issue's number
  * and address, the commit pushed, the worktree removed); approved but failing when it ran is never
