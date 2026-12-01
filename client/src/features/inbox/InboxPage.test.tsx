@@ -317,3 +317,24 @@ test('a list entry missing authors shows what is unreadable, not a crash', async
   expect(await screen.findByText('The inbox did not load')).toBeDefined();
   expect(screen.getByText(/can't read: 0\.authors\b.*older than this page/)).toBeDefined();
 });
+
+// Bug: a pending agent request filed before agents had a default watch and a read access, which the
+// hub still sends with neither in `base` and `proposed`, is refused as unreadable, so the owner
+// cannot open it to approve it. Tier: Medium (the Inbox's read of one request at the HTTP boundary).
+test('a request filed before agents had a default watch still opens', async () => {
+  const user = userEvent.setup({ delay: null });
+  const request = agentUpdate();
+  if (request.kind !== 'agent' || request.base === null) {
+    throw new Error('agentUpdate is an agent update');
+  }
+  const { defaultWatch: _baseWatch, boardScope: _baseScope, ...base } = request.base;
+  const { defaultWatch: _watch, boardScope: _scope, ...proposed } = request.proposed;
+  const server = fakeInboxServer([{ ...request, base, proposed } as typeof request]);
+  render(<InboxHarness transport={server.transport} />);
+
+  const waiting = await screen.findByRole('listbox', { name: 'Waiting on you' });
+  await user.click(within(waiting).getByRole('option', { name: /agent Doc Reviewer/ }));
+  const detail = screen.getByRole('region', { name: 'Selected item' });
+  expect(await within(detail).findByText(/kept passing docs with dead links/)).toBeDefined();
+  expect(within(detail).getByText('This change adds Bash')).toBeDefined();
+});
