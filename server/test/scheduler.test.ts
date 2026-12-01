@@ -452,6 +452,34 @@ describe('the sweep', () => {
     expect(view).toMatchObject({ enabled: false, nextRunAt: null, finished: true });
   });
 
+  // Bug: the editor tells the owner to "pick a new time to run it again" on a finished once job, and
+  // the save left the job off, so it never ran again.
+  test('a new time on a once job that has fired turns it back on; Run now alone does not', async () => {
+    const once = await createJob({
+      schedule: { kind: 'once', at: new Date(Date.now() + minutes(10)).toISOString() },
+    });
+    await sweep(new Date(Date.now() + minutes(10) + 5000));
+    const again = new Date(Date.now() + minutes(120)).toISOString();
+    const rearmed = await h.api(user, 'PATCH', `/api/v1/scheduled-jobs/${once.id}`, {
+      schedule: { kind: 'once', at: again },
+      timeZone: 'Europe/London',
+    });
+    expect(rearmed.json).toMatchObject({ enabled: true, finished: false, nextRunAt: again });
+
+    const byHand = await createJob({
+      enabled: false,
+      schedule: { kind: 'once', at: new Date(Date.now() + minutes(30)).toISOString() },
+    });
+    expect((await h.api(user, 'POST', `/api/v1/scheduled-jobs/${byHand.id}/run-now`)).status).toBe(
+      200,
+    );
+    const stillOff = await h.api(user, 'PATCH', `/api/v1/scheduled-jobs/${byHand.id}`, {
+      schedule: { kind: 'once', at: again },
+      timeZone: 'Europe/London',
+    });
+    expect(stillOff.json).toMatchObject({ enabled: false, nextRunAt: null });
+  });
+
   // Bug: a run starting past the agent limit, or being lost when no place is free instead of waiting.
   test('a run waits while its agent’s seat is full and starts when a place frees', async () => {
     const { agentId, release } = await oneAtATime('Limited');

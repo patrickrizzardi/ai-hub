@@ -72,6 +72,27 @@ const firstRun = (schedule: ScheduleInput, timeZone: string, now: Date): Date =>
   return next;
 };
 
+/*
+ * A once job that its sweep fired (or missed) has turned itself off. A new schedule on it is the
+ * owner asking it to run again (the editor says "Pick a new time to run it again"), so it goes
+ * back on unless the update says otherwise. A Run now is not a firing: a once job that was only
+ * ever run by hand, or switched off by the owner, stays off.
+ */
+const firedOnceJob = async (
+  job: ScheduledJob,
+  update: ScheduledJobUpdate,
+  transaction: Transaction,
+): Promise<boolean> =>
+  update.schedule !== undefined &&
+  update.enabled === undefined &&
+  job.schedule.kind === 'once' &&
+  !job.enabled &&
+  job.nextRunAt === null &&
+  (await ScheduledRun.count({
+    where: { jobId: job.id, userId: job.userId, manual: false },
+    transaction,
+  })) > 0;
+
 export const findJobs = async (userId: number): Promise<Array<ScheduledJobView>> =>
   viewsOfJobs(
     userId,
@@ -124,7 +145,7 @@ export const updateJob = async (
       projectId: update.projectId === undefined ? job.projectId : update.projectId,
       schedule: update.schedule ?? job.schedule,
       timeZone: update.timeZone ?? job.timeZone,
-      enabled: update.enabled ?? job.enabled,
+      enabled: update.enabled ?? ((await firedOnceJob(job, update, transaction)) || job.enabled),
     };
     if (update.agentId !== undefined || update.projectId !== undefined) {
       await checkAgentAndProject(userId, merged.agentId, merged.projectId);
