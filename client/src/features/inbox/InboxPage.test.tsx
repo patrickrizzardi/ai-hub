@@ -5,14 +5,15 @@ import { afterEach, expect, test } from 'bun:test';
 import {
   agentDelete,
   agentUpdate,
+  clashedCard,
   entryOfDetail,
   fakeInboxServer,
+  foldedAgentUpdate,
   gitRequest,
   InboxHarness,
   orgChange,
   roleDelete,
   runbookCreate,
-  staleUpdate,
 } from './testServer';
 
 afterEach(cleanup);
@@ -72,23 +73,78 @@ test('the owner reads a change, approves one, is refused on another and rejects 
   expect(within(detail).getByText('Reuse the old one.')).toBeDefined();
 });
 
-// Bug: a proposal the item has moved on from can still be approved and overwrites the owner's
-// later edit, or a request an agent files while the page is open never shows. Tier: Medium (the
-// Inbox's stale guard and its live updates).
-test('a stale change cannot be approved, and a change an agent proposes meanwhile appears', async () => {
+// Bug: the owner is shown a "stale" card with Reject as the only way out (so he rejects it and
+// tells the author to redo it), or a card several agents wrote to shows only the last author's
+// reason, or an approval that clashed reads "Applied". Tier: Medium (the Inbox's Library-change
+// card: every author, one Approve, and a clash going back to the authors).
+test('a card lists every author, and an approval that clashes sends it back with no button left', async () => {
   const user = userEvent.setup({ delay: null });
-  const server = fakeInboxServer([staleUpdate()]);
+  const server = fakeInboxServer([foldedAgentUpdate()]);
   render(<InboxHarness transport={server.transport} />);
 
   const waiting = await screen.findByRole('listbox', { name: 'Waiting on you' });
   expect(
-    await within(waiting).findByRole('option', { name: /Security Reviewer.*Stale/ }),
+    within(waiting).getByRole('option', { name: /Agent Author and Rule Writer/ }),
   ).toBeDefined();
-  await user.click(within(waiting).getByRole('option', { name: /Security Reviewer/ }));
+  await user.click(within(waiting).getByRole('option', { name: /agent Doc Reviewer/ }));
   const detail = screen.getByRole('region', { name: 'Selected item' });
-  const approve = await within(detail).findByRole('button', { name: 'Approve' });
-  expect(approve.hasAttribute('disabled')).toBe(true);
-  expect(within(detail).getByText(/changed after Agent Author proposed this/)).toBeDefined();
+  const reasons = await within(detail).findByRole('region', { name: 'Reasons' });
+  expect(within(reasons).getByText('Doc Reviewer needs Bash for the link checker.')).toBeDefined();
+  expect(within(reasons).getByText('Its definition should say to run the checker.')).toBeDefined();
+  // a normal card: Approve and Reject, and no stale refusal
+  expect(within(detail).getByRole('button', { name: 'Approve' }).hasAttribute('disabled')).toBe(
+    false,
+  );
+  expect(within(detail).getByRole('button', { name: 'Reject' })).toBeDefined();
+
+  // the item moved in the same lines: the hub sends the card back to its authors
+  server.clashOnApprove.set(1, {
+    text: 'The definition was changed in the same lines.',
+    since: new Date().toISOString(),
+    redoable: true,
+    beingUpdatedBy: ['Agent Author', 'Rule Writer'],
+  });
+  await user.click(within(detail).getByRole('button', { name: 'Approve' }));
+  // the approval names the card as read: its two authors, so a fold since is refused by the hub
+  expect(server.posted('/library-changes/1/approve')).toEqual({ revision: 2 });
+  expect(
+    await within(detail).findByText(/Sent back to Agent Author and Rule Writer/),
+  ).toBeDefined();
+  expect(within(detail).queryByText(/Applied\./)).toBeNull();
+  expect(within(detail).getByText(/Being updated by Agent Author, Rule Writer\./)).toBeDefined();
+  expect(within(detail).queryByRole('button', { name: 'Approve' })).toBeNull();
+  expect(within(detail).queryByRole('button', { name: 'Reject' })).toBeNull();
+  expect(within(detail).queryByRole('button', { name: 'Dismiss' })).toBeNull();
+  expect(within(waiting).getByRole('option', { name: /Being updated/ })).toBeDefined();
+});
+
+// Bug: a card returned to its authors, or its redo, never reaches an open Inbox (a push of the
+// entry is ignored), so the owner keeps a stale Approve, or a request an agent files while the page
+// is open never shows. Tier: Medium (the Inbox's live updates).
+test('a card returned to its authors and its redo arrive live, and so does a new request', async () => {
+  const server = fakeInboxServer([agentUpdate()]);
+  render(<InboxHarness transport={server.transport} />);
+  const user = userEvent.setup({ delay: null });
+  const waiting = await screen.findByRole('listbox', { name: 'Waiting on you' });
+  await user.click(within(waiting).getByRole('option', { name: /agent Doc Reviewer/ }));
+  const detail = screen.getByRole('region', { name: 'Selected item' });
+  expect(await within(detail).findByRole('button', { name: 'Approve' })).toBeDefined();
+
+  // the hub returns it to its author after a clash (a pushed entry, no diff)
+  const returned = clashedCard();
+  server.changes.set(1, returned);
+  await server.push({ type: 'rowUpdated', kind: 'libraryChange', row: entryOfDetail(returned) });
+  expect(await within(detail).findByText(/Being updated by Agent Author\./)).toBeDefined();
+  expect(within(detail).queryByRole('button', { name: 'Approve' })).toBeNull();
+  expect(within(detail).queryByRole('button', { name: 'Reject' })).toBeNull();
+
+  // the author's redo lands on the same card and clears the clash
+  const redone = agentUpdate();
+  server.changes.set(1, redone);
+  await server.push({ type: 'rowUpdated', kind: 'libraryChange', row: entryOfDetail(redone) });
+  expect(await within(detail).findByRole('button', { name: 'Approve' })).toBeDefined();
+  expect(within(detail).getByRole('button', { name: 'Reject' })).toBeDefined();
+  expect(within(detail).queryByText(/Being updated/)).toBeNull();
 
   // the frame carries ISO times and no diff, as the hub pushes it; the page reads the request whole
   const arrived = { ...runbookCreate(), id: 4, createdAt: new Date().toISOString() };
@@ -100,6 +156,33 @@ test('a stale change cannot be approved, and a change an agent proposes meanwhil
     }),
   ).toBeDefined();
   expect(screen.getByRole('link', { name: 'Inbox, 2 waiting' })).toBeDefined();
+});
+
+// Bug: a card nobody can redo (its authors are gone, or its item is) offers Approve or a Reject that
+// asks for a note nobody reads, or Reject is the only button there is. Tier: Medium (the Inbox's
+// Library-change card when no author can be reached); an org chart change stands for every kind.
+test('a card nobody can update offers only Dismiss, which closes it with no note', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = fakeInboxServer([
+    clashedCard({ redoable: false, beingUpdatedBy: [] }, orgChange()),
+  ]);
+  render(<InboxHarness transport={server.transport} />);
+
+  const waiting = await screen.findByRole('listbox', { name: 'Waiting on you' });
+  expect(
+    await within(waiting).findByRole('option', { name: /Nobody can update it/ }),
+  ).toBeDefined();
+  await user.click(within(waiting).getByRole('option', { name: /org chart: 2 changes/ }));
+  const detail = screen.getByRole('region', { name: 'Selected item' });
+  const dismiss = await within(detail).findByRole('button', { name: 'Dismiss' });
+  expect(
+    within(detail).getAllByRole('button', { name: /^(Approve|Reject|Dismiss)$/ }),
+  ).toHaveLength(1);
+
+  await user.click(dismiss);
+  expect(await within(detail).findByText('Dismissed.')).toBeDefined();
+  expect(server.posted('/library-changes/6/reject')).toEqual({ note: undefined });
+  expect(within(detail).queryByRole('button', { name: 'Dismiss' })).toBeNull();
 });
 
 // Bug: an org chart change is approved without the owner seeing what it does: the amber box for a

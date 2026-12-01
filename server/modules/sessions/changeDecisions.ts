@@ -1,20 +1,33 @@
 import type { LibraryChangeDetail } from '../../../shared/validation/LibraryChange';
-import { approveChange, rejectChange } from '../library/changes';
+import { approveChange, findChange, publishChange, rejectChange } from '../library/changes';
+import { markAsked } from '../library/changeAuthors';
 import { LibraryError } from '../library/errors';
 import { moveSession, sendHubMessage } from './dispatch';
 import { afterSshApprovalRefused, afterSshDecision } from './sshAccessDecisions';
-import { gitDecisionMessage, libraryDecisionMessage, toolchainDecisionMessage } from './hubMessage';
+import {
+  gitDecisionMessage,
+  libraryDecisionMessage,
+  libraryReturnedMessage,
+  toolchainDecisionMessage,
+} from './hubMessage';
 import { gitOutcome } from './hubGit';
 
 /*
  * The owner's decision on a library change request (library/changes.ts), and the hub message that
- * tells the proposing session the outcome (hubMessage.ts libraryDecisionMessage), an approval with
- * the item's id so a create's new id reaches the agent. The message goes
+ * tells the proposing sessions the outcome (hubMessage.ts libraryDecisionMessage), an approval with
+ * the item's id so a create's new id reaches the agent: every session that wrote to the card (a card
+ * several agents wrote to is told to each). The message goes
  * the way a wake-up or a take-back does (dispatch.ts sendHubMessage): into the session's running
  * run, else starting one, held while it is paused. It is sent after the decision is stored and
  * never waited on, so a session that cannot take it fails nothing; a session deleted since (its
  * proposerSessionId nulled) is told nothing. An approval refused (stale, a name taken, an apply
  * error) decided nothing, so it sends nothing.
+ *
+ * A card an approval or a proposal found no longer applies to its item (library/changes.ts clash) is
+ * sent back to its authors by askAuthorsToRedo: each author's session is sent libraryReturnedMessage,
+ * and those it reached are marked asked, so the card reads "being updated by" them. An author whose
+ * session cannot take the message (deleted, retired) is not asked; when none is, nobody can redo the
+ * card and it can only be dismissed. The author's write for the item lands on the same card.
  *
  * An SSH access request (kind sshAccess) is logged, and its agent told, by sshAccessRequests.ts
  * afterSshDecision.
@@ -92,12 +105,61 @@ const tell = (userId: number, change: LibraryChangeDetail): void => {
     deleted: change.operation === 'delete',
     note: change.decisionNote,
   });
-  sendHubMessage(userId, change.proposerSessionId, text, null).catch((error: unknown) => {
-    console.error(
-      `Telling session ${change.proposerSessionId} of change ${change.id} failed`,
-      error,
-    );
+  const sessions = new Set(
+    [...change.authors.map(({ sessionId }) => sessionId), change.proposerSessionId].flatMap(
+      (sessionId) => (sessionId === null ? [] : [sessionId]),
+    ),
+  );
+  for (const sessionId of sessions) {
+    sendHubMessage(userId, sessionId, text, null).catch((error: unknown) => {
+      console.error(`Telling session ${sessionId} of change ${change.id} failed`, error);
+    });
+  }
+};
+
+const REDO_TOOL: Record<string, string> = {
+  agent: 'write_agent',
+  rule: 'write_rule',
+  runbook: 'write_runbook',
+  role: 'write_role',
+  project: 'write_project',
+  org: 'write_org',
+};
+
+/*
+ * Sends a card with a clash back to its authors: each distinct session that wrote to it is sent the
+ * clash and told to write the item again. The sessions the message reached are marked asked, and
+ * the card is pushed, so it reads "being updated by" them. Never throws on a session that cannot
+ * take the message: it is simply not asked. O(authors) sends.
+ */
+export const askAuthorsToRedo = async (userId: number, changeId: number): Promise<void> => {
+  const change = await findChange(userId, changeId);
+  const { clash } = change;
+  const redoTool = REDO_TOOL[change.kind];
+  if (change.status !== 'pending' || clash === null || !clash.redoable || redoTool === undefined) {
+    return;
+  }
+  const text = libraryReturnedMessage({
+    changeId,
+    kind: change.kind,
+    name: change.targetName,
+    redoTool,
+    clash: clash.text,
   });
+  const sessions = [
+    ...new Set(change.authors.flatMap(({ sessionId }) => (sessionId === null ? [] : [sessionId]))),
+  ];
+  const reached: Array<string> = [];
+  for (const sessionId of sessions) {
+    try {
+      await sendHubMessage(userId, sessionId, text, null);
+      reached.push(sessionId);
+    } catch (error) {
+      console.error(`Sending change ${changeId} back to session ${sessionId} failed`, error);
+    }
+  }
+  await markAsked(userId, changeId, reached);
+  await publishChange(userId, changeId);
 };
 
 export const approveAndTell = async (
@@ -110,6 +172,11 @@ export const approveAndTell = async (
     if (error instanceof LibraryError) await afterSshApprovalRefused(userId, id, error.message);
     throw error;
   });
+  if (change.status === 'pending' && change.clash?.redoable === true) {
+    // the approval found the card no longer applies: its authors are asked to redo it
+    await askAuthorsToRedo(userId, id);
+    return findChange(userId, id);
+  }
   tell(userId, change);
   return change;
 };

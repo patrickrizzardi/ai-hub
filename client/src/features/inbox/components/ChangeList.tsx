@@ -27,7 +27,7 @@ import type { NoteCleanup } from '../../notes/api/types';
 import type { InboxItem, Selected } from '../logic/items';
 import { cleanupLine } from '../logic/cleanup';
 import { isSelected, mergeItems } from '../logic/items';
-import { changeSummary, operationWord, proposerName } from '../logic/present';
+import { authorNames, cardMode, changeSummary, operationWord } from '../logic/present';
 import type { Answered } from '../logic/waiting';
 import { askerName, cardRef } from '../logic/waiting';
 import { Ago } from './DetailParts';
@@ -81,7 +81,10 @@ const AccessRowStatus = ({ entry }: { readonly entry: LibraryChangeEntry }): Rea
   );
 };
 
-/** The third line of a row: the operation, then whether it is stale or how it was decided. */
+/**
+ * The third line of a row: the operation, then whether it is with its authors, cannot be approved
+ * (a request the server does not fold) or how it was decided.
+ */
 const RowStatus = ({
   entry,
   stale,
@@ -104,6 +107,12 @@ const RowStatus = ({
         <span>{operationWord(entry.operation)}</span>
       )}
       {stale ? <Mark tone="warn">Stale</Mark> : null}
+      {entry.status === 'pending' && cardMode(entry) === 'updating' ? (
+        <Mark tone="warn">Being updated</Mark>
+      ) : null}
+      {entry.status === 'pending' && cardMode(entry) === 'dismiss' ? (
+        <Mark tone="warn">Nobody can update it</Mark>
+      ) : null}
       {entry.status === 'withdrawn' ? <Mark tone="dim">Withdrawn{decidedAgo}</Mark> : null}
       {entry.kind === 'sshAccess' && entry.status === 'pending' && entry.applyError !== null ? (
         <Mark tone="warn">Not granted</Mark>
@@ -208,7 +217,7 @@ interface ChangeListProps {
   readonly readScheduled: ReadonlyArray<ScheduledRunDetail>;
   /** Why the waiting cards or cleanups could not be read, when they could not. */
   readonly cardsProblem: string | null;
-  /** The waiting requests an approval would refuse. */
+  /** The waiting requests of a kind the server does not fold (git, SSH access, toolchain) that an approval would refuse. */
   readonly staleIds: ReadonlySet<number>;
   readonly selected: Selected | null;
   readonly onSelect: (selected: Selected) => void;
@@ -282,7 +291,7 @@ export const ChangeList = ({
         meta={
           <span className="flex items-center gap-2 text-ui leading-[1.35] text-prose">
             <KindTag kind="change" />
-            <span className="truncate">{proposerName(item.entry)}</span>
+            <span className="truncate">{authorNames(item.entry)}</span>
           </span>
         }
         footer={<RowStatus entry={item.entry} stale={staleIds.has(item.id)} />}

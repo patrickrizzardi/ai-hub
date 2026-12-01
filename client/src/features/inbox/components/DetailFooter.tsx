@@ -35,7 +35,7 @@ const actionButton = 'max-[760px]:flex-1 max-[760px]:py-[13px]';
  * The actions of a waiting request, pinned under the detail: Reject and Approve (Delete, in the
  * danger look, for a delete request), or while
  * rejecting, the note the proposer reads with Cancel and Send rejection. Approve is off for a
- * stale request, with the reason beside it.
+ * request the server does not fold that would be refused, with the reason beside it.
  */
 export const DetailFooter = ({
   proposer,
@@ -119,5 +119,25 @@ export const DetailFooter = ({
         </Button>
       </div>
     )}
+  </footer>
+);
+
+/** The footer of a request nobody can update: the one button, Dismiss, closes it with no note. */
+export const DismissFooter = ({
+  hint,
+  busy,
+  onDismiss,
+}: {
+  readonly hint: string;
+  readonly busy: boolean;
+  readonly onDismiss: () => void;
+}): ReactElement => (
+  <footer className="grid flex-none gap-3 border-t border-line-solid bg-region px-5 py-3 pb-[max(12px,env(safe-area-inset-bottom))] max-[760px]:px-4">
+    <div className="flex items-center justify-end gap-2">
+      <span className="flex-1 text-label text-dim max-[760px]:hidden">{hint}</span>
+      <Button variant="primary" disabled={busy} onClick={onDismiss} className={actionButton}>
+        Dismiss
+      </Button>
+    </div>
   </footer>
 );

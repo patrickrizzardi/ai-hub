@@ -15,19 +15,25 @@ import type {
  * another agent's, or not a library change (a git or SSH access request), and the withdrawal one
  * that is no longer pending.
  */
+export interface ProposeOutcome {
+  changeId: number;
+  // the caller's earlier pending request it replaced, for a kind that is not folded (null when none)
+  replacedChangeId: number | null;
+  // the card the proposal was folded into (the same as changeId), null for a new card
+  foldedInto: number | null;
+  // when folded: the names of every agent that wrote to the card
+  authors: Array<string>;
+}
+
 export interface LibraryChangeOps {
   // records a change to the caller's user's library as a request for the owner's approval and
-  // answers with its id at once, and the id of the caller's earlier pending request for the same
-  // item it replaced (null when none); nothing is applied until the owner approves it
-  proposeLibraryChange: (
-    proposal: LibraryToolProposal,
-  ) => Promise<{ changeId: number; replacedChangeId: number | null }>;
+  // answers with its id at once; nothing is applied until the owner approves it. A change for an
+  // item that already has a pending request is folded into that card (foldedInto is its id, authors
+  // the names of every agent that wrote to it); a clash with it is refused as an error
+  proposeLibraryChange: (proposal: LibraryToolProposal) => Promise<ProposeOutcome>;
   // the same for deleting one of the caller's user's items: recorded for the owner's approval,
-  // deleted only once approved; answers with the request's id and the earlier pending delete of the
-  // item it replaced (null when none)
-  proposeLibraryDelete: (
-    proposal: LibraryDeleteProposal,
-  ) => Promise<{ changeId: number; replacedChangeId: number | null }>;
+  // deleted only once approved
+  proposeLibraryDelete: (proposal: LibraryDeleteProposal) => Promise<ProposeOutcome>;
   // the agent's own requests, newest first; `more` is set when older ones were cut at the limit
   listLibraryChanges: (
     status: LibraryChangeListStatus,

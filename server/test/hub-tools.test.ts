@@ -1501,16 +1501,16 @@ describe('library changes wait for the owner', () => {
     return Number(match[1]);
   };
 
-  // A reply that replaced the agent's earlier change: [the new change, the one it replaced].
-  const replacing = (result: ToolText): [number, number] => {
+  // A reply that merged the proposal into a card already waiting: [the card, the agents it names].
+  const folded = (result: ToolText): [number, Array<string>] => {
     const match =
-      /^Submitted as change (\d+) for the owner's approval\. It replaced your earlier change (\d+), which was still waiting, so the owner has one inbox item for this and it is your newest version\. You will get a message with the decision\.$/.exec(
+      /^Submitted as change (\d+) for the owner's approval\. It was merged into change (\d+), the one inbox item waiting for this \(written by ([^)]*)\): your fields are on it with your reason beside the others'\. You will get a message with the decision\.$/.exec(
         textOf(result),
       );
-    if (match?.[1] === undefined || match[2] === undefined) {
-      throw new Error(`not a replacement: ${textOf(result)}`);
+    if (match?.[1] === undefined || match[1] !== match[2]) {
+      throw new Error(`not merged: ${textOf(result)}`);
     }
-    return [Number(match[1]), Number(match[2])];
+    return [Number(match[1]), (match[3] ?? '').split(', ')];
   };
 
   const decide = async (user: number, id: number, how: 'approve' | 'reject', body?: object) =>
@@ -1834,8 +1834,9 @@ describe('library changes wait for the owner', () => {
     // proposes the change and then changes what it stands on; answers the change and how to read
     // the item it is about
     stage: (w: World, call: Call) => Promise<{ id: number; item: () => Promise<unknown> }>;
-    // what the detail shows of it while it waits
-    stale: boolean;
+    // what an approval does: applies it onto the item as it is now, sends the card back to its
+    // authors (redo), finds nobody who can redo it (gone), or fails to apply it (error)
+    outcome: 'applies' | 'redo' | 'gone' | 'error';
     applyError: string | null;
   }
 
@@ -1855,7 +1856,7 @@ describe('library changes wait for the owner', () => {
             item: async () => (await h.api(w.user, 'GET', '/api/v1/org')).json.seats.length,
           };
         },
-        stale: true,
+        outcome: 'applies',
         applyError: null,
       },
     ],
@@ -1872,7 +1873,7 @@ describe('library changes wait for the owner', () => {
           });
           return { id, item: async () => itemFields(w.user, 'project', w.alpha) };
         },
-        stale: true,
+        outcome: 'redo',
         applyError: null,
       },
     ],
@@ -1888,7 +1889,7 @@ describe('library changes wait for the owner', () => {
           });
           return { id, item: async () => itemFields(w.user, 'rule', rule) };
         },
-        stale: true,
+        outcome: 'applies',
         applyError: null,
       },
     ],
@@ -1905,7 +1906,7 @@ describe('library changes wait for the owner', () => {
           await h.api(w.user, 'DELETE', `/api/v1/runbooks/${book}`);
           return { id, item: async () => itemFields(w.user, 'runbook', book) };
         },
-        stale: true,
+        outcome: 'gone',
         applyError: null,
       },
     ],
@@ -1920,7 +1921,7 @@ describe('library changes wait for the owner', () => {
           await h.api(w.user, 'PUT', `/api/v1/roles/${role}`, { name: 'Quality' });
           return { id, item: async () => itemFields(w.user, 'role', role) };
         },
-        stale: true,
+        outcome: 'redo',
         applyError: null,
       },
     ],
@@ -1938,7 +1939,7 @@ describe('library changes wait for the owner', () => {
               ),
           };
         },
-        stale: true,
+        outcome: 'redo',
         applyError: null,
       },
     ],
@@ -1956,7 +1957,7 @@ describe('library changes wait for the owner', () => {
           });
           return { id, item: async () => itemFields(w.user, 'rule', rule) };
         },
-        stale: true,
+        outcome: 'redo',
         applyError: null,
       },
     ],
@@ -1971,7 +1972,7 @@ describe('library changes wait for the owner', () => {
           await h.api(w.user, 'DELETE', `/api/v1/rules/${rule}`);
           return { id, item: async () => itemFields(w.user, 'rule', rule) };
         },
-        stale: true,
+        outcome: 'gone',
         applyError: null,
       },
     ],
@@ -2000,7 +2001,7 @@ describe('library changes wait for the owner', () => {
               ),
           };
         },
-        stale: true,
+        outcome: 'redo',
         applyError: null,
       },
     ],
@@ -2028,35 +2029,56 @@ describe('library changes wait for the owner', () => {
               ).length,
           };
         },
-        stale: false,
+        outcome: 'error',
         applyError: 'No such role',
       },
     ],
   ];
 
   // High tier (data integrity). Bug caught, one row each: an approval applied over an edit the owner
-  // made after the proposal (the diff the owner read is not what the item becomes; for the org
-  // chart, any change to its seats or lines), a delete included
-  // (the owner would delete an item other than the one shown); one applied to a deleted item, or a
-  // delete of an item the owner deleted meanwhile not refused as gone, or a create applied over a name the owner now uses; an apply error that still
-  // marks the request approved, leaves half the change behind, or is not recorded for the Inbox; a
-  // refused approval that decides the request, so the owner can no longer reject it.
-  test.each(refusalCases)('approving after %s is refused and stays pending', async (_what, c) => {
+  // made after the proposal that clashes with it (the item would become something other than the
+  // diff the owner read), or one reapplied onto an edit that does not clash dropping either side; a
+  // delete applied to the wrong state; an update of a deleted item, or a create over a name the owner
+  // now uses, applied or failing the owner's click instead of going back to its authors; a card
+  // nobody can redo not offered for dismissing; an apply error that still marks the request approved,
+  // leaves half the change behind, or is not recorded for the Inbox.
+  test.each(refusalCases)('approving after %s', async (_what, c) => {
     const w = await setUp();
     const { call } = await writer(w);
     const { id, item } = await c.stage(w, call);
     const before = await item();
 
-    const refused = await decide(w.user, id, 'approve');
-    expect(refused.status).toBe(409);
-    expect(await item()).toEqual(before);
+    const answered = await decide(w.user, id, 'approve');
     const detail = (await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json;
-    expect([detail.status, detail.decidedAt, detail.stale, detail.applyError]).toEqual([
-      'pending',
-      null,
-      c.stale,
-      c.applyError,
-    ]);
+    if (c.outcome === 'applies') {
+      expect([answered.status, answered.json.status, detail.status]).toEqual([
+        200,
+        'approved',
+        'approved',
+      ]);
+      expect(await item()).not.toEqual(before);
+      expect((await decide(w.user, id, 'reject')).status).toBe(409);
+      return;
+    }
+    if (c.outcome === 'error') {
+      expect(answered.status).toBe(409);
+      expect(await item()).toEqual(before);
+      expect([detail.status, detail.decidedAt, detail.clash, detail.applyError]).toEqual([
+        'pending',
+        null,
+        null,
+        c.applyError,
+      ]);
+      expect((await decide(w.user, id, 'reject')).json.status).toBe('rejected');
+      return;
+    }
+    // the card goes back to its authors on the same card: the owner's click is answered, not refused
+    expect([answered.status, answered.json.status, answered.json.id]).toEqual([200, 'pending', id]);
+    expect(await item()).toEqual(before);
+    expect([detail.status, detail.decidedAt, detail.applyError]).toEqual(['pending', null, null]);
+    expect(detail.clash.redoable).toBe(c.outcome === 'redo');
+    expect(detail.clash.beingUpdatedBy).toEqual(c.outcome === 'redo' ? ['Writer'] : []);
+    expect((await decide(w.user, id, 'approve')).status).toBe(409);
     expect((await decide(w.user, id, 'reject')).json.status).toBe('rejected');
   });
 
@@ -2283,8 +2305,8 @@ describe('library changes wait for the owner', () => {
   });
 
   // High tier (a limit on what one agent can file). Bug caught: the cap off by one, counting decided
-  // or replaced requests or another agent's, refusing at the cap a proposal that replaces one of
-  // the agent's own (it adds nothing to wait on), or not lifting once the owner decides one.
+  // requests or another agent's, refusing at the cap a proposal that folds into a card the agent
+  // already wrote to (it adds nothing to wait on), or not lifting once the owner decides one.
   test('one agent may have 25 changes pending, and files more once the owner decides', async () => {
     const w = await setUp();
     const { call } = await writer(w);
@@ -2301,8 +2323,8 @@ describe('library changes wait for the owner', () => {
       true,
       "Proposal refused: You already have 25 changes waiting for the owner's decision, the most one agent may have. Wait for the owner to decide on them before you propose more.",
     ]);
-    const [, replaced] = replacing(await call('write_runbook', { ...book(1), content: 'c again' }));
-    expect(replaced).toBe(ids[0] ?? 0);
+    const [mergedInto] = folded(await call('write_runbook', { ...book(1), content: 'c again' }));
+    expect(mergedInto).toBe(ids[0] ?? 0);
     expect((await call('write_runbook', book(26))).isError).toBe(true);
     const second = await writer(w, 'Second writer');
     changeId(await second.call('write_runbook', book(27)));
@@ -2420,7 +2442,7 @@ describe('library changes wait for the owner', () => {
     },
   );
 
-  interface ReplaceWorld {
+  interface FoldWorld {
     first: Call;
     second: Call;
     rule: number;
@@ -2429,17 +2451,19 @@ describe('library changes wait for the owner', () => {
     spare: number;
   }
 
-  interface ReplaceCase {
-    earlier: (r: ReplaceWorld) => [Call, string, Record<string, unknown>];
-    later: (r: ReplaceWorld) => [Call, string, Record<string, unknown>];
-    replaces: boolean;
-    // the later request's changedFields: its diff is against the item, not the earlier proposal
+  interface FoldCase {
+    earlier: (r: FoldWorld) => [Call, string, Record<string, unknown>];
+    later: (r: FoldWorld) => [Call, string, Record<string, unknown>];
+    // the agents the card names after the later proposal, null when it is a card of its own
+    foldsWith: Array<string> | null;
+    // the card's changedFields after the later proposal: its diff is against the item, not the
+    // earlier proposal
     changed: Array<string>;
   }
 
   const newRunbook = { reason: 'r', name: 'Ship', description: 'How to ship', content: '1. Go' };
 
-  const replaceCases: Array<[string, ReplaceCase]> = [
+  const foldCases: Array<[string, FoldCase]> = [
     [
       'the same agent, the org chart again',
       {
@@ -2459,7 +2483,7 @@ describe('library changes wait for the owner', () => {
             ],
           },
         ],
-        replaces: true,
+        foldsWith: ['First'],
         changed: ['addSeat', 'addOwnerLine'],
       },
     ],
@@ -2474,10 +2498,10 @@ describe('library changes wait for the owner', () => {
         later: (r) => [
           r.second,
           'write_org',
-          { reason: 'r', edits: [{ op: 'addSeat', agentId: r.spare }] },
+          { reason: 'r', edits: [{ op: 'addOwnerLine', agentId: r.spare }] },
         ],
-        replaces: false,
-        changed: ['addSeat'],
+        foldsWith: ['First', 'Second'],
+        changed: ['addSeat', 'addOwnerLine'],
       },
     ],
     [
@@ -2485,7 +2509,16 @@ describe('library changes wait for the owner', () => {
       {
         earlier: (r) => [r.first, 'delete_rule', { ruleId: r.rule, reason: 'r' }],
         later: (r) => [r.first, 'delete_rule', { ruleId: r.rule, reason: 'still' }],
-        replaces: true,
+        foldsWith: ['First'],
+        changed: [],
+      },
+    ],
+    [
+      'two agents, a delete of the same rule',
+      {
+        earlier: (r) => [r.first, 'delete_rule', { ruleId: r.rule, reason: 'r' }],
+        later: (r) => [r.second, 'delete_rule', { ruleId: r.rule, reason: 'me too' }],
+        foldsWith: ['First', 'Second'],
         changed: [],
       },
     ],
@@ -2494,7 +2527,7 @@ describe('library changes wait for the owner', () => {
       {
         earlier: (r) => [r.first, 'write_rule', { ruleId: r.rule, reason: 'r', content: 'First.' }],
         later: (r) => [r.first, 'delete_rule', { ruleId: r.rule, reason: 'r' }],
-        replaces: false,
+        foldsWith: null,
         changed: [],
       },
     ],
@@ -2507,8 +2540,8 @@ describe('library changes wait for the owner', () => {
           'write_rule',
           { ruleId: r.rule, reason: 'r', description: 'Applies always' },
         ],
-        replaces: true,
-        changed: ['description'],
+        foldsWith: ['First'],
+        changed: ['description', 'content'],
       },
     ],
     [
@@ -2516,17 +2549,21 @@ describe('library changes wait for the owner', () => {
       {
         earlier: (r) => [r.first, 'write_runbook', newRunbook],
         later: (r) => [r.first, 'write_runbook', { ...newRunbook, content: '1. Go now' }],
-        replaces: true,
+        foldsWith: ['First'],
         changed: ['name', 'description', 'content', 'roleIds', 'projectId'],
       },
     ],
     [
-      'another agent, the same rule',
+      'another agent, the same rule, a field the first left alone',
       {
         earlier: (r) => [r.first, 'write_rule', { ruleId: r.rule, reason: 'r', content: 'First.' }],
-        later: (r) => [r.second, 'write_rule', { ruleId: r.rule, reason: 'r', content: 'Second.' }],
-        replaces: false,
-        changed: ['content'],
+        later: (r) => [
+          r.second,
+          'write_rule',
+          { ruleId: r.rule, reason: 'r', description: 'Applies always' },
+        ],
+        foldsWith: ['First', 'Second'],
+        changed: ['description', 'content'],
       },
     ],
     [
@@ -2538,7 +2575,7 @@ describe('library changes wait for the owner', () => {
           'write_rule',
           { ruleId: r.otherRule, reason: 'r', content: 'Second.' },
         ],
-        replaces: false,
+        foldsWith: null,
         changed: ['content'],
       },
     ],
@@ -2551,22 +2588,22 @@ describe('library changes wait for the owner', () => {
           'write_rule',
           { ...newRunbook, trigger: 'ALWAYS', content: 'Ship it.' },
         ],
-        replaces: false,
+        foldsWith: null,
         changed: ['name', 'description', 'content', 'trigger', 'roleIds', 'projectId'],
       },
     ],
   ];
 
   // High tier (data integrity: what waits for the owner). Bug caught, one row each: a second
-  // proposal from the same agent for the same item (a rule by id, a create by name) leaving two
-  // items in the Inbox; one from another agent, for another item, or of another kind swallowing
-  // the first; the replaced request still decidable, missing from the decided list, without
-  // replacedById, or not pushed to the owner's clients; the newer request diffed against the
-  // earlier proposal instead of the item as it is.
-  test.each(replaceCases)('proposing again: %s', async (_what, c) => {
+  // proposal for the same item (a rule by id, a create by name, a delete, the org chart), from the
+  // same agent or another, leaving two items in the Inbox or replacing the first one's fields instead of
+  // adding to them; one for another item, of another kind or another operation swallowing the first;
+  // a card not naming everyone who wrote to it; the card not pushed to the owner's clients again;
+  // the card diffed against the earlier proposal instead of the item as it is.
+  test.each(foldCases)('proposing again: %s', async (_what, c) => {
     const w = await setUp();
     const [first, second] = [await writer(w, 'First'), await writer(w, 'Second')];
-    const r: ReplaceWorld = {
+    const r: FoldWorld = {
       first: first.call,
       second: second.call,
       rule: await created(w.user, 'rule', ruleBody('Tone')),
@@ -2579,40 +2616,40 @@ describe('library changes wait for the owner', () => {
     const earlier = changeId(await earlierCall(earlierTool, earlierInput));
     const [laterCall, laterTool, laterInput] = c.later(r);
     const reply = await laterCall(laterTool, laterInput);
-    const [newer, replacedId]: [number, number | null] = c.replaces
-      ? replacing(reply)
-      : [changeId(reply), null];
-    expect(replacedId).toBe(c.replaces ? earlier : null);
-
     const read = async (id: number) =>
       (await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json;
-    const [old, fresh] = [await read(earlier), await read(newer)];
-    expect([old.status, old.replacedById, old.decidedAt === null]).toEqual(
-      c.replaces ? ['replaced', newer, false] : ['pending', null, true],
-    );
-    expect([fresh.status, fresh.changedFields]).toEqual(['pending', c.changed]);
-    if (fresh.operation === 'update') expect(fresh.base).toEqual(fresh.current);
     const ids = async (status: string) =>
       (await h.api(w.user, 'GET', `/api/v1/library-changes?status=${status}`)).json.map(
         (change: { id: number }) => change.id,
       );
-    expect([await ids('pending'), await ids('decided')]).toEqual(
-      c.replaces ? [[newer], [earlier]] : [[newer, earlier], []],
-    );
-    if (c.replaces) {
-      const answers = [
-        await decide(w.user, earlier, 'approve'),
-        await decide(w.user, earlier, 'reject'),
-      ];
-      expect(answers.map((answer) => answer.status)).toEqual([409, 409]);
-      const pushed = await until(() => {
-        const rows = socket.received
-          .filter((m: { kind?: string }) => m.kind === 'libraryChange')
-          .map((m: { row: { id: number; status: string } }) => `${m.row.id} ${m.row.status}`);
-        return rows.includes(`${earlier} replaced`) ? rows : undefined;
-      });
-      expect(pushed).toEqual([`${earlier} pending`, `${newer} pending`, `${earlier} replaced`]);
+    if (c.foldsWith === null) {
+      const newer = changeId(reply);
+      const [old, fresh] = [await read(earlier), await read(newer)];
+      expect([old.status, old.replacedById, fresh.status, fresh.changedFields]).toEqual([
+        'pending',
+        null,
+        'pending',
+        c.changed,
+      ]);
+      if (fresh.operation === 'update') expect(fresh.base).toEqual(fresh.current);
+      expect([await ids('pending'), await ids('decided')]).toEqual([[newer, earlier], []]);
+      await socket.close();
+      return;
     }
+    const [card, names] = folded(reply);
+    expect([card, names]).toEqual([earlier, c.foldsWith]);
+    const detail = await read(earlier);
+    expect([detail.status, detail.changedFields]).toEqual(['pending', c.changed]);
+    expect(detail.authors.map((author: { agentName: string }) => author.agentName)).toHaveLength(2);
+    if (detail.operation === 'update') expect(detail.base).toEqual(detail.current);
+    expect([await ids('pending'), await ids('decided')]).toEqual([[earlier], []]);
+    const pushed = await until(() => {
+      const rows = socket.received
+        .filter((m: { kind?: string }) => m.kind === 'libraryChange')
+        .map((m: { row: { id: number; status: string } }) => `${m.row.id} ${m.row.status}`);
+      return rows.length >= 2 ? rows : undefined;
+    });
+    expect(pushed).toEqual([`${earlier} pending`, `${earlier} pending`]);
     await socket.close();
   });
 

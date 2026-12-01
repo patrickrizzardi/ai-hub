@@ -26,33 +26,51 @@ import type { SshAccessLevel, SshUntil } from './SshAccess';
  * same way (kind git, GitChangeFieldsSchema below): a push, a pull request opened or merged, an issue
  * opened, or a worktree with unsaved work removed, which runs only when the owner approves it. The owner decides
  * from the Inbox, where the request is shown as a diff of `base` (the item's fields when it was proposed)
- * against `proposed` (every field the item will have once applied). An approval re-reads the item
- * and refuses while it differs from `base` (`stale`), so the owner never applies a diff that is no
- * longer what the item would become; the request then stays pending and the owner can reject it.
+ * against `proposed` (every field the item will have once applied).
  *
- * One agent has at most one pending request per item and operation: proposing again for the same
- * item (same kind and targetId; for a create, same kind and requested name) with the same operation
- * while its earlier request is pending replaces that request. A pending delete and a pending update
- * of one item by one agent are separate requests, so the owner decides each. The earlier one becomes `replaced` (decidedAt set, replacedById naming the
- * newer, nothing sent to the proposer), and the newer one is a request of its own whose `base` is
- * the item as it is then, not the earlier proposal. Another agent's request on the same item stays
- * separate.
+ * The owner sees one card per item, and never has to turn a request down because something moved
+ * under it (server/modules/library/changeFold.ts, changePropose.ts, changes.ts):
+ *  - A proposal for an item that already has a pending request (same kind and targetId and
+ *    operation; for a create, same kind and requested name), from any agent, is folded into that
+ *    card by a three-way merge: the card's `base` becomes the item as it is then, `proposed` the
+ *    merge of the card's changes and the new ones, and `authors` gains the proposer with its
+ *    reason. Fields and lines of text one side changed are taken; lists (tools, roles, rules)
+ *    merge their adds and removes; the same field or lines changed differently is a clash, which
+ *    the proposing agent is refused with the card's version to write on top of (`onPending`). An
+ *    agent that wrote all of the card replaces its own values instead. A pending delete and a
+ *    pending update of one item stay two cards; two deletes fold. The org chart folds by appending
+ *    the new edits after the card's. Git actions, SSH access requests and toolchain requests are
+ *    not folded: a new one from the same agent replaces its pending one (status `replaced`,
+ *    `replacedById` the newer).
+ *  - An approval reapplies the card onto the item as it is now and applies it when that is clean
+ *    (the row then records the item before as `base` and what it became as `proposed`), so an edit
+ *    by the owner or another approval since the proposal does not stop it. When it cannot be
+ *    reapplied (the same field changed differently, a name another item took, an org edit the chart
+ *    no longer takes, an item deleted) the approval is answered 200 with the card unchanged but for
+ *    `clash`: the card stays one card, the hub messages every author's session to write it again
+ *    (the write lands on this card and clears the clash), and the card reads "being updated". A
+ *    card whose clash is not `redoable` (its item is gone), or none of whose authors could be
+ *    messaged (`beingUpdatedBy` empty), can only be dismissed with reject.
+ *  - Detail's `blocker` previews, while a card waits, why an approval would not apply it now.
  *
- * The routes, all scoped to the signed-in user (another user's request answers 404 like a missing
- * one):
+ * The write tools' replies and refusals are in claude/tools/writeLibrary.ts. The routes, all
+ * scoped to the signed-in user (another user's request answers 404 like a missing one):
  *   GET  /api/v1/library-changes?status=pending|decided|all   LibraryChangeEntry[], newest first;
  *        status defaults to pending, decided is approved, rejected, replaced and withdrawn together;
  *        a request that waits only in its asking session's chat (inChat) is not listed
  *   GET  /api/v1/library-changes/:id                          LibraryChangeDetail
- *   POST /api/v1/library-changes/:id/approve  { until? }      LibraryChangeDetail; 409 when the
- *        request is decided or replaced already, stale (for a delete, the item changed or is gone
- *        already), a create whose name is taken now, or the apply failed
- *        (applyError is then set on the row and it stays pending). The body may be left out (grants
+ *   POST /api/v1/library-changes/:id/approve  { until?, revision? }  LibraryChangeDetail; 409
+ *        when the request is decided or replaced already, was written to since the `revision`
+ *        (its authors.length) the owner read, already has a `clash`, is a git, SSH access or
+ *        toolchain request its kind refuses now (stale), or the apply failed (applyError is then set
+ *        on the row and it stays pending). A card that cannot be reapplied onto the item is answered
+ *        200 with the pending card and its `clash` set, not 409. The body may be left out (grants
  *        what was asked). `until` (LibraryChangeApproveSchema) is for an SSH access request: it
  *        grants the access for that time instead of the one asked for, and is judged as the Tools
  *        tab's timer is: 400 for a bad value, 404 for a card or plan that is not the owner's own, 409
  *        for one already done or cancelled. On any other kind it answers 409.
- *   POST /api/v1/library-changes/:id/reject  { note? }        LibraryChangeDetail; 409 when decided
+ *   POST /api/v1/library-changes/:id/reject  { note? }        LibraryChangeDetail; 409 when decided;
+ *        on a card with a clash it is the dismissal of a card nobody can redo
  *   POST /api/v1/library-changes/:id/restore                  LibraryChangeDetail: a withdrawn SSH
  *        access request is pending again (the owner's Undo); 409 unless it is withdrawn, while the
  *        agent may not ask, SSH is off or the user has no server, or while the agent has a newer
@@ -71,12 +89,14 @@ import type { SshAccessLevel, SshUntil } from './SshAccess';
  *
  * An agent lists, reads and withdraws its own requests of the kinds above, git, SSH access and
  * toolchain requests excepted, with list_library_changes, read_library_change and withdraw_library_change
- * (server/modules/library/ownChanges.ts): a withdrawn one is status withdrawn, decidedAt set,
- * decisionNote "Withdrawn by the agent that proposed it.", and the owner can no longer approve it.
+ * (server/modules/library/ownChanges.ts): "its own" is a card the agent wrote to. A withdrawn one is
+ * status withdrawn, decidedAt set, decisionNote "Withdrawn by the agent that proposed it.", and the
+ * owner can no longer approve it; a card that holds another agent's work cannot be withdrawn.
  *
- * A request created by an agent's tool call, replaced by a newer one, or decided or given an
- * applyError from another client, reaches the owner's open clients as a rowUpdated message of kind
- * libraryChange carrying the LibraryChangeEntry (RowUpdated.ts; a replacement pushes both rows); a client showing the detail reloads it on that message. Times
+ * A request created by an agent's tool call, folded into, sent back, replaced by a newer one, or
+ * decided or given an applyError from another client, reaches the owner's open clients as a
+ * rowUpdated message of kind libraryChange carrying the LibraryChangeEntry (RowUpdated.ts; a
+ * replacement pushes both rows); a client showing the detail reloads it on that message. Times
  * are ISO text, as they arrive in JSON.
  */
 
@@ -369,6 +389,35 @@ export type LibraryChangeFields =
  * approval could not be applied, null otherwise. replacedById is the request that replaced this
  * one (status replaced), null otherwise.
  */
+export const LibraryChangeAuthorSchema = v.object({
+  agentId: v.nullable(v.number()),
+  agentName: v.nullable(v.string()),
+  sessionId: v.nullable(v.string()),
+  reason: v.string(),
+  createdAt: v.string(),
+  // true once the hub sent this author's session the card back to redo (LibraryChangeClashSchema)
+  asked: v.boolean(),
+});
+
+export type LibraryChangeAuthor = v.InferOutput<typeof LibraryChangeAuthorSchema>;
+
+/*
+ * Why a pending card cannot be approved: an approval (or a later proposal) found the item changed
+ * under it in a way its changes cannot be reapplied to. `text` says what clashed. `redoable` is
+ * false when no one can redo it (the item is gone). `beingUpdatedBy` names the authors the hub has
+ * sent the card back to: while it is not empty the card reads "being updated by ..." and offers no
+ * Approve; when it is empty the card can only be dismissed (rejected). The card stays one card:
+ * the author's next write for the item lands on it and clears the clash.
+ */
+export const LibraryChangeClashSchema = v.object({
+  text: v.string(),
+  since: v.string(),
+  redoable: v.boolean(),
+  beingUpdatedBy: v.array(v.string()),
+});
+
+export type LibraryChangeClash = v.InferOutput<typeof LibraryChangeClashSchema>;
+
 export const LibraryChangeEntrySchema = v.object({
   id: v.number(),
   kind: v.picklist(libraryChangeKinds),
@@ -390,6 +439,11 @@ export const LibraryChangeEntrySchema = v.object({
   // whose call waits for the owner's answer); the Inbox list does not carry it, a push of it is not
   // for the Inbox
   inChat: v.boolean(),
+  // every contribution to the card, oldest first (a card several agents wrote to shows each one's
+  // reason); proposerAgentId, proposerAgentName, proposerSessionId and reason are the latest one's
+  authors: v.array(LibraryChangeAuthorSchema),
+  // null while the card can be approved; see LibraryChangeClashSchema
+  clash: v.nullable(LibraryChangeClashSchema),
 });
 
 export type LibraryChangeEntry = v.InferOutput<typeof LibraryChangeEntrySchema>;
@@ -427,6 +481,7 @@ export const LibraryChangeDetailSchema = v.variant('kind', [
     proposed: AgentChangeFieldsSchema,
     current: v.nullable(AgentChangeFieldsSchema),
     stale: v.boolean(),
+    blocker: v.nullable(v.string()),
     impact: v.nullable(LibraryDeleteImpactSchema),
   }),
   v.object({
@@ -436,6 +491,7 @@ export const LibraryChangeDetailSchema = v.variant('kind', [
     proposed: RuleChangeFieldsSchema,
     current: v.nullable(RuleChangeFieldsSchema),
     stale: v.boolean(),
+    blocker: v.nullable(v.string()),
     impact: v.nullable(LibraryDeleteImpactSchema),
   }),
   v.object({
@@ -445,6 +501,7 @@ export const LibraryChangeDetailSchema = v.variant('kind', [
     proposed: RunbookChangeFieldsSchema,
     current: v.nullable(RunbookChangeFieldsSchema),
     stale: v.boolean(),
+    blocker: v.nullable(v.string()),
     impact: v.nullable(LibraryDeleteImpactSchema),
   }),
   v.object({
@@ -454,6 +511,7 @@ export const LibraryChangeDetailSchema = v.variant('kind', [
     proposed: RoleChangeFieldsSchema,
     current: v.nullable(RoleChangeFieldsSchema),
     stale: v.boolean(),
+    blocker: v.nullable(v.string()),
     impact: v.nullable(LibraryDeleteImpactSchema),
   }),
   v.object({
@@ -463,6 +521,7 @@ export const LibraryChangeDetailSchema = v.variant('kind', [
     proposed: ProjectChangeFieldsSchema,
     current: v.nullable(ProjectChangeFieldsSchema),
     stale: v.boolean(),
+    blocker: v.nullable(v.string()),
     impact: v.nullable(LibraryDeleteImpactSchema),
   }),
   v.object({
@@ -472,6 +531,7 @@ export const LibraryChangeDetailSchema = v.variant('kind', [
     proposed: OrgProposedFieldsSchema,
     current: v.nullable(OrgChartFieldsSchema),
     stale: v.boolean(),
+    blocker: v.nullable(v.string()),
     impact: v.nullable(LibraryDeleteImpactSchema),
   }),
   v.object({
@@ -481,6 +541,7 @@ export const LibraryChangeDetailSchema = v.variant('kind', [
     proposed: GitChangeFieldsSchema,
     current: v.null(),
     stale: v.boolean(),
+    blocker: v.nullable(v.string()),
     impact: v.null(),
   }),
   // `current` is the agent's standing access now while the request is pending, null once decided;
@@ -493,6 +554,7 @@ export const LibraryChangeDetailSchema = v.variant('kind', [
     proposed: SshAccessChangeFieldsSchema,
     current: v.nullable(SshAccessStandingSchema),
     stale: v.boolean(),
+    blocker: v.nullable(v.string()),
     impact: v.null(),
   }),
   // `stale` is true while approving would be refused (the agent or project is gone, the toolchain
@@ -504,6 +566,7 @@ export const LibraryChangeDetailSchema = v.variant('kind', [
     proposed: ToolchainRequestChangeFieldsSchema,
     current: v.null(),
     stale: v.boolean(),
+    blocker: v.nullable(v.string()),
     impact: v.null(),
   }),
 ]);
@@ -524,9 +587,21 @@ export const NOTE_MAX_LENGTH = 2000;
 
 // The body of POST /library-changes/:id/approve, which may be left out. `until` is taken from an SSH
 // access request only: the access is granted for it instead of what the agent asked. It is judged as
-// a request's is (SshUntilSchema; a card or plan must be the owner's own and open).
+// a request's is (SshUntilSchema; a card or plan must be the owner's own and open). `revision` is the
+// card as the owner read it, its `authors.length`: every write to a card adds an author, so a card
+// written to since (a fold, a redo) has more, and the approval is refused (409) rather than applying
+// what the owner never saw. Left out, the card is approved as it is.
 export const LibraryChangeApproveSchema = v.strictObject(
-  { until: v.optional(SshUntilSchema) },
+  {
+    until: v.optional(SshUntilSchema),
+    revision: v.optional(
+      v.pipe(
+        v.number('revision must be a number'),
+        v.integer('revision must be a whole number'),
+        v.minValue(0, 'revision must be 0 or more'),
+      ),
+    ),
+  },
   objectMessage,
 );
 export type LibraryChangeApproval = v.InferOutput<typeof LibraryChangeApproveSchema>;
@@ -562,7 +637,13 @@ type Given<T> = { [K in keyof T]?: T[K] | undefined };
  * create gives it none. A rule's or runbook's projectId left out keeps its project, or for a create
  * makes it global; null makes it global. A project is always an update by id, and its description is all it gives.
  */
-export type LibraryChangeProposal = { targetId: number | null; reason: string } & (
+export type LibraryChangeProposal = {
+  targetId: number | null;
+  reason: string;
+  // the pending change the agent has read and writes on top of (its clashing fields are replaced by
+  // the ones given); only the pending card of the same item is accepted
+  onPending?: number | undefined;
+} & (
   | { kind: 'agent'; fields: Given<AgentChangeFields> }
   | {
       kind: 'rule';
@@ -634,4 +715,5 @@ export interface LibraryChangeAttributes {
   decidedAt: Date | null;
   replacedById: number | null;
   inChat: boolean;
+  clash: { text: string; since: string; redoable: boolean } | null;
 }

@@ -22,8 +22,10 @@ owner approves the request in the Inbox.
 A `write_org` call is one request carrying an ordered list of edits, as every write tool is one
 Inbox item applied whole (write_agent already bundles many field changes in one). The owner
 approves or rejects the request as a whole, and an approval applies every edit in one transaction
-or none. A newer call from the same agent replaces its older pending one. Requests from other
-agents stay separate, and approving one makes the others stale.
+or none. The owner has one org request at a time: a call from any agent while one is pending joins
+it, its edits applying after the ones the request already holds (an edit it already holds is
+skipped, and an edit the chart would refuse is refused to the agent, naming the edits the request
+holds).
 
 ## The tool
 
@@ -74,11 +76,14 @@ shows it as a fault, and moving a seat fixes it.
 
 ## Approval
 
-One transaction locks the request, takes the chart lock and re-reads the chart. **Any change to
-seats, lines or lines from you since the proposal makes the whole request stale: approving is off
-and it can only be rejected.** Positions, `maxRunning` and line switches are not compared, so
-dragging a seat changes nothing. Otherwise each edit is replayed through its `org.ts` write, in that
-transaction, so the database's own refusals still apply. Those writes take an optional transaction,
+One transaction locks the request, takes the chart lock and re-reads the chart. **The edits are
+replayed over the chart as it is now** (`shared/utils/orgEdits.ts`), so a change to seats, lines or
+lines from you since the proposal does not stop the request while every edit still works. When one
+no longer does, the approval is answered with the request unchanged but for a clash: it goes back to
+its authors' sessions to write again and lands on the same request (see `LibraryChange.ts`); with
+nobody to ask it can only be dismissed. Positions, `maxRunning` and line switches are not compared,
+so dragging a seat changes nothing. Otherwise each edit is replayed through its `org.ts` write, in
+that transaction, so the database's own refusals still apply. Those writes take an optional transaction,
 and the line and owner-line deletes take the chart lock too. The new chart is pushed to the owner's
 open clients (a `rowUpdated` of kind `orgChart`), and the proposer is told the outcome.
 
@@ -107,7 +112,7 @@ switches. Hub tools other than through lines. Anything about another user's char
 
 - Migration 57: kind `org` in `libraryChanges`, always `update`
   (`libraryChanges_org_update_only`). A user has one chart, so the request's target is the chart
-  named by its owner: `targetId` is the user's id, and the replacement and stale paths work as they
+  named by its owner: `targetId` is the user's id, and folding and the approval's replay work as they
   do for every other kind.
 - `base` is the chart's shape (`name` "Org chart", the seated agent ids, the lines by agent ids,
   the agents with a line from you, the groups with their seats' agent ids); `proposed` is the shape after plus the edits. `changedFields`

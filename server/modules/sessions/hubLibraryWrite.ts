@@ -19,8 +19,8 @@ import { stillGranted } from './hubGrant';
  * read_library_change and withdraw_library_change (claude/tools/libraryChanges.ts; library/ownChanges.ts: only the caller's own requests),
  * bound to the calling session's user, agent and session, which become the request's owner and
  * proposer. It records the change for the owner's approval through the library module
- * (library/changes.ts proposeChange) and never applies it; a proposal for an item the agent
- * already has a pending request for replaces that request, whose id it answers with. Each tool is granted by attaching it to
+ * (library/changes.ts proposeChange) and never applies it; a proposal for an item that already has a
+ * pending request, from any agent, is folded into that one card, whose id it answers with. Each tool is granted by attaching it to
  * the agent (org/reach.ts grantedHubTools), and every call checks the grant again (hubGrant.ts), so
  * taking it off the agent refuses the next call of a session already running.
  *
@@ -61,8 +61,8 @@ export const libraryWriteOps = (caller: HubCaller & { agentId: number }): Librar
   proposeLibraryChange: async (proposal) => {
     await stillGranted(caller, TOOL[proposal.kind]);
     try {
-      const { entry, replaced } = await proposeChange(caller, proposal);
-      return { changeId: entry.id, replacedChangeId: replaced.at(-1) ?? null };
+      const { entry, replaced, foldedInto, authors } = await proposeChange(caller, proposal);
+      return { changeId: entry.id, replacedChangeId: replaced.at(-1) ?? null, foldedInto, authors };
     } catch (error) {
       throw asToolError(error);
     }
@@ -70,8 +70,8 @@ export const libraryWriteOps = (caller: HubCaller & { agentId: number }): Librar
   proposeLibraryDelete: async (proposal) => {
     await stillGranted(caller, DELETE_TOOL[proposal.kind]);
     try {
-      const { entry, replaced } = await proposeDelete(caller, proposal);
-      return { changeId: entry.id, replacedChangeId: replaced.at(-1) ?? null };
+      const { entry, replaced, foldedInto, authors } = await proposeDelete(caller, proposal);
+      return { changeId: entry.id, replacedChangeId: replaced.at(-1) ?? null, foldedInto, authors };
     } catch (error) {
       throw asToolError(error);
     }

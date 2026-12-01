@@ -407,10 +407,16 @@ describe('toolchain_request', () => {
   test('an agent with 25 changes waiting is refused', async () => {
     const w = await world();
     const { sequelize } = await import('../database/models');
+    // the cap counts the cards the agent wrote to (libraryChangeAuthors), so each row has its author
     await sequelize.query(
-      `INSERT INTO "libraryChanges" ("userId", "proposerAgentId", "kind", "operation", "proposed", "reason")
-       SELECT $1, $2, 'rule', 'create', jsonb_build_object('name', 'rule ' || n), 'why'
-         FROM generate_series(1, 25) AS n`,
+      `WITH "made" AS (
+         INSERT INTO "libraryChanges" ("userId", "proposerAgentId", "kind", "operation", "proposed", "reason")
+         SELECT $1, $2, 'rule', 'create', jsonb_build_object('name', 'rule ' || n), 'why'
+           FROM generate_series(1, 25) AS n
+         RETURNING "id"
+       )
+       INSERT INTO "libraryChangeAuthors" ("userId", "changeId", "proposerAgentId", "reason")
+       SELECT $1, "id", $2, 'why' FROM "made"`,
       { bind: [w.user, w.agent] },
     );
     expect(

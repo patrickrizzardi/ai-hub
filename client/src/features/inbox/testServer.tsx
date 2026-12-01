@@ -5,6 +5,8 @@ import type { UnimportableRuleCard } from '@shared/validation/RuleSync';
 import type {
   AgentChangeFields,
   GitChangeFields,
+  LibraryChangeAuthor,
+  LibraryChangeClash,
   LibraryChangeDetail,
   LibraryChangeEntry,
   RunbookChangeFields,
@@ -85,6 +87,8 @@ const entryOf = (
   decidedAt: null,
   replacedById: null,
   inChat: false,
+  authors: [],
+  clash: null,
   ...over,
 });
 
@@ -108,6 +112,7 @@ export const agentUpdate = (
   proposed: { ...docReviewer, ...change },
   current: docReviewer,
   stale: false,
+  blocker: null,
   impact: null,
 });
 
@@ -127,6 +132,7 @@ export const runbookCreate = (over: Partial<LibraryChangeEntry> = {}): LibraryCh
   proposed: runbookFields,
   current: null,
   stale: false,
+  blocker: null,
   impact: null,
 });
 
@@ -168,21 +174,47 @@ export const gitRequest = (
   },
   current: null,
   stale: false,
+  blocker: null,
   impact: null,
 });
 
-/** An agent update whose agent was edited after the proposal: an approval would be refused. */
-export const staleUpdate = (): LibraryChangeDetail => ({
-  ...agentUpdate(
-    {
-      id: 3,
-      createdAt: stamp(3),
-      targetName: 'Security Reviewer',
-      changedFields: ['defaultModel'],
-    },
-    { defaultModel: 'sonnet' },
-  ),
-  stale: true,
+/** One contribution to a card: what an author's row in `authors` holds. */
+export const authorOf = (
+  agentName: string,
+  reason: string,
+  minutesAgo: number,
+  asked = false,
+): LibraryChangeAuthor => ({
+  agentId: 3,
+  agentName,
+  sessionId: proposerSession,
+  reason,
+  createdAt: stamp(minutesAgo),
+  asked,
+});
+
+/** A card two agents wrote to: the server folded the second proposal into the first. */
+export const foldedAgentUpdate = (): LibraryChangeDetail =>
+  agentUpdate({
+    authors: [
+      authorOf('Agent Author', 'Doc Reviewer needs Bash for the link checker.', 20),
+      authorOf('Rule Writer', 'Its definition should say to run the checker.', 5),
+    ],
+  });
+
+/** A card an approval could not rebase: it is with its authors, who rewrite it. */
+export const clashedCard = (
+  clash: Partial<LibraryChangeClash> = {},
+  detail: LibraryChangeDetail = agentUpdate(),
+): LibraryChangeDetail => ({
+  ...detail,
+  clash: {
+    text: 'The definition was changed in the same lines.',
+    since: stamp(1),
+    redoable: true,
+    beingUpdatedBy: ['Agent Author'],
+    ...clash,
+  },
 });
 
 /** A delete of an agent that is in a live session right now. */
@@ -198,6 +230,7 @@ export const agentDelete = (): LibraryChangeDetail => ({
   proposed: { ...docReviewer, name: 'Release Notes Writer' },
   current: { ...docReviewer, name: 'Release Notes Writer' },
   stale: false,
+  blocker: null,
   impact: { kind: 'agent', live: true },
 });
 
@@ -215,6 +248,7 @@ export const roleDelete = (): LibraryChangeDetail => ({
   proposed: { name: 'writers' },
   current: { name: 'writers' },
   stale: false,
+  blocker: null,
   impact: {
     kind: 'role',
     role: { id: 10, name: 'writers' },
@@ -265,6 +299,7 @@ export const orgChange = (): LibraryChangeDetail => {
     },
     current: base,
     stale: false,
+    blocker: null,
     impact: null,
   };
 };
@@ -275,6 +310,7 @@ export const entryOfDetail = (detail: LibraryChangeDetail): LibraryChangeEntry =
     proposed: _proposed,
     current: _current,
     stale: _stale,
+    blocker: _blocker,
     impact: _impact,
     ...entry
   } = detail;
@@ -325,6 +361,8 @@ export interface InboxServer {
   readonly waitingReads: () => number;
   /** An approval of this request is refused with this message (a 409), as the hub does. */
   readonly refuse: Map<number, string>;
+  /** An approval of this request clashes with the item: the hub answers 200 with the card pending and this clash. */
+  readonly clashOnApprove: Map<number, LibraryChangeClash>;
   /** The unimportable-rule cards the hub holds (card #519) and what its fix and check do. */
   readonly ruleSync: RuleSyncFake;
   /** The lessons the hub holds, by id; GET /lessons lists them (the top bar counts the ones that need the owner; the Inbox shows none). */
@@ -353,6 +391,7 @@ export const fakeInboxServer = (
   const ruleSync = fakeRuleSync(cards, initialRuleCards);
   const lessons = new Map(initialLessons.map((lesson) => [lesson.id, lesson]));
   const refuse = new Map<number, string>();
+  const clashOnApprove = new Map<number, LibraryChangeClash>();
   const refuseMove = new Map<number, string>();
   const sockets: Array<FakeSocket> = [];
 
@@ -424,6 +463,12 @@ export const fakeInboxServer = (
     const refusal = refuse.get(id);
     if (how === 'approve' && refusal !== undefined) {
       return json({ error: refusal }, 409);
+    }
+    const clash = clashOnApprove.get(id);
+    if (how === 'approve' && clash !== undefined) {
+      const returned = { ...held, clash } as LibraryChangeDetail;
+      changes.set(id, returned);
+      return json(returned);
     }
     const note = (body as { note?: string } | undefined)?.note;
     const decided = {
@@ -513,6 +558,7 @@ export const fakeInboxServer = (
     waitingReads: () =>
       requests.filter((r) => r.method === 'GET' && r.path === '/board/waiting').length,
     refuse,
+    clashOnApprove,
     push: async (frame) =>
       act(async () => {
         for (const socket of sockets) {

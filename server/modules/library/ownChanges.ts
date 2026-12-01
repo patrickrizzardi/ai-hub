@@ -8,11 +8,12 @@ import type {
   LibraryChangeEntry,
   LibraryChangeKind,
 } from '../../../shared/validation/LibraryChange';
+import { authorsOf } from './changeAuthors';
 import { conflict } from './changeKinds';
 import {
   ENTRY_COLUMNS,
   STATUSES,
-  entryOf,
+  entriesOf,
   findChange,
   pendingChange,
   publishChange,
@@ -24,14 +25,16 @@ import { LibraryError } from './errors';
  * What an agent sees and withdraws of its own Library change requests (list_library_changes,
  * read_library_change, withdraw_library_change; sessions/hubLibraryWrite.ts): the requests its
  * write and delete tools filed, so every kind but a git action, an SSH access request and a toolchain
- * request, which have tools of their own. "Its own" is the proposing agent, whichever session filed the request;
+ * request, which have tools of their own. "Its own" is a request the agent wrote to (it is one of the
+ * card's authors, whichever session wrote), so a card folded from several agents is each one's;
  * another agent's request, or another user's, is never shown. Reads and decisions go through
  * changes.ts, so a request looks the same here as in the owner's Inbox.
  *
  * Withdrawing sets the status the owner's switches already use for a request taken back
  * (withdrawn, decidedAt now, a note saying who), so the Inbox lists it as decided and Withdrawn,
  * approving it is refused as for any decided request, and the item is never touched. It frees the
- * request's place under the cap on pending requests. Only a pending request can be withdrawn.
+ * request's place under the cap on pending requests. Only a pending request can be withdrawn, and
+ * not one that also holds another agent's work.
  */
 export const OWN_CHANGE_KINDS = [
   'agent',
@@ -61,7 +64,9 @@ export const findOwnChanges = async (
   const rows = await sequelize.query<EntryRow>(
     `SELECT ${ENTRY_COLUMNS}
      FROM "libraryChanges" AS "c" LEFT JOIN "agents" AS "a" ON "a"."id" = "c"."proposerAgentId"
-     WHERE "c"."userId" = :userId AND "c"."proposerAgentId" = :agentId
+     WHERE "c"."userId" = :userId
+       AND EXISTS (SELECT 1 FROM "libraryChangeAuthors" AS "u"
+         WHERE "u"."changeId" = "c"."id" AND "u"."userId" = "c"."userId" AND "u"."proposerAgentId" = :agentId)
        AND "c"."kind" IN (:kinds) AND "c"."status" IN (:statuses)
      ORDER BY "c"."createdAt" DESC, "c"."id" DESC
      LIMIT :limit`,
@@ -77,17 +82,17 @@ export const findOwnChanges = async (
     },
   );
   return {
-    entries: rows.slice(0, OWN_LIST_LIMIT).map(entryOf),
+    entries: await entriesOf(userId, rows.slice(0, OWN_LIST_LIMIT)),
     more: rows.length > OWN_LIST_LIMIT,
   };
 };
 
-// Refuses, naming why, unless the request exists and is one of the agent's own library changes.
-const assertOwn = (
+// Refuses, naming why, unless the request exists and is a library change the agent wrote to.
+const assertOwn = async (
   { userId, agentId }: OwnCaller,
-  row: Pick<LibraryChange, 'userId' | 'kind' | 'proposerAgentId'> | null,
+  row: Pick<LibraryChange, 'userId' | 'kind'> | null,
   id: number,
-): void => {
+): Promise<Array<{ agentId: number | null }>> => {
   if (row === null || row.userId !== userId) {
     throw new LibraryError(`No such change ${id}`, 'notFound');
   }
@@ -96,11 +101,13 @@ const assertOwn = (
       `Change ${id} is a ${row.kind} request, not a library change, so these tools do not cover it.`,
     );
   }
-  if (row.proposerAgentId !== agentId) {
+  const authors = (await authorsOf(userId, [id])).get(id) ?? [];
+  if (!authors.some((author) => author.agentId === agentId)) {
     throw conflict(
       `Change ${id} was proposed by another agent. You can see and withdraw only your own.`,
     );
   }
+  return authors;
 };
 
 // One of the agent's own requests whole, with the proposed fields.
@@ -108,7 +115,11 @@ export const findOwnChange = async (
   caller: OwnCaller,
   id: number,
 ): Promise<LibraryChangeDetail> => {
-  assertOwn(caller, await LibraryChange.findOne({ where: { id, userId: caller.userId } }), id);
+  await assertOwn(
+    caller,
+    await LibraryChange.findOne({ where: { id, userId: caller.userId } }),
+    id,
+  );
   return findChange(caller.userId, id);
 };
 
@@ -123,8 +134,14 @@ export const withdrawOwnChange = async (
       lock: transaction.LOCK.UPDATE,
       transaction,
     });
-    assertOwn(caller, row, id);
+    const authors = await assertOwn(caller, row, id);
     await pendingChange(caller.userId, id, transaction);
+    // a card several agents wrote to is theirs together: taking it back would erase the others' work
+    if (authors.some((author) => author.agentId !== caller.agentId)) {
+      throw conflict(
+        `Change ${id} also holds work from another agent, so you cannot withdraw it. Write the item again with onPending ${id} and the fields as you want them.`,
+      );
+    }
     await LibraryChange.update(
       {
         status: 'withdrawn',

@@ -26,6 +26,7 @@ export default class LibraryChange
       | 'decidedAt'
       | 'replacedById'
       | 'inChat'
+      | 'clash'
     >
   >
   implements LibraryChangeAttributes
@@ -48,6 +49,7 @@ export default class LibraryChange
   declare readonly decidedAt: Date | null;
   declare readonly replacedById: number | null;
   declare readonly inChat: boolean;
+  declare readonly clash: LibraryChangeAttributes['clash'];
 }
 
 LibraryChange.init(
@@ -86,6 +88,8 @@ LibraryChange.init(
     replacedById: { type: DataTypes.BIGINT, allowNull: true },
     // waits only in the asking session's chat (migration 106)
     inChat: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    // set when an approval found the item changed under the card beyond a merge (migration 143)
+    clash: { type: DataTypes.JSONB, allowNull: true },
   },
   {
     modelName: 'LibraryChange', // Explicit modelName prevents minification issues in bundled code

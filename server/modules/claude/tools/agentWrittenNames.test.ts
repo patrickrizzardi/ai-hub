@@ -84,6 +84,9 @@ const change = {
   reason: HOSTILE,
   changedFields: [],
   applyError: null,
+  authors: [],
+  clash: null,
+  blocker: null,
   stale: false,
   proposed: {},
 };
