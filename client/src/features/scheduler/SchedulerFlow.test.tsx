@@ -51,7 +51,7 @@ test('the owner makes a weekly job, runs it, switches it off, reads History and 
   fireEvent.change(screen.getByLabelText('At'), { target: { value: '09:00' } });
 
   // the next run reads in words, from the hub's preview of the draft
-  const nextRun = await screen.findByText('Monday 1 December at 09:00');
+  const nextRun = await screen.findByText('in 2 days · Mon 1 Dec 09:00');
   expect(nextRun.closest('[role="status"]')?.textContent).toContain('Next run');
 
   await user.click(screen.getByRole('button', { name: 'Create job' }));

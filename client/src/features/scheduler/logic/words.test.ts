@@ -25,7 +25,7 @@ const saturdayAfternoon = new Date('2025-11-29T16:00:00.000Z');
 describe('nextRunWords', () => {
   test('a run later the same day reads "Today at"', () => {
     const words = nextRunWords('2025-11-29T19:15:00.000Z', saturdayAfternoon, zone);
-    expect(words).toEqual({ when: 'Today at 19:15', relative: 'in 3 hours' });
+    expect(words).toEqual({ when: 'Today at 19:15', relative: 'in 3 hours', clock: '19:15' });
   });
 
   test('a run tomorrow names the day', () => {
@@ -33,6 +33,7 @@ describe('nextRunWords', () => {
     expect(words).toEqual({
       when: 'Tomorrow, Sunday 30 November at 18:00',
       relative: 'in 1 day',
+      clock: 'Sun 30 Nov 18:00',
     });
   });
 
@@ -40,7 +41,8 @@ describe('nextRunWords', () => {
     const evening = new Date('2025-11-29T21:00:00.000Z');
     const words = nextRunWords('2025-11-30T02:00:00.000Z', evening, zone);
     expect(words.when).toBe('Tonight at 02:00');
-    expect(words.relative).toBe('Sunday 30 November, in 5 hours');
+    expect(words.relative).toBe('in 5 hours');
+    expect(words.clock).toBe('Sun 30 Nov 02:00');
   });
 
   test('a run days away reads the full date, with the year only when it is another year', () => {
@@ -50,6 +52,16 @@ describe('nextRunWords', () => {
     expect(nextRunWords('2026-01-05T09:00:00.000Z', saturdayAfternoon, zone).when).toBe(
       'Monday 5 January 2026 at 09:00',
     );
+  });
+
+  // Bug: "in under a minute" shown alone read as a run-time limit; the clock time must sit beside it.
+  test('the clock time is the time alone today and the short date and time another day', () => {
+    const soon = nextRunWords('2025-11-29T16:00:30.000Z', saturdayAfternoon, zone);
+    expect(soon).toMatchObject({ relative: 'in under a minute', clock: '16:00' });
+    expect(nextRunWords('2025-12-01T09:00:00.000Z', saturdayAfternoon, zone)).toMatchObject({
+      relative: 'in 2 days',
+      clock: 'Mon 1 Dec 09:00',
+    });
   });
 
   test('the day and the time are read in the given zone, not in UTC', () => {

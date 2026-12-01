@@ -122,8 +122,10 @@ const localDayNumber = (at: Date, timeZone: string): number => {
 export interface NextRunWords {
   /** "Monday 1 December at 09:00", "Today at 19:15", "Tomorrow, Sunday 30 November at 18:00" */
   readonly when: string;
-  /** "in 2 days" */
+  /** "in 2 days": how far off the start is */
   readonly relative: string;
+  /** The clock time of the start, beside `relative`: "14:05" today, "Mon 1 Dec 09:00" another day */
+  readonly clock: string;
 }
 
 /** The hour before which a next run on the following day reads as "tonight". */
@@ -131,25 +133,26 @@ const TONIGHT_BEFORE_HOUR = 6;
 /** The hour from which a next run early the following day reads as "tonight". */
 const TONIGHT_FROM_HOUR = 18;
 
-/** A next run in words: the day, the time, and how far off it is. */
+/** A next run in words: the day and time (`when`), and how far off its start is with the clock time beside it. */
 export const nextRunWords = (nextIso: string, now: Date, timeZone: string): NextRunWords => {
   const at = new Date(nextIso);
   const time = clockLabel(at, timeZone);
   const daysAway = localDayNumber(at, timeZone) - localDayNumber(now, timeZone);
   const full = dayLabel(at, timeZone, now);
   const relative = inWords(at.getTime() - now.getTime());
+  const clock = daysAway <= 0 ? time : shortMoment(nextIso, timeZone);
   if (daysAway <= 0) {
-    return { when: `Today at ${time}`, relative };
+    return { when: `Today at ${time}`, relative, clock };
   }
   if (daysAway === 1) {
     const nowHour = zonedParts(now, timeZone).hour;
     const tonight =
       zonedParts(at, timeZone).hour < TONIGHT_BEFORE_HOUR && nowHour >= TONIGHT_FROM_HOUR;
     return tonight
-      ? { when: `Tonight at ${time}`, relative: `${full}, ${relative}` }
-      : { when: `Tomorrow, ${full} at ${time}`, relative };
+      ? { when: `Tonight at ${time}`, relative, clock }
+      : { when: `Tomorrow, ${full} at ${time}`, relative, clock };
   }
-  return { when: `${full} at ${time}`, relative };
+  return { when: `${full} at ${time}`, relative, clock };
 };
 
 /** "Mon, Thu" for a weekday list, in week order Monday first. */
