@@ -82,7 +82,7 @@ export const ContentsMenu = ({ model }: { readonly model: ContentsModel }): Reac
         <RadixPopover.Content
           role="dialog"
           aria-label="Session contents"
-          align="end"
+          align="start"
           sideOffset={4}
           collisionPadding={16}
           onOpenAutoFocus={focusSearch}
