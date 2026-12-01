@@ -16,8 +16,8 @@ import { CardList, TabSection } from './TabLayout';
  * The plans (docs/mockups/lessons-page-redesign.html), grouped by where each review stands: an
  * agent writing it, reviewed, open with lessons already, no review yet. A group with no plans is
  * left out. Each plan is a card, drawn as the Hub suggestions tab draws its own: title and review
- * pill, its lessons as the byline, Open review where the buttons go. A strip over the list says how
- * many lessons need the owner and opens them.
+ * pill, its lessons as the byline, Open review where the buttons go. On a phone a strip over the list
+ * says how many lessons need the owner and opens them.
  */
 
 /** How many lessons a plan wrote and how many need the owner. */
@@ -72,7 +72,7 @@ const NeedsStrip = ({
   return (
     <Link
       to={to}
-      className="flex min-h-11 items-center gap-2.5 rounded-control bg-acc-tint px-3 py-3 text-fg no-underline ring-1 ring-acc-hair ring-inset"
+      className="hidden min-h-11 items-center gap-2.5 rounded-control bg-acc-tint px-3 py-3 text-fg no-underline ring-1 ring-acc-hair ring-inset max-[720px]:flex"
     >
       <span className="text-[18px] leading-none font-semibold text-acc-2">{total}</span>
       <span className="grid flex-1 text-ui leading-[1.35]">
