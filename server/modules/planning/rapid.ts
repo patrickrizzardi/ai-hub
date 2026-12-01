@@ -26,31 +26,27 @@ import {
 import { brainstormText } from '../../../shared/planning/brainstorm';
 import { approachLines, bulleted, cutLines, lines, readBackLines } from './paragraphs';
 import type { Paragraph } from './paragraphs';
-import type {
-  CardPlan,
-  CommandAnswer,
-  OverlapAnswer,
-  SpikePlan,
-} from '../../../shared/planning/rapid';
-import { DocsAnswerSchema, docsCriteria } from '../../../shared/planning/docs';
+import type { OverlapAnswer, SpikePlan } from '../../../shared/planning/rapid';
+import { DocsAnswerSchema } from '../../../shared/planning/docs';
 import type { DocsAnswer } from '../../../shared/planning/docs';
 import type { Answered } from '../../../shared/planning/sequences';
 import type { PlanParagraphs } from '../../../shared/validation/Board';
 import BoardPlan from '../../database/models/BoardPlan';
 import Session from '../../database/models/Session';
-import type Task from '../../database/models/Task';
 import { insertPlan, writePlan } from '../board/plans';
 import { approveAtReview } from '../board/planApproval';
 import { projectTip } from '../board/execution';
-import { predictedLine, timeBoxLine } from '../board/spike';
-import { insertTask, linkPlannedTask } from '../board/tasks';
-import { applyTodoChanges } from '../board/todos';
 import type { FinishContext, SessionWrite } from './finish';
 import { storedMessageId } from './quotes';
 import { DOCS_LENS, docsVerifiers, planTitleOf } from './reads';
 import { linkChild } from './lineage';
-import { CARD_STEPS, clipped } from './steps';
+import { clipped } from './steps';
 import { PlanningError } from './errors';
+import { cardInput, createCard, docsInput, lensesOf, spikeInput } from './cards';
+import type { Created } from './cards';
+
+export { createCard };
+export type { CardInput } from './cards';
 
 /*
  * The rapid operational sequence's writes (.claude/plans/planning-tool-decisions.md, "Rapid
@@ -276,15 +272,6 @@ const ref = (made: ReadonlyMap<string, number>, key: string): string => {
   return id === undefined ? '' : ` (card #${id})`;
 };
 
-interface Created {
-  spikes: Map<string, number>;
-  cards: Map<string, number>;
-  // the docs card O13 asked for, or null for a none answer
-  docs: number | null;
-  // the cards the caller owns itself, left unassigned
-  unassigned: Array<number>;
-}
-
 const executionOf = (
   answered: Answered,
   spikes: ReadonlyArray<SpikePlan>,
@@ -378,190 +365,6 @@ const commandSignalOf = (answered: Answered): string => {
     ),
     'none',
   )}`;
-};
-
-export interface CardInput {
-  title: string;
-  notes: string;
-  owner: number;
-  // a spike's exit questions; a card's done criteria
-  exitTest: string;
-  steps: ReadonlyArray<string>;
-  dependsOn: ReadonlyArray<number>;
-  // the files and systems a card touches (O9), which accept_task checks for changes since filing
-  links: ReadonlyArray<string>;
-  // the verifier lenses a card needs (O12)
-  verifyLenses: ReadonlyArray<string>;
-}
-
-// Creates one card of the plan, with its dependencies and steps, stamped with `baseCommit`: the
-// commit the project's default branch was on as the plan committed (board/execution.ts), which
-// accept_task compares the card's cited paths against.
-export const createCard = async (
-  ctx: FinishContext,
-  plan: BoardPlan,
-  input: CardInput,
-  baseCommit: string | null,
-): Promise<Task> => {
-  const { write, caller } = ctx;
-  const actor = { kind: 'agent', agentId: caller.agentId, sessionId: caller.sessionId } as const;
-  const own = input.owner === caller.agentId;
-  const task = await insertTask(
-    write,
-    actor,
-    {
-      title: clipped(input.title),
-      notes: [
-        input.notes,
-        '',
-        own
-          ? `**Owner**: agent #${input.owner}, the planner; unassigned, since only a lead assigns a card and only to an agent it leads: the owner or the planner's lead assigns it before it can be started`
-          : `**Owner**: agent #${input.owner}`,
-      ].join('\n'),
-      status: input.dependsOn.length === 0 ? 'queued' : 'backlog',
-      projectId: plan.projectId,
-      planId: plan.id,
-      assignedAgentId: own ? null : input.owner,
-      exitTest: input.exitTest,
-      links: [...input.links],
-    },
-    { baseCommit, verifyLenses: input.verifyLenses },
-  );
-  if (input.dependsOn.length > 0) await linkPlannedTask(write, task, input.dependsOn);
-  ctx.todos.push(...(await applyTodoChanges(write, task.id, { add: [...input.steps] })));
-  return task;
-};
-
-const spikeInput = (plan: BoardPlan, spike: SpikePlan): CardInput => ({
-  title: `Spike: ${spike.title}`,
-  notes: [
-    `Spike ${spike.key} of plan #${plan.id} "${plan.title}", covering ${spike.covers.unknown === undefined ? `the unproven seam "${spike.covers.seam ?? ''}"` : `unknown ${spike.covers.unknown}`}.`,
-    '',
-    `**Exit questions**:\n${bulleted(spike.exitQuestions, '')}`,
-    predictedLine(spike.predicted),
-    timeBoxLine(spike.timeBoxMinutes, spike.fallback),
-    'Someone other than the spiker checks the evidence before the findings count. Kept spike code is reviewed like new code: put the tested snippet with its file and commit in the findings.',
-  ].join('\n'),
-  owner: spike.owner,
-  exitTest: spike.exitQuestions.join('\n'),
-  steps: spike.exitQuestions.map((question) => `Answer: ${question}`),
-  dependsOn: [],
-  links: [],
-  verifyLenses: [],
-});
-
-const cardInput = (
-  plan: BoardPlan,
-  card: CardPlan,
-  {
-    criteria,
-    created,
-    lenses,
-  }: { criteria: ReadonlyArray<string>; created: Created; lenses: ReadonlyArray<string> },
-): CardInput => {
-  const deps = card.dependsOn ?? [];
-  const waits = card.waitsOn ?? [];
-  return {
-    title: card.title,
-    notes: lines([
-      `Card ${card.key} of plan #${plan.id} "${plan.title}".`,
-      '',
-      `**Outcome**: ${card.outcome}`,
-      `**Touches**: ${card.touches.map((touch) => `${touch.path ?? touch.system ?? ''}${touch.new === true ? ' (new)' : ''}`).join(', ')}`,
-      deps.length === 0 && waits.length === 0
-        ? null
-        : 'The hub queues this card once every card it waits on reaches the dependency gate.',
-      deps.length === 0
-        ? null
-        : `**Depends on**:\n${bulleted(
-            deps.map(
-              (dep) =>
-                `${dep.card} (card #${created.cards.get(dep.card) ?? '?'}), ${dep.reason}: ${dep.why}`,
-            ),
-            '',
-          )}`,
-      waits.length === 0
-        ? null
-        : `**Waits on spikes**: ${waits.map((key) => `${key} (card #${created.spikes.get(key) ?? '?'})`).join(', ')}`,
-      (card.fromParked ?? []).length === 0
-        ? null
-        : `**Takes on parked entries**:\n${bulleted(card.fromParked ?? [], '')}`,
-    ]),
-    owner: card.owner,
-    exitTest: criteria.join('\n'),
-    steps: CARD_STEPS,
-    links: card.touches.map((touch) => touch.path ?? touch.system ?? ''),
-    verifyLenses: lenses,
-    dependsOn: [
-      ...waits.map((key) => createdId(created.spikes, key, card.key)),
-      ...deps.map((dep) => createdId(created.cards, dep.card, card.key)),
-    ],
-  };
-};
-
-// The most links a card holds (shared/validation/Board.ts LinksSchema).
-const CARD_LINKS_MAX = 100;
-
-// The docs card (see the header): `cards` are the O9 cards with the card made for each.
-const docsInput = (
-  plan: BoardPlan,
-  answer: DocsAnswer,
-  {
-    cards,
-    created,
-    lenses,
-  }: { cards: ReadonlyArray<CardPlan>; created: Created; lenses: ReadonlyArray<string> },
-): CardInput => {
-  const docs = answer.docs ?? [];
-  // the commit's checks refuse docs with no owner (shared/planning/docs.ts docsProblem)
-  if (answer.owner === undefined) throw new Error('The docs card has no owner');
-  const touched = cards.flatMap((card) =>
-    card.touches.flatMap((touch) => (touch.path === undefined ? [] : [touch.path])),
-  );
-  const all = [...new Set([...docs.map((doc) => doc.path), ...touched])];
-  const links = all.slice(0, CARD_LINKS_MAX);
-  return {
-    title: `Docs: fix what plan #${plan.id} made false or missing`,
-    notes: lines([
-      `The docs card of plan #${plan.id} "${plan.title}": the plan leaves its docs true. Edit what the plan made false or missing in these docs, and nothing else: no essays, no tidying of docs the plan did not touch.`,
-      '',
-      `**Docs**:\n${bulleted(
-        docs.map((doc) => `${doc.path} (${doc.change}): ${doc.why}`),
-        '',
-      )}`,
-      'The hub queues this card once every card it waits on reaches the dependency gate.',
-      `**Depends on** (output: the docs describe what they built):\n${bulleted(
-        cards.map((card) => `${card.key} (card #${created.cards.get(card.key) ?? '?'})`),
-        '',
-      )}`,
-      all.length > links.length
-        ? `**Links**: the docs and the first ${links.length - docs.length} of the ${all.length - docs.length} paths the cards touch; each card's own links hold the rest.`
-        : null,
-      lenses.length === 0
-        ? 'No allowed verifier carries the docs lens, so its leader verifies it.'
-        : null,
-    ]),
-    owner: answer.owner,
-    exitTest: docsCriteria(docs).join('\n'),
-    steps: CARD_STEPS,
-    links,
-    verifyLenses: lenses,
-    dependsOn: cards.map((card) => createdId(created.cards, card.key, 'the docs card')),
-  };
-};
-
-// The verifier lenses O12 gave the card.
-const lensesOf = (verify: CommandAnswer['verify'], key: string): ReadonlyArray<string> =>
-  verify.find((entry) => entry.card === key)?.lenses ?? [];
-
-// The card made for a spike or card key; a key with none is a commit the checks should have
-// refused (shared/planning/rapid.ts commitProblem), and stops it rather than dropping the link.
-const createdId = (made: ReadonlyMap<string, number>, key: string, from: string): number => {
-  const id = made.get(key);
-  if (id === undefined) {
-    throw new Error(`Card ${from} waits on ${key}, which the commit did not make`);
-  }
-  return id;
 };
 
 // The plans O1 called finishFirst that are neither done nor cancelled, share-locked (see the header).
