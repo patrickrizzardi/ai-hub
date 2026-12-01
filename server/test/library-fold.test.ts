@@ -1,0 +1,706 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import type { RunOptions, startTurn, TurnPrompt } from '../modules/claude/execute';
+import type { HubToolDefinition } from '../modules/claude/tools';
+import type { ToolText } from '../modules/claude/tools/contract';
+import { textOf as messageText } from '../modules/claude/turnInput';
+import { startHarness } from './harness';
+import type { Harness } from './harness';
+
+/*
+ * Library change requests that never go stale (library/changePropose.ts, changeFold.ts, changes.ts;
+ * the sessions' side in sessions/changeDecisions.ts), through the real app, database, routes and the
+ * hub tools an agent calls, with the agent runner replaced by a stub whose turn stays open (so the
+ * hub's messages to a session arrive in its running turn). The merge itself is a table of its own
+ * (shared/utils/threeWayMerge.test.ts); these tests are what the owner and the agents live: one card
+ * per item whoever writes to it, a clash refused to the agent that caused it, an approval that
+ * reapplies the card onto what the owner changed, and a card that cannot be reapplied going back to
+ * its authors and landing on the same card again. High tier (data integrity: what an approval writes
+ * to the Library, and what the owner is asked to decide).
+ */
+
+interface Run {
+  sessionId: string;
+  options: RunOptions;
+  // the first message, and what was sent into the running turn
+  prompt: string;
+  sent: Array<string>;
+  cancel: () => void;
+}
+
+const runs: Array<Run> = [];
+
+const newestText = (prompt: TurnPrompt): string =>
+  typeof prompt === 'string' ? prompt : messageText(prompt.at(-1) ?? '');
+
+const stubRunner: typeof startTurn = (prompt, session, options, { emit, openingId }) => {
+  if (openingId !== undefined)
+    emit({ type: 'messageDelivered', id: openingId, sessionId: session.id });
+  const ended = Promise.withResolvers<boolean>();
+  const run: Run = {
+    sessionId: session.id,
+    options,
+    prompt: newestText(prompt),
+    sent: [],
+    cancel: () => ended.resolve(true),
+  };
+  runs.push(run);
+  const done = (async () => {
+    const cancelled = await ended.promise;
+    emit({
+      type: 'turnEnd',
+      resultUuid: crypto.randomUUID(),
+      isError: false,
+      cancelled,
+      terminalReason: cancelled ? 'aborted_tools' : null,
+      undelivered: [],
+      durationMs: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      sessionId: session.id,
+    });
+    return {
+      blocks: [],
+      resultUuid: crypto.randomUUID(),
+      isError: false,
+      failure: null,
+      cancelled,
+      terminalReason: cancelled ? 'aborted_tools' : null,
+      turnUsd: 0,
+      totalUsd: 0,
+      tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      durationMs: 0,
+      stalled: false,
+      contextUsed: 10,
+      contextMax: 200_000,
+      undelivered: [],
+      systemPrompt: [],
+      contextNudgeTokens: 0,
+      contextNudged: false,
+    };
+  })();
+  return {
+    send: (message) => {
+      run.sent.push(messageText(message));
+      return crypto.randomUUID();
+    },
+    cancel: () => ended.resolve(true),
+    done,
+  };
+};
+
+let h: Harness;
+
+beforeAll(async () => {
+  h = await startHarness({
+    runner: stubRunner,
+    measureTokens: async (texts) => Promise.resolve(texts.map((text) => text.length)),
+    measureToolTokens: async (tools) => Promise.resolve(tools.length),
+    measureHubToolTokens: async () => Promise.resolve(1),
+  });
+});
+
+afterAll(async () => {
+  for (const run of runs) run.cancel();
+  await h.stop();
+});
+
+// Polls the hub's own state, never a timer standing in for it.
+const until = async <T>(find: () => T | undefined): Promise<T> => {
+  for (;;) {
+    const found = find();
+    if (found !== undefined) return found;
+    await Bun.sleep(2);
+  }
+};
+
+const WRITE_TOOLS = [
+  'mcp__hub__write_rule',
+  'mcp__hub__write_runbook',
+  'mcp__hub__write_org',
+  'mcp__hub__delete_rule',
+  'mcp__hub__withdraw_library_change',
+  'mcp__hub__read_library_change',
+];
+
+interface Writer {
+  agentId: number;
+  sessionId: string;
+  call: (tool: string, input: Record<string, unknown>) => Promise<ToolText>;
+}
+
+interface World {
+  user: number;
+  project: number;
+  alice: Writer;
+  bob: Writer;
+  carol: Writer;
+}
+
+const textOf = (result: ToolText): string => result.content.map((part) => part.text).join('\n');
+
+// An agent of the user's with a running session, calling the hub tools as its CLI would.
+const writerOf = async (user: number, project: number, name: string): Promise<Writer> => {
+  const agentId = await h.newAgent(user, {
+    name,
+    tools: ['Read', ...WRITE_TOOLS],
+    projectIds: [project],
+  });
+  const { dispatch, hubAttachOf } = await import('../modules/sessions/dispatch');
+  const sessionId = await dispatch({
+    userId: user,
+    agentId,
+    projectId: project,
+    text: `Work as ${name}`,
+    attach: hubAttachOf,
+  });
+  const run = await until(() => runs.find((candidate) => candidate.sessionId === sessionId));
+  return {
+    agentId,
+    sessionId,
+    call: async (tool, input) => {
+      const definition = (run.options.hubTools?.tools ?? []).find(
+        (candidate: HubToolDefinition) => candidate.name === tool,
+      );
+      if (definition === undefined) throw new Error(`the run has no ${tool}`);
+      return (await definition.handler(input, {
+        signal: new AbortController().signal,
+      })) as ToolText;
+    },
+  };
+};
+
+const world = async (): Promise<World> => {
+  const user = await h.newUser();
+  await h.newAccount(user);
+  const project = await h.newProject(user, 'alpha');
+  return {
+    user,
+    project,
+    alice: await writerOf(user, project, 'Alice'),
+    bob: await writerOf(user, project, 'Bob'),
+    carol: await writerOf(user, project, 'Carol'),
+  };
+};
+
+// What a session was told by the hub: into its running turn, or as the message of a new one.
+const toldOf = async (sessionId: string, words: string): Promise<string> =>
+  until(() => {
+    for (const run of runs.filter((candidate) => candidate.sessionId === sessionId)) {
+      const text = [run.prompt, ...run.sent].find((sent) => sent.includes(words));
+      if (text !== undefined) return text;
+    }
+    return undefined;
+  });
+
+const FIVE_TEXT = ['one', 'two', 'three', 'four', 'five'].join('\n');
+
+const ruleBody = (overrides: Record<string, unknown> = {}) => ({
+  name: 'Tone',
+  description: 'About tone',
+  content: FIVE_TEXT,
+  trigger: { by: 'ALWAYS' },
+  roleIds: [],
+  ...overrides,
+});
+
+const createdId = async (user: number, path: string, body: object): Promise<number> => {
+  const made = await h.api(user, 'POST', `/api/v1/${path}`, body);
+  expect(made.status).toBe(201);
+  return made.json.id as number;
+};
+
+const ruleOf = async (user: number, id: number): Promise<Record<string, unknown>> => {
+  const read = await h.api(user, 'GET', `/api/v1/rules/${id}`);
+  expect(read.status).toBe(200);
+  return read.json;
+};
+
+const detailOf = async (user: number, id: number) => {
+  const read = await h.api(user, 'GET', `/api/v1/library-changes/${id}`);
+  expect(read.status).toBe(200);
+  return read.json;
+};
+
+const decide = async (user: number, id: number, how: 'approve' | 'reject') =>
+  h.api(user, 'POST', `/api/v1/library-changes/${id}/${how}`);
+
+const pendingIds = async (user: number): Promise<Array<number>> =>
+  (await h.api(user, 'GET', '/api/v1/library-changes')).json.map(
+    (change: { id: number }) => change.id,
+  );
+
+// The change number a submitted reply names, and whether it says it was merged into a card.
+const submitted = (result: ToolText): { id: number; merged: boolean } => {
+  const match =
+    /^Submitted as change (\d+) for the owner's approval\. (It is a new|It was merged)/.exec(
+      textOf(result),
+    );
+  if (match?.[1] === undefined) throw new Error(`not submitted: ${textOf(result)}`);
+  return { id: Number(match[1]), merged: match[2] === 'It was merged' };
+};
+
+const withLine = (base: string, index: number, text: string): string =>
+  base
+    .split('\n')
+    .map((line, at) => (at === index ? text : line))
+    .join('\n');
+
+describe('one card per item, whoever writes to it', () => {
+  // Bug caught: a second agent's write for an item that already has a card becoming a second card
+  // (the owner would approve twice), replacing the first agent's fields instead of adding to them,
+  // or losing one author's reason, or one side's roles when both added one.
+  test('two agents on one rule merge into one card: fields, lines of text and role lists', async () => {
+    const w = await world();
+    const first = await createdId(w.user, 'roles', { name: 'first' });
+    const second = await createdId(w.user, 'roles', { name: 'second' });
+    const third = await createdId(w.user, 'roles', { name: 'third' });
+    const rule = await createdId(w.user, 'rules', ruleBody({ roleIds: [first] }));
+
+    const alice = await w.alice.call('write_rule', {
+      ruleId: rule,
+      reason: 'Alice: opening line',
+      content: withLine(FIVE_TEXT, 0, 'ONE'),
+      roleIds: [first, second],
+    });
+    const bob = await w.bob.call('write_rule', {
+      ruleId: rule,
+      reason: 'Bob: closing line',
+      content: withLine(FIVE_TEXT, 4, 'FIVE'),
+      description: 'About tone, plainly',
+      roleIds: [first, third],
+    });
+    const card = submitted(alice);
+    expect(submitted(bob)).toEqual({ id: card.id, merged: true });
+    expect(textOf(bob)).toContain('written by Alice, Bob');
+    expect(await pendingIds(w.user)).toEqual([card.id]);
+
+    const detail = await detailOf(w.user, card.id);
+    expect(
+      detail.authors.map((author: { agentName: string; reason: string }) => [
+        author.agentName,
+        author.reason,
+      ]),
+    ).toEqual([
+      ['Alice', 'Alice: opening line'],
+      ['Bob', 'Bob: closing line'],
+    ]);
+    expect(detail.clash).toBeNull();
+    expect(detail.proposed.content).toBe(withLine(withLine(FIVE_TEXT, 0, 'ONE'), 4, 'FIVE'));
+    expect(detail.proposed.description).toBe('About tone, plainly');
+    expect(detail.proposed.roleIds.toSorted((a: number, b: number) => a - b)).toEqual(
+      [first, second, third].toSorted((a, b) => a - b),
+    );
+    expect(await ruleOf(w.user, rule)).toMatchObject({ content: FIVE_TEXT });
+
+    const approved = await decide(w.user, card.id, 'approve');
+    expect([approved.status, approved.json.status]).toEqual([200, 'approved']);
+    expect(await ruleOf(w.user, rule)).toMatchObject({
+      content: detail.proposed.content,
+      description: 'About tone, plainly',
+    });
+    // every author is told, not only the last one
+    await toldOf(w.alice.sessionId, `Your change ${card.id} to rule Tone was approved`);
+    await toldOf(w.bob.sessionId, `Your change ${card.id} to rule Tone was approved`);
+  });
+
+  // Bug caught: a clash between two agents' writes merged silently (one agent's value lost), a
+  // refusal that leaves the agent without the card's version to write on top of, or onPending not
+  // landing the agent's fields on the same card.
+  test('a clash at propose time is refused with the card’s version, and onPending writes on top of it', async () => {
+    const w = await world();
+    const rule = await createdId(w.user, 'rules', ruleBody());
+    const card = submitted(
+      await w.alice.call('write_rule', {
+        ruleId: rule,
+        reason: 'a',
+        content: withLine(FIVE_TEXT, 2, 'THREE by Alice'),
+        description: 'By Alice',
+      }),
+    ).id;
+
+    const refused = await w.bob.call('write_rule', {
+      ruleId: rule,
+      reason: 'b',
+      content: withLine(FIVE_TEXT, 2, 'THREE by Bob'),
+      description: 'By Bob',
+    });
+    const words = textOf(refused);
+    expect(refused.isError).toBe(true);
+    expect(words).toContain(`Change ${card} (rule "Tone", written by Alice)`);
+    expect(words).toContain('content, around line 3');
+    expect(words).toContain('description: it has "By Alice", you write "By Bob"');
+    expect(words).toContain(`onPending ${card}`);
+    expect(words).toContain('Its version of those fields, whole:');
+    // nothing of Bob's reached the card, and he is not an author
+    const untouched = await detailOf(w.user, card);
+    expect(untouched.proposed.description).toBe('By Alice');
+    expect(untouched.authors).toHaveLength(1);
+
+    // an id that is not the item's waiting card is refused, not written to another card
+    const wrongCard = await w.bob.call('write_rule', {
+      ruleId: rule,
+      reason: 'b',
+      description: 'By Bob',
+      onPending: card + 1000,
+    });
+    expect([wrongCard.isError, textOf(wrongCard)]).toEqual([
+      true,
+      expect.stringContaining('is not waiting for the owner for this rule'),
+    ]);
+
+    const redone = await w.bob.call('write_rule', {
+      ruleId: rule,
+      reason: 'b, on top of a',
+      content: withLine(FIVE_TEXT, 2, 'THREE by Bob'),
+      description: 'By Bob',
+      onPending: card,
+    });
+    expect(submitted(redone)).toEqual({ id: card, merged: true });
+    const merged = await detailOf(w.user, card);
+    expect([merged.proposed.description, merged.proposed.content, merged.authors.length]).toEqual([
+      'By Bob',
+      withLine(FIVE_TEXT, 2, 'THREE by Bob'),
+      2,
+    ]);
+    expect(await pendingIds(w.user)).toEqual([card]);
+  });
+
+  // Bug caught: an agent clashing with its own earlier write (it could never correct itself), or
+  // its earlier field lost when it writes another.
+  test('an agent writing again to its own card replaces its value and keeps its other fields', async () => {
+    const w = await world();
+    const rule = await createdId(w.user, 'rules', ruleBody());
+    const card = submitted(
+      await w.alice.call('write_rule', {
+        ruleId: rule,
+        reason: 'a',
+        content: withLine(FIVE_TEXT, 0, 'First try'),
+        description: 'Kept',
+      }),
+    ).id;
+    const again = await w.alice.call('write_rule', {
+      ruleId: rule,
+      reason: 'better',
+      content: withLine(FIVE_TEXT, 0, 'Second try'),
+    });
+    expect(submitted(again)).toEqual({ id: card, merged: true });
+    const detail = await detailOf(w.user, card);
+    expect([detail.proposed.content, detail.proposed.description]).toEqual([
+      withLine(FIVE_TEXT, 0, 'Second try'),
+      'Kept',
+    ]);
+  });
+
+  // Bug caught: two creates of one name making two cards, or merging when their content differs.
+  test('two agents creating the same runbook share one card, and differing content clashes', async () => {
+    const w = await world();
+    const runbook = (content: string) => ({
+      name: 'Ship',
+      description: 'How to ship',
+      content,
+    });
+    const card = submitted(
+      await w.alice.call('write_runbook', { reason: 'a', ...runbook('1. Build') }),
+    ).id;
+    const refused = await w.bob.call('write_runbook', { reason: 'b', ...runbook('1. Test') });
+    expect(refused.isError).toBe(true);
+    expect(textOf(refused)).toContain(`Change ${card} (runbook "Ship", written by Alice)`);
+    const onTop = await w.bob.call('write_runbook', {
+      reason: 'b',
+      ...runbook('1. Test'),
+      onPending: card,
+    });
+    expect(submitted(onTop)).toEqual({ id: card, merged: true });
+    expect(await pendingIds(w.user)).toEqual([card]);
+    expect((await detailOf(w.user, card)).proposed.content).toBe('1. Test');
+  });
+
+  // Bug caught: a card with another agent's work withdrawn by one author (erasing the other's).
+  test('a card with two authors cannot be withdrawn by one of them, and stays pending', async () => {
+    const w = await world();
+    const rule = await createdId(w.user, 'rules', ruleBody());
+    const card = submitted(
+      await w.alice.call('write_rule', {
+        ruleId: rule,
+        reason: 'a',
+        content: withLine(FIVE_TEXT, 0, 'ONE'),
+      }),
+    ).id;
+    await w.bob.call('write_rule', {
+      ruleId: rule,
+      reason: 'b',
+      content: withLine(FIVE_TEXT, 4, 'FIVE'),
+    });
+    const withdrawn = await w.alice.call('withdraw_library_change', { changeId: card });
+    expect(withdrawn.isError).toBe(true);
+    expect(textOf(withdrawn)).toContain('another agent');
+    expect((await detailOf(w.user, card)).status).toBe('pending');
+  });
+});
+
+describe('approving a card the item has moved away from', () => {
+  // Bug caught: an approval refused (or applied over the owner's edit) because the owner edited a
+  // different field since the proposal: the owner would have to reject and ask for it again.
+  test('an edit of another field by the owner is kept, and the card applies in one approval', async () => {
+    const w = await world();
+    const rule = await createdId(w.user, 'rules', ruleBody());
+    const card = submitted(
+      await w.alice.call('write_rule', {
+        ruleId: rule,
+        reason: 'a',
+        content: withLine(FIVE_TEXT, 4, 'FIVE'),
+      }),
+    ).id;
+    const put = await h.api(w.user, 'PUT', `/api/v1/rules/${rule}`, {
+      ...ruleBody(),
+      description: 'Owner’s description',
+      content: withLine(FIVE_TEXT, 0, 'OWNER ONE'),
+    });
+    expect(put.status).toBe(200);
+    expect((await detailOf(w.user, card)).blocker).toBeNull();
+
+    const approved = await decide(w.user, card, 'approve');
+    expect([approved.status, approved.json.status, approved.json.clash]).toEqual([
+      200,
+      'approved',
+      null,
+    ]);
+    expect(await ruleOf(w.user, rule)).toMatchObject({
+      description: 'Owner’s description',
+      content: withLine(withLine(FIVE_TEXT, 0, 'OWNER ONE'), 4, 'FIVE'),
+    });
+    // what was applied is recorded: the item as it was just before, and what it became
+    const decided = await detailOf(w.user, card);
+    expect(decided.base.description).toBe('Owner’s description');
+    expect(decided.proposed.content).toBe(withLine(withLine(FIVE_TEXT, 0, 'OWNER ONE'), 4, 'FIVE'));
+  });
+
+  // Bug caught: a clash at approval refusing the owner's click (409) or rejecting the card, instead
+  // of answering it and handing the card back to its authors; a returned card still approvable or
+  // not telling every author; the redo not landing on the same card.
+  test('a clash goes back to every author, who redo it on the same card, which then applies', async () => {
+    const w = await world();
+    const rule = await createdId(w.user, 'rules', ruleBody());
+    const card = submitted(
+      await w.alice.call('write_rule', {
+        ruleId: rule,
+        reason: 'a',
+        content: withLine(FIVE_TEXT, 0, 'ONE'),
+      }),
+    ).id;
+    await w.bob.call('write_rule', {
+      ruleId: rule,
+      reason: 'b',
+      content: withLine(FIVE_TEXT, 4, 'FIVE'),
+    });
+    await h.api(w.user, 'PUT', `/api/v1/rules/${rule}`, {
+      ...ruleBody(),
+      content: withLine(FIVE_TEXT, 0, 'OWNER ONE'),
+    });
+    expect(await detailOf(w.user, card)).toMatchObject({
+      blocker: expect.stringContaining('content'),
+    });
+
+    const answered = await decide(w.user, card, 'approve');
+    expect([answered.status, answered.json.id, answered.json.status]).toEqual([
+      200,
+      card,
+      'pending',
+    ]);
+    expect(answered.json.clash).toMatchObject({ redoable: true });
+    expect(answered.json.clash.text).toContain('content');
+    expect(await ruleOf(w.user, rule)).toMatchObject({
+      content: withLine(FIVE_TEXT, 0, 'OWNER ONE'),
+    });
+
+    // both authors are asked, and the card reads "being updated by" them
+    for (const author of [w.alice, w.bob]) {
+      const told = await toldOf(
+        author.sessionId,
+        `Your change ${card} to rule Tone could not be applied`,
+      );
+      expect(told).toContain('write_rule');
+    }
+    const returned = await detailOf(w.user, card);
+    expect(returned.clash.beingUpdatedBy).toEqual(['Alice', 'Bob']);
+    expect(returned.authors.map((author: { asked: boolean }) => author.asked)).toEqual([
+      true,
+      true,
+    ]);
+    // no Approve: the owner is told it is being updated; the card is not decided
+    const again = await decide(w.user, card, 'approve');
+    expect(again.status).toBe(409);
+    expect(again.json.message ?? JSON.stringify(again.json)).toContain('being updated');
+
+    // another agent cannot write to a card its authors are redoing
+    const stranger = await w.carol.call('write_rule', {
+      ruleId: rule,
+      reason: 'c',
+      description: 'By Carol',
+    });
+    expect(stranger.isError).toBe(true);
+    expect(textOf(stranger)).toContain('Alice, Bob');
+
+    // Alice redoes on top of what the item is now; the card keeps its number and is clean again
+    const redone = await w.alice.call('write_rule', {
+      ruleId: rule,
+      reason: 'a, again',
+      content: withLine(withLine(FIVE_TEXT, 0, 'OWNER ONE, and more'), 4, 'FIVE'),
+    });
+    expect(submitted(redone)).toEqual({ id: card, merged: true });
+    const redoneDetail = await detailOf(w.user, card);
+    expect([redoneDetail.status, redoneDetail.clash, redoneDetail.blocker]).toEqual([
+      'pending',
+      null,
+      null,
+    ]);
+    expect(await pendingIds(w.user)).toEqual([card]);
+    const approved = await decide(w.user, card, 'approve');
+    expect([approved.status, approved.json.status]).toEqual([200, 'approved']);
+    expect(await ruleOf(w.user, rule)).toMatchObject({
+      content: withLine(withLine(FIVE_TEXT, 0, 'OWNER ONE, and more'), 4, 'FIVE'),
+    });
+  });
+
+  // Bug caught: a card nobody can redo (every author's session gone) shown as "being updated", so
+  // the owner waits for an agent that will never answer; Reject (Dismiss) not still available.
+  test('when no author can be asked, the card is not being updated by anyone and can be dismissed', async () => {
+    const w = await world();
+    const rule = await createdId(w.user, 'rules', ruleBody());
+    const card = submitted(
+      await w.alice.call('write_rule', {
+        ruleId: rule,
+        reason: 'a',
+        content: withLine(FIVE_TEXT, 0, 'ONE'),
+      }),
+    ).id;
+    await h.api(w.user, 'PUT', `/api/v1/rules/${rule}`, {
+      ...ruleBody(),
+      content: withLine(FIVE_TEXT, 0, 'OWNER ONE'),
+    });
+    // a session deleted since leaves its authorship with no session (sessions' foreign key)
+    const { sequelize } = await import('../database/models');
+    await sequelize.query(
+      `UPDATE "libraryChangeAuthors" SET "proposerSessionId" = NULL WHERE "changeId" = $1`,
+      { bind: [card] },
+    );
+    const answered = await decide(w.user, card, 'approve');
+    expect([answered.status, answered.json.status]).toEqual([200, 'pending']);
+    expect(answered.json.clash.beingUpdatedBy).toEqual([]);
+    const dismissed = await decide(w.user, card, 'reject');
+    expect([dismissed.status, dismissed.json.status]).toEqual([200, 'rejected']);
+  });
+
+  // Bug caught: an update of an item deleted since that is offered to its author to redo (there is
+  // nothing to redo it on), or applied as a create.
+  test('an update of a rule deleted since cannot be redone and is dismissed', async () => {
+    const w = await world();
+    const rule = await createdId(w.user, 'rules', ruleBody());
+    const card = submitted(
+      await w.alice.call('write_rule', { ruleId: rule, reason: 'a', description: 'New' }),
+    ).id;
+    expect([200, 204]).toContain((await h.api(w.user, 'DELETE', `/api/v1/rules/${rule}`)).status);
+    const answered = await decide(w.user, card, 'approve');
+    expect([answered.status, answered.json.status, answered.json.clash.redoable]).toEqual([
+      200,
+      'pending',
+      false,
+    ]);
+    expect(answered.json.clash.beingUpdatedBy).toEqual([]);
+    expect((await decide(w.user, card, 'reject')).json.status).toBe('rejected');
+  });
+
+  // Bug caught: a proposal for an item whose card no longer applies written onto the stale card (or
+  // refused with no one told), so the owner is later asked to approve something that cannot apply.
+  test('a write that finds the card no longer applies sends the card back to its authors and is refused', async () => {
+    const w = await world();
+    const rule = await createdId(w.user, 'rules', ruleBody());
+    const card = submitted(
+      await w.alice.call('write_rule', {
+        ruleId: rule,
+        reason: 'a',
+        content: withLine(FIVE_TEXT, 0, 'ONE'),
+      }),
+    ).id;
+    await h.api(w.user, 'PUT', `/api/v1/rules/${rule}`, {
+      ...ruleBody(),
+      content: withLine(FIVE_TEXT, 0, 'OWNER ONE'),
+    });
+    const refused = await w.bob.call('write_rule', {
+      ruleId: rule,
+      reason: 'b',
+      content: withLine(FIVE_TEXT, 4, 'FIVE'),
+    });
+    expect(refused.isError).toBe(true);
+    expect(textOf(refused)).toContain(`Change ${card}`);
+    expect(textOf(refused)).toContain('being asked to redo it');
+    await toldOf(w.alice.sessionId, `Your change ${card} to rule Tone could not be applied`);
+    const detail = await detailOf(w.user, card);
+    expect([detail.status, detail.clash.redoable, detail.clash.beingUpdatedBy]).toEqual([
+      'pending',
+      true,
+      ['Alice'],
+    ]);
+    expect(detail.authors).toHaveLength(1);
+  });
+});
+
+describe('the org chart', () => {
+  // Bug caught: an org request refused as stale because the owner changed the chart elsewhere, or
+  // applied though an edit it holds no longer works, or two agents' edits becoming two cards.
+  test('edits from two agents share a card; an edit the chart no longer takes sends it back', async () => {
+    const w = await world();
+    const [lead, worker] = await Promise.all(
+      ['Lead', 'Worker'].map(async (name) =>
+        h.newAgent(w.user, { name, tools: ['Read'], projectIds: [w.project] }),
+      ),
+    );
+    if (lead === undefined || worker === undefined) throw new Error('agents not made');
+    const [leadSeat, workerSeat] = [await h.newSeat(w.user, lead), await h.newSeat(w.user, worker)];
+    await h.newLine(w.user, leadSeat, workerSeat, 'delegate');
+    const chartLine = (await h.api(w.user, 'GET', '/api/v1/org')).json.lines[0];
+
+    const spare = await h.newAgent(w.user, {
+      name: 'Spare',
+      tools: ['Read'],
+      projectIds: [w.project],
+    });
+    const card = submitted(
+      await w.alice.call('write_org', {
+        reason: 'a',
+        edits: [{ op: 'removeLine', from: lead, to: worker, kind: 'delegate' }],
+      }),
+    ).id;
+    const joined = await w.bob.call('write_org', {
+      reason: 'b',
+      edits: [{ op: 'addSeat', agentId: spare }],
+    });
+    expect(submitted(joined)).toEqual({ id: card, merged: true });
+    expect((await detailOf(w.user, card)).proposed.edits).toHaveLength(2);
+
+    // the owner removes the same line meanwhile: Alice's edit no longer works
+    expect([200, 204]).toContain(
+      (await h.api(w.user, 'DELETE', `/api/v1/org/lines/${chartLine.id}`)).status,
+    );
+    const answered = await decide(w.user, card, 'approve');
+    expect([answered.status, answered.json.status, answered.json.clash.redoable]).toEqual([
+      200,
+      'pending',
+      true,
+    ]);
+    await toldOf(w.alice.sessionId, `Your change ${card} to the org chart could not be applied`);
+    await toldOf(w.bob.sessionId, `Your change ${card} to the org chart could not be applied`);
+    // Alice redoes: what still applied of the card (Bob's seat) stays, her new edit goes after it
+    const redone = await w.alice.call('write_org', {
+      reason: 'a, again',
+      edits: [{ op: 'addOwnerLine', agentId: spare }],
+    });
+    expect(submitted(redone)).toEqual({ id: card, merged: true });
+    expect((await detailOf(w.user, card)).proposed.edits).toEqual([
+      { op: 'addSeat', agentId: spare },
+      { op: 'addOwnerLine', agentId: spare },
+    ]);
+    const approved = await decide(w.user, card, 'approve');
+    expect([approved.status, approved.json.status]).toEqual([200, 'approved']);
+  });
+});

@@ -4,6 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { HubToolName } from '../../shared/validation/Claude';
 import type { startTurn } from '../modules/claude/execute';
+import type { GitChangeFields } from '../../shared/validation/LibraryChange';
 import type { HubOps, ToolText } from '../modules/claude/tools/contract';
 import { git, startFakeGithub, startGitHost } from './fakeGithub';
 import type { FakeGithub, GitHost } from './fakeGithub';
@@ -666,19 +667,32 @@ describe("an 'ask' project's gated tools wait for the owner", () => {
     const { proposeChange, rejectChange } = await import('../modules/library/changes');
     const { default: LibraryChange } = await import('../database/models/LibraryChange');
     const proposer = { userId: w.user, agentId: w.agent, sessionId: session.sessionId };
-    const rule = (
-      content: string,
-    ): { name: string; description: string; content: string; trigger: 'ALWAYS' } => ({
-      name: `Replaced rule ${w.project}`,
-      description: 'A rule',
-      content,
-      trigger: 'ALWAYS',
+    // a git request is one of the kinds that replace the agent's earlier one (a rule folds into the
+    // item's card instead)
+    const request = (detail: string): GitChangeFields => ({
+      name: `Open an issue ${w.project}`,
+      action: 'issueCreate',
+      project: `project ${w.project}`,
+      projectId: w.project,
+      worktreeId: null,
+      branch: null,
+      commit: null,
+      base: null,
+      title: 'An issue',
+      content: detail,
+      method: null,
+      deleteBranch: null,
+      prNumber: null,
+      draft: null,
+      labels: [],
+      detail,
+      sessionId: session.sessionId,
     });
     const first = await proposeChange(proposer, {
-      kind: 'rule',
+      kind: 'git',
       targetId: null,
       reason: 'first',
-      fields: rule('one'),
+      fields: request('one'),
     });
     // the owner rejects the first request on another connection after the second proposal read
     // it as its predecessor and before that proposal replaces it
@@ -691,10 +705,10 @@ describe("an 'ask' project's gated tools wait for the owner", () => {
     }) as typeof LibraryChange.create);
     try {
       const second = await proposeChange(proposer, {
-        kind: 'rule',
+        kind: 'git',
         targetId: null,
         reason: 'second',
-        fields: rule('two'),
+        fields: request('two'),
       });
       expect(second.replaced).toEqual([]);
     } finally {
