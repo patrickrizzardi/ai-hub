@@ -19,7 +19,8 @@ import { queryNumber } from './queryNumber';
  * shared/utils/schedule.ts turns a schedule into its next due time, on the server and in the picker.
  *
  * A run is one due time the sweep acted on, or a Run now. Its status is 'ran' (a session was, or
- * will be, started), 'skipped' (the job's previous run was still going or waiting for a place) or
+ * will be, started), 'skipped' (the job's previous run was still going or waiting for a place, or
+ * the owner's Pause all was on) or
  * 'missed' (the hub was down when it was due). A ran run is `waiting` until a place under the
  * running-agents limit is free, `running` until no session of its dispatch tree is running, then
  * `settled`: its outcome, assumptions, tree totals and Inbox item are written once, at that moment.
@@ -195,6 +196,8 @@ export const SkipWarningSchema = v.object({
   blockedBySessionId: v.nullable(v.string()),
   // null when it was still waiting for a place
   blockedByStartedAt: v.nullable(v.string()),
+  // why it was skipped when the reason was not a run still going ("Pause all was on"); else null
+  reason: v.nullable(v.string()),
 });
 export type SkipWarning = v.InferOutput<typeof SkipWarningSchema>;
 
@@ -264,6 +267,8 @@ const RunViewFields = {
   peakContextAgentName: v.nullable(v.string()),
   // 'skipped' only: the run that was still going
   blockedByRunId: v.nullable(v.number()),
+  // 'skipped' only: why, when it was not a run still going ("Pause all was on"); else null
+  skipReason: v.nullable(v.string()),
   inboxState: v.nullable(v.picklist(inboxStates)),
 };
 

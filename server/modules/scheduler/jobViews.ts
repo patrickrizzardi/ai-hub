@@ -54,6 +54,7 @@ interface WarningRow {
   blockedByRunId: number | null;
   blockedBySessionId: string | null;
   blockedByStartedAt: Date | null;
+  reason: string | null;
 }
 
 // The latest run of each job when it was skipped: the job's warning, until a later run replaces it.
@@ -64,9 +65,9 @@ const warningsOf = async (
   const rows = await sequelize.query<WarningRow>(
     `SELECT "latest"."jobId", "latest"."id" AS "runId", "latest"."dueAt",
        "latest"."blockedByRunId", "blocker"."sessionId" AS "blockedBySessionId",
-       "blocker"."startedAt" AS "blockedByStartedAt"
+       "blocker"."startedAt" AS "blockedByStartedAt", "latest"."error" AS "reason"
      FROM (
-       SELECT DISTINCT ON ("jobId") "id", "jobId", "dueAt", "status", "blockedByRunId"
+       SELECT DISTINCT ON ("jobId") "id", "jobId", "dueAt", "status", "blockedByRunId", "error"
        FROM "scheduledRuns" WHERE "userId" = :userId AND "jobId" IN (:jobIds)
        ORDER BY "jobId", "id" DESC
      ) AS "latest"
@@ -83,6 +84,7 @@ const warningsOf = async (
         blockedByRunId: row.blockedByRunId,
         blockedBySessionId: row.blockedBySessionId,
         blockedByStartedAt: row.blockedByStartedAt?.toISOString() ?? null,
+        reason: row.reason,
       },
     ]),
   );

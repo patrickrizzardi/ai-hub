@@ -15,6 +15,7 @@ import type {
   ScheduledJobView,
   ScheduledRunDetail,
 } from '../../../shared/validation/Scheduler';
+import { pausedAll } from '../sessions/allHold';
 import { SchedulerError, invalidField, noSuchJob } from './errors';
 import { viewsOfJobs } from './jobViews';
 import { pushJob, pushRun } from './push';
@@ -197,16 +198,20 @@ export const deleteJob = async (userId: number, id: number): Promise<void> => {
   });
 };
 
+const RUN_NOW_PAUSED_MESSAGE =
+  'Pause all is on, so nothing starts. Resume all first, then Run now.';
+
 /*
  * Run now: a run due now, whatever the job's schedule, and also when the job is off. Refused (409)
- * while a run of the job is going or waiting, and when no place under the running-agents limit is
- * free right now: the owner asked for it at this moment, so it does not queue. The schedule is
+ * while a run of the job is going or waiting, while Pause all is on (nothing starts then), and
+ * when no place under the running-agents limit is free right now: the owner asked for it at this moment, so it does not queue. The schedule is
  * not moved. The session is started before the answer, which is the run as it stands.
  */
 export const runNow = async (userId: number, id: number): Promise<ScheduledRunDetail> => {
   const now = new Date();
   const run = await sequelize.transaction(async (transaction) => {
     const job = await ownedJob(userId, id, transaction);
+    if (pausedAll(userId)) throw new SchedulerError(RUN_NOW_PAUSED_MESSAGE, 'conflict');
     const unsettled = await ScheduledRun.count({
       where: { jobId: job.id, status: 'ran', settledAt: { [Op.is]: null } },
       transaction,

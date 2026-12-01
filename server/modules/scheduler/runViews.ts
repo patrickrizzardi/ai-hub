@@ -144,6 +144,7 @@ const toView = (row: RunRow): ScheduledRunView => ({
   peakContextWindow: row.peakContextWindow,
   peakContextAgentName: row.peakContextAgentName,
   blockedByRunId: row.blockedByRunId,
+  skipReason: row.status === 'skipped' ? row.error : null,
   inboxState: row.inboxState,
 });
 
