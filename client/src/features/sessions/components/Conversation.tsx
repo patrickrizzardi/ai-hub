@@ -20,6 +20,9 @@ import { useHandingOffSince } from '../handOffState';
 import { useAttachments } from '../useAttachments';
 import type { SessionActions } from '../useSessionActions';
 import { AttachmentChips } from './AttachmentChips';
+import { ContentsMenu } from '../contents/ContentsMenu';
+import { ContentsOutline } from '../contents/ContentsOutline';
+import type { ContentsModel } from '../contents/useContentsModel';
 import { ContinuedIn, HAND_OFF_HOLD_NOTE, HandedOffNotice } from './HandOffControl';
 import { ImagesButton } from './ImagesButton';
 import { ImageViewerProvider } from './ImageViewer';
@@ -102,6 +105,7 @@ export const Conversation = ({
   const listed = images.data ?? [];
   // your own images are seen as you post them; an agent's or a forward's wait for you to open them
   const unseen = listed.some((image) => image.source !== 'user' && !seen.has(image.id));
+  const [contents, setContents] = useState<ContentsModel | null>(null);
   const jumpRef = useRef<((image: SessionImage) => boolean) | null>(null);
   const onJump = useCallback((image: SessionImage) => {
     jumpRef.current?.(image);
@@ -150,7 +154,7 @@ export const Conversation = ({
 
   return (
     <ImageViewerProvider images={listed} agentName={name} onJump={onJump} onSeen={markSeen}>
-      <div className="flex min-h-0 flex-1 flex-col" {...dropHandlers}>
+      <div className="@container/pane flex min-h-0 flex-1 flex-col" {...dropHandlers}>
         <SessionHeader
           key={`header-${session.id}`}
           session={session}
@@ -163,6 +167,7 @@ export const Conversation = ({
           known={known}
           contextText={fill === null ? null : contextLabel(fill)}
           openToolName={openToolName}
+          {...(contents === null ? {} : { contents: <ContentsMenu model={contents} /> })}
           {...(listed.length === 0
             ? {}
             : { images: <ImagesButton count={listed.length} unseen={unseen} /> })}
@@ -174,17 +179,21 @@ export const Conversation = ({
             onDismiss={onDismissHandedOff}
           />
         )}
-        <SessionStream
-          key={session.id}
-          session={session}
-          tree={tree}
-          store={store}
-          agentName={agentName}
-          selectedAgentId={selectedAgentId}
-          onSelectAgent={onSelectAgent}
-          onForceSend={(item) => actions.forceSend(session.id, item)}
-          jumpRef={jumpRef}
-        />
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <SessionStream
+            key={session.id}
+            session={session}
+            tree={tree}
+            store={store}
+            agentName={agentName}
+            selectedAgentId={selectedAgentId}
+            onSelectAgent={onSelectAgent}
+            onForceSend={(item) => actions.forceSend(session.id, item)}
+            jumpRef={jumpRef}
+            onContents={setContents}
+          />
+          {contents === null ? null : <ContentsOutline model={contents} />}
+        </div>
         <SessionAccessRequests sessionId={session.id} />
         {[actions.problem, overflow].map((problem) =>
           problem === null ? null : (

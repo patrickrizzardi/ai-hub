@@ -69,6 +69,8 @@ export const Panel = ({
 );
 
 interface PanelHeaderProps {
+  /** Left of the title: a control that belongs to the whole region, such as a menu button. */
+  readonly lead?: ReactNode;
   readonly title: ReactNode;
   /** One dim line under the title. */
   readonly subtitle?: ReactNode;
@@ -80,21 +82,25 @@ interface PanelHeaderProps {
 
 /** A region's heading: title, an optional dim subtitle, and an action slot on the right. */
 export const PanelHeader = ({
+  lead,
   title,
   subtitle,
   action,
   size = 'section',
 }: PanelHeaderProps): ReactElement => (
   <header className="flex flex-none items-center justify-between gap-2.5 px-4 pt-3.5 pb-2.5">
-    <div className="grid min-w-0 gap-1.5">
-      {size === 'page' ? (
-        <h2 className="m-0 truncate text-title font-semibold tracking-[-0.015em]">{title}</h2>
-      ) : (
-        <h2 className="m-0 text-ui leading-[1.2] font-medium text-dim">{title}</h2>
-      )}
-      {subtitle === undefined ? null : (
-        <p className="m-0 truncate text-ui leading-normal text-dim">{subtitle}</p>
-      )}
+    <div className={cx('min-w-0', lead !== undefined && 'flex items-center gap-2.5')}>
+      {lead}
+      <div className="grid min-w-0 gap-1.5">
+        {size === 'page' ? (
+          <h2 className="m-0 truncate text-title font-semibold tracking-[-0.015em]">{title}</h2>
+        ) : (
+          <h2 className="m-0 text-ui leading-[1.2] font-medium text-dim">{title}</h2>
+        )}
+        {subtitle === undefined ? null : (
+          <p className="m-0 truncate text-ui leading-normal text-dim">{subtitle}</p>
+        )}
+      </div>
     </div>
     {action === undefined ? null : (
       <div className="flex flex-none items-center gap-2">{action}</div>

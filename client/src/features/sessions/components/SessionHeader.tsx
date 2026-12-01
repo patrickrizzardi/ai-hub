@@ -29,7 +29,9 @@ interface SessionHeaderProps {
   readonly handedToName: string;
   /** Every session the page knows, which the hand-over dialog reads its receivers' ages from. */
   readonly known: ReadonlyArray<SessionView>;
-  /** First among the header's buttons, before Rename: the session's Images button. */
+  /** Left of the title: the session's Contents menu, which the page hides while the outline shows. */
+  readonly contents?: ReactNode;
+  /** Among the header's buttons, before Rename: the session's Images button. */
   readonly images?: ReactNode;
   /** The session's context fill as the Agents pane shows it, for the Hand off confirm. */
   readonly contextText: string | null;
@@ -80,6 +82,7 @@ export const SessionHeader = ({
   live,
   handedToName,
   known,
+  contents,
   images,
   contextText,
   openToolName = null,
@@ -93,6 +96,12 @@ export const SessionHeader = ({
     <>
       <PanelHeader
         size="page"
+        {...(contents === undefined
+          ? {}
+          : {
+              // the outline replaces the button once the chat area is 1,268px wide
+              lead: <span className="flex-none @min-[1268px]/pane:hidden">{contents}</span>,
+            })}
         title={session.title ?? 'Untitled session'}
         action={
           <span className="font-mono text-small text-dim">

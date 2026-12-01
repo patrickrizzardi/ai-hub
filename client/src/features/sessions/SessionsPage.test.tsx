@@ -5,6 +5,7 @@ import { afterEach, expect, test } from 'bun:test';
 
 import { sessionKeys } from './api/cache';
 import type { SessionTreeEntry } from './api/types';
+import { inTranscript } from './contents/inTranscript';
 import {
   childEntry,
   childId,
@@ -580,8 +581,7 @@ test('Pause holds the session, a message sent while held waits with no Force sen
     { type: 'messageDelivered', sessionId: rootId, id: 'msg-2' },
   ]);
   expect(screen.queryByText('You · queued')).toBeNull();
-  expect(screen.getAllByText('first held')).toHaveLength(1);
-  expect(screen.getAllByText('second held')).toHaveLength(1);
+  expect([inTranscript('first held').length, inTranscript('second held').length]).toEqual([1, 1]);
   expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Pause' })).toBeDefined();
 

@@ -162,7 +162,8 @@ export const sameRow = (a: Row, b: Row): boolean => {
       sameImages(a.entry.images, b.entry.images) &&
       a.entry.who === b.entry.who &&
       a.entry.whoTip === b.entry.whoTip &&
-      a.entry.undelivered === b.entry.undelivered
+      a.entry.undelivered === b.entry.undelivered &&
+      a.entry.sentAt === b.entry.sentAt
     );
   }
   if (a.kind === 'part' && b.kind === 'part') {
