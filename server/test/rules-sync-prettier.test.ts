@@ -178,6 +178,18 @@ describe('the files the hub writes', () => {
     readsBackAsSaved(text, '.claude/rules/defaults-rule.md');
   });
 
+  // Bug caught: only devDependencies read as "uses Prettier", so a project listing it in
+  // dependencies got the hub's single quotes, which fail its own check.
+  test('prettier listed in dependencies counts as using Prettier', async () => {
+    const project = await newProject('Runtime dependency', {
+      'package.json': JSON.stringify({ dependencies: { prettier: '^3.0.0' } }),
+    });
+    await saveRule(project.id, 'Runtime Rule', BODY);
+    const text = textOf(await mainFiles(project), '.claude/rules/runtime-rule.md');
+    expect(await prettierPasses(text, 'x.md', {})).toBe(true);
+    expect(text).toContain('const greeting = "hello";\n');
+  });
+
   // Bug caught: a repository that does not use Prettier (Rust, C++, ...) formatted by its
   // .editorconfig instead of the hub's standard.
   test('a repository that does not use Prettier gets the hub’s options whatever its .editorconfig says', async () => {
@@ -287,6 +299,38 @@ describe('the sync and formatting', () => {
 });
 
 describe('a Prettier configuration the hub cannot use', () => {
+  // Bug caught: the owner's fix of an unimportable file, saved before the answer compares files,
+  // answering an error (the comparison threw on a refused Prettier setup) for a fix that was already
+  // imported and whose card was closed.
+  test('the owner’s fix is answered as not published yet, not as an error', async () => {
+    const m = await modules();
+    const long = `Too long ${'and more words '.repeat(22)}`.trim();
+    const path = '.claude/rules/fixme.md';
+    const project = await newProject('Fix refused', {
+      [path]: `---\nname: fixme\ndescription: ${long}\n---\n\nBody.\n`,
+    });
+    await refresh(project);
+    const record = await m.RuleSyncFile.findOne({ where: { projectId: project.id, path } });
+    const taskId = record?.conflictTaskId;
+    if (taskId === null || taskId === undefined) throw new Error('no card for the unfixable file');
+    // the project's setup turns unusable after the card was filed
+    await commitToBranch(project.repo, 'main', {
+      'prettier.config.js': 'export default { singleQuote: true };',
+    });
+    const tip = await mainTipOf(project);
+    const answer = await h.api(user, 'POST', `/api/v1/rule-sync/unimportable/${taskId}/fix`, {
+      description: 'Short',
+    });
+    expect(answer.status).toBe(200);
+    expect(answer.json).toMatchObject({
+      ruleName: 'fixme',
+      published: { kind: 'pending' },
+      task: { id: taskId, status: 'done' },
+    });
+    expect(await m.Rule.count({ where: { projectId: project.id, name: 'fixme' } })).toBe(1);
+    expect(await mainTipOf(project)).toBe(tip);
+  });
+
   // Bug caught: the hub running a repository's configuration script, or falling back to its own
   // style behind the project's back.
   test.each([
