@@ -8,6 +8,14 @@ import { Tooltip } from './Tooltip';
 /** The bubble shared by a sent message and a queued one: cyan-tinted, 3px corners. */
 export const bubbleLook = 'rounded-control px-3.5 py-2.5 ring-1 ring-inset';
 
+/**
+ * The width of a bubble that carries images: the set's 420 px and the bubble's 14 px padding on
+ * each side. The image set measures itself against its column (a size container, which has no
+ * width of its own), so a bubble sized by its words collapsed to them: an images-only message was an
+ * empty box, and a short one a sliver of a thumbnail.
+ */
+export const imageBubbleWidth = 'w-[448px]';
+
 interface UserMessageProps {
   /** What you wrote, as markdown. */
   readonly source: string;
@@ -48,6 +56,7 @@ export const UserMessage = ({
       className={cx(
         'grid gap-1 justify-self-end',
         fill ? 'w-full' : 'max-w-[80%] max-sm:max-w-[88%]',
+        attachments !== undefined && !fill && imageBubbleWidth,
       )}
     >
       {whoTip === undefined ? label : <Tooltip content={whoTip}>{label}</Tooltip>}
