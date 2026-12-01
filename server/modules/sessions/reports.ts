@@ -358,6 +358,9 @@ const hand = (given: AgentReport): void => {
   const successor = handedOff.get(given.sessionId);
   const report =
     successor === undefined ? given : { ...given, reply: `handed off to ${successor}` };
+  // this settle's report supersedes one owed from an earlier settle, whichever way it is given
+  // (a wake-up, a wait, a kill, or spent through a watch), so a later wait never gets the old one
+  owed.delete(report.sessionId);
   // the dispatcher as the session settled; a wait that takes the report clears it
   const dispatcher = dispatchers.get(report.sessionId);
   const wakes = watchWakes.get(report.sessionId) ?? [];

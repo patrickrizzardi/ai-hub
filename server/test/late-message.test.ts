@@ -520,4 +520,53 @@ describe('a hub message sent into a turn in its last moments', () => {
     );
     expect(again).toMatchObject({ state: 'idle' });
   });
+
+  // Medium tier. Bug caught: an owed report outlived the settle that superseded it. The lead's wait
+  // took the newer report, and its next wait on the idle worker was given the older one again.
+  test('an owed report is dropped when a later settle gives its report to a wait', async () => {
+    const worker = await seat();
+    const lead = await seat();
+    const { reportTo, hasOwedReport } = await import('../modules/sessions/reports');
+    const { runWait } = await import('../modules/sessions/waitRun');
+    const { deliver } = await import('../modules/sessions/turns');
+    let failures = 0;
+    reportTo(worker.sessionId, {
+      to: lead.sessionId,
+      wake: async (): Promise<void> => {
+        failures += 1;
+        throw new Error('the lead could not be reached');
+      },
+    });
+    const scriptReply = (text: string): void => {
+      scripts.push(async function* (prompt) {
+        const first = await prompt.next();
+        yield init;
+        yield lifecycle(first.value.uuid ?? '', 'started');
+        yield* answer(text);
+        yield result();
+      });
+    };
+    const wait = async () =>
+      runWait(
+        { userId, sessionId: lead.sessionId },
+        {
+          ids: [worker.sessionId],
+          observed: new Set(),
+          until: 'all',
+          signal: undefined,
+          waitMs: 1000,
+        },
+      );
+    scriptReply('REPORT-A task A is done');
+    deliver(owned(worker.sessionId), 'task A please', worker.start, false);
+    await until(() => failures > 0);
+    await until(() => hasOwedReport(worker.sessionId));
+    scriptReply('REPORT-B task B is done');
+    deliver(owned(worker.sessionId), 'task B please', worker.start, false);
+    const [taken] = await wait();
+    expect(JSON.stringify(taken)).toContain('REPORT-B task B is done');
+    expect(hasOwedReport(worker.sessionId)).toBe(false);
+    const [again] = await wait();
+    expect(again).toMatchObject({ state: 'idle' });
+  });
 });
