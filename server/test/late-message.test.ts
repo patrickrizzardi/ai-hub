@@ -1,0 +1,345 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
+import * as sdk from '@anthropic-ai/claude-agent-sdk';
+import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { RunOptions, startTurn, Turn, TurnResult } from '../modules/claude/execute';
+import type { StartTurn } from '../modules/sessions/turns';
+import type { SessionEvent } from '../../shared/validation/SessionEvent';
+import { startScratchDatabase, TEST_CLAUDE_TOKEN } from './harness';
+import type { ScratchDatabase } from './harness';
+
+/*
+ * A hub message (the wake-up a lead gets when a worker reports) sent into a lead's running turn in
+ * the turn's last moments: where does it end up? The real startTurn, turns.ts (deliver) and
+ * reports.ts, with the real session and usage rows in a scratch database; only the SDK's `startup` is
+ * replaced by a CLI the test scripts frame by frame. The CLI's behaviour for a late message is the
+ * one a real CLI 2.1.312 showed against a fake Messages API (queued while the final answer streams,
+ * `result`, then `started` and its own turn, also with stdin closed at the result): see the commit
+ * message of this file.
+ *
+ * Medium tier (a turn's delivery of a hub message). Four tests where a Medium-tier unit gets about
+ * three: the brief asked for each outcome separately (run in the drain, carried to a new turn,
+ * sent just after the turn settled, sent while the result is being recorded) and each fails a
+ * different line of readStream/turns.ts.
+ */
+
+let db: ScratchDatabase;
+let run: typeof startTurn;
+let userId: number;
+let accountId: number;
+
+type Frame = Record<string, unknown>;
+type Script = (prompt: AsyncIterator<SDKUserMessage>) => AsyncGenerator<Frame, void>;
+// one script per CLI the hub spawns, in spawn order
+const scripts: Array<Script> = [];
+
+beforeAll(async () => {
+  db = await startScratchDatabase();
+  const { default: User } = await import('../database/models/User');
+  const { createAccount } = await import('../modules/secrets/accounts');
+  const user = await User.create({ email: 'late@test.local', password: 'unused', name: 'L' });
+  userId = user.id;
+  accountId = (await createAccount(userId, { name: 'Claude', token: TEST_CLAUDE_TOKEN })).id;
+  await mock.module('@anthropic-ai/claude-agent-sdk', () => ({
+    ...sdk,
+    startup: async () => ({
+      close: () => undefined,
+      query: (prompt: AsyncIterable<SDKUserMessage>) => {
+        const script = scripts.shift();
+        if (script === undefined) throw new Error('the hub spawned a CLI the test did not script');
+        return Object.assign(script(prompt[Symbol.asyncIterator]()), {
+          close: () => undefined,
+          interrupt: async () => Promise.resolve(),
+        });
+      },
+    }),
+  }));
+  ({ startTurn: run } = await import('../modules/claude/execute'));
+});
+
+afterAll(async () => {
+  await db.stop();
+});
+
+beforeEach(() => {
+  scripts.length = 0;
+});
+
+const options: RunOptions = {
+  model: 'haiku',
+  effort: 'low',
+  cwd: '/workspaces/unused',
+  title: 'late',
+  tools: [],
+  systemPrompt: '',
+  context: [],
+};
+
+const modelUsage = {
+  'claude-haiku-5-5': {
+    inputTokens: 10,
+    outputTokens: 5,
+    cacheReadInputTokens: 0,
+    cacheCreationInputTokens: 0,
+    webSearchRequests: 0,
+    costUSD: 0.001,
+    contextWindow: 200_000,
+    maxOutputTokens: 64_000,
+  },
+};
+
+const init: Frame = { type: 'system', subtype: 'init', model: 'claude-haiku-5-5' };
+
+const lifecycle = (uuid: string, state: string): Frame => ({
+  type: 'command_lifecycle',
+  command_uuid: uuid,
+  state,
+});
+
+const result = (): Frame => ({
+  type: 'result',
+  subtype: 'success',
+  is_error: false,
+  terminal_reason: 'completed',
+  stop_reason: 'end_turn',
+  result: '',
+  duration_ms: 1,
+  duration_api_ms: 1,
+  num_turns: 1,
+  total_cost_usd: 0.001,
+  usage: {},
+  modelUsage,
+  permission_denials: [],
+  uuid: crypto.randomUUID(),
+  session_id: 'unused',
+});
+
+// An answer block streamed as the API streams it.
+const answer = (text: string): Array<Frame> => {
+  const streamEvent = (event: Frame): Frame => ({
+    type: 'stream_event',
+    parent_tool_use_id: null,
+    uuid: crypto.randomUUID(),
+    session_id: 'unused',
+    event,
+  });
+  return [
+    streamEvent({
+      type: 'content_block_start',
+      index: 0,
+      content_block: { type: 'text', text: '' },
+    }),
+    streamEvent({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } }),
+    streamEvent({ type: 'content_block_stop', index: 0 }),
+  ];
+};
+
+// The session as the hub keeps it, with the turns it started and what each emitted.
+interface Seat {
+  sessionId: string;
+  events: Array<SessionEvent>;
+  turns: Array<Turn>;
+  prompts: Array<unknown>;
+  start: StartTurn;
+}
+
+const seat = async (): Promise<Seat> => {
+  const { default: Session } = await import('../database/models/Session');
+  const { id: sessionId } = await Session.create({ id: crypto.randomUUID(), accountId, userId });
+  const made: Seat = {
+    sessionId,
+    events: [],
+    turns: [],
+    prompts: [],
+    start: (prompt, resume, carried, { runId, openingId }) => {
+      made.prompts.push(prompt);
+      const turn = run(prompt, { userId, id: sessionId, resume }, options, {
+        emit: (event) => made.events.push(event),
+        carried,
+        runId,
+        openingId,
+      });
+      made.turns.push(turn);
+      return turn;
+    },
+  };
+  return made;
+};
+
+const owned = (sessionId: string, from: string | null = null) => ({
+  sessionId,
+  userId,
+  agentId: 1,
+  from,
+});
+
+// the turn's database work runs on real I/O, which a query of our own waits behind
+const until = async (condition: () => boolean): Promise<void> => {
+  for (let tries = 0; tries < 200 && !condition(); tries += 1) {
+    await db.sequelize.query('SELECT 1');
+  }
+  if (!condition()) throw new Error('the condition never held');
+};
+
+const deliveredIds = (events: Array<SessionEvent>): Array<string> =>
+  events.flatMap((event) => (event.type === 'messageDelivered' ? [event.id] : []));
+
+const answers = (events: Array<SessionEvent>): Array<string> =>
+  events.flatMap((event) => (event.type === 'answer' ? [event.text] : []));
+
+const WAKE = 'WAKE-UP: the worker reported';
+
+describe('a hub message sent into a turn in its last moments', () => {
+  // Bug asked about (Medium tier): the lead's wake-up arrives as it writes its final answer. The
+  // CLI runs it as its own turn after the result (the drain). Observed: delivered once, no second
+  // turn, but the model's reply to it is NOT streamed (readStream skips the drain's frames); the
+  // owner's page gets it from the transcript re-read at turnEnd.
+  test('runs in the drain: delivered once with no new turn, its reply not streamed live', async () => {
+    const lead = await seat();
+    const worker = await seat();
+    const { reportTo } = await import('../modules/sessions/reports');
+    const { wakeUpMessage } = await import('../modules/sessions/hubMessage');
+    const { deliver } = await import('../modules/sessions/turns');
+    reportTo(worker.sessionId, {
+      to: lead.sessionId,
+      wake: (report) => {
+        deliver(owned(lead.sessionId, worker.sessionId), wakeUpMessage(report), lead.start, true);
+      },
+    });
+    let wakeId = '';
+    scripts.push(
+      async function* (prompt) {
+        const first = await prompt.next();
+        yield init;
+        yield lifecycle(first.value.uuid ?? '', 'started');
+        yield* answer('final answer to Chief');
+        // the worker finishes now, while the lead's turn is ending
+        deliver(owned(worker.sessionId), 'do the job', worker.start, false);
+        const wake = await prompt.next();
+        wakeId = wake.value.uuid ?? '';
+        yield lifecycle(wakeId, 'queued');
+        yield result();
+        yield lifecycle(wakeId, 'started');
+        yield* answer('reply to the report');
+        yield result();
+        for (let next = await prompt.next(); next.done !== true; next = await prompt.next()) {
+          // the hub ended the CLI's input after the first result
+        }
+      },
+      async function* (prompt) {
+        const first = await prompt.next();
+        yield init;
+        yield lifecycle(first.value.uuid ?? '', 'started');
+        yield result();
+      },
+    );
+    deliver(owned(lead.sessionId), 'hello', lead.start, false);
+    await until(() => lead.turns.length === 1);
+    const ended: TurnResult = await (lead.turns[0] as Turn).done;
+    expect(lead.turns).toHaveLength(1);
+    expect(ended.undelivered).toEqual([]);
+    expect(wakeId).not.toBe('');
+    expect(deliveredIds(lead.events)).toContain(wakeId);
+    expect(answers(lead.events)).toEqual(['final answer to Chief']);
+    expect(lead.events.at(-1)).toMatchObject({ type: 'turnEnd', undelivered: [] });
+    await (worker.turns[0] as Turn).done;
+  });
+
+  // Bug asked about (Medium tier): the CLI never starts the late message (it exits with its input
+  // closed). It must not be marked given and forgotten: readStream lists it undelivered and turns.ts
+  // starts a new turn with it.
+  test('never started by the CLI: carried into a new turn', async () => {
+    const lead = await seat();
+    const { deliver } = await import('../modules/sessions/turns');
+    scripts.push(
+      async function* (prompt) {
+        const first = await prompt.next();
+        yield init;
+        yield lifecycle(first.value.uuid ?? '', 'started');
+        yield* answer('final answer to Chief');
+        deliver(owned(lead.sessionId), WAKE, lead.start, true);
+        const wake = await prompt.next();
+        yield lifecycle(wake.value.uuid ?? '', 'queued');
+        yield result();
+        for (let next = await prompt.next(); next.done !== true; next = await prompt.next()) {
+          // the CLI ends with its input without starting the message
+        }
+      },
+      async function* (prompt) {
+        const first = await prompt.next();
+        yield init;
+        yield lifecycle(first.value.uuid ?? '', 'started');
+        yield result();
+      },
+    );
+    deliver(owned(lead.sessionId), 'hello', lead.start, false);
+    await until(() => lead.turns.length === 2);
+    expect(lead.prompts[1]).toBe(WAKE);
+    const second: TurnResult = await (lead.turns[1] as Turn).done;
+    expect(second.undelivered).toEqual([]);
+  });
+
+  // Bug asked about (Medium tier): the message is sent a moment after readStream settled the turn
+  // (control finished, pending taken), before the turn's done resolves. send() must answer null so
+  // turns.ts starts a turn for it, instead of pushing it into a CLI that is about to be closed.
+  test('sent just after the turn settled: a new turn starts with it', async () => {
+    const lead = await seat();
+    const { deliver } = await import('../modules/sessions/turns');
+    scripts.push(
+      async function* (prompt) {
+        const first = await prompt.next();
+        yield init;
+        yield lifecycle(first.value.uuid ?? '', 'started');
+        try {
+          yield result();
+        } finally {
+          // runs when readStream breaks out of the loop, right after it settled the turn
+          deliver(owned(lead.sessionId), WAKE, lead.start, true);
+        }
+      },
+      async function* (prompt) {
+        const first = await prompt.next();
+        yield init;
+        yield lifecycle(first.value.uuid ?? '', 'started');
+        yield result();
+      },
+    );
+    deliver(owned(lead.sessionId), 'hello', lead.start, false);
+    await until(() => lead.turns.length === 2);
+    expect(lead.prompts[1]).toBe(WAKE);
+    expect(((await (lead.turns[0] as Turn).done) as TurnResult).undelivered).toEqual([]);
+    await (lead.turns[1] as Turn).done;
+  });
+
+  // Bug asked about (Medium tier): the message is sent while the hub records the result's usage
+  // (an await between reading the result and deciding whether anything is pending). The CLI is idle
+  // by then and starts the message at once, so the turn must go on as a drain, not settle.
+  test('sent while the hub records the result: the drain delivers it', async () => {
+    const lead = await seat();
+    const { deliver } = await import('../modules/sessions/turns');
+    let wakeId = '';
+    scripts.push(async function* (prompt) {
+      const first = await prompt.next();
+      yield init;
+      yield lifecycle(first.value.uuid ?? '', 'started');
+      // fires during the database write the hub makes for the result
+      setTimeout(() => {
+        deliver(owned(lead.sessionId), WAKE, lead.start, true);
+      }, 0);
+      yield result();
+      const wake = await prompt.next();
+      wakeId = wake.value.uuid ?? '';
+      yield lifecycle(wakeId, 'queued');
+      yield lifecycle(wakeId, 'started');
+      yield result();
+      for (let next = await prompt.next(); next.done !== true; next = await prompt.next()) {
+        // the hub ended the CLI's input
+      }
+    });
+    deliver(owned(lead.sessionId), 'hello', lead.start, false);
+    await until(() => lead.turns.length === 1);
+    const ended: TurnResult = await (lead.turns[0] as Turn).done;
+    expect(lead.turns).toHaveLength(1);
+    expect(ended.undelivered).toEqual([]);
+    expect(deliveredIds(lead.events)).toContain(wakeId);
+  });
+});
