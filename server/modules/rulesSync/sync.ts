@@ -28,6 +28,8 @@ import type { OpenBranch, SyncBase } from './publish';
 import { isOwnerFix, ownerFixText } from './ownerFix';
 import { readRuleFiles, RulesFolderTooBig } from './repoFiles';
 import type { RepoRuleFile } from './repoFiles';
+import { RuleFormatError, formatterFor, repositoryLabel } from './repoFormat';
+import type { RuleFormatter } from './repoFormat';
 import { canonRuleFile, freeRulePath, renderRuleFile } from './ruleFile';
 import type { RuleFileFields } from './ruleFile';
 import { threeWay } from './threeWay';
@@ -90,6 +92,8 @@ interface Pass {
   projectId: number;
   base: SyncBase;
   files: Map<string, RepoRuleFile>;
+  // the project's Prettier as of the default branch tip (repoFormat.ts)
+  format: RuleFormatter;
 }
 
 const NO_CONFLICT = {
@@ -103,7 +107,13 @@ const NO_CONFLICT = {
 const rawOf = (file: RepoRuleFile | null): string | null =>
   file === null || 'unreadable' in file ? null : file.text;
 
-const lastOf = (state: PathState): string | null => state.record?.syncedText ?? null;
+// The agreed text in today's canonical form: a record written before the file format changed (the
+// YAML quoting, the project's Prettier) holds the old form, which would read every synced path as
+// changed on both sides.
+const lastOf = async (pass: Pass, state: PathState): Promise<string | null> => {
+  const agreed = state.record?.syncedText;
+  return agreed === undefined || agreed === null ? null : canonOf(pass, agreed, state.path);
+};
 
 const saveRecord = async (
   pass: Pass,
@@ -123,9 +133,13 @@ const saveRecord = async (
 };
 
 // The file the hub writes for a rule, in canonical form.
-export const hubTextOf = (rule: Rule, path: string): string => {
+export const hubTextOf = async (
+  rule: Rule,
+  path: string,
+  format: RuleFormatter,
+): Promise<string> => {
   const rendered = renderRuleFile(rule);
-  const canon = canonRuleFile(rendered, path);
+  const canon = await canonRuleFile(rendered, path, format);
   return canon.ok ? canon.text : rendered;
 };
 
@@ -194,12 +208,12 @@ const statesOf = async (
     if (state.file !== null) {
       if ('unreadable' in state.file) state.invalid = state.file.unreadable;
       else {
-        const canon = canonRuleFile(state.file.text, state.path);
+        const canon = await canonRuleFile(state.file.text, state.path, pass.format);
         if (canon.ok) state.canon = canon;
         else state.invalid = canon.reason;
       }
     }
-    state.hub = state.rule === null ? null : hubTextOf(state.rule, state.path);
+    state.hub = state.rule === null ? null : await hubTextOf(state.rule, state.path, pass.format);
   }
   return [...states.values()].sort((a, b) => a.path.localeCompare(b.path));
 };
@@ -356,7 +370,7 @@ const resolve = async (pass: Pass, state: PathState): Promise<Resolution> => {
     return { act: 'none', hold: true };
   }
   const fileText = state.canon?.text ?? null;
-  let outcome = threeWay({ hub: state.hub, file: fileText, last: lastOf(state) });
+  let outcome = threeWay({ hub: state.hub, file: fileText, last: await lastOf(pass, state) });
   const { record } = state;
   if (outcome === 'import' && hubDeletedRule(state)) outcome = 'export';
   if (record?.conflictKind === 'unimportable' && state.file === null) {
@@ -425,21 +439,38 @@ interface Wanted {
 }
 
 // Whether two file texts are the same file: canonically when both read, else byte for byte.
-const sameFile = (a: string | null, b: string | null, path: string): boolean => {
+const sameFile = async (
+  a: string | null,
+  b: string | null,
+  path: string,
+  format: RuleFormatter,
+): Promise<boolean> => {
   if (a === b) return true;
   if (a === null || b === null) return false;
-  const [canonA, canonB] = [canonRuleFile(a, path), canonRuleFile(b, path)];
+  const [canonA, canonB] = [
+    await canonRuleFile(a, path, format),
+    await canonRuleFile(b, path, format),
+  ];
   return canonA.ok && canonB.ok && canonA.text === canonB.text;
 };
+
+// The text as `format` leaves it, for a text the default branch's formatter already did (the same
+// text when the open branch has the same configuration).
+const formattedFor = async (
+  text: string | null,
+  path: string,
+  format: RuleFormatter,
+): Promise<string | null> => (text === null ? null : format(text, path));
 
 // The files to write so the repository holds what `wanted` says, judged against `basis` (the open
 // branch's files, or the default branch's); a path to leave as the default branch has it is
 // restored to that when the basis differs.
-const changesFor = (
+const changesFor = async (
   wanted: Map<string, Wanted>,
   basis: Map<string, RepoRuleFile>,
   base: Map<string, RepoRuleFile>,
-): Array<FileChange> => {
+  format: RuleFormatter,
+): Promise<Array<FileChange>> => {
   const changes: Array<FileChange> = [];
   for (const [path, want] of wanted) {
     const have = rawOf(basis.get(path) ?? null);
@@ -448,12 +479,13 @@ const changesFor = (
       if (have !== baseText) changes.push({ path, text: baseText });
       continue;
     }
-    if (sameFile(have, want.text, path)) continue;
+    if (await sameFile(have, want.text, path, format)) continue;
     // writing back what the default branch holds keeps its exact bytes
     const baseText = rawOf(base.get(path) ?? null);
+    const keepsBaseBytes = baseText !== null && (await sameFile(baseText, want.text, path, format));
     changes.push({
       path,
-      text: baseText !== null && sameFile(baseText, want.text, path) ? baseText : want.text,
+      text: keepsBaseBytes ? baseText : await formattedFor(want.text, path, format),
     });
   }
   return changes;
@@ -485,6 +517,12 @@ export const syncProjectRules = async (project: RepoProject): Promise<boolean> =
   try {
     return await run(project);
   } catch (error) {
+    if (error instanceof RuleFormatError) {
+      // nothing is written while the repository's Prettier cannot be used; the owner is told on a card
+      console.warn(`Rules sync of project ${project.id} refused: ${error.message}`);
+      await reportPublishFailure(project.userId, project.id, error.message);
+      return false;
+    }
     const shown = shownText(error);
     console.warn(`Rules sync of project ${project.id} failed (${shown ?? 'unexpected error'})`);
     if (shown === null) console.error(error);
@@ -516,7 +554,8 @@ const run = async (project: RepoProject): Promise<boolean> => {
   if (records.length === 0 && rules.length === 0 && files.size === 0 && storedBranch === null) {
     return false;
   }
-  const pass: Pass = { project, userId, projectId: project.id, base, files };
+  const format = await formatterFor(repoDir, base.tip, repositoryLabel(project));
+  const pass: Pass = { project, userId, projectId: project.id, base, files, format };
   return passScope.run(true, async () => exchange(pass, records, rules));
 };
 
@@ -560,7 +599,10 @@ const exchange = async (
       wanted.set(state.path, { text: state.canon?.text ?? null, hold: false });
     } else {
       const fixed = ownerFixText(state.record, state.rule, rawOf(state.file));
-      wanted.set(state.path, { text: fixed ?? state.hub, hold: false });
+      // the owner's fixed file is what the fix wrote (only the fixed fields changed), as the
+      // project's Prettier leaves it
+      const text = fixed === null ? state.hub : await pass.format(fixed, state.path);
+      wanted.set(state.path, { text, hold: false });
     }
   }
   const sent = await exportChanges(pass, wanted);
@@ -616,7 +658,10 @@ const exportChanges = async (pass: Pass, wanted: Map<string, Wanted>): Promise<b
       if (!wanted.has(path)) wanted.set(path, { text: null, hold: false });
     }
   }
-  const changes = changesFor(wanted, basis, pass.files);
+  // the commit the files are written on decides how they are formatted
+  const writeFormat =
+    open === null ? pass.format : await formatterFor(repoDir, open.tip, repositoryLabel(project));
+  const changes = await changesFor(wanted, basis, pass.files, writeFormat);
   if (changes.length === 0) return false;
   try {
     if (base.onGithub) {
@@ -652,7 +697,7 @@ const exportChanges = async (pass: Pass, wanted: Map<string, Wanted>): Promise<b
 const agree = async (pass: Pass, path: string, text: string | null): Promise<void> => {
   const record = await RuleSyncFile.findOne({ where: { projectId: pass.projectId, path } });
   if (record !== null) {
-    await record.update({ syncedText: text === null ? null : canonOf(text, path) });
+    await record.update({ syncedText: text === null ? null : await canonOf(pass, text, path) });
   }
 };
 
@@ -666,11 +711,13 @@ const agreeOnLanded = async (pass: Pass, changes: Array<FileChange>): Promise<vo
   const landed = await readFilesOrSkip(pass.projectId, repoDir, tip);
   if (landed === null) return;
   for (const { path, text } of changes) {
-    if (sameFile(rawOf(landed.get(path) ?? null), text, path)) await agree(pass, path, text);
+    if (await sameFile(rawOf(landed.get(path) ?? null), text, path, pass.format)) {
+      await agree(pass, path, text);
+    }
   }
 };
 
-const canonOf = (text: string, path: string): string => {
-  const canon = canonRuleFile(text, path);
+const canonOf = async (pass: Pass, text: string, path: string): Promise<string> => {
+  const canon = await canonRuleFile(text, path, pass.format);
   return canon.ok ? canon.text : text;
 };

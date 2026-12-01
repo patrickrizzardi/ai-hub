@@ -75,7 +75,7 @@ beforeAll(async () => {
     trigger: { by: 'ALWAYS' },
   });
   await commitToBranch(repo, 'main', {
-    [`${rulesFolder}/long.md`]: `---\nname: long\ndescription: ${LONG}\npaths:\n  - src/**\n---\n\n## Long\n\nBody  keeps\n`,
+    [`${rulesFolder}/long.md`]: `---\nname: long\ndescription: ${LONG}\npaths:\n  - src/**\n---\n\n## Long\n\nBody keeps\n`,
     [`${rulesFolder}/branching.md`]: '## Branching\n\nNobody pushes to main.\n',
     [`${rulesFolder}/broken.md`]: '---\nname: [\n---\nBody\n',
     [`${rulesFolder}/other.md`]: `---\nname: other\ndescription: ${LONG}\n---\n\nBody\n`,
@@ -222,7 +222,7 @@ describe('fix and import', () => {
       task: { id: taskId, status: 'done' },
     });
     expect(await fileOnMain('long')).toBe(
-      '---\nname: long\ndescription: Short\npaths:\n  - src/**\n---\n\n## Long\n\nBody  keeps\n',
+      '---\nname: long\ndescription: Short\npaths:\n  - src/**\n---\n\n## Long\n\nBody keeps\n',
     );
     const rule = await Rule.findOne({ where: { projectId: project.id, name: 'long' } });
     expect(rule).toMatchObject({
