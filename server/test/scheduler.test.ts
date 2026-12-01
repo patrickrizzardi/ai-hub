@@ -571,6 +571,8 @@ describe('Pause all', () => {
         phase: null,
         sessionId: null,
       });
+      const detail = (await h.api(user, 'GET', `/api/v1/scheduled-runs/${skipped.id}`)).json;
+      expect(detail).toMatchObject({ skipReason: 'Pause all was on', error: null });
       const view = (await h.api(user, 'GET', `/api/v1/scheduled-jobs/${daily.id}`)).json;
       expect(view.warning).toMatchObject({ runId: skipped.id, reason: 'Pause all was on' });
       expect(Date.parse(view.nextRunAt)).toBeGreaterThan(now.getTime());
