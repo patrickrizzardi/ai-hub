@@ -35,6 +35,7 @@ const BOARD_WRITE_TOOLS: ReadonlyArray<AttachedTool> = [
   'mcp__hub__submit_aar',
   'mcp__hub__report_understanding',
   'mcp__hub__review_lesson',
+  'mcp__hub__mark_lesson_applied',
   'mcp__hub__plan_start',
   'mcp__hub__plan_answer',
   'mcp__hub__plan_defer',

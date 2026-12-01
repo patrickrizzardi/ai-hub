@@ -75,6 +75,7 @@ const BOARD_TOOLS = [
   'mcp__hub__create_task',
   'mcp__hub__record_lesson',
   'mcp__hub__review_lesson',
+  'mcp__hub__mark_lesson_applied',
 ];
 
 // A plan row the way the owner makes one: agents write plans through plan_start only.
@@ -600,6 +601,102 @@ describe('lessons', () => {
     });
   });
 
+  // The owner sends a fresh lesson (written by the lead's worker) to a new session of the worker
+  // and answers that session's tools; the sent text names mark_lesson_applied and the lesson.
+  const sentLesson = async (
+    plan: number,
+    n: number,
+  ): Promise<{ id: number; sessionId: string; call: Call }> => {
+    const id = idOf(textOf(await w.worker('record_lesson', lesson(plan, n))));
+    const message = `Apply it ${crypto.randomUUID()}`;
+    const sent = await h.api(w.user, 'POST', `${lessonUrl(id)}/send`, {
+      version: 1,
+      target: { agentId: w.workerId, projectId: w.project },
+      message,
+    });
+    expect(sent.status).toBe(200);
+    const run = await untilRun((one) => one.prompt.startsWith(message));
+    expect(run.prompt).toContain(`call mark_lesson_applied with lessonId ${id}`);
+    return { id, sessionId: run.sessionId, call: toolsOf(run.options) };
+  };
+
+  // Medium tier. Bug caught: the agent a lesson was sent to cannot close it (the owner flips it by
+  // hand); the approver overwritten by the agent that applied it; the owner's open clients not told;
+  // a repeat call erroring or bumping the version; a hand_off successor of the session locked out.
+  test('the agent a lesson was sent to marks it applied, keeping the approver, and so may its successor', async () => {
+    const { user, workerId } = w;
+    const plan = await newPlan('Applied');
+    const socket = h.connect(user);
+    await socket.opened;
+    const sent = await sentLesson(plan, 1);
+    const marked = await sent.call('mark_lesson_applied', { lessonId: sent.id });
+    expect(textOf(marked)).toContain(`Lesson ${sent.id} is now applied`);
+    await socket.next(
+      (m) => m.kind === 'lesson' && m.row.id === sent.id && m.row.status === 'applied',
+    );
+    await socket.close();
+    const listed = await h.api(user, 'GET', `/api/v1/lessons?plan=${plan}&status=applied`);
+    expect(listed.json).toMatchObject([
+      {
+        id: sent.id,
+        status: 'applied',
+        reviewedByKind: 'owner',
+        reviewedByAgentId: null,
+        appliedByAgentId: workerId,
+        version: 4,
+      },
+    ]);
+
+    expect(textOf(await sent.call('mark_lesson_applied', { lessonId: sent.id }))).toContain(
+      'applied already',
+    );
+    expect((await h.api(user, 'GET', lessonUrl(sent.id))).json.version).toBe(4);
+
+    const taken = await sentLesson(plan, 2);
+    const successor = await sentLesson(plan, 3);
+    const { default: Session } = await import('../database/models/Session');
+    await Session.update(
+      { replacedBySessionId: successor.sessionId },
+      { where: { id: taken.sessionId } },
+    );
+    expect(textOf(await successor.call('mark_lesson_applied', { lessonId: taken.id }))).toContain(
+      'is now applied',
+    );
+  });
+
+  // High tier (authorization). Bug caught: an agent that was not given the lesson closing it (a
+  // lead, another session of the worker, a session of the worker that was sent a different lesson);
+  // a lesson never sent closed by an agent; a lesson that is not approved moved to applied; a
+  // missing lesson answered as one that exists.
+  test('every other caller of mark_lesson_applied is refused, and only approved lessons move', async () => {
+    const plan = await newPlan('Refused');
+    const mine = await sentLesson(plan, 1);
+    const other = await sentLesson(plan, 2);
+    const refuse = async (call: Call, lessonId: number, reason: string): Promise<void> => {
+      const refused = await call('mark_lesson_applied', { lessonId });
+      expect(refused.isError).toBe(true);
+      expect(textOf(refused)).toContain(reason);
+    };
+    await refuse(w.lead, mine.id, 'sent to your session');
+    await refuse(other.call, mine.id, 'sent to your session');
+    await refuse(mine.call, 999_999, 'Lesson not found');
+
+    const unsentId = idOf(textOf(await w.worker('record_lesson', lesson(plan, 3))));
+    await w.lead('review_lesson', { lessonId: unsentId, status: 'approved' });
+    await refuse(mine.call, unsentId, 'never sent');
+
+    const archived = await h.api(w.user, 'GET', lessonUrl(other.id));
+    await h.api(w.user, 'PATCH', lessonUrl(other.id), {
+      version: archived.json.version,
+      status: 'archived',
+      reason: 'Withdrawn',
+    });
+    await refuse(other.call, other.id, 'is archived');
+
+    const kept = await h.api(w.user, 'GET', lessonUrl(mine.id));
+    expect(kept.json).toMatchObject({ status: 'approved', appliedByAgentId: null });
+  });
+
   // Medium tier (the send route through HTTP), with its High-tier authorization negatives. Bug
   // caught: a send that does not approve a pending lesson, does not reach the agent as a new
   // session's first message, or is not stored on the lesson; a second send of one lesson handed
@@ -623,7 +720,7 @@ describe('lessons', () => {
     });
     expect(sent.status).toBe(200);
     expect(sent.json).toMatchObject({ status: 'approved', reviewedByKind: 'owner', version: 3 });
-    const run = await untilRun((one) => one.prompt === message);
+    const run = await untilRun((one) => one.prompt.startsWith(message));
     expect(sent.json.dispatchedSessionId).toBe(run.sessionId);
     expect(typeof sent.json.dispatchedAt).toBe('string');
 

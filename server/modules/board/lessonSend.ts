@@ -15,8 +15,9 @@ import { findLesson, readyToSend, recordSent } from './lessons';
  *     not exist, is a 404 before anything is written;
  *  2. the lesson is approved by the owner's move unless it is approved already (lessons.ts
  *     readyToSend), which commits on its own; a stale version, or a lesson sent before, is a 409;
- *  3. the message is handed over by the sessions dispatch, exactly as the chat's send is
- *     (sessions/dispatch.ts): the agent and project checks, the account and the secrets are its;
+ *  3. the message is handed over, with the line that tells the agent to call
+ *     mark_lesson_applied once the change is made (markAppliedLine), by the sessions dispatch,
+ *     exactly as the chat's send is (sessions/dispatch.ts): the agent and project checks, the account and the secrets are its;
  *     a new session is titled after the lesson, not its message, whose opening line every lesson
  *     shares;
  *  4. the session it went to and the time are stored (lessons.ts recordSent).
@@ -58,6 +59,12 @@ const reasonOf = (error: unknown): string => {
   return 'Something went wrong';
 };
 
+// Closing line the hub adds to every sent lesson, after the owner's own message: it tells the
+// receiving agent how to close the lesson itself (mark_lesson_applied), which the message the owner
+// edits cannot be relied on to say.
+const markAppliedLine = (id: number): string =>
+  `When the change target is changed and its end state checked, call mark_lesson_applied with lessonId ${id} to mark this lesson applied. Do not call it before then.`;
+
 const sentence = (text: string): string => (/[.!?]$/.test(text) ? text : `${text}.`);
 
 export const sendLesson = async (
@@ -86,7 +93,7 @@ export const sendLesson = async (
             projectId: send.target.projectId,
             title: `Lesson: ${view.class}`,
           }),
-      text: send.message,
+      text: `${send.message}\n\n${markAppliedLine(id)}`,
       attach: hubAttachOf,
     }).catch(async (error: unknown) => {
       const reason = sentence(reasonOf(error));

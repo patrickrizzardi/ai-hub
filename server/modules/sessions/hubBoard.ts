@@ -15,7 +15,12 @@ import { readAarPack, submitAar } from '../board/aar';
 import { BoardError } from '../board/errors';
 import { groundingOf, recordUnderstanding } from '../board/execution';
 import { fileSuggestion } from '../board/hubSuggestions';
-import { recordLesson, reviewableLessons, reviewLessonAsAgent } from '../board/lessons';
+import {
+  markLessonApplied,
+  recordLesson,
+  reviewableLessons,
+  reviewLessonAsAgent,
+} from '../board/lessons';
 import { acceptTask, moveTask } from '../board/moves';
 import { createTask, updateTaskAsAgent } from '../board/tasks';
 import { escalateTask, submitVerdict } from '../board/verify';
@@ -183,6 +188,7 @@ export const boardOps = (
   | 'lessonRecord'
   | 'lessonReview'
   | 'lessonsReviewable'
+  | 'lessonMarkApplied'
   | 'suggestionFile'
   | 'taskWatch'
   | 'taskUnwatch'
@@ -275,6 +281,10 @@ export const boardOps = (
       ),
     lessonsReviewable: async () =>
       guarded(caller, 'mcp__hub__review_lesson', async () => reviewableLessons(userId, agentId)),
+    lessonMarkApplied: async ({ id }) =>
+      guarded(caller, 'mcp__hub__mark_lesson_applied', async () =>
+        markLessonApplied(userId, agentId, sessionId, id),
+      ),
     suggestionFile: async (input) =>
       guarded(caller, 'mcp__hub__suggest_hub_change', async () =>
         fileSuggestion(userId, { agentId, sessionId }, v.parse(HubSuggestionFileSchema, input)),

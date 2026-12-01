@@ -31,7 +31,10 @@ import { assertSees } from './visibility';
  * review: an agent approves or archives a pending or parked lesson written by an agent it leads
  * (its delegate lines reach the writer, org/reach.ts delegateReach); the owner moves a lesson by
  * the moves in Lesson.ts, against the version it read. Each write locks the lesson, bumps its
- * version and records who reviewed it. A move the lesson's status cannot take is a 409 with the
+ * version and records who reviewed it.
+ *
+ * applied: the agent a lesson was sent to marks it applied (markLessonApplied), by the owner's move;
+ * it is recorded in appliedByAgentId and the approver is kept. A move the lesson's status cannot take is a 409 with the
  * current lesson, and so is a stale version.
  *
  * send (lessonSend.ts drives it): readyToSend approves the lesson by the owner's move unless it is
@@ -46,7 +49,12 @@ export interface LessonWriter {
   agentId: number;
 }
 
-type Reviewer = { kind: 'owner' } | { kind: 'agent'; agentId: number };
+// Who moves a lesson: the owner, a lead reviewing (review_lesson), or the agent the lesson was sent
+// to marking it applied (mark_lesson_applied), by the session it calls from.
+type Reviewer =
+  | { kind: 'owner' }
+  | { kind: 'agent'; agentId: number }
+  | { kind: 'applier'; agentId: number; sessionId: string };
 
 const PARKED_REASON = `Its plan already had ${LESSONS_PER_PLAN} lessons, so this one was stored as parked`;
 
@@ -85,6 +93,7 @@ const viewsOf = async (
       reviewedByAgentId: lesson.reviewedByAgentId,
       dispatchedSessionId: lesson.dispatchedSessionId,
       dispatchedAt: lesson.dispatchedAt?.toISOString() ?? null,
+      appliedByAgentId: lesson.appliedByAgentId,
       fromPlanId: from.planId,
       appliedPlanIds: own.filter((link) => link.kind === 'applied').map((link) => link.planId),
       version: lesson.version,
@@ -162,19 +171,74 @@ export const recordLesson = async (
   return view;
 };
 
-const reviewerColumns = (reviewer: Reviewer): Partial<LessonAttributes> => ({
-  reviewedByKind: reviewer.kind,
-  reviewedByAgentId: reviewer.kind === 'agent' ? reviewer.agentId : null,
-});
+// What a move writes about who made it. An applier is recorded apart, so the approver stays.
+const reviewerColumns = (reviewer: Reviewer): Partial<LessonAttributes> => {
+  if (reviewer.kind === 'applier') return { appliedByAgentId: reviewer.agentId };
+  return {
+    reviewedByKind: reviewer.kind,
+    reviewedByAgentId: reviewer.kind === 'agent' ? reviewer.agentId : null,
+  };
+};
 
-// Locks the lesson, checks the version when one is given and the move, and writes it.
-const moveLesson = async (
+/*
+ * Whether `sessionId` is the session the lesson was sent to or one of its hand_off successors
+ * (sessions.replacedBySessionId, followed down the chain). O(chain length) queries, the chain being
+ * a handful of sessions; a visited set stops a cycle.
+ */
+const inSendChain = async (
+  userId: number,
+  sentTo: string,
+  sessionId: string,
+  transaction: Transaction,
+): Promise<boolean> => {
+  const seen = new Set<string>();
+  let next: string | null = sentTo;
+  while (next !== null && !seen.has(next)) {
+    if (next === sessionId) return true;
+    seen.add(next);
+    const session: Session | null = await Session.findOne({
+      attributes: ['replacedBySessionId'],
+      where: { id: next, userId },
+      transaction,
+    });
+    next = session?.replacedBySessionId ?? null;
+  }
+  return false;
+};
+
+// Refuses unless the lesson was sent to the applier's session or a successor of it.
+const assertSentTo = async (
+  userId: number,
+  lesson: Lesson,
+  sessionId: string,
+  transaction: Transaction,
+): Promise<void> => {
+  if (lesson.dispatchedAt === null) {
+    throw new BoardError(
+      `Lesson ${lesson.id} was never sent to an agent: the owner sends it first, or marks it applied himself`,
+      'invalid',
+    );
+  }
+  if (
+    lesson.dispatchedSessionId === null ||
+    !(await inSendChain(userId, lesson.dispatchedSessionId, sessionId, transaction))
+  ) {
+    throw new BoardError(
+      `You may mark applied only a lesson the owner sent to your session or the session you took over from, and lesson ${lesson.id} was not`,
+      'invalid',
+    );
+  }
+};
+
+// Locks the lesson, checks the version when one is given and the move, and writes it. An applier
+// finding the lesson in the status asked for changes nothing (`changed` false).
+const moveLessonWithOutcome = async (
   userId: number,
   id: number,
   reviewer: Reviewer,
   change: { status: LessonStatus; reason?: string | undefined; version?: number | undefined },
-): Promise<LessonView> => {
-  const view = await sequelize.transaction(async (transaction) => {
+): Promise<{ view: LessonView; changed: boolean }> => {
+  const outcome = await sequelize.transaction(async (transaction) => {
     const lesson = await Lesson.findOne({
       where: { id, userId },
       transaction,
@@ -187,11 +251,17 @@ const moveLesson = async (
         'invalid',
       );
     }
+    if (reviewer.kind === 'applier') {
+      await assertSentTo(userId, lesson, reviewer.sessionId, transaction);
+      if (lesson.status === change.status) {
+        return { view: await viewOf(userId, lesson, transaction), changed: false };
+      }
+    }
     const current = async (): Promise<LessonView> => viewOf(userId, lesson, transaction);
     if (change.version !== undefined && lesson.version !== change.version) {
       throw new BoardError('This lesson changed since you loaded it', 'conflict', await current());
     }
-    const moves = (reviewer.kind === 'owner' ? OWNER_MOVES : AGENT_MOVES)[lesson.status] ?? [];
+    const moves = (reviewer.kind === 'agent' ? AGENT_MOVES : OWNER_MOVES)[lesson.status] ?? [];
     if (!moves.includes(change.status)) {
       throw new BoardError(
         `Lesson ${id} is ${lesson.status}, so it cannot be moved to ${change.status}`,
@@ -208,11 +278,18 @@ const moveLesson = async (
       },
       { transaction },
     );
-    return current();
+    return { view: await current(), changed: true };
   });
-  publish(userId, view);
-  return view;
+  if (outcome.changed) publish(userId, outcome.view);
+  return outcome;
 };
+
+const moveLesson = async (
+  userId: number,
+  id: number,
+  reviewer: Reviewer,
+  change: { status: LessonStatus; reason?: string | undefined; version?: number | undefined },
+): Promise<LessonView> => (await moveLessonWithOutcome(userId, id, reviewer, change)).view;
 
 // Whether the agent's delegate lines reach the lesson's writer. A lesson whose writer is gone has
 // no lead to review it; the owner still can.
@@ -228,6 +305,26 @@ export const reviewLessonAsAgent = async (
   id: number,
   review: LessonReview,
 ): Promise<LessonView> => moveLesson(userId, id, { kind: 'agent', agentId }, review);
+
+/*
+ * mark_lesson_applied: the agent the owner sent the lesson to marks it applied, from the session it
+ * was sent to or a hand_off successor of it, by the owner's approved -> applied move. It never
+ * writes the approver. `alreadyApplied` says the lesson was applied before this call.
+ */
+export const markLessonApplied = async (
+  userId: number,
+  agentId: number,
+  sessionId: string,
+  id: number,
+): Promise<{ view: LessonView; alreadyApplied: boolean }> => {
+  const { view, changed } = await moveLessonWithOutcome(
+    userId,
+    id,
+    { kind: 'applier', agentId, sessionId },
+    { status: 'applied' },
+  );
+  return { view, alreadyApplied: !changed };
+};
 
 export const updateLesson = async (
   userId: number,

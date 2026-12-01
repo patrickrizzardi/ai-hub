@@ -507,6 +507,10 @@ export interface HubOps
   }) => Promise<LessonView>;
   // the pending and parked lessons the caller may review
   lessonsReviewable: () => Promise<Array<LessonView>>;
+  // marks an approved lesson applied, as the agent the owner sent it to (or a hand_off successor)
+  lessonMarkApplied: (request: {
+    id: number;
+  }) => Promise<{ view: LessonView; alreadyApplied: boolean }>;
   // files a suggestion about the hub as the caller's agent, open (refused past the open cap)
   suggestionFile: (input: {
     kind: string;
@@ -591,6 +595,7 @@ export type OpsMadeElsewhere =
   | 'lessonRecord'
   | 'lessonReview'
   | 'lessonsReviewable'
+  | 'lessonMarkApplied'
   | 'suggestionFile'
   | 'planStart'
   | 'planAnswer'
