@@ -2,6 +2,7 @@ import * as v from 'valibot';
 import { RuleInputSchema, triggerBy } from '../../../shared/validation/Rule';
 import type { RuleInput } from '../../../shared/validation/Rule';
 import { normalizeMarkdown } from '../../../shared/utils/libraryText';
+import type { RuleFormatter } from './repoFormat';
 
 /*
  * A project rule as a file of the project's repository, `.claude/rules/<name>.md`: the pure part of
@@ -23,7 +24,8 @@ import { normalizeMarkdown } from '../../../shared/utils/libraryText';
  * stored rule is always one the library would have saved. Everything is compared in one canonical
  * form, canon(text) = render(parse(text)): a file with no frontmatter and the file the hub would
  * write for the same rule are equal, so reading a person's file and writing the hub's version of it
- * never looks like a change. Unknown frontmatter fields are ignored (and dropped by the next write).
+ * never looks like a change. A project's Prettier may reflow the file, so the canonical form is the
+ * file as that Prettier leaves it. Unknown frontmatter fields are ignored (and dropped by the next write).
  */
 
 // The rule fields a file carries; what RuleInputSchema makes of them (normalized).
@@ -290,16 +292,22 @@ export const renderRuleFile = (fields: RuleFileFields): string => {
 
 /*
  * The canonical form every comparison of the sync uses: the file the hub would write for what the
- * text says. Idempotent: canon of a canonical text is itself.
+ * text says, formatted as the project's Prettier leaves it (repoFormat.ts), so a file the project's
+ * formatter reflowed (quotes, list markers, a table's padding) is the same file as the one the hub
+ * wrote. Idempotent as long as Prettier is: canon of a canonical text is itself.
  */
-export const canonRuleFile = (
+export const canonRuleFile = async (
   text: string,
   path: string,
-): { ok: true; text: string; fields: RuleFileFields } | { ok: false; reason: string } => {
+  format: RuleFormatter,
+): Promise<{ ok: true; text: string; fields: RuleFileFields } | { ok: false; reason: string }> => {
   const parsed = parseRuleFile(text, path);
-  return parsed.ok
-    ? { ok: true, text: renderRuleFile(parsed.fields), fields: parsed.fields }
-    : parsed;
+  if (!parsed.ok) return parsed;
+  return {
+    ok: true,
+    text: await format(renderRuleFile(parsed.fields), path),
+    fields: parsed.fields,
+  };
 };
 
 /*

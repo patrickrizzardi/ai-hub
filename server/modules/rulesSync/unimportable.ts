@@ -32,6 +32,7 @@ import { RuleSyncError } from './errors';
 import { ownerFixPatch } from './ownerFix';
 import { readRuleFileAt } from './repoFiles';
 import type { RepoRuleFile } from './repoFiles';
+import { formatterFor, repositoryLabel } from './repoFormat';
 import { canonRuleFile } from './ruleFile';
 import { diagnoseRuleFile, isFixable, unreadableFile } from './ruleDiagnosis';
 import type { Diagnosis, FieldPatch } from './ruleDiagnosis';
@@ -247,18 +248,24 @@ const refuseProblems = (diagnosis: Diagnosis): void => {
   );
 };
 
-// Whether the commit `tip` holds, at `path`, the file whose canonical form is `canonText`.
+// Whether the commit `tip` holds, at `path`, the file `fixedText` says, as that commit's Prettier
+// leaves it.
 const holdsFile = async (
+  project: RepoProject,
   tip: string | null,
   path: string,
-  repoDir: string,
-  canonText: string,
+  fixedText: string,
 ): Promise<boolean> => {
   if (tip === null) return false;
+  const repoDir = repoPath(project.id);
   const file = await readRuleFileAt(repoDir, tip, path);
   if (file === null || 'unreadable' in file) return false;
-  const canon = canonRuleFile(file.text, path);
-  return canon.ok && canon.text === canonText;
+  const format = await formatterFor(repoDir, tip, repositoryLabel(project));
+  const [held, fixed] = [
+    await canonRuleFile(file.text, path, format),
+    await canonRuleFile(fixedText, path, format),
+  ];
+  return held.ok && fixed.ok && held.text === fixed.text;
 };
 
 // Where the fixed file is after the pass: the default branch, the open pull request or branch, or
@@ -269,10 +276,8 @@ const publishedOf = async (
   fixedText: string,
 ): Promise<RuleFilePublished> => {
   const repoDir = repoPath(project.id);
-  const canon = canonRuleFile(fixedText, path);
-  if (!canon.ok) return { kind: 'pending' };
   const base = await baseOf(project);
-  if (base !== null && (await holdsFile(base.tip, path, repoDir, canon.text))) {
+  if (base !== null && (await holdsFile(project, base.tip, path, fixedText))) {
     return { kind: 'landed' };
   }
   const stored = await RuleSyncProject.findByPk(project.id);
@@ -281,7 +286,7 @@ const publishedOf = async (
     project.github === null
       ? await repoGit.tipOf(repoDir, `refs/heads/${stored.branch}`)
       : await repoGit.remoteTip(repoDir, stored.branch);
-  if (!(await holdsFile(tip, path, repoDir, canon.text))) return { kind: 'pending' };
+  if (!(await holdsFile(project, tip, path, fixedText))) return { kind: 'pending' };
   if (project.github === null) return { kind: 'branch', branch: stored.branch };
   if (stored.prNumber === null) return { kind: 'pending' };
   return {

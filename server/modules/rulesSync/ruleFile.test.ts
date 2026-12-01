@@ -9,6 +9,12 @@ import {
   rewriteRuleFields,
 } from './ruleFile';
 import type { RuleFileFields } from './ruleFile';
+import { format } from 'prettier';
+import { HUB_PRETTIER_OPTIONS } from './repoFormat';
+import type { RuleFormatter } from './repoFormat';
+
+const hubFormat: RuleFormatter = async (text, path) =>
+  format(text, { ...HUB_PRETTIER_OPTIONS, filepath: path });
 
 /*
  * High tier (a parser and its inverse, on untrusted input; the sync's no-op guarantee rests on
@@ -174,11 +180,11 @@ describe('renderRuleFile', () => {
 });
 
 describe('canonRuleFile', () => {
-  test('is idempotent, and a file with no frontmatter equals the file the hub would write for it', () => {
+  test('is idempotent, and a file with no frontmatter equals the file the hub would write for it', async () => {
     const raw = '## Hub tool descriptions\n\nText here.\n';
-    const once = canonRuleFile(raw, '.claude/rules/tool-descriptions.md');
+    const once = await canonRuleFile(raw, '.claude/rules/tool-descriptions.md', hubFormat);
     if (!once.ok) throw new Error(once.reason);
-    const twice = canonRuleFile(once.text, '.claude/rules/tool-descriptions.md');
+    const twice = await canonRuleFile(once.text, '.claude/rules/tool-descriptions.md', hubFormat);
     expect(twice).toEqual(once);
     expect(once.text).toBe(
       '---\nname: tool-descriptions\ndescription: Hub tool descriptions\n---\n\n## Hub tool descriptions\n\nText here.\n',

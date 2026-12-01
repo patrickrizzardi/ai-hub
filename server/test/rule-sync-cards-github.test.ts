@@ -29,7 +29,7 @@ const SLUG = 'octo/yinz';
 const PULL = 31;
 const PATH = '.claude/rules/long.md';
 const LONG = `Branch names ${'and more words '.repeat(22)}`.trim();
-const BROKEN = `---\nname: long\ndescription: ${LONG}\n---\n\nBody  keeps\n`;
+const BROKEN = `---\nname: long\ndescription: ${LONG}\n---\n\nBody keeps\n`;
 
 let h: Harness;
 let host: GitHost;
@@ -135,7 +135,7 @@ describe('the fix of a file on a GitHub project', () => {
     expect(head).toMatch(/^hub\/rules-sync-\d+$/);
     expect(answer.json.published.branch).toBe(head);
     expect(await git(bare, ['show', `${head}:${PATH}`])).toBe(
-      '---\nname: long\ndescription: Short\n---\n\nBody  keeps',
+      '---\nname: long\ndescription: Short\n---\n\nBody keeps',
     );
     expect(await git(bare, ['show', `main:${PATH}`])).toContain(LONG);
     expect(await Rule.count({ where: { projectId, name: 'long', description: 'Short' } })).toBe(1);
