@@ -466,7 +466,12 @@ describe('a revision from the same job replaces; another job folds in', () => {
     // two sessions the owner handed to one receiver are not dispatched by it (handover.ts)
     await sequelize.query(
       `UPDATE "sessions" SET "parentSessionId" = :receiver, "handedOver" = true WHERE "id" IN (:ids)`,
-      { replacements: { receiver: lead.sessionId, ids: [handedFirst.sessionId, handedSecond.sessionId] } },
+      {
+        replacements: {
+          receiver: lead.sessionId,
+          ids: [handedFirst.sessionId, handedSecond.sessionId],
+        },
+      },
     );
     await sequelize.query(`UPDATE "sessions" SET "replacedBySessionId" = :next WHERE "id" = :old`, {
       replacements: { next: successor.sessionId, old: w.carol.sessionId },
