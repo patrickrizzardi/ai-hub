@@ -215,9 +215,9 @@ const materialize = async (
 // Whether a package.json (already known to be valid JSON when it was searched for a "prettier" key)
 // lists `prettier` among its dependencies or devDependencies.
 const listsPrettier = (text: string, label: string): boolean => {
-  const parsed: unknown = (() => {
+  const parsed = ((): unknown => {
     try {
-      return JSON.parse(text);
+      return JSON.parse(text) as unknown;
     } catch {
       throw new RuleFormatError(`${label}: package.json is not valid JSON`);
     }

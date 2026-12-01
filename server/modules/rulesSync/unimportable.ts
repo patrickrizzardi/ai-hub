@@ -32,7 +32,7 @@ import { RuleSyncError } from './errors';
 import { ownerFixPatch } from './ownerFix';
 import { readRuleFileAt } from './repoFiles';
 import type { RepoRuleFile } from './repoFiles';
-import { formatterFor, repositoryLabel } from './repoFormat';
+import { RuleFormatError, formatterFor, repositoryLabel } from './repoFormat';
 import { canonRuleFile } from './ruleFile';
 import { diagnoseRuleFile, isFixable, unreadableFile } from './ruleDiagnosis';
 import type { Diagnosis, FieldPatch } from './ruleDiagnosis';
@@ -260,12 +260,19 @@ const holdsFile = async (
   const repoDir = repoPath(project.id);
   const file = await readRuleFileAt(repoDir, tip, path);
   if (file === null || 'unreadable' in file) return false;
-  const format = await formatterFor(repoDir, tip, repositoryLabel(project));
-  const [held, fixed] = [
-    await canonRuleFile(file.text, path, format),
-    await canonRuleFile(fixedText, path, format),
-  ];
-  return held.ok && fixed.ok && held.text === fixed.text;
+  try {
+    const format = await formatterFor(repoDir, tip, repositoryLabel(project));
+    const [held, fixed] = [
+      await canonRuleFile(file.text, path, format),
+      await canonRuleFile(fixedText, path, format),
+    ];
+    return held.ok && fixed.ok && held.text === fixed.text;
+  } catch (error) {
+    // the fix is already saved: a repository whose Prettier setup the hub refuses (the sync card says
+    // so) holds nothing it can compare, so the file is reported as not published yet, not as a failure
+    if (error instanceof RuleFormatError) return false;
+    throw error;
+  }
 };
 
 // Where the fixed file is after the pass: the default branch, the open pull request or branch, or
