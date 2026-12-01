@@ -13,7 +13,7 @@ import type {
   LibraryChangeFields,
   LibraryChangeKind,
 } from '../../../shared/validation/LibraryChange';
-import { authorNames } from './changeAuthors';
+import { authorNames, countAuthors } from './changeAuthors';
 import { errorText, isFoldable, reapplyForApproval } from './changeFold';
 import { changedFieldsOf, conflict, specs } from './changeKinds';
 import { holdProposer, markClash } from './changePropose';
@@ -76,6 +76,8 @@ const STAYS_PENDING = 'It stays pending: reject it, and the agent can propose ag
  * empty.
  *
  * approveChange locks the request and, for an update or a delete, the item, and re-reads the item.
+ * An approval that names the card's `revision` (its author count when the owner read it) is refused
+ * when the card was written to since, so a fold landing while the owner reads is never applied unseen.
  * An update whose item changed since `base` is reapplied onto the item as it is now (rebaseOnto) and
  * applied when that is clean; the request then records what was applied (base the item before,
  * proposed what it became). An item that is gone, a name another item has now, or changes that
@@ -213,6 +215,16 @@ export const approveChange = async (
         transaction,
       ): Promise<{ kind: LibraryChangeKind; targetId: number | null } | 'returned'> => {
         const pending = await pendingChange(userId, id, transaction);
+        // a write lands on the card under this same row lock, so the count read here is the card
+        // this approval applies: one written to since the owner read it is not what they approved
+        if (approval.revision !== undefined) {
+          const revision = await countAuthors(userId, id, transaction);
+          if (revision !== approval.revision) {
+            throw conflict(
+              `Change ${id} was written to since you opened it. Nothing was applied: read it again and approve what it asks now.`,
+            );
+          }
+        }
         if (pending.clash !== null) {
           const names = await authorNames(userId, id);
           throw conflict(

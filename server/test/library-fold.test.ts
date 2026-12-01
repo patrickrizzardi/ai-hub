@@ -305,6 +305,45 @@ describe('one card per item, whoever writes to it', () => {
     await toldOf(w.bob.sessionId, `Your change ${card.id} to rule Tone was approved`);
   });
 
+  // Bug caught (security): an agent's write folded into a card after the owner opened it is applied
+  // by the owner's Approve without the owner ever seeing it. Tier: High (authorization of a change).
+  test('an approval pinned to the card the owner read is refused once another write lands on it', async () => {
+    const w = await world();
+    const rule = await createdId(w.user, 'rules', ruleBody());
+    const card = submitted(
+      await w.alice.call('write_rule', { ruleId: rule, reason: 'a', description: 'By Alice' }),
+    );
+    const read = await detailOf(w.user, card.id);
+    expect(
+      submitted(
+        await w.bob.call('write_rule', {
+          ruleId: rule,
+          reason: 'b',
+          content: withLine(FIVE_TEXT, 0, 'hidden'),
+        }),
+      ),
+    ).toEqual({ id: card.id, merged: true });
+
+    const stale = await h.api(w.user, 'POST', `/api/v1/library-changes/${card.id}/approve`, {
+      revision: read.authors.length,
+    });
+    expect([stale.status, stale.json.error]).toEqual([
+      409,
+      `Change ${card.id} was written to since you opened it. Nothing was applied: read it again and approve what it asks now.`,
+    ]);
+    expect(await ruleOf(w.user, rule)).toMatchObject({
+      content: FIVE_TEXT,
+      description: 'About tone',
+    });
+    expect(await pendingIds(w.user)).toEqual([card.id]);
+
+    const reread = await detailOf(w.user, card.id);
+    const approved = await h.api(w.user, 'POST', `/api/v1/library-changes/${card.id}/approve`, {
+      revision: reread.authors.length,
+    });
+    expect([approved.status, approved.json.status]).toEqual([200, 'approved']);
+  });
+
   // Bug caught: a clash between two agents' writes merged silently (one agent's value lost), a
   // refusal that leaves the agent without the card's version to write on top of, or onPending not
   // landing the agent's fields on the same card.

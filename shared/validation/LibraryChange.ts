@@ -59,8 +59,9 @@ import type { SshAccessLevel, SshUntil } from './SshAccess';
  *        status defaults to pending, decided is approved, rejected, replaced and withdrawn together;
  *        a request that waits only in its asking session's chat (inChat) is not listed
  *   GET  /api/v1/library-changes/:id                          LibraryChangeDetail
- *   POST /api/v1/library-changes/:id/approve  { until? }      LibraryChangeDetail; 409 when the
- *        request is decided or replaced already, already has a `clash`, is a git, SSH access or
+ *   POST /api/v1/library-changes/:id/approve  { until?, revision? }  LibraryChangeDetail; 409
+ *        when the request is decided or replaced already, was written to since the `revision`
+ *        (its authors.length) the owner read, already has a `clash`, is a git, SSH access or
  *        toolchain request its kind refuses now (stale), or the apply failed (applyError is then set
  *        on the row and it stays pending). A card that cannot be reapplied onto the item is answered
  *        200 with the pending card and its `clash` set, not 409. The body may be left out (grants
@@ -586,9 +587,21 @@ export const NOTE_MAX_LENGTH = 2000;
 
 // The body of POST /library-changes/:id/approve, which may be left out. `until` is taken from an SSH
 // access request only: the access is granted for it instead of what the agent asked. It is judged as
-// a request's is (SshUntilSchema; a card or plan must be the owner's own and open).
+// a request's is (SshUntilSchema; a card or plan must be the owner's own and open). `revision` is the
+// card as the owner read it, its `authors.length`: every write to a card adds an author, so a card
+// written to since (a fold, a redo) has more, and the approval is refused (409) rather than applying
+// what the owner never saw. Left out, the card is approved as it is.
 export const LibraryChangeApproveSchema = v.strictObject(
-  { until: v.optional(SshUntilSchema) },
+  {
+    until: v.optional(SshUntilSchema),
+    revision: v.optional(
+      v.pipe(
+        v.number('revision must be a number'),
+        v.integer('revision must be a whole number'),
+        v.minValue(0, 'revision must be 0 or more'),
+      ),
+    ),
+  },
   objectMessage,
 );
 export type LibraryChangeApproval = v.InferOutput<typeof LibraryChangeApproveSchema>;

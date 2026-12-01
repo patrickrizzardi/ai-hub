@@ -63,6 +63,21 @@ export const authorsOf = async (
   return authors;
 };
 
+// How many writes the request has had: one author row per write, never removed while it stands,
+// so the count is the card's revision (the approval's pin, changes.ts). O(authors).
+export const countAuthors = async (
+  userId: number,
+  changeId: number,
+  transaction: Transaction,
+): Promise<number> => {
+  const [row] = await sequelize.query<{ n: number }>(
+    `SELECT count(*) AS "n" FROM "libraryChangeAuthors"
+     WHERE "userId" = :userId AND "changeId" = :changeId`,
+    { replacements: { userId, changeId }, type: QueryTypes.SELECT, transaction },
+  );
+  return row?.n ?? 0;
+};
+
 // Whether the agent contributed to the request.
 export const isAuthor = async (
   userId: number,

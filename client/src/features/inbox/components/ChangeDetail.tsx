@@ -236,6 +236,8 @@ export const ChangeDetail = ({
         how,
         ...(how === 'reject' && trimmed !== '' ? { note: trimmed } : {}),
         ...(how === 'approve' && draft.edited !== undefined ? { until: draft.edited } : {}),
+        // pins the approval to the card on screen: one written to since is refused, not applied
+        ...(how === 'approve' ? { revision: detail.authors.length } : {}),
       },
       {
         onSuccess: (decided) => settle(freshAfter(how, decided, mode === 'dismiss')),

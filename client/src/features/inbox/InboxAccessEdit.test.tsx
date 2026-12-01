@@ -103,6 +103,7 @@ test('the owner edits the timer of an access request, sees the hub refuse it, an
   );
   expect(server.posted('/library-changes/7/approve')).toEqual({
     until: { kind: 'hours', hours: 2 },
+    revision: 0,
   });
 
   // the edited grant is approved with its timer
@@ -113,5 +114,6 @@ test('the owner edits the timer of an access request, sees the hub refuse it, an
   expect(await within(detail).findByText('Applied.')).toBeDefined();
   expect(server.posted('/library-changes/7/approve')).toEqual({
     until: { kind: 'hours', hours: 2 },
+    revision: 0,
   });
 });

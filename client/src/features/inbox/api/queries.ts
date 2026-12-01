@@ -72,16 +72,23 @@ export const usePendingCount = (): number => {
   );
 };
 
-/** The body of a decision: a rejection carries its note, an approval the owner's edited timer; an approval as asked has none. */
-const decisionBody = (
-  how: Decision['how'],
-  note: string | undefined,
-  until: SshUntil | undefined,
-): { note: string | undefined } | { until: SshUntil } | undefined => {
+/**
+ * The body of a decision: a rejection carries its note; an approval the revision the owner read
+ * (so a card written to since is refused, not applied unseen) and the owner's edited timer.
+ */
+const decisionBody = ({
+  how,
+  note,
+  until,
+  revision,
+}: Decision): { note: string | undefined } | { until?: SshUntil; revision?: number } => {
   if (how === 'reject') {
     return { note };
   }
-  return until === undefined ? undefined : { until };
+  return {
+    ...(until === undefined ? {} : { until }),
+    ...(revision === undefined ? {} : { revision }),
+  };
 };
 
 export interface Decision {
@@ -91,6 +98,8 @@ export interface Decision {
   readonly note?: string;
   /** The timer the owner set on approving an SSH access request; left out, the hub grants what was asked. */
   readonly until?: SshUntil;
+  /** The card's revision as the owner read it (its authors.length), sent with an approval. */
+  readonly revision?: number;
 }
 
 /**
@@ -102,11 +111,11 @@ export const useDecideChange = (): UseMutationResult<LibraryChangeDetail, ApiErr
   const request = useRequest();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, how, note, until }) =>
+    mutationFn: async (decision) =>
       request<LibraryChangeDetail>(
         'POST',
-        `/library-changes/${id}/${how}`,
-        decisionBody(how, note, until),
+        `/library-changes/${decision.id}/${decision.how}`,
+        decisionBody(decision),
       ),
     onSuccess: (detail) => {
       swapChange(client, detail);
