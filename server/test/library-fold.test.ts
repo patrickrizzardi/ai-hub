@@ -3,6 +3,7 @@ import type { RunOptions, startTurn, TurnPrompt } from '../modules/claude/execut
 import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
 import { textOf as messageText } from '../modules/claude/turnInput';
+import { sequelize } from '../database/models';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 
@@ -114,6 +115,7 @@ const until = async <T>(find: () => T | undefined): Promise<T> => {
 };
 
 const WRITE_TOOLS = [
+  'mcp__hub__write_agent',
   'mcp__hub__write_rule',
   'mcp__hub__write_runbook',
   'mcp__hub__write_org',
@@ -690,6 +692,55 @@ describe('writes at the same moment', () => {
     const cards = answers.map((answer) => submitted(answer));
     expect(new Set(cards.map((card) => card.id)).size).toBe(1);
     expect(await pendingIds(w.user)).toHaveLength(1);
+  });
+
+  // Bug caught (deadlock): an agent writing to its own definition while the owner approves the card
+  // for it. The approval holds the card's row and then writes the agent's row; the write held the
+  // agent's row and then waited for the card's, so Postgres killed one of them. Here the approval
+  // is a transaction that holds the card's row and then asks for the agent's row, with a lock wait
+  // limit standing in for the deadlock detector's second.
+  test('an agent writing to its own definition does not hold its row while it waits for the card', async () => {
+    const w = await world();
+    const card = (
+      await detailOf(
+        w.user,
+        submitted(
+          await w.alice.call('write_agent', {
+            agentId: w.alice.agentId,
+            reason: 'first',
+            description: 'First description',
+          }),
+        ).id,
+      )
+    ).id as number;
+    let folding: Promise<ToolText> | undefined;
+    await sequelize.transaction(async (approving) => {
+      await sequelize.query(`SELECT "id" FROM "libraryChanges" WHERE "id" = :card FOR UPDATE`, {
+        replacements: { card },
+        transaction: approving,
+      });
+      folding = w.alice.call('write_agent', {
+        agentId: w.alice.agentId,
+        reason: 'second',
+        name: 'Alice, renamed',
+      });
+      // the write is waiting for the card's row
+      for (;;) {
+        const [waiting] = await sequelize.query(
+          `SELECT 1 FROM pg_locks WHERE NOT "granted" AND "pid" <> pg_backend_pid()`,
+          { transaction: approving },
+        );
+        if (waiting.length > 0) break;
+        await Bun.sleep(2);
+      }
+      await sequelize.query(`SET LOCAL lock_timeout = 500`, { transaction: approving });
+      await sequelize.query(`UPDATE "agents" SET "updatedAt" = "updatedAt" WHERE "id" = :agentId`, {
+        replacements: { agentId: w.alice.agentId },
+        transaction: approving,
+      });
+    });
+    if (folding === undefined) throw new Error('the write never started');
+    expect(submitted(await folding)).toEqual({ id: card, merged: true });
   });
 
   // Bug caught (lost edit): a write that reads the card just before the owner's approval and folds

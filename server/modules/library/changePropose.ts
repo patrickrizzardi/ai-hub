@@ -48,7 +48,12 @@ export interface Proposer {
 // The hub's own proposal runs under a project's lock while an approval holds its request's row and
 // waits for that lock: unbounded, they would wait on each other. It gives up after 3 s instead.
 const HUB_PROPOSAL_LOCK_WAIT_MS = 3000;
-// Holds the proposer's row (the user's, for the hub's) so its proposals, replacements and cap run in turn.
+/*
+ * Holds the proposer's row (the user's, for the hub's) so its proposals, replacements and cap run in
+ * turn. For an agent that proposes to a folded kind, call it after the item's card is locked
+ * (agentAfterCard): an approval holds the card's row and then writes the item, which can be the
+ * agent's own row (its definition, the org chart), so the other order deadlocks.
+ */
 export const holdProposer = async (proposer: Proposer, transaction: Transaction): Promise<void> => {
   if (proposer.agentId === null) {
     await sequelize.query(`SET LOCAL lock_timeout = ${HUB_PROPOSAL_LOCK_WAIT_MS}`, { transaction });
@@ -111,6 +116,10 @@ const predecessorsOf = async (
       },
     )
   ).map(({ id }) => id);
+
+// Whether the proposer's row is held after the item's card, not before (see holdProposer).
+const agentAfterCard = (proposer: Proposer, foldable: boolean): boolean =>
+  foldable && proposer.agentId !== null;
 
 // Refuses past the cap on the pending requests the agent wrote to; the ones this proposal replaces
 // do not count, so proposing again for an item never runs into it.
@@ -460,7 +469,7 @@ export const proposeChange = async (
   const operation = targetId === null ? 'create' : 'update';
   const foldable = isFoldable(proposal.kind);
   const filed = await sequelize.transaction(async (transaction): Promise<Filed> => {
-    await holdProposer(proposer, transaction);
+    if (!agentAfterCard(proposer, foldable)) await holdProposer(proposer, transaction);
     if (foldable) {
       await lockItem({ userId, kind: proposal.kind, operation, targetId }, transaction);
     }
@@ -482,6 +491,7 @@ export const proposeChange = async (
           transaction,
         )
       : null;
+    if (agentAfterCard(proposer, foldable)) await holdProposer(proposer, transaction);
     if (proposal.onPending !== undefined && proposal.onPending !== card?.id) {
       throw conflict(
         `Change ${proposal.onPending} is not waiting for the owner for this ${proposal.kind}, so there is nothing to write on top of. Leave out onPending.`,
@@ -516,7 +526,7 @@ export const proposeDelete = async (
   const reason = v.parse(LibraryChangeReasonSchema, proposal.reason);
   const { kind, targetId } = proposal;
   const filed = await sequelize.transaction(async (transaction): Promise<Filed> => {
-    await holdProposer(proposer, transaction);
+    if (!agentAfterCard(proposer, isFoldable(kind))) await holdProposer(proposer, transaction);
     await lockItem({ userId, kind, operation: 'delete', targetId }, transaction);
     const base = await specs[kind].current(userId, targetId, transaction, false);
     if (base === null) throw new LibraryError(`No such ${kind}: ${targetId}`, 'notFound');
@@ -526,6 +536,7 @@ export const proposeDelete = async (
       { kind, operation: 'delete', targetId, name: null },
       transaction,
     );
+    if (agentAfterCard(proposer, isFoldable(kind))) await holdProposer(proposer, transaction);
     if (card !== null) {
       await refuseNotAuthor(userId, card, proposer, transaction);
       await writeToCard({ proposer, card, reason }, null, transaction);
