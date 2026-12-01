@@ -72,8 +72,17 @@ const drawnRows = (scroller: HTMLElement): Array<HTMLElement> => [
 ];
 
 /** The element a point is, inside its drawn row: its heading, or the row for one of your messages. */
-const targetOf = (row: HTMLElement, ordinal: number | null): HTMLElement =>
-  ordinal === null ? row : (row.querySelectorAll<HTMLElement>('h1, h2')[ordinal] ?? row);
+const targetOf = (row: HTMLElement, ordinal: number | null): HTMLElement => {
+  if (ordinal === null) {
+    return row;
+  }
+  // `headingsOf` counts only headings of the page, so a heading the markdown draws inside a quote
+  // or a list item is not one of the row's ordinals
+  const pageHeadings = [...row.querySelectorAll<HTMLElement>('h1, h2')].filter(
+    (heading) => heading.closest('blockquote, li') === null,
+  );
+  return pageHeadings[ordinal] ?? row;
+};
 
 /**
  * The point the reader is at: the last whose top is at or above the reading line. Rows out of the
@@ -188,8 +197,11 @@ export const useContentsModel = ({
   // new rows move the reading position too (the chat follows its end while it streams)
   useEffect(() => {
     latest.current = { rows, points };
-    update();
-  }, [rows, points, update]);
+    if (enabled) {
+      // a chat with no table of contents must not measure its rows on every live delta
+      update();
+    }
+  }, [rows, points, update, enabled]);
 
   // a heading deep in a row is brought to the reading line once its row is in the page
   const aligning = useRef<{ readonly rowKey: string; readonly ordinal: number | null } | null>(
