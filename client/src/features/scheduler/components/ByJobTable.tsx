@@ -80,14 +80,17 @@ const JobCards = ({
   readonly selectedJobId: number | null;
   readonly onPick: (jobId: number) => void;
 }): ReactElement => (
-  <ul className="m-0 grid list-none p-0">
+  <ul className="m-0 grid list-none grid-cols-[minmax(0,1fr)] p-0">
     {rows.map((row) => (
-      <li key={row.jobId} className="grid gap-1.5 border-t border-line px-4 py-3 text-ui">
+      <li
+        key={row.jobId}
+        className="grid grid-cols-[minmax(0,1fr)] gap-1.5 border-t border-line px-4 py-3 text-ui"
+      >
         <button
           type="button"
           aria-pressed={selectedJobId === row.jobId}
           onClick={() => onPick(row.jobId)}
-          className="min-h-11 justify-self-start border-0 bg-transparent p-0 text-left text-row font-medium text-fg"
+          className="min-h-11 max-w-full justify-self-start border-0 bg-transparent p-0 text-left text-row font-medium [overflow-wrap:anywhere] text-fg"
         >
           {row.jobName}
           {agentOf(row.jobId) === null ? null : (

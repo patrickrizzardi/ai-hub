@@ -21,7 +21,7 @@ import { cronWords, pickerWeekdays, shortWeekday } from '../logic/words';
  * and makes the day toggles 44px.
  */
 
-const timeInput = 'w-[110px] font-mono text-label';
+const timeInput = 'max-w-[132px] font-mono text-label';
 
 const repeatOptions: ReadonlyArray<SelectOption> = simpleRepeats.map((repeat) => ({
   value: repeat,
@@ -123,7 +123,7 @@ const RepeatFields = ({ draft, onChange, problem, phone }: PickerProps): ReactEl
                 value={draft.onceDate}
                 aria-invalid={invalidOf(problem, 'onceDate')}
                 onChange={(event) => set({ onceDate: event.target.value })}
-                className="w-[170px]"
+                className="max-w-[170px]"
               />
             )}
           </Field>
@@ -145,7 +145,7 @@ const RepeatFields = ({ draft, onChange, problem, phone }: PickerProps): ReactEl
             aria-invalid={invalidOf(problem, 'minute')}
             value={draft.minute}
             onChange={(event) => set({ minute: event.target.value })}
-            className="w-[60px] font-mono text-label"
+            className="max-w-[60px] font-mono text-label"
           />
           <span className="text-dim">minutes past each hour</span>
         </div>
@@ -160,7 +160,7 @@ const RepeatFields = ({ draft, onChange, problem, phone }: PickerProps): ReactEl
             aria-invalid={invalidOf(problem, 'hours')}
             value={draft.hours}
             onChange={(event) => set({ hours: event.target.value })}
-            className="w-[60px] font-mono text-label"
+            className="max-w-[60px] font-mono text-label"
           />
           <span className="text-dim">hours, starting at</span>
           <TextInput
@@ -169,7 +169,7 @@ const RepeatFields = ({ draft, onChange, problem, phone }: PickerProps): ReactEl
             aria-invalid={invalidOf(problem, 'startTime')}
             value={draft.startTime}
             onChange={(event) => set({ startTime: event.target.value })}
-            className="w-[110px] font-mono text-label"
+            className="max-w-[132px] font-mono text-label"
           />
         </div>
       );
@@ -205,7 +205,7 @@ const RepeatFields = ({ draft, onChange, problem, phone }: PickerProps): ReactEl
                   options={monthDayOptions}
                   value={draft.dayOfMonth}
                   onValueChange={(dayOfMonth) => set({ dayOfMonth })}
-                  className="w-[150px]"
+                  className="w-auto min-w-[150px]"
                 />
               )}
             </Field>

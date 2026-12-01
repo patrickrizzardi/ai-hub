@@ -38,14 +38,14 @@ export const ScheduledRow = ({
   readonly onSelect: () => void;
 }): ReactElement => (
   <ListItem
-    title={<span className="truncate text-row font-semibold">{run.jobName}</span>}
-    trailing={<Ago iso={reportedAt(run)} short />}
-    meta={
-      <span className="flex items-center gap-2 text-ui leading-[1.35] text-prose">
+    title={
+      <span className="flex items-center gap-2 text-ui leading-[1.35] font-normal text-prose">
         <KindTag kind="scheduled" />
         <span className="truncate">{run.agentName}</span>
       </span>
     }
+    trailing={<Ago iso={reportedAt(run)} short />}
+    meta={<span className="truncate text-row leading-[1.35] text-fg">{run.jobName}</span>}
     footer={
       <span className="flex items-center gap-2 font-sans leading-[1.4] text-dim">
         {run.outcome === null ? null : <OutcomeChip outcome={run.outcome} />}

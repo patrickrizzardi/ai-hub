@@ -12,7 +12,7 @@ import { linkClass } from '../../inbox/components/DetailParts';
 import { browserTimeZone } from '../../usage/api/queries';
 import { useJobs, useStats } from '../api/queries';
 import type { HistoryRange, RunView } from '../logic/history';
-import { rangeLabels, ranges, sinceOf, viewCount } from '../logic/history';
+import { rangeLabels, ranges, sinceOf } from '../logic/history';
 import { nextRunWords } from '../logic/words';
 import { ByJobTable } from './ByJobTable';
 import { LoadFailure, LoadingSkeleton } from './LoadStates';
@@ -81,7 +81,7 @@ interface HistoryBodyProps {
 const HistoryBody = (props: HistoryBodyProps): ReactElement => {
   const { stats, jobs, range, jobFilter, phone, onRangeChange, onJobFilter } = props;
   return (
-    <div className="grid content-start">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start">
       <div className="flex flex-wrap items-center gap-2.5 px-4 py-3">
         <SegmentedControl
           aria-label="Range"
@@ -160,8 +160,8 @@ export const HistoryView = ({
       />
     );
   }
-  const nothingEver =
-    range === 'all' && jobFilter === null && viewCount('all', stats.data, null) === 0;
+  // the jobs' own counts are all-time, so a quiet range is not mistaken for no runs ever
+  const nothingEver = jobFilter === null && jobs.data.every((job) => job.counts.runs === 0);
   if (nothingEver) {
     return (
       <div className="grid gap-3 p-4">

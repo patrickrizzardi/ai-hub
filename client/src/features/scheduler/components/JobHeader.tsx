@@ -86,21 +86,23 @@ export const JobHeader = ({
   const update = useUpdateJob();
   return (
     <div className="flex flex-wrap items-start gap-x-3 gap-y-2 border-b border-line-solid px-5 pt-4 pb-3 max-[760px]:px-4">
-      <div className="grid min-w-0 flex-1 gap-1">
-        <h2 className="m-0 text-title font-semibold tracking-[-0.015em] [overflow-wrap:anywhere]">
-          {job.name}
-        </h2>
-        <div className="w-fit">
-          <Switch
-            checked={job.enabled}
-            waiting={update.isPending}
-            label={job.enabled ? 'On' : 'Off'}
-            {...(job.enabled ? {} : { description: 'No runs are planned. Run now still works.' })}
-            onCheckedChange={(enabled) => update.mutate({ id: job.id, fields: { enabled } })}
-          />
+      <div className="grid min-w-0 flex-1 gap-1 max-[760px]:contents">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 max-[760px]:contents">
+          <h2 className="m-0 text-title font-semibold tracking-[-0.015em] [overflow-wrap:anywhere] max-[760px]:basis-full">
+            {job.name}
+          </h2>
+          <div className="w-fit max-[760px]:mr-auto">
+            <Switch
+              checked={job.enabled}
+              waiting={update.isPending}
+              label={job.enabled ? 'On' : 'Off'}
+              {...(job.enabled ? {} : { description: 'No runs are planned. Run now still works.' })}
+              onCheckedChange={(enabled) => update.mutate({ id: job.id, fields: { enabled } })}
+            />
+          </div>
         </div>
         {update.isError ? (
-          <p role="alert" className="m-0 text-label text-crit">
+          <p role="alert" className="m-0 text-label text-crit max-[760px]:basis-full">
             <span aria-hidden="true">✕ </span>Not changed: {describeFailure(update.error).message}
           </p>
         ) : null}
