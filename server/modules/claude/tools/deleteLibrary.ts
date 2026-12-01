@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { LibraryDeletableKind } from '../../../../shared/validation/LibraryChange';
 import { failure, toolText } from './contract';
 import type { HubOps, ToolText } from './contract';
+import { submittedText } from './writeLibrary';
 
 /*
  * delete_agent, delete_rule, delete_runbook and delete_role: propose deleting one of the caller's
@@ -16,7 +17,7 @@ import type { HubOps, ToolText } from './contract';
  */
 
 const APPROVAL =
-  'Nothing is deleted now: the call files the delete for the owner, who sees what it takes away, and returns at once ("Submitted as change N for the owner\'s approval"); the decision reaches you later as a hub message. An approved delete is permanent. Proposing again to delete the same item while your delete still waits replaces it; a waiting change to the item stays a separate request. Refused at once for an id that is not the owner\'s, or with 25 of your changes already waiting. If the item changes or goes before the owner decides, the delete can only be rejected. To see or withdraw a delete while it waits, use list_library_changes, read_library_change and withdraw_library_change.';
+  'Nothing is deleted now: the call files the delete for the owner, who sees what it takes away, and returns at once ("Submitted as change N for the owner\'s approval"); the decision reaches you later as a hub message. An approved delete is permanent. When a delete of the same item is already waiting, from you or another agent, yours is added to that one card (the answer says so and names the agents who wrote to it); a waiting change to the item stays a separate card. Refused at once for an id that is not the owner\'s, or with 25 of your changes already waiting. If the item changes before the owner decides, the delete still applies; if it is gone, the delete cannot apply and the owner can only dismiss it. To see or withdraw a delete while it waits, use list_library_changes, read_library_change and withdraw_library_change.';
 
 export const DELETE_AGENT_DESCRIPTION = `Propose deleting one of the owner's agents (give its agentId; read_agent shows the agents and their ids). ${APPROVAL} The agent's roles, attachments and exclusions go with it; the rules and runbooks it got stay in the library, and the sessions it ran keep their history. A session of it still running is not stopped.`;
 
@@ -46,18 +47,8 @@ const submit = async (
   why: string,
 ): Promise<ToolText> => {
   try {
-    const { changeId, replacedChangeId } = await ops.proposeLibraryDelete({
-      kind,
-      targetId,
-      reason: why,
-    });
-    const outcome =
-      replacedChangeId === null
-        ? 'It is a new inbox item.'
-        : `It replaced your earlier change ${replacedChangeId}, which was still waiting, so the owner has one inbox item for this and it is your newest version.`;
-    return toolText(
-      `Submitted as change ${changeId} for the owner's approval. ${outcome} You will get a message with the decision.`,
-    );
+    const outcome = await ops.proposeLibraryDelete({ kind, targetId, reason: why });
+    return toolText(submittedText(outcome));
   } catch (error) {
     return failure('Proposal refused', error);
   }

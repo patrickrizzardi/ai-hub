@@ -18,6 +18,7 @@ import {
   clearAsked,
   countPendingAuthored,
   isAuthor,
+  isOnlyAuthor,
 } from './changeAuthors';
 import { foldProposal, isFoldable } from './changeFold';
 import type { PendingCard } from './changeFold';
@@ -298,7 +299,7 @@ const writeToCard = async (
 
 // The transaction's outcome: a card written to or made, or a card sent back to its authors.
 type Filed =
-  | { id: number; replaced: Array<number>; foldedInto: number | null; authors: Array<string> }
+  | { id: number; replaced: Array<number>; foldedInto: number | null }
   | { returned: number; text: string };
 
 const publishFiled = async (userId: number, filed: Filed): Promise<Proposed> => {
@@ -310,7 +311,9 @@ const publishFiled = async (userId: number, filed: Filed): Promise<Proposed> => 
   const entry = await findEntry(userId, filed.id);
   publishRowUpdated(userId, { type: 'rowUpdated', kind: 'libraryChange', row: entry });
   for (const old of filed.replaced) await publishChange(userId, old);
-  return { entry, replaced: filed.replaced, foldedInto: filed.foldedInto, authors: filed.authors };
+  // read after the commit: the authors it names include the one this proposal just added
+  const authors = filed.foldedInto === null ? [] : await authorNames(userId, filed.foldedInto);
+  return { entry, replaced: filed.replaced, foldedInto: filed.foldedInto, authors };
 };
 
 interface NewCard {
@@ -373,7 +376,6 @@ const newCard = async (
     id: row.id,
     replaced: await replacePending(userId, predecessors, row.id, transaction),
     foldedInto: null,
-    authors: [],
   };
 };
 
@@ -420,7 +422,8 @@ const foldIntoCard = async ({
       } satisfies PendingCard,
     },
     proposal.fields,
-    proposal.onPending !== undefined,
+    proposal.onPending !== undefined ||
+      (await isOnlyAuthor(userId, card.id, proposer.agentId, transaction)),
   );
   if ('cardClash' in folded) {
     await markClash(userId, card.id, { text: folded.cardClash, redoable: true }, transaction);
@@ -442,12 +445,7 @@ const foldIntoCard = async ({
     );
   }
   await writeToCard({ proposer, card, reason }, { base, proposed, changedFields }, transaction);
-  return {
-    id: card.id,
-    replaced: [],
-    foldedInto: card.id,
-    authors: await authorNames(userId, card.id),
-  };
+  return { id: card.id, replaced: [], foldedInto: card.id };
 };
 
 export const proposeChange = async (
@@ -531,12 +529,7 @@ export const proposeDelete = async (
     if (card !== null) {
       await refuseNotAuthor(userId, card, proposer, transaction);
       await writeToCard({ proposer, card, reason }, null, transaction);
-      return {
-        id: card.id,
-        replaced: [],
-        foldedInto: card.id,
-        authors: await authorNames(userId, card.id),
-      };
+      return { id: card.id, replaced: [], foldedInto: card.id };
     }
     await checkCap(proposer, 0, transaction);
     const row = await LibraryChange.create(
@@ -560,7 +553,7 @@ export const proposeDelete = async (
       { agentId: proposer.agentId, sessionId: proposer.sessionId, reason },
       transaction,
     );
-    return { id: row.id, replaced: [], foldedInto: null, authors: [] };
+    return { id: row.id, replaced: [], foldedInto: null };
   });
   return publishFiled(userId, filed);
 };

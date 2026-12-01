@@ -26,33 +26,50 @@ import type { SshAccessLevel, SshUntil } from './SshAccess';
  * same way (kind git, GitChangeFieldsSchema below): a push, a pull request opened or merged, an issue
  * opened, or a worktree with unsaved work removed, which runs only when the owner approves it. The owner decides
  * from the Inbox, where the request is shown as a diff of `base` (the item's fields when it was proposed)
- * against `proposed` (every field the item will have once applied). An approval re-reads the item
- * and refuses while it differs from `base` (`stale`), so the owner never applies a diff that is no
- * longer what the item would become; the request then stays pending and the owner can reject it.
+ * against `proposed` (every field the item will have once applied).
  *
- * One agent has at most one pending request per item and operation: proposing again for the same
- * item (same kind and targetId; for a create, same kind and requested name) with the same operation
- * while its earlier request is pending replaces that request. A pending delete and a pending update
- * of one item by one agent are separate requests, so the owner decides each. The earlier one becomes `replaced` (decidedAt set, replacedById naming the
- * newer, nothing sent to the proposer), and the newer one is a request of its own whose `base` is
- * the item as it is then, not the earlier proposal. Another agent's request on the same item stays
- * separate.
+ * The owner sees one card per item, and never has to turn a request down because something moved
+ * under it (server/modules/library/changeFold.ts, changePropose.ts, changes.ts):
+ *  - A proposal for an item that already has a pending request (same kind and targetId and
+ *    operation; for a create, same kind and requested name), from any agent, is folded into that
+ *    card by a three-way merge: the card's `base` becomes the item as it is then, `proposed` the
+ *    merge of the card's changes and the new ones, and `authors` gains the proposer with its
+ *    reason. Fields and lines of text one side changed are taken; lists (tools, roles, rules)
+ *    merge their adds and removes; the same field or lines changed differently is a clash, which
+ *    the proposing agent is refused with the card's version to write on top of (`onPending`). An
+ *    agent that wrote all of the card replaces its own values instead. A pending delete and a
+ *    pending update of one item stay two cards; two deletes fold. The org chart folds by appending
+ *    the new edits after the card's. Git actions, SSH access requests and toolchain requests are
+ *    not folded: a new one from the same agent replaces its pending one (status `replaced`,
+ *    `replacedById` the newer).
+ *  - An approval reapplies the card onto the item as it is now and applies it when that is clean
+ *    (the row then records the item before as `base` and what it became as `proposed`), so an edit
+ *    by the owner or another approval since the proposal does not stop it. When it cannot be
+ *    reapplied (the same field changed differently, a name another item took, an org edit the chart
+ *    no longer takes, an item deleted) the approval is answered 200 with the card unchanged but for
+ *    `clash`: the card stays one card, the hub messages every author's session to write it again
+ *    (the write lands on this card and clears the clash), and the card reads "being updated". A
+ *    card whose clash is not `redoable` (its item is gone), or none of whose authors could be
+ *    messaged (`beingUpdatedBy` empty), can only be dismissed with reject.
+ *  - Detail's `blocker` previews, while a card waits, why an approval would not apply it now.
  *
- * The routes, all scoped to the signed-in user (another user's request answers 404 like a missing
- * one):
+ * The write tools' replies and refusals are in claude/tools/writeLibrary.ts. The routes, all
+ * scoped to the signed-in user (another user's request answers 404 like a missing one):
  *   GET  /api/v1/library-changes?status=pending|decided|all   LibraryChangeEntry[], newest first;
  *        status defaults to pending, decided is approved, rejected, replaced and withdrawn together;
  *        a request that waits only in its asking session's chat (inChat) is not listed
  *   GET  /api/v1/library-changes/:id                          LibraryChangeDetail
  *   POST /api/v1/library-changes/:id/approve  { until? }      LibraryChangeDetail; 409 when the
- *        request is decided or replaced already, stale (for a delete, the item changed or is gone
- *        already), a create whose name is taken now, or the apply failed
- *        (applyError is then set on the row and it stays pending). The body may be left out (grants
+ *        request is decided or replaced already, already has a `clash`, is a git, SSH access or
+ *        toolchain request its kind refuses now (stale), or the apply failed (applyError is then set
+ *        on the row and it stays pending). A card that cannot be reapplied onto the item is answered
+ *        200 with the pending card and its `clash` set, not 409. The body may be left out (grants
  *        what was asked). `until` (LibraryChangeApproveSchema) is for an SSH access request: it
  *        grants the access for that time instead of the one asked for, and is judged as the Tools
  *        tab's timer is: 400 for a bad value, 404 for a card or plan that is not the owner's own, 409
  *        for one already done or cancelled. On any other kind it answers 409.
- *   POST /api/v1/library-changes/:id/reject  { note? }        LibraryChangeDetail; 409 when decided
+ *   POST /api/v1/library-changes/:id/reject  { note? }        LibraryChangeDetail; 409 when decided;
+ *        on a card with a clash it is the dismissal of a card nobody can redo
  *   POST /api/v1/library-changes/:id/restore                  LibraryChangeDetail: a withdrawn SSH
  *        access request is pending again (the owner's Undo); 409 unless it is withdrawn, while the
  *        agent may not ask, SSH is off or the user has no server, or while the agent has a newer
@@ -71,12 +88,14 @@ import type { SshAccessLevel, SshUntil } from './SshAccess';
  *
  * An agent lists, reads and withdraws its own requests of the kinds above, git, SSH access and
  * toolchain requests excepted, with list_library_changes, read_library_change and withdraw_library_change
- * (server/modules/library/ownChanges.ts): a withdrawn one is status withdrawn, decidedAt set,
- * decisionNote "Withdrawn by the agent that proposed it.", and the owner can no longer approve it.
+ * (server/modules/library/ownChanges.ts): "its own" is a card the agent wrote to. A withdrawn one is
+ * status withdrawn, decidedAt set, decisionNote "Withdrawn by the agent that proposed it.", and the
+ * owner can no longer approve it; a card that holds another agent's work cannot be withdrawn.
  *
- * A request created by an agent's tool call, replaced by a newer one, or decided or given an
- * applyError from another client, reaches the owner's open clients as a rowUpdated message of kind
- * libraryChange carrying the LibraryChangeEntry (RowUpdated.ts; a replacement pushes both rows); a client showing the detail reloads it on that message. Times
+ * A request created by an agent's tool call, folded into, sent back, replaced by a newer one, or
+ * decided or given an applyError from another client, reaches the owner's open clients as a
+ * rowUpdated message of kind libraryChange carrying the LibraryChangeEntry (RowUpdated.ts; a
+ * replacement pushes both rows); a client showing the detail reloads it on that message. Times
  * are ISO text, as they arrive in JSON.
  */
 

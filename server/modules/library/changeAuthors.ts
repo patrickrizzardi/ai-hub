@@ -79,6 +79,24 @@ export const isAuthor = async (
     )
   ).length > 0;
 
+// Whether every contribution to the request is the agent's: it then cannot clash with anyone but
+// its own earlier write, so a new write of its own replaces that (an author editing its own work).
+export const isOnlyAuthor = async (
+  userId: number,
+  changeId: number,
+  agentId: number | null,
+  transaction: Transaction,
+): Promise<boolean> =>
+  agentId !== null &&
+  (
+    await sequelize.query(
+      `SELECT 1 FROM "libraryChangeAuthors"
+       WHERE "userId" = :userId AND "changeId" = :changeId
+         AND "proposerAgentId" IS DISTINCT FROM :agentId LIMIT 1`,
+      { replacements: { userId, changeId, agentId }, type: QueryTypes.SELECT, transaction },
+    )
+  ).length === 0;
+
 // The names of the request's authors that still exist, each once, in the order they first wrote.
 export const authorNames = async (userId: number, changeId: number): Promise<Array<string>> => {
   const authors = (await authorsOf(userId, [changeId])).get(changeId) ?? [];

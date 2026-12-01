@@ -227,14 +227,15 @@ const orgClashText = (card: PendingCard, refusal: string): string => {
  * for a create). First the card is reapplied onto the item as it is now; one that no longer applies
  * is sent back to its authors (cardClash) unless it already is, when only an author may write to it
  * and the new proposal goes on top of what is left of it. Then, for a library item, the proposal's
- * fields over the item are merged with the card's (clashing fields refuse it); with `onPending` or on
- * a card being redone, the given fields are written over the card's version instead and always win.
+ * fields over the item are merged with the card's (clashing fields refuse it); with `overwrite` (the
+ * agent named the card in `onPending`, or wrote all of it itself) or on a card being redone, the given
+ * fields are written over the card's version instead and always win.
  * For the org chart the given edits are appended after the card's. O(fields merged) or O(edits * chart).
  */
 export const foldProposal = async (
   context: Reapplied & { current: LibraryChangeFields | null; card: PendingCard },
   given: Record<string, unknown>,
-  onPending: boolean,
+  overwrite: boolean,
 ): Promise<Folded> => {
   const { kind, operation, current, card, userId, transaction } = context;
   const spec = specs[kind];
@@ -256,7 +257,7 @@ export const foldProposal = async (
   }
   const ctx = { userId, transaction };
   if (existing === null) return { cardClash: 'Nothing of the change can be kept.' };
-  if (onPending || card.returned) {
+  if (overwrite || card.returned) {
     return { proposed: spec.validate(operation, await spec.merge(existing, given, ctx)) };
   }
   const fresh = spec.validate(operation, await spec.merge(current, given, ctx));
