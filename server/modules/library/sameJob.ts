@@ -14,7 +14,9 @@ import { sequelize } from '../../database/models';
  *     the dispatcher counted), or
  *  4. both sessions were dispatched by the same session (siblings).
  * Only the nearest dispatcher counts, never the root of the tree: everything the owner starts shares
- * one root, so a root check would make every proposal the same job. A proposal with no session (the
+ * one root, so a root check would make every proposal the same job. A session the owner handed over to
+ * another (handedOver, whose parentSessionId is the receiver, sessions/handover.ts) was not dispatched
+ * by it, so it has no dispatcher here. A proposal with no session (the
  * owner's own, the hub's own) is the same job as nothing, unless it is the same agent.
  */
 
@@ -84,7 +86,8 @@ export const sameJobAuthors = async (
   const dispatchers = new Map<string, Set<string>>();
   const dispatcherRows = await sequelize.query<{ id: string; parentSessionId: string }>(
     `SELECT "id", "parentSessionId" FROM "sessions"
-     WHERE "userId" = :userId AND "id" IN (:members) AND "parentSessionId" IS NOT NULL`,
+     WHERE "userId" = :userId AND "id" IN (:members) AND "parentSessionId" IS NOT NULL
+       AND NOT "handedOver"`,
     { replacements: { userId, members }, type: QueryTypes.SELECT, transaction },
   );
   for (const { id, parentSessionId } of dispatcherRows) {

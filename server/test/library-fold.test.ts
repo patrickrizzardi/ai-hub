@@ -461,6 +461,13 @@ describe('a revision from the same job replaces; another job folds in', () => {
     await dispatchedBy(w.alice, lead);
     await dispatchedBy(w.bob, lead);
     await dispatchedBy(grandchild, w.alice);
+    const handedFirst = await writerOf(w.user, w.project, 'HandedFirst');
+    const handedSecond = await writerOf(w.user, w.project, 'HandedSecond');
+    // two sessions the owner handed to one receiver are not dispatched by it (handover.ts)
+    await sequelize.query(
+      `UPDATE "sessions" SET "parentSessionId" = :receiver, "handedOver" = true WHERE "id" IN (:ids)`,
+      { replacements: { receiver: lead.sessionId, ids: [handedFirst.sessionId, handedSecond.sessionId] } },
+    );
     await sequelize.query(`UPDATE "sessions" SET "replacedBySessionId" = :next WHERE "id" = :old`, {
       replacements: { next: successor.sessionId, old: w.carol.sessionId },
     });
@@ -484,6 +491,8 @@ describe('a revision from the same job replaces; another job folds in', () => {
       unrelated: await sameJob(w.carol, w.bob),
       cousin: await sameJob(grandchild, w.bob),
       grandDispatcher: await sameJob(grandchild, lead),
+      handedOverSiblings: await sameJob(handedFirst, handedSecond),
+      handedOverToReceiver: await sameJob(handedFirst, lead),
     }).toEqual({
       sibling: true,
       dispatcher: true,
@@ -494,6 +503,8 @@ describe('a revision from the same job replaces; another job folds in', () => {
       unrelated: false,
       cousin: false,
       grandDispatcher: false,
+      handedOverSiblings: false,
+      handedOverToReceiver: false,
     });
     const noSession = await sequelize.transaction(async (transaction) =>
       sameJobAuthors(
