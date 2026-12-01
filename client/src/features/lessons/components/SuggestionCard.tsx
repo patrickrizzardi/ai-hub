@@ -9,7 +9,6 @@ import { Field } from '@/components/ui/Field';
 import { Icon } from '@/components/ui/Icon';
 import { Select } from '@/components/ui/Select';
 import { TextArea } from '@/components/ui/TextArea';
-import { cx } from '@/lib/cx';
 import { describeFailure } from '@/lib/failure';
 
 import type { Agent, Project } from '../../library/api/types';
@@ -18,6 +17,14 @@ import { shortDate } from '../../plan/logic/labels';
 import { suggestionConflict, useMakeCard, useMoveSuggestion } from '../api/suggestionQueries';
 import { defaultProject, suggestedBy, toolName } from '../logic/suggestions';
 import { archivedReason } from '../logic/words';
+import {
+  CardAbout,
+  CardFooter,
+  CardHead,
+  cardActionButton as actionButton,
+  CardShell,
+  ReasonNote,
+} from './CardParts';
 import { KindPill } from './KindPill';
 import type { Receipt } from './Receipt';
 
@@ -32,8 +39,6 @@ import type { Receipt } from './Receipt';
  * receipt to the tab, which draws it where the card was. The agent's words are text nodes, never
  * markup.
  */
-
-const actionButton = 'max-[720px]:min-h-11 max-[720px]:flex-1';
 
 export type Panel = 'card' | 'archive';
 
@@ -84,10 +89,7 @@ const FiledLine = ({
   );
 };
 
-/**
- * The card's last row: who suggested it, and its buttons. With a panel open the buttons are the
- * panel's, and on a phone they come before the line, under the panel's fields.
- */
+/** The card's last row: who suggested it, and its buttons. */
 const Footer = ({
   suggestion,
   agents,
@@ -99,21 +101,18 @@ const Footer = ({
   readonly panelOpen: boolean;
   readonly children: ReactNode;
 }): ReactElement => (
-  <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-small text-faint [&_b]:font-medium [&_b]:text-dim">
-    <span className={cx(panelOpen && 'max-[720px]:order-2')}>
-      Suggested by <b>{suggestedBy(suggestion, agents)}</b>
-      {' · '}
-      {shortDate(suggestion.createdAt)}
-    </span>
-    <span
-      className={cx(
-        'ml-auto flex gap-1.5 max-[720px]:ml-0 max-[720px]:w-full',
-        panelOpen && 'max-[720px]:order-1',
-      )}
-    >
-      {children}
-    </span>
-  </div>
+  <CardFooter
+    panelOpen={panelOpen}
+    byline={
+      <>
+        Suggested by <b>{suggestedBy(suggestion, agents)}</b>
+        {' · '}
+        {shortDate(suggestion.createdAt)}
+      </>
+    }
+  >
+    {children}
+  </CardFooter>
 );
 
 export const SuggestionCard = ({
@@ -269,25 +268,13 @@ export const SuggestionCard = ({
   })();
 
   return (
-    <article
-      aria-label={suggestion.title}
-      className={cx(
-        'grid gap-2.5 rounded-control bg-surface px-4 py-3.5 ring-1 ring-inset max-[720px]:px-3.5',
-        panel === null ? 'ring-line' : 'ring-line-strong',
-      )}
-    >
-      {/* on a phone the kind sits over the title, as the mockup draws it */}
-      <div className="flex items-start gap-2.5 max-[720px]:flex-col-reverse max-[720px]:gap-2">
-        <h3 className="m-0 min-w-0 flex-1 text-body leading-[1.35] font-medium break-words text-fg">
-          {suggestion.title}
-        </h3>
-        <KindPill kind={suggestion.kind} />
-      </div>
+    <CardShell label={suggestion.title} panelOpen={panel !== null}>
+      <CardHead title={suggestion.title} pill={<KindPill kind={suggestion.kind} />} />
       {suggestion.targetTool === null ? null : (
-        <div className="flex items-center gap-2 text-small text-faint">
+        <CardAbout>
           About the tool
           <Tag>{toolName(suggestion.targetTool)}</Tag>
-        </div>
+        </CardAbout>
       )}
       {stale ? (
         <Banner tone="warn" role="note">
@@ -303,9 +290,7 @@ export const SuggestionCard = ({
         {suggestion.body}
       </p>
       {suggestion.status === 'archived' && suggestion.statusReason !== null ? (
-        <p className="m-0 rounded-chip bg-surface-2 px-2.5 py-[7px] text-label leading-normal break-words whitespace-pre-wrap text-dim">
-          {archivedReason(suggestion.statusReason)}
-        </p>
+        <ReasonNote>{archivedReason(suggestion.statusReason)}</ReasonNote>
       ) : null}
       {suggestion.status === 'filed' ? (
         <FiledLine suggestion={suggestion} projects={projects} />
@@ -346,6 +331,6 @@ export const SuggestionCard = ({
         </Field>
       ) : null}
       {footer}
-    </article>
+    </CardShell>
   );
 };

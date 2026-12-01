@@ -19,19 +19,26 @@ import { useAllSessions } from '../../sessions/api/queries';
 import type { OwnerMove } from '../logic/review';
 import { lessonStateOf, ownerMovesOf } from '../logic/review';
 import { dayTime, LessonPill } from './Atoms';
+import {
+  CardAbout,
+  CardFooter,
+  CardHead,
+  cardActionButton as actionButton,
+  CardShell,
+  ReasonNote,
+} from './CardParts';
 import { SendPanel } from './SendPanel';
 
 /*
- * One lesson of a plan's review (docs/mockups/lessons-page.html `.lesson`): what it is, its cause,
- * when it applies, the change and how to tell it was made, who wrote and reviewed it, and the
- * owner's moves from its status, exactly those the lesson route allows. Archive asks for the reason
- * first, as the Inbox's Dismiss does. Approve opens the Send to panel in place (SendPanel.tsx),
- * which approves and sends or approves only; an approved lesson not sent yet offers Send to an
- * agent, and a sent one says where it went. The lesson's own buttons step aside while a panel is
- * open.
+ * One lesson, drawn as a hub suggestion's card is (SuggestionCard.tsx; the shared parts are in
+ * CardParts.tsx): its title and status pill, the plan it came from (named only where the card is not
+ * already in that plan's review), its cause, when it applies, the change and how to tell it was
+ * made, who wrote and reviewed it, and the owner's moves from its status, exactly those the lesson
+ * route allows. Archive asks for the reason first, as the Inbox's Dismiss does. Approve opens the
+ * Send to panel in place (SendPanel.tsx), which approves and sends or approves only; an approved
+ * lesson not sent yet offers Send to an agent, and a sent one says where it went. The lesson's own
+ * buttons step aside while a panel is open.
  */
-
-const actionButton = 'max-[720px]:min-h-11 max-[720px]:flex-1';
 
 const moveLabels: Record<Exclude<OwnerMove, 'archived'>, string> = {
   approved: 'Approve…',
@@ -133,7 +140,7 @@ const Actions = ({
   // pending, the move that finishes the review leads; from archived, approving again is a step back
   const solid = lesson.status === 'archived' || sendable ? null : (forward[0] ?? null);
   return (
-    <span className="ml-auto flex gap-1.5 max-[720px]:ml-0 max-[720px]:w-full">
+    <>
       {moves.includes('archived') ? (
         <Button
           size="sm"
@@ -166,7 +173,36 @@ const Actions = ({
           Send to an agent
         </Button>
       ) : null}
-    </span>
+    </>
+  );
+};
+
+/** "Written by planner · from card #433 · approved by you", or the date until it is reviewed. */
+const Byline = ({
+  lesson,
+  agents,
+}: {
+  readonly lesson: LessonView;
+  readonly agents: ReadonlyArray<Agent> | undefined;
+}): ReactElement => {
+  const verb = reviewedVerb[lesson.status];
+  const reviewed =
+    lesson.reviewedByKind === null || verb === undefined ? null : (
+      <>
+        {verb} <b>{lessonReviewer(lesson, agents)}</b>
+      </>
+    );
+  return (
+    <>
+      Written by <b>{lessonWriter(lesson, agents)}</b>
+      {lesson.instanceTaskId === null ? null : (
+        <>
+          {' · '}from card <b className="font-mono">#{lesson.instanceTaskId}</b>
+        </>
+      )}
+      {' · '}
+      {reviewed ?? shortDate(lesson.createdAt)}
+    </>
   );
 };
 
@@ -175,9 +211,16 @@ interface LessonCardProps {
   readonly agents: ReadonlyArray<Agent> | undefined;
   /** The title of a plan by id, for the plans a lesson was applied in. */
   readonly planTitle: (id: number) => string;
+  /** Opens the lesson's plan review; left out where the card already sits in that review. */
+  readonly onOpenPlan?: (planId: number) => void;
 }
 
-export const LessonCard = ({ lesson, agents, planTitle }: LessonCardProps): ReactElement => {
+export const LessonCard = ({
+  lesson,
+  agents,
+  planTitle,
+  onOpenPlan,
+}: LessonCardProps): ReactElement => {
   const move = useMoveLesson();
   const [archiving, setArchiving] = useState(false);
   const [sending, setSending] = useState(false);
@@ -211,26 +254,23 @@ export const LessonCard = ({ lesson, agents, planTitle }: LessonCardProps): Reac
     );
   };
 
-  const verb = reviewedVerb[lesson.status];
-  const reviewed =
-    lesson.reviewedByKind === null || verb === undefined ? null : (
-      <>
-        {verb} <b>{lessonReviewer(lesson, agents)}</b>
-      </>
-    );
   const plan = `#${lesson.fromPlanId} ${planTitle(lesson.fromPlanId)}`;
 
   return (
-    <article
-      aria-label={lesson.class}
-      className="grid gap-2.5 rounded-control bg-surface px-4 py-3.5 ring-1 ring-line ring-inset"
-    >
-      <div className="flex items-start gap-2.5">
-        <h3 className="m-0 min-w-0 flex-1 text-body leading-[1.35] font-medium text-fg">
-          {lesson.class}
-        </h3>
-        <LessonPill state={lessonStateOf(lesson)} />
-      </div>
+    <CardShell label={lesson.class} panelOpen={archiving || sending}>
+      <CardHead title={lesson.class} pill={<LessonPill state={lessonStateOf(lesson)} />} />
+      {onOpenPlan === undefined ? null : (
+        <CardAbout>
+          From plan
+          <button
+            type="button"
+            onClick={() => onOpenPlan(lesson.fromPlanId)}
+            className="min-w-0 cursor-pointer border-0 bg-transparent p-0 text-left text-small text-acc hover:text-acc-2"
+          >
+            {plan}
+          </button>
+        </CardAbout>
+      )}
       {stale ? (
         <Banner tone="warn" role="note">
           <b>This lesson changed since you loaded it.</b> Showing the current version.
@@ -240,11 +280,6 @@ export const LessonCard = ({ lesson, agents, planTitle }: LessonCardProps): Reac
         <Banner tone="warn" role="alert">
           {problem}
         </Banner>
-      )}
-      {lesson.statusReason === null ? null : (
-        <p className="m-0 rounded-chip bg-surface-2 px-2.5 py-[7px] text-label leading-normal text-dim">
-          {lesson.status === 'archived' ? archivedReason(lesson.statusReason) : lesson.statusReason}
-        </p>
       )}
       <dl className="m-0 grid grid-cols-[112px_minmax(0,1fr)] gap-x-3.5 gap-y-[7px] text-ui max-[720px]:grid-cols-1 max-[720px]:gap-y-0.5">
         <FieldRow label="Cause">{lesson.cause}</FieldRow>
@@ -261,23 +296,43 @@ export const LessonCard = ({ lesson, agents, planTitle }: LessonCardProps): Reac
           </FieldRow>
         )}
       </dl>
+      {lesson.statusReason === null ? null : (
+        <ReasonNote>
+          {lesson.status === 'archived' ? archivedReason(lesson.statusReason) : lesson.statusReason}
+        </ReasonNote>
+      )}
+      <SentLine lesson={lesson} agents={agents} />
       {archiving ? (
-        <div className="grid gap-2.5">
-          <Field label="Why? The reason is kept with the lesson">
-            {(id) => (
-              <TextArea
-                id={id}
-                autoFocus
-                prose
-                minHeight={64}
-                rows={2}
-                value={reason}
-                onChange={(event) => setReason(event.target.value)}
-                placeholder="Why this lesson won't be acted on"
-              />
-            )}
-          </Field>
-          <div className="flex items-center justify-end gap-1.5">
+        <Field label="Why? The reason is kept with the lesson">
+          {(id) => (
+            <TextArea
+              id={id}
+              autoFocus
+              prose
+              minHeight={64}
+              rows={2}
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              placeholder="Why this lesson won't be acted on"
+            />
+          )}
+        </Field>
+      ) : null}
+      {sending ? (
+        <SendPanel
+          lesson={lesson}
+          plan={plan}
+          onClose={() => setSending(false)}
+          moving={move.isPending}
+          onApproveOnly={lesson.status === 'approved' ? null : () => send('approved')}
+        />
+      ) : null}
+      <CardFooter
+        panelOpen={archiving || sending}
+        byline={<Byline lesson={lesson} agents={agents} />}
+      >
+        {archiving ? (
+          <>
             <Button
               size="sm"
               variant="secondary"
@@ -299,30 +354,8 @@ export const LessonCard = ({ lesson, agents, planTitle }: LessonCardProps): Reac
             >
               Archive lesson
             </Button>
-          </div>
-        </div>
-      ) : null}
-      {sending ? (
-        <SendPanel
-          lesson={lesson}
-          plan={plan}
-          onClose={() => setSending(false)}
-          moving={move.isPending}
-          onApproveOnly={lesson.status === 'approved' ? null : () => send('approved')}
-        />
-      ) : null}
-      <SentLine lesson={lesson} agents={agents} />
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-small text-faint [&_b]:font-medium [&_b]:text-dim">
-        <span>
-          Written by <b>{lessonWriter(lesson, agents)}</b>
-          {lesson.instanceTaskId === null ? null : (
-            <>
-              {' · '}from card <b className="font-mono">#{lesson.instanceTaskId}</b>
-            </>
-          )}
-          {' · '}
-          {reviewed ?? shortDate(lesson.createdAt)}
-        </span>
+          </>
+        ) : null}
         {moves.length === 0 || archiving || sending ? null : (
           <Actions
             lesson={lesson}
@@ -332,7 +365,7 @@ export const LessonCard = ({ lesson, agents, planTitle }: LessonCardProps): Reac
             onMove={send}
           />
         )}
-      </div>
-    </article>
+      </CardFooter>
+    </CardShell>
   );
 };

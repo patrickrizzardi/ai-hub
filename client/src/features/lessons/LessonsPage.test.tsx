@@ -36,6 +36,15 @@ const lesson = (id: number, over: Partial<LessonView>): LessonView => ({
   ...over,
 });
 
+/** Opens plan #212's review from the plan cards, as the owner does, and answers it. */
+const openReview = async (user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> => {
+  const list = await screen.findByRole('region', { name: 'Plans' });
+  await user.click(
+    await within(list).findByRole('button', { name: 'Open review of #212 Lessons store' }),
+  );
+  return screen.findByRole('region', { name: 'Plan #212 review' });
+};
+
 const plans: Array<PlanReviewRow> = [
   {
     id: 212,
@@ -107,7 +116,7 @@ test('reading a plan review, approving a lesson, and the count following every m
   const nav = screen.getByRole('navigation', { name: 'Sections' });
   expect(await within(nav).findByRole('link', { name: 'Lessons, 2 waiting' })).toBeTruthy();
 
-  const list = await screen.findByRole('navigation', { name: 'Plans' });
+  const list = await screen.findByRole('region', { name: 'Plans' });
   expect(within(list).getByRole('group', { name: 'Reviewed' }).textContent).toMatch(
     /Lessons store.*2 lessons · 2 need you/,
   );
@@ -115,8 +124,8 @@ test('reading a plan review, approving a lesson, and the count following every m
     'Board column drag',
   );
 
-  // the first plan opens: the cause with its quote and the line it came from
-  const review = screen.getByRole('region', { name: 'Plan #212 review' });
+  // a plan's card opens its review: the cause with its quote and the line it came from
+  const review = await openReview(user);
   const why = await within(review).findByRole('region', { name: 'Why was there a difference?' });
   expect(why.textContent).toContain('409 answers with no current lesson in the body');
   expect(why.textContent).toContain('card #433 verifier 1');
@@ -164,14 +173,13 @@ test('reading a plan review, approving a lesson, and the count following every m
     within(within(all).getByRole('group', { name: 'Filter' })).getAllByRole('button')[0]
       ?.textContent,
   ).toBe('Needs you1');
-  // groups by what each lesson changes; a row opens its plan
+  // groups by what each lesson changes; a card names its plan and opens it
   expect(within(all).getByRole('group', { name: 'Planning question' })).toBeTruthy();
   expect(within(all).getByRole('group', { name: 'Rule' })).toBeTruthy();
-  await user.click(
-    within(all).getByRole('button', {
-      name: 'An exit test names an error status but not its body',
-    }),
-  );
+  const exitTest = within(all).getByRole('article', {
+    name: 'An exit test names an error status but not its body',
+  });
+  await user.click(within(exitTest).getByRole('button', { name: '#212 Lessons store' }));
   expect(screen.getByRole('region', { name: 'Plan #212 review' })).toBeTruthy();
 });
 
@@ -243,7 +251,7 @@ test('approving and sending a lesson to the top agent, and sending an approved o
   const nav = screen.getByRole('navigation', { name: 'Sections' });
   expect(await within(nav).findByRole('link', { name: 'Lessons, 2 waiting' })).toBeTruthy();
 
-  const review = await screen.findByRole('region', { name: 'Plan #212 review' });
+  const review = await openReview(user);
   const pending = await within(review).findByRole('article', {
     name: 'An exit test names an error status but not its body',
   });
@@ -296,6 +304,6 @@ test('approving and sending a lesson to the top agent, and sending an approved o
   await user.click(screen.getByRole('button', { name: 'All lessons' }));
   const all = screen.getByRole('region', { name: 'All lessons' });
   expect(
-    within(all).getByRole('button', { name: 'Spike the schema before the migration' }).textContent,
+    within(all).getByRole('article', { name: 'Spike the schema before the migration' }).textContent,
   ).toContain('Sent, waiting on the agent');
 });

@@ -16,6 +16,7 @@ import { needsYou, reviewStateOf } from '../logic/review';
 import { lessonsWord, needsWord } from '../logic/words';
 import { clockTime, dayTime, None, PlanNumber, ReviewPill, WaitBox } from './Atoms';
 import { LessonCard } from './LessonCard';
+import { CardList } from './TabLayout';
 
 /*
  * One plan's review (docs/mockups/lessons-page.html `.detail`, its bar and words from docs/mockups/lessons-page-redesign.html): its header, the leader's
@@ -224,11 +225,11 @@ const LessonsPart = ({
         No lessons recorded. A leader records none when the run went as planned.
       </p>
     ) : (
-      <div className="grid gap-2.5">
+      <CardList>
         {lessons.map((lesson) => (
           <LessonCard key={lesson.id} lesson={lesson} agents={agents} planTitle={planTitle} />
         ))}
-      </div>
+      </CardList>
     )}
   </>
 );
@@ -344,6 +345,18 @@ const Unanswered = ({ plan }: { readonly plan: PlanReviewRow }): ReactElement | 
   );
 };
 
+/** Back to the list of plans; the list and one plan's review take turns on every screen. */
+export const BackToPlans = ({ onBack }: { readonly onBack: () => void }): ReactElement => (
+  <button
+    type="button"
+    onClick={onBack}
+    className="inline-flex min-h-6 w-fit cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-ui text-dim hover:text-fg max-[720px]:min-h-10"
+  >
+    <Glyph name="back" />
+    Plans
+  </button>
+);
+
 export const PlanReview = ({
   plan,
   projectName,
@@ -354,16 +367,9 @@ export const PlanReview = ({
 }: PlanReviewProps): ReactElement => (
   <section
     aria-label={`Plan #${plan.id} review`}
-    className="grid max-w-[920px] content-start gap-[22px] px-8 pt-[22px] pb-12 max-[720px]:gap-[18px] max-[720px]:px-3.5 max-[720px]:pt-3 max-[720px]:pb-10"
+    className="grid max-w-[920px] content-start gap-[22px] max-[720px]:gap-[18px]"
   >
-    <button
-      type="button"
-      onClick={onBack}
-      className="hidden min-h-10 w-fit cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-ui text-dim max-[720px]:inline-flex"
-    >
-      <Glyph name="back" />
-      Plans
-    </button>
+    <BackToPlans onBack={onBack} />
     <ReviewHeader plan={plan} projectName={projectName} lessons={lessons} agents={agents} />
     <Unanswered plan={plan} />
     {plan.aar === null ? null : <Answers plan={plan} />}
