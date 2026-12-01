@@ -43,6 +43,10 @@ const outcomeWords = {
 const since = (session: SessionView, now: number): number =>
   session.lastRunAt === null ? 0 : now - Date.parse(session.lastRunAt);
 
+/** " · 4m ago" for a session that has run, else nothing. */
+const agoSuffix = (session: SessionView, now: number): string =>
+  session.lastRunAt === null ? '' : ` · ${formatAgo(since(session, now))}`;
+
 /** The agent's current step, in the dispatch tree's words: "▸ Thinking", "Done · 4m ago". */
 export const stepLine = (
   session: SessionView,
@@ -50,6 +54,10 @@ export const stepLine = (
   live: LiveSession | undefined,
   runningChildren: number,
 ): string => {
+  // a hand-off ends the old run with a cancel, which its row records as `stopped`; it is not a Stop
+  if (session.replacedBySessionId !== null) {
+    return `Handed off${agoSuffix(session, now)}`;
+  }
   if (session.asking) {
     return '? Asked a question, waiting for an answer';
   }
@@ -81,8 +89,7 @@ export const stepLine = (
   if (session.lastOutcome === null) {
     return 'Not run yet';
   }
-  const ago = session.lastRunAt === null ? '' : ` · ${formatAgo(since(session, now))}`;
-  return `${outcomeWords[session.lastOutcome]}${ago}`;
+  return `${outcomeWords[session.lastOutcome]}${agoSuffix(session, now)}`;
 };
 
 /** A running session's clock ("3:41") or, once idle, how long ago it last ran. */
