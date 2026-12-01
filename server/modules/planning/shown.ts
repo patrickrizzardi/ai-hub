@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { parkedLabel } from '../../../shared/planning/ledger';
 import { DriversAnswerSchema } from '../../../shared/planning/strategic';
 import { questionOf } from '../../../shared/planning/sequences';
 import type { PlanSessionView, PlanShown, PlanStep } from '../../../shared/validation/PlanSession';
@@ -75,7 +76,7 @@ const shownFor = async (caller: PlanCaller, view: PlanSessionView): Promise<Plan
   const parked = await parkedFor(ctx);
   return 'unavailable' in parked
     ? { kind: 'unavailable', why: parked.unavailable }
-    : { kind: 'parked', entries: parked.entries.map((entry) => entry.heading) };
+    : { kind: 'parked', entries: parked.entries.map(parkedLabel) };
 };
 
 export const withShown = async (caller: PlanCaller, step: PlanStep): Promise<PlanStep> => {

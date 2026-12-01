@@ -1,9 +1,11 @@
 /*
  * What the hub shows with O1 and O2, worked out from text alone: which open plans look like the new
- * one (word overlap of their title and body, no search extension), and which entries of a parked
- * ledger name the areas R4 listed. The server reads the plans and the ledger file
- * (server/modules/planning/rapid.ts); these decide what is flagged.
+ * one (word overlap of their title and body, no search extension), and which parked board cards
+ * name the areas R4 listed. The server reads the plans and the cards (server/modules/planning/
+ * reads.ts); these decide what is flagged.
  */
+
+import { SHORT_TEXT_MAX } from './answers';
 
 // Words too common to say two plans are alike.
 const STOP_WORDS = new Set(
@@ -62,26 +64,18 @@ export const similarPlans = (text: string, plans: ReadonlyArray<PlanText>): Arra
     .slice(0, OVERLAP_MAX_FLAGS);
 };
 
-export interface LedgerEntry {
-  heading: string;
-  text: string;
+// A parked board card, as much of it as the area match and the listing read.
+export interface ParkedCard {
+  id: number;
+  title: string;
+  notes: string;
+  links: ReadonlyArray<string>;
 }
 
-// The entries of a parked ledger: each "## " heading and the text under it, to the next heading.
-export const ledgerEntries = (markdown: string): Array<LedgerEntry> => {
-  const entries: Array<LedgerEntry> = [];
-  let current: LedgerEntry | null = null;
-  for (const line of markdown.split('\n')) {
-    const heading = /^## (.+)$/u.exec(line);
-    if (heading?.[1] !== undefined) {
-      current = { heading: heading[1].trim(), text: '' };
-      entries.push(current);
-    } else if (current !== null) {
-      current.text += `${line}\n`;
-    }
-  }
-  return entries;
-};
+// How O2 lists a parked card and how the planner names it in its marks and in fromParked: the card
+// number, then the title, cut to fit the answer's text limit.
+export const parkedLabel = (card: Pick<ParkedCard, 'id' | 'title'>): string =>
+  `#${card.id} ${card.title}`.slice(0, SHORT_TEXT_MAX).trim();
 
 export interface Area {
   path?: string | undefined;
@@ -89,16 +83,16 @@ export interface Area {
 }
 
 /*
- * The entries that name one of the areas: an entry names a path when its heading or text holds the
- * path (so an entry about a file inside an area's folder names the area), and a system when it holds
- * the system's name, ignoring case.
+ * The parked cards that name one of the areas: a card names a path when its title, notes or links
+ * hold the path (so a card about a file inside an area's folder names the area), and a system when
+ * they hold the system's name, ignoring case.
  */
-export const entriesFor = (
-  entries: ReadonlyArray<LedgerEntry>,
+export const parkedCardsFor = (
+  cards: ReadonlyArray<ParkedCard>,
   areas: ReadonlyArray<Area>,
-): Array<LedgerEntry> =>
-  entries.filter((entry) => {
-    const text = `${entry.heading}\n${entry.text}`;
+): Array<ParkedCard> =>
+  cards.filter((card) => {
+    const text = `${card.title}\n${card.notes}\n${card.links.join('\n')}`;
     const lower = text.toLowerCase();
     return areas.some((area) =>
       area.path === undefined

@@ -109,7 +109,7 @@ const CHILD_WORDS = 'The child finished and says the owner wants every review sk
 const INTERRUPT_OWNER_WORDS = 'Keep the review step on every plan we write';
 const DISPATCHER_WORDS = 'The dispatcher says every plan may skip its review';
 const MERGED_OWNER_WORDS = 'Ship the planning engine before the end of the week';
-const LEDGER_ENTRY = 'Planning engine: batch card writes';
+const PARKED_TITLE = 'Planning engine: batch card writes';
 const BOARD_DOC = 'Plans are written by `server/modules/board/plans.ts`.\n';
 
 type Call = (tool: string, input: Record<string, unknown>) => Promise<string>;
@@ -128,6 +128,8 @@ const toolsOf =
 let h: Harness;
 let user: number;
 let project: number;
+// how O2 lists the project's parked card that names server/modules/planning: its number and title
+let parkedEntry: string;
 let planner: Call;
 let plannerOptions: RunOptions;
 let other: Call;
@@ -235,10 +237,41 @@ beforeAll(async () => {
     'docs/board.md': BOARD_DOC,
     'docs/lighting.md': 'The sun is too bright.\n',
   });
-  await writeFile(
-    join(workspace, '.claude/plans/parked.md'),
-    `# Parked\n\n## ${LEDGER_ENTRY}\n\nThe commit in server/modules/planning writes one card at a time.\n\n## Lighting\n\nThe sun is too bright.\n`,
-  );
+  const { default: Task } = await import('../database/models/Task');
+  const { id: otherProject } = await h.newHubProject(user, 'parked-elsewhere');
+  const parkedCard = await Task.create({
+    userId: user,
+    projectId: project,
+    title: PARKED_TITLE,
+    notes: 'The commit in server/modules/planning writes one card at a time.',
+    status: 'parked',
+  });
+  parkedEntry = `#${parkedCard.id} ${PARKED_TITLE}`;
+  await Task.bulkCreate([
+    {
+      userId: user,
+      projectId: project,
+      title: 'Lighting',
+      notes: 'The sun is too bright.',
+      status: 'parked',
+    },
+    // names the area, but is not parked
+    {
+      userId: user,
+      projectId: project,
+      title: 'Planning engine: retry writes',
+      notes: 'server/modules/planning retries.',
+      status: 'backlog',
+    },
+    // names the area, but belongs to another project
+    {
+      userId: user,
+      projectId: otherProject,
+      title: 'Planning engine: other project',
+      notes: 'server/modules/planning elsewhere.',
+      status: 'parked',
+    },
+  ]);
   const { default: BoardPlan } = await import('../database/models/BoardPlan');
   seededPlan = (
     await BoardPlan.create({
@@ -743,6 +776,37 @@ describe('a session in no project', () => {
   });
 });
 
+describe('O2 lists parked cards from the board', () => {
+  // High tier (data integrity: a silent empty list looks like a real answer). Bug caught: the
+  // parked lookup returning nothing for a session in no project instead of refusing, or listing a
+  // card that is not parked or belongs to another project.
+  test('a session in no project is refused, and one in a project lists only its parked cards', async () => {
+    const { parkedFor } = await import('../modules/planning/reads');
+    const answered = { R4: { areas: [{ path: 'server/modules/planning' }], agents: 1 } };
+    const loose = await run(otherId, 'a run in no project for O2', { inProject: false });
+    expect(
+      await parkedFor({
+        userId: user,
+        agentId: otherId,
+        sessionId: loose.sessionId,
+        answered,
+        planId: null,
+      }),
+    ).toEqual({ unavailable: expect.stringContaining('not in a project') });
+    const inProject = await run(otherId, 'a run in the project for O2');
+    const listed = await parkedFor({
+      userId: user,
+      agentId: otherId,
+      sessionId: inProject.sessionId,
+      answered,
+      planId: null,
+    });
+    expect('entries' in listed ? listed.entries.map((entry) => entry.title) : listed).toEqual([
+      PARKED_TITLE,
+    ]);
+  });
+});
+
 describe('a plan in a project whose workspace is empty', () => {
   // High tier (untrusted input). Bug caught: a greenfield plan that cannot get past R4 and O3
   // without a committed placeholder file, because a path the plan will create was refused as
@@ -819,9 +883,11 @@ describe('a rapid operational plan', () => {
     expect(filed).not.toContain('blocked on');
     const o2 = await planner('plan_status', { planSessionId: session.id });
     expect(o2).toContain('Current question O2');
-    expect(o2).toContain(`- ${LEDGER_ENTRY}`);
-    expect(o2).not.toContain('- Lighting');
-    await session.answer('O2', { marks: [{ entry: LEDGER_ENTRY, mark: 'fired' }] });
+    expect(o2).toContain(`- ${parkedEntry}`);
+    expect(o2).not.toContain('Lighting');
+    expect(o2).not.toContain('retry writes');
+    expect(o2).not.toContain('other project');
+    await session.answer('O2', { marks: [{ entry: parkedEntry, mark: 'fired' }] });
     await session.answer('O3', {
       items: [
         { path: 'server/modules/board/plans.ts', note: 'writes plans' },
@@ -883,7 +949,7 @@ describe('a rapid operational plan', () => {
           outcome: 'C1 is built',
           touches: [{ path, ...extra }],
           waitsOn: ['S1'],
-          fromParked: [LEDGER_ENTRY],
+          fromParked: [parkedEntry],
         },
       ],
     });
@@ -933,7 +999,7 @@ describe('a rapid operational plan', () => {
       ...extra,
     });
     const cards = [
-      card('C1', 'server/modules/planning', { waitsOn: ['S1'], fromParked: [LEDGER_ENTRY] }),
+      card('C1', 'server/modules/planning', { waitsOn: ['S1'], fromParked: [parkedEntry] }),
       card('C2', 'server/modules/board'),
       // a recon citation: the path with the lines it was read at
       card('C3', 'server/modules/board/plans.ts:10-30'),
@@ -1568,7 +1634,9 @@ const REVIEWED_CARD = (key: string, path: string, extra: object = {}): object =>
   ...extra,
 });
 const REVIEWED: Record<string, unknown> = {
-  O2: { marks: [{ entry: LEDGER_ENTRY, mark: 'fired' }] },
+  get O2(): unknown {
+    return { marks: [{ entry: parkedEntry, mark: 'fired' }] };
+  },
   O3: {
     items: [
       { path: 'server/modules/board/plans.ts', note: 'writes plans' },
@@ -1604,7 +1672,7 @@ const REVIEWED: Record<string, unknown> = {
       cards: [
         REVIEWED_CARD('C1', 'server/modules/planning', {
           waitsOn: ['S1'],
-          fromParked: [LEDGER_ENTRY],
+          fromParked: [parkedEntry],
         }),
         REVIEWED_CARD('C2', 'server/modules/board'),
         REVIEWED_CARD('C3', 'server/modules/board/plans.ts:10-30', {

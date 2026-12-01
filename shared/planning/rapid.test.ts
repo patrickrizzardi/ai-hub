@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import * as v from 'valibot';
 import { ObjectiveAnswerSchema, SENTENCE_TEXT_MAX, SHORT_TEXT_MAX } from './answers';
 import { docCandidates, DocsAnswerSchema, docsCriteria, docsProblem } from './docs';
-import { entriesFor, ledgerEntries, similarPlans } from './ledger';
+import { parkedCardsFor, parkedLabel, similarPlans } from './ledger';
 import {
   cardsProblem,
   commitProblem,
@@ -253,7 +253,7 @@ describe('the other rapid checks', () => {
 
 describe('what O1 flags and O2 lists', () => {
   // Bug caught: a plan doing the same work not flagged, or an unrelated one flagged, so the leader
-  // confirms noise; a ledger entry for a file inside an area missed, or one for another area listed.
+  // confirms noise; a parked card for a file inside an area missed, or one for another area listed.
   test('similar open plans are flagged and unrelated ones are not', () => {
     const flags = similarPlans('Build the planning engine so agents plan their own work', [
       { id: 1, title: 'Planning engine', body: 'Agents plan their own work through the engine' },
@@ -262,15 +262,18 @@ describe('what O1 flags and O2 lists', () => {
     expect(flags.map((flag) => flag.id)).toEqual([1]);
   });
 
-  test('ledger entries naming an area are listed, others are not', () => {
-    const entries = ledgerEntries(
-      '# Parked\n\n## Batch writes\n\nIn server/modules/board/tasks.ts.\n\n## Lighting\n\nThe sun.\n\n## Board UI\n\nThe Task Board page.\n',
-    );
+  test('parked cards naming an area are listed, others are not', () => {
+    const cards = [
+      { id: 7, title: 'Batch writes', notes: 'In server/modules/board/tasks.ts.', links: [] },
+      { id: 8, title: 'Lighting', notes: 'The sun.', links: [] },
+      { id: 9, title: 'Board UI', notes: 'The Task Board page.', links: [] },
+      { id: 10, title: 'Retry', notes: '', links: ['server/modules/board/retry.ts:3-9'] },
+    ];
     expect(
-      entriesFor(entries, [{ path: 'server/modules/board' }, { system: 'task board' }]).map(
-        (entry) => entry.heading,
+      parkedCardsFor(cards, [{ path: 'server/modules/board' }, { system: 'task board' }]).map(
+        parkedLabel,
       ),
-    ).toEqual(['Batch writes', 'Board UI']);
+    ).toEqual(['#7 Batch writes', '#9 Board UI', '#10 Retry']);
   });
 });
 
