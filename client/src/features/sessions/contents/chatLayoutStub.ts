@@ -32,8 +32,10 @@ const rectOf = (element: Element): DOMRect => {
       .reduce((total, sibling) => total + heightOf(sibling), 0);
     top = above - (scrollerOf(element)?.scrollTop ?? 0);
     height = heightOf(element);
-  } else if (element.closest('[data-row-key]') !== null) {
-    // a heading inside a row: at the row's top
+  } else if (element.closest('[data-row-key]') !== null && !element.hasAttribute('data-row-key')) {
+    // a heading inside a row: at the row's top. A row that has left the page (the resize observer
+    // reports it a microtask later) is its own closest row, and has no place: recursing on it
+    // would never end.
     return rectOf(element.closest('[data-row-key]') as Element);
   }
   return {
