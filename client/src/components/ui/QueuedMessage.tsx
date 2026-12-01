@@ -6,7 +6,7 @@ import { Button } from './Button';
 import { Markdown } from './Markdown';
 import { Spinner } from './Spinner';
 import { Tooltip } from './Tooltip';
-import { bubbleLook } from './UserMessage';
+import { bubbleLook, imageBubbleWidth } from './UserMessage';
 
 interface QueuedMessageProps {
   /** What you wrote, as markdown. */
@@ -62,6 +62,7 @@ export const QueuedMessage = ({
     className={cx(
       'grid gap-1 justify-self-end',
       fill ? 'w-full' : 'max-w-[80%] max-sm:max-w-[88%]',
+      attachments !== undefined && !fill && imageBubbleWidth,
     )}
   >
     <span className="text-right text-small leading-none font-medium text-dim">You · queued</span>
