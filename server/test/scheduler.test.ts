@@ -334,7 +334,7 @@ describe('deleting a job', () => {
     const first = await createJob({ agentId });
     const second = await createJob({ agentId, name: 'Waits' });
     const now = new Date();
-    await dueAt(first.id, new Date(now.getTime() - 1000));
+    await dueAt(first.id, new Date(now.getTime() - 2000));
     await dueAt(second.id, new Date(now.getTime() - 1000));
     const before = started.length;
     await sweep(now);
@@ -492,7 +492,8 @@ describe('the sweep', () => {
     const first = await createJob({ agentId });
     const second = await createJob({ agentId });
     const now = new Date();
-    await dueAt(first.id, new Date(now.getTime() - 1000));
+    // distinct due times: the sweep fires oldest first, and a tie would leave the order to Postgres
+    await dueAt(first.id, new Date(now.getTime() - 2000));
     await dueAt(second.id, new Date(now.getTime() - 1000));
     const before = started.length;
     await sweep(now);
