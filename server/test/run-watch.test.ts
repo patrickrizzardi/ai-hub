@@ -459,7 +459,11 @@ const runAndReport = async (
   const { deliver } = await import('../modules/sessions/turns');
   const { reportTo } = await import('../modules/sessions/reports');
   const reports: Array<AgentReport> = [];
-  reportTo(sessionId, { wake: (report) => reports.push(report) });
+  reportTo(sessionId, {
+    wake: (report) => {
+      reports.push(report);
+    },
+  });
   const events: Array<SessionEvent> = [];
   let turn: Turn | null = null;
   current = null;
@@ -567,7 +571,11 @@ describe('the stall watchdog', () => {
       const sessionId = await ownedSession();
       jest.useFakeTimers();
       const reports: Array<AgentReport> = [];
-      reportTo(sessionId, { wake: (report) => reports.push(report) });
+      reportTo(sessionId, {
+        wake: (report) => {
+          reports.push(report);
+        },
+      });
       const events: Array<SessionEvent> = [];
       let turn: Turn | null = null;
       current = null;

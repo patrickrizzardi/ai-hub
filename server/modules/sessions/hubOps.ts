@@ -41,7 +41,7 @@ import {
 import type { Question } from './questions';
 import { askedOf, runWait } from './waitRun';
 import { timeOrAbort } from './timeOrAbort';
-import { lastActivity, messageFlow, reportTo } from './reports';
+import { hasOwedReport, lastActivity, messageFlow, reportTo } from './reports';
 import type { Replaced } from './replacementHandoff';
 import { pauseOf } from './runState';
 import { markSessionWaiting, publishSessionUpdated, sessionsBelow } from './sessions';
@@ -391,10 +391,14 @@ const sendResolved = async (
   // the hub's report of the dispatched session's work comes back to this caller
   const wakeCaller = {
     to: ctx.sessionId,
-    wake: (report: AgentReport): void => {
-      toLiveCaller(ctx, wakeUpMessage(report), report.sessionId).catch((error: unknown) => {
+    // rejects when the send failed, so the report stays owed (reports.ts wakeDispatcher)
+    wake: async (report: AgentReport): Promise<void> => {
+      try {
+        await toLiveCaller(ctx, wakeUpMessage(report), report.sessionId);
+      } catch (error) {
         console.error(`Waking session ${ctx.sessionId} with a report failed`, error);
-      });
+        throw error;
+      }
     },
   };
   // This attach travels down into the dispatched session's hub tools; only its own session reports
@@ -480,6 +484,7 @@ const statusOf = (session: Session): StatusEntry => ({
   lastActivity: lastActivity(session.id) ?? session.updatedAt,
   backBrief: session.mode === 'brief',
   pause: pauseOf(session.paused, runningTurn(session.id) !== undefined),
+  resultOwed: hasOwedReport(session.id),
 });
 
 // The sessions the caller dispatched or asked that it may still address (see the header), oldest

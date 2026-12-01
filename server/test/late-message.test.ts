@@ -363,7 +363,11 @@ describe('a hub message sent into a turn in its last moments', () => {
     const { reportText } = await import('../modules/claude/tools/agentReportText');
     const { deliver } = await import('../modules/sessions/turns');
     const reported: Array<string> = [];
-    reportTo(worker.sessionId, { wake: (report) => reported.push(reportText(report)) });
+    reportTo(worker.sessionId, {
+      wake: (report) => {
+        reported.push(reportText(report));
+      },
+    });
     scripts.push(
       async function* (prompt) {
         const first = await prompt.next();
@@ -404,7 +408,11 @@ describe('a hub message sent into a turn in its last moments', () => {
     const { reportText } = await import('../modules/claude/tools/agentReportText');
     const { deliver } = await import('../modules/sessions/turns');
     const reported: Array<string> = [];
-    reportTo(worker.sessionId, { wake: (report) => reported.push(reportText(report)) });
+    reportTo(worker.sessionId, {
+      wake: (report) => {
+        reported.push(reportText(report));
+      },
+    });
     scripts.push(async function* (prompt) {
       const first = await prompt.next();
       yield init;
@@ -437,7 +445,11 @@ describe('a hub message sent into a turn in its last moments', () => {
     const { reportText } = await import('../modules/claude/tools/agentReportText');
     const { deliver } = await import('../modules/sessions/turns');
     const reported: Array<string> = [];
-    reportTo(worker.sessionId, { wake: (report) => reported.push(reportText(report)) });
+    reportTo(worker.sessionId, {
+      wake: (report) => {
+        reported.push(reportText(report));
+      },
+    });
     scripts.push(async function* (prompt) {
       const first = await prompt.next();
       yield init;
@@ -449,5 +461,63 @@ describe('a hub message sent into a turn in its last moments', () => {
     await until(() => reported.length > 0);
     expect(reported[0]).toContain('Its closing reply:\nONLY reply');
     expect(reported[0]).not.toContain('Reply 1 of');
+  });
+
+  // Medium tier. Bug caught (Fail Fast): wakeDispatcher dropped the dispatcher entry and told the
+  // owner's page the report was delivered before the send into the lead was known to work, and a
+  // rejected send was only logged, so the lead's wait_for_agents then said "already reached you"
+  // for a result it never got. A rejected wake leaves the report owed: the entry stays, and the
+  // lead's next wait takes it.
+  test('a wake whose send rejects leaves the report owed to the next wait', async () => {
+    const worker = await seat();
+    const lead = await seat();
+    const { reportTo, dispatcherOf, hasOwedReport } = await import('../modules/sessions/reports');
+    const { runWait } = await import('../modules/sessions/waitRun');
+    const { deliver } = await import('../modules/sessions/turns');
+    let failures = 0;
+    const dispatcher = {
+      to: lead.sessionId,
+      wake: async (): Promise<void> => {
+        failures += 1;
+        throw new Error('the lead could not be reached');
+      },
+    };
+    reportTo(worker.sessionId, dispatcher);
+    scripts.push(async function* (prompt) {
+      const first = await prompt.next();
+      yield init;
+      yield lifecycle(first.value.uuid ?? '', 'started');
+      yield* answer('REPORT-A task A is done');
+      yield result();
+    });
+    deliver(owned(worker.sessionId), 'task A please', worker.start, false);
+    await until(() => failures > 0);
+    await until(() => dispatcherOf(worker.sessionId) !== undefined);
+    expect(dispatcherOf(worker.sessionId)).toBe(dispatcher);
+    expect(hasOwedReport(worker.sessionId)).toBe(true);
+    const [entry] = await runWait(
+      { userId, sessionId: lead.sessionId },
+      {
+        ids: [worker.sessionId],
+        observed: new Set(),
+        until: 'all',
+        signal: undefined,
+        waitMs: 1000,
+      },
+    );
+    expect(entry).toMatchObject({ sessionId: worker.sessionId, state: 'finished' });
+    expect(JSON.stringify(entry)).toContain('REPORT-A task A is done');
+    // given once
+    const [again] = await runWait(
+      { userId, sessionId: lead.sessionId },
+      {
+        ids: [worker.sessionId],
+        observed: new Set(),
+        until: 'all',
+        signal: undefined,
+        waitMs: 1000,
+      },
+    );
+    expect(again).toMatchObject({ state: 'idle' });
   });
 });

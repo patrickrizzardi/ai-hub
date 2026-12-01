@@ -4,7 +4,7 @@ import { awaitTakeBack } from './inbox';
 import type { TakeBackWaiter } from './inbox';
 import { markDelivered, questionsFor, untilAsked } from './questions';
 import type { Question } from './questions';
-import { awaitReport, observeReport } from './reports';
+import { awaitReport, observeReport, takeOwedReport } from './reports';
 import type { ReportWaiter } from './reports';
 import { markSessionWaiting } from './sessions';
 import { timeOrAbort } from './timeOrAbort';
@@ -75,7 +75,15 @@ const register = (
   const pending: Pending = new Map();
   for (const id of ids) {
     if (!isBusy(id)) {
-      entries.set(id, idleEntry(id, holderOf(id, userId), observed.has(id)));
+      // a report whose wake-up send failed is owed to the dispatcher's wait (reports.ts), never to
+      // a session that only observes
+      const owed = observed.has(id) ? null : takeOwedReport(id);
+      entries.set(
+        id,
+        owed === null
+          ? idleEntry(id, holderOf(id, userId), observed.has(id))
+          : { sessionId: id, state: 'finished', report: owed },
+      );
     } else if (observed.has(id)) pending.set(id, { waiter: observeReport(id), back: null });
     else {
       const waiter = awaitReport(id);

@@ -188,6 +188,8 @@ export interface StatusEntry {
   backBrief: boolean;
   // paused by the caller: still in its last run (pausing), or holding (paused); none otherwise
   pause: SessionPause;
+  // its last result could not be sent to the caller and waits for the caller's next wait_for_agents
+  resultOwed: boolean;
 }
 
 // An agent the caller may dispatch (list_agents), with the projects it can be started in.
