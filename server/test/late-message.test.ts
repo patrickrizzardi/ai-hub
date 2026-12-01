@@ -342,4 +342,46 @@ describe('a hub message sent into a turn in its last moments', () => {
     expect(ended.undelivered).toEqual([]);
     expect(deliveredIds(lead.events)).toContain(wakeId);
   });
+
+  // Medium tier. Bug caught (seen live): a worker finished task A and wrote its reply; the
+  // follow-up for task B reached it as that turn ended, so the session ran again before it settled
+  // and its dispatcher got ONE report, carrying only task B's reply. reportOf (reports.ts) reads the
+  // last run alone, so every earlier run's reply of the same stretch of work is dropped.
+  test('two runs before one settle: the dispatcher is given the reply of each', async () => {
+    const worker = await seat();
+    const { reportTo } = await import('../modules/sessions/reports');
+    const { reportText } = await import('../modules/claude/tools/agentReportText');
+    const { deliver } = await import('../modules/sessions/turns');
+    const reported: Array<string> = [];
+    reportTo(worker.sessionId, { wake: (report) => reported.push(reportText(report)) });
+    scripts.push(
+      async function* (prompt) {
+        const first = await prompt.next();
+        yield init;
+        yield lifecycle(first.value.uuid ?? '', 'started');
+        yield* answer('REPORT-A task A is done');
+        // the follow-up for task B arrives as the turn ends, and the CLI never starts it
+        deliver(owned(worker.sessionId), 'task B please', worker.start, true);
+        const followUp = await prompt.next();
+        yield lifecycle(followUp.value.uuid ?? '', 'queued');
+        yield result();
+        for (let next = await prompt.next(); next.done !== true; next = await prompt.next()) {
+          // the CLI ends with its input without starting the message
+        }
+      },
+      async function* (prompt) {
+        const first = await prompt.next();
+        yield init;
+        yield lifecycle(first.value.uuid ?? '', 'started');
+        yield* answer('REPORT-B task B is done');
+        yield result();
+      },
+    );
+    deliver(owned(worker.sessionId), 'task A please', worker.start, false);
+    await until(() => reported.length > 0);
+    expect(worker.turns).toHaveLength(2);
+    expect(reported).toHaveLength(1);
+    expect(reported[0]).toContain('REPORT-B task B is done');
+    expect(reported[0]).toContain('REPORT-A task A is done');
+  });
 });
