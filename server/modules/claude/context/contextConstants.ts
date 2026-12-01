@@ -23,8 +23,7 @@ import type { HubToolLimits } from '../tools/settings';
  * 0.3.312 (2.1.312). They are worth measuring again whenever that version changes or a model alias
  * moves to a new model: the first
  * numbers drifted by 8 tokens with the CLI unchanged, when haiku, sonnet and opus began resolving
- * to their 5.5 models (.claude/plans/parked.md, "What the CLI adds to a request, and tool counts
- * that overstate it").
+ * to their 5.5 models (board card #920).
  */
 
 // The CLI's own system line, its own block in front of everything the hub sends: 27 tokens of text

@@ -111,9 +111,8 @@ const SAMPLE_TOKENS = `(SELECT coalesce(sum(u."inputTokens"::bigint + u."outputT
  * report starts the new one), and when the week holds no tokens (nothing to divide by). Only the
  * newest report is read: older weeks never enter the figure.
  *
- * Interrupted generations are missing from the usage table (parked.md, "A stopped generation's
- * tokens and cost are reported as zero"), so the week's tokens run slightly low in weeks with many
- * interrupts, and shares slightly high.
+ * Interrupted generations are missing from the usage table (board card #942), so the week's
+ * tokens run slightly low in weeks with many interrupts, and shares slightly high.
  *
  * O(1) queries; the token sum scans the account's usage rows of one week.
  */

@@ -24,7 +24,7 @@ import type { SessionEventBody } from '../../../shared/validation/SessionEvent';
  * switch), and no false alarm.
  *
  * Not verified live: a gap past the time to live, a CLI version change and a compaction are taken
- * as expected because each one changes or drops the cached prompt; .claude/plans/parked.md lists
+ * as expected because each one changes or drops the cached prompt; board card #1070 lists
  * what the spike did not exercise.
  */
 

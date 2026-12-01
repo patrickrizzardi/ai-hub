@@ -9,8 +9,7 @@ import type { AuthedContext } from '../hooks/auth';
  * settings it names (null clears one) and returns them all, so the client swaps the answer in
  * without a refetch. No websocket message: nothing else changes them behind a client's back.
  *
- * Any signed-in user may change them; the hub has one owner today (.claude/plans/parked.md, "Any
- * signed-in user may change the hub's settings").
+ * Any signed-in user may change them; the hub has one owner today (board card #978).
  */
 export const registerSettingsRoutes = (api: RouteGroup): void => {
   api.get('/settings', async (_ctx: AuthedContext): Promise<HubSettingsView> => findHubSettings());

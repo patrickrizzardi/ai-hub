@@ -76,8 +76,7 @@ export const RUN_RESULT = `LEFT JOIN LATERAL (
  * The account a run (r, joined with RUN_RESULT) ran on. A run records no account, so it is its
  * usage rows'; a run that wrote none (one that failed or was stopped before its first result)
  * takes the account its session ran on last (sessions.accountId), which for an older run of a
- * session that has since moved accounts is the later account (.claude/plans/parked.md, "A run
- * records no account").
+ * session that has since moved accounts is the later account (board card #1384).
  */
 export const RUN_ACCOUNT = `coalesce(w."accountId", s."accountId")`;
 

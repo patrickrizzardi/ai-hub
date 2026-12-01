@@ -40,7 +40,7 @@ import { idParam } from './params';
  * map in transport/errors.ts.
  *
  * The settings are the hub's: any signed-in user may change them, as Services' (the hub has one
- * owner today; .claude/plans/parked.md, "Any signed-in user may change the hub's settings"). A
+ * owner today; board card #978). A
  * project's picks are its owner's alone, another's project answering 404 like one that does not
  * exist.
  */

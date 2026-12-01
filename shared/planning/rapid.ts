@@ -91,7 +91,7 @@ export type OverlapAnswer = v.InferOutput<typeof OverlapAnswerSchema>;
 
 export const parkedMarks = ['fired', 'waiting', 'overtaken'] as const;
 
-// O2: a mark on each parked-ledger entry the hub listed, by the entry's heading.
+// O2: a mark on each parked board card the hub listed, by the entry as listed (card number, title).
 export const ParkedAnswerSchema = v.strictObject({
   marks: list(
     v.strictObject({ entry: ShortText, mark: v.picklist(parkedMarks) }),
@@ -326,7 +326,7 @@ export const parkedProblem = (
   if (twice !== null) return `"${twice}" is marked twice: mark each entry once`;
   const extra = entries.find((entry) => !listed.includes(entry));
   if (extra !== undefined) {
-    return `"${extra}" was not listed: mark only the entries shown, by their heading`;
+    return `"${extra}" was not listed: mark only the entries shown, as listed (card number and title)`;
   }
   const missing = listed.filter((entry) => !entries.includes(entry));
   return missing.length === 0

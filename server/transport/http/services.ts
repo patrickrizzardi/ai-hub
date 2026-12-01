@@ -45,7 +45,7 @@ import { idParam } from './params';
  * an instance's start.
  *
  * Any signed-in user may change the catalog's settings and the idle timeout; the hub has no owner
- * or admin role yet (.claude/plans/parked.md, "Any signed-in user may change the hub's settings").
+ * or admin role yet (board card #978).
  */
 
 const ServiceParamSchema = v.pipe(v.string(), v.regex(SERVICE_NAME, 'Not a service'));
