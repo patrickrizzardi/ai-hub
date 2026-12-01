@@ -105,6 +105,8 @@ test('a card lists every author, and an approval that clashes sends it back with
     beingUpdatedBy: ['Agent Author', 'Rule Writer'],
   });
   await user.click(within(detail).getByRole('button', { name: 'Approve' }));
+  // the approval names the card as read: its two authors, so a fold since is refused by the hub
+  expect(server.posted('/library-changes/1/approve')).toEqual({ revision: 2 });
   expect(
     await within(detail).findByText(/Sent back to Agent Author and Rule Writer/),
   ).toBeDefined();

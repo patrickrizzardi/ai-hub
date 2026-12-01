@@ -118,6 +118,7 @@ const WRITE_TOOLS = [
   'mcp__hub__write_agent',
   'mcp__hub__write_rule',
   'mcp__hub__write_runbook',
+  'mcp__hub__write_role',
   'mcp__hub__write_org',
   'mcp__hub__delete_rule',
   'mcp__hub__withdraw_library_change',
@@ -454,6 +455,72 @@ describe('one card per item, whoever writes to it', () => {
     expect(submitted(onTop)).toEqual({ id: card, merged: true });
     expect(await pendingIds(w.user)).toEqual([card]);
     expect((await detailOf(w.user, card)).proposed.content).toBe('1. Test');
+  });
+
+  // Bug caught: an agent's tool list or its roles classified as a plain value, so two agents each
+  // adding one tool clash (or the second replaces the first's) instead of the card holding both; a
+  // clashing scalar on an agent merged silently.
+  test('two agents on one agent definition: their tool and role additions both stand, a clashing model is refused', async () => {
+    const w = await world();
+    const role = await createdId(w.user, 'roles', { name: 'reviewers' });
+    const target = await h.newAgent(w.user, { name: 'Target', tools: ['Read'] });
+    const agentOf = async (): Promise<{ tools: Array<string>; roleIds: Array<number> }> =>
+      (await h.api(w.user, 'GET', `/api/v1/agents/${target}`)).json;
+    const card = submitted(
+      await w.alice.call('write_agent', {
+        agentId: target,
+        reason: 'a',
+        tools: ['Read', 'Grep'],
+        defaultModel: 'sonnet',
+      }),
+    ).id;
+    const joined = await w.bob.call('write_agent', {
+      agentId: target,
+      reason: 'b',
+      tools: ['Read', 'Glob'],
+      roleIds: [role],
+    });
+    expect(submitted(joined)).toEqual({ id: card, merged: true });
+    const refused = await w.carol.call('write_agent', {
+      agentId: target,
+      reason: 'c',
+      defaultModel: 'opus',
+    });
+    expect([refused.isError, textOf(refused)]).toEqual([
+      true,
+      expect.stringContaining('defaultModel'),
+    ]);
+
+    const detail = await detailOf(w.user, card);
+    expect(detail.authors).toHaveLength(2);
+    expect([...detail.proposed.tools].sort()).toEqual(['Glob', 'Grep', 'Read']);
+    const approved = await decide(w.user, card, 'approve');
+    expect([approved.status, approved.json.status]).toEqual([200, 'approved']);
+    const applied = await agentOf();
+    expect([[...applied.tools].sort(), applied.roleIds]).toEqual([
+      ['Glob', 'Grep', 'Read'],
+      [role],
+    ]);
+  });
+
+  // Bug caught: role requests not folding (two cards for one role) or two different new names for
+  // one role merged silently.
+  test('two agents renaming one role share a card when they agree, and a different name is refused', async () => {
+    const w = await world();
+    const role = await createdId(w.user, 'roles', { name: 'old' });
+    const card = submitted(
+      await w.alice.call('write_role', { roleId: role, reason: 'a', name: 'new' }),
+    ).id;
+    expect(
+      submitted(await w.bob.call('write_role', { roleId: role, reason: 'b', name: 'new' })),
+    ).toEqual({ id: card, merged: true });
+    const refused = await w.carol.call('write_role', { roleId: role, reason: 'c', name: 'other' });
+    expect([refused.isError, textOf(refused)]).toEqual([
+      true,
+      expect.stringContaining(`Change ${card}`),
+    ]);
+    expect((await detailOf(w.user, card)).authors).toHaveLength(2);
+    expect(await pendingIds(w.user)).toEqual([card]);
   });
 
   // Bug caught: a card with another agent's work withdrawn by one author (erasing the other's).
