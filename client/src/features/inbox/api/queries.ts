@@ -14,6 +14,7 @@ import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
 import type { Answered } from '../logic/waiting';
 import { inboxKeys, swapChange } from './cache';
+import { readDetail, readEntries } from './readChange';
 import { applyPushedTask, loadWaiting, recordDecision } from './waitingCache';
 
 /* Every Inbox read and write. Paths follow server/transport/http/libraryChanges.ts. */
@@ -23,7 +24,7 @@ export const useChanges = (): UseQueryResult<Array<LibraryChangeEntry>, ApiError
   const request = useRequest();
   return useQuery({
     queryKey: inboxKeys.list,
-    queryFn: async () => request('GET', '/library-changes?status=all'),
+    queryFn: async () => readEntries(await request('GET', '/library-changes?status=all')),
   });
 };
 
@@ -32,7 +33,7 @@ export const useChange = (id: number | null): UseQueryResult<LibraryChangeDetail
   const request = useRequest();
   return useQuery({
     queryKey: inboxKeys.detail(id ?? 0),
-    queryFn: async () => request('GET', `/library-changes/${id}`),
+    queryFn: async () => readDetail(await request('GET', `/library-changes/${id}`)),
     enabled: id !== null,
   });
 };
@@ -48,7 +49,7 @@ export const useStaleIds = (ids: ReadonlyArray<number>): ReadonlySet<number> => 
   return useQueries({
     queries: ids.map((id) => ({
       queryKey: inboxKeys.detail(id),
-      queryFn: async () => request<LibraryChangeDetail>('GET', `/library-changes/${id}`),
+      queryFn: async () => readDetail(await request('GET', `/library-changes/${id}`)),
     })),
     combine: (results) =>
       new Set(results.flatMap((result) => (result.data?.stale === true ? [result.data.id] : []))),

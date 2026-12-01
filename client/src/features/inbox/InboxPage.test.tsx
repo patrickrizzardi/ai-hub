@@ -294,3 +294,26 @@ test('a git request shows its body as markdown and links the pull request a merg
     '_blank',
   ]);
 });
+
+// Bug (shipped): the page was rebuilt for a hub that sends each request's `authors`, while the hub
+// still running was an older one that did not; the unchecked list reached the row renderer and
+// React Router showed "Unexpected Application Error!" in place of the Inbox. Tier: Medium (the
+// Inbox's read of the hub's list at the HTTP boundary).
+test('a list entry missing authors shows what is unreadable, not a crash', async () => {
+  const server = fakeInboxServer([agentUpdate()]);
+  const { authors: _authors, ...olderHubEntry } = entryOfDetail(agentUpdate());
+  render(
+    <InboxHarness
+      transport={{
+        ...server.transport,
+        fetch: async (input, init) =>
+          input.endsWith('/library-changes?status=all')
+            ? Response.json([olderHubEntry])
+            : server.transport.fetch(input, init),
+      }}
+    />,
+  );
+
+  expect(await screen.findByText('The inbox did not load')).toBeDefined();
+  expect(screen.getByText(/can't read: 0\.authors\b.*older than this page/)).toBeDefined();
+});
