@@ -15,6 +15,7 @@ import { suggestionCounts, suggestionFilters } from '../logic/suggestions';
 import { None } from './Atoms';
 import type { Receipt } from './Receipt';
 import { SuggestionReceipt } from './Receipt';
+import { CardList, FilterRow, filterChipPhone, TabSection } from './TabLayout';
 import type { Panel } from './SuggestionCard';
 import { SuggestionCard } from './SuggestionCard';
 
@@ -31,9 +32,6 @@ interface HubSuggestionsProps {
   readonly status: HubSuggestionStatus;
   readonly onStatus: (status: HubSuggestionStatus) => void;
 }
-
-const section =
-  'grid min-h-0 flex-1 content-start gap-4 overflow-auto bg-bg px-6 pt-[18px] pb-12 max-[720px]:px-3.5 max-[720px]:pt-3.5 max-[720px]:pb-10';
 
 export const HubSuggestions = ({ status, onStatus }: HubSuggestionsProps): ReactElement => {
   const query = useSuggestions();
@@ -76,11 +74,11 @@ export const HubSuggestions = ({ status, onStatus }: HubSuggestionsProps): React
     status === 'open' && one.status !== 'open' ? receipts.get(one.id) : undefined;
   const shown = all.filter((one) => one.status === status || receiptOf(one) !== undefined);
   return (
-    <section aria-label="Hub suggestions" className={section}>
-      <div role="group" aria-label="Filter" className="flex flex-wrap items-center gap-1.5">
+    <TabSection label="Hub suggestions">
+      <FilterRow>
         {suggestionFilters.map((one) => (
           <FilterChip
-            className="max-[720px]:px-3 max-[720px]:py-3"
+            className={filterChipPhone}
             key={one.status}
             framed
             pressed={status === one.status}
@@ -93,11 +91,11 @@ export const HubSuggestions = ({ status, onStatus }: HubSuggestionsProps): React
             {one.label}
           </FilterChip>
         ))}
-      </div>
+      </FilterRow>
       {shown.length === 0 ? (
         <None>No {status} suggestions.</None>
       ) : (
-        <div className="grid gap-2.5">
+        <CardList>
           {shown.map((one) => {
             const receipt = receiptOf(one);
             return receipt === undefined ? (
@@ -122,8 +120,8 @@ export const HubSuggestions = ({ status, onStatus }: HubSuggestionsProps): React
               />
             );
           })}
-        </div>
+        </CardList>
       )}
-    </section>
+    </TabSection>
   );
 };
