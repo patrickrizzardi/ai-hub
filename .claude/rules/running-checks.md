@@ -13,7 +13,7 @@ description: Running checks and tests
 - Migration tests live in `server/migration-tests` and are not part of `bun run test`.
   `bun run test` still migrates a fresh database for every endpoint test file, so it
   proves the migrations apply; it does not prove they keep data.
-- The last phase of any plan that adds or edits a migration runs `bun run test:migrations`, the
+- Before you hand in a change that adds or edits a migration, run `bun run test:migrations`, the
   chain test: every migration applied in order over seeded rows, every down, then every migration
   again. A new migration gets a step file (`server/migration-tests/steps`), and a migration that
   drops, retypes or rewrites anything that existed before it (a column's default and a sequence's
