@@ -146,3 +146,98 @@ describe('the artifact flow', () => {
     expect(archived.json.archivedAt).not.toBeNull();
   });
 });
+
+describe('listing artifacts by project and by session tree', () => {
+  /*
+   * Medium tier, one flow. Bug caught: the project filter leaking another project's artifacts, the
+   * session list missing a grandchild's or a hand-off predecessor's artifact or including an
+   * unrelated session's, and another user's session or artifacts being readable.
+   */
+  test('filters by project, and lists a session tree with its hand-off chain', async () => {
+    const [{ createArtifact }, { default: Session }] = await Promise.all([
+      import('../modules/artifacts/artifacts'),
+      import('../database/models/Session'),
+    ]);
+    const [owner, stranger] = await Promise.all([h.newUser(), h.newUser()]);
+    const [accountId, projectA, projectB] = await Promise.all([
+      h.newAccount(owner),
+      h.newProject(owner, 'Alpha'),
+      h.newProject(owner, 'Beta'),
+    ]);
+    const newSession = async (parentSessionId: string | null, extra = {}): Promise<string> => {
+      const id = crypto.randomUUID();
+      await Session.create({
+        id,
+        accountId,
+        userId: owner,
+        parentSessionId,
+        projectId: null,
+        noProject: true,
+        ...extra,
+      });
+      return id;
+    };
+    const leader = await newSession(null);
+    const child = await newSession(leader);
+    const grandchild = await newSession(child);
+    const unrelated = await newSession(null);
+    const predecessor = await newSession(null);
+    await Session.update({ replacedBySessionId: leader }, { where: { id: predecessor } });
+
+    const make = async (
+      userId: number,
+      sessionId: string | null,
+      title: string,
+      projectId: number | null,
+    ): Promise<string> => {
+      const made = await createArtifact(
+        { userId, sessionId, agentId: null },
+        { title, projectId, frames: [{ label: 'A', kind: 'markdown', content: '# A' }] },
+      );
+      if (!made.ok) throw made.error;
+      return made.value.artifact.id;
+    };
+    const ids = {
+      leader: await make(owner, leader, 'leader', projectA),
+      grandchild: await make(owner, grandchild, 'grandchild', projectB),
+      predecessor: await make(owner, predecessor, 'predecessor', null),
+      unrelated: await make(owner, unrelated, 'unrelated', projectA),
+    };
+    await make(stranger, null, 'stranger', null);
+    const listed = async (url: string): Promise<Array<string>> => {
+      const response = await h.api(owner, 'GET', `${api}${url}`);
+      expect(response.status).toBe(200);
+      return response.json.map((artifact: { id: string }) => artifact.id);
+    };
+
+    // by project: one project, none, and a value that is neither
+    expect((await listed(`/artifacts?projectId=${projectA}`)).toSorted()).toEqual(
+      [ids.leader, ids.unrelated].toSorted(),
+    );
+    expect(await listed(`/artifacts?projectId=${projectB}`)).toEqual([ids.grandchild]);
+    expect(await listed('/artifacts?projectId=none')).toEqual([ids.predecessor]);
+    expect((await h.api(owner, 'GET', `${api}/artifacts?projectId=abc`)).status).toBe(400);
+
+    // by session tree, newest edit first: the leader's own, its grandchild's and its hand-off
+    // predecessor's, never an unrelated session's
+    expect(await listed(`/sessions/${leader}/artifacts`)).toEqual([
+      ids.predecessor,
+      ids.grandchild,
+      ids.leader,
+    ]);
+    expect(await listed(`/sessions/${grandchild}/artifacts`)).toEqual([ids.grandchild]);
+    expect(await listed(`/sessions/${unrelated}/artifacts`)).toEqual([ids.unrelated]);
+    const first = (await h.api(owner, 'GET', `${api}/sessions/${leader}/artifacts`)).json[0];
+    expect(first).toMatchObject({
+      frameCount: 1,
+      kinds: ['markdown'],
+      createdBySessionId: predecessor,
+    });
+
+    // another user sees neither the session nor the owner's artifacts
+    expect((await h.api(stranger, 'GET', `${api}/sessions/${leader}/artifacts`)).status).toBe(404);
+    expect((await h.api(stranger, 'GET', `${api}/artifacts?projectId=${projectA}`)).json).toEqual(
+      [],
+    );
+  });
+});

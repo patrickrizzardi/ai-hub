@@ -463,6 +463,19 @@ export const updateArtifact = async (
   return result;
 };
 
+// The views of artifact rows, each with its frame count and kinds read in one query.
+const viewsOf = async (rows: Array<Artifact>): Promise<Array<ArtifactView>> => {
+  const summaries = await summariesAtLatest(rows.map((row) => row.id));
+  return rows.map((row) =>
+    viewOfArtifact(row, summaries.get(row.id) ?? { frameCount: 0, kinds: [] }),
+  );
+};
+
+const NEWEST_EDIT_FIRST: Array<[string, string]> = [
+  ['updatedAt', 'DESC'],
+  ['id', 'ASC'],
+];
+
 /*
  * The artifacts of the user that are not archived, newest edit first, without content. projectId (a
  * number, or null for none) narrows to that project; left out, every artifact.
@@ -479,19 +492,31 @@ export const listArtifacts = async (
     archivedAt: { [Op.is]: null },
     ...(projectId === undefined ? {} : { projectId }),
   };
-  return attempt(async () => {
-    const rows = await Artifact.findAll({
-      where,
-      order: [
-        ['updatedAt', 'DESC'],
-        ['id', 'ASC'],
-      ],
-    });
-    const summaries = await summariesAtLatest(rows.map((row) => row.id));
-    return rows.map((row) =>
-      viewOfArtifact(row, summaries.get(row.id) ?? { frameCount: 0, kinds: [] }),
-    );
-  });
+  return attempt(async () => viewsOf(await Artifact.findAll({ where, order: NEWEST_EDIT_FIRST })));
+};
+
+/*
+ * The artifacts of the user that are not archived and were made by one of `sessionIds`, in the
+ * shape and order of listArtifacts. The caller passes the sessions it resolved as the user's own;
+ * the user filter still applies to every row.
+ */
+export const listArtifactsMadeBy = async (
+  userId: number,
+  sessionIds: ReadonlyArray<string>,
+): Promise<ArtifactResult<Array<ArtifactView>>> => {
+  if (sessionIds.length === 0) return { ok: true, value: [] };
+  return attempt(async () =>
+    viewsOf(
+      await Artifact.findAll({
+        where: {
+          userId,
+          archivedAt: { [Op.is]: null },
+          createdBySessionId: { [Op.in]: [...sessionIds] },
+        },
+        order: NEWEST_EDIT_FIRST,
+      }),
+    ),
+  );
 };
 
 // One artifact as of `version`: the frames present then, its versions and its marks (all of them,
