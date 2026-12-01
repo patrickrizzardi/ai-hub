@@ -1,10 +1,11 @@
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { format, getFileInfo, resolveConfig } from 'prettier';
+import { getFileInfo, resolveConfig } from 'prettier';
 import type { Options } from 'prettier';
 import { readBlob, treeEntries } from '../git/repoRead';
 import type { TreeEntry } from '../git/repoRead';
+import { offThreadFormat } from './offThreadFormat';
 
 /*
  * Formats the rule files the hub writes into a project's repository the way that project's own
@@ -338,17 +339,18 @@ export const formatterAt = async (
 ): Promise<RuleFormatter> => {
   const material = await materialize(repoDir, await folderFilesAt(repoDir, sha), label);
   const settingsByPath = new Map<string, Promise<Settings>>();
+  // off the main thread, with a time limit: see offThreadFormat.ts
+  const format = offThreadFormat();
   return async (text, path) => {
     const known = settingsByPath.get(path) ?? settingsFor(material, path, label);
     settingsByPath.set(path, known);
     const settings = await known;
     if (settings.ignored) return text;
-    try {
-      return await format(text, { ...settings.options, filepath: path });
-    } catch (error) {
-      const why = error instanceof Error ? error.message : 'unreadable';
-      throw new RuleFormatError(`${label}: Prettier cannot format ${path} (${why})`);
+    const formatted = await format(text, { ...settings.options, filepath: path });
+    if (!formatted.ok) {
+      throw new RuleFormatError(`${label}: Prettier cannot format ${path} (${formatted.why})`);
     }
+    return formatted.text;
   };
 };
 
