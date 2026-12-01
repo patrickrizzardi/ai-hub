@@ -147,7 +147,7 @@ export const Menu = ({
                   )}
                 >
                   {plain ? null : <span className="grid place-items-center">{mark(item)}</span>}
-                  <span className={cx(item.checked === true && 'text-acc')}>{item.label}</span>
+                  <span className={cx('min-w-0', item.checked === true && 'text-acc')}>{item.label}</span>
                   <span className="text-small text-faint">{item.detail}</span>
                 </button>
               </div>

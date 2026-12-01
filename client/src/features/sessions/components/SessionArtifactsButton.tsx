@@ -46,11 +46,15 @@ export const SessionArtifactsButton = ({
       }
       items={artifacts.map((artifact) => ({
         label: <span className="block truncate">{artifact.title}</span>,
-        detail: [
-          artifact.kinds.map((kind) => kindWords[kind]).join(' + '),
-          names.agentName(artifact.createdByAgentId),
-          updatedText(artifact.updatedAt, now),
-        ].join(' · '),
+        detail: (
+          <span className="whitespace-nowrap">
+            {[
+              artifact.kinds.map((kind) => kindWords[kind]).join(' + '),
+              names.agentName(artifact.createdByAgentId),
+              updatedText(artifact.updatedAt, now),
+            ].join(' · ')}
+          </span>
+        ),
         onSelect: () => inBackground(Promise.resolve(navigate(`/artifacts/${artifact.id}`))),
       }))}
     />
