@@ -4,6 +4,7 @@ import type { ReactElement } from 'react';
 import { useState } from 'react';
 import { MemoryRouter } from 'react-router';
 
+import type { ArtifactRow } from '../artifacts/api/types';
 import type { SessionImage } from '@shared/validation/SessionImage';
 import type { SessionQuestionView } from '@shared/validation/SessionQuestion';
 
@@ -295,6 +296,7 @@ export const fakeSessionsServer = (
     refuseHandover = false,
     pageLimit = pageCap,
     images = {},
+    artifacts = {},
     questions = {},
     others = [],
     topLevelAnswersEvery = false,
@@ -305,6 +307,8 @@ export const fakeSessionsServer = (
     readonly topLevelAnswersEvery?: boolean;
     /** Each session's images, as GET /sessions/:id/images lists them. */
     readonly images?: Record<string, Array<SessionImage>>;
+    /** Each session's tree's artifacts, as GET /sessions/:id/artifacts lists them. */
+    readonly artifacts?: Record<string, Array<ArtifactRow>>;
     /** Each session's questions, as GET /sessions/:id/questions lists them; an answer updates them. */
     readonly questions?: Record<string, Array<SessionQuestionView>>;
     /** Set to make the hub refuse every hand-over with 409 and `refusedHandoverMessage`. */
@@ -487,6 +491,11 @@ export const fakeSessionsServer = (
     if (imageAnswer !== undefined) {
       requests.push({ method, path });
       return imageAnswer;
+    }
+    const artifactList = /^\/sessions\/([^/]+)\/artifacts$/.exec(path);
+    if (artifactList?.[1] !== undefined) {
+      requests.push({ method, path });
+      return json(artifacts[artifactList[1]] ?? []);
     }
     const control = /^\/agent-controls\/([^/]+)\/(pause|stop|kill|resume)$/.exec(path);
     if (control !== null && method === 'POST') {

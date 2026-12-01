@@ -1,15 +1,24 @@
 /**
  * A project's sections, the tabs along its header's foot: Overview at the project's own address,
- * Sessions, Plan, Library, Credentials, Toolchains, Git and Editor at /projects/:id/sessions,
- * /plan, /library, /credentials, /toolchains, /git and /editor.
+ * Sessions, Plan, Library, Artifacts, Credentials, Toolchains, Git and Editor at /projects/:id/sessions,
+ * /plan, /library, /artifacts, /credentials, /toolchains, /git and /editor.
  */
 export type ProjectSection =
-  'overview' | 'sessions' | 'plan' | 'library' | 'credentials' | 'toolchains' | 'git' | 'editor';
+  | 'overview'
+  | 'sessions'
+  | 'plan'
+  | 'library'
+  | 'artifacts'
+  | 'credentials'
+  | 'toolchains'
+  | 'git'
+  | 'editor';
 
 const sectionWords: ReadonlyArray<ProjectSection> = [
   'sessions',
   'plan',
   'library',
+  'artifacts',
   'credentials',
   'toolchains',
   'git',

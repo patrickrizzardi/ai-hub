@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
-import { artifactKeys, swapMark } from './cache';
+import { artifactKeys, sessionArtifactKeys, swapMark } from './cache';
 import type { ArtifactDetail, ArtifactMark, ArtifactMarkInput, ArtifactRow } from './types';
 
 /* The Artifacts reads and writes. Paths follow shared/validation/Artifact.ts. */
@@ -14,6 +14,34 @@ export const useArtifacts = (): UseQueryResult<Array<ArtifactRow>, ApiError> => 
   return useQuery({
     queryKey: artifactKeys.list,
     queryFn: async () => request('GET', '/artifacts'),
+  });
+};
+
+/** One project's unarchived artifacts, newest edit first (GET /artifacts?projectId=<id>); the Projects page's Artifacts tab. */
+export const useProjectArtifacts = (
+  projectId: number,
+): UseQueryResult<Array<ArtifactRow>, ApiError> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: artifactKeys.ofProject(projectId),
+    queryFn: async () => request('GET', `/artifacts?projectId=${projectId}`),
+  });
+};
+
+/**
+ * The unarchived artifacts a session and every session below it (and its hand-off chain) made,
+ * newest edit first (GET /sessions/:id/artifacts); the session header's Artifacts button.
+ */
+export const useSessionArtifacts = (
+  sessionId: string,
+): UseQueryResult<Array<ArtifactRow>, ApiError> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: sessionArtifactKeys.ofSession(sessionId),
+    queryFn: async () => request<Array<ArtifactRow>>('GET', `/sessions/${sessionId}/artifacts`),
+    // a live push appends: keep the newest edit first
+    select: (rows) => [...rows].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)),
+    refetchOnWindowFocus: false,
   });
 };
 

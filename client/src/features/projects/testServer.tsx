@@ -20,6 +20,7 @@ import type {
   WorktreeView,
 } from '@shared/validation/Worktree';
 
+import type { ArtifactRow } from '../artifacts/api/types';
 import type { SessionsServer } from '../sessions/testServer';
 import type { SocketLike, Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
@@ -113,6 +114,8 @@ export interface ProjectsSeed {
   readonly todos?: ReadonlyArray<TaskTodoView>;
   /** The accounts, secrets and change log the Credentials section reads. */
   readonly secrets?: SecretsSeed;
+  /** The owner's artifacts (GET /artifacts), of any project. */
+  readonly artifacts?: ReadonlyArray<ArtifactRow>;
   /** The worktrees the hub kept for the owner (needsAttention), of any project. */
   readonly keptWorktrees?: ReadonlyArray<WorktreeView>;
   /** The live worktrees (GET /worktrees), of any project. */
@@ -254,6 +257,21 @@ const planRoutes = (
     return json({ verifierAgentIds: state.orgVerifierIds, updatedAt: null });
   }
   return undefined;
+};
+
+/** The hub's GET /artifacts: one project's when projectId is a number, every artifact without it. */
+const artifactRoute = (
+  artifacts: ReadonlyArray<ArtifactRow>,
+  method: string,
+  url: URL,
+): Response | undefined => {
+  if (method !== 'GET' || url.pathname !== '/api/v1/artifacts') {
+    return undefined;
+  }
+  const project = url.searchParams.get('projectId');
+  return json(
+    artifacts.filter((artifact) => project === null || artifact.projectId === Number(project)),
+  );
 };
 
 export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
@@ -474,7 +492,7 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
     }
     const mine = planRoutes(plans, planEdits, { method, path, body }) ?? answer(method, path, body);
     if (mine === undefined) {
-      return base.transport.fetch(input, init);
+      return artifactRoute(seed.artifacts ?? [], method, url) ?? base.transport.fetch(input, init);
     }
     requests.push({ method, path, body });
     return mine;
