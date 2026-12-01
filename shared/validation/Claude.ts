@@ -41,7 +41,7 @@ export const claudeTools = [
  * holding any of those has);
  * server/modules/library/changes.ts), and work the task board
  * (read_board, read_task, read_plan, accept_task, report_understanding, move_task, update_task, create_task,
- * watch, unwatch), verify finished cards (submit_verdict), review a finished plan (read_aar_pack, submit_aar), record and review after action review lessons (record_lesson, review_lesson;
+ * watch, unwatch), verify finished cards (submit_verdict), review a finished plan (read_aar_pack, submit_aar), record, review and mark applied after action review lessons (record_lesson, review_lesson, mark_lesson_applied;
  * server/modules/board/), suggest changes to the hub itself for the owner to read (suggest_hub_change;
  * server/modules/board/hubSuggestions.ts), edit, cancel and list the cancelled plans they lead (edit_plan,
  * archive_plan, read_cancelled_plans; server/modules/board/agentPlans.ts), and plan through the
@@ -121,6 +121,7 @@ export const hubTools = [
   'mcp__hub__list_library_changes',
   'mcp__hub__list_notes',
   'mcp__hub__list_projects',
+  'mcp__hub__mark_lesson_applied',
   'mcp__hub__move_task',
   'mcp__hub__pause_agent',
   'mcp__hub__plan_abandon',
@@ -227,6 +228,7 @@ export const attachedHubTools = [
   'mcp__hub__issue_list',
   'mcp__hub__issue_read',
   'mcp__hub__list_projects',
+  'mcp__hub__mark_lesson_applied',
   'mcp__hub__move_task',
   'mcp__hub__plan_abandon',
   'mcp__hub__plan_answer',

@@ -6,16 +6,21 @@ import { failure, toolText } from './contract';
 import type { HubOps } from './contract';
 
 /*
- * record_lesson and review_lesson: an agent's lessons from a plan's after action review
- * (board/lessons.ts). record_lesson writes one lesson as the caller's agent; review_lesson lets a
- * lead approve or archive the lessons its reports wrote, and lists them when no lesson is named.
+ * record_lesson, review_lesson and mark_lesson_applied: an agent's lessons from a plan's after
+ * action review (board/lessons.ts). record_lesson writes one lesson as the caller's agent;
+ * review_lesson lets a lead approve or archive the lessons its reports wrote, and lists them when no
+ * lesson is named; mark_lesson_applied lets the agent the owner sent an approved lesson to mark it
+ * applied.
  * Granted by attaching each to the agent (shared/validation/Claude.ts attachedHubTools).
  */
 
-export const RECORD_LESSON_DESCRIPTION = `Record one lesson from a plan's after action review. It is stored as pending and changes nothing until a lead of yours approves it (review_lesson) and the owner marks it applied once its change is made. A lesson is a class of problem, not one instance: "parallel agents with no shared schema diverge and cost fix rounds", never "an agent forgot a type". It needs a change target, the planning question, rule, runbook, agent definition, tool or check to change, and an end state that shows the change was made; without a change target it is not a lesson, and a one-off slip belongs on a card instead. Zero lessons is fine: when the run went as planned or its own tests caught what went wrong, record none and say why in one line. ${LESSONS_PER_PLAN} lessons per plan is the default: the next ones recorded on the same fromPlanId are stored as parked, and the answer says so. Answers at once with the lesson's id and status. A lesson cannot be edited or deleted once recorded.`;
+export const RECORD_LESSON_DESCRIPTION = `Record one lesson from a plan's after action review. It is stored as pending and changes nothing until a lead of yours approves it (review_lesson) and, once the owner has sent it to an agent, that agent (or the owner) marks it applied with mark_lesson_applied when its change is made. A lesson is a class of problem, not one instance: "parallel agents with no shared schema diverge and cost fix rounds", never "an agent forgot a type". It needs a change target, the planning question, rule, runbook, agent definition, tool or check to change, and an end state that shows the change was made; without a change target it is not a lesson, and a one-off slip belongs on a card instead. Zero lessons is fine: when the run went as planned or its own tests caught what went wrong, record none and say why in one line. ${LESSONS_PER_PLAN} lessons per plan is the default: the next ones recorded on the same fromPlanId are stored as parked, and the answer says so. Answers at once with the lesson's id and status. A lesson cannot be edited or deleted once recorded.`;
 
 export const REVIEW_LESSON_DESCRIPTION =
-  "Approve or archive a pending or parked lesson written by an agent you lead, meaning one your delegate lines reach (view_org shows them). Any other lesson is refused, including your own and one whose writer was deleted. Archiving needs a reason, which stays on the lesson: an archived lesson is never deleted and the owner can still read and restore it. Approving does not make the change; the owner marks the lesson applied once its change target is changed and its end state checked. Leave lessonId out to list the pending and parked lessons you may review, with their ids. Answers at once with the lesson's new status.";
+  "Approve or archive a pending or parked lesson written by an agent you lead, meaning one your delegate lines reach (view_org shows them). Any other lesson is refused, including your own and one whose writer was deleted. Archiving needs a reason, which stays on the lesson: an archived lesson is never deleted and the owner can still read and restore it. Approving does not make the change: the agent the owner sends the approved lesson to marks it applied (mark_lesson_applied) once its change target is changed and its end state checked, or the owner does. Leave lessonId out to list the pending and parked lessons you may review, with their ids. Answers at once with the lesson's new status.";
+
+export const MARK_LESSON_APPLIED_DESCRIPTION =
+  "Mark an approved lesson applied, after you changed what the lesson names (its change target) and checked its end state. Only the session the owner sent the lesson to, or a session that took over from it by hand_off, may call it; any other caller is refused, and so is a lesson that was never sent (the owner sends it first, or marks it applied himself) or whose session is deleted. Only an approved lesson moves to applied: a lesson that is already applied answers as already applied and changes nothing; a lesson in any other status (pending, parked, archived) is refused naming it. The lesson records that your agent marked it applied and keeps who approved it. Answers at once with the lesson's id and status. It cannot undo the move or edit the lesson; the owner reads the result on the Lessons page.";
 
 const id = z.number().int().positive();
 const text = (what: string): z.ZodString => z.string().describe(`${what}; 1 to 4000 characters`);
@@ -62,6 +67,10 @@ const reviewInput = {
     .describe('Why; required to archive, kept on the lesson; 1 to 2000 characters'),
 };
 
+const markAppliedInput = {
+  lessonId: id.describe('The lesson to mark applied: the id the message that sent it to you names'),
+};
+
 const lessonLine = (lesson: LessonView): string =>
   `- Lesson ${lesson.id} (${lesson.status}, plan ${lesson.fromPlanId}, writer agentId ${lesson.writtenByAgentId ?? 'deleted'}): ${lesson.class}. Change ${lesson.changeTargetKind} "${lesson.changeTarget}"; end state: ${lesson.endState}`;
 
@@ -101,6 +110,27 @@ export const reviewLessonTool = (ops: HubOps): ReturnType<typeof tool<typeof rev
         return toolText(`Lesson ${lesson.id} is now ${lesson.status}.`);
       } catch (error) {
         return failure('Review refused', error);
+      }
+    },
+  );
+
+export const markLessonAppliedTool = (
+  ops: HubOps,
+): ReturnType<typeof tool<typeof markAppliedInput>> =>
+  tool(
+    'mark_lesson_applied',
+    MARK_LESSON_APPLIED_DESCRIPTION,
+    markAppliedInput,
+    async ({ lessonId }) => {
+      try {
+        const { view, alreadyApplied } = await ops.lessonMarkApplied({ id: lessonId });
+        return toolText(
+          alreadyApplied
+            ? `Lesson ${view.id} is applied already; nothing changed.`
+            : `Lesson ${view.id} is now ${view.status}.`,
+        );
+      } catch (error) {
+        return failure('Mark applied refused', error);
       }
     },
   );

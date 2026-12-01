@@ -14,7 +14,7 @@ import type { Agent } from '../../library/api/types';
 /** The message a lesson is sent with, before the owner edits it: a fixed opening, then the lesson. */
 export const lessonMessage = (lesson: LessonView, plan: string): string =>
   [
-    `Lesson approved from the after action review of ${plan}. Review it, then make the change or propose changes. When done, report back with evidence that the end state holds. Do not mark the lesson applied; the owner does.`,
+    `Lesson approved from the after action review of ${plan}. Review it, then make the change or propose changes. When done, report back with evidence that the end state holds.`,
     '',
     `Lesson: ${lesson.class}`,
     `Cause: ${lesson.cause}`,

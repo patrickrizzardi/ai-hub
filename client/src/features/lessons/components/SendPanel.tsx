@@ -579,7 +579,7 @@ export const SendPanel = ({
       <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
         <h4 className="m-0 text-ui leading-[1.3] font-semibold text-fg">Send to</h4>
         <span className="text-small text-faint">
-          The agent makes the change and reports back. You mark it applied.
+          The agent makes the change, then marks it applied with mark_lesson_applied.
         </span>
       </div>
       {nowhere ? (

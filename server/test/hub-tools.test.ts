@@ -729,6 +729,7 @@ describe('which hub tools an agent is served', () => {
       // the tools to list, read and withdraw its own change requests, which holding any write tool gives
       'mcp__hub__list_library_changes',
       'mcp__hub__list_projects',
+      'mcp__hub__mark_lesson_applied',
       'mcp__hub__move_task',
       'mcp__hub__plan_abandon',
       'mcp__hub__plan_answer',

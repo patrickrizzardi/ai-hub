@@ -2,7 +2,7 @@ import * as v from 'valibot';
 import { MessageTextSchema } from './Socket';
 
 /*
- * Lessons (migrations 62 and 90; server/modules/board/lessons.ts): what an after action review
+ * Lessons (migrations 62, 90 and 144; server/modules/board/lessons.ts): what an after action review
  * learned, one row per lesson, owned by the signed-in user. A lesson is a class of problem with its
  * cause, when it applies, a change target (a planning question, rule, runbook, agent, tool or check)
  * and an end state that shows the change was made, plus optionally its cost and the card and session
@@ -14,8 +14,13 @@ import { MessageTextSchema } from './Socket';
  * already has three lessons. A lead of the writing agent (review_lesson) approves or archives a
  * pending or parked one. The owner may approve a pending, parked or archived one, archive a
  * pending, parked or approved one, and mark an approved one applied once its change is made and
- * its end state checked. Archiving needs a reason. Every review records who made it. Nothing marks
- * a lesson applied but the owner.
+ * its end state checked. Archiving needs a reason. Every review records who made it. Besides the
+ * owner, only the agent the lesson was sent to marks it applied (mark_lesson_applied): the session
+ * it was sent to, or a hand_off successor of that session, moving an approved lesson to applied by
+ * the owner's move. The marking agent is recorded in `appliedByAgentId`; reviewedByKind and
+ * reviewedByAgentId keep the approver. A lesson never sent, or sent to another session, is refused,
+ * and an applied one answers as applied already. The tool takes no plan: nothing, the owner's
+ * PATCH included, fills a lesson's `applied` plan links today.
  *
  * Sending: the owner may send a lesson to an agent once (modules/board/lessonSend.ts): to one of
  * their sessions as their next message there, or as the first message of a new session of one of
@@ -178,6 +183,9 @@ export const LessonViewSchema = v.object({
   dispatchedSessionId: v.nullable(v.string()),
   // when it was sent; null when never sent, kept when the session is deleted
   dispatchedAt: v.nullable(v.string()),
+  // the agent that marked it applied (mark_lesson_applied), kept apart from the reviewer who
+  // approved it; null when the owner marked it, while it is not applied, and once that agent is deleted
+  appliedByAgentId: v.nullable(v.number()),
   fromPlanId: v.number(),
   appliedPlanIds: v.array(v.number()),
   version: v.number(),

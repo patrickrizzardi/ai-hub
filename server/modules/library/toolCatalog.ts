@@ -161,6 +161,12 @@ const CUSTOM: Record<
     description:
       "Tells the owner what the hub needs: a missing tool, a badly worded tool description, a feature or a fix; up to 5 open at a time, read on the Lessons page's Hub suggestions tab",
   },
+  mcp__hub__mark_lesson_applied: {
+    category: 'board',
+    label: 'Board Mark Lesson Applied',
+    description:
+      'Marks an approved lesson applied once its change is made, when the owner sent the lesson to this agent',
+  },
   mcp__hub__review_lesson: {
     category: 'board',
     label: 'Board Review Lesson',
