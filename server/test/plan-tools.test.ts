@@ -1450,6 +1450,8 @@ describe('cards for work that ran before the plan committed', () => {
       ranCard('R1', [first, second], { touches: [{ path: 'server/modules/board/plans.ts' }] }),
       ranCard('R2', [third], {
         touches: [{ path: 'docs/board.md' }],
+        // a short sha is taken and the history names the full commit it resolves to
+        ranBefore: { sessionIds: [third], evidence: tip.slice(0, 7) },
         dependsOn: [{ card: 'R1', reason: 'output', why: 'it builds on R1' }],
       }),
       REVIEWED_CARD('C1', 'server/modules/planning', {
@@ -1575,6 +1577,7 @@ describe('cards for work that ran before the plan committed', () => {
       at(30).toISOString(),
       at(210).toISOString(),
     ]);
+    expect(r2[1]?.note).toContain(`Evidence commit ${tip}.`);
     expect(card('Card R2').toJSON()).toMatchObject({ status: 'needsReview', claims: CLAIMS });
     const rounds = await TaskVerification.findAll({ where: { taskId: card('Card R2').id } });
     expect(rounds.map((round) => [round.round, round.lens])).toEqual([[1, 'security']]);
