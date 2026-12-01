@@ -14,7 +14,17 @@ import type { TreeEntry } from '../git/repoRead';
  * "prettier" key in the file's folder or the two above it; `.editorconfig` too), and the root
  * `.prettierignore`. Prettier's own resolver reads them, from a scratch copy of just those files.
  *
- *   no Prettier configuration in the repository   the hub's own (HUB_PRETTIER_OPTIONS)
+ * The options come from what the repository's own `prettier --check` would use:
+ *
+ *   a Prettier configuration (a .prettierrc* file, a package.json "prettier" key)
+ *                                                 that configuration, with .editorconfig as Prettier applies it
+ *   none, but `prettier` is a root package.json dependency or devDependency
+ *                                                 Prettier's defaults plus .editorconfig: the repository
+ *                                                 runs Prettier with no configuration, so a check with the
+ *                                                 hub's single quotes would fail it
+ *   none, and the repository does not use Prettier (no package.json, or one without the dependency)
+ *                                                 the hub's own (HUB_PRETTIER_OPTIONS), ignoring .editorconfig
+ *
  *   the path is in the repository's .prettierignore   the text is returned as it is
  *   a configuration the hub cannot use            RuleFormatError, so nothing is written
  *
@@ -133,6 +143,10 @@ const readText = async (repoDir: string, entry: TreeEntry, where: string): Promi
 interface Materialized {
   config: Map<string, string>;
   ignore: string | null;
+  // whether the repository has a Prettier configuration file or "prettier" key
+  configured: boolean;
+  // whether the root package.json lists `prettier` as a dependency or devDependency
+  usesPrettier: boolean;
 }
 
 /*
@@ -181,12 +195,39 @@ const materialize = async (
       break;
     }
   }
+  const rootPackage = folders.get('')?.get('package.json');
+  const usesPrettier =
+    rootPackage !== undefined &&
+    listsPrettier(await readText(repoDir, rootPackage, `${label}: package.json`), label);
+  // a repository that does not use Prettier gets the hub's options alone: its .editorconfig is
+  // about other tools' files, and the hub's standard is what such a repository is given
+  if (!configured && !usesPrettier) {
+    for (const path of [...config.keys()]) config.delete(path);
+  }
   const ignoreEntry = folders.get('')?.get(IGNORE_FILE);
   const ignore =
     ignoreEntry === undefined
       ? null
       : await readText(repoDir, ignoreEntry, `${label}: ${IGNORE_FILE}`);
-  return { config, ignore };
+  return { config, ignore, configured, usesPrettier };
+};
+
+// Whether a package.json (already known to be valid JSON when it was searched for a "prettier" key)
+// lists `prettier` among its dependencies or devDependencies.
+const listsPrettier = (text: string, label: string): boolean => {
+  const parsed: unknown = (() => {
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new RuleFormatError(`${label}: package.json is not valid JSON`);
+    }
+  })();
+  if (typeof parsed !== 'object' || parsed === null) return false;
+  const record = parsed as Record<string, unknown>;
+  return ['dependencies', 'devDependencies'].some((field) => {
+    const group = record[field];
+    return typeof group === 'object' && group !== null && 'prettier' in group;
+  });
 };
 
 // The "prettier" key of a package.json, or undefined without one; refuses a shared configuration.
@@ -253,7 +294,11 @@ const settingsFor = async (
         `${label}: its Prettier configuration (${[...material.config.keys()].join(', ')}) cannot be read (${why})`,
       );
     });
-    if (resolved === null) return { ignored: false, options: HUB_PRETTIER_OPTIONS };
+    if (!material.configured && !material.usesPrettier) {
+      return { ignored: false, options: HUB_PRETTIER_OPTIONS };
+    }
+    // Prettier's defaults when the repository uses Prettier with no options of its own
+    if (resolved === null) return { ignored: false, options: {} };
     const { plugins: _plugins, ...options } = resolved;
     return { ignored: false, options };
   } finally {

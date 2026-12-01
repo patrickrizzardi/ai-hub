@@ -164,6 +164,32 @@ describe('the files the hub writes', () => {
     expect(text).toContain(`description: 'Applies: when it''s about the "rules" # here'`);
   });
 
+  // Bug caught: a repository that runs Prettier with no config file (so its check uses Prettier's
+  // defaults, double quotes) getting the hub's single quotes, which fail its own check.
+  test('a repository with no config that lists prettier gets Prettier’s defaults', async () => {
+    const project = await newProject('Defaults', {
+      'package.json': JSON.stringify({ devDependencies: { prettier: '^3.0.0' } }),
+      '.editorconfig': '[*]\nindent_style = space\n',
+    });
+    await saveRule(project.id, 'Defaults Rule', BODY);
+    const text = textOf(await mainFiles(project), '.claude/rules/defaults-rule.md');
+    expect(await prettierPasses(text, 'x.md', {})).toBe(true);
+    expect(text).toContain('const greeting = "hello";\n');
+    readsBackAsSaved(text, '.claude/rules/defaults-rule.md');
+  });
+
+  // Bug caught: a repository that does not use Prettier (Rust, C++, ...) formatted by its
+  // .editorconfig instead of the hub's standard.
+  test('a repository that does not use Prettier gets the hub’s options whatever its .editorconfig says', async () => {
+    const project = await newProject('No Prettier', {
+      '.editorconfig': '[*]\nindent_style = tab\nmax_line_length = 40\nquote_type = double\n',
+    });
+    await saveRule(project.id, 'Foreign Rule', BODY);
+    const text = textOf(await mainFiles(project), '.claude/rules/foreign-rule.md');
+    expect(await prettierPasses(text, 'x.md', HUB_PRETTIER_OPTIONS)).toBe(true);
+    expect(text).toContain("const greeting = 'hello';\n");
+  });
+
   // Bug caught: the hub reformatting a file the project's .prettierignore says it does not format.
   test('a path in the repository’s .prettierignore is written unformatted', async () => {
     const project = await newProject('Ignored', {
