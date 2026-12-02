@@ -20,6 +20,7 @@ export const projectStatus = ['cloning', 'ready', 'failed'] as const;
  *                   repository
  *   worktreeRemove  worktree_remove of a worktree holding uncommitted or unpushed work (a clean
  *                   one is removed at once, whatever this says)
+ *   workflowDispatch workflow_dispatch, which starts a GitHub Actions run (it can be a deploy)
  * Two actions wait whatever the switches say (gitWaitOf): a push that first publishes the
  * project's default branch to an empty GitHub repository, and git_attach_github.
  */
@@ -29,6 +30,7 @@ export const gitApprovalKeys = [
   'issueCreate',
   'merge',
   'worktreeRemove',
+  'workflowDispatch',
 ] as const;
 
 export type GitApprovalKey = (typeof gitApprovalKeys)[number];
@@ -39,18 +41,21 @@ export const GitApprovalsSchema = v.strictObject({
   issueCreate: v.boolean(),
   merge: v.boolean(),
   worktreeRemove: v.boolean(),
+  workflowDispatch: v.boolean(),
 });
 
 export type GitApprovals = v.InferOutput<typeof GitApprovalsSchema>;
 
-// A new project's: pushes, pull requests and issues run at once; a merge into the base branch and
-// a removal that would throw work away wait for the owner. Migration 79's column default is this.
+// A new project's: pushes, pull requests and issues run at once; a merge into the base branch, a
+// removal that would throw work away and starting a workflow run wait for the owner. The column
+// default (migrations 79 and 147) is this.
 export const DEFAULT_GIT_APPROVALS: GitApprovals = {
   push: false,
   prCreate: false,
   issueCreate: false,
   merge: true,
   worktreeRemove: true,
+  workflowDispatch: true,
 };
 
 /*
@@ -65,6 +70,7 @@ export const GitApprovalsUpdateSchema = v.pipe(
     issueCreate: v.optional(v.boolean()),
     merge: v.optional(v.boolean()),
     worktreeRemove: v.optional(v.boolean()),
+    workflowDispatch: v.optional(v.boolean()),
   }),
   v.check(
     (patch) => Object.keys(patch).length > 0,
@@ -85,6 +91,7 @@ const WAIT_OF: Record<Exclude<GitAction, 'push'>, GitApprovalKey | 'always'> = {
   prMerge: 'merge',
   localMerge: 'merge',
   worktreeRemove: 'worktreeRemove',
+  workflowDispatch: 'workflowDispatch',
   attachGithub: 'always',
 };
 

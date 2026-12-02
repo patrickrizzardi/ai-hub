@@ -26,6 +26,7 @@ import { pullOfWorktree } from './pull';
 import { refreshShared } from './shared';
 import { runningTurn } from '../sessions/turns';
 import { publishWorktree } from './store';
+import { workflowDispatchRun } from './gatedWorkflow';
 
 /*
  * The git actions that wait for the owner before they run (shared/validation/LibraryChange.ts
@@ -622,6 +623,7 @@ const RUNNERS: Record<
   worktreeRemove,
   localMerge,
   attachGithub: attachGithubRun,
+  workflowDispatch: workflowDispatchRun,
 };
 
 export const runGitAction = async (
@@ -664,6 +666,8 @@ export const requestFields = (
   ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
   ...(input.lossToken === undefined ? {} : { lossToken: input.lossToken }),
   ...(input.githubUrl === undefined ? {} : { githubUrl: input.githubUrl }),
+  ...(input.workflow === undefined ? {} : { workflow: input.workflow }),
+  ...(input.inputs === undefined ? {} : { inputs: input.inputs }),
 });
 
 const refusal = (message: string): LibraryError => new LibraryError(message, 'conflict');

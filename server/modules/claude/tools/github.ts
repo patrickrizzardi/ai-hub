@@ -5,11 +5,12 @@ import type { HubOps } from './contract';
 import { FENCED, gatedText, ON_GITHUB, OWN_WORKTREE, reasonField, runGitTool, TOKEN } from './git';
 import { OWNER_MARKDOWN, OWNER_MARKDOWN_FIELD } from '../../../../shared/ownerText';
 import { BRANCH_NAME_RULE } from '../../../../shared/validation/Worktree';
+import { RUNS_SHOWN_DEFAULT, WORKFLOW_NAME } from './gitOps';
 
 /*
- * The GitHub tools: pull requests (pr_create, pr_read, pr_comment, pr_update, pr_merge), issues
- * (issue_read, issue_list, issue_comment, issue_create) and CI (pr_checks, ci_logs,
- * wait_for_checks, ci_rerun_failed). They reach GitHub's REST API from the hub with the owner's
+ * The GitHub tools: pull requests (pr_create, pr_read, pr_list, pr_diff, pr_comment, pr_update,
+ * pr_merge), issues (issue_read, issue_list, issue_comment, issue_create) and CI (pr_checks, ci_logs,
+ * wait_for_checks, ci_rerun_failed, ci_runs, workflow_dispatch). They reach GitHub's REST API from the hub with the owner's
  * GitHub token (sessions/hubGit.ts, github/client.ts); the agent never holds the token. The
  * repository is always the session's project's own, and the pull request a tool acts on when none
  * is named is the one of the session's own worktree branch, or of the branch the `branch` field names
@@ -48,6 +49,14 @@ export const ISSUE_CREATE_DESCRIPTION = `Open a new issue in the project's repos
 export const PR_CHECKS_DESCRIPTION = `Show the CI of the pull request of this session's worktree branch (or with branch, of that branch), for its head commit: every GitHub Actions job, every other check run and every plain commit status (the latest per context), read page by page to the end (up to 2,000 of each), each as pass, fail, pending or skipped, with an Actions job's jobId for ci_logs, and how many workflow runs on that commit have not finished. ${NAMED_BRANCH} ${ON_GITHUB} ${TOKEN} Reading only; it answers at once. A verifier session has it with this read-only use, to check a card's pull request by its branch. To wait for pending checks without spending turns, use wait_for_checks. ${FENCED}`;
 
 export const CI_LOGS_DESCRIPTION = `Read the log of one GitHub Actions job of the pull request of this session's worktree branch (or with branch, of that branch), by the jobId pr_checks shows: from the start of its failing step on, the last 300 lines at most; a job with no failed step gives the last 300 lines of its whole log. Only the last 2 MB of a log are read. What comes back is after GitHub's own masking and the hub's scrubbing of the owner's secret values. A job that did not run on the pull request's head commit is refused, and so is a log GitHub redirects to anywhere but its own log storage over https. ${NAMED_BRANCH} ${ON_GITHUB} ${TOKEN} It needs the token's Actions read permission. Reading only; it answers once the log is read. A verifier session has it with this read-only use. ${FENCED}`;
+
+export const PR_LIST_DESCRIPTION = `List pull requests of the project's repository, most recently updated first, each with its number, state, draft flag, title, author, head and base branch, and whether GitHub says it merges cleanly into its base (no conflicts, CONFLICTS, or unknown), with GitHub's own merge state (clean, dirty, behind, blocked, unstable, draft, has_hooks) beside it; the answer opens with the numbers of the open ones that conflict, so "which open pull requests conflict with main?" is one call with base set. GitHub works out whether a pull request merges only when asked, and its list never says: the hub reads each open pull request itself, and asks again, up to 3 more times with waits of 1, 2 and 3 seconds, for any GitHub had not worked out; one still unworked-out after that is shown as unknown and the answer says so, never guessed. At most 50 pull requests are shown (the answer says how many more matched: narrow it with base or author); closed and merged ones show their state and no merge verdict. A call costs one GitHub request per 100 pull requests listed (up to 20 pages), one per open pull request shown, and one per unknown one per retry, of the owner's 5,000 an hour. ${OWN_REPO} ${ON_GITHUB} ${TOKEN} Reading only; it answers at once, within about 10 seconds. Read one whole with pr_read, its changes with pr_diff. ${FENCED}`;
+
+export const PR_DIFF_DESCRIPTION = `Show the changed files and diff of a pull request of the project's repository by its number, whoever opened it and wherever its branch is checked out: its title, state and branches, a summary line per changed file (status, lines added and removed; the first 300 files), then each file's patch as GitHub gives it. A file GitHub gives no patch for (binary, too large, or only renamed) is listed as having none. GitHub holds at most 3,000 files of a pull request; past that the answer says the rest are missing. paths (up to 200, relative to the repository's top folder, no .. and no .git) limits it to those files or folders. The answer is cut off at 60,000 characters, with a line saying how many files were not shown: name paths to see the rest. It needs no worktree; git_diff is for your own worktree. ${OWN_REPO} ${ON_GITHUB} ${TOKEN} Reading only; it answers at once. ${FENCED}`;
+
+export const CI_RUNS_DESCRIPTION = `List the newest GitHub Actions workflow runs on a branch of the project's repository, a pull request's branch or not (the default branch's deploys and scheduled runs, a branch with no pull request), newest first, each with its id, workflow name, event, status or conclusion, commit, start time and address, and under it each of its jobs with its status or conclusion and jobId. workflow (a file name such as deploy.yml, or its numeric id) limits it to that workflow; limit (1 to 20, default ${RUNS_SHOWN_DEFAULT}) is how many runs; each run costs one more GitHub request for its jobs. The branch must be named; it needs no pull request and no worktree. It cannot read a job's log (ci_logs reads those of your pull request's runs) or rerun anything. ${OWN_REPO} ${ON_GITHUB} ${TOKEN} It needs the token's Actions read permission. Reading only; it answers at once. ${FENCED}`;
+
+export const WORKFLOW_DISPATCH_DESCRIPTION = `Start a GitHub Actions workflow that declares the workflow_dispatch trigger, on a branch of the project's repository, with optional inputs: for a workflow that never fired, or one run by hand (a deploy among them). workflow is its file name (such as deploy.yml) or numeric id; the branch must exist on GitHub, or the call is refused at once, naming it. Inputs are sent as strings, up to 25, and the owner's secret values are taken out of them before they reach GitHub. GitHub answers a dispatch with no run id: after it, the hub reads GitHub back and names the newest run of that workflow on that branch since the dispatch, saying plainly that another run started at the same moment would look the same, or that none had registered yet; follow it with ci_runs. A workflow that has no workflow_dispatch trigger on that branch is refused by GitHub, with its reason. ${OWN_REPO} ${ON_GITHUB} ${TOKEN} It needs the token's Actions read and write permission. ${gatedText('Starting it', 'starting workflow runs', true)} ${FENCED}`;
 
 export const waitForChecksDescription = (waitMs: number): string =>
   `Wait until every check of the pull request of this session's worktree branch (or with branch, of that branch) has finished, then show them as pr_checks does. The hub looks every 15 seconds (every 60 while the owner's token has fewer than 300 GitHub requests left this hour), so this one call replaces polling. It answers that every check finished only once no check and no workflow run on the head commit is pending, two looks in a row saw the same finished checks, and at least 30 seconds have passed since the hub last recorded a change to your worktree (a push among them; for a branch you hold no worktree on, since the wait began), so a job that registers late is not missed; when no check has registered by then, it answers that none did. A wait lasts at most ${Math.round(waitMs / 60_000)} minutes; checks still running or not started by then are shown as they are, and you can wait again. When your step is stopped during the wait, it ends early with the checks as they are. A pause or stop on your session (the owner's, a lead's, or Pause all) also ends it at once with the checks as they are and a line saying so, and a wait begun while such a hold stands answers at once with one look at the checks; wait again once you are resumed. ${NAMED_BRANCH} ${ON_GITHUB} ${TOKEN} Reading only. ${FENCED}`;
@@ -189,6 +198,89 @@ const ciLogs = {
   ...ownBranchOrNamed,
 };
 
+const prList = {
+  state: z
+    .enum(['open', 'closed', 'all'])
+    .optional()
+    .describe('"open" (default), "closed" (merged ones included) or "all"'),
+  base: z
+    .string()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe('Only pull requests into this base branch, such as main; left out, any base'),
+  author: z
+    .string()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe(
+      'Only pull requests opened by this GitHub login (not case sensitive); left out, anyone',
+    ),
+};
+
+const prDiff = {
+  number: number.describe("The pull request's number"),
+  paths: z
+    .array(z.string().min(1).max(1000))
+    .max(200)
+    .optional()
+    .describe(
+      'Up to 200 paths relative to the repository top folder (no .. and no .git); a folder takes every file under it; left out or empty, every changed file',
+    ),
+};
+
+const ciRuns = {
+  branch: z
+    .string()
+    .min(1)
+    .max(200)
+    .describe(
+      `The branch whose runs to list: any branch of this project's GitHub repository, with or without a pull request (${BRANCH_NAME_RULE})`,
+    ),
+  workflow: z
+    .string()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe(
+      'Only this workflow: its file name such as deploy.yml, or its numeric id; left out, every workflow',
+    ),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(20)
+    .optional()
+    .describe(`How many runs to list, 1 to 20; left out, ${RUNS_SHOWN_DEFAULT}`),
+};
+
+const workflowDispatch = {
+  workflow: z
+    .string()
+    .min(1)
+    .max(100)
+    .regex(WORKFLOW_NAME)
+    .describe(
+      'The workflow: its file name in .github/workflows such as deploy.yml, or its numeric id (letters, digits and . _ - only)',
+    ),
+  branch: z
+    .string()
+    .min(1)
+    .max(200)
+    .describe(
+      `The branch to run it on: a branch already pushed to this project's GitHub repository, the default branch included (${BRANCH_NAME_RULE})`,
+    ),
+  inputs: z
+    .record(z.string().min(1).max(100), z.string().max(2000))
+    .refine((inputs) => Object.keys(inputs).length <= 25, 'At most 25 inputs')
+    .optional()
+    .describe(
+      "The workflow's inputs by name, each value a string of up to 2,000 characters, up to 25 inputs; left out, none (GitHub then uses each input's own default)",
+    ),
+  reason: reasonField,
+};
+
 const readOnly = { annotations: { readOnlyHint: true } };
 
 export const prCreateTool = (ops: HubOps): ReturnType<typeof tool<typeof prCreate>> =>
@@ -282,4 +374,38 @@ export const waitForChecksTool = (
 export const ciRerunFailedTool = (ops: HubOps): ReturnType<typeof tool<typeof ownBranchOrNamed>> =>
   tool('ci_rerun_failed', CI_RERUN_FAILED_DESCRIPTION, ownBranchOrNamed, async (input) =>
     runGitTool('Rerun refused')(async () => ops.git.ciRerunFailed(input)),
+  );
+
+export const prListTool = (ops: HubOps): ReturnType<typeof tool<typeof prList>> =>
+  tool(
+    'pr_list',
+    PR_LIST_DESCRIPTION,
+    prList,
+    async (input) => runGitTool('Pull requests not listed')(async () => ops.git.prList(input)),
+    readOnly,
+  );
+
+export const prDiffTool = (ops: HubOps): ReturnType<typeof tool<typeof prDiff>> =>
+  tool(
+    'pr_diff',
+    PR_DIFF_DESCRIPTION,
+    prDiff,
+    async (input) => runGitTool('Diff not read')(async () => ops.git.prDiff(input)),
+    readOnly,
+  );
+
+export const ciRunsTool = (ops: HubOps): ReturnType<typeof tool<typeof ciRuns>> =>
+  tool(
+    'ci_runs',
+    CI_RUNS_DESCRIPTION,
+    ciRuns,
+    async (input) => runGitTool('Runs not read')(async () => ops.git.ciRuns(input)),
+    readOnly,
+  );
+
+export const workflowDispatchTool = (
+  ops: HubOps,
+): ReturnType<typeof tool<typeof workflowDispatch>> =>
+  tool('workflow_dispatch', WORKFLOW_DISPATCH_DESCRIPTION, workflowDispatch, async (input) =>
+    runGitTool('Workflow not started')(async () => ops.git.workflowDispatch(input)),
   );

@@ -98,6 +98,7 @@ import {
 import {
   ciLogsTool,
   ciRerunFailedTool,
+  ciRunsTool,
   issueCommentTool,
   issueCreateTool,
   issueListTool,
@@ -105,10 +106,13 @@ import {
   prChecksTool,
   prCommentTool,
   prCreateTool,
+  prDiffTool,
+  prListTool,
   prMergeTool,
   prReadTool,
   prUpdateTool,
   waitForChecksTool,
+  workflowDispatchTool,
 } from './github';
 import {
   deleteAgentTool,
@@ -266,6 +270,10 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__ci_logs: (ops) => asMember(ciLogsTool(ops)),
   mcp__hub__wait_for_checks: (ops, limits) => asMember(waitForChecksTool(ops, limits.waitMs)),
   mcp__hub__ci_rerun_failed: (ops) => asMember(ciRerunFailedTool(ops)),
+  mcp__hub__pr_list: (ops) => asMember(prListTool(ops)),
+  mcp__hub__pr_diff: (ops) => asMember(prDiffTool(ops)),
+  mcp__hub__ci_runs: (ops) => asMember(ciRunsTool(ops)),
+  mcp__hub__workflow_dispatch: (ops) => asMember(workflowDispatchTool(ops)),
   mcp__hub__services_status: (ops) => asMember(servicesStatusTool(ops)),
   mcp__hub__services_start: (ops) => asMember(servicesStartTool(ops)),
   mcp__hub__ssh: (ops, limits) => asMember(sshTool(ops, limits)),

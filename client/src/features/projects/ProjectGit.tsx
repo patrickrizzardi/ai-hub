@@ -42,6 +42,10 @@ const switchText: Record<GitApprovalKey, { label: string; description: string }>
     description:
       'Its uncommitted changes and unpushed commits would be thrown away. A clean, fully pushed worktree is removed at once.',
   },
+  workflowDispatch: {
+    label: 'Ask before starting a workflow run',
+    description: 'workflow_dispatch: a run can be a deploy.',
+  },
 };
 
 /** One action's switch, saved on its own so two flipped at once each show their own state. */

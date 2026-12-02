@@ -19,7 +19,7 @@ import type { RepoProject } from '../worktrees/project';
 import { pullOfWorktree } from '../worktrees/pull';
 import type Worktree from '../../database/models/Worktree';
 import { checkPath, OUTPUT_CAP, pullLine, short, statusLine, TRAILER } from './hubGitContext';
-import type { GitContext } from './hubGitContext';
+import type { Fence, GitContext } from './hubGitContext';
 
 /*
  * The worktree and local git ops (claude/tools/git.ts): making, reading and removing the session's
@@ -171,6 +171,31 @@ const mergeOps = (ctx: GitContext): Pick<GitOps, 'merge'> => {
   };
 };
 
+/*
+ * git_diff base reads GitHub's branches as the hub last fetched them, so in a project on GitHub it
+ * fetches first, under the project's lock like git_sync's fetch (it only writes refs/remotes/origin/*,
+ * so no worktree's files or local branches are touched). A failed fetch refuses the diff rather than
+ * diffing an old base without saying so. O(1) GitHub fetch of every branch.
+ */
+const freshBase = async (
+  userId: number,
+  project: RepoProject,
+  row: Worktree,
+  fence: Fence,
+): Promise<void> => {
+  if (project.github === null) return;
+  const token = await gitTokenOf(userId);
+  try {
+    await withProjectLock(row.projectId, async () => fetchRepo(project, token));
+  } catch (error) {
+    const why = fencedText(error, fence);
+    if (why === null) throw error;
+    throw new HubToolError(
+      `The diff was not run: fetching ${row.baseBranch} from GitHub failed, so the base could be out of date. ${why}`,
+    );
+  }
+};
+
 export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
   const {
     userId,
@@ -304,9 +329,10 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
       }),
 
     diff: async ({ mode, paths = [] }) =>
-      guarded('mcp__hub__git_diff', async () => {
+      guarded('mcp__hub__git_diff', async (fence) => {
         const { project, row, repoDir } = await anyWorktreeOf();
         const checked = paths.map(checkPath);
+        if (mode === 'base') await freshBase(userId, project, row, fence);
         const { text, truncated } = await repoGit.diff(repoDir, row.path, {
           mode,
           baseRef: await baseRefOf(project, row.baseBranch),

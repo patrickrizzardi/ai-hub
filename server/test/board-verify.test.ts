@@ -399,6 +399,7 @@ describe('verification on finish', () => {
       'pr_comment',
       'pr_merge',
       'ci_rerun_failed',
+      'workflow_dispatch',
     ];
     expect(names.filter((name) => writes.includes(name))).toEqual([]);
     // the same agent in a session the hub did not launch is served none of the verifier's reads

@@ -69,6 +69,7 @@ const every = (wait: boolean): GitApprovals => ({
   issueCreate: wait,
   merge: wait,
   worktreeRemove: wait,
+  workflowDispatch: wait,
 });
 
 // Only `key` on, or only `key` off: shows the action reads its own switch and no other.
@@ -92,6 +93,7 @@ const gateCases: Array<
   ['pr_merge', 'prMerge', 'main', 'merge'],
   ['git_merge into the local default branch', 'localMerge', 'main', 'merge'],
   ['worktree_remove of a worktree holding unsaved work', 'worktreeRemove', null, 'worktreeRemove'],
+  ['workflow_dispatch', 'workflowDispatch', null, 'workflowDispatch'],
   ['git_attach_github', 'attachGithub', null, 'always'],
 ];
 
@@ -128,6 +130,7 @@ describe('waitsForOwner', () => {
       ['prMerge', true],
       ['localMerge', true],
       ['worktreeRemove', true],
+      ['workflowDispatch', true],
     ]);
   });
 });
@@ -138,7 +141,7 @@ describe('waitsForOwner', () => {
 describe('GitApprovalsUpdateSchema', () => {
   test.each([
     ['one switch', { merge: false }, true],
-    ['all five', every(true), true],
+    ['all six', every(true), true],
     ['none', {}, false],
     ['an unknown key', { merge: true, deploy: true }, false],
     ['a string for a boolean', { push: 'true' }, false],

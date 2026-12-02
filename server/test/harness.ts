@@ -126,6 +126,7 @@ export const everyGitApproval = (wait: boolean): Record<GitApprovalKey, boolean>
   issueCreate: wait,
   merge: wait,
   worktreeRemove: wait,
+  workflowDispatch: wait,
 });
 
 // A port nothing listens on, so a fetch to it fails at once.

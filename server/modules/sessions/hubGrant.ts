@@ -62,6 +62,7 @@ const GIT_WRITE_TOOLS: ReadonlyArray<AttachedTool> = [
   'mcp__hub__issue_comment',
   'mcp__hub__issue_create',
   'mcp__hub__ci_rerun_failed',
+  'mcp__hub__workflow_dispatch',
 ];
 
 // The tools the agent's board settings can grant as well (Board.ts boardHeldTools).
