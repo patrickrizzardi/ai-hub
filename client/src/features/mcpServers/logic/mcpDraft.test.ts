@@ -92,18 +92,38 @@ test('the settings carry token path and registration URL, and addresses only whi
   expect(found?.oauthSettings?.tokenPath).toBe('authed_user');
 });
 
-// Bug: an empty OAuth setup creates settings (so the card reads as an OAuth setup), or a row with
-// no name is sent.
-test('an empty OAuth draft saves no settings, and a row with no name is dropped', () => {
+const emptySettings = {
+  scope: null,
+  extraParams: {},
+  authorizeUrl: null,
+  tokenUrl: null,
+  registrationUrl: null,
+  tokenPath: null,
+};
+
+// Bug: an OAuth server saved before it is connected loses the OAuth choice (its card reads "no
+// key", and the dialog reopens on No key), or a row with no name is sent.
+test('an empty OAuth draft still saves its (empty) settings, and a row with no name is dropped', () => {
   expect(createBodyOf(draft(), true)).toEqual({
     name: 'linear',
     url: 'https://mcp.linear.app/mcp',
+    oauthSettings: emptySettings,
   });
   const blankRow = createBodyOf(
     draft({ extraParams: [{ rowId: 1, name: '  ', value: 'x' }] }),
     true,
   );
-  expect(blankRow?.oauthSettings).toBeUndefined();
+  expect(blankRow?.oauthSettings).toEqual(emptySettings);
+});
+
+// Bug: choosing OAuth on a saved server that has no sign-in yet is not remembered by Save.
+test('choosing OAuth on a server the hub does not know as OAuth saves the choice, once', () => {
+  const plain = stored({ auth: 'none', oauthClientId: null, oauthSettings: null });
+  expect(patchBodyOf(plain, draft({ auth: 'oauth' }), true)).toEqual({
+    oauthSettings: emptySettings,
+  });
+  const remembered = stored({ auth: 'none', oauthClientId: null, oauthSettings: emptySettings });
+  expect(patchBodyOf(remembered, draft({ auth: 'oauth' }), true)).toBeNull();
 });
 
 // Bug: choosing OAuth drops the working key before the Connect succeeds; "No key" leaves OAuth.

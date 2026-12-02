@@ -101,7 +101,13 @@ const sameSettings = (a: McpOAuthSettings, b: McpOAuthSettings): boolean =>
     b.tokenPath,
   ]);
 
-/** `oauthSettings` for a save: only when the OAuth choice is on and they differ from what is stored. */
+/**
+ * `oauthSettings` for a save: only when the OAuth choice is on and they differ from what is stored.
+ * A new server, or a keyless one the hub does not yet know as an OAuth one, always gets them, even
+ * all empty: that is how the hub keeps the choice for a server saved before it is connected (its
+ * card then reads "OAuth not connected" rather than "no key"). A server with a working key keeps
+ * the key as it is until a Connect succeeds, so the switch alone saves nothing.
+ */
 const settingsPatchOf = (
   stored: McpServerView | null,
   draft: McpDraft,
@@ -111,7 +117,8 @@ const settingsPatchOf = (
     return {};
   }
   const settings = oauthSettingsOf(draft, addressesShown);
-  return sameSettings(settings, stored?.oauthSettings ?? noSettings)
+  const nothingToRemember = stored !== null && (stored.auth === 'key' || opensOnOauth(stored));
+  return nothingToRemember && sameSettings(settings, stored.oauthSettings ?? noSettings)
     ? {}
     : { oauthSettings: settings };
 };
