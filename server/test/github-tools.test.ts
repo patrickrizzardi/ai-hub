@@ -888,10 +888,12 @@ describe('workflow_dispatch', () => {
     api.requests.filter((request) => request.path.endsWith('/dispatches'));
 
   // Bug caught (card #1561): a workflow run, which can be a production deploy, started without the
-  // owner's say while the project's switch asks for it; or a dispatch whose run is never read back.
+  // owner's say while the project's switch asks for it; a dispatch whose run is never read back; or
+  // a read-back that follows every page of the workflow's older runs, up to 20 requests a look.
   // Tier: High (an action that deploys).
   test('waits for the owner while the switch is on, and when it is off starts the run and reads it back', async () => {
     const session = await caller();
+    const olderRunsPath = `/repos/${SLUG}/actions/workflows/deploy.yml/runs?page=2`;
     api.route('GET', `/repos/${SLUG}/git/ref/heads/main`, {
       body: { object: { sha: 'e'.repeat(40) } },
     });
@@ -900,6 +902,8 @@ describe('workflow_dispatch', () => {
       'GET',
       `/repos/${SLUG}/actions/workflows/deploy.yml/runs?event=workflow_dispatch&branch=main&per_page=10`,
       () => ({
+        // GitHub says older runs follow on a page 2: the newest run is on page 1, so it is not read
+        headers: { link: `<${api.url}${olderRunsPath}>; rel="next"` },
         body: {
           workflow_runs: [
             {
@@ -912,6 +916,7 @@ describe('workflow_dispatch', () => {
         },
       }),
     );
+    api.route('GET', olderRunsPath, { body: { workflow_runs: [] } });
     const before = dispatchesOf().length;
     await setApprovals(true);
     try {
@@ -939,6 +944,7 @@ describe('workflow_dispatch', () => {
       expect(sent).toHaveLength(before + 1);
       expect(sent.at(-1)?.body).toEqual({ ref: 'main', inputs: { env: 'prod' } });
       expect(sent.at(-1)?.method).toBe('POST');
+      expect(api.requests.some((request) => request.path === olderRunsPath)).toBe(false);
 
       const missing = await session.call('mcp__hub__workflow_dispatch', {
         workflow: 'deploy.yml',
