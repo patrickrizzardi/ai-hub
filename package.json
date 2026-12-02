@@ -19,6 +19,7 @@
     "migrate:rehearse": "bash scripts/migrate-rehearse.sh",
     "eval:relevance": "bun scripts/relevance-picker-eval.ts",
     "usage:recompute": "bun scripts/recompute-usage.ts",
+    "context:backfill": "bun scripts/backfill-context-tokens.ts",
     "tools:capture": "bun scripts/capture-tool-calls.ts",
     "workspaces:convert": "bun scripts/convert-workspaces.ts",
     "format": "prettier --write .",
