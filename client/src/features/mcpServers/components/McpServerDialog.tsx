@@ -169,10 +169,10 @@ export const McpServerDialog = ({
       }
       notice={joinNotices(
         adding ? null : deletion.notice,
-        footAlert(footMessage(refusal, [...staticFields, ...extraParamPaths])),
-        footAlert(footMessage(session.errors.secret)),
-        footAlert(footMessage(remove.error)),
-        oauthOn && submitted ? footAlert(addressNotice(errors)) : undefined,
+        footAlert(footMessage(refusal, [...staticFields, ...extraParamPaths]), true),
+        footAlert(footMessage(session.errors.secret), true),
+        footAlert(footMessage(remove.error), true),
+        oauthOn ? footAlert(addressNotice(errors), true) : undefined,
       )}
     >
       <NameField

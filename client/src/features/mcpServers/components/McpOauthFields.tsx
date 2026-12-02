@@ -76,7 +76,7 @@ const CallbackUrl = (): ReactElement => {
               className="max-sm:min-h-11"
             />
           </div>
-          {redirect.isError ? <FieldError message={redirect.error.message} /> : null}
+          {redirect.isError ? <FieldError message={redirect.error.message} marked /> : null}
           <Hint>Add this as the redirect URL in the provider’s OAuth app, if you made one.</Hint>
         </>
       )}
@@ -146,6 +146,7 @@ const ClientSecret = ({
         value={value}
         onChange={onChange}
         error={error}
+        markError
         hint="Sealed once saved: it can be replaced or removed, never shown again."
       />
       {replacing ? (
@@ -300,7 +301,7 @@ export const OauthSection = ({
               onValuesChange={(scopes) => set({ scopes })}
               placeholder="Type a scope, then Enter"
             />
-            <FieldError message={errors.scopes} />
+            <FieldError message={errors.scopes} marked />
             <Hint>{scopesHint(offeredScopes)}</Hint>
           </>
         )}

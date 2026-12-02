@@ -46,7 +46,7 @@ export const TextField = ({
           onChange={(event) => onChange(event.target.value)}
           onBlur={onBlur}
         />
-        <FieldError id={`${controlId}-note`} message={error} />
+        <FieldError id={`${controlId}-note`} message={error} marked />
         <Hint>{hint}</Hint>
       </>
     )}
@@ -167,6 +167,7 @@ export const KeyFields = ({
         value={value}
         onChange={onChange}
         error={error}
+        markError
         hint={
           replacing
             ? 'Replaces the saved key and clears the last Test.'

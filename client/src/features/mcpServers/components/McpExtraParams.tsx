@@ -90,7 +90,7 @@ export const McpExtraParams = ({
                     <Icon name="close" size={14} />
                   </Button>
                 </div>
-                <FieldError message={problem} />
+                <FieldError message={problem} marked />
               </div>
             );
           })}

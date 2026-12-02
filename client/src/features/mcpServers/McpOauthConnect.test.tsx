@@ -249,6 +249,10 @@ test('with no discovery the sign-in addresses are asked for, checked, and saved'
   await fill(user, authorize, 'auth.acme-internal.io/oauth/authorize');
   await user.tab();
   expect(await within(dialog).findAllByText(/needs to be an https address/)).toHaveLength(1);
+  // the foot says why Save and Connect are held as soon as the field error shows, as drawn
+  expect(
+    within(dialog).getByText(/The Authorize URL needs fixing before the hub can save/),
+  ).toBeDefined();
   await user.click(within(dialog).getByRole('button', { name: 'Add and connect' }));
   expect(
     hub.requests.some((request) => request.method === 'POST' && request.path === '/mcp-servers'),
