@@ -427,6 +427,46 @@ test('a dialog reopened after a Connect finished does not wait for it again', as
   expect(within(dialog).queryByText(/Waiting for you to sign in at/)).toBeNull();
 });
 
+// Bug: the "Connecting…" button only looks disabled (aria-disabled does not stop a click), so a
+// second press starts a second Connect: a second state at the hub and a second provider tab, and
+// only the last one's callback can finish. Tier: Medium.
+test('pressing Connecting… while a Connect is open starts nothing', async () => {
+  const user = userEvent.setup({ delay: null });
+  const hub = fakeMcpHub();
+  render(<McpHarness transport={hub.transport} />);
+
+  const dialog = await addLinear(user);
+  await user.click(within(dialog).getByRole('button', { name: 'Add and connect' }));
+  await within(dialog).findByText(/Waiting for you to sign in at/);
+  const startsBefore = hub.requests.filter((request) => request.path.endsWith('/oauth/start'));
+  expect(startsBefore).toHaveLength(1);
+
+  await user.click(within(dialog).getByRole('button', { name: 'Connecting…' }));
+  await within(dialog).findByText(/Waiting for you to sign in at/);
+
+  expect(hub.requests.filter((request) => request.path.endsWith('/oauth/start'))).toHaveLength(1);
+  expect(windows.tabs).toHaveLength(1);
+});
+
+// Bug: a lookup the hub could not make (a 502) is remembered as asked, so leaving the Address field
+// again never retries it, and a server that does offer a sign-in keeps asking for a client ID.
+// Tier: Medium.
+test('a failed discovery lookup is asked again when the Address field is left again', async () => {
+  const user = userEvent.setup({ delay: null });
+  const hub = fakeMcpHub();
+  hub.discoverFailure = 'Cannot discover: could not reach the server to read its OAuth metadata';
+  render(<McpHarness transport={hub.transport} />);
+
+  const dialog = await addLinear(user);
+  await within(dialog).findByText(/Could not look for a sign-in at/);
+
+  hub.discoverFailure = null;
+  await user.click(screen.getByRole('textbox', { name: 'Address' }));
+  await user.tab();
+  await within(dialog).findByText(/Found the sign-in at/);
+  expect(within(dialog).queryByText(/Could not look for a sign-in at/)).toBeNull();
+});
+
 // Bug: Remove secret clears nothing on the hub, or applies before Save. Tier: Medium (a secret the
 // hub holds).
 test('Remove secret is applied on Save', async () => {
