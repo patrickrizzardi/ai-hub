@@ -560,7 +560,13 @@ describe('the oauth field of an MCP server', () => {
     try {
       await socket.opened;
       const removed = await harness.api(scene.user, 'DELETE', url);
-      expect(removed.status).toBe(204);
+      expect(removed.status).toBe(200);
+      // a save answers the whole row, so the client needs no refetch
+      expect(view(removed.json)).toMatchObject({
+        id: scene.server.id,
+        oauthClientSecretHeld: false,
+        testedAt: null,
+      });
       const pushed = await socket.next((message) =>
         JSON.stringify(message).includes('"oauthClientSecretHeld":false'),
       );
@@ -587,7 +593,9 @@ describe('the oauth field of an MCP server', () => {
       refreshToken: scene.oauth.currentRefreshToken(),
     });
     // nothing left to forget is no error and writes nothing
-    expect((await harness.api(scene.user, 'DELETE', url)).status).toBe(204);
+    const again = await harness.api(scene.user, 'DELETE', url);
+    expect(again.status).toBe(200);
+    expect(view(again.json)).toMatchObject({ oauthClientSecretHeld: false });
     expectNoSecret([JSON.stringify(after), ...logged], scene.secrets());
 
     // a server with no sign-in is the same: nothing to forget
@@ -599,7 +607,7 @@ describe('the oauth field of an MCP server', () => {
     expect(
       (await harness.api(scene.user, 'DELETE', `${api}/mcp-servers/${plainId}/oauth/client-secret`))
         .status,
-    ).toBe(204);
+    ).toBe(200);
 
     // a sign-in the hub cannot read is a 409 that says so, and is left as it is
     const { sequelize } = await import('../database/models');

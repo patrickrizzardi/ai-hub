@@ -135,13 +135,13 @@ export const useStartOauth = (): UseMutationResult<
   });
 };
 
-/** Removes the client secret the hub holds for a server's sign-in. */
-export const useRemoveClientSecret = (): UseMutationResult<undefined, ApiError, number> => {
+/** Removes the client secret the hub holds for a server's sign-in; the answer is the whole row. */
+export const useRemoveClientSecret = (): UseMutationResult<McpServerView, ApiError, number> => {
   const request = useRequest();
   const client = useQueryClient();
   return useMutation({
     mutationFn: async (id) =>
-      request<undefined>('DELETE', `/mcp-servers/${id}/oauth/client-secret`),
-    onSuccess: async () => client.invalidateQueries({ queryKey: mcpKeys.list }),
+      request<McpServerView>('DELETE', `/mcp-servers/${id}/oauth/client-secret`),
+    onSuccess: (server) => swapMcpServer(client, server),
   });
 };

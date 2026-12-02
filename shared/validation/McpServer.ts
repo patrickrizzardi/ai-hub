@@ -322,10 +322,10 @@ export const McpOAuthDiscoveredSchema = v.variant('found', [
 export type McpOAuthDiscovered = v.InferOutput<typeof McpOAuthDiscoveredSchema>;
 
 /*
- * DELETE /api/v1/mcp-servers/:id/oauth/client-secret: no body -> 204. Forgets the client secret the
- * server's OAuth sign-in holds (McpServerView.oauthClientSecretHeld becomes false) and keeps the
- * client ID and tokens; the row is pushed and the last Test cleared. 204 also when there is nothing
- * to forget (no sign-in, or no secret). Another user's or a missing server is 404; a sign-in the hub
+ * DELETE /api/v1/mcp-servers/:id/oauth/client-secret: no body -> McpServerView. Forgets the client
+ * secret the server's OAuth sign-in holds (oauthClientSecretHeld becomes false) and keeps the client
+ * ID and tokens; the row is pushed and the last Test cleared. The same view, nothing pushed, when
+ * there is nothing to forget (no sign-in, or no secret). Another user's or a missing server is 404; a sign-in the hub
  * cannot open with its key is a 409 whose message says to Connect again.
  */
 

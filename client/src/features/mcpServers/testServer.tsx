@@ -299,7 +299,7 @@ export const fakeMcpHub = (
     }
     if (rest === '/oauth/client-secret' && method === 'DELETE') {
       Object.assign(server, { oauthClientSecretHeld: false });
-      return json(null, 204);
+      return json(server);
     }
     return null;
   };

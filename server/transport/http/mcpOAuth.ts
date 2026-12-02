@@ -6,6 +6,7 @@ import type {
   McpOAuthRedirectUri,
   McpOAuthStarted,
   McpOAuthStatus,
+  McpServerView,
 } from '../../../shared/validation/McpServer';
 import { connectStatus, finishConnect, startConnect } from '../../modules/mcp/oauthConnect';
 import { McpConnectError } from '../../modules/mcp/errors';
@@ -66,10 +67,11 @@ export const registerMcpOAuthRoutes = (api: RouteGroup): void => {
     connectStatus(ctx.state.userId, idParam(ctx)),
   );
 
-  api.delete('/mcp-servers/:id/oauth/client-secret', async (ctx: AuthedContext): Promise<void> => {
-    await removeClientSecret(ctx.state.userId, idParam(ctx));
-    ctx.response.setStatusCode(httpStatusCode.noContent);
-  });
+  api.delete(
+    '/mcp-servers/:id/oauth/client-secret',
+    async (ctx: AuthedContext): Promise<McpServerView> =>
+      removeClientSecret(ctx.state.userId, idParam(ctx)),
+  );
 
   api.get('/mcp-oauth/callback', async (ctx: Context): Promise<{ error: string } | undefined> => {
     const parsed = v.safeParse(CallbackQuerySchema, formQueryOf(ctx));

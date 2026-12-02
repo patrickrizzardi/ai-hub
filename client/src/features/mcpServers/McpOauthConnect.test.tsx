@@ -475,9 +475,13 @@ test('Remove secret is applied on Save', async () => {
   render(<McpHarness transport={hub.transport} />);
 
   const dialog = await openDialog(user, 'linear');
+  const listReads = (): number =>
+    hub.requests.filter((request) => request.method === 'GET' && request.path === '/mcp-servers')
+      .length;
   await user.click(within(dialog).getByRole('button', { name: 'Remove secret' }));
   expect(hub.requests.some((request) => request.method === 'DELETE')).toBe(false);
   within(dialog).getByText(/The secret is removed when you save/);
+  const readsBeforeSave = listReads();
   await user.click(within(dialog).getByRole('button', { name: 'Save server' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(
@@ -486,6 +490,8 @@ test('Remove secret is applied on Save', async () => {
         request.method === 'DELETE' && request.path === '/mcp-servers/1/oauth/client-secret',
     ),
   ).toBe(true);
+  // the answer is the whole row, swapped in: no read of the list follows (transport-and-state)
+  expect(listReads()).toBe(readsBeforeSave);
 });
 
 // Bug: switching from a key to OAuth drops the working key before the Connect succeeds, or leaves

@@ -403,14 +403,15 @@ export const saveConnectedSignIn = async ({
  * rewritten in place under the server's row lock, a renewal's own lock, with a 'replaced' line in
  * the secrets change log, the last Test is cleared (the sign-in it tested changed) and the row is
  * pushed. Another user's or a missing server is 'notFound'; a sign-in that cannot be opened with
- * the hub's key is a 409 that says so, nothing written. One transaction, one decryption.
+ * the hub's key is a 409 that says so, nothing written. Answers the whole view. One transaction, one
+ * decryption.
  */
-export const removeClientSecret = async (userId: number, id: number): Promise<void> => {
-  const changed = await guardedWrite(async () =>
-    sequelize.transaction(async (transaction): Promise<boolean> => {
-      const server = await lockServer(userId, id, transaction);
-      if (server.oauthSecretId === null) return false;
-      const opened = await openMcpSecretIn(transaction, userId, server.oauthSecretId).catch(
+export const removeClientSecret = async (userId: number, id: number): Promise<McpServerView> => {
+  const { server, changed } = await guardedWrite(async () =>
+    sequelize.transaction(async (transaction): Promise<{ server: McpServer; changed: boolean }> => {
+      const locked = await lockServer(userId, id, transaction);
+      if (locked.oauthSecretId === null) return { server: locked, changed: false };
+      const opened = await openMcpSecretIn(transaction, userId, locked.oauthSecretId).catch(
         (error: unknown) => {
           if (error instanceof SecretOpenError) return null;
           throw error;
@@ -423,18 +424,20 @@ export const removeClientSecret = async (userId: number, id: number): Promise<vo
           'conflict',
         );
       }
-      if (state.clientSecret === null) return false;
+      if (state.clientSecret === null) return { server: locked, changed: false };
       await replaceValue(
         transaction,
         opened.secret,
         sealableState({ ...state, clientSecret: null }),
       );
       await recordEvents(transaction, userId, [eventOf(plainRow(opened.secret), 'replaced')]);
-      await server.update({ testedAt: null, testResult: null }, { transaction });
-      return true;
+      const cleared = await locked.update({ testedAt: null, testResult: null }, { transaction });
+      return { server: cleared, changed: true };
     }),
   );
-  if (changed) await pushMcpServers(userId, [id]);
+  const view = await viewOfOne(server);
+  if (changed) publishRowUpdated(userId, { type: 'rowUpdated', kind: 'mcpServer', row: view });
+  return view;
 };
 
 // Saves how a Connect that failed ended, and pushes the row; a server gone meanwhile is no error.
