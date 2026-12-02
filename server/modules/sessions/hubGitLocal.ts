@@ -304,9 +304,24 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
       }),
 
     diff: async ({ mode, paths = [] }) =>
-      guarded('mcp__hub__git_diff', async () => {
+      guarded('mcp__hub__git_diff', async (fence) => {
         const { project, row, repoDir } = await anyWorktreeOf();
         const checked = paths.map(checkPath);
+        if (mode === 'base' && project.github !== null) {
+          // the base is read from the repository's copy of GitHub's branches, which is as old as the
+          // last fetch: bring it up to date first, under the project's lock like git_sync's fetch.
+          // A failed fetch refuses the diff rather than diffing an old base without saying so.
+          const token = await gitTokenOf(userId);
+          try {
+            await withProjectLock(row.projectId, async () => fetchRepo(project, token));
+          } catch (error) {
+            const why = fencedText(error, fence);
+            if (why === null) throw error;
+            throw new HubToolError(
+              `The diff was not run: fetching ${row.baseBranch} from GitHub failed, so the base could be out of date. ${why}`,
+            );
+          }
+        }
         const { text, truncated } = await repoGit.diff(repoDir, row.path, {
           mode,
           baseRef: await baseRefOf(project, row.baseBranch),

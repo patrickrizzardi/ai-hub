@@ -6,7 +6,7 @@ import type { startTurn } from '../modules/claude/execute';
 import type { HubOps, ToolText } from '../modules/claude/tools/contract';
 import type { HubToolLimits } from '../modules/claude/tools/settings';
 import { createGithubApi, GithubError } from '../modules/github/client';
-import { startFakeGithub, startGitHost } from './fakeGithub';
+import { git, startFakeGithub, startGitHost } from './fakeGithub';
 import type { FakeGithub, GitHost } from './fakeGithub';
 import { everyGitApproval, startHarness, TEST_GITHUB_TOKEN } from './harness';
 import type { Harness } from './harness';
@@ -66,6 +66,7 @@ const TOOLS = [
   'mcp__hub__worktree_create',
   'mcp__hub__git_commit',
   'mcp__hub__git_push',
+  'mcp__hub__git_diff',
   'mcp__hub__ci_logs',
   'mcp__hub__wait_for_checks',
   'mcp__hub__ci_rerun_failed',
@@ -649,6 +650,47 @@ describe('round two: GitHub answers read right', () => {
       expect(text).toContain('Not rerun: one');
       expect(sha).toMatch(/^[0-9a-f]{40}$/);
     } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
+describe('git_diff base', () => {
+  // Bug caught (card #1561): the base read from the hub's copy of GitHub's branches as of the last
+  // fetch, so work that reached main on GitHub since (here the branch's own commit) still showed as
+  // a change of the branch. Tier: Medium (one flow); the refusal on a failed fetch, High-adjacent
+  // (a diff against an old base presented as current).
+  test('fetches the base from GitHub first, and refuses when it cannot', async () => {
+    const session = await caller();
+    const branch = `agent/diff-${crypto.randomUUID().slice(0, 8)}`;
+    expect((await session.call('mcp__hub__worktree_create', { branch })).error).toBe(false);
+    const { default: Worktree } = await import('../database/models/Worktree');
+    const row = await Worktree.findOne({ where: { sessionId: session.sessionId } });
+    const path = row?.path ?? '';
+    await writeFile(join(path, 'work.ts'), 'export const work = 1;\n');
+    expect(
+      (await session.call('mcp__hub__git_commit', { message: 'Work', paths: ['work.ts'] })).error,
+    ).toBe(false);
+    expect((await session.call('mcp__hub__git_diff', { mode: 'base' })).text).toContain('work.ts');
+
+    // the branch's commit reaches main on GitHub; the hub has not fetched since
+    const bare = join(host.root, OWNER, 'ci.git');
+    await git(bare, ['fetch', '--quiet', path, `+${branch}:refs/heads/main`]);
+    const fresh = await session.call('mcp__hub__git_diff', { mode: 'base' });
+    expect(fresh.error).toBe(false);
+    expect(fresh.text).toContain('No committed changes');
+
+    // GitHub unreachable: no diff is run against the old base
+    front.echo = true;
+    const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const refused = await session.call('mcp__hub__git_diff', { mode: 'base' });
+      expect(refused.error).toBe(true);
+      expect(refused.text).toContain('The diff was not run');
+      expect(refused.text).toContain('fetching main from GitHub failed');
+      expect(refused.text).not.toContain(TEST_GITHUB_TOKEN);
+    } finally {
+      front.echo = false;
       warn.mockRestore();
     }
   });
