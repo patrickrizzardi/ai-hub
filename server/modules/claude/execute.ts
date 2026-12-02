@@ -235,6 +235,13 @@ interface HubNudge {
   text: string;
 }
 
+// The window the turn starts with: the requested model's, until a call reports the model it ran on
+// (contextTracker.ts). An unknown model throws, so a turn fails before it is spawned.
+const startingWindow = (requestedModel: string): number => {
+  modelFamily(requestedModel);
+  return contextWindowOfModel(requestedModel);
+};
+
 // Everything the stream loop needs to know about one running turn.
 export interface TurnRun {
   session: LiveSession;
@@ -573,9 +580,8 @@ export const startTurn = (
     let turnEndSent = false;
     try {
       // Resolved before anything is spawned or written: an unknown model fails here, not
-      // mid-stream. The window is the requested model's until a call reports the one it ran on.
-      modelFamily(options.model);
-      const max = contextWindowOfModel(options.model);
+      // mid-stream.
+      const max = startingWindow(options.model);
       // The account, the scrubbing set, the project's secrets and its services are read for this
       // turn alone, so a pin, a project's account, a secret or an attachment changed since the last
       // turn applies from here on.
