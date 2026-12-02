@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 
-import type { McpServerRow } from '../api/types';
 import type { McpDraft } from './mcpDraft';
 import { createBodyOf, patchBodyOf, removesSecret, startBodyOf } from './mcpDraft';
+import type { McpServerView } from '@shared/validation/McpServer';
 
 const draft = (over: Partial<McpDraft> = {}): McpDraft => ({
   name: 'linear',
@@ -23,7 +23,7 @@ const draft = (over: Partial<McpDraft> = {}): McpDraft => ({
   ...over,
 });
 
-const stored = (over: Partial<McpServerRow> = {}): McpServerRow => ({
+const stored = (over: Partial<McpServerView> = {}): McpServerView => ({
   id: 1,
   name: 'linear',
   url: 'https://mcp.linear.app/mcp',
@@ -39,6 +39,9 @@ const stored = (over: Partial<McpServerRow> = {}): McpServerRow => ({
     tokenPath: null,
   },
   oauthConnectResult: null,
+  oauthClientSecretHeld: false,
+  oauthExpiresAt: null,
+  oauthRenewable: false,
   testedAt: null,
   testResult: null,
   agentIds: [],

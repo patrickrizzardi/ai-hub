@@ -2,7 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 
 import { libraryKeys, removeRow, upsertRow } from '../../library/api/cache';
 import type { Agent, AgentDetailView } from '../../library/api/types';
-import type { McpServerRow } from './types';
+import type { McpServerView } from '@shared/validation/McpServer';
 
 /** Every key the MCP servers screens cache under; one place, so a swap and a fetch never disagree. */
 export const mcpKeys = {
@@ -20,8 +20,8 @@ export const mcpKeys = {
  * its id, or at the end when it is new. A list not loaded yet stays unloaded: its first read holds
  * the server. The view carries no timestamp, so the row that lands last wins.
  */
-export const swapMcpServer = (client: QueryClient, server: McpServerRow): void => {
-  client.setQueryData<Array<McpServerRow>>(mcpKeys.list, (list) => upsertRow(list, server));
+export const swapMcpServer = (client: QueryClient, server: McpServerView): void => {
+  client.setQueryData<Array<McpServerView>>(mcpKeys.list, (list) => upsertRow(list, server));
 };
 
 const withoutServer = <Row extends { readonly mcpServerIds: ReadonlyArray<number> }>(
@@ -39,7 +39,7 @@ const withoutServer = <Row extends { readonly mcpServerIds: ReadonlyArray<number
  * detail and is left alone (its key is longer).
  */
 export const dropMcpServer = (client: QueryClient, id: number): void => {
-  client.setQueryData<Array<McpServerRow>>(mcpKeys.list, (list) => removeRow(list, id));
+  client.setQueryData<Array<McpServerView>>(mcpKeys.list, (list) => removeRow(list, id));
   client.setQueryData<Array<Agent>>(libraryKeys.agents, (list) =>
     list?.map((agent) => withoutServer(agent, id)),
   );

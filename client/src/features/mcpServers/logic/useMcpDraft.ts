@@ -1,8 +1,7 @@
 import { useRef, useState } from 'react';
 
-import type { McpOAuthSettings } from '@shared/validation/McpServer';
+import type { McpOAuthSettings, McpServerView } from '@shared/validation/McpServer';
 
-import type { McpServerRow } from '../api/types';
 import type { AuthChoice, ExtraParamRow, KeyChoice, McpDraft } from './mcpDraft';
 import { opensOnOauth } from './mcpDraft';
 
@@ -29,14 +28,14 @@ const paramRowsOf = (
     value,
   }));
 
-const startingAuth = (server: McpServerRow | null): AuthChoice => {
+const startingAuth = (server: McpServerView | null): AuthChoice => {
   if (server === null) {
     return 'key';
   }
   return opensOnOauth(server) ? 'oauth' : server.auth;
 };
 
-const draftOf = (server: McpServerRow | null, nextRowId: () => number): McpDraft => {
+const draftOf = (server: McpServerView | null, nextRowId: () => number): McpDraft => {
   const settings = server?.oauthSettings ?? null;
   return {
     name: server?.name ?? '',
@@ -62,7 +61,7 @@ const draftOf = (server: McpServerRow | null, nextRowId: () => number): McpDraft
  * and edited without touching the cached server data. A new server starts on the API key, which
  * stays optional; a server whose OAuth sign-in is set up or begun starts on OAuth.
  */
-export const useMcpDraft = (server: McpServerRow | null): McpDraftState => {
+export const useMcpDraft = (server: McpServerView | null): McpDraftState => {
   const rowCounter = useRef(0);
   const nextRowId = (): number => {
     rowCounter.current += 1;

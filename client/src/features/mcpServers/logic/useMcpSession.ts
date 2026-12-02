@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import type { McpOAuthStart } from '@shared/validation/McpServer';
+import type { McpOAuthStart, McpServerView } from '@shared/validation/McpServer';
 import { inBackground } from '@/lib/background';
 
 import type { ApiError } from '../../library/api/http';
@@ -11,7 +11,6 @@ import {
   useStartOauth,
   useUpdateMcpServer,
 } from '../api/queries';
-import type { McpServerRow } from '../api/types';
 import type { McpDraft } from './mcpDraft';
 import { createBodyOf, patchBodyOf, removesSecret, startBodyOf } from './mcpDraft';
 import { openBlankTab, openSignInTab, sendTabTo } from './openSignIn';
@@ -23,7 +22,7 @@ export type Gate = (connecting: boolean) => boolean;
 
 export interface McpSession {
   /** The server as the list holds it now; null until a new one is saved. */
-  readonly server: McpServerRow | null;
+  readonly server: McpServerView | null;
   readonly flow: ConnectFlow;
   /** Whether a save, a secret removal or a start is on its way. */
   readonly saving: boolean;
@@ -54,7 +53,7 @@ export const useMcpSession = ({
   sendAddresses,
   watching,
 }: {
-  readonly opened: McpServerRow | null;
+  readonly opened: McpServerView | null;
   readonly draft: McpDraft;
   readonly sendAddresses: boolean;
   /** Whether the OAuth choice is on, so the hub is asked whether a Connect is open. */
@@ -73,7 +72,7 @@ export const useMcpSession = ({
   const patchBody = server === null ? null : patchBodyOf(server, draft, sendAddresses);
 
   /** Saves what changed; the server as saved, or null when the hub refused or there is nothing to save. */
-  const saveDraft = async (): Promise<McpServerRow | null> => {
+  const saveDraft = async (): Promise<McpServerView | null> => {
     try {
       let saved = server;
       if (server === null) {

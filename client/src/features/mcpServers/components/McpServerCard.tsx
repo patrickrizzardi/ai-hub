@@ -4,12 +4,12 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { ToolChip } from '@/components/ui/ToolChip';
 
-import type { McpServerRow } from '../api/types';
 import { footMessage } from '../../secrets/components/dialogParts';
 import { useTestMcpServer } from '../api/queries';
 import { useNow } from '@/lib/clock';
 import { authBadgeOf } from '../logic/connectionState';
 import { McpTestState } from './McpTestState';
+import type { McpServerView } from '@shared/validation/McpServer';
 
 const cardLook =
   'flex flex-col gap-3 rounded-control bg-panel px-4 py-3.5 ring-1 ring-line ring-inset';
@@ -30,7 +30,7 @@ export const McpServerCard = ({
   server,
   onEdit,
 }: {
-  readonly server: McpServerRow;
+  readonly server: McpServerView;
   readonly onEdit: () => void;
 }): ReactElement => {
   const test = useTestMcpServer();

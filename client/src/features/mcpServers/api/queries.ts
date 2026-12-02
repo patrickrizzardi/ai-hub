@@ -2,19 +2,20 @@ import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import type {
+  McpOAuthDiscovered,
   McpOAuthRedirectUri,
   McpOAuthStart,
   McpOAuthStarted,
   McpOAuthStatus,
   McpServerCreate,
   McpServerPatch,
+  McpServerView,
   McpTestResult,
 } from '@shared/validation/McpServer';
 
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
 import { dropMcpServer, mcpKeys, swapMcpServer } from './cache';
-import type { McpServerRow, OauthDiscovery } from './types';
 
 /*
  * Every MCP server read and write. Paths follow shared/validation/McpServer.ts. Each write answers
@@ -23,7 +24,7 @@ import type { McpServerRow, OauthDiscovery } from './types';
  * body and never comes back: every answer is a view with only `hasKey`.
  */
 
-export const useMcpServers = (): UseQueryResult<Array<McpServerRow>, ApiError> => {
+export const useMcpServers = (): UseQueryResult<Array<McpServerView>, ApiError> => {
   const request = useRequest();
   return useQuery({
     queryKey: mcpKeys.list,
@@ -36,14 +37,14 @@ export const useMcpServers = (): UseQueryResult<Array<McpServerRow>, ApiError> =
  * the key text, leaves memory when the dialog that made it unmounts (as the secrets do).
  */
 export const useCreateMcpServer = (): UseMutationResult<
-  McpServerRow,
+  McpServerView,
   ApiError,
   McpServerCreate
 > => {
   const request = useRequest();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (body) => request<McpServerRow>('POST', '/mcp-servers', body),
+    mutationFn: async (body) => request<McpServerView>('POST', '/mcp-servers', body),
     onSuccess: (server) => swapMcpServer(client, server),
     gcTime: 0,
   });
@@ -51,14 +52,14 @@ export const useCreateMcpServer = (): UseMutationResult<
 
 /** Changes a server's fields; a new url or key clears its last Test (the hub does that). */
 export const useUpdateMcpServer = (): UseMutationResult<
-  McpServerRow,
+  McpServerView,
   ApiError,
   { readonly id: number; readonly body: McpServerPatch }
 > => {
   const request = useRequest();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, body }) => request<McpServerRow>('PATCH', `/mcp-servers/${id}`, body),
+    mutationFn: async ({ id, body }) => request<McpServerView>('PATCH', `/mcp-servers/${id}`, body),
     onSuccess: (server) => swapMcpServer(client, server),
     gcTime: 0,
   });
@@ -88,10 +89,10 @@ export const useTestMcpServer = (): UseMutationResult<McpTestResult, ApiError, n
 };
 
 /** What the hub finds of a server's sign-in at an address; works before the server is saved. */
-export const useDiscoverOauth = (): UseMutationResult<OauthDiscovery, ApiError, string> => {
+export const useDiscoverOauth = (): UseMutationResult<McpOAuthDiscovered, ApiError, string> => {
   const request = useRequest();
   return useMutation({
-    mutationFn: async (url) => request<OauthDiscovery>('POST', '/mcp-oauth/discover', { url }),
+    mutationFn: async (url) => request<McpOAuthDiscovered>('POST', '/mcp-oauth/discover', { url }),
   });
 };
 

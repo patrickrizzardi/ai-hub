@@ -8,7 +8,9 @@ import * as v from 'valibot';
 import { TooltipProvider } from '@/components/ui/Tooltip';
 import type {
   McpConnectResult,
+  McpOAuthDiscovered,
   McpOAuthSettings,
+  McpServerView,
   McpTestResult,
 } from '@shared/validation/McpServer';
 import { McpServerNameSchema, McpServerUrlSchema } from '@shared/validation/McpServer';
@@ -18,7 +20,6 @@ import { TransportProvider } from '../library/api/http';
 import { LibraryPage } from '../library/LibraryPage';
 import { fakeServer, makeLibrary } from '../library/testServer';
 import { useMcpServersSocket } from './api/useMcpServersSocket';
-import type { McpServerRow, OauthDiscovery } from './api/types';
 import { McpServersPage } from './McpServersPage';
 
 /*
@@ -32,7 +33,7 @@ import { McpServersPage } from './McpServersPage';
 
 type Library = ReturnType<typeof makeLibrary>;
 
-export const mcpServerView = (id: number, over: Partial<McpServerRow> = {}): McpServerRow => ({
+export const mcpServerView = (id: number, over: Partial<McpServerView> = {}): McpServerView => ({
   id,
   name: `server_${id}`,
   url: `https://mcp.example.com/${id}`,
@@ -44,9 +45,6 @@ export const mcpServerView = (id: number, over: Partial<McpServerRow> = {}): Mcp
   oauthRenewable: false,
   oauthSettings: null,
   oauthConnectResult: null,
-  oauthClientSecretHeld: false,
-  oauthExpiresAt: null,
-  oauthRenewable: false,
   testedAt: null,
   testResult: null,
   agentIds: [],
@@ -83,8 +81,8 @@ interface CreateBody {
 const authView = (
   apiKey: string | null | undefined,
   oauth: null | undefined,
-  stored: Pick<McpServerRow, 'auth' | 'oauthClientId'>,
-): Pick<McpServerRow, 'hasKey' | 'auth' | 'oauthClientId'> => {
+  stored: Pick<McpServerView, 'auth' | 'oauthClientId'>,
+): Pick<McpServerView, 'hasKey' | 'auth' | 'oauthClientId'> => {
   if (typeof apiKey === 'string') {
     return { hasKey: true, auth: 'key', oauthClientId: null };
   }
@@ -121,13 +119,13 @@ export interface FakeMcpHub {
   readonly requests: ReturnType<typeof fakeServer>['requests'];
   readonly library: Library;
   /** The servers the hub holds. */
-  servers: Array<McpServerRow>;
+  servers: Array<McpServerView>;
   /** What a Test of each server answers, by id; a server not listed here is reachable. */
   readonly testAnswers: Map<number, McpTestResult>;
   /** Every key the hub was sent, so a test can look for one in what the page shows. */
   readonly keysSent: Array<string>;
   /** What discovery answers by host; a host not listed finds a sign-in that registers the hub. */
-  readonly discoveries: Map<string, OauthDiscovery>;
+  readonly discoveries: Map<string, McpOAuthDiscovered>;
   /** The refusal (message) a Connect start answers with, or null to answer an address. */
   startRefusal: string | null;
   /** The address a Connect start answers. */
@@ -135,12 +133,12 @@ export interface FakeMcpHub {
   /** When an unfinished Connect expires (what the status route answers); null: none is open. */
   pendingUntil: string | null;
   /** The socket frame for a server's row, as the hub pushes it after the provider's callback. */
-  readonly push: (server: McpServerRow) => Promise<void>;
+  readonly push: (server: McpServerView) => Promise<void>;
   /** The provider's callback finished: the server holds a sign-in (or the failure) and the row is pushed. */
   readonly callback: (
     id: number,
     result: Omit<McpConnectResult, 'at'>,
-    over?: Partial<McpServerRow>,
+    over?: Partial<McpServerView>,
   ) => Promise<void>;
 }
 
@@ -170,7 +168,7 @@ const settle = async (): Promise<void> =>
   });
 
 export const fakeMcpHub = (
-  seed: ReadonlyArray<McpServerRow> = [],
+  seed: ReadonlyArray<McpServerView> = [],
   library: Library = makeLibrary(),
 ): FakeMcpHub => {
   const base = fakeServer(library);
@@ -206,7 +204,7 @@ export const fakeMcpHub = (
       await hub.push(server);
     },
   };
-  const withAgents = (server: McpServerRow): McpServerRow => ({
+  const withAgents = (server: McpServerView): McpServerView => ({
     ...server,
     agentIds: library.agents
       .filter((row) => row.mcpServerIds.includes(server.id))
@@ -232,13 +230,13 @@ export const fakeMcpHub = (
     hub.servers.push(created);
     return json(withAgents(created), 201);
   };
-  const testServer = (server: McpServerRow): Response => {
+  const testServer = (server: McpServerView): Response => {
     const result = hub.testAnswers.get(server.id) ?? reachable;
     server.testResult = result;
     server.testedAt = new Date().toISOString();
     return json(result);
   };
-  const patchServer = (server: McpServerRow, patch: PatchBody): Response => {
+  const patchServer = (server: McpServerView, patch: PatchBody): Response => {
     const refused = fieldRefusal(patch);
     if (refused !== null) {
       return refused;
@@ -265,7 +263,7 @@ export const fakeMcpHub = (
     });
     return json(withAgents(server));
   };
-  const deleteServer = (server: McpServerRow): Response => {
+  const deleteServer = (server: McpServerView): Response => {
     hub.servers = hub.servers.filter((held) => held.id !== server.id);
     library.agents = library.agents.map((row) => ({
       ...row,
@@ -275,7 +273,7 @@ export const fakeMcpHub = (
   };
   const discover = (body: { url: string }): Response => {
     const { host } = new URL(body.url);
-    const found: OauthDiscovery = hub.discoveries.get(host) ?? {
+    const found: McpOAuthDiscovered = hub.discoveries.get(host) ?? {
       found: true,
       authorizeUrl: `https://auth.${host}/authorize`,
       tokenUrl: `https://auth.${host}/token`,
@@ -284,7 +282,7 @@ export const fakeMcpHub = (
     };
     return json(found);
   };
-  const oauthRoute = (method: string, server: McpServerRow, rest: string): Response | null => {
+  const oauthRoute = (method: string, server: McpServerView, rest: string): Response | null => {
     if (rest === '/oauth' && method === 'GET') {
       return json({ connected: server.auth === 'oauth', pendingUntil: hub.pendingUntil });
     }

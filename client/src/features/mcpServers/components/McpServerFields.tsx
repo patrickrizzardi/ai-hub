@@ -6,8 +6,8 @@ import { SealedTokenRow } from '@/components/ui/SealedTokenRow';
 import { TextInput } from '@/components/ui/TextInput';
 
 import { FieldError, Hint, TokenField } from '../../secrets/components/dialogParts';
-import type { McpServerRow } from '../api/types';
 import type { KeyChoice } from '../logic/mcpDraft';
+import type { McpServerView } from '@shared/validation/McpServer';
 
 /** One line of text the dialog sets, with the hub's refusal and a hint under it. */
 export const TextField = ({
@@ -148,7 +148,7 @@ export const KeyFields = ({
   error,
 }: {
   /** The server being edited; null for a new one. */
-  readonly server: McpServerRow | null;
+  readonly server: McpServerView | null;
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly choice: KeyChoice;

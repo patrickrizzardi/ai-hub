@@ -8,18 +8,18 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Icon } from '@/components/ui/Icon';
 import { Spinner } from '@/components/ui/Spinner';
 import { inBackground } from '@/lib/background';
-import type { McpServerRow } from './api/types';
 
 import { useMcpServers } from './api/queries';
 import { McpServerCard } from './components/McpServerCard';
 import { McpServerDialog } from './components/McpServerDialog';
 import type { ConnectLanding } from './logic/connectLanding';
 import { landingWords, readLanding } from './logic/connectLanding';
+import type { McpServerView } from '@shared/validation/McpServer';
 
 /** The dialog that is open: adding (`server` null) or editing one server. */
-type OpenDialog = { readonly server: McpServerRow | null } | null;
+type OpenDialog = { readonly server: McpServerView | null } | null;
 
-const byName = (a: McpServerRow, b: McpServerRow): number =>
+const byName = (a: McpServerView, b: McpServerView): number =>
   a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
 
 const Header = ({ onAdd }: { readonly onAdd: (() => void) | null }): ReactElement => (

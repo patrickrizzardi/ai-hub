@@ -1,7 +1,9 @@
-import type { McpConnectResult, McpOAuthFailureCode } from '@shared/validation/McpServer';
+import type {
+  McpConnectResult,
+  McpOAuthFailureCode,
+  McpServerView,
+} from '@shared/validation/McpServer';
 import { mcpOAuthFailureMessages } from '@shared/validation/McpServer';
-
-import type { McpServerRow } from '../api/types';
 
 /** The Connect this dialog started: the result the server held then, so a newer one ends the wait. */
 export interface ConnectAttempt {
@@ -35,9 +37,9 @@ const failedOf = (result: McpConnectResult): Connection => ({
   detail: result.detail,
 });
 
-const isExpired = (server: McpServerRow, now: number): string | null => {
-  const expiresAt = server.oauthExpiresAt ?? null;
-  if (expiresAt === null || server.oauthRenewable === true) {
+const isExpired = (server: McpServerView, now: number): string | null => {
+  const expiresAt = server.oauthExpiresAt;
+  if (expiresAt === null || server.oauthRenewable) {
     return null;
   }
   return Date.parse(expiresAt) <= now ? expiresAt : null;
@@ -59,7 +61,7 @@ const attemptConnection = (
 };
 
 /** A server that holds a sign-in: connected, expired, or Disconnect pressed. */
-const heldConnection = (server: McpServerRow, disconnect: boolean, now: number): Connection => {
+const heldConnection = (server: McpServerView, disconnect: boolean, now: number): Connection => {
   if (disconnect) {
     return { kind: 'disconnecting' };
   }
@@ -70,7 +72,7 @@ const heldConnection = (server: McpServerRow, disconnect: boolean, now: number):
   const result = server.oauthConnectResult;
   return {
     kind: 'connected',
-    expiresAt: server.oauthExpiresAt ?? null,
+    expiresAt: server.oauthExpiresAt,
     signedInAt: result?.ok === true ? result.at : null,
   };
 };
@@ -88,7 +90,7 @@ export const connectionOf = ({
   waitEnded,
   now,
 }: {
-  readonly server: McpServerRow | null;
+  readonly server: McpServerView | null;
   readonly attempt: ConnectAttempt | null;
   readonly disconnect: boolean;
   /** The 10 minutes ran out, or the owner pressed Stop waiting. */
@@ -126,7 +128,7 @@ export const failureWords = (
 
 /** The badge on a server's card: its sign-in in words. */
 export const authBadgeOf = (
-  server: McpServerRow,
+  server: McpServerView,
   now: number,
 ): { readonly tone: 'neutral' | 'ok' | 'warn' | 'crit'; readonly label: string } => {
   if (server.auth === 'key') {

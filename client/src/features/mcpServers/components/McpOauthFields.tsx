@@ -11,7 +11,6 @@ import { TextInput } from '@/components/ui/TextInput';
 
 import { FieldError, Hint, TokenField } from '../../secrets/components/dialogParts';
 import { useRedirectUri } from '../api/queries';
-import type { McpServerRow } from '../api/types';
 import type { AuthChoice, KeyChoice } from '../logic/mcpDraft';
 import type { McpDraftState } from '../logic/useMcpDraft';
 import type { OauthErrors, SignInAddress } from '../logic/oauthErrors';
@@ -23,6 +22,7 @@ import { McpDiscoveryNotice } from './McpDiscoveryNotice';
 import { McpExtraParams } from './McpExtraParams';
 import { TextField } from './McpServerFields';
 import { OptionalMark } from './OptionalMark';
+import type { McpServerView } from '@shared/validation/McpServer';
 
 const authSegments: ReadonlyArray<Segment<AuthChoice>> = [
   { value: 'none', label: 'No key' },
@@ -93,7 +93,7 @@ const ClientSecret = ({
   onChoice,
   error,
 }: {
-  readonly server: McpServerRow | null;
+  readonly server: McpServerView | null;
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly choice: KeyChoice;
@@ -211,7 +211,7 @@ export const OauthSection = ({
   now,
   actions,
 }: {
-  readonly server: McpServerRow | null;
+  readonly server: McpServerView | null;
   readonly state: McpDraftState;
   readonly discovery: DiscoveryView;
   readonly addressesShown: boolean;

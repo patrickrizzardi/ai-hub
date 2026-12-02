@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { useOauthStatus } from '../api/queries';
-import type { McpServerRow } from '../api/types';
 import type { ConnectAttempt } from './connectionState';
+import type { McpServerView } from '@shared/validation/McpServer';
 
 /** How long the hub keeps a Connect open (oauthFlows): the wait ends then, whatever the tab does. */
 const CONNECT_WINDOW_MS = 10 * 60_000;
@@ -24,7 +24,7 @@ export interface ConnectFlow {
  * flow (from the hub's own `pendingUntil` once known), or the owner stops it. A dialog opened while
  * a Connect started earlier is still open joins that wait.
  */
-export const useConnectFlow = (server: McpServerRow | null, watching: boolean): ConnectFlow => {
+export const useConnectFlow = (server: McpServerView | null, watching: boolean): ConnectFlow => {
   const [attempt, setAttempt] = useState<ConnectAttempt | null>(null);
   const [waitEnded, setWaitEnded] = useState<'timeout' | 'stopped' | null>(null);
   const [authorizeUrl, setAuthorizeUrl] = useState<string | null>(null);

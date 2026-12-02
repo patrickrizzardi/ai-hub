@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import type { McpServerRow } from '../api/types';
 import {
   authBadgeOf,
   connectionOf,
@@ -8,10 +7,11 @@ import {
   WAIT_RAN_OUT,
   whenWords,
 } from './connectionState';
+import type { McpServerView } from '@shared/validation/McpServer';
 
 const NOW = Date.parse('2026-12-02T15:00:00.000Z');
 
-const server = (over: Partial<McpServerRow> = {}): McpServerRow => ({
+const server = (over: Partial<McpServerView> = {}): McpServerView => ({
   id: 1,
   name: 'linear',
   url: 'https://mcp.linear.app/mcp',
@@ -20,6 +20,9 @@ const server = (over: Partial<McpServerRow> = {}): McpServerRow => ({
   oauthClientId: null,
   oauthSettings: null,
   oauthConnectResult: null,
+  oauthClientSecretHeld: false,
+  oauthExpiresAt: null,
+  oauthRenewable: false,
   testedAt: null,
   testResult: null,
   agentIds: [],

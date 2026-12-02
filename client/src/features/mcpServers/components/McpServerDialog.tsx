@@ -12,7 +12,6 @@ import {
   useDeleteFlow,
 } from '../../secrets/components/dialogParts';
 import { useDeleteMcpServer } from '../api/queries';
-import type { McpServerRow } from '../api/types';
 import { connectionOf } from '../logic/connectionState';
 import type { McpDraftState } from '../logic/useMcpDraft';
 import type { OauthErrors, SignInAddress } from '../logic/oauthErrors';
@@ -28,6 +27,7 @@ import { useMcpSession } from '../logic/useMcpSession';
 import { McpDialogFooter } from './McpDialogFooter';
 import { AuthField, OauthSection } from './McpOauthFields';
 import { AddressField, KeyFields, NameField } from './McpServerFields';
+import type { McpServerView } from '@shared/validation/McpServer';
 
 const staticFields = [
   'name',
@@ -75,7 +75,7 @@ export const McpServerDialog = ({
   onClose,
 }: {
   /** The server to edit; null adds one. */
-  readonly server: McpServerRow | null;
+  readonly server: McpServerView | null;
   readonly onClose: () => void;
 }): ReactElement => {
   const { draft, ...state } = useMcpDraft(opened);

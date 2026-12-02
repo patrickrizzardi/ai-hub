@@ -94,7 +94,7 @@ export const McpDiscoveryNotice = ({
       );
     case 'failed':
       return (
-        <div role="status" className={box}>
+        <div role="alert" className={box}>
           <Mark>
             <svg
               width="14"
@@ -102,17 +102,15 @@ export const McpDiscoveryNotice = ({
               viewBox="0 0 16 16"
               fill="none"
               stroke="currentColor"
-              className="text-warn"
-              strokeWidth="2"
+              className="text-crit"
+              strokeWidth="2.2"
             >
-              <path d="M8 2.5l6 11H2z" />
-              <path d="M8 7v3M8 11.6v.4" />
+              <path d="M4 4l8 8M12 4l-8 8" />
             </svg>
           </Mark>
           <span>
-            Could not look for a sign-in at <Host host={view.host} /> (
-            {view.message.replace(/\.$/, '')}). Enter the provider’s sign-in and token URLs below if
-            it has them.
+            Could not look for a sign-in at <Host host={view.host} />: {view.message} Enter the
+            provider’s sign-in and token URLs below if it has them.
           </span>
         </div>
       );

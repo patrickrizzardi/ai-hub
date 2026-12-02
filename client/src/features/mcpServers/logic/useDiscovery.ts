@@ -4,7 +4,7 @@ import { mcpUrlProblem } from '@shared/validation/McpServer';
 
 import { footMessage } from '../../secrets/components/dialogParts';
 import { useDiscoverOauth } from '../api/queries';
-import type { OauthDiscovery } from '../api/types';
+import type { McpOAuthDiscovered } from '@shared/validation/McpServer';
 
 /** A lookup that takes under this long shows nothing but the box that was there. */
 const SLOW_LOOKUP_MS = 1_000;
@@ -16,7 +16,7 @@ export type DiscoveryView =
   | {
       readonly phase: 'found';
       readonly host: string;
-      readonly found: Extract<OauthDiscovery, { found: true }>;
+      readonly found: Extract<McpOAuthDiscovered, { found: true }>;
     }
   | { readonly phase: 'notFound'; readonly host: string }
   /** The hub could not be asked, so nothing is known about the server's sign-in. */
@@ -24,9 +24,12 @@ export type DiscoveryView =
 
 interface Outcome {
   readonly host: string;
-  readonly answer: OauthDiscovery | null;
+  readonly answer: McpOAuthDiscovered | null;
   readonly message: string;
 }
+
+/** The hub's words as one sentence: a refusal's text may or may not end in a stop. */
+const sentenceOf = (text: string): string => (text.endsWith('.') ? text : `${text}.`);
 
 const hostOf = (url: string): string => URL.parse(url)?.host ?? url;
 
@@ -65,7 +68,7 @@ export const useDiscovery = ({
           setOutcome({
             host: hostOf(address),
             answer: null,
-            message: footMessage(error) ?? 'The lookup failed.',
+            message: sentenceOf(footMessage(error) ?? 'The lookup failed'),
           });
         }
       },

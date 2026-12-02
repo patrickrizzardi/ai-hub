@@ -3,15 +3,14 @@ import type {
   McpOAuthStart,
   McpServerCreate,
   McpServerPatch,
+  McpServerView,
 } from '@shared/validation/McpServer';
-
-import type { McpServerRow } from '../api/types';
 
 /** What the dialog does with a stored key or client secret: leave it, type a replacement, remove it. */
 export type KeyChoice = 'keep' | 'replace' | 'remove';
 
 /** How the hub signs in to the server: no key, an API key, or an OAuth sign-in. */
-export type AuthChoice = McpServerRow['auth'];
+export type AuthChoice = McpServerView['auth'];
 
 /** One extra authorize parameter as typed; `rowId` keeps a row's identity while its name is edited. */
 export interface ExtraParamRow {
@@ -48,7 +47,7 @@ export interface McpDraft {
  * begun setting it up (settings saved, or a Connect that came back). A server not yet connected
  * reads as `auth: 'none'` in the view, so the choice cannot come from `auth` alone.
  */
-export const opensOnOauth = (server: McpServerRow): boolean =>
+export const opensOnOauth = (server: McpServerView): boolean =>
   server.auth === 'oauth' || server.oauthSettings !== null || server.oauthConnectResult !== null;
 
 /*
@@ -104,7 +103,7 @@ const sameSettings = (a: McpOAuthSettings, b: McpOAuthSettings): boolean =>
 
 /** `oauthSettings` for a save: only when the OAuth choice is on and they differ from what is stored. */
 const settingsPatchOf = (
-  stored: McpServerRow | null,
+  stored: McpServerView | null,
   draft: McpDraft,
   addressesShown: boolean,
 ): { oauthSettings: McpOAuthSettings } | Record<string, never> => {
@@ -133,7 +132,7 @@ export const createBodyOf = (draft: McpDraft, addressesShown: boolean): McpServe
 };
 
 /** The sign-in fields of an edit: what switching to, or changing, the chosen sign-in sends. */
-const authPatchOf = (stored: McpServerRow, draft: McpDraft): McpServerPatch => {
+const authPatchOf = (stored: McpServerView, draft: McpDraft): McpServerPatch => {
   const keyText = draft.newKey.trim();
   if (draft.auth === 'none') {
     if (stored.auth === 'key') {
@@ -163,7 +162,7 @@ const authPatchOf = (stored: McpServerRow, draft: McpDraft): McpServerPatch => {
  * and a key typed and then taken back (Remove, Keep) is not sent. Disconnect sends `oauth: null`.
  */
 export const patchBodyOf = (
-  stored: McpServerRow,
+  stored: McpServerView,
   draft: McpDraft,
   addressesShown: boolean,
 ): McpServerPatch | null => {
@@ -179,7 +178,7 @@ export const patchBodyOf = (
 };
 
 /** Whether saving removes the client secret the hub holds (a separate request after the save). */
-export const removesSecret = (stored: McpServerRow | null, draft: McpDraft): boolean =>
+export const removesSecret = (stored: McpServerView | null, draft: McpDraft): boolean =>
   draft.auth === 'oauth' &&
   stored?.oauthClientSecretHeld === true &&
   draft.secretChoice === 'remove';
