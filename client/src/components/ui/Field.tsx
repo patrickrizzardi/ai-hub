@@ -6,7 +6,7 @@ import { cx } from '@/lib/cx';
 import { Tooltip } from './Tooltip';
 
 interface FieldProps {
-  readonly label: string;
+  readonly label: ReactNode;
   /** Receives the id to put on the control so the label names it. */
   readonly children: (controlId: string) => ReactNode;
   /** Right-aligned text beside the label, such as a count or an Expand toggle. */

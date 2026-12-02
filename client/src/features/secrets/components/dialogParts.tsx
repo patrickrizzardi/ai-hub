@@ -207,7 +207,7 @@ export const TokenField = ({
 }: {
   /** For a caller that moves focus to the field. */
   readonly inputRef?: Ref<HTMLInputElement>;
-  readonly label: string;
+  readonly label: ReactNode;
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly hint: ReactNode;
