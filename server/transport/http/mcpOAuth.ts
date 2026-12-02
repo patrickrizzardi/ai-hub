@@ -30,6 +30,18 @@ const CallbackQuerySchema = v.looseObject({
   iss: v.optional(v.string()),
 });
 
+/*
+ * The provider's redirect is form-encoded (a space is "+"). The router's own query reading decodes
+ * "%xx" only, so a description read from it shows "The+user+denied"; this reads the raw
+ * request-target the form way. O(n) time and memory in the query length.
+ */
+const formQueryOf = (ctx: Context): Record<string, string> => {
+  const rawTarget = ctx.request.path;
+  const queryStart = rawTarget.indexOf('?');
+  if (queryStart === -1) return {};
+  return Object.fromEntries(new URLSearchParams(rawTarget.slice(queryStart + 1)));
+};
+
 export const registerMcpOAuthRoutes = (api: RouteGroup): void => {
   api.get('/mcp-oauth/redirect-uri', (ctx: AuthedContext): McpOAuthRedirectUri => {
     const redirect = redirectFor(ctx.request.headers['host']);
@@ -60,7 +72,7 @@ export const registerMcpOAuthRoutes = (api: RouteGroup): void => {
   });
 
   api.get('/mcp-oauth/callback', async (ctx: Context): Promise<{ error: string } | undefined> => {
-    const parsed = v.safeParse(CallbackQuerySchema, ctx.request.query ?? {});
+    const parsed = v.safeParse(CallbackQuerySchema, formQueryOf(ctx));
     const query = parsed.success ? parsed.output : {};
     const location = await finishConnect(
       {

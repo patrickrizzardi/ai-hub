@@ -684,4 +684,23 @@ describe('Connect', () => {
       socket.close();
     }
   });
+
+  // Bug caught: a provider's form-encoded error text ("+" for a space) stored undecoded, so the
+  // owner read "The+user+denied+the+request".
+  test("stores the provider's error text with its spaces and %-escapes decoded", async () => {
+    const scene = await setup({ shape: 'noRefresh' });
+    const denied = new URL(
+      scene.provider.authorize(await start(scene), {
+        error: 'access_denied',
+        description: 'The user denied the request: 100% sure + more',
+      }),
+    );
+    expect(denied.search).toContain('error_description=The+user+denied');
+    await call(null, 'GET', `${denied.pathname}${denied.search}`);
+    expect((await viewOf(scene)).oauthConnectResult).toMatchObject({
+      ok: false,
+      reason: 'provider_denied',
+      detail: 'access_denied: The user denied the request: 100% sure + more',
+    });
+  });
 });
