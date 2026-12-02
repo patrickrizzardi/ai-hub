@@ -110,8 +110,9 @@ export const McpDiscoveryNotice = ({
             </svg>
           </Mark>
           <span>
-            Could not look for a sign-in at <Host host={view.host} />: {view.message} Enter the
-            provider’s sign-in and token URLs below if it has them.
+            Could not look for a sign-in at <Host host={view.host} /> (
+            {view.message.replace(/\.$/, '')}). Enter the provider’s sign-in and token URLs below if
+            it has them.
           </span>
         </div>
       );
