@@ -71,7 +71,11 @@ export const McpDialogFooter = ({
           >
             {savedWords}
           </Button>
-          <Button disabled={!canConnect} aria-disabled={saving || connecting} onClick={onConnect}>
+          <Button
+            disabled={!canConnect}
+            aria-disabled={saving || connecting}
+            onClick={connecting ? undefined : onConnect}
+          >
             {connectWords(connection, adding, connecting)}
           </Button>
         </>
