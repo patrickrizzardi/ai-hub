@@ -296,6 +296,39 @@ export type McpOAuthStarted = v.InferOutput<typeof McpOAuthStartedSchema>;
 export const McpOAuthRedirectUriSchema = v.object({ redirectUri: v.string() });
 export type McpOAuthRedirectUri = v.InferOutput<typeof McpOAuthRedirectUriSchema>;
 
+/*
+ * POST /api/v1/mcp-oauth/discover: the preview of a Connect for an MCP server's address, before the
+ * server is saved. It runs the discovery start runs (RFC 9728, 8414, OIDC) with nothing typed and
+ * stores nothing. Signed in. Answers 200 with `found: true` and what the server publishes (the
+ * authorize and token addresses, whether it offers dynamic client registration, the scopes it lists,
+ * empty when it lists none), or `found: false` when it answers and publishes no OAuth metadata (the
+ * owner types the addresses). A server that cannot be asked (network failure, timeout, 5xx, metadata
+ * that does not parse) is a 502 and metadata naming a non-https address a 400, each { error }: never
+ * found: false, because nothing is known then.
+ */
+export const McpOAuthDiscoverSchema = v.strictObject({ url: McpServerUrlSchema }, objectMessage);
+export type McpOAuthDiscover = v.InferOutput<typeof McpOAuthDiscoverSchema>;
+
+export const McpOAuthDiscoveredSchema = v.variant('found', [
+  v.object({
+    found: v.literal(true),
+    authorizeUrl: v.string(),
+    tokenUrl: v.string(),
+    registrationSupported: v.boolean(),
+    scopesSupported: v.array(v.string()),
+  }),
+  v.object({ found: v.literal(false) }),
+]);
+export type McpOAuthDiscovered = v.InferOutput<typeof McpOAuthDiscoveredSchema>;
+
+/*
+ * DELETE /api/v1/mcp-servers/:id/oauth/client-secret: no body -> 204. Forgets the client secret the
+ * server's OAuth sign-in holds (McpServerView.oauthClientSecretHeld becomes false) and keeps the
+ * client ID and tokens; the row is pushed and the last Test cleared. 204 also when there is nothing
+ * to forget (no sign-in, or no secret). Another user's or a missing server is 404; a sign-in the hub
+ * cannot open with its key is a 409 whose message says to Connect again.
+ */
+
 // GET /api/v1/mcp-servers/:id/oauth: pendingUntil is when the latest unfinished Connect expires.
 export const McpOAuthStatusSchema = v.object({
   connected: v.boolean(),
@@ -392,9 +425,18 @@ export type McpAuthMode = (typeof mcpAuthModes)[number];
 /*
  * A server as every answer shows it. hasKey says an API key is stored, never the key or any part of
  * it. auth is how it signs in: 'none', 'key' (hasKey) or 'oauth'; oauthClientId is the OAuth client
- * ID (not secret), null unless auth is 'oauth'. oauthSettings are what the owner typed for the
+ * ID (not secret), null unless auth is 'oauth'. The next three are read from the stored sign-in
+ * itself, so they are true whatever the last Connect said, and false/null when auth is not 'oauth'
+ * or the sign-in cannot be opened with the hub's key (the Test names that): oauthClientSecretHeld says
+ * a client secret is stored (it can be removed with DELETE /api/v1/mcp-servers/:id/oauth/client-secret);
+ * oauthExpiresAt is the ISO time the cached access token expires, null when none is cached yet (a
+ * pasted sign-in before its first use) or it never expires; oauthRenewable says a refresh token is
+ * held, so an expired access token is renewed on use (a client shows Expired when the expiry has
+ * passed and this is false). They change on a renewal without a push; the Test and the next read
+ * show them. oauthSettings are what the owner typed for the
  * Connect (not secret), null until saved; oauthConnectResult is how the last Connect that came back
- * ended, null before the first. The client secret,
+ * ended, null before the first and again whenever the OAuth sign-in it was about is removed or
+ * replaced (PATCH oauth or apiKey), so a "connected" result never outlives its sign-in. The client secret,
  * refresh token and access token are never shown. testedAt (ISO text) and testResult are the last Test, null until one ran and again after the
  * url or key changes. agentIds are the agents it is attached to, ascending.
  */
@@ -405,6 +447,9 @@ export const McpServerViewSchema = v.object({
   hasKey: v.boolean(),
   auth: v.picklist(mcpAuthModes),
   oauthClientId: v.nullable(v.string()),
+  oauthClientSecretHeld: v.boolean(),
+  oauthExpiresAt: v.nullable(v.string()),
+  oauthRenewable: v.boolean(),
   oauthSettings: v.nullable(McpOAuthSettingsSchema),
   oauthConnectResult: v.nullable(McpConnectResultSchema),
   testedAt: v.nullable(v.string()),

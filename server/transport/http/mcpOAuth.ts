@@ -2,13 +2,16 @@ import { httpStatusCode } from 'yinzerflow';
 import type { Context, RouteGroup } from 'yinzerflow';
 import * as v from 'valibot';
 import type {
+  McpOAuthDiscovered,
   McpOAuthRedirectUri,
   McpOAuthStarted,
   McpOAuthStatus,
 } from '../../../shared/validation/McpServer';
 import { connectStatus, finishConnect, startConnect } from '../../modules/mcp/oauthConnect';
 import { McpConnectError } from '../../modules/mcp/errors';
+import { discoverOAuth } from '../../modules/mcp/oauthDiscover';
 import { redirectFor } from '../../modules/mcp/oauthRedirect';
+import { removeClientSecret } from '../../modules/mcp/servers';
 import type { AuthedContext } from '../hooks/auth';
 import { idParam } from './params';
 
@@ -34,6 +37,10 @@ export const registerMcpOAuthRoutes = (api: RouteGroup): void => {
     return { redirectUri: redirect.redirectUri };
   });
 
+  api.post('/mcp-oauth/discover', async (ctx: AuthedContext): Promise<McpOAuthDiscovered> =>
+    discoverOAuth(ctx.request.body ?? {}),
+  );
+
   api.post('/mcp-servers/:id/oauth/start', async (ctx: AuthedContext): Promise<McpOAuthStarted> =>
     startConnect(
       ctx.state.userId,
@@ -46,6 +53,11 @@ export const registerMcpOAuthRoutes = (api: RouteGroup): void => {
   api.get('/mcp-servers/:id/oauth', async (ctx: AuthedContext): Promise<McpOAuthStatus> =>
     connectStatus(ctx.state.userId, idParam(ctx)),
   );
+
+  api.delete('/mcp-servers/:id/oauth/client-secret', async (ctx: AuthedContext): Promise<void> => {
+    await removeClientSecret(ctx.state.userId, idParam(ctx));
+    ctx.response.setStatusCode(httpStatusCode.noContent);
+  });
 
   api.get('/mcp-oauth/callback', async (ctx: Context): Promise<{ error: string } | undefined> => {
     const parsed = v.safeParse(CallbackQuerySchema, ctx.request.query ?? {});

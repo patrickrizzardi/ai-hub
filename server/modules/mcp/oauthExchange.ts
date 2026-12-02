@@ -248,6 +248,7 @@ export const exchangeCode = async (flow: FlowSecrets, code: string): Promise<Exc
     resource: flow.resource,
     pkceMethods: undefined,
     tokenAuthMethods: flow.tokenAuthMethods,
+    scopesSupported: [],
   };
   try {
     const tokens = await exchangeAuthorization(flow.authorizationServerUrl, {

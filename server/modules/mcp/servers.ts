@@ -22,11 +22,15 @@ import {
   findSecretRow,
   insertSecret,
   oneTestAtATime,
+  openMcpSecretIn,
   plainRow,
   replaceValue,
 } from '../secrets/store';
+import { SecretOpenError } from '../secrets/crypto';
+import { McpConnectError } from './errors';
 import { connectServer } from './connectServer';
-import { sealableState } from './oauthState';
+import { readState, sealableState } from './oauthState';
+import { summarizeSignIns, summaryOf } from './oauthSummary';
 import type { OAuthState } from './oauthState';
 
 /*
@@ -94,6 +98,7 @@ export const viewsOf = async (
     servers.map((server) => server.id),
     transaction,
   );
+  const signIns = await summarizeSignIns(servers, transaction);
   return servers.map((server) => ({
     id: server.id,
     name: server.name,
@@ -101,6 +106,9 @@ export const viewsOf = async (
     hasKey: server.secretId !== null,
     auth: authOf(server),
     oauthClientId: server.oauthClientId,
+    oauthClientSecretHeld: summaryOf(signIns, server.id).clientSecretHeld,
+    oauthExpiresAt: summaryOf(signIns, server.id).expiresAt,
+    oauthRenewable: summaryOf(signIns, server.id).renewable,
     oauthSettings: server.oauthSettings,
     oauthConnectResult: server.oauthConnectResult,
     testedAt: server.testedAt?.toISOString() ?? null,
@@ -189,7 +197,9 @@ const attachKey = async (
   return server.update({ secretId: secret.id }, { transaction });
 };
 
-// The same for an OAuth sign-in: the client ID on the server, the rest sealed in its secret.
+// The same for an OAuth sign-in: the client ID on the server, the rest sealed in its secret. The last
+// Connect's result is about the sign-in that was there, so it goes with it (a Connect that succeeds
+// saves its own result after this).
 const attachOAuth = async (
   server: McpServer,
   clientId: string,
@@ -203,7 +213,10 @@ const attachOAuth = async (
     value: sealableState(state),
   });
   await recordEvents(transaction, server.userId, [eventOf(plainRow(secret), 'created')]);
-  return server.update({ oauthSecretId: secret.id, oauthClientId: clientId }, { transaction });
+  return server.update(
+    { oauthSecretId: secret.id, oauthClientId: clientId, oauthConnectResult: null },
+    { transaction },
+  );
 };
 
 // Deletes the secret a server's key or OAuth sign-in was, with its 'deleted' line; the server no
@@ -263,7 +276,10 @@ const applySignIn = async (
   }
   if (dropsOAuth && server.oauthSecretId !== null) {
     const { oauthSecretId } = server;
-    server = await server.update({ oauthSecretId: null, oauthClientId: null }, { transaction });
+    server = await server.update(
+      { oauthSecretId: null, oauthClientId: null, oauthConnectResult: null },
+      { transaction },
+    );
     await dropKeySecret(userId, oauthSecretId, transaction);
   }
   if (patch.apiKey !== undefined && patch.apiKey !== null) {
@@ -279,7 +295,10 @@ const applySignIn = async (
     const secret = await findSecretRow(userId, server.oauthSecretId, transaction);
     await replaceValue(transaction, secret, sealableState(pastedState(patch.oauth)));
     await recordEvents(transaction, userId, [eventOf(plainRow(secret), 'replaced')]);
-    server = await server.update({ oauthClientId: patch.oauth.clientId }, { transaction });
+    server = await server.update(
+      { oauthClientId: patch.oauth.clientId, oauthConnectResult: null },
+      { transaction },
+    );
   }
   return server;
 };
@@ -375,6 +394,47 @@ export const saveConnectedSignIn = async ({
   const view = await viewOfOne(saved);
   publishRowUpdated(userId, { type: 'rowUpdated', kind: 'mcpServer', row: view });
   return view;
+};
+
+/*
+ * Forgets the client secret stored with the server's OAuth sign-in, keeping its client ID and
+ * tokens (the secret is write-only, so this is the owner's only way to take it back out). Idempotent:
+ * a server with no sign-in or no client secret changes nothing. Otherwise the sealed sign-in is
+ * rewritten in place under the server's row lock, a renewal's own lock, with a 'replaced' line in
+ * the secrets change log, the last Test is cleared (the sign-in it tested changed) and the row is
+ * pushed. Another user's or a missing server is 'notFound'; a sign-in that cannot be opened with
+ * the hub's key is a 409 that says so, nothing written. One transaction, one decryption.
+ */
+export const removeClientSecret = async (userId: number, id: number): Promise<void> => {
+  const changed = await guardedWrite(async () =>
+    sequelize.transaction(async (transaction): Promise<boolean> => {
+      const server = await lockServer(userId, id, transaction);
+      if (server.oauthSecretId === null) return false;
+      const opened = await openMcpSecretIn(transaction, userId, server.oauthSecretId).catch(
+        (error: unknown) => {
+          if (error instanceof SecretOpenError) return null;
+          throw error;
+        },
+      );
+      const state = opened === null ? null : readState(opened.value);
+      if (opened === null || state === null) {
+        throw new McpConnectError(
+          "The stored OAuth sign-in can't be read with the hub's key. Connect again.",
+          'conflict',
+        );
+      }
+      if (state.clientSecret === null) return false;
+      await replaceValue(
+        transaction,
+        opened.secret,
+        sealableState({ ...state, clientSecret: null }),
+      );
+      await recordEvents(transaction, userId, [eventOf(plainRow(opened.secret), 'replaced')]);
+      await server.update({ testedAt: null, testResult: null }, { transaction });
+      return true;
+    }),
+  );
+  if (changed) await pushMcpServers(userId, [id]);
 };
 
 // Saves how a Connect that failed ended, and pushes the row; a server gone meanwhile is no error.

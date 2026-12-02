@@ -32,10 +32,20 @@ export interface OAuthEndpoints {
   // what the server's metadata lists; undefined: it does not say
   pkceMethods: Array<string> | undefined;
   tokenAuthMethods: Array<string> | undefined;
+  // the scopes the server says it offers (its metadata, else the protected resource's); empty: it does not say
+  scopesSupported: Array<string>;
 }
 
+/*
+ * Why no endpoints were found, for a caller that tells them apart: 'none' the server answered and
+ * publishes no OAuth metadata; 'failed' the server could not be asked or answered with something
+ * unreadable (network failure, timeout, 5xx, invalid metadata), so nothing can be said of its
+ * metadata; 'unusable' the metadata names an address the hub will not use (not https).
+ */
+export type EndpointsFailure = 'none' | 'failed' | 'unusable';
+
 export type EndpointsOutcome =
-  { ok: true; endpoints: OAuthEndpoints } | { ok: false; error: string };
+  { ok: true; endpoints: OAuthEndpoints } | { ok: false; error: string; reason: EndpointsFailure };
 
 const NO_METADATA =
   'the server publishes no OAuth metadata. Enter its authorize and token addresses (and a registration address if it has dynamic client registration).';
@@ -55,6 +65,7 @@ const typedEndpoints = (
   resource: null,
   pkceMethods: undefined,
   tokenAuthMethods: undefined,
+  scopesSupported: [],
 });
 
 /*
@@ -84,10 +95,29 @@ export const findEndpoints = async (
       }),
     };
   }
+  // the SDK reads a request that failed at the network as "nothing there" and moves on, so what it
+  // finds is only known to be absent when no request failed
+  const watch = { requestFailed: false };
+  const watchedFetch: FetchLike = async (input, init) => {
+    try {
+      return await fetchFn(input, init);
+    } catch (error) {
+      watch.requestFailed = true;
+      throw error;
+    }
+  };
   try {
-    const found = await discoverOAuthServerInfo(serverUrl, { fetchFn });
+    const found = await discoverOAuthServerInfo(serverUrl, { fetchFn: watchedFetch });
     const metadata = found.authorizationServerMetadata;
-    if (metadata === undefined) return { ok: false, error: NO_METADATA };
+    if (metadata === undefined) {
+      return watch.requestFailed
+        ? {
+            ok: false,
+            error: 'could not reach the server to read its OAuth metadata',
+            reason: 'failed',
+          }
+        : { ok: false, error: NO_METADATA, reason: 'none' };
+    }
     const addresses = [metadata.authorization_endpoint, metadata.token_endpoint];
     if (metadata.registration_endpoint !== undefined) {
       addresses.push(metadata.registration_endpoint);
@@ -96,6 +126,7 @@ export const findEndpoints = async (
       return {
         ok: false,
         error: 'the server named an OAuth endpoint that is not an https address',
+        reason: 'unusable',
       };
     }
     const flags: Record<string, unknown> = metadata;
@@ -111,12 +142,15 @@ export const findEndpoints = async (
         resource: found.resourceMetadata === undefined ? null : found.resourceMetadata.resource,
         pkceMethods: metadata.code_challenge_methods_supported,
         tokenAuthMethods: metadata.token_endpoint_auth_methods_supported,
+        scopesSupported:
+          metadata.scopes_supported ?? found.resourceMetadata?.scopes_supported ?? [],
       },
     };
   } catch (error) {
     return {
       ok: false,
       error: `could not read the server's OAuth metadata: ${describeFailure(error, [])}`,
+      reason: 'failed',
     };
   }
 };

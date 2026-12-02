@@ -306,6 +306,51 @@ describe('Connect', () => {
     expect(refused.text).toContain('offers no dynamic client registration');
   });
 
+  // High tier. Bug caught: a typed Registration URL being ignored when no client ID is entered, so
+  // start fails with "offers no dynamic client registration" for a server that does register but does
+  // not advertise it, whether the addresses are typed (nothing published) or discovered.
+  test('registers through the entered Registration URL when no client ID is entered, with or without published metadata', async () => {
+    const registrationUrl = `https://provider.test.invalid/oauth/register`;
+    const typed = {
+      scope: null,
+      extraParams: {},
+      authorizeUrl: PROVIDER_AUTHORIZE_URL,
+      tokenUrl: PROVIDER_TOKEN_URL,
+      registrationUrl,
+      tokenPath: null,
+    };
+    // nothing published: discovery finds nothing, the typed addresses carry the whole Connect
+    const typedScene = await setup({ presetClient: null, publishMetadata: false });
+    await patch(typedScene, { oauthSettings: typed });
+    const typedUrl = await start(typedScene, {});
+    expect(typedScene.provider.registrations).toHaveLength(1);
+    expect(typedScene.provider.registrations[0]).toMatchObject({
+      redirect_uris: [`https://${HUB_HOST}/api/v1/mcp-oauth/callback`],
+    });
+    expect(new URL(typedUrl).searchParams.get('client_id')).toBe('dcr_client');
+    expect(await approve(typedScene, typedUrl)).toContain('oauth=connected');
+    expect(typedScene.provider.tokenRequests[0]).toMatchObject({ clientId: 'dcr_client' });
+    expect(await testServer(typedScene)).toMatchObject({ ok: true });
+
+    // published metadata that does not advertise registration: the typed address is the one used
+    const found = await setup({ presetClient: null, registration: false });
+    await patch(found, { oauthSettings: { ...typed, authorizeUrl: null, tokenUrl: null } });
+    await start(found, {});
+    expect(found.provider.registrations).toHaveLength(1);
+
+    // without the address, the same server has nowhere to register
+    const without = await setup({ presetClient: null, publishMetadata: false });
+    await patch(without, { oauthSettings: { ...typed, registrationUrl: null } });
+    const refused = await call(
+      without.user,
+      'POST',
+      `${api}/mcp-servers/${without.server.id}/oauth/start`,
+      {},
+    );
+    expect(refused.status).toBe(400);
+    expect(without.provider.registrations).toHaveLength(0);
+  });
+
   // High tier. Bug caught: Slack's nested token answer failing the exchange, a never-expiring token
   // refused or renewed, and a server that publishes no metadata having no way to renew (the typed
   // token address lost).
@@ -408,6 +453,116 @@ describe('Connect', () => {
     expect((await call(stranger, 'GET', callbackPath)).location).toContain('reason=state_invalid');
     expect(scene.provider.tokenRequests).toHaveLength(exchanges);
     expect(await viewOf(scene)).toMatchObject({ auth: 'oauth', hasKey: false });
+  });
+
+  // High tier (data shown from a sealed secret). Bug caught: the secret-held, expiry and renewable
+  // facts read from the last Connect's result or a stale column instead of the stored sign-in, an
+  // expiry that does not follow the stored token, or the sealed values leaking into the view.
+  test('shows what the stored sign-in holds: client secret, expiry and whether it renews', async () => {
+    const none = await setup();
+    expect(await viewOf(none)).toMatchObject({
+      oauthClientSecretHeld: false,
+      oauthExpiresAt: null,
+      oauthRenewable: false,
+    });
+    expect(await approve(none, await start(none))).toContain('oauth=connected');
+    const connected = await viewOf(none);
+    expect(connected).toMatchObject({ oauthClientSecretHeld: true, oauthRenewable: true });
+    const stored = await stateOf(none);
+    expect(connected.oauthExpiresAt).toBe(
+      new Date(Number(stored['accessExpiresAt'])).toISOString(),
+    );
+    expect(JSON.stringify(connected)).not.toContain(PRESET.clientSecret);
+    expect(JSON.stringify(connected)).not.toContain(String(stored['refreshToken']));
+
+    // the expiry follows the stored token, not the Connect that wrote it
+    const { sequelize } = await import('../database/models');
+    const { default: McpServer } = await import('../database/models/McpServer');
+    const { openMcpSecretIn, replaceValue } = await import('../modules/secrets/store');
+    await sequelize.transaction(async (transaction) => {
+      const row = await McpServer.findByPk(none.server.id, { transaction });
+      const { secret, value } = await openMcpSecretIn(
+        transaction,
+        none.user,
+        row?.oauthSecretId ?? 0,
+      );
+      await replaceValue(
+        transaction,
+        secret,
+        JSON.stringify({ ...JSON.parse(value), accessExpiresAt: 1 }),
+      );
+    });
+    expect(await viewOf(none)).toMatchObject({
+      oauthExpiresAt: '1970-01-01T00:00:00.001Z',
+      oauthRenewable: true,
+    });
+
+    // a public client whose token never expires and cannot be renewed
+    const public_ = await setup({ presetClient: null, registration: true, shape: 'neverExpires' });
+    expect(await approve(public_, await start(public_, {}))).toContain('oauth=connected');
+    expect(await viewOf(public_)).toMatchObject({
+      auth: 'oauth',
+      oauthClientSecretHeld: false,
+      oauthExpiresAt: null,
+      oauthRenewable: false,
+    });
+
+    // a pasted sign-in: secret and refresh token held, no access token cached yet
+    const pasted = {
+      clientId: 'pasted.id',
+      clientSecret: 'pastedsecret',
+      refreshToken: 'pastedrt',
+    };
+    expect(await patch(none, { oauth: pasted })).toMatchObject({
+      oauthClientSecretHeld: true,
+      oauthExpiresAt: null,
+      oauthRenewable: true,
+    });
+    expect(await patch(none, { oauth: null })).toMatchObject({
+      oauthClientSecretHeld: false,
+      oauthExpiresAt: null,
+      oauthRenewable: false,
+    });
+  });
+
+  // High tier. Bug caught: oauthConnectResult keeping "connected" after the sign-in it described was
+  // removed, replaced by a pasted token or swapped for an API key, so the view showed a wrong state.
+  test('drops the last Connect result with the sign-in it was about', async () => {
+    const scene = await setup();
+    const connect = async (): Promise<void> => {
+      expect(await approve(scene, await start(scene))).toContain('oauth=connected');
+      expect(await viewOf(scene)).toMatchObject({
+        auth: 'oauth',
+        oauthConnectResult: { ok: true },
+      });
+    };
+    await connect();
+    expect(await patch(scene, { oauth: null })).toMatchObject({
+      auth: 'none',
+      oauthClientId: null,
+      oauthConnectResult: null,
+    });
+    await connect();
+    const pasted = {
+      clientId: 'pasted.id',
+      clientSecret: 'pastedsecret',
+      refreshToken: 'pastedrt',
+    };
+    expect(await patch(scene, { oauth: pasted })).toMatchObject({
+      auth: 'oauth',
+      oauthClientId: 'pasted.id',
+      oauthConnectResult: null,
+    });
+    await connect();
+    expect(await patch(scene, { apiKey: 'a-new-key-123' })).toMatchObject({
+      auth: 'key',
+      oauthConnectResult: null,
+    });
+    // an unrelated edit leaves the result of a sign-in that is still there
+    await connect();
+    expect(
+      await patch(scene, { name: `n${crypto.randomUUID().slice(0, 8).replaceAll('-', '')}` }),
+    ).toMatchObject({ auth: 'oauth', oauthConnectResult: { ok: true } });
   });
 
   // High tier. Bug caught: a Connect that fails (refused on the provider's page, a token that
