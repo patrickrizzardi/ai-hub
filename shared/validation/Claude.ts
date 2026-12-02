@@ -54,8 +54,8 @@ export const claudeTools = [
  * git_status, git_diff, git_log, git_show, git_read, git_commit, git_push, git_sync, git_merge, git_attach_github,
  * pr_create, pr_read,
  * pr_comment, pr_update,
- * pr_merge, issue_read, issue_list, issue_comment, issue_create, pr_checks, ci_logs,
- * wait_for_checks, ci_rerun_failed; server/modules/worktrees/), and see and start the databases and
+ * pr_merge, pr_list, pr_diff, issue_read, issue_list, issue_comment, issue_create, pr_checks, ci_logs,
+ * ci_runs, wait_for_checks, ci_rerun_failed, workflow_dispatch; server/modules/worktrees/), and see and start the databases and
  * caches their project attaches (services_status, services_start; server/modules/services/
  * projectTools.ts), and read a project's code at one commit and get citations pinned to it (recon;
  * server/modules/recon/), and keep notes for themselves and other agents (create_note, update_note,
@@ -90,6 +90,7 @@ export const hubTools = [
   'mcp__hub__change_project',
   'mcp__hub__ci_logs',
   'mcp__hub__ci_rerun_failed',
+  'mcp__hub__ci_runs',
   'mcp__hub__consult_agent',
   'mcp__hub__create_note',
   'mcp__hub__create_task',
@@ -134,6 +135,8 @@ export const hubTools = [
   'mcp__hub__pr_checks',
   'mcp__hub__pr_comment',
   'mcp__hub__pr_create',
+  'mcp__hub__pr_diff',
+  'mcp__hub__pr_list',
   'mcp__hub__pr_merge',
   'mcp__hub__pr_read',
   'mcp__hub__pr_update',
@@ -175,6 +178,7 @@ export const hubTools = [
   'mcp__hub__wait_for_checks',
   'mcp__hub__watch',
   'mcp__hub__withdraw_library_change',
+  'mcp__hub__workflow_dispatch',
   'mcp__hub__worktree_create',
   'mcp__hub__worktree_remove',
   'mcp__hub__worktree_status',
@@ -207,6 +211,7 @@ export const attachedHubTools = [
   'mcp__hub__change_project',
   'mcp__hub__ci_logs',
   'mcp__hub__ci_rerun_failed',
+  'mcp__hub__ci_runs',
   'mcp__hub__create_task',
   'mcp__hub__delete_agent',
   'mcp__hub__delete_role',
@@ -240,6 +245,8 @@ export const attachedHubTools = [
   'mcp__hub__pr_checks',
   'mcp__hub__pr_comment',
   'mcp__hub__pr_create',
+  'mcp__hub__pr_diff',
+  'mcp__hub__pr_list',
   'mcp__hub__pr_merge',
   'mcp__hub__pr_read',
   'mcp__hub__pr_update',
@@ -267,6 +274,7 @@ export const attachedHubTools = [
   'mcp__hub__view_org',
   'mcp__hub__wait_for_checks',
   'mcp__hub__watch',
+  'mcp__hub__workflow_dispatch',
   'mcp__hub__worktree_create',
   'mcp__hub__worktree_remove',
   'mcp__hub__worktree_status',
@@ -336,7 +344,7 @@ export const codingClaudeTools = ['Edit', 'Write', 'Bash'] as const satisfies Re
  * (server/modules/org/reach.ts grantedHubTools). They stay attachable like any attached tool, so an
  * agent with none of the coding tools still has them by a tick on its Tools tab. Every other git,
  * pull request, issue and CI tool stays opt-in: the ones that publish (pr_create, pr_update,
- * pr_comment, issue_create, issue_comment, ci_rerun_failed) and the ones that land or rewire
+ * pr_comment, issue_create, issue_comment, ci_rerun_failed, workflow_dispatch) and the ones that land or rewire
  * (git_merge, pr_merge, git_attach_github).
  */
 export const codingAgentHubTools = [

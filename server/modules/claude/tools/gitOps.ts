@@ -8,12 +8,19 @@ export type { DiffMode };
  * The git and GitHub tools' operations (sessions/hubGit.ts), bound to the calling session: its own
  * worktree, its own project's GitHub repository, its own branch's pull request. Each answers with the
  * text the agent reads, already capped and scrubbed of the user's secret values; a refusal is a
- * HubToolError. The gated ones (push, prCreate, prMerge, issueCreate, merge, and worktreeRemove of a
+ * HubToolError. The gated ones (push, prCreate, prMerge, issueCreate, merge, workflowDispatch, and worktreeRemove of a
  * worktree holding unsaved work) answer at once: done, when the project lets them run without the
  * owner, or submitted for the owner's approval, the decision following as a hub message.
  */
 export type PullState = 'open' | 'closed';
 export type IssueState = 'open' | 'closed' | 'all';
+// ci_runs: how many runs it lists when none is asked for
+export const RUNS_SHOWN_DEFAULT = 5;
+
+// A workflow named by file (deploy.yml) or by id, safe to put in a request path.
+export const WORKFLOW_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+
+export type PullListState = 'open' | 'closed' | 'all';
 
 export interface GitOps extends GitReadOps {
   worktreeCreate: (input: { branch: string; base?: string | undefined }) => Promise<string>;
@@ -72,6 +79,23 @@ export interface GitOps extends GitReadOps {
     input: { branch?: string | undefined },
   ) => Promise<string>;
   ciRerunFailed: (input: { branch?: string | undefined }) => Promise<string>;
+  prList: (input: {
+    state?: PullListState | undefined;
+    base?: string | undefined;
+    author?: string | undefined;
+  }) => Promise<string>;
+  prDiff: (input: { number: number; paths?: Array<string> | undefined }) => Promise<string>;
+  ciRuns: (input: {
+    branch: string;
+    workflow?: string | undefined;
+    limit?: number | undefined;
+  }) => Promise<string>;
+  workflowDispatch: (input: {
+    workflow: string;
+    branch: string;
+    inputs?: Record<string, string> | undefined;
+    reason?: string | undefined;
+  }) => Promise<string>;
 }
 
 export const gitOpNames = [
@@ -99,4 +123,8 @@ export const gitOpNames = [
   'ciLogs',
   'waitForChecks',
   'ciRerunFailed',
+  'prList',
+  'prDiff',
+  'ciRuns',
+  'workflowDispatch',
 ] as const satisfies ReadonlyArray<keyof GitOps>;

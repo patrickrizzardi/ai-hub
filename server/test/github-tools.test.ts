@@ -70,6 +70,10 @@ const TOOLS = [
   'mcp__hub__ci_logs',
   'mcp__hub__wait_for_checks',
   'mcp__hub__ci_rerun_failed',
+  'mcp__hub__pr_list',
+  'mcp__hub__pr_diff',
+  'mcp__hub__ci_runs',
+  'mcp__hub__workflow_dispatch',
 ] as const satisfies ReadonlyArray<HubToolName>;
 
 type Tool = (typeof TOOLS)[number];
@@ -292,17 +296,17 @@ describe('ci_logs', () => {
 });
 
 /*
- * wait_for_checks' pauses (its setTimeout calls; every other timer is left alone) end at once and
+ * wait_for_checks' pauses (its setTimeout calls, or those made in the source file `file`; every other timer is left alone) end at once and
  * move the system time on by what they would have waited, which is recorded. Restored after.
  */
-const fastClock = (): { pauses: Array<number>; restore: () => void } => {
+const fastClock = (file = 'hubGitCi'): { pauses: Array<number>; restore: () => void } => {
   const pauses: Array<number> = [];
   const real = globalThis.setTimeout;
   const spy = spyOn(globalThis, 'setTimeout').mockImplementation(((
     callback: () => void,
     ms?: number,
   ) => {
-    if (!(new Error().stack ?? '').includes('hubGitCi')) return real(callback, ms);
+    if (!(new Error().stack ?? '').includes(file)) return real(callback, ms);
     pauses.push(ms ?? 0);
     setSystemTime(new Date(Date.now() + (ms ?? 0)));
     queueMicrotask(callback);
@@ -692,6 +696,259 @@ describe('git_diff base', () => {
     } finally {
       front.echo = false;
       warn.mockRestore();
+    }
+  });
+});
+
+// The query pr_list sends, as GitHub's list endpoint is asked for it.
+const listPath = (state: string, base?: string): string =>
+  `/repos/${SLUG}/pulls?state=${state}&sort=updated&direction=desc&per_page=100${base === undefined ? '' : `&base=${base}`}`;
+
+describe('pr_list', () => {
+  // Bug caught (card #1561): a conflicting pull request shown as "unknown" because GitHub had not
+  // worked it out on the first read, or an unworked-out one guessed instead of named. Tier: Medium
+  // (one flow, the contract the agent answers "which open PRs conflict with main?" from).
+  test('answers which open pull requests conflict, reads unknowns again, and names one still unknown', async () => {
+    const session = await caller();
+    const listed = (number: number, login: string): Record<string, unknown> => ({
+      number,
+      state: 'open',
+      title: `Change ${number}`,
+      user: { login },
+      head: { ref: `feat/${number}`, sha: 'a'.repeat(40) },
+      base: { ref: 'main' },
+    });
+    const reads = new Map<number, number>();
+    const readRoute = (number: number, answers: Array<Record<string, unknown>>): void => {
+      api.route('GET', `/repos/${SLUG}/pulls/${number}`, () => {
+        const at = reads.get(number) ?? 0;
+        reads.set(number, at + 1);
+        return {
+          body: {
+            ...listed(number, 'x'),
+            ...(answers[Math.min(at, answers.length - 1)] ?? {}),
+          },
+        };
+      });
+    };
+    api.route('GET', listPath('open', 'main'), {
+      body: [listed(701, 'alice'), listed(702, 'bob'), listed(703, 'alice'), listed(704, 'bob')],
+    });
+    readRoute(701, [{ mergeable: false, mergeable_state: 'dirty' }]);
+    readRoute(702, [{ mergeable: true, mergeable_state: 'clean' }]);
+    readRoute(703, [{ mergeable: null }, { mergeable: true, mergeable_state: 'behind' }]);
+    readRoute(704, [{ mergeable: null }]);
+    const clock = fastClock('hubGitPulls');
+    try {
+      const { text, error } = await session.call('mcp__hub__pr_list', { base: 'main' });
+      expect(error).toBe(false);
+      expect(text).toContain('Of 4 open: 1 conflict (#701), 2 do not, 1 unknown.');
+      expect(text).toContain(
+        '#701 open Change 701 by alice: feat/701 into main; merge: CONFLICTS (dirty)',
+      );
+      expect(text).toContain(
+        '#703 open Change 703 by alice: feat/703 into main; merge: no conflicts (behind)',
+      );
+      expect(text).toContain(
+        'Unknown: GitHub had not worked out whether #704 merges, after 4 reads',
+      );
+      expect(text).toContain('#704 open Change 704 by bob: feat/704 into main; merge: unknown');
+      expect([reads.get(701), reads.get(703), reads.get(704)]).toEqual([1, 2, 4]);
+      expect(clock.pauses).toEqual([1000, 2000, 3000]);
+      const bobs = await session.call('mcp__hub__pr_list', { base: 'main', author: 'BOB' });
+      expect(bobs.text).toContain('2 pull requests (open, into');
+      expect(bobs.text).not.toContain('Change 701');
+    } finally {
+      clock.restore();
+    }
+  });
+});
+
+describe('pr_diff', () => {
+  // Bug caught (card #1561): another pull request's changes not readable by number, a path filter
+  // that lets other files through, a file GitHub gives no patch for dropped silently, or an answer
+  // past the cap with no word of what is missing. Tier: Medium.
+  test('shows the files and patches of a pull request by number, filtered by path, and cuts at the cap', async () => {
+    const session = await caller();
+    api.route('GET', `/repos/${SLUG}/pulls/710`, {
+      body: {
+        number: 710,
+        state: 'open',
+        title: 'Big change',
+        head: { ref: 'feat/big', sha: 'b'.repeat(40) },
+        base: { ref: 'main' },
+      },
+    });
+    api.route('GET', `/repos/${SLUG}/pulls/710/files?per_page=100`, {
+      body: [
+        {
+          filename: 'src/a.ts',
+          status: 'modified',
+          additions: 1,
+          deletions: 1,
+          patch: '@@ -1 +1 @@\n-old\n+new',
+        },
+        {
+          filename: 'docs/b.md',
+          status: 'added',
+          additions: 1,
+          deletions: 0,
+          patch: '@@ -0,0 +1 @@\n+docs',
+        },
+        { filename: 'logo.png', status: 'added', additions: 0, deletions: 0 },
+        {
+          filename: 'big.txt',
+          status: 'added',
+          additions: 9000,
+          deletions: 0,
+          patch: `@@\n${'x'.repeat(70_000)}`,
+        },
+      ],
+    });
+    const all = await session.call('mcp__hub__pr_diff', { number: 710 });
+    expect(all.error).toBe(false);
+    expect(all.text).toContain('4 changed files, +9002 -1');
+    expect(all.text).toContain('+new');
+    expect(all.text).toContain('logo.png');
+    expect(all.text).toContain('no patch from GitHub');
+    expect(all.text).toContain(
+      '[cut off: the diff was longer than 60000 bytes; 1 of 4 files are not shown',
+    );
+    const some = await session.call('mcp__hub__pr_diff', { number: 710, paths: ['src'] });
+    expect(some.text).toContain('1 changed file, +1 -1 (under the paths you named)');
+    expect(some.text).toContain('+new');
+    expect(some.text).not.toContain('docs');
+    expect(
+      (await session.call('mcp__hub__pr_diff', { number: 710, paths: ['../etc'] })).error,
+    ).toBe(true);
+  });
+});
+
+describe('ci_runs', () => {
+  // Bug caught (card #1561): CI outside a pull request unreadable ("did the deploy run?" on main),
+  // so the answer is the runs and jobs of a branch that has no pull request. Tier: Medium.
+  test('lists the runs and jobs of a branch with no pull request', async () => {
+    const session = await caller();
+    api.route('GET', `/repos/${SLUG}/actions/runs?branch=release&per_page=5`, {
+      body: {
+        total_count: 7,
+        workflow_runs: [
+          {
+            id: 9001,
+            name: 'Deploy',
+            event: 'push',
+            status: 'completed',
+            conclusion: 'success',
+            head_sha: 'c'.repeat(40),
+            created_at: '2026-12-01T10:00:00Z',
+            html_url: 'https://github.com/x/runs/9001',
+          },
+          {
+            id: 9002,
+            name: 'Merge Queue Sync',
+            event: 'schedule',
+            status: 'in_progress',
+            head_sha: 'd'.repeat(40),
+            created_at: '2026-12-01T11:00:00Z',
+          },
+        ],
+      },
+    });
+    api.route('GET', `/repos/${SLUG}/actions/runs/9001/jobs?per_page=100`, {
+      body: { jobs: [{ id: 77, name: 'deploy', status: 'completed', conclusion: 'success' }] },
+    });
+    api.route('GET', `/repos/${SLUG}/actions/runs/9002/jobs?per_page=100`, {
+      body: { jobs: [{ id: 78, name: 'sync', status: 'in_progress' }] },
+    });
+    const seen = api.requests.length;
+    const { text, error } = await session.call('mcp__hub__ci_runs', { branch: 'release' });
+    expect(error).toBe(false);
+    expect(text).toContain('The 2 newest workflow runs on the branch');
+    expect(text).toContain('(of 7)');
+    expect(text).toContain('run 9001');
+    expect(text).toContain('Deploy');
+    expect(text).toContain('success, commit cccccccc');
+    expect(text).toContain('job ');
+    expect(text).toContain('(jobId 77)');
+    expect(text).toContain('in_progress (jobId 78)');
+    expect(api.requests.slice(seen).some((request) => request.path.includes('/pulls'))).toBe(false);
+    expect((await session.call('mcp__hub__ci_runs', { branch: 'a..b' })).error).toBe(true);
+  });
+});
+
+describe('workflow_dispatch', () => {
+  const setApprovals = async (wait: boolean): Promise<void> => {
+    const { default: Project } = await import('../database/models/Project');
+    await Project.update(
+      { gitApprovals: everyGitApproval(wait) },
+      { where: { id: world.project } },
+    );
+  };
+  const dispatchesOf = (): Array<{ method: string; path: string; body: unknown }> =>
+    api.requests.filter((request) => request.path.endsWith('/dispatches'));
+
+  // Bug caught (card #1561): a workflow run, which can be a production deploy, started without the
+  // owner's say while the project's switch asks for it; or a dispatch whose run is never read back.
+  // Tier: High (an action that deploys).
+  test('waits for the owner while the switch is on, and when it is off starts the run and reads it back', async () => {
+    const session = await caller();
+    api.route('GET', `/repos/${SLUG}/git/ref/heads/main`, {
+      body: { object: { sha: 'e'.repeat(40) } },
+    });
+    api.route('POST', `/repos/${SLUG}/actions/workflows/deploy.yml/dispatches`, {});
+    api.route(
+      'GET',
+      `/repos/${SLUG}/actions/workflows/deploy.yml/runs?event=workflow_dispatch&branch=main&per_page=10`,
+      () => ({
+        body: {
+          workflow_runs: [
+            {
+              id: 5001,
+              status: 'queued',
+              created_at: new Date().toISOString(),
+              html_url: 'https://github.com/x/runs/5001',
+            },
+          ],
+        },
+      }),
+    );
+    const before = dispatchesOf().length;
+    await setApprovals(true);
+    try {
+      const asked = await session.call('mcp__hub__workflow_dispatch', {
+        workflow: 'deploy.yml',
+        branch: 'main',
+        inputs: { env: 'prod' },
+      });
+      expect(asked.error).toBe(false);
+      expect(asked.text).toContain('Submitted as git request');
+      expect(dispatchesOf()).toHaveLength(before);
+
+      await setApprovals(false);
+      const done = await session.call('mcp__hub__workflow_dispatch', {
+        workflow: 'deploy.yml',
+        branch: 'main',
+        inputs: { env: 'prod' },
+      });
+      expect(done.error).toBe(false);
+      expect(done.text).toContain('Done at once');
+      expect(done.text).toContain(
+        'The newest run of that workflow on that branch since the dispatch is run 5001 (queued)',
+      );
+      const sent = dispatchesOf();
+      expect(sent).toHaveLength(before + 1);
+      expect(sent.at(-1)?.body).toEqual({ ref: 'main', inputs: { env: 'prod' } });
+      expect(sent.at(-1)?.method).toBe('POST');
+
+      const missing = await session.call('mcp__hub__workflow_dispatch', {
+        workflow: 'deploy.yml',
+        branch: 'no-such-branch',
+      });
+      expect(missing.error).toBe(true);
+      expect(missing.text).toContain('is not on GitHub');
+      expect(dispatchesOf()).toHaveLength(before + 1);
+    } finally {
+      await setApprovals(false);
     }
   });
 });

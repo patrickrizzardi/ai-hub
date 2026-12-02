@@ -544,6 +544,30 @@ const CUSTOM: Record<
     description:
       "Reruns the failed Actions jobs of a branch's pull request: the worktree's own, or any pushed branch's",
   },
+  mcp__hub__pr_list: {
+    category: 'git',
+    label: 'GitHub PR List',
+    description:
+      "Lists the repository's pull requests, filtered by state, base branch and author, each with whether it conflicts with its base",
+  },
+  mcp__hub__pr_diff: {
+    category: 'git',
+    label: 'GitHub PR Diff',
+    description:
+      "Shows any pull request's changed files and diff by number, with an optional path filter",
+  },
+  mcp__hub__ci_runs: {
+    category: 'git',
+    label: 'GitHub CI Runs',
+    description:
+      'Lists the workflow runs of any branch, a pull request branch or not, with their jobs and outcomes',
+  },
+  mcp__hub__workflow_dispatch: {
+    category: 'git',
+    label: 'GitHub Workflow Dispatch',
+    description:
+      "Starts a GitHub Actions workflow that has a workflow_dispatch trigger, on a branch; needs the owner's approval, unless the project lets it run at once",
+  },
   mcp__hub__recon: {
     category: 'git',
     label: 'Recon',

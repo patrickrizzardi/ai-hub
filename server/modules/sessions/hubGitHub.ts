@@ -12,6 +12,8 @@ import { repoPath } from '../worktrees/paths';
 import { gitTokenOf } from '../worktrees/project';
 import { pullOfWorktree } from '../worktrees/pull';
 import { ciOps } from './hubGitCi';
+import { pullReadOps } from './hubGitPulls';
+import { workflowOps } from './hubGitWorkflows';
 import { markReadyForReview, openForBranch } from './hubGitBranchPull';
 import { pullLine, short } from './hubGitContext';
 import type { Fence, GitContext } from './hubGitContext';
@@ -379,4 +381,6 @@ export const githubOps = (
 ): Pick<GitOps, Exclude<keyof GitOps, LocalOps | keyof GitReadOps>> => ({
   ...pullIssueOps(ctx),
   ...ciOps(ctx, limits),
+  ...pullReadOps(ctx),
+  ...workflowOps(ctx),
 });
