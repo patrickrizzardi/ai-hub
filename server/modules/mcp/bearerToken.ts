@@ -53,13 +53,20 @@ const SIGN_IN_CHANGED = 'its sign-in changed while connecting. Try again.';
 const NOT_SAVED =
   'the refreshed sign-in could not be saved. Try again; if that fails too, run the OAuth sign-in again and paste a new refresh token';
 
+const NO_REFRESH_TOKEN =
+  'its OAuth token expired or was refused and the sign-in has no refresh token to renew it. Click Connect again.';
+
+// A token the provider gave with no expiry and no refresh token never runs out (oauthState.ts).
+const neverExpires = (state: OAuthState): boolean =>
+  state.refreshToken === null && state.accessExpiresAt === null;
+
 const stillFresh = (
   state: OAuthState,
   now: number,
 ): state is OAuthState & { accessToken: string } =>
   state.accessToken !== null &&
-  state.accessExpiresAt !== null &&
-  state.accessExpiresAt - now > REFRESH_MARGIN_MS;
+  (neverExpires(state) ||
+    (state.accessExpiresAt !== null && state.accessExpiresAt - now > REFRESH_MARGIN_MS));
 
 const isOpenFailure = (error: unknown): boolean =>
   error instanceof SecretOpenError || error instanceof SecretsError;
@@ -114,11 +121,13 @@ const renewUnderLock = async (
     if (stillFresh(state, Date.now()) && state.accessToken !== rejectedToken) {
       return { ok: true, token: state.accessToken, oauth: true };
     }
+    if (state.refreshToken === null) return { ok: false, error: NO_REFRESH_TOKEN };
     const renewed = await requestFreshTokens({
       serverUrl: server.url,
       clientId: server.oauthClientId,
       clientSecret: state.clientSecret,
       refreshToken: state.refreshToken,
+      tokenUrl: server.oauthSettings?.tokenUrl ?? null,
     });
     if (!renewed.ok) return renewed;
     // not a secrets change log line: a renewal runs hourly and is no change the owner made

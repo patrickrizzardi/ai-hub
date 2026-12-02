@@ -1,8 +1,7 @@
-import {
-  discoverOAuthServerInfo,
-  refreshAuthorization,
-} from '@modelcontextprotocol/sdk/client/auth.js';
+import { refreshAuthorization } from '@modelcontextprotocol/sdk/client/auth.js';
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
+import { findEndpoints, metadataOf, tokenOnlyEndpoints } from './oauthEndpoints';
+import type { EndpointsOutcome } from './oauthEndpoints';
 import { describeFailure } from './remoteClient';
 import { remoteFetchOverride } from './remoteFetch';
 
@@ -33,7 +32,7 @@ const SIGN_IN_GONE_CODES = new Set([
   'token_expired',
   'refresh_token_expired',
 ]);
-const CLIENT_REFUSED_CODES = new Set([
+export const CLIENT_REFUSED_CODES = new Set([
   'invalid_client',
   'unauthorized_client',
   'bad_client_secret',
@@ -44,8 +43,11 @@ export interface RefreshRequest {
   // the MCP server's own address: discovery starts from it
   serverUrl: string;
   clientId: string;
-  clientSecret: string;
+  // null: a public client, which sends no secret
+  clientSecret: string | null;
   refreshToken: string;
+  // the token endpoint the owner typed (oauthSettings.tokenUrl); null: found through the metadata
+  tokenUrl: string | null;
 }
 
 export interface FreshTokens {
@@ -58,7 +60,7 @@ export interface FreshTokens {
 
 export type RefreshOutcome = { ok: true; tokens: FreshTokens } | { ok: false; error: string };
 
-interface Refusal {
+export interface Refusal {
   code: string;
   description: string | null;
 }
@@ -72,7 +74,7 @@ const refusalOf = (body: unknown): Refusal | null => {
 
 // A fetch that sees a POST's answer for a refusal (an OAuth error body, or Slack's 200 with
 // ok:false), notes it, and hands the SDK a 400 in its place when the server called it a 200.
-const watchingRefusals =
+export const watchingRefusals =
   (base: FetchLike, noteRefusal: (refusal: Refusal) => void): FetchLike =>
   async (input, init) => {
     const response = await base(input, {
@@ -96,10 +98,10 @@ const watchingRefusals =
     });
   };
 
-const tidyCode = (code: string): string =>
+export const tidyCode = (code: string): string =>
   /^[A-Za-z0-9_.:-]+$/.test(code) && code.length <= MAX_CODE_CHARS ? code : 'error';
 
-const refusalMessage = (refusal: Refusal, secrets: Array<string>): string => {
+export const refusalMessage = (refusal: Refusal, secrets: Array<string>): string => {
   const code = tidyCode(refusal.code);
   if (SIGN_IN_GONE_CODES.has(code)) {
     return `sign-in expired or revoked (${code}): run the OAuth sign-in again and paste a new refresh token`;
@@ -114,6 +116,19 @@ const refusalMessage = (refusal: Refusal, secrets: Array<string>): string => {
   return `the OAuth token endpoint refused the refresh (${code})${why}`;
 };
 
+// The token endpoint the renewal posts to: the typed one, else the server's own metadata.
+const endpointsFor = async (
+  request: RefreshRequest,
+  fetchFn: FetchLike,
+): Promise<EndpointsOutcome> =>
+  request.tokenUrl === null
+    ? findEndpoints(
+        request.serverUrl,
+        { authorizeUrl: null, tokenUrl: null, registrationUrl: null },
+        fetchFn,
+      )
+    : { ok: true, endpoints: tokenOnlyEndpoints(request.tokenUrl) };
+
 /*
  * Exchanges the refresh token for a fresh access token. Two to four requests (protected resource
  * metadata, authorization server metadata, the token POST), each cut off at REFRESH_TIMEOUT_MS. The
@@ -121,26 +136,27 @@ const refusalMessage = (refusal: Refusal, secrets: Array<string>): string => {
  * token would lose the new one, and with it the link.
  */
 export const requestFreshTokens = async (request: RefreshRequest): Promise<RefreshOutcome> => {
-  const secrets = [request.clientSecret, request.refreshToken];
+  const secrets = [
+    request.refreshToken,
+    ...(request.clientSecret === null ? [] : [request.clientSecret]),
+  ];
   const noted: { refusal: Refusal | null } = { refusal: null };
   const fetchFn = watchingRefusals(remoteFetchOverride() ?? fetch, (seen) => {
     noted.refusal = seen;
   });
   try {
-    const found = await discoverOAuthServerInfo(request.serverUrl, { fetchFn });
-    const { authorizationServerMetadata: metadata } = found;
-    if (metadata === undefined) {
-      return {
-        ok: false,
-        error: 'the server publishes no OAuth metadata, so its token endpoint is unknown',
-      };
-    }
-    if (!URL.canParse(metadata.token_endpoint) || !metadata.token_endpoint.startsWith('https://')) {
+    const found = await endpointsFor(request, fetchFn);
+    if (!found.ok) return found;
+    const { endpoints } = found;
+    if (!endpoints.tokenEndpoint.startsWith('https://')) {
       return { ok: false, error: 'the server named a token endpoint that is not an https address' };
     }
-    const tokens = await refreshAuthorization(found.authorizationServerUrl, {
-      metadata,
-      clientInformation: { client_id: request.clientId, client_secret: request.clientSecret },
+    const tokens = await refreshAuthorization(endpoints.authorizationServerUrl, {
+      metadata: metadataOf(endpoints),
+      clientInformation:
+        request.clientSecret === null
+          ? { client_id: request.clientId }
+          : { client_id: request.clientId, client_secret: request.clientSecret },
       refreshToken: request.refreshToken,
       fetchFn,
     });

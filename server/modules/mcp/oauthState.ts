@@ -2,14 +2,19 @@ import * as v from 'valibot';
 
 /*
  * What an OAuth-signed-in MCP server's one sealed secret holds (migration 146, bearerToken.ts):
- * the client secret and the refresh token the owner pasted, and the access token the hub last got
- * with its expiry (epoch milliseconds), both null until the first renewal. They are one value so a
- * renewal saves the server's rotated refresh token and the new access token in a single write.
- * Opened only on the server side; no part of it reaches an answer, a log line or the sandbox.
+ * the client secret and the refresh token the owner pasted or a Connect (oauthConnect.ts) got, and
+ * the access token the hub last got with its expiry (epoch milliseconds), both null until the first
+ * renewal of a pasted sign-in. They are one value so a renewal saves the server's rotated refresh
+ * token and the new access token in a single write. Opened only on the server side; no part of it
+ * reaches an answer, a log line or the sandbox.
+ *
+ * clientSecret is null for a public client (a client registered with the server, RFC 7591). A null
+ * refreshToken with an access token and no expiry is a token that never expires (Slack user tokens
+ * without rotation): bearerToken.ts uses it as it is and never renews.
  */
 const OAuthStateSchema = v.strictObject({
-  clientSecret: v.string(),
-  refreshToken: v.string(),
+  clientSecret: v.nullable(v.string()),
+  refreshToken: v.nullable(v.string()),
   accessToken: v.nullable(v.string()),
   accessExpiresAt: v.nullable(v.number()),
 });
