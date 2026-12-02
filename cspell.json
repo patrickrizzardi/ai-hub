@@ -23,6 +23,7 @@
   "language": "en,en-GB",
   // words - list of words to be always considered correct
   "words": [
+    "pkce", // Proof Key for Code Exchange, RFC 7636 (the MCP OAuth Connect flow)
     "acked", // a send the hub answered with its `sent` ack (sessions socket)
     "acks",
     "stdc", // libstdc++ and lib32stdc++6, the C++ runtime packages the Dockerfile installs

@@ -77,6 +77,8 @@ describe('an MCP server', () => {
       hasKey: true,
       auth: 'key',
       oauthClientId: null,
+      oauthSettings: null,
+      oauthConnectResult: null,
       testedAt: null,
       testResult: null,
       agentIds: [],

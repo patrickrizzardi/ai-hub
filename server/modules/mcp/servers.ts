@@ -7,6 +7,7 @@ import McpServer from '../../database/models/McpServer';
 import { McpServerCreateSchema, McpServerPatchSchema } from '../../../shared/validation/McpServer';
 import type {
   McpAuthMode,
+  McpConnectResult,
   McpOAuth,
   McpServerPatch,
   McpServerView,
@@ -26,6 +27,7 @@ import {
 } from '../secrets/store';
 import { connectServer } from './connectServer';
 import { sealableState } from './oauthState';
+import type { OAuthState } from './oauthState';
 
 /*
  * The remote MCP servers a user added (shared/validation/McpServer.ts has every route and answer).
@@ -43,7 +45,7 @@ import { sealableState } from './oauthState';
  */
 
 const NAME_TAKEN = 'You already have an MCP server with that name';
-const noSuchServer = (): LibraryError => new LibraryError('No such MCP server', 'notFound');
+export const noSuchServer = (): LibraryError => new LibraryError('No such MCP server', 'notFound');
 
 // A write's database error replaced by one that holds nothing of the statement.
 const guardedWrite = async <T>(work: () => Promise<T>): Promise<T> => {
@@ -99,6 +101,8 @@ export const viewsOf = async (
     hasKey: server.secretId !== null,
     auth: authOf(server),
     oauthClientId: server.oauthClientId,
+    oauthSettings: server.oauthSettings,
+    oauthConnectResult: server.oauthConnectResult,
     testedAt: server.testedAt?.toISOString() ?? null,
     testResult: server.testResult,
     agentIds: agents.get(server.id) ?? [],
@@ -119,7 +123,7 @@ export const pushMcpServers = async (userId: number, serverIds: Array<number>): 
   }
 };
 
-const ownServerOrThrow = async (userId: number, id: number): Promise<McpServer> => {
+export const ownServerOrThrow = async (userId: number, id: number): Promise<McpServer> => {
   const server = await McpServer.findOne({ where: { id, userId } });
   if (server === null) throw noSuchServer();
   return server;
@@ -161,14 +165,13 @@ export const findMcpServers = async (
 const keySecretName = (serverId: number): string => `MCP server ${serverId} key`;
 const oauthSecretName = (serverId: number): string => `MCP server ${serverId} OAuth sign-in`;
 
-// A freshly pasted sign-in as it is sealed: no access token yet, so the first connection renews.
-const sealedSignIn = (oauth: McpOAuth): string =>
-  sealableState({
-    clientSecret: oauth.clientSecret,
-    refreshToken: oauth.refreshToken,
-    accessToken: null,
-    accessExpiresAt: null,
-  });
+// A freshly pasted sign-in: no access token yet, so the first connection renews.
+const pastedState = (oauth: McpOAuth): OAuthState => ({
+  clientSecret: oauth.clientSecret,
+  refreshToken: oauth.refreshToken,
+  accessToken: null,
+  accessExpiresAt: null,
+});
 
 // Seals `apiKey` as the server's secret, with its 'created' line, and points the server at it.
 const attachKey = async (
@@ -189,20 +192,18 @@ const attachKey = async (
 // The same for an OAuth sign-in: the client ID on the server, the rest sealed in its secret.
 const attachOAuth = async (
   server: McpServer,
-  oauth: McpOAuth,
+  clientId: string,
+  state: OAuthState,
   transaction: Transaction,
 ): Promise<McpServer> => {
   const secret = await insertSecret(transaction, {
     userId: server.userId,
     kind: 'mcp',
     name: oauthSecretName(server.id),
-    value: sealedSignIn(oauth),
+    value: sealableState(state),
   });
   await recordEvents(transaction, server.userId, [eventOf(plainRow(secret), 'created')]);
-  return server.update(
-    { oauthSecretId: secret.id, oauthClientId: oauth.clientId },
-    { transaction },
-  );
+  return server.update({ oauthSecretId: secret.id, oauthClientId: clientId }, { transaction });
 };
 
 // Deletes the secret a server's key or OAuth sign-in was, with its 'deleted' line; the server no
@@ -222,10 +223,17 @@ export const createMcpServer = async (userId: number, input: unknown): Promise<M
   const created = await guardedWrite(async () =>
     sequelize.transaction(async (transaction) => {
       const server = await McpServer.create(
-        { userId, name: body.name, url: body.url },
+        {
+          userId,
+          name: body.name,
+          url: body.url,
+          ...(body.oauthSettings === undefined ? {} : { oauthSettings: body.oauthSettings }),
+        },
         { transaction },
       );
-      if (body.oauth !== undefined) return attachOAuth(server, body.oauth, transaction);
+      if (body.oauth !== undefined) {
+        return attachOAuth(server, body.oauth.clientId, pastedState(body.oauth), transaction);
+      }
       return body.apiKey === undefined ? server : attachKey(server, body.apiKey, transaction);
     }),
   );
@@ -265,9 +273,11 @@ const applySignIn = async (
     await recordEvents(transaction, userId, [eventOf(plainRow(secret), 'replaced')]);
   }
   if (patch.oauth !== undefined && patch.oauth !== null) {
-    if (server.oauthSecretId === null) return attachOAuth(server, patch.oauth, transaction);
+    if (server.oauthSecretId === null) {
+      return attachOAuth(server, patch.oauth.clientId, pastedState(patch.oauth), transaction);
+    }
     const secret = await findSecretRow(userId, server.oauthSecretId, transaction);
-    await replaceValue(transaction, secret, sealedSignIn(patch.oauth));
+    await replaceValue(transaction, secret, sealableState(pastedState(patch.oauth)));
     await recordEvents(transaction, userId, [eventOf(plainRow(secret), 'replaced')]);
     server = await server.update({ oauthClientId: patch.oauth.clientId }, { transaction });
   }
@@ -299,6 +309,7 @@ export const updateMcpServer = async (
         {
           ...(patch.name === undefined ? {} : { name: patch.name }),
           ...(patch.url === undefined ? {} : { url: patch.url }),
+          ...(patch.oauthSettings === undefined ? {} : { oauthSettings: patch.oauthSettings }),
           ...(urlChanged || keyChanged || oauthChanged ? { testedAt: null, testResult: null } : {}),
         },
         { transaction },
@@ -310,6 +321,73 @@ export const updateMcpServer = async (
   const view = await viewOfOne(updated);
   publishRowUpdated(userId, { type: 'rowUpdated', kind: 'mcpServer', row: view });
   return view;
+};
+
+/*
+ * Stores the sign-in a browser Connect got (oauthConnect.ts) on the server, in one transaction: the
+ * client ID on the server and the client secret and tokens sealed in its OAuth secret (created, or
+ * replaced in place), an API key it had deleted (a server signs in one way), the last Test cleared
+ * (it was about the old sign-in), and the Connect's result saved. Null, with nothing written, when
+ * the server is gone or no longer has `expectedUrl`: the tokens were issued for another address.
+ * Pushes the row. Nothing of the state leaves the transaction.
+ */
+export const saveConnectedSignIn = async ({
+  userId,
+  id,
+  expectedUrl,
+  signIn,
+  result,
+}: {
+  userId: number;
+  id: number;
+  expectedUrl: string;
+  signIn: { clientId: string; state: OAuthState };
+  result: McpConnectResult;
+}): Promise<McpServerView | null> => {
+  const saved = await guardedWrite(async () =>
+    sequelize.transaction(async (transaction): Promise<McpServer | null> => {
+      let server = await McpServer.findOne({
+        where: { id, userId },
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+      if (server === null || server.url !== expectedUrl) return null;
+      if (server.secretId !== null) {
+        const { secretId } = server;
+        server = await server.update({ secretId: null }, { transaction });
+        await dropKeySecret(userId, secretId, transaction);
+      }
+      if (server.oauthSecretId === null) {
+        server = await attachOAuth(server, signIn.clientId, signIn.state, transaction);
+      } else {
+        const secret = await findSecretRow(userId, server.oauthSecretId, transaction);
+        await replaceValue(transaction, secret, sealableState(signIn.state));
+        await recordEvents(transaction, userId, [eventOf(plainRow(secret), 'replaced')]);
+        server = await server.update({ oauthClientId: signIn.clientId }, { transaction });
+      }
+      return server.update(
+        { testedAt: null, testResult: null, oauthConnectResult: result },
+        { transaction },
+      );
+    }),
+  );
+  if (saved === null) return null;
+  const view = await viewOfOne(saved);
+  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'mcpServer', row: view });
+  return view;
+};
+
+// Saves how a Connect that failed ended, and pushes the row; a server gone meanwhile is no error.
+export const saveConnectFailure = async (
+  userId: number,
+  id: number,
+  result: McpConnectResult,
+): Promise<void> => {
+  const [changed] = await McpServer.update(
+    { oauthConnectResult: result },
+    { where: { id, userId } },
+  );
+  if (changed > 0) await pushMcpServers(userId, [id]);
 };
 
 // Deletes the server with its attachments (the join rows cascade) and its key or OAuth sign-in.
