@@ -94,31 +94,47 @@ export const McpApiKeySchema = v.pipe(
   v.regex(/^[!-~]+$/, 'Must be one line of letters, digits and punctuation, no spaces'),
 );
 
-// POST /api/v1/mcp-servers. apiKey left out: the server needs no key.
+// OAuth refresh: the client id and secret and the refresh token the hub renews its access token
+// from. All three are required together; the secret and token are write-only like the API key.
+export const McpOauthSchema = v.strictObject(
+  {
+    clientId: v.pipe(v.string('Must be text'), v.trim(), v.minLength(1, 'Must not be empty')),
+    clientSecret: v.pipe(v.string('Must be text'), v.trim(), v.minLength(1, 'Must not be empty')),
+    refreshToken: v.pipe(v.string('Must be text'), v.trim(), v.minLength(1, 'Must not be empty')),
+  },
+  objectMessage,
+);
+export type McpOauth = v.InferOutput<typeof McpOauthSchema>;
+
+// POST /api/v1/mcp-servers. apiKey left out: the server needs no key. oauth and an apiKey together
+// are refused.
 export const McpServerCreateSchema = v.strictObject(
   {
     name: McpServerNameSchema,
     url: McpServerUrlSchema,
     apiKey: v.optional(McpApiKeySchema),
+    oauth: v.optional(McpOauthSchema),
   },
   objectMessage,
 );
 export type McpServerCreate = v.InferOutput<typeof McpServerCreateSchema>;
 
 // PATCH /api/v1/mcp-servers/:id: a field left out keeps what is stored; apiKey a string replaces the
-// key and null removes it.
+// key and null removes it; oauth an object replaces the OAuth settings and null clears them. Setting
+// one of apiKey and oauth clears the other.
 export const McpServerPatchSchema = v.pipe(
   v.strictObject(
     {
       name: v.optional(McpServerNameSchema),
       url: v.optional(McpServerUrlSchema),
       apiKey: v.optional(v.nullable(McpApiKeySchema)),
+      oauth: v.optional(v.nullable(McpOauthSchema)),
     },
     objectMessage,
   ),
   v.check(
     (patch) => Object.values(patch).some((field) => field !== undefined),
-    'Give at least one of name, url and apiKey',
+    'Give at least one of name, url, apiKey and oauth',
   ),
 );
 export type McpServerPatch = v.InferOutput<typeof McpServerPatchSchema>;
@@ -147,6 +163,10 @@ export const McpServerViewSchema = v.object({
   name: v.string(),
   url: v.string(),
   hasKey: v.boolean(),
+  // how the hub signs in to the server; oauthClientId is the client id when auth is 'oauth'. The
+  // client secret, refresh token and access token are never returned.
+  auth: v.picklist(['none', 'key', 'oauth']),
+  oauthClientId: v.nullable(v.string()),
   testedAt: v.nullable(v.string()),
   testResult: v.nullable(McpTestResultSchema),
   agentIds: v.array(v.number()),

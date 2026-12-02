@@ -86,6 +86,8 @@ export const viewsOf = async (
     name: server.name,
     url: server.url,
     hasKey: server.secretId !== null,
+    auth: server.secretId === null ? 'none' : 'key',
+    oauthClientId: null,
     testedAt: server.testedAt?.toISOString() ?? null,
     testResult: server.testResult,
     agentIds: agents.get(server.id) ?? [],
