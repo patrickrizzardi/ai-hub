@@ -81,13 +81,15 @@ const heldConnection = (server: McpServerView, disconnect: boolean, now: number)
  * What the Connection row says. A Connect this dialog started is Connecting until the server holds
  * a newer result (the pushed row), the wait runs out or the owner stops it; its failure shows even
  * over a sign-in that still works (it was left as it was), where an old failure does not.
- * Disconnect pressed on a connected server shows until the save applies it.
+ * Disconnect pressed on a connected server shows until the save applies it. A dialog the callback
+ * opened (`landedFailure`) shows the failure it landed with even over a sign-in that still works.
  */
 export const connectionOf = ({
   server,
   attempt,
   disconnect,
   waitEnded,
+  landedFailure,
   now,
 }: {
   readonly server: McpServerView | null;
@@ -95,6 +97,8 @@ export const connectionOf = ({
   readonly disconnect: boolean;
   /** The 10 minutes ran out, or the owner pressed Stop waiting. */
   readonly waitEnded: 'timeout' | 'stopped' | null;
+  /** The provider's callback sent the owner here with a failure: the hub's stored result is shown. */
+  readonly landedFailure: boolean;
   readonly now: number;
 }): Connection => {
   const result = server?.oauthConnectResult ?? null;
@@ -103,7 +107,10 @@ export const connectionOf = ({
     return attempted;
   }
   if (server?.auth === 'oauth') {
-    return heldConnection(server, disconnect, now);
+    // a failed Connect left the old sign-in working, and the callback that just landed must say so
+    return landedFailure && result !== null && !result.ok
+      ? failedOf(result)
+      : heldConnection(server, disconnect, now);
   }
   // an old failure shows only on a server with no sign-in, and not after this dialog's own Stop
   return result !== null && !result.ok && attempt === null

@@ -36,7 +36,22 @@ const failedResult = {
   detail: 'invalid_scope',
 };
 const okResult = { at: '2026-12-02T14:42:00.000Z', ok: true, reason: null, detail: null };
-const idle = { disconnect: false, waitEnded: null, now: NOW } as const;
+const idle = { disconnect: false, waitEnded: null, landedFailure: false, now: NOW } as const;
+
+// Bug: a failed callback lands on a connected server's dialog, which says Connected and hides it.
+test('a dialog opened by a failed callback shows the failure over a working sign-in', () => {
+  const working = server({ auth: 'oauth', oauthConnectResult: failedResult });
+  expect(connectionOf({ ...idle, server: working, attempt: null }).kind).toBe('connected');
+  expect(connectionOf({ ...idle, server: working, attempt: null, landedFailure: true })).toEqual({
+    kind: 'failed',
+    reason: 'token_refused',
+    detail: 'invalid_scope',
+  });
+  const reconnected = server({ auth: 'oauth', oauthConnectResult: okResult });
+  expect(
+    connectionOf({ ...idle, server: reconnected, attempt: null, landedFailure: true }).kind,
+  ).toBe('connected');
+});
 
 // Bug: the row says Connected for an unfinished Connect, or Waiting after the hub pushed its result.
 test('a Connect this dialog started waits until the server holds a newer result', () => {

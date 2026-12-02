@@ -17,7 +17,11 @@ import { landingWords, readLanding } from './logic/connectLanding';
 import type { McpServerView } from '@shared/validation/McpServer';
 
 /** The dialog that is open: adding (`server` null) or editing one server. */
-type OpenDialog = { readonly server: McpServerView | null } | null;
+type OpenDialog = {
+  readonly server: McpServerView | null;
+  /** The provider's callback sent the owner here with a failed Connect for this server. */
+  readonly landedFailure?: boolean;
+} | null;
 
 const byName = (a: McpServerView, b: McpServerView): number =>
   a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
@@ -66,7 +70,7 @@ export const McpServersPage = (): ReactElement => {
     if (server === null) {
       setLanded(landing);
     } else {
-      setDialog({ server });
+      setDialog({ server, landedFailure: !landing.ok });
     }
     setQuery({}, { replace: true });
   }, [query, serversLoaded]);
@@ -136,6 +140,7 @@ export const McpServersPage = (): ReactElement => {
               ? null
               : (rows.find((server) => server.id === dialog.server?.id) ?? dialog.server)
           }
+          landedFailure={dialog.landedFailure === true}
           onClose={() => setDialog(null)}
         />
       )}

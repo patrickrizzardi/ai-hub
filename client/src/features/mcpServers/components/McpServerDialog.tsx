@@ -72,10 +72,13 @@ const descriptionOf = (adding: boolean): string =>
  */
 export const McpServerDialog = ({
   server: opened,
+  landedFailure = false,
   onClose,
 }: {
   /** The server to edit; null adds one. */
   readonly server: McpServerView | null;
+  /** Opened by a provider callback that failed: the failure is shown even over a working sign-in. */
+  readonly landedFailure?: boolean;
   readonly onClose: () => void;
 }): ReactElement => {
   const { draft, ...state } = useMcpDraft(opened);
@@ -124,6 +127,7 @@ export const McpServerDialog = ({
     attempt: session.flow.attempt,
     disconnect: draft.disconnect,
     waitEnded: session.flow.waitEnded,
+    landedFailure,
     now,
   });
   const connecting = connection.kind === 'connecting' || session.startPending;
