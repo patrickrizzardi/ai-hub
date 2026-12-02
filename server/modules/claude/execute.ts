@@ -36,7 +36,7 @@ import type { TurnControl } from './turnControl';
 import { pushStamper } from '../images/send';
 import { createTurnInput, promptOf } from './turnInput';
 import type { Message, TurnInput, TurnPrompt } from './turnInput';
-import { createContextTracker, contextEvent, contextWindow } from './contextTracker';
+import { createContextTracker, contextEvent, contextWindowOfModel } from './contextTracker';
 import type { ContextTracker } from './contextTracker';
 import { classifyRunError, TurnError } from './runError';
 import type { RunFailure } from './runError';
@@ -239,7 +239,6 @@ interface HubNudge {
 export interface TurnRun {
   session: LiveSession;
   runId: string;
-  max: number;
   emit: Emit;
   stream: BlockStream;
   context: ContextTracker;
@@ -315,9 +314,10 @@ const finishTurn = async (
   run: TurnRun,
   undelivered: TurnResult['undelivered'],
 ): Promise<TurnResult> => {
-  const { session, max, emit } = run;
+  const { session, emit } = run;
   run.stream.close();
   const used = run.context.used();
+  const max = run.context.window();
   if (used === null) {
     // An error before any API call leaves no reading; the session keeps its previous one.
     // Still bump updatedAt, which doubles as last-active.
@@ -573,8 +573,9 @@ export const startTurn = (
     let turnEndSent = false;
     try {
       // Resolved before anything is spawned or written: an unknown model fails here, not
-      // mid-stream.
-      const max = contextWindow(modelFamily(options.model));
+      // mid-stream. The window is the requested model's until a call reports the one it ran on.
+      modelFamily(options.model);
+      const max = contextWindowOfModel(options.model);
       // The account, the scrubbing set, the project's secrets and its services are read for this
       // turn alone, so a pin, a project's account, a secret or an attachment changed since the last
       // turn applies from here on.
@@ -650,7 +651,6 @@ export const startTurn = (
       const result = await consume(response, {
         session: live,
         runId,
-        max,
         emit,
         stream,
         context: createContextTracker(emit, max),
