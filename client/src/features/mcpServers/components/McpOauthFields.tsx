@@ -176,13 +176,19 @@ const scopesHint = (offered: ReadonlyArray<string>): ReactNode =>
     </>
   );
 
-const clientIdHint = (optional: boolean, discovery: DiscoveryView): string => {
+const clientIdHint = (
+  optional: boolean,
+  discovery: DiscoveryView,
+  registrationUrl: string,
+): string => {
   if (optional) {
-    return 'From the provider’s OAuth app. Leave it empty and the hub registers itself. Not secret, so it stays visible once saved.';
+    return registrationUrl.trim() === ''
+      ? 'From the provider’s OAuth app. Leave it empty and the hub registers itself. Not secret, so it stays visible once saved.'
+      : 'From the provider’s OAuth app. Leave it empty and the hub registers itself at the Registration URL. Not secret, so it stays visible once saved.';
   }
   return discovery.phase === 'found'
     ? 'Needed here: the server does not register the hub by itself.'
-    : 'Needed here: without discovery the hub cannot register itself.';
+    : 'Needed here, unless you enter a Registration URL under Advanced.';
 };
 
 export interface ConnectActions {
@@ -269,7 +275,7 @@ export const OauthSection = ({
         onChange={(clientId) => set({ clientId })}
         error={errors.clientId}
         placeholder=""
-        hint={clientIdHint(clientIdOptional, discovery)}
+        hint={clientIdHint(clientIdOptional, discovery, draft.registrationUrl)}
       />
       <ClientSecret
         server={server}

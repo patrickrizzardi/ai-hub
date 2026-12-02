@@ -88,7 +88,8 @@ export const McpDiscoveryNotice = ({
           </Mark>
           <span>
             No OAuth details found at <Host host={view.host} />. Enter the provider’s sign-in and
-            token URLs below, with a client ID: the hub cannot register itself here.
+            token URLs below, with a client ID, or a Registration URL under Advanced so the hub
+            registers itself.
           </span>
         </div>
       );

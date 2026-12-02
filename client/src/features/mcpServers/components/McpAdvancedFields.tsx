@@ -23,8 +23,8 @@ const summaryOf = (draft: McpDraft): string => {
 
 /**
  * Token path and Registration URL, behind an "Advanced" toggle: few providers need either. It starts
- * closed, and open when the draft holds a value in either (a saved setting is never hidden, and a
- * Registration URL is the way a client ID becomes optional).
+ * closed, and open when the draft holds a value in either (a saved setting is never hidden), and
+ * always open while a Registration URL is filled (it is how a client ID becomes optional).
  */
 export const McpAdvancedFields = ({
   draft,
@@ -37,7 +37,11 @@ export const McpAdvancedFields = ({
   readonly onChange: (change: Partial<McpDraft>) => void;
   readonly onBlurAddress: (which: SignInAddress) => void;
 }): ReactElement => {
-  const [open, setOpen] = useState(() => draft.tokenPath !== '' || draft.registrationUrl !== '');
+  const [opened, setOpened] = useState(
+    () => draft.tokenPath !== '' || draft.registrationUrl !== '',
+  );
+  // always open while a Registration URL is filled: it is what makes the client ID optional
+  const open = opened || draft.registrationUrl.trim() !== '';
   const panelId = useId();
   return (
     <>
@@ -47,7 +51,7 @@ export const McpAdvancedFields = ({
         className="w-fit pl-1.5 max-sm:min-h-11"
         aria-expanded={open}
         aria-controls={panelId}
-        onClick={() => setOpen((held) => !held)}
+        onClick={() => setOpened(!open)}
       >
         <span aria-hidden="true" className="w-2.5 text-[10px] leading-none">
           {open ? '▼' : '▶'}
