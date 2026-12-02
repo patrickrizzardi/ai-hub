@@ -1,5 +1,6 @@
 import type { GitOps } from '../claude/tools/contract';
 import { githubApi } from '../github/client';
+import { pause } from '../github/pause';
 import { readPull, pullOf } from '../worktrees/github';
 import type { PullSummary } from '../worktrees/github';
 import { gitTokenOf } from '../worktrees/project';
@@ -20,10 +21,13 @@ import type { Fence, GitContext } from './hubGitContext';
  * blocked, unstable, draft, has_hooks), so the REST read gives the same answer with the client the
  * hub already has. The list is cut at MAX_LISTED, so a call costs one request per page of the list
  * (100 pull requests, up to 20 pages), one per listed open pull request, and one per unknown one
- * per retry round: at most about 20 + 50 + 150 of the owner's 5,000 requests an hour.
+ * per retry round: at most about 20 + 50 + 150 of the owner's 5,000 requests an hour. Time and
+ * memory are O(p) in the p pull requests GitHub lists (at most 2,000), plus at most 6 seconds of
+ * retry waits.
  *
  * pr_diff. A pull request's files come from GET .../pulls/:n/files (GitHub holds at most 3,000),
- * each with its own patch, which GitHub leaves out for a file that is binary or too large.
+ * each with its own patch, which GitHub leaves out for a file that is binary or too large. Time
+ * and memory are O(f + b) in the f files and b patch bytes read; the answer is cut at OUTPUT_CAP.
  */
 
 // the most pull requests one pr_list answer shows
@@ -63,11 +67,6 @@ interface ChangedFile {
   patch?: string;
   previous_filename?: string;
 }
-
-const pause = async (ms: number): Promise<void> =>
-  new Promise<void>((resolve) => {
-    setTimeout(resolve, ms);
-  });
 
 // Runs `work` on every item, PARALLEL_READS at a time, keeping the order.
 const inBatches = async <T, R>(

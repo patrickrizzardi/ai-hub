@@ -1,6 +1,7 @@
 import type { GitChangeFields } from '../../../shared/validation/LibraryChange';
 import { shortSha as short } from '../git/git';
 import { GithubError, githubApi } from '../github/client';
+import { pause } from '../github/pause';
 import { WorktreeError } from './errors';
 import type { GitActionDone } from './gated';
 import { remoteBranchTip } from './github';
@@ -63,11 +64,7 @@ export const workflowDispatchRun = async (
   });
   const started = `Asked GitHub to start the workflow ${workflow} on the branch ${branch}.`;
   for (let look = 0; look < DISPATCH_LOOKS; look += 1) {
-    if (look > 0) {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, DISPATCH_LOOK_WAIT_MS);
-      });
-    }
+    if (look > 0) await pause(DISPATCH_LOOK_WAIT_MS);
     try {
       // one page, newest first: a list read would follow every page of the workflow's older runs
       const answer = await githubApi.request<{ workflow_runs?: Array<WorkflowRunAnswer> } | null>(

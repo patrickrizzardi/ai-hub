@@ -2,6 +2,7 @@ import { HubToolError } from '../claude/tools/contract';
 import type { GitOps } from '../claude/tools/contract';
 import type { HubToolLimits } from '../claude/tools/settings';
 import { GithubError, githubApi } from '../github/client';
+import { pause } from '../github/pause';
 import type { PullSummary } from '../worktrees/github';
 import { gitTokenOf } from '../worktrees/project';
 import { holdSignal } from './holdSignal';
@@ -192,20 +193,6 @@ const finishedKey = ({ checks }: Snapshot): string =>
 
 const isPending = (snapshot: Snapshot): boolean =>
   snapshot.running > 0 || snapshot.checks.some((check) => check.verdict === 'pending');
-
-// Waits `ms`, or until the step is stopped; the abort listener goes with whichever comes first.
-const pause = async (ms: number, signal: AbortSignal | undefined): Promise<void> =>
-  new Promise<void>((resolve) => {
-    const stopped = (): void => {
-      clearTimeout(timer);
-      resolve();
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener('abort', stopped);
-      resolve();
-    }, ms);
-    signal?.addEventListener('abort', stopped, { once: true });
-  });
 
 type CiOps = 'checks' | 'ciLogs' | 'waitForChecks' | 'ciRerunFailed';
 
