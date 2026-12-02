@@ -1,9 +1,10 @@
 import type { KeyboardEvent, ReactElement, ReactNode } from 'react';
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import type { ComboboxOption, ComboboxRow } from '@/lib/combobox';
 import { comboboxRows } from '@/lib/combobox';
 import { cx } from '@/lib/cx';
+import { useViewportFit } from '@/lib/useViewportFit';
 
 import { Icon } from './Icon';
 import { menuRow, menuSurface } from './Menu';
@@ -40,6 +41,9 @@ interface ComboboxProps {
   readonly className?: string;
 }
 
+/** The list's own cap; the window's room can make it shorter (useViewportFit). */
+const LIST_MAX_HEIGHT_PX = 240;
+
 const optionColumns = [
   'grid-cols-[16px_1fr_auto]',
   'grid-cols-[16px_1fr_auto_20px]',
@@ -72,6 +76,8 @@ export const Combobox = ({
   ...rest
 }: ComboboxProps): ReactElement => {
   const listId = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -82,6 +88,16 @@ export const Combobox = ({
   // one 20px slot after the detail for each per-option button
   const buttons = (onRenameOption === undefined ? 0 : 1) + (onDeleteOption === undefined ? 0 : 1);
   const rowColumns = optionColumns[buttons] ?? optionColumns[0];
+
+  const listPlacement = useViewportFit(root, list, open, { cap: LIST_MAX_HEIGHT_PX });
+
+  // the focus stays in the input, so the browser never scrolls the highlighted row into view
+  const activeId = optionId(active);
+  useEffect(() => {
+    if (open) {
+      document.getElementById(activeId)?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [open, activeId]);
 
   const pick = (row: ComboboxRow | undefined): void => {
     if (row === undefined) {
@@ -113,6 +129,7 @@ export const Combobox = ({
 
   return (
     <div
+      ref={root}
       className={cx('relative', className)}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) {
@@ -150,12 +167,14 @@ export const Combobox = ({
       {open ? (
         <div
           id={listId}
+          ref={list}
           role="listbox"
           aria-label={rest['aria-label']}
           className={cx(
             menuSurface,
-            'absolute top-[calc(100%+4px)] left-0 z-30 max-h-60 w-[380px] max-w-full min-w-[260px] overflow-auto',
+            'absolute left-0 z-30 w-[380px] max-w-full min-w-[260px] overflow-auto',
           )}
+          style={listPlacement}
           // keep focus in the input while a row is pressed
           onMouseDown={(event) => event.preventDefault()}
         >

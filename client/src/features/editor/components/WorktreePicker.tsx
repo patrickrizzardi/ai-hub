@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { TextInput } from '@/components/ui/TextInput';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { cx } from '@/lib/cx';
+import { useViewportFit } from '@/lib/useViewportFit';
 
 import type { RowDot, WorktreeRow } from '../logic/worktrees';
 
@@ -69,6 +70,8 @@ export const WorktreePicker = ({
   const [expanded, setExpanded] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
+  const picker = useRef<HTMLDivElement>(null);
+  const boxPlacement = useViewportFit(picker, box, expanded);
   const refocusButton = useRef(false);
   const [custom, setCustom] = useState('');
   const customBase = custom.trim();
@@ -176,7 +179,7 @@ export const WorktreePicker = ({
   );
 
   return (
-    <div className="relative max-[760px]:order-1 max-[760px]:basis-full">
+    <div ref={picker} className="relative max-[760px]:order-1 max-[760px]:basis-full">
       {expanded ? (
         trigger
       ) : (
@@ -188,7 +191,8 @@ export const WorktreePicker = ({
         <div
           ref={box}
           onKeyDown={onKeyDown}
-          className="absolute top-[calc(100%+4px)] left-0 z-[15] w-[min(580px,calc(100vw-24px))] rounded-control bg-surface-2 p-1 shadow-[0_16px_40px_rgb(0_0_0/0.6),0_0_0_1px_var(--color-line)]"
+          style={boxPlacement}
+          className="absolute left-0 z-[15] w-[min(580px,calc(100vw-24px))] overflow-auto rounded-control bg-surface-2 p-1 shadow-[0_16px_40px_rgb(0_0_0/0.6),0_0_0_1px_var(--color-line)]"
         >
           <div role="listbox" aria-label="Worktrees">
             {rows.map((row) => {

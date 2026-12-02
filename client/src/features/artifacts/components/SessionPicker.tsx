@@ -6,6 +6,7 @@ import { SearchBox } from '@/components/ui/SearchBox';
 import { useNow } from '@/lib/clock';
 import { cx } from '@/lib/cx';
 import { formatAgo } from '@/lib/duration';
+import { useViewportFit } from '@/lib/useViewportFit';
 
 import type { SessionView } from '../../sessions/api/types';
 import { AgentRing } from './Atoms';
@@ -46,6 +47,9 @@ export const SessionPicker = ({
   const [query, setQuery] = useState('');
   const now = useNow();
   const root = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  // the panel sits 3px up into the row's bottom border, as it did at top-[52px]
+  const panelPlacement = useViewportFit(root, panel, open, { gap: -3 });
   const labelId = useId();
   const buttonId = useId();
   const picked = sessions.find((session) => session.id === value);
@@ -164,7 +168,11 @@ export const SessionPicker = ({
         />
       </button>
       {open ? (
-        <div className="absolute inset-x-3 top-[52px] z-[6] grid gap-1.5 rounded-control bg-surface-2 p-2 shadow-float ring-1 ring-line-strong ring-inset">
+        <div
+          ref={panel}
+          style={panelPlacement}
+          className="absolute inset-x-3 z-[6] grid gap-1.5 overflow-auto rounded-control bg-surface-2 p-2 shadow-float ring-1 ring-line-strong ring-inset"
+        >
           <SearchBox
             value={query}
             onValueChange={setQuery}

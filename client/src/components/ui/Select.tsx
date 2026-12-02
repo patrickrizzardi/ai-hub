@@ -102,9 +102,11 @@ export const Select = ({
       <RadixSelect.Content
         position="popper"
         sideOffset={4}
+        collisionPadding={8}
         {...(onCloseAutoFocus === undefined ? {} : { onCloseAutoFocus })}
         className={cx(
-          'z-30 rounded-control bg-surface-2 p-1 ring-1 ring-line',
+          // the content is a flex column, so a capped height makes its viewport scroll
+          'z-30 max-h-[var(--radix-select-content-available-height)] rounded-control bg-surface-2 p-1 ring-1 ring-line',
           look === 'field'
             ? 'w-[var(--radix-select-trigger-width)]'
             : 'min-w-[var(--radix-select-trigger-width)]',

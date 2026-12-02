@@ -156,8 +156,9 @@ export const TimerPicker = ({
         <RadixPopover.Content
           align="start"
           sideOffset={4}
+          collisionPadding={8}
           aria-label="How long ssh access lasts"
-          className="z-30 grid w-[300px] max-w-[calc(100vw-32px)] gap-1 rounded-control bg-surface-2 p-1.5 ring-1 ring-line-strong"
+          className="z-30 grid max-h-[var(--radix-popover-content-available-height)] w-[300px] max-w-[calc(100vw-32px)] gap-1 overflow-auto rounded-control bg-surface-2 p-1.5 ring-1 ring-line-strong"
         >
           <div role="radiogroup" aria-label="Timer" className="grid gap-0.5">
             <label className={optionLook}>
