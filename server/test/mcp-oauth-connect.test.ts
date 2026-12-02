@@ -60,7 +60,10 @@ interface Scene {
 }
 
 type Overrides = Partial<
-  Pick<ConnectProviderOptions, 'presetClient' | 'publishMetadata' | 'registration' | 'shape'>
+  Pick<
+    ConnectProviderOptions,
+    'presetClient' | 'publishMetadata' | 'registration' | 'shape' | 'issuerParameterRequired'
+  >
 >;
 
 const respond = async (
@@ -453,6 +456,59 @@ describe('Connect', () => {
     expect((await call(stranger, 'GET', callbackPath)).location).toContain('reason=state_invalid');
     expect(scene.provider.tokenRequests).toHaveLength(exchanges);
     expect(await viewOf(scene)).toMatchObject({ auth: 'oauth', hasKey: false });
+  });
+
+  // High tier (an unauthenticated route that signs an owner in). Bug caught: an answer from the
+  // wrong authorization server (RFC 9207 mix-up), or with no `iss` where the provider promises one,
+  // being exchanged or stored.
+  test('refuses a redirect from another issuer', async () => {
+    const withIssuer = async (iss: string | null, strict: boolean): Promise<string> => {
+      const scene = await setup({ issuerParameterRequired: strict });
+      const back = new URL(scene.provider.authorize(await start(scene)));
+      if (iss !== null) back.searchParams.set('iss', iss);
+      const landed = await call(null, 'GET', `${back.pathname}${back.search}`);
+      // a refused answer is never exchanged and stores no sign-in
+      const connected = landed.location?.includes('oauth=connected') === true;
+      expect(scene.provider.tokenRequests).toHaveLength(connected ? 1 : 0);
+      expect(await viewOf(scene)).toMatchObject({ auth: connected ? 'oauth' : 'none' });
+      return landed.location ?? '';
+    };
+    const failure = `reason=state_invalid&server=`;
+    expect(await withIssuer('https://evil.test', false)).toContain(failure);
+    expect(await withIssuer(null, true)).toContain(failure);
+    // the right issuer is accepted, and so is no issuer from a provider that does not promise one
+    expect(await withIssuer('https://provider.test.invalid', true)).toContain('oauth=connected');
+    expect(await withIssuer(null, false)).toContain('oauth=connected');
+  });
+
+  // High tier. Bug caught: a redirect with no code being exchanged or stored; a server whose address
+  // was edited after the Connect began receiving the sign-in that was made for the old address.
+  test('refuses a redirect with no code, and a server edited since the Connect began', async () => {
+    const empty = await setup();
+    // the provider's answer carries no code
+    const noCode = new URL(empty.provider.authorize(await start(empty)));
+    noCode.searchParams.delete('code');
+    const refusedNoCode = await call(null, 'GET', `${noCode.pathname}${noCode.search}`);
+    expect(refusedNoCode.location).toContain('oauth=failed&reason=provider_denied');
+    expect(empty.provider.tokenRequests).toHaveLength(0);
+    expect(await viewOf(empty)).toMatchObject({
+      auth: 'none',
+      oauthConnectResult: { ok: false, reason: 'provider_denied' },
+    });
+
+    // the server's address changed while the owner was at the provider's page
+    const moved = await setup();
+    const movedBack = new URL(moved.provider.authorize(await start(moved)));
+    await patch(moved, { url: `${FAKE_MCP_URL}/other` });
+    const refusedMoved = await call(null, 'GET', `${movedBack.pathname}${movedBack.search}`);
+    expect(refusedMoved.location).toContain(
+      `oauth=failed&reason=server_changed&server=${moved.server.id}`,
+    );
+    expect(moved.provider.tokenRequests).toHaveLength(0);
+    expect(await viewOf(moved)).toMatchObject({
+      auth: 'none',
+      oauthConnectResult: { ok: false, reason: 'server_changed' },
+    });
   });
 
   // High tier (data shown from a sealed secret). Bug caught: the secret-held, expiry and renewable

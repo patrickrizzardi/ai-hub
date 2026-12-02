@@ -28,6 +28,8 @@ export interface ConnectProviderOptions {
   registration: boolean;
   shape: TokenShape;
   nestedKey?: string;
+  // the metadata says the provider sends `iss` back on its redirect (RFC 9207), so the hub must see it
+  issuerParameterRequired?: boolean;
   // told every access token issued, so the fake MCP server can accept it
   onIssue: (accessToken: string) => void;
 }
@@ -186,6 +188,9 @@ export const startFakeConnectProvider = (options: ConnectProviderOptions): FakeC
         grant_types_supported: ['authorization_code', 'refresh_token'],
         code_challenge_methods_supported: ['S256'],
         scopes_supported: ['openid', 'drive.readonly'],
+        ...(options.issuerParameterRequired === true
+          ? { authorization_response_iss_parameter_supported: true }
+          : {}),
         token_endpoint_auth_methods_supported: ['client_secret_post', 'none'],
       });
     }
