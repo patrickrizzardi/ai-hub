@@ -52,6 +52,8 @@ interface Scene {
   server: McpServerView;
   clientSecret: string;
   firstRefreshToken: string;
+  // false: the fake MCP server refuses every token the endpoint issues from now on
+  accepting: { issuedTokens: boolean };
   // every secret value that was ever in play: none may appear in anything the hub says
   secrets: () => Array<string>;
 }
@@ -63,6 +65,7 @@ const setup = async (
 ): Promise<Scene> => {
   const clientSecret = unique('clientsecret');
   const firstRefreshToken = unique('refreshtoken');
+  const accepting = { issuedTokens: true };
   const mcp = startFakeMcpServer('never-issued');
   started.push(mcp);
   const oauth = startFakeOAuth({
@@ -70,7 +73,9 @@ const setup = async (
     clientSecret,
     refreshToken: firstRefreshToken,
     expiresIn: 3600,
-    onIssue: mcp.acceptOnly,
+    onIssue: (token) => {
+      if (accepting.issuedTokens) mcp.acceptOnly(token);
+    },
     ...options,
   });
   remote.useRemoteFetch(oauth.fetchWith(mcp.fetchTo));
@@ -88,6 +93,7 @@ const setup = async (
     server: view(created.json),
     clientSecret,
     firstRefreshToken,
+    accepting,
     secrets: () => [
       clientSecret,
       firstRefreshToken,
@@ -264,6 +270,87 @@ describe('an MCP server that signs in with OAuth', () => {
     expect(await connectAll(6)).toEqual(Array.from({ length: 6 }, () => true));
     expect(scene.oauth.tokenRequests).toHaveLength(2);
     expect(scene.oauth.tokenRequests[1]?.refreshToken).not.toBe(scene.firstRefreshToken);
+  });
+
+  // High tier (concurrency over a rotating credential). Bug caught: a token that dies inside a
+  // turn (the hourly job connects, runs minutes, then sends its message) failing the tool call
+  // instead of renewing; calls that 401 together each renewing.
+  test('renews and retries a tool call the server refuses with a 401, once', async () => {
+    logged = [];
+    const scene = await setup({ delayMs: 100 });
+    const { default: McpServer } = await import('../database/models/McpServer');
+    const { connectServer } = await import('../modules/mcp/connectServer');
+    const row = await McpServer.findByPk(scene.server.id);
+    if (row === null) throw new Error('the server is missing');
+    const connected = await connectServer(row);
+    if (!connected.ok) throw new Error(connected.error);
+    const { connection } = connected;
+    const args = { prompt: 'a cat' };
+    try {
+      expect((await connection.call('make_model', args)).isError).toBeUndefined();
+      expect(scene.oauth.tokenRequests).toHaveLength(1);
+
+      // the token dies mid-turn: four calls start together and all get the 401
+      scene.mcp.acceptOnly('revoked');
+      const callsBefore = scene.mcp.calls.length;
+      const results = await Promise.all(
+        Array.from({ length: 4 }, async () => connection.call('make_model', args)),
+      );
+      expect(results.map((result) => result.isError)).toEqual([
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      ]);
+      expect(scene.oauth.tokenRequests).toHaveLength(2);
+      expect(scene.mcp.calls).toHaveLength(callsBefore + 4);
+      const renewedHeader = scene.mcp.calls.at(-1)?.authorization;
+      expect(renewedHeader).toMatch(/^Bearer access_2_/);
+
+      // the renewed connection keeps serving later calls without another renewal
+      expect((await connection.call('make_model', args)).isError).toBeUndefined();
+      expect(scene.oauth.tokenRequests).toHaveLength(2);
+    } finally {
+      await connection.close();
+    }
+  });
+
+  // High tier. Bug caught: a retry that loops on a server that keeps refusing, and a failed renewal
+  // reported as a success or as the bare 401 with no word on what to do.
+  test.each([
+    ['a second 401 is the tool error', false, '401'],
+    [
+      'a refused renewal is a tool error that says to sign in again',
+      true,
+      GONE_MESSAGE('invalid_grant'),
+    ],
+  ])('on a 401 mid-turn, %s', async (_what, refuseRenewal, expected) => {
+    logged = [];
+    const scene = await setup();
+    const { default: McpServer } = await import('../database/models/McpServer');
+    const { connectServer } = await import('../modules/mcp/connectServer');
+    const row = await McpServer.findByPk(scene.server.id);
+    if (row === null) throw new Error('the server is missing');
+    const connected = await connectServer(row);
+    if (!connected.ok) throw new Error(connected.error);
+    try {
+      scene.mcp.acceptOnly('revoked');
+      scene.accepting.issuedTokens = false;
+      if (refuseRenewal) scene.oauth.refuseWith('invalid_grant');
+      const authorizationsBefore = scene.mcp.authorizations.length;
+      const result = await connected.connection.call('make_model', { prompt: 'a cat' });
+      const text = JSON.stringify(result.content);
+      expect(result.isError).toBe(true);
+      expect(text).toContain(expected);
+      // one renewal attempt, and no retry loop: the refused call and at most one retried call
+      expect(scene.oauth.tokenRequests).toHaveLength(2);
+      expect(scene.mcp.authorizations.length - authorizationsBefore).toBeLessThanOrEqual(
+        refuseRenewal ? 1 : 4,
+      );
+      expectNoSecret([text, ...logged], scene.secrets());
+    } finally {
+      await connected.connection.close();
+    }
   });
 
   // High tier (untrusted input). Bug caught: a refused refresh that is a server with no tools, a

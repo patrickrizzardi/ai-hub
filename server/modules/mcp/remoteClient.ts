@@ -48,6 +48,12 @@ export interface RemoteConnection {
   // the server's result as it gave it (text, image and resource blocks included); a failure of the
   // call itself is an `isError` result naming the failure
   call: (toolName: string, args: Record<string, unknown> | undefined) => Promise<CallToolResult>;
+  // the same call, saying whether the server refused it with a 401 (connectServer.ts retries those
+  // on an OAuth server with a renewed token)
+  callChecked: (
+    toolName: string,
+    args: Record<string, unknown> | undefined,
+  ) => Promise<{ result: CallToolResult; unauthorized: boolean }>;
   close: () => Promise<void>;
 }
 
@@ -122,6 +128,29 @@ export const connectRemote = async (
   const client = new Client(CLIENT_INFO);
   const timeout = AbortSignal.timeout(CONNECT_TIMEOUT_MS);
   const connecting = signal === undefined ? timeout : AbortSignal.any([timeout, signal]);
+  const callChecked: RemoteConnection['callChecked'] = async (toolName, args) => {
+    try {
+      const result = await client.callTool(
+        { name: toolName, ...(args === undefined ? {} : { arguments: args }) },
+        undefined,
+        { timeout: CALL_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) },
+      );
+      return { result: result as CallToolResult, unauthorized: false };
+    } catch (error) {
+      return {
+        unauthorized: isUnauthorized(error),
+        result: {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: `MCP server "${target.name}" failed on ${toolName}: ${describeFailure(error, [target.bearerToken], credential)}`,
+            },
+          ],
+        },
+      };
+    }
+  };
   try {
     await client.connect(transport, { signal: connecting });
     const tools = await listAllTools(client, connecting);
@@ -130,26 +159,8 @@ export const connectRemote = async (
       connection: {
         tools,
         instructions: client.getInstructions(),
-        call: async (toolName, args) => {
-          try {
-            const result = await client.callTool(
-              { name: toolName, ...(args === undefined ? {} : { arguments: args }) },
-              undefined,
-              { timeout: CALL_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) },
-            );
-            return result as CallToolResult;
-          } catch (error) {
-            return {
-              isError: true,
-              content: [
-                {
-                  type: 'text',
-                  text: `MCP server "${target.name}" failed on ${toolName}: ${describeFailure(error, [target.bearerToken], credential)}`,
-                },
-              ],
-            };
-          }
-        },
+        callChecked,
+        call: async (toolName, args) => (await callChecked(toolName, args)).result,
         close: async () => {
           await client.close().catch(() => undefined);
         },
