@@ -10,7 +10,7 @@ import { FieldError, Hint, TokenField } from '../../secrets/components/dialogPar
 import type { KeyChoice } from '../logic/mcpDraft';
 
 /** One line of text the dialog sets, with the hub's refusal and a hint under it. */
-const TextField = ({
+export const TextField = ({
   label,
   value,
   onChange,
@@ -148,10 +148,10 @@ export const KeyFields = ({
   readonly onChoice: (choice: KeyChoice) => void;
   readonly error: string | null;
 }): ReactElement => {
-  if (server?.hasKey === true && choice !== 'replace') {
+  if (server?.auth === 'key' && choice !== 'replace') {
     return <StoredKey removing={choice === 'remove'} onChoice={onChoice} />;
   }
-  const replacing = server?.hasKey === true;
+  const replacing = server?.auth === 'key';
   return (
     <div className="grid gap-2">
       <TokenField

@@ -168,3 +168,168 @@ test('a failed load says so and Try again reads the list', async () => {
   await user.click(screen.getByRole('button', { name: 'Try again' }));
   await waitFor(() => expect(cardOf('meshy')).toBeDefined());
 });
+
+const oauthSettings = {
+  clientId: '1234.5678',
+  clientSecret: 'cs_secret_value',
+  refreshToken: 'refresh-token-value',
+};
+
+const openDialog = async (
+  user: ReturnType<typeof userEvent.setup>,
+  name: string,
+): Promise<HTMLElement> => {
+  await user.click(
+    within(await waitFor(() => cardOf(name))).getByRole('button', { name: `Edit ${name}` }),
+  );
+  return screen.findByRole('dialog', { name: `Edit ${name}` });
+};
+
+const saveAndClose = async (
+  user: ReturnType<typeof userEvent.setup>,
+  dialog: HTMLElement,
+): Promise<void> => {
+  await user.click(within(dialog).getByRole('button', { name: 'Save server' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+};
+
+// Bug: Slack's token expires and the owner has nowhere to enter OAuth refresh settings; the three
+// values go in the wrong fields, are sent half filled, or stay on the page after saving. Tier:
+// Medium (a form that sends a secret).
+test('a server is added with OAuth, and its secrets never come back', async () => {
+  const user = userEvent.setup({ delay: null });
+  const hub = fakeMcpHub();
+  render(<McpHarness transport={hub.transport} />);
+
+  await user.click(await screen.findByRole('button', { name: 'Add a server' }));
+  await fill(user, screen.getByRole('textbox', { name: 'Name' }), 'slack');
+  await fill(user, screen.getByRole('textbox', { name: 'Address' }), 'https://mcp.slack.com/mcp');
+  await user.click(screen.getByRole('radio', { name: 'OAuth refresh token' }));
+  const save = screen.getByRole('button', { name: 'Add server' });
+
+  // the empty-field validation: one field short and Save stays off, with nothing sent
+  await fill(user, screen.getByRole('textbox', { name: 'Client ID' }), oauthSettings.clientId);
+  await fill(user, screen.getByLabelText('Client secret'), oauthSettings.clientSecret);
+  expect(save.hasAttribute('disabled')).toBe(true);
+  await user.click(save);
+  expect(hub.requests.some((request) => request.method === 'POST')).toBe(false);
+
+  await fill(user, screen.getByLabelText('Refresh token'), oauthSettings.refreshToken);
+  expect(save.hasAttribute('disabled')).toBe(false);
+  await user.click(save);
+
+  const card = await waitFor(() => cardOf('slack'));
+  expect(lastBody(hub.requests, 'POST', '/mcp-servers')).toEqual({
+    name: 'slack',
+    url: 'https://mcp.slack.com/mcp',
+    oauth: oauthSettings,
+  });
+  expect(within(card).getByText('OAuth set')).toBeDefined();
+  expect(document.body.textContent).not.toContain(oauthSettings.clientSecret);
+  expect(document.body.textContent).not.toContain(oauthSettings.refreshToken);
+});
+
+// Bug: opening an OAuth server shows the secrets or loses the client ID; saving without touching
+// them sends them anyway (wiping or resending the secrets); changing one field sends only that one,
+// which the hub refuses; changing the client ID alone is allowed with the secrets half empty. Tier:
+// Medium (the edit flow of a secret).
+test('an OAuth server’s secrets are sent only when changed, and then all three', async () => {
+  const user = userEvent.setup({ delay: null });
+  const hub = fakeMcpHub([
+    mcpServerView(1, {
+      name: 'slack',
+      hasKey: false,
+      auth: 'oauth',
+      oauthClientId: oauthSettings.clientId,
+    }),
+  ]);
+  render(<McpHarness transport={hub.transport} />);
+
+  // untouched secrets: only the renamed address is sent, and no oauth field
+  let dialog = await openDialog(user, 'slack');
+  expect(within(dialog).getByDisplayValue(oauthSettings.clientId)).toBe(
+    within(dialog).getByRole('textbox', { name: 'Client ID' }),
+  );
+  expect(
+    within(dialog).getByRole('group', { name: 'Client secret and refresh token' }),
+  ).toBeDefined();
+  expect(within(dialog).queryByLabelText('Client secret')).toBeNull();
+  await fill(
+    user,
+    within(dialog).getByRole('textbox', { name: 'Address' }),
+    'https://mcp.slack.com/v2',
+  );
+  await saveAndClose(user, dialog);
+  expect(lastBody(hub.requests, 'PATCH', '/mcp-servers/1')).toEqual({
+    url: 'https://mcp.slack.com/v2',
+  });
+
+  // a new client ID alone is not enough: the two secret fields open and Save stays off
+  dialog = await openDialog(user, 'slack');
+  await fill(user, within(dialog).getByRole('textbox', { name: 'Client ID' }), 'new.client');
+  expect(within(dialog).getByRole('button', { name: 'Save server' }).hasAttribute('disabled')).toBe(
+    true,
+  );
+  await fill(user, within(dialog).getByLabelText('Client secret'), 'cs_new');
+  await fill(user, within(dialog).getByLabelText('Refresh token'), 'rt_new');
+  await saveAndClose(user, dialog);
+  expect(lastBody(hub.requests, 'PATCH', '/mcp-servers/1')).toEqual({
+    oauth: { clientId: 'new.client', clientSecret: 'cs_new', refreshToken: 'rt_new' },
+  });
+  expect(document.body.textContent).not.toContain('cs_new');
+
+  // Replace secrets: a new token with the same client ID sends all three
+  dialog = await openDialog(user, 'slack');
+  await user.click(within(dialog).getByRole('button', { name: 'Replace secrets' }));
+  await fill(user, within(dialog).getByLabelText('Client secret'), 'cs_newer');
+  expect(within(dialog).getByRole('button', { name: 'Save server' }).hasAttribute('disabled')).toBe(
+    true,
+  );
+  await fill(user, within(dialog).getByLabelText('Refresh token'), 'rt_newer');
+  await saveAndClose(user, dialog);
+  expect(lastBody(hub.requests, 'PATCH', '/mcp-servers/1')).toEqual({
+    oauth: { clientId: 'new.client', clientSecret: 'cs_newer', refreshToken: 'rt_newer' },
+  });
+});
+
+// Bug: switching the sign-in leaves the old one stored (the hub refuses both together), or sends
+// the new one without clearing the old; "No key" on an OAuth server does nothing. Tier: Medium (a
+// switch between two secrets).
+test('switching between an API key and OAuth sends the new one and clears the old', async () => {
+  const user = userEvent.setup({ delay: null });
+  const hub = fakeMcpHub([mcpServerView(1, { name: 'slack' })]);
+  render(<McpHarness transport={hub.transport} />);
+
+  let dialog = await openDialog(user, 'slack');
+  await user.click(within(dialog).getByRole('radio', { name: 'OAuth refresh token' }));
+  await fill(
+    user,
+    within(dialog).getByRole('textbox', { name: 'Client ID' }),
+    oauthSettings.clientId,
+  );
+  await fill(user, within(dialog).getByLabelText('Client secret'), oauthSettings.clientSecret);
+  await fill(user, within(dialog).getByLabelText('Refresh token'), oauthSettings.refreshToken);
+  await saveAndClose(user, dialog);
+  expect(lastBody(hub.requests, 'PATCH', '/mcp-servers/1')).toEqual({
+    oauth: oauthSettings,
+    apiKey: null,
+  });
+  expect(within(cardOf('slack')).getByText('OAuth set')).toBeDefined();
+
+  dialog = await openDialog(user, 'slack');
+  await user.click(within(dialog).getByRole('radio', { name: 'API key' }));
+  await fill(user, within(dialog).getByLabelText(/^API key/), 'msy_back_to_key');
+  await saveAndClose(user, dialog);
+  expect(lastBody(hub.requests, 'PATCH', '/mcp-servers/1')).toEqual({
+    apiKey: 'msy_back_to_key',
+    oauth: null,
+  });
+  expect(within(cardOf('slack')).getByText('key set')).toBeDefined();
+
+  // "No key" clears whichever sign-in is stored
+  dialog = await openDialog(user, 'slack');
+  await user.click(within(dialog).getByRole('radio', { name: 'No key' }));
+  await saveAndClose(user, dialog);
+  expect(lastBody(hub.requests, 'PATCH', '/mcp-servers/1')).toEqual({ apiKey: null });
+  expect(within(cardOf('slack')).getByText('no key')).toBeDefined();
+});
