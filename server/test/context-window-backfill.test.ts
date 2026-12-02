@@ -166,7 +166,7 @@ describe('context window backfill', () => {
     }
   });
 
-  test('a settled run’s window follows its peak session, found by tokens and agent; its tokens stay', async () => {
+  test('a settled run’s window follows its peak session, found by its tokens; its tokens stay', async () => {
     const root = await newSession(10_000);
     await addEntry(root, HAIKU_5_5);
     const peak = await newSession(308_545, root);
@@ -220,14 +220,53 @@ describe('context window backfill', () => {
     const report = await runBackfill(true);
 
     const listed = new Map(report.runSkips.map(({ id, reason }) => [id, reason]));
-    expect(listed.get(ambiguous)).toBe('2 sessions of its tree have its peak context and agent');
-    expect(listed.get(gone)).toBe('no session of its tree has its peak context and agent');
+    expect(listed.get(ambiguous)).toBe('2 sessions of its tree have its peak context');
+    expect(listed.get(gone)).toBe('no session of its tree has its peak context');
     expect(listed.get(noRoot)).toBe('its root session is gone');
     expect(listed.get(unjudged)).toContain('no model in its transcript to judge by');
     for (const id of [ambiguous, gone, noRoot, unjudged]) {
       expect((await storedPeak(id)).window).toBe(200_000);
       expect(report.runChanges.map(({ id: changed }) => changed)).not.toContain(id);
     }
+  });
+
+  // Bug caught (High, data integrity): peakContextAgentName is a snapshot, so requiring it to match
+  // skips a run whose agent was renamed since it settled; it only narrows twins.
+  test('a run whose peak agent was renamed is still corrected, and the name picks between twins', async () => {
+    const { default: Agent } = await import('../database/models/Agent');
+    const { default: Session } = await import('../database/models/Session');
+    const renamed = await Agent.create({
+      userId,
+      name: 'Scout renamed',
+      definition: 'Scout',
+      defaultModel: 'haiku',
+      defaultEffort: 'low',
+    });
+    const renamedRoot = await newSession(10_000);
+    await addEntry(renamedRoot, HAIKU_5_5);
+    const renamedPeak = await newSession(311_111, renamedRoot);
+    await addEntry(renamedPeak, HAIKU_5_5);
+    await Session.update({ agentId: renamed.id }, { where: { id: renamedPeak } });
+    const renamedRun = await newRun(renamedRoot, 311_111);
+
+    const twinRoot = await newSession(10_000);
+    await addEntry(twinRoot, HAIKU_5_5);
+    const otherTwin = await newSession(322_222, twinRoot);
+    await addEntry(otherTwin, HAIKU_4_5);
+    await Session.update({ agentId: renamed.id }, { where: { id: otherTwin } });
+    const namedTwin = await newSession(322_222, twinRoot);
+    await addEntry(namedTwin, HAIKU_5_5);
+    const twinRun = await newRun(twinRoot, 322_222);
+
+    const report = await runBackfill(true);
+
+    expect(report.runChanges).toContainEqual(
+      expect.objectContaining({ id: renamedRun, peakSessionId: renamedPeak, newWindow: 1_000_000 }),
+    );
+    expect(report.runChanges).toContainEqual(
+      expect.objectContaining({ id: twinRun, peakSessionId: namedTwin, newWindow: 1_000_000 }),
+    );
+    expect(await storedPeak(renamedRun)).toEqual({ tokens: 311_111, window: 1_000_000 });
   });
 
   test('a dry run reports the same changes and writes nothing, and apply is idempotent', async () => {

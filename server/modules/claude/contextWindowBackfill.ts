@@ -17,9 +17,11 @@ import { contextWindowOfModel } from './contextTracker';
  * differs from the stored one. A session with no such entry cannot be judged and is listed.
  *
  * A settled run's peak window is the window of its peak session: the session in the run's tree
- * whose contextTokens equal the run's peakContextTokens and whose agent is the run's
- * peakContextAgentName. It is written only when that session is exactly one and its window could be
- * judged; any other run is left alone and listed with its reason.
+ * whose contextTokens equal the run's peakContextTokens. peakContextAgentName is only a snapshot of
+ * the agent's name at settle, so a renamed or deleted agent must not hide the session: the name
+ * narrows the candidates only when several sessions share the peak's token count. It is written
+ * only when that leaves exactly one session and its window could be judged; any other run is left
+ * alone and listed with its reason.
  *
  * Everything happens in one transaction. A dry run (the default) does the same work and rolls the
  * transaction back, so nothing persists and what it prints is what apply would write. A session
@@ -179,8 +181,9 @@ const backfillSessions = async (transaction: Transaction): Promise<SessionsOutco
 
 /*
  * Every settled run with a stored peak, paired with each session of its tree (the run's user's
- * only) whose contextTokens equal the peak and whose agent is the peak's agent. The walk starts at
- * the run's root session and follows parentSessionId; UNION ends a cycle written in by hand.
+ * only) whose contextTokens equal the peak, and whether that session's agent still has the peak's
+ * agent name. The walk starts at the run's root session and follows parentSessionId; UNION ends a
+ * cycle written in by hand.
  */
 const PEAK_SESSIONS_SQL = `
 WITH RECURSIVE "down" ("runId", "id") AS (
@@ -192,21 +195,31 @@ WITH RECURSIVE "down" ("runId", "id") AS (
   JOIN "down" ON "child"."parentSessionId" = "down"."id"
   JOIN "scheduledRuns" AS "r" ON "r"."id" = "down"."runId" AND "r"."userId" = "child"."userId"
 )
-SELECT "down"."runId", "s"."id" AS "sessionId"
+SELECT "down"."runId", "s"."id" AS "sessionId",
+  COALESCE("a"."name" = "r"."peakContextAgentName", false) AS "nameMatches"
 FROM "down"
 JOIN "scheduledRuns" AS "r" ON "r"."id" = "down"."runId"
 JOIN "sessions" AS "s" ON "s"."id" = "down"."id"
-JOIN "agents" AS "a" ON "a"."id" = "s"."agentId" AND "a"."userId" = "s"."userId"
-WHERE "s"."contextTokens" = "r"."peakContextTokens" AND "a"."name" = "r"."peakContextAgentName"`;
+LEFT JOIN "agents" AS "a" ON "a"."id" = "s"."agentId" AND "a"."userId" = "s"."userId"
+WHERE "s"."contextTokens" = "r"."peakContextTokens"`;
 
 const peakSessionsByRun = async (transaction: Transaction): Promise<Map<number, Array<string>>> => {
-  const rows = await sequelize.query<{ runId: number; sessionId: string }>(PEAK_SESSIONS_SQL, {
-    type: QueryTypes.SELECT,
-    transaction,
-  });
+  const rows = await sequelize.query<{ runId: number; sessionId: string; nameMatches: boolean }>(
+    PEAK_SESSIONS_SQL,
+    { type: QueryTypes.SELECT, transaction },
+  );
+  const candidatesByRun = new Map<number, Array<{ sessionId: string; nameMatches: boolean }>>();
+  for (const { runId, sessionId, nameMatches } of rows) {
+    candidatesByRun.set(runId, [...(candidatesByRun.get(runId) ?? []), { sessionId, nameMatches }]);
+  }
   const byRun = new Map<number, Array<string>>();
-  for (const { runId, sessionId } of rows) {
-    byRun.set(runId, [...(byRun.get(runId) ?? []), sessionId]);
+  for (const [runId, candidates] of candidatesByRun) {
+    const namedAsPeak = candidates.filter(({ nameMatches }) => nameMatches);
+    const narrowed = candidates.length > 1 && namedAsPeak.length > 0 ? namedAsPeak : candidates;
+    byRun.set(
+      runId,
+      narrowed.map(({ sessionId }) => sessionId),
+    );
   }
   return byRun;
 };
@@ -241,9 +254,9 @@ const backfillRuns = async (
     if (run.sessionId === null) {
       skip('its root session is gone');
     } else if (peakSessionId === undefined) {
-      skip('no session of its tree has its peak context and agent');
+      skip('no session of its tree has its peak context');
     } else if (candidates.length > 1) {
-      skip(`${candidates.length} sessions of its tree have its peak context and agent`);
+      skip(`${candidates.length} sessions of its tree have its peak context`);
     } else {
       const newWindow = windowByModel.get(peakSessionId);
       if (newWindow === undefined) {
