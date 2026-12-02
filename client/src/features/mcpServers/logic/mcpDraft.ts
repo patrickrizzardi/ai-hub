@@ -192,11 +192,12 @@ export const removesSecret = (stored: McpServerView | null, draft: McpDraft): bo
 
 /**
  * The client for a Connect. The secret is sent only when typed (a held one is the hub's to use, and
- * is used when the ID sent is the one it holds); the ID alone makes a public client.
+ * is used when the ID sent is the one it holds); the ID alone makes a public client. A secret chosen
+ * for removal is gone from the hub by the time this is sent, and the field is typed in again after.
  */
 export const startBodyOf = (draft: McpDraft): McpOAuthStart => {
   const clientId = draft.clientId.trim();
-  const clientSecret = draft.secretChoice === 'remove' ? '' : draft.clientSecret.trim();
+  const clientSecret = draft.clientSecret.trim();
   return {
     ...(clientId === '' ? {} : { clientId }),
     ...(clientSecret === '' ? {} : { clientSecret }),

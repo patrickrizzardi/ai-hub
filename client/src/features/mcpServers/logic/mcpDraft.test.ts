@@ -140,15 +140,19 @@ test('the sign-in switch sends oauth null for No key and Disconnect, and never d
 });
 
 // Bug: the client secret leaves with a save, or a removed one is still sent for the Connect.
-test('the client goes only in the start body, and a removed secret is not sent', () => {
+test('the client goes only in the start body, and a removed secret is not held, so one typed afterwards is sent', () => {
   expect(startBodyOf(draft())).toEqual({});
   expect(startBodyOf(draft({ clientId: ' app-1 ', clientSecret: ' cs ' }))).toEqual({
     clientId: 'app-1',
     clientSecret: 'cs',
   });
+  expect(startBodyOf(draft({ clientId: 'app-1', secretChoice: 'remove' }))).toEqual({
+    clientId: 'app-1',
+  });
+  // typed again after the removal went through (the field is back), it goes with the next Connect
   expect(
-    startBodyOf(draft({ clientId: 'app-1', clientSecret: 'cs', secretChoice: 'remove' })),
-  ).toEqual({ clientId: 'app-1' });
+    startBodyOf(draft({ clientId: 'app-1', clientSecret: 'cs2', secretChoice: 'remove' })),
+  ).toEqual({ clientId: 'app-1', clientSecret: 'cs2' });
   expect(
     JSON.stringify(patchBodyOf(stored(), { ...sameAsStored(), clientSecret: 'cs_x' }, true)),
   ).not.toContain('cs_x');
