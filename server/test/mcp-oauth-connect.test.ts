@@ -306,6 +306,51 @@ describe('Connect', () => {
     expect(refused.text).toContain('offers no dynamic client registration');
   });
 
+  // High tier. Bug caught: a typed Registration URL being ignored when no client ID is entered, so
+  // start fails with "offers no dynamic client registration" for a server that does register but does
+  // not advertise it, whether the addresses are typed (nothing published) or discovered.
+  test('registers through the entered Registration URL when no client ID is entered, with or without published metadata', async () => {
+    const registrationUrl = `https://provider.test.invalid/oauth/register`;
+    const typed = {
+      scope: null,
+      extraParams: {},
+      authorizeUrl: PROVIDER_AUTHORIZE_URL,
+      tokenUrl: PROVIDER_TOKEN_URL,
+      registrationUrl,
+      tokenPath: null,
+    };
+    // nothing published: discovery finds nothing, the typed addresses carry the whole Connect
+    const typedScene = await setup({ presetClient: null, publishMetadata: false });
+    await patch(typedScene, { oauthSettings: typed });
+    const typedUrl = await start(typedScene, {});
+    expect(typedScene.provider.registrations).toHaveLength(1);
+    expect(typedScene.provider.registrations[0]).toMatchObject({
+      redirect_uris: [`https://${HUB_HOST}/api/v1/mcp-oauth/callback`],
+    });
+    expect(new URL(typedUrl).searchParams.get('client_id')).toBe('dcr_client');
+    expect(await approve(typedScene, typedUrl)).toContain('oauth=connected');
+    expect(typedScene.provider.tokenRequests[0]).toMatchObject({ clientId: 'dcr_client' });
+    expect(await testServer(typedScene)).toMatchObject({ ok: true });
+
+    // published metadata that does not advertise registration: the typed address is the one used
+    const found = await setup({ presetClient: null, registration: false });
+    await patch(found, { oauthSettings: { ...typed, authorizeUrl: null, tokenUrl: null } });
+    await start(found, {});
+    expect(found.provider.registrations).toHaveLength(1);
+
+    // without the address, the same server has nowhere to register
+    const without = await setup({ presetClient: null, publishMetadata: false });
+    await patch(without, { oauthSettings: { ...typed, registrationUrl: null } });
+    const refused = await call(
+      without.user,
+      'POST',
+      `${api}/mcp-servers/${without.server.id}/oauth/start`,
+      {},
+    );
+    expect(refused.status).toBe(400);
+    expect(without.provider.registrations).toHaveLength(0);
+  });
+
   // High tier. Bug caught: Slack's nested token answer failing the exchange, a never-expiring token
   // refused or renewed, and a server that publishes no metadata having no way to renew (the typed
   // token address lost).
