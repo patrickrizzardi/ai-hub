@@ -951,4 +951,48 @@ describe('workflow_dispatch', () => {
       await setApprovals(false);
     }
   });
+
+  // Bug caught (card #1561, security round): the owner approving a start on a branch the agent
+  // pushed a different workflow file to after asking, so a run the owner never saw starts with the
+  // repository's secrets; or one approval starting a second run.
+  // Tier: High (an action that deploys, behind the owner's approval).
+  test('an approval is refused once the branch moved on, and starts the run only once', async () => {
+    const session = await caller();
+    const tipRoute = `/repos/${SLUG}/git/ref/heads/main`;
+    api.route('GET', tipRoute, { body: { object: { sha: 'e'.repeat(40) } } });
+    api.route('POST', `/repos/${SLUG}/actions/workflows/deploy.yml/dispatches`, {});
+    api.route(
+      'GET',
+      `/repos/${SLUG}/actions/workflows/deploy.yml/runs?event=workflow_dispatch&branch=main&per_page=10`,
+      { body: { workflow_runs: [] } },
+    );
+    const changeOf = (text: string): number => Number(/git request (\d+)/.exec(text)?.[1]);
+    const approve = async (id: number): Promise<number> =>
+      (await h.api(world.user, 'POST', `/api/v1/library-changes/${id}/approve`)).status;
+    await setApprovals(true);
+    try {
+      const asked = await session.call('mcp__hub__workflow_dispatch', {
+        workflow: 'deploy.yml',
+        branch: 'main',
+      });
+      expect(asked.text).toContain('Submitted as git request');
+      const id = changeOf(asked.text);
+      const before = dispatchesOf().length;
+
+      api.route('GET', tipRoute, { body: { object: { sha: 'f'.repeat(40) } } });
+      expect(await approve(id)).toBe(409);
+      const detail = await h.api(world.user, 'GET', `/api/v1/library-changes/${id}`);
+      expect(detail.json.status).toBe('pending');
+      expect(String(detail.json.applyError)).toContain('has moved on from eeeeeee');
+      expect(dispatchesOf()).toHaveLength(before);
+
+      api.route('GET', tipRoute, { body: { object: { sha: 'e'.repeat(40) } } });
+      expect(await approve(id)).toBe(200);
+      expect(dispatchesOf()).toHaveLength(before + 1);
+      expect(await approve(id)).not.toBe(200);
+      expect(dispatchesOf()).toHaveLength(before + 1);
+    } finally {
+      await setApprovals(false);
+    }
+  });
 });

@@ -1,6 +1,9 @@
 import type { GitChangeFields } from '../../../shared/validation/LibraryChange';
+import { shortSha as short } from '../git/git';
 import { GithubError, githubApi } from '../github/client';
+import { WorktreeError } from './errors';
 import type { GitActionDone } from './gated';
+import { remoteBranchTip } from './github';
 import { gitProjectOf, gitTokenOf } from './project';
 
 /*
@@ -30,18 +33,28 @@ interface WorkflowRunAnswer {
  * look like success. The read-back never throws: the dispatch has happened by then, and a retried
  * approval would start a second run. Several runs a second apart are not told apart: the newest wins,
  * so the answer names it as the newest since the dispatch, not as certainly this one.
- * O(DISPATCH_LOOKS) GitHub requests.
+ * O(DISPATCH_LOOKS) GitHub requests, plus one to check the branch's tip.
  */
 export const workflowDispatchRun = async (
   userId: number,
   fields: GitChangeFields,
 ): Promise<GitActionDone> => {
-  const { workflow, branch } = fields;
-  if (workflow === undefined || branch === null) {
-    throw new Error('A workflowDispatch request names no workflow or branch');
+  const { workflow, branch, commit } = fields;
+  if (workflow === undefined || branch === null || commit === null) {
+    throw new Error('A workflowDispatch request names no workflow, branch or commit');
   }
   const project = await gitProjectOf(userId, fields.projectId);
   const token = await gitTokenOf(userId);
+  // GitHub runs the workflow file of the branch's tip, and a dispatch cannot name a commit: refused
+  // once the branch has moved on from the commit the request named, as pushes and merges are
+  const tip = await remoteBranchTip(token, project.slug, branch);
+  if (tip !== commit) {
+    throw new WorktreeError(
+      tip === null
+        ? `The branch ${branch} is no longer on GitHub, so nothing was started.`
+        : `The branch ${branch} has moved on from ${short(commit)} to ${short(tip)} since the start of ${workflow} was asked for, so nothing was started. Ask again.`,
+    );
+  }
   const base = `/repos/${project.slug}/actions/workflows/${encodeURIComponent(workflow)}`;
   const dispatchedAt = Date.now();
   await githubApi.request(token, 'POST', `${base}/dispatches`, {

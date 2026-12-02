@@ -119,7 +119,8 @@ export const workflowOps = (ctx: GitContext): Pick<GitOps, WorkflowOps> => {
         const project = await projectOf();
         const token = await gitTokenOf(userId);
         // refused now, to the agent, rather than failing in the owner's approval where only they see it
-        if ((await remoteBranchTip(token, project.slug, branch)) === null) {
+        const tip = await remoteBranchTip(token, project.slug, branch);
+        if (tip === null) {
           throw new HubToolError(
             `The branch ${branch} is not on GitHub in ${project.slug}: nothing was started.`,
           );
@@ -132,10 +133,13 @@ export const workflowOps = (ctx: GitContext): Pick<GitOps, WorkflowOps> => {
         const fields = requestFields(project, 'workflowDispatch', {
           name: `Start the workflow ${workflow} on ${branch} in ${project.slug}`,
           branch,
+          // the workflow file run is the branch's at this commit: an approval is refused once the
+          // branch has moved on, so the owner never approves code they were not shown
+          commit: tip,
           workflow,
           inputs: cleanInputs,
           sessionId,
-          detail: `Starts the GitHub Actions workflow ${workflow} in github.com/${project.slug} on the branch ${branch}${names.length === 0 ? '' : ` with the inputs ${names.map((name) => `${name}=${JSON.stringify(cleanInputs[name])}`).join(', ')}`}. The workflow must declare the workflow_dispatch trigger; a run can be a deploy.`,
+          detail: `Starts the GitHub Actions workflow ${workflow} in github.com/${project.slug} on the branch ${branch} at commit ${short(tip)}${names.length === 0 ? '' : ` with the inputs ${names.map((name) => `${name}=${JSON.stringify(cleanInputs[name])}`).join(', ')}`}. The workflow must declare the workflow_dispatch trigger; a run can be a deploy.`,
         });
         return gated(
           project,
