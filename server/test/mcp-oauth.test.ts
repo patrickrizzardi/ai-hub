@@ -164,12 +164,14 @@ describe('an MCP server that signs in with OAuth', () => {
     expect(view(listed.json[0])).toMatchObject({ auth: 'oauth', oauthClientId: CLIENT_ID });
     const socket = harness.connect(scene.user);
     try {
+      await socket.opened;
       await harness.api(scene.user, 'PATCH', `${api}/mcp-servers/${scene.server.id}`, {
         name: 'renamed_srv',
       });
-      for (let attempt = 0; attempt < 100 && socket.received.length === 0; attempt += 1)
-        await Bun.sleep(10);
-      expect(socket.received.length).toBeGreaterThan(0);
+      const pushed = await socket.next((message) =>
+        JSON.stringify(message).includes('renamed_srv'),
+      );
+      expect(JSON.stringify(pushed)).toContain(CLIENT_ID);
       expectNoSecret([JSON.stringify(socket.received)], scene.secrets());
     } finally {
       socket.close();
@@ -235,12 +237,26 @@ describe('an MCP server that signs in with OAuth', () => {
     expect(sent.at(-1)).not.toBe(refused as string);
     expect(sent.at(-1)).toMatch(/^Bearer access_2_/);
 
-    // a server that refuses the fresh token too is a failure naming that, after one retry only
+    // an endpoint that refuses the renewal is a failure naming that
     scene.oauth.refuseWith('server_error');
     scene.mcp.acceptOnly('revoked');
     const failed = await test_(scene);
     expect(failed.ok).toBe(false);
     expect(failed.error).toContain('server_error');
+  });
+
+  // High tier. Bug caught: a connect that renews and retries in a loop against a server that
+  // refuses even the token it was just issued, or that reports it as a server with no tools.
+  test('on a 401 for the fresh token too, renews once, retries once and fails naming the 401', async () => {
+    const scene = await setup();
+    scene.accepting.issuedTokens = false;
+    scene.mcp.acceptOnly('revoked');
+    const failed = await test_(scene);
+    expect(failed).toMatchObject({ ok: false, tools: [] });
+    expect(failed.error).toContain('rejected the OAuth access token');
+    // the cache was empty: one renewal to connect, one more after the 401, and no third attempt
+    expect(scene.oauth.tokenRequests).toHaveLength(2);
+    expect(scene.mcp.authorizations).toHaveLength(2);
   });
 
   // High tier (concurrency). Bug caught: two connections refreshing with the same refresh token at
@@ -312,6 +328,30 @@ describe('an MCP server that signs in with OAuth', () => {
       expect(scene.oauth.tokenRequests).toHaveLength(2);
     } finally {
       await connection.close();
+    }
+  });
+
+  // High tier. Bug caught: a retried tool call that is refused again (the server accepts the token
+  // to connect and refuses the call) retried once more, or returned as a success.
+  test('on a 401 mid-turn, a retried call refused again is the tool error, after one retry', async () => {
+    logged = [];
+    const scene = await setup();
+    const { default: McpServer } = await import('../database/models/McpServer');
+    const { connectServer } = await import('../modules/mcp/connectServer');
+    const row = await McpServer.findByPk(scene.server.id);
+    if (row === null) throw new Error('the server is missing');
+    const connected = await connectServer(row);
+    if (!connected.ok) throw new Error(connected.error);
+    try {
+      scene.mcp.refuseToolCalls(true);
+      const result = await connected.connection.call('make_model', { prompt: 'a cat' });
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result.content)).toContain('401');
+      expect(scene.oauth.tokenRequests).toHaveLength(2);
+      expect(scene.mcp.refusedToolCalls()).toBe(2);
+      expectNoSecret([JSON.stringify(result.content), ...logged], scene.secrets());
+    } finally {
+      await connected.connection.close();
     }
   });
 
@@ -456,6 +496,11 @@ describe('the oauth field of an MCP server', () => {
     const patchBoth = await harness.api(user, 'PATCH', url, { apiKey: 'key_two', oauth: good });
     expect(patchBoth.status).toBe(400);
 
+    // the bodies the client sends when it switches (McpServersPage.test.tsx) pass the real schema
+    const switched = await harness.api(user, 'PATCH', url, { oauth: good, apiKey: null });
+    expect(switched.status).toBe(200);
+    expect(view(switched.json)).toMatchObject({ auth: 'oauth', hasKey: false });
+    await harness.api(user, 'PATCH', url, { apiKey: 'key_two' });
     const toOAuth = view((await harness.api(user, 'PATCH', url, { oauth: good })).json);
     expect(toOAuth).toMatchObject({ auth: 'oauth', hasKey: false, oauthClientId: CLIENT_ID });
     expect(await Secret.count({ where: { userId: user, kind: 'mcp' } })).toBe(1);
