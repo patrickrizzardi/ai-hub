@@ -113,7 +113,12 @@ export const Menu = ({
             event.preventDefault();
             firstItem(event.currentTarget as HTMLElement | null)?.focus();
           }}
-          className={cx(menuSurface, 'z-30 max-w-[calc(100vw-32px)]', width)}
+          collisionPadding={8}
+          className={cx(
+            menuSurface,
+            'z-30 max-h-[var(--radix-popover-content-available-height)] max-w-[calc(100vw-32px)] overflow-auto',
+            width,
+          )}
         >
           {header === undefined ? null : (
             <>
