@@ -13,6 +13,7 @@ import { registerHubSuggestionRoutes } from './hubSuggestions';
 import { registerImageRoutes } from './images';
 import { registerLessonRoutes } from './lessons';
 import { registerLibraryChangeRoutes } from './libraryChanges';
+import { registerMcpOAuthRoutes } from './mcpOAuth';
 import { registerMcpServerRoutes } from './mcpServers';
 import { registerModelCallRoutes } from './modelCalls';
 import { registerNoteCleanupRoutes } from './noteCleanups';
@@ -50,6 +51,7 @@ export const registerRoutes = (app: YinzerFlow, auth: AuthRouteOptions): void =>
     registerRuleRoutes(api);
     registerRuleSyncRoutes(api);
     registerMcpServerRoutes(api);
+    registerMcpOAuthRoutes(api);
     registerRunbookRoutes(api);
     registerNoteRoutes(api);
     registerArtifactRoutes(api);

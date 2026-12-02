@@ -19,8 +19,9 @@ import { refuseForeignOrigin } from './origin';
  */
 
 // Routes that answer without a signed-in user, matched by the library's routesToExclude: the health
-// check, which a container healthcheck calls with no credentials, and sign-up and sign-in, which
-// are how a caller gets a session. Everything not listed is protected, sign-out and /auth/me
+// check, which a container healthcheck calls with no credentials, sign-up and sign-in, which
+// are how a caller gets a session, and the MCP OAuth callback, which a provider's redirect reaches
+// with no session cookie (modules/mcp/oauthConnect.ts). Everything not listed is protected, sign-out and /auth/me
 // included, and so are routes added later: a new route can only be public by being named here.
 //
 // The library matches hooks and routes against one canonical path: the query string is ignored and
@@ -31,6 +32,7 @@ export const publicRoutes: Array<string> = [
   '/api/v1/health',
   '/api/v1/auth/signup',
   '/api/v1/auth/login',
+  '/api/v1/mcp-oauth/callback',
 ];
 
 export const registerHooks = (app: YinzerFlow, allowedOrigins: ReadonlyArray<string>): void => {

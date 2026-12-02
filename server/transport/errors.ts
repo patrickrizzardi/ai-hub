@@ -10,6 +10,7 @@ import { EditorError } from '../modules/editor/errors';
 import { HostAccessError } from '../modules/hostAccess/errors';
 import { ServersError } from '../modules/hostAccess/serversErrors';
 import { LibraryError } from '../modules/library/errors';
+import { McpConnectError } from '../modules/mcp/errors';
 import { NoteError } from '../modules/notes/errors';
 import { GitError } from '../modules/git/errors';
 import { ImageError } from '../modules/images/errors';
@@ -24,7 +25,7 @@ import { ToolchainsError } from '../modules/toolchains/errors';
 /*
  * What a failed request answers with, registered through the library's onError (app.ts). A handler
  * just throws; this decides the status and the body. Only messages written to be shown (ValiError
- * issues, AuthError, BackupError, LibraryError, NoteError, BoardError, GitError, SecretsError, ServicesError, ToolchainsError, RuleSyncError, ServersError, EditorError, ImageError, HostAccessError, ArtifactError, QuestionError, SchedulerError) reach the client: anything else is logged by onError and
+ * issues, AuthError, BackupError, LibraryError, NoteError, BoardError, GitError, SecretsError, ServicesError, ToolchainsError, RuleSyncError, ServersError, EditorError, ImageError, HostAccessError, ArtifactError, QuestionError, SchedulerError, McpConnectError) reach the client: anything else is logged by onError and
  * answered with a fixed text, so a stack trace, a SQL error or a file path never leaves the server.
  */
 
@@ -234,6 +235,12 @@ const laterModulesResponse = (error: unknown): ErrorResponse => {
     return {
       status: serversStatus[error.kind],
       body: { error: error.message, code: error.code },
+    };
+  }
+  if (error instanceof McpConnectError) {
+    return {
+      status: error.kind === 'invalid' ? httpStatusCode.badRequest : httpStatusCode.conflict,
+      body: { error: error.message },
     };
   }
   if (error instanceof EditorError) {

@@ -1,0 +1,71 @@
+import { httpStatusCode } from 'yinzerflow';
+import type { Context, RouteGroup } from 'yinzerflow';
+import * as v from 'valibot';
+import type {
+  McpOAuthRedirectUri,
+  McpOAuthStarted,
+  McpOAuthStatus,
+} from '../../../shared/validation/McpServer';
+import { connectStatus, finishConnect, startConnect } from '../../modules/mcp/oauthConnect';
+import { McpConnectError } from '../../modules/mcp/errors';
+import { redirectFor } from '../../modules/mcp/oauthRedirect';
+import type { AuthedContext } from '../hooks/auth';
+import { idParam } from './params';
+
+/*
+ * The browser sign-in ("Connect") of a remote MCP server (modules/mcp/oauthConnect.ts). The routes,
+ * bodies and answers are written out in shared/validation/McpServer.ts. The callback is the one
+ * route here with no signed-in user (publicRoutes in hooks/index.ts): the provider's redirect
+ * carries no session cookie (SameSite=Strict), and the state it carries is what names the owner.
+ */
+
+const CallbackQuerySchema = v.looseObject({
+  state: v.optional(v.string()),
+  code: v.optional(v.string()),
+  error: v.optional(v.string()),
+  error_description: v.optional(v.string()),
+  iss: v.optional(v.string()),
+});
+
+export const registerMcpOAuthRoutes = (api: RouteGroup): void => {
+  api.get('/mcp-oauth/redirect-uri', (ctx: AuthedContext): McpOAuthRedirectUri => {
+    const redirect = redirectFor(ctx.request.headers['host']);
+    if (!redirect.ok) throw new McpConnectError(redirect.error, 'invalid');
+    return { redirectUri: redirect.redirectUri };
+  });
+
+  api.post('/mcp-servers/:id/oauth/start', async (ctx: AuthedContext): Promise<McpOAuthStarted> =>
+    startConnect(
+      ctx.state.userId,
+      idParam(ctx),
+      ctx.request.body ?? {},
+      ctx.request.headers['host'],
+    ),
+  );
+
+  api.get('/mcp-servers/:id/oauth', async (ctx: AuthedContext): Promise<McpOAuthStatus> =>
+    connectStatus(ctx.state.userId, idParam(ctx)),
+  );
+
+  api.get('/mcp-oauth/callback', async (ctx: Context): Promise<{ error: string } | undefined> => {
+    const parsed = v.safeParse(CallbackQuerySchema, ctx.request.query ?? {});
+    const query = parsed.success ? parsed.output : {};
+    const location = await finishConnect(
+      {
+        state: query.state,
+        code: query.code,
+        error: query.error,
+        errorDescription: query.error_description,
+        iss: query.iss,
+      },
+      ctx.request.headers['host'],
+    );
+    if (location === null) {
+      ctx.response.setStatusCode(httpStatusCode.badRequest);
+      return { error: 'This sign-in link is unknown, already used or expired. Connect again.' };
+    }
+    ctx.response.setStatusCode(httpStatusCode.found);
+    ctx.response.addHeaders({ Location: location, 'Cache-Control': 'no-store' });
+    return undefined;
+  });
+};
