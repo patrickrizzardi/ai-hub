@@ -530,4 +530,96 @@ describe('the oauth field of an MCP server', () => {
     expect((await harness.api(user, 'DELETE', url)).status).toBe(204);
     expect(await Secret.count({ where: { userId: user, kind: 'mcp' } })).toBe(0);
   });
+  // High tier (secrets, authorization, an owner's write over a sealed value). Bug caught: the secret
+  // not removed, or the refresh token and client ID lost with it, the row not pushed, a stranger or
+  // an anonymous caller touching it, a damaged sign-in rewritten, or a secret in an answer or log.
+  test('forgets the client secret on request, keeping the client ID and refresh token, for the owner only', async () => {
+    logged = [];
+    const scene = await setup();
+    const url = `${api}/mcp-servers/${scene.server.id}/oauth/client-secret`;
+    expect(await test_(scene)).toMatchObject({ ok: true });
+    const before = view(
+      ((await harness.api(scene.user, 'GET', `${api}/mcp-servers`)).json as Array<unknown>)[0],
+    );
+    expect(before).toMatchObject({ oauthClientSecretHeld: true, oauthRenewable: true });
+    expect(before.testedAt).not.toBeNull();
+
+    const stranger = await harness.newUser();
+    expect((await harness.api(stranger, 'DELETE', url)).status).toBe(404);
+    expect(
+      (await harness.api(scene.user, 'DELETE', `${api}/mcp-servers/999999999/oauth/client-secret`))
+        .status,
+    ).toBe(404);
+    expect((await fetch(`${harness.baseUrl}${url}`, { method: 'DELETE' })).status).toBe(401);
+    const untouched = view(
+      ((await harness.api(scene.user, 'GET', `${api}/mcp-servers`)).json as Array<unknown>)[0],
+    );
+    expect(untouched.oauthClientSecretHeld).toBe(true);
+
+    const socket = harness.connect(scene.user);
+    try {
+      await socket.opened;
+      const removed = await harness.api(scene.user, 'DELETE', url);
+      expect(removed.status).toBe(204);
+      const pushed = await socket.next((message) =>
+        JSON.stringify(message).includes('"oauthClientSecretHeld":false'),
+      );
+      expect(JSON.stringify(pushed)).toContain(`"id":${scene.server.id}`);
+    } finally {
+      socket.close();
+    }
+    const after = view(
+      ((await harness.api(scene.user, 'GET', `${api}/mcp-servers`)).json as Array<unknown>)[0],
+    );
+    expect(after).toMatchObject({
+      auth: 'oauth',
+      oauthClientId: CLIENT_ID,
+      oauthClientSecretHeld: false,
+      oauthRenewable: true,
+      testedAt: null,
+      testResult: null,
+    });
+    const { default: McpServer } = await import('../database/models/McpServer');
+    const { readMcpKey } = await import('../modules/secrets/store');
+    const row = await McpServer.findByPk(scene.server.id);
+    expect(JSON.parse(await readMcpKey(scene.user, row?.oauthSecretId ?? 0))).toMatchObject({
+      clientSecret: null,
+      refreshToken: scene.oauth.currentRefreshToken(),
+    });
+    // nothing left to forget is no error and writes nothing
+    expect((await harness.api(scene.user, 'DELETE', url)).status).toBe(204);
+    expectNoSecret([JSON.stringify(after), ...logged], scene.secrets());
+
+    // a server with no sign-in is the same: nothing to forget
+    const plain = await harness.api(scene.user, 'POST', `${api}/mcp-servers`, {
+      name: 'plain_a',
+      url: FAKE_MCP_URL,
+    });
+    const plainId = view(plain.json).id;
+    expect(
+      (await harness.api(scene.user, 'DELETE', `${api}/mcp-servers/${plainId}/oauth/client-secret`))
+        .status,
+    ).toBe(204);
+
+    // a sign-in the hub cannot read is a 409 that says so, and is left as it is
+    const { sequelize } = await import('../database/models');
+    const { openMcpSecretIn, replaceValue } = await import('../modules/secrets/store');
+    const damaged = await setup();
+    await sequelize.transaction(async (transaction) => {
+      const damagedRow = await McpServer.findByPk(damaged.server.id, { transaction });
+      const { secret } = await openMcpSecretIn(
+        transaction,
+        damaged.user,
+        damagedRow?.oauthSecretId ?? 0,
+      );
+      await replaceValue(transaction, secret, 'not a sign-in');
+    });
+    const refused = await harness.api(
+      damaged.user,
+      'DELETE',
+      `${api}/mcp-servers/${damaged.server.id}/oauth/client-secret`,
+    );
+    expect(refused.status).toBe(409);
+    expect(JSON.stringify(refused.json)).toContain('Connect again');
+  });
 });

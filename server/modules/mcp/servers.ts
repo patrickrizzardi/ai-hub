@@ -22,11 +22,14 @@ import {
   findSecretRow,
   insertSecret,
   oneTestAtATime,
+  openMcpSecretIn,
   plainRow,
   replaceValue,
 } from '../secrets/store';
+import { SecretOpenError } from '../secrets/crypto';
+import { McpConnectError } from './errors';
 import { connectServer } from './connectServer';
-import { sealableState } from './oauthState';
+import { readState, sealableState } from './oauthState';
 import { summarizeSignIns, summaryOf } from './oauthSummary';
 import type { OAuthState } from './oauthState';
 
@@ -391,6 +394,47 @@ export const saveConnectedSignIn = async ({
   const view = await viewOfOne(saved);
   publishRowUpdated(userId, { type: 'rowUpdated', kind: 'mcpServer', row: view });
   return view;
+};
+
+/*
+ * Forgets the client secret stored with the server's OAuth sign-in, keeping its client ID and
+ * tokens (the secret is write-only, so this is the owner's only way to take it back out). Idempotent:
+ * a server with no sign-in or no client secret changes nothing. Otherwise the sealed sign-in is
+ * rewritten in place under the server's row lock, a renewal's own lock, with a 'replaced' line in
+ * the secrets change log, the last Test is cleared (the sign-in it tested changed) and the row is
+ * pushed. Another user's or a missing server is 'notFound'; a sign-in that cannot be opened with
+ * the hub's key is a 409 that says so, nothing written. One transaction, one decryption.
+ */
+export const removeClientSecret = async (userId: number, id: number): Promise<void> => {
+  const changed = await guardedWrite(async () =>
+    sequelize.transaction(async (transaction): Promise<boolean> => {
+      const server = await lockServer(userId, id, transaction);
+      if (server.oauthSecretId === null) return false;
+      const opened = await openMcpSecretIn(transaction, userId, server.oauthSecretId).catch(
+        (error: unknown) => {
+          if (error instanceof SecretOpenError) return null;
+          throw error;
+        },
+      );
+      const state = opened === null ? null : readState(opened.value);
+      if (opened === null || state === null) {
+        throw new McpConnectError(
+          "The stored OAuth sign-in can't be read with the hub's key. Connect again.",
+          'conflict',
+        );
+      }
+      if (state.clientSecret === null) return false;
+      await replaceValue(
+        transaction,
+        opened.secret,
+        sealableState({ ...state, clientSecret: null }),
+      );
+      await recordEvents(transaction, userId, [eventOf(plainRow(opened.secret), 'replaced')]);
+      await server.update({ testedAt: null, testResult: null }, { transaction });
+      return true;
+    }),
+  );
+  if (changed) await pushMcpServers(userId, [id]);
 };
 
 // Saves how a Connect that failed ended, and pushes the row; a server gone meanwhile is no error.

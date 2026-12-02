@@ -296,6 +296,14 @@ export type McpOAuthStarted = v.InferOutput<typeof McpOAuthStartedSchema>;
 export const McpOAuthRedirectUriSchema = v.object({ redirectUri: v.string() });
 export type McpOAuthRedirectUri = v.InferOutput<typeof McpOAuthRedirectUriSchema>;
 
+/*
+ * DELETE /api/v1/mcp-servers/:id/oauth/client-secret: no body -> 204. Forgets the client secret the
+ * server's OAuth sign-in holds (McpServerView.oauthClientSecretHeld becomes false) and keeps the
+ * client ID and tokens; the row is pushed and the last Test cleared. 204 also when there is nothing
+ * to forget (no sign-in, or no secret). Another user's or a missing server is 404; a sign-in the hub
+ * cannot open with its key is a 409 whose message says to Connect again.
+ */
+
 // GET /api/v1/mcp-servers/:id/oauth: pendingUntil is when the latest unfinished Connect expires.
 export const McpOAuthStatusSchema = v.object({
   connected: v.boolean(),
