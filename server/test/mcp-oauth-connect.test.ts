@@ -410,6 +410,76 @@ describe('Connect', () => {
     expect(await viewOf(scene)).toMatchObject({ auth: 'oauth', hasKey: false });
   });
 
+  // High tier (data shown from a sealed secret). Bug caught: the secret-held, expiry and renewable
+  // facts read from the last Connect's result or a stale column instead of the stored sign-in, an
+  // expiry that does not follow the stored token, or the sealed values leaking into the view.
+  test('shows what the stored sign-in holds: client secret, expiry and whether it renews', async () => {
+    const none = await setup();
+    expect(await viewOf(none)).toMatchObject({
+      oauthClientSecretHeld: false,
+      oauthExpiresAt: null,
+      oauthRenewable: false,
+    });
+    expect(await approve(none, await start(none))).toContain('oauth=connected');
+    const connected = await viewOf(none);
+    expect(connected).toMatchObject({ oauthClientSecretHeld: true, oauthRenewable: true });
+    const stored = await stateOf(none);
+    expect(connected.oauthExpiresAt).toBe(
+      new Date(Number(stored['accessExpiresAt'])).toISOString(),
+    );
+    expect(JSON.stringify(connected)).not.toContain(PRESET.clientSecret);
+    expect(JSON.stringify(connected)).not.toContain(String(stored['refreshToken']));
+
+    // the expiry follows the stored token, not the Connect that wrote it
+    const { sequelize } = await import('../database/models');
+    const { default: McpServer } = await import('../database/models/McpServer');
+    const { openMcpSecretIn, replaceValue } = await import('../modules/secrets/store');
+    await sequelize.transaction(async (transaction) => {
+      const row = await McpServer.findByPk(none.server.id, { transaction });
+      const { secret, value } = await openMcpSecretIn(
+        transaction,
+        none.user,
+        row?.oauthSecretId ?? 0,
+      );
+      await replaceValue(
+        transaction,
+        secret,
+        JSON.stringify({ ...JSON.parse(value), accessExpiresAt: 1 }),
+      );
+    });
+    expect(await viewOf(none)).toMatchObject({
+      oauthExpiresAt: '1970-01-01T00:00:00.001Z',
+      oauthRenewable: true,
+    });
+
+    // a public client whose token never expires and cannot be renewed
+    const public_ = await setup({ presetClient: null, registration: true, shape: 'neverExpires' });
+    expect(await approve(public_, await start(public_, {}))).toContain('oauth=connected');
+    expect(await viewOf(public_)).toMatchObject({
+      auth: 'oauth',
+      oauthClientSecretHeld: false,
+      oauthExpiresAt: null,
+      oauthRenewable: false,
+    });
+
+    // a pasted sign-in: secret and refresh token held, no access token cached yet
+    const pasted = {
+      clientId: 'pasted.id',
+      clientSecret: 'pastedsecret',
+      refreshToken: 'pastedrt',
+    };
+    expect(await patch(none, { oauth: pasted })).toMatchObject({
+      oauthClientSecretHeld: true,
+      oauthExpiresAt: null,
+      oauthRenewable: true,
+    });
+    expect(await patch(none, { oauth: null })).toMatchObject({
+      oauthClientSecretHeld: false,
+      oauthExpiresAt: null,
+      oauthRenewable: false,
+    });
+  });
+
   // High tier. Bug caught: oauthConnectResult keeping "connected" after the sign-in it described was
   // removed, replaced by a pasted token or swapped for an API key, so the view showed a wrong state.
   test('drops the last Connect result with the sign-in it was about', async () => {

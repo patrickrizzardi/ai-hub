@@ -392,7 +392,15 @@ export type McpAuthMode = (typeof mcpAuthModes)[number];
 /*
  * A server as every answer shows it. hasKey says an API key is stored, never the key or any part of
  * it. auth is how it signs in: 'none', 'key' (hasKey) or 'oauth'; oauthClientId is the OAuth client
- * ID (not secret), null unless auth is 'oauth'. oauthSettings are what the owner typed for the
+ * ID (not secret), null unless auth is 'oauth'. The next three are read from the stored sign-in
+ * itself, so they are true whatever the last Connect said, and false/null when auth is not 'oauth'
+ * or the sign-in cannot be opened with the hub's key (the Test names that): oauthClientSecretHeld says
+ * a client secret is stored (it can be removed with DELETE /api/v1/mcp-servers/:id/oauth/client-secret);
+ * oauthExpiresAt is the ISO time the cached access token expires, null when none is cached yet (a
+ * pasted sign-in before its first use) or it never expires; oauthRenewable says a refresh token is
+ * held, so an expired access token is renewed on use (a client shows Expired when the expiry has
+ * passed and this is false). They change on a renewal without a push; the Test and the next read
+ * show them. oauthSettings are what the owner typed for the
  * Connect (not secret), null until saved; oauthConnectResult is how the last Connect that came back
  * ended, null before the first and again whenever the OAuth sign-in it was about is removed or
  * replaced (PATCH oauth or apiKey), so a "connected" result never outlives its sign-in. The client secret,
@@ -406,6 +414,9 @@ export const McpServerViewSchema = v.object({
   hasKey: v.boolean(),
   auth: v.picklist(mcpAuthModes),
   oauthClientId: v.nullable(v.string()),
+  oauthClientSecretHeld: v.boolean(),
+  oauthExpiresAt: v.nullable(v.string()),
+  oauthRenewable: v.boolean(),
   oauthSettings: v.nullable(McpOAuthSettingsSchema),
   oauthConnectResult: v.nullable(McpConnectResultSchema),
   testedAt: v.nullable(v.string()),

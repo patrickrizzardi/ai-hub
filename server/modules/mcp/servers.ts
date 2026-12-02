@@ -27,6 +27,7 @@ import {
 } from '../secrets/store';
 import { connectServer } from './connectServer';
 import { sealableState } from './oauthState';
+import { summarizeSignIns, summaryOf } from './oauthSummary';
 import type { OAuthState } from './oauthState';
 
 /*
@@ -94,6 +95,7 @@ export const viewsOf = async (
     servers.map((server) => server.id),
     transaction,
   );
+  const signIns = await summarizeSignIns(servers, transaction);
   return servers.map((server) => ({
     id: server.id,
     name: server.name,
@@ -101,6 +103,9 @@ export const viewsOf = async (
     hasKey: server.secretId !== null,
     auth: authOf(server),
     oauthClientId: server.oauthClientId,
+    oauthClientSecretHeld: summaryOf(signIns, server.id).clientSecretHeld,
+    oauthExpiresAt: summaryOf(signIns, server.id).expiresAt,
+    oauthRenewable: summaryOf(signIns, server.id).renewable,
     oauthSettings: server.oauthSettings,
     oauthConnectResult: server.oauthConnectResult,
     testedAt: server.testedAt?.toISOString() ?? null,
