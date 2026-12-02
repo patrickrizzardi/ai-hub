@@ -10,10 +10,11 @@ import { objectMessage } from './Secret';
  *
  * GET    /api/v1/mcp-servers             McpServerView[]
  * POST   /api/v1/mcp-servers             McpServerCreate -> 201 McpServerView
- * PATCH  /api/v1/mcp-servers/:id         McpServerPatch -> McpServerView. A new url or key clears the
- *        last Test (it was about the old address or key)
+ * PATCH  /api/v1/mcp-servers/:id         McpServerPatch -> McpServerView. A new url, key or OAuth
+ *        sign-in clears the last Test (it was about the old address or sign-in)
  * DELETE /api/v1/mcp-servers/:id         204: the server, its key and its agent attachments gone
- * POST   /api/v1/mcp-servers/:id/test    no body -> McpTestResult. Connects with the stored key,
+ * POST   /api/v1/mcp-servers/:id/test    no body -> McpTestResult. Connects with the stored key (or an
+ *        access token fresh from the OAuth sign-in),
  *        lists the tools, stores testedAt and testResult on the server and pushes its row. A server
  *        that cannot be reached or refuses the key is a 200 with ok false and `error`, not an HTTP
  *        error
@@ -21,6 +22,18 @@ import { objectMessage } from './Secret';
  * Attaching to agents: an agent's REST update (PUT /api/v1/agents/:id) takes `mcpServerIds`, the
  * whole list (replacing; left out, the agent keeps its servers), and an agent's view returns it (Agent.ts). A
  * library change request for an agent carries it too (write_agent's mcpServerIds).
+ *
+ * Sign-in is one of three: none, an API key, or OAuth (migration 146). OAuth is a client ID, client
+ * secret and refresh token the owner pastes once (`oauth` on POST and PATCH): the hub finds the token
+ * endpoint through the server's OAuth metadata (RFC 9728 and 8414), renews the short-lived access
+ * token by itself (a few minutes before it expires, and once more on a 401), saves the refresh token
+ * the server rotates in the same write as the access token, and serialises the renewal per server so
+ * concurrent turns share one. The client secret, refresh token and access token are sealed in one
+ * secret of kind `mcp`, write-only like the key; the one thing shown is `auth` and the client ID.
+ * A renewal the token endpoint refuses is a failed Test (and a server the turn tells the agent it
+ * could not reach), with a message that says to sign in again and paste a new refresh token. Setting
+ * `oauth` clears the key and setting `apiKey` clears the OAuth sign-in; sending both non-null is a
+ * 400 that names both. There is no browser sign-in: the owner runs the OAuth flow elsewhere.
  *
  * The API key is write-only and Bearer only. It is sealed in the secrets store as a secret of kind
  * `mcp` (Secret.ts), created, replaced and deleted only through these routes (the generic secret
@@ -94,31 +107,72 @@ export const McpApiKeySchema = v.pipe(
   v.regex(/^[!-~]+$/, 'Must be one line of letters, digits and punctuation, no spaces'),
 );
 
-// POST /api/v1/mcp-servers. apiKey left out: the server needs no key.
-export const McpServerCreateSchema = v.strictObject(
+/*
+ * An OAuth sign-in as pasted: the client ID, the client secret and a refresh token, each one line
+ * of visible characters, not empty. The messages are fixed text (the secret and the token are in
+ * these fields), and each issue's path names the field.
+ */
+const McpOAuthValueSchema = v.pipe(
+  v.string('Must be text'),
+  v.trim(),
+  v.minLength(1, 'Must not be empty'),
+  v.maxLength(MCP_API_KEY_MAX, `Must be at most ${MCP_API_KEY_MAX} characters`),
+  v.regex(/^[!-~]+$/, 'Must be one line of letters, digits and punctuation, no spaces'),
+);
+export const McpOAuthSchema = v.strictObject(
   {
-    name: McpServerNameSchema,
-    url: McpServerUrlSchema,
-    apiKey: v.optional(McpApiKeySchema),
+    clientId: McpOAuthValueSchema,
+    clientSecret: McpOAuthValueSchema,
+    refreshToken: McpOAuthValueSchema,
   },
   objectMessage,
+);
+export type McpOAuth = v.InferOutput<typeof McpOAuthSchema>;
+
+const BOTH_AUTH_MESSAGE =
+  'apiKey and oauth cannot both be set: a server signs in with one, so send null for the other';
+
+// POST /api/v1/mcp-servers. apiKey and oauth left out: the server needs no sign-in.
+export const McpServerCreateSchema = v.pipe(
+  v.strictObject(
+    {
+      name: McpServerNameSchema,
+      url: McpServerUrlSchema,
+      apiKey: v.optional(McpApiKeySchema),
+      oauth: v.optional(McpOAuthSchema),
+    },
+    objectMessage,
+  ),
+  v.forward(
+    v.check((body) => body.apiKey === undefined || body.oauth === undefined, BOTH_AUTH_MESSAGE),
+    ['oauth'],
+  ),
 );
 export type McpServerCreate = v.InferOutput<typeof McpServerCreateSchema>;
 
 // PATCH /api/v1/mcp-servers/:id: a field left out keeps what is stored; apiKey a string replaces the
-// key and null removes it.
+// key and null removes it; oauth an object replaces the OAuth sign-in and null removes it. A
+// non-null apiKey with a non-null oauth is refused.
 export const McpServerPatchSchema = v.pipe(
   v.strictObject(
     {
       name: v.optional(McpServerNameSchema),
       url: v.optional(McpServerUrlSchema),
       apiKey: v.optional(v.nullable(McpApiKeySchema)),
+      oauth: v.optional(v.nullable(McpOAuthSchema)),
     },
     objectMessage,
   ),
+  v.forward(
+    v.check(
+      (patch) => (patch.apiKey ?? null) === null || (patch.oauth ?? null) === null,
+      BOTH_AUTH_MESSAGE,
+    ),
+    ['oauth'],
+  ),
   v.check(
     (patch) => Object.values(patch).some((field) => field !== undefined),
-    'Give at least one of name, url and apiKey',
+    'Give at least one of name, url, apiKey and oauth',
   ),
 );
 export type McpServerPatch = v.InferOutput<typeof McpServerPatchSchema>;
@@ -137,9 +191,14 @@ export const McpTestResultSchema = v.object({
 });
 export type McpTestResult = v.InferOutput<typeof McpTestResultSchema>;
 
+export const mcpAuthModes = ['none', 'key', 'oauth'] as const;
+export type McpAuthMode = (typeof mcpAuthModes)[number];
+
 /*
  * A server as every answer shows it. hasKey says an API key is stored, never the key or any part of
- * it. testedAt (ISO text) and testResult are the last Test, null until one ran and again after the
+ * it. auth is how it signs in: 'none', 'key' (hasKey) or 'oauth'; oauthClientId is the OAuth client
+ * ID (not secret), null unless auth is 'oauth'. The client secret, refresh token and access token
+ * are never shown. testedAt (ISO text) and testResult are the last Test, null until one ran and again after the
  * url or key changes. agentIds are the agents it is attached to, ascending.
  */
 export const McpServerViewSchema = v.object({
@@ -147,6 +206,8 @@ export const McpServerViewSchema = v.object({
   name: v.string(),
   url: v.string(),
   hasKey: v.boolean(),
+  auth: v.picklist(mcpAuthModes),
+  oauthClientId: v.nullable(v.string()),
   testedAt: v.nullable(v.string()),
   testResult: v.nullable(McpTestResultSchema),
   agentIds: v.array(v.number()),

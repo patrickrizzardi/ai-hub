@@ -5,23 +5,27 @@ import { sequelize } from '../../database/models';
 import AgentMcpServer from '../../database/models/AgentMcpServer';
 import McpServer from '../../database/models/McpServer';
 import { McpServerCreateSchema, McpServerPatchSchema } from '../../../shared/validation/McpServer';
-import type { McpServerView, McpTestResult } from '../../../shared/validation/McpServer';
+import type {
+  McpAuthMode,
+  McpOAuth,
+  McpServerPatch,
+  McpServerView,
+  McpTestResult,
+} from '../../../shared/validation/McpServer';
 import { LibraryError } from '../library/errors';
 import { publishRowUpdated } from '../library/rowUpdated';
-import { SecretOpenError } from '../secrets/crypto';
 import { recordEvents } from '../secrets/events';
 import { constraintOf, statementFreeError } from '../secrets/guarded';
-import { SecretsError } from '../secrets/errors';
 import {
   eventOf,
   findSecretRow,
   insertSecret,
   oneTestAtATime,
   plainRow,
-  readMcpKey,
   replaceValue,
 } from '../secrets/store';
-import { connectRemote } from './remoteClient';
+import { connectServer } from './connectServer';
+import { sealableState } from './oauthState';
 
 /*
  * The remote MCP servers a user added (shared/validation/McpServer.ts has every route and answer).
@@ -29,8 +33,10 @@ import { connectRemote } from './remoteClient';
  * 'notFound' as one that does not exist.
  *
  * A server's API key is a sealed secret of kind `mcp` (secrets/store.ts): sealed here through the
- * store's insertSecret and replaceValue, opened only by the store's readMcpKey, for a Test (below)
- * and for a turn's connection (turnServers.ts). Nothing here, and nothing that answers a request or
+ * store's insertSecret and replaceValue, opened only by bearerToken.ts, for a Test (below) and for
+ * a turn's connection (turnServers.ts). An OAuth sign-in is one more such secret (oauthState.ts: the
+ * client secret and refresh token, with the access token bearerToken.ts renews and caches in it),
+ * and a server has a key or an OAuth sign-in, never both. Nothing here, and nothing that answers a request or
  * writes a log line, holds the text past the call that sets or opens it. A database error from a
  * write is replaced before it leaves (guardedWrite): Sequelize's errors carry the statement's
  * parameters, which hold the ciphertext.
@@ -73,6 +79,11 @@ const attachedAgents = async (
   return grouped;
 };
 
+const authOf = (server: Pick<McpServer, 'secretId' | 'oauthSecretId'>): McpAuthMode => {
+  if (server.oauthSecretId !== null) return 'oauth';
+  return server.secretId === null ? 'none' : 'key';
+};
+
 export const viewsOf = async (
   servers: Array<McpServer>,
   transaction?: Transaction,
@@ -86,6 +97,8 @@ export const viewsOf = async (
     name: server.name,
     url: server.url,
     hasKey: server.secretId !== null,
+    auth: authOf(server),
+    oauthClientId: server.oauthClientId,
     testedAt: server.testedAt?.toISOString() ?? null,
     testResult: server.testResult,
     agentIds: agents.get(server.id) ?? [],
@@ -146,6 +159,16 @@ export const findMcpServers = async (
     : McpServer.findAll({ where: { userId, id: ids }, order: [['name', 'ASC']] });
 
 const keySecretName = (serverId: number): string => `MCP server ${serverId} key`;
+const oauthSecretName = (serverId: number): string => `MCP server ${serverId} OAuth sign-in`;
+
+// A freshly pasted sign-in as it is sealed: no access token yet, so the first connection renews.
+const sealedSignIn = (oauth: McpOAuth): string =>
+  sealableState({
+    clientSecret: oauth.clientSecret,
+    refreshToken: oauth.refreshToken,
+    accessToken: null,
+    accessExpiresAt: null,
+  });
 
 // Seals `apiKey` as the server's secret, with its 'created' line, and points the server at it.
 const attachKey = async (
@@ -163,7 +186,27 @@ const attachKey = async (
   return server.update({ secretId: secret.id }, { transaction });
 };
 
-// Deletes the secret a server's key was, with its 'deleted' line; the server no longer points at it.
+// The same for an OAuth sign-in: the client ID on the server, the rest sealed in its secret.
+const attachOAuth = async (
+  server: McpServer,
+  oauth: McpOAuth,
+  transaction: Transaction,
+): Promise<McpServer> => {
+  const secret = await insertSecret(transaction, {
+    userId: server.userId,
+    kind: 'mcp',
+    name: oauthSecretName(server.id),
+    value: sealedSignIn(oauth),
+  });
+  await recordEvents(transaction, server.userId, [eventOf(plainRow(secret), 'created')]);
+  return server.update(
+    { oauthSecretId: secret.id, oauthClientId: oauth.clientId },
+    { transaction },
+  );
+};
+
+// Deletes the secret a server's key or OAuth sign-in was, with its 'deleted' line; the server no
+// longer points at it.
 const dropKeySecret = async (
   userId: number,
   secretId: number,
@@ -182,6 +225,7 @@ export const createMcpServer = async (userId: number, input: unknown): Promise<M
         { userId, name: body.name, url: body.url },
         { transaction },
       );
+      if (body.oauth !== undefined) return attachOAuth(server, body.oauth, transaction);
       return body.apiKey === undefined ? server : attachKey(server, body.apiKey, transaction);
     }),
   );
@@ -191,10 +235,51 @@ export const createMcpServer = async (userId: number, input: unknown): Promise<M
 };
 
 /*
- * Edits a server. A new url or key is a different thing to have tested, so the last Test is
- * cleared with it. apiKey a string seals a new key (created on the first, replaced in place after),
- * null deletes the key and its secret; each writes its line in the secrets change log, in the same
- * transaction.
+ * The patch's sign-in changes on a locked server, in this order so the database never sees a key and
+ * an OAuth sign-in at once: what goes first (a key the patch removes or an OAuth sign-in replaces,
+ * and the reverse), then what is set (created on the first, replaced in place after).
+ */
+const applySignIn = async (
+  locked: McpServer,
+  patch: Pick<McpServerPatch, 'apiKey' | 'oauth'>,
+  transaction: Transaction,
+): Promise<McpServer> => {
+  let server = locked;
+  const { userId } = server;
+  const dropsKey = patch.apiKey === null || (patch.oauth !== undefined && patch.oauth !== null);
+  const dropsOAuth = patch.oauth === null || (patch.apiKey !== undefined && patch.apiKey !== null);
+  if (dropsKey && server.secretId !== null) {
+    const { secretId } = server;
+    server = await server.update({ secretId: null }, { transaction });
+    await dropKeySecret(userId, secretId, transaction);
+  }
+  if (dropsOAuth && server.oauthSecretId !== null) {
+    const { oauthSecretId } = server;
+    server = await server.update({ oauthSecretId: null, oauthClientId: null }, { transaction });
+    await dropKeySecret(userId, oauthSecretId, transaction);
+  }
+  if (patch.apiKey !== undefined && patch.apiKey !== null) {
+    if (server.secretId === null) return attachKey(server, patch.apiKey, transaction);
+    const secret = await findSecretRow(userId, server.secretId, transaction);
+    await replaceValue(transaction, secret, patch.apiKey);
+    await recordEvents(transaction, userId, [eventOf(plainRow(secret), 'replaced')]);
+  }
+  if (patch.oauth !== undefined && patch.oauth !== null) {
+    if (server.oauthSecretId === null) return attachOAuth(server, patch.oauth, transaction);
+    const secret = await findSecretRow(userId, server.oauthSecretId, transaction);
+    await replaceValue(transaction, secret, sealedSignIn(patch.oauth));
+    await recordEvents(transaction, userId, [eventOf(plainRow(secret), 'replaced')]);
+    server = await server.update({ oauthClientId: patch.oauth.clientId }, { transaction });
+  }
+  return server;
+};
+
+/*
+ * Edits a server. A new url, key or OAuth sign-in is a different thing to have tested, so the last
+ * Test is cleared with it. apiKey a string seals a new key (created on the first, replaced in place
+ * after), null deletes the key and its secret; oauth the same for the OAuth sign-in (a replaced one
+ * starts with no cached access token). A server signs in one way: setting one deletes the other.
+ * Each change writes its line in the secrets change log, in the same transaction.
  */
 export const updateMcpServer = async (
   userId: number,
@@ -208,26 +293,17 @@ export const updateMcpServer = async (
       const urlChanged = patch.url !== undefined && patch.url !== server.url;
       const keyChanged =
         patch.apiKey !== undefined && (patch.apiKey !== null || server.secretId !== null);
+      const oauthChanged =
+        patch.oauth !== undefined && (patch.oauth !== null || server.oauthSecretId !== null);
       server = await server.update(
         {
           ...(patch.name === undefined ? {} : { name: patch.name }),
           ...(patch.url === undefined ? {} : { url: patch.url }),
-          ...(urlChanged || keyChanged ? { testedAt: null, testResult: null } : {}),
+          ...(urlChanged || keyChanged || oauthChanged ? { testedAt: null, testResult: null } : {}),
         },
         { transaction },
       );
-      if (patch.apiKey === undefined) return server;
-      if (patch.apiKey === null) {
-        if (server.secretId === null) return server;
-        const { secretId } = server;
-        server = await server.update({ secretId: null }, { transaction });
-        await dropKeySecret(userId, secretId, transaction);
-        return server;
-      }
-      if (server.secretId === null) return attachKey(server, patch.apiKey, transaction);
-      const secret = await findSecretRow(userId, server.secretId, transaction);
-      await replaceValue(transaction, secret, patch.apiKey);
-      await recordEvents(transaction, userId, [eventOf(plainRow(secret), 'replaced')]);
+      server = await applySignIn(server, patch, transaction);
       return server;
     }),
   );
@@ -236,42 +312,25 @@ export const updateMcpServer = async (
   return view;
 };
 
-// Deletes the server with its attachments (the join rows cascade) and its key.
+// Deletes the server with its attachments (the join rows cascade) and its key or OAuth sign-in.
 export const deleteMcpServer = async (userId: number, id: number): Promise<void> => {
   await guardedWrite(async () =>
     sequelize.transaction(async (transaction) => {
       const server = await lockServer(userId, id, transaction);
       await server.destroy({ transaction });
       if (server.secretId !== null) await dropKeySecret(userId, server.secretId, transaction);
+      if (server.oauthSecretId !== null) {
+        await dropKeySecret(userId, server.oauthSecretId, transaction);
+      }
     }),
   );
 };
 
-const UNREADABLE_KEY = "The stored API key can't be read with the hub's key. Enter the key again.";
-
 /*
- * Opens a server's key for the hub's own connection: the text, null for a server with no key, or
- * the failure to show when the key will not open. Never an answer, a log line or stored past the
- * call that asked for it.
- */
-export const openKeyOf = async (
-  server: Pick<McpServer, 'userId' | 'secretId'>,
-): Promise<{ ok: true; apiKey: string | null } | { ok: false; error: string }> => {
-  if (server.secretId === null) return { ok: true, apiKey: null };
-  try {
-    return { ok: true, apiKey: await readMcpKey(server.userId, server.secretId) };
-  } catch (error) {
-    if (error instanceof SecretOpenError || error instanceof SecretsError) {
-      return { ok: false, error: UNREADABLE_KEY };
-    }
-    throw error;
-  }
-};
-
-/*
- * The Test: connects with the stored key, lists the tools, and stores the outcome (testedAt, and
+ * The Test: connects with the stored key (or, for an OAuth server, an access token renewed first
+ * when the cached one is missing or about to expire), lists the tools, and stores the outcome (testedAt, and
  * testResult as the answer) on the server, pushing its row. A server that cannot be reached or
- * refuses the key is an answer with ok false and `error`, not a thrown error. The outcome is stored
+ * refuses the key or sign-in is an answer with ok false and `error`, not a thrown error. The outcome is stored
  * only while the server still has the url and key that were tested; one edited meanwhile keeps the
  * cleared Test of its edit. One Test at a time per server: a second while one runs is a 'conflict'.
  * Costs one connection and one request per page of the server's tools.
@@ -282,13 +341,7 @@ export const testMcpServer = async (userId: number, id: number): Promise<McpTest
     `mcp:${server.id}`,
     'A Test of this MCP server is already running. Wait for its result.',
     async (): Promise<McpTestResult> => {
-      const key = await openKeyOf(server);
-      if (!key.ok) return { ok: false, tools: [], error: key.error };
-      const connected = await connectRemote({
-        name: server.name,
-        url: server.url,
-        apiKey: key.apiKey,
-      });
+      const connected = await connectServer(server);
       if (!connected.ok) return { ok: false, tools: [], error: connected.error };
       const { tools } = connected.connection;
       await connected.connection.close();
@@ -300,7 +353,16 @@ export const testMcpServer = async (userId: number, id: number): Promise<McpTest
   );
   const [stored] = await McpServer.update(
     { testedAt: new Date(), testResult: result },
-    { where: { id, userId, url: server.url, secretId: server.secretId } },
+    {
+      where: {
+        id,
+        userId,
+        url: server.url,
+        secretId: server.secretId,
+        oauthSecretId: server.oauthSecretId,
+        oauthClientId: server.oauthClientId,
+      },
+    },
   );
   if (stored > 0) await pushMcpServers(userId, [id]);
   return result;

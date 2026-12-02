@@ -1,13 +1,12 @@
 import type { McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk';
 import { escapePromptText } from '../notes/promptText';
-import { openKeyOf } from './servers';
-import { connectRemote } from './remoteClient';
+import { connectServer } from './connectServer';
 import type { RemoteConnection } from './remoteClient';
 import { listedToolName, proxyServer } from './proxyServer';
 
 /*
  * The remote MCP servers one turn of a work session runs with (migration 129, McpServer.ts). Each
- * attached server is connected from the hub, on the owner's key opened here and nowhere else, and
+ * attached server is connected from the hub, on the owner's key or a fresh OAuth access token (bearerToken.ts) and nowhere else, and
  * offered to the run as an in-process server of its own name (proxyServer.ts), so the model sees
  * `mcp__<name>__<tool>` tools and the key never enters the agent's sandbox, environment or
  * arguments. A server that cannot be connected does not stop the turn: it is reported in `failures`
@@ -15,13 +14,15 @@ import { listedToolName, proxyServer } from './proxyServer';
  * dropped without the agent being told. Nothing here throws: failures are values.
  */
 
-// What a turn needs of one attached server; the key stays in the secrets store until the connection.
+// What a turn needs of one attached server; the key or OAuth sign-in stays in the secrets store
+// until the connection.
 export interface RemoteMcpRef {
   id: number;
   userId: number;
   name: string;
   url: string;
   secretId: number | null;
+  oauthSecretId: number | null;
 }
 
 export interface TurnMcpServers {
@@ -52,15 +53,10 @@ export const connectTurnServers = async (
   const failures: Array<string> = [];
   const attempts = await Promise.all(
     refs.map(async (ref) => {
-      const key = await openKeyOf(ref).catch((error: unknown) => {
-        console.error(`Reading the key of MCP server ${ref.id} failed`, error);
-        return { ok: false as const, error: 'its key could not be read' };
+      const outcome = await connectServer(ref, signal).catch((error: unknown) => {
+        console.error(`Signing in to MCP server ${ref.id} failed`, error);
+        return { ok: false as const, error: 'its sign-in could not be read', unauthorized: false };
       });
-      if (!key.ok) return { ref, outcome: { ok: false as const, error: key.error } };
-      const outcome = await connectRemote(
-        { name: ref.name, url: ref.url, apiKey: key.apiKey },
-        signal,
-      );
       return { ref, outcome };
     }),
   );

@@ -383,7 +383,7 @@ const SERVER_REFUSAL =
   "A server's private key belongs to its server: it cannot be renamed, replaced or deleted here. Set it with PUT /api/v1/servers/:id/key, or remove it with DELETE /api/v1/servers/:id/key.";
 
 const MCP_REFUSAL =
-  "An MCP server's API key belongs to its server: it cannot be renamed, replaced or deleted here. Set it with PATCH /api/v1/mcp-servers/:id, or remove the server with DELETE /api/v1/mcp-servers/:id.";
+  "An MCP server's API key or OAuth sign-in belongs to its server: it cannot be renamed, replaced or deleted here. Set it with PATCH /api/v1/mcp-servers/:id, or remove the server with DELETE /api/v1/mcp-servers/:id.";
 
 const SERVICE_REFUSAL =
   "A service's password is made by the hub and belongs to its attachment: it cannot be renamed, replaced or deleted here. Remove the attachment on the project's Credentials tab instead.";
@@ -580,6 +580,31 @@ export const readMcpKey = async (userId: number, id: number): Promise<string> =>
   });
   await secret.update({ lastUsedAt: new Date() }, { silent: true });
   return value;
+};
+
+/*
+ * An mcp secret opened inside the caller's transaction: the OAuth sign-in's one value
+ * (modules/mcp/bearerToken.ts), which a refresh reads and rewrites while it holds the server's
+ * row lock. Returns the row, for replaceValue, and the text. Not a use the Secrets page shows, so
+ * nothing is pushed and lastUsedAt stays. A secret that is not the user's, not of kind mcp or gone
+ * is a 'notFound'; one that will not open throws crypto.ts SecretOpenError.
+ */
+export const openMcpSecretIn = async (
+  transaction: Transaction,
+  userId: number,
+  id: number,
+): Promise<{ secret: Secret; value: string }> => {
+  const secret = await Secret.findOne({
+    where: { id, userId, kind: 'mcp' },
+    transaction,
+  });
+  if (secret === null) throw new SecretsError('No such secret', 'notFound');
+  const value = open(activeKeyring(), secret, {
+    userId: secret.userId,
+    kind: secret.kind,
+    id: secret.id,
+  });
+  return { secret, value };
 };
 
 /*

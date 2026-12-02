@@ -68,6 +68,12 @@ export interface FakeMcpServer {
   // every request's Authorization header, answered or refused
   authorizations: Array<string | null>;
   calls: Array<FakeMcpCall>;
+  // from now on only this token is accepted (an OAuth access token that was renewed or revoked)
+  acceptOnly: (token: string) => void;
+  // while on, a tools/call is answered 401 even with the accepted token (a token that dies after
+  // the connection was made and is refused again once renewed); counted in refusedToolCalls
+  refuseToolCalls: (on: boolean) => void;
+  refusedToolCalls: () => number;
   // a fetch that sends a request for FAKE_MCP_URL to this server, anything else to the network
   fetchTo: FetchLike;
   stop: () => Promise<void>;
@@ -84,13 +90,31 @@ const callResult = (tool: string, args: unknown): CallToolResult => {
 export const startFakeMcpServer = (token: string): FakeMcpServer => {
   const authorizations: Array<string | null> = [];
   const calls: Array<FakeMcpCall> = [];
+  let accepted = token;
+  let refusingToolCalls = false;
+  let refusedToolCalls = 0;
   const server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
     fetch: async (request): Promise<Response> => {
       const authorization = request.headers.get('authorization');
       authorizations.push(authorization);
-      if (authorization !== `Bearer ${token}`) return new Response(null, { status: 401 });
+      if (authorization !== `Bearer ${accepted}`) return new Response(null, { status: 401 });
+      if (refusingToolCalls) {
+        const sent: unknown = await request
+          .clone()
+          .json()
+          .catch(() => null);
+        if (
+          typeof sent === 'object' &&
+          sent !== null &&
+          'method' in sent &&
+          sent.method === 'tools/call'
+        ) {
+          refusedToolCalls += 1;
+          return new Response(null, { status: 401 });
+        }
+      }
       const mcp = new McpServer(
         { name: 'fake-remote', version: '1.0.0' },
         { capabilities: { tools: {} } },
@@ -121,6 +145,13 @@ export const startFakeMcpServer = (token: string): FakeMcpServer => {
     port,
     authorizations,
     calls,
+    acceptOnly: (next) => {
+      accepted = next;
+    },
+    refuseToolCalls: (on) => {
+      refusingToolCalls = on;
+    },
+    refusedToolCalls: () => refusedToolCalls,
     fetchTo,
     stop: async () => {
       await server.stop(true);

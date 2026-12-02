@@ -12,6 +12,12 @@ import { McpTestState } from './McpTestState';
 const cardLook =
   'flex flex-col gap-3 rounded-control bg-panel px-4 py-3.5 ring-1 ring-line ring-inset';
 
+const authBadge: Record<McpServerView['auth'], string> = {
+  none: 'no key',
+  key: 'key set',
+  oauth: 'OAuth set',
+};
+
 /** "attached to 2 agents", "attached to no agent yet". */
 const attachedWords = (count: number): string => {
   if (count === 0) {
@@ -21,7 +27,7 @@ const attachedWords = (count: number): string => {
 };
 
 /**
- * One remote MCP server: its name, address, whether a key is held (never the key), who uses it,
+ * One remote MCP server: its name, address, how it signs in (never the key or token), who uses it,
  * its Test with the tools the last good one found, and Edit, which also holds Delete.
  */
 export const McpServerCard = ({
@@ -41,7 +47,7 @@ export const McpServerCard = ({
           {server.name}
         </h4>
         <Badge tone="neutral" size="sm">
-          {server.hasKey ? 'key set' : 'no key'}
+          {authBadge[server.auth]}
         </Badge>
         <span className="ml-auto flex flex-none gap-0.5">
           <Button

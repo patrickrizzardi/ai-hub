@@ -1,5 +1,4 @@
 import type { ReactElement } from 'react';
-import { useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
@@ -13,11 +12,12 @@ import {
   useDeleteFlow,
 } from '../../secrets/components/dialogParts';
 import { useCreateMcpServer, useDeleteMcpServer, useUpdateMcpServer } from '../api/queries';
-import type { KeyChoice } from '../logic/mcpDraft';
-import { createBodyOf, patchBodyOf } from '../logic/mcpDraft';
+import { createBodyOf, oauthIncomplete, patchBodyOf } from '../logic/mcpDraft';
+import { useMcpDraft } from '../logic/useMcpDraft';
+import { AuthField, OauthFields } from './McpOauthFields';
 import { AddressField, KeyFields, NameField } from './McpServerFields';
 
-const dialogFields = ['name', 'url', 'apiKey'];
+const dialogFields = ['name', 'url', 'apiKey', 'oauth'];
 
 const submitLabel = (adding: boolean, saving: boolean): string => {
   if (saving) {
@@ -28,7 +28,7 @@ const submitLabel = (adding: boolean, saving: boolean): string => {
 
 /**
  * Add a remote MCP server, or edit one and delete it. The draft is local to the dialog and nothing
- * is sent until Add or Save. The key is write-only (KeyFields). A save sends only the fields that
+ * is sent until Add or Save. The key, client secret and refresh token are write-only (KeyFields, OauthFields). A save sends only the fields that
  * changed, and the hub's refusal lands under the field it names. Delete asks twice.
  */
 export const McpServerDialog = ({
@@ -42,12 +42,8 @@ export const McpServerDialog = ({
   const create = useCreateMcpServer();
   const update = useUpdateMcpServer();
   const remove = useDeleteMcpServer();
-  const [name, setName] = useState(server?.name ?? '');
-  const [url, setUrl] = useState(server?.url ?? '');
-  const [newKey, setNewKey] = useState('');
-  const [keyChoice, setKeyChoice] = useState<KeyChoice>('keep');
+  const { draft, ...set } = useMcpDraft(server);
   const adding = server === null;
-  const draft = { name, url, newKey, keyChoice };
   const createBody = createBodyOf(draft);
   const patchBody = server === null ? null : patchBodyOf(server, draft);
   const ready = server === null ? createBody !== null : patchBody !== null;
@@ -84,7 +80,7 @@ export const McpServerDialog = ({
       description={
         adding
           ? 'A hosted MCP server whose tools agents can use. The hub connects to it for the agent, so agents never hold the key.'
-          : 'Change its address or key, or delete it. A new address or key clears its last Test.'
+          : 'Change its address or sign-in, or delete it. A new address or sign-in clears its last Test.'
       }
       busy={saving || remove.isPending}
       focusFirstField
@@ -105,16 +101,29 @@ export const McpServerDialog = ({
         footAlert(footMessage(remove.error)),
       )}
     >
-      <NameField value={name} onChange={setName} error={issueFor(error, 'name')} />
-      <AddressField value={url} onChange={setUrl} error={issueFor(error, 'url')} />
-      <KeyFields
-        server={server}
-        value={newKey}
-        onChange={setNewKey}
-        choice={keyChoice}
-        onChoice={setKeyChoice}
-        error={issueFor(error, 'apiKey')}
-      />
+      <NameField value={draft.name} onChange={set.setName} error={issueFor(error, 'name')} />
+      <AddressField value={draft.url} onChange={set.setUrl} error={issueFor(error, 'url')} />
+      <AuthField value={draft.auth} onChange={set.setAuth} />
+      {draft.auth === 'key' ? (
+        <KeyFields
+          server={server}
+          value={draft.newKey}
+          onChange={set.setNewKey}
+          choice={draft.keyChoice}
+          onChoice={set.setKeyChoice}
+          error={issueFor(error, 'apiKey')}
+        />
+      ) : null}
+      {draft.auth === 'oauth' ? (
+        <OauthFields
+          server={server}
+          value={draft.oauth}
+          onChange={set.setOauth}
+          replacing={draft.oauthReplace}
+          onReplacing={set.setOauthReplace}
+          incomplete={oauthIncomplete(server, draft)}
+        />
+      ) : null}
     </Dialog>
   );
 };
