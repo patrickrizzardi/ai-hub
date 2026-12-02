@@ -439,6 +439,7 @@ describe('git approvals', () => {
       issueCreate: false,
       merge: true,
       worktreeRemove: true,
+      workflowDispatch: true,
     });
     const saved = await h.api(user, 'PUT', `${path}/git-approvals`, { push: true, merge: false });
     expect(saved.status).toBe(200);
@@ -449,6 +450,7 @@ describe('git approvals', () => {
       issueCreate: false,
       merge: false,
       worktreeRemove: true,
+      workflowDispatch: true,
     });
     expect((await h.api(user, 'PUT', `${path}/git-approvals`, {})).status).toBe(400);
     expect((await h.api(user, 'PUT', path, { name: 'Gate 2' })).json.gitApprovals).toEqual(

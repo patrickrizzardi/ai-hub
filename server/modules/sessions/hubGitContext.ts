@@ -159,6 +159,7 @@ const RUNS_AT_ONCE: Record<GitChangeFields['action'], string> = {
   localMerge: 'merges',
   worktreeRemove: 'removals of worktrees holding unsaved work',
   attachGithub: 'attaching a GitHub repository',
+  workflowDispatch: 'workflow runs being started',
 };
 
 // Moves the calling session to where it now works (dispatch.ts moveSession, bound to it).
@@ -395,6 +396,7 @@ export const gitOutcome = async (
     issueCreate: `Opened issue #${targetId ?? '?'}:${at('issues')}`,
     worktreeRemove: `The worktree on branch ${fields.branch ?? '?'} was removed.`,
     localMerge: `Merged ${fields.branch ?? '?'} into ${fields.base ?? '?'}; ${removed ? 'your worktree and its local branch were removed.' : kept}`,
+    workflowDispatch: `Started the workflow ${fields.workflow ?? '?'} on the branch ${fields.branch ?? '?'}. Read its runs with ci_runs.`,
     attachGithub: `The project ${fields.project} is now on GitHub at ${fields.githubUrl ?? '?'}: from now on its work lands through git_push, pr_create and pr_merge, and git_merge is refused there. If its GitHub repository was empty, the first approved git_push publishes the project's default branch there first.`,
   };
   return { done: done[fields.action], moved: removed && leavesWorktree(fields) };

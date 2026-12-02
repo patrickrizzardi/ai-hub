@@ -214,6 +214,7 @@ export type OrgProposedFields = v.InferOutput<typeof OrgProposedFieldsSchema>;
  * gated.ts; migration 71): pushing its branch, opening or merging its pull request, opening an
  * issue, removing a worktree that holds uncommitted or unpushed work, (localMerge) merging its
  * branch into the default branch of a project with no GitHub repository, `base` naming that branch,
+ * (workflowDispatch) starting the workflow `workflow` on `branch` with `inputs`,
  * or (attachGithub) giving such a project the GitHub repository `githubUrl` names, which always
  * waits for the owner, whatever the project's approval switches. A push with `base` set (a project
  * whose GitHub repository was still empty) publishes that branch first, and always waits too
@@ -235,6 +236,7 @@ export const gitActions = [
   'worktreeRemove',
   'localMerge',
   'attachGithub',
+  'workflowDispatch',
 ] as const;
 
 export type GitAction = (typeof gitActions)[number];
@@ -275,6 +277,10 @@ export const GitChangeFieldsSchema = v.object({
   lossToken: v.optional(v.string()),
   // attachGithub: the repository asked for, in its stored form
   githubUrl: v.optional(GithubUrlSchema),
+  // workflowDispatch: the workflow (a file name such as deploy.yml, or its id) and its inputs; the
+  // branch to run it on is `branch`
+  workflow: v.optional(v.string()),
+  inputs: v.optional(v.record(v.string(), v.string())),
 });
 
 export type GitChangeFields = v.InferOutput<typeof GitChangeFieldsSchema>;
