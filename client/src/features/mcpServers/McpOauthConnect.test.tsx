@@ -370,6 +370,63 @@ test('the callback’s redirect shows its result: the server’s dialog, or a no
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
+// Bug: a lookup the hub answers with a 502 reads as the hub itself failing ("not confirmed, reload"),
+// hiding the sentence that says the server could not be reached. Tier: Medium (an error path).
+test('a failed discovery lookup shows the hub’s own sentence, not a generic hub error', async () => {
+  const user = userEvent.setup({ delay: null });
+  const hub = fakeMcpHub();
+  hub.discoverFailure = 'Cannot discover: could not reach the server to read its OAuth metadata';
+  render(<McpHarness transport={hub.transport} />);
+
+  const dialog = await addLinear(user);
+  const notice = await within(dialog).findByText(/Could not look for a sign-in at/);
+  expect(notice.textContent).toContain('could not reach the server to read its OAuth metadata.');
+  expect(notice.textContent).not.toContain('The hub hit an error');
+});
+
+// Bug: the callback of a failed reconnect opens the dialog of a server whose old sign-in still works,
+// and the dialog says Connected, so the failure the owner just saw is lost. Tier: Medium.
+test('a failed callback for a connected server shows the failure in its dialog', async () => {
+  const hub = fakeMcpHub([
+    connectedServer({
+      oauthConnectResult: {
+        at: '2026-12-02T14:50:00.000Z',
+        ok: false,
+        reason: 'token_refused',
+        detail: null,
+      },
+    }),
+  ]);
+  render(
+    <McpHarness
+      transport={hub.transport}
+      entry="/settings/mcp?oauth=failed&reason=token_refused&server=1"
+    />,
+  );
+  const dialog = await screen.findByRole('dialog', { name: 'Edit linear' });
+  expect(within(dialog).getByText(/The provider refused/)).toBeDefined();
+  expect(within(dialog).queryByText(/^Connected/)).toBeNull();
+});
+
+// Bug: reopening the dialog soon after a Connect finished reads the status the cache kept from
+// while it was open, so the row says Waiting until the 10 minutes run out. Tier: Medium.
+test('a dialog reopened after a Connect finished does not wait for it again', async () => {
+  const user = userEvent.setup({ delay: null });
+  const hub = fakeMcpHub([connectedServer()]);
+  hub.pendingUntil = new Date(Date.now() + 5 * 60_000).toISOString();
+  render(<McpHarness transport={hub.transport} />);
+
+  let dialog = await openDialog(user, 'linear');
+  await within(dialog).findByText(/Waiting for you to sign in at/);
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+  hub.pendingUntil = null;
+  dialog = await openDialog(user, 'linear');
+  await within(dialog).findByText(/^Connected/);
+  expect(within(dialog).queryByText(/Waiting for you to sign in at/)).toBeNull();
+});
+
 // Bug: Remove secret clears nothing on the hub, or applies before Save. Tier: Medium (a secret the
 // hub holds).
 test('Remove secret is applied on Save', async () => {

@@ -126,6 +126,8 @@ export interface FakeMcpHub {
   readonly keysSent: Array<string>;
   /** What discovery answers by host; a host not listed finds a sign-in that registers the hub. */
   readonly discoveries: Map<string, McpOAuthDiscovered>;
+  /** The sentence a discovery lookup is refused with (a 502: the server could not be asked), or null. */
+  discoverFailure: string | null;
   /** The refusal (message) a Connect start answers with, or null to answer an address. */
   startRefusal: string | null;
   /** The address a Connect start answers. */
@@ -181,6 +183,7 @@ export const fakeMcpHub = (
     testAnswers: new Map(),
     keysSent: [],
     discoveries: new Map(),
+    discoverFailure: null,
     startRefusal: null,
     authorizeUrl: 'https://auth.provider.example/authorize?state=abc',
     pendingUntil: null,
@@ -272,6 +275,9 @@ export const fakeMcpHub = (
     return json(null, 204);
   };
   const discover = (body: { url: string }): Response => {
+    if (hub.discoverFailure !== null) {
+      return json({ error: hub.discoverFailure }, 502);
+    }
     const { host } = new URL(body.url);
     const found: McpOAuthDiscovered = hub.discoveries.get(host) ?? {
       found: true,

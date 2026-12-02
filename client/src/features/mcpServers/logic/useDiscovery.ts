@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { mcpUrlProblem } from '@shared/validation/McpServer';
 
+import type { ApiError } from '../../library/api/http';
 import { footMessage } from '../../secrets/components/dialogParts';
 import { useDiscoverOauth } from '../api/queries';
 import type { McpOAuthDiscovered } from '@shared/validation/McpServer';
@@ -30,6 +31,16 @@ interface Outcome {
 
 /** The hub's words as one sentence: a refusal's text may or may not end in a stop. */
 const sentenceOf = (text: string): string => (text.endsWith('.') ? text : `${text}.`);
+
+/**
+ * Why a lookup failed. The hub's 502 (the server could not be asked, or its metadata is unreadable)
+ * and its 400 for an address it will not use carry a sentence written to be shown; any other
+ * failure gets the generic words, which a 502 must not (it would read as the hub itself failing).
+ */
+const lookupFailureWords = (error: ApiError): string => {
+  const hubSentence = error.status === 502 || (error.status === 400 && error.issues.length === 0);
+  return hubSentence ? error.message : (footMessage(error) ?? 'The lookup failed');
+};
 
 const hostOf = (url: string): string => URL.parse(url)?.host ?? url;
 
@@ -65,10 +76,12 @@ export const useDiscovery = ({
       },
       onError: (error) => {
         if (asked.current === address) {
+          // a lookup that could not be made is asked again when the field is left again
+          asked.current = null;
           setOutcome({
             host: hostOf(address),
             answer: null,
-            message: sentenceOf(footMessage(error) ?? 'The lookup failed'),
+            message: sentenceOf(lookupFailureWords(error)),
           });
         }
       },

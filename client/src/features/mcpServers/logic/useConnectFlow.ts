@@ -29,7 +29,9 @@ export const useConnectFlow = (server: McpServerView | null, watching: boolean):
   const [waitEnded, setWaitEnded] = useState<'timeout' | 'stopped' | null>(null);
   const [authorizeUrl, setAuthorizeUrl] = useState<string | null>(null);
   const status = useOauthStatus(watching && server !== null ? server.id : null);
-  const pendingUntil = status.data?.pendingUntil ?? null;
+  // an answer cached from an earlier open of the dialog may be of a Connect that has finished since:
+  // only one read after this dialog mounted says whether a Connect is open now
+  const pendingUntil = status.isFetchedAfterMount ? (status.data?.pendingUntil ?? null) : null;
   const resultAt = useRef<string | null>(null);
   resultAt.current = server?.oauthConnectResult?.at ?? null;
 
