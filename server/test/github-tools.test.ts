@@ -964,7 +964,8 @@ describe('workflow_dispatch', () => {
     api.route(
       'GET',
       `/repos/${SLUG}/actions/workflows/deploy.yml/runs?event=workflow_dispatch&branch=main&per_page=10`,
-      { body: { workflow_runs: [] } },
+      // a run found on the first look, so the read-back makes none of its 1 second pauses
+      () => ({ body: { workflow_runs: [{ id: 5002, created_at: new Date().toISOString() }] } }),
     );
     const changeOf = (text: string): number => Number(/git request (\d+)/.exec(text)?.[1]);
     const approve = async (id: number): Promise<number> =>
