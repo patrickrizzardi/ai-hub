@@ -16,14 +16,14 @@ export const contextWindow = (family: ClaudeModel): number =>
   family === 'haiku' ? 200_000 : 1_000_000;
 
 // Token counts of one API call; the context after that call is everything sent plus its answer.
-interface ContextReading {
+export interface ContextReading {
   input: number;
   cacheRead: number;
   cacheCreation: number;
   output: number;
 }
 
-const contextUsed = (r: ContextReading): number =>
+export const contextUsed = (r: ContextReading): number =>
   r.input + r.cacheRead + r.cacheCreation + r.output;
 
 export const contextEvent = (used: number, max: number): SessionEventBody => ({
@@ -33,7 +33,27 @@ export const contextEvent = (used: number, max: number): SessionEventBody => ({
   percent: Math.round((used / max) * 1000) / 10,
 });
 
-type DeltaUsage = Extract<SDKPartialAssistantMessage['event'], { type: 'message_delta' }>['usage'];
+// One entry of a request's `usage.iterations`.
+interface UsageIteration {
+  type: string;
+  input_tokens: number;
+  cache_read_input_tokens: number;
+  cache_creation_input_tokens: number;
+  output_tokens: number;
+}
+
+/*
+ * The usage the API reports for a request, as a message_delta event carries it and as the CLI
+ * stores it on a transcript entry (it merges the delta's usage into the message's own). A null or
+ * missing count is unchanged since the request's start, which `readingFromUsage` takes as `before`.
+ */
+export interface RequestUsage {
+  input_tokens?: number | null;
+  cache_read_input_tokens?: number | null;
+  cache_creation_input_tokens?: number | null;
+  output_tokens?: number | null;
+  iterations?: ReadonlyArray<UsageIteration> | null;
+}
 
 /*
  * A request with a server-side tool loop (web search, web fetch) samples the model once per
@@ -43,14 +63,31 @@ type DeltaUsage = Extract<SDKPartialAssistantMessage['event'], { type: 'message_
  * the API documents as the way to read the window size. Null when the usage carries no such entry,
  * and the top-level counts are then the one call's own. O(iterations) time, O(1) memory.
  */
-const lastSamplingIteration = (
-  iterations: DeltaUsage['iterations'] | undefined,
-): {
-  input_tokens: number;
-  cache_read_input_tokens: number;
-  cache_creation_input_tokens: number;
-  output_tokens: number;
-} | null => iterations?.findLast((iteration) => iteration.type === 'message') ?? null;
+const lastSamplingIteration = (iterations: RequestUsage['iterations']): UsageIteration | null =>
+  iterations?.findLast((iteration) => iteration.type === 'message') ?? null;
+
+/*
+ * The one rule for the context a request ended on, shared by the live tracker and the backfill of
+ * the rows written before this rule (contextBackfill.ts): the last sampling iteration when the usage
+ * has one, otherwise the top-level counts, each falling back to `before` where the usage leaves it
+ * null. O(iterations) time, O(1) memory.
+ */
+export const readingFromUsage = (usage: RequestUsage, before: ContextReading): ContextReading => {
+  const lastSampling = lastSamplingIteration(usage.iterations);
+  return lastSampling === null
+    ? {
+        input: usage.input_tokens ?? before.input,
+        cacheRead: usage.cache_read_input_tokens ?? before.cacheRead,
+        cacheCreation: usage.cache_creation_input_tokens ?? before.cacheCreation,
+        output: usage.output_tokens ?? before.output,
+      }
+    : {
+        input: lastSampling.input_tokens,
+        cacheRead: lastSampling.cache_read_input_tokens,
+        cacheCreation: lastSampling.cache_creation_input_tokens,
+        output: lastSampling.output_tokens,
+      };
+};
 
 export interface ContextTracker {
   // takes a main-loop raw API stream event and ignores the ones that carry no token counts
@@ -74,22 +111,7 @@ export const createContextTracker = (emit: Emit, max: number): ContextTracker =>
       };
     } else if (e.type === 'message_delta' && reading !== null) {
       // message_delta carries the call's final counts; null means unchanged since message_start
-      const u = e.usage;
-      const lastSampling = lastSamplingIteration(u.iterations);
-      reading =
-        lastSampling === null
-          ? {
-              input: u.input_tokens ?? reading.input,
-              cacheRead: u.cache_read_input_tokens ?? reading.cacheRead,
-              cacheCreation: u.cache_creation_input_tokens ?? reading.cacheCreation,
-              output: u.output_tokens,
-            }
-          : {
-              input: lastSampling.input_tokens,
-              cacheRead: lastSampling.cache_read_input_tokens,
-              cacheCreation: lastSampling.cache_creation_input_tokens,
-              output: lastSampling.output_tokens,
-            };
+      reading = readingFromUsage(e.usage, reading);
       // live: the context after every API call, not only at the end of the turn
       emit(contextEvent(contextUsed(reading), max));
     }
