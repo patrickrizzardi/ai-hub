@@ -2,12 +2,14 @@ import { httpStatusCode } from 'yinzerflow';
 import type { Context, RouteGroup } from 'yinzerflow';
 import * as v from 'valibot';
 import type {
+  McpOAuthDiscovered,
   McpOAuthRedirectUri,
   McpOAuthStarted,
   McpOAuthStatus,
 } from '../../../shared/validation/McpServer';
 import { connectStatus, finishConnect, startConnect } from '../../modules/mcp/oauthConnect';
 import { McpConnectError } from '../../modules/mcp/errors';
+import { discoverOAuth } from '../../modules/mcp/oauthDiscover';
 import { redirectFor } from '../../modules/mcp/oauthRedirect';
 import { removeClientSecret } from '../../modules/mcp/servers';
 import type { AuthedContext } from '../hooks/auth';
@@ -34,6 +36,10 @@ export const registerMcpOAuthRoutes = (api: RouteGroup): void => {
     if (!redirect.ok) throw new McpConnectError(redirect.error, 'invalid');
     return { redirectUri: redirect.redirectUri };
   });
+
+  api.post('/mcp-oauth/discover', async (ctx: AuthedContext): Promise<McpOAuthDiscovered> =>
+    discoverOAuth(ctx.request.body ?? {}),
+  );
 
   api.post('/mcp-servers/:id/oauth/start', async (ctx: AuthedContext): Promise<McpOAuthStarted> =>
     startConnect(

@@ -117,6 +117,12 @@ const serversStatus: Record<ServersError['kind'], InternalHttpStatusCode> = {
   timeout: httpStatusCode.gatewayTimeout,
 };
 
+const mcpConnectStatus: Record<McpConnectError['kind'], InternalHttpStatusCode> = {
+  invalid: httpStatusCode.badRequest,
+  conflict: httpStatusCode.conflict,
+  unreachable: httpStatusCode.badGateway,
+};
+
 const editorStatus: Record<EditorError['kind'], InternalHttpStatusCode> = {
   notFound: httpStatusCode.notFound,
   conflict: httpStatusCode.conflict,
@@ -238,10 +244,7 @@ const laterModulesResponse = (error: unknown): ErrorResponse => {
     };
   }
   if (error instanceof McpConnectError) {
-    return {
-      status: error.kind === 'invalid' ? httpStatusCode.badRequest : httpStatusCode.conflict,
-      body: { error: error.message },
-    };
+    return { status: mcpConnectStatus[error.kind], body: { error: error.message } };
   }
   if (error instanceof EditorError) {
     return { status: editorStatus[error.kind], body: { error: error.message } };

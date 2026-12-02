@@ -297,6 +297,31 @@ export const McpOAuthRedirectUriSchema = v.object({ redirectUri: v.string() });
 export type McpOAuthRedirectUri = v.InferOutput<typeof McpOAuthRedirectUriSchema>;
 
 /*
+ * POST /api/v1/mcp-oauth/discover: the preview of a Connect for an MCP server's address, before the
+ * server is saved. It runs the discovery start runs (RFC 9728, 8414, OIDC) with nothing typed and
+ * stores nothing. Signed in. Answers 200 with `found: true` and what the server publishes (the
+ * authorize and token addresses, whether it offers dynamic client registration, the scopes it lists,
+ * empty when it lists none), or `found: false` when it answers and publishes no OAuth metadata (the
+ * owner types the addresses). A server that cannot be asked (network failure, timeout, 5xx, metadata
+ * that does not parse) is a 502 and metadata naming a non-https address a 400, each { error }: never
+ * found: false, because nothing is known then.
+ */
+export const McpOAuthDiscoverSchema = v.strictObject({ url: McpServerUrlSchema }, objectMessage);
+export type McpOAuthDiscover = v.InferOutput<typeof McpOAuthDiscoverSchema>;
+
+export const McpOAuthDiscoveredSchema = v.variant('found', [
+  v.object({
+    found: v.literal(true),
+    authorizeUrl: v.string(),
+    tokenUrl: v.string(),
+    registrationSupported: v.boolean(),
+    scopesSupported: v.array(v.string()),
+  }),
+  v.object({ found: v.literal(false) }),
+]);
+export type McpOAuthDiscovered = v.InferOutput<typeof McpOAuthDiscoveredSchema>;
+
+/*
  * DELETE /api/v1/mcp-servers/:id/oauth/client-secret: no body -> 204. Forgets the client secret the
  * server's OAuth sign-in holds (McpServerView.oauthClientSecretHeld becomes false) and keeps the
  * client ID and tokens; the row is pushed and the last Test cleared. 204 also when there is nothing
