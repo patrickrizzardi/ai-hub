@@ -410,6 +410,46 @@ describe('Connect', () => {
     expect(await viewOf(scene)).toMatchObject({ auth: 'oauth', hasKey: false });
   });
 
+  // High tier. Bug caught: oauthConnectResult keeping "connected" after the sign-in it described was
+  // removed, replaced by a pasted token or swapped for an API key, so the view showed a wrong state.
+  test('drops the last Connect result with the sign-in it was about', async () => {
+    const scene = await setup();
+    const connect = async (): Promise<void> => {
+      expect(await approve(scene, await start(scene))).toContain('oauth=connected');
+      expect(await viewOf(scene)).toMatchObject({
+        auth: 'oauth',
+        oauthConnectResult: { ok: true },
+      });
+    };
+    await connect();
+    expect(await patch(scene, { oauth: null })).toMatchObject({
+      auth: 'none',
+      oauthClientId: null,
+      oauthConnectResult: null,
+    });
+    await connect();
+    const pasted = {
+      clientId: 'pasted.id',
+      clientSecret: 'pastedsecret',
+      refreshToken: 'pastedrt',
+    };
+    expect(await patch(scene, { oauth: pasted })).toMatchObject({
+      auth: 'oauth',
+      oauthClientId: 'pasted.id',
+      oauthConnectResult: null,
+    });
+    await connect();
+    expect(await patch(scene, { apiKey: 'a-new-key-123' })).toMatchObject({
+      auth: 'key',
+      oauthConnectResult: null,
+    });
+    // an unrelated edit leaves the result of a sign-in that is still there
+    await connect();
+    expect(
+      await patch(scene, { name: `n${crypto.randomUUID().slice(0, 8).replaceAll('-', '')}` }),
+    ).toMatchObject({ auth: 'oauth', oauthConnectResult: { ok: true } });
+  });
+
   // High tier. Bug caught: a Connect that fails (refused on the provider's page, a token that
   // expires with no refresh token, a state past its ten minutes) replacing or clearing the working
   // sign-in, or leaving the other tab with no word of why; a failure's text carrying a secret.

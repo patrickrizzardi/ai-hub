@@ -189,7 +189,9 @@ const attachKey = async (
   return server.update({ secretId: secret.id }, { transaction });
 };
 
-// The same for an OAuth sign-in: the client ID on the server, the rest sealed in its secret.
+// The same for an OAuth sign-in: the client ID on the server, the rest sealed in its secret. The last
+// Connect's result is about the sign-in that was there, so it goes with it (a Connect that succeeds
+// saves its own result after this).
 const attachOAuth = async (
   server: McpServer,
   clientId: string,
@@ -203,7 +205,10 @@ const attachOAuth = async (
     value: sealableState(state),
   });
   await recordEvents(transaction, server.userId, [eventOf(plainRow(secret), 'created')]);
-  return server.update({ oauthSecretId: secret.id, oauthClientId: clientId }, { transaction });
+  return server.update(
+    { oauthSecretId: secret.id, oauthClientId: clientId, oauthConnectResult: null },
+    { transaction },
+  );
 };
 
 // Deletes the secret a server's key or OAuth sign-in was, with its 'deleted' line; the server no
@@ -263,7 +268,10 @@ const applySignIn = async (
   }
   if (dropsOAuth && server.oauthSecretId !== null) {
     const { oauthSecretId } = server;
-    server = await server.update({ oauthSecretId: null, oauthClientId: null }, { transaction });
+    server = await server.update(
+      { oauthSecretId: null, oauthClientId: null, oauthConnectResult: null },
+      { transaction },
+    );
     await dropKeySecret(userId, oauthSecretId, transaction);
   }
   if (patch.apiKey !== undefined && patch.apiKey !== null) {
@@ -279,7 +287,10 @@ const applySignIn = async (
     const secret = await findSecretRow(userId, server.oauthSecretId, transaction);
     await replaceValue(transaction, secret, sealableState(pastedState(patch.oauth)));
     await recordEvents(transaction, userId, [eventOf(plainRow(secret), 'replaced')]);
-    server = await server.update({ oauthClientId: patch.oauth.clientId }, { transaction });
+    server = await server.update(
+      { oauthClientId: patch.oauth.clientId, oauthConnectResult: null },
+      { transaction },
+    );
   }
   return server;
 };

@@ -394,7 +394,8 @@ export type McpAuthMode = (typeof mcpAuthModes)[number];
  * it. auth is how it signs in: 'none', 'key' (hasKey) or 'oauth'; oauthClientId is the OAuth client
  * ID (not secret), null unless auth is 'oauth'. oauthSettings are what the owner typed for the
  * Connect (not secret), null until saved; oauthConnectResult is how the last Connect that came back
- * ended, null before the first. The client secret,
+ * ended, null before the first and again whenever the OAuth sign-in it was about is removed or
+ * replaced (PATCH oauth or apiKey), so a "connected" result never outlives its sign-in. The client secret,
  * refresh token and access token are never shown. testedAt (ISO text) and testResult are the last Test, null until one ran and again after the
  * url or key changes. agentIds are the agents it is attached to, ascending.
  */
