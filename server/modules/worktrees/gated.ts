@@ -26,6 +26,7 @@ import { pullOfWorktree } from './pull';
 import { refreshShared } from './shared';
 import { runningTurn } from '../sessions/turns';
 import { publishWorktree } from './store';
+import { workflowDispatchRun } from './gatedWorkflow';
 
 /*
  * The git actions that wait for the owner before they run (shared/validation/LibraryChange.ts
@@ -609,79 +610,6 @@ const attachGithubRun = async (userId: number, fields: GitChangeFields): Promise
   }
   const { project, text } = await attachGithub(userId, fields.projectId, fields.githubUrl);
   return { targetId: project.id, text };
-};
-
-// workflow_dispatch's read-back: the run it started is looked for on GitHub up to this many times,
-// waiting this long between looks (a run is registered a moment after the 204 answer)
-const DISPATCH_LOOKS = 3;
-const DISPATCH_LOOK_WAIT_MS = 1_000;
-// GitHub's clock and the hub's differ: a run counts as started by this dispatch when GitHub dates it
-// no earlier than the dispatch, less this much
-const DISPATCH_CLOCK_SKEW_MS = 5_000;
-
-interface WorkflowRunAnswer {
-  id: number;
-  created_at?: string;
-  html_url?: string;
-  status?: string;
-}
-
-/*
- * Starts a workflow with a workflow_dispatch trigger on a branch (POST .../dispatches, which answers
- * 204 and no run id), then reads back from GitHub the newest run of that workflow on that branch
- * from the dispatch on (workflow_dispatch event), since a refusal or a dropped event would otherwise
- * look like success. The read-back never throws: the dispatch has happened by then, and a retried
- * approval would start a second run. Several runs a second apart are not told apart: the newest wins,
- * so the answer names it as the newest since the dispatch, not as certainly this one.
- * O(DISPATCH_LOOKS) GitHub requests.
- */
-const workflowDispatchRun = async (
-  userId: number,
-  fields: GitChangeFields,
-): Promise<GitActionDone> => {
-  const { workflow, branch } = fields;
-  if (workflow === undefined || branch === null) {
-    throw new Error('A workflowDispatch request names no workflow or branch');
-  }
-  const project = await gitProjectOf(userId, fields.projectId);
-  const token = await gitTokenOf(userId);
-  const base = `/repos/${project.slug}/actions/workflows/${encodeURIComponent(workflow)}`;
-  const dispatchedAt = Date.now();
-  await githubApi.request(token, 'POST', `${base}/dispatches`, {
-    ref: branch,
-    ...(fields.inputs === undefined ? {} : { inputs: fields.inputs }),
-  });
-  const started = `Asked GitHub to start the workflow ${workflow} on the branch ${branch}.`;
-  for (let look = 0; look < DISPATCH_LOOKS; look += 1) {
-    if (look > 0) await new Promise((resolve) => setTimeout(resolve, DISPATCH_LOOK_WAIT_MS));
-    try {
-      const { items } = await githubApi.list<WorkflowRunAnswer>(
-        token,
-        `${base}/runs?event=workflow_dispatch&branch=${encodeURIComponent(branch)}&per_page=10`,
-        (answer) =>
-          (answer as { workflow_runs?: Array<WorkflowRunAnswer> } | null)?.workflow_runs ?? [],
-      );
-      const since = items
-        .filter((run) => Date.parse(run.created_at ?? '') >= dispatchedAt - DISPATCH_CLOCK_SKEW_MS)
-        .toSorted((a, b) => b.id - a.id)[0];
-      if (since !== undefined) {
-        return {
-          targetId: project.id,
-          text: `${started} The newest run of that workflow on that branch since the dispatch is run ${since.id} (${since.status ?? 'status unknown'})${since.html_url === undefined ? '' : `: ${since.html_url}`}. Another run started at the same moment would look the same here; read the branch's runs with ci_runs.`,
-        };
-      }
-    } catch (error) {
-      if (!(error instanceof GithubError)) throw error;
-      return {
-        targetId: project.id,
-        text: `${started} Reading the run back failed (${error.message}); read the branch's runs with ci_runs.`,
-      };
-    }
-  }
-  return {
-    targetId: project.id,
-    text: `${started} No run of it had registered on GitHub yet when this looked; read the branch's runs with ci_runs. If none appears, the workflow has no workflow_dispatch trigger on that branch.`,
-  };
 };
 
 const RUNNERS: Record<
