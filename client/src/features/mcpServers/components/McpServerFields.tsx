@@ -1,12 +1,12 @@
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Field';
 import { SealedTokenRow } from '@/components/ui/SealedTokenRow';
 import { TextInput } from '@/components/ui/TextInput';
-import type { McpServerView } from '@shared/validation/McpServer';
 
 import { FieldError, Hint, TokenField } from '../../secrets/components/dialogParts';
+import type { McpServerRow } from '../api/types';
 import type { KeyChoice } from '../logic/mcpDraft';
 
 /** One line of text the dialog sets, with the hub's refusal and a hint under it. */
@@ -14,16 +14,19 @@ export const TextField = ({
   label,
   value,
   onChange,
+  onBlur,
   error,
   hint,
   placeholder,
   narrow = false,
 }: {
-  readonly label: string;
+  readonly label: ReactNode;
   readonly value: string;
   readonly onChange: (value: string) => void;
+  /** When the owner leaves the field: the Address looks up the server's sign-in then. */
+  readonly onBlur?: () => void;
   readonly error: string | null;
-  readonly hint: string;
+  readonly hint: ReactNode;
   readonly placeholder: string;
   readonly narrow?: boolean;
 }): ReactElement => (
@@ -41,6 +44,7 @@ export const TextField = ({
           aria-invalid={error === null ? undefined : true}
           aria-describedby={`${controlId}-note`}
           onChange={(event) => onChange(event.target.value)}
+          onBlur={onBlur}
         />
         <FieldError id={`${controlId}-note`} message={error} />
         <Hint>{hint}</Hint>
@@ -72,16 +76,19 @@ export const NameField = ({
 export const AddressField = ({
   value,
   onChange,
+  onBlur,
   error,
 }: {
   readonly value: string;
   readonly onChange: (value: string) => void;
+  readonly onBlur: () => void;
   readonly error: string | null;
 }): ReactElement => (
   <TextField
     label="Address"
     value={value}
     onChange={onChange}
+    onBlur={onBlur}
     error={error}
     placeholder="https://mcp.example.com/mcp"
     hint="An https address. The key goes in the API key field, not in the address."
@@ -141,7 +148,7 @@ export const KeyFields = ({
   error,
 }: {
   /** The server being edited; null for a new one. */
-  readonly server: McpServerView | null;
+  readonly server: McpServerRow | null;
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly choice: KeyChoice;

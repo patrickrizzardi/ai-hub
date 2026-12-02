@@ -1,8 +1,8 @@
 import type { ReactElement } from 'react';
+import { useState } from 'react';
 
-import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
-import type { McpServerView } from '@shared/validation/McpServer';
+import { useNow } from '@/lib/clock';
 
 import {
   footAlert,
@@ -11,48 +11,107 @@ import {
   joinNotices,
   useDeleteFlow,
 } from '../../secrets/components/dialogParts';
-import { useCreateMcpServer, useDeleteMcpServer, useUpdateMcpServer } from '../api/queries';
-import { createBodyOf, oauthIncomplete, patchBodyOf } from '../logic/mcpDraft';
+import { useDeleteMcpServer } from '../api/queries';
+import type { McpServerRow } from '../api/types';
+import { connectionOf } from '../logic/connectionState';
+import type { McpDraftState } from '../logic/useMcpDraft';
+import type { OauthErrors, SignInAddress } from '../logic/oauthErrors';
+import {
+  addressesShownOf,
+  addressesWrong,
+  clientIdRequiredOf,
+  oauthErrorsOf,
+} from '../logic/oauthErrors';
+import { useDiscovery } from '../logic/useDiscovery';
 import { useMcpDraft } from '../logic/useMcpDraft';
-import { AuthField, OauthFields } from './McpOauthFields';
+import { useMcpSession } from '../logic/useMcpSession';
+import { McpDialogFooter } from './McpDialogFooter';
+import { AuthField, OauthSection } from './McpOauthFields';
 import { AddressField, KeyFields, NameField } from './McpServerFields';
 
-const dialogFields = ['name', 'url', 'apiKey', 'oauth'];
+const staticFields = [
+  'name',
+  'url',
+  'apiKey',
+  'clientId',
+  'clientSecret',
+  'oauthSettings.scope',
+  'oauthSettings.authorizeUrl',
+  'oauthSettings.tokenUrl',
+  'oauthSettings.registrationUrl',
+  'oauthSettings.tokenPath',
+];
 
-const submitLabel = (adding: boolean, saving: boolean): string => {
-  if (saving) {
-    return 'Saving…';
+const hostOf = (url: string): string => URL.parse(url.trim())?.host ?? url.trim();
+
+/** The foot line that says why Save and Connect are held when an address is wrong. */
+const addressNotice = (errors: OauthErrors): string | null => {
+  const wrong = [
+    errors.authorizeUrl === null ? null : 'Authorize URL',
+    errors.tokenUrl === null ? null : 'Token URL',
+    errors.registrationUrl === null ? null : 'Registration URL',
+  ].filter((name) => name !== null);
+  if (wrong.length === 0) {
+    return null;
   }
-  return adding ? 'Add server' : 'Save server';
+  const names = wrong.join(wrong.length === 2 ? ' and ' : ', ');
+  return `The ${names} ${wrong.length === 1 ? 'needs' : 'need'} fixing before the hub can save or connect.`;
 };
+
+const descriptionOf = (adding: boolean): string =>
+  adding
+    ? 'A hosted MCP server whose tools agents can use. The hub connects to it for the agent, so agents never hold the key.'
+    : 'Change its address or sign-in, or delete it. A new address or sign-in clears its last Test.';
 
 /**
  * Add a remote MCP server, or edit one and delete it. The draft is local to the dialog and nothing
- * is sent until Add or Save. The key, client secret and refresh token are write-only (KeyFields, OauthFields). A save sends only the fields that
- * changed, and the hub's refusal lands under the field it names. Delete asks twice.
+ * is sent until Add or Save. With OAuth chosen, "Save and connect" saves the draft, then asks the
+ * hub for the provider's sign-in and opens it in a new tab; the Connection row follows the hub's
+ * push. The key and client secret are write-only. A save sends only the fields that changed, and
+ * the hub's refusal lands under the field it names. Delete asks twice.
  */
 export const McpServerDialog = ({
-  server,
+  server: opened,
   onClose,
 }: {
   /** The server to edit; null adds one. */
-  readonly server: McpServerView | null;
+  readonly server: McpServerRow | null;
   readonly onClose: () => void;
 }): ReactElement => {
-  const create = useCreateMcpServer();
-  const update = useUpdateMcpServer();
-  const remove = useDeleteMcpServer();
-  const { draft, ...set } = useMcpDraft(server);
+  const { draft, ...state } = useMcpDraft(opened);
+  const oauthOn = draft.auth === 'oauth';
+  const discovery = useDiscovery({ url: draft.url, active: oauthOn });
+  const { phase } = discovery.view;
+  const addressesShown = addressesShownOf(discovery.view);
+  // while nothing is known of the server's sign-in, the addresses the draft holds are kept as they are
+  const session = useMcpSession({
+    opened,
+    draft,
+    sendAddresses: phase !== 'found',
+    watching: oauthOn,
+  });
+  const { server } = session;
   const adding = server === null;
-  const createBody = createBodyOf(draft);
-  const patchBody = server === null ? null : patchBodyOf(server, draft);
-  const ready = server === null ? createBody !== null : patchBody !== null;
-  const saving = create.isPending || update.isPending;
-  const error = adding ? create.error : update.error;
+  const remove = useDeleteMcpServer();
+  const [submitted, setSubmitted] = useState(false);
+  const [blurred, setBlurred] = useState<ReadonlyArray<SignInAddress>>([]);
+  const now = useNow();
+  const clientIdRequired = clientIdRequiredOf(draft, discovery.view);
+  const refusal = session.errors.start ?? session.errors.save;
+  const errorsFor = (checked: boolean): OauthErrors =>
+    oauthErrorsOf({
+      draft,
+      addressesShown,
+      clientIdRequired,
+      blurred,
+      submitted: checked,
+      refusal,
+    });
+  const errors = errorsFor(submitted);
   const deletion = useDeleteFlow({
     thing: server?.name ?? 'this server',
     pending: remove.isPending,
-    locked: saving,
+    locked: session.saving,
     error: remove.error,
     onDelete: () => {
       if (server !== null) {
@@ -60,68 +119,105 @@ export const McpServerDialog = ({
       }
     },
   });
-  const save = (): void => {
-    if (saving || remove.isPending) {
-      return;
+  const connection = connectionOf({
+    server,
+    attempt: session.flow.attempt,
+    disconnect: draft.disconnect,
+    waitEnded: session.flow.waitEnded,
+    now,
+  });
+  const connecting = connection.kind === 'connecting' || session.startPending;
+
+  /** Marks the draft as submitted (errors show) and says whether an OAuth field holds it back. */
+  const gate = (connect: boolean): boolean => {
+    setSubmitted(true);
+    if (!oauthOn) {
+      return false;
     }
-    if (server === null) {
-      if (createBody !== null) {
-        create.mutate(createBody, { onSuccess: onClose });
-      }
-    } else if (patchBody !== null) {
-      update.mutate({ id: server.id, body: patchBody }, { onSuccess: onClose });
-    }
+    const checked = errorsFor(true);
+    return (
+      addressesWrong(checked) ||
+      checked.duplicateRowIds.size > 0 ||
+      (connect && checked.clientId !== null)
+    );
   };
+  const extraParamPaths = draft.extraParams.map(
+    (row) => `oauthSettings.extraParams.${row.name.trim()}`,
+  );
   return (
     <Dialog
       open
       onOpenChange={(open) => (open ? undefined : onClose())}
       title={adding ? 'Add MCP server' : `Edit ${server.name}`}
-      description={
-        adding
-          ? 'A hosted MCP server whose tools agents can use. The hub connects to it for the agent, so agents never hold the key.'
-          : 'Change its address or sign-in, or delete it. A new address or sign-in clears its last Test.'
-      }
-      busy={saving || remove.isPending}
+      description={descriptionOf(adding)}
+      busy={session.saving || remove.isPending}
       focusFirstField
       footer={
-        <>
-          {adding ? null : deletion.button}
-          <Button variant="ghost" disabled={saving || remove.isPending} onClick={onClose}>
-            Cancel
-          </Button>
-          <Button disabled={!ready} aria-disabled={saving} onClick={save}>
-            {submitLabel(adding, saving)}
-          </Button>
-        </>
+        <McpDialogFooter
+          deleteButton={adding ? null : deletion.button}
+          adding={adding}
+          oauthOn={oauthOn}
+          connection={connection}
+          connecting={connecting}
+          saving={session.saving || remove.isPending}
+          savable={session.savable}
+          canConnect={draft.name.trim() !== '' && draft.url.trim() !== ''}
+          onClose={onClose}
+          onSave={() => session.save(gate, onClose)}
+          onConnect={() => session.connect(gate)}
+        />
       }
       notice={joinNotices(
         adding ? null : deletion.notice,
-        footAlert(footMessage(error, dialogFields)),
+        footAlert(footMessage(refusal, [...staticFields, ...extraParamPaths])),
+        footAlert(footMessage(session.errors.secret)),
         footAlert(footMessage(remove.error)),
+        oauthOn && submitted ? footAlert(addressNotice(errors)) : undefined,
       )}
     >
-      <NameField value={draft.name} onChange={set.setName} error={issueFor(error, 'name')} />
-      <AddressField value={draft.url} onChange={set.setUrl} error={issueFor(error, 'url')} />
-      <AuthField value={draft.auth} onChange={set.setAuth} />
+      <NameField
+        value={draft.name}
+        onChange={(name) => state.set({ name })}
+        error={issueFor(refusal, 'name')}
+      />
+      <AddressField
+        value={draft.url}
+        onChange={(url) => state.set({ url })}
+        onBlur={discovery.lookUp}
+        error={issueFor(refusal, 'url')}
+      />
+      <AuthField value={draft.auth} onChange={state.setAuth} />
       {draft.auth === 'key' ? (
         <KeyFields
           server={server}
           value={draft.newKey}
-          onChange={set.setNewKey}
+          onChange={(newKey) => state.set({ newKey })}
           choice={draft.keyChoice}
-          onChoice={set.setKeyChoice}
-          error={issueFor(error, 'apiKey')}
+          onChoice={state.setKeyChoice}
+          error={issueFor(refusal, 'apiKey')}
         />
       ) : null}
-      {draft.auth === 'oauth' ? (
-        <OauthFields
+      {oauthOn ? (
+        <OauthSection
           server={server}
-          value={draft.oauth}
-          onChange={set.setOauth}
-          replacing={draft.oauthReplace}
-          onReplacing={set.setOauthReplace}
-          incomplete={oauthIncomplete(server, draft)}
+          state={{ draft, ...state } satisfies McpDraftState}
+          discovery={discovery.view}
+          addressesShown={addressesShown}
+          clientIdOptional={!clientIdRequired}
+          errors={errors}
+          onAddressBlur={(which) =>
+            setBlurred((held) => (held.includes(which) ? held : [...held, which]))
+          }
+          connection={connection}
+          host={hostOf(draft.url)}
+          now={now}
+          actions={{
+            onReconnect: () => session.connect(gate),
+            onDisconnect: () => state.set({ disconnect: true }),
+            onKeepSignIn: () => state.set({ disconnect: false }),
+            onOpenAgain: () => session.reopen(gate),
+            onStopWaiting: session.flow.stop,
+          }}
         />
       ) : null}
     </Dialog>

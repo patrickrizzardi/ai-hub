@@ -4,7 +4,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { StatusDot } from '@/components/ui/StatusDot';
 import { useNow } from '@/lib/clock';
 import { formatAgo } from '@/lib/duration';
-import type { McpServerView } from '@shared/validation/McpServer';
+import type { McpServerRow } from '../api/types';
 
 /**
  * What the last Test of a server said, in one line: a Test on its way, why one could not run at
@@ -18,7 +18,7 @@ export const McpTestState = ({
   testing = false,
   failure = null,
 }: {
-  readonly server: McpServerView;
+  readonly server: McpServerRow;
   /** A Test is on its way. */
   readonly testing?: boolean;
   /** Why the Test could not run at all (the hub refused it, or the connection dropped). */

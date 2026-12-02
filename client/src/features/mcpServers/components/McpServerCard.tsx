@@ -3,20 +3,16 @@ import type { ReactElement } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { ToolChip } from '@/components/ui/ToolChip';
-import type { McpServerView } from '@shared/validation/McpServer';
 
+import type { McpServerRow } from '../api/types';
 import { footMessage } from '../../secrets/components/dialogParts';
 import { useTestMcpServer } from '../api/queries';
+import { useNow } from '@/lib/clock';
+import { authBadgeOf } from '../logic/connectionState';
 import { McpTestState } from './McpTestState';
 
 const cardLook =
   'flex flex-col gap-3 rounded-control bg-panel px-4 py-3.5 ring-1 ring-line ring-inset';
-
-const authBadge: Record<McpServerView['auth'], string> = {
-  none: 'no key',
-  key: 'key set',
-  oauth: 'OAuth set',
-};
 
 /** "attached to 2 agents", "attached to no agent yet". */
 const attachedWords = (count: number): string => {
@@ -34,10 +30,11 @@ export const McpServerCard = ({
   server,
   onEdit,
 }: {
-  readonly server: McpServerView;
+  readonly server: McpServerRow;
   readonly onEdit: () => void;
 }): ReactElement => {
   const test = useTestMcpServer();
+  const badge = authBadgeOf(server, useNow());
   const headingId = `mcp-server-${server.id}`;
   const tools = server.testResult?.ok === true ? server.testResult.tools : [];
   return (
@@ -46,8 +43,8 @@ export const McpServerCard = ({
         <h4 id={headingId} className="m-0 text-row leading-[1.3] font-medium">
           {server.name}
         </h4>
-        <Badge tone="neutral" size="sm">
-          {authBadge[server.auth]}
+        <Badge tone={badge.tone} size="sm">
+          {badge.label}
         </Badge>
         <span className="ml-auto flex flex-none gap-0.5">
           <Button

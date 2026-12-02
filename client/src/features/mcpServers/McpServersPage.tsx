@@ -1,21 +1,25 @@
 import type { ReactElement } from 'react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router';
 
+import { Banner } from '@/components/ui/Banner';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Icon } from '@/components/ui/Icon';
 import { Spinner } from '@/components/ui/Spinner';
 import { inBackground } from '@/lib/background';
-import type { McpServerView } from '@shared/validation/McpServer';
+import type { McpServerRow } from './api/types';
 
 import { useMcpServers } from './api/queries';
 import { McpServerCard } from './components/McpServerCard';
 import { McpServerDialog } from './components/McpServerDialog';
+import type { ConnectLanding } from './logic/connectLanding';
+import { landingWords, readLanding } from './logic/connectLanding';
 
 /** The dialog that is open: adding (`server` null) or editing one server. */
-type OpenDialog = { readonly server: McpServerView | null } | null;
+type OpenDialog = { readonly server: McpServerRow | null } | null;
 
-const byName = (a: McpServerView, b: McpServerView): number =>
+const byName = (a: McpServerRow, b: McpServerRow): number =>
   a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
 
 const Header = ({ onAdd }: { readonly onAdd: (() => void) | null }): ReactElement => (
@@ -49,6 +53,23 @@ const Header = ({ onAdd }: { readonly onAdd: (() => void) | null }): ReactElemen
 export const McpServersPage = (): ReactElement => {
   const servers = useMcpServers();
   const [dialog, setDialog] = useState<OpenDialog>(null);
+  const [landed, setLanded] = useState<ConnectLanding | null>(null);
+  const [query, setQuery] = useSearchParams();
+  const serversLoaded = servers.data !== undefined;
+  // the provider's callback sends the browser here: show the result once, then clean the address
+  useEffect(() => {
+    const landing = readLanding(query);
+    if (landing === null || !serversLoaded) {
+      return;
+    }
+    const server = servers.data.find((row) => row.id === landing.serverId) ?? null;
+    if (server === null) {
+      setLanded(landing);
+    } else {
+      setDialog({ server });
+    }
+    setQuery({}, { replace: true });
+  }, [query, serversLoaded]);
   const shell =
     'mx-auto flex w-full max-w-[1000px] flex-col gap-5 px-4 pt-5 pb-10 sm:gap-6 sm:px-8 sm:pt-7 sm:pb-16';
   if (servers.isPending) {
@@ -75,6 +96,16 @@ export const McpServersPage = (): ReactElement => {
   return (
     <div className={shell}>
       <Header onAdd={rows.length === 0 ? null : addServer} />
+      {landed === null ? null : (
+        <Banner tone={landed.ok ? 'ok' : 'crit'} role={landed.ok ? 'status' : 'alert'}>
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {landingWords(landed)}
+            <Button variant="ghost" size="sm" onClick={() => setLanded(null)}>
+              Dismiss
+            </Button>
+          </span>
+        </Banner>
+      )}
       {rows.length === 0 ? (
         <EmptyState
           title="No MCP servers yet"
