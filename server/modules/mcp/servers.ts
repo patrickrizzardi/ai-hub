@@ -446,9 +446,8 @@ export const saveConnectFailure = async (
   id: number,
   result: McpConnectResult,
 ): Promise<void> => {
-  const [changed] = await McpServer.update(
-    { oauthConnectResult: result },
-    { where: { id, userId } },
+  const [changed] = await guardedWrite(async () =>
+    McpServer.update({ oauthConnectResult: result }, { where: { id, userId } }),
   );
   if (changed > 0) await pushMcpServers(userId, [id]);
 };
