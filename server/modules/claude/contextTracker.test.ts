@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { SDKPartialAssistantMessage } from '@anthropic-ai/claude-agent-sdk';
-import { contextEvent, createContextTracker } from './contextTracker';
+import { contextEvent, contextWindowOfModel, createContextTracker } from './contextTracker';
 
 type StreamEvent = SDKPartialAssistantMessage['event'];
 
@@ -9,10 +9,11 @@ const WINDOW = 1_000_000;
 // Only the fields the tracker reads exist on the wire shape it is given.
 const asEvent = (event: Record<string, unknown>): StreamEvent => event as unknown as StreamEvent;
 
-const messageStart = (input: number, cacheRead: number): StreamEvent =>
+const messageStart = (input: number, cacheRead: number, model?: string): StreamEvent =>
   asEvent({
     type: 'message_start',
     message: {
+      ...(model === undefined ? {} : { model }),
       usage: {
         input_tokens: input,
         cache_read_input_tokens: cacheRead,
@@ -89,5 +90,45 @@ describe('context tracker', () => {
       }),
     );
     expect(tracker.used()).toBe(5 + 90_000 + 100);
+  });
+});
+
+// Bug caught: "Largest context 154%" on a Haiku 5.5 Scout. The window was decided by the alias's
+// family (haiku = 200k), but the alias moved to Haiku 5.5, which has 1M, so a 308k context read as
+// 154%. Tier: High (the window is stored beside every context).
+describe('context window of a model', () => {
+  test.each([
+    ['claude-haiku-5-5', 1_000_000],
+    ['claude-haiku-4-5', 200_000],
+    ['claude-haiku-4-5-20251001', 200_000],
+    ['us.anthropic.claude-haiku-4-5-20251001-v1:0', 200_000],
+    ['claude-3-5-haiku-20241022', 200_000],
+    ['claude-3-haiku-20240307', 200_000],
+    ['haiku', 1_000_000],
+    ['claude-sonnet-4-6', 1_000_000],
+    ['claude-opus-4-7', 1_000_000],
+  ])('%s has %d', (modelId, window) => {
+    expect(contextWindowOfModel(modelId)).toBe(window);
+  });
+
+  test('the tracker measures each call by the model it reports, and keeps the last when none is reported', () => {
+    const emitted: Array<unknown> = [];
+    const tracker = createContextTracker((event) => emitted.push(event), 200_000);
+    const delta = messageDelta({ output_tokens: 10 });
+
+    expect(tracker.window()).toBe(200_000);
+    tracker.handle(messageStart(5, 300_000, 'claude-haiku-5-5'));
+    tracker.handle(delta);
+    expect(emitted.at(-1)).toEqual(contextEvent(300_015, 1_000_000));
+    expect(tracker.window()).toBe(1_000_000);
+
+    tracker.handle(messageStart(5, 100_000));
+    tracker.handle(delta);
+    expect(tracker.window()).toBe(1_000_000);
+
+    tracker.handle(messageStart(5, 100_000, 'claude-haiku-4-5'));
+    tracker.handle(delta);
+    expect(emitted.at(-1)).toEqual(contextEvent(100_015, 200_000));
+    expect(tracker.window()).toBe(200_000);
   });
 });

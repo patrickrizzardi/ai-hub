@@ -1,5 +1,4 @@
 import { QueryTypes } from 'sequelize';
-import type { Transaction } from 'sequelize';
 import { sequelize } from '../../database/models';
 
 /*
@@ -65,14 +64,11 @@ GROUP BY "spend"."root"`;
 export const treeTotals = async (
   userId: number,
   rootIds: ReadonlyArray<string>,
-  // reads inside this transaction, so a caller sees its own uncommitted writes
-  transaction?: Transaction,
 ): Promise<Map<string, TreeTotals>> => {
   if (rootIds.length === 0) return new Map();
   const rows = await sequelize.query<TotalsRow>(TOTALS_SQL, {
     replacements: { rootIds: [...rootIds], userId },
     type: QueryTypes.SELECT,
-    ...(transaction === undefined ? {} : { transaction }),
   });
   return new Map(rows.map(({ root, ...totals }) => [root, totals]));
 };

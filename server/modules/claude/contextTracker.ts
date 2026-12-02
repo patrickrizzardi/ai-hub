@@ -1,6 +1,5 @@
 import type { SDKPartialAssistantMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { SessionEventBody } from '../../../shared/validation/SessionEvent';
-import type { ClaudeModel } from './usage';
 
 /*
  * The context a turn has filled: the model's window, the fill after each main-loop API call, and
@@ -10,10 +9,24 @@ import type { ClaudeModel } from './usage';
 
 type Emit = (event: SessionEventBody) => void;
 
-// Every model has a 1M-token window except haiku, which has 200k. Fixed here rather than read from
-// the SDK, whose reported window can be a smaller compaction window.
-export const contextWindow = (family: ClaudeModel): number =>
-  family === 'haiku' ? 200_000 : 1_000_000;
+/*
+ * The window of the model a call actually ran on, read from the model id the API resolved (the
+ * `model` of message_start, e.g. 'claude-haiku-4-5-20251001'), never from the alias or family the
+ * turn asked for: an alias moves (`haiku` was 4.5 with 200k, is now 5.5 with 1M). Haiku before 5.x
+ * has 200k; every other model, and an id that names no haiku version (a bare alias), has 1M. Fixed
+ * here rather than read from the SDK, whose reported window can be a smaller compaction window.
+ * Matches 'haiku-4-5', 'haiku-4-5-20251001', 'us.anthropic.claude-haiku-4-5-v1:0' (the major
+ * version follows the name) and 'claude-3-5-haiku-20241022', 'claude-3-haiku-20240307' (it
+ * precedes it). O(id length) time and memory.
+ */
+const HAIKU_MAJOR_VERSION = /haiku-(\d{1,2})(?!\d)|(\d{1,2})(?:-\d{1,2})?-haiku/;
+const FIRST_HAIKU_WITH_LARGE_WINDOW = 5;
+
+export const contextWindowOfModel = (modelId: string): number => {
+  const match = HAIKU_MAJOR_VERSION.exec(modelId.toLowerCase());
+  const major = Number(match?.[1] ?? match?.[2]);
+  return Number.isNaN(major) || major >= FIRST_HAIKU_WITH_LARGE_WINDOW ? 1_000_000 : 200_000;
+};
 
 // Token counts of one API call; the context after that call is everything sent plus its answer.
 export interface ContextReading {
@@ -94,15 +107,22 @@ export interface ContextTracker {
   handle: (e: SDKPartialAssistantMessage['event']) => void;
   // the context after the latest API call; null before any call
   used: () => number | null;
+  // the window of the model the latest API call ran on; the turn's starting window before any call
+  window: () => number;
 }
 
 // Tracks the latest main-loop API call's counts, since the context is wherever that call ended,
-// and emits the context after every call.
-export const createContextTracker = (emit: Emit, max: number): ContextTracker => {
+// and emits the context after every call. The window follows the model each call reports, so a
+// model that is not the one asked for (an alias that moved, a fallback) is measured by its own.
+export const createContextTracker = (emit: Emit, startingWindow: number): ContextTracker => {
   let reading: ContextReading | null = null;
+  let window = startingWindow;
   const handle: ContextTracker['handle'] = (e) => {
     if (e.type === 'message_start') {
       const u = e.message.usage;
+      // the stream's type promises a model, the wire may not (requestLog.ts): keep the last window
+      const model: unknown = e.message.model;
+      if (typeof model === 'string') window = contextWindowOfModel(model);
       reading = {
         input: u.input_tokens,
         cacheRead: u.cache_read_input_tokens ?? 0,
@@ -113,8 +133,12 @@ export const createContextTracker = (emit: Emit, max: number): ContextTracker =>
       // message_delta carries the call's final counts; null means unchanged since message_start
       reading = readingFromUsage(e.usage, reading);
       // live: the context after every API call, not only at the end of the turn
-      emit(contextEvent(contextUsed(reading), max));
+      emit(contextEvent(contextUsed(reading), window));
     }
   };
-  return { handle, used: () => (reading === null ? null : contextUsed(reading)) };
+  return {
+    handle,
+    used: () => (reading === null ? null : contextUsed(reading)),
+    window: () => window,
+  };
 };
