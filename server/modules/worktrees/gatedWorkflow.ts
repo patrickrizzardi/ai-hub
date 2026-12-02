@@ -56,13 +56,13 @@ export const workflowDispatchRun = async (
       });
     }
     try {
-      const { items } = await githubApi.list<WorkflowRunAnswer>(
+      // one page, newest first: a list read would follow every page of the workflow's older runs
+      const answer = await githubApi.request<{ workflow_runs?: Array<WorkflowRunAnswer> } | null>(
         token,
+        'GET',
         `${base}/runs?event=workflow_dispatch&branch=${encodeURIComponent(branch)}&per_page=10`,
-        (answer) =>
-          (answer as { workflow_runs?: Array<WorkflowRunAnswer> } | null)?.workflow_runs ?? [],
       );
-      const [since] = items
+      const [since] = (answer?.workflow_runs ?? [])
         .filter((run) => Date.parse(run.created_at ?? '') >= dispatchedAt - DISPATCH_CLOCK_SKEW_MS)
         .toSorted((first, second) => second.id - first.id);
       if (since !== undefined) {

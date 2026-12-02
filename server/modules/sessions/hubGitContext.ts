@@ -159,7 +159,7 @@ const RUNS_AT_ONCE: Record<GitChangeFields['action'], string> = {
   localMerge: 'merges',
   worktreeRemove: 'removals of worktrees holding unsaved work',
   attachGithub: 'attaching a GitHub repository',
-  workflowDispatch: 'workflow runs being started',
+  workflowDispatch: 'starts of workflow runs',
 };
 
 // Moves the calling session to where it now works (dispatch.ts moveSession, bound to it).
