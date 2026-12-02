@@ -16,7 +16,8 @@ import type { Fence, GitContext } from './hubGitContext';
  * branch, scheduled and manual runs), with each run's jobs. workflow_dispatch starts a workflow that
  * declares the workflow_dispatch trigger on a branch; it is gated by the project's workflowDispatch
  * switch (shared/validation/Project.ts) since a run can be a deploy, and the run itself, with its
- * read-back from GitHub, is worktrees/gated.ts workflowDispatchRun.
+ * read-back from GitHub, is worktrees/gated.ts workflowDispatchRun. ci_runs costs 1 + limit GitHub
+ * requests (the runs, then each run's jobs, JOB_READS_AT_ONCE at a time): O(limit) time and memory.
  */
 
 const JOB_READS_AT_ONCE = 5;
