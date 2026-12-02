@@ -21,8 +21,11 @@ import type { RequestUsage } from './contextTracker';
  * the message, iterations included), by the tracker's own rule. It is written only when it is
  * lower than the stored one: a higher or equal one is not an inflation this tool can mend, and a
  * session with no readable transcript entry cannot be judged. Both are listed, never written.
- * Each run that has settled then has its peak recomputed by treeTotals, and written only when it
- * is lower.
+ * A settled run's peak is a snapshot taken at settle, while its sessions' contexts are overwritten
+ * every turn, so a peak is recomputed (by treeTotals) only for a run whose tree holds a session this
+ * backfill just lowered, and written only when that is lower. Any other run is left untouched: its
+ * sessions may have run on, been compacted or been deleted since settle, which this tool cannot
+ * tell from an inflation.
  *
  * Everything happens in one transaction, so treeTotals sees the session writes. A dry run (the
  * default) does the same work and rolls the transaction back, so nothing persists and the peaks it
@@ -69,6 +72,8 @@ export interface Report {
   sessionChanges: Array<SessionChange>;
   sessionSkips: Array<SessionSkip>;
   runsExamined: number;
+  // settled runs whose tree holds no session this backfill lowered, so their peak is not read
+  runsUntouched: number;
   runChanges: Array<RunChange>;
   // runs whose recomputed peak is above the stored one, or has no session with a reading
   runSkips: Array<{ id: number; jobName: string; old: RunPeak; new: RunPeak; reason: string }>;
@@ -232,10 +237,55 @@ const backfillSessions = async (
   return { sessionsExamined: rows.length, sessionsEqual, sessionChanges, sessionSkips };
 };
 
-// Recomputes the peak of every settled run with a stored peak, by the user its tree belongs to.
+// The roots, of the user's, whose tree holds one of the sessions. One recursive query for all roots.
+const rootsHoldingAny = async (
+  userId: number,
+  rootIds: ReadonlyArray<string>,
+  sessionIds: ReadonlyArray<string>,
+  transaction: Transaction,
+): Promise<Set<string>> => {
+  if (rootIds.length === 0 || sessionIds.length === 0) return new Set();
+  const rows = await sequelize.query<{ root: string }>(
+    `WITH RECURSIVE "down" ("root", "id") AS (
+       SELECT "id", "id" FROM "sessions" WHERE "id" IN (:rootIds) AND "userId" = :userId
+       UNION
+       SELECT "down"."root", "s"."id" FROM "sessions" AS "s"
+       JOIN "down" ON "s"."parentSessionId" = "down"."id" AND "s"."userId" = :userId
+     ) SELECT DISTINCT "root" FROM "down" WHERE "id" IN (:sessionIds)`,
+    {
+      replacements: { rootIds: [...rootIds], sessionIds: [...sessionIds], userId },
+      type: QueryTypes.SELECT,
+      transaction,
+    },
+  );
+  return new Set(rows.map(({ root }) => root));
+};
+
+// Tree totals, keyed `userId:rootSessionId`, of the runs whose tree holds a lowered session.
+const totalsOfAffectedRoots = async (
+  runs: ReadonlyArray<ScheduledRun>,
+  loweredSessionIds: ReadonlyArray<string>,
+  transaction: Transaction,
+): Promise<Map<string, TreeTotals>> => {
+  const rootsByUser = new Map<number, Array<string>>();
+  for (const { userId, sessionId } of runs) {
+    if (sessionId !== null)
+      {rootsByUser.set(userId, [...(rootsByUser.get(userId) ?? []), sessionId]);}
+  }
+  const totalsByRoot = new Map<string, TreeTotals>();
+  for (const [userId, roots] of rootsByUser) {
+    const affected = await rootsHoldingAny(userId, roots, loweredSessionIds, transaction);
+    const totals = await treeTotals(userId, [...affected], transaction);
+    for (const [root, rootTotals] of totals) totalsByRoot.set(`${userId}:${root}`, rootTotals);
+  }
+  return totalsByRoot;
+};
+
+// Recomputes the peak of each settled run with a stored peak whose tree holds a lowered session.
 const backfillRuns = async (
   transaction: Transaction,
-): Promise<Pick<Report, 'runsExamined' | 'runChanges' | 'runSkips'>> => {
+  loweredSessionIds: ReadonlyArray<string>,
+): Promise<Pick<Report, 'runsExamined' | 'runsUntouched' | 'runChanges' | 'runSkips'>> => {
   const runs = await ScheduledRun.findAll({
     where: {
       settledAt: { [Op.not]: null },
@@ -245,29 +295,26 @@ const backfillRuns = async (
     order: [['id', 'ASC']],
     transaction,
   });
-  const rootsByUser = new Map<number, Array<string>>();
-  for (const { userId, sessionId } of runs) {
-    if (sessionId === null) continue;
-    rootsByUser.set(userId, [...(rootsByUser.get(userId) ?? []), sessionId]);
-  }
-  const totalsByUser = new Map<number, Map<string, TreeTotals>>();
-  for (const [userId, roots] of rootsByUser) {
-    totalsByUser.set(userId, await treeTotals(userId, roots, transaction));
-  }
+  const totalsByRoot = await totalsOfAffectedRoots(runs, loweredSessionIds, transaction);
   const runChanges: Array<RunChange> = [];
   const runSkips: Report['runSkips'] = [];
+  let runsUntouched = 0;
   for (const run of runs) {
-    const { id, jobName, userId, sessionId, peakContextTokens } = run;
-    const totals = sessionId === null ? undefined : totalsByUser.get(userId)?.get(sessionId);
+    const { id, jobName, peakContextTokens } = run;
+    const totals = totalsByRoot.get(`${run.userId}:${run.sessionId}`);
+    if (totals === undefined) {
+      runsUntouched += 1;
+      continue;
+    }
     const old: RunPeak = {
       tokens: peakContextTokens,
       window: run.peakContextWindow,
       agentName: run.peakContextAgentName,
     };
     const next: RunPeak = {
-      tokens: totals?.peakContextTokens ?? null,
-      window: totals?.peakContextWindow ?? null,
-      agentName: totals?.peakContextAgentName ?? null,
+      tokens: totals.peakContextTokens,
+      window: totals.peakContextWindow,
+      agentName: totals.peakContextAgentName,
     };
     if (peakContextTokens === null || next.tokens === null) {
       runSkips.push({
@@ -291,7 +338,7 @@ const backfillRuns = async (
       runSkips.push({ id, jobName, old, new: next, reason: 'the recomputed peak is higher' });
     }
   }
-  return { runsExamined: runs.length, runChanges, runSkips };
+  return { runsExamined: runs.length, runsUntouched, runChanges, runSkips };
 };
 
 // Thrown by a dry run to roll its transaction back; carries the report out.
@@ -311,7 +358,10 @@ export const runBackfill = async (apply: boolean): Promise<Report> => {
   try {
     return await sequelize.transaction(async (transaction) => {
       const sessions = await backfillSessions(transaction);
-      const runs = await backfillRuns(transaction);
+      const runs = await backfillRuns(
+        transaction,
+        sessions.sessionChanges.map(({ id }) => id),
+      );
       const report: Report = { database, applied: apply, ...sessions, ...runs };
       if (!apply) throw new DryRunRollback(report);
       return report;
@@ -366,7 +416,7 @@ export const renderReport = (report: Report): string => {
     '',
     'summary',
     `  sessions with a context ${report.sessionsExamined}: ${report.sessionChanges.length} lowered, ${report.sessionsEqual} already right, ${report.sessionSkips.length} left alone`,
-    `  settled runs with a peak ${report.runsExamined}: ${report.runChanges.length} lowered, ${report.runSkips.length} left alone and listed`,
+    `  settled runs with a peak ${report.runsExamined}: ${report.runChanges.length} lowered, ${report.runSkips.length} left alone and listed, ${report.runsUntouched} untouched (no lowered session in their tree)`,
   );
   if (!report.applied) out.push('  to write what is printed above: run again with --apply');
   return out.join('\n');

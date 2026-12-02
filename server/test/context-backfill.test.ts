@@ -229,6 +229,24 @@ describe('context backfill', () => {
     });
   });
 
+  // Bug caught (High, data integrity): a run's peak is a snapshot taken at settle; recomputing it
+  // from current contexts would lower a legitimate peak when its sessions ran on or were deleted.
+  test('a settled run whose sessions dropped for another reason keeps its stored peak', async () => {
+    const root = await newSession(30_000);
+    await addEntry(root, plainUsage({ input: 1, cacheRead: 29_998, output: 1 }));
+    const gone = await newSession(300_000, root);
+    const { default: Session } = await import('../database/models/Session');
+    await Session.destroy({ where: { id: gone } });
+    const run = await newRun(root, 300_000);
+
+    const report = await runBackfill(true);
+
+    expect(await storedContext(root)).toBe(30_000);
+    expect(await storedPeak(run)).toBe(300_000);
+    expect(report.runChanges.map(({ id }) => id)).not.toContain(run);
+    expect(report.runSkips.map(({ id }) => id)).not.toContain(run);
+  });
+
   test('a dry run reports the same changes and writes nothing', async () => {
     const root = await newSession(250_000);
     await addEntry(root, inflatedUsage({ input: 3, cacheRead: 70_000, output: 7 }));
