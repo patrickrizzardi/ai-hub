@@ -30,6 +30,8 @@ export const mcpServerView = (id: number, over: Partial<McpServerView> = {}): Mc
   name: `server_${id}`,
   url: `https://mcp.example.com/${id}`,
   hasKey: true,
+  auth: 'key',
+  oauthClientId: null,
   testedAt: null,
   testResult: null,
   agentIds: [],
@@ -55,11 +57,41 @@ const json = (body: unknown, status = 200): Response =>
 const refusal = (path: string, message: string): Response =>
   json({ error: 'Invalid request', issues: [{ path, message }] }, 400);
 
+interface OauthBody {
+  clientId: string;
+  clientSecret: string;
+  refreshToken: string;
+}
+
 interface CreateBody {
   name: string;
   url: string;
   apiKey?: string;
+  oauth?: OauthBody;
 }
+
+/** What a view shows of how a server signs in: never the secret or the token. */
+const authView = (
+  apiKey: string | null | undefined,
+  oauth: OauthBody | null | undefined,
+  stored: Pick<McpServerView, 'auth' | 'oauthClientId'>,
+): Pick<McpServerView, 'hasKey' | 'auth' | 'oauthClientId'> => {
+  if (oauth !== undefined && oauth !== null) {
+    return { hasKey: false, auth: 'oauth', oauthClientId: oauth.clientId };
+  }
+  if (typeof apiKey === 'string') {
+    return { hasKey: true, auth: 'key', oauthClientId: null };
+  }
+  const cleared = apiKey === null && stored.auth === 'key';
+  const oauthCleared = oauth === null && stored.auth === 'oauth';
+  return cleared || oauthCleared
+    ? { hasKey: false, auth: 'none', oauthClientId: null }
+    : {
+        hasKey: stored.auth === 'key',
+        auth: stored.auth,
+        oauthClientId: stored.oauthClientId,
+      };
+};
 
 /** The first refusal the shared schemas give a name or an address, or null when both pass. */
 const fieldRefusal = (body: { name?: string; url?: string }): Response | null => {
@@ -95,6 +127,8 @@ interface PatchBody {
   url?: string;
   /** A string replaces the key; null removes it. */
   apiKey?: string | null;
+  /** An object replaces the OAuth settings; null clears them. */
+  oauth?: OauthBody | null;
 }
 
 export const fakeMcpHub = (
@@ -130,7 +164,7 @@ export const fakeMcpHub = (
     const created = mcpServerView(Math.max(0, ...hub.servers.map((server) => server.id)) + 1, {
       name: create.name,
       url: create.url,
-      hasKey: create.apiKey !== undefined,
+      ...authView(create.apiKey, create.oauth, { auth: 'none', oauthClientId: null }),
     });
     hub.servers.push(created);
     return json(withAgents(created), 201);
@@ -151,11 +185,15 @@ export const fakeMcpHub = (
     }
     // a new address or key clears the stored Test: it was about the old one
     const clearsTest =
-      (patch.url !== undefined && patch.url !== server.url) || patch.apiKey !== undefined;
+      (patch.url !== undefined && patch.url !== server.url) ||
+      patch.apiKey !== undefined ||
+      patch.oauth !== undefined;
     Object.assign(server, {
       ...(patch.name === undefined ? {} : { name: patch.name }),
       ...(patch.url === undefined ? {} : { url: patch.url }),
-      ...(patch.apiKey === undefined ? {} : { hasKey: patch.apiKey !== null }),
+      ...(patch.apiKey === undefined && patch.oauth === undefined
+        ? {}
+        : authView(patch.apiKey, patch.oauth, server)),
       ...(clearsTest ? { testResult: null, testedAt: null } : {}),
     });
     return json(withAgents(server));
