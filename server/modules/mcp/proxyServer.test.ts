@@ -38,7 +38,7 @@ describe('a remote server offered as an in-process one', () => {
   // Bug caught: a schema converted through zod (losing $ref, oneOf, additionalProperties, format);
   // a call that loses the key or an image/resource block on the way back.
   test('lists the remote JSON Schema unchanged and forwards a call with the key', async () => {
-    const connected = await connectRemote({ name: 'meshy', url: FAKE_MCP_URL, apiKey: KEY });
+    const connected = await connectRemote({ name: 'meshy', url: FAKE_MCP_URL, bearerToken: KEY });
     if (!connected.ok) throw new Error(connected.error);
     const served = proxyServer('meshy', connected.connection);
     expect(served.name).toBe('meshy');
@@ -82,7 +82,7 @@ describe('a remote server offered as an in-process one', () => {
     const connected = await connectRemote({
       name: 'meshy',
       url: FAKE_MCP_URL,
-      apiKey: 'wrong_key',
+      bearerToken: 'wrong_key',
     });
     expect(connected.ok).toBe(false);
     if (connected.ok) return;

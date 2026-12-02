@@ -30,6 +30,8 @@ export const mcpServerView = (id: number, over: Partial<McpServerView> = {}): Mc
   name: `server_${id}`,
   url: `https://mcp.example.com/${id}`,
   hasKey: true,
+  auth: 'key',
+  oauthClientId: null,
   testedAt: null,
   testResult: null,
   agentIds: [],

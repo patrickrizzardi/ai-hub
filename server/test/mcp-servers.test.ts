@@ -75,6 +75,8 @@ describe('an MCP server', () => {
       name: 'meshy',
       url: FAKE_MCP_URL,
       hasKey: true,
+      auth: 'key',
+      oauthClientId: null,
       testedAt: null,
       testResult: null,
       agentIds: [],
@@ -93,7 +95,12 @@ describe('an MCP server', () => {
     const removed = await harness.api(user, 'PATCH', `${api}/mcp-servers/${created.id}`, {
       apiKey: null,
     });
-    expect(view(removed.json)).toEqual({ ...created, name: 'meshy_ai', hasKey: false });
+    expect(view(removed.json)).toEqual({
+      ...created,
+      name: 'meshy_ai',
+      hasKey: false,
+      auth: 'none',
+    });
 
     const { default: Secret } = await import('../database/models/Secret');
     expect(await Secret.count({ where: { userId: user, kind: 'mcp' } })).toBe(0);

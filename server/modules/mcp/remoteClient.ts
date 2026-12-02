@@ -1,14 +1,20 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
+import {
+  StreamableHTTPClientTransport,
+  StreamableHTTPError,
+} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
+import { remoteFetchOverride, useRemoteFetch } from './remoteFetch';
+
+// tests replace the network boundary through this module as well as through remoteFetch.ts
+export { useRemoteFetch };
 
 /*
  * The hub as an MCP client of one remote (hosted) server over Streamable HTTP: connect, list the
  * server's tools, call one, close. The hub, not the agent's sandbox, holds the connection and the
- * key: the key travels only as the `Authorization: Bearer` header of these requests, and every
- * failure text leaves here with the key removed (describeFailure), so nothing this module returns
- * can carry it. Errors are returned as values ({ ok: false, error }), never thrown past here.
+ * bearer token (an API key, or an OAuth access token resolved by bearerToken.ts): it travels only as
+ * the `Authorization: Bearer` header of these requests, and every failure text leaves here with it
+ * removed (describeFailure), so nothing this module returns can carry it. Errors are returned as values ({ ok: false, error }), never thrown past here.
  *
  * The key never leaves the server's own origin: requests the hub makes (initialize, tool calls)
  * refuse a redirect outright (`redirect: 'error'`), and the SDK's optional GET stream follows a
@@ -29,8 +35,10 @@ export interface RemoteTarget {
   // the hub's name for the server, which a failed call's text names
   name: string;
   url: string;
-  // null: the server needs no key
-  apiKey: string | null;
+  // the API key, or the OAuth access token already fresh; null: the server needs no sign-in
+  bearerToken: string | null;
+  // what the token is, for the failure text when the server refuses it (default 'key')
+  bearerKind?: 'key' | 'OAuth access token';
 }
 
 export interface RemoteConnection {
@@ -43,15 +51,9 @@ export interface RemoteConnection {
   close: () => Promise<void>;
 }
 
+// unauthorized: the server answered 401, the one failure a fresh OAuth access token may cure
 export type RemoteConnect =
-  { ok: true; connection: RemoteConnection } | { ok: false; error: string };
-
-let remoteFetch: FetchLike | undefined = undefined;
-
-// Replaces the fetch every remote connection uses; no argument restores the runtime's.
-export const useRemoteFetch = (replacement?: FetchLike): void => {
-  remoteFetch = replacement;
-};
+  { ok: true; connection: RemoteConnection } | { ok: false; error: string; unauthorized: boolean };
 
 const messageOf = (error: unknown): string => {
   if (error instanceof Error) {
@@ -63,14 +65,28 @@ const messageOf = (error: unknown): string => {
   return String(error);
 };
 
-// One line saying why a call to the server failed, with the key taken out and cut to a length a
-// notice can carry.
-export const describeFailure = (error: unknown, apiKey: string | null): string => {
+/*
+ * One line saying why a call to the server failed, with every secret in `secrets` taken out (the
+ * API key; an OAuth sign-in's client secret, refresh token and access token) and cut to a length a
+ * notice can carry. `credential` names what a 401 refused. O(text x secrets) time.
+ */
+export const describeFailure = (
+  error: unknown,
+  secrets: ReadonlyArray<string | null>,
+  credential: 'key' | 'OAuth access token' = 'key',
+): string => {
   let text = messageOf(error).replaceAll(/\s+/g, ' ').trim();
-  if (apiKey !== null && apiKey !== '') text = text.replaceAll(apiKey, '[key]');
-  if (/unauthorized|unauthorised|\b401\b/i.test(text)) text = `rejected the key (${text})`;
+  for (const secret of secrets) {
+    if (secret !== null && secret !== '') text = text.replaceAll(secret, '[redacted]');
+  }
+  if (/unauthorized|unauthorised|\b401\b/i.test(text)) {
+    text = `rejected the ${credential} (${text})`;
+  }
   return text.length > MAX_FAILURE_CHARS ? `${text.slice(0, MAX_FAILURE_CHARS)}…` : text;
 };
+
+const isUnauthorized = (error: unknown): boolean =>
+  error instanceof StreamableHTTPError && error.code === 401;
 
 const listAllTools = async (client: Client, signal: AbortSignal): Promise<Array<Tool>> => {
   const tools: Array<Tool> = [];
@@ -92,13 +108,17 @@ export const connectRemote = async (
   target: RemoteTarget,
   signal?: AbortSignal,
 ): Promise<RemoteConnect> => {
+  const fetchOverride = remoteFetchOverride();
   const transport = new StreamableHTTPClientTransport(new URL(target.url), {
     requestInit: {
       redirect: 'error',
-      ...(target.apiKey === null ? {} : { headers: { Authorization: `Bearer ${target.apiKey}` } }),
+      ...(target.bearerToken === null
+        ? {}
+        : { headers: { Authorization: `Bearer ${target.bearerToken}` } }),
     },
-    ...(remoteFetch === undefined ? {} : { fetch: remoteFetch }),
+    ...(fetchOverride === undefined ? {} : { fetch: fetchOverride }),
   });
+  const credential = target.bearerKind ?? 'key';
   const client = new Client(CLIENT_INFO);
   const timeout = AbortSignal.timeout(CONNECT_TIMEOUT_MS);
   const connecting = signal === undefined ? timeout : AbortSignal.any([timeout, signal]);
@@ -124,7 +144,7 @@ export const connectRemote = async (
               content: [
                 {
                   type: 'text',
-                  text: `MCP server "${target.name}" failed on ${toolName}: ${describeFailure(error, target.apiKey)}`,
+                  text: `MCP server "${target.name}" failed on ${toolName}: ${describeFailure(error, [target.bearerToken], credential)}`,
                 },
               ],
             };
@@ -138,6 +158,10 @@ export const connectRemote = async (
   } catch (error) {
     await client.close().catch(() => undefined);
     const reason = connecting.aborted && timeout.aborted ? 'did not answer in time' : null;
-    return { ok: false, error: reason ?? describeFailure(error, target.apiKey) };
+    return {
+      ok: false,
+      error: reason ?? describeFailure(error, [target.bearerToken], credential),
+      unauthorized: reason === null && isUnauthorized(error),
+    };
   }
 };

@@ -6,7 +6,9 @@ import type { McpTestResult } from '../../../shared/validation/McpServer';
  * One remote MCP server a user added (migration 129, modules/mcp/servers.ts). Only the mcp module
  * writes this model. secretId is the sealed API key, a secret of kind `mcp`, null for a server that
  * needs none; the key never leaves the server side, and `hasKey` is all any answer shows of it.
- * testedAt and testResult are the last Test, set together.
+ * testedAt and testResult are the last Test, set together. oauthClientId and oauthSecretId (migration
+ * 146) are the OAuth sign-in instead of a key: the client ID, and the sealed secret holding the client
+ * secret, refresh token and cached access token (modules/mcp/bearerToken.ts); never both with secretId.
  */
 export interface McpServerAttributes {
   id: number;
@@ -14,6 +16,8 @@ export interface McpServerAttributes {
   name: string;
   url: string;
   secretId: number | null;
+  oauthClientId: string | null;
+  oauthSecretId: number | null;
   testedAt: Date | null;
   testResult: McpTestResult | null;
   createdAt: Date;
@@ -31,6 +35,8 @@ export default class McpServer
   declare readonly name: string;
   declare readonly url: string;
   declare readonly secretId: number | null;
+  declare readonly oauthClientId: string | null;
+  declare readonly oauthSecretId: number | null;
   declare readonly testedAt: Date | null;
   declare readonly testResult: McpTestResult | null;
   declare readonly createdAt: Date;
@@ -44,6 +50,8 @@ McpServer.init(
     name: { type: DataTypes.TEXT, allowNull: false },
     url: { type: DataTypes.TEXT, allowNull: false },
     secretId: { type: DataTypes.BIGINT, allowNull: true },
+    oauthClientId: { type: DataTypes.TEXT, allowNull: true },
+    oauthSecretId: { type: DataTypes.BIGINT, allowNull: true },
     testedAt: { type: DataTypes.DATE, allowNull: true },
     testResult: { type: DataTypes.JSONB, allowNull: true },
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },

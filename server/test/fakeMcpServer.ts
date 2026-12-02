@@ -68,6 +68,8 @@ export interface FakeMcpServer {
   // every request's Authorization header, answered or refused
   authorizations: Array<string | null>;
   calls: Array<FakeMcpCall>;
+  // from now on only this token is accepted (an OAuth access token that was renewed or revoked)
+  acceptOnly: (token: string) => void;
   // a fetch that sends a request for FAKE_MCP_URL to this server, anything else to the network
   fetchTo: FetchLike;
   stop: () => Promise<void>;
@@ -84,13 +86,14 @@ const callResult = (tool: string, args: unknown): CallToolResult => {
 export const startFakeMcpServer = (token: string): FakeMcpServer => {
   const authorizations: Array<string | null> = [];
   const calls: Array<FakeMcpCall> = [];
+  let accepted = token;
   const server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
     fetch: async (request): Promise<Response> => {
       const authorization = request.headers.get('authorization');
       authorizations.push(authorization);
-      if (authorization !== `Bearer ${token}`) return new Response(null, { status: 401 });
+      if (authorization !== `Bearer ${accepted}`) return new Response(null, { status: 401 });
       const mcp = new McpServer(
         { name: 'fake-remote', version: '1.0.0' },
         { capabilities: { tools: {} } },
@@ -121,6 +124,9 @@ export const startFakeMcpServer = (token: string): FakeMcpServer => {
     port,
     authorizations,
     calls,
+    acceptOnly: (next) => {
+      accepted = next;
+    },
     fetchTo,
     stop: async () => {
       await server.stop(true);
