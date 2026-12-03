@@ -1025,6 +1025,47 @@ describe('which hub tools an agent is served', () => {
       }
     });
 
+    // High tier (authorization). Bug caught: a project linked to the agent's org group left out of
+    // the list change_project prints or refused as a destination (the link would grant nothing a
+    // session can use), or still accepted after the seat left the group.
+    test('moves to a project its org group is linked to, until its seat leaves the group', async () => {
+      const w = await setUp();
+      const mover = await h.newAgent(w.user, {
+        name: 'Mover',
+        tools: ['Read', 'mcp__hub__change_project'],
+        projectIds: [w.alpha],
+      });
+      const moverSeat = await seat(w.user, mover);
+      const group = (await h.api(w.user, 'POST', '/api/v1/org/groups', { name: 'Software' })).json
+        .id as number;
+      await h.api(w.user, 'PUT', '/api/v1/org/groups/projects', {
+        groupIds: [group],
+        changes: { projects: { add: [w.beta], remove: [] } },
+      });
+      const assign = async (groupId: number | null): Promise<void> => {
+        const moved = await h.api(w.user, 'POST', '/api/v1/org/groups/assign', {
+          seatIds: [moverSeat],
+          groupId,
+        });
+        expect(moved.status).toBe(200);
+      };
+
+      const run = await startOwn(w.user, mover, w.alpha, 'group-linked move');
+      const call = toolsOf(run);
+      const refused = await call('change_project', { projectId: w.beta });
+      expect(refused.isError).toBe(true);
+
+      await assign(group);
+      expect(textOf(await call('change_project', {}))).toContain(`beta (projectId ${w.beta})`);
+      const moved = await call('change_project', { projectId: w.beta });
+      expect(moved.isError).toBeUndefined();
+      expect(await rowOf(run.sessionId)).toEqual([w.beta, false]);
+
+      await assign(null);
+      await call('change_project', { projectId: w.alpha });
+      expect((await call('change_project', { projectId: w.beta })).isError).toBe(true);
+    });
+
     // Medium tier (the move through the real app). Bug caught: the row not written or not pushed to
     // the owner's open client (the header keeps the old project until a reload); the next run still
     // working in the old folder; a move into no project that leaves a scratch folder behind or
@@ -1278,6 +1319,7 @@ describe('which hub tools an agent is served', () => {
         'Tools: Read, mcp__hub__list_projects, mcp__hub__read_agent, mcp__hub__read_role, mcp__hub__read_rule, mcp__hub__read_runbook',
         `Hub tools it has: ${['mcp__hub__list_projects', 'mcp__hub__read_agent', 'mcp__hub__read_role', 'mcp__hub__read_rule', 'mcp__hub__read_runbook', ...alwaysOnHubTools].toSorted().join(', ')}`,
         `Projects: alpha (projectId ${w.alpha})`,
+        'Projects through its org group: none',
         'Remote MCP servers: none',
         `Roles: engineering (roleId ${role})`,
         `Rules attached by hand: Zeta rule (ruleId ${zeta.id})`,

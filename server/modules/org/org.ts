@@ -37,7 +37,8 @@ import {
   findGroupIdByName,
   renameGroup,
 } from './groups';
-import { groupView, lineView, ownerLineView, seatView } from './orgViews';
+import { groupViewsOf } from './groupProjects';
+import { lineView, ownerLineView, seatView } from './orgViews';
 
 export { holdChartLock };
 
@@ -60,7 +61,7 @@ export { holdChartLock };
  * Deleting a seat deletes its lines and its owner line (the database cascades); each seat under it
  * loses that leader and keeps any other. Deleting an agent deletes its seat the same way.
  *
- * Groups (shared/validation/Org.ts) are cosmetic and their writes are in groups.ts; findChart reads
+ * Groups (shared/validation/Org.ts) and their project links are written in groups.ts and groupProjects.ts; findChart reads
  * them with the chart, chartShape and writeChartEdits carry them for write_org.
  *
  * Every write but a seat's create and PATCH takes the chart lock, and each takes an optional
@@ -91,7 +92,7 @@ export const findChart = async (userId: number): Promise<OrgChartView> => {
     seats: seats.map(seatView),
     lines: lines.map(lineView),
     ownerLines: ownerLines.map(ownerLineView),
-    groups: groups.map(groupView),
+    groups: await groupViewsOf(userId, groups),
     ownerName: owner?.name ?? '',
   };
 };
