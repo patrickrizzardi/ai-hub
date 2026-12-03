@@ -148,7 +148,9 @@ const agentInput = {
   roleIds: agentRoles,
   ruleIds: ids('rule attached by hand (read_rule lists them), never a project rule'),
   runbookIds: ids('runbook attached by hand (read_runbook lists them), never a project runbook'),
-  projectIds: ids('project it may be started in (list_projects shows the projects and their ids)'),
+  projectIds: ids(
+    "project attached to it by hand, so it may be started in it (list_projects shows the projects and their ids); projects linked to the org group its seat is in come on top of this list, are the owner's to set, and are neither shown nor changed here",
+  ),
   mcpServerIds: ids(
     "remote MCP server it uses, one of the owner's own (read_tools lists them with their mcpServerId); it gets that server's tools as mcp__<name>__<tool> in its work sessions, the hub connecting for it so the server's API key never reaches the agent. An id that is not the owner's is refused; left out, the agent keeps its current servers; an empty list removes them all",
   ),

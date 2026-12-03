@@ -1,7 +1,7 @@
-import AgentProject from '../../database/models/AgentProject';
 import Project from '../../database/models/Project';
 import { HubToolError } from '../claude/tools/contract';
 import type { HubCaller, HubOps } from '../claude/tools/contract';
+import { agentMayUseProject } from '../projects/agentAccess';
 import { recon } from '../recon/recon';
 import { stillGranted } from './hubGrant';
 import { ownedSession } from './sessions';
@@ -24,8 +24,7 @@ export const reconOps = (caller: HubCaller & { agentId: number }): Pick<HubOps, 
       );
     }
     const attached =
-      projectId === undefined ||
-      (await AgentProject.findOne({ where: { agentId, projectId, userId } })) !== null;
+      projectId === undefined || (await agentMayUseProject(userId, agentId, projectId));
     const project = attached ? await Project.findOne({ where: { id, userId } }) : null;
     if (project === null) {
       throw new HubToolError(

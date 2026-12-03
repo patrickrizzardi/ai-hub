@@ -56,7 +56,7 @@ const inputSchema = {
     .positive()
     .optional()
     .describe(
-      'The project it works in, one attached to that agent; leave it out to start the agent with no project (new agent only)',
+      'The project it works in, one attached to that agent (by hand or through the org group its seat is in); leave it out to start the agent with no project (new agent only)',
     ),
   sessionId: z
     .string()

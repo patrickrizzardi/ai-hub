@@ -92,7 +92,7 @@ const CUSTOM: Record<
     category: 'board',
     label: 'Board Read Plan',
     description:
-      'Reads one plan whole, with its body, for a plan in a project the agent is attached to',
+      'Reads one plan whole, with its body, for a plan in a project the agent is attached to (by hand or through its org group)',
   },
   mcp__hub__accept_task: {
     category: 'board',
@@ -306,7 +306,7 @@ const CUSTOM: Record<
     category: 'hub',
     label: 'Hub Change Project',
     description:
-      "Moves this agent's own session to another project attached to it, or to no project, from its next message",
+      "Moves this agent's own session to another project attached to it (by hand or through its org group), or to no project, from its next message",
   },
   mcp__hub__view_org: {
     category: 'library',

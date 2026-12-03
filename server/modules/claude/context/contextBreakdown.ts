@@ -47,6 +47,7 @@ import type { MeasuredTexts } from './contextConstants';
 import { isGlobRule } from './globRules';
 import { hubToolsText } from './hubToolsText';
 import { buildLineContext } from './lineContext';
+import { effectiveProjectIds } from '../../projects/agentAccess';
 import { succeed } from '../../notes/errors';
 import type { NoteResult } from '../../notes/errors';
 import { loadAudienceNotes, loadContextRows } from './loadContext';
@@ -216,15 +217,17 @@ const workspacesOf = (paths: Array<string | null>): Array<string> => {
 };
 
 // The workspace paths of one agent's projects, read for it.
-const projectPaths = async (agent: AgentView): Promise<Array<string | null>> =>
-  agent.projectIds.length === 0
+const projectPaths = async (agent: AgentView): Promise<Array<string | null>> => {
+  const projectIds = effectiveProjectIds(agent);
+  return projectIds.length === 0
     ? []
     : (
         await Project.findAll({
           attributes: ['workspacePath'],
-          where: { id: agent.projectIds, userId: agent.userId },
+          where: { id: projectIds, userId: agent.userId },
         })
       ).map(({ workspacePath }) => workspacePath);
+};
 
 // The folder's path is in the environment block, so the longest-costing folder is the worst case.
 const cwdTokens = (workspaces: Array<string>, measured: MeasuredTexts): number | null => {
@@ -234,7 +237,7 @@ const cwdTokens = (workspaces: Array<string>, measured: MeasuredTexts): number |
 
 const folderNote = (agent: AgentView, scratch: boolean): string => {
   if (scratch) return "the session's scratch folder, as it runs with no project";
-  return agent.projectIds.length === 0
+  return effectiveProjectIds(agent).length === 0
     ? 'a project folder like a hub workspace, as the agent has no project yet'
     : "the costliest of the agent's project folders";
 };
@@ -573,7 +576,7 @@ export const promptTotals = async (
   const runbooks = await findRunbooksByIds(userId, [
     ...new Set(attached.flatMap((a) => [...a.runbookIds])),
   ]);
-  const projectIds = [...new Set(agents.flatMap((agent) => agent.projectIds))];
+  const projectIds = [...new Set(agents.flatMap((agent) => effectiveProjectIds(agent)))];
   const projects =
     projectIds.length === 0
       ? []
@@ -611,7 +614,9 @@ export const promptTotals = async (
       notes: seat.notes,
       lineContext: seat.lineContext,
       workspaces: workspacesOf(
-        agent.projectIds.flatMap((id) => (pathOf.has(id) ? [pathOf.get(id) ?? null] : [])),
+        effectiveProjectIds(agent).flatMap((id) =>
+          pathOf.has(id) ? [pathOf.get(id) ?? null] : [],
+        ),
       ),
       scratch: false,
     };

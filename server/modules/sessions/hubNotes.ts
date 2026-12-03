@@ -1,4 +1,3 @@
-import AgentProject from '../../database/models/AgentProject';
 import AgentRole from '../../database/models/AgentRole';
 import NoteRole from '../../database/models/NoteRole';
 import Project from '../../database/models/Project';
@@ -18,6 +17,7 @@ import type {
 } from '../../../shared/validation/Note';
 import { measureTokens } from '../claude/tokenMeter';
 import { HubToolError } from '../claude/tools/contract';
+import { agentProjectIds } from '../projects/agentAccess';
 import type { HubCaller } from '../claude/tools/contract';
 import type { HubToolLimits } from '../claude/tools/settings';
 import {
@@ -311,13 +311,9 @@ const budgetScopesOf = async (
   noteProjectId: number | null,
 ): Promise<Array<AudienceScope>> => {
   if (noteProjectId !== null) return [scope];
-  const links = await AgentProject.findAll({
-    where: { agentId: caller.agentId, userId: caller.userId },
-    order: [['projectId', 'ASC']],
-  });
-  const others = links
-    .map((link) => link.projectId)
-    .filter((projectId) => projectId !== scope.projectId);
+  const others = (await agentProjectIds(caller.userId, caller.agentId)).filter(
+    (projectId) => projectId !== scope.projectId,
+  );
   return [scope, ...others.map((projectId) => ({ ...scope, projectId }))];
 };
 

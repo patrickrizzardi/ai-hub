@@ -2,7 +2,6 @@ import { Op } from 'sequelize';
 import type { Transaction } from 'sequelize';
 import { sequelize } from '../../database/models';
 import AgentModel from '../../database/models/Agent';
-import AgentProject from '../../database/models/AgentProject';
 import ScheduledJob from '../../database/models/ScheduledJob';
 import ScheduledRun from '../../database/models/ScheduledRun';
 import { nextDue } from '../../../shared/utils/schedule';
@@ -15,6 +14,7 @@ import type {
   ScheduledJobView,
   ScheduledRunDetail,
 } from '../../../shared/validation/Scheduler';
+import { agentMayUseProject } from '../projects/agentAccess';
 import { pausedAll } from '../sessions/allHold';
 import { SchedulerError, invalidField, noSuchJob } from './errors';
 import { viewsOfJobs } from './jobViews';
@@ -53,10 +53,7 @@ const checkAgentAndProject = async (
   if ((await AgentModel.count({ where: { id: agentId, userId } })) === 0) {
     throw invalidField('agentId', 'No such agent');
   }
-  if (
-    projectId !== null &&
-    (await AgentProject.count({ where: { agentId, projectId, userId } })) === 0
-  ) {
+  if (projectId !== null && !(await agentMayUseProject(userId, agentId, projectId))) {
     throw invalidField('projectId', 'That project is not attached to the agent');
   }
 };
