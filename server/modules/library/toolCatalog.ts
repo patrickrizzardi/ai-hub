@@ -476,7 +476,7 @@ const CUSTOM: Record<
     category: 'git',
     label: 'GitHub PR Create',
     description:
-      "Opens a pull request from the worktree's branch, or from any branch pushed to the project's repository; needs the owner's approval, unless the project auto-approves",
+      "Opens a pull request from the worktree's branch, or from any branch pushed to the project's repository, one per base branch; needs the owner's approval, unless the project auto-approves",
   },
   mcp__hub__pr_read: {
     category: 'git',
@@ -498,7 +498,7 @@ const CUSTOM: Record<
     category: 'git',
     label: 'GitHub PR Merge',
     description:
-      "Merges the worktree's own pull request and cleans up the worktree; needs the owner's approval, unless the project auto-approves",
+      "Merges the worktree's own pull request (the one into a named base when it has several) and cleans up the worktree, unless another pull request is open from the branch; needs the owner's approval, unless the project auto-approves",
   },
   mcp__hub__issue_read: {
     category: 'git',

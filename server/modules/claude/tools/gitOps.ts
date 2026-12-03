@@ -45,18 +45,24 @@ export interface GitOps extends GitReadOps {
     branch?: string | undefined;
     reason?: string | undefined;
   }) => Promise<string>;
-  prRead: (input: { number?: number | undefined }) => Promise<string>;
-  prComment: (input: { body: string; number?: number | undefined }) => Promise<string>;
+  prRead: (input: { number?: number | undefined; base?: string | undefined }) => Promise<string>;
+  prComment: (input: {
+    body: string;
+    number?: number | undefined;
+    base?: string | undefined;
+  }) => Promise<string>;
   prUpdate: (input: {
     title?: string | undefined;
     body?: string | undefined;
     state?: PullState | undefined;
     readyForReview?: true | undefined;
     branch?: string | undefined;
+    base?: string | undefined;
   }) => Promise<string>;
   prMerge: (input: {
     method?: 'merge' | 'squash' | 'rebase' | undefined;
     deleteBranch?: boolean | undefined;
+    base?: string | undefined;
     reason?: string | undefined;
   }) => Promise<string>;
   issueRead: (input: { number: number }) => Promise<string>;
@@ -72,13 +78,20 @@ export interface GitOps extends GitReadOps {
     labels?: Array<string> | undefined;
     reason?: string | undefined;
   }) => Promise<string>;
-  checks: (input: { branch?: string | undefined }) => Promise<string>;
-  ciLogs: (input: { jobId: number; branch?: string | undefined }) => Promise<string>;
+  checks: (input: { branch?: string | undefined; base?: string | undefined }) => Promise<string>;
+  ciLogs: (input: {
+    jobId: number;
+    branch?: string | undefined;
+    base?: string | undefined;
+  }) => Promise<string>;
   waitForChecks: (
     signal: AbortSignal | undefined,
-    input: { branch?: string | undefined },
+    input: { branch?: string | undefined; base?: string | undefined },
   ) => Promise<string>;
-  ciRerunFailed: (input: { branch?: string | undefined }) => Promise<string>;
+  ciRerunFailed: (input: {
+    branch?: string | undefined;
+    base?: string | undefined;
+  }) => Promise<string>;
   prList: (input: {
     state?: PullListState | undefined;
     base?: string | undefined;

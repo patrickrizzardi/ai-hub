@@ -10,7 +10,7 @@ import { readPull, repoInfo } from '../worktrees/github';
 import type { PullSummary } from '../worktrees/github';
 import { repoPath } from '../worktrees/paths';
 import { gitTokenOf } from '../worktrees/project';
-import { pullOfWorktree } from '../worktrees/pull';
+import { pickPull, siblingOpenPull } from '../worktrees/pull';
 import { ciOps } from './hubGitCi';
 import { pullReadOps } from './hubGitPulls';
 import { workflowOps } from './hubGitWorkflows';
@@ -24,7 +24,9 @@ import type { LocalOps } from './hubGitLocal';
  * GitHub's REST API with the owner's token, in the session's project's repository only; with no
  * number named, the pull request is the session's own worktree branch's, or that of the branch the
  * call names (a `branch` field: any branch pushed to the project's repository, with no worktree
- * needed), found by head branch alone (worktrees/pull.ts). What
+ * needed), found by head branch (worktrees/pull.ts). A branch may have one open pull request per
+ * base branch: pr_create checks for one into the same base only, and the other tools take a `base`
+ * that picks among several open ones, refusing, never guessing, when it is needed and missing. What
  * GitHub returns, which anyone could have written (titles, refs, names, bodies, comments, reviews),
  * passes through the answer's fence (hubGitContext.ts),
  * and what the agent sends out (titles, bodies, comments) is scrubbed of the user's secret values.
@@ -79,6 +81,15 @@ type PullIssueOps =
   | 'issueList'
   | 'issueComment'
   | 'issueCreate';
+
+// A number names its pull request outright; a base beside it would be ignored, so it is refused.
+const refuseBaseWithNumber = (number: number | undefined, base: string | undefined): void => {
+  if (number !== undefined && base !== undefined) {
+    throw new HubToolError(
+      'Give a number or a base, not both: a number already names the pull request.',
+    );
+  }
+};
 
 // Pull requests and issues.
 const pullIssueOps = (ctx: GitContext): Pick<GitOps, PullIssueOps> => {
@@ -138,10 +149,13 @@ const pullIssueOps = (ctx: GitContext): Pick<GitOps, PullIssueOps> => {
         const repoDir = repoPath(row.projectId);
         const into = base ?? row.baseBranch;
         if (!isBranchName(into)) throw new HubToolError(`${into} is not a branch name.`);
-        const already = await pullOfWorktree(token, project.slug, row);
-        if (already !== null && already.state === 'open') {
-          if (row.prNumber !== already.number) await row.update({ prNumber: already.number });
-          return `Your branch already has an open pull request: ${pullLine(already, fence)}. Change it with pr_update.`;
+        // one open pull request per base: another base's does not count as this one
+        const already = await pickPull(token, project.slug, { branch: row.branch, row }, into);
+        if (already.kind === 'found') {
+          if (row.prNumber !== already.pull.number) {
+            await row.update({ prNumber: already.pull.number });
+          }
+          return `Your branch already has an open pull request into ${fence(into)}: ${pullLine(already.pull, fence)}. Change it with pr_update.`;
         }
         const { head } = await repoGit.status(repoDir, row.path);
         if (head === null || head !== (await repoGit.remoteTip(repoDir, row.branch))) {
@@ -168,13 +182,14 @@ const pullIssueOps = (ctx: GitContext): Pick<GitOps, PullIssueOps> => {
         );
       }),
 
-    prRead: async ({ number }) =>
+    prRead: async ({ number, base }) =>
       guarded('mcp__hub__pr_read', async (fence) => {
+        refuseBaseWithNumber(number, base);
         const project = await projectOf();
         const token = await gitTokenOf(userId);
         const pull: PullSummary =
           number === undefined
-            ? await pullOrRefuse(token, await targetOf(undefined))
+            ? await pullOrRefuse(token, await targetOf(undefined), { base, fence })
             : await readPull(token, project.slug, number);
         const { items: reviews } = await githubApi.list<Review>(
           token,
@@ -193,13 +208,14 @@ const pullIssueOps = (ctx: GitContext): Pick<GitOps, PullIssueOps> => {
         ].join('\n');
       }),
 
-    prComment: async ({ body, number }) =>
+    prComment: async ({ body, number, base }) =>
       guarded('mcp__hub__pr_comment', async (fence) => {
+        refuseBaseWithNumber(number, base);
         const project = await projectOf();
         const token = await gitTokenOf(userId);
         let target = number;
         if (target === undefined) {
-          target = (await pullOrRefuse(token, await targetOf(undefined))).number;
+          target = (await pullOrRefuse(token, await targetOf(undefined), { base, fence })).number;
         } else {
           await readPull(token, project.slug, target);
         }
@@ -212,7 +228,7 @@ const pullIssueOps = (ctx: GitContext): Pick<GitOps, PullIssueOps> => {
         return `Commented on pull request #${target}: ${fence(made.html_url ?? '')}`;
       }),
 
-    prUpdate: async ({ title, body, state, readyForReview, branch }) =>
+    prUpdate: async ({ title, body, state, readyForReview, branch, base }) =>
       guarded('mcp__hub__pr_update', async (fence) => {
         if (
           title === undefined &&
@@ -225,7 +241,7 @@ const pullIssueOps = (ctx: GitContext): Pick<GitOps, PullIssueOps> => {
         const target = await targetOf(branch);
         const { project } = target;
         const token = await gitTokenOf(userId);
-        const pull = await pullOrRefuse(token, target);
+        const pull = await pullOrRefuse(token, target, { base, fence });
         if (pull.merged) {
           throw new HubToolError(
             `Pull request #${pull.number} is merged; it can no longer be changed.`,
@@ -250,11 +266,15 @@ const pullIssueOps = (ctx: GitContext): Pick<GitOps, PullIssueOps> => {
         return `Updated pull request #${pull.number}. Now: ${pullLine(await readPull(token, project.slug, updated?.number ?? pull.number), fence)}`;
       }),
 
-    prMerge: async ({ method, deleteBranch = true, reason }) =>
-      guarded('mcp__hub__pr_merge', async () => {
+    prMerge: async ({ method, deleteBranch = true, base, reason }) =>
+      guarded('mcp__hub__pr_merge', async (fence) => {
         const { project, row } = await worktreeOf();
         const token = await gitTokenOf(userId);
-        const pull = await pullOrRefuse(token, { project, branch: row.branch, row });
+        const pull = await pullOrRefuse(
+          token,
+          { project, branch: row.branch, row },
+          { base, fence },
+        );
         if (pull.merged) return `Pull request #${pull.number} is merged already.`;
         if (pull.state !== 'open') {
           throw new HubToolError(`Pull request #${pull.number} is closed; it cannot be merged.`);
@@ -266,6 +286,13 @@ const pullIssueOps = (ctx: GitContext): Pick<GitOps, PullIssueOps> => {
             `The repository does not allow ${how ?? 'any'} merges; it allows: ${mergeMethods.join(', ') || 'none'}.`,
           );
         }
+        // read now and again when the merge runs: deleting the head branch closes every other pull
+        // request from it, so while one is open the branch and the worktree are kept
+        const sibling = await siblingOpenPull(token, project.slug, row.branch, pull.number);
+        const keptText =
+          sibling === null
+            ? ''
+            : `While pull request #${sibling.number} (into ${sibling.baseRef}) is open from ${row.branch}, the branch is kept on GitHub${deleteBranch ? ' although deleting it was asked for' : ''}, and your worktree and its local branch are kept.`;
         const fields = requestFields(project, 'prMerge', {
           name: `Merge pull request #${pull.number} (${row.branch} into ${pull.baseRef}) in ${project.slug}`,
           worktreeId: row.id,
@@ -277,13 +304,14 @@ const pullIssueOps = (ctx: GitContext): Pick<GitOps, PullIssueOps> => {
           prNumber: pull.number,
           sessionId,
           title: pull.title,
-          detail: `Merges pull request #${pull.number} "${pull.title}" into ${pull.baseRef} by ${how}${deleteBranch ? `, deletes the branch ${row.branch} on GitHub,` : ''} and then removes the agent's worktree, if everything in it is in the pull request: at once when its session has no run going, else once that run ends.`,
+          detail: `Merges pull request #${pull.number} "${pull.title}" into ${pull.baseRef} by ${how}${deleteBranch ? `, deletes the branch ${row.branch} on GitHub,` : ''} and then removes the agent's worktree, if everything in it is in the pull request: at once when its session has no run going, else once that run ends.${keptText === '' ? '' : ` ${keptText}`}`,
         });
-        return gated(
+        const answer = await gated(
           project,
           fields,
           proposerReason(reason, `The agent asks to merge pull request #${pull.number}.`),
         );
+        return keptText === '' ? answer : `${answer} ${keptText}`;
       }),
 
     issueRead: async ({ number }) =>

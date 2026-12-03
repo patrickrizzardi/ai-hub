@@ -19,7 +19,8 @@ import type { PullSummary } from '../worktrees/github';
 import { agentIdentity } from '../worktrees/lifecycle';
 import { repoPath } from '../worktrees/paths';
 import { asGithub, repoProjectOf } from '../worktrees/project';
-import { pullOfBranch, pullOfWorktree } from '../worktrees/pull';
+import { pickPull } from '../worktrees/pull';
+import type { PullPick } from '../worktrees/pull';
 import type { GitProject, RepoProject } from '../worktrees/project';
 import { liveWorktreeOf, publishWorktree } from '../worktrees/store';
 import { stillGranted } from './hubGrant';
@@ -105,6 +106,27 @@ const boundary = (): { fence: Fence; note: () => string | null } => {
 export const pullLine = (pull: PullSummary, fence: Fence): string =>
   `#${pull.number} ${pull.merged ? 'merged' : pull.state}${pull.draft ? ' (draft)' : ''}: ${fence(pull.title)} (${fence(pull.headRef)} into ${fence(pull.baseRef)}, head ${short(pull.headSha)}) ${fence(pull.url)}`;
 
+// The open pull requests of a branch, each with its base, for a refusal that asks for a choice.
+export const openPullsText = (open: Array<PullSummary>, fence: Fence): string =>
+  open.map((pull) => `#${pull.number} into ${fence(pull.baseRef)}`).join(', ');
+
+// Why no pull request was picked, in words that say what to do next.
+const refusalOfPick = (
+  pick: Exclude<PullPick, { kind: 'found' }>,
+  { branch, row }: { branch: string; row: Worktree | null },
+  fence: Fence,
+): string => {
+  if (pick.kind === 'ambiguous') {
+    return `The branch ${branch} has ${pick.open.length} open pull requests: ${openPullsText(pick.open, fence)}. Say which one with the base field (the branch it merges into); nothing was done.`;
+  }
+  if (pick.kind === 'noOpenInto') {
+    return `The branch ${branch} has no open pull request into ${fence(pick.base)}${pick.open.length === 0 ? '' : `; its open pull requests: ${openPullsText(pick.open, fence)}`}. Open one with pr_create, or name another base.`;
+  }
+  return row === null
+    ? `The branch ${branch} has no pull request in this project's repository. Open one with pr_create.`
+    : `Your branch ${branch} has no pull request yet. Push it (git_push) and open one (pr_create) first.`;
+};
+
 // What every git op is built from: the calling session, and the checks and paths they share.
 export interface GitContext {
   userId: number;
@@ -134,8 +156,13 @@ export interface GitContext {
   // what a pull request tool acts on: the named branch, or the session's own worktree branch when
   // none is named (see PullTarget)
   targetOf: (branch: string | undefined) => Promise<PullTarget>;
-  // the target branch's pull request, or a refusal saying to open one
-  pullOrRefuse: (token: string, target: PullTarget) => Promise<PullSummary>;
+  // the target branch's pull request (the open one into `base` when a base is named), or a refusal:
+  // saying to open one, or, with several open and no base, naming each with its base
+  pullOrRefuse: (
+    token: string,
+    target: PullTarget,
+    choice: { base: string | undefined; fence: Fence },
+  ) => Promise<PullSummary>;
 }
 
 /*
@@ -327,19 +354,15 @@ export const gitContext = (
     return { project, branch, row: ownOnBranch ? own : null };
   };
 
-  const pullOrRefuse = async (token: string, target: PullTarget): Promise<PullSummary> => {
+  const pullOrRefuse = async (
+    token: string,
+    target: PullTarget,
+    { base, fence }: { base: string | undefined; fence: Fence },
+  ): Promise<PullSummary> => {
     const { project, branch, row } = target;
-    const pull =
-      row === null
-        ? await pullOfBranch(token, project.slug, branch)
-        : await pullOfWorktree(token, project.slug, row);
-    if (pull === null) {
-      throw new HubToolError(
-        row === null
-          ? `The branch ${branch} has no pull request in this project's repository. Open one with pr_create.`
-          : `Your branch ${branch} has no pull request yet. Push it (git_push) and open one (pr_create) first.`,
-      );
-    }
+    const pick = await pickPull(token, project.slug, { branch, row }, base);
+    if (pick.kind !== 'found') throw new HubToolError(refusalOfPick(pick, target, fence));
+    const { pull } = pick;
     if (row !== null && row.prNumber !== pull.number) {
       await row.update({ prNumber: pull.number });
       publishWorktree(row);

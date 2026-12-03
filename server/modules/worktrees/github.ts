@@ -107,11 +107,49 @@ export const readPull = async (token: string, slug: string, number: number): Pro
   pullOf(await githubApi.request<PullAnswer>(token, 'GET', `/repos/${slug}/pulls/${number}`));
 
 /*
+ * Every pull request GitHub has with this branch of this repository as its head, whatever its
+ * state or base, newest first (one request, up to 100: a run of newer closed ones cannot push an
+ * open one off the page in practice, and the open ones are what callers choose among). A branch
+ * may have one open pull request per base branch.
+ */
+export const pullsOfHead = async (
+  token: string,
+  slug: string,
+  branch: string,
+): Promise<Array<PullSummary>> => {
+  const [owner = ''] = slug.split('/');
+  const found = await githubApi.request<Array<PullAnswer>>(
+    token,
+    'GET',
+    `/repos/${slug}/pulls?state=all&per_page=100&head=${encodeURIComponent(`${owner}:${branch}`)}`,
+  );
+  return found.map(pullOf);
+};
+
+// The pull request a worktree row recorded, when it still has this branch as its head; else null.
+export const recordedPull = async (
+  token: string,
+  slug: string,
+  branch: string,
+  recorded: number | null,
+): Promise<PullSummary | null> => {
+  if (recorded === null) return null;
+  try {
+    const pull = await readPull(token, slug, recorded);
+    return pull.headRef === branch ? pull : null;
+  } catch (error) {
+    if (!(error instanceof GithubError && error.kind === 'notFound')) throw error;
+    return null;
+  }
+};
+
+/*
  * The pull request GitHub has with this branch of this repository as its head: the recorded one
  * when its head is still this branch, otherwise the newest open one, otherwise the newest closed
  * one. An open one comes first so a newer closed pull request of the same head branch (into
- * another base) cannot hide it. Null when there is none. Which one belongs to a given worktree is
- * worktrees/pull.ts's to decide: a branch name can be reused.
+ * another base) cannot hide it. Null when there is none. With several open ones (one per base)
+ * this picks the newest: callers that must choose by base use worktrees/pull.ts pickPull. Which
+ * one belongs to a given worktree is worktrees/pull.ts's to decide: a branch name can be reused.
  */
 export const ownPull = async (
   token: string,
@@ -119,23 +157,10 @@ export const ownPull = async (
   branch: string,
   recorded: number | null,
 ): Promise<PullSummary | null> => {
-  if (recorded !== null) {
-    try {
-      const pull = await readPull(token, slug, recorded);
-      if (pull.headRef === branch) return pull;
-    } catch (error) {
-      if (!(error instanceof GithubError && error.kind === 'notFound')) throw error;
-    }
-  }
-  const [owner = ''] = slug.split('/');
-  const found = await githubApi.request<Array<PullAnswer>>(
-    token,
-    'GET',
-    `/repos/${slug}/pulls?state=all&per_page=100&head=${encodeURIComponent(`${owner}:${branch}`)}`,
-  );
-  // GitHub lists newest first, and 100 is the most a page holds: a run of newer closed ones cannot push an open one off
-  const preferred = found.find((pull) => pull.state !== 'closed') ?? found[0];
-  return preferred === undefined ? null : pullOf(preferred);
+  const own = await recordedPull(token, slug, branch, recorded);
+  if (own !== null) return own;
+  const found = await pullsOfHead(token, slug, branch);
+  return found.find((pull) => pull.state !== 'closed') ?? found[0] ?? null;
 };
 
 // The commit a branch is at on GitHub, read now; null when GitHub has no such branch.
