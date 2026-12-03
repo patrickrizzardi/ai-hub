@@ -9,6 +9,7 @@ import { cx } from '@/lib/cx';
 
 import { useAnswered, useChanges, useStaleIds, useWaiting } from './api/queries';
 import { useRuleCards } from './api/ruleCards';
+import { useRuleConflicts } from './api/ruleConflicts';
 import { useCleanupLists } from '../notes/api/cleanups';
 import { useScheduledLists } from '../scheduler/api/queries';
 import { ScheduledDetail } from '../scheduler/components/InboxItem';
@@ -20,6 +21,7 @@ import { ChangeList } from './components/ChangeList';
 import type { Selected } from './logic/items';
 import { findApproval, findCleanup, findScheduled, mergeItems } from './logic/items';
 import { canBeRefused } from './logic/present';
+import { conflictOfCard, isConflictTitled } from './logic/ruleConflict';
 
 const phoneQuery = '(max-width: 760px)';
 
@@ -53,6 +55,10 @@ export const InboxPage = (): ReactElement => {
   });
   // which of the waiting cards are unimportable-rule cards, which open their own view
   const ruleCards = useRuleCards(waitingCards.map((waiting) => waiting.id));
+  // the diff of a rule-sync conflict card's two versions; asked only while a conflict-titled card waits
+  const conflicts = useRuleConflicts(
+    waitingCards.filter(isConflictTitled).map((waiting) => waiting.id),
+  );
   const staleIds = useStaleIds(
     entries
       .filter((entry) => entry.status === 'pending' && canBeRefused(entry))
@@ -174,6 +180,7 @@ export const InboxPage = (): ReactElement => {
         />
       );
     }
+    const stillWaiting = card.answered === null;
     const ruleCard = ruleCards.data?.cards.find((one) => one.taskId === card.asked.id);
     // a waiting card is not opened as a generic approval until the hub has said whether it is a rule card
     if (card.answered === null && ruleCards.isLoading) {
@@ -183,6 +190,19 @@ export const InboxPage = (): ReactElement => {
       <CardDetail
         key={`approval-${selected.id}`}
         ruleCard={ruleCard}
+        conflictDiff={{
+          // the conflicts list is held across changes of the waiting cards, so a decided card's
+          // conflict can still be in it: only a card still waiting on the owner shows its diff
+          conflict: stillWaiting
+            ? conflictOfCard(conflicts.data?.conflicts ?? [], card.asked.id)
+            : undefined,
+          // a held list (placeholder data) is not this card's answer: until the read for the changed
+          // set of waiting cards lands, the card is still loading its diff
+          loading: stillWaiting && (conflicts.isLoading || conflicts.isPlaceholderData),
+          error: stillWaiting ? conflicts.error : null,
+          layout,
+          onLayoutChange: setLayout,
+        }}
         task={card.asked}
         answered={card.answered}
         focusTitle={focusTitle}

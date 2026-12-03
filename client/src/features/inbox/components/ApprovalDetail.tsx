@@ -14,10 +14,13 @@ import { useProjects } from '../../library/api/queries';
 import { useSession } from '../../sessions/api/queries';
 import { useAnswerCard, usePlanTitle } from '../api/queries';
 import type { Answered } from '../logic/waiting';
+import { isConflictTitled } from '../logic/ruleConflict';
 import { askerName, cardRef, statusWord } from '../logic/waiting';
 import { ApprovalDecision } from './DecisionBlock';
 import { Ago, DetailHeader, linkClass, QuotedMarkdown, Section } from './DetailParts';
 import { DetailFooter } from './DetailFooter';
+import type { ConflictDiffState } from './RuleConflictDiff';
+import { RuleConflictDiff } from './RuleConflictDiff';
 
 /** What the owner just did to the card open on screen, confirmed above its body. */
 type Fresh = 'approved' | 'rejected' | null;
@@ -93,7 +96,11 @@ export const ApprovalDetail = ({
   focusTitle,
   onBack,
   onDecided,
-}: ApprovalDetailProps): ReactElement => {
+  conflictDiff,
+}: ApprovalDetailProps & {
+  /** What the Inbox knows of the rule-sync conflicts; with it a conflict card shows the two versions' diff. */
+  readonly conflictDiff?: ConflictDiffState;
+}): ReactElement => {
   const answer = useAnswerCard();
   const projects = useProjects().data;
   const session = useSession(task.acceptedSessionId);
@@ -218,6 +225,9 @@ export const ApprovalDetail = ({
         <Section title={`Request from ${who}`} label="Request">
           <QuotedMarkdown source={task.blockedReason ?? 'No question was left on the card.'} />
         </Section>
+        {conflictDiff === undefined ? null : (
+          <RuleConflictDiff state={conflictDiff} conflictTitled={isConflictTitled(task)} />
+        )}
         {task.links.length === 0 ? null : (
           <Section title="Links on the card" label="Links">
             <div className="grid gap-1">

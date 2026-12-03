@@ -17,6 +17,8 @@ export const inboxKeys = {
   ruleCardsAll: ['inbox', 'ruleCards'] as const,
   /** The open unimportable-rule cards (GET /rule-sync/unimportable), read again as the waiting cards change. */
   ruleCards: (waitingIds: string) => ['inbox', 'ruleCards', waitingIds] as const,
+  /** The open rule-sync conflicts (GET /rule-sync/conflicts), read again as the waiting conflict cards change. */
+  ruleConflicts: (conflictCardIds: string) => ['inbox', 'ruleConflicts', conflictCardIds] as const,
   /** What the problems of one rule card would be with these fields (POST .../check). */
   ruleCheck: (taskId: number, fields: string) => ['inbox', 'ruleCheck', taskId, fields] as const,
   /** What the owner did to a rule card this session: the fix result or the dismissal, kept past the card's leaving the list. */

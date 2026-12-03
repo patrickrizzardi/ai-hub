@@ -93,3 +93,19 @@ export const ruleSyncTask = (over: Partial<TaskView> = {}): TaskView =>
       'The hub cannot import .claude/rules/branching.md: The description is 301 characters.',
     ...over,
   });
+
+/** The card the rules sync files when a rule file differs in the repository and the hub (conflicts.ts). */
+export const conflictTask = (over: Partial<TaskView> = {}): TaskView =>
+  waitingCard({
+    id: 901,
+    projectId: 3,
+    title: 'Rule sync conflict: branching',
+    blockedByActor: { kind: 'hub', agentId: null, name: null },
+    assignedAgent: null,
+    assignedAgentId: null,
+    acceptedSessionId: null,
+    links: [],
+    blockedReason:
+      'Both the hub and the repository changed .claude/rules/branching.md. Approve writes the hub version to the repository.',
+    ...over,
+  });

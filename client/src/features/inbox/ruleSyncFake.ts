@@ -3,6 +3,7 @@ import type {
   RuleFilePublished,
   RuleFileProblem,
   UnimportableFieldsInput,
+  RuleConflictView,
   UnimportableRuleCard,
 } from '@shared/validation/RuleSync';
 import { RULE_DESCRIPTION_MAX, RULE_NAME_MAX } from '@shared/validation/RuleSync';
@@ -27,6 +28,10 @@ export interface RuleSyncFake {
   readonly racedNames: Set<string>;
   /** Where a fix says the file change went. */
   published: RuleFilePublished;
+  /** The open rule-sync conflicts, by task id (GET /rule-sync/conflicts). */
+  readonly conflicts: Map<number, RuleConflictView>;
+  /** When set, GET /rule-sync/conflicts is refused with this message (a 500). */
+  conflictsRefusal: string | null;
   readonly answer: (method: string, path: string, body: unknown) => Response | undefined;
 }
 
@@ -76,6 +81,8 @@ export const fakeRuleSync = (
       url: 'https://github.com/acme/storefront/pull/142',
       branch: 'hub/rules-sync-1',
     },
+    conflicts: new Map(),
+    conflictsRefusal: null,
     answer: (method, path, body) => answer(method, path, body),
   };
 
@@ -160,6 +167,11 @@ export const fakeRuleSync = (
   };
 
   const answer = (method: string, path: string, body: unknown): Response | undefined => {
+    if (method === 'GET' && path === '/rule-sync/conflicts') {
+      return fake.conflictsRefusal === null
+        ? json({ conflicts: [...fake.conflicts.values()] })
+        : json({ error: fake.conflictsRefusal }, 500);
+    }
     if (method === 'GET' && path === '/rule-sync/unimportable') {
       return json({ cards: [...cards.values()] });
     }
