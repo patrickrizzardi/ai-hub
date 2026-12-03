@@ -23,6 +23,11 @@ interface Recorded {
   readonly body: unknown;
 }
 
+interface GroupProjectsBody {
+  readonly groupIds: Array<number>;
+  readonly changes: { projects: { add: Array<number>; remove: Array<number> } };
+}
+
 const seatRow = (id: number, agentId: number, x: number, y: number): OrgSeat => ({
   id,
   agentId,
@@ -40,18 +45,42 @@ const seatRow = (id: number, agentId: number, x: number, y: number): OrgSeat => 
  * do: every request the page makes goes through its real request code and lands here. `refuseConsult`
  * makes the server refuse a consult line the way it would for a line the client's own check let
  * through. Deleting a seat that is gone answers 404. `forget` deletes a seat the way another tab would,
- * without this page being told.
+ * without this page being told. A group's projects are linked and unlinked as the server answers
+ * (an unlink names the agents that lost the project, those holding it by hand kept it); project 2
+ * is refused, as a project deleted by another tab would be. `agentProjects` sets the projects
+ * attached by hand to an agent, `seatGroups` the group of a seat.
  */
 const fakeHub = (
   refuseConsult: string,
-  extra: { seats?: Array<OrgSeat>; lines?: Array<OrgLine> } = {},
+  extra: {
+    seats?: Array<OrgSeat>;
+    lines?: Array<OrgLine>;
+    groups?: Array<OrgGroup>;
+    agentProjects?: Record<number, Array<number>>;
+    seatGroups?: Record<number, number>;
+  } = {},
 ): { transport: Transport; requests: Array<Recorded>; forget: (seatId: number) => void } => {
   const library = makeLibrary();
+  const [firstProject] = library.projects;
+  if (firstProject !== undefined) {
+    library.projects.push({
+      ...firstProject,
+      id: 2,
+      name: 'docs-site',
+      workspacePath: '/workspaces/docs-site',
+    });
+  }
+  for (const [agentId, projectIds] of Object.entries(extra.agentProjects ?? {})) {
+    Object.assign(library.agents.find((row) => row.id === Number(agentId)) ?? {}, { projectIds });
+  }
   const chart: OrgChart = {
-    seats: [seatRow(1, 3, 40, 200), seatRow(2, 1, 40, 400), ...(extra.seats ?? [])],
+    seats: [seatRow(1, 3, 40, 200), seatRow(2, 1, 40, 400), ...(extra.seats ?? [])].map((row) => ({
+      ...row,
+      groupId: extra.seatGroups?.[row.id] ?? row.groupId,
+    })),
     lines: [...(extra.lines ?? [])],
     ownerLines: [],
-    groups: [],
+    groups: [...(extra.groups ?? [])],
     ownerName: 'Patrick',
   };
   const requests: Array<Recorded> = [];
@@ -99,6 +128,24 @@ const fakeHub = (
     }
     return null;
   };
+  const answerGroupProjects = ({ groupIds, changes }: GroupProjectsBody): Response => {
+    const { add, remove } = changes.projects;
+    if ([...add, ...remove].includes(2)) {
+      return json({ error: 'No such project: 2' }, 404);
+    }
+    const groups = chart.groups.filter((row) => groupIds.includes(row.id));
+    const lost: Array<number> = [];
+    for (const group of groups) {
+      group.projectIds = [...group.projectIds.filter((id) => !remove.includes(id)), ...add];
+      for (const seat of chart.seats.filter((row) => row.groupId === group.id)) {
+        const agent = library.agents.find((row) => row.id === seat.agentId);
+        if (agent !== undefined && !agent.projectIds.some((id) => remove.includes(id))) {
+          lost.push(agent.id);
+        }
+      }
+    }
+    return json({ groups, agents: library.agents.filter((row) => lost.includes(row.id)) });
+  };
   // groups as the server answers: a name is trimmed and unique ignoring case (409), a delete ungroups its seats
   const answerGroup = (method: string, path: string, body: unknown): Response | null => {
     const name = (body as { name?: string } | undefined)?.name?.trim() ?? '';
@@ -126,6 +173,9 @@ const fakeHub = (
       const moved = chart.seats.filter((row) => wanted.seatIds.includes(row.id));
       moved.forEach((row) => Object.assign(row, { groupId: wanted.groupId }));
       return json({ seats: moved, agents: [] });
+    }
+    if (method === 'PUT' && path === '/org/groups/projects') {
+      return answerGroupProjects(body as GroupProjectsBody);
     }
     const route = /^\/org\/groups\/(\d+)$/.exec(path);
     const group = chart.groups.find((row) => row.id === Number(route?.[1]));
@@ -164,6 +214,9 @@ const fakeHub = (
     if (method === 'DELETE' && path.startsWith('/org/owner-lines/')) {
       chart.ownerLines = chart.ownerLines.filter((row) => `/org/owner-lines/${row.id}` !== path);
       return new Response(null, { status: 204 });
+    }
+    if (method === 'GET' && path === '/projects') {
+      return json(library.projects);
     }
     if (method === 'GET' && path === '/agents') {
       return json(library.agents);
@@ -631,4 +684,43 @@ test('a rectangle of seats goes into a new group, which is renamed and deleted, 
   // both seats are still there, and a single seat's picker reads None
   await user.click(await screen.findByRole('button', { name: 'planner seat' }));
   expect((await screen.findByRole('combobox', { name: 'Group' })).textContent).toContain('None');
+});
+
+// Bug: linking a project to a group through the picker sends no write or does not show the project,
+// an unlink does not say who lost it and who kept it by a direct link, or a refused link shows no
+// reason (a swallowed failure the user believes went through).
+// Tier: Medium (user flow writing group links).
+test('a project is linked to a group through the picker, unlinked with who lost it, and a refused link says why', async () => {
+  const user = userEvent.setup({ delay: null });
+  const hub = fakeHub('unused', {
+    groups: [{ id: 1, name: 'Research', projectIds: [], createdAt: stamp, updatedAt: stamp }],
+    // the planner (agent 3) has no project by hand, the executor (agent 1) has ai-hub
+    agentProjects: { 3: [], 1: [1] },
+    seatGroups: { 1: 1, 2: 1 },
+  });
+  render(<Harness transport={hub.transport} />);
+  await user.click(await screen.findByRole('button', { name: 'Research group' }));
+  await screen.findByText(/No project linked/);
+
+  // picking a project links it at once, and it is listed with its Unlink button
+  await user.click(screen.getByRole('combobox', { name: 'Link a project' }));
+  await user.click(await screen.findByRole('option', { name: /^ai-hub/ }));
+  await screen.findByRole('button', { name: 'Unlink ai-hub' });
+  expect(hub.requests.filter((r) => r.method === 'PUT').map((r) => r.body)).toEqual([
+    { groupIds: [1], changes: { projects: { add: [1], remove: [] } } },
+  ]);
+
+  // unlinking says how many agents lost it and who kept it by a direct link
+  await user.click(screen.getByRole('button', { name: 'Unlink ai-hub' }));
+  const notice = await screen.findByRole('status');
+  expect(notice.textContent).toContain('Unlinked ai-hub.');
+  expect(notice.textContent).toContain('1 agent lost it; executor keeps it, attached directly.');
+  expect(screen.queryByRole('button', { name: 'Unlink ai-hub' })).toBeNull();
+
+  // a link the server refuses shows its reason and leaves the project unlinked
+  await user.click(screen.getByRole('combobox', { name: 'Link a project' }));
+  await user.click(await screen.findByRole('option', { name: /^docs-site/ }));
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    'docs-site was not linked: No such project: 2',
+  );
 });
