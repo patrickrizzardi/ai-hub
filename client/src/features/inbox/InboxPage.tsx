@@ -9,6 +9,7 @@ import { cx } from '@/lib/cx';
 
 import { useAnswered, useChanges, useStaleIds, useWaiting } from './api/queries';
 import { useRuleCards } from './api/ruleCards';
+import { useRuleConflicts } from './api/ruleConflicts';
 import { useCleanupLists } from '../notes/api/cleanups';
 import { useScheduledLists } from '../scheduler/api/queries';
 import { ScheduledDetail } from '../scheduler/components/InboxItem';
@@ -20,6 +21,7 @@ import { ChangeList } from './components/ChangeList';
 import type { Selected } from './logic/items';
 import { findApproval, findCleanup, findScheduled, mergeItems } from './logic/items';
 import { canBeRefused } from './logic/present';
+import { conflictOfCard, isConflictTitled } from './logic/ruleConflict';
 
 const phoneQuery = '(max-width: 760px)';
 
@@ -53,6 +55,10 @@ export const InboxPage = (): ReactElement => {
   });
   // which of the waiting cards are unimportable-rule cards, which open their own view
   const ruleCards = useRuleCards(waitingCards.map((waiting) => waiting.id));
+  // the diff of a rule-sync conflict card's two versions; asked only while a conflict-titled card waits
+  const conflicts = useRuleConflicts(
+    waitingCards.filter(isConflictTitled).map((waiting) => waiting.id),
+  );
   const staleIds = useStaleIds(
     entries
       .filter((entry) => entry.status === 'pending' && canBeRefused(entry))
@@ -183,6 +189,13 @@ export const InboxPage = (): ReactElement => {
       <CardDetail
         key={`approval-${selected.id}`}
         ruleCard={ruleCard}
+        conflictDiff={{
+          conflict: conflictOfCard(conflicts.data?.conflicts ?? [], card.asked.id),
+          loading: conflicts.isLoading,
+          error: conflicts.error,
+          layout,
+          onLayoutChange: setLayout,
+        }}
         task={card.asked}
         answered={card.answered}
         focusTitle={focusTitle}

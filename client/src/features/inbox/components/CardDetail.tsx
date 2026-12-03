@@ -4,6 +4,7 @@ import type { ReactElement } from 'react';
 import { useRuleCardOutcome } from '../api/ruleCards';
 import type { ApprovalDetailProps } from './ApprovalDetail';
 import { ApprovalDetail } from './ApprovalDetail';
+import type { ConflictDiffState } from './RuleConflictDiff';
 import { RuleFileDetail } from './RuleFileDetail';
 
 /**
@@ -13,14 +14,17 @@ import { RuleFileDetail } from './RuleFileDetail';
  */
 export const CardDetail = ({
   ruleCard,
+  conflictDiff,
   ...rest
 }: ApprovalDetailProps & {
   readonly ruleCard: UnimportableRuleCard | undefined;
+  /** The two versions of a rule-sync conflict, shown on the generic approval when this card is one. */
+  readonly conflictDiff: ConflictDiffState;
 }): ReactElement => {
   const outcome = useRuleCardOutcome(rest.task.id);
   if (ruleCard !== undefined || outcome !== null) {
     const { answered: _answered, ...ruleProps } = rest;
     return <RuleFileDetail {...ruleProps} card={ruleCard} outcome={outcome} />;
   }
-  return <ApprovalDetail {...rest} />;
+  return <ApprovalDetail {...rest} conflictDiff={conflictDiff} />;
 };
