@@ -8,6 +8,7 @@ import { OrgGroupAssignSchema, OrgGroupInputSchema } from '../../../shared/valid
 import type { OrgGroupView, OrgSeatView } from '../../../shared/validation/Org';
 import { LibraryError } from '../library/errors';
 import { withChartLock } from './chartLock';
+import { agentIdsInGroups, groupViewsOf, trackProjectChanges } from './groupProjects';
 import { groupView, seatView } from './orgViews';
 
 /*
@@ -39,7 +40,8 @@ export const createGroup = async (
   const { name } = v.parse(OrgGroupInputSchema, input);
   return withChartLock(
     userId,
-    async (transaction) => groupView(await OrgGroup.create({ userId, name }, { transaction })),
+    // a new group has no project
+    async (transaction) => groupView(await OrgGroup.create({ userId, name }, { transaction }), []),
     outer,
   ).catch((error: unknown) => {
     throw error instanceof UniqueConstraintError ? nameTaken(name) : error;
@@ -61,7 +63,9 @@ export const renameGroup = async (
         { where: { id, userId }, returning: true, transaction },
       );
       if (renamed === undefined) throw groupNotFound(id);
-      return groupView(renamed);
+      const [view] = await groupViewsOf(userId, [renamed], transaction);
+      if (view === undefined) throw groupNotFound(id);
+      return view;
     },
     outer,
   ).catch((error: unknown) => {
@@ -69,46 +73,56 @@ export const renameGroup = async (
   });
 };
 
-// The database sets groupId to null on the group's seats (migration 131).
+/**
+ * The database sets groupId to null on the group's seats (migration 131) and deletes the group's
+ * project links (migration 149). Answers the ids of the agents whose projects changed with it:
+ * those of the group's seats that had a project only through the group.
+ */
 export const deleteGroup = async (
   userId: number,
   id: number,
   outer?: Transaction,
-): Promise<void> => {
-  await withChartLock(
+): Promise<{ changedAgentIds: Array<number> }> =>
+  withChartLock(
     userId,
     async (transaction) => {
-      if ((await OrgGroup.destroy({ where: { id, userId }, transaction })) === 0) {
-        throw groupNotFound(id);
-      }
+      const agentIds = await agentIdsInGroups(userId, [id], transaction);
+      const { changedAgentIds } = await trackProjectChanges(
+        userId,
+        agentIds,
+        transaction,
+        async () => {
+          if ((await OrgGroup.destroy({ where: { id, userId }, transaction })) === 0) {
+            throw groupNotFound(id);
+          }
+        },
+      );
+      return { changedAgentIds };
     },
     outer,
   );
-};
 
 /**
  * Puts the seats in the group, or in none when groupId is null; a seat in another group moves.
  * All or nothing: every seat and the group must be the user's, else nothing changes and the
- * refusal names the ids. Answers the updated seats by id. O(n) in the seats named.
+ * refusal names the ids. Answers the updated seats by id and the ids of the agents whose projects
+ * changed with the move (groupProjects.ts). O(n) in the seats named.
  */
 export const assignSeatsToGroup = async (
   userId: number,
   input: unknown,
   outer?: Transaction,
-): Promise<Array<OrgSeatView>> => {
+): Promise<{ seats: Array<OrgSeatView>; changedAgentIds: Array<number> }> => {
   const { seatIds, groupId } = v.parse(OrgGroupAssignSchema, input);
   return withChartLock(
     userId,
     async (transaction) => {
-      const owned = new Set(
-        (
-          await OrgSeat.findAll({
-            attributes: ['id'],
-            where: { id: seatIds, userId },
-            transaction,
-          })
-        ).map((seat) => seat.id),
-      );
+      const ownedSeats = await OrgSeat.findAll({
+        attributes: ['id', 'agentId'],
+        where: { id: seatIds, userId },
+        transaction,
+      });
+      const owned = new Set(ownedSeats.map((seat) => seat.id));
       const missing = seatIds.filter((id) => !owned.has(id));
       if (missing.length > 0) {
         throw new LibraryError(`No such seat: ${missing.join(', ')}`, 'notFound');
@@ -119,11 +133,19 @@ export const assignSeatsToGroup = async (
       ) {
         throw groupNotFound(groupId);
       }
-      const [, updated] = await OrgSeat.update(
-        { groupId },
-        { where: { id: seatIds, userId }, returning: true, transaction },
+      const { result: updated, changedAgentIds } = await trackProjectChanges(
+        userId,
+        ownedSeats.map((seat) => seat.agentId),
+        transaction,
+        async () => {
+          const [, rows] = await OrgSeat.update(
+            { groupId },
+            { where: { id: seatIds, userId }, returning: true, transaction },
+          );
+          return rows;
+        },
       );
-      return updated.map(seatView).sort((a, b) => a.id - b.id);
+      return { seats: updated.map(seatView).sort((a, b) => a.id - b.id), changedAgentIds };
     },
     outer,
   );

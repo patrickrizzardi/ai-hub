@@ -95,7 +95,8 @@ describe('org chart groups over REST', () => {
     ]);
 
     await h.api(user, 'POST', '/api/v1/org/groups/assign', { seatIds: seats, groupId });
-    expect((await h.api(user, 'DELETE', `/api/v1/org/groups/${groupId}`)).status).toBe(204);
+    const deleted = await h.api(user, 'DELETE', `/api/v1/org/groups/${groupId}`);
+    expect([deleted.status, deleted.json]).toEqual([200, { agents: [] }]);
     expect(await groupIdsOf(user)).toEqual([null, null, null]);
     expect(await groupsOf(user)).toMatchObject([{ id: other.json.id }]);
     expect((await h.api(user, 'DELETE', `/api/v1/org/groups/${groupId}`)).status).toBe(404);
@@ -117,7 +118,7 @@ describe('org chart groups over REST', () => {
       groupId: software,
     });
     expect(into.status).toBe(200);
-    expect(into.json).toMatchObject([
+    expect(into.json.seats).toMatchObject([
       { id: first, groupId: software },
       { id: third, groupId: software },
     ]);
@@ -127,7 +128,7 @@ describe('org chart groups over REST', () => {
       seatIds: [first, second],
       groupId: gaming,
     });
-    expect(moved.json).toMatchObject([
+    expect(moved.json.seats).toMatchObject([
       { id: first, groupId: gaming },
       { id: second, groupId: gaming },
     ]);
@@ -137,7 +138,7 @@ describe('org chart groups over REST', () => {
       seatIds: [first, third],
       groupId: null,
     });
-    expect(none.json).toMatchObject([
+    expect(none.json.seats).toMatchObject([
       { id: first, groupId: null },
       { id: third, groupId: null },
     ]);

@@ -204,10 +204,22 @@ export type AgentInput = v.InferOutput<typeof AgentInputSchema>;
 
 export type AgentAttributes = v.InferOutput<typeof AgentSchema>;
 
+// A project that reaches an agent through the org group its seat is in (Org.ts), not by hand.
+export const AgentGroupProjectSchema = v.object({
+  projectId: v.number(),
+  groupId: v.number(),
+  groupName: v.string(),
+});
+
+export type AgentGroupProject = v.InferOutput<typeof AgentGroupProjectSchema>;
+
 // An agent as the API returns it: the row plus the ids of the roles, rules, runbooks, projects and
 // remote MCP servers (McpServer.ts) it uses and of the items it excludes. `ruleIds` and `runbookIds` are only what is attached by
 // hand; what the roles add is in the detail's `rules` and `runbooks`. `boardGrants` are the
-// statuses it holds a boardGrants row on, in the board's order (Board.ts taskStatuses).
+// statuses it holds a boardGrants row on, in the board's order (Board.ts taskStatuses). `projectIds`
+// are the projects attached by hand, the ones a save replaces; `groupProjects` are the further
+// projects its seat's group is linked to, one entry per project, by project id. The agent may use
+// both (server/modules/projects/agentAccess.ts).
 export const AgentViewSchema = v.object({
   ...AgentSchema.entries,
   boardGrants: v.array(v.picklist(taskStatuses)),
@@ -217,6 +229,7 @@ export const AgentViewSchema = v.object({
   ruleIds: v.array(v.number()),
   runbookIds: v.array(v.number()),
   projectIds: v.array(v.number()),
+  groupProjects: v.array(AgentGroupProjectSchema),
   mcpServerIds: v.array(v.number()),
 });
 

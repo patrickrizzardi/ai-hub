@@ -21,6 +21,7 @@ import type {
 } from '@shared/validation/Worktree';
 
 import type { ArtifactRow } from '../artifacts/api/types';
+import type { OrgGroup, OrgSeat } from '../org/api/types';
 import type { SessionsServer } from '../sessions/testServer';
 import type { SocketLike, Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
@@ -125,6 +126,11 @@ export interface ProjectsSeed {
   readonly publish?: Readonly<Record<number, WorktreePublishView>>;
   /** Each worktree's uncommitted files, by worktree id. */
   readonly changes?: Readonly<Record<number, WorktreeChangesView>>;
+  /** The org chart's groups and seats (GET /org); no groups or seats when left out. */
+  readonly org?: {
+    readonly groups: ReadonlyArray<OrgGroup>;
+    readonly seats: ReadonlyArray<OrgSeat>;
+  };
   /** The org's allowed verifier agents (GET /org/verifiers); none when left out. */
   readonly orgVerifierIds?: ReadonlyArray<number>;
   /** Each seeded plan's reading of the intent, by plan id; none when left out. */
@@ -275,45 +281,65 @@ const artifactRoute = (
   );
 };
 
-export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
-  const library = makeLibrary();
-  seed.library?.(library);
-  const tasks = seed.tasks ?? [];
-  const plans = seed.plans ?? [];
-  const planEdits: PlanEdits = {
-    orgVerifierIds: seed.orgVerifierIds ?? [],
-    readings: seed.intentReadings ?? {},
-    edits: new Map(),
-  };
-  const base = fakeServer(library);
-  const secrets = secretsHub(library, seed.secrets);
-  const { requests } = base;
-  const sockets: Array<SocketLike> = [];
-  const sentFrames: Array<Record<string, unknown>> = [];
-  /** One server frame to every socket the page has opened. */
-  const deliver = async (frame: unknown): Promise<void> =>
-    act(async () => {
-      for (const socket of sockets) {
-        socket.onmessage?.({ data: JSON.stringify(frame) } as MessageEvent);
+/**
+ * The org chart's routes for the Projects page's flow tests: GET /org answers the seeded groups and
+ * seats, and PUT /org/groups/projects links or unlinks projects as the hub does, answering the
+ * groups and the agents (seated in them) whose projects changed.
+ */
+const fakeOrg = (
+  library: Library,
+  org: ProjectsSeed['org'],
+): {
+  readonly answer: (method: string, path: string, body: unknown) => Response | undefined;
+} => {
+  const chart = { groups: [...(org?.groups ?? [])], seats: [...(org?.seats ?? [])] };
+  return {
+    answer: (method, path, body) => {
+      if (method === 'GET' && path === '/org') {
+        return json({ ...chart, lines: [], ownerLines: [], ownerName: 'Patrick' });
       }
-      await settle();
-    });
-  let bulkRefusal: { status: number; message: string } | null = null;
-  const holds: Array<Hold> = [];
-  const drops: Array<{ method: string; path: string }> = [];
-  /** Takes out the first entry of `list` for this request, if any. */
-  const take = <Entry extends { method: string; path: string }>(
-    list: Array<Entry>,
-    method: string,
-    path: string,
-  ): Entry | undefined => {
-    const index = list.findIndex((entry) => entry.method === method && entry.path === path);
-    return index === -1 ? undefined : list.splice(index, 1)[0];
+      if (method !== 'PUT' || path !== '/org/groups/projects') {
+        return undefined;
+      }
+      const { groupIds, changes } = body as {
+        groupIds: Array<number>;
+        changes: { projects: { add: Array<number>; remove: Array<number> } };
+      };
+      const groups = chart.groups.filter((group) => groupIds.includes(group.id));
+      for (const group of groups) {
+        const linked = group.projectIds.filter((id) => !changes.projects.remove.includes(id));
+        Object.assign(group, {
+          projectIds: [...new Set([...linked, ...changes.projects.add])].sort((a, b) => a - b),
+        });
+      }
+      const groupOf = (agentId: number): OrgGroup | undefined => {
+        const seat = chart.seats.find((row) => row.agentId === agentId);
+        return chart.groups.find((row) => row.id === seat?.groupId);
+      };
+      const agents = library.agents
+        .filter((agent) => groupIds.includes(groupOf(agent.id)?.id ?? -1))
+        .map((agent) => {
+          const group = groupOf(agent.id);
+          const groupProjects = (group?.projectIds ?? []).map((projectId) => ({
+            projectId,
+            groupId: group?.id ?? 0,
+            groupName: group?.name ?? '',
+          }));
+          return Object.assign(agent, { groupProjects });
+        });
+      return json({ groups, agents });
+    },
   };
+};
 
-  // the Editor's routes: the live worktrees are the seeded ones and the owner's made since, an open
-  // answers a starting editor, a stop a stopped one, and a worktree's changes are the seeded ones or
-  // none
+/**
+ * The Editor's routes: the live worktrees are the seeded ones and the owner's made since, an open
+ * answers a starting editor, a stop a stopped one, and a worktree's changes are the seeded ones or
+ * none.
+ */
+const fakeEditor = (
+  seed: ProjectsSeed,
+): ((method: string, path: string, body: unknown) => Response | undefined) => {
   const liveWorktrees = [...(seed.worktrees ?? [])];
   // each owner worktree's standing against GitHub, which a push and an Open PR move on
   const publishes = new Map<number, WorktreePublishView>(
@@ -321,7 +347,7 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
   );
   // tickets minted so far, so each one the fake answers is new
   let tickets = 0;
-  const editorAnswer = (method: string, path: string, body: unknown): Response | undefined => {
+  return (method, path, body) => {
     if (method === 'GET' && path === '/worktrees') {
       return json(liveWorktrees);
     }
@@ -398,7 +424,46 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
     }
     return undefined;
   };
+};
 
+export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
+  const library = makeLibrary();
+  seed.library?.(library);
+  const tasks = seed.tasks ?? [];
+  const plans = seed.plans ?? [];
+  const planEdits: PlanEdits = {
+    orgVerifierIds: seed.orgVerifierIds ?? [],
+    readings: seed.intentReadings ?? {},
+    edits: new Map(),
+  };
+  const base = fakeServer(library);
+  const secrets = secretsHub(library, seed.secrets);
+  const { requests } = base;
+  const sockets: Array<SocketLike> = [];
+  const sentFrames: Array<Record<string, unknown>> = [];
+  /** One server frame to every socket the page has opened. */
+  const deliver = async (frame: unknown): Promise<void> =>
+    act(async () => {
+      for (const socket of sockets) {
+        socket.onmessage?.({ data: JSON.stringify(frame) } as MessageEvent);
+      }
+      await settle();
+    });
+  let bulkRefusal: { status: number; message: string } | null = null;
+  const holds: Array<Hold> = [];
+  const drops: Array<{ method: string; path: string }> = [];
+  /** Takes out the first entry of `list` for this request, if any. */
+  const take = <Entry extends { method: string; path: string }>(
+    list: Array<Entry>,
+    method: string,
+    path: string,
+  ): Entry | undefined => {
+    const index = list.findIndex((entry) => entry.method === method && entry.path === path);
+    return index === -1 ? undefined : list.splice(index, 1)[0];
+  };
+
+  const editorAnswer = fakeEditor(seed);
+  const orgFake = fakeOrg(library, seed.org);
   const answer = (method: string, path: string, body: unknown): Response | undefined => {
     if (method === 'GET' && path === '/sessions') {
       return json([]);
@@ -491,7 +556,10 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
       requests.push({ method, path, body });
       return held;
     }
-    const mine = planRoutes(plans, planEdits, { method, path, body }) ?? answer(method, path, body);
+    const mine =
+      planRoutes(plans, planEdits, { method, path, body }) ??
+      orgFake.answer(method, path, body) ??
+      answer(method, path, body);
     if (mine === undefined) {
       return artifactRoute(seed.artifacts ?? [], method, url) ?? base.transport.fetch(input, init);
     }

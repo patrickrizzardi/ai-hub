@@ -93,6 +93,10 @@ const agentOf = async (userId: number, agentId: number): Promise<LibraryAgentEnt
     excludedRules: among(library.rules, agent.excludedRuleIds),
     excludedRunbooks: among(library.runbooks, agent.excludedRunbookIds),
     projects: among(projects, agent.projectIds),
+    groupProjects: among(
+      projects,
+      agent.groupProjects.map(({ projectId }) => projectId),
+    ),
     mcpServers: refs(mcpServers),
     roles: rolesAmong(library, agent.roleIds),
     defaultWatch: agent.defaultWatch,

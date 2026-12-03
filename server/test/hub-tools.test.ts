@@ -520,11 +520,11 @@ describe('what the org chart lets a dispatcher reach', () => {
     // the manager's run keeps the tools it started with, and they reach nothing once the chart
     // takes its last line (the worker's seat, and the line with it), then its seat
     const unseated = { agentId: w.worker, projectId: w.alpha, text: 'hi' };
-    expect((await h.api(w.user, 'DELETE', `/api/v1/org/seats/${w.workerSeat}`)).status).toBe(204);
+    expect((await h.api(w.user, 'DELETE', `/api/v1/org/seats/${w.workerSeat}`)).status).toBe(200);
     expect(textOf(await call('dispatch_agent', unseated))).toBe(
       'Dispatch refused: your seat in the org chart has no delegate lines, so there are no agents you may dispatch.',
     );
-    expect((await h.api(w.user, 'DELETE', `/api/v1/org/seats/${w.managerSeat}`)).status).toBe(204);
+    expect((await h.api(w.user, 'DELETE', `/api/v1/org/seats/${w.managerSeat}`)).status).toBe(200);
     expect(textOf(await call('dispatch_agent', unseated))).toBe(
       'Dispatch refused: your agent has no seat in the org chart, so there are no agents you may dispatch.',
     );
@@ -1025,6 +1025,47 @@ describe('which hub tools an agent is served', () => {
       }
     });
 
+    // High tier (authorization). Bug caught: a project linked to the agent's org group left out of
+    // the list change_project prints or refused as a destination (the link would grant nothing a
+    // session can use), or still accepted after the seat left the group.
+    test('moves to a project its org group is linked to, until its seat leaves the group', async () => {
+      const w = await setUp();
+      const mover = await h.newAgent(w.user, {
+        name: 'Mover',
+        tools: ['Read', 'mcp__hub__change_project'],
+        projectIds: [w.alpha],
+      });
+      const moverSeat = await seat(w.user, mover);
+      const group = (await h.api(w.user, 'POST', '/api/v1/org/groups', { name: 'Software' })).json
+        .id as number;
+      await h.api(w.user, 'PUT', '/api/v1/org/groups/projects', {
+        groupIds: [group],
+        changes: { projects: { add: [w.beta], remove: [] } },
+      });
+      const assign = async (groupId: number | null): Promise<void> => {
+        const moved = await h.api(w.user, 'POST', '/api/v1/org/groups/assign', {
+          seatIds: [moverSeat],
+          groupId,
+        });
+        expect(moved.status).toBe(200);
+      };
+
+      const run = await startOwn(w.user, mover, w.alpha, 'group-linked move');
+      const call = toolsOf(run);
+      const refused = await call('change_project', { projectId: w.beta });
+      expect(refused.isError).toBe(true);
+
+      await assign(group);
+      expect(textOf(await call('change_project', {}))).toContain(`beta (projectId ${w.beta})`);
+      const moved = await call('change_project', { projectId: w.beta });
+      expect(moved.isError).toBeUndefined();
+      expect(await rowOf(run.sessionId)).toEqual([w.beta, false]);
+
+      await assign(null);
+      await call('change_project', { projectId: w.alpha });
+      expect((await call('change_project', { projectId: w.beta })).isError).toBe(true);
+    });
+
     // Medium tier (the move through the real app). Bug caught: the row not written or not pushed to
     // the owner's open client (the header keeps the old project until a reload); the next run still
     // working in the old folder; a move into no project that leaves a scratch folder behind or
@@ -1278,6 +1319,7 @@ describe('which hub tools an agent is served', () => {
         'Tools: Read, mcp__hub__list_projects, mcp__hub__read_agent, mcp__hub__read_role, mcp__hub__read_rule, mcp__hub__read_runbook',
         `Hub tools it has: ${['mcp__hub__list_projects', 'mcp__hub__read_agent', 'mcp__hub__read_role', 'mcp__hub__read_rule', 'mcp__hub__read_runbook', ...alwaysOnHubTools].toSorted().join(', ')}`,
         `Projects: alpha (projectId ${w.alpha})`,
+        'Projects through its org group: none',
         'Remote MCP servers: none',
         `Roles: engineering (roleId ${role})`,
         `Rules attached by hand: Zeta rule (ruleId ${zeta.id})`,
@@ -2778,6 +2820,49 @@ describe('library changes wait for the owner', () => {
       socket.received.find((message: { kind?: string }) => message.kind === 'orgChart'),
     );
     expect(pushed.row).toEqual(after);
+    await socket.close();
+  });
+
+  // High tier (authorization: an approved edit changes what agents may use). Bug caught: an approved
+  // group delete or seat removal that takes the projects of a group from agents and leaves an open
+  // client showing them, because no agent row was pushed after the commit.
+  test("write_org edits that take a group's projects away push the changed agents' rows", async () => {
+    const w = await setUp();
+    const { call } = await writer(w);
+    const gamma = (await h.newHubProject(w.user, 'gamma org push')).id;
+    const group = (await h.api(w.user, 'POST', '/api/v1/org/groups', { name: 'Gaming' })).json
+      .id as number;
+    await h.api(w.user, 'PUT', '/api/v1/org/groups/projects', {
+      groupIds: [group],
+      changes: { projects: { add: [gamma], remove: [] } },
+    });
+    await h.api(w.user, 'POST', '/api/v1/org/groups/assign', {
+      seatIds: [w.workerSeat, w.managerSeat],
+      groupId: group,
+    });
+    const socket = h.connect(w.user);
+    await socket.opened;
+    const id = changeId(
+      await call('write_org', {
+        reason: 'retire the group and a seat',
+        edits: [
+          { op: 'removeSeat', agentId: w.worker },
+          { op: 'removeGroup', name: 'Gaming' },
+        ],
+      }),
+    );
+    expect((await decide(w.user, id, 'approve')).status).toBe(200);
+    const rowOf = async (agentId: number) =>
+      until(() =>
+        socket.received.find(
+          (message: { kind?: string; row?: { id: number; groupProjects: Array<unknown> } }) =>
+            message.kind === 'agent' &&
+            message.row?.id === agentId &&
+            message.row.groupProjects.length === 0,
+        ),
+      );
+    expect((await rowOf(w.worker)).row.groupProjects).toEqual([]);
+    expect((await rowOf(w.manager)).row.groupProjects).toEqual([]);
     await socket.close();
   });
 

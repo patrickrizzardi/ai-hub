@@ -8,6 +8,7 @@ import { useViewportFit } from '@/lib/useViewportFit';
 
 import { Icon } from './Icon';
 import { menuRow, menuSurface } from './Menu';
+import { NoteTag } from './NoteTag';
 import { fieldSurface } from './TextInput';
 
 interface ComboboxProps {
@@ -36,6 +37,11 @@ interface ComboboxProps {
   readonly onDeleteOption?: (value: string) => void;
   /** Set to give each option a rename button beside its delete; it renames the option itself. */
   readonly onRenameOption?: (value: string) => void;
+  /**
+   * The options are places (projects, each with its path or address): the detail is mono on one
+   * line, cut at 140px, and there is no tick column, since what is chosen is not listed.
+   */
+  readonly listsPlaces?: boolean;
   /** What the list says when there is nothing to show at all, instead of "No matches". */
   readonly emptyText?: string;
   readonly className?: string;
@@ -45,9 +51,9 @@ interface ComboboxProps {
 const LIST_MAX_HEIGHT_PX = 240;
 
 const optionColumns = [
-  'grid-cols-[16px_1fr_auto]',
-  'grid-cols-[16px_1fr_auto_20px]',
-  'grid-cols-[16px_1fr_auto_20px_20px]',
+  'grid-cols-[16px_minmax(0,1fr)_auto]',
+  'grid-cols-[16px_minmax(0,1fr)_auto_20px]',
+  'grid-cols-[16px_minmax(0,1fr)_auto_20px_20px]',
 ];
 
 const rowKey = (row: ComboboxRow): string =>
@@ -72,6 +78,7 @@ export const Combobox = ({
   onDeleteOption,
   onRenameOption,
   emptyText,
+  listsPlaces = false,
   className,
   ...rest
 }: ComboboxProps): ReactElement => {
@@ -87,7 +94,9 @@ export const Combobox = ({
   const optionId = (index: number): string => `${listId}-${index}`;
   // one 20px slot after the detail for each per-option button
   const buttons = (onRenameOption === undefined ? 0 : 1) + (onDeleteOption === undefined ? 0 : 1);
-  const rowColumns = optionColumns[buttons] ?? optionColumns[0];
+  const rowColumns = listsPlaces
+    ? 'grid-cols-[minmax(0,1fr)_auto]'
+    : (optionColumns[buttons] ?? optionColumns[0]);
 
   const listPlacement = useViewportFit(root, list, open, { cap: LIST_MAX_HEIGHT_PX });
 
@@ -104,6 +113,9 @@ export const Combobox = ({
       return;
     }
     if (row.kind === 'option') {
+      if (row.option.unavailable !== undefined) {
+        return;
+      }
       onSelect(row.option.value);
     } else {
       onCreate?.(row.name);
@@ -189,19 +201,52 @@ export const Combobox = ({
                 id={optionId(index)}
                 role="option"
                 aria-selected={row.kind === 'option' && selected.includes(row.option.value)}
+                {...(row.kind === 'option' && row.option.unavailable !== undefined
+                  ? { 'aria-disabled': true }
+                  : {})}
                 onClick={() => pick(row)}
                 onMouseEnter={() => setActiveIndex(index)}
-                className={cx(menuRow, rowColumns, index === active && 'bg-hover')}
+                className={cx(
+                  menuRow,
+                  rowColumns,
+                  index === active && 'bg-hover',
+                  row.kind === 'option' &&
+                    row.option.unavailable !== undefined &&
+                    'cursor-not-allowed! text-faint',
+                )}
               >
                 {row.kind === 'option' ? (
                   <>
-                    <span className="text-acc">
-                      {selected.includes(row.option.value) ? <Icon name="check" size={13} /> : null}
-                    </span>
-                    <span className={cx(selected.includes(row.option.value) && 'text-acc')}>
+                    {listsPlaces ? null : (
+                      <span className="text-acc">
+                        {selected.includes(row.option.value) ? (
+                          <Icon name="check" size={13} />
+                        ) : null}
+                      </span>
+                    )}
+                    <span
+                      className={cx(
+                        listsPlaces && 'min-w-0 truncate',
+                        selected.includes(row.option.value) && 'text-acc',
+                      )}
+                    >
                       {row.option.label}
                     </span>
-                    <span className="text-small text-dim">{row.option.detail}</span>
+                    {row.option.unavailable === undefined ? (
+                      <span
+                        title={listsPlaces ? row.option.detail : undefined}
+                        className={cx(
+                          'text-small text-dim',
+                          listsPlaces && 'max-w-[140px] truncate font-mono text-meta',
+                        )}
+                      >
+                        {row.option.detail}
+                      </span>
+                    ) : (
+                      <NoteTag tone="outline" tip={row.option.unavailable.tip}>
+                        {row.option.unavailable.note}
+                      </NoteTag>
+                    )}
                     {onRenameOption === undefined ? null : (
                       <button
                         type="button"

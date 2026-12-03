@@ -34,7 +34,7 @@ const attachedText = ({ ready, notReady }: AgentProjects): string => {
     list.map(({ projectId, name }) => `${name} (projectId ${projectId})`).join(', ');
   return [
     ready.length === 0
-      ? 'You have no project you can move to; the owner attaches projects to you on your agent page.'
+      ? 'You have no project you can move to; the owner attaches projects to you on your agent page, or links them to your org group.'
       : `Projects you can move to: ${names(ready)}. null moves you to no project.`,
     notReady.length === 0 ? '' : `Attached but not ready to work in: ${names(notReady)}.`,
   ]

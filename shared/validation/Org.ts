@@ -1,5 +1,8 @@
 import * as v from 'valibot';
+import { AgentListViewSchema } from './Agent';
 import { hubSettingSpecs } from './HubSettings';
+import { IdListSchema } from './IdList';
+import { StagedIdsSchema } from './BulkAgent';
 
 /*
  * The org chart: which agent definitions an agent may dispatch, and who may consult whom
@@ -26,9 +29,12 @@ import { hubSettingSpecs } from './HubSettings';
  *                   its seat has one. A seat may have an owner line and a delegate line in at once.
  *
  * A group (orgGroups, migration 131) is a named box the Design view draws round some seats; a seat
- * is in at most one (orgSeats.groupId). It is cosmetic: nothing an agent is told, no tool, no line
- * and no permission reads it, and it belongs to the chart, not to an agent definition. Deleting a
- * group ungroups its seats.
+ * is in at most one (orgSeats.groupId). It tells an agent nothing and grants no tool or line, and
+ * it belongs to the chart, not to an agent definition. Deleting a group ungroups its seats. One
+ * thing does read it: a group can be linked to projects (orgGroupProjects, migration 149), and
+ * every agent whose seat is in the group may use those projects, as if attached to it by hand
+ * (agentProjects), for as long as its seat is in the group. Sessions already running keep the
+ * project they have; only a check made after the change sees it.
  *
  * A seat's maxRunning caps how many sessions of its definition may run at once when an agent
  * dispatches it; null is no cap. The hub's maxRunningSessions setting still caps all of a user's
@@ -212,9 +218,28 @@ export const OrgOwnerLineViewSchema = v.object({
 
 export type OrgOwnerLineView = v.InferOutput<typeof OrgOwnerLineViewSchema>;
 
+// PUT /org/groups/projects: link projects to groups, and unlink them, for 1 to 100 groups at once,
+// all or nothing (the groups' version of PUT /agents/bulk). A change already true of a group
+// does nothing to it; an id cannot be on both sides.
+export const OrgGroupProjectsRequestSchema = v.strictObject(
+  {
+    groupIds: v.pipe(
+      IdListSchema,
+      v.minLength(1, 'groupIds must name at least one group'),
+      v.maxLength(100, 'groupIds may name at most 100 groups'),
+    ),
+    changes: v.strictObject({ projects: StagedIdsSchema }, 'changes is an object of projects only'),
+  },
+  'The body is an object of groupIds and changes only',
+);
+
+export type OrgGroupProjectsRequest = v.InferOutput<typeof OrgGroupProjectsRequestSchema>;
+
+// projectIds are the projects linked to the group, ascending.
 export const OrgGroupViewSchema = v.object({
   id: v.number(),
   name: v.string(),
+  projectIds: v.array(v.number()),
   createdAt: v.string(),
   updatedAt: v.string(),
 });
@@ -324,6 +349,13 @@ export interface OrgGroupAttributes {
   updatedAt: Date;
 }
 
+export interface OrgGroupProjectAttributes {
+  groupId: number;
+  projectId: number;
+  userId: number;
+  createdAt: Date;
+}
+
 export interface OrgLineAttributes {
   id: number;
   userId: number;
@@ -363,3 +395,35 @@ export interface OrgVerifiersView {
   verifierAgentIds: Array<number>;
   updatedAt: string | null;
 }
+
+/*
+ * The answers of the group writes that change what agents may use. `agents` are the full rows
+ * (with status, as GET /agents sends them) of the agents whose projects changed, ascending by id,
+ * which a client swaps into its agents with no refetch; an agent whose projects did not change is
+ * not in it.
+ *  - PUT /org/groups/projects        { groups, agents }: the groups named, by id, as they are after.
+ *  - POST /org/groups/assign         { seats, agents }: the updated seats, by id.
+ *  - DELETE /org/groups/:id          { agents }, 200.
+ *  - DELETE /org/seats/:id           { agents }, 200: the seat's agent, when it lost the projects of its group.
+ */
+export const OrgGroupProjectsAnswerSchema = v.object({
+  groups: v.array(OrgGroupViewSchema),
+  agents: v.array(AgentListViewSchema),
+});
+
+export type OrgGroupProjectsAnswer = v.InferOutput<typeof OrgGroupProjectsAnswerSchema>;
+
+export const OrgGroupAssignAnswerSchema = v.object({
+  seats: v.array(OrgSeatViewSchema),
+  agents: v.array(AgentListViewSchema),
+});
+
+export type OrgGroupAssignAnswer = v.InferOutput<typeof OrgGroupAssignAnswerSchema>;
+
+export const OrgGroupDeleteAnswerSchema = v.object({ agents: v.array(AgentListViewSchema) });
+
+export type OrgGroupDeleteAnswer = v.InferOutput<typeof OrgGroupDeleteAnswerSchema>;
+
+export const OrgSeatDeleteAnswerSchema = v.object({ agents: v.array(AgentListViewSchema) });
+
+export type OrgSeatDeleteAnswer = v.InferOutput<typeof OrgSeatDeleteAnswerSchema>;

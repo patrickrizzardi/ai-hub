@@ -5,7 +5,8 @@ import { cx } from '@/lib/cx';
 import { Tooltip } from './Tooltip';
 
 /**
- * A small note beside a row's name: `warn` is "excluded", `outline` is "also <role>", `accent` a
+ * A small note beside a row's name: `warn` is "excluded", `outline` is "also <role>" (faint, so
+ * not for a note that carries a fact to act on: use `neutral`, as "also direct" does), `accent` a
  * staged change such as "+ 2 agents", `neutral` a plain label such as "CLI".
  */
 export type NoteTone = 'warn' | 'outline' | 'accent' | 'neutral';

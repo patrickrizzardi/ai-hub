@@ -19,7 +19,12 @@ import type { claudeTools } from '../../../shared/validation/Claude';
 import { inStatusOrder } from '../../../shared/validation/Board';
 import type { TaskStatus } from '../../../shared/validation/Board';
 import { AgentInputSchema, AgentUpdateSchema } from '../../../shared/validation/Agent';
-import type { AgentDetail, AgentSummary, AgentView } from '../../../shared/validation/Agent';
+import type {
+  AgentDetail,
+  AgentGroupProject,
+  AgentSummary,
+  AgentView,
+} from '../../../shared/validation/Agent';
 import type { ItemAgent } from '../../../shared/validation/ItemAgents';
 import {
   agentRolesOf,
@@ -32,6 +37,7 @@ import {
 import type { ItemKind } from './agentLibrary';
 import { dropPlanVerifier } from '../board/plans';
 import { holdChartLock } from '../org/org';
+import { effectiveProjectIds, groupProjectsByAgent } from '../projects/agentAccess';
 import { dropOrgVerifier } from '../org/verifiers';
 import { countOwned, pushMcpServers } from '../mcp/servers';
 import { LibraryError } from './errors';
@@ -91,9 +97,15 @@ export interface AgentLinks {
   excludedRunbookIds: Array<number>;
 }
 
-const toView = (agent: Agent, links: AgentLinks, boardGrants: Array<TaskStatus>): AgentView => ({
+const toView = (
+  agent: Agent,
+  links: AgentLinks,
+  groupProjects: Array<AgentGroupProject>,
+  boardGrants: Array<TaskStatus>,
+): AgentView => ({
   ...agent.get({ plain: true }),
   ...links,
+  groupProjects,
   boardGrants,
 });
 
@@ -124,6 +136,10 @@ export const viewsOf = async (
   const rules = idsByAgent(await AgentRule.findAll(options), (link) => link.ruleId);
   const runbooks = idsByAgent(await AgentRunbook.findAll(options), (link) => link.runbookId);
   const projects = idsByAgent(await AgentProject.findAll(options), (link) => link.projectId);
+  const groupProjects = await groupProjectsByAgent(
+    agents.map((agent) => agent.id),
+    transaction,
+  );
   const mcpServers = idsByAgent(await AgentMcpServer.findAll(options), (link) => link.mcpServerId);
   const excludedRules = idsByAgent(
     await AgentRuleExclusion.findAll(options),
@@ -149,6 +165,7 @@ export const viewsOf = async (
         excludedRuleIds: excludedRules.get(agent.id) ?? [],
         excludedRunbookIds: excludedRunbooks.get(agent.id) ?? [],
       },
+      groupProjects.get(agent.id) ?? [],
       inStatusOrder(grants.get(agent.id) ?? []),
     ),
   );
@@ -292,7 +309,8 @@ export const saveAgent = async (
     const created = await Agent.create({ ...fields, userId }, { transaction });
     await replaceLinks(created.id, userId, links, transaction);
     pushMcpServersAfterCommit(userId, links.mcpServerIds, transaction);
-    return toView(created, links, []);
+    // a new agent has no seat, so no group
+    return toView(created, links, [], []);
   });
 };
 
@@ -370,8 +388,9 @@ export const updateAgentWithGrants = async (
       pushMcpServersAfterCommit(userId, [...attachedBefore, ...links.mcpServerIds], transaction);
     }
     const stored = await boardGrantsOf(userId, id, transaction);
+    const groupProjects = (await groupProjectsByAgent([id], transaction)).get(id) ?? [];
     if (boardGrants === undefined || sameStatuses(stored, boardGrants)) {
-      return { agent: toView(updated, links, stored), boardChanged: adminChanged };
+      return { agent: toView(updated, links, groupProjects, stored), boardChanged: adminChanged };
     }
     // this agent's rows only: every other agent's grants stay as they are
     await BoardGrant.destroy({ where: { userId, agentId: id }, transaction });
@@ -379,7 +398,7 @@ export const updateAgentWithGrants = async (
       boardGrants.map((status) => ({ userId, agentId: id, status })),
       { transaction },
     );
-    return { agent: toView(updated, links, boardGrants), boardChanged: true };
+    return { agent: toView(updated, links, groupProjects, boardGrants), boardChanged: true };
   });
 };
 
@@ -445,7 +464,7 @@ export const findAgentSummaries = async (
 /*
  * Who gets each rule or runbook of one kind, with the reason (agentLibrary.ts: the one resolver the
  * agent's tabs use), read for the user's whole library in one pass. A project item is attached to
- * no agent: its entry is the agents attached to its project, by name, whose sessions there it
+ * no agent: its entry is the agents that may use its project (agentAccess.ts), by name, whose sessions there it
  * reaches (shared/validation/ItemAgents.ts). Pass the transaction to read what a save has just
  * written.
  */
@@ -469,7 +488,7 @@ export const findItemAgents = async (
     byItem.set(
       id,
       byName
-        .filter((agent) => projectId !== null && agent.projectIds.includes(projectId))
+        .filter((agent) => projectId !== null && effectiveProjectIds(agent).includes(projectId))
         .map((agent) => ({ id: agent.id, name: agent.name, byHand: false, viaRoles: [] })),
     );
   }

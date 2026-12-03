@@ -1,6 +1,5 @@
 import { Op } from 'sequelize';
 import type { WhereOptions } from 'sequelize';
-import AgentProject from '../../database/models/AgentProject';
 import BoardPlan from '../../database/models/BoardPlan';
 import Task from '../../database/models/Task';
 import type {
@@ -11,6 +10,7 @@ import type {
   TaskTodoView,
   TaskView,
 } from '../../../shared/validation/Board';
+import { agentMayUseProject } from '../projects/agentAccess';
 import { BoardError } from './errors';
 import { findPlan } from './plans';
 import { findHistory } from './reads';
@@ -145,15 +145,15 @@ export const readTaskAs = async (
   };
 };
 
-// A plan in a project the agent is not attached to is not found.
+// A plan in a project the agent may not use (by hand or through its org group) is not found.
 export const readPlanAs = async (
   userId: number,
   agentId: number,
   planId: number,
 ): Promise<BoardPlanPageView> => {
   const page = await findPlan(userId, planId);
-  const attached =
-    (await AgentProject.count({ where: { agentId, projectId: page.projectId, userId } })) > 0;
-  if (!attached) throw new BoardError('Plan not found', 'notFound');
+  if (!(await agentMayUseProject(userId, agentId, page.projectId))) {
+    throw new BoardError('Plan not found', 'notFound');
+  }
   return page;
 };

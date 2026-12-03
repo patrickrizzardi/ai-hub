@@ -79,16 +79,19 @@ const tagTones: Record<string, string> = {
 export const TagCell = ({
   tag,
   tip,
+  dim = false,
 }: {
   readonly tag: string;
   /** What the tag means, for one that could be read two ways. */
   readonly tip?: string | undefined;
+  /** A tag that says where the item comes from, in dim rather than faint text (the "via" reason). */
+  readonly dim?: boolean;
 }): ReactElement => {
   const cell = (
     <span
       className={cx(
         'truncate font-mono text-micro font-medium tracking-[0.02em]',
-        tagTones[tag] ?? 'text-faint',
+        tagTones[tag] ?? (dim ? 'text-dim' : 'text-faint'),
       )}
     >
       {tag}

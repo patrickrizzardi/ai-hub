@@ -60,7 +60,7 @@ const inputSchema = {
     .positive()
     .optional()
     .describe(
-      'A project attached to you, from change_project with no argument. Left out: the project your session is in',
+      'A project attached to you (by hand or through your org group), from change_project with no argument. Left out: the project your session is in',
     ),
 };
 

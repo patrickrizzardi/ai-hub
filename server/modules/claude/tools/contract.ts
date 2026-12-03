@@ -198,7 +198,7 @@ export interface DispatchTargetEntry {
   name: string;
   // one line saying what the agent is for; null when none was written
   description: string | null;
-  // attached to the agent and ready to launch in
+  // attached to the agent (by hand or through its org group) and ready to launch in
   projects: Array<{ projectId: number; name: string }>;
   // attached but not ready (a clone still running or failed, or its folder gone): dispatch refuses them
   notReady: Array<{ projectId: number; name: string }>;
@@ -324,8 +324,10 @@ export interface LibraryAgentEntry extends LibraryListEntry {
   handRunbooks: Array<LibraryRef>;
   excludedRules: Array<LibraryRef>;
   excludedRunbooks: Array<LibraryRef>;
-  // the projects it may be launched in, by name then id
+  // the projects attached to it by hand, by name then id: what write_agent replaces
   projects: Array<LibraryRef>;
+  // the further projects its seat's org group is linked to, by name then id; write_agent leaves them
+  groupProjects: Array<LibraryRef>;
   // the remote MCP servers attached to it, by name then id
   mcpServers: Array<LibraryRef>;
   // the roles it holds, by name then id

@@ -57,6 +57,7 @@ const agent = {
   tools: [],
   hubTools: [],
   projects: [ref],
+  groupProjects: [],
   mcpServers: [ref],
   handRules: [ref],
   handRunbooks: [ref],

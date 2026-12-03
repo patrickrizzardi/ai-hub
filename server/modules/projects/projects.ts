@@ -3,7 +3,6 @@ import { Op } from 'sequelize';
 import type { Transaction } from 'sequelize';
 import * as v from 'valibot';
 import { sequelize } from '../../database/models';
-import AgentProject from '../../database/models/AgentProject';
 import BoardPlan from '../../database/models/BoardPlan';
 import ServiceAttachment from '../../database/models/ServiceAttachment';
 import ServiceInstance from '../../database/models/ServiceInstance';
@@ -20,6 +19,7 @@ import {
 import type { GitApprovals } from '../../../shared/validation/Project';
 import { findAgentSummaries } from '../library/agents';
 import { LibraryError } from '../library/errors';
+import { projectAgentIds } from './agentAccess';
 import { publishRowUpdated } from '../library/rowUpdated';
 import { GitError } from '../git/errors';
 import { repoGit } from '../git/repoGit';
@@ -475,16 +475,12 @@ export const deleteProject = async (userId: number, id: number): Promise<void> =
   });
 };
 
-// The agents this project is attached to, so a client can warn before a delete detaches it from
-// all of them.
+// The agents that may use this project, attached by hand or through their seat's org group, so a
+// client can warn before a delete detaches it from all of them.
 export const findProjectAgents = async (
   userId: number,
   id: number,
 ): Promise<Array<AgentSummary>> => {
   await findProject(userId, id);
-  const links = await AgentProject.findAll({ where: { projectId: id, userId } });
-  return findAgentSummaries(
-    userId,
-    links.map((link) => link.agentId),
-  );
+  return findAgentSummaries(userId, await projectAgentIds(userId, id));
 };

@@ -1,10 +1,10 @@
 import { stat } from 'node:fs/promises';
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
-import AgentProject from '../../database/models/AgentProject';
 import Project from '../../database/models/Project';
 import { LibraryError } from '../library/errors';
 import { sharedGitDir } from '../worktrees/shared';
+import { AGENT_PROJECT_ACCESS, agentMayUseProject } from './agentAccess';
 import { isWorkspacePath } from './workspace';
 
 /*
@@ -13,11 +13,11 @@ import { isWorkspacePath } from './workspace';
  * same agent is two launches, each with its own cwd. There is deliberately no list-taking
  * variant of this function.
  *
- * An agent may be launched in a project only if the project is attached to it (the agentProjects
- * link, written through the agent's projectIds). The link row carries the user id, and the
- * composite foreign keys (migration 14) make the database refuse a link whose agent or project
- * belongs to a different user, so a link owned by this caller means the agent and the project are
- * both the caller's. A project that is not attached, not the caller's, missing, without a
+ * An agent may be launched in a project only if the project is attached to it, by hand or through
+ * its seat's org group (agentAccess.ts, the one definition). The link rows carry the user id, and
+ * the composite foreign keys (migrations 14 and 149) make the database refuse a link whose agent,
+ * group or project belongs to a different user, so access owned by this caller means the agent and
+ * the project are both the caller's. A project that is not attached, not the caller's, missing, without a
  * finished workspace (a clone still running or failed), or whose directory is gone all answer the same 'notFound' with the same message, so a
  * probe learns nothing about which ids exist. A workspace path outside PROJECTS_ROOT is refused
  * the same way: the cwd of an agent must never be the hub's own tree.
@@ -62,8 +62,7 @@ export const resolveLaunchProject = async (
   // One project means one id. At runtime a caller can hand over whatever it parsed (a JSON array
   // would otherwise reach the query as an IN list), so anything but a whole number is refused.
   if (!Number.isSafeInteger(projectId)) throw refused();
-  const link = await AgentProject.findOne({ where: { agentId, projectId, userId } });
-  if (link === null) throw refused();
+  if (!(await agentMayUseProject(userId, agentId, projectId))) throw refused();
   const project = await Project.findOne({ where: { id: projectId, userId } });
   const cwd = project === null ? null : await launchCwd(project);
   if (project === null || cwd === null) throw refused();
@@ -102,7 +101,7 @@ export const launchableProjects = async (
   if (agentIds.length === 0) return byAgent;
   const rows = await sequelize.query<AttachedRow>(
     `SELECT "ap"."agentId", "p"."id" AS "projectId", "p"."name", "p"."status", "p"."workspacePath"
-     FROM "agentProjects" AS "ap"
+     FROM (${AGENT_PROJECT_ACCESS}) AS "ap"
      JOIN "projects" AS "p" ON "p"."id" = "ap"."projectId" AND "p"."userId" = "ap"."userId"
      WHERE "ap"."userId" = :userId AND "ap"."agentId" IN (:agentIds)
      ORDER BY "p"."name", "p"."id"`,

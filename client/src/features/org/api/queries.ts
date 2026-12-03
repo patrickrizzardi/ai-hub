@@ -1,9 +1,17 @@
-import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
+import type { QueryClient, UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { OrgVerifiersView } from '@shared/validation/Org';
+import type {
+  OrgGroupAssignAnswer as OrgGroupAssignWire,
+  OrgGroupDeleteAnswer as OrgGroupDeleteWire,
+  OrgGroupProjectsAnswer as OrgGroupProjectsWire,
+  OrgSeatDeleteAnswer as OrgSeatDeleteWire,
+  OrgVerifiersView,
+} from '@shared/validation/Org';
 
-import { libraryKeys } from '@/features/library/api/cache';
+import { applyBulkSaved, libraryKeys } from '@/features/library/api/cache';
+import type { Request } from '@/features/library/api/http';
 import { ApiError, useRequest } from '@/features/library/api/http';
+import type { Wire } from '@/features/library/api/types';
 
 import {
   dropLine,
@@ -31,6 +39,12 @@ import type {
   OrgSeat,
   SeatPatch,
 } from './types';
+
+// The agents in these answers are rows as JSON sends them: times as text.
+type OrgGroupAssignAnswer = Wire<OrgGroupAssignWire>;
+type OrgGroupDeleteAnswer = Wire<OrgGroupDeleteWire>;
+type OrgSeatDeleteAnswer = Wire<OrgSeatDeleteWire>;
+type OrgGroupProjectsAnswer = Wire<OrgGroupProjectsWire>;
 
 /*
  * Every org chart read and write (server/transport/http/org.ts). A write answers with the full row
@@ -83,28 +97,35 @@ export const usePatchSeat = (): UseMutationResult<
  * A seat's delete takes its lines with it, and every agent's line context follows the lines. A 404
  * most likely means the seat is already gone (another tab deleted it), which is what the caller
  * asked for, so it counts as removed; but the status alone cannot tell that from a 404 for another
- * reason, so the chart is read again rather than the seat dropped from the cache.
+ * reason, so the chart is read again rather than the seat dropped from the cache. A deleted seat's
+ * answer carries the agent row of its agent when it lost the projects of its group: swapped into
+ * the library.
  */
-export const useDeleteSeat = (): UseMutationResult<'deleted' | 'gone', ApiError, number> => {
+export const useDeleteSeat = (): UseMutationResult<
+  { outcome: 'deleted'; answer: OrgSeatDeleteAnswer } | { outcome: 'gone' },
+  ApiError,
+  number
+> => {
   const request = useRequest();
   const client = useQueryClient();
   return useMutation({
     mutationFn: async (id) => {
       try {
-        await request<undefined>('DELETE', `/org/seats/${id}`);
-        return 'deleted' as const;
+        const answer = await request<OrgSeatDeleteAnswer>('DELETE', `/org/seats/${id}`);
+        return { outcome: 'deleted' as const, answer };
       } catch (error) {
         if (error instanceof ApiError && error.status === 404) {
-          return 'gone' as const;
+          return { outcome: 'gone' as const };
         }
         throw error;
       }
     },
-    onSuccess: async (outcome, id) => {
-      if (outcome === 'gone') {
+    onSuccess: async (result, id) => {
+      if (result.outcome === 'gone') {
         await client.refetchQueries({ queryKey: orgKeys.chart });
       } else {
         dropSeat(client, id);
+        await applyBulkSaved(client, result.answer.agents);
       }
       await client.invalidateQueries({ queryKey: libraryKeys.agentDetails });
     },
@@ -212,22 +233,77 @@ export const useRenameGroup = (): UseMutationResult<
   });
 };
 
-export const useDeleteGroup = (): UseMutationResult<undefined, ApiError, number> => {
+/** Deletes a group; the answer is the agents that lost a project with it, swapped into the library. */
+export const useDeleteGroup = (): UseMutationResult<OrgGroupDeleteAnswer, ApiError, number> => {
   const request = useRequest();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (id) => request<undefined>('DELETE', `/org/groups/${id}`),
-    onSuccess: (_nothing, id) => dropGroup(client, id),
+    mutationFn: async (id) => request<OrgGroupDeleteAnswer>('DELETE', `/org/groups/${id}`),
+    onSuccess: async ({ agents }, id) => {
+      dropGroup(client, id);
+      await applyBulkSaved(client, agents);
+    },
   });
 };
 
-/** Puts seats in a group, or in none with groupId null; the answer is the updated seat rows. */
-export const useAssignGroup = (): UseMutationResult<Array<OrgSeat>, ApiError, GroupAssignment> => {
+/**
+ * Puts seats in a group, or in none with groupId null; the answer is the updated seat rows and the
+ * agents whose projects changed with the move, swapped into the library.
+ */
+export const useAssignGroup = (): UseMutationResult<
+  OrgGroupAssignAnswer,
+  ApiError,
+  GroupAssignment
+> => {
   const request = useRequest();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (body) => request<Array<OrgSeat>>('POST', '/org/groups/assign', body),
-    onSuccess: (seats) => swapSeats(client, seats),
+    mutationFn: async (body) => request<OrgGroupAssignAnswer>('POST', '/org/groups/assign', body),
+    onSuccess: async ({ seats, agents }) => {
+      swapSeats(client, seats);
+      await applyBulkSaved(client, agents);
+    },
+  });
+};
+
+/** Projects to link to, and to unlink from, these groups in one write (PUT /org/groups/projects). */
+export interface GroupProjectsChange {
+  readonly groupIds: ReadonlyArray<number>;
+  readonly add: ReadonlyArray<number>;
+  readonly remove: ReadonlyArray<number>;
+}
+
+/**
+ * Sends one group-projects write and swaps its answer into the caches: the groups into the chart,
+ * the agents whose projects changed into the library. It takes the query client and request rather
+ * than being a hook, so the new-project dialog's link (which outlives the dialog) can run it too.
+ */
+export const putGroupProjects = async (
+  client: QueryClient,
+  request: Request,
+  { groupIds, add, remove }: GroupProjectsChange,
+): Promise<OrgGroupProjectsAnswer> => {
+  const answer = await request<OrgGroupProjectsAnswer>('PUT', '/org/groups/projects', {
+    groupIds: [...groupIds],
+    changes: { projects: { add: [...add], remove: [...remove] } },
+  });
+  for (const group of answer.groups) {
+    swapGroup(client, group);
+  }
+  await applyBulkSaved(client, answer.agents);
+  return answer;
+};
+
+/** Links projects to groups, or unlinks them: every agent in a group gets, or loses, the project. */
+export const useSetGroupProjects = (): UseMutationResult<
+  OrgGroupProjectsAnswer,
+  ApiError,
+  GroupProjectsChange
+> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (change) => putGroupProjects(client, request, change),
   });
 };
 

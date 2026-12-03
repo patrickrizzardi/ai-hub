@@ -40,9 +40,11 @@ export const ownerLineView = (line: OrgOwnerLine): OrgOwnerLineView => ({
   updatedAt: line.updatedAt.toISOString(),
 });
 
-export const groupView = (group: OrgGroup): OrgGroupView => ({
+// projectIds: the projects linked to the group, ascending (groupProjects.ts).
+export const groupView = (group: OrgGroup, projectIds: Array<number>): OrgGroupView => ({
   id: group.id,
   name: group.name,
+  projectIds,
   createdAt: group.createdAt.toISOString(),
   updatedAt: group.updatedAt.toISOString(),
 });

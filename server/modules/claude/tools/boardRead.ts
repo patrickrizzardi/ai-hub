@@ -12,7 +12,7 @@ import type { HubOps } from './contract';
  * read_board and read_task: the task board as the calling agent sees it (board/visibility.ts), read
  * only. A card the agent does not see answers "Card not found", the same as a missing one.
  * read_plan: one plan whole, the page the owner's Plan page reads (board/agentReads.ts readPlanAs),
- * for a plan in a project attached to the agent; any other plan answers "Plan not found".
+ * for a plan in a project attached to the agent (by hand or through its org group); any other plan answers "Plan not found".
  * A verifier session (board/verify.ts) reads the card it was launched for, and that one only; the
  * session itself is served read_task for that (sessions/hubGrant.ts verifierSessionGranted).
  * Granted by attaching each to the agent (shared/validation/Claude.ts attachedHubTools); read_plan,
@@ -25,7 +25,7 @@ export const READ_BOARD_DESCRIPTION =
 export const READ_TASK_DESCRIPTION =
   'Read one task board card whole: its fields, the cards it waits on with their statuses, its checklist with stepIds, the claims a worker finished it with (on a spike, its findings beside its prediction), its notes and its history. A card you cannot see (read_board says which; a board admin sees every card) answers Card not found. A verifier session sees the one card it was launched to verify, with its claims and history, and no other. Use the version it shows when you edit the notes with update_task. Read-only: it changes nothing.';
 
-export const READ_PLAN_DESCRIPTION = `Read one plan whole, as the owner's Plan page shows it: its title, status (one of ${taskStatuses.join(', ')}), project, level, style, rigor, parent plan and superseded plan, version, the intent and the planner's reading of it, its measures, the style's own fields, its full body, and its after action review when one was submitted. You may read a plan only when it is in a project attached to you (the owner attaches projects to you on your agent page); a plan in another project, a plan that does not exist and a plan that is not the owner's all answer Plan not found, so the answer never says which. read_board lists the plans with their ids. Read-only: it changes nothing and cannot edit a plan; plans are written by the owner, and an agent starts one with plan_start.`;
+export const READ_PLAN_DESCRIPTION = `Read one plan whole, as the owner's Plan page shows it: its title, status (one of ${taskStatuses.join(', ')}), project, level, style, rigor, parent plan and superseded plan, version, the intent and the planner's reading of it, its measures, the style's own fields, its full body, and its after action review when one was submitted. You may read a plan only when it is in a project attached to you (the owner attaches projects to you on your agent page, or links them to the org group your seat is in); a plan in another project, a plan that does not exist and a plan that is not the owner's all answer Plan not found, so the answer never says which. read_board lists the plans with their ids. Read-only: it changes nothing and cannot edit a plan; plans are written by the owner, and an agent starts one with plan_start.`;
 
 const boardInput = {
   projectId: z

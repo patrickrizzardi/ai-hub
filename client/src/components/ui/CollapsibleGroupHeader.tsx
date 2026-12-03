@@ -21,6 +21,8 @@ interface CollapsibleGroupHeaderProps {
   readonly checkedTip?: string;
   /** The group's box cannot change, such as a group whose members something else grants. */
   readonly checkedDisabled?: boolean;
+  /** Names the group's box for assistive tech; "Attach all in <label>" without it. */
+  readonly checkedLabel?: string;
   /** A mark in the checkbox's place, such as the link sign of a group a role brings in. */
   readonly leading?: ReactNode;
   /** Explains the group, for a label that could be read two ways. */
@@ -41,21 +43,36 @@ interface CollapsibleGroupHeaderProps {
    */
   readonly actions?: ReactNode;
   /**
-   * The fold chevron leads the row, before the label, for a group with no checkbox and no leading
-   * mark (the Secrets page's projects); otherwise it ends the row.
+   * The fold chevron leads the row, before the label: after the group's box when it has one, alone
+   * for a group with no checkbox and no leading mark (the Secrets page's projects); otherwise it
+   * ends the row.
    */
   readonly chevronFirst?: boolean;
+  /**
+   * A header inside a dialog's list well: 32px, no fill or underline, and not a table row (the
+   * well is a plain group).
+   */
+  readonly dense?: boolean;
 }
 
 /** The row's grid: lead, label, source, count, total or actions, and the chevron unless it leads. */
 const columnsOf = (chevronFirst: boolean, withActions: boolean): string => {
   if (chevronFirst) {
-    return 'grid-cols-[16px_auto_auto_minmax(0,1fr)_auto]';
+    return 'grid-cols-[auto_auto_auto_minmax(0,1fr)_auto]';
   }
   return withActions
     ? 'grid-cols-[16px_auto_auto_minmax(0,1fr)_auto_14px]'
     : 'grid-cols-[16px_auto_auto_minmax(0,1fr)_52px_14px]';
 };
+
+/** The header's box: a table row's 34px band, or a dialog well's 32px row with no band. */
+const headLook = (dense: boolean): string =>
+  cx(
+    'grid cursor-pointer items-center text-ui leading-none',
+    dense
+      ? 'h-8 gap-2 rounded-chip px-2 hover:bg-surface-2'
+      : 'h-group-head gap-3 border-b border-line bg-bg px-2.5',
+  );
 
 const groupBox = (box: ReactElement, tip: string | undefined): ReactElement =>
   tip === undefined ? box : <Tooltip content={tip}>{box}</Tooltip>;
@@ -72,6 +89,7 @@ export const CollapsibleGroupHeader = ({
   onCheckedChange,
   checkedTip,
   checkedDisabled = false,
+  checkedLabel,
   leading,
   labelTip,
   muted = false,
@@ -81,6 +99,7 @@ export const CollapsibleGroupHeader = ({
   source,
   actions,
   chevronFirst = false,
+  dense = false,
 }: CollapsibleGroupHeaderProps): ReactElement => {
   const stop = (event: MouseEvent<HTMLElement>): void => event.stopPropagation();
   const chevron = (
@@ -98,37 +117,32 @@ export const CollapsibleGroupHeader = ({
     </button>
   );
   const columns = columnsOf(chevronFirst, actions !== undefined);
+  const labelText = <b className={cx('font-semibold', muted && 'text-dim')}>{label}</b>;
   return (
     <div
-      role="row"
+      {...(dense ? {} : { role: 'row' })}
       onClick={() => onOpenChange(!open)}
-      className={cx(
-        'grid h-group-head cursor-pointer items-center gap-3 border-b border-line bg-bg px-2.5 text-ui leading-none',
-        columns,
-      )}
+      className={cx(headLook(dense), columns)}
     >
-      <span className="grid place-items-center" onClick={stop}>
-        {chevronFirst ? chevron : null}
-        {!chevronFirst && checked === undefined ? leading : null}
-        {!chevronFirst && checked !== undefined
-          ? groupBox(
+      <span
+        className={cx('grid place-items-center', chevronFirst && 'grid-flow-col gap-2')}
+        onClick={stop}
+      >
+        {checked === undefined
+          ? null
+          : groupBox(
               <Checkbox
                 checked={checked}
                 disabled={checkedDisabled}
                 {...(onCheckedChange === undefined ? {} : { onCheckedChange })}
-                aria-label={`Attach all in ${label}`}
+                aria-label={checkedLabel ?? `Attach all in ${label}`}
               />,
               checkedTip,
-            )
-          : null}
+            )}
+        {checked === undefined ? leading : null}
+        {chevronFirst ? chevron : null}
       </span>
-      {labelTip === undefined ? (
-        <b className={cx('font-semibold', muted && 'text-dim')}>{label}</b>
-      ) : (
-        <Tooltip content={labelTip}>
-          <b className={cx('font-semibold', muted && 'text-dim')}>{label}</b>
-        </Tooltip>
-      )}
+      {labelTip === undefined ? labelText : <Tooltip content={labelTip}>{labelText}</Tooltip>}
       <span className="font-mono text-micro font-medium whitespace-nowrap text-faint">
         {source}
       </span>

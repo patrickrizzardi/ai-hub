@@ -1,11 +1,11 @@
-import AgentProject from '../../database/models/AgentProject';
 import Session from '../../database/models/Session';
 import { HubToolError } from '../claude/tools/contract';
 import type { HubCaller } from '../claude/tools/contract';
+import { agentMayUseProject } from '../projects/agentAccess';
 
 /*
  * The project a new consultant runs in (consult_agent, hubOps.ts): the asking session's own, when
- * the consultant's definition is attached to it, because a launch in a project needs that link
+ * the consultant's definition may use it (by hand or through its org group), because a launch in a project needs that link
  * (projects/launch.ts). Otherwise null, and the consultant runs with no project, in a scratch folder
  * of its own like any no-project session (dispatch.ts). Nothing is ever attached on its behalf.
  *
@@ -21,8 +21,5 @@ export const consultProject = async (
     throw new HubToolError('your session has no project for a consultant to read.');
   }
   if (asker.projectId === null) return null;
-  const link = await AgentProject.findOne({
-    where: { agentId: consultantId, projectId: asker.projectId, userId },
-  });
-  return link === null ? null : asker.projectId;
+  return (await agentMayUseProject(userId, consultantId, asker.projectId)) ? asker.projectId : null;
 };
