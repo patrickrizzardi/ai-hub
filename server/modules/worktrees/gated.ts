@@ -22,7 +22,8 @@ import { fetchRepo } from './fetch';
 import { gitProjectOf, gitTokenOf, repoProjectOf, unpublishedDefault } from './project';
 import type { GitProject, RepoProject } from './project';
 import { openPull, prCreateOfBranch } from './pullOpen';
-import { pickPull, pullOfWorktree, siblingOpenPull } from './pull';
+import { pickPull, siblingOpenPull } from './pull';
+import { pullToMerge } from './pullToMerge';
 import { refreshShared } from './shared';
 import { runningTurn } from '../sessions/turns';
 import { publishWorktree } from './store';
@@ -319,25 +320,6 @@ const assertSamePull = (pull: PullSummary, fields: GitChangeFields): void => {
       `Pull request #${pull.number} now merges into ${pull.baseRef}, not ${fields.base} as asked; nothing was merged. Ask again.`,
     );
   }
-};
-
-// The pull request a merge request names: by its number when the request carries one (a branch may
-// have one open pull request per base, so the branch alone does not say which), and only while it
-// still has the worktree's branch as its head.
-const pullToMerge = async (
-  token: string,
-  slug: string,
-  row: Worktree,
-  fields: GitChangeFields,
-): Promise<PullSummary | null> => {
-  if (fields.prNumber === null) return pullOfWorktree(token, slug, row);
-  const pull = await readPull(token, slug, fields.prNumber);
-  if (pull.headRef !== row.branch) {
-    throw new WorktreeError(
-      `Pull request #${pull.number} no longer has the branch ${row.branch} as its head, so it was not merged. Ask again.`,
-    );
-  }
-  return pull;
 };
 
 const prMerge = async (userId: number, fields: GitChangeFields): Promise<GitActionDone> => {

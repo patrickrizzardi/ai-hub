@@ -2303,6 +2303,43 @@ describe('one open pull request per base', () => {
     ]);
   });
 
+  // A request filed before pull requests were chosen by number carries none: it must merge the
+  // pull request of its base, or refuse when it names none of several, never the recorded one.
+  const askedWithoutNumber = async (
+    clearBase: boolean,
+  ): Promise<{ id: number; path: string; session: Caller }> => {
+    const { session, path } = await withTwoPulls();
+    await setApproval('ask');
+    api.route('PUT', `/repos/${SLUG}/pulls/8/merge`, { body: { merged: true } });
+    const asked = await session.call('mcp__hub__pr_merge', { base: 'development' });
+    await (await rowOfSession(session.sessionId)).update({ prNumber: 7 });
+    await endRun(session);
+    const { default: LibraryChange } = await import('../database/models/LibraryChange');
+    const change = await LibraryChange.findByPk(changeOf(asked.text));
+    if (change === null) throw new Error('no request');
+    await change.update({
+      proposed: { ...change.proposed, prNumber: null, ...(clearBase ? { base: null } : {}) },
+    });
+    return { id: change.id, path, session };
+  };
+
+  test('an approved merge request with no number merges the pull request of its base', async () => {
+    const { id } = await askedWithoutNumber(false);
+    const approved = await approveChange(id);
+    expect(approved.status).toBe(200);
+    expect(merges()).toEqual([`/repos/${SLUG}/pulls/8/merge`]);
+  });
+
+  test('an approved merge request with neither number nor base refuses several open pull requests', async () => {
+    const { id } = await askedWithoutNumber(true);
+    const approved = await approveChange(id);
+    expect([approved.status, approved.error.includes('several open pull requests')]).toEqual([
+      409,
+      true,
+    ]);
+    expect(merges()).toEqual([]);
+  });
+
   // Bug caught: a [development] approval request replacing a pending [main] one, so only one of the
   // two pull requests ever opened. Tier: Medium.
   test('requests for the two bases stay pending side by side; the same base replaces its own', async () => {
