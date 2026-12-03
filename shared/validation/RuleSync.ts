@@ -45,8 +45,7 @@ import { objectMessage } from './Secret';
  * GET  /api/v1/rule-sync/conflicts                    { conflicts: RuleConflictView[] }: the open "Rule
  *      sync conflict" cards (the owner has not answered), oldest card first, each with the hub's and
  *      the repository's full text (never cut; null: that side deleted the file). Another user's
- *      conflicts are not listed. `label` is the rule name as on the card title; `defaultBranch` is the
- *      project's default branch now. A conflict whose project has no default branch is left out
+ *      conflicts are not listed.
  * Every write answers the full card row (`task`), which is also pushed as a `task` rowUpdated.
  */
 
@@ -199,9 +198,6 @@ export const RuleConflictViewSchema = v.object({
   projectId: v.number(),
   // the file's path in the repository, `.claude/rules/<name>.md`
   path: v.string(),
-  // the rule's name as on the card title (the path when the hub's rule is deleted)
-  label: v.string(),
-  defaultBranch: v.string(),
   // full text; null: deleted in the hub
   hubText: v.nullable(v.string()),
   // full text; null: deleted in the repository

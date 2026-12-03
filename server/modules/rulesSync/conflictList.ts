@@ -1,18 +1,14 @@
 import { Op } from 'sequelize';
-import Project from '../../database/models/Project';
 import RuleSyncFile from '../../database/models/RuleSyncFile';
 import Task from '../../database/models/Task';
 import type { RuleConflictView, RuleConflictViews } from '../../../shared/validation/RuleSync';
-import { repoProjectFrom } from '../worktrees/project';
-import { labelOfConflictTitle } from './conflicts';
-import { baseOf } from './sync';
 
 /*
  * The user's open rule-sync conflicts (GET /rule-sync/conflicts, shared/validation/RuleSync.ts), each
  * with the two full texts the sync record kept when it filed the card (never the card's notes, which
  * cut them), oldest card first. Open means the card still waits on the owner; a decided, cancelled or
  * refiled conflict is not listed. Every query is scoped to `userId`, so another user's are never read.
- * O(conflicts + projects) queries and one git read per project with a conflict.
+ * Two queries; no git read, so the project's git state does not matter.
  */
 export const listOpenConflicts = async (userId: number): Promise<RuleConflictViews> => {
   const records = await RuleSyncFile.findAll({
@@ -32,30 +28,14 @@ export const listOpenConflicts = async (userId: number): Promise<RuleConflictVie
       blockedBy: 'patrick',
     },
   });
-  const projects = await Project.findAll({
-    where: { userId, id: [...new Set(records.map((record) => record.projectId))] },
-  });
-  // a project that is not ready, or has no default branch to name, lists no conflict
-  const branchOfProject = new Map<number, string>();
-  await Promise.all(
-    projects
-      .filter((project) => project.status === 'ready' && project.hubCheckout)
-      .map(async (project) => {
-        const base = await baseOf(repoProjectFrom(project));
-        if (base !== null) branchOfProject.set(project.id, base.branch);
-      }),
-  );
+  const openIds = new Set(openTasks.map((task) => task.id));
   const conflicts: Array<RuleConflictView> = [];
-  for (const task of openTasks) {
-    const record = records.find((one) => one.conflictTaskId === task.id);
-    const defaultBranch = record === undefined ? undefined : branchOfProject.get(record.projectId);
-    if (record === undefined || defaultBranch === undefined) continue;
+  for (const record of records) {
+    if (record.conflictTaskId === null || !openIds.has(record.conflictTaskId)) continue;
     conflicts.push({
-      taskId: task.id,
+      taskId: record.conflictTaskId,
       projectId: record.projectId,
       path: record.path,
-      label: labelOfConflictTitle(task.title),
-      defaultBranch,
       hubText: record.conflictHubText,
       fileText: record.conflictFileText,
     });

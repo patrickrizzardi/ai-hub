@@ -155,8 +155,6 @@ describe('GET /rule-sync/conflicts', () => {
           taskId: (await cardOf(ownerSide, 'live')).id,
           projectId: ownerSide.projectId,
           path: ruleFilePath('live'),
-          label: 'live',
-          defaultBranch: 'main',
           hubText: ruleFileText('live', HUB_LONG),
           fileText: ruleFileText('live', REPOSITORY_LONG),
         },
@@ -177,5 +175,18 @@ describe('GET /rule-sync/conflicts', () => {
     expect(strangerConflicts[0]?.hubText).toContain('secret hub');
     const mine = await h.api(owner, 'GET', '/api/v1/rule-sync/conflicts');
     expect(JSON.stringify(mine.json)).not.toContain('secret');
+  });
+
+  // Bug caught: a conflict that vanishes from the Inbox when its project is not in a readable git
+  // state (the list must read the record, not the repository). The state is set after the sync pass
+  // filed the card: a pass cannot file a conflict on a project it cannot read.
+  test('an open conflict is still listed when its project has failed', async () => {
+    const row = await Project.findByPk(ownerSide.projectId);
+    await row?.update({ status: 'failed', failure: 'The clone failed' });
+    const answer = await h.api(owner, 'GET', '/api/v1/rule-sync/conflicts');
+    expect(answer.status).toBe(200);
+    expect(
+      (answer.json.conflicts as Array<{ path: string }>).map((conflict) => conflict.path),
+    ).toEqual([ruleFilePath('live')]);
   });
 });
