@@ -196,7 +196,9 @@ export const InboxPage = (): ReactElement => {
           conflict: stillWaiting
             ? conflictOfCard(conflicts.data?.conflicts ?? [], card.asked.id)
             : undefined,
-          loading: stillWaiting && conflicts.isLoading,
+          // a held list (placeholder data) is not this card's answer: until the read for the changed
+          // set of waiting cards lands, the card is still loading its diff
+          loading: stillWaiting && (conflicts.isLoading || conflicts.isPlaceholderData),
           error: stillWaiting ? conflicts.error : null,
           layout,
           onLayoutChange: setLayout,
