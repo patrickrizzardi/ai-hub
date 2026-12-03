@@ -3,6 +3,11 @@ export interface ComboboxOption {
   readonly label: string;
   /** Right-aligned context, such as where a role is used. */
   readonly detail?: string;
+  /**
+   * Set for an option that is listed but cannot be picked yet (a project still cloning): `note`
+   * is the small tag in the detail's place and `tip` says why, on hover and focus.
+   */
+  readonly unavailable?: { readonly note: string; readonly tip: string };
 }
 
 export type ComboboxRow =

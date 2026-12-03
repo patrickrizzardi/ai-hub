@@ -55,6 +55,10 @@ interface DenseRowProps {
   readonly checkboxDisabled?: boolean;
   /** What a click on the box will do, for a box that could be read two ways. */
   readonly checkboxTip?: string;
+  /** Ticked by something else (an org group): the grey, locked tick, which a click cannot change. */
+  readonly checkboxLocked?: boolean;
+  /** On a phone the row grows to 44px, a finger's target. */
+  readonly touch?: boolean;
   /** Called when the row itself is clicked or activated by keyboard, not its checkbox. */
   readonly onSelect?: () => void;
   /** A staged change waiting to be saved: a faint cyan wash. */
@@ -65,6 +69,32 @@ interface DenseRowProps {
   readonly indent?: boolean;
   readonly children: ReactNode;
 }
+
+/** The row's look: its height, indent, hover, and the fill of a selected, opened or staged row. */
+const rowClasses = ({
+  selected,
+  expanded,
+  staged,
+  indent,
+  touch,
+  selectable,
+}: {
+  readonly selected: boolean;
+  readonly expanded: boolean | undefined;
+  readonly staged: boolean;
+  readonly indent: boolean;
+  readonly touch: boolean;
+  readonly selectable: boolean;
+}): string =>
+  cx(
+    'grid h-row items-center gap-3 border-b border-line pr-2.5 text-row leading-none',
+    touch && 'max-sm:h-11',
+    indent ? 'pl-[22px]' : 'pl-2.5',
+    selectable && 'cursor-pointer',
+    selected ? 'bg-hover shadow-[inset_2px_0_0_var(--color-acc)]' : 'hover:bg-surface-2',
+    expanded === true && !selected && 'border-b-transparent bg-surface-2',
+    staged && !selected && expanded !== true && 'bg-acc-wash',
+  );
 
 /**
  * One 36px list row. The checkbox is the attachment and a click on the rest of the row opens the
@@ -78,6 +108,8 @@ export const DenseRow = ({
   checkboxLabel,
   checkboxDisabled = false,
   checkboxTip,
+  checkboxLocked = false,
+  touch = false,
   onSelect,
   staged = false,
   expanded,
@@ -96,6 +128,7 @@ export const DenseRow = ({
       <Checkbox
         checked={checked}
         disabled={checkboxDisabled}
+        locked={checkboxLocked}
         {...(onCheckedChange === undefined ? {} : { onCheckedChange })}
         {...(checkboxLabel === undefined ? {} : { 'aria-label': checkboxLabel })}
       />
@@ -109,14 +142,14 @@ export const DenseRow = ({
       onClick={onSelect}
       onKeyDown={onKeyDown}
       style={{ gridTemplateColumns: columns }}
-      className={cx(
-        'grid h-row items-center gap-3 border-b border-line pr-2.5 text-row leading-none',
-        indent ? 'pl-[22px]' : 'pl-2.5',
-        onSelect !== undefined && 'cursor-pointer',
-        selected ? 'bg-hover shadow-[inset_2px_0_0_var(--color-acc)]' : 'hover:bg-surface-2',
-        expanded === true && !selected && 'border-b-transparent bg-surface-2',
-        staged && !selected && expanded !== true && 'bg-acc-wash',
-      )}
+      className={rowClasses({
+        selected,
+        expanded,
+        staged,
+        indent,
+        touch,
+        selectable: onSelect !== undefined,
+      })}
     >
       {box === null ? (
         <span />

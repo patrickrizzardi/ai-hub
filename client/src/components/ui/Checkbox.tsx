@@ -13,17 +13,23 @@ interface CheckboxProps extends Omit<
   readonly checked: CheckState;
   /** A click on a half-ticked box reports `true`: ticking everything is the next step. */
   readonly onCheckedChange?: (checked: boolean) => void;
+  /**
+   * Ticked by something else (an org group grants the item): a grey-filled tick that a click
+   * cannot change. It stays focusable, not `disabled`, so its tooltip shows on keyboard focus too.
+   */
+  readonly locked?: boolean;
 }
 
 /**
  * The box that attaches an item. Unticked is a grey outline, ticked a cyan fill, and half-ticked
  * a cyan outline with a bar. It needs an accessible name (`aria-label`, or a wrapping `label`).
  */
-const boxLook = (checked: CheckState): string =>
+const boxLook = (checked: CheckState, locked = false): string =>
   cx(
     'relative inline-grid size-[15px] flex-none place-items-center rounded-box border-0 p-0',
     checked === false && 'bg-transparent ring-[1.5px] ring-control-edge ring-inset',
-    checked === true && 'bg-acc text-on-acc',
+    checked === true && !locked && 'bg-acc text-on-acc',
+    locked && 'cursor-not-allowed bg-dim text-bg',
     checked === 'indeterminate' && 'bg-transparent text-acc ring-[1.5px] ring-acc ring-inset',
   );
 
@@ -57,23 +63,33 @@ export const CheckMark = ({ checked }: { readonly checked: CheckState }): ReactE
 export const Checkbox = ({
   checked,
   onCheckedChange,
+  locked = false,
   className,
   ...rest
 }: CheckboxProps): ReactElement => (
   <RadixCheckbox.Root
-    checked={checked}
-    onCheckedChange={(next) => onCheckedChange?.(next === true)}
+    checked={locked ? true : checked}
+    onCheckedChange={(next) => {
+      if (!locked) {
+        onCheckedChange?.(next === true);
+      }
+    }}
+    {...(locked ? { 'aria-disabled': true } : {})}
     className={cx(
-      boxLook(checked),
+      boxLook(locked ? true : checked, locked),
       'before:absolute before:-inset-1.5 before:content-[""]',
-      checked === false && 'hover:ring-dim',
+      checked === false && !locked && 'hover:ring-dim',
       'disabled:cursor-not-allowed disabled:opacity-40',
       className,
     )}
     {...rest}
   >
     <RadixCheckbox.Indicator className="grid place-items-center">
-      {checked === 'indeterminate' ? <span className="h-0.5 w-[7px] bg-acc" /> : <Tick />}
+      {checked === 'indeterminate' && !locked ? (
+        <span className="h-0.5 w-[7px] bg-acc" />
+      ) : (
+        <Tick />
+      )}
     </RadixCheckbox.Indicator>
   </RadixCheckbox.Root>
 );

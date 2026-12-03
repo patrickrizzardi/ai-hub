@@ -21,6 +21,7 @@ export const Banner = ({
   tone,
   role = 'status',
   icon,
+  compact = false,
   children,
 }: {
   readonly tone: BannerTone;
@@ -31,6 +32,8 @@ export const Banner = ({
   readonly role?: 'status' | 'alert' | 'note' | 'none';
   /** Replaces the tone's icon, for a banner whose lead is live, such as the `Spinner` of a run in progress. */
   readonly icon?: ReactNode;
+  /** The 8px-padded 12.5px version for a side column, such as the org chart's inspector. */
+  readonly compact?: boolean;
   readonly children: ReactNode;
 }): ReactElement => {
   const look = banners[tone];
@@ -38,12 +41,17 @@ export const Banner = ({
     <div
       role={role}
       className={cx(
-        'flex items-start gap-2.5 rounded-control px-3.5 py-[11px] text-ui leading-normal text-fg ring-1 ring-inset [&_b]:font-semibold',
+        'flex items-start rounded-control leading-normal text-fg ring-1 ring-inset [&_b]:font-semibold',
+        compact ? 'gap-2 px-2.5 py-2 text-label' : 'gap-2.5 px-3.5 py-[11px] text-ui',
         look.box,
       )}
     >
       {icon === undefined ? (
-        <Icon name={look.name} size={16} className={cx('mt-0.5', look.icon)} />
+        <Icon
+          name={look.name}
+          size={compact ? 14 : 16}
+          className={cx('mt-0.5 flex-none', look.icon)}
+        />
       ) : (
         icon
       )}
