@@ -536,7 +536,13 @@ export const specs: Record<LibraryChangeKind, KindSpec> = {
     // the chart's name is a label, never taken
     nameTaken: async () => Promise.resolve(false),
     apply: async (userId, _targetId, fields, transaction) => {
-      await writeChartEdits(userId, (fields as OrgProposedFields).edits, transaction);
+      const changedAgentIds = await writeChartEdits(
+        userId,
+        (fields as OrgProposedFields).edits,
+        transaction,
+      );
+      // agents whose projects came or went with a group edit: their rows go out once it commits
+      transaction.afterCommit(async () => pushAgents(userId, changedAgentIds));
       return userId;
     },
     push: async (userId) => {

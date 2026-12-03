@@ -192,7 +192,10 @@ describe('projects linked to org groups', () => {
     await assign(w, [w.memberSeat], w.group);
     expect(await accessOf(w, w.member, w.other)).toEqual([true, true, true, true]);
 
-    expect((await h.api(w.user, 'DELETE', `${API}/org/seats/${w.memberSeat}`)).status).toBe(204);
+    // the answer carries the row of the agent that lost the project with its seat
+    const removed = await h.api(w.user, 'DELETE', `${API}/org/seats/${w.memberSeat}`);
+    expect(removed.status).toBe(200);
+    expect(removed.json.agents).toMatchObject([{ id: w.member, groupProjects: [] }]);
     expect(await accessOf(w, w.member, w.linked)).toEqual([false, false, false, false]);
 
     await assign(w, [w.manualSeat], w.group);

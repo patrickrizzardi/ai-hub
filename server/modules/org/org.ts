@@ -37,7 +37,7 @@ import {
   findGroupIdByName,
   renameGroup,
 } from './groups';
-import { groupViewsOf } from './groupProjects';
+import { groupViewsOf, trackProjectChanges } from './groupProjects';
 import { lineView, ownerLineView, seatView } from './orgViews';
 
 export { holdChartLock };
@@ -148,21 +148,37 @@ export const updateSeat = async (
 // PATCH holds a row lock on the line while it needs a key-share lock on a seat for the line's foreign
 // keys. Unlocked, two tabs racing could take those locks in opposite orders and deadlock; locked,
 // the delete waits for the write and answers seatNotFound when it ran first. Deleting an agent,
-// which cascades to its seat and lines, takes the same lock (modules/library/agents.ts).
+// which cascades to its seat and lines, takes the same lock (modules/library/agents.ts). Answers the
+// ids of the agents whose projects changed with it: the seat's agent, when its group gave it any.
 export const deleteSeat = async (
   userId: number,
   id: number,
   outer?: Transaction,
-): Promise<void> => {
-  await withChartLock(
+): Promise<{ changedAgentIds: Array<number> }> =>
+  withChartLock(
     userId,
     async (transaction) => {
-      const removed = await OrgSeat.destroy({ where: { id, userId }, transaction });
-      if (removed === 0) throw seatNotFound();
+      const seat = await OrgSeat.findOne({
+        attributes: ['agentId'],
+        where: { id, userId },
+        transaction,
+      });
+      if (seat === null) throw seatNotFound();
+      // a seat in a group takes the group's projects with it (groupProjects.ts)
+      const { changedAgentIds } = await trackProjectChanges(
+        userId,
+        [seat.agentId],
+        transaction,
+        async () => {
+          if ((await OrgSeat.destroy({ where: { id, userId }, transaction })) === 0) {
+            throw seatNotFound();
+          }
+        },
+      );
+      return { changedAgentIds };
     },
     outer,
   );
-};
 
 // The user's chart as the checker reads it, each seat named by its agent.
 const chartOf = async (userId: number, transaction: Transaction): Promise<Chart> => {
@@ -367,12 +383,15 @@ export const chartShape = async (userId: number, transaction?: Transaction): Pro
  * in order, in `transaction`, which holds the chart lock. The request was checked against this
  * chart when it was proposed and again by the approval's stale check, so every edit should go
  * through; the writes still make their own checks, and any refusal rolls the whole request back.
+ * Answers the ids, ascending, of the agents whose projects an edit changed (a seat removed from or
+ * moved between groups, a group removed), for the caller to push once the transaction commits.
  */
 export const writeChartEdits = async (
   userId: number,
   edits: ReadonlyArray<OrgEdit>,
   transaction: Transaction,
-): Promise<void> => {
+): Promise<Array<number>> => {
+  const changedAgentIds = new Set<number>();
   await holdChartLock(userId, transaction);
   const seatOf = async (agentId: number): Promise<number> => {
     const seat = await OrgSeat.findOne({ where: { userId, agentId }, transaction });
@@ -404,7 +423,9 @@ export const writeChartEdits = async (
         await createSeat(userId, { agentId: edit.agentId }, transaction);
         break;
       case 'removeSeat':
-        await deleteSeat(userId, await seatOf(edit.agentId), transaction);
+        (await deleteSeat(userId, await seatOf(edit.agentId), transaction)).changedAgentIds.forEach(
+          (id) => changedAgentIds.add(id),
+        );
         break;
       case 'addLine':
         await createLine(
@@ -435,10 +456,12 @@ export const writeChartEdits = async (
         await renameGroup(userId, await groupOf(edit.name), { name: edit.newName }, transaction);
         break;
       case 'removeGroup':
-        await deleteGroup(userId, await groupOf(edit.name), transaction);
+        (await deleteGroup(userId, await groupOf(edit.name), transaction)).changedAgentIds.forEach(
+          (id) => changedAgentIds.add(id),
+        );
         break;
-      case 'assignSeatsToGroup':
-        await assignSeatsToGroup(
+      case 'assignSeatsToGroup': {
+        const assigned = await assignSeatsToGroup(
           userId,
           {
             seatIds: await Promise.all(edit.agentIds.map(seatOf)),
@@ -446,7 +469,9 @@ export const writeChartEdits = async (
           },
           transaction,
         );
+        assigned.changedAgentIds.forEach((id) => changedAgentIds.add(id));
         break;
+      }
       case 'removeOwnerLine':
       default: {
         const seatId = await seatOf(edit.agentId);
@@ -456,4 +481,5 @@ export const writeChartEdits = async (
       }
     }
   }
+  return [...changedAgentIds].sort((a, b) => a - b);
 };

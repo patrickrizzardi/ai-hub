@@ -520,11 +520,11 @@ describe('what the org chart lets a dispatcher reach', () => {
     // the manager's run keeps the tools it started with, and they reach nothing once the chart
     // takes its last line (the worker's seat, and the line with it), then its seat
     const unseated = { agentId: w.worker, projectId: w.alpha, text: 'hi' };
-    expect((await h.api(w.user, 'DELETE', `/api/v1/org/seats/${w.workerSeat}`)).status).toBe(204);
+    expect((await h.api(w.user, 'DELETE', `/api/v1/org/seats/${w.workerSeat}`)).status).toBe(200);
     expect(textOf(await call('dispatch_agent', unseated))).toBe(
       'Dispatch refused: your seat in the org chart has no delegate lines, so there are no agents you may dispatch.',
     );
-    expect((await h.api(w.user, 'DELETE', `/api/v1/org/seats/${w.managerSeat}`)).status).toBe(204);
+    expect((await h.api(w.user, 'DELETE', `/api/v1/org/seats/${w.managerSeat}`)).status).toBe(200);
     expect(textOf(await call('dispatch_agent', unseated))).toBe(
       'Dispatch refused: your agent has no seat in the org chart, so there are no agents you may dispatch.',
     );
@@ -2820,6 +2820,49 @@ describe('library changes wait for the owner', () => {
       socket.received.find((message: { kind?: string }) => message.kind === 'orgChart'),
     );
     expect(pushed.row).toEqual(after);
+    await socket.close();
+  });
+
+  // High tier (authorization: an approved edit changes what agents may use). Bug caught: an approved
+  // group delete or seat removal that takes the projects of a group from agents and leaves an open
+  // client showing them, because no agent row was pushed after the commit.
+  test("write_org edits that take a group's projects away push the changed agents' rows", async () => {
+    const w = await setUp();
+    const { call } = await writer(w);
+    const gamma = (await h.newHubProject(w.user, 'gamma org push')).id;
+    const group = (await h.api(w.user, 'POST', '/api/v1/org/groups', { name: 'Gaming' })).json
+      .id as number;
+    await h.api(w.user, 'PUT', '/api/v1/org/groups/projects', {
+      groupIds: [group],
+      changes: { projects: { add: [gamma], remove: [] } },
+    });
+    await h.api(w.user, 'POST', '/api/v1/org/groups/assign', {
+      seatIds: [w.workerSeat, w.managerSeat],
+      groupId: group,
+    });
+    const socket = h.connect(w.user);
+    await socket.opened;
+    const id = changeId(
+      await call('write_org', {
+        reason: 'retire the group and a seat',
+        edits: [
+          { op: 'removeSeat', agentId: w.worker },
+          { op: 'removeGroup', name: 'Gaming' },
+        ],
+      }),
+    );
+    expect((await decide(w.user, id, 'approve')).status).toBe(200);
+    const rowOf = async (agentId: number) =>
+      until(() =>
+        socket.received.find(
+          (message: { kind?: string; row?: { id: number; groupProjects: Array<unknown> } }) =>
+            message.kind === 'agent' &&
+            message.row?.id === agentId &&
+            message.row.groupProjects.length === 0,
+        ),
+      );
+    expect((await rowOf(w.worker)).row.groupProjects).toEqual([]);
+    expect((await rowOf(w.manager)).row.groupProjects).toEqual([]);
     await socket.close();
   });
 

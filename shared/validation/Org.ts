@@ -404,6 +404,7 @@ export interface OrgVerifiersView {
  *  - PUT /org/groups/projects        { groups, agents }: the groups named, by id, as they are after.
  *  - POST /org/groups/assign         { seats, agents }: the updated seats, by id.
  *  - DELETE /org/groups/:id          { agents }, 200.
+ *  - DELETE /org/seats/:id           { agents }, 200: the seat's agent, when it lost the projects of its group.
  */
 export const OrgGroupProjectsAnswerSchema = v.object({
   groups: v.array(OrgGroupViewSchema),
@@ -422,3 +423,7 @@ export type OrgGroupAssignAnswer = v.InferOutput<typeof OrgGroupAssignAnswerSche
 export const OrgGroupDeleteAnswerSchema = v.object({ agents: v.array(AgentListViewSchema) });
 
 export type OrgGroupDeleteAnswer = v.InferOutput<typeof OrgGroupDeleteAnswerSchema>;
+
+export const OrgSeatDeleteAnswerSchema = v.object({ agents: v.array(AgentListViewSchema) });
+
+export type OrgSeatDeleteAnswer = v.InferOutput<typeof OrgSeatDeleteAnswerSchema>;

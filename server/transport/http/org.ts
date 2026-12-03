@@ -1,6 +1,11 @@
 import { httpStatusCode } from 'yinzerflow';
 import type { RouteGroup } from 'yinzerflow';
-import { postGroupAssign, putGroupProjects, removeGroup } from '../../modules/org/groupAnswers';
+import {
+  postGroupAssign,
+  putGroupProjects,
+  removeGroup,
+  removeSeat,
+} from '../../modules/org/groupAnswers';
 import { createGroup, renameGroup } from '../../modules/org/groups';
 import {
   createLine,
@@ -8,7 +13,6 @@ import {
   createSeat,
   deleteLine,
   deleteOwnerLine,
-  deleteSeat,
   findChart,
   updateLine,
   updateSeat,
@@ -18,6 +22,7 @@ import type {
   OrgChartView,
   OrgGroupAssignAnswer,
   OrgGroupDeleteAnswer,
+  OrgSeatDeleteAnswer,
   OrgGroupProjectsAnswer,
   OrgGroupView,
   OrgLineView,
@@ -31,10 +36,12 @@ import { idParam } from './params';
 /*
  * /org: the user's org chart (shared/validation/Org.ts, modules/org/org.ts). GET /org returns the
  * whole chart; seats and lines are created with POST, changed with PATCH (the fields named change,
- * the rest stay) and removed with DELETE. An owner line is created with POST and removed with
+ * the rest stay) and removed with DELETE; a seat's DELETE answers 200 {agents}, the agent rows of
+ * those whose projects changed with it (its agent, when its group gave it any, as below). An owner line is created with POST and removed with
  * DELETE; it has nothing to change. Every write answers with the full row, which the client
  * swaps into its chart, and sends no websocket message. The one chart change that is not a
- * client's own, an approved write_org request, pushes the whole chart as a rowUpdated orgChart
+ * client's own, an approved write_org request, pushes the whole chart as a rowUpdated orgChart and
+ * the rows of the agents whose projects its group edits changed as rowUpdated agent
  * (library/changeKinds.ts). A delegate line (drawn with POST, or changed to one with PATCH) onto a seat that
  * already has a leader adds another leader and deletes nothing: a seat can have several. A line the
  * chart's rules refuse answers 409 with the reason to show; an unknown or
@@ -52,7 +59,7 @@ import { idParam } from './params';
  * answers 200 {groups, agents}: the groups named as they are after, by id. `agents` in all three
  * are the full agent rows (as GET /agents sends them) of the agents whose projects changed, by id;
  * an agent's `groupProjects` is what reaches it through its group (modules/org/groupAnswers.ts).
- * Group writes send no websocket message either; GET /org carries `groups` (each with its
+ * Group writes send no websocket message either (an approved write_org request does, above); GET /org carries `groups` (each with its
  * `projectIds`) and each seat's `groupId`. A duplicate name (ignoring case) answers 409; an unknown or someone else's group or
  * seat or project answers 404 naming it; an empty or over-60-character name answers 400.
  *
@@ -81,10 +88,9 @@ export const registerOrgRoutes = (api: RouteGroup): void => {
     updateSeat(ctx.state.userId, idParam(ctx), ctx.request.body),
   );
 
-  api.delete('/org/seats/:id', async (ctx: AuthedContext) => {
-    await deleteSeat(ctx.state.userId, idParam(ctx));
-    ctx.response.setStatusCode(httpStatusCode.noContent);
-  });
+  api.delete('/org/seats/:id', async (ctx: AuthedContext): Promise<OrgSeatDeleteAnswer> =>
+    removeSeat(ctx.state.userId, idParam(ctx)),
+  );
 
   api.post('/org/groups', async (ctx: AuthedContext): Promise<OrgGroupView> => {
     const group = await createGroup(ctx.state.userId, ctx.request.body);

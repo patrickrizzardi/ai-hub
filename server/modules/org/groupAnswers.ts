@@ -3,11 +3,13 @@ import type {
   OrgGroupAssignAnswer,
   OrgGroupDeleteAnswer,
   OrgGroupProjectsAnswer,
+  OrgSeatDeleteAnswer,
 } from '../../../shared/validation/Org';
 import type { AgentListView } from '../../../shared/validation/Agent';
 import { withStatus } from '../library/agentStatus';
 import { viewsOf } from '../library/agents';
 import { assignSeatsToGroup, deleteGroup } from './groups';
+import { deleteSeat } from './org';
 import { setGroupProjects } from './groupProjects';
 
 /*
@@ -44,5 +46,10 @@ export const postGroupAssign = async (
 
 export const removeGroup = async (userId: number, id: number): Promise<OrgGroupDeleteAnswer> => {
   const { changedAgentIds } = await deleteGroup(userId, id);
+  return { agents: await changedAgents(userId, changedAgentIds) };
+};
+
+export const removeSeat = async (userId: number, id: number): Promise<OrgSeatDeleteAnswer> => {
+  const { changedAgentIds } = await deleteSeat(userId, id);
   return { agents: await changedAgents(userId, changedAgentIds) };
 };

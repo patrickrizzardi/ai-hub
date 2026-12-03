@@ -268,7 +268,7 @@ describe('the org chart over REST', () => {
     await line(user, world.chief, world.worker);
     await line(user, world.peer, world.sub);
     await line(user, world.lead, world.fresh);
-    expect((await h.api(user, 'DELETE', `/api/v1/org/seats/${world.chief}`)).status).toBe(204);
+    expect((await h.api(user, 'DELETE', `/api/v1/org/seats/${world.chief}`)).status).toBe(200);
     const chart = await h.api(user, 'GET', '/api/v1/org');
     expect(chart.json.seats.map((seat: { id: number }) => seat.id).toSorted()).toEqual(
       [world.lead, world.worker, world.peer, world.sub, world.fresh].toSorted(),

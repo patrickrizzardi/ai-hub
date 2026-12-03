@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   OrgGroupAssignAnswer as OrgGroupAssignWire,
   OrgGroupDeleteAnswer as OrgGroupDeleteWire,
+  OrgSeatDeleteAnswer as OrgSeatDeleteWire,
   OrgVerifiersView,
 } from '@shared/validation/Org';
 
@@ -40,6 +41,7 @@ import type {
 // The agents in these answers are rows as JSON sends them: times as text.
 type OrgGroupAssignAnswer = Wire<OrgGroupAssignWire>;
 type OrgGroupDeleteAnswer = Wire<OrgGroupDeleteWire>;
+type OrgSeatDeleteAnswer = Wire<OrgSeatDeleteWire>;
 
 /*
  * Every org chart read and write (server/transport/http/org.ts). A write answers with the full row
@@ -92,28 +94,35 @@ export const usePatchSeat = (): UseMutationResult<
  * A seat's delete takes its lines with it, and every agent's line context follows the lines. A 404
  * most likely means the seat is already gone (another tab deleted it), which is what the caller
  * asked for, so it counts as removed; but the status alone cannot tell that from a 404 for another
- * reason, so the chart is read again rather than the seat dropped from the cache.
+ * reason, so the chart is read again rather than the seat dropped from the cache. A deleted seat's
+ * answer carries the agent row of its agent when it lost the projects of its group: swapped into
+ * the library.
  */
-export const useDeleteSeat = (): UseMutationResult<'deleted' | 'gone', ApiError, number> => {
+export const useDeleteSeat = (): UseMutationResult<
+  { outcome: 'deleted'; answer: OrgSeatDeleteAnswer } | { outcome: 'gone' },
+  ApiError,
+  number
+> => {
   const request = useRequest();
   const client = useQueryClient();
   return useMutation({
     mutationFn: async (id) => {
       try {
-        await request<undefined>('DELETE', `/org/seats/${id}`);
-        return 'deleted' as const;
+        const answer = await request<OrgSeatDeleteAnswer>('DELETE', `/org/seats/${id}`);
+        return { outcome: 'deleted' as const, answer };
       } catch (error) {
         if (error instanceof ApiError && error.status === 404) {
-          return 'gone' as const;
+          return { outcome: 'gone' as const };
         }
         throw error;
       }
     },
-    onSuccess: async (outcome, id) => {
-      if (outcome === 'gone') {
+    onSuccess: async (result, id) => {
+      if (result.outcome === 'gone') {
         await client.refetchQueries({ queryKey: orgKeys.chart });
       } else {
         dropSeat(client, id);
+        await applyBulkSaved(client, result.answer.agents);
       }
       await client.invalidateQueries({ queryKey: libraryKeys.agentDetails });
     },

@@ -68,7 +68,7 @@ const fakeHub = (
     }
     if (method === 'DELETE') {
       forget(id);
-      return new Response(null, { status: 204 });
+      return json({ agents: [] });
     }
     Object.assign(seat, body);
     return json(seat);
