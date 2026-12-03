@@ -220,8 +220,11 @@ export const SessionStream = ({
     <div
       ref={scroller}
       onScroll={onScroll}
-      // the window holds the view in place itself; the browser's own adjustment would add to it
-      className="min-h-0 flex-1 overflow-auto [overflow-anchor:none]"
+      // the window holds the view in place itself; the browser's own adjustment would add to it.
+      // relative: the `sr-only` labels of the rows are absolute, and with no positioned scroller
+      // their containing block is a wrapper outside it, so a long chat stretched the page's own
+      // scroll range by the distance to its last row (the page then scrolled past the shell)
+      className="relative min-h-0 flex-1 overflow-auto [overflow-anchor:none]"
     >
       <div
         className={cx(
