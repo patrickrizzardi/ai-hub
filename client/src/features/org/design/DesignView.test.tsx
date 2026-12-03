@@ -114,6 +114,7 @@ const fakeHub = (
       const group: OrgGroup = {
         id: Math.max(0, ...chart.groups.map((row) => row.id)) + 1,
         name,
+        projectIds: [],
         createdAt: stamp,
         updatedAt: stamp,
       };
@@ -124,7 +125,7 @@ const fakeHub = (
       const wanted = body as { seatIds: Array<number>; groupId: number | null };
       const moved = chart.seats.filter((row) => wanted.seatIds.includes(row.id));
       moved.forEach((row) => Object.assign(row, { groupId: wanted.groupId }));
-      return json(moved);
+      return json({ seats: moved, agents: [] });
     }
     const route = /^\/org\/groups\/(\d+)$/.exec(path);
     const group = chart.groups.find((row) => row.id === Number(route?.[1]));
@@ -140,7 +141,7 @@ const fakeHub = (
     }
     chart.groups = chart.groups.filter((row) => row.id !== group.id);
     chart.seats.filter((row) => row.groupId === group.id).forEach((row) => (row.groupId = null));
-    return new Response(null, { status: 204 });
+    return json({ agents: [] });
   };
   const answer = (url: string, init: RequestInit | undefined): Response => {
     const path = url.replace('/api/v1', '');

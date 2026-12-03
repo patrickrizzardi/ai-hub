@@ -8,6 +8,7 @@ const stamp = '2026-10-29T12:00:00.000Z';
 const group = (id: number, name: string): OrgGroup => ({
   id,
   name,
+  projectIds: [],
   createdAt: stamp,
   updatedAt: stamp,
 });

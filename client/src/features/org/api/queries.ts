@@ -1,9 +1,14 @@
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { OrgVerifiersView } from '@shared/validation/Org';
+import type {
+  OrgGroupAssignAnswer as OrgGroupAssignWire,
+  OrgGroupDeleteAnswer as OrgGroupDeleteWire,
+  OrgVerifiersView,
+} from '@shared/validation/Org';
 
-import { libraryKeys } from '@/features/library/api/cache';
+import { applyBulkSaved, libraryKeys } from '@/features/library/api/cache';
 import { ApiError, useRequest } from '@/features/library/api/http';
+import type { Wire } from '@/features/library/api/types';
 
 import {
   dropLine,
@@ -31,6 +36,10 @@ import type {
   OrgSeat,
   SeatPatch,
 } from './types';
+
+// The agents in these answers are rows as JSON sends them: times as text.
+type OrgGroupAssignAnswer = Wire<OrgGroupAssignWire>;
+type OrgGroupDeleteAnswer = Wire<OrgGroupDeleteWire>;
 
 /*
  * Every org chart read and write (server/transport/http/org.ts). A write answers with the full row
@@ -212,22 +221,36 @@ export const useRenameGroup = (): UseMutationResult<
   });
 };
 
-export const useDeleteGroup = (): UseMutationResult<undefined, ApiError, number> => {
+/** Deletes a group; the answer is the agents that lost a project with it, swapped into the library. */
+export const useDeleteGroup = (): UseMutationResult<OrgGroupDeleteAnswer, ApiError, number> => {
   const request = useRequest();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (id) => request<undefined>('DELETE', `/org/groups/${id}`),
-    onSuccess: (_nothing, id) => dropGroup(client, id),
+    mutationFn: async (id) => request<OrgGroupDeleteAnswer>('DELETE', `/org/groups/${id}`),
+    onSuccess: async ({ agents }, id) => {
+      dropGroup(client, id);
+      await applyBulkSaved(client, agents);
+    },
   });
 };
 
-/** Puts seats in a group, or in none with groupId null; the answer is the updated seat rows. */
-export const useAssignGroup = (): UseMutationResult<Array<OrgSeat>, ApiError, GroupAssignment> => {
+/**
+ * Puts seats in a group, or in none with groupId null; the answer is the updated seat rows and the
+ * agents whose projects changed with the move, swapped into the library.
+ */
+export const useAssignGroup = (): UseMutationResult<
+  OrgGroupAssignAnswer,
+  ApiError,
+  GroupAssignment
+> => {
   const request = useRequest();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (body) => request<Array<OrgSeat>>('POST', '/org/groups/assign', body),
-    onSuccess: (seats) => swapSeats(client, seats),
+    mutationFn: async (body) => request<OrgGroupAssignAnswer>('POST', '/org/groups/assign', body),
+    onSuccess: async ({ seats, agents }) => {
+      swapSeats(client, seats);
+      await applyBulkSaved(client, agents);
+    },
   });
 };
 
