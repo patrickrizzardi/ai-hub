@@ -11,7 +11,7 @@ const path = '.claude/rules/branching.md';
 
 // Bug: Chief approves a "Rule sync conflict" with only the one-line reason in front of him; or the
 // diff reads the wrong way round, or a side deleted in the repository or the hub is shown as the
-// text "null" or not said; or the layout toggle does nothing. Tier: Medium (the Inbox's conflict flow).
+// text "null" or not said; or the layout toggle does nothing; or a decided conflict keeps its diff. Tier: Medium (the Inbox's conflict flow).
 test('a conflict card shows the repository version against the hub version, in either layout', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeInboxServer(
@@ -61,6 +61,12 @@ test('a conflict card shows the repository version against the hub version, in e
   ).toBeDefined();
   expect(within(detail).getByText('Use kebab case.')).toBeDefined();
   expect(within(detail).queryByText('null')).toBeNull();
+
+  // a decided conflict stays on screen with its confirmation but no longer shows a diff to judge by
+  await user.click(within(detail).getByRole('button', { name: 'Approve' }));
+  expect(await within(detail).findByText('Approved.')).toBeDefined();
+  expect(within(detail).queryByRole('table')).toBeNull();
+  expect(within(detail).queryByRole('heading', { name: /repository version/ })).toBeNull();
 });
 
 // Bug: the conflicts read fails and the pane silently shows nothing, so Chief judges on the reason

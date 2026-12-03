@@ -180,6 +180,7 @@ export const InboxPage = (): ReactElement => {
         />
       );
     }
+    const stillWaiting = card.answered === null;
     const ruleCard = ruleCards.data?.cards.find((one) => one.taskId === card.asked.id);
     // a waiting card is not opened as a generic approval until the hub has said whether it is a rule card
     if (card.answered === null && ruleCards.isLoading) {
@@ -190,9 +191,13 @@ export const InboxPage = (): ReactElement => {
         key={`approval-${selected.id}`}
         ruleCard={ruleCard}
         conflictDiff={{
-          conflict: conflictOfCard(conflicts.data?.conflicts ?? [], card.asked.id),
-          loading: conflicts.isLoading,
-          error: conflicts.error,
+          // the conflicts list is held across changes of the waiting cards, so a decided card's
+          // conflict can still be in it: only a card still waiting on the owner shows its diff
+          conflict: stillWaiting
+            ? conflictOfCard(conflicts.data?.conflicts ?? [], card.asked.id)
+            : undefined,
+          loading: stillWaiting && conflicts.isLoading,
+          error: stillWaiting ? conflicts.error : null,
           layout,
           onLayoutChange: setLayout,
         }}
