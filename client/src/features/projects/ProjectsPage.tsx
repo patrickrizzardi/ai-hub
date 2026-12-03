@@ -8,6 +8,7 @@ import { InlineNotice } from '@/components/ui/InlineNotice';
 import { Panel, Regions } from '@/components/ui/Panel';
 import { Spinner } from '@/components/ui/Spinner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
+import { useOrg } from '@/features/org/api/queries';
 import type { Running } from '@/features/org/running/useRunning';
 import { useRunning } from '@/features/org/running/useRunning';
 import { useAllSessions } from '@/features/sessions/api/queries';
@@ -89,15 +90,19 @@ const CloneState = ({
 const AttachStrip = ({ project }: { readonly project: Project }): ReactElement | null => {
   const { outcome, retry, dismiss } = useProjectAttach(project.id);
   const agents = useAgents();
+  const org = useOrg();
   if (outcome === null) {
     return null;
   }
   const agentName = (id: number): string =>
     agents.data?.find((agent) => agent.id === id)?.name ?? `agent ${id}`;
+  const groupName = (id: number): string =>
+    org.data?.groups.find((group) => group.id === id)?.name ?? `group ${id}`;
+  const left = [...outcome.groupIds.map(groupName), ...outcome.agentIds.map(agentName)];
   return (
     <div className="flex-none border-b border-line-solid bg-rail px-4 py-2.5">
       {outcome.state === 'attaching' ? (
-        <InlineNotice tone="info">Attaching {project.name} to the agents you ticked…</InlineNotice>
+        <InlineNotice tone="info">Attaching {project.name} to what you ticked…</InlineNotice>
       ) : (
         <InlineNotice
           tone="warn"
@@ -112,8 +117,8 @@ const AttachStrip = ({ project }: { readonly project: Project }): ReactElement |
             </>
           }
         >
-          {project.name} was created, but <b>{listNames(outcome.agentIds.map(agentName))}</b>{' '}
-          {outcome.agentIds.length === 1 ? 'was' : 'were'} not attached to it: {outcome.reason}
+          {project.name} was created, but <b>{listNames(left)}</b>{' '}
+          {left.length === 1 ? 'was' : 'were'} not attached to it: {outcome.reason}
         </InlineNotice>
       )}
     </div>

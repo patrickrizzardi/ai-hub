@@ -2,14 +2,13 @@ import type { FormEvent, ReactElement } from 'react';
 import { useId, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
-import { Checkbox } from '@/components/ui/Checkbox';
 import { Dialog } from '@/components/ui/Dialog';
 import { Field } from '@/components/ui/Field';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { TextInput } from '@/components/ui/TextInput';
 
-import { useAgents } from '../library/api/queries';
 import type { Project } from '../library/api/types';
+import { AttachToAgents } from './AgentAttachList';
 import { useCreateProject } from './createProject';
 import type {
   NewProjectErrors,
@@ -56,14 +55,17 @@ const FieldError = ({
 interface NewProjectDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
-  /** The project the server created. Its attach to the agents ticked runs on its own (`createProject.ts`). */
+  /**
+   * The project the server created. Its attach to the agents and groups ticked runs on its own
+   * (`createProject.ts`).
+   */
   readonly onCreated: (project: Project) => void;
 }
 
 /**
  * New project: a name, a GitHub repository to clone or an empty local workspace, an optional
- * description, and the agents that may be launched in it. The form is checked with the server's own
- * schema before it is sent; a refusal the server still makes shows under the field it names. While
+ * description, and the agents, and org groups, that may be launched in it. The form is checked with
+ * the server's own schema before it is sent; a refusal the server still makes shows under the field it names. While
  * the create is in flight the dialog cannot be cancelled or sent again (the hub answers within the
  * POST, a GitHub clone running after it), so one Create is one project, and its answer reaches this
  * dialog for as long as the page is open: on success `onCreated` selects the project, on failure the
@@ -74,10 +76,10 @@ export const NewProjectDialog = ({
   onOpenChange,
   onCreated,
 }: NewProjectDialogProps): ReactElement => {
-  const agents = useAgents();
   const create = useCreateProject();
   const [form, setForm] = useState<NewProjectForm>(emptyForm);
   const [agentIds, setAgentIds] = useState<ReadonlyArray<number>>([]);
+  const [groupIds, setGroupIds] = useState<ReadonlyArray<number>>([]);
   // a field speaks once it has been left, or once Create was pressed
   const [touched, setTouched] = useState<ReadonlySet<NewProjectField>>(new Set());
   const [refused, setRefused] = useState<NewProjectErrors>({});
@@ -85,7 +87,6 @@ export const NewProjectDialog = ({
   const nameRef = useRef<HTMLInputElement>(null);
   const urlRef = useRef<HTMLInputElement>(null);
   const formId = useId();
-  const agentsLabelId = useId();
 
   const checked = checkNewProject(form);
   const errors: NewProjectErrors = 'errors' in checked ? checked.errors : {};
@@ -95,6 +96,7 @@ export const NewProjectDialog = ({
   const reset = (): void => {
     setForm(emptyForm);
     setAgentIds([]);
+    setGroupIds([]);
     setTouched(new Set());
     setRefused({});
     setFailure(null);
@@ -126,7 +128,7 @@ export const NewProjectDialog = ({
       return;
     }
     create.mutate(
-      { body: checked.body, agentIds },
+      { body: checked.body, agentIds, groupIds },
       {
         onSuccess: (project) => {
           onCreated(project);
@@ -141,8 +143,10 @@ export const NewProjectDialog = ({
     );
   };
 
-  const toggle = (id: number, on: boolean): void =>
+  const toggleAgent = (id: number, on: boolean): void =>
     setAgentIds(on ? [...agentIds, id] : agentIds.filter((held) => held !== id));
+  const toggleGroup = (id: number, on: boolean): void =>
+    setGroupIds(on ? [...groupIds, id] : groupIds.filter((held) => held !== id));
 
   return (
     <Dialog
@@ -252,44 +256,12 @@ export const NewProjectDialog = ({
             </>
           )}
         </Field>
-        <div className="grid gap-[7px]">
-          <span id={agentsLabelId} className="text-label font-medium text-dim">
-            Attach to agents<span className="ml-1 font-normal text-faint">optional</span>
-          </span>
-          <div
-            role="group"
-            aria-labelledby={agentsLabelId}
-            className="grid max-h-[196px] overflow-auto rounded-control bg-bg p-[3px] ring-1 ring-line ring-inset"
-          >
-            {(agents.data ?? []).map((agent) => (
-              <label
-                key={agent.id}
-                className="flex cursor-pointer items-center gap-2.5 rounded-chip px-2 py-[7px] text-ui hover:bg-surface-2"
-              >
-                <Checkbox
-                  checked={agentIds.includes(agent.id)}
-                  onCheckedChange={(on) => toggle(agent.id, on)}
-                />
-                <span className="min-w-0 flex-1">{agent.name}</span>
-                <span className="font-mono text-meta leading-none text-faint">
-                  {agent.defaultModel}
-                </span>
-              </label>
-            ))}
-            {agents.isPending ? (
-              <span className="px-2 py-[7px] text-ui text-faint">Loading your agents…</span>
-            ) : null}
-            {agents.data?.length === 0 ? (
-              <span className="px-2 py-[7px] text-ui text-faint">You have no agents yet.</span>
-            ) : null}
-            {agents.isError ? (
-              <span className="px-2 py-[7px] text-ui text-warn">
-                Your agents did not load: {agents.error.message}
-              </span>
-            ) : null}
-          </div>
-          <p className={hint}>Attached agents may then be launched in this project.</p>
-        </div>
+        <AttachToAgents
+          agentIds={agentIds}
+          groupIds={groupIds}
+          onAgentChange={toggleAgent}
+          onGroupChange={toggleGroup}
+        />
       </form>
     </Dialog>
   );
