@@ -23,6 +23,11 @@ import { inBoardTransaction } from '../board/write';
 // The most of each text a card shows; the rest is said to be cut.
 const SHOWN_MAX = 20_000;
 const TITLE_MAX = 300;
+const CONFLICT_TITLE_PREFIX = 'Rule sync conflict: ';
+
+// The rule name a conflict card's title carries (cut with the title when it is over TITLE_MAX).
+export const labelOfConflictTitle = (title: string): string =>
+  title.startsWith(CONFLICT_TITLE_PREFIX) ? title.slice(CONFLICT_TITLE_PREFIX.length) : title;
 
 export type CardAnswer =
   | { state: 'waiting' }
@@ -63,7 +68,7 @@ export const conflictCard = ({
   fileText,
   defaultBranch,
 }: ConflictCard): { title: string; notes: string; reason: string } => ({
-  title: titleOf(`Rule sync conflict: ${label}`),
+  title: titleOf(`${CONFLICT_TITLE_PREFIX}${label}`),
   reason: `Both the hub and ${defaultBranch} changed ${path}. Approve keeps the hub version; Reject takes the repository version.`,
   notes: [
     `The project rule at \`${path}\` changed in both the hub and the repository (\`${defaultBranch}\`) since they last agreed.`,

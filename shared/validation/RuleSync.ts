@@ -42,6 +42,11 @@ import { objectMessage } from './Secret';
  * POST /api/v1/rule-sync/unimportable/:taskId/dismiss  no body -> UnimportableDismissResult. Closes
  *      the card (status cancelled) and imports nothing. The hub asks again only if the file changes.
  *      404 notUnimportableCard; 409 cardClosed
+ * GET  /api/v1/rule-sync/conflicts                    { conflicts: RuleConflictView[] }: the open "Rule
+ *      sync conflict" cards (the owner has not answered), oldest card first, each with the hub's and
+ *      the repository's full text (never cut; null: that side deleted the file). Another user's
+ *      conflicts are not listed. `label` is the rule name as on the card title; `defaultBranch` is the
+ *      project's default branch now. A conflict whose project has no default branch is left out
  * Every write answers the full card row (`task`), which is also pushed as a `task` rowUpdated.
  */
 
@@ -186,6 +191,28 @@ export type UnimportableFixResult = v.InferOutput<typeof UnimportableFixResultSc
 export const UnimportableDismissResultSchema = v.object({ task: TaskViewSchema });
 
 export type UnimportableDismissResult = v.InferOutput<typeof UnimportableDismissResultSchema>;
+
+// One open rule-sync conflict (GET /rule-sync/conflicts): the two full texts the owner chooses between.
+export const RuleConflictViewSchema = v.object({
+  // the conflict card (an Inbox board task)
+  taskId: v.number(),
+  projectId: v.number(),
+  // the file's path in the repository, `.claude/rules/<name>.md`
+  path: v.string(),
+  // the rule's name as on the card title (the path when the hub's rule is deleted)
+  label: v.string(),
+  defaultBranch: v.string(),
+  // full text; null: deleted in the hub
+  hubText: v.nullable(v.string()),
+  // full text; null: deleted in the repository
+  fileText: v.nullable(v.string()),
+});
+
+export type RuleConflictView = v.InferOutput<typeof RuleConflictViewSchema>;
+
+export const RuleConflictViewsSchema = v.object({ conflicts: v.array(RuleConflictViewSchema) });
+
+export type RuleConflictViews = v.InferOutput<typeof RuleConflictViewsSchema>;
 
 /*
  * The stable codes a refusal from these routes answers with (ErrorResponse.ts `code`): each is
