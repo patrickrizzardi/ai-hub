@@ -5,7 +5,7 @@ import { assertOpenableHead } from '../worktrees/pullOpen';
 import { requestFields } from '../worktrees/gated';
 import { remoteBranchTip, repoInfo } from '../worktrees/github';
 import type { GitProject } from '../worktrees/project';
-import { pullOfBranch } from '../worktrees/pull';
+import { pickPull } from '../worktrees/pull';
 import { liveWorktreeOnBranch } from '../worktrees/store';
 import { pullLine, short } from './hubGitContext';
 import type { Fence, GitContext } from './hubGitContext';
@@ -43,15 +43,16 @@ export const openForBranch = async (
       `The branch ${branch} is not on GitHub: push it first (git_push, from the worktree that holds it); a pull request is opened from the branch on GitHub.`,
     );
   }
-  const already = await pullOfBranch(token, project.slug, branch);
-  if (already !== null && already.state === 'open') {
-    return `The branch ${branch} already has an open pull request: ${pullLine(already, fence)}. Change it with pr_update.`;
-  }
   const into =
     base ??
     (await liveWorktreeOnBranch(userId, project.id, branch))?.baseBranch ??
     (await repoInfo(token, project.slug)).defaultBranch;
   if (!isBranchName(into)) throw new HubToolError(`${into} is not a branch name.`);
+  // one open pull request per base: another base's does not count as this one
+  const already = await pickPull(token, project.slug, { branch, row: null }, into);
+  if (already.kind === 'found') {
+    return `The branch ${branch} already has an open pull request into ${fence(into)}: ${pullLine(already.pull, fence)}. Change it with pr_update.`;
+  }
   const cleanTitle = await scrubOut(title);
   const fields = requestFields(project, 'prCreate', {
     name: `Open a pull request from ${branch} into ${into} in ${project.slug}`,

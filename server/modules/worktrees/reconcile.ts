@@ -19,7 +19,8 @@ import { withProjectLock } from './lock';
 import { isWorktreePath, repoPath, reposRoot, worktreesRoot } from './paths';
 import { gitProjectOf, gitTokenOf, repoProjectOf } from './project';
 import type { GitProject } from './project';
-import { pullOfWorktree } from './pull';
+import type { PullSummary } from './github';
+import { pullOfWorktree, siblingOpenPull } from './pull';
 
 /*
  * The reconcile pass: what makes the worktree rows and the disk agree, and removes worktrees nobody
@@ -129,6 +130,24 @@ const finishedTrigger = async (
   };
 };
 
+/*
+ * The worktree's merged pull request, unless another pull request is still open from the same
+ * branch (one per base): that one needs the branch and the worktree that holds it, so the merged
+ * one is no reason to remove it, and the row then records the open one.
+ */
+const mergedPullToRemove = async (
+  token: string,
+  slug: string,
+  row: Worktree,
+): Promise<PullSummary | null> => {
+  const pull = await pullOfWorktree(token, slug, row);
+  if (pull?.merged !== true) return null;
+  const sibling = await siblingOpenPull(token, slug, row.branch, pull.number);
+  if (sibling === null) return pull;
+  if (row.prNumber !== sibling.number) await row.update({ prNumber: sibling.number });
+  return null;
+};
+
 // What wants the worktree gone; 'unknown' when that depends on GitHub and GitHub cannot be asked.
 const triggerOf = async (
   row: Worktree,
@@ -146,8 +165,8 @@ const triggerOf = async (
   if (view.github === null || pass.down) return 'unknown';
   const { token, project } = view.github;
   try {
-    const pull = await pullOfWorktree(token, project.slug, row);
-    if (pull?.merged === true) {
+    const pull = await mergedPullToRemove(token, project.slug, row);
+    if (pull !== null) {
       if (row.mergedAt === null) await row.update({ mergedAt: new Date(), prNumber: pull.number });
       return {
         reason: 'merged',

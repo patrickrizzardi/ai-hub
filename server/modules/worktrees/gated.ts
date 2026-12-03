@@ -22,7 +22,8 @@ import { fetchRepo } from './fetch';
 import { gitProjectOf, gitTokenOf, repoProjectOf, unpublishedDefault } from './project';
 import type { GitProject, RepoProject } from './project';
 import { openPull, prCreateOfBranch } from './pullOpen';
-import { pullOfWorktree } from './pull';
+import { pickPull, siblingOpenPull } from './pull';
+import { pullToMerge } from './pullToMerge';
 import { refreshShared } from './shared';
 import { runningTurn } from '../sessions/turns';
 import { publishWorktree } from './store';
@@ -229,15 +230,13 @@ const prCreateOfWorktree = async (
       `The branch ${row.branch} on GitHub is not at your latest commit ${short(head)}: push it first (git_push), then open the pull request.`,
     );
   }
-  const already = await pullOfWorktree(token, project.slug, row);
+  const into = fields.base ?? row.baseBranch;
+  // one open pull request per base: another base's does not count as this one
+  const already = await pickPull(token, project.slug, { branch: row.branch, row }, into);
   const opened =
-    already !== null && already.state === 'open'
-      ? { number: already.number, url: already.url }
-      : await openPull(token, project, {
-          head: row.branch,
-          base: fields.base ?? row.baseBranch,
-          fields,
-        });
+    already.kind === 'found'
+      ? { number: already.pull.number, url: already.pull.url }
+      : await openPull(token, project, { head: row.branch, base: into, fields });
   await row.update({ prNumber: opened.number });
   publishWorktree(row);
   return { targetId: opened.number, text: `Opened pull request #${opened.number}: ${opened.url}` };
@@ -328,7 +327,7 @@ const prMerge = async (userId: number, fields: GitChangeFields): Promise<GitActi
   const project = await gitProjectOf(userId, row.projectId);
   const token = await gitTokenOf(userId);
   if (row.removedAt !== null) return mergeOfRemoved(row, fields, { token, slug: project.slug });
-  const pull = await pullOfWorktree(token, project.slug, row);
+  const pull = await pullToMerge(token, project.slug, row, fields);
   if (pull === null) {
     throw new WorktreeError(`The branch ${row.branch} has no pull request to merge.`);
   }
@@ -350,6 +349,16 @@ const prMerge = async (userId: number, fields: GitChangeFields): Promise<GitActi
     });
   }
   const notes: Array<string> = [`Merged pull request #${pull.number} (${pull.url}).`];
+  // Deleting the head branch on GitHub closes every other pull request from it, and the worktree
+  // holds the branch those pull requests are about: read now, at the moment of deleting.
+  const sibling = await siblingOpenPull(token, project.slug, row.branch, pull.number);
+  if (sibling !== null) {
+    notes.push(
+      `The branch ${row.branch} was kept on GitHub${fields.deleteBranch === true ? ' although deleting it was asked for' : ''}, and so were your worktree and its local branch: pull request #${sibling.number} (into ${sibling.baseRef}) is still open from it.`,
+    );
+    await row.update({ prNumber: sibling.number });
+    return { targetId: pull.number, text: notes.join(' ') };
+  }
   if (fields.deleteBranch === true) {
     notes.push(await deleteRemoteBranch(token, project, row.branch, pull.headSha));
   }

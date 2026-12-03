@@ -105,6 +105,8 @@ const TOOLS = [
   'mcp__hub__issue_list',
   'mcp__hub__issue_read',
   'mcp__hub__pr_update',
+  'mcp__hub__wait_for_checks',
+  'mcp__hub__ci_rerun_failed',
 ] as const satisfies ReadonlyArray<HubToolName>;
 
 type Tool = (typeof TOOLS)[number];
@@ -1420,7 +1422,8 @@ describe('round two', () => {
     };
     api.route('GET', `/repos/${SLUG}/pulls/62`, { body: pull });
     api.route('PATCH', `/repos/${SLUG}/pulls/62`, { body: { number: 62 } });
-    await session.call('mcp__hub__pr_update', { title: 'B2', base: 'release' });
+    // base only picks which open pull request to change; it is never sent to GitHub as a change
+    await session.call('mcp__hub__pr_update', { title: 'B2', base: 'main' });
     const patched = api.requests.findLast(({ method }) => method === 'PATCH');
     expect(patched?.body).toEqual({ title: 'B2' });
     await setApproval('ask');
@@ -2028,5 +2031,337 @@ describe('a pull request of any pushed branch, found by its head branch', () => 
     const refused = await session.call('mcp__hub__pr_update', { readyForReview: true });
     expect(refused.error).toBe(true);
     expect(refused.text).toContain('not allowed');
+  });
+});
+
+// A branch may have one open pull request per base branch: a [main] and a [development] pull
+// request from one feature branch, so a change is tested on dev before production.
+describe('one open pull request per base', () => {
+  const MAIN_SHA = 'a'.repeat(40);
+  const DEV_SHA = 'b'.repeat(40);
+
+  const pullInto = (
+    number: number,
+    base: string,
+    sha: string,
+    extra: Record<string, unknown> = {},
+  ): Record<string, unknown> => ({
+    number,
+    state: 'open',
+    merged: false,
+    title: `Cart into ${base}`,
+    html_url: `https://github.com/${SLUG}/pull/${number}`,
+    head: { sha, ref: 'agent/cart' },
+    base: { ref: base },
+    ...extra,
+  });
+
+  // What GitHub lists for the branch: each pull request, and each readable by its number.
+  const listed = (...pulls: Array<Record<string, unknown>>): void => {
+    api.route('GET', `/repos/${SLUG}/pulls`, { body: pulls });
+    for (const pull of pulls) {
+      api.route('GET', `/repos/${SLUG}/pulls/${String(pull['number'])}`, { body: pull });
+    }
+  };
+
+  const withTwoPulls = async (): Promise<{ session: Caller; path: string; sha: string }> => {
+    const made = await pushed('agent/cart');
+    listed(pullInto(7, 'main', MAIN_SHA), pullInto(8, 'development', DEV_SHA));
+    return made;
+  };
+
+  const posts = (): number =>
+    api.requests.filter(({ method, path }) => method === 'POST' && path === `/repos/${SLUG}/pulls`)
+      .length;
+
+  const merges = (): Array<string> =>
+    api.requests
+      .filter(
+        ({ method, path }) =>
+          method === 'PUT' && path.startsWith(`/repos/${SLUG}/`) && path.endsWith('/merge'),
+      )
+      .map(({ path }) => path);
+
+  const deletes = (): number =>
+    api.requests.filter(
+      ({ method, path }) => method === 'DELETE' && path.startsWith(`/repos/${SLUG}/`),
+    ).length;
+
+  // Bug caught: pr_create refused for a second base because the open-pull-request check was keyed by
+  // the branch alone. Tier: High (keys what may be opened).
+  test('pr_create opens a second pull request into another base and still refuses the same base', async () => {
+    const { session } = await pushed('agent/cart');
+    listed(pullInto(7, 'main', MAIN_SHA));
+    api.route('POST', `/repos/${SLUG}/pulls`, { status: 201, body: { number: 8, html_url: 'u8' } });
+    const opened = await session.call('mcp__hub__pr_create', {
+      title: 'Cart dev',
+      body: '',
+      base: 'development',
+    });
+    expect([opened.error, opened.text.includes('#8')]).toEqual([false, true]);
+    expect(
+      api.requests.findLast(({ method, path }) => method === 'POST' && path.endsWith('/pulls'))
+        ?.body,
+    ).toMatchObject({ head: 'agent/cart', base: 'development' });
+    const before = posts();
+    const again = await session.call('mcp__hub__pr_create', { title: 'Again', body: '' });
+    expect(again.text).toContain('already has an open pull request into main: #7');
+    expect(posts()).toBe(before);
+  });
+
+  test('pr_create for a named branch with no worktree checks the base too', async () => {
+    const { sha } = await pushed('agent/cart');
+    const lead = await caller();
+    api.route('GET', `/repos/${SLUG}/git/ref/heads/agent/cart`, { body: { object: { sha } } });
+    listed(pullInto(7, 'main', sha));
+    api.route('POST', `/repos/${SLUG}/pulls`, { status: 201, body: { number: 8, html_url: 'u8' } });
+    const opened = await lead.call('mcp__hub__pr_create', {
+      branch: 'agent/cart',
+      base: 'development',
+      title: 'Cart dev',
+      body: '',
+    });
+    expect(opened.text).toContain('#8');
+    const before = posts();
+    const same = await lead.call('mcp__hub__pr_create', {
+      branch: 'agent/cart',
+      base: 'main',
+      title: 'Again',
+      body: '',
+    });
+    expect(same.text).toContain('already has an open pull request into main: #7');
+    expect(posts()).toBe(before);
+  });
+
+  // Bug caught: a tool silently acting on one of two open pull requests. Tier: High (a wrong
+  // pull request merged or changed).
+  test.each([
+    ['pr_read', {}],
+    ['pr_comment', { body: 'hi' }],
+    ['pr_update', { title: 'New' }],
+    ['pr_checks', {}],
+    ['ci_logs', { jobId: 5 }],
+    ['wait_for_checks', {}],
+    ['ci_rerun_failed', {}],
+    ['pr_merge', {}],
+  ] as const)(
+    '%s with two open pull requests and no base is refused, naming both',
+    async (tool, input) => {
+      const { session } = await withTwoPulls();
+      const before = api.requests.length;
+      const refused = await session.call(`mcp__hub__${tool}`, input);
+      expect(refused.error).toBe(true);
+      expect(refused.text).toContain('has 2 open pull requests: #7 into main, #8 into development');
+      expect(
+        api.requests
+          .slice(before)
+          .some(({ method }) => ['PATCH', 'PUT', 'DELETE'].includes(method)),
+      ).toBe(false);
+    },
+  );
+
+  test('a base with no open pull request is refused, naming it and the open ones', async () => {
+    const { session } = await withTwoPulls();
+    const refused = await session.call('mcp__hub__pr_checks', { base: 'staging' });
+    expect(refused.error).toBe(true);
+    expect(refused.text).toContain('no open pull request into staging');
+    expect(refused.text).toContain('#7 into main, #8 into development');
+  });
+
+  test('base picks the pull request pr_update, pr_checks and pr_merge act on', async () => {
+    const { session } = await withTwoPulls();
+    api.route('PATCH', `/repos/${SLUG}/pulls/8`, { body: { number: 8 } });
+    const updated = await session.call('mcp__hub__pr_update', {
+      title: 'Dev only',
+      base: 'development',
+    });
+    expect(updated.text).toContain('Updated pull request #8');
+    expect(api.requests.findLast(({ method }) => method === 'PATCH')?.path).toBe(
+      `/repos/${SLUG}/pulls/8`,
+    );
+    api.route('GET', `/repos/${SLUG}/actions/runs`, { body: { workflow_runs: [] } });
+    for (const sha of [MAIN_SHA, DEV_SHA]) {
+      api.route('GET', `/repos/${SLUG}/commits/${sha}/status`, { body: { statuses: [] } });
+      api.route('GET', `/repos/${SLUG}/commits/${sha}/check-runs`, {
+        body: {
+          check_runs: [
+            {
+              id: sha === MAIN_SHA ? 1 : 2,
+              name: sha === MAIN_SHA ? 'main-test' : 'dev-test',
+              status: 'completed',
+              conclusion: 'success',
+              app: { slug: 'x' },
+            },
+          ],
+        },
+      });
+    }
+    const checks = await session.call('mcp__hub__pr_checks', { base: 'main' });
+    expect(checks.text).toContain('Pull request #7');
+    expect(checks.text).toContain('main-test');
+    expect(checks.text).not.toContain('dev-test');
+    const devChecks = await session.call('mcp__hub__pr_checks', { base: 'development' });
+    expect(devChecks.text).toContain('Pull request #8');
+    expect(devChecks.text).toContain('dev-test');
+    api.route('GET', `/repos/${SLUG}/pulls/8/reviews`, { body: [] });
+    api.route('GET', `/repos/${SLUG}/issues/8/comments`, { body: [] });
+    const read = await session.call('mcp__hub__pr_read', { base: 'development' });
+    expect(read.text).toContain('Pull request #8');
+    const both = await session.call('mcp__hub__pr_read', { number: 7, base: 'main' });
+    expect(both.error).toBe(true);
+    expect(both.text).toContain('a number or a base, not both');
+  });
+
+  // Bug caught: merging one of two pull requests deleted the shared head branch, which closed the
+  // other, and removed the worktree that holds it. Tier: High (lost work).
+  test('merging one pull request keeps the branch, the worktree and the other pull request', async () => {
+    const { session, path } = await withTwoPulls();
+    api.route('PUT', `/repos/${SLUG}/pulls/8/merge`, () => {
+      listed(
+        pullInto(7, 'main', MAIN_SHA),
+        pullInto(8, 'development', DEV_SHA, { state: 'closed', merged: true }),
+      );
+      return { body: { merged: true } };
+    });
+    api.route('DELETE', `/repos/${SLUG}/git/refs/heads/agent/cart`, { status: 204 });
+    api.route('GET', `/repos/${SLUG}/git/ref/heads/agent/cart`, {
+      body: { object: { sha: DEV_SHA } },
+    });
+    const merged = await session.call('mcp__hub__pr_merge', { base: 'development' });
+    expect(merges()).toEqual([`/repos/${SLUG}/pulls/8/merge`]);
+    expect(merged.text).toContain('Merged pull request #8');
+    expect(merged.text).toContain('kept on GitHub although deleting it was asked for');
+    expect(merged.text).toContain('pull request #7 (into main) is still open');
+    expect(deletes()).toBe(0);
+    await settle();
+    const { default: Worktree } = await import('../database/models/Worktree');
+    const { reconcileWorktrees } = await import('../modules/worktrees/reconcile');
+    const left = await Worktree.findOne({ where: { sessionId: session.sessionId } });
+    if (left === null) throw new Error('no worktree');
+    await reconcileWorktrees([left], { freshWithinMs: 0 });
+    const row = await worktreeOf(session.sessionId);
+    expect([row.status, existsSync(path), row.prNumber]).toEqual(['active', true, 7]);
+    // the other pull request merges later: nothing is open from the branch any more, so the branch
+    // is deleted and the worktree goes as usual
+    api.route('PUT', `/repos/${SLUG}/pulls/7/merge`, () => {
+      listed(
+        pullInto(7, 'main', MAIN_SHA, { state: 'closed', merged: true }),
+        pullInto(8, 'development', DEV_SHA, { state: 'closed', merged: true }),
+      );
+      return { body: { merged: true } };
+    });
+    api.route('GET', `/repos/${SLUG}/git/ref/heads/agent/cart`, {
+      body: { object: { sha: MAIN_SHA } },
+    });
+    const last = await session.call('mcp__hub__pr_merge', { base: 'main' });
+    expect(last.text).toContain('Merged pull request #7');
+    expect(deletes()).toBe(1);
+  });
+
+  test('the reconcile pass keeps a worktree whose recorded pull request merged while another is open', async () => {
+    const { session, path } = await withTwoPulls();
+    listed(
+      pullInto(7, 'main', MAIN_SHA),
+      pullInto(8, 'development', DEV_SHA, { state: 'closed', merged: true }),
+    );
+    const row = await rowOfSession(session.sessionId);
+    await row.update({ prNumber: 8 });
+    await settle();
+    const { default: Worktree } = await import('../database/models/Worktree');
+    const { reconcileWorktrees } = await import('../modules/worktrees/reconcile');
+    const fresh = await Worktree.findOne({ where: { sessionId: session.sessionId } });
+    if (fresh === null) throw new Error('no worktree');
+    await reconcileWorktrees([fresh], { freshWithinMs: 0 });
+    expect([(await worktreeOf(session.sessionId)).status, existsSync(path)]).toEqual([
+      'active',
+      true,
+    ]);
+  });
+
+  test('an approved merge keeps the branch and the worktree while the other pull request is open', async () => {
+    const { session, path } = await withTwoPulls();
+    await setApproval('ask');
+    api.route('PUT', `/repos/${SLUG}/pulls/8/merge`, () => {
+      listed(
+        pullInto(7, 'main', MAIN_SHA),
+        pullInto(8, 'development', DEV_SHA, { state: 'closed', merged: true }),
+      );
+      return { body: { merged: true } };
+    });
+    api.route('DELETE', `/repos/${SLUG}/git/refs/heads/agent/cart`, { status: 204 });
+    const asked = await session.call('mcp__hub__pr_merge', { base: 'development' });
+    expect(asked.text).toContain('Submitted as git request');
+    expect(asked.text).toContain('the branch is kept on GitHub although deleting it was asked for');
+    await endRun(session);
+    const approved = await approveChange(changeOf(asked.text));
+    expect(approved.status).toBe(200);
+    expect(merges()).toEqual([`/repos/${SLUG}/pulls/8/merge`]);
+    expect(deletes()).toBe(0);
+    expect([(await worktreeOf(session.sessionId)).status, existsSync(path)]).toEqual([
+      'active',
+      true,
+    ]);
+  });
+
+  // A request filed before pull requests were chosen by number carries none: it must merge the
+  // pull request of its base, or refuse when it names none of several, never the recorded one.
+  const askedWithoutNumber = async (
+    clearBase: boolean,
+  ): Promise<{ id: number; path: string; session: Caller }> => {
+    const { session, path } = await withTwoPulls();
+    await setApproval('ask');
+    api.route('PUT', `/repos/${SLUG}/pulls/8/merge`, { body: { merged: true } });
+    const asked = await session.call('mcp__hub__pr_merge', { base: 'development' });
+    await (await rowOfSession(session.sessionId)).update({ prNumber: 7 });
+    await endRun(session);
+    const { default: LibraryChange } = await import('../database/models/LibraryChange');
+    const change = await LibraryChange.findByPk(changeOf(asked.text));
+    if (change === null) throw new Error('no request');
+    await change.update({
+      proposed: { ...change.proposed, prNumber: null, ...(clearBase ? { base: null } : {}) },
+    });
+    return { id: change.id, path, session };
+  };
+
+  test('an approved merge request with no number merges the pull request of its base', async () => {
+    const { id } = await askedWithoutNumber(false);
+    const approved = await approveChange(id);
+    expect(approved.status).toBe(200);
+    expect(merges()).toEqual([`/repos/${SLUG}/pulls/8/merge`]);
+  });
+
+  test('an approved merge request with neither number nor base refuses several open pull requests', async () => {
+    const { id } = await askedWithoutNumber(true);
+    const approved = await approveChange(id);
+    expect([approved.status, approved.error.includes('several open pull requests')]).toEqual([
+      409,
+      true,
+    ]);
+    expect(merges()).toEqual([]);
+  });
+
+  // Bug caught: a [development] approval request replacing a pending [main] one, so only one of the
+  // two pull requests ever opened. Tier: Medium.
+  test('requests for the two bases stay pending side by side; the same base replaces its own', async () => {
+    const { session } = await pushed('agent/cart');
+    await setApproval('ask');
+    const main = await session.call('mcp__hub__pr_create', {
+      title: 'Main',
+      body: '',
+      base: 'main',
+    });
+    const dev = await session.call('mcp__hub__pr_create', {
+      title: 'Dev',
+      body: '',
+      base: 'development',
+    });
+    expect(dev.text).not.toContain('replacing');
+    expect(changeOf(dev.text)).not.toBe(changeOf(main.text));
+    const dev2 = await session.call('mcp__hub__pr_create', {
+      title: 'Dev 2',
+      body: '',
+      base: 'development',
+    });
+    expect(dev2.text).toContain(`replacing your earlier request ${changeOf(dev.text)}`);
   });
 });

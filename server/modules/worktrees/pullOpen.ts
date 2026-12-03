@@ -5,7 +5,7 @@ import { WorktreeError } from './errors';
 import { isProtectedBranch, remoteBranchTip, repoInfo } from './github';
 import { gitProjectOf, gitTokenOf } from './project';
 import type { GitProject } from './project';
-import { pullOfBranch } from './pull';
+import { pickPull } from './pull';
 
 /*
  * Opening a pull request on GitHub, for the prCreate git action (gated.ts): the call that makes it,
@@ -71,8 +71,8 @@ export const assertOpenableHead = async (
 /*
  * A pull request for a branch pushed to GitHub, with no worktree asked about: the project's own
  * repository only (project.slug), the branch still at the commit that was asked for, and never the
- * default or a protected branch as head. An open pull request the branch has already is the answer,
- * as for a worktree's.
+ * default or a protected branch as head. An open pull request the branch has already into the same
+ * base is the answer, as for a worktree's.
  */
 export const prCreateOfBranch = async (
   userId: number,
@@ -94,10 +94,12 @@ export const prCreateOfBranch = async (
       `The branch ${branch} on GitHub has moved on from ${short(fields.commit)} to ${short(tip)} since this was asked for, so it was not done. Ask again for the branch as it is now.`,
     );
   }
-  const already = await pullOfBranch(token, project.slug, branch);
+  const base = fields.base ?? '';
+  // one open pull request per base: another base's does not count as this one
+  const already = await pickPull(token, project.slug, { branch, row: null }, base);
   const opened =
-    already !== null && already.state === 'open'
-      ? { number: already.number, url: already.url }
-      : await openPull(token, project, { head: branch, base: fields.base ?? '', fields });
+    already.kind === 'found'
+      ? { number: already.pull.number, url: already.pull.url }
+      : await openPull(token, project, { head: branch, base, fields });
   return { targetId: opened.number, text: `Opened pull request #${opened.number}: ${opened.url}` };
 };
