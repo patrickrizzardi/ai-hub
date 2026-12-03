@@ -1,13 +1,15 @@
-import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
+import type { QueryClient, UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   OrgGroupAssignAnswer as OrgGroupAssignWire,
   OrgGroupDeleteAnswer as OrgGroupDeleteWire,
+  OrgGroupProjectsAnswer as OrgGroupProjectsWire,
   OrgSeatDeleteAnswer as OrgSeatDeleteWire,
   OrgVerifiersView,
 } from '@shared/validation/Org';
 
 import { applyBulkSaved, libraryKeys } from '@/features/library/api/cache';
+import type { Request } from '@/features/library/api/http';
 import { ApiError, useRequest } from '@/features/library/api/http';
 import type { Wire } from '@/features/library/api/types';
 
@@ -42,6 +44,7 @@ import type {
 type OrgGroupAssignAnswer = Wire<OrgGroupAssignWire>;
 type OrgGroupDeleteAnswer = Wire<OrgGroupDeleteWire>;
 type OrgSeatDeleteAnswer = Wire<OrgSeatDeleteWire>;
+type OrgGroupProjectsAnswer = Wire<OrgGroupProjectsWire>;
 
 /*
  * Every org chart read and write (server/transport/http/org.ts). A write answers with the full row
@@ -260,6 +263,47 @@ export const useAssignGroup = (): UseMutationResult<
       swapSeats(client, seats);
       await applyBulkSaved(client, agents);
     },
+  });
+};
+
+/** Projects to link to, and to unlink from, these groups in one write (PUT /org/groups/projects). */
+export interface GroupProjectsChange {
+  readonly groupIds: ReadonlyArray<number>;
+  readonly add: ReadonlyArray<number>;
+  readonly remove: ReadonlyArray<number>;
+}
+
+/**
+ * Sends one group-projects write and swaps its answer into the caches: the groups into the chart,
+ * the agents whose projects changed into the library. It takes the query client and request rather
+ * than being a hook, so the new-project dialog's link (which outlives the dialog) can run it too.
+ */
+export const putGroupProjects = async (
+  client: QueryClient,
+  request: Request,
+  { groupIds, add, remove }: GroupProjectsChange,
+): Promise<OrgGroupProjectsAnswer> => {
+  const answer = await request<OrgGroupProjectsAnswer>('PUT', '/org/groups/projects', {
+    groupIds: [...groupIds],
+    changes: { projects: { add: [...add], remove: [...remove] } },
+  });
+  for (const group of answer.groups) {
+    swapGroup(client, group);
+  }
+  await applyBulkSaved(client, answer.agents);
+  return answer;
+};
+
+/** Links projects to groups, or unlinks them: every agent in a group gets, or loses, the project. */
+export const useSetGroupProjects = (): UseMutationResult<
+  OrgGroupProjectsAnswer,
+  ApiError,
+  GroupProjectsChange
+> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (change) => putGroupProjects(client, request, change),
   });
 };
 

@@ -10,6 +10,7 @@ import { inBackground } from '@/lib/background';
 
 import type { OrgGroup } from '../api/types';
 import { GroupLabel, Header } from '../SideHeader';
+import { GroupProjects } from './GroupProjects';
 import type { SeatInfo } from './Inspector';
 import type { GroupTools } from './useGroupActions';
 
@@ -42,8 +43,10 @@ export const OrgGroupPanel = ({
   return (
     <>
       <Header title={group.name} chips={<Badge>group</Badge>}>
-        A labelled box drawn round its seats. It is only how the chart looks: it changes nothing an
-        agent is told and moves no seat.
+        A labelled box drawn round its seats.{' '}
+        <span className="text-fg">
+          Projects linked to it reach every agent in it, including agents who join later.
+        </span>
       </Header>
       <div className="min-h-0 flex-1 overflow-auto">
         <form
@@ -85,6 +88,7 @@ export const OrgGroupPanel = ({
             </p>
           )}
         </div>
+        <GroupProjects group={group} seats={seats} />
         <div className="border-t border-line px-3.5 py-[11px]">
           <Button variant="danger" size="sm" onClick={() => tools.askRemove(group.id)}>
             Delete group

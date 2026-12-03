@@ -24,6 +24,7 @@ import { Inspector } from './Inspector';
 import { RemoveGroupDialog } from './RemoveGroupDialog';
 import { lineRemovalText } from './useEditActions';
 import { useDesignEditor } from './useDesignEditor';
+import { useOpenGroupFromAddress } from './useOpenGroupFromAddress';
 import type { DesignEditor } from './useDesignEditor';
 
 const Rules = (): ReactElement => (
@@ -169,6 +170,7 @@ const Editor = ({
 }): ReactElement => {
   const canvas = useRef<CanvasApi>(null);
   const editor = useDesignEditor(chart, agents, canvas);
+  useOpenGroupFromAddress(chart.groups, editor.selectGroup);
   const { drawing, seats } = editor;
   const seatCount = drawing.seats.length;
   const depth = chartDepth(
