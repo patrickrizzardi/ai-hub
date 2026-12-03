@@ -49,6 +49,10 @@ import { objectMessage } from './Secret';
  * Every write answers the full card row (`task`), which is also pushed as a `task` rowUpdated.
  */
 
+// How the hub titles a rule-sync conflict card: `${RULE_CONFLICT_TITLE_PREFIX}: <rule name>`. The
+// server files the card with it and the Inbox finds conflict cards by it, so the two cannot drift.
+export const RULE_CONFLICT_TITLE_PREFIX = 'Rule sync conflict';
+
 // The most a rule's name and description may hold (LibraryItem.ts).
 export const RULE_NAME_MAX = 120;
 export const RULE_DESCRIPTION_MAX = 255;

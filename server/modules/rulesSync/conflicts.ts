@@ -1,4 +1,5 @@
 import { Op } from 'sequelize';
+import { RULE_CONFLICT_TITLE_PREFIX } from '../../../shared/validation/RuleSync';
 import Task from '../../database/models/Task';
 import { shownText } from '../worktrees/errors';
 import { closeFiled, fileForOwner, ownerDecision } from '../board/moves';
@@ -63,7 +64,7 @@ export const conflictCard = ({
   fileText,
   defaultBranch,
 }: ConflictCard): { title: string; notes: string; reason: string } => ({
-  title: titleOf(`Rule sync conflict: ${label}`),
+  title: titleOf(`${RULE_CONFLICT_TITLE_PREFIX}: ${label}`),
   reason: `Both the hub and ${defaultBranch} changed ${path}. Approve keeps the hub version; Reject takes the repository version.`,
   notes: [
     `The project rule at \`${path}\` changed in both the hub and the repository (\`${defaultBranch}\`) since they last agreed.`,

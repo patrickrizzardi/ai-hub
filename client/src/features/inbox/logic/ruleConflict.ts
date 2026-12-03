@@ -1,15 +1,13 @@
 import type { TaskView } from '@shared/validation/Board';
 import type { RuleConflictView } from '@shared/validation/RuleSync';
-
-/** How the hub titles the card it files for a conflict (server/modules/rulesSync/conflicts.ts). */
-const CONFLICT_TITLE_PREFIX = 'Rule sync conflict';
+import { RULE_CONFLICT_TITLE_PREFIX } from '@shared/validation/RuleSync';
 
 /**
  * Whether the card is titled as a rule-sync conflict. It decides only whether the Inbox asks the
  * hub for the conflicts; the diff itself shows only for a card the hub lists a conflict for.
  */
 export const isConflictTitled = (task: Pick<TaskView, 'title'>): boolean =>
-  task.title.startsWith(CONFLICT_TITLE_PREFIX);
+  task.title.startsWith(RULE_CONFLICT_TITLE_PREFIX);
 
 /** The hub's open conflict for this card, or undefined: a card with none is not a conflict. */
 export const conflictOfCard = (
