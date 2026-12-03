@@ -44,6 +44,7 @@ import { isLineGrantedHubTool } from '@shared/validation/Claude';
 import { BoardTab } from './BoardTab';
 import { IdentityTab } from './IdentityTab';
 import { McpTab } from './McpTab';
+import { effectiveProjectCount } from '../logic/projectSections';
 import { ProjectsTab } from './ProjectsTab';
 import { byName } from '../logic/libraryLists';
 import type { ProjectItemGroup } from './RoleItemsTab';
@@ -403,7 +404,10 @@ const LoadedAgentEditor = ({
             >
               Runbooks
             </TabsTrigger>
-            <TabsTrigger value="projects" count={draft.projectIds.length}>
+            <TabsTrigger
+              value="projects"
+              count={effectiveProjectCount(draft.projectIds, agent.groupProjects)}
+            >
               Projects
             </TabsTrigger>
             <TabsTrigger value="board" count={draft.boardGrants.length}>
@@ -503,6 +507,7 @@ const LoadedAgentEditor = ({
             <ProjectsTab
               projects={projects.data}
               projectIds={draft.projectIds}
+              groupProjects={agent.groupProjects}
               onToggle={(id, link) =>
                 change({ ...draft, projectIds: setMembers(draft.projectIds, [id], link) })
               }
