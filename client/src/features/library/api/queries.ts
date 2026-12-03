@@ -1,6 +1,5 @@
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback } from 'react';
 
 import type { GitApprovals } from '@shared/validation/Project';
 import type { WorktreeView } from '@shared/validation/Worktree';
@@ -125,25 +124,6 @@ export const useProjects = (): UseQueryResult<Array<Project>, ApiError> => {
   return useQuery({
     queryKey: libraryKeys.projects,
     queryFn: async () => request('GET', '/projects'),
-  });
-};
-
-/**
- * The agents attached to one project: the agents list, narrowed to those whose `projectIds` hold
- * it. It reads the list rather than GET /projects/:id/agents on purpose: every agent save, bulk
- * attach and "row updated" push swaps the agent's row into the list (`swapAgent`), so an agent
- * attached anywhere shows here at once, where a read of its own would keep its first answer.
- */
-export const useProjectAgents = (projectId: number): UseQueryResult<Array<Agent>, ApiError> => {
-  const request = useRequest();
-  const select = useCallback(
-    (agents: Array<Agent>) => agents.filter((agent) => agent.projectIds.includes(projectId)),
-    [projectId],
-  );
-  return useQuery({
-    queryKey: libraryKeys.agents,
-    queryFn: async (): Promise<Array<Agent>> => request('GET', '/agents'),
-    select,
   });
 };
 

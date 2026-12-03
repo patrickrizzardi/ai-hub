@@ -28,13 +28,25 @@ export interface ProjectSections {
 }
 
 /**
- * How many projects an agent may use: its direct links and the group's, each once. The tab's
- * count, its Linked chip and its summary all read this, so the three never disagree.
+ * The ids of the projects an agent may use: its direct links and the group's, each once. The
+ * server's `effectiveProjectIds` is the truth; every client read of "what reaches this agent"
+ * goes through here. O(direct + group).
+ */
+export const effectiveProjectIds = (
+  directIds: ReadonlyArray<number>,
+  groupProjects: ReadonlyArray<AgentGroupProject>,
+): ReadonlyArray<number> => [
+  ...new Set([...directIds, ...groupProjects.map((entry) => entry.projectId)]),
+];
+
+/**
+ * How many projects an agent may use, each once. The tab's count, its Linked chip and its summary
+ * all read this, so the three never disagree.
  */
 export const effectiveProjectCount = (
   directIds: ReadonlyArray<number>,
   groupProjects: ReadonlyArray<AgentGroupProject>,
-): number => new Set([...directIds, ...groupProjects.map((entry) => entry.projectId)]).size;
+): number => effectiveProjectIds(directIds, groupProjects).length;
 
 /**
  * Splits `shown` into the tab's sections, and counts what the agent may use. An agent

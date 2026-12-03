@@ -44,7 +44,7 @@ import { isLineGrantedHubTool } from '@shared/validation/Claude';
 import { BoardTab } from './BoardTab';
 import { IdentityTab } from './IdentityTab';
 import { McpTab } from './McpTab';
-import { effectiveProjectCount } from '../logic/projectSections';
+import { effectiveProjectCount, effectiveProjectIds } from '../logic/projectSections';
 import { ProjectsTab } from './ProjectsTab';
 import { byName } from '../logic/libraryLists';
 import type { ProjectItemGroup } from './RoleItemsTab';
@@ -73,13 +73,13 @@ const tickedCount = (
   );
 
 /**
- * The own rules and runbooks of each project the draft attaches the agent to, for the locked
- * groups at the foot of its Rules and Runbooks tabs. Read from the Library's lists, which carry
- * each item's project; a project with none of a kind has no group of it. An item's figure is what
+ * The own rules and runbooks of each project the agent may use (its direct links and its org
+ * group's), for the locked groups at the foot of its Rules and Runbooks tabs. Read from the
+ * Library's lists, which carry each item's project; a project with none of a kind has no group of it. An item's figure is what
  * the agent's own tabs count: a rule's content, a runbook's header.
  */
 const projectItemGroups = (
-  projectIds: ReadonlyArray<number>,
+  reachableProjectIds: ReadonlyArray<number>,
   {
     projects = [],
     rules = [],
@@ -95,7 +95,7 @@ const projectItemGroups = (
 } => {
   const shared = { attached: true, byHand: false, excluded: false, alsoRoleIds: [] };
   const attached = projects
-    .filter((project) => projectIds.includes(project.id))
+    .filter((project) => reachableProjectIds.includes(project.id))
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
   const groups = (
     items: (project: Project) => ReadonlyArray<ProjectItemGroup['items'][number]>,
@@ -300,11 +300,14 @@ const LoadedAgentEditor = ({
   // have changed it since the edit began), so Save never writes the old values back
   const edit = storedEdit === null ? null : rebaseEdit(storedEdit, agent);
   const draft = edit?.draft ?? draftFromAgent(agent);
-  const projectGroups = projectItemGroups(draft.projectIds, {
-    projects: projects.data,
-    rules: rules.data,
-    runbooks: runbooks.data,
-  });
+  const projectGroups = projectItemGroups(
+    effectiveProjectIds(draft.projectIds, agent.groupProjects),
+    {
+      projects: projects.data,
+      rules: rules.data,
+      runbooks: runbooks.data,
+    },
+  );
   const dropped = edit?.dropped ?? [];
   const dirty = isDraftDirty(draft, agent);
   // the schema's own message, shown under the field, and the reason Save is held
