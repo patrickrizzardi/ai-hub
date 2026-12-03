@@ -33,7 +33,24 @@ import { objectMessage } from './Secret';
  * A renewal the token endpoint refuses is a failed Test (and a server the turn tells the agent it
  * could not reach), with a message that says to sign in again and paste a new refresh token. Setting
  * `oauth` clears the key and setting `apiKey` clears the OAuth sign-in; sending both non-null is a
- * 400 that names both. There is no browser sign-in: the owner runs the OAuth flow elsewhere.
+ * 400 that names both. `oauth` (the pasted client ID, secret and refresh token) stays for a server
+ * whose tokens the owner got elsewhere; the browser sign-in below is the way to get them from the hub.
+ *
+ * Browser sign-in ("Connect", migration 148): the owner saves the server with its `oauthSettings`
+ * (PATCH or POST), then POST /api/v1/mcp-servers/:id/oauth/start answers the provider's address,
+ * which the client opens; the provider sends the browser to GET /api/v1/mcp-oauth/callback, which
+ * stores the tokens and sends the browser on to /settings/mcp. Any server that speaks OAuth 2.0
+ * authorization code with PKCE works, found through its metadata (RFC 9728, 8414) or the addresses
+ * typed in the settings, with a client the owner entered or one registered on the spot (RFC 7591).
+ * The callback address the owner registers in the provider's app is GET /api/v1/mcp-oauth/redirect-uri:
+ * https://<the hub's name>/api/v1/mcp-oauth/callback, or http://localhost:<port>/... when the hub is
+ * opened on a loopback name. Slack accepts only https, so Connect for Slack needs the hub's https
+ * name; Google accepts https or http on localhost. GET /api/v1/mcp-servers/:id/oauth is the status
+ * (connected, when an unfinished Connect expires). Client credentials and tokens are written only by
+ * a callback that succeeded, never by start: a failed or abandoned Connect leaves a working sign-in
+ * as it was. How the last Connect that came back ended is oauthConnectResult in the view, pushed with
+ * the row on a success and on a failure.
+ *
  *
  * The API key is write-only and Bearer only. It is sealed in the secrets store as a secret of kind
  * `mcp` (Secret.ts), created, replaced and deleted only through these routes (the generic secret
@@ -129,6 +146,215 @@ export const McpOAuthSchema = v.strictObject(
 );
 export type McpOAuth = v.InferOutput<typeof McpOAuthSchema>;
 
+/*
+ * Browser sign-in ("Connect", migration 148, modules/mcp/oauthConnect.ts): one generic OAuth 2.0
+ * authorization code flow with PKCE (S256), for any server that speaks it. Provider differences are
+ * these settings, never code:
+ *   scope           sent as `scope` (Slack user flow: the scopes; Notion needs none)
+ *   extraParams     added to the authorize address (Google: access_type=offline, prompt=consent)
+ *   authorizeUrl, tokenUrl   typed when the server publishes no OAuth metadata (both or neither)
+ *   registrationUrl typed when it does not advertise dynamic client registration either
+ *   tokenPath       dotted path to the object that holds access_token, refresh_token and expires_in
+ *                   in the code exchange's answer when it is nested (Slack's user flow: authed_user)
+ * They are saved on the server when a Connect succeeds, and read back in McpServerView.oauthSettings.
+ */
+export const mcpOAuthFailureCodes = [
+  'provider_denied',
+  'state_invalid',
+  'server_changed',
+  'token_refused',
+  'no_refresh_token',
+  'not_saved',
+] as const;
+export type McpOAuthFailureCode = (typeof mcpOAuthFailureCodes)[number];
+
+export const MCP_OAUTH_PARAM_MAX = 20;
+export const MCP_OAUTH_TEXT_MAX = 1000;
+// the flow's own parameters: an extra one named like these could weaken it, so it is refused
+export const MCP_OAUTH_RESERVED_PARAMS: ReadonlyArray<string> = [
+  'response_type',
+  'client_id',
+  'client_secret',
+  'redirect_uri',
+  'state',
+  'scope',
+  'code_challenge',
+  'code_challenge_method',
+  'code_verifier',
+  'resource',
+  'grant_type',
+  'code',
+];
+
+const OAuthScopeSchema = v.pipe(
+  v.string('Must be text'),
+  v.trim(),
+  v.minLength(1, 'Must not be empty'),
+  v.maxLength(MCP_OAUTH_TEXT_MAX, `Must be at most ${MCP_OAUTH_TEXT_MAX} characters`),
+  v.regex(/^[\x21-\x7E]+( [\x21-\x7E]+)*$/, 'Must be scopes separated by single spaces'),
+);
+
+export const McpOAuthExtraParamsSchema = v.pipe(
+  v.record(
+    v.pipe(
+      v.string(),
+      v.regex(/^[A-Za-z][A-Za-z0-9_.-]{0,63}$/, 'Must be a parameter name such as access_type'),
+      v.check(
+        (name) => !MCP_OAUTH_RESERVED_PARAMS.includes(name.toLowerCase()),
+        'Is set by the sign-in itself (or has its own field) and cannot be added',
+      ),
+    ),
+    v.pipe(
+      v.string('Must be text'),
+      v.maxLength(MCP_OAUTH_TEXT_MAX, `Must be at most ${MCP_OAUTH_TEXT_MAX} characters`),
+      v.regex(/^[^\x00-\x1F\x7F]*$/, 'Must be one line'),
+    ),
+  ),
+  v.check(
+    (params) => Object.keys(params).length <= MCP_OAUTH_PARAM_MAX,
+    `At most ${MCP_OAUTH_PARAM_MAX} extra parameters`,
+  ),
+);
+
+const OAuthTokenPathSchema = v.pipe(
+  v.string('Must be text'),
+  v.trim(),
+  v.regex(
+    /^[A-Za-z0-9_-]{1,64}(\.[A-Za-z0-9_-]{1,64}){0,4}$/,
+    'Must be a dotted path such as authed_user',
+  ),
+);
+
+export const McpOAuthSettingsSchema = v.pipe(
+  v.strictObject(
+    {
+      scope: v.nullable(OAuthScopeSchema),
+      extraParams: McpOAuthExtraParamsSchema,
+      authorizeUrl: v.nullable(McpServerUrlSchema),
+      tokenUrl: v.nullable(McpServerUrlSchema),
+      registrationUrl: v.nullable(McpServerUrlSchema),
+      tokenPath: v.nullable(OAuthTokenPathSchema),
+    },
+    objectMessage,
+  ),
+  v.forward(
+    v.check(
+      (settings) => (settings.authorizeUrl === null) === (settings.tokenUrl === null),
+      'The authorize and token addresses go together: give both or neither',
+    ),
+    ['tokenUrl'],
+  ),
+);
+export type McpOAuthSettings = v.InferOutput<typeof McpOAuthSettingsSchema>;
+
+/*
+ * How the last Connect that came back ended: `at` is ISO text; when ok is false, reason is one of
+ * mcpOAuthFailureCodes and detail is one line of what the provider said, cut to 200 characters and
+ * scrubbed of every secret (null when it said nothing).
+ */
+export const McpConnectResultSchema = v.object({
+  at: v.string(),
+  ok: v.boolean(),
+  reason: v.nullable(v.picklist(mcpOAuthFailureCodes)),
+  detail: v.nullable(v.string()),
+});
+export type McpConnectResult = v.InferOutput<typeof McpConnectResultSchema>;
+
+/*
+ * POST /api/v1/mcp-servers/:id/oauth/start: the owner's Connect, with the settings the server has
+ * saved (PATCH oauthSettings). Both fields are optional and are the client, which is stored only
+ * when the Connect succeeds:
+ *   clientId        left out: the hub registers a client with the server (RFC 7591) and fails when
+ *                   the server offers no registration. Given with clientSecret: that client.
+ *                   Given alone: a public client, or, when it is the client ID the server already
+ *                   holds, the secret the server already holds (so a form can resend the shown ID
+ *                   and leave the secret blank).
+ */
+export const McpOAuthStartSchema = v.pipe(
+  v.strictObject(
+    {
+      clientId: v.optional(McpOAuthValueSchema),
+      clientSecret: v.optional(McpOAuthValueSchema),
+    },
+    objectMessage,
+  ),
+  v.forward(
+    v.check(
+      (body) => body.clientSecret === undefined || body.clientId !== undefined,
+      'A client secret needs its client ID',
+    ),
+    ['clientSecret'],
+  ),
+);
+export type McpOAuthStart = v.InferOutput<typeof McpOAuthStartSchema>;
+
+// The answer to start: the provider's page, which the client opens (window.location).
+export const McpOAuthStartedSchema = v.object({ authorizeUrl: v.string() });
+export type McpOAuthStarted = v.InferOutput<typeof McpOAuthStartedSchema>;
+
+// GET /api/v1/mcp-oauth/redirect-uri: the address the owner registers in the provider's app.
+export const McpOAuthRedirectUriSchema = v.object({ redirectUri: v.string() });
+export type McpOAuthRedirectUri = v.InferOutput<typeof McpOAuthRedirectUriSchema>;
+
+/*
+ * POST /api/v1/mcp-oauth/discover: the preview of a Connect for an MCP server's address, before the
+ * server is saved. It runs the discovery start runs (RFC 9728, 8414, OIDC) with nothing typed and
+ * stores nothing. Signed in. Answers 200 with `found: true` and what the server publishes (the
+ * authorize and token addresses, whether it offers dynamic client registration, the scopes it lists,
+ * empty when it lists none), or `found: false` when it answers and publishes no OAuth metadata (the
+ * owner types the addresses). A server that cannot be asked (network failure, timeout, 5xx, metadata
+ * that does not parse) is a 502 and metadata naming a non-https address a 400, each { error }: never
+ * found: false, because nothing is known then.
+ */
+export const McpOAuthDiscoverSchema = v.strictObject({ url: McpServerUrlSchema }, objectMessage);
+export type McpOAuthDiscover = v.InferOutput<typeof McpOAuthDiscoverSchema>;
+
+export const McpOAuthDiscoveredSchema = v.variant('found', [
+  v.object({
+    found: v.literal(true),
+    authorizeUrl: v.string(),
+    tokenUrl: v.string(),
+    registrationSupported: v.boolean(),
+    scopesSupported: v.array(v.string()),
+  }),
+  v.object({ found: v.literal(false) }),
+]);
+export type McpOAuthDiscovered = v.InferOutput<typeof McpOAuthDiscoveredSchema>;
+
+/*
+ * DELETE /api/v1/mcp-servers/:id/oauth/client-secret: no body -> McpServerView. Forgets the client
+ * secret the server's OAuth sign-in holds (oauthClientSecretHeld becomes false) and keeps the client
+ * ID and tokens; the row is pushed and the last Test cleared. The same view, nothing pushed, when
+ * there is nothing to forget (no sign-in, or no secret). Another user's or a missing server is 404; a sign-in the hub
+ * cannot open with its key is a 409 whose message says to Connect again.
+ */
+
+// GET /api/v1/mcp-servers/:id/oauth: pendingUntil is when the latest unfinished Connect expires.
+export const McpOAuthStatusSchema = v.object({
+  connected: v.boolean(),
+  pendingUntil: v.nullable(v.string()),
+});
+export type McpOAuthStatus = v.InferOutput<typeof McpOAuthStatusSchema>;
+
+/*
+ * GET /api/v1/mcp-oauth/callback?code&state: where the provider sends the browser back. Public (the
+ * browser carries no session on this cross-site hop); it finds the owner and server only from the
+ * state it stored. It answers 302 to /settings/mcp?oauth=connected&server=<id>, or
+ * /settings/mcp?oauth=failed&reason=<code>[&server=<id>] with one of these codes, each worded below.
+ */
+export const mcpOAuthFailureMessages: Record<McpOAuthFailureCode, string> = {
+  provider_denied: 'The sign-in was refused or cancelled on the provider’s page.',
+  state_invalid:
+    'This sign-in link is unknown, already used or expired (it lasts 10 minutes). Click Connect again.',
+  server_changed:
+    'The server was removed or its address changed while you signed in. Connect again.',
+  token_refused:
+    'The provider refused to exchange the code for tokens. Check the client ID and secret, and Connect again.',
+  no_refresh_token:
+    'The provider sent no refresh token, so the sign-in would end within hours. Add the offline-access setting its docs name (for Google access_type=offline and prompt=consent; for others the offline_access scope) and Connect again.',
+  not_saved: 'The tokens could not be saved. Connect again.',
+};
+
 const BOTH_AUTH_MESSAGE =
   'apiKey and oauth cannot both be set: a server signs in with one, so send null for the other';
 
@@ -140,6 +366,7 @@ export const McpServerCreateSchema = v.pipe(
       url: McpServerUrlSchema,
       apiKey: v.optional(McpApiKeySchema),
       oauth: v.optional(McpOAuthSchema),
+      oauthSettings: v.optional(McpOAuthSettingsSchema),
     },
     objectMessage,
   ),
@@ -160,6 +387,7 @@ export const McpServerPatchSchema = v.pipe(
       url: v.optional(McpServerUrlSchema),
       apiKey: v.optional(v.nullable(McpApiKeySchema)),
       oauth: v.optional(v.nullable(McpOAuthSchema)),
+      oauthSettings: v.optional(v.nullable(McpOAuthSettingsSchema)),
     },
     objectMessage,
   ),
@@ -172,7 +400,7 @@ export const McpServerPatchSchema = v.pipe(
   ),
   v.check(
     (patch) => Object.values(patch).some((field) => field !== undefined),
-    'Give at least one of name, url, apiKey and oauth',
+    'Give at least one of name, url, apiKey, oauth and oauthSettings',
   ),
 );
 export type McpServerPatch = v.InferOutput<typeof McpServerPatchSchema>;
@@ -197,8 +425,19 @@ export type McpAuthMode = (typeof mcpAuthModes)[number];
 /*
  * A server as every answer shows it. hasKey says an API key is stored, never the key or any part of
  * it. auth is how it signs in: 'none', 'key' (hasKey) or 'oauth'; oauthClientId is the OAuth client
- * ID (not secret), null unless auth is 'oauth'. The client secret, refresh token and access token
- * are never shown. testedAt (ISO text) and testResult are the last Test, null until one ran and again after the
+ * ID (not secret), null unless auth is 'oauth'. The next three are read from the stored sign-in
+ * itself, so they are true whatever the last Connect said, and false/null when auth is not 'oauth'
+ * or the sign-in cannot be opened with the hub's key (the Test names that): oauthClientSecretHeld says
+ * a client secret is stored (it can be removed with DELETE /api/v1/mcp-servers/:id/oauth/client-secret);
+ * oauthExpiresAt is the ISO time the cached access token expires, null when none is cached yet (a
+ * pasted sign-in before its first use) or it never expires; oauthRenewable says a refresh token is
+ * held, so an expired access token is renewed on use (a client shows Expired when the expiry has
+ * passed and this is false). They change on a renewal without a push; the Test and the next read
+ * show them. oauthSettings are what the owner typed for the
+ * Connect (not secret), null until saved; oauthConnectResult is how the last Connect that came back
+ * ended, null before the first and again whenever the OAuth sign-in it was about is removed or
+ * replaced (PATCH oauth or apiKey), so a "connected" result never outlives its sign-in. The client secret,
+ * refresh token and access token are never shown. testedAt (ISO text) and testResult are the last Test, null until one ran and again after the
  * url or key changes. agentIds are the agents it is attached to, ascending.
  */
 export const McpServerViewSchema = v.object({
@@ -208,6 +447,11 @@ export const McpServerViewSchema = v.object({
   hasKey: v.boolean(),
   auth: v.picklist(mcpAuthModes),
   oauthClientId: v.nullable(v.string()),
+  oauthClientSecretHeld: v.boolean(),
+  oauthExpiresAt: v.nullable(v.string()),
+  oauthRenewable: v.boolean(),
+  oauthSettings: v.nullable(McpOAuthSettingsSchema),
+  oauthConnectResult: v.nullable(McpConnectResultSchema),
   testedAt: v.nullable(v.string()),
   testResult: v.nullable(McpTestResultSchema),
   agentIds: v.array(v.number()),

@@ -175,6 +175,20 @@ Locked decisions for the hub's interface. A line lands here only after Patrick a
 - Every face links to Settings › Backups. There is no cancel and no "run now". The ticking numbers are not announced; only the start and the end are.
 - Phone width: the start time drops (the clock stays), the link takes its own line, and Dismiss is 44×44.
 
+## MCP server OAuth sign-in
+
+- Approved design: hub artifact `c1838336-c2da-480e-b198-5d2629639675`, version 3, frame "Mockup: MCP server dialog, OAuth sign-in" (its Notes frame holds the per-field and per-state detail). It extends the MCP server dialog; there is no separate connections page.
+- The dialog's third sign-in choice is "OAuth sign-in", a browser sign-in. It replaces pasting a refresh token; a server saved the old way shows as Connected.
+- Field order follows the owner's work: what discovery found (a boxed notice with a ✓ or ⚠ mark), the callback URL (read-only, with Copy), Client ID and Client secret, Scopes (`ChipInput`), extra authorize parameters (name/value rows of two `TextInput`s with a ghost remove button and "+ Add parameter"), the Advanced section, then the Connection row.
+- Client ID and secret are "(optional)" when discovery finds dynamic registration. When discovery finds nothing, Client ID is required unless Registration URL is filled; then it is "(optional)" and the hub registers itself there. Authorize URL and Token URL appear only when discovery finds none; both are then required and checked on blur. The other fields are checked on submit. Discovery runs when Address loses focus and when a saved server opens.
+- Rarely needed fields sit in an "Advanced" section: a ghost text button with a ▶/▼ chevron and `aria-expanded`, closed by default. Closed, it names what is inside ("token path, registration URL"); with a value set, it names what is set. It opens by itself when either field holds a saved value, and is always open while Registration URL is filled.
+  - Token path (optional, 260px wide, checked on submit): a dotted path to the tokens in the provider's token reply; empty reads the top level. Slack needs `authed_user`. A path that matches nothing fails at sign-in as a failed connection.
+  - Registration URL (optional, checked on blur for https): the dynamic client registration endpoint for a server that publishes no OAuth details.
+- The Connection row is the `SealedTokenRow` well used as a status line: a mark, the state in words, a detail line, and row actions. States: not connected; connecting (spinner, "Open sign-in again", "Stop waiting", failed after 10 minutes); connected (access-token expiry as a clock time, sign-in date, Reconnect, Disconnect); Disconnect pressed (applied on Save, "Keep the sign-in" undoes it); expired; failed (the provider's error word for word, in mono).
+- The footer's primary button saves, then opens the provider's sign-in in a new tab: "Add and connect" for a new server, "Save and connect" when not connected, "Save and connect again" when expired, "Save and try again" after a failure. "Save server" stays beside it as a secondary button. Once connected, "Save server" is the primary. While connecting, both are aria-disabled.
+- The server card's badge names the connection: "OAuth connected" (ok), "OAuth not connected" (neutral), "OAuth expired" (warn), "OAuth failed" (crit).
+- Phone width: footer buttons, the Connection row's actions (full width), Copy, "+ Add parameter" and the Advanced toggle are 44px tall; parameter inputs are 40px with a 36×40 remove button; the callback URL truncates and Copy copies it whole.
+
 ## Still open
 
 - Per-turn plan share: a turn in a session shows tokens and dollars only. The SDK reports no plan share per turn; the Usage page's shares of the week are estimates from each account's newest weekly plan-limit report, so a per-turn "% of weekly" would be that same estimate, which no session view shows.

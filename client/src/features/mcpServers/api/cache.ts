@@ -1,15 +1,18 @@
 import type { QueryClient } from '@tanstack/react-query';
 
-import type { McpServerView } from '@shared/validation/McpServer';
-
 import { libraryKeys, removeRow, upsertRow } from '../../library/api/cache';
 import type { Agent, AgentDetailView } from '../../library/api/types';
+import type { McpServerView } from '@shared/validation/McpServer';
 
 /** Every key the MCP servers screens cache under; one place, so a swap and a fetch never disagree. */
 export const mcpKeys = {
   all: ['mcpServers'] as const,
   /** The owner's servers (GET /mcp-servers). */
   list: ['mcpServers', 'list'] as const,
+  /** One server's Connect status (GET /mcp-servers/:id/oauth). */
+  oauthStatus: (id: number) => ['mcpServers', 'oauth', id] as const,
+  /** The callback address to register with a provider (GET /mcp-oauth/redirect-uri). */
+  redirectUri: ['mcpServers', 'redirectUri'] as const,
 };
 
 /**

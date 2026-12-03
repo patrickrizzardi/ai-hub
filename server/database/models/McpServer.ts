@@ -1,6 +1,10 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
-import type { McpTestResult } from '../../../shared/validation/McpServer';
+import type {
+  McpConnectResult,
+  McpOAuthSettings,
+  McpTestResult,
+} from '../../../shared/validation/McpServer';
 
 /*
  * One remote MCP server a user added (migration 129, modules/mcp/servers.ts). Only the mcp module
@@ -9,6 +13,8 @@ import type { McpTestResult } from '../../../shared/validation/McpServer';
  * testedAt and testResult are the last Test, set together. oauthClientId and oauthSecretId (migration
  * 146) are the OAuth sign-in instead of a key: the client ID, and the sealed secret holding the client
  * secret, refresh token and cached access token (modules/mcp/bearerToken.ts); never both with secretId.
+ * oauthSettings (migration 148) is what the owner typed for the Connect (scope, extra parameters,
+ * entered addresses): not secret. oauthConnectResult is how the last Connect that came back ended.
  */
 export interface McpServerAttributes {
   id: number;
@@ -18,6 +24,8 @@ export interface McpServerAttributes {
   secretId: number | null;
   oauthClientId: string | null;
   oauthSecretId: number | null;
+  oauthSettings: McpOAuthSettings | null;
+  oauthConnectResult: McpConnectResult | null;
   testedAt: Date | null;
   testResult: McpTestResult | null;
   createdAt: Date;
@@ -37,6 +45,8 @@ export default class McpServer
   declare readonly secretId: number | null;
   declare readonly oauthClientId: string | null;
   declare readonly oauthSecretId: number | null;
+  declare readonly oauthSettings: McpOAuthSettings | null;
+  declare readonly oauthConnectResult: McpConnectResult | null;
   declare readonly testedAt: Date | null;
   declare readonly testResult: McpTestResult | null;
   declare readonly createdAt: Date;
@@ -52,6 +62,8 @@ McpServer.init(
     secretId: { type: DataTypes.BIGINT, allowNull: true },
     oauthClientId: { type: DataTypes.TEXT, allowNull: true },
     oauthSecretId: { type: DataTypes.BIGINT, allowNull: true },
+    oauthSettings: { type: DataTypes.JSONB, allowNull: true },
+    oauthConnectResult: { type: DataTypes.JSONB, allowNull: true },
     testedAt: { type: DataTypes.DATE, allowNull: true },
     testResult: { type: DataTypes.JSONB, allowNull: true },
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },

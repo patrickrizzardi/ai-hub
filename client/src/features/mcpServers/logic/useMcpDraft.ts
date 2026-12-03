@@ -1,45 +1,95 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
-import type { McpServerView } from '@shared/validation/McpServer';
+import type { McpOAuthSettings, McpServerView } from '@shared/validation/McpServer';
 
-import type { AuthChoice, KeyChoice, McpDraft } from './mcpDraft';
+import type { AuthChoice, ExtraParamRow, KeyChoice, McpDraft } from './mcpDraft';
+import { opensOnOauth } from './mcpDraft';
 
 export interface McpDraftState {
   readonly draft: McpDraft;
-  readonly setName: (name: string) => void;
-  readonly setUrl: (url: string) => void;
+  readonly set: (change: Partial<McpDraft>) => void;
   readonly setAuth: (auth: AuthChoice) => void;
-  readonly setNewKey: (newKey: string) => void;
   readonly setKeyChoice: (keyChoice: KeyChoice) => void;
-  readonly setOauth: (oauth: McpDraft['oauth']) => void;
-  readonly setOauthReplace: (oauthReplace: boolean) => void;
+  readonly addParam: () => void;
+  readonly setParam: (
+    rowId: number,
+    change: Partial<Pick<ExtraParamRow, 'name' | 'value'>>,
+  ) => void;
+  readonly removeParam: (rowId: number) => void;
 }
+
+const paramRowsOf = (
+  settings: McpOAuthSettings | null,
+  nextRowId: () => number,
+): Array<ExtraParamRow> =>
+  Object.entries(settings?.extraParams ?? {}).map(([name, value]) => ({
+    rowId: nextRowId(),
+    name,
+    value,
+  }));
+
+const startingAuth = (server: McpServerView | null): AuthChoice => {
+  if (server === null) {
+    return 'key';
+  }
+  return opensOnOauth(server) ? 'oauth' : server.auth;
+};
+
+const draftOf = (server: McpServerView | null, nextRowId: () => number): McpDraft => {
+  const settings = server?.oauthSettings ?? null;
+  return {
+    name: server?.name ?? '',
+    url: server?.url ?? '',
+    auth: startingAuth(server),
+    newKey: '',
+    keyChoice: 'keep',
+    clientId: server?.oauthClientId ?? '',
+    clientSecret: '',
+    secretChoice: 'keep',
+    scopes: settings?.scope?.split(' ') ?? [],
+    extraParams: paramRowsOf(settings, nextRowId),
+    authorizeUrl: settings?.authorizeUrl ?? '',
+    tokenUrl: settings?.tokenUrl ?? '',
+    tokenPath: settings?.tokenPath ?? '',
+    registrationUrl: settings?.registrationUrl ?? '',
+    disconnect: false,
+  };
+};
 
 /**
  * The dialog's local draft, copied from the server when the dialog opens (null for a new server)
  * and edited without touching the cached server data. A new server starts on the API key, which
- * stays optional.
+ * stays optional; a server whose OAuth sign-in is set up or begun starts on OAuth.
  */
 export const useMcpDraft = (server: McpServerView | null): McpDraftState => {
-  const [name, setName] = useState(server?.name ?? '');
-  const [url, setUrl] = useState(server?.url ?? '');
-  const [auth, setAuth] = useState<AuthChoice>(server?.auth ?? 'key');
-  const [newKey, setNewKey] = useState('');
-  const [keyChoice, setKeyChoice] = useState<KeyChoice>('keep');
-  const [oauth, setOauth] = useState<McpDraft['oauth']>({
-    clientId: server?.oauthClientId ?? '',
-    clientSecret: '',
-    refreshToken: '',
-  });
-  const [oauthReplace, setOauthReplace] = useState(false);
+  const rowCounter = useRef(0);
+  const nextRowId = (): number => {
+    rowCounter.current += 1;
+    return rowCounter.current;
+  };
+  const [draft, setDraft] = useState<McpDraft>(() => draftOf(server, nextRowId));
+  const set = (change: Partial<McpDraft>): void => setDraft((held) => ({ ...held, ...change }));
   return {
-    draft: { name, url, auth, newKey, keyChoice, oauth, oauthReplace },
-    setName,
-    setUrl,
-    setAuth,
-    setNewKey,
-    setKeyChoice,
-    setOauth,
-    setOauthReplace,
+    draft,
+    set,
+    setAuth: (auth) => set({ auth }),
+    setKeyChoice: (keyChoice) => set({ keyChoice }),
+    addParam: () =>
+      setDraft((held) => ({
+        ...held,
+        extraParams: [...held.extraParams, { rowId: nextRowId(), name: '', value: '' }],
+      })),
+    setParam: (rowId, change) =>
+      setDraft((held) => ({
+        ...held,
+        extraParams: held.extraParams.map((row) =>
+          row.rowId === rowId ? { ...row, ...change } : row,
+        ),
+      })),
+    removeParam: (rowId) =>
+      setDraft((held) => ({
+        ...held,
+        extraParams: held.extraParams.filter((row) => row.rowId !== rowId),
+      })),
   };
 };

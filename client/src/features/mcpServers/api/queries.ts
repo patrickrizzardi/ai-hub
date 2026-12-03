@@ -2,6 +2,11 @@ import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import type {
+  McpOAuthDiscovered,
+  McpOAuthRedirectUri,
+  McpOAuthStart,
+  McpOAuthStarted,
+  McpOAuthStatus,
   McpServerCreate,
   McpServerPatch,
   McpServerView,
@@ -80,5 +85,63 @@ export const useTestMcpServer = (): UseMutationResult<McpTestResult, ApiError, n
   return useMutation({
     mutationFn: async (id) => request<McpTestResult>('POST', `/mcp-servers/${id}/test`),
     onSuccess: async () => client.invalidateQueries({ queryKey: mcpKeys.list }),
+  });
+};
+
+/** What the hub finds of a server's sign-in at an address; works before the server is saved. */
+export const useDiscoverOauth = (): UseMutationResult<McpOAuthDiscovered, ApiError, string> => {
+  const request = useRequest();
+  return useMutation({
+    mutationFn: async (url) => request<McpOAuthDiscovered>('POST', '/mcp-oauth/discover', { url }),
+  });
+};
+
+/** The callback address the owner registers in the provider's OAuth app. */
+export const useRedirectUri = (): UseQueryResult<McpOAuthRedirectUri, ApiError> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: mcpKeys.redirectUri,
+    queryFn: async () => request('GET', '/mcp-oauth/redirect-uri'),
+    staleTime: Infinity,
+  });
+};
+
+/** Whether a server is signed in, and when its unfinished Connect expires (null: none is open). */
+export const useOauthStatus = (id: number | null): UseQueryResult<McpOAuthStatus, ApiError> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: mcpKeys.oauthStatus(id ?? 0),
+    queryFn: async () => request('GET', `/mcp-servers/${id}/oauth`),
+    enabled: id !== null,
+    // the answer is only as fresh as the moment it is read: a Connect may have opened since
+    staleTime: 0,
+  });
+};
+
+/** Starts a Connect and answers the provider's page. The client secret goes out here and nowhere else. */
+export const useStartOauth = (): UseMutationResult<
+  McpOAuthStarted,
+  ApiError,
+  { readonly id: number; readonly body: McpOAuthStart }
+> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, body }) =>
+      request<McpOAuthStarted>('POST', `/mcp-servers/${id}/oauth/start`, body),
+    onSuccess: async (_started, { id }) =>
+      client.invalidateQueries({ queryKey: mcpKeys.oauthStatus(id) }),
+    gcTime: 0,
+  });
+};
+
+/** Removes the client secret the hub holds for a server's sign-in; the answer is the whole row. */
+export const useRemoveClientSecret = (): UseMutationResult<McpServerView, ApiError, number> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (id) =>
+      request<McpServerView>('DELETE', `/mcp-servers/${id}/oauth/client-secret`),
+    onSuccess: (server) => swapMcpServer(client, server),
   });
 };

@@ -1,15 +1,23 @@
 import type {
-  McpOAuth,
+  McpOAuthSettings,
+  McpOAuthStart,
   McpServerCreate,
   McpServerPatch,
   McpServerView,
 } from '@shared/validation/McpServer';
 
-/** What the dialog does with a stored key: leave it, type a replacement, or remove it. */
+/** What the dialog does with a stored key or client secret: leave it, type a replacement, remove it. */
 export type KeyChoice = 'keep' | 'replace' | 'remove';
 
-/** How the hub signs in to the server: no key, an API key, or an OAuth refresh token. */
+/** How the hub signs in to the server: no key, an API key, or an OAuth sign-in. */
 export type AuthChoice = McpServerView['auth'];
+
+/** One extra authorize parameter as typed; `rowId` keeps a row's identity while its name is edited. */
+export interface ExtraParamRow {
+  readonly rowId: number;
+  readonly name: string;
+  readonly value: string;
+}
 
 export interface McpDraft {
   readonly name: string;
@@ -18,68 +26,105 @@ export interface McpDraft {
   /** The key typed in the password field: a new server's key, or a replacement. */
   readonly newKey: string;
   readonly keyChoice: KeyChoice;
-  readonly oauth: McpOAuth;
-  /** Whether the stored client secret and refresh token are being replaced (the fields are open). */
-  readonly oauthReplace: boolean;
+  readonly clientId: string;
+  /** The client secret typed in the password field: a new one, or a replacement. */
+  readonly clientSecret: string;
+  readonly secretChoice: KeyChoice;
+  readonly scopes: ReadonlyArray<string>;
+  readonly extraParams: ReadonlyArray<ExtraParamRow>;
+  readonly authorizeUrl: string;
+  readonly tokenUrl: string;
+  /** Where the tokens sit in the provider's token reply, as a dotted path (Advanced). */
+  readonly tokenPath: string;
+  /** Where the hub registers itself as a client, for a server that publishes none (Advanced). */
+  readonly registrationUrl: string;
+  /** Disconnect was pressed: the sign-in is removed when the draft is saved. */
+  readonly disconnect: boolean;
 }
+
+/**
+ * Whether the dialog opens on the OAuth choice: the server signs in with OAuth, or the owner has
+ * begun setting it up (settings saved, or a Connect that came back). A server not yet connected
+ * reads as `auth: 'none'` in the view, so the choice cannot come from `auth` alone.
+ */
+export const opensOnOauth = (server: McpServerView): boolean =>
+  server.auth === 'oauth' || server.oauthSettings !== null || server.oauthConnectResult !== null;
 
 /*
  * What saving the draft sends. The server trims and checks every field and is the authority; this
  * only trims what it compares and says whether there is anything to send.
  */
 
-interface TrimmedOauth {
-  readonly clientId: string;
-  readonly clientSecret: string;
-  readonly refreshToken: string;
-}
+const noSettings: McpOAuthSettings = {
+  scope: null,
+  extraParams: {},
+  authorizeUrl: null,
+  tokenUrl: null,
+  registrationUrl: null,
+  tokenPath: null,
+};
 
-const trimmedOauth = ({ clientId, clientSecret, refreshToken }: McpOAuth): TrimmedOauth => ({
-  clientId: clientId.trim(),
-  clientSecret: clientSecret.trim(),
-  refreshToken: refreshToken.trim(),
+const blankToNull = (text: string): string | null => (text.trim() === '' ? null : text.trim());
+
+/**
+ * The settings the draft would save. The two sign-in addresses go out only while their fields are
+ * shown (`addressesShown`: discovery found none). A row with no name is dropped, as the screen says.
+ */
+export const oauthSettingsOf = (draft: McpDraft, addressesShown: boolean): McpOAuthSettings => ({
+  scope: draft.scopes.length === 0 ? null : draft.scopes.join(' '),
+  extraParams: Object.fromEntries(
+    draft.extraParams
+      .filter((row) => row.name.trim() !== '')
+      .map((row) => [row.name.trim(), row.value]),
+  ),
+  authorizeUrl: addressesShown ? blankToNull(draft.authorizeUrl) : null,
+  tokenUrl: addressesShown ? blankToNull(draft.tokenUrl) : null,
+  registrationUrl: blankToNull(draft.registrationUrl),
+  tokenPath: blankToNull(draft.tokenPath),
 });
 
-const oauthComplete = ({ clientId, clientSecret, refreshToken }: TrimmedOauth): boolean =>
-  clientId !== '' && clientSecret !== '' && refreshToken !== '';
-
-/** Whether the stored OAuth client id was changed, so all three fields must be entered again. */
-export const oauthIdChanged = (stored: McpServerView | null, clientId: string): boolean =>
-  stored?.auth === 'oauth' && clientId.trim() !== stored.oauthClientId;
-
-/**
- * The OAuth fields as an edit would send them: null when the stored settings are untouched, and
- * the three typed values otherwise (which may still be incomplete: see `oauthIncomplete`).
- */
-const oauthChange = (stored: McpServerView | null, draft: McpDraft): TrimmedOauth | null => {
-  const typed = trimmedOauth(draft.oauth);
-  if (stored?.auth !== 'oauth') {
-    return typed;
-  }
-  const touched =
-    oauthIdChanged(stored, typed.clientId) ||
-    typed.clientSecret !== '' ||
-    typed.refreshToken !== '';
-  return touched ? typed : null;
-};
+const sameSettings = (a: McpOAuthSettings, b: McpOAuthSettings): boolean =>
+  JSON.stringify([
+    a.scope,
+    Object.entries(a.extraParams),
+    a.authorizeUrl,
+    a.tokenUrl,
+    a.registrationUrl,
+    a.tokenPath,
+  ]) ===
+  JSON.stringify([
+    b.scope,
+    Object.entries(b.extraParams),
+    b.authorizeUrl,
+    b.tokenUrl,
+    b.registrationUrl,
+    b.tokenPath,
+  ]);
 
 /**
- * Whether the OAuth choice is half filled: a new OAuth setup, or a change to any stored field, that
- * lacks one of the three. The dialog says so under the fields, because Save stays off.
+ * `oauthSettings` for a save: only when the OAuth choice is on and they differ from what is stored.
+ * A new server, or a keyless one the hub does not yet know as an OAuth one, always gets them, even
+ * all empty: that is how the hub keeps the choice for a server saved before it is connected (its
+ * card then reads "OAuth not connected" rather than "no key"). A server with a working key keeps
+ * the key as it is until a Connect succeeds, so the switch alone saves nothing.
  */
-export const oauthIncomplete = (stored: McpServerView | null, draft: McpDraft): boolean => {
+const settingsPatchOf = (
+  stored: McpServerView | null,
+  draft: McpDraft,
+  addressesShown: boolean,
+): { oauthSettings: McpOAuthSettings } | Record<string, never> => {
   if (draft.auth !== 'oauth') {
-    return false;
+    return {};
   }
-  const change = oauthChange(stored, draft);
-  return change !== null && !oauthComplete(change);
+  const settings = oauthSettingsOf(draft, addressesShown);
+  const nothingToRemember = stored !== null && (stored.auth === 'key' || opensOnOauth(stored));
+  return nothingToRemember && sameSettings(settings, stored.oauthSettings ?? noSettings)
+    ? {}
+    : { oauthSettings: settings };
 };
 
-/**
- * A new server needs a name and an address; the key is sent only when one was typed, and OAuth
- * only when all three fields are filled.
- */
-export const createBodyOf = (draft: McpDraft): McpServerCreate | null => {
+/** A new server needs a name and an address; the key is sent only when one was typed. */
+export const createBodyOf = (draft: McpDraft, addressesShown: boolean): McpServerCreate | null => {
   const nameText = draft.name.trim();
   const urlText = draft.url.trim();
   if (nameText === '' || urlText === '') {
@@ -87,15 +132,14 @@ export const createBodyOf = (draft: McpDraft): McpServerCreate | null => {
   }
   const base = { name: nameText, url: urlText };
   if (draft.auth === 'oauth') {
-    const oauth = trimmedOauth(draft.oauth);
-    return oauthComplete(oauth) ? { ...base, oauth } : null;
+    return { ...base, ...settingsPatchOf(null, draft, addressesShown) };
   }
   const keyText = draft.newKey.trim();
   return draft.auth === 'key' && keyText !== '' ? { ...base, apiKey: keyText } : base;
 };
 
-/** The auth fields of an edit: what switching to, or changing, the chosen sign-in sends. */
-const authPatchOf = (stored: McpServerView, draft: McpDraft): McpServerPatch | null => {
+/** The sign-in fields of an edit: what switching to, or changing, the chosen sign-in sends. */
+const authPatchOf = (stored: McpServerView, draft: McpDraft): McpServerPatch => {
   const keyText = draft.newKey.trim();
   if (draft.auth === 'none') {
     if (stored.auth === 'key') {
@@ -103,43 +147,59 @@ const authPatchOf = (stored: McpServerView, draft: McpDraft): McpServerPatch | n
     }
     return stored.auth === 'oauth' ? { oauth: null } : {};
   }
-  if (draft.auth === 'key') {
-    if (stored.auth === 'key') {
-      if (draft.keyChoice === 'remove') {
-        return { apiKey: null };
-      }
-      return draft.keyChoice === 'replace' && keyText !== '' ? { apiKey: keyText } : {};
-    }
-    if (keyText === '') {
-      return {};
-    }
-    return stored.auth === 'oauth' ? { apiKey: keyText, oauth: null } : { apiKey: keyText };
+  if (draft.auth === 'oauth') {
+    // a key is dropped by the hub when the Connect succeeds, never before: it still works until then
+    return draft.disconnect && stored.auth === 'oauth' ? { oauth: null } : {};
   }
-  const change = oauthChange(stored, draft);
-  if (change === null || !oauthComplete(change)) {
-    return change === null ? {} : null;
+  if (stored.auth === 'key') {
+    if (draft.keyChoice === 'remove') {
+      return { apiKey: null };
+    }
+    return draft.keyChoice === 'replace' && keyText !== '' ? { apiKey: keyText } : {};
   }
-  return stored.auth === 'key' ? { oauth: change, apiKey: null } : { oauth: change };
+  if (keyText === '') {
+    return {};
+  }
+  return stored.auth === 'oauth' ? { apiKey: keyText, oauth: null } : { apiKey: keyText };
 };
 
 /**
- * An edit sends only the fields that differ from the stored server, or null when none does or the
- * OAuth fields are half filled. `apiKey` a string replaces the key and null removes it; a
- * replacement left empty is no change, and a key typed and then taken back (Remove, Keep) is not
- * sent. Switching between a key and OAuth sends the new one and null for the old one. Changing any
- * OAuth field sends all three.
+ * An edit sends only the fields that differ from the stored server, or null when none does.
+ * `apiKey` a string replaces the key and null removes it; a replacement left empty is no change,
+ * and a key typed and then taken back (Remove, Keep) is not sent. Disconnect sends `oauth: null`.
  */
-export const patchBodyOf = (stored: McpServerView, draft: McpDraft): McpServerPatch | null => {
+export const patchBodyOf = (
+  stored: McpServerView,
+  draft: McpDraft,
+  addressesShown: boolean,
+): McpServerPatch | null => {
   const nameText = draft.name.trim();
   const urlText = draft.url.trim();
-  const auth = authPatchOf(stored, draft);
-  if (auth === null) {
-    return null;
-  }
   const patch: McpServerPatch = {
     ...(nameText === stored.name || nameText === '' ? {} : { name: nameText }),
     ...(urlText === stored.url || urlText === '' ? {} : { url: urlText }),
-    ...auth,
+    ...authPatchOf(stored, draft),
+    ...settingsPatchOf(stored, draft, addressesShown),
   };
   return Object.keys(patch).length === 0 ? null : patch;
+};
+
+/** Whether saving removes the client secret the hub holds (a separate request after the save). */
+export const removesSecret = (stored: McpServerView | null, draft: McpDraft): boolean =>
+  draft.auth === 'oauth' &&
+  stored?.oauthClientSecretHeld === true &&
+  draft.secretChoice === 'remove';
+
+/**
+ * The client for a Connect. The secret is sent only when typed (a held one is the hub's to use, and
+ * is used when the ID sent is the one it holds); the ID alone makes a public client. A secret chosen
+ * for removal is gone from the hub by the time this is sent, and the field is typed in again after.
+ */
+export const startBodyOf = (draft: McpDraft): McpOAuthStart => {
+  const clientId = draft.clientId.trim();
+  const clientSecret = draft.clientSecret.trim();
+  return {
+    ...(clientId === '' ? {} : { clientId }),
+    ...(clientSecret === '' ? {} : { clientSecret }),
+  };
 };

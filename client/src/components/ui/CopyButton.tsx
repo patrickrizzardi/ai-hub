@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { inBackground } from '@/lib/background';
 import { cx } from '@/lib/cx';
 
-import type { ButtonVariant } from './Button';
+import type { ButtonSize, ButtonVariant } from './Button';
 import { Button } from './Button';
 import { Icon } from './Icon';
 
@@ -25,6 +25,8 @@ interface CopyButtonProps {
   readonly idleWord?: string;
   /** The look of the `box` button: a quiet ghost unless it stands alone in a header. */
   readonly variant?: ButtonVariant;
+  /** The `box` button's size: `sm` unless it stands beside a field of its own height. */
+  readonly size?: ButtonSize;
   /** Extra classes for the `box` button, such as a taller padding in a header. */
   readonly className?: string;
   /** The `box` button leads with the copy mark (the Services boards' log well). */
@@ -40,6 +42,7 @@ export const CopyButton = ({
   label,
   idleWord = words.idle,
   variant = 'ghost',
+  size = 'sm',
   className,
   icon = false,
 }: CopyButtonProps): ReactElement => {
@@ -65,7 +68,7 @@ export const CopyButton = ({
     return (
       <Button
         variant={variant}
-        size="sm"
+        size={size}
         aria-live="polite"
         aria-label={name}
         onClick={onClick}

@@ -40,10 +40,17 @@ export const footMessage = (
   return loose.length === 0 ? null : loose.map((issue) => issue.message).join(' ');
 };
 
-/** A refusal for the dialog's notice slot; undefined leaves the slot out. */
-export const footAlert = (message: string | null): ReactElement | undefined =>
+/** The cross that goes before an error's words, so colour is not the only signal (drawn in the MCP mockup). */
+const ErrorCross = (): ReactElement => <span aria-hidden="true">✕ </span>;
+
+/**
+ * A refusal for the dialog's notice slot; undefined leaves the slot out. `marked` puts a ✕ before
+ * the words, for a dialog whose mockup draws it.
+ */
+export const footAlert = (message: string | null, marked = false): ReactElement | undefined =>
   message === null ? undefined : (
     <span role="alert" className="text-small leading-[1.4] text-crit">
+      {marked ? <ErrorCross /> : null}
       {message}
     </span>
   );
@@ -93,13 +100,17 @@ export const refusalAlert = (error: ApiError | null): ReactElement | undefined =
 export const FieldError = ({
   message,
   id,
+  marked = false,
 }: {
   readonly message: string | null;
   /** For the input that names this message as its description (`aria-describedby`). */
   readonly id?: string;
+  /** A ✕ before the words, for a dialog whose mockup draws it. */
+  readonly marked?: boolean;
 }): ReactElement | null =>
   message === null ? null : (
     <span id={id} role="alert" className="text-small leading-[1.4] text-crit">
+      {marked ? <ErrorCross /> : null}
       {message}
     </span>
   );
@@ -203,11 +214,14 @@ export const TokenField = ({
   hint,
   error,
   optional = false,
+  markError = false,
   inputRef,
 }: {
   /** For a caller that moves focus to the field. */
   readonly inputRef?: Ref<HTMLInputElement>;
-  readonly label: string;
+  /** A ✕ before the error's words, for a dialog whose mockup draws it. */
+  readonly markError?: boolean;
+  readonly label: ReactNode;
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly hint: ReactNode;
@@ -229,7 +243,7 @@ export const TokenField = ({
           aria-invalid={error === null ? undefined : true}
           aria-describedby={error === null ? undefined : `${id}-note`}
         />
-        <FieldError id={`${id}-note`} message={error} />
+        <FieldError id={`${id}-note`} message={error} marked={markError} />
         <Hint>{hint}</Hint>
       </>
     )}
