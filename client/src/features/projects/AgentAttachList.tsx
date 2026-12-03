@@ -73,10 +73,7 @@ const LockedRow = ({
       <span className="truncate">{agent.name}</span>
       <NoteTag tone="neutral">via {group.name}</NoteTag>
       {alsoDirect ? (
-        <NoteTag
-          tone="outline-strong"
-          tip={`Ticked directly too: unlinking ${group.name} keeps it`}
-        >
+        <NoteTag tone="neutral" tip={`Ticked directly too: unlinking ${group.name} keeps it`}>
           also direct
         </NoteTag>
       ) : null}

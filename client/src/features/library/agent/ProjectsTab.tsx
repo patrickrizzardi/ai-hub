@@ -105,7 +105,7 @@ const ProjectNotes = ({
     {reach === 'via' && phone ? <NoteTag tone="neutral">via {viaName}</NoteTag> : null}
     {alsoVia ? (
       <NoteTag
-        tone="outline-strong"
+        tone="neutral"
         tip={`${viaName} is linked to it too: unticking here keeps it via ${viaName}`}
       >
         also via {viaName}
