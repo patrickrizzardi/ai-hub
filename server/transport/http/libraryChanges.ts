@@ -3,6 +3,8 @@ import type {
   LibraryChangeDetail,
   LibraryChangeEntry,
 } from '../../../shared/validation/LibraryChange';
+import type { ChangeReach } from '../../../shared/validation/ChangeReach';
+import { findChangeReach } from '../../modules/library/changeReach';
 import { findChange, findChanges, restoreChange } from '../../modules/library/changes';
 import { approveAndTell, rejectAndTell } from '../../modules/sessions/changeDecisions';
 import type { AuthedContext } from '../hooks/auth';
@@ -25,6 +27,12 @@ export const registerLibraryChangeRoutes = (api: RouteGroup): void => {
 
   api.get('/library-changes/:id', async (ctx: AuthedContext): Promise<LibraryChangeDetail> =>
     findChange(ctx.state.userId, idParam(ctx)),
+  );
+
+  // who a rule or runbook change reaches, before and after (shared/validation/ChangeReach.ts); any
+  // other kind answers 404
+  api.get('/library-changes/:id/reach', async (ctx: AuthedContext): Promise<ChangeReach> =>
+    findChangeReach(ctx.state.userId, idParam(ctx)),
   );
 
   api.post(

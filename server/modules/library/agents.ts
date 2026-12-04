@@ -485,15 +485,17 @@ export const findItemAgents = async (
   const projectItems = kind === 'rule' ? await Rule.findAll(query) : await Runbook.findAll(query);
   const byName = sortedByName(agents);
   for (const { id, projectId } of projectItems) {
-    byItem.set(
-      id,
-      byName
-        .filter((agent) => projectId !== null && effectiveProjectIds(agent).includes(projectId))
-        .map((agent) => ({ id: agent.id, name: agent.name, byHand: false, viaRoles: [] })),
-    );
+    byItem.set(id, projectId === null ? [] : agentsOfProject(byName, projectId));
   }
   return byItem;
 };
+
+// The agents that may use a project, by name as given: who a project's rule or runbook reaches
+// (byHand false, no viaRoles: it reaches their sessions in that project). O(agents).
+export const agentsOfProject = (agents: Array<AgentView>, projectId: number): Array<ItemAgent> =>
+  agents
+    .filter((agent) => effectiveProjectIds(agent).includes(projectId))
+    .map((agent) => ({ id: agent.id, name: agent.name, byHand: false, viaRoles: [] }));
 
 // The agent's detail beyond its view: its roles, and the rules and runbooks it gets with the reason
 // for each (agentLibrary.ts), worked out on the server so a client never resolves roles itself.
