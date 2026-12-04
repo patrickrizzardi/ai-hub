@@ -5,6 +5,7 @@ import { cx } from '@/lib/cx';
 
 import type { CheckState } from './Checkbox';
 import { CheckMark } from './Checkbox';
+import { ItemId } from './ItemId';
 import { meterWarnFrom } from './Meter';
 
 /*
@@ -104,6 +105,8 @@ interface ListItemProps {
   readonly title: ReactNode;
   /** The second line, dim: a description or meta such as "opus · high". */
   readonly meta?: ReactNode;
+  /** The item's id, first on the second line, before `meta`: a number, or a UUID in short form. */
+  readonly itemId?: number | string;
   /** A third line in the mono face, such as a session's "62% · 124k / 200k". */
   readonly footer?: ReactNode;
   /** Before the title: a status dot, a trigger tag. Ignored when `checked` is set. */
@@ -161,10 +164,29 @@ const SubLine = ({
   <span className={cx(className, indented ? 'col-[2/-1]' : 'col-[1/-1]')}>{children}</span>
 );
 
+/** The second line: the id first, then the meta; none when the row has neither. */
+const MetaLine = ({
+  indented,
+  itemId,
+  meta,
+}: {
+  readonly indented: boolean;
+  readonly itemId: number | string | undefined;
+  readonly meta: ReactNode;
+}): ReactElement | null =>
+  meta === undefined && itemId === undefined ? null : (
+    <SubLine indented={indented} className="truncate text-small leading-[1.25] text-dim">
+      {itemId === undefined ? null : <ItemId id={itemId} />}
+      {itemId === undefined || meta === undefined ? null : ' '}
+      {meta}
+    </SubLine>
+  );
+
 /** One two-line row of a sidebar list, inside a ListBox. */
 export const ListItem = ({
   title,
   meta,
+  itemId,
   footer,
   leading,
   trailing,
@@ -208,11 +230,7 @@ export const ListItem = ({
       {hasLead ? <span className="flex items-center">{lead}</span> : null}
       <span className="truncate text-body leading-[1.2] font-medium text-fg">{title}</span>
       <span className="justify-self-end font-mono text-meta leading-none text-dim">{trailing}</span>
-      {meta === undefined ? null : (
-        <SubLine indented={hasLead} className="truncate text-small leading-[1.25] text-dim">
-          {meta}
-        </SubLine>
-      )}
+      <MetaLine indented={hasLead} itemId={itemId} meta={meta} />
       {footer === undefined ? null : (
         <SubLine indented={hasLead} className="font-mono text-meta leading-none text-faint">
           {footer}

@@ -33,7 +33,7 @@ import { BoardLink, PaneHead, WhereItSits } from './PaneParts';
 
 const planTitleOf = (tree: PlanTree, card: CardNode): string | null => {
   const plan = card.parent === null ? undefined : tree.nodes.get(card.parent);
-  return plan?.kind === 'plan' ? `P-${plan.plan.id} ${plan.plan.title}` : null;
+  return plan?.kind === 'plan' ? `plan #${plan.plan.id} ${plan.plan.title}` : null;
 };
 
 const stepsOf = (tree: PlanTree, card: CardNode): Array<StepNode> =>

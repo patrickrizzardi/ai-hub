@@ -6,6 +6,7 @@ import type { ReactElement, ReactNode } from 'react';
 import { Link } from 'react-router';
 
 import { Icon } from '@/components/ui/Icon';
+import { ItemId } from '@/components/ui/ItemId';
 import { cx } from '@/lib/cx';
 
 import type { Agent } from '../../library/api/types';
@@ -14,7 +15,7 @@ import { usePlanPage } from '../../plan/api/queries';
 import { shortDate } from '../../plan/logic/labels';
 import { needsYou, reviewStateOf } from '../logic/review';
 import { lessonsWord, needsWord } from '../logic/words';
-import { clockTime, dayTime, None, PlanNumber, ReviewPill, WaitBox } from './Atoms';
+import { clockTime, dayTime, None, ReviewPill, WaitBox } from './Atoms';
 import { LessonCard } from './LessonCard';
 import { CardList } from './TabLayout';
 
@@ -264,10 +265,8 @@ const ReviewHeader = ({
   return (
     <header className="grid gap-2">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h1 className="m-0 text-title font-semibold tracking-[-0.015em] text-fg">
-          <PlanNumber id={plan.id} className="mr-2 font-medium" />
-          {plan.title}
-        </h1>
+        <h1 className="m-0 text-title font-semibold tracking-[-0.015em] text-fg">{plan.title}</h1>
+        <ItemId id={plan.id} kind="plan" />
         <ReviewPill state={state} />
       </div>
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-label leading-normal text-dim [&_b]:font-medium [&_b]:text-fg">

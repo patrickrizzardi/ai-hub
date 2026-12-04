@@ -54,14 +54,14 @@ describe('crumbsOf', () => {
     [
       'a step names its card, the card its plan, the child plan its parent',
       stepKey(101),
-      ['Step 2 of 2: two', 'Card #11, 2nd of 2 in Small', 'P-2, 1st of 2 in Big'],
+      ['Step 2 of 2: two', 'Card #11, 2nd of 2 in Small', 'plan #2, 1st of 2 in Big'],
     ],
     ['a card directly under the top plan', cardKey(12), ['Card #12, 1st of 1 in Big']],
-    ['the top plan picked has its own crumb', planKey(1), ['P-1 Big']],
+    ['the top plan picked has its own crumb', planKey(1), ['plan #1 Big']],
     [
       'a child plan picked reads by its title, then its place in its parent',
       planKey(2),
-      ['P-2 Small', 'P-2, 1st of 2 in Big'],
+      ['plan #2 Small', 'plan #2, 1st of 2 in Big'],
     ],
     ['nothing picked writes no trail', null, []],
   ])('%s', (_name, key, expected) => {

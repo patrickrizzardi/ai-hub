@@ -16,12 +16,15 @@ export type Go = (key: NodeKey) => void;
 export const PaneHead = ({
   eyebrow,
   title,
+  titleId,
   meta,
   actions,
   children,
 }: {
   readonly eyebrow: string;
   readonly title: string;
+  /** The item's id, as ItemId's header form, right after the title. */
+  readonly titleId?: ReactNode;
   readonly meta: ReactNode;
   readonly actions?: ReactNode;
   readonly children?: ReactNode;
@@ -30,7 +33,10 @@ export const PaneHead = ({
     <span className="font-mono text-[10.5px] leading-[1.3] font-medium tracking-[0.1em] text-acc uppercase">
       {eyebrow}
     </span>
-    <h2 className="m-0 text-[19px] leading-[1.3] font-semibold tracking-[-0.01em]">{title}</h2>
+    <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5">
+      <h2 className="m-0 text-[19px] leading-[1.3] font-semibold tracking-[-0.01em]">{title}</h2>
+      {titleId}
+    </div>
     <div className="flex flex-wrap items-center gap-1.5">{meta}</div>
     {children}
     {actions === undefined ? null : <div className="mt-1 flex flex-wrap gap-2">{actions}</div>}

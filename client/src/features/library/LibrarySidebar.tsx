@@ -300,6 +300,7 @@ const AgentRows = ({
         }
         title={agent.name}
         trailing={agentTotal(agent)}
+        itemId={agent.id}
         meta={agentMeta(agent)}
         {...rowSelection(props, agent.id)}
       />
@@ -462,6 +463,7 @@ export const LibrarySidebar = (props: LibrarySidebarProps): ReactElement => {
           leading={<TriggerTag by={rule.trigger.by} />}
           title={<ItemTitle name={rule.name} projectId={rule.projectId} projects={projects.data} />}
           trailing={itemTokens(rule.contentTokens, 'The rule’s content')}
+          itemId={rule.id}
           meta={`${ruleScope(rule)} · ${agentsLabel(rule.agentCount)}`}
           {...rowSelection(props, rule.id)}
         />
@@ -475,6 +477,7 @@ export const LibrarySidebar = (props: LibrarySidebarProps): ReactElement => {
             <ItemTitle name={runbook.name} projectId={runbook.projectId} projects={projects.data} />
           }
           trailing={itemTokens(runbook.contentTokens, 'The runbook’s steps')}
+          itemId={runbook.id}
           meta={runbook.description}
           {...rowSelection(props, runbook.id)}
         />

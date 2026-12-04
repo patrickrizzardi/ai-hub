@@ -15,7 +15,9 @@ test('the header id copies the bare id, a UUID whole', async () => {
   const written: Array<string> = [];
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
-    value: { writeText: (text: string): Promise<void> => (written.push(text), Promise.resolve()) },
+    value: {
+      writeText: async (text: string): Promise<void> => (written.push(text), Promise.resolve()),
+    },
   });
   render(
     <TooltipProvider>

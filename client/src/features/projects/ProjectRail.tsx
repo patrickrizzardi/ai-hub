@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { FilterChip } from '@/components/ui/FilterChip';
 import { Icon } from '@/components/ui/Icon';
+import { ItemId } from '@/components/ui/ItemId';
 import { Panel } from '@/components/ui/Panel';
 import { SearchBox } from '@/components/ui/SearchBox';
 import { Spinner } from '@/components/ui/Spinner';
@@ -89,7 +90,13 @@ export const railRows = (
   const shown = projects.filter(
     (project) =>
       (controls.chip === 'all' || activity(project.id).state === controls.chip) &&
-      matchesSearch(controls.search, project.name, projectPlace(project), project.description),
+      matchesSearch(
+        controls.search,
+        { id: project.id },
+        project.name,
+        projectPlace(project),
+        project.description,
+      ),
   );
   return sortedBy(shown, railColumns(activity), controls.sort);
 };
@@ -207,9 +214,12 @@ const ProjectRow = ({
           </b>
           {state.tip === undefined ? label : <Tooltip content={state.tip}>{label}</Tooltip>}
         </span>
-        <span className="flex min-w-0 justify-between pl-[18px] font-mono text-meta leading-[1.2] text-faint">
-          <span className="truncate" title={projectPlace(project)}>
-            {shortPlace(project)}
+        <span className="flex min-w-0 items-baseline justify-between pl-[18px] font-mono text-meta leading-[1.2] text-faint">
+          <span className="flex min-w-0 items-baseline gap-1.5">
+            <ItemId id={project.id} />
+            <span className="truncate" title={projectPlace(project)}>
+              {shortPlace(project)}
+            </span>
           </span>
           {ownAccount === null ? null : (
             <span

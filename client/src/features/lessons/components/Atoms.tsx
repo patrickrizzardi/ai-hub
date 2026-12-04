@@ -90,14 +90,14 @@ export const GroupHead = ({
   </div>
 );
 
-/** A plan's number as the page sets it, before its title: "#212". */
+/** A plan's number as the page sets it, before its title: "plan #212". */
 export const PlanNumber = ({
   id,
   className,
 }: {
   readonly id: number;
   readonly className?: string;
-}): ReactElement => <span className={cx('font-mono text-faint', className)}>#{id}</span>;
+}): ReactElement => <span className={cx('font-mono text-dim', className)}>plan #{id}</span>;
 
 const dayTimeWords = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',

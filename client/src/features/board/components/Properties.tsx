@@ -474,7 +474,11 @@ export const Properties = ({
         actions={actions}
         now={now('plan')}
         empty={plan === undefined}
-        value={<span className="text-acc">{plan?.title}</span>}
+        value={
+          <span className="text-acc">
+            {plan === undefined ? null : `plan #${plan.id} ${plan.title}`}
+          </span>
+        }
         editor={
           <SelectEditor
             label="Plan"

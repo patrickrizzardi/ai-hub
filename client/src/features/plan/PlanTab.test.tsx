@@ -47,7 +47,7 @@ test('opening the Plan tab and picking a step writes its chain to the trail and 
   ).toEqual([
     'Step 1 of 2: Save the measures',
     'Card #11, 2nd of 2 in Small',
-    'P-2, 1st of 1 in Big',
+    'plan #2, 1st of 1 in Big',
   ]);
   const picked = within(tree).getByRole('treeitem', { current: true });
   expect(picked.getAttribute('aria-label')).toBe('Save the measures');
@@ -126,11 +126,11 @@ test('cancelled plans stay out of the tree, their live children move up, and Sho
   render(<ProjectsHarness transport={server.transport} entry="/projects/1/plan" />);
 
   const tree = await screen.findByRole('tree');
-  expect(within(tree).getByRole('treeitem', { name: 'P-2 Small' })).toBeTruthy();
-  expect(within(tree).queryByRole('treeitem', { name: 'P-1 Big' })).toBeNull();
-  expect(within(tree).queryByRole('treeitem', { name: 'P-3 Dropped' })).toBeNull();
+  expect(within(tree).getByRole('treeitem', { name: 'plan #2 Small' })).toBeTruthy();
+  expect(within(tree).queryByRole('treeitem', { name: 'plan #1 Big' })).toBeNull();
+  expect(within(tree).queryByRole('treeitem', { name: 'plan #3 Dropped' })).toBeNull();
 
   await user.click(screen.getByRole('button', { name: 'Show cancelled (2)' }));
-  expect(await within(tree).findByRole('treeitem', { name: 'P-1 Big' })).toBeTruthy();
-  expect(within(tree).getByRole('treeitem', { name: 'P-3 Dropped' })).toBeTruthy();
+  expect(await within(tree).findByRole('treeitem', { name: 'plan #1 Big' })).toBeTruthy();
+  expect(within(tree).getByRole('treeitem', { name: 'plan #3 Dropped' })).toBeTruthy();
 });

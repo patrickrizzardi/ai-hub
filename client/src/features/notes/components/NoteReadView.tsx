@@ -3,6 +3,7 @@ import type { ReactElement } from 'react';
 import { Banner } from '@/components/ui/Banner';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
+import { ItemId } from '@/components/ui/ItemId';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import { Markdown } from '@/components/ui/Markdown';
 import { Badge } from '@/components/ui/Badge';
@@ -99,6 +100,7 @@ export const NoteReadView = ({
     <PanelFrame
       label="Note"
       title={archived ? 'Archived note' : 'Note'}
+      titleId={<ItemId id={note.id} kind="note" />}
       onClose={onClose}
       footer={
         archived ? (

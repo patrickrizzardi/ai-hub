@@ -2,6 +2,7 @@ import type { ReactElement, ReactNode } from 'react';
 
 import { FilterChip } from '@/components/ui/FilterChip';
 import { Icon } from '@/components/ui/Icon';
+import { ItemId } from '@/components/ui/ItemId';
 import { SearchBox } from '@/components/ui/SearchBox';
 import { SortableTableHeader } from '@/components/ui/SortableTableHeader';
 import { Tooltip } from '@/components/ui/Tooltip';
@@ -110,8 +111,10 @@ export const NameCell = ({
   struck = false,
   detail,
   notes,
+  itemId,
 }: {
   readonly name: string;
+  readonly itemId?: number | string;
   readonly on: boolean;
   readonly struck?: boolean;
   readonly detail?: string | undefined;
@@ -128,6 +131,7 @@ export const NameCell = ({
     >
       {name}
     </span>
+    {itemId === undefined ? null : <ItemId id={itemId} />}
     {detail === undefined ? null : (
       <span title={detail} className="min-w-0 flex-1 truncate font-mono text-micro text-faint">
         {detail}

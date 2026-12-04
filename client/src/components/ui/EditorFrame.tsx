@@ -4,6 +4,8 @@ import { cx } from '@/lib/cx';
 
 interface EditorFrameProps {
   readonly title: ReactNode;
+  /** The item's id, as ItemId's header form, right after the title; left out for a new item. */
+  readonly titleId?: ReactNode;
   /** One dim line under the title, or a row of chips. */
   readonly subtitle?: ReactNode;
   /** The SaveState, top right. */
@@ -32,6 +34,7 @@ interface EditorFrameProps {
  */
 export const EditorFrame = ({
   title,
+  titleId,
   subtitle,
   status,
   actions,
@@ -44,7 +47,12 @@ export const EditorFrame = ({
   <div className="flex h-full min-h-0 flex-col">
     <header className="flex flex-none items-center justify-between gap-3 px-5 pt-4">
       <div className="grid min-w-0 gap-1.5">
-        <h2 className="m-0 truncate text-title font-semibold tracking-[-0.015em]">{title}</h2>
+        <div className="flex min-w-0 items-baseline gap-2.5">
+          <h2 className="m-0 min-w-0 truncate text-title font-semibold tracking-[-0.015em]">
+            {title}
+          </h2>
+          {titleId}
+        </div>
         {subtitle === undefined ? null : (
           <div className="truncate text-ui leading-normal text-dim">{subtitle}</div>
         )}

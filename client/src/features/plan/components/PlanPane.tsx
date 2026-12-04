@@ -1,13 +1,14 @@
 import type { ReactElement, ReactNode, RefObject } from 'react';
 import { useEffect, useRef, useState } from 'react';
 
+import { ItemId } from '@/components/ui/ItemId';
 import { cx } from '@/lib/cx';
 
 import { AgentMark } from '../../board/components/Atoms';
 import { usePlanPage, usePlanPages, usePlanPlanning } from '../api/queries';
 import { planKind, runsCardsAsPhases } from '../logic/labels';
 import type { PlanNode, PlanTree } from '../logic/tree';
-import { cardsUnder, chainOf, planLabel, progressOf } from '../logic/tree';
+import { cardsUnder, chainOf, progressOf } from '../logic/tree';
 import { Muted, Section, Tag } from './Atoms';
 import { ExecutionRow, Intent, Paragraph, PlanFacts, PlanMeta, Review, Risks } from './OrderParts';
 import type { Go } from './PaneParts';
@@ -162,8 +163,9 @@ export const PlanPane = ({
   return (
     <section ref={body} aria-label={plan.title}>
       <PaneHead
-        eyebrow={planKind(plan, planLabel(plan))}
+        eyebrow={planKind(plan, null)}
         title={plan.title}
+        titleId={<ItemId id={plan.id} kind="plan" />}
         meta={<PlanMeta plan={plan} progress={progress} />}
       >
         <PlanFacts plan={plan} parent={parent} onGo={onGo} />

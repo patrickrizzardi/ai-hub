@@ -57,6 +57,7 @@ const selectionOf = (word: string | null): 'new' | number | null => {
 };
 
 const sortSummary: Record<string, string> = {
+  id: 'id',
   confirmed: 'oldest confirmation first',
   tokens: 'tokens',
   expires: 'soonest expiry',

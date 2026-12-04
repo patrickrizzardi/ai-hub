@@ -2,6 +2,7 @@ import type { FormEvent, ReactElement } from 'react';
 
 import { Banner } from '@/components/ui/Banner';
 import { Button } from '@/components/ui/Button';
+import { ItemId } from '@/components/ui/ItemId';
 
 import type { Agent, Project, Role } from '../../library/api/types';
 import { useBudgetOverview } from '../api/queries';
@@ -122,6 +123,7 @@ export const NoteForm = ({
     <PanelFrame
       label={title}
       title={title}
+      {...(form.base === null ? {} : { titleId: <ItemId id={form.base.id} kind="note" /> })}
       onClose={onCancel}
       footer={
         <>

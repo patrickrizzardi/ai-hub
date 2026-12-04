@@ -77,7 +77,7 @@ export const ArtifactsPage = (): ReactElement => {
             value={query}
             onValueChange={setQuery}
             aria-label="Search artifacts"
-            placeholder="Search titles and agents"
+            placeholder="Search titles, agents and ids"
             className="w-[260px] max-sm:order-2 max-sm:w-full"
           />
         }

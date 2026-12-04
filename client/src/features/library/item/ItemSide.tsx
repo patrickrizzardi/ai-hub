@@ -104,7 +104,7 @@ const UsedBy = ({
     everyone.filter(
       (agent) =>
         (chip === 'all' || using.has(agent.id) === (chip === 'on')) &&
-        matchesSearch(search, agent.name, agent.description ?? ''),
+        matchesSearch(search, { id: agent.id }, agent.name, agent.description ?? ''),
     ),
     columns,
     sort,
@@ -157,6 +157,7 @@ const UsedBy = ({
           >
             <NameCell
               name={agent.name}
+              itemId={agent.id}
               on={using.has(agent.id)}
               notes={<Source entry={using.get(agent.id)} />}
             />

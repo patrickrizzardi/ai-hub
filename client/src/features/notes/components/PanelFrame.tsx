@@ -12,12 +12,15 @@ import { IconButton } from '@/components/ui/IconButton';
 export const PanelFrame = ({
   label,
   title,
+  titleId,
   onClose,
   footer,
   children,
 }: {
   readonly label: string;
   readonly title: string;
+  /** The item's id, as ItemId's header form, right after the title; left out for a new item. */
+  readonly titleId?: ReactNode;
   readonly onClose: () => void;
   readonly footer: ReactNode;
   readonly children: ReactNode;
@@ -41,13 +44,16 @@ export const PanelFrame = ({
           <Icon name="left" size={14} />
           Notes
         </button>
-        <h2
-          ref={heading}
-          tabIndex={-1}
-          className="m-0 min-w-0 flex-1 text-[14px] leading-[1.3] font-semibold text-fg outline-none"
-        >
-          {title}
-        </h2>
+        <div className="flex min-w-0 flex-1 items-baseline gap-2.5">
+          <h2
+            ref={heading}
+            tabIndex={-1}
+            className="m-0 min-w-0 text-[14px] leading-[1.3] font-semibold text-fg outline-none"
+          >
+            {title}
+          </h2>
+          {titleId}
+        </div>
         <IconButton aria-label="Close" onClick={onClose} className="size-7 max-[640px]:hidden">
           <Icon name="close" size={14} />
         </IconButton>

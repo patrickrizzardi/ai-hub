@@ -5,6 +5,7 @@ import { Link, useNavigate } from 'react-router';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Icon } from '@/components/ui/Icon';
+import { ItemId } from '@/components/ui/ItemId';
 import { SortableTableHeader } from '@/components/ui/SortableTableHeader';
 import { Spinner } from '@/components/ui/Spinner';
 import { inBackground } from '@/lib/background';
@@ -25,6 +26,7 @@ import { AgentRing, KindChip } from './Atoms';
  */
 
 const allColumns: ReadonlyArray<{ label: string; key: string; end?: true }> = [
+  { label: 'Id', key: 'id' },
   { label: 'Title', key: 'title' },
   { label: 'Kind', key: 'kind' },
   { label: 'Frames', key: 'frames', end: true },
@@ -155,6 +157,9 @@ export const ArtifactList = ({
                   onClick={() => open(artifact.id)}
                   className="cursor-pointer hover:bg-surface-2"
                 >
+                  <td className="h-12 w-[110px] border-b border-line px-3.5">
+                    <ItemId id={artifact.id} />
+                  </td>
                   <td className="h-12 min-w-[280px] border-b border-line px-3.5">
                     <Link
                       to={`/artifacts/${artifact.id}`}
@@ -211,6 +216,7 @@ export const ArtifactList = ({
               >
                 <span className="line-clamp-2 text-body font-medium">{artifact.title}</span>
                 <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-small text-dim">
+                  <ItemId id={artifact.id} />
                   {artifact.kinds.map((kind) => (
                     <KindChip key={kind} kind={kind} />
                   ))}

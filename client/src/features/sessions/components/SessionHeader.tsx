@@ -2,6 +2,7 @@ import type { ReactElement, ReactNode } from 'react';
 
 import { Badge } from '@/components/ui/Badge';
 import { InlineNotice } from '@/components/ui/InlineNotice';
+import { ItemId } from '@/components/ui/ItemId';
 import { PanelHeader } from '@/components/ui/Panel';
 import { WaitPulse } from '@/components/ui/QuestionCard';
 import { StatusDot } from '@/components/ui/StatusDot';
@@ -106,6 +107,7 @@ export const SessionHeader = ({
               lead: <span className="flex-none @min-[1268px]/pane:hidden">{contents}</span>,
             })}
         title={session.title ?? 'Untitled session'}
+        titleId={<ItemId id={session.id} kind="session" />}
         action={
           <span className="font-mono text-small text-dim">
             {session.runCount} {session.runCount === 1 ? 'run' : 'runs'}

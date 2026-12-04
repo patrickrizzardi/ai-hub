@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 
 import { cx } from '@/lib/cx';
+import type { CopyState } from '@/lib/useCopy';
 import { useCopy } from '@/lib/useCopy';
 
 import { Icon } from './Icon';
@@ -27,6 +28,12 @@ const clipUuid = (id: number | string): string | false =>
   typeof id === 'string' && 'inline-block max-w-[9ch] overflow-hidden align-bottom text-ellipsis';
 
 const COPIED_FOR_MS = 1200;
+
+const stateColour: Record<CopyState, string> = {
+  idle: 'text-dim',
+  copied: 'text-ok',
+  failed: 'text-crit',
+};
 
 /**
  * The id of an item an agent can name. A row shows it as plain text, dim and selectable, so the
@@ -56,12 +63,11 @@ const ItemIdButton = ({
   readonly kind: string;
 }): ReactElement => {
   const { state, copy } = useCopy(bareId(id), COPIED_FOR_MS);
-  const label =
-    state === 'copied'
-      ? `Copied ${bareId(id)}`
-      : state === 'failed'
-        ? `Not copied ${bareId(id)}`
-        : `Copy ${kind} ${shownId(id)}`;
+  const label = {
+    idle: `Copy ${kind} ${shownId(id)}`,
+    copied: `Copied ${bareId(id)}`,
+    failed: `Not copied ${bareId(id)}`,
+  }[state];
   return (
     <Tooltip content={`Copy ${kind} id ${bareId(id)}`}>
       <button
@@ -75,7 +81,7 @@ const ItemIdButton = ({
           // the copy mark shows on hover and focus, always on a phone, which has no hover
           state === 'idle' &&
             '[&>svg]:opacity-0 hover:[&>svg]:opacity-100 focus-visible:[&>svg]:opacity-100 max-[760px]:[&>svg]:opacity-100',
-          state === 'copied' ? 'text-ok' : state === 'failed' ? 'text-crit' : 'text-dim',
+          stateColour[state],
         )}
       >
         <span aria-hidden="true" className="font-sans font-normal">

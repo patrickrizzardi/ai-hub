@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 
 import { Icon } from '@/components/ui/Icon';
+import { ItemId } from '@/components/ui/ItemId';
 import { SortableTableHeader } from '@/components/ui/SortableTableHeader';
 import { cx } from '@/lib/cx';
 import type { SortKind, SortState } from '@/lib/sort';
@@ -26,13 +27,14 @@ import {
  * hides there, as in the mockup.
  */
 
-const columns = 'grid-cols-[minmax(0,2.6fr)_140px_150px_84px_96px_156px_112px]';
+const columns = 'grid-cols-[64px_minmax(0,2.6fr)_140px_150px_84px_96px_156px_112px]';
 
 const headers: ReadonlyArray<{
   readonly label: string;
   readonly key: string;
   readonly kind: SortKind;
 }> = [
+  { label: 'Id', key: 'id', kind: 'number' },
   { label: 'Note', key: 'title', kind: 'text' },
   { label: 'Owner', key: 'owner', kind: 'text' },
   { label: 'Shared with', key: 'scope', kind: 'text' },
@@ -124,6 +126,9 @@ const Row = ({
           : 'border-l-transparent hover:bg-surface-2 focus-visible:bg-surface-2',
       )}
     >
+      <span role="cell" className="@max-[901px]/list:hidden">
+        <ItemId id={note.id} />
+      </span>
       <span
         role="cell"
         className={`grid min-w-0 gap-[3px] @max-[901px]/list:col-start-1 @max-[901px]/list:row-start-1`}
@@ -166,6 +171,7 @@ const Row = ({
       <div
         className={`hidden flex-wrap gap-x-3 gap-y-1 text-small text-dim @max-[901px]/list:col-span-2 @max-[901px]/list:flex`}
       >
+        <ItemId id={note.id} />
         <span>{names.agent(note.agentId)}</span>
         <span>
           {names.sharing(note)} · {names.where(note.projectId)}

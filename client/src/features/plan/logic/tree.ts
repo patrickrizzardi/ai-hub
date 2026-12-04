@@ -255,7 +255,7 @@ const ordinal = (n: number): string => {
   return `${n}${{ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
 };
 
-export const planLabel = (plan: BoardPlanView): string => `P-${plan.id}`;
+export const planLabel = (plan: BoardPlanView): string => `plan #${plan.id}`;
 
 /** What a node's crumb in the trail says. */
 export const crumbOf = (tree: PlanTree, node: TreeNode): string => {
@@ -320,7 +320,7 @@ export const defaultOpen = (tree: PlanTree, selected: NodeKey | null): Set<NodeK
 
 /**
  * The trail's crumbs, the picked item first. As in the mockup, every plan is named once by title: a
- * card's crumb names its plan, and each plan with a parent has a place crumb ("P-4, 1st of 4 in
+ * card's crumb names its plan, and each plan with a parent has a place crumb ("plan #4, 1st of 4 in
  * Plans as data", as the mockup's "Phase 2 of Plans as data") that names its parent, so a top plan
  * has a crumb of its own only when it is the one picked. `id` is unique; `key` is what it picks.
  */

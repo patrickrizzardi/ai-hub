@@ -37,8 +37,11 @@ export const styleWord = (plan: BoardPlanView): string | null =>
 
 export const rigorWord = (plan: BoardPlanView): string => rigorWords[plan.rigor];
 
-/** "P-18 · Operational · Rapid plan": the plan's label, then whichever of level and style it has. */
-export const planKind = (plan: BoardPlanView, label: string): string => {
+/**
+ * "plan #18 · Operational · Rapid plan": the plan's label, if given, then whichever of level and
+ * style it has.
+ */
+export const planKind = (plan: BoardPlanView, label: string | null): string => {
   const style = styleWord(plan);
   return [label, levelWord(plan), style === null ? 'Plan' : `${style} plan`]
     .filter((part) => part !== null)

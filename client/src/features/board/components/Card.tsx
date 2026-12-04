@@ -21,6 +21,12 @@ import { sinceLabel } from '../logic/time';
 import { AgentMark } from './Atoms';
 import { BoardIcon } from './BoardIcon';
 
+/** The plan a card sits in, as its chip names it. */
+interface PlanOnCard {
+  readonly id: number;
+  readonly title: string;
+}
+
 /** How a card relates to the card that is open: it is the card, upstream of it, downstream, or out of its chain. */
 export type ChainRole = 'self' | 'up' | 'down' | 'dim' | null;
 
@@ -30,7 +36,7 @@ export interface CardProps {
   readonly cards: CardIndex;
   readonly steps: ReadonlyArray<TaskTodoView>;
   readonly gate: DependencyGate;
-  readonly planTitle: string | null;
+  readonly plan: PlanOnCard | null;
   readonly selected: boolean;
   readonly chain: ChainRole;
   /** The card just changed under the user's hand: it flashes green once. */
@@ -137,12 +143,12 @@ const CardChips = ({
   task,
   cards,
   gate,
-  planTitle,
+  plan,
 }: {
   readonly task: TaskView;
   readonly cards: CardIndex;
   readonly gate: DependencyGate;
-  readonly planTitle: string | null;
+  readonly plan: PlanOnCard | null;
 }): ReactElement => (
   <div className="flex min-w-0 flex-wrap items-center gap-1.5">
     <ItemId id={task.id} />
@@ -179,9 +185,9 @@ const CardChips = ({
         dependency reopened
       </span>
     ) : null}
-    {planTitle === null ? null : (
-      <span className="ml-auto min-w-0 truncate font-mono text-micro leading-none font-medium text-faint">
-        {planTitle}
+    {plan === null ? null : (
+      <span className="ml-auto min-w-0 truncate font-mono text-micro leading-none font-medium text-dim">
+        {`plan #${plan.id} · ${plan.title}`}
       </span>
     )}
   </div>
@@ -240,7 +246,7 @@ export const Card = ({
   cards,
   steps,
   gate,
-  planTitle,
+  plan,
   selected,
   chain,
   fresh,
@@ -285,7 +291,7 @@ export const Card = ({
         fresh && 'animate-card-fresh',
       )}
     >
-      <CardChips task={task} cards={cards} gate={gate} planTitle={planTitle} />
+      <CardChips task={task} cards={cards} gate={gate} plan={plan} />
       <div
         className={cx(
           'text-ui leading-[1.35] font-medium',

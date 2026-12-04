@@ -7,6 +7,7 @@ import { Link } from 'react-router';
 import { Button } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Field';
 import { Icon } from '@/components/ui/Icon';
+import { ItemId } from '@/components/ui/ItemId';
 import { TextArea } from '@/components/ui/TextArea';
 import { describeFailure } from '@/lib/failure';
 
@@ -258,7 +259,11 @@ export const LessonCard = ({
 
   return (
     <CardShell label={lesson.class} panelOpen={archiving || sending}>
-      <CardHead title={lesson.class} pill={<LessonPill state={lessonStateOf(lesson)} />} />
+      <CardHead
+        title={lesson.class}
+        pill={<LessonPill state={lessonStateOf(lesson)} />}
+        itemId={<ItemId id={lesson.id} kind="lesson" />}
+      />
       {onOpenPlan === undefined ? null : (
         <CardAbout>
           From plan
