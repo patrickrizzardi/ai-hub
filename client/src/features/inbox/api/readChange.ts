@@ -1,3 +1,5 @@
+import { ChangeReachSchema } from '@shared/validation/ChangeReach';
+import type { ChangeReach } from '@shared/validation/ChangeReach';
 import {
   AgentChangeFieldsSchema,
   LibraryChangeDetailSchema,
@@ -58,3 +60,7 @@ export const readEntries = (body: unknown): Array<LibraryChangeEntry> =>
 /** One request whole as the hub answered it, or an UnreadableChangeError naming the failing field. */
 export const readDetail = (body: unknown): LibraryChangeDetail =>
   readAs<LibraryChangeDetail>(StoredDetailSchema, body);
+
+/** Who a change reaches as the hub answered it, or an UnreadableChangeError naming the failing field. */
+export const readReach = (body: unknown): ChangeReach =>
+  readAs<ChangeReach>(ChangeReachSchema, body);

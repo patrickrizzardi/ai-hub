@@ -23,8 +23,10 @@ import type { UntilDraft } from '../../hostAccess/components/useUntilDraft';
 import { useUntilDraft } from '../../hostAccess/components/useUntilDraft';
 import { useChange, useDecideChange } from '../api/queries';
 import { textChange } from '../logic/changedFields';
+import { isScoped } from '../logic/scope';
 import { authorNames, cardMode, kindWord, operationWord, staleHint } from '../logic/present';
 import { Authors } from './Authors';
+import { ScopeStrip } from './ScopeStrip';
 import type { Fresh } from './DetailBanners';
 import { DetailBanners, freshAfter } from './DetailBanners';
 import { ChangeFields } from './ChangeFields';
@@ -286,6 +288,7 @@ export const ChangeDetail = ({
       >
         <DetailBanners detail={detail} fresh={fresh} problem={problem} />
         {waiting ? null : <DecisionBlock detail={detail} onOpen={onOpen} />}
+        {isScoped(detail) ? <ScopeStrip detail={detail} /> : null}
         <Authors detail={detail} />
         <WhatChanges detail={detail} draft={draft} />
         {detail.kind === 'git' ? <GitRequest detail={detail} /> : null}

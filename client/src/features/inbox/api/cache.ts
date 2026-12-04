@@ -9,6 +9,8 @@ export const inboxKeys = {
   /** Every library change request, pending and decided: the list and the top bar's badge. */
   list: ['inbox', 'list'] as const,
   detail: (id: number) => ['inbox', 'detail', id] as const,
+  /** Who a rule or runbook change reaches, before and after (GET /library-changes/:id/reach). */
+  reach: (id: number) => ['inbox', 'reach', id] as const,
   /** The cards waiting on the owner (GET /board/waiting). */
   waiting: ['inbox', 'waiting'] as const,
   /** Cards that left the waiting list this session, for the Decided group. */

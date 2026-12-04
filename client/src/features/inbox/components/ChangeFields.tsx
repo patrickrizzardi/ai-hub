@@ -11,6 +11,7 @@ import { useProjects, useRoles, useRules, useRunbooks } from '../../library/api/
 import { useMcpServers } from '../../mcpServers/api/queries';
 import type { FieldChange, IdField, NameOf } from '../logic/changedFields';
 import { changedFields, joinAnd, newItemFields, widenedBy } from '../logic/changedFields';
+import { isScoped } from '../logic/scope';
 import { wordDiff } from '../logic/wordDiff';
 import { Section } from './DetailParts';
 
@@ -32,6 +33,9 @@ const useNameOf = (): NameOf => {
   };
   return (field, id) => tables[field]?.find((row) => row.id === id)?.name ?? `#${id}`;
 };
+
+/** The fields the scope strip shows for a new rule or runbook. */
+const inScopeStrip: ReadonlySet<string> = new Set(['triggerBy', 'globs', 'roleIds']);
 
 /** One side of a field: the chips of a list, the text of a value, or "None". */
 const valueOf = (change: FieldChange, side: 'before' | 'after', signed: boolean): ReactNode => {
@@ -96,7 +100,12 @@ export const ChangeFields = ({
 }): ReactElement | null => {
   const nameOf = useNameOf();
   const create = detail.operation === 'create';
-  const changes = create ? newItemFields(detail, nameOf) : changedFields(detail, nameOf);
+  // a new rule or runbook's trigger and roles are in the scope strip above, not repeated here
+  const changes = create
+    ? newItemFields(detail, nameOf).filter(
+        (change) => !(isScoped(detail) && inScopeStrip.has(change.key)),
+      )
+    : changedFields(detail, nameOf);
   if (changes.length === 0) {
     return null;
   }
