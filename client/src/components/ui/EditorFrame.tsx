@@ -47,8 +47,9 @@ export const EditorFrame = ({
   <div className="flex h-full min-h-0 flex-col">
     <header className="flex flex-none items-center justify-between gap-3 px-5 pt-4">
       <div className="grid min-w-0 gap-1.5">
-        <div className="flex min-w-0 items-baseline gap-2.5">
-          <h2 className="m-0 min-w-0 truncate text-title font-semibold tracking-[-0.015em]">
+        {/* wraps: on a phone the id drops under the title instead of squeezing it to a few letters */}
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1">
+          <h2 className="m-0 max-w-full min-w-0 truncate text-title font-semibold tracking-[-0.015em]">
             {title}
           </h2>
           {titleId}
