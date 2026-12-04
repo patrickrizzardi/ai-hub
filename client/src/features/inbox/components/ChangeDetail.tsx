@@ -96,6 +96,10 @@ const TargetRef = ({ detail }: { readonly detail: LibraryChangeDetail }): ReactE
   return <ItemId kind={kindWord(detail.kind)} id={detail.targetId} />;
 };
 
+/** The kind word of the request's own id: agents say "change 1947", and "git request" for a git one. */
+const ownIdKind = (detail: LibraryChangeDetail): string =>
+  detail.kind === 'git' ? 'git request' : 'change';
+
 const Header = ({
   detail,
   titleRef,
@@ -114,7 +118,7 @@ const Header = ({
       titleRef={titleRef}
       onBack={onBack}
       title={detail.targetName}
-      ownId={<ItemId kind={detail.kind === 'git' ? 'git request' : 'change'} id={detail.id} />}
+      ownId={<ItemId kind={ownIdKind(detail)} id={detail.id} />}
       titleId={<TargetRef detail={detail} />}
       tags={
         <>
