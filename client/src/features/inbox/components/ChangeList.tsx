@@ -164,12 +164,27 @@ const CardStatus = ({
   const ago = answered === null ? null : <Ago iso={answered.at} />;
   return (
     // the row's third line sets line-height 1; two lines of it (a narrow list) need room to breathe
-    <span className="flex items-center gap-2 leading-[1.4] text-dim">
-      <ItemId id={asked.id} marked={matchesId(query, asked.id)} />
+    <span className="leading-[1.4] text-dim">
+      <ItemId id={asked.id} marked={matchesId(query, asked.id)} />{' '}
       <span>· {project} · Blocked</span>
-      {answered?.outcome === 'approved' ? <Mark tone="ok">Approved {ago}</Mark> : null}
-      {answered?.outcome === 'rejected' ? <Mark tone="crit">Rejected {ago}</Mark> : null}
-      {answered?.outcome === 'moved' ? <Mark tone="dim">Moved on {ago}</Mark> : null}
+      {answered?.outcome === 'approved' ? (
+        <>
+          {' '}
+          <Mark tone="ok">Approved {ago}</Mark>
+        </>
+      ) : null}
+      {answered?.outcome === 'rejected' ? (
+        <>
+          {' '}
+          <Mark tone="crit">Rejected {ago}</Mark>
+        </>
+      ) : null}
+      {answered?.outcome === 'moved' ? (
+        <>
+          {' '}
+          <Mark tone="dim">Moved on {ago}</Mark>
+        </>
+      ) : null}
     </span>
   );
 };
@@ -206,14 +221,33 @@ const CleanupRow = ({
         </span>
       }
       footer={
-        <span className="flex items-center gap-2 leading-[1.4] text-dim">
-          <ItemId id={cleanup.id} marked={matchesId(query, cleanup.id)} />
+        // inline flow, so a line that outgrows the list wraps as one text under its id, as the other rows do
+        <span className="leading-[1.4] text-dim">
+          <ItemId id={cleanup.id} marked={matchesId(query, cleanup.id)} />{' '}
           <span>· {cleanupLine(cleanup)}</span>
-          {cleanup.status === 'approved' ? <Mark tone="ok">Approved</Mark> : null}
-          {cleanup.status === 'rejected' ? <Mark tone="crit">Rejected</Mark> : null}
-          {cleanup.status === 'refused' ? <Mark tone="crit">Refused</Mark> : null}
+          {cleanup.status === 'approved' ? (
+            <>
+              {' '}
+              <Mark tone="ok">Approved</Mark>
+            </>
+          ) : null}
+          {cleanup.status === 'rejected' ? (
+            <>
+              {' '}
+              <Mark tone="crit">Rejected</Mark>
+            </>
+          ) : null}
+          {cleanup.status === 'refused' ? (
+            <>
+              {' '}
+              <Mark tone="crit">Refused</Mark>
+            </>
+          ) : null}
           {cleanup.status === 'open' && cleanup.staleNoteIds.length > 0 ? (
-            <Mark tone="warn">Stale</Mark>
+            <>
+              {' '}
+              <Mark tone="warn">Stale</Mark>
+            </>
           ) : null}
         </span>
       }
