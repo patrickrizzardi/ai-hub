@@ -4,6 +4,7 @@ import type { BadgeTone } from '@/components/ui/Badge';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
+import { ItemId } from '@/components/ui/ItemId';
 import { Spinner } from '@/components/ui/Spinner';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { formatAge } from '@/features/org/running/runStates';
@@ -199,6 +200,7 @@ export const ProjectHeader = ({
         <h1 className="m-0 text-title leading-[1.25] font-semibold tracking-[-0.015em]">
           {project.name}
         </h1>
+        <ItemId id={project.id} kind="project" />
         <StatusPill project={project} activity={activity} fresh={fresh} />
         <span aria-hidden="true" className="my-0! hidden h-0 basis-full max-[520px]:block" />
         <span

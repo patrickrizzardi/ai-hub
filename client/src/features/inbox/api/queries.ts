@@ -1,6 +1,7 @@
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TaskView } from '@shared/validation/Board';
+import type { ChangeReach } from '@shared/validation/ChangeReach';
 import type { LibraryChangeDetail, LibraryChangeEntry } from '@shared/validation/LibraryChange';
 import type { SshUntil } from '@shared/validation/SshAccess';
 
@@ -14,7 +15,7 @@ import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
 import type { Answered } from '../logic/waiting';
 import { inboxKeys, swapChange } from './cache';
-import { readDetail, readEntries } from './readChange';
+import { readDetail, readEntries, readReach } from './readChange';
 import { applyPushedTask, loadWaiting, recordDecision } from './waitingCache';
 
 /* Every Inbox read and write. Paths follow server/transport/http/libraryChanges.ts. */
@@ -35,6 +36,22 @@ export const useChange = (id: number | null): UseQueryResult<LibraryChangeDetail
     queryKey: inboxKeys.detail(id ?? 0),
     queryFn: async () => readDetail(await request('GET', `/library-changes/${id}`)),
     enabled: id !== null,
+  });
+};
+
+/**
+ * Who a rule or runbook change reaches now and after approval, as the hub works it out with the
+ * Library's own rules. Read only for a change that has a reach (`enabled`).
+ */
+export const useChangeReach = (
+  id: number,
+  enabled: boolean,
+): UseQueryResult<ChangeReach, ApiError> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: inboxKeys.reach(id),
+    queryFn: async () => readReach(await request('GET', `/library-changes/${id}/reach`)),
+    enabled,
   });
 };
 

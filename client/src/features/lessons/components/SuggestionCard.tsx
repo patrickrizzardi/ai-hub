@@ -7,6 +7,7 @@ import { Banner } from '@/components/ui/Banner';
 import { Button } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Field';
 import { Icon } from '@/components/ui/Icon';
+import { ItemId } from '@/components/ui/ItemId';
 import { Select } from '@/components/ui/Select';
 import { TextArea } from '@/components/ui/TextArea';
 import { describeFailure } from '@/lib/failure';
@@ -269,7 +270,11 @@ export const SuggestionCard = ({
 
   return (
     <CardShell label={suggestion.title} panelOpen={panel !== null}>
-      <CardHead title={suggestion.title} pill={<KindPill kind={suggestion.kind} />} />
+      <CardHead
+        title={suggestion.title}
+        pill={<KindPill kind={suggestion.kind} />}
+        itemId={<ItemId id={suggestion.id} kind="suggestion" />}
+      />
       {suggestion.targetTool === null ? null : (
         <CardAbout>
           About the tool

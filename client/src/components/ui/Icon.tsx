@@ -262,6 +262,29 @@ const paths = {
     </>
   ),
   trash: <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />,
+  // where a rule or runbook applies, and how it is loaded
+  globe: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" />
+    </>
+  ),
+  bolt: <path d="M13 3L5 14h6l-1 7 8-11h-6z" />,
+  spark: (
+    <>
+      <circle cx="12" cy="12" r="3.5" />
+      <path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8" />
+    </>
+  ),
+  list: <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />,
+  users: (
+    <>
+      <circle cx="9" cy="8.5" r="3" />
+      <path d="M3 19c.6-3.3 3-4.7 6-4.7s5.4 1.4 6 4.7" />
+      <circle cx="17" cy="9.5" r="2.3" />
+      <path d="M16.5 14.4c2.4 0 4 1.2 4.5 4" />
+    </>
+  ),
 } as const;
 
 export type IconName = keyof typeof paths;

@@ -9,10 +9,52 @@ import type { Agent, Role, Rule, Runbook } from '../api/types';
  * the server's to say (`agentCount`, GET /rules/:id/agents), never worked out here.
  */
 
-/** True when `query` (trimmed, any case) is in one of `texts`; an empty query matches all. */
-export const matchesSearch = (query: string, ...texts: ReadonlyArray<string>): boolean => {
-  const needle = query.trim().toLowerCase();
-  return needle === '' || texts.some((text) => text.toLowerCase().includes(needle));
+/** What a search box holds, trimmed and lower-case; empty means the search is off. */
+const needleOf = (query: string): string => query.trim().toLowerCase();
+
+/**
+ * The part of a typed or pasted query that can be an id: "#123" is "123", and a pasted
+ * "/artifacts/<uuid>" or "/sessions?id=<uuid>" link is the uuid.
+ */
+const idNeedleOf = (needle: string): string => {
+  const afterPath = needle.replace(/^.*(?:\/artifacts\/|[?&]id=)/, '');
+  return afterPath.startsWith('#') ? afterPath.slice(1) : afterPath;
+};
+
+/**
+ * True when the query is an item's id: a number id matches when the query is the whole number
+ * (`#12` and `12` alike, never "1" for 12); a UUID matches when the query is the whole UUID or its
+ * start.
+ */
+export const matchesId = (query: string, id: number | string): boolean => {
+  const needle = idNeedleOf(needleOf(query));
+  if (needle === '') {
+    return false;
+  }
+  return typeof id === 'number' ? needle === String(id) : id.toLowerCase().startsWith(needle);
+};
+
+/** An item's id passed to `matchesSearch`, so a UUID is not mistaken for text. */
+export interface SearchedId {
+  readonly id: number | string;
+}
+
+/**
+ * True when `query` (trimmed, any case) is in one of `texts`; an empty query matches all. A
+ * `{ id }` in `texts` matches as `matchesId` says, so a list's search finds an item by the id its
+ * row shows.
+ */
+export const matchesSearch = (
+  query: string,
+  ...texts: ReadonlyArray<string | SearchedId>
+): boolean => {
+  const needle = needleOf(query);
+  return (
+    needle === '' ||
+    texts.some((text) =>
+      typeof text === 'string' ? text.toLowerCase().includes(needle) : matchesId(needle, text.id),
+    )
+  );
 };
 
 const plural = (count: number, one: string): string => `${count} ${one}${count === 1 ? '' : 's'}`;
@@ -65,7 +107,7 @@ export const filterAgents = (
   agents.filter(
     (agent) =>
       (chip === 'all' || (chip === 'live' ? agent.live : agent.defaultModel === chip)) &&
-      matchesSearch(query, agent.name, agent.description ?? '', agent.definition),
+      matchesSearch(query, { id: agent.id }, agent.name, agent.description ?? '', agent.definition),
   );
 
 export const filterRules = (
@@ -76,7 +118,7 @@ export const filterRules = (
   rules.filter(
     (rule) =>
       (chip === 'all' || rule.trigger.by === chip) &&
-      matchesSearch(query, rule.name, rule.description),
+      matchesSearch(query, { id: rule.id }, rule.name, rule.description),
   );
 
 export const filterRunbooks = (
@@ -87,7 +129,7 @@ export const filterRunbooks = (
   runbooks.filter(
     (runbook) =>
       (chip === 'all' || (chip === 'unused') === (runbook.agentCount === 0)) &&
-      matchesSearch(query, runbook.name, runbook.description),
+      matchesSearch(query, { id: runbook.id }, runbook.name, runbook.description),
   );
 
 /** Which rules or runbooks a list shows by where they apply: all, the global ones, or one project's. */

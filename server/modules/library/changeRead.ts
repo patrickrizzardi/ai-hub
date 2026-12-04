@@ -101,7 +101,7 @@ export type DetailRow = EntryRow & {
   proposed: LibraryChangeFields;
 };
 
-const detailRow = async (userId: number, id: number): Promise<DetailRow> => {
+export const detailRow = async (userId: number, id: number): Promise<DetailRow> => {
   const [row] = await sequelize.query<DetailRow>(
     `SELECT ${ENTRY_COLUMNS}, "c"."base", "c"."proposed"
      FROM "libraryChanges" AS "c" LEFT JOIN "agents" AS "a" ON "a"."id" = "c"."proposerAgentId"

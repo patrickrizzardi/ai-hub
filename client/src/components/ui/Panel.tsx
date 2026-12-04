@@ -72,6 +72,8 @@ interface PanelHeaderProps {
   /** Left of the title: a control that belongs to the whole region, such as a menu button. */
   readonly lead?: ReactNode;
   readonly title: ReactNode;
+  /** The item's id, as ItemId's header form, right after a page-size title. */
+  readonly titleId?: ReactNode;
   /** One dim line under the title. */
   readonly subtitle?: ReactNode;
   /** Right-aligned: a chip, a count, a button. */
@@ -84,6 +86,7 @@ interface PanelHeaderProps {
 export const PanelHeader = ({
   lead,
   title,
+  titleId,
   subtitle,
   action,
   size = 'section',
@@ -93,7 +96,13 @@ export const PanelHeader = ({
       {lead}
       <div className="grid min-w-0 gap-1.5">
         {size === 'page' ? (
-          <h2 className="m-0 truncate text-title font-semibold tracking-[-0.015em]">{title}</h2>
+          // wraps: on a phone the id drops under the title instead of squeezing it to a few letters
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1">
+            <h2 className="m-0 max-w-full min-w-0 truncate text-title font-semibold tracking-[-0.015em]">
+              {title}
+            </h2>
+            {titleId}
+          </div>
         ) : (
           <h2 className="m-0 text-ui leading-[1.2] font-medium text-dim">{title}</h2>
         )}

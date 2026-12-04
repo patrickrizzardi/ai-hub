@@ -75,7 +75,7 @@ export const filterRows = (
   rows.filter(
     (row) =>
       chipMatches[chip](row) &&
-      matchesSearch(query, row.session.title ?? '', row.agent, row.project),
+      matchesSearch(query, { id: row.session.id }, row.session.title ?? '', row.agent, row.project),
   );
 
 /** When a session last did anything: its run, else its last update. */

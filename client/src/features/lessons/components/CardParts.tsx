@@ -33,19 +33,25 @@ export const CardShell = ({
   </article>
 );
 
-/** The title and its pill; on a phone the pill sits over the title, as the mockup draws it. */
+/** The title, its pill and id; on a phone they sit over the title, as the mockup draws it. */
 export const CardHead = ({
   title,
   pill,
+  itemId,
 }: {
   readonly title: ReactNode;
   readonly pill: ReactNode;
+  /** The card's ItemId, in its header form; it sits beside the pill. */
+  readonly itemId?: ReactNode;
 }): ReactElement => (
   <div className="flex items-start gap-2.5 max-[720px]:flex-col-reverse max-[720px]:gap-2">
     <h3 className="m-0 min-w-0 flex-1 text-body leading-[1.35] font-medium break-words text-fg">
       {title}
     </h3>
-    {pill}
+    <div className="flex flex-none items-center gap-2.5">
+      {itemId}
+      {pill}
+    </div>
   </div>
 );
 

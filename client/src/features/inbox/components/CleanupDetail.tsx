@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Banner } from '@/components/ui/Banner';
 import { Button, buttonClasses } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
+import { ItemId } from '@/components/ui/ItemId';
 import { KindTag } from '@/components/ui/KindTag';
 import { inBackground } from '@/lib/background';
 import { cx } from '@/lib/cx';
@@ -286,6 +287,7 @@ export const CleanupDetail = ({
         titleRef={titleRef}
         onBack={onBack}
         title={`Cleanup of ${agent}’s always-on notes ${whereWords(cleanup, names)}`}
+        ownId={<ItemId kind="cleanup" id={cleanup.id} />}
         tags={
           <>
             <KindTag kind="cleanup" />

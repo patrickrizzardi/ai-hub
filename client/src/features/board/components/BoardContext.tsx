@@ -76,7 +76,7 @@ const roleOf = (ui: BoardUi, id: number): ChainRole => {
 export const BoardCard = ({ task }: { readonly task: TaskView }): ReactElement => {
   const ui = useBoardUi();
   const { data } = ui;
-  const planTitle = data.plans.find((plan) => plan.id === task.planId)?.title ?? null;
+  const plan = data.plans.find((held) => held.id === task.planId) ?? null;
   return (
     <Card
       task={task}
@@ -84,7 +84,7 @@ export const BoardCard = ({ task }: { readonly task: TaskView }): ReactElement =
       cards={data.cards}
       steps={stepsOf(task.id, data.todos)}
       gate={data.gate}
-      planTitle={planTitle}
+      plan={plan}
       selected={ui.selectedId === task.id}
       chain={roleOf(ui, task.id)}
       fresh={ui.freshId === task.id}

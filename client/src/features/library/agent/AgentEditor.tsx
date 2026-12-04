@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router';
 
 import { Button } from '@/components/ui/Button';
 import { EditorFrame } from '@/components/ui/EditorFrame';
+import { ItemId } from '@/components/ui/ItemId';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import type { SaveStatus } from '@/components/ui/SaveState';
@@ -378,6 +379,7 @@ const LoadedAgentEditor = ({
     <Tabs value={tab} onValueChange={(value) => setTab(value as Tab)} className="h-full">
       <EditorFrame
         title={agent.name}
+        titleId={<ItemId id={agent.id} kind="agent" />}
         subtitle={draft.description.trim() || 'No description yet'}
         status={
           <SaveState

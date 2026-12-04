@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { ChipInput } from '@/components/ui/ChipInput';
 import { EditorFrame } from '@/components/ui/EditorFrame';
+import { ItemId } from '@/components/ui/ItemId';
 import { Field } from '@/components/ui/Field';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import type { SaveStatus } from '@/components/ui/SaveState';
@@ -183,6 +184,10 @@ const usedBy = (kind: ItemKind, count: number): string => {
     ? `1 agent gets this ${kind} and will lose it.`
     : `${count} agents get this ${kind} and will lose it.`;
 };
+
+/** The id beside the head's title; a new item has none yet. */
+const headerId = (item: Rule | Runbook | null, noun: string): ReactNode =>
+  item === null ? null : <ItemId id={item.id} kind={noun} />;
 
 /** Delete in the head, and the confirm it opens: it says how many agents lose the item. */
 const DeleteItem = ({
@@ -416,6 +421,7 @@ export const ItemEditor = ({
   return (
     <EditorFrame
       title={item === null ? `New ${noun}` : draft.name || item.name}
+      titleId={headerId(item, noun)}
       subtitle={draft.description || `No description yet`}
       status={
         <SaveState

@@ -5,8 +5,6 @@ import { initialsOf } from '@/components/ui/Avatar';
 import { statusColour, statusLabels } from '@/lib/cards';
 import { cx } from '@/lib/cx';
 
-import { cardNumber } from '../logic/model';
-
 /* The small pieces the board's cards, columns and panel share. */
 
 /** Sets `--c` to a status's colour; the dot, pill and heading under it read it. */
@@ -36,10 +34,6 @@ export const StatusPill = ({ status }: { readonly status: TaskStatus }): ReactEl
     />
     {statusLabels[status]}
   </span>
-);
-
-export const CardId = ({ id }: { readonly id: number }): ReactElement => (
-  <span className="font-mono text-micro leading-none font-medium text-faint">{cardNumber(id)}</span>
 );
 
 /** An agent as a round mark with its initials and its name; Patrick's mark is amber. */

@@ -5,6 +5,7 @@ import type { SortState } from '@/lib/sort';
 import { sortRows } from '@/lib/sort';
 
 import type { Agent } from '../../library/api/types';
+import { matchesSearch } from '../../library/logic/libraryLists';
 import type { Note } from '../api/types';
 
 /*
@@ -95,7 +96,7 @@ export interface FilterContext {
 
 /**
  * The notes the filters show, in the order given. `ownerName` is read for the search, which covers
- * title, Read when line and owner. O(n) time and memory in the notes: the agent is found once.
+ * id, title, Read when line and owner. O(n) time and memory in the notes: the agent is found once.
  */
 export const filterNotes = (
   notes: ReadonlyArray<Note>,
@@ -104,7 +105,6 @@ export const filterNotes = (
 ): Array<Note> => {
   const agent =
     filters.agentId === null ? undefined : agents.find((one) => one.id === filters.agentId);
-  const needle = filters.query.trim().toLowerCase();
   return notes.filter((note) => {
     if (filters.status === 'archived' ? note.archivedAt === null : note.archivedAt !== null) {
       return false;
@@ -130,9 +130,10 @@ export const filterNotes = (
     if (filters.triggers.length > 0 && !filters.triggers.includes(note.trigger)) {
       return false;
     }
-    return (
-      needle === '' ||
-      `${note.title} ${note.readWhen} ${ownerName(note.agentId)}`.toLowerCase().includes(needle)
+    return matchesSearch(
+      filters.query,
+      { id: note.id },
+      `${note.title} ${note.readWhen} ${ownerName(note.agentId)}`,
     );
   });
 };
@@ -147,7 +148,8 @@ export const statusCounts = (
   archived: notes.filter((note) => note.archivedAt !== null).length,
 });
 
-export type SortKey = 'title' | 'owner' | 'scope' | 'trigger' | 'tokens' | 'confirmed' | 'expires';
+export type SortKey =
+  'id' | 'title' | 'owner' | 'scope' | 'trigger' | 'tokens' | 'confirmed' | 'expires';
 
 /** Oldest confirmation first: Confirmed is an age, and the number columns start high to low. */
 export const defaultSort: SortState = { key: 'confirmed', direction: 'desc' };
@@ -174,6 +176,8 @@ export const sortNotes = (
 ): Array<Note> => {
   const { direction } = sort;
   switch (sort.key as SortKey) {
+    case 'id':
+      return sortRows(notes, (note) => note.id, 'number', direction);
     case 'title':
       return sortRows(notes, (note) => note.title, 'text', direction);
     case 'owner':

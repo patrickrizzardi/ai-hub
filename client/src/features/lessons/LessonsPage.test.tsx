@@ -141,6 +141,8 @@ test('reading a plan review, approving a lesson, and the count following every m
   const buttons = (card: HTMLElement): Array<string | null> =>
     within(card)
       .getAllByRole('button')
+      // the card's id is a copy button of its own, not one of the owner's moves
+      .filter((button) => !(button.getAttribute('aria-label') ?? '').startsWith('Copy lesson'))
       .map((button) => button.textContent);
   expect(buttons(pending)).toEqual(['Archive…', 'Approve…']);
   expect(buttons(approved)).toEqual(['Archive…', 'Mark applied', 'Send to an agent']);

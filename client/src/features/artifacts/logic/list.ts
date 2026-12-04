@@ -2,6 +2,7 @@ import type { SortState } from '@/lib/sort';
 import { formatAgo } from '@/lib/duration';
 import { compareCells } from '@/lib/sort';
 
+import { matchesSearch } from '../../library/logic/libraryLists';
 import type { ArtifactRow } from '../api/types';
 
 /** A project filter: every artifact, those with no project, or one project's. */
@@ -17,6 +18,8 @@ export const defaultSort: SortState = { key: 'updated', direction: 'desc' };
 
 const cellOf = (row: ListRow, key: string): number | string => {
   switch (key) {
+    case 'id':
+      return row.artifact.id;
     case 'title':
       return row.artifact.title;
     case 'kind':
@@ -35,6 +38,7 @@ const cellOf = (row: ListRow, key: string): number | string => {
 };
 
 export const sortKinds: Record<string, 'number' | 'text'> = {
+  id: 'text',
   title: 'text',
   kind: 'text',
   frames: 'number',
@@ -51,22 +55,16 @@ const matchesProject = (row: ListRow, filter: ProjectFilter): boolean => {
   return filter === 'none' ? row.artifact.projectId === null : row.artifact.projectId === filter;
 };
 
-/** The rows a project filter and a search (title or agent) leave, in `sort` order. O(n log n) time, O(n) memory. */
+/** The rows a project filter and a search (id, title or agent) leave, in `sort` order. O(n log n) time, O(n) memory. */
 export const visibleRows = (
   rows: ReadonlyArray<ListRow>,
   filter: ProjectFilter,
   query: string,
   sort: SortState,
-): Array<ListRow> => {
-  const needle = query.trim().toLowerCase();
-  return rows
+): Array<ListRow> =>
+  rows
     .filter((row) => matchesProject(row, filter))
-    .filter(
-      (row) =>
-        needle === '' ||
-        row.artifact.title.toLowerCase().includes(needle) ||
-        row.agent.toLowerCase().includes(needle),
-    )
+    .filter((row) => matchesSearch(query, { id: row.artifact.id }, row.artifact.title, row.agent))
     .sort((a, b) =>
       compareCells(
         cellOf(a, sort.key),
@@ -75,7 +73,6 @@ export const visibleRows = (
         sort.direction,
       ),
     );
-};
 
 /** How many rows each project filter holds, before the search. */
 export const countFor = (rows: ReadonlyArray<ListRow>, filter: ProjectFilter): number =>

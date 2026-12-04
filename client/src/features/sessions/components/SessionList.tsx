@@ -185,6 +185,7 @@ const Rows = ({
             key={session.id}
             leading={<StatusDot status={dot.status} label={dot.label} pulse={dot.pulse} />}
             title={session.title ?? 'Untitled session'}
+            itemId={session.id}
             trailing={
               session.lastRunAt === null
                 ? undefined
@@ -193,11 +194,13 @@ const Rows = ({
             meta={
               relation === null ? (
                 <>
+                  {'· '}
                   {accountTag(session)}
                   {`${agent} · ${project}`}
                 </>
               ) : (
                 <>
+                  {'· '}
                   {accountTag(session)}
                   {`${agent} · ${project} · `}
                   <Tooltip content={relation.tip}>

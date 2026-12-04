@@ -52,7 +52,12 @@ const Entry = ({
       )}
     >
       <span className="flex min-w-0 justify-between gap-2 text-ui font-medium">
-        <span className="min-w-0 truncate">{entry.name}</span>
+        <span className="min-w-0 flex-1 truncate">{entry.name}</span>
+        {entry.pick.kind === 'plan' ? (
+          <span className="font-mono text-micro leading-[1.6] font-normal whitespace-nowrap text-dim">
+            plan #{entry.pick.id}
+          </span>
+        ) : null}
         <span className="font-mono text-small font-normal whitespace-nowrap text-dim">
           {entry.progress.done}/{entry.progress.total}
           <span className="sr-only"> cards done</span>

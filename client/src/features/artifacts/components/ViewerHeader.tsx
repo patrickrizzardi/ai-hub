@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { Link } from 'react-router';
 
 import { Icon } from '@/components/ui/Icon';
+import { ItemId } from '@/components/ui/ItemId';
 import { cx } from '@/lib/cx';
 
 import type { ArtifactDetail } from '../api/types';
@@ -50,6 +51,9 @@ export const ViewerHeader = ({
     >
       {artifact.title}
     </h1>
+    <span className="flex-none">
+      <ItemId id={artifact.id} kind="artifact" />
+    </span>
     <span className="flex flex-none items-center gap-1.5">
       <span className="flex items-center gap-1.5 max-sm:hidden">
         {artifact.kinds.map((kind) => (

@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/Badge';
 import type { BadgeTone } from '@/components/ui/Badge';
 import type { DiffLayout } from '@/components/ui/DiffRows';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { ItemId } from '@/components/ui/ItemId';
 import { KindTag } from '@/components/ui/KindTag';
 import { Spinner } from '@/components/ui/Spinner';
 
@@ -22,8 +23,10 @@ import type { UntilDraft } from '../../hostAccess/components/useUntilDraft';
 import { useUntilDraft } from '../../hostAccess/components/useUntilDraft';
 import { useChange, useDecideChange } from '../api/queries';
 import { textChange } from '../logic/changedFields';
+import { isScoped } from '../logic/scope';
 import { authorNames, cardMode, kindWord, operationWord, staleHint } from '../logic/present';
 import { Authors } from './Authors';
+import { ScopeStrip } from './ScopeStrip';
 import type { Fresh } from './DetailBanners';
 import { DetailBanners, freshAfter } from './DetailBanners';
 import { ChangeFields } from './ChangeFields';
@@ -71,6 +74,34 @@ const idleHint = (detail: LibraryChangeDetail): string =>
     ? 'Nothing is deleted until you approve. It cannot be undone.'
     : 'Nothing applies until you approve.';
 
+/**
+ * What the request is about, after the title: the item's id as the header form ("agent #4"), "gets
+ * an id when approved" for a create; nothing for a kind whose target is no numbered Library item (a
+ * git request shows its pull request in its own section).
+ */
+const TargetRef = ({ detail }: { readonly detail: LibraryChangeDetail }): ReactElement | null => {
+  if (
+    detail.kind === 'git' ||
+    detail.kind === 'sshAccess' ||
+    detail.kind === 'toolchain' ||
+    detail.kind === 'org'
+  ) {
+    return null;
+  }
+  if (detail.targetId === null) {
+    return (
+      <span className="text-ui text-dim">
+        new {kindWord(detail.kind)} · gets an id when approved
+      </span>
+    );
+  }
+  return <ItemId kind={kindWord(detail.kind)} id={detail.targetId} />;
+};
+
+/** The kind word of the request's own id: agents say "change 1947", and "git request" for a git one. */
+const ownIdKind = (detail: LibraryChangeDetail): string =>
+  detail.kind === 'git' ? 'git request' : 'change';
+
 const Header = ({
   detail,
   titleRef,
@@ -89,6 +120,8 @@ const Header = ({
       titleRef={titleRef}
       onBack={onBack}
       title={detail.targetName}
+      ownId={<ItemId kind={ownIdKind(detail)} id={detail.id} />}
+      titleId={<TargetRef detail={detail} />}
       tags={
         <>
           <KindTag kind="change" />
@@ -255,6 +288,7 @@ export const ChangeDetail = ({
       >
         <DetailBanners detail={detail} fresh={fresh} problem={problem} />
         {waiting ? null : <DecisionBlock detail={detail} onOpen={onOpen} />}
+        {isScoped(detail) ? <ScopeStrip detail={detail} /> : null}
         <Authors detail={detail} />
         <WhatChanges detail={detail} draft={draft} />
         {detail.kind === 'git' ? <GitRequest detail={detail} /> : null}

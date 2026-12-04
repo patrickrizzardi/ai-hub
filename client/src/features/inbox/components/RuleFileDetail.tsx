@@ -4,11 +4,11 @@ import { useEffect, useRef } from 'react';
 import { Link } from 'react-router';
 
 import { Badge } from '@/components/ui/Badge';
+import { ItemId } from '@/components/ui/ItemId';
 import { KindTag } from '@/components/ui/KindTag';
 
 import { useProjects } from '../../library/api/queries';
 import type { RuleCardOutcome } from '../api/ruleCards';
-import { cardRef } from '../logic/waiting';
 import type { ApprovalDetailProps } from './ApprovalDetail';
 import { Ago, DetailHeader, linkClass } from './DetailParts';
 import { RuleCardOutcomeBanner } from './RuleFileBanners';
@@ -73,10 +73,10 @@ export const RuleFileDetail = ({
         tags={
           <>
             <KindTag kind="approval" />
-            <Badge>{cardRef(task)}</Badge>
             <Badge>{project}</Badge>
           </>
         }
+        ownId={<ItemId kind="card" id={task.id} />}
         meta={
           <>
             <b className="font-semibold text-fg">Rules sync</b> filed this{' '}

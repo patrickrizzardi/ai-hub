@@ -1,4 +1,5 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import type { ItemAgent } from '@shared/validation/ItemAgents';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
@@ -13,7 +14,9 @@ import {
   InboxHarness,
   orgChange,
   roleDelete,
+  ruleCreate,
   runbookCreate,
+  runbookMove,
 } from './testServer';
 
 afterEach(cleanup);
@@ -337,4 +340,112 @@ test('a request filed before agents had a default watch still opens', async () =
   const detail = screen.getByRole('region', { name: 'Selected item' });
   expect(await within(detail).findByText(/kept passing docs with dead links/)).toBeDefined();
   expect(within(detail).getByText('This change adds Bash')).toBeDefined();
+});
+
+// Bug: the owner reads "change 1947" or "agent 4" in an agent's message and cannot find the item
+// (the search misses an id, a "#" breaks it, a number matches a longer one), or a search with no
+// match leaves an empty list with no way out. Tier: Medium (the Inbox's search over what the list holds).
+test('searching finds an item by its own id or its target id, with or without #, and a miss says so', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = fakeInboxServer([agentUpdate({ targetId: 4 }), runbookCreate()]);
+  render(<InboxHarness transport={server.transport} />);
+  const search = await screen.findByRole('searchbox', { name: 'Search the Inbox' });
+  const waiting = (): HTMLElement => screen.getByRole('listbox', { name: 'Waiting on you' });
+
+  // the request's own id, then the id of what it changes: both find the agent change only
+  await user.type(search, '#1');
+  expect(within(waiting()).getAllByRole('option')).toHaveLength(1);
+  expect(within(waiting()).getByRole('option', { name: /agent Doc Reviewer/ })).toBeDefined();
+  await user.clear(search);
+  await user.type(search, '4');
+  expect(within(waiting()).getByRole('option', { name: /agent Doc Reviewer/ })).toBeDefined();
+  expect(screen.getByText('1 of 2 items match · 1 waiting')).toBeDefined();
+
+  // a number matches only the whole id: 2 finds change 2, and "20" finds nothing
+  await user.clear(search);
+  await user.type(search, '2');
+  expect(within(waiting()).getByRole('option', { name: /new runbook/ })).toBeDefined();
+  await user.clear(search);
+  await user.type(search, '20');
+  expect(screen.getByRole('heading', { name: 'Nothing matches “20”' })).toBeDefined();
+  expect(
+    screen.getByText('Searched all 2 items, waiting and decided, of every kind.'),
+  ).toBeDefined();
+
+  // a match in another kind: the chosen kind says none match and offers the rest
+  await user.clear(search);
+  await user.type(search, 'Doc Reviewer');
+  await user.click(screen.getByRole('button', { name: /^Approvals/ }));
+  expect(screen.getByRole('heading', { name: 'No approvals match “Doc Reviewer”' })).toBeDefined();
+  await user.click(screen.getByRole('button', { name: 'Show all kinds' }));
+  expect(within(waiting()).getByRole('option', { name: /agent Doc Reviewer/ })).toBeDefined();
+  await user.click(screen.getByRole('button', { name: 'Clear search' }));
+  expect(within(waiting()).getAllByRole('option')).toHaveLength(2);
+});
+
+// Bug: the owner cannot tell whether a rule or runbook change is global or for one project, how it
+// loads, or which agents it adds or drops, so he works scope out from the text by hand, or an update
+// that drops agents hides behind a total. Tier: Medium (the scope strip of a rule or runbook change).
+test('a new rule and a runbook moved into a project open with the scope strip, split into gains, losses and keeps', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = fakeInboxServer([ruleCreate(), runbookMove()]);
+  const engineering = { id: 10, name: 'engineering', description: '' };
+  const agent = (id: number, name: string, how: 'role' | 'project'): ItemAgent => ({
+    id,
+    name,
+    byHand: false,
+    viaRoles: how === 'role' ? [engineering] : [],
+  });
+  server.reaches.set(3, {
+    before: null,
+    after: [agent(1, 'Library Fixer', 'role'), agent(2, 'Scout', 'role')],
+  });
+  server.reaches.set(4, {
+    before: [
+      agent(1, 'Library Fixer', 'role'),
+      agent(2, 'Scout', 'role'),
+      agent(3, 'Backend', 'role'),
+    ],
+    after: [agent(2, 'Scout', 'project'), agent(4, 'Frontend Engineer', 'project')],
+  });
+  render(<InboxHarness transport={server.transport} />);
+  const waiting = await screen.findByRole('listbox', { name: 'Waiting on you' });
+  const detail = screen.getByRole('region', { name: 'Selected item' });
+  const fact = (name: string): HTMLElement => within(detail).getByRole('group', { name });
+
+  // a new rule: its facts as they will be, no "Changed" marks, and the table drops what the strip says
+  await user.click(within(waiting).getByRole('option', { name: /new rule: Screenshot/ }));
+  expect(await within(detail).findByText('new rule · gets an id when approved')).toBeDefined();
+  expect(await within(fact('Reaches')).findByText('2 agents')).toBeDefined();
+  expect(within(fact('Applies in')).getByText('Global')).toBeDefined();
+  expect(within(fact('Trigger')).getByText('When relevant')).toBeDefined();
+  expect(within(fact('Roles')).getByText('engineering')).toBeDefined();
+  expect(
+    within(fact('Reaches')).getByText(/via engineering:/).parentElement?.textContent,
+  ).toContain('Library Fixer, Scout');
+  expect(within(detail).queryByText('Changed')).toBeNull();
+  const created = within(detail).getByRole('table', { name: 'New rule' });
+  expect(within(created).queryByText('Roles')).toBeNull();
+  expect(within(created).getByText('Name')).toBeDefined();
+
+  // a runbook moved into a project: each changed fact is marked with its old value, and who it
+  // reaches is split, so the two agents it drops cannot hide behind the total
+  await user.click(within(waiting).getByRole('option', { name: /runbook Close out a plan/ }));
+  expect(await within(fact('Reaches')).findByText('2 agents')).toBeDefined();
+  expect(within(fact('Applies in')).getByText('ai-hub')).toBeDefined();
+  expect(within(fact('Applies in')).getByText('Changed')).toBeDefined();
+  expect(within(fact('Applies in')).getByText('Global').tagName).toBe('S');
+  expect(within(fact('Roles')).getByText('engineering').tagName).toBe('SPAN');
+  expect(within(fact('Roles')).getByText('Changed')).toBeDefined();
+  expect(within(fact('How agents get it')).getByText('unchanged')).toBeDefined();
+  expect(within(fact('How agents get it')).queryByText('Changed')).toBeNull();
+  const reaches = fact('Reaches');
+  expect(within(reaches).getByText('was 3')).toBeDefined();
+  expect(within(reaches).getByText('Gain it (1):').parentElement?.textContent).toContain(
+    'Frontend Engineer',
+  );
+  expect(within(reaches).getByText('Lose it (2):').parentElement?.textContent).toContain(
+    'Library Fixer, Backend',
+  );
+  expect(within(reaches).getByText('Keep it (1):').parentElement?.textContent).toContain('Scout');
 });

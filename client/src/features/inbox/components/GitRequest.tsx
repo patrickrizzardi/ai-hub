@@ -2,6 +2,7 @@ import type { GitChangeFields, LibraryChangeDetail } from '@shared/validation/Li
 import type { ReactElement } from 'react';
 
 import { Icon } from '@/components/ui/Icon';
+import { ItemId } from '@/components/ui/ItemId';
 import { Markdown } from '@/components/ui/Markdown';
 
 import { useProjects } from '../../library/api/queries';
@@ -58,7 +59,7 @@ const PullText = ({
     return <p className="m-0 text-body leading-normal">#{number}</p>;
   }
   return (
-    <p className="m-0 text-body leading-normal">
+    <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-body leading-normal">
       <a
         href={`${githubUrl}/pull/${number}`}
         target="_blank"
@@ -68,6 +69,7 @@ const PullText = ({
         #{number} on GitHub
         <Icon name="external" size={12} />
       </a>
+      <ItemId kind="PR" id={number} />
     </p>
   );
 };

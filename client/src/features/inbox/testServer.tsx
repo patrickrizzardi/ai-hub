@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { TaskView } from '@shared/validation/Board';
+import type { ChangeReach } from '@shared/validation/ChangeReach';
 import type { LessonView } from '@shared/validation/Lesson';
 import type { UnimportableRuleCard } from '@shared/validation/RuleSync';
 import type {
@@ -131,6 +132,52 @@ export const runbookCreate = (over: Partial<LibraryChangeEntry> = {}): LibraryCh
   base: null,
   proposed: runbookFields,
   current: null,
+  stale: false,
+  blocker: null,
+  impact: null,
+});
+
+/** A new global rule picked when relevant, held by the "writers" role (10). */
+export const ruleCreate = (over: Partial<LibraryChangeEntry> = {}): LibraryChangeDetail => ({
+  ...entryOf(3, {
+    kind: 'rule',
+    operation: 'create',
+    targetId: null,
+    targetName: 'Screenshot before hand-in',
+    reason: 'Agents keep forgetting to screenshot before handing in UI work.',
+    changedFields: ['name', 'description', 'content', 'trigger', 'roleIds'],
+    ...over,
+  }),
+  kind: 'rule',
+  base: null,
+  proposed: {
+    name: 'Screenshot before hand-in',
+    description: 'Every UI change carries a screenshot',
+    content: 'Take a full-page screenshot at 1440 and 400 wide before you report.',
+    trigger: { by: 'RELEVANCE' },
+    roleIds: [10],
+    projectId: null,
+  },
+  current: null,
+  stale: false,
+  blocker: null,
+  impact: null,
+});
+
+/** An update that moves runbook 5 from global (role 10) into project 1 (ai-hub), which takes no roles. */
+export const runbookMove = (over: Partial<LibraryChangeEntry> = {}): LibraryChangeDetail => ({
+  ...entryOf(4, {
+    kind: 'runbook',
+    targetId: 5,
+    targetName: 'Close out a plan',
+    reason: 'The steps only work in the ai-hub repo.',
+    changedFields: ['projectId', 'roleIds'],
+    ...over,
+  }),
+  kind: 'runbook',
+  base: { ...runbookFields, projectId: null },
+  proposed: { ...runbookFields, roleIds: [], projectId: 1 },
+  current: { ...runbookFields, projectId: null },
   stale: false,
   blocker: null,
   impact: null,
@@ -353,6 +400,8 @@ export interface InboxServer {
   readonly patched: (path: string) => unknown;
   /** The requests the hub holds, by id. */
   readonly changes: Map<number, LibraryChangeDetail>;
+  /** Who each rule or runbook request reaches, by id (GET /library-changes/:id/reach); none held is nobody. */
+  readonly reaches: Map<number, ChangeReach>;
   /** The cards the hub holds, by id; GET /board/waiting lists the ones blocked on the owner. */
   readonly cards: Map<number, TaskView>;
   /** A move of this card is refused with this message (a 409 carrying the card), as the hub does. */
@@ -390,6 +439,7 @@ export const fakeInboxServer = (
   const cards = new Map(waiting.map((card) => [card.id, card]));
   const ruleSync = fakeRuleSync(cards, initialRuleCards);
   const lessons = new Map(initialLessons.map((lesson) => [lesson.id, lesson]));
+  const reaches = new Map<number, ChangeReach>();
   const refuse = new Map<number, string>();
   const clashOnApprove = new Map<number, LibraryChangeClash>();
   const refuseMove = new Map<number, string>();
@@ -481,28 +531,47 @@ export const fakeInboxServer = (
     return json(decided);
   };
 
-  const answer = (input: string, init?: RequestInit): Response | undefined => {
-    const url = new URL(input, 'http://localhost');
-    const path = url.pathname.replace(/^\/api\/v1/, '');
-    const method = init?.method ?? 'GET';
-    const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+  /** The library-changes routes: the list, one request, its reach, and its approval or rejection. */
+  const answerChanges = (
+    path: string,
+    method: string,
+    search: string,
+    body: unknown,
+  ): Response | undefined => {
     if (path === '/library-changes' && method === 'GET') {
-      requests.push({ method, path: `${path}${url.search}`, body });
+      requests.push({ method, path: `${path}${search}`, body });
       return json(
         [...changes.values()]
           .map(entryOfDetail)
           .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id - a.id),
       );
     }
-    const one = /^\/library-changes\/(\d+)(?:\/(approve|reject))?$/.exec(path);
-    if (one?.[1] !== undefined) {
+    const reach = /^\/library-changes\/(\d+)\/reach$/.exec(path);
+    if (reach?.[1] !== undefined) {
       requests.push({ method, path, body });
-      const id = Number(one[1]);
-      if (one[2] !== undefined) {
-        return decide(id, one[2], body);
-      }
-      const held = changes.get(id);
-      return held === undefined ? json({ error: 'No such change' }, 404) : json(held);
+      return json(reaches.get(Number(reach[1])) ?? { before: null, after: [] });
+    }
+    const one = /^\/library-changes\/(\d+)(?:\/(approve|reject))?$/.exec(path);
+    if (one?.[1] === undefined) {
+      return undefined;
+    }
+    requests.push({ method, path, body });
+    const id = Number(one[1]);
+    if (one[2] !== undefined) {
+      return decide(id, one[2], body);
+    }
+    const held = changes.get(id);
+    return held === undefined ? json({ error: 'No such change' }, 404) : json(held);
+  };
+
+  const answer = (input: string, init?: RequestInit): Response | undefined => {
+    const url = new URL(input, 'http://localhost');
+    const path = url.pathname.replace(/^\/api\/v1/, '');
+    const method = init?.method ?? 'GET';
+    const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+    const changeAnswer = answerChanges(path, method, url.search, body);
+    if (changeAnswer !== undefined) {
+      return changeAnswer;
     }
     if (path === '/board/waiting' && method === 'GET') {
       requests.push({ method, path, body });
@@ -551,6 +620,7 @@ export const fakeInboxServer = (
     posted: (path) => requests.filter((r) => r.method === 'POST' && r.path === path).at(-1)?.body,
     patched: (path) => requests.filter((r) => r.method === 'PATCH' && r.path === path).at(-1)?.body,
     changes,
+    reaches,
     cards,
     ruleSync,
     refuseMove,

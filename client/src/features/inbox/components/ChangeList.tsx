@@ -5,7 +5,9 @@ import type { ReactElement, ReactNode, Ref } from 'react';
 
 import { Badge } from '@/components/ui/Badge';
 import { FilterChip } from '@/components/ui/FilterChip';
+import { Highlight } from '@/components/ui/Highlight';
 import { Icon } from '@/components/ui/Icon';
+import { ItemId } from '@/components/ui/ItemId';
 import { KindTag } from '@/components/ui/KindTag';
 import { ListBox, ListItem } from '@/components/ui/ListItem';
 import { PanelHeader } from '@/components/ui/Panel';
@@ -20,27 +22,38 @@ import {
   holdingWord,
   isAccessRequest,
 } from '../../hostAccess/logic/accessRequest';
-import { useAgents, useProjects } from '../../library/api/queries';
+import { useProjects } from '../../library/api/queries';
+import { matchesId } from '../../library/logic/libraryLists';
 import { ScheduledRow } from '../../scheduler/components/InboxItem';
 import { useChange } from '../api/queries';
 import type { NoteCleanup } from '../../notes/api/types';
 import type { InboxItem, Selected } from '../logic/items';
 import { cleanupLine } from '../logic/cleanup';
+import type { InboxFilter, InboxNames } from '../logic/search';
+import { cleanupRowTitle, viewOfInbox } from '../logic/search';
 import { isSelected, mergeItems } from '../logic/items';
 import { authorNames, cardMode, changeSummary, operationWord } from '../logic/present';
 import type { Answered } from '../logic/waiting';
-import { askerName, cardRef } from '../logic/waiting';
+import { askerName } from '../logic/waiting';
 import { Ago } from './DetailParts';
+import { InboxSearchBox, NoMatches, SearchCount } from './InboxSearch';
+import { useDecidedGroup } from './useDecidedGroup';
+import { useInboxNames } from './useInboxNames';
+import { ChangeTargetRef, RowDot } from './RowParts';
 
-/** The kinds an item can be filtered to. */
-export type InboxFilter = 'all' | 'change' | 'approval' | 'cleanup' | 'scheduled';
+export type { InboxFilter };
 
-const filters: ReadonlyArray<{ readonly value: InboxFilter; readonly label: string }> = [
-  { value: 'all', label: 'All' },
-  { value: 'change', label: 'Changes' },
-  { value: 'approval', label: 'Approvals' },
-  { value: 'cleanup', label: 'Notes cleanup' },
-  { value: 'scheduled', label: 'Scheduled jobs' },
+const filters: ReadonlyArray<{
+  readonly value: InboxFilter;
+  readonly label: string;
+  /** The kind in a sentence: "No approvals match". */
+  readonly words: string;
+}> = [
+  { value: 'all', label: 'All', words: 'items' },
+  { value: 'change', label: 'Changes', words: 'changes' },
+  { value: 'approval', label: 'Approvals', words: 'approvals' },
+  { value: 'cleanup', label: 'Notes cleanup', words: 'notes cleanups' },
+  { value: 'scheduled', label: 'Scheduled jobs', words: 'scheduled jobs' },
 ];
 
 const Mark = ({
@@ -88,23 +101,30 @@ const AccessRowStatus = ({ entry }: { readonly entry: LibraryChangeEntry }): Rea
 const RowStatus = ({
   entry,
   stale,
+  query,
 }: {
   readonly entry: LibraryChangeEntry;
   readonly stale: boolean;
+  readonly query: string;
 }): ReactElement => {
   const decidedAgo =
     entry.decidedAt === null ? null : (
       <>
         {' '}
-        <Ago iso={entry.decidedAt} />
+        <Ago iso={entry.decidedAt} short />
       </>
     );
   return (
     <span className="flex items-center gap-2 text-dim">
+      <ItemId id={entry.id} marked={matchesId(query, entry.id)} />
+      <RowDot />
       {entry.kind === 'sshAccess' ? (
         <AccessRowStatus entry={entry} />
       ) : (
-        <span>{operationWord(entry.operation)}</span>
+        <>
+          <span>{operationWord(entry.operation)}</span>
+          <ChangeTargetRef entry={entry} query={query} />
+        </>
       )}
       {stale ? <Mark tone="warn">Stale</Mark> : null}
       {entry.status === 'pending' && cardMode(entry) === 'updating' ? (
@@ -130,9 +150,11 @@ const RowStatus = ({
 const CardStatus = ({
   asked,
   answered,
+  query,
 }: {
   readonly asked: TaskView;
   readonly answered: Answered | null;
+  readonly query: string;
 }): ReactElement => {
   const projects = useProjects().data;
   const project =
@@ -142,13 +164,27 @@ const CardStatus = ({
   const ago = answered === null ? null : <Ago iso={answered.at} />;
   return (
     // the row's third line sets line-height 1; two lines of it (a narrow list) need room to breathe
-    <span className="flex items-center gap-2 leading-[1.4] text-dim">
-      <span>
-        {cardRef(asked)} · {project} · Blocked
-      </span>
-      {answered?.outcome === 'approved' ? <Mark tone="ok">Approved {ago}</Mark> : null}
-      {answered?.outcome === 'rejected' ? <Mark tone="crit">Rejected {ago}</Mark> : null}
-      {answered?.outcome === 'moved' ? <Mark tone="dim">Moved on {ago}</Mark> : null}
+    <span className="leading-[1.4] text-dim">
+      <ItemId id={asked.id} marked={matchesId(query, asked.id)} />{' '}
+      <span>· {project} · Blocked</span>
+      {answered?.outcome === 'approved' ? (
+        <>
+          {' '}
+          <Mark tone="ok">Approved {ago}</Mark>
+        </>
+      ) : null}
+      {answered?.outcome === 'rejected' ? (
+        <>
+          {' '}
+          <Mark tone="crit">Rejected {ago}</Mark>
+        </>
+      ) : null}
+      {answered?.outcome === 'moved' ? (
+        <>
+          {' '}
+          <Mark tone="dim">Moved on {ago}</Mark>
+        </>
+      ) : null}
     </span>
   );
 };
@@ -156,26 +192,23 @@ const CardStatus = ({
 /** A cleanup's row: who proposed it, how long ago, and what it would change and save. */
 const CleanupRow = ({
   cleanup,
+  names,
+  query,
   selected,
   onSelect,
 }: {
   readonly cleanup: NoteCleanup;
+  readonly names: InboxNames;
+  readonly query: string;
   readonly selected: boolean;
   readonly onSelect: () => void;
 }): ReactElement => {
-  const agents = useAgents().data;
-  const projects = useProjects().data;
-  const where =
-    cleanup.projectId === null
-      ? 'no project'
-      : (projects?.find((one) => one.id === cleanup.projectId)?.name ??
-        `project ${cleanup.projectId}`);
   const iso = cleanup.proposedAt ?? cleanup.createdAt;
   return (
     <ListItem
       title={
         <span className="truncate text-row font-semibold">
-          Cleanup of its always-on notes in {where}
+          <Highlight text={cleanupRowTitle(cleanup, names)} query={query} />
         </span>
       }
       trailing={<Ago iso={iso} short />}
@@ -183,18 +216,38 @@ const CleanupRow = ({
         <span className="flex items-center gap-2 text-ui leading-[1.35] text-prose">
           <KindTag kind="cleanup" />
           <span className="truncate">
-            {agents?.find((one) => one.id === cleanup.agentId)?.name ?? `agent ${cleanup.agentId}`}
+            <Highlight text={names.agentName(cleanup.agentId)} query={query} />
           </span>
         </span>
       }
       footer={
-        <span className="flex items-center gap-2 leading-[1.4] text-dim">
-          <span>{cleanupLine(cleanup)}</span>
-          {cleanup.status === 'approved' ? <Mark tone="ok">Approved</Mark> : null}
-          {cleanup.status === 'rejected' ? <Mark tone="crit">Rejected</Mark> : null}
-          {cleanup.status === 'refused' ? <Mark tone="crit">Refused</Mark> : null}
+        // inline flow, so a line that outgrows the list wraps as one text under its id, as the other rows do
+        <span className="leading-[1.4] text-dim">
+          <ItemId id={cleanup.id} marked={matchesId(query, cleanup.id)} />{' '}
+          <span>· {cleanupLine(cleanup)}</span>
+          {cleanup.status === 'approved' ? (
+            <>
+              {' '}
+              <Mark tone="ok">Approved</Mark>
+            </>
+          ) : null}
+          {cleanup.status === 'rejected' ? (
+            <>
+              {' '}
+              <Mark tone="crit">Rejected</Mark>
+            </>
+          ) : null}
+          {cleanup.status === 'refused' ? (
+            <>
+              {' '}
+              <Mark tone="crit">Refused</Mark>
+            </>
+          ) : null}
           {cleanup.status === 'open' && cleanup.staleNoteIds.length > 0 ? (
-            <Mark tone="warn">Stale</Mark>
+            <>
+              {' '}
+              <Mark tone="warn">Stale</Mark>
+            </>
           ) : null}
         </span>
       }
@@ -223,6 +276,9 @@ interface ChangeListProps {
   readonly onSelect: (selected: Selected) => void;
   readonly filter: InboxFilter;
   readonly onFilterChange: (filter: InboxFilter) => void;
+  /** What the search box holds; empty means no search. */
+  readonly query: string;
+  readonly onQueryChange: (query: string) => void;
   readonly decidedOpen: boolean;
   readonly onDecidedOpenChange: (open: boolean) => void;
   readonly scrollRef: Ref<HTMLDivElement>;
@@ -232,7 +288,8 @@ interface ChangeListProps {
  * The left list: what waits on the user (library changes, cards, notes cleanups and scheduled jobs' reports together, newest
  * first), then a folded "Decided" group holding what was approved, rejected, refused, replaced,
  * dismissed or answered elsewhere.
- * Filter chips narrow both.
+ * Filter chips and the search narrow both: a search finds an item by its row text or any id the row
+ * carries, and opens Decided while it holds matches.
  */
 export const ChangeList = ({
   entries,
@@ -248,6 +305,8 @@ export const ChangeList = ({
   onSelect,
   filter,
   onFilterChange,
+  query,
+  onQueryChange,
   decidedOpen,
   onDecidedOpenChange,
   scrollRef,
@@ -256,11 +315,17 @@ export const ChangeList = ({
     cleanups: { open: openCleanups, decided: decidedCleanups },
     scheduled: { open: openScheduled, read: readScheduled },
   });
+  const names = useInboxNames();
+  const searching = query.trim() !== '';
+  const view = viewOfInbox(all, query, names, filter);
+  const { waiting, decided, searched, count } = view;
   const waitingAll = all.open.length;
-  const count = (kind: InboxFilter): number =>
-    all.open.filter((item) => kind === 'all' || item.kind === kind).length;
-  const waiting = all.open.filter((item) => filter === 'all' || item.kind === filter);
-  const decided = all.decided.filter((item) => filter === 'all' || item.kind === filter);
+  const noMatches = searching && waiting.length + decided.length === 0;
+  const group = useDecidedGroup(searching, decidedOpen, onDecidedOpenChange);
+  const changeQuery = (next: string): void => {
+    group.queryChanged(next);
+    onQueryChange(next);
+  };
 
   const row = (item: InboxItem): ReactElement => {
     if (item.kind === 'scheduled') {
@@ -268,6 +333,7 @@ export const ChangeList = ({
         <ScheduledRow
           key={`scheduled-${item.id}`}
           run={item.run}
+          query={query}
           selected={isSelected(item, selected)}
           onSelect={() => onSelect({ kind: 'scheduled', id: item.id })}
         />
@@ -278,6 +344,8 @@ export const ChangeList = ({
         <CleanupRow
           key={`cleanup-${item.id}`}
           cleanup={item.cleanup}
+          names={names}
+          query={query}
           selected={isSelected(item, selected)}
           onSelect={() => onSelect({ kind: 'cleanup', id: item.id })}
         />
@@ -286,30 +354,42 @@ export const ChangeList = ({
     return item.kind === 'change' ? (
       <ListItem
         key={`change-${item.id}`}
-        title={<span className="truncate text-row font-semibold">{changeSummary(item.entry)}</span>}
+        title={
+          <span className="truncate text-row font-semibold">
+            <Highlight text={changeSummary(item.entry)} query={query} />
+          </span>
+        }
         trailing={<Ago iso={item.entry.createdAt} short />}
         meta={
           <span className="flex items-center gap-2 text-ui leading-[1.35] text-prose">
             <KindTag kind="change" />
-            <span className="truncate">{authorNames(item.entry)}</span>
+            <span className="truncate">
+              <Highlight text={authorNames(item.entry)} query={query} />
+            </span>
           </span>
         }
-        footer={<RowStatus entry={item.entry} stale={staleIds.has(item.id)} />}
+        footer={<RowStatus entry={item.entry} stale={staleIds.has(item.id)} query={query} />}
         selected={isSelected(item, selected)}
         onSelect={() => onSelect({ kind: 'change', id: item.id })}
       />
     ) : (
       <ListItem
         key={`approval-${item.id}`}
-        title={<span className="truncate text-row font-semibold">{item.asked.title}</span>}
+        title={
+          <span className="truncate text-row font-semibold">
+            <Highlight text={item.asked.title} query={query} />
+          </span>
+        }
         trailing={<Ago iso={item.asked.statusChangedAt} short />}
         meta={
           <span className="flex items-center gap-2 text-ui leading-[1.35] text-prose">
             <KindTag kind="approval" />
-            <span className="truncate">{askerName(item.asked)}</span>
+            <span className="truncate">
+              <Highlight text={askerName(item.asked)} query={query} />
+            </span>
           </span>
         }
-        footer={<CardStatus asked={item.asked} answered={item.answered} />}
+        footer={<CardStatus asked={item.asked} answered={item.answered} query={query} />}
         selected={isSelected(item, selected)}
         onSelect={() => onSelect({ kind: 'approval', id: item.id })}
       />
@@ -328,17 +408,21 @@ export const ChangeList = ({
           )
         }
       />
+      {all.open.length + all.decided.length === 0 ? null : (
+        <InboxSearchBox query={query} onQueryChange={changeQuery} />
+      )}
       <div
         role="group"
         aria-label="Filter by kind"
-        className="flex flex-none flex-wrap px-2 pb-2.5"
+        className="flex flex-none flex-wrap px-2 pb-2.5 max-[760px]:flex-nowrap max-[760px]:overflow-x-auto"
       >
         {filters.map(({ value, label }) => (
           <FilterChip
             key={value}
             pressed={filter === value}
             onPressedChange={() => onFilterChange(value)}
-            {...(count(value) > 0 ? { count: count(value) } : {})}
+            className="max-[760px]:min-h-9"
+            {...(searching || count(value) > 0 ? { count: count(value) } : {})}
           >
             {label}
           </FilterChip>
@@ -350,31 +434,57 @@ export const ChangeList = ({
             {cardsProblem}
           </p>
         )}
+        {searching && !noMatches ? (
+          <SearchCount
+            found={waiting.length + decided.length}
+            searched={searched}
+            waiting={waiting.length}
+            decided={decided.length}
+          />
+        ) : null}
+        {noMatches ? (
+          <NoMatches
+            query={query}
+            kindWords={
+              filter === 'all' ? null : (filters.find((one) => one.value === filter)?.words ?? null)
+            }
+            searched={searched}
+            otherKindMatches={view.foundInAllKinds}
+            onShowAllKinds={() => onFilterChange('all')}
+            onClear={() => changeQuery('')}
+          />
+        ) : null}
         {waiting.length > 0 ? (
           <ListBox aria-label="Waiting on you" className="gap-px">
             {waiting.map(row)}
           </ListBox>
-        ) : (
+        ) : null}
+        {waiting.length === 0 && !searching ? (
           <p className="m-0 px-4 py-5 text-ui text-dim">
             {filter === 'all' ? 'Nothing is waiting on you.' : 'Nothing waiting in this kind.'}
           </p>
-        )}
+        ) : null}
         {decided.length > 0 ? (
           <>
             <button
               type="button"
-              aria-expanded={decidedOpen}
-              onClick={() => onDecidedOpenChange(!decidedOpen)}
+              aria-expanded={group.shown}
+              onClick={group.toggle}
               className="mt-2.5 flex w-full items-center gap-2 border-0 border-t border-line-solid bg-transparent px-4 py-2.5 text-left text-label leading-none font-medium text-dim hover:bg-surface-2 hover:text-fg max-[760px]:py-3.5"
             >
-              Decided <em className="font-mono text-micro not-italic">{decided.length}</em>
+              Decided{' '}
+              <em className="font-mono text-micro not-italic">
+                {searching
+                  ? `${decided.length} ${decided.length === 1 ? 'match' : 'matches'}`
+                  : decided.length}
+              </em>
               <Icon
                 name="chevron"
                 size={14}
-                className={cx('ml-auto transition-transform', decidedOpen && 'rotate-90')}
+                className={cx('ml-auto transition-transform', group.shown && 'rotate-90')}
               />
             </button>
-            {decidedOpen ? (
+            {group.shown ? (
               <ListBox aria-label="Decided" className="gap-px">
                 {decided.map(row)}
               </ListBox>
