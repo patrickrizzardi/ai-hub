@@ -53,6 +53,8 @@ export const findChangeReach = async (userId: number, id: number): Promise<Chang
   const proposed = row.proposed as RuleChangeFields | RunbookChangeFields;
   const before =
     row.targetId === null ? null : ((await findItemAgents(userId, kind)).get(row.targetId) ?? []);
+  // a delete stores the item itself as `proposed`, which would read as "kept": an approved delete reaches no one
+  if (row.operation === 'delete') return { before, after: [] };
   const agents = await viewsOf(await Agent.findAll({ where: { userId } }));
   // absent only on a request filed before items had projects, which was about a global item
   const projectId = proposed.projectId ?? null;
