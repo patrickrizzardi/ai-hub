@@ -109,7 +109,7 @@ export const toolCatalog = {
         {
           name: 'mcp__hub__suggest_hub_change',
           label: 'Hub Suggest Change',
-          description: 'Tells the owner what the hub needs',
+          description: "Tells the owner what change the hub's own code needs",
         },
       ],
     },

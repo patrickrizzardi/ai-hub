@@ -159,7 +159,7 @@ const CUSTOM: Record<
     category: 'hubSuggestions',
     label: 'Hub Suggest Change',
     description:
-      "Tells the owner what the hub needs: a missing tool, a badly worded tool description, a feature or a fix; up to 5 open at a time, read on the Lessons page's Hub suggestions tab",
+      "Tells the owner what change the hub's own code needs: a missing tool or feature, a bug, or a wrong tool description (not agent access, definitions, rules or runbooks); up to 5 open at a time, read on the Lessons page's Hub suggestions tab",
   },
   mcp__hub__mark_lesson_applied: {
     category: 'board',
