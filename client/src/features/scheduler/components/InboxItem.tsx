@@ -6,6 +6,7 @@ import { Link } from 'react-router';
 import { Badge } from '@/components/ui/Badge';
 import { Banner } from '@/components/ui/Banner';
 import { Button } from '@/components/ui/Button';
+import { ItemId } from '@/components/ui/ItemId';
 import { KindTag } from '@/components/ui/KindTag';
 import { ListItem } from '@/components/ui/ListItem';
 import { describeFailure } from '@/lib/failure';
@@ -17,6 +18,7 @@ import {
   QuotedMarkdown,
   Section,
 } from '../../inbox/components/DetailParts';
+import { RowDot } from '../../inbox/components/RowParts';
 import { sessionPath } from '../../notes/components/CleanupSlot';
 import { browserTimeZone } from '../../usage/api/queries';
 import { useMarkRead } from '../api/queries';
@@ -48,6 +50,8 @@ export const ScheduledRow = ({
     meta={<span className="truncate text-row leading-[1.35] text-fg">{run.jobName}</span>}
     footer={
       <span className="flex items-center gap-2 font-sans leading-[1.4] text-dim">
+        <ItemId id={run.id} />
+        <RowDot />
         {run.outcome === null ? null : <OutcomeChip outcome={run.outcome} />}
         <span className="truncate">{run.projectName ?? 'no project'}</span>
       </span>
@@ -133,6 +137,7 @@ export const ScheduledDetail = ({
             {run.projectName === null ? null : <Badge>{run.projectName}</Badge>}
           </>
         }
+        ownId={<ItemId kind="run" id={run.id} />}
         meta={
           <>
             <b className="font-semibold text-fg">{run.agentName}</b> reported{' '}

@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/Badge';
 import type { BadgeTone } from '@/components/ui/Badge';
 import type { DiffLayout } from '@/components/ui/DiffRows';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { ItemId } from '@/components/ui/ItemId';
 import { KindTag } from '@/components/ui/KindTag';
 import { Spinner } from '@/components/ui/Spinner';
 
@@ -71,6 +72,30 @@ const idleHint = (detail: LibraryChangeDetail): string =>
     ? 'Nothing is deleted until you approve. It cannot be undone.'
     : 'Nothing applies until you approve.';
 
+/**
+ * What the request is about, after the title: the item's id as the header form ("agent #4"), "gets
+ * an id when approved" for a create; nothing for a kind whose target is no numbered Library item (a
+ * git request shows its pull request in its own section).
+ */
+const TargetRef = ({ detail }: { readonly detail: LibraryChangeDetail }): ReactElement | null => {
+  if (
+    detail.kind === 'git' ||
+    detail.kind === 'sshAccess' ||
+    detail.kind === 'toolchain' ||
+    detail.kind === 'org'
+  ) {
+    return null;
+  }
+  if (detail.targetId === null) {
+    return (
+      <span className="text-ui text-dim">
+        new {kindWord(detail.kind)} · gets an id when approved
+      </span>
+    );
+  }
+  return <ItemId kind={kindWord(detail.kind)} id={detail.targetId} />;
+};
+
 const Header = ({
   detail,
   titleRef,
@@ -89,6 +114,8 @@ const Header = ({
       titleRef={titleRef}
       onBack={onBack}
       title={detail.targetName}
+      ownId={<ItemId kind={detail.kind === 'git' ? 'git request' : 'change'} id={detail.id} />}
+      titleId={<TargetRef detail={detail} />}
       tags={
         <>
           <KindTag kind="change" />

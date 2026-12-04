@@ -6,6 +6,7 @@ import { Link } from 'react-router';
 
 import { Badge } from '@/components/ui/Badge';
 import { CopyButton } from '@/components/ui/CopyButton';
+import { ItemId } from '@/components/ui/ItemId';
 import { KindTag } from '@/components/ui/KindTag';
 import { isWebLink } from '@/lib/cards';
 import { describeFailure } from '@/lib/failure';
@@ -175,10 +176,10 @@ export const ApprovalDetail = ({
         titleRef={titleRef}
         onBack={onBack}
         title={task.title}
+        ownId={<ItemId kind="card" id={task.id} />}
         tags={
           <>
             <KindTag kind="approval" />
-            <Badge>{ref}</Badge>
             <Badge>{project}</Badge>
             {answered?.outcome === 'approved' ? <Badge tone="ok">Approved</Badge> : null}
             {answered?.outcome === 'rejected' ? <Badge tone="crit">Rejected</Badge> : null}

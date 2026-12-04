@@ -6,6 +6,7 @@ import type { ReactElement, ReactNode, Ref } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { FilterChip } from '@/components/ui/FilterChip';
 import { Icon } from '@/components/ui/Icon';
+import { ItemId } from '@/components/ui/ItemId';
 import { KindTag } from '@/components/ui/KindTag';
 import { ListBox, ListItem } from '@/components/ui/ListItem';
 import { PanelHeader } from '@/components/ui/Panel';
@@ -29,8 +30,9 @@ import { cleanupLine } from '../logic/cleanup';
 import { isSelected, mergeItems } from '../logic/items';
 import { authorNames, cardMode, changeSummary, operationWord } from '../logic/present';
 import type { Answered } from '../logic/waiting';
-import { askerName, cardRef } from '../logic/waiting';
+import { askerName } from '../logic/waiting';
 import { Ago } from './DetailParts';
+import { ChangeTargetRef, RowDot } from './RowParts';
 
 /** The kinds an item can be filtered to. */
 export type InboxFilter = 'all' | 'change' | 'approval' | 'cleanup' | 'scheduled';
@@ -101,10 +103,16 @@ const RowStatus = ({
     );
   return (
     <span className="flex items-center gap-2 text-dim">
+      <ItemId id={entry.id} />
+      <RowDot />
       {entry.kind === 'sshAccess' ? (
         <AccessRowStatus entry={entry} />
       ) : (
-        <span>{operationWord(entry.operation)}</span>
+        <>
+          <span>{operationWord(entry.operation)}</span>
+          {entry.kind === 'org' || entry.kind === 'toolchain' ? null : <RowDot />}
+          <ChangeTargetRef entry={entry} />
+        </>
       )}
       {stale ? <Mark tone="warn">Stale</Mark> : null}
       {entry.status === 'pending' && cardMode(entry) === 'updating' ? (
@@ -143,9 +151,8 @@ const CardStatus = ({
   return (
     // the row's third line sets line-height 1; two lines of it (a narrow list) need room to breathe
     <span className="flex items-center gap-2 leading-[1.4] text-dim">
-      <span>
-        {cardRef(asked)} · {project} · Blocked
-      </span>
+      <ItemId id={asked.id} />
+      <span>· {project} · Blocked</span>
       {answered?.outcome === 'approved' ? <Mark tone="ok">Approved {ago}</Mark> : null}
       {answered?.outcome === 'rejected' ? <Mark tone="crit">Rejected {ago}</Mark> : null}
       {answered?.outcome === 'moved' ? <Mark tone="dim">Moved on {ago}</Mark> : null}
@@ -189,7 +196,8 @@ const CleanupRow = ({
       }
       footer={
         <span className="flex items-center gap-2 leading-[1.4] text-dim">
-          <span>{cleanupLine(cleanup)}</span>
+          <ItemId id={cleanup.id} />
+          <span>· {cleanupLine(cleanup)}</span>
           {cleanup.status === 'approved' ? <Mark tone="ok">Approved</Mark> : null}
           {cleanup.status === 'rejected' ? <Mark tone="crit">Rejected</Mark> : null}
           {cleanup.status === 'refused' ? <Mark tone="crit">Refused</Mark> : null}

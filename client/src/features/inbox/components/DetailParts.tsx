@@ -81,18 +81,24 @@ export const QuotedMarkdown = ({ source }: { readonly source: string }): ReactEl
 );
 
 /**
- * The top of a detail: the Inbox back button (a phone only), the kind and status tags, the title
- * and one line of meta under it.
+ * The top of a detail: the Inbox back button (a phone only), the kind and status tags with the
+ * item's own id at their end, the title with its target's id after it, and one line of meta under it.
  */
 export const DetailHeader = ({
   tags,
+  ownId,
   title,
+  titleId,
   meta,
   titleRef,
   onBack,
 }: {
   readonly tags: ReactNode;
+  /** The item's own id as ItemId's header form ("change #1947"): last in the tag row, right-aligned on a phone. */
+  readonly ownId?: ReactNode;
   readonly title: ReactNode;
+  /** The id of what the item is about ("agent #4") as ItemId's header form, right after the title. */
+  readonly titleId?: ReactNode;
   readonly meta: ReactNode;
   readonly titleRef: Ref<HTMLHeadingElement>;
   readonly onBack: () => void;
@@ -106,14 +112,20 @@ export const DetailHeader = ({
       <Icon name="chevron" size={16} className="rotate-180" />
       Inbox
     </button>
-    <div className="flex flex-wrap items-center gap-1.5">{tags}</div>
-    <h1
-      ref={titleRef}
-      tabIndex={-1}
-      className="m-0 text-title font-semibold tracking-[-0.015em] [overflow-wrap:anywhere] focus-visible:outline-offset-4"
-    >
-      {title}
-    </h1>
+    <div className="flex flex-wrap items-center gap-1.5">
+      {tags}
+      {ownId === undefined ? null : <span className="ml-2 max-[760px]:ml-auto">{ownId}</span>}
+    </div>
+    <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+      <h1
+        ref={titleRef}
+        tabIndex={-1}
+        className="m-0 text-title font-semibold tracking-[-0.015em] [overflow-wrap:anywhere] focus-visible:outline-offset-4"
+      >
+        {title}
+      </h1>
+      {titleId}
+    </div>
     <div className="text-ui leading-normal text-dim">{meta}</div>
   </header>
 );

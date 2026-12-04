@@ -1,0 +1,43 @@
+import type { LibraryChangeEntry } from '@shared/validation/LibraryChange';
+import type { ReactElement } from 'react';
+
+import { ItemId } from '@/components/ui/ItemId';
+
+import { kindWord } from '../logic/present';
+
+/** The dot between the pieces of a row's third line. */
+export const RowDot = (): ReactElement => (
+  <span aria-hidden="true" className="text-faint">
+    ·
+  </span>
+);
+
+/**
+ * What a change is about, as the row's third line ends: the item it changes with its id ("agent
+ * #4"), "new rule" for a create (it has no id until approved), the pull request a git request is
+ * about; nothing for the kinds whose target is no numbered item of the Library.
+ */
+export const ChangeTargetRef = ({
+  entry,
+}: {
+  readonly entry: LibraryChangeEntry;
+}): ReactElement | null => {
+  if (entry.kind === 'git') {
+    return entry.targetId === null ? null : (
+      <span className="flex items-center gap-1.5">
+        <span className="font-sans">PR</span> <ItemId id={entry.targetId} />
+      </span>
+    );
+  }
+  if (entry.kind === 'sshAccess' || entry.kind === 'toolchain' || entry.kind === 'org') {
+    return null;
+  }
+  if (entry.targetId === null) {
+    return <span>new {kindWord(entry.kind)}</span>;
+  }
+  return (
+    <span className="flex items-center gap-1.5">
+      <span className="font-sans">{kindWord(entry.kind)}</span> <ItemId id={entry.targetId} />
+    </span>
+  );
+};
