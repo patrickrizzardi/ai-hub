@@ -40,7 +40,11 @@ export const SearchBox = ({
           onValueChange('');
         }
       }}
-      className="min-w-0 flex-1 appearance-none border-0 bg-transparent p-0 text-ui leading-normal text-fg outline-none placeholder:text-placeholder"
+      className={cx(
+        'min-w-0 flex-1 appearance-none border-0 bg-transparent p-0 text-ui leading-normal text-fg outline-none placeholder:text-placeholder',
+        // the browser draws its own clear mark in a search field; the clearable box has its own
+        clearable && '[&::-webkit-search-cancel-button]:hidden',
+      )}
       {...rest}
     />
     {clearable && value !== '' ? (

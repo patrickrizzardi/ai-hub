@@ -2,7 +2,6 @@ import type { TaskView } from '@shared/validation/Board';
 import type { LibraryChangeEntry } from '@shared/validation/LibraryChange';
 import type { ScheduledRunDetail } from '@shared/validation/Scheduler';
 import type { ReactElement, ReactNode, Ref } from 'react';
-import { useState } from 'react';
 
 import { Badge } from '@/components/ui/Badge';
 import { FilterChip } from '@/components/ui/FilterChip';
@@ -23,25 +22,26 @@ import {
   holdingWord,
   isAccessRequest,
 } from '../../hostAccess/logic/accessRequest';
-import { useAgents, useProjects } from '../../library/api/queries';
+import { useProjects } from '../../library/api/queries';
 import { matchesId } from '../../library/logic/libraryLists';
 import { ScheduledRow } from '../../scheduler/components/InboxItem';
 import { useChange } from '../api/queries';
 import type { NoteCleanup } from '../../notes/api/types';
 import type { InboxItem, Selected } from '../logic/items';
 import { cleanupLine } from '../logic/cleanup';
-import type { InboxNames } from '../logic/search';
-import { cleanupRowTitle, searchInbox } from '../logic/search';
+import type { InboxFilter, InboxNames } from '../logic/search';
+import { cleanupRowTitle, viewOfInbox } from '../logic/search';
 import { isSelected, mergeItems } from '../logic/items';
 import { authorNames, cardMode, changeSummary, operationWord } from '../logic/present';
 import type { Answered } from '../logic/waiting';
 import { askerName } from '../logic/waiting';
 import { Ago } from './DetailParts';
 import { InboxSearchBox, NoMatches, SearchCount } from './InboxSearch';
+import { useDecidedGroup } from './useDecidedGroup';
+import { useInboxNames } from './useInboxNames';
 import { ChangeTargetRef, RowDot } from './RowParts';
 
-/** The kinds an item can be filtered to. */
-export type InboxFilter = 'all' | 'change' | 'approval' | 'cleanup' | 'scheduled';
+export type { InboxFilter };
 
 const filters: ReadonlyArray<{
   readonly value: InboxFilter;
@@ -111,7 +111,7 @@ const RowStatus = ({
     entry.decidedAt === null ? null : (
       <>
         {' '}
-        <Ago iso={entry.decidedAt} />
+        <Ago iso={entry.decidedAt} short />
       </>
     );
   return (
@@ -123,7 +123,6 @@ const RowStatus = ({
       ) : (
         <>
           <span>{operationWord(entry.operation)}</span>
-          {entry.kind === 'org' || entry.kind === 'toolchain' ? null : <RowDot />}
           <ChangeTargetRef entry={entry} query={query} />
         </>
       )}
@@ -278,51 +277,20 @@ export const ChangeList = ({
   onDecidedOpenChange,
   scrollRef,
 }: ChangeListProps): ReactElement => {
-  const [decidedFoldedInSearch, setDecidedFoldedInSearch] = useState(false);
   const all = mergeItems(entries, cards, answered, {
     cleanups: { open: openCleanups, decided: decidedCleanups },
     scheduled: { open: openScheduled, read: readScheduled },
   });
-  const agents = useAgents().data;
-  const projects = useProjects().data;
-  const names: InboxNames = {
-    agentName: (agentId) => agents?.find((one) => one.id === agentId)?.name ?? `agent ${agentId}`,
-    projectName: (projectId) =>
-      projectId === null
-        ? 'no project'
-        : (projects?.find((one) => one.id === projectId)?.name ?? `project ${projectId}`),
-  };
+  const names = useInboxNames();
   const searching = query.trim() !== '';
-  const found = {
-    open: searchInbox(all.open, query, names),
-    decided: searchInbox(all.decided, query, names),
-  };
-  const inKind = (item: InboxItem, kind: InboxFilter): boolean =>
-    kind === 'all' || item.kind === kind;
+  const view = viewOfInbox(all, query, names, filter);
+  const { waiting, decided, searched, count } = view;
   const waitingAll = all.open.length;
-  // a query counts what matches, waiting and decided; otherwise the chip counts what waits
-  const count = (kind: InboxFilter): number =>
-    searching
-      ? [...found.open, ...found.decided].filter((item) => inKind(item, kind)).length
-      : all.open.filter((item) => inKind(item, kind)).length;
-  const waiting = found.open.filter((item) => inKind(item, filter));
-  const decided = found.decided.filter((item) => inKind(item, filter));
-  const searched = [...all.open, ...all.decided].filter((item) => inKind(item, filter)).length;
   const noMatches = searching && waiting.length + decided.length === 0;
-  // a search opens Decided by itself while it holds matches; clicking the group still folds it
-  const decidedShown = searching ? !decidedFoldedInSearch : decidedOpen;
+  const group = useDecidedGroup(searching, decidedOpen, onDecidedOpenChange);
   const changeQuery = (next: string): void => {
-    if (next.trim() === '') {
-      setDecidedFoldedInSearch(false);
-    }
+    group.queryChanged(next);
     onQueryChange(next);
-  };
-  const toggleDecided = (): void => {
-    if (searching) {
-      setDecidedFoldedInSearch(!decidedFoldedInSearch);
-    } else {
-      onDecidedOpenChange(!decidedOpen);
-    }
   };
 
   const row = (item: InboxItem): ReactElement => {
@@ -432,7 +400,7 @@ export const ChangeList = ({
             {cardsProblem}
           </p>
         )}
-        {searching ? (
+        {searching && !noMatches ? (
           <SearchCount
             found={waiting.length + decided.length}
             searched={searched}
@@ -447,7 +415,7 @@ export const ChangeList = ({
               filter === 'all' ? null : (filters.find((one) => one.value === filter)?.words ?? null)
             }
             searched={searched}
-            otherKindMatches={found.open.length + found.decided.length}
+            otherKindMatches={view.foundInAllKinds}
             onShowAllKinds={() => onFilterChange('all')}
             onClear={() => changeQuery('')}
           />
@@ -466,8 +434,8 @@ export const ChangeList = ({
           <>
             <button
               type="button"
-              aria-expanded={decidedShown}
-              onClick={toggleDecided}
+              aria-expanded={group.shown}
+              onClick={group.toggle}
               className="mt-2.5 flex w-full items-center gap-2 border-0 border-t border-line-solid bg-transparent px-4 py-2.5 text-left text-label leading-none font-medium text-dim hover:bg-surface-2 hover:text-fg max-[760px]:py-3.5"
             >
               Decided{' '}
@@ -479,10 +447,10 @@ export const ChangeList = ({
               <Icon
                 name="chevron"
                 size={14}
-                className={cx('ml-auto transition-transform', decidedShown && 'rotate-90')}
+                className={cx('ml-auto transition-transform', group.shown && 'rotate-90')}
               />
             </button>
-            {decidedShown ? (
+            {group.shown ? (
               <ListBox aria-label="Decided" className="gap-px">
                 {decided.map(row)}
               </ListBox>

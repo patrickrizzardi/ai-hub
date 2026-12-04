@@ -79,3 +79,44 @@ export const searchInbox = (
   query: string,
   names: InboxNames,
 ): Array<InboxItem> => items.filter((item) => inboxItemMatches(query, item, names));
+
+/** The kinds an item can be filtered to. */
+export type InboxFilter = 'all' | InboxItem['kind'];
+
+const inKind = (item: InboxItem, kind: InboxFilter): boolean =>
+  kind === 'all' || item.kind === kind;
+
+/** What the Inbox list shows for a query and a chosen kind. */
+export interface InboxView {
+  /** What waits and what was decided, both narrowed by the query and the kind. */
+  readonly waiting: ReadonlyArray<InboxItem>;
+  readonly decided: ReadonlyArray<InboxItem>;
+  /** How many items of the chosen kind the query looked through, waiting and decided. */
+  readonly searched: number;
+  /** How many items of any kind the query finds, waiting and decided. */
+  readonly foundInAllKinds: number;
+  /** A chip's count: with a query what it finds, waiting and decided; without one what waits. */
+  readonly count: (kind: InboxFilter) => number;
+}
+
+/** O(items * fields) time: the list's rows and counts for `query`, an empty one searching nothing. */
+export const viewOfInbox = (
+  all: { readonly open: ReadonlyArray<InboxItem>; readonly decided: ReadonlyArray<InboxItem> },
+  query: string,
+  names: InboxNames,
+  filter: InboxFilter,
+): InboxView => {
+  const searching = query.trim() !== '';
+  const found = {
+    open: searchInbox(all.open, query, names),
+    decided: searchInbox(all.decided, query, names),
+  };
+  const foundAll = [...found.open, ...found.decided];
+  return {
+    waiting: found.open.filter((item) => inKind(item, filter)),
+    decided: found.decided.filter((item) => inKind(item, filter)),
+    searched: [...all.open, ...all.decided].filter((item) => inKind(item, filter)).length,
+    foundInAllKinds: foundAll.length,
+    count: (kind) => (searching ? foundAll : all.open).filter((item) => inKind(item, kind)).length,
+  };
+};
