@@ -338,3 +338,44 @@ test('a request filed before agents had a default watch still opens', async () =
   expect(await within(detail).findByText(/kept passing docs with dead links/)).toBeDefined();
   expect(within(detail).getByText('This change adds Bash')).toBeDefined();
 });
+
+// Bug: the owner reads "change 1947" or "agent 4" in an agent's message and cannot find the item
+// (the search misses an id, a "#" breaks it, a number matches a longer one), or a search with no
+// match leaves an empty list with no way out. Tier: Medium (the Inbox's search over what the list holds).
+test('searching finds an item by its own id or its target id, with or without #, and a miss says so', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = fakeInboxServer([agentUpdate({ targetId: 4 }), runbookCreate()]);
+  render(<InboxHarness transport={server.transport} />);
+  const search = await screen.findByRole('searchbox', { name: 'Search the Inbox' });
+  const waiting = (): HTMLElement => screen.getByRole('listbox', { name: 'Waiting on you' });
+
+  // the request's own id, then the id of what it changes: both find the agent change only
+  await user.type(search, '#1');
+  expect(within(waiting()).getAllByRole('option')).toHaveLength(1);
+  expect(within(waiting()).getByRole('option', { name: /agent Doc Reviewer/ })).toBeDefined();
+  await user.clear(search);
+  await user.type(search, '4');
+  expect(within(waiting()).getByRole('option', { name: /agent Doc Reviewer/ })).toBeDefined();
+  expect(screen.getByText('1 of 2 items match · 1 waiting')).toBeDefined();
+
+  // a number matches only the whole id: 2 finds change 2, and "20" finds nothing
+  await user.clear(search);
+  await user.type(search, '2');
+  expect(within(waiting()).getByRole('option', { name: /new runbook/ })).toBeDefined();
+  await user.clear(search);
+  await user.type(search, '20');
+  expect(screen.getByRole('heading', { name: 'Nothing matches “20”' })).toBeDefined();
+  expect(
+    screen.getByText('Searched all 2 items, waiting and decided, of every kind.'),
+  ).toBeDefined();
+
+  // a match in another kind: the chosen kind says none match and offers the rest
+  await user.clear(search);
+  await user.type(search, 'Doc Reviewer');
+  await user.click(screen.getByRole('button', { name: /^Approvals/ }));
+  expect(screen.getByRole('heading', { name: 'No approvals match “Doc Reviewer”' })).toBeDefined();
+  await user.click(screen.getByRole('button', { name: 'Show all kinds' }));
+  expect(within(waiting()).getByRole('option', { name: /agent Doc Reviewer/ })).toBeDefined();
+  await user.click(screen.getByRole('button', { name: 'Clear search' }));
+  expect(within(waiting()).getAllByRole('option')).toHaveLength(2);
+});

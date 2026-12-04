@@ -75,6 +75,8 @@ export const InboxPage = (): ReactElement => {
   const [selected, setSelected] = useState<Selected | null>(null);
   const [view, setView] = useState<'list' | 'detail'>('list');
   const [filter, setFilter] = useState<InboxFilter>('all');
+  // held here, not in the list, so it survives the list and the item taking turns on a phone
+  const [query, setQuery] = useState('');
   const [decidedOpen, setDecidedOpen] = useState(false);
   // the diff reads inline on a phone, side by side elsewhere, until the user chooses
   const [layout, setLayout] = useState<DiffLayout>(() => (onPhone() ? 'inline' : 'side'));
@@ -238,6 +240,8 @@ export const InboxPage = (): ReactElement => {
             onSelect={open}
             filter={filter}
             onFilterChange={setFilter}
+            query={query}
+            onQueryChange={setQuery}
             decidedOpen={decidedOpen}
             onDecidedOpenChange={setDecidedOpen}
             scrollRef={listRef}

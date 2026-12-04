@@ -15,6 +15,8 @@ interface ItemIdProps {
    * that reads "rule #2"; left out, it is the row form, plain text to select.
    */
   readonly kind?: string;
+  /** Row form only: the search found the item by this id, so it is marked as matched text is. */
+  readonly marked?: boolean;
 }
 
 /** What lands on the clipboard and in the DOM: "2" or the whole UUID, never the short form. */
@@ -26,6 +28,10 @@ const shownId = (id: number | string): string => (typeof id === 'number' ? `#${i
 /** 8 characters and the ellipsis; the full id stays in the text, so selecting it copies all of it. */
 const clipUuid = (id: number | string): string | false =>
   typeof id === 'string' && 'inline-block max-w-[9ch] overflow-hidden align-bottom text-ellipsis';
+
+/** A search match: the text stays bright on a cyan wash, with an underline so it is not colour alone. */
+export const matchMark =
+  'rounded-[2px] bg-acc-soft text-fg underline decoration-acc underline-offset-[3px]';
 
 const COPIED_FOR_MS = 1200;
 
@@ -39,13 +45,14 @@ const stateColour: Record<CopyState, string> = {
  * The id of an item an agent can name. A row shows it as plain text, dim and selectable, so the
  * row's own button stays the only click target; a header shows it as a copy button.
  */
-export const ItemId = ({ id, kind }: ItemIdProps): ReactElement => {
+export const ItemId = ({ id, kind, marked = false }: ItemIdProps): ReactElement => {
   if (kind === undefined) {
     return (
       <span
         className={cx(
           'font-mono text-micro leading-none font-medium whitespace-nowrap text-dim tabular-nums select-all',
           clipUuid(id),
+          marked && matchMark,
         )}
       >
         {shownId(id)}

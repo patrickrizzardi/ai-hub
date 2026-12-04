@@ -3,6 +3,7 @@ import type { ReactElement } from 'react';
 
 import { ItemId } from '@/components/ui/ItemId';
 
+import { matchesId } from '../../library/logic/libraryLists';
 import { kindWord } from '../logic/present';
 
 /** The dot between the pieces of a row's third line. */
@@ -19,13 +20,17 @@ export const RowDot = (): ReactElement => (
  */
 export const ChangeTargetRef = ({
   entry,
+  query,
 }: {
   readonly entry: LibraryChangeEntry;
+  /** The Inbox search, so a target found by its id is marked. */
+  readonly query: string;
 }): ReactElement | null => {
   if (entry.kind === 'git') {
     return entry.targetId === null ? null : (
       <span className="flex items-center gap-1.5">
-        <span className="font-sans">PR</span> <ItemId id={entry.targetId} />
+        <span className="font-sans">PR</span>{' '}
+        <ItemId id={entry.targetId} marked={matchesId(query, entry.targetId)} />
       </span>
     );
   }
@@ -37,7 +42,8 @@ export const ChangeTargetRef = ({
   }
   return (
     <span className="flex items-center gap-1.5">
-      <span className="font-sans">{kindWord(entry.kind)}</span> <ItemId id={entry.targetId} />
+      <span className="font-sans">{kindWord(entry.kind)}</span>{' '}
+      <ItemId id={entry.targetId} marked={matchesId(query, entry.targetId)} />
     </span>
   );
 };
