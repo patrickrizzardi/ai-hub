@@ -2,6 +2,7 @@ import type { DependencyGate, TaskTodoView, TaskView } from '@shared/validation/
 import type { DragEvent, KeyboardEvent, ReactElement } from 'react';
 
 import { Icon } from '@/components/ui/Icon';
+import { ItemId } from '@/components/ui/ItemId';
 import { cx } from '@/lib/cx';
 import { isWaiting } from '@/lib/cards';
 
@@ -17,7 +18,7 @@ import {
 } from '../logic/model';
 import { reasonPreview } from '../logic/reasonPreview';
 import { sinceLabel } from '../logic/time';
-import { AgentMark, CardId } from './Atoms';
+import { AgentMark } from './Atoms';
 import { BoardIcon } from './BoardIcon';
 
 /** How a card relates to the card that is open: it is the card, upstream of it, downstream, or out of its chain. */
@@ -144,7 +145,7 @@ const CardChips = ({
   readonly planTitle: string | null;
 }): ReactElement => (
   <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-    <CardId id={task.id} />
+    <ItemId id={task.id} />
     {task.triggerFiredAt === null ? null : (
       <span
         className={cx(

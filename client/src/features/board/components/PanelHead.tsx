@@ -3,6 +3,7 @@ import type { ReactElement } from 'react';
 import { useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
+import { ItemId } from '@/components/ui/ItemId';
 import { inBackground } from '@/lib/background';
 import { cx } from '@/lib/cx';
 import { isWaiting, statusLabels } from '@/lib/cards';
@@ -11,7 +12,7 @@ import type { CardActions } from '../useCardActions';
 import type { CardIndex } from '../logic/model';
 import { cardNumber, groups, nextStep, openDependencies } from '../logic/model';
 import type { BoardData } from './BoardContext';
-import { CardId, StatusDot, StatusPill, statusStyle } from './Atoms';
+import { StatusDot, StatusPill, statusStyle } from './Atoms';
 import { BoardIcon } from './BoardIcon';
 import { TextField } from './Controls';
 import { Failure } from './Failure';
@@ -193,7 +194,7 @@ export const PanelHead = ({
           <StatusPill status={task.status} />
           <BoardIcon name="down" size={11} className="text-faint" />
         </button>
-        <CardId id={task.id} />
+        <ItemId id={task.id} />
         {task.triggerFiredAt === null ? null : (
           <span className="inline-flex items-center gap-[3px] rounded-[2px] bg-acc-soft px-[5px] py-[3px] font-mono text-[10px] leading-none font-semibold tracking-[0.04em] text-acc uppercase">
             <BoardIcon name="bolt" size={10} />

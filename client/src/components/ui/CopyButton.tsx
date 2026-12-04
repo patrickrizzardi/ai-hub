@@ -1,14 +1,12 @@
 import type { ReactElement } from 'react';
-import { useEffect, useRef, useState } from 'react';
 
-import { inBackground } from '@/lib/background';
 import { cx } from '@/lib/cx';
+import type { CopyState } from '@/lib/useCopy';
+import { useCopy } from '@/lib/useCopy';
 
 import type { ButtonSize, ButtonVariant } from './Button';
 import { Button } from './Button';
 import { Icon } from './Icon';
-
-type CopyState = 'idle' | 'copied' | 'failed';
 
 interface CopyButtonProps {
   /** What lands on the clipboard. */
@@ -46,21 +44,7 @@ export const CopyButton = ({
   className,
   icon = false,
 }: CopyButtonProps): ReactElement => {
-  const [state, setState] = useState<CopyState>('idle');
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => (): void => clearTimeout(timer.current), []);
-
-  const copy = async (): Promise<void> => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setState('copied');
-    } catch {
-      setState('failed');
-    }
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => setState('idle'), 1600);
-  };
-  const onClick = (): void => inBackground(copy());
+  const { state, copy: onClick } = useCopy(text, 1600);
   const name = state === 'idle' ? label : undefined;
   const word = state === 'idle' ? idleWord : words[state];
 
