@@ -146,7 +146,7 @@ test('a message sent mid-turn queues, Force send interrupts with no text, and a 
   expect(screen.getAllByText('The lockfile is clean.')).toHaveLength(1);
   await user.click(report);
   expect(screen.getAllByText('The lockfile is clean.')).toHaveLength(2);
-  expect(screen.getAllByText('skip the e2e suite')).toHaveLength(1);
+  expect(screen.queryByRole('button', { name: /^You/ })).toBeNull();
   await server.socket.push({
     type: 'nudge',
     sessionId: rootId,
