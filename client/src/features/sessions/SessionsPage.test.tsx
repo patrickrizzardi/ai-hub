@@ -141,9 +141,12 @@ test('a message sent mid-turn queues, Force send interrupts with no text, and a 
     text: 'The lockfile is clean.',
     from: { kind: 'session', sessionId: childId },
   });
-  expect(await screen.findByText('The lockfile is clean.')).toBeDefined();
-  expect(screen.getByText('Message from recon')).toBeDefined();
-
+  // it arrives folded to one row with its sender, and opens on a click; the owner's message stays open
+  const report = await screen.findByRole('button', { name: /Message from recon/ });
+  expect(screen.getAllByText('The lockfile is clean.')).toHaveLength(1);
+  await user.click(report);
+  expect(screen.getAllByText('The lockfile is clean.')).toHaveLength(2);
+  expect(screen.queryByRole('button', { name: /^You/ })).toBeNull();
   await server.socket.push({
     type: 'nudge',
     sessionId: rootId,
@@ -330,10 +333,7 @@ const lastSend = (
 ): Record<string, unknown> | undefined =>
   [...server.socket.sent].reverse().find((frame) => frame['type'] === 'send');
 
-/**
- * No project is the project select's first option: the start carries no projectId, and the session
- * the hub creates shows "no project" in its header.
- */
+/** No project is the select's first option: the start carries no projectId and the header says so. */
 const startOnNoProject = async (
   user: ReturnType<typeof userEvent.setup>,
   server: ReturnType<typeof fakeSessionsServer>,

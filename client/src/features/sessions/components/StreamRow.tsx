@@ -40,6 +40,7 @@ import { sameRow } from '../logic/rows';
 import type { ToolCall } from '../logic/tools';
 import { isOpen, isReplyTool, openTool, replySections, toolCalls, toolWords } from '../logic/tools';
 import type { Part } from '../logic/transcript';
+import { isFromOwner } from '../logic/transcript';
 import { AgentImages, ImageSet } from './ImageSet';
 
 /** The stream's record of which rows are open; see `OpenRows`. */
@@ -105,9 +106,9 @@ const contextProp = (fill: ReturnType<typeof contextOf>): { context?: string } =
   fill === null ? {} : { context: contextLabel(fill) };
 
 /**
- * The agent pane's fold: a message, an answer or a line of narration as one collapsed row, its
- * first line as the preview, opening to the whole thing. The pane is narrow and follows several
- * agents, so everything starts folded, like the thinking and tool rows beside it.
+ * A fold: a message, an answer or a line of narration as one collapsed row, its first line as the
+ * preview, opening to the whole thing. The agent pane is narrow and follows several agents, so
+ * everything starts folded there; in the main chat, messages from other agents and the hub do too.
  */
 const Folded = ({
   rowKey,
@@ -425,7 +426,8 @@ const bodyOf = (props: StreamRowProps): ReactElement => {
     entry.text.trim() === '' && entry.images.length > 0
       ? `${entry.images.length} ${entry.images.length === 1 ? 'image' : 'images'}`
       : entry.text;
-  return compact ? (
+  // Another agent's or the hub's message folds in every view; only the owner's own words stay open.
+  return compact || !isFromOwner(entry) ? (
     <Folded rowKey={row.key} icon={<Icon name="user" size={14} />} name={who} text={preview}>
       {message}
     </Folded>

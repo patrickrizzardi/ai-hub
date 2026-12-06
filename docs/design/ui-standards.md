@@ -57,7 +57,7 @@ Locked decisions for the hub's interface. A line lands here only after Patrick a
 - The agent pane keeps the tree pinned at the top; only the selected agent's stream scrolls.
 - The agent pane's foot has that agent's own message box plus Pause and Stop. Finished agents show a note in its place.
 - Composer: a text box you can drag taller from its top edge. Enter adds a new line; Ctrl+Enter (Cmd+Enter on a Mac) sends.
-- Your messages sit on the right in a cyan-tinted bubble; the agent's sit on the left, unboxed, under its name.
+- Your messages sit on the right in a cyan-tinted bubble; the agent's sit on the left, unboxed, under its name. A message from another agent or the hub is a collapsed row (name, one-line preview, arrow) that opens to the full message.
 - A message you send while the agent is busy shows as queued (dashed outline) with what it is waiting on: "Reaches executor after its current step: bun test, 0:08". While that step can be stopped, a small amber "Force send" sits beside it: one press, no confirm, stops the step and hands over your message at once, and its tooltip warns that a running command is killed and unfinished text is lost. The same appears in the sessions chat, quick chat and the agent pane.
 - Narration is a quiet aside: markdown at 14 px behind a 2 px `line-strong` left rule. While a turn runs, every text block is narration and the last one ends in the streaming caret. At turn end the last text block becomes the final answer, with full typography and a "Final answer" footer with time, tokens, cost and Copy (decided: chat narration, option B).
 - Session list rows: context reads as "62% · 124k / 200k" above the row's bottom edge, which fills to the same share (amber from 80%).
