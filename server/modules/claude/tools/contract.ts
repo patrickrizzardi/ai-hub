@@ -57,7 +57,7 @@ export interface HubCaller {
   sessionId: string;
 }
 
-export type { SshAnswer, SshRequestAnswer } from './sshOps';
+export type { SshAnswer, SshFetchAnswer, SshRequestAnswer } from './sshOps';
 
 // Where forward_image sends an image: the session that dispatched the caller, or the owner's main
 // chat, the top of the caller's chain of dispatchers.
@@ -618,6 +618,7 @@ export type OpsMadeElsewhere =
   | 'git'
   | 'services'
   | 'ssh'
+  | 'sshFetch'
   | 'sshProbe'
   | 'sshAccessRequest'
   | 'toolchainRequest'

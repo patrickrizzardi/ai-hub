@@ -12,6 +12,8 @@ KbdInteractiveAuthentication no
 UsePAM no
 X11Forwarding no
 AllowTcpForwarding no
+# scp copies over this (the ssh_fetch tool)
+Subsystem sftp internal-sftp
 PidFile none
 # the tests fail logins on purpose and from one address; sshd's per-source penalties would
 # start refusing the later ones

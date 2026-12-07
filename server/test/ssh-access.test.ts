@@ -317,7 +317,11 @@ describe('the tools a level gives', () => {
     await grantBase(agent, 1, 'observe');
     expect(await tools(agent)).toEqual(['mcp__hub__ssh_probe']);
     await grantBase(agent, 1, 'admin');
-    expect(await tools(agent)).toEqual(['mcp__hub__ssh', 'mcp__hub__ssh_probe']);
+    expect(await tools(agent)).toEqual([
+      'mcp__hub__ssh',
+      'mcp__hub__ssh_fetch',
+      'mcp__hub__ssh_probe',
+    ]);
   });
 
   // High tier. Bug caught: the level of the base used while a layer of another level runs (the
@@ -328,7 +332,11 @@ describe('the tools a level gives', () => {
     await grantLayer(agent, 1, 'observe');
     expect(await tools(agent)).toEqual(['mcp__hub__ssh_probe']);
     await h.api(owner, 'DELETE', `${accessPath(agent)}/layer`);
-    expect(await tools(agent)).toEqual(['mcp__hub__ssh', 'mcp__hub__ssh_probe']);
+    expect(await tools(agent)).toEqual([
+      'mcp__hub__ssh',
+      'mcp__hub__ssh_fetch',
+      'mcp__hub__ssh_probe',
+    ]);
   });
 });
 
@@ -374,7 +382,14 @@ describe('the ssh tool as the agent has it', () => {
       excludedRuleIds: [],
       excludedRunbookIds: [],
     };
-    for (const name of ['mcp__hub__ssh', 'ssh', 'mcp__hub__ssh_probe', 'ssh_probe']) {
+    for (const name of [
+      'mcp__hub__ssh',
+      'ssh',
+      'mcp__hub__ssh_probe',
+      'ssh_probe',
+      'mcp__hub__ssh_fetch',
+      'ssh_fetch',
+    ]) {
       const saved = await h.api(owner, 'PUT', `${api}/agents/${agent}`, {
         ...base,
         tools: ['Read', name],

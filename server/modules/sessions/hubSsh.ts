@@ -20,7 +20,7 @@ import { loadRedactor } from '../secrets/userRedactor';
 
 /*
  * The hub operations behind the ssh tool (claude/tools/ssh.ts) and the ssh_probe tool
- * (claude/tools/sshProbe.ts), bound to the calling session, its user and its agent. Nothing about which user, agent or session is the model's to name, and every
+ * (claude/tools/sshProbe.ts; ssh_fetch's is hubSshFetch.ts, which shares the checks below), bound to the calling session, its user and its agent. Nothing about which user, agent or session is the model's to name, and every
  * call checks everything again, so a revoke, a time that ran out or the switch turned off stops the
  * next call at once. In this order, each refusal naming its reason and running nothing:
  *  1. the agent's effective access is live (hostAccess/sshAccess.ts) and its level allows the tool:
@@ -45,9 +45,9 @@ import { loadRedactor } from '../secrets/userRedactor';
 // Between standard output and standard error in the one text a log row holds.
 const STDERR_MARKER = '--- stderr ---';
 
-type ToolName = 'ssh' | 'ssh_probe';
+export type ToolName = 'ssh' | 'ssh_probe' | 'ssh_fetch';
 
-const refuse = (toolName: ToolName, reason: string): HubToolError =>
+export const refuse = (toolName: ToolName, reason: string): HubToolError =>
   new HubToolError(`${toolName} is refused, so it ran nothing: ${reason}`);
 
 // What a failed connect or run is told to the agent as.
@@ -175,7 +175,7 @@ const startDetached = async (
  * The user's server by name with everything its use needs checked (steps 3 to 5 above): the refusal
  * names the reason, and an internal address is never shown to a user who may not reach it.
  */
-const resolveServer = async (
+export const resolveServer = async (
   toolName: ToolName,
   userId: number,
   serverName: string,
@@ -212,6 +212,36 @@ type Call =
 const serverCommandOf = (call: Call): ServerCommand =>
   call.toolName === 'ssh' ? { shell: call.command } : { argv: call.argv };
 
+/*
+ * Steps 1 and 2 above, shared by every tool of the SSH access: the agent's effective access is live
+ * and at the level the tool needs (admin for ssh and ssh_fetch), and the user's SSH switch is on.
+ */
+export const checkSshAccess = async (
+  toolName: ToolName,
+  userId: number,
+  agentId: number,
+): Promise<void> => {
+  const access = await effectiveAccess(userId, agentId);
+  if (access === null) {
+    throw refuse(
+      toolName,
+      "your agent has no live SSH access: none was granted, it was revoked or its time ran out. The user grants it on your agent's Tools tab",
+    );
+  }
+  if (toolName !== 'ssh_probe' && access.level !== 'admin') {
+    throw refuse(
+      toolName,
+      "your agent's SSH access is at the observe level, which runs only the fixed probes of ssh_probe. The user can raise it to admin on your agent's Tools tab, or you can ask for it with ssh_access_request",
+    );
+  }
+  if (!(await sshEnabledFor(userId))) {
+    throw refuse(
+      toolName,
+      'SSH is switched off for your user, so no server can be reached. The user switches it on in Settings › Toolchains › SSH',
+    );
+  }
+};
+
 export const sshOps = (
   caller: HubCaller & { agentId: number },
   limits: HubToolLimits,
@@ -226,25 +256,7 @@ export const sshOps = (
     signal: AbortSignal | undefined,
   ): Promise<SshAnswer> => {
     const { toolName } = call;
-    const access = await effectiveAccess(userId, agentId);
-    if (access === null) {
-      throw refuse(
-        toolName,
-        "your agent has no live SSH access: none was granted, it was revoked or its time ran out. The user grants it on your agent's Tools tab",
-      );
-    }
-    if (toolName === 'ssh' && access.level !== 'admin') {
-      throw refuse(
-        toolName,
-        "your agent's SSH access is at the observe level, which runs only the fixed probes of ssh_probe. The user can raise it to admin on your agent's Tools tab, or you can ask for it with ssh_access_request",
-      );
-    }
-    if (!(await sshEnabledFor(userId))) {
-      throw refuse(
-        toolName,
-        'SSH is switched off for your user, so no server can be reached. The user switches it on in Settings › Toolchains › SSH',
-      );
-    }
+    await checkSshAccess(toolName, userId, agentId);
     const { server, target, address } = await resolveServer(toolName, userId, serverName);
 
     // a detached run is the free ssh tool's alone, which the admin check above has already let

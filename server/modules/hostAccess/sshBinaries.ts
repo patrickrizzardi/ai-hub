@@ -10,7 +10,7 @@ import { join } from 'node:path';
 
 export const DEFAULT_SSH_BIN_DIR = '/opt/hub-ssh';
 
-export type SshProgram = 'ssh' | 'ssh-agent' | 'ssh-add' | 'ssh-keyscan';
+export type SshProgram = 'ssh' | 'ssh-agent' | 'ssh-add' | 'ssh-keyscan' | 'scp';
 
 export const sshBinDir = (): string => Bun.env['HUB_SSH_BIN_DIR'] ?? DEFAULT_SSH_BIN_DIR;
 
