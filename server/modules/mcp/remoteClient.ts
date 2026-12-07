@@ -191,18 +191,36 @@ export const connectRemote = async (
       ],
     },
   });
+  // The session that replaces `lost`, made once however many calls found it lost at the same time: a
+  // call that finds `live` already replaced uses the new one, so no call ends a session another is using.
+  let replacing: Promise<LiveClient> | null = null;
+  const replaceLost = async (lost: LiveClient): Promise<LiveClient> => {
+    if (live !== lost) return live;
+    replacing ??= establish()
+      .then((reconnected) => {
+        ({ live } = reconnected);
+        return live;
+      })
+      .finally(() => {
+        replacing = null;
+      });
+    const fresh = await replacing;
+    await lost.client.close().catch(() => undefined);
+    return fresh;
+  };
   const callChecked: RemoteConnection['callChecked'] = async (toolName, args) => {
+    const used = live;
     try {
-      return { result: await callOn(live, toolName, args), unauthorized: false };
+      return { result: await callOn(used, toolName, args), unauthorized: false };
     } catch (error) {
-      if (!isSessionLost(error) || live.transport.sessionId === undefined) {
+      if (!isSessionLost(error) || used.transport.sessionId === undefined) {
         return failure(toolName, error);
       }
       try {
-        const lost = live;
-        ({ live } = await establish());
-        await lost.client.close().catch(() => undefined);
-        return { result: await callOn(live, toolName, args), unauthorized: false };
+        return {
+          result: await callOn(await replaceLost(used), toolName, args),
+          unauthorized: false,
+        };
       } catch (retryError) {
         return failure(toolName, retryError);
       }

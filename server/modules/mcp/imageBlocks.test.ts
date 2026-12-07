@@ -60,6 +60,20 @@ describe('liftImages', () => {
     expect(texts(lifted)[0]).toContain(many[MAX_IMAGES_PER_RESULT]?.data ?? 'missing');
   });
 
+  test('holds the cap across the text blocks of one result', () => {
+    const block = (seed: number): CallToolResult['content'][number] => ({
+      type: 'text',
+      text: JSON.stringify(
+        [1, 2, 3].map((index) => ({
+          mimeType: 'image/png',
+          data: bytesOf(300, seed * 10 + index),
+        })),
+      ),
+    });
+    const lifted = liftImages({ content: [block(1), block(2), block(3)] });
+    expect(images(lifted)).toHaveLength(MAX_IMAGES_PER_RESULT);
+  });
+
   const leftAlone: Array<[string, CallToolResult]> = [
     ['an extra key', jsonResult({ image: { mimeType: 'image/png', data: PNG, name: 'x' } })],
     ['a type that is not image', jsonResult({ type: 'blob', mimeType: 'image/png', data: PNG })],
