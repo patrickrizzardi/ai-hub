@@ -32,7 +32,7 @@ import { storeAgentImage } from './store';
 
 const outside = (path: string): ImageError =>
   new ImageError(
-    `${JSON.stringify(path)} is not inside your working directory, your /tmp or your HOME folder. Save the image in one of them and give its path.`,
+    `${JSON.stringify(path)} is not inside your working directory, your /tmp, your HOME folder or your tool-results folder. Save the image in one of them and give its path.`,
     'invalid',
   );
 
@@ -49,7 +49,29 @@ interface Target {
   path: string;
   // the folder as the agent names it; '' for the working directory, whose paths are shown relative
   shown: string;
+  // a folder the real `folder` must also lie inside, once both are resolved
+  anchor?: string;
 }
+
+// The positions of a resume directory's tool-results folder: projects/<workspace>/<session>/tool-results
+const TOOL_RESULTS_DEPTH = 4;
+
+// The run's tool-results folder a path names, as the target it is read from; undefined for any other path.
+const toolResultsTarget = (resumeDir: string, path: string): Target | undefined => {
+  if (!under(resumeDir, path)) return undefined;
+  const parts = relative(resumeDir, path).split(sep);
+  const [projects, , , toolResults] = parts;
+  if (
+    parts.length <= TOOL_RESULTS_DEPTH ||
+    projects !== 'projects' ||
+    toolResults !== 'tool-results' ||
+    path.split(sep).includes('..')
+  ) {
+    return undefined;
+  }
+  const folder = join(resumeDir, ...parts.slice(0, TOOL_RESULTS_DEPTH));
+  return { folder, path, shown: folder, anchor: resumeDir };
+};
 
 // The working directory is looked at first: inside the sandbox it is mounted over /tmp and HOME
 // at its own path, so a path in it means it even where it lies under one of them.
@@ -57,6 +79,10 @@ const targetOf = (cwd: string, scratch: RunScratch | undefined, path: string): T
   if (!isAbsolute(path) || under(cwd, path)) {
     return { folder: cwd, path: isAbsolute(path) ? path : join(cwd, path), shown: '' };
   }
+  // before /tmp: the resume directory is a folder of the hub's own /tmp, not of the sandbox's
+  const toolResults =
+    scratch?.resumeDir === undefined ? undefined : toolResultsTarget(scratch.resumeDir, path);
+  if (toolResults !== undefined) return toolResults;
   if (scratch !== undefined && under('/tmp', path)) {
     return { folder: scratch.tmp, path: join(scratch.tmp, relative('/tmp', path)), shown: '/tmp' };
   }
@@ -79,7 +105,12 @@ const readConfined = async (
 ): Promise<{ data: Buffer; shownPath: string }> => {
   if (path.trim() === '' || path.includes('\0')) throw outside(path);
   const target = targetOf(cwd, scratch, path);
-  const root = await realpath(target.folder);
+  const root = await realpath(target.folder).catch(() => {
+    throw new ImageError(`No file at ${JSON.stringify(path)}.`, 'invalid');
+  });
+  if (target.anchor !== undefined && !inside(await realpath(target.anchor), root)) {
+    throw outside(path);
+  }
   const real = await realpath(target.path).catch(() => {
     throw new ImageError(`No file at ${JSON.stringify(path)}.`, 'invalid');
   });

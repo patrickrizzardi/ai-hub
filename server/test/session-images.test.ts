@@ -972,6 +972,68 @@ describe('share_image', () => {
   });
 });
 
+describe("share_image from the run's tool-results folder", () => {
+  // High tier (untrusted input: the hub reads the file with its own privileges). Bug caught: an
+  // image the agent's MCP tool returned, saved by the SDK under its own resume directory's
+  // tool-results folder, refused; or another run's resume directory, a symlinked file or folder, a
+  // `..` climb, or any other folder of the resume directory read.
+  test("reads only the running agent's own tool-results images", async () => {
+    const { user, sessionId } = await setUp();
+    const { shareImage } = await import('../modules/images/share');
+    const base = await mkdtemp(join(tmpdir(), 'share-results-'));
+    try {
+      const cwd = join(base, 'cwd');
+      const resume = join(base, 'claude-resume-own');
+      const otherResume = join(base, 'claude-resume-other');
+      const png = noisePng(12);
+      const results = join(resume, 'projects', 'ws', 'session', 'tool-results');
+      const otherResults = join(otherResume, 'projects', 'ws', 'session', 'tool-results');
+      for (const folder of [
+        cwd,
+        results,
+        otherResults,
+        join(resume, 'projects', 'ws', 'session', 'notes'),
+      ]) {
+        await mkdir(folder, { recursive: true });
+      }
+      await writeFile(join(results, 'mcp-blob-1.png'), png);
+      await writeFile(join(otherResults, 'mcp-blob-1.png'), png);
+      await writeFile(join(resume, 'projects', 'ws', 'session', 'notes', 'n.png'), png);
+      await writeFile(join(resume, 'top.png'), png);
+      await symlink(join(otherResults, 'mcp-blob-1.png'), join(results, 'link.png'));
+      const linkedFolderTarget = join(base, 'elsewhere');
+      await mkdir(linkedFolderTarget);
+      await writeFile(join(linkedFolderTarget, 'x.png'), png);
+      await mkdir(join(resume, 'projects', 'ws', 'linked'), { recursive: true });
+      await symlink(linkedFolderTarget, join(resume, 'projects', 'ws', 'linked', 'tool-results'));
+      const run = {
+        tmp: join(base, 'scratch', 'tmp'),
+        home: { inside: '/home/agent', outside: join(base, 'scratch', 'home') },
+        resumeDir: resume,
+      };
+      const share = (path: string): Promise<string> =>
+        shareImage({ userId: user, sessionId, cwd, path, scratch: run }).then(
+          (image) => `ok ${image.path}`,
+          (error: unknown) => `refused ${(error as Error).message}`,
+        );
+      const ownImage = join(results, 'mcp-blob-1.png');
+      expect(await share(ownImage)).toBe(`ok ${ownImage}`);
+      const refused = [
+        join(otherResults, 'mcp-blob-1.png'),
+        join(results, 'link.png'),
+        join(resume, 'projects', 'ws', 'linked', 'tool-results', 'x.png'),
+        join(results, '..', 'notes', 'n.png'),
+        join(results, '..', '..', '..', '..', 'top.png'),
+        join(resume, 'projects', 'ws', 'session', 'notes', 'n.png'),
+        join(resume, 'top.png'),
+      ];
+      for (const path of refused) expect(await share(path)).toStartWith('refused');
+    } finally {
+      await rm(base, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('the share_image tool', () => {
   // Medium tier (the tool's flow), with its grant. Bug caught: the image's id missing from the
   // result's _meta (a reload then never shows it), no imageAdded before the result, the file read
