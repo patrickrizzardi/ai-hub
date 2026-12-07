@@ -17,11 +17,16 @@ import type { SshdFixtures } from './sshdFixtures';
 
 const api = '/api/v1';
 
+const HUB_HOST = 'hub.test';
+
 let harness: Harness;
 let fixtures: SshdFixtures;
+let originsBefore: string | undefined = undefined;
 
 beforeAll(async () => {
   harness = await startHarness();
+  originsBefore = Bun.env['WS_ALLOWED_ORIGINS'];
+  Bun.env['WS_ALLOWED_ORIGINS'] = `${originsBefore ?? ''},https://${HUB_HOST}`;
 });
 
 // its own hook, so the sshd's start has a time of its own
@@ -30,6 +35,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  if (originsBefore !== undefined) Bun.env['WS_ALLOWED_ORIGINS'] = originsBefore;
   await harness.stop();
 });
 
@@ -220,5 +226,47 @@ describe('an MCP server that runs on an SSH server', () => {
     expect(deleted.status).toBe(204);
     const free = await harness.api(state.user, 'DELETE', `${api}/servers/${state.serverId}`);
     expect(free.status).toBe(204);
+  });
+
+  // High tier (untrusted input, SSRF). Bug caught: a Connect on a tunnelled server running OAuth
+  // discovery against its derived url, which from the hub is the hub's own loopback on any port the
+  // owner saved: plain-http requests there, and an error that tells whether something listens.
+  test('refuses an OAuth Connect with a 400 and sends nothing to the saved port', async () => {
+    const state = await world();
+    const requests: Array<string> = [];
+    const listener = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: (request) => {
+        requests.push(request.url);
+        return new Response('{}', { status: 200 });
+      },
+    });
+    try {
+      const created = await harness.api(state.user, 'POST', `${api}/mcp-servers`, {
+        name: 'unreal',
+        ssh: { ...place(state.serverId), port: listener.port },
+      });
+      expect(created.status).toBe(201);
+      // as the browser makes it, at the hub's https name: an address the hub is set up to be reached at
+      const started = await fetch(
+        `${harness.baseUrl}${api}/mcp-servers/${view(created.json).id}/oauth/start`,
+        {
+          method: 'POST',
+          headers: {
+            host: HUB_HOST,
+            'content-type': 'application/json',
+            'x-test-user': String(state.user),
+          },
+          body: JSON.stringify({ clientId: 'a-client', clientSecret: 'a-secret' }),
+        },
+      );
+      const startedText = await started.text();
+      expect(started.status).toBe(400);
+      expect(startedText).toContain('no sign-in');
+      expect(requests).toEqual([]);
+    } finally {
+      await listener.stop(true);
+    }
   });
 });

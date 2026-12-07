@@ -36,6 +36,8 @@ export interface LoopbackMcp {
   hosts: Array<string | null>;
   // forget every session: the next request on an old one is answered 404
   restart: () => void;
+  // how many sessions it has issued, restarts included
+  sessionsStarted: () => number;
   stop: () => Promise<void>;
 }
 
@@ -43,6 +45,7 @@ export const startLoopbackMcp = (): LoopbackMcp => {
   const calls: LoopbackMcp['calls'] = [];
   const hosts: LoopbackMcp['hosts'] = [];
   let sessions = new Map<string, WebStandardStreamableHTTPServerTransport>();
+  let sessionsStarted = 0;
   const result = (tool: string, args: unknown): CallToolResult => {
     if (tool === 'capture') {
       return {
@@ -74,6 +77,7 @@ export const startLoopbackMcp = (): LoopbackMcp => {
         // cspell:ignore onsessioninitialized (the SDK option's name)
         onsessioninitialized: (id) => {
           sessions.set(id, transport);
+          sessionsStarted += 1;
         },
       });
     await mcp.connect(transport);
@@ -98,6 +102,7 @@ export const startLoopbackMcp = (): LoopbackMcp => {
     restart: () => {
       sessions = new Map();
     },
+    sessionsStarted: () => sessionsStarted,
     stop: async () => {
       await server.stop(true);
     },
