@@ -71,6 +71,7 @@ export const startLoopbackMcp = (): LoopbackMcp => {
     const transport: WebStandardStreamableHTTPServerTransport =
       new WebStandardStreamableHTTPServerTransport({
         sessionIdGenerator: () => crypto.randomUUID(),
+        // cspell:ignore onsessioninitialized (the SDK option's name)
         onsessioninitialized: (id) => {
           sessions.set(id, transport);
         },
