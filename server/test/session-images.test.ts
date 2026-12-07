@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -1000,6 +1000,10 @@ describe("share_image from the run's tool-results folder", () => {
       await writeFile(join(otherResults, 'mcp-blob-1.png'), png);
       await writeFile(join(resume, 'projects', 'ws', 'session', 'notes', 'n.png'), png);
       await writeFile(join(resume, 'top.png'), png);
+      // a folder of the right depth and last name, but not under projects/
+      const notProjects = join(resume, 'sessions', 'ws', 'session', 'tool-results');
+      await mkdir(notProjects, { recursive: true });
+      await writeFile(join(notProjects, 'x.png'), png);
       await symlink(join(otherResults, 'mcp-blob-1.png'), join(results, 'link.png'));
       const linkedFolderTarget = join(base, 'elsewhere');
       await mkdir(linkedFolderTarget);
@@ -1018,18 +1022,84 @@ describe("share_image from the run's tool-results folder", () => {
         );
       const ownImage = join(results, 'mcp-blob-1.png');
       expect(await share(ownImage)).toBe(`ok ${ownImage}`);
+      // join() would fold the `..`, so these are written out: each reaches a real image
       const refused = [
         join(otherResults, 'mcp-blob-1.png'),
         join(results, 'link.png'),
         join(resume, 'projects', 'ws', 'linked', 'tool-results', 'x.png'),
-        join(results, '..', 'notes', 'n.png'),
-        join(results, '..', '..', '..', '..', 'top.png'),
+        `${results}/../notes/n.png`,
+        `${results}/../../../../top.png`,
+        // a `..` that lands back inside the folder is refused as text too
+        `${results}/../tool-results/mcp-blob-1.png`,
+        join(notProjects, 'x.png'),
         join(resume, 'projects', 'ws', 'session', 'notes', 'n.png'),
         join(resume, 'top.png'),
       ];
       for (const path of refused) expect(await share(path)).toStartWith('refused');
+      // a run with no resume directory has no such root
+      const bare = { tmp: run.tmp, home: run.home };
+      expect(
+        await shareImage({ userId: user, sessionId, cwd, path: ownImage, scratch: bare }).then(
+          () => 'ok',
+          () => 'refused',
+        ),
+      ).toBe('refused');
     } finally {
       await rm(base, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the run's resume directory in its scratch record", () => {
+  // Medium tier (glue that feeds the High-tier confinement above). Bug caught: confinedSpawn not
+  // noting the run's CLAUDE_CONFIG_DIR, so share_image never reads tool-results; a run with none
+  // given one; an earlier run's exit removing the record a later run of the session noted.
+  test("is noted at launch and removed only by its own run's exit", async () => {
+    const { confinedSpawn } = await import('../modules/claude/confine');
+    const { runScratchOf } = await import('../modules/claude/runScratch');
+    const { makeScratch } = await import('../modules/projects/workspace');
+    const sessionId = crypto.randomUUID();
+    const cwd = makeScratch(sessionId);
+    const resumeOf = (): string | undefined => runScratchOf(sessionId)?.resumeDir;
+    const resumeDirs = [1, 2].map((n) =>
+      join(tmpdir(), `claude-resume-${crypto.randomUUID()}-${n}`),
+    );
+    const error = spyOn(console, 'error').mockImplementation(() => undefined);
+    const launch = (resumeDir: string | undefined): Promise<void> => {
+      const child = confinedSpawn(cwd, { readOnly: true, token: '', sessionId })({
+        command: '/usr/bin/true',
+        args: [],
+        env: {
+          HOME: '/home/agent',
+          ...(resumeDir === undefined ? {} : { CLAUDE_CONFIG_DIR: resumeDir }),
+        },
+        signal: new AbortController().signal,
+      });
+      return new Promise<void>((resolve) => {
+        (child as unknown as NodeJS.EventEmitter).once('exit', () => {
+          resolve();
+        });
+        (child as unknown as NodeJS.EventEmitter).once('error', () => {
+          resolve();
+        });
+      });
+    };
+    try {
+      const [first, second] = resumeDirs;
+      const firstRun = launch(first);
+      expect(resumeOf()).toBe(first);
+      const secondRun = launch(second);
+      expect(resumeOf()).toBe(second);
+      await firstRun;
+      expect(resumeOf()).toBe(second);
+      await secondRun;
+      expect(runScratchOf(sessionId)).toBeUndefined();
+      const bareRun = launch(undefined);
+      expect(runScratchOf(sessionId)).toBeDefined();
+      expect(resumeOf()).toBeUndefined();
+      await bareRun;
+    } finally {
+      error.mockRestore();
     }
   });
 });
