@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { QueryTypes } from 'sequelize';
@@ -917,6 +917,8 @@ describe('ssh_fetch', () => {
     sandbox?: boolean;
     serverName?: string;
     prepare?: string;
+    // plant a symlink as the sandbox's ssh-fetch folder, to a folder outside it
+    symlinkedFolder?: true;
     path: (folder: string) => string;
     reason: RegExp;
     logs: 'none' | 'failed';
@@ -964,6 +966,14 @@ describe('ssh_fetch', () => {
       logs: 'failed',
     },
     {
+      name: 'the sandbox ssh-fetch folder is a symlink',
+      prepare: 'echo hi > F/a.txt',
+      symlinkedFolder: true,
+      path: (f) => `${f}/a.txt`,
+      reason: /not a symlink/,
+      logs: 'failed',
+    },
+    {
       name: 'the file is over 10 MB',
       prepare: 'head -c 11000000 /dev/zero > F/big.bin',
       path: (f) => `${f}/big.bin`,
@@ -979,14 +989,21 @@ describe('ssh_fetch', () => {
     await onServer(
       `mkdir -p ${folder}${row.prepare === undefined ? '' : ` && ${row.prepare.replaceAll('F', folder)}`}`,
     );
+    const outside = scratch === null ? null : join(scratch.tmp, '..', 'outside');
+    if (scratch !== null && outside !== null && row.symlinkedFolder === true) {
+      await mkdir(outside);
+      await symlink(outside, join(scratch.tmp, 'ssh-fetch'));
+    }
     const refused = await w.fetch({
       server: row.serverName ?? w.server.name,
       path: row.path(folder),
     });
     expect(refused.error).toBe(true);
     expect(refused.text).toMatch(row.reason);
-    if (scratch !== null) {
+    if (scratch !== null && outside !== null) {
       expect(await fetchedFolders(scratch)).toEqual([]);
+      // nothing went through the symlink either
+      expect(await readdir(outside).catch(() => [])).toEqual([]);
       forgetRunScratch(w.sessionId, scratch);
     }
     const rows = await logged(w.agent);
