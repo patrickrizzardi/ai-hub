@@ -1,0 +1,11 @@
+{
+  "folders": [
+    {"name": "owner", "path": "/tmp/fx/wt-owner"},
+    {"name": "agentA", "path": "/tmp/fx/wt-agentA"},
+    {"name": "agentB", "path": "/tmp/fx/wt-agentB"}
+  ],
+  "settings": {
+    "files.readonlyInclude": {"/tmp/fx/wt-agentA/**": true},
+    "files.readonlyFromPermissions": true
+  }
+}

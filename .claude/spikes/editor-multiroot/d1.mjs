@@ -1,0 +1,16 @@
+import { chromium } from '/toolchains/playwright/1.65.0/core/index.mjs';
+const url = process.argv[2] ?? 'http://127.0.0.1:3999/L1/';
+const browser = await chromium.launch({ args: ['--no-sandbox'] });
+const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+const page = await ctx.newPage();
+page.on('pageerror', (e) => console.log('pageerror', String(e).slice(0, 200)));
+const t0 = Date.now();
+await page.goto(url);
+await page.waitForSelector('.monaco-workbench', { timeout: 60000 });
+await page.waitForSelector('.explorer-folders-view .monaco-list-row', { timeout: 60000 });
+console.log('workbench+explorer ms', Date.now() - t0);
+await page.waitForTimeout(2500);
+const rows = await page.$$eval('.explorer-folders-view .monaco-list-row', (els) => els.map((e) => e.getAttribute('aria-label')));
+console.log('explorer rows', JSON.stringify(rows));
+await page.screenshot({ path: '/tmp/run/shots/q1-explorer.png' });
+await browser.close();

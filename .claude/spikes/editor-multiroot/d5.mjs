@@ -1,0 +1,18 @@
+import { chromium } from '/toolchains/playwright/1.65.0/core/index.mjs';
+import { readFileSync, statSync } from 'node:fs';
+const browser = await chromium.launch({ args: ['--no-sandbox'] });
+const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+await page.goto('http://127.0.0.1:3999/L1/');
+await page.waitForSelector('.explorer-folders-view .monaco-list-row', { timeout: 60000 });
+await page.waitForTimeout(2500);
+await page.keyboard.press('Control+p'); await page.keyboard.type('/tmp/fx/wt-agentB/src/a.ts'); await page.waitForTimeout(1000); await page.keyboard.press('Enter'); await page.waitForTimeout(1500);
+await page.click('.monaco-editor .view-lines'); await page.keyboard.press('Control+End'); await page.keyboard.type('// EDIT-overwrite');
+await page.keyboard.press('Control+s'); await page.waitForTimeout(1500);
+await page.screenshot({ path: '/tmp/run/shots/q3-ow1.png' });
+await page.getByRole('button', { name: 'Overwrite' }).click();
+await page.waitForTimeout(2000);
+await page.screenshot({ path: '/tmp/run/shots/q3-ow2.png' });
+const notes = await page.$$eval('.notifications-toasts .notification-list-item-message', (e) => e.map((x) => x.textContent));
+console.log('notifications', JSON.stringify(notes));
+console.log('disk', JSON.stringify(readFileSync('/tmp/fx/wt-agentB/src/a.ts', 'utf8')), 'mode', (statSync('/tmp/fx/wt-agentB/src/a.ts').mode & 0o777).toString(8));
+await browser.close();
