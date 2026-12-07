@@ -9,6 +9,7 @@ import type {
   SessionQuestionView,
 } from '@shared/validation/SessionQuestion';
 
+import type { Request } from '../../library/api/http';
 import { ApiError, useRequest } from '../../library/api/http';
 import { sessionKeys } from './cache';
 
@@ -22,18 +23,28 @@ export const useSessionQuestions = (
   sessionId: string,
 ): UseQueryResult<ReadonlyArray<SessionQuestionView>, ApiError> => {
   const request = useRequest();
-  return useQuery({
-    queryKey: sessionKeys.questions(sessionId),
-    queryFn: async () => {
-      const { questions } = await request<SessionQuestionList>(
-        'GET',
-        `/sessions/${sessionId}/questions`,
-      );
-      return questions;
-    },
-    refetchOnWindowFocus: false,
-  });
+  return useQuery(sessionQuestionsQuery(request, sessionId));
 };
+
+/** The query behind `useSessionQuestions`, for a caller that reads several sessions' questions at once (`useQueries`). */
+export const sessionQuestionsQuery = (
+  request: Request,
+  sessionId: string,
+): {
+  readonly queryKey: ReturnType<typeof sessionKeys.questions>;
+  readonly queryFn: () => Promise<ReadonlyArray<SessionQuestionView>>;
+  readonly refetchOnWindowFocus: false;
+} => ({
+  queryKey: sessionKeys.questions(sessionId),
+  queryFn: async () => {
+    const { questions } = await request<SessionQuestionList>(
+      'GET',
+      `/sessions/${sessionId}/questions`,
+    );
+    return questions;
+  },
+  refetchOnWindowFocus: false,
+});
 
 /**
  * Puts a question into its session's list in place of the one with its id, or at the end when it

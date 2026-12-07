@@ -172,6 +172,16 @@ interface ProjectHeaderProps {
   readonly onOpenEditor: (() => void) | null;
   /** The project's section tabs, along the header's foot. */
   readonly sections: ReactNode;
+  /**
+   * The Editor's header: everything on one 40px row (name, branch, status, tabs, then a slot at
+   * the end the section fills with its buttons, which it reaches through `actions`).
+   */
+  readonly compact?: {
+    /** The project's default branch, shown as a tag; null until its worktrees are known. */
+    readonly branch: string | null;
+    /** Hands the slot's element to the section, or null when it goes. */
+    readonly actions: (slot: HTMLElement | null) => void;
+  };
 }
 
 /**
@@ -186,8 +196,27 @@ export const ProjectHeader = ({
   onTalkToLead,
   onOpenEditor,
   sections,
+  compact,
 }: ProjectHeaderProps): ReactElement => {
   const ready = project.status === 'ready';
+  if (compact !== undefined) {
+    return (
+      <div className="flex h-10 flex-none items-center gap-2.5 border-b border-line-solid bg-rail pl-3.5">
+        <h1 className="m-0 truncate text-body leading-none font-semibold tracking-[-0.015em]">
+          {project.name}
+        </h1>
+        {compact.branch === null ? null : (
+          <span className="flex-none rounded-chip border border-line px-1.5 py-px font-mono text-small leading-normal text-dim">
+            {compact.branch}
+          </span>
+        )}
+        <StatusPill project={project} activity={activity} fresh={fresh} />
+        <div className="ml-3.5 flex h-full min-w-0">{sections}</div>
+        <span className="flex-1" />
+        <div ref={compact.actions} className="flex flex-none items-center gap-2 pr-3" />
+      </div>
+    );
+  }
   return (
     <div className="grid flex-none grid-cols-1 gap-2.5 border-b border-line-solid bg-rail px-4 pt-3 max-[520px]:px-3">
       {/*
