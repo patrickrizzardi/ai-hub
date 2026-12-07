@@ -200,20 +200,34 @@ export const ProjectHeader = ({
 }: ProjectHeaderProps): ReactElement => {
   const ready = project.status === 'ready';
   if (compact !== undefined) {
+    // the section tabs keep their key so a switch between this row and the full header keeps them
+    // mounted, and the focus on the tab just pressed with them
     return (
       <div className="flex h-10 flex-none items-center gap-2.5 border-b border-line-solid bg-rail pl-3.5">
-        <h1 className="m-0 truncate text-body leading-none font-semibold tracking-[-0.015em]">
+        <h1
+          key="name"
+          className="m-0 truncate text-body leading-none font-semibold tracking-[-0.015em]"
+        >
           {project.name}
         </h1>
         {compact.branch === null ? null : (
-          <span className="flex-none rounded-chip border border-line px-1.5 py-px font-mono text-small leading-normal text-dim">
+          <span
+            key="branch"
+            className="flex-none rounded-chip border border-line px-1.5 py-px font-mono text-small leading-normal text-dim"
+          >
             {compact.branch}
           </span>
         )}
         <StatusPill project={project} activity={activity} fresh={fresh} />
-        <div className="ml-3.5 flex h-full min-w-0">{sections}</div>
-        <span className="flex-1" />
-        <div ref={compact.actions} className="flex flex-none items-center gap-2 pr-3" />
+        <div key="sections" className="ml-3.5 flex h-full min-w-0">
+          {sections}
+        </div>
+        <span key="spacer" className="flex-1" />
+        <div
+          key="actions"
+          ref={compact.actions}
+          className="flex flex-none items-center gap-2 pr-3"
+        />
       </div>
     );
   }
@@ -225,7 +239,7 @@ export const ProjectHeader = ({
         in Editor, then Talk to lead. The lines are spaced by the items'
         own margins, as a row gap would also open under each break.
       */}
-      <div className="-my-[5px] flex flex-wrap items-center gap-x-2.5 *:my-[5px]">
+      <div key="name" className="-my-[5px] flex flex-wrap items-center gap-x-2.5 *:my-[5px]">
         <h1 className="m-0 text-title leading-[1.25] font-semibold tracking-[-0.015em]">
           {project.name}
         </h1>
@@ -265,9 +279,13 @@ export const ProjectHeader = ({
         )}
       </div>
       {project.description === '' ? null : (
-        <p className="m-0 text-ui leading-[1.4] text-dim">{project.description}</p>
+        <p key="description" className="m-0 text-ui leading-[1.4] text-dim">
+          {project.description}
+        </p>
       )}
-      <div className="-mx-4 max-[520px]:-mx-3">{sections}</div>
+      <div key="sections" className="-mx-4 max-[520px]:-mx-3">
+        {sections}
+      </div>
     </div>
   );
 };
