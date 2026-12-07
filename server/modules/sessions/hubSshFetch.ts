@@ -1,4 +1,5 @@
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beginCommand, failCommand, finishCommand } from '../hostAccess/audit';
 import {
@@ -12,6 +13,7 @@ import { runScratchOf } from '../claude/runScratch';
 import { HubToolError } from '../claude/tools/contract';
 import type { HubCaller, HubOps } from '../claude/tools/contract';
 import type { HubToolLimits } from '../claude/tools/settings';
+import { placeNewFile } from '../sandbox/placeFile';
 import { loadRedactor } from '../secrets/userRedactor';
 import { checkSshAccess, refuse, resolveServer, transportText } from './hubSsh';
 
@@ -26,6 +28,11 @@ import { checkSshAccess, refuse, resolveServer, transportText } from './hubSsh';
  * against Windows OpenSSH. The file lands in /tmp/ssh-fetch/<id>/<name>, a folder of its own per
  * call, so two fetches never overwrite each other; <name> is the remote file's name kept to safe
  * characters. A copy that fails or passes the cap leaves nothing behind.
+ *
+ * scp writes into a hub-only staging folder (mode 0700, under the hub's temp dir, which no sandbox
+ * sees), never into the sandbox /tmp itself: the agent's processes are the hub's own OS user, so a
+ * symlink it planted there would send the hub's write anywhere the hub can write. The finished copy
+ * is then placed by sandbox/placeFile.ts, which follows no symlink.
  */
 
 const MAX_REMOTE_PATH_CHARACTERS = 4096;
@@ -119,10 +126,10 @@ export const sshFetchOps = (
 
       const name = localNameOf(remotePath);
       const folderName = crypto.randomUUID();
-      const folder = join(scratch.tmp, SSH_FETCH_FOLDER, folderName);
-      const localPath = join(folder, name);
+      let staging: string | null = null;
       try {
-        await mkdir(folder, { recursive: true });
+        staging = await mkdtemp(join(tmpdir(), 'hub-ssh-fetch-'));
+        const stagedPath = join(staging, name);
         const seconds = Math.min(
           timeoutSeconds ?? SSH_DEFAULT_TIMEOUT_SECONDS,
           Math.floor(limits.waitMs / 1000),
@@ -130,7 +137,7 @@ export const sshFetchOps = (
         const ran = await serverConnector().copyFrom(
           { ...target, address },
           {
-            localPath,
+            localPath: stagedPath,
             remotePath,
             maxFileBytes: SSH_FETCH_MAX_BYTES,
             timeoutMs: seconds * 1000,
@@ -150,22 +157,29 @@ export const sshFetchOps = (
         if (exitCode !== 0 || bytes === null) {
           throw await fail(redactor.text(copyFailure(stderr, exitCode, remotePath)));
         }
+        // scp has ended and the staging folder is the hub's alone, so this is the size it checked
+        const copied = await readFile(stagedPath);
+        await placeNewFile(scratch.tmp, [SSH_FETCH_FOLDER, folderName], name, copied);
         const shown = `/tmp/${SSH_FETCH_FOLDER}/${folderName}/${name}`;
         const logged = await finishCommand(commandId, {
           exitCode: 0,
-          output: `Copied ${bytes} bytes to ${shown}`,
+          output: `Copied ${copied.length} bytes to ${shown}`,
           truncated: false,
         });
         return {
           path: shown,
-          bytes,
+          bytes: copied.length,
           logNote: logged.ok ? null : 'Note: the server command log row could not be closed.',
         };
       } catch (error) {
-        await rm(folder, { recursive: true, force: true });
-        // a failure the copy did not report (the folder could not be made): the row is closed here
+        // a failure the copy did not report (staging, or placing it in a /tmp whose ssh-fetch folder
+        // is a symlink or not a folder): the row is closed here
         if (error instanceof HubToolError) throw error;
-        throw await fail('the file could not be saved in your /tmp');
+        throw await fail(
+          `the file could not be saved in your /tmp/${SSH_FETCH_FOLDER} (it must be a real folder, not a symlink)`,
+        );
+      } finally {
+        if (staging !== null) await rm(staging, { recursive: true, force: true });
       }
     },
   };
