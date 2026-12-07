@@ -251,6 +251,7 @@ export const confinedSpawn =
     const noted: RunScratch = {
       tmp: join(scratch, 'tmp'),
       home: { inside: home, outside: join(scratch, 'home') },
+      ...(configDir === undefined ? {} : { resumeDir: configDir }),
     };
     if (sessionId !== undefined) noteRunScratch(sessionId, noted);
     const binds = [
