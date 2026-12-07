@@ -69,9 +69,11 @@ const ServerPicker = ({
             }))}
             value={value === '' ? undefined : value}
             placeholder={servers.isPending ? 'Loading servers…' : 'Pick a server'}
+            {...(error === null ? {} : { 'aria-invalid': true })}
+            aria-describedby={`${controlId}-note`}
             onValueChange={onChange}
           />
-          <FieldError message={error} marked />
+          <FieldError id={`${controlId}-note`} message={error} marked />
           <Hint>{hint}</Hint>
         </>
       )}

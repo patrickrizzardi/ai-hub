@@ -22,6 +22,9 @@ interface SelectProps {
   readonly id?: string;
   /** Names the select when no `<label htmlFor>` points at `id`. */
   readonly 'aria-label'?: string;
+  readonly 'aria-invalid'?: boolean;
+  /** The id of the line that explains the choice, such as its error. */
+  readonly 'aria-describedby'?: string;
   readonly disabled?: boolean;
   /**
    * A save of the choice is on its way: the select keeps focus and says it is unavailable

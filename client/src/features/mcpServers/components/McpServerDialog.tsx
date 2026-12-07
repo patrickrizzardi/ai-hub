@@ -193,7 +193,14 @@ export const McpServerDialog = ({
         onChange={(name) => state.set({ name })}
         error={issueFor(refusal, 'name')}
       />
-      <PlaceField value={draft.place} onChange={(place) => state.set({ place })} />
+      <PlaceField
+        value={draft.place}
+        onChange={(place) => {
+          // a refusal of the old place (a 409 about the SSH server) must not outlive the switch
+          session.forgetSaveRefusal();
+          state.set({ place });
+        }}
+      />
       {sshChosen ? (
         <SshFields
           serverId={draft.sshServerId}

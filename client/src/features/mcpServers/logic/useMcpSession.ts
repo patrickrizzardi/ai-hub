@@ -34,6 +34,8 @@ export interface McpSession {
     readonly start: ApiError | null;
   };
   readonly savable: boolean;
+  /** Forgets the save's refusal: it was about a place the owner has since left. */
+  readonly forgetSaveRefusal: () => void;
   /** Save and close. */
   readonly save: (gate: Gate, onSaved: () => void) => void;
   /** Save, then open the provider's sign-in in a new tab. */
@@ -133,6 +135,10 @@ export const useMcpSession = ({
       save: server === null ? create.error : update.error,
       secret: removeSecret.error,
       start: startOauth.error,
+    },
+    forgetSaveRefusal: () => {
+      create.reset();
+      update.reset();
     },
     savable:
       server === null ? createBody !== null : patchBody !== null || removesSecret(server, draft),
