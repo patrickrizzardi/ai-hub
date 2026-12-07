@@ -67,6 +67,8 @@ export const Select = ({
           ? cx(
               fieldSurface,
               'flex w-full min-w-0 items-center justify-between gap-2 border-0 px-3 py-[9px] text-left text-body leading-normal',
+              // a choice the form refuses keeps a red edge, as a text field does (TextInput.tsx)
+              'aria-invalid:ring-crit!',
             )
           : 'inline-flex items-center gap-[7px] rounded-control border-0 bg-surface px-2.5 py-[7px] text-label leading-none whitespace-nowrap text-dim ring-1 ring-control-edge ring-inset hover:bg-hover focus-visible:ring-acc',
         'disabled:opacity-40 aria-disabled:cursor-not-allowed data-[placeholder]:text-placeholder',
