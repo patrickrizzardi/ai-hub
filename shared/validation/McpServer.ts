@@ -60,7 +60,7 @@ import { objectMessage } from './Secret';
  * added and the service stays bound to 127.0.0.1. The agent gets the service's tools as
  * `mcp__<name>__<tool>` and nothing else: no shell, no SSH grant is needed and none is given. Such a
  * server holds no API key and no OAuth sign-in (the service has none): POST with `ssh` and a key or
- * `oauth` is a 400, and PATCH `ssh` deletes a stored key or sign-in, as setting one sign-in deletes
+ * `oauth` is a 400, so is its oauth/start (a Connect), and PATCH `ssh` deletes a stored key or sign-in, as setting one sign-in deletes
  * the other. PATCH `url` turns a tunnelled server back into a hosted one. `url` in the view is what
  * the hub sends requests to: the https address, or for a tunnelled server the derived
  * http://127.0.0.1:<port><path> (shown, never typed). The server must be the owner's (404 as one
