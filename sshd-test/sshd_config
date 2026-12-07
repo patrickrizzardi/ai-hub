@@ -11,7 +11,8 @@ PasswordAuthentication no
 KbdInteractiveAuthentication no
 UsePAM no
 X11Forwarding no
-AllowTcpForwarding no
+# local forwards only, and only the keys that say port-forwarding (authorized_keys) get them
+AllowTcpForwarding local
 # scp copies over this (the ssh_fetch tool)
 Subsystem sftp internal-sftp
 PidFile none

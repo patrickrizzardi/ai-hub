@@ -177,7 +177,8 @@ const startIn = async (folder: string, sshd: string, keygen: string): Promise<Na
     authorizedKeys,
     [
       `command="env PROBES_DIR=${probes} ${probeWrapper}",restrict ${await publicKey('observe_key')}`,
-      `restrict ${await publicKey('admin_key')}`,
+      // forwarding to the server's own loopback only: the MCP tunnel tests (mcp/tunnel.ts) need it
+      `restrict,port-forwarding,permitopen="127.0.0.1:*" ${await publicKey('admin_key')}`,
       '',
     ].join('\n'),
   );
