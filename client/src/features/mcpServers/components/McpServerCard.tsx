@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { ToolChip } from '@/components/ui/ToolChip';
 
 import { footMessage } from '../../secrets/components/dialogParts';
+import { useServers } from '../../hostAccess/api/queries';
 import { useTestMcpServer } from '../api/queries';
 import { useNow } from '@/lib/clock';
 import { authBadgeOf } from '../logic/connectionState';
@@ -23,6 +24,19 @@ const attachedWords = (count: number): string => {
 };
 
 /**
+ * Where a server is reached: its https address, or for one that runs on an SSH server that
+ * server's name (the view holds only its id, so the name comes from the servers list), the port and
+ * the path. A server missing from the list reads as its id until the list arrives.
+ */
+const placeWords = (server: McpServerView, serverNames: ReadonlyMap<number, string>): string => {
+  if (server.ssh === null) {
+    return server.url;
+  }
+  const name = serverNames.get(server.ssh.serverId) ?? `server ${server.ssh.serverId}`;
+  return `SSH server ${name} · port ${server.ssh.port} · ${server.ssh.path}`;
+};
+
+/**
  * One remote MCP server: its name, address, how it signs in (never the key or token), who uses it,
  * its Test with the tools the last good one found, and Edit, which also holds Delete.
  */
@@ -34,6 +48,8 @@ export const McpServerCard = ({
   readonly onEdit: () => void;
 }): ReactElement => {
   const test = useTestMcpServer();
+  const sshServers = useServers();
+  const serverNames = new Map((sshServers.data ?? []).map((row) => [row.id, row.name]));
   const badge = authBadgeOf(server, useNow());
   const headingId = `mcp-server-${server.id}`;
   const tools = server.testResult?.ok === true ? server.testResult.tools : [];
@@ -59,7 +75,7 @@ export const McpServerCard = ({
         </span>
       </div>
       <span className="font-mono text-small leading-[1.4] [overflow-wrap:anywhere] text-dim">
-        {server.url}
+        {placeWords(server, serverNames)}
       </span>
       <p className="m-0 text-label leading-[1.45] text-dim">
         {attachedWords(server.agentIds.length)}

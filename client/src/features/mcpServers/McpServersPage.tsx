@@ -34,10 +34,10 @@ const Header = ({ onAdd }: { readonly onAdd: (() => void) | null }): ReactElemen
         MCP servers
       </h1>
       <p className="m-0 text-ui leading-normal text-dim">
-        Hosted MCP servers whose tools agents can use. The hub connects to a server for the agent,
-        so the key never reaches an agent: it is sealed with the hub’s other secrets, and once saved
-        it can be replaced or removed, never shown. Attach a server to an agent on the agent’s MCP
-        tab in the Library.
+        MCP servers whose tools agents can use, hosted at an address or running on one of your SSH
+        servers. The hub connects to a server for the agent, so the key never reaches an agent: it
+        is sealed with the hub’s other secrets, and once saved it can be replaced or removed, never
+        shown. Attach a server to an agent on the agent’s MCP tab in the Library.
       </p>
     </div>
     {onAdd === null ? null : (

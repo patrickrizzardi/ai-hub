@@ -6,6 +6,10 @@ import type { McpServerView } from '@shared/validation/McpServer';
 
 const draft = (over: Partial<McpDraft> = {}): McpDraft => ({
   name: 'linear',
+  place: 'hosted',
+  sshServerId: '',
+  sshPort: '',
+  sshPath: '/mcp',
   url: 'https://mcp.linear.app/mcp',
   auth: 'oauth',
   newKey: '',
@@ -161,4 +165,67 @@ test('the client goes only in the start body, and a removed secret is not held, 
     removesSecret(stored({ oauthClientSecretHeld: true }), draft({ secretChoice: 'remove' })),
   ).toBe(true);
   expect(removesSecret(stored(), draft({ secretChoice: 'remove' }))).toBe(false);
+});
+
+const sshDraft = (over: Partial<McpDraft> = {}): McpDraft =>
+  draft({ place: 'ssh', url: '', auth: 'none', sshServerId: '4', sshPort: '8000', ...over });
+
+const sshStored = (over: Partial<McpServerView> = {}): McpServerView =>
+  stored({
+    url: 'http://127.0.0.1:8000/mcp',
+    ssh: { serverId: 4, port: 8000, path: '/mcp' },
+    auth: 'none',
+    oauthClientId: null,
+    oauthSettings: null,
+    ...over,
+  });
+
+// Bug: a server on an SSH server is created with an address, a key or a sign-in the hub refuses
+// (400), or with an empty field the owner has not filled. Tier: Medium (the request's shape).
+test('a new SSH server sends the place and nothing else, once every field is filled', () => {
+  expect(createBodyOf(sshDraft(), true)).toEqual({
+    name: 'linear',
+    ssh: { serverId: 4, port: 8000, path: '/mcp' },
+  });
+  // a hosted address and key typed before the switch are left behind
+  expect(
+    createBodyOf(sshDraft({ url: 'https://x.example/mcp', auth: 'key', newKey: 'secret' }), true),
+  ).toEqual({ name: 'linear', ssh: { serverId: 4, port: 8000, path: '/mcp' } });
+  expect(createBodyOf(sshDraft({ sshServerId: '' }), true)).toBeNull();
+  expect(createBodyOf(sshDraft({ sshPort: ' ' }), true)).toBeNull();
+  expect(createBodyOf(sshDraft({ sshPath: '' }), true)).toBeNull();
+});
+
+// Bug: an edit resends an unchanged place, or leaves a change out; a port typed as text reaches the
+// hub as a string. Tier: Medium.
+test('an SSH edit sends the whole place only when a part of it changed', () => {
+  expect(patchBodyOf(sshStored(), sshDraft(), true)).toBeNull();
+  expect(patchBodyOf(sshStored(), sshDraft({ name: 'unreal' }), true)).toEqual({ name: 'unreal' });
+  expect(patchBodyOf(sshStored(), sshDraft({ sshPort: '9000' }), true)).toEqual({
+    ssh: { serverId: 4, port: 9000, path: '/mcp' },
+  });
+  expect(patchBodyOf(sshStored(), sshDraft({ sshServerId: '7', sshPath: '/sse' }), true)).toEqual({
+    ssh: { serverId: 7, port: 8000, path: '/sse' },
+  });
+});
+
+// Bug: switching hosted to SSH sends the key or OAuth settings the hub refuses with the place, and
+// switching back sends nothing because the derived address looks unchanged. Tier: Medium.
+test('switching between hosted and SSH sends the new place only', () => {
+  const hosted = stored({ auth: 'key', hasKey: true, oauthSettings: null, oauthClientId: null });
+  expect(patchBodyOf(hosted, sshDraft({ auth: 'key' }), true)).toEqual({
+    ssh: { serverId: 4, port: 8000, path: '/mcp' },
+  });
+  const tunnelled = sshStored();
+  expect(
+    patchBodyOf(
+      tunnelled,
+      draft({ url: 'https://mcp.example.com/mcp', auth: 'none', place: 'hosted' }),
+      true,
+    ),
+  ).toEqual({ url: 'https://mcp.example.com/mcp' });
+  // back to hosted with no address typed yet: nothing to save
+  expect(
+    patchBodyOf(tunnelled, draft({ url: '', auth: 'none', place: 'hosted' }), true),
+  ).toBeNull();
 });
