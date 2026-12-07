@@ -41,28 +41,25 @@ export const useLiveWorktrees = (): UseQueryResult<Array<WorktreeView>, ApiError
 };
 
 /**
- * The worktree's editor, opened while `open` holds: the open is idempotent (an editor starting or
+ * The project's editor, opened while `open` holds: the open is idempotent (an editor starting or
  * ready answers as it is, a stopped one starts again), so it is this query's read too, and a
  * reconnect's re-read re-opens nothing that runs. A stopped editor is stale at once, so showing
  * the section again starts it again; a failed one waits for `refetch`, the owner's Try again.
  */
 export const useEditorView = (
   projectId: number,
-  worktreeId: number | null,
   open: boolean,
 ): UseQueryResult<EditorView, ApiError> => {
   const request = useRequest();
   const client = useQueryClient();
   return useQuery({
-    queryKey: editorKeys.view(projectId, worktreeId ?? 0),
+    queryKey: editorKeys.view(projectId),
     queryFn: async () => {
       const sentAt = Date.now();
-      const row = await request<EditorView>('POST', `/projects/${projectId}/editor`, {
-        worktreeId,
-      });
+      const row = await request<EditorView>('POST', `/projects/${projectId}/editor`);
       return openAnswer(client, row, sentAt);
     },
-    enabled: open && worktreeId !== null,
+    enabled: open,
     staleTime: (query) => (query.state.data?.state === 'stopped' ? 0 : Infinity),
     refetchOnWindowFocus: false,
     retry: false,
@@ -79,19 +76,13 @@ export const useEditorView = (
  */
 export const useEditorFrameUrl = (
   projectId: number,
-  worktreeId: number,
   launchUrl: string,
 ): UseQueryResult<string, ApiError> => {
   const request = useRequest();
   return useQuery({
     queryKey: editorKeys.frameUrl(launchUrl),
     queryFn: async () =>
-      (
-        await request<EditorTicketView>(
-          'POST',
-          `/projects/${projectId}/editor/${worktreeId}/ticket`,
-        )
-      ).url,
+      (await request<EditorTicketView>('POST', `/projects/${projectId}/editor/ticket`)).url,
     staleTime: Infinity,
     gcTime: 0,
     refetchOnWindowFocus: false,
@@ -100,24 +91,20 @@ export const useEditorFrameUrl = (
   });
 };
 
-/** Stops the worktree's editor; one already gone (stopped while idle) counts as stopped. */
-export const useStopEditor = (
-  projectId: number,
-): UseMutationResult<EditorView, ApiError, number> => {
+/** Stops the project's editor; one already gone (stopped while idle) counts as stopped. */
+export const useStopEditor = (projectId: number): UseMutationResult<EditorView, ApiError, void> => {
   const request = useRequest();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (worktreeId) =>
-      request<EditorView>('DELETE', `/projects/${projectId}/editor/${worktreeId}`).catch(
-        (error: ApiError) => {
-          if (error.status !== 404) {
-            throw error;
-          }
-          return { projectId, worktreeId, state: 'stopped', reason: null, url: null } as const;
-        },
-      ),
+    mutationFn: async () =>
+      request<EditorView>('DELETE', `/projects/${projectId}/editor`).catch((error: ApiError) => {
+        if (error.status !== 404) {
+          throw error;
+        }
+        return { projectId, state: 'stopped', reason: null, url: null, roots: [] } as const;
+      }),
     onSuccess: (row) => {
-      client.setQueryData<EditorView>(editorKeys.view(row.projectId, row.worktreeId), row);
+      client.setQueryData<EditorView>(editorKeys.view(row.projectId), row);
     },
   });
 };

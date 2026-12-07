@@ -29,6 +29,7 @@ import {
 } from './project';
 import { heldCount, isBusy } from '../sessions/turns';
 import { editors } from '../editor/editors';
+import { rootOf } from '../editor/place';
 import { holdForRemoval, liveWorktreeOf, publishWorktree } from './store';
 
 /*
@@ -73,13 +74,11 @@ import { holdForRemoval, liveWorktreeOf, publishWorktree } from './store';
  * it holds work the caller did not allow (nothing, unless an approval or the owner pinned exactly
  * the work they saw by its fingerprint, which must still match), when the fetch failed and the
  * worktree has an uncommitted change, a merge in progress or a commit beyond its base, or when the
- * caller asks it not to while the session has a run going. Then it holds the worktree and stops an
- * editor open on it (editor/editors.ts), so no editor process runs in the folder it deletes, and
- * judges the worktree again as the editor left it: a file the editor saved on its way out is work
- * like any other, and refuses the removal (LossRefused) unless the approved fingerprint still
- * matches, the editor staying stopped. Only then does it write the reason (removalReason, the row
- * still live), remove the folder, git's metadata and the local branch (git/repoGit.ts
- * dropWorktree, each step a no-op once done), and mark the row with that final status. A crash in
+ * caller asks it not to while the session has a run going. Then it holds the worktree (no editor
+ * opens on a held one), writes the reason (removalReason, the row still live), removes the folder,
+ * git's metadata and the local branch (git/repoGit.ts dropWorktree, each step a no-op once done),
+ * and marks the row with that final status. The project's editor, if one is open, is not stopped:
+ * it drops the root from its workspace live (editor/editors.ts worktreeRemoved). A crash in
  * between leaves a live row with its reason set, which the reconcile pass finishes only through
  * this same removal, so only if nothing would be lost by then.
  */
@@ -416,6 +415,7 @@ export const createWorktree = async ({
       throw error;
     }
     publishWorktree(row);
+    await editors().worktreeAdded(project.id, rootOf(row));
     return row;
   });
 };
@@ -498,6 +498,7 @@ export const createOwnerWorktree = async ({
       throw error;
     }
     publishWorktree(row);
+    await editors().worktreeAdded(project.id, rootOf(row));
     return row;
   });
 };
@@ -594,7 +595,6 @@ export const removeWorktree = async (
       throw new WorktreeError('Its session has a run going; it was not removed.');
     }
     const fresh = await fetchHeld(row.userId, row.projectId);
-    // a first look, so a removal refused now leaves an open editor running
     refuseLossNotAllowed(row, await assessLoss(row, limits.safe), fresh, limits);
     // The fetch above can take minutes, and a turn may have begun starting meanwhile in this folder.
     // Nothing awaits between this check and the hold: a turn that began before it is caught here,
@@ -606,11 +606,6 @@ export const removeWorktree = async (
     }
     const release = holdForRemoval(row.id);
     try {
-      // an editor open on it stops, its process gone, before anything is deleted; none opens from
-      // the hold on (editor/editors.ts)
-      await editors().stopWorktreeEditor(row.id, 'Its worktree was removed');
-      // the last look, with no editor left to write: what it saved while it stopped counts
-      refuseLossNotAllowed(row, await assessLoss(row, limits.safe), fresh, limits);
       const final = row.removalReason ?? reason;
       if (row.removalReason === null) await row.update({ removalReason: final });
       await repoGit.dropWorktree(repoPath(row.projectId), row.path, row.branch);
@@ -620,6 +615,9 @@ export const removeWorktree = async (
         removedAt: new Date(),
         ...(final === 'merged' && row.mergedAt === null ? { mergedAt: new Date() } : {}),
       });
+      // the project's editor, if one is open, drops the root from its workspace live and keeps
+      // running (editor/editors.ts); none opens on the worktree from the hold on
+      await editors().worktreeRemoved(row.projectId, row.id);
     } finally {
       release();
     }

@@ -203,8 +203,8 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
     kind: v.literal('projectToolchains'),
     row: ProjectToolchainsViewSchema,
   }),
-  // a worktree's editor that became ready, failed, or was stopped (Editor.ts EditorView, the row
-  // GET /api/v1/projects/:id/editor/:worktreeId answers with), to its owner
+  // a project's editor whose state or roots changed (Editor.ts EditorView, the row
+  // GET /api/v1/projects/:id/editor answers with, keyed by projectId), to its owner
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('editor'), row: EditorViewSchema }),
   // a host command logged, or ended (HostCommand.ts HostCommandView, the row
   // GET /api/v1/host/commands/:id answers with), to the user who owns it

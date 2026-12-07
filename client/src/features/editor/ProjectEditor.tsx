@@ -78,7 +78,7 @@ const ReadyFrame = ({
   readonly row: WorktreeRow;
   readonly launchUrl: string;
 }): ReactElement => {
-  const frameUrl = useEditorFrameUrl(project.id, row.worktree.id, launchUrl);
+  const frameUrl = useEditorFrameUrl(project.id, launchUrl);
   if (frameUrl.data === undefined) {
     return frameUrl.error === null ? (
       <CentreNote
@@ -336,7 +336,7 @@ const OpenEditor = ({
   readonly onPick: (worktreeId: number) => void;
   readonly onLeave: () => void;
 }): ReactElement => {
-  const view = useEditorView(project.id, row.worktree.id, visible);
+  const view = useEditorView(project.id, visible);
   const changes = useWorktreeChanges(row.worktree.id, visible);
   // only the owner's own worktree has a git group: agents push their own
   const publish = usePublishStatus(row.worktree.id, row.mine, visible);
@@ -349,7 +349,7 @@ const OpenEditor = ({
   const leave = (stopIt: boolean): void => {
     setAsking(null);
     if (stopIt) {
-      stop.mutate(row.worktree.id);
+      stop.mutate();
     }
     onLeave();
   };

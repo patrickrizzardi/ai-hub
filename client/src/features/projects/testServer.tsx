@@ -55,10 +55,10 @@ import { ProjectsPage } from './ProjectsPage';
  * main) and answers it 201, GET /worktrees/:id/changes the seeded changes (none by default),
  * GET /worktrees/:id/publish the seeded standing against GitHub (a project with no GitHub repository by
  * default), and POST /worktrees/:id/push and /pull-request move it on as the hub's do;
- * POST /projects/:id/editor answers a starting editor whose url names the worktree, POST
- * /projects/:id/editor/:worktreeId/ticket that url with a new `?ticket=ticket-<worktreeId>-<n>`
+ * POST /projects/:id/editor answers a starting editor whose url names the project, POST
+ * /projects/:id/editor/ticket that url with a new `?ticket=ticket-<project id>-<n>`
  * each time (n counts the tickets this server has minted), and DELETE
- * /projects/:id/editor/:worktreeId a stopped one. The editor's later states arrive by `pushEditor`.
+ * /projects/:id/editor a stopped one. The editor's later states arrive by `pushEditor`.
  */
 
 /**
@@ -376,7 +376,7 @@ const fakeEditor = (
       liveWorktrees.unshift(made);
       return json(made, 201);
     }
-    const ticket = /^\/projects\/\d+\/editor\/(\d+)\/ticket$/.exec(path);
+    const ticket = /^\/projects\/(\d+)\/editor\/ticket$/.exec(path);
     if (ticket !== null && method === 'POST') {
       tickets += 1;
       return json(
@@ -384,25 +384,24 @@ const fakeEditor = (
         201,
       );
     }
-    const editor = /^\/projects\/(\d+)\/editor(?:\/(\d+))?$/.exec(path);
+    const editor = /^\/projects\/(\d+)\/editor$/.exec(path);
     if (editor !== null && method === 'POST') {
-      const { worktreeId } = body as { worktreeId: number };
       const opened: EditorView = {
         projectId: Number(editor[1]),
-        worktreeId,
         state: 'starting',
         reason: null,
-        url: `http://editor.test/launch-${worktreeId}/`,
+        url: `http://editor.test/launch-${editor[1]}/`,
+        roots: [],
       };
       return json(opened, 202);
     }
     if (editor !== null && method === 'DELETE') {
       const stopped: EditorView = {
         projectId: Number(editor[1]),
-        worktreeId: Number(editor[2]),
         state: 'stopped',
         reason: 'Stopped by the owner',
         url: null,
+        roots: [],
       };
       return json(stopped);
     }

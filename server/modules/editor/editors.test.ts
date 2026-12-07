@@ -17,7 +17,6 @@ import type { RunningEditor } from './launch';
 const IDLE_MINUTES = 30;
 const IDLE_MS = IDLE_MINUTES * 60_000;
 const PROJECT = 7;
-const WORKTREE = 11;
 const USER = 3;
 
 // lets the editors' promise chains (the start, the keeper's timer start, a stop's lock) run
@@ -37,7 +36,12 @@ const run = async (steps: ReadonlyArray<Step>): Promise<{ stopped: boolean; last
     clock,
     idleMinutes: () => IDLE_MINUTES,
     origin: () => 'http://editor.test',
-    place: async () => Promise.resolve({ path: '/w', gitDir: '/r', sessionId: null }),
+    place: async () =>
+      Promise.resolve({
+        gitDir: '/r',
+        roots: [{ worktreeId: 11, path: '/w', branch: 'main', ownerWorktree: true }],
+      }),
+    writeWorkspace: async () => Promise.resolve(),
     publish: (_, view) => {
       pushed.push(view);
     },
@@ -55,7 +59,7 @@ const run = async (steps: ReadonlyArray<Step>): Promise<{ stopped: boolean; last
       });
     },
   });
-  await editors.open(USER, PROJECT, { worktreeId: WORKTREE });
+  await editors.open(USER, PROJECT);
   await settle();
   const windows: Array<() => void> = [];
   for (const step of steps) {

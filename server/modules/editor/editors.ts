@@ -1,25 +1,25 @@
 import { randomBytes } from 'node:crypto';
-import { stat } from 'node:fs/promises';
-import * as v from 'valibot';
-import Project from '../../database/models/Project';
-import Worktree from '../../database/models/Worktree';
-import { EditorOpenSchema } from '../../../shared/validation/Editor';
 import type { EditorState, EditorView } from '../../../shared/validation/Editor';
-import { liveWorktreeStatuses } from '../../../shared/validation/Worktree';
 import { publishRowUpdated } from '../library/rowUpdated';
 import { removeTree } from '../sandbox/removeTree';
 import { createLocks } from '../services/instances';
 import { createKeeper, LEASE_TTL_MS, realClock } from '../services/keeper';
 import type { Clock } from '../services/keeper';
-import { isRepoPath, isWorktreePath, repoPath } from '../worktrees/paths';
-import { isBeingRemoved } from '../worktrees/store';
+import { accessOf, rootsView } from './access';
+import type { BoundRoot, PlaceRoot } from './access';
 import { EditorError } from './errors';
 import { EditorLaunchFailed, launchEditor } from './launch';
 import type { EditorLaunch, RunningEditor } from './launch';
 import { editorScratchRoot, projectEditorData } from './paths';
+import { placeOfProject } from './place';
+import type { Place } from './place';
+import { writeWorkspace } from './workspace';
+
+export type { Place } from './place';
+export type { PlaceRoot } from './access';
 
 /*
- * The running editors (docs/editor.md): at most one per worktree, in process memory, since the hub
+ * The running editors (docs/editor.md): at most one per project, in process memory, since the hub
  * is one process and its exit ends every editor (bwrap's --die-with-parent). What each is:
  *
  *   starting  open() registered it and its launch runs in the background (launch.ts); its url is
@@ -28,9 +28,22 @@ import { editorScratchRoot, projectEditorData } from './paths';
  *   failed    its launch failed, or its server stopped on its own once ready; kept, with the reason,
  *             until the next open (which starts afresh) or a stop
  *   stopped   final: forgotten at once, pushed once with why
- * Every change of state is pushed to the owner (rowUpdated kind editor). open, stop and the stops
- * the hub makes itself (idle, a worktree's removal, shutdown) each run under the
- * worktree's lock, so two never interleave on one worktree.
+ * Every change of state is pushed to the owner (rowUpdated kind editor). open, stop, attach, unlock
+ * and lock, and the stops the hub makes itself (idle, shutdown, the project's delete), each run
+ * under the project's lock, so two never interleave on one project.
+ *
+ * The roots. An editor holds every live worktree of its project as a root of its workspace
+ * (workspace.ts). `known` is the project's live worktrees as the editor last heard of them
+ * (worktreeAdded, worktreeRemoved, which worktrees/lifecycle.ts calls); `bound` is the ones its
+ * launch put in the sandbox, each with its access (access.ts): the owner's own read-write, an
+ * agent's read-only until unlocked. A worktree made after the launch is known and not bound
+ * (attached: false) until attach restarts the editor with it. A worktree removed is dropped from
+ * both and from the workspace file at once, with no restart: the editor follows the file live.
+ * `unlocked` is the agent worktrees the owner unlocked, held with this editor in memory only: a
+ * stop, a failed editor opened again and a hub restart each leave every agent worktree locked.
+ * Unlock, lock and attach restart the editor (relaunch): the running one is stopped and its process
+ * gone, then a new one starts with the changed binds under a new launch id on the same origin, so
+ * the browser's VS Code state for the workspace is found again.
  *
  * Idle stop, with the services' keeper as it is (services/keeper.ts), keyed by a serial number per
  * launch: each proxied websocket (a browser window's connection to its server, proxy.ts) holds a
@@ -39,72 +52,74 @@ import { editorScratchRoot, projectEditorData } from './paths';
  * idle stop of its own, and a closed window's extension host would otherwise live on for its
  * reconnection grace time (launch.ts).
  *
- * A worktree's editor is stopped, and its process gone, before a removal deletes the worktree's
- * folder (worktrees/lifecycle.ts removeWorktree calls stopWorktreeEditor after holdForRemoval), and
- * no editor opens on a worktree a removal holds, so a removal never deletes a folder under a running
- * editor.
- *
- * Each worktree's editor has an origin of its own, the same at every launch of that worktree
- * (worktreeOrigin): `w<worktreeId>.` before the host of EDITOR_PUBLIC_ORIGIN. Two worktrees' editors
+ * Each project's editor has an origin of its own, the same at every launch of that project
+ * (projectOrigin): `p<projectId>.` before the host of EDITOR_PUBLIC_ORIGIN. Two projects' editors
  * are two origins, so the browser keeps their storage apart and neither page can script the other;
- * a relaunch of one worktree lands on the origin it had, so its browser-kept VS Code state is still
- * there. The launch id is 128 random bits in hex: the editor's base path, the unguessable part of
- * its url. The proxy routes a request only when both agree: the launch id in the path names a ready
- * editor whose origin's host is the request's Host. The launch id is never logged or shown except
- * inside the url handed to the owner.
+ * a relaunch lands on the origin it had, so its browser-kept VS Code state is still there. The
+ * launch id is 128 random bits in hex: the editor's base path, the unguessable part of its url. The
+ * proxy routes a request only when both agree: the launch id in the path names a ready editor whose
+ * origin's host is the request's Host. The launch id is never logged or shown except inside the url
+ * handed to the owner.
  */
 
 export const DEFAULT_IDLE_MINUTES = 30;
 // windows (proxied websockets) one editor takes at once; a workbench opens two per browser tab
 export const MAX_WINDOWS = 16;
 
-const LIVE: ReadonlyArray<string> = liveWorktreeStatuses;
 const LAUNCH_ID = /^[0-9a-f]{32}$/;
 
 export const isLaunchId = (id: string): boolean => LAUNCH_ID.test(id);
-
-// Where an editor runs: a live worktree's folder, its repository and its session.
-export type Place = EditorLaunch['worktree'];
 
 export interface EditorsOptions {
   launch: (launch: EditorLaunch) => Promise<RunningEditor>;
   clock: Clock;
   // read every time a timer starts
   idleMinutes: () => number;
-  // the worktree's place, or an EditorError saying why there is none
-  place: (userId: number, projectId: number, worktreeId: number) => Promise<Place>;
-  // the origin of this worktree's editor as a browser reaches it; throws an EditorError when the hub
+  // the project's place, or an EditorError saying why there is none
+  place: (userId: number, projectId: number) => Promise<Place>;
+  // the origin of this project's editor as a browser reaches it; throws an EditorError when the hub
   // has no usable EDITOR_PUBLIC_ORIGIN
-  origin: (worktreeId: number) => string;
+  origin: (projectId: number) => string;
+  // writes the project's workspace file for the roots (workspace.ts); the launch and a removal use it
+  writeWorkspace: (projectId: number, roots: ReadonlyArray<BoundRoot>) => Promise<void>;
   publish: (userId: number, view: EditorView) => void;
 }
 
 export interface Editors {
-  // the worktree's editor: the one starting or ready, else a new one, which starts in the background
-  open: (userId: number, projectId: number, body: unknown) => Promise<EditorView>;
-  statusOf: (userId: number, projectId: number, worktreeId: number) => EditorView;
-  stop: (userId: number, projectId: number, worktreeId: number) => Promise<EditorView>;
-  // the launch id and url of the user's ready editor of this worktree, for a sign-in ticket
+  // the project's editor: the one starting or ready, else a new one, which starts in the background
+  // with every agent worktree locked
+  open: (userId: number, projectId: number) => Promise<EditorView>;
+  statusOf: (userId: number, projectId: number) => EditorView;
+  stop: (userId: number, projectId: number) => Promise<EditorView>;
+  // restarts the starting or ready editor with every live worktree attached; the view as it is,
+  // with no restart, when all are attached already
+  attach: (userId: number, projectId: number) => Promise<EditorView>;
+  // restarts the starting or ready editor with the agent worktree bound read-write, or read-only
+  // again (with every live worktree attached); the view as it is when it is so already. An
+  // EditorError for a worktree that is not a root of it, or an owner's own, which is never locked
+  unlock: (userId: number, projectId: number, worktreeId: number) => Promise<EditorView>;
+  lock: (userId: number, projectId: number, worktreeId: number) => Promise<EditorView>;
+  // the launch id and url of the user's ready editor of this project, for a sign-in ticket
   // (signIn.ts); an EditorError when it has none, or it is not ready
-  readyLaunch: (
-    userId: number,
-    projectId: number,
-    worktreeId: number,
-  ) => { launchId: string; url: string };
+  readyLaunch: (userId: number, projectId: number) => { launchId: string; url: string };
   // for the proxy: the socket and origin of the ready editor this launch id names, when it is the
   // user's
   route: (launchId: string, userId: number) => Route | null;
   // for the proxy: a window opened on the launch; `close` ends it when the editor stops. Null when
   // the editor is not ready or already has MAX_WINDOWS; else the window's end, called once
   windowOpened: (launchId: string, close: () => void) => (() => void) | null;
-  // the hub's own stops (a worktree's removal, shutdown); each settles once the process is gone
-  stopWorktreeEditor: (worktreeId: number, reason: string) => Promise<void>;
+  // the hub's own events (worktrees/lifecycle.ts): a worktree made, and one removed, which leaves
+  // the workspace with no restart. Never throw; a failure is logged
+  worktreeAdded: (projectId: number, root: PlaceRoot) => Promise<void>;
+  worktreeRemoved: (projectId: number, worktreeId: number) => Promise<void>;
+  // the hub's own stops (a project's delete, shutdown); each settles once the process is gone
+  stopProject: (projectId: number, reason: string) => Promise<void>;
   stopAll: (reason: string) => Promise<void>;
 }
 
 export interface Route {
   socket: string;
-  // the editor's own origin (worktreeOrigin), lowercased: the only host it is served on
+  // the editor's own origin (projectOrigin), lowercased: the only host it is served on
   origin: string;
 }
 
@@ -113,11 +128,16 @@ interface Editor {
   launchId: string;
   userId: number;
   projectId: number;
-  worktreeId: number;
+  gitDir: string;
   state: EditorState;
   reason: string | null;
   origin: string;
   url: string;
+  // every live worktree of the project as far as the editor knows, and the ones its launch bound
+  known: Map<number, PlaceRoot>;
+  bound: Map<number, BoundRoot>;
+  // the agent worktrees the owner unlocked
+  unlocked: Set<number>;
   abort: AbortController;
   // the background start, settled once its launch has given everything back or is running
   starting: Promise<void>;
@@ -126,7 +146,13 @@ interface Editor {
 }
 
 const notOpen = (): EditorError =>
-  new EditorError('No editor is open for that worktree', 'notFound');
+  new EditorError('No editor is open for that project', 'notFound');
+
+const notRunning = (): EditorError =>
+  new EditorError(
+    'That editor is not starting or ready; open it first, and a failed one starts afresh',
+    'conflict',
+  );
 
 // Work a callback starts and cannot wait for; a failure is logged, never thrown.
 const inBackground = (work: Promise<unknown>, what: string): void => {
@@ -135,8 +161,18 @@ const inBackground = (work: Promise<unknown>, what: string): void => {
   });
 };
 
+const COULD_NOT_START = "The editor could not start; the hub's log says why";
+
+const closeWindows = (editor: Editor): void => {
+  for (const close of [...editor.windows]) close();
+  editor.windows.clear();
+};
+
+const isRunning = (editor: Editor): boolean =>
+  editor.state === 'starting' || editor.state === 'ready';
+
 export const createEditors = (options: EditorsOptions): Editors => {
-  const byWorktree = new Map<number, Editor>();
+  const byProject = new Map<number, Editor>();
   const byLaunch = new Map<string, Editor>();
   const bySerial = new Map<number, Editor>();
   const withLock = createLocks();
@@ -144,10 +180,10 @@ export const createEditors = (options: EditorsOptions): Editors => {
 
   const view = (editor: Editor): EditorView => ({
     projectId: editor.projectId,
-    worktreeId: editor.worktreeId,
     state: editor.state,
     reason: editor.reason,
-    url: editor.state === 'starting' || editor.state === 'ready' ? editor.url : null,
+    url: isRunning(editor) ? editor.url : null,
+    roots: rootsView(editor.known.values(), editor.bound, editor.unlocked),
   });
 
   const push = (editor: Editor): void => {
@@ -155,18 +191,14 @@ export const createEditors = (options: EditorsOptions): Editors => {
   };
 
   const forget = (editor: Editor): void => {
-    if (byWorktree.get(editor.worktreeId) === editor) byWorktree.delete(editor.worktreeId);
+    if (byProject.get(editor.projectId) === editor) byProject.delete(editor.projectId);
     byLaunch.delete(editor.launchId);
     bySerial.delete(editor.serial);
   };
 
-  const closeWindows = (editor: Editor): void => {
-    for (const close of [...editor.windows]) close();
-    editor.windows.clear();
-  };
-
-  // Stops one editor (any state but stopped) and settles once its process is gone. Under its lock.
-  const halt = async (editor: Editor, reason: string): Promise<void> => {
+  // Stops one editor (any state but stopped) and settles once its process is gone, pushing it as
+  // stopped unless `announce` is false (a restart pushes the new editor instead). Under its lock.
+  const halt = async (editor: Editor, reason: string, announce = true): Promise<void> => {
     if (editor.state === 'stopped') return;
     editor.state = 'stopped';
     editor.reason = reason;
@@ -177,7 +209,7 @@ export const createEditors = (options: EditorsOptions): Editors => {
     await editor.starting;
     await editor.running?.stop();
     editor.running = null;
-    push(editor);
+    if (announce) push(editor);
   };
 
   const keeper = createKeeper({
@@ -190,11 +222,11 @@ export const createEditors = (options: EditorsOptions): Editors => {
       if (editor === undefined) return;
       const minutes = options.idleMinutes();
       inBackground(
-        withLock(editor.worktreeId, async () => {
+        withLock(editor.projectId, async () => {
           if (!stillDue() || editor.state !== 'ready') return;
           await halt(editor, `Stopped after ${minutes} minutes with no window open`);
         }),
-        `The idle stop of the editor of worktree ${editor.worktreeId}`,
+        `The idle stop of the editor of project ${editor.projectId}`,
       );
     },
     onLeasesGone: (serial) => {
@@ -205,46 +237,41 @@ export const createEditors = (options: EditorsOptions): Editors => {
     onChange: () => undefined,
   });
 
-  // A ready editor's server that exits with nobody stopping it: failed, its windows closed.
   const watchEnd = (editor: Editor, running: RunningEditor): void => {
     inBackground(
       running.ended.then((how) => {
         if (editor.state !== 'ready') return;
         editor.state = 'failed';
-        editor.reason = `The editor's server stopped on its own (it ${how}); open it again to start a fresh one`;
+        editor.reason = `The editor's server stopped on its own (it ${how}); open it again`;
         editor.running = null;
         keeper.cancelIdle(editor.serial);
         closeWindows(editor);
         byLaunch.delete(editor.launchId);
         push(editor);
       }),
-      `Watching the editor of worktree ${editor.worktreeId}`,
+      `Watching the editor of project ${editor.projectId}`,
     );
   };
 
-  // A launch that failed while it was still wanted: failed, with its reason.
   const failStart = (editor: Editor, error: unknown): void => {
     if (editor.state !== 'starting') return;
     if (!(error instanceof EditorLaunchFailed)) {
-      console.error(`The editor of worktree ${editor.worktreeId} failed to start`, error);
+      console.error(`The editor of project ${editor.projectId} failed to start`, error);
     }
     editor.state = 'failed';
-    editor.reason =
-      error instanceof EditorLaunchFailed
-        ? error.message
-        : "The editor could not start; the hub's log says why";
+    editor.reason = error instanceof EditorLaunchFailed ? error.message : COULD_NOT_START;
     byLaunch.delete(editor.launchId);
     push(editor);
   };
 
-  const start = async (editor: Editor, place: Place): Promise<void> => {
+  const start = async (editor: Editor): Promise<void> => {
     const launched = await options
       .launch({
         launchId: editor.launchId,
         userId: editor.userId,
         projectId: editor.projectId,
-        worktreeId: editor.worktreeId,
-        worktree: place,
+        gitDir: editor.gitDir,
+        roots: [...editor.bound.values()],
         signal: editor.abort.signal,
       })
       .then(
@@ -267,76 +294,183 @@ export const createEditors = (options: EditorsOptions): Editors => {
     inBackground(keeper.startIdle(editor.serial), "Starting an editor's idle timer");
   };
 
-  const ownEditor = (userId: number, projectId: number, worktreeId: number): Editor => {
-    const editor = byWorktree.get(worktreeId);
-    if (editor === undefined || editor.userId !== userId || editor.projectId !== projectId) {
-      throw notOpen();
-    }
+  // The user's editor of the project, in any state; not theirs answers as none.
+  const ownEditor = (userId: number, projectId: number): Editor => {
+    const editor = byProject.get(projectId);
+    if (editor === undefined || editor.userId !== userId) throw notOpen();
     return editor;
   };
 
-  const open: Editors['open'] = async (userId, projectId, body) => {
-    const { worktreeId } = v.parse(EditorOpenSchema, body ?? {});
-    return withLock(worktreeId, async () => {
-      const current = byWorktree.get(worktreeId);
-      if (
-        current !== undefined &&
-        current.userId === userId &&
-        current.projectId === projectId &&
-        (current.state === 'starting' || current.state === 'ready')
-      ) {
-        return view(current);
-      }
-      const origin = options.origin(worktreeId);
-      const place = await options.place(userId, projectId, worktreeId);
-      // a failed one of this worktree: nothing of it runs
-      if (current !== undefined) forget(current);
-      lastSerial += 1;
-      const launchId = randomBytes(16).toString('hex');
-      const editor: Editor = {
-        serial: lastSerial,
-        launchId,
-        userId,
-        projectId,
-        worktreeId,
-        state: 'starting',
-        reason: null,
-        origin,
-        url: `${origin}/${launchId}/`,
-        abort: new AbortController(),
-        starting: Promise.resolve(),
-        running: null,
-        windows: new Set(),
-      };
-      byWorktree.set(worktreeId, editor);
-      byLaunch.set(launchId, editor);
-      bySerial.set(editor.serial, editor);
-      editor.starting = start(editor, place);
-      return view(editor);
+  // A new editor on `place`, starting in the background, its workspace file written first. Under
+  // the project's lock, with any editor of the project stopped. `unlocked`: the read-write agents.
+  const begin = async (
+    userId: number,
+    projectId: number,
+    place: Place,
+    unlocked: ReadonlySet<number>,
+  ): Promise<Editor> => {
+    const origin = options.origin(projectId);
+    const bound = place.roots.map((root) => ({ ...root, access: accessOf(root, unlocked) }));
+    await options.writeWorkspace(projectId, bound).catch((error: unknown) => {
+      console.error(`Writing the workspace file of project ${projectId} failed`, error);
+      throw new EditorError(
+        "The editor's workspace file could not be written; the hub's log says why",
+        'conflict',
+      );
     });
+    lastSerial += 1;
+    const launchId = randomBytes(16).toString('hex');
+    const editor: Editor = {
+      serial: lastSerial,
+      launchId,
+      userId,
+      projectId,
+      gitDir: place.gitDir,
+      state: 'starting',
+      reason: null,
+      origin,
+      url: `${origin}/${launchId}/`,
+      known: new Map(place.roots.map((root) => [root.worktreeId, root])),
+      bound: new Map(bound.map((root) => [root.worktreeId, root])),
+      unlocked: new Set(unlocked),
+      abort: new AbortController(),
+      starting: Promise.resolve(),
+      running: null,
+      windows: new Set(),
+    };
+    byProject.set(projectId, editor);
+    byLaunch.set(launchId, editor);
+    bySerial.set(editor.serial, editor);
+    editor.starting = start(editor);
+    return editor;
   };
 
-  const stopOne = async (worktreeId: number, reason: string): Promise<void> =>
-    withLock(worktreeId, async () => {
-      const editor = byWorktree.get(worktreeId);
+  const open: Editors['open'] = async (userId, projectId) =>
+    withLock(projectId, async () => {
+      const current = byProject.get(projectId);
+      if (current !== undefined && current.userId === userId && isRunning(current)) {
+        return view(current);
+      }
+      options.origin(projectId);
+      const place = await options.place(userId, projectId);
+      // a failed one of this project: nothing of it runs
+      if (current !== undefined) forget(current);
+      return view(await begin(userId, projectId, place, new Set()));
+    });
+
+  // Restarts `editor` on `place` with `unlocked`: the old one stopped, its process gone and not
+  // announced, then a new one announced as starting. Under the lock; the caller read the place first.
+  const relaunch = async (
+    editor: Editor,
+    place: Place,
+    unlocked: ReadonlySet<number>,
+  ): Promise<EditorView> => {
+    await halt(editor, 'Restarting with changed roots', false);
+    const next = await begin(editor.userId, editor.projectId, place, unlocked);
+    push(next);
+    return view(next);
+  };
+
+  const whileRunning = async (
+    userId: number,
+    projectId: number,
+    change: (editor: Editor) => Promise<EditorView>,
+  ): Promise<EditorView> =>
+    withLock(projectId, async () => {
+      const editor = ownEditor(userId, projectId);
+      if (!isRunning(editor)) throw notRunning();
+      return change(editor);
+    });
+
+  const attach: Editors['attach'] = async (userId, projectId) =>
+    whileRunning(userId, projectId, async (editor) => {
+      const place = await options.place(userId, projectId);
+      if (place.roots.every((root) => editor.bound.has(root.worktreeId))) return view(editor);
+      return relaunch(editor, place, editor.unlocked);
+    });
+
+  // Unlocks or locks one agent worktree, restarting the editor when that changes it.
+  const setUnlocked = async (
+    userId: number,
+    projectId: number,
+    worktreeId: number,
+    unlock: boolean,
+  ): Promise<EditorView> =>
+    whileRunning(userId, projectId, async (editor) => {
+      const root = editor.known.get(worktreeId);
+      if (root === undefined) {
+        throw new EditorError('That worktree is not a root of this editor', 'notFound');
+      }
+      if (root.ownerWorktree) {
+        throw new EditorError("The owner's own worktrees are always writable", 'conflict');
+      }
+      if (editor.unlocked.has(worktreeId) === unlock) return view(editor);
+      const place = await options.place(userId, projectId);
+      if (!place.roots.some((placed) => placed.worktreeId === worktreeId)) {
+        throw new EditorError('That worktree is not a root of this editor', 'notFound');
+      }
+      const next = new Set(editor.unlocked);
+      if (unlock) next.add(worktreeId);
+      else next.delete(worktreeId);
+      return relaunch(editor, place, next);
+    });
+
+  const stopOne = async (projectId: number, reason: string): Promise<void> =>
+    withLock(projectId, async () => {
+      const editor = byProject.get(projectId);
       if (editor !== undefined) await halt(editor, reason);
+    });
+
+  const worktreeAdded: Editors['worktreeAdded'] = async (projectId, root) =>
+    withLock(projectId, async () => {
+      const editor = byProject.get(projectId);
+      if (editor === undefined || editor.known.has(root.worktreeId)) return Promise.resolve();
+      editor.known.set(root.worktreeId, root);
+      push(editor);
+      return Promise.resolve();
+    });
+
+  const worktreeRemoved: Editors['worktreeRemoved'] = async (projectId, worktreeId) =>
+    withLock(projectId, async () => {
+      const editor = byProject.get(projectId);
+      if (editor === undefined || !editor.known.delete(worktreeId)) return;
+      editor.unlocked.delete(worktreeId);
+      const wasBound = editor.bound.delete(worktreeId);
+      // the editor follows its workspace file live: no restart, the root just leaves
+      if (wasBound && isRunning(editor)) {
+        await options
+          .writeWorkspace(projectId, [...editor.bound.values()])
+          .catch((error: unknown) => {
+            console.error(`Rewriting the workspace file of project ${projectId} failed`, error);
+          });
+      }
+      push(editor);
+    }).catch((error: unknown) => {
+      console.error(
+        `Dropping worktree ${worktreeId} from the editor of project ${projectId} failed`,
+        error,
+      );
     });
 
   return {
     open,
-    statusOf: (userId, projectId, worktreeId) => view(ownEditor(userId, projectId, worktreeId)),
-    readyLaunch: (userId, projectId, worktreeId) => {
-      const editor = ownEditor(userId, projectId, worktreeId);
+    statusOf: (userId, projectId) => view(ownEditor(userId, projectId)),
+    readyLaunch: (userId, projectId) => {
+      const editor = ownEditor(userId, projectId);
       if (editor.state !== 'ready') {
         throw new EditorError('That editor is not ready', 'conflict');
       }
       return { launchId: editor.launchId, url: editor.url };
     },
-    stop: async (userId, projectId, worktreeId) => {
-      const editor = ownEditor(userId, projectId, worktreeId);
-      await withLock(worktreeId, async () => halt(editor, 'Stopped by its owner'));
-      return view(editor);
-    },
+    stop: async (userId, projectId) =>
+      withLock(projectId, async () => {
+        const editor = ownEditor(userId, projectId);
+        await halt(editor, 'Stopped by its owner');
+        return view(editor);
+      }),
+    attach,
+    unlock: async (...root) => setUnlocked(...root, true),
+    lock: async (...root) => setUnlocked(...root, false),
     route: (launchId, userId) => {
       const editor = byLaunch.get(launchId);
       if (editor?.state !== 'ready' || editor.userId !== userId || editor.running === null) {
@@ -357,50 +491,13 @@ export const createEditors = (options: EditorsOptions): Editors => {
         held.release();
       };
     },
-    stopWorktreeEditor: stopOne,
+    worktreeAdded,
+    worktreeRemoved,
+    stopProject: stopOne,
     stopAll: async (reason) => {
-      await Promise.all([...byWorktree.keys()].map(async (id) => stopOne(id, reason)));
+      await Promise.all([...byProject.keys()].map(async (id) => stopOne(id, reason)));
     },
   };
-};
-
-const isDirectory = async (path: string): Promise<boolean> =>
-  stat(path).then(
-    (found) => found.isDirectory(),
-    () => false,
-  );
-
-/*
- * Where the user's worktree `worktreeId` of project `projectId` is, for an editor: a worktree row
- * (migration 71, worktrees/store.ts) of that user in that project, live, with no removal under way
- * or begun, whose folder and the project's hub repository are both there. A project or worktree
- * that is not the user's answers as one that does not exist.
- */
-export const placeOfWorktree = async (
-  userId: number,
-  projectId: number,
-  worktreeId: number,
-): Promise<Place> => {
-  const project = await Project.findOne({ where: { id: projectId, userId }, attributes: ['id'] });
-  if (project === null) throw new EditorError('No such project', 'notFound');
-  const row = await Worktree.findOne({ where: { id: worktreeId, userId, projectId } });
-  if (row === null) throw new EditorError('No such worktree in this project', 'notFound');
-  if (!LIVE.includes(row.status) || row.removalReason !== null || isBeingRemoved(row.id)) {
-    throw new EditorError('That worktree has been removed, or is being removed', 'conflict');
-  }
-  const gitDir = repoPath(projectId);
-  const there =
-    isWorktreePath(row.path) &&
-    isRepoPath(gitDir) &&
-    (await isDirectory(row.path)) &&
-    (await isDirectory(gitDir));
-  if (!there) {
-    throw new EditorError(
-      "That worktree's folder is gone; the hub's worktree clean-up deals with it",
-      'conflict',
-    );
-  }
-  return { path: row.path, gitDir, sessionId: row.sessionId };
 };
 
 // EDITOR_IDLE_MINUTES, a whole number of minutes from 1 up; unset or anything else is the default.
@@ -413,11 +510,11 @@ const SET_IT =
   'set it to a host name the browser resolves to the proxy, such as http://editor.localhost:3300';
 
 /*
- * EDITOR_PUBLIC_ORIGIN: the base every editor's origin is made from (worktreeOrigin), the editor
+ * EDITOR_PUBLIC_ORIGIN: the base every editor's origin is made from (projectOrigin), the editor
  * proxy's scheme, host and port as the owner's browser reaches it (compose.yml publishes the
  * proxy's port on loopback and sets it). Browsers resolve every name under `localhost` to loopback
  * by themselves, so the default base needs no DNS and no hosts entry, and a tunnel of the proxy's
- * one port carries every worktree's origin. The base's host has to take a label in front, so an IP
+ * one port carries every project's origin. The base's host has to take a label in front, so an IP
  * address is refused rather than guessed at: the answer is the base's URL, or why it cannot be
  * used, in words for the owner.
  */
@@ -432,21 +529,21 @@ export const readEditorBase = (): URL | string => {
   }
   // the URL parser writes every IPv4 address as four decimal numbers and every IPv6 one in brackets
   if (url.hostname.startsWith('[') || /^[0-9.]+$/.test(url.hostname)) {
-    return `EDITOR_PUBLIC_ORIGIN names an IP address, which can't give each worktree's editor a host name of its own, so the hub can't open an editor; ${SET_IT}`;
+    return `EDITOR_PUBLIC_ORIGIN names an IP address, which can't give each project's editor a host name of its own, so the hub can't open an editor; ${SET_IT}`;
   }
   return url;
 };
 
-// The origin of worktree `worktreeId`'s editor: the base's scheme, `w<worktreeId>.` and the base's
+// The origin of project `projectId`'s editor: the base's scheme, `p<projectId>.` and the base's
 // host and port (none when it is the scheme's default, as a browser's Host header leaves it).
 // Lowercase, as the URL parser leaves a host.
-const worktreeOrigin = (base: URL, worktreeId: number): string =>
-  `${base.protocol}//w${worktreeId}.${base.host}`;
+const projectOrigin = (base: URL, projectId: number): string =>
+  `${base.protocol}//p${projectId}.${base.host}`;
 
-const originOfWorktree = (worktreeId: number): string => {
+const originOfProject = (projectId: number): string => {
   const base = readEditorBase();
   if (typeof base === 'string') throw new EditorError(base, 'conflict');
-  return worktreeOrigin(base, worktreeId);
+  return projectOrigin(base, projectId);
 };
 
 let instance: Editors | null = null;
@@ -457,8 +554,9 @@ export const editors = (): Editors => {
     launch: launchEditor,
     clock: realClock,
     idleMinutes: readIdleMinutes,
-    place: placeOfWorktree,
-    origin: originOfWorktree,
+    place: placeOfProject,
+    origin: originOfProject,
+    writeWorkspace,
     publish: (userId, row) => {
       publishRowUpdated(userId, { type: 'rowUpdated', kind: 'editor', row });
     },
@@ -477,9 +575,11 @@ export const sweepEditorScratch = async (): Promise<void> => {
   });
 };
 
-// A deleted project's editor data (its extensions), once its editors have stopped.
-export const removeProjectEditorData = async (projectId: number): Promise<void> =>
-  removeTree(projectEditorData(projectId));
+// A deleted project's editor stopped, then its data (its extensions and workspace file) removed.
+export const removeProjectEditorData = async (projectId: number): Promise<void> => {
+  await editors().stopProject(projectId, 'Its project was deleted');
+  await removeTree(projectEditorData(projectId));
+};
 
 /*
  * Stops every editor when the hub is told to stop (SIGINT, SIGTERM), so each server gets its SIGTERM
