@@ -4,6 +4,8 @@ import { useAllSessions } from '@/features/sessions/api/queries';
 import { inBackground } from '@/lib/background';
 
 import { useAgents } from '../library/api/queries';
+import type { LiveWorkFeed } from './api/liveWork';
+import { useLiveWork } from './api/liveWork';
 import { useLiveWorktrees, useWorktreeChanges } from './api/queries';
 import type { WorktreeRow } from './logic/worktrees';
 import { pickedRow, worktreeRows } from './logic/worktrees';
@@ -17,14 +19,17 @@ export interface EditorWorktrees {
   readonly open: WorktreeRow | null;
   /** How many files the open worktree holds uncommitted; null until read. */
   readonly uncommitted: number | null;
+  /** The project's live work: changed files, meters, collisions and presence. */
+  readonly feed: LiveWorkFeed;
 }
 
 /**
  * The project's worktrees as the Editor section and its tab read them: the picker's rows, the one
  * open, and its uncommitted count, which the tab shows in amber whatever section is showing (kept
  * changes stay flagged until they are committed or discarded). With no pick on this visit the open
- * one is the owner's own when there is one, so after a reload the tab counts that worktree's. `live` reads the
- * count again every few seconds, while the section shows.
+ * one is the owner's own when there is one, so after a reload the tab counts that worktree's.
+ * While the section shows (`live`) the project's live work feed is followed, and the count is read
+ * again when the feed says the open worktree's files changed.
  */
 export const useEditorWorktrees = (
   projectId: number,
@@ -50,8 +55,11 @@ export const useEditorWorktrees = (
     });
   }, [projectId, worktrees.data, sessions, agents]);
   const open = rows === null ? null : pickedRow(rows, pickedId);
-  const changes = useWorktreeChanges(open?.worktree.id ?? null, live);
+  const feed = useLiveWork(projectId, live);
+  const openLive = feed.data?.worktrees.find((row) => row.worktreeId === open?.worktree.id);
+  const changes = useWorktreeChanges(open?.worktree.id ?? null, openLive?.updatedAt);
   return {
+    feed,
     rows,
     failure:
       worktrees.isError && worktrees.data === undefined

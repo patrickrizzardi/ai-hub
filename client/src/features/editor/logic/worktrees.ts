@@ -2,6 +2,7 @@ import type { SessionView } from '@/features/sessions/api/types';
 import { formatAgo } from '@/lib/duration';
 import type { WorktreeChangeStatus, WorktreeView } from '@shared/validation/Worktree';
 
+import type { RunState } from '../../org/running/sessionTrees';
 import { runState } from '../../org/running/sessionTrees';
 
 /*
@@ -34,20 +35,28 @@ export interface WorktreeRow {
   readonly running: boolean;
   /** Its agent has not finished: running, or waiting on an answer. */
   readonly live: boolean;
+  /** What its agent is doing, in the session's own states; null for the owner's worktree and for a session that is gone. */
+  readonly state: RunState | null;
 }
 
 /** What an agent with a worktree is doing, in the picker's words. */
 const stateOf = (
   session: SessionView | undefined,
-): Pick<WorktreeRow, 'dot' | 'running' | 'live'> & { readonly doing: string } => {
+): Pick<WorktreeRow, 'dot' | 'running' | 'live' | 'state'> & { readonly doing: string } => {
   if (session === undefined) {
-    return { doing: 'its session is gone', dot: null, running: false, live: false };
+    return { doing: 'its session is gone', dot: null, running: false, live: false, state: null };
   }
   if (session.state === 'running') {
-    return { doing: 'working now', dot: 'run', running: true, live: true };
+    return { doing: 'working now', dot: 'run', running: true, live: true, state: 'run' };
   }
   if (session.state === 'waiting') {
-    return { doing: 'waiting on agents it dispatched', dot: 'run', running: true, live: true };
+    return {
+      doing: 'waiting on agents it dispatched',
+      dot: 'run',
+      running: true,
+      live: true,
+      state: 'run',
+    };
   }
   const state = runState(session, session.parentSessionId !== null);
   const words: Record<typeof state, string> = {
@@ -61,7 +70,13 @@ const stateOf = (
     stop: 'stopped',
   };
   const waiting = state === 'need' || state === 'wait';
-  return { doing: words[state], dot: waiting ? 'wait' : null, running: false, live: waiting };
+  return {
+    doing: words[state],
+    dot: waiting ? 'wait' : null,
+    running: false,
+    live: waiting,
+    state,
+  };
 };
 
 const order = (row: WorktreeRow): number => {
@@ -87,6 +102,7 @@ const ownRow = (worktree: WorktreeView, now: number): WorktreeRow => ({
   dot: null,
   running: false,
   live: false,
+  state: null,
 });
 
 const agentRow = (
