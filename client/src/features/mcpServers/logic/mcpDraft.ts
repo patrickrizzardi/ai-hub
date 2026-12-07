@@ -1,5 +1,6 @@
 import type {
   McpOAuthSettings,
+  McpSsh,
   McpOAuthStart,
   McpServerCreate,
   McpServerPatch,
@@ -19,9 +20,19 @@ export interface ExtraParamRow {
   readonly value: string;
 }
 
+/** Where the server runs: hosted at an https address, or on one of the owner's SSH servers. */
+export type PlaceChoice = 'hosted' | 'ssh';
+
 export interface McpDraft {
   readonly name: string;
+  readonly place: PlaceChoice;
   readonly url: string;
+  /** The SSH server picked, its id as text; '' while none is picked. */
+  readonly sshServerId: string;
+  /** The port on that server's loopback, as typed. */
+  readonly sshPort: string;
+  /** The MCP endpoint's path on it, as typed ("/mcp"). */
+  readonly sshPath: string;
   readonly auth: AuthChoice;
   /** The key typed in the password field: a new server's key, or a replacement. */
   readonly newKey: string;
@@ -63,6 +74,22 @@ const noSettings: McpOAuthSettings = {
   registrationUrl: null,
   tokenPath: null,
 };
+
+/**
+ * The place the draft names on an SSH server, or null while a field is empty. The port goes out as
+ * the number typed, so a non-number reaches the hub, which names the field; the hub is the authority.
+ */
+const sshOf = (draft: McpDraft): McpSsh | null => {
+  const portText = draft.sshPort.trim();
+  const pathText = draft.sshPath.trim();
+  if (draft.sshServerId === '' || portText === '' || pathText === '') {
+    return null;
+  }
+  return { serverId: Number(draft.sshServerId), port: Number(portText), path: pathText };
+};
+
+const sameSsh = (a: McpSsh, b: McpSsh): boolean =>
+  a.serverId === b.serverId && a.port === b.port && a.path === b.path;
 
 const blankToNull = (text: string): string | null => (text.trim() === '' ? null : text.trim());
 
@@ -123,10 +150,17 @@ const settingsPatchOf = (
     : { oauthSettings: settings };
 };
 
-/** A new server needs a name and an address; the key is sent only when one was typed. */
+/**
+ * A new server needs a name and an address, or a place on an SSH server (which takes no key or
+ * sign-in); the key is sent only when one was typed.
+ */
 export const createBodyOf = (draft: McpDraft, addressesShown: boolean): McpServerCreate | null => {
   const nameText = draft.name.trim();
   const urlText = draft.url.trim();
+  if (draft.place === 'ssh') {
+    const ssh = sshOf(draft);
+    return nameText === '' || ssh === null ? null : { name: nameText, ssh };
+  }
   if (nameText === '' || urlText === '') {
     return null;
   }
@@ -175,9 +209,20 @@ export const patchBodyOf = (
 ): McpServerPatch | null => {
   const nameText = draft.name.trim();
   const urlText = draft.url.trim();
+  const namePatch = nameText === stored.name || nameText === '' ? {} : { name: nameText };
+  if (draft.place === 'ssh') {
+    // the hub drops a stored key or sign-in with the `ssh` it saves, so none is sent
+    const ssh = sshOf(draft);
+    const unchanged = ssh === null || (stored.ssh !== null && sameSsh(stored.ssh, ssh));
+    const sshPatch = unchanged ? {} : { ssh };
+    const patch: McpServerPatch = { ...namePatch, ...sshPatch };
+    return Object.keys(patch).length === 0 ? null : patch;
+  }
+  // a tunnelled server's `url` is derived, never typed: a typed one always turns it hosted
+  const urlChanged = urlText !== '' && (stored.ssh !== null || urlText !== stored.url);
   const patch: McpServerPatch = {
-    ...(nameText === stored.name || nameText === '' ? {} : { name: nameText }),
-    ...(urlText === stored.url || urlText === '' ? {} : { url: urlText }),
+    ...namePatch,
+    ...(urlChanged ? { url: urlText } : {}),
     ...authPatchOf(stored, draft),
     ...settingsPatchOf(stored, draft, addressesShown),
   };

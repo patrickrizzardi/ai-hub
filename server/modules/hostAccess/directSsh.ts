@@ -1,5 +1,8 @@
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { isJobId, launchCommand } from './detachedJob';
+import { forwardOperand, forwardSocketPath, isForwardablePort } from './portForward';
+import type { ForwardedSocket, ForwardSpec } from './portForward';
 import { checkTarget } from './serverTarget';
 import type { PinnedHostKey } from './serverTarget';
 import { runScpFetch, scpArgv } from './scpFetch';
@@ -64,6 +67,12 @@ export interface DirectSshConnector extends ServerConnector {
   // copies one file from the server to a local path over the target's connection (scpFetch.ts);
   // like `run`, the exit code is the copy's own and only a dead connection is an error
   copyFrom(target: ServerTarget, spec: FetchSpec): Promise<Result<FetchOutput>>;
+  // makes the server's connection (if there is none) carry one local forward, a unix socket in the
+  // connection's hub-only folder to 127.0.0.1:remotePort on the server (portForward.ts), and answers the
+  // socket's path; the same forward is answered again until the connection or the forward ends
+  forwardPort(target: ServerTarget, spec: ForwardSpec): Promise<Result<ForwardedSocket>>;
+  // ends that forward on the server's live connection, if any; the connection stays
+  cancelForward(userId: number, serverId: number, remotePort: number): Promise<void>;
   // ends one server's connection, as close does, when only its ids are at hand (its key, host,
   // user or port changed, or it was deleted)
   closeServer(userId: number, serverId: number): Promise<void>;
@@ -89,6 +98,8 @@ interface Opening {
 }
 
 interface Connection {
+  // remote port -> socket path of its live forward (portForward.ts)
+  forwards: Map<number, string>;
   target: ServerTarget;
   master: SshChild;
   signature: string;
@@ -147,7 +158,7 @@ const connectionArgs = (
 // again by itself; these leave it nothing to do that with (no key, no program to reach the host).
 // A session asks the master for forwarding by its own options (the master's agent is the one
 // holding the key), so it carries the no-forwarding options too.
-const sessionOptions = (controlPath: string): Array<string> =>
+const sessionOptions = (controlPath: string, forwarding = false): Array<string> =>
   Object.entries({
     ControlMaster: 'no',
     ControlPath: controlPath,
@@ -158,12 +169,17 @@ const sessionOptions = (controlPath: string): Array<string> =>
     PubkeyAuthentication: 'no',
     ForwardAgent: 'no',
     ForwardX11: 'no',
-    ClearAllForwardings: 'yes',
+    // a mux request for a forward is the one session that must keep its -L (portForward.ts)
+    ClearAllForwardings: forwarding ? 'no' : 'yes',
     ProxyCommand: '/bin/false',
     LogLevel: 'ERROR',
   }).flatMap(([name, value]) => ['-o', `${name}=${value}`]);
 
-const sessionArgs = (target: ServerTarget, controlPath: string): Array<string> => [
+const sessionArgs = (
+  target: ServerTarget,
+  controlPath: string,
+  forwarding = false,
+): Array<string> => [
   '-F',
   '/dev/null',
   '-T',
@@ -171,7 +187,7 @@ const sessionArgs = (target: ServerTarget, controlPath: string): Array<string> =
   String(target.port),
   '-l',
   target.sshUser,
-  ...sessionOptions(controlPath),
+  ...sessionOptions(controlPath, forwarding),
 ];
 
 const signatureOf = (target: ServerTarget): string =>
@@ -183,6 +199,12 @@ const signatureOf = (target: ServerTarget): string =>
     target.hostKey,
     target.adapter,
   ]);
+
+// Whether the child has ended, by exit or by a signal (a killed child has no exit code). A master
+// that died (killed, or its link lost) is replaced by the next call: it leaves its forward sockets in
+// the folder and would otherwise still look like the connection, and a request through them is refused.
+const hasExited = (child: SshChild): boolean =>
+  child.exitCode !== null || child.signalCode !== null;
 
 // SIGTERM, and SIGKILL if it has not gone KILL_GRACE_MS later; resolves once it has exited.
 const stopChild = async (child: SshChild): Promise<void> => {
@@ -285,6 +307,85 @@ const requestProblem = (command: ServerCommand, options: RunOptions): Result<str
   );
 };
 
+// Brings the target's ControlMaster up as the hub's own child process; ready when its control
+// socket exists, which ssh makes once it is logged in. A failure before that is read from ssh's
+// message; this is the only step that is.
+const startMaster = async (
+  plan: {
+    target: ServerTarget;
+    hostKey: PinnedHostKey;
+    proxy: Array<string> | null;
+    agent: SshAgent;
+    controlPath: string;
+  },
+  limits: CallLimits,
+): Promise<Result<SshChild>> => {
+  const { target, hostKey, controlPath } = plan;
+  const started = startSsh(
+    [
+      ...connectionArgs(target, hostKey, plan.agent, plan.proxy),
+      '-M',
+      '-N',
+      '-o',
+      `ControlPath=${controlPath}`,
+      '--',
+      target.address,
+    ],
+    { [PINNED_HOST_KEY_VARIABLE]: `${target.hostKeyAlias} ${hostKey.type} ${hostKey.base64}` },
+  );
+  if (!started.ok) return started;
+  const master = started.value;
+  const stderr = readCapped(master.stderr, SMALL_OUTPUT_BYTES, {
+    settled: master.exited.then(async () => Bun.sleep(PIPE_SETTLE_MS)),
+  });
+  const aborted = new Promise<void>((resolve) => {
+    // an abort that came while the agent was being made has fired already
+    if (limits.signal.aborted) resolve();
+    limits.signal.addEventListener(
+      'abort',
+      () => {
+        resolve();
+      },
+      { once: true },
+    );
+  });
+  const up = await waitForSocket(
+    controlPath,
+    Promise.race([master.exited, aborted]),
+    limits.deadline - Date.now(),
+  );
+  if (up) return succeeded(master);
+  const exited = master.exitCode !== null;
+  await stopChild(master);
+  if (limits.signal.aborted) return failed({ kind: 'cancelled' });
+  if (!exited) return failed({ kind: 'timeout' });
+  const message = (await stderr).bytes.toString('utf8');
+  return failed(
+    classifySshEnd(SSH_FAILURE_EXIT_CODE, message) ?? {
+      kind: 'unreachable',
+      detail: message.trim().slice(0, 300),
+    },
+  );
+};
+
+// After a 255: is the master still there? If not, the 255 was the connection's, not the command's.
+const isMasterAlive = async (target: ServerTarget, connection: Connection): Promise<boolean> => {
+  const checked = await runSsh({
+    argv: [...sessionArgs(target, connection.controlPath), '-O', 'check', '--', target.address],
+    timeoutMs: CLOSE_TIMEOUT_MS,
+    maxBytes: SMALL_OUTPUT_BYTES,
+    signal: new AbortController().signal,
+  });
+  return checked.ok && checked.value.exitCode === 0;
+};
+
+// Ends the connection: the master (waited for, so its socket is released), the agent, the folder.
+const dispose = async (connection: Connection): Promise<void> => {
+  await stopChild(connection.master);
+  await connection.agent.stop();
+  removeFolder(connection.folder);
+};
+
 export const createDirectSsh = ({
   loadPrivateKey,
   adapters = [],
@@ -293,13 +394,6 @@ export const createDirectSsh = ({
   const connections = new Map<string, Connection>();
   // one connection is opened once, however many runs ask for it at the same time
   const connecting = new Map<string, Opening>();
-
-  // Ends the connection: the master (waited for, so its socket is released), the agent, the folder.
-  const dispose = async (connection: Connection): Promise<void> => {
-    await stopChild(connection.master);
-    await connection.agent.stop();
-    removeFolder(connection.folder);
-  };
 
   // The adapter's proxy command for the target, or why the adapter cannot be used.
   const proxyFor = async (target: ServerTarget): Promise<Result<Array<string> | null>> => {
@@ -387,6 +481,7 @@ export const createDirectSsh = ({
       return master;
     }
     return succeeded({
+      forwards: new Map(),
       target,
       signature: signatureOf(target),
       master: master.value,
@@ -394,67 +489,6 @@ export const createDirectSsh = ({
       agent: agent.value,
       controlPath,
     });
-  };
-
-  // Brings the target's ControlMaster up as the hub's own child process; ready when its control
-  // socket exists, which ssh makes once it is logged in. A failure before that is read from ssh's
-  // message; this is the only step that is.
-  const startMaster = async (
-    plan: {
-      target: ServerTarget;
-      hostKey: PinnedHostKey;
-      proxy: Array<string> | null;
-      agent: SshAgent;
-      controlPath: string;
-    },
-    limits: CallLimits,
-  ): Promise<Result<SshChild>> => {
-    const { target, hostKey, controlPath } = plan;
-    const started = startSsh(
-      [
-        ...connectionArgs(target, hostKey, plan.agent, plan.proxy),
-        '-M',
-        '-N',
-        '-o',
-        `ControlPath=${controlPath}`,
-        '--',
-        target.address,
-      ],
-      { [PINNED_HOST_KEY_VARIABLE]: `${target.hostKeyAlias} ${hostKey.type} ${hostKey.base64}` },
-    );
-    if (!started.ok) return started;
-    const master = started.value;
-    const stderr = readCapped(master.stderr, SMALL_OUTPUT_BYTES, {
-      settled: master.exited.then(async () => Bun.sleep(PIPE_SETTLE_MS)),
-    });
-    const aborted = new Promise<void>((resolve) => {
-      // an abort that came while the agent was being made has fired already
-      if (limits.signal.aborted) resolve();
-      limits.signal.addEventListener(
-        'abort',
-        () => {
-          resolve();
-        },
-        { once: true },
-      );
-    });
-    const up = await waitForSocket(
-      controlPath,
-      Promise.race([master.exited, aborted]),
-      limits.deadline - Date.now(),
-    );
-    if (up) return succeeded(master);
-    const exited = master.exitCode !== null;
-    await stopChild(master);
-    if (limits.signal.aborted) return failed({ kind: 'cancelled' });
-    if (!exited) return failed({ kind: 'timeout' });
-    const message = (await stderr).bytes.toString('utf8');
-    return failed(
-      classifySshEnd(SSH_FAILURE_EXIT_CODE, message) ?? {
-        kind: 'unreachable',
-        detail: message.trim().slice(0, 300),
-      },
-    );
   };
 
   // Opens the target's connection as the one every caller of it shares, and keeps it once made.
@@ -515,7 +549,9 @@ export const createDirectSsh = ({
         continue;
       }
       const existing = connections.get(key);
-      if (existing?.signature === signature) return succeeded(existing);
+      if (existing?.signature === signature && !hasExited(existing.master)) {
+        return succeeded(existing);
+      }
       if (existing !== undefined) {
         await closeConnection(key);
         continue;
@@ -540,17 +576,6 @@ export const createDirectSsh = ({
     if (connection === undefined || (only !== undefined && connection !== only)) return;
     connections.delete(key);
     await dispose(connection);
-  };
-
-  // After a 255: is the master still there? If not, the 255 was the connection's, not the command's.
-  const isMasterAlive = async (target: ServerTarget, connection: Connection): Promise<boolean> => {
-    const checked = await runSsh({
-      argv: [...sessionArgs(target, connection.controlPath), '-O', 'check', '--', target.address],
-      timeoutMs: CLOSE_TIMEOUT_MS,
-      maxBytes: SMALL_OUTPUT_BYTES,
-      signal: new AbortController().signal,
-    });
-    return checked.ok && checked.value.exitCode === 0;
   };
 
   const run = async (
@@ -602,9 +627,81 @@ export const createDirectSsh = ({
     return failed({ kind: 'unreachable', detail: 'connection lost' });
   };
 
+  // A forward whose socket is gone (its master was replaced) is made again; see portForward.ts.
+  const forwardPort = async (
+    target: ServerTarget,
+    spec: ForwardSpec,
+  ): Promise<Result<ForwardedSocket>> => {
+    if (spec.signal.aborted) return failed({ kind: 'cancelled' });
+    if (!isForwardablePort(spec.remotePort)) return refused('the port must be 1 to 65535');
+    if (!Number.isInteger(spec.timeoutMs) || spec.timeoutMs <= 0) {
+      return refused('timeoutMs must be a positive whole number');
+    }
+    const limits = { deadline: Date.now() + spec.timeoutMs, signal: spec.signal };
+    const connection = await connectionFor(target, limits);
+    if (!connection.ok) return connection;
+    const live = connection.value;
+    const known = live.forwards.get(spec.remotePort);
+    if (known !== undefined && existsSync(known)) return succeeded({ socketPath: known });
+    const socketPath = forwardSocketPath(live.folder.path, spec.remotePort);
+    if (socketPath === null) return refused('the forward socket path is too long');
+    const asked = await runSsh({
+      argv: [
+        ...sessionArgs(target, live.controlPath, true),
+        '-O',
+        'forward',
+        '-L',
+        forwardOperand(socketPath, spec.remotePort),
+        '--',
+        target.address,
+      ],
+      timeoutMs: Math.max(1, limits.deadline - Date.now()),
+      maxBytes: SMALL_OUTPUT_BYTES,
+      signal: spec.signal,
+    });
+    if (!asked.ok) return asked;
+    if (asked.value.exitCode === 0) {
+      live.forwards.set(spec.remotePort, socketPath);
+      return succeeded({ socketPath });
+    }
+    // a master that has died is the connection's failure; one that is up refused this forward
+    if (!(await isMasterAlive(target, live))) {
+      await closeConnection(connectionKey(target), live);
+      return failed({ kind: 'unreachable', detail: 'connection lost' });
+    }
+    return refused(`the server refused the forward: ${asked.value.stderr.trim().slice(0, 200)}`);
+  };
+
+  const cancelForward = async (
+    userId: number,
+    serverId: number,
+    remotePort: number,
+  ): Promise<void> => {
+    const live = connections.get(`${userId}:${serverId}`);
+    const socketPath = live?.forwards.get(remotePort);
+    if (live === undefined || socketPath === undefined) return;
+    live.forwards.delete(remotePort);
+    await runSsh({
+      argv: [
+        ...sessionArgs(live.target, live.controlPath, true),
+        '-O',
+        'cancel',
+        '-L',
+        forwardOperand(socketPath, remotePort),
+        '--',
+        live.target.address,
+      ],
+      timeoutMs: CLOSE_TIMEOUT_MS,
+      maxBytes: SMALL_OUTPUT_BYTES,
+      signal: new AbortController().signal,
+    });
+  };
+
   return {
     run,
     copyFrom,
+    forwardPort,
+    cancelForward,
     close: async (target) => closeConnection(connectionKey(target)),
     closeServer: async (userId, serverId) => closeConnection(`${userId}:${serverId}`),
     closeAll: async () => {

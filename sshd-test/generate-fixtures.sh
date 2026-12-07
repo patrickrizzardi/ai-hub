@@ -17,5 +17,6 @@ done
 
 # observe may only run the wrapper; admin runs commands but gets no terminal and no forwarding
 printf 'command="%s",restrict %s\n' "$wrapper" "$(cat "$folder/observe_key.pub")" >"$folder/authorized_observe"
-printf 'restrict %s\n' "$(cat "$folder/admin_key.pub")" >"$folder/authorized_admin"
+# forwarding to the server's own loopback only: the MCP tunnel tests need it
+printf 'restrict,port-forwarding,permitopen="127.0.0.1:*" %s\n' "$(cat "$folder/admin_key.pub")" >"$folder/authorized_admin"
 chmod 644 "$folder/authorized_observe" "$folder/authorized_admin"

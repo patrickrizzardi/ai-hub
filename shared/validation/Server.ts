@@ -320,6 +320,8 @@ export type SshSettingsView = v.InferOutput<typeof SshSettingsViewSchema>;
  *   unreachable          nothing answered, or nothing offered a host key (host-key/fetch; 502)
  *   refused              the server answered and said no (host-key/fetch; 502)
  *   timeout              the server did not answer in time (host-key/fetch; 504)
+ *   usedByMcpServer      DELETE of a server that an MCP server runs on (McpServer.ts `ssh`; 409); the
+ *                        message names them
  *   hostKeyMismatch      the server now presents a different key from the fingerprint sent
  *                        (host-key/confirm; 409); fetch it again
  */
@@ -338,6 +340,7 @@ export const serversErrorCodes = [
   'unreachable',
   'refused',
   'timeout',
+  'usedByMcpServer',
   'hostKeyMismatch',
 ] as const;
 export type ServersErrorCode = (typeof serversErrorCodes)[number];

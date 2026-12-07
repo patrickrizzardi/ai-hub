@@ -29,6 +29,7 @@ import {
 import { SecretOpenError } from '../secrets/crypto';
 import { McpConnectError } from './errors';
 import { connectServer } from './connectServer';
+import { addressColumns, assertTunnelable, placeOf, releaseTunnel } from './sshPlace';
 import { readState, sealableState } from './oauthState';
 import { summarizeSignIns, summaryOf } from './oauthSummary';
 import type { OAuthState } from './oauthState';
@@ -103,6 +104,7 @@ export const viewsOf = async (
     id: server.id,
     name: server.name,
     url: server.url,
+    ssh: placeOf(server),
     hasKey: server.secretId !== null,
     auth: authOf(server),
     oauthClientId: server.oauthClientId,
@@ -233,13 +235,15 @@ const dropKeySecret = async (
 
 export const createMcpServer = async (userId: number, input: unknown): Promise<McpServerView> => {
   const body = v.parse(McpServerCreateSchema, input);
+  const ssh = body.ssh ?? null;
+  if (ssh !== null) await assertTunnelable(userId, ssh);
   const created = await guardedWrite(async () =>
     sequelize.transaction(async (transaction) => {
       const server = await McpServer.create(
         {
           userId,
           name: body.name,
-          url: body.url,
+          ...addressColumns(body.url, ssh),
           ...(body.oauthSettings === undefined ? {} : { oauthSettings: body.oauthSettings }),
         },
         { transaction },
@@ -303,6 +307,27 @@ const applySignIn = async (
   return server;
 };
 
+// What the patch writes to the server's own columns; `clearsTest` when what was tested changed.
+const patchColumns = (
+  server: McpServer,
+  patch: McpServerPatch,
+  clearsTest: boolean,
+): Partial<McpServer> => ({
+  ...(patch.name === undefined ? {} : { name: patch.name }),
+  ...(patch.ssh === undefined && patch.url === undefined
+    ? {}
+    : addressColumns(patch.url, patch.ssh ?? null)),
+  ...(patch.oauthSettings === undefined ? {} : { oauthSettings: patch.oauthSettings }),
+  ...(clearsTest || (patch.url !== undefined && patch.url !== server.url)
+    ? { testedAt: null, testResult: null }
+    : {}),
+});
+
+// Whether the patch replaces or removes a key or OAuth sign-in the server has (or sets a first one).
+const signInChanges = (server: McpServer, patch: McpServerPatch): boolean =>
+  (patch.apiKey !== undefined && (patch.apiKey !== null || server.secretId !== null)) ||
+  (patch.oauth !== undefined && (patch.oauth !== null || server.oauthSecretId !== null));
+
 /*
  * Edits a server. A new url, key or OAuth sign-in is a different thing to have tested, so the last
  * Test is cleared with it. apiKey a string seals a new key (created on the first, replaced in place
@@ -316,27 +341,33 @@ export const updateMcpServer = async (
   input: unknown,
 ): Promise<McpServerView> => {
   const patch = v.parse(McpServerPatchSchema, input);
-  const updated = await guardedWrite(async () =>
+  if (patch.ssh !== undefined) await assertTunnelable(userId, patch.ssh);
+  const changed = await guardedWrite(async () =>
     sequelize.transaction(async (transaction) => {
       let server = await lockServer(userId, id, transaction);
-      const urlChanged = patch.url !== undefined && patch.url !== server.url;
-      const keyChanged =
-        patch.apiKey !== undefined && (patch.apiKey !== null || server.secretId !== null);
-      const oauthChanged =
-        patch.oauth !== undefined && (patch.oauth !== null || server.oauthSecretId !== null);
+      const before = placeOf(server);
+      const after = patch.ssh ?? (patch.url === undefined ? before : null);
+      if (after !== null && ((patch.apiKey ?? null) !== null || (patch.oauth ?? null) !== null)) {
+        throw new LibraryError(
+          'A server that runs on an SSH server takes no apiKey or oauth: the service on its loopback has no sign-in',
+          'conflict',
+        );
+      }
+      const placeChanged = JSON.stringify(after) !== JSON.stringify(before);
+      // a tunnelled server holds no sign-in (a database check): the old one goes before the place is set
+      if (patch.ssh !== undefined) {
+        server = await applySignIn(server, { apiKey: null, oauth: null }, transaction);
+      }
       server = await server.update(
-        {
-          ...(patch.name === undefined ? {} : { name: patch.name }),
-          ...(patch.url === undefined ? {} : { url: patch.url }),
-          ...(patch.oauthSettings === undefined ? {} : { oauthSettings: patch.oauthSettings }),
-          ...(urlChanged || keyChanged || oauthChanged ? { testedAt: null, testResult: null } : {}),
-        },
+        patchColumns(server, patch, placeChanged || signInChanges(server, patch)),
         { transaction },
       );
       server = await applySignIn(server, patch, transaction);
-      return server;
+      return { server, released: placeChanged ? before : null };
     }),
   );
+  await releaseTunnel(userId, changed.released);
+  const updated = changed.server;
   const view = await viewOfOne(updated);
   publishRowUpdated(userId, { type: 'rowUpdated', kind: 'mcpServer', row: view });
   return view;
@@ -452,9 +483,10 @@ export const saveConnectFailure = async (
   if (changed > 0) await pushMcpServers(userId, [id]);
 };
 
-// Deletes the server with its attachments (the join rows cascade) and its key or OAuth sign-in.
+// Deletes the server with its attachments (the join rows cascade) and its key or OAuth sign-in, and ends
+// the forward it ran on when no other MCP server uses that port.
 export const deleteMcpServer = async (userId: number, id: number): Promise<void> => {
-  await guardedWrite(async () =>
+  const place = await guardedWrite(async () =>
     sequelize.transaction(async (transaction) => {
       const server = await lockServer(userId, id, transaction);
       await server.destroy({ transaction });
@@ -462,8 +494,10 @@ export const deleteMcpServer = async (userId: number, id: number): Promise<void>
       if (server.oauthSecretId !== null) {
         await dropKeySecret(userId, server.oauthSecretId, transaction);
       }
+      return placeOf(server);
     }),
   );
+  await releaseTunnel(userId, place);
 };
 
 /*
@@ -498,6 +532,7 @@ export const testMcpServer = async (userId: number, id: number): Promise<McpTest
         id,
         userId,
         url: server.url,
+        sshServerId: server.sshServerId,
         secretId: server.secretId,
         oauthSecretId: server.oauthSecretId,
         oauthClientId: server.oauthClientId,

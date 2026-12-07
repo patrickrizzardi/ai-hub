@@ -15,6 +15,7 @@ const server = (over: Partial<McpServerView> = {}): McpServerView => ({
   id: 1,
   name: 'linear',
   url: 'https://mcp.linear.app/mcp',
+  ssh: null,
   hasKey: false,
   auth: 'none',
   oauthClientId: null,

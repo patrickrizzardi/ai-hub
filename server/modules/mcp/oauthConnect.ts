@@ -107,6 +107,13 @@ export const startConnect = async (
 ): Promise<McpOAuthStarted> => {
   const start = v.parse(McpOAuthStartSchema, input);
   const server = await ownServerOrThrow(userId, serverId);
+  // its url is the loopback of the SSH server it runs on, reached only through the tunnel: fetched
+  // from here it would be the hub's own loopback (any port the owner names, over plain http)
+  if (server.sshServerId !== null) {
+    throw invalid(
+      'A server that runs on an SSH server has no sign-in, so it cannot be connected with OAuth',
+    );
+  }
   const redirect = redirectFor(host);
   if (!redirect.ok) throw invalid(redirect.error);
   const settings = server.oauthSettings ?? emptySettings();

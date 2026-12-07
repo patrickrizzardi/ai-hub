@@ -35,11 +35,35 @@ const startingAuth = (server: McpServerView | null): AuthChoice => {
   return opensOnOauth(server) ? 'oauth' : server.auth;
 };
 
+/** Where the server runs, as the draft holds it: a hosted one's address, or the place on an SSH server. */
+const placeOf = (
+  server: McpServerView | null,
+): Pick<McpDraft, 'place' | 'url' | 'sshServerId' | 'sshPort' | 'sshPath'> => {
+  const ssh = server?.ssh ?? null;
+  if (ssh === null) {
+    return {
+      place: 'hosted',
+      url: server?.url ?? '',
+      sshServerId: '',
+      sshPort: '',
+      sshPath: '/mcp',
+    };
+  }
+  // the url of a tunnelled server is derived from its place, never typed
+  return {
+    place: 'ssh',
+    url: '',
+    sshServerId: String(ssh.serverId),
+    sshPort: String(ssh.port),
+    sshPath: ssh.path,
+  };
+};
+
 const draftOf = (server: McpServerView | null, nextRowId: () => number): McpDraft => {
   const settings = server?.oauthSettings ?? null;
   return {
     name: server?.name ?? '',
-    url: server?.url ?? '',
+    ...placeOf(server),
     auth: startingAuth(server),
     newKey: '',
     keyChoice: 'keep',

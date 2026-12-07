@@ -220,7 +220,7 @@ export const SettingsLayout = (): ReactElement => (
             to="/settings/mcp"
             icon="hub"
             label="MCP servers"
-            hint="Hosted tools for agents"
+            hint="Remote tools for agents"
             count={<McpServersCount />}
           />
         </li>
