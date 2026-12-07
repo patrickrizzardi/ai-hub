@@ -2,6 +2,8 @@ import { join } from 'node:path';
 import { isJobId, launchCommand } from './detachedJob';
 import { checkTarget } from './serverTarget';
 import type { PinnedHostKey } from './serverTarget';
+import { runScpFetch, scpArgv } from './scpFetch';
+import type { FetchOutput, FetchSpec } from './scpFetch';
 import { quoteArgv } from './shellQuote';
 import { loadKey, startAgent } from './sshAgent';
 import type { SshAgent } from './sshAgent';
@@ -59,6 +61,9 @@ export interface DirectSshOptions {
 }
 
 export interface DirectSshConnector extends ServerConnector {
+  // copies one file from the server to a local path over the target's connection (scpFetch.ts);
+  // like `run`, the exit code is the copy's own and only a dead connection is an error
+  copyFrom(target: ServerTarget, spec: FetchSpec): Promise<Result<FetchOutput>>;
   // ends one server's connection, as close does, when only its ids are at hand (its key, host,
   // user or port changed, or it was deleted)
   closeServer(userId: number, serverId: number): Promise<void>;
@@ -142,15 +147,8 @@ const connectionArgs = (
 // again by itself; these leave it nothing to do that with (no key, no program to reach the host).
 // A session asks the master for forwarding by its own options (the master's agent is the one
 // holding the key), so it carries the no-forwarding options too.
-const sessionArgs = (target: ServerTarget, controlPath: string): Array<string> => [
-  '-F',
-  '/dev/null',
-  '-T',
-  '-p',
-  String(target.port),
-  '-l',
-  target.sshUser,
-  ...Object.entries({
+const sessionOptions = (controlPath: string): Array<string> =>
+  Object.entries({
     ControlMaster: 'no',
     ControlPath: controlPath,
     BatchMode: 'yes',
@@ -163,7 +161,17 @@ const sessionArgs = (target: ServerTarget, controlPath: string): Array<string> =
     ClearAllForwardings: 'yes',
     ProxyCommand: '/bin/false',
     LogLevel: 'ERROR',
-  }).flatMap(([name, value]) => ['-o', `${name}=${value}`]),
+  }).flatMap(([name, value]) => ['-o', `${name}=${value}`]);
+
+const sessionArgs = (target: ServerTarget, controlPath: string): Array<string> => [
+  '-F',
+  '/dev/null',
+  '-T',
+  '-p',
+  String(target.port),
+  '-l',
+  target.sshUser,
+  ...sessionOptions(controlPath),
 ];
 
 const signatureOf = (target: ServerTarget): string =>
@@ -576,8 +584,27 @@ export const createDirectSsh = ({
     return failed({ kind: 'unreachable', detail: 'connection lost' });
   };
 
+  const copyFrom = async (target: ServerTarget, spec: FetchSpec): Promise<Result<FetchOutput>> => {
+    if (spec.signal.aborted) return failed({ kind: 'cancelled' });
+    if (!Number.isInteger(spec.timeoutMs) || spec.timeoutMs <= 0) {
+      return refused('timeoutMs must be a positive whole number');
+    }
+    const deadline = Date.now() + spec.timeoutMs;
+    const connection = await connectionFor(target, { deadline, signal: spec.signal });
+    if (!connection.ok) return connection;
+    const copied = await runScpFetch(
+      scpArgv(target, sessionOptions(connection.value.controlPath), spec),
+      { ...spec, timeoutMs: Math.max(1, deadline - Date.now()) },
+    );
+    if (!copied.ok || copied.value.exitCode !== SSH_FAILURE_EXIT_CODE) return copied;
+    if (await isMasterAlive(target, connection.value)) return copied;
+    await closeConnection(connectionKey(target), connection.value);
+    return failed({ kind: 'unreachable', detail: 'connection lost' });
+  };
+
   return {
     run,
+    copyFrom,
     close: async (target) => closeConnection(connectionKey(target)),
     closeServer: async (userId, serverId) => closeConnection(`${userId}:${serverId}`),
     closeAll: async () => {

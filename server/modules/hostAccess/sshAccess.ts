@@ -313,7 +313,7 @@ export const standingOf = async (
 };
 
 /*
- * The hub tools the agent's SSH access gives: ssh_probe at observe, ssh_probe and ssh at admin, none
+ * The hub tools the agent's SSH access gives: ssh_probe at observe, ssh_probe, ssh and ssh_fetch at admin, none
  * without effective access. The tool op checks the level again on every call (hubSsh.ts).
  */
 export const sshToolsFor = async (

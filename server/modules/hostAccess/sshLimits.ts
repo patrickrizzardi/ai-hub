@@ -9,3 +9,7 @@ export const SSH_STREAM_MAX_BYTES = 64 * 1024;
 export const SSH_MAX_COMMAND_CHARACTERS = 64 * 1024;
 export const SSH_DEFAULT_TIMEOUT_SECONDS = 60;
 export const SSH_MAX_TIMEOUT_SECONDS = 600;
+// The most one ssh_fetch call copies (hubSshFetch.ts), the same 10 MB share_image takes.
+export const SSH_FETCH_MAX_BYTES = 10 * 1024 * 1024;
+// Where in the agent's sandbox /tmp the copies land, one folder of its own per call.
+export const SSH_FETCH_FOLDER = 'ssh-fetch';

@@ -1,11 +1,16 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { readdir, readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readdir, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { QueryTypes } from 'sequelize';
 import * as v from 'valibot';
 import { ServerViewSchema } from '../../shared/validation/Server';
 import type { HubToolName } from '../../shared/validation/Claude';
 import type { HubOps, ToolText } from '../modules/claude/tools/contract';
 import type { HubToolLimits } from '../modules/claude/tools/settings';
+import { forgetRunScratch, noteRunScratch } from '../modules/claude/runScratch';
+import type { RunScratch } from '../modules/claude/runScratch';
 import { fingerprintOf } from '../modules/hostAccess/keyFingerprint';
 import { setEnv } from './envVars';
 import { startHarness } from './harness';
@@ -19,7 +24,8 @@ import type { SshdFixtures } from './sshdFixtures';
  * (sshdFixtures.ts), with the host-key routes through the real HTTP layer. High tier (authorization,
  * secrets, untrusted input): which calls run nothing (a table, each row a refusal), what an answer
  * and its log row hold, and the wiring that keeps a stale connection from outliving its server.
- * Nine tests, over the usual eight for one unit: the refusal table and the connection table run as
+ * ssh_fetch (claude/tools/sshFetch.ts, sessions/hubSshFetch.ts) is tested in its own describe at the
+ * end, over the same worlds. Nine tests, over the usual eight for one unit: the refusal table and the connection table run as
  * one test per row, so each row is its own named case.
  */
 
@@ -27,6 +33,7 @@ const api = '/api/v1';
 const LIMITS: HubToolLimits = { toolTimeoutMs: 30_000, waitMs: 27_000 };
 const TOOLS = [
   'mcp__hub__ssh',
+  'mcp__hub__ssh_fetch',
   'mcp__hub__ssh_probe',
 ] as const satisfies ReadonlyArray<HubToolName>;
 
@@ -71,6 +78,8 @@ interface World {
   sessionId: string;
   call: (input: Record<string, unknown>, signal?: AbortSignal) => Promise<Called>;
   probe: (input: Record<string, unknown>) => Promise<Called>;
+  fetch: (input: Record<string, unknown>) => Promise<Called>;
+  ops: HubOps;
 }
 
 interface Setup {
@@ -171,6 +180,8 @@ const world = async (setup: Setup = {}): Promise<World> => {
     sessionId,
     call: async (input, signal) => callTool('ssh', input, signal),
     probe: async (input) => callTool('ssh_probe', input),
+    fetch: async (input) => callTool('ssh_fetch', input),
+    ops: ops as unknown as HubOps,
   };
 };
 
@@ -837,5 +848,148 @@ describe('a detached command', () => {
     expect(messages[0]).toContain('has no result');
     expect(messages[0]).toContain('never started');
     expect((await detachedRows(w.agent))[0]?.status).toBe('failed');
+  });
+});
+
+describe('ssh_fetch', () => {
+  // A 1 x 1 PNG, the smallest file share_image decodes
+  const PNG_BASE64 =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+  // the sandbox /tmp this run's agent would have, noted for the world's session
+  const sandboxOf = async (w: World): Promise<RunScratch> => {
+    const root = await mkdtemp(join(tmpdir(), 'ssh-fetch-test-'));
+    const scratch = {
+      tmp: join(root, 'tmp'),
+      home: { inside: '/home/agent', outside: join(root, 'home') },
+    };
+    await mkdir(scratch.tmp);
+    await mkdir(scratch.home.outside);
+    noteRunScratch(w.sessionId, scratch);
+    return scratch;
+  };
+
+  const fetchedFolders = async (scratch: RunScratch): Promise<Array<string>> =>
+    readdir(join(scratch.tmp, 'ssh-fetch')).catch(() => []);
+
+  // High tier (authorization, untrusted input). Bug caught: a copy that corrupts the bytes or lands
+  // where the agent cannot Read it or share_image it (the point of the tool), or one that is not in
+  // the server command log.
+  test('copies the file byte for byte into the sandbox /tmp, where share_image takes it, and logs it', async () => {
+    const w = await world();
+    const scratch = await sandboxOf(w);
+    const remote = `${sentinel()}-shot.png`;
+    await onServer(`echo ${PNG_BASE64} | base64 -d > ${remote}`);
+    const bytes = Buffer.from(PNG_BASE64, 'base64');
+
+    const fetched = await w.fetch({ server: w.server.name, path: remote });
+    expect(fetched.error, fetched.text).toBe(false);
+    const shown = /to (\/tmp\/ssh-fetch\/[^\s]+-shot\.png)/.exec(fetched.text)?.[1] ?? '';
+    expect(shown).not.toBe('');
+    expect(fetched.text).toContain(`Copied ${bytes.length} bytes`);
+    const stored = await readFile(join(scratch.tmp, shown.replace('/tmp/', '')));
+    expect(createHash('sha256').update(stored).digest('hex')).toBe(
+      createHash('sha256').update(bytes).digest('hex'),
+    );
+    expect((await w.ops.shareImage(shown)).mime).toBe('image/png');
+
+    const [row] = await logged(w.agent);
+    expect(row).toMatchObject({
+      status: 'done',
+      level: 'admin',
+      exitCode: 0,
+      command: `ssh_fetch ${remote}`,
+      serverId: w.server.id,
+      sessionId: w.sessionId,
+    });
+    expect(row?.output).toContain(shown);
+    forgetRunScratch(w.sessionId, scratch);
+  });
+
+  // High tier (authorization, untrusted input). Bug caught, one row each: a copy that runs for an
+  // agent with no or observe access, for an unknown server, a wildcard or without a sandbox; a
+  // missing file, a directory or a file over the 10 MB cap that is answered without its reason
+  // or leaves a file behind; a call that runs and is not logged, or one refused before it ran that is.
+  const refusals: Array<{
+    name: string;
+    setup?: Setup;
+    sandbox?: boolean;
+    serverName?: string;
+    prepare?: string;
+    path: (folder: string) => string;
+    reason: RegExp;
+    logs: 'none' | 'failed';
+  }> = [
+    {
+      name: 'the access is at observe',
+      setup: { level: 'observe' },
+      path: (f) => `${f}/a`,
+      reason: /observe level/,
+      logs: 'none',
+    },
+    {
+      name: 'no access was granted',
+      setup: { access: 'none' },
+      path: (f) => `${f}/a`,
+      reason: /no live SSH access/,
+      logs: 'none',
+    },
+    {
+      name: 'the session has no sandbox',
+      sandbox: false,
+      path: (f) => `${f}/a`,
+      reason: /no running sandbox/,
+      logs: 'none',
+    },
+    {
+      name: 'the server is unknown',
+      serverName: 'no such box',
+      path: (f) => `${f}/a`,
+      reason: /no server named/,
+      logs: 'none',
+    },
+    { name: 'the path has a wildcard', path: (f) => `${f}/*`, reason: /wildcard/, logs: 'none' },
+    {
+      name: 'the file is missing',
+      path: (f) => `${f}/missing.png`,
+      reason: /there is no file at/,
+      logs: 'failed',
+    },
+    {
+      name: 'the path is a directory',
+      prepare: 'mkdir -p F/dir',
+      path: (f) => `${f}/dir`,
+      reason: /directory or not a regular file/,
+      logs: 'failed',
+    },
+    {
+      name: 'the file is over 10 MB',
+      prepare: 'head -c 11000000 /dev/zero > F/big.bin',
+      path: (f) => `${f}/big.bin`,
+      reason: /larger than the 10 MB/,
+      logs: 'failed',
+    },
+  ];
+
+  test.each(refusals)('is refused, keeping nothing, when $name', async (row) => {
+    const w = await world(row.setup);
+    const scratch = row.sandbox === false ? null : await sandboxOf(w);
+    const folder = sentinel();
+    await onServer(
+      `mkdir -p ${folder}${row.prepare === undefined ? '' : ` && ${row.prepare.replaceAll('F', folder)}`}`,
+    );
+    const refused = await w.fetch({
+      server: row.serverName ?? w.server.name,
+      path: row.path(folder),
+    });
+    expect(refused.error).toBe(true);
+    expect(refused.text).toMatch(row.reason);
+    if (scratch !== null) {
+      expect(await fetchedFolders(scratch)).toEqual([]);
+      forgetRunScratch(w.sessionId, scratch);
+    }
+    const rows = await logged(w.agent);
+    if (row.logs === 'none') expect(rows).toEqual([]);
+    else expect(rows.map(({ status }) => status)).toEqual(['failed']);
   });
 });
