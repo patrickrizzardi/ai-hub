@@ -200,6 +200,12 @@ const signatureOf = (target: ServerTarget): string =>
     target.adapter,
   ]);
 
+// Whether the child has ended, by exit or by a signal (a killed child has no exit code). A master
+// that died (killed, or its link lost) is replaced by the next call: it leaves its forward sockets in
+// the folder and would otherwise still look like the connection, and a request through them is refused.
+const hasExited = (child: SshChild): boolean =>
+  child.exitCode !== null || child.signalCode !== null;
+
 // SIGTERM, and SIGKILL if it has not gone KILL_GRACE_MS later; resolves once it has exited.
 const stopChild = async (child: SshChild): Promise<void> => {
   if (child.exitCode !== null) return;
@@ -543,7 +549,9 @@ export const createDirectSsh = ({
         continue;
       }
       const existing = connections.get(key);
-      if (existing?.signature === signature) return succeeded(existing);
+      if (existing?.signature === signature && !hasExited(existing.master)) {
+        return succeeded(existing);
+      }
       if (existing !== undefined) {
         await closeConnection(key);
         continue;

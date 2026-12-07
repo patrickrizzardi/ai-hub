@@ -43,11 +43,12 @@ const transportText = (error: TransportError): string => {
   return 'the server needs a login first';
 };
 
-// The socket that reaches the service, or why it cannot be had. Thrown text names the server.
+// The socket that reaches the service and the server's name, or why it cannot be had. Thrown text
+// names the server.
 const socketFor = async (
   tunnel: SshTunnelTarget,
   signal: AbortSignal | undefined,
-): Promise<string> => {
+): Promise<{ socketPath: string; serverName: string }> => {
   const server = await Server.findOne({ where: { id: tunnel.serverId, userId: tunnel.userId } });
   if (server === null) throw new Error('SSH tunnel: the server it runs on no longer exists');
   const reason = (why: string): Error =>
@@ -69,14 +70,25 @@ const socketFor = async (
     },
   );
   if (!forwarded.ok) throw reason(transportText(forwarded.error));
-  return forwarded.value.socketPath;
+  return { socketPath: forwarded.value.socketPath, serverName: server.name };
 };
 
 // O(1) per request apart from the connector's: a forward that is up costs a lookup.
 export const tunnelFetch =
   (tunnel: SshTunnelTarget): FetchLike =>
   async (input, init) => {
-    const socketPath = await socketFor(tunnel, init?.signal ?? undefined);
-    // Bun's fetch reaches a unix socket through `unix`; the URL's host is only the Host header
-    return fetch(input, { ...init, unix: socketPath } as RequestInit);
+    const { socketPath, serverName } = await socketFor(tunnel, init?.signal ?? undefined);
+    try {
+      // Bun's fetch reaches a unix socket through `unix`; the URL's host is only the Host header
+      return await fetch(input, { ...init, unix: socketPath } as RequestInit);
+    } catch (error) {
+      if (init?.signal?.aborted === true) throw error;
+      // the forward is up but its far end is not: nothing listens on the port, or the server's sshd
+      // does not let this key forward (a restricted key), which ssh reports only as a closed channel
+      const { code } = error as NodeJS.ErrnoException;
+      throw new Error(
+        `SSH tunnel through server "${serverName}": nothing answered on port ${tunnel.port} of the server${code === undefined ? '' : ` (${code})`}. The service may not be running there, or the server's sshd may not allow port forwarding for its key`,
+        { cause: error },
+      );
+    }
   };
