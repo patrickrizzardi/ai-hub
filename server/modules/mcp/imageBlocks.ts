@@ -64,14 +64,15 @@ const imageOf = (node: Record<string, unknown>): FoundImage | null => {
   return { mimeType, data };
 };
 
-// Every image in the parsed text, first seen first, one per distinct data; stops at the caps.
-const findImages = (root: unknown): Array<FoundImage> => {
+// The first `limit` images in the parsed text, first seen first, one per distinct data; stops at the
+// caps.
+const findImages = (root: unknown, limit: number): Array<FoundImage> => {
   const found = new Map<string, FoundImage>();
   const pending: Array<{ node: unknown; depth: number }> = [{ node: root, depth: 0 }];
   let visited = 0;
   for (
     let next = pending.pop();
-    next !== undefined && visited < MAX_NODES && found.size < MAX_IMAGES_PER_RESULT;
+    next !== undefined && visited < MAX_NODES && found.size < limit;
     next = pending.pop()
   ) {
     visited += 1;
@@ -104,10 +105,11 @@ const parseJson = (text: string): unknown => {
 
 const megabytes = (bytes: number): string => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 
-// The text with each image's base64 replaced, and the images that were in it as blocks.
+// The text with the base64 of up to `limit` images replaced, and those images as blocks.
 const convertText = (
   text: string,
   firstNumber: number,
+  limit: number,
 ): { text: string; images: Array<{ type: 'image'; data: string; mimeType: string }> } => {
   const unchanged = { text, images: [] };
   if (text.length > MAX_TEXT_CHARS || !text.includes('mimeType')) return unchanged;
@@ -117,7 +119,7 @@ const convertText = (
   if (parsed === undefined) return unchanged;
   let edited = text;
   const images: Array<{ type: 'image'; data: string; mimeType: string }> = [];
-  for (const image of findImages(parsed)) {
+  for (const image of findImages(parsed, limit)) {
     // an image whose base64 the text spells differently (escapes) is left in the text as it is
     if (!edited.includes(image.data)) continue;
     const number = firstNumber + images.length;
@@ -140,7 +142,7 @@ export const liftImages = (result: CallToolResult): CallToolResult => {
       content.push(block);
       continue;
     }
-    const converted = convertText(block.text, lifted + 1);
+    const converted = convertText(block.text, lifted + 1, MAX_IMAGES_PER_RESULT - lifted);
     if (converted.images.length === 0) {
       content.push(block);
       continue;
