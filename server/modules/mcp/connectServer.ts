@@ -1,6 +1,7 @@
 import { resolveBearerToken } from './bearerToken';
 import type { BearerSubject } from './bearerToken';
 import { connectRemote } from './remoteClient';
+import { tunnelFetch } from './tunnel';
 import type { RemoteConnect, RemoteConnection } from './remoteClient';
 
 /*
@@ -13,6 +14,9 @@ import type { RemoteConnect, RemoteConnection } from './remoteClient';
  */
 export interface ConnectSubject extends BearerSubject {
   name: string;
+  // both set: the server runs on this SSH server of the owner, on this loopback port (tunnel.ts)
+  sshServerId: number | null;
+  sshPort: number | null;
 }
 
 interface Live {
@@ -104,6 +108,15 @@ const connectOnce = async (
       url: subject.url,
       bearerToken: token,
       bearerKind: oauth ? 'OAuth access token' : 'key',
+      ...(subject.sshServerId === null || subject.sshPort === null
+        ? {}
+        : {
+            fetch: tunnelFetch({
+              userId: subject.userId,
+              serverId: subject.sshServerId,
+              port: subject.sshPort,
+            }),
+          }),
     },
     signal,
   );

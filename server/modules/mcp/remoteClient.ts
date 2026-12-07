@@ -3,6 +3,7 @@ import {
   StreamableHTTPClientTransport,
   StreamableHTTPError,
 } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
 import { remoteFetchOverride, useRemoteFetch } from './remoteFetch';
 
@@ -39,6 +40,8 @@ export interface RemoteTarget {
   bearerToken: string | null;
   // what the token is, for the failure text when the server refuses it (default 'key')
   bearerKind?: 'key' | 'OAuth access token';
+  // the fetch this server's requests cross, when it is not the runtime's (an SSH tunnel, tunnel.ts)
+  fetch?: FetchLike;
 }
 
 export interface RemoteConnection {
@@ -106,73 +109,115 @@ const listAllTools = async (client: Client, signal: AbortSignal): Promise<Array<
   throw new Error(`the server lists more than ${MAX_TOOL_PAGES} pages of tools`);
 };
 
+interface LiveClient {
+  client: Client;
+  transport: StreamableHTTPClientTransport;
+}
+
+const isEstablished = (value: unknown): value is { live: LiveClient; tools: Array<Tool> } =>
+  typeof value === 'object' && value !== null && 'live' in value && 'tools' in value;
+
+const isSessionLost = (error: unknown): boolean =>
+  error instanceof StreamableHTTPError && error.code === 404;
+
 /*
  * Connects and lists the tools. O(tools) memory; one request per page of tools. Gives up after
  * CONNECT_TIMEOUT_MS, or when `signal` fires (a turn's cancel).
+ *
+ * A server that answers 404 to a call on a session it issued has lost the session (it restarted):
+ * it never processed the call, so the call is made once more on a fresh initialize. No other
+ * failure is retried, a timed-out call included: it may have run.
  */
 export const connectRemote = async (
   target: RemoteTarget,
   signal?: AbortSignal,
 ): Promise<RemoteConnect> => {
-  const fetchOverride = remoteFetchOverride();
-  const transport = new StreamableHTTPClientTransport(new URL(target.url), {
-    requestInit: {
-      redirect: 'error',
-      ...(target.bearerToken === null
-        ? {}
-        : { headers: { Authorization: `Bearer ${target.bearerToken}` } }),
-    },
-    ...(fetchOverride === undefined ? {} : { fetch: fetchOverride }),
-  });
+  const fetchToUse = target.fetch ?? remoteFetchOverride();
   const credential = target.bearerKind ?? 'key';
-  const client = new Client(CLIENT_INFO);
   const timeout = AbortSignal.timeout(CONNECT_TIMEOUT_MS);
   const connecting = signal === undefined ? timeout : AbortSignal.any([timeout, signal]);
-  const callChecked: RemoteConnection['callChecked'] = async (toolName, args) => {
+  // a new client on a new session; ends it again if the connection or the listing fails
+  const establish = async (): Promise<{ live: LiveClient; tools: Array<Tool> }> => {
+    const transport = new StreamableHTTPClientTransport(new URL(target.url), {
+      requestInit: {
+        redirect: 'error',
+        ...(target.bearerToken === null
+          ? {}
+          : { headers: { Authorization: `Bearer ${target.bearerToken}` } }),
+      },
+      ...(fetchToUse === undefined ? {} : { fetch: fetchToUse }),
+    });
+    const client = new Client(CLIENT_INFO);
     try {
-      const result = await client.callTool(
-        { name: toolName, ...(args === undefined ? {} : { arguments: args }) },
-        undefined,
-        { timeout: CALL_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) },
-      );
-      return { result: result as CallToolResult, unauthorized: false };
+      await client.connect(transport, { signal: connecting });
+      return { live: { client, transport }, tools: await listAllTools(client, connecting) };
     } catch (error) {
-      return {
-        unauthorized: isUnauthorized(error),
-        result: {
-          isError: true,
-          content: [
-            {
-              type: 'text',
-              text: `MCP server "${target.name}" failed on ${toolName}: ${describeFailure(error, [target.bearerToken], credential)}`,
-            },
-          ],
-        },
-      };
+      await client.close().catch(() => undefined);
+      throw error;
     }
   };
-  try {
-    await client.connect(transport, { signal: connecting });
-    const tools = await listAllTools(client, connecting);
-    return {
-      ok: true,
-      connection: {
-        tools,
-        instructions: client.getInstructions(),
-        callChecked,
-        call: async (toolName, args) => (await callChecked(toolName, args)).result,
-        close: async () => {
-          await client.close().catch(() => undefined);
-        },
-      },
-    };
-  } catch (error) {
-    await client.close().catch(() => undefined);
+  const callOn = async (
+    live: LiveClient,
+    toolName: string,
+    args: Record<string, unknown> | undefined,
+  ): Promise<CallToolResult> =>
+    (await live.client.callTool(
+      { name: toolName, ...(args === undefined ? {} : { arguments: args }) },
+      undefined,
+      { timeout: CALL_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) },
+    )) as CallToolResult;
+  const established = await establish().catch((error: unknown) => error);
+  if (!isEstablished(established)) {
     const reason = connecting.aborted && timeout.aborted ? 'did not answer in time' : null;
     return {
       ok: false,
-      error: reason ?? describeFailure(error, [target.bearerToken], credential),
-      unauthorized: reason === null && isUnauthorized(error),
+      error: reason ?? describeFailure(established, [target.bearerToken], credential),
+      unauthorized: reason === null && isUnauthorized(established),
     };
   }
+  let { live } = established;
+  const failure = (
+    toolName: string,
+    error: unknown,
+  ): { result: CallToolResult; unauthorized: boolean } => ({
+    unauthorized: isUnauthorized(error),
+    result: {
+      isError: true,
+      content: [
+        {
+          type: 'text',
+          text: `MCP server "${target.name}" failed on ${toolName}: ${describeFailure(error, [target.bearerToken], credential)}`,
+        },
+      ],
+    },
+  });
+  const callChecked: RemoteConnection['callChecked'] = async (toolName, args) => {
+    try {
+      return { result: await callOn(live, toolName, args), unauthorized: false };
+    } catch (error) {
+      if (!isSessionLost(error) || live.transport.sessionId === undefined) {
+        return failure(toolName, error);
+      }
+      try {
+        const lost = live;
+        ({ live } = await establish());
+        await lost.client.close().catch(() => undefined);
+        return { result: await callOn(live, toolName, args), unauthorized: false };
+      } catch (retryError) {
+        return failure(toolName, retryError);
+      }
+    }
+  };
+  return {
+    ok: true,
+    connection: {
+      tools: established.tools,
+      instructions: established.live.client.getInstructions(),
+      callChecked,
+      call: async (toolName, args) => (await callChecked(toolName, args)).result,
+      close: async () => {
+        await live.client.close().catch(() => undefined);
+      },
+    },
+  };
 };

@@ -74,13 +74,15 @@ export const buildRunOptions = async (
   const remoteMcp = consult
     ? []
     : (await findMcpServers(agent.userId, agent.mcpServerIds)).map(
-        ({ id, userId, name, url, secretId, oauthSecretId }) => ({
+        ({ id, userId, name, url, secretId, oauthSecretId, sshServerId, sshPort }) => ({
           id,
           userId,
           name,
           url,
           secretId,
           oauthSecretId,
+          sshServerId,
+          sshPort,
         }),
       );
   const hooks = mode === 'work' ? globHooks : { ...globHooks, ...modeHooks(() => mode) };
