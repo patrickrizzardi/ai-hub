@@ -146,3 +146,46 @@ test('a failed load says so and Try again reads the list', async () => {
   await user.click(screen.getByRole('button', { name: 'Try again' }));
   await waitFor(() => expect(cardOf('meshy')).toBeDefined());
 });
+
+// Bug: the owner puts a service on an SSH server and the place is sent wrong (a url, a key field, a
+// server id that is not the pick) or its card names no server; the hub's refusal of the SSH server
+// (a 409) shows nowhere near the picker, or stays in the dialog after the owner switches to a hosted
+// address, where it no longer applies. Tier: Medium (the SSH form's flow: the happy path and the one
+// refusal a caller handles differently).
+test('a server is put on an SSH server, and a refusal of that server shows at the picker', async () => {
+  const user = userEvent.setup({ delay: null });
+  const hub = fakeMcpHub();
+  hub.sshServers = [{ id: 7, name: 'edge-vm', host: '10.0.0.5', sshUser: 'owner' }];
+  hub.sshRefusal = { status: 409, message: 'The server has no private key yet' };
+  render(<McpHarness transport={hub.transport} />);
+
+  await user.click(await screen.findByRole('button', { name: 'Add a server' }));
+  const dialog = screen.getByRole('dialog');
+  await fill(user, within(dialog).getByRole('textbox', { name: 'Name' }), 'unreal');
+  await user.click(within(dialog).getByRole('radio', { name: 'Runs on an SSH server' }));
+  await user.click(within(dialog).getByRole('combobox', { name: 'SSH server' }));
+  await user.click(await screen.findByRole('option', { name: /edge-vm/ }));
+  await fill(user, within(dialog).getByRole('textbox', { name: 'Port' }), '8123');
+  await fill(user, within(dialog).getByRole('textbox', { name: 'Path' }), '/mcp');
+  expect(within(dialog).queryByRole('textbox', { name: 'Address' })).toBeNull();
+  await user.click(within(dialog).getByRole('button', { name: 'Add server' }));
+
+  const refusal = await within(dialog).findByRole('alert');
+  expect(refusal.textContent).toContain('The server has no private key yet');
+  const picker = within(dialog).getByRole('combobox', { name: 'SSH server' });
+  expect(picker.getAttribute('aria-invalid')).toBe('true');
+  expect(picker.getAttribute('aria-describedby')).toBe(refusal.id);
+
+  await user.click(within(dialog).getByRole('radio', { name: 'Hosted (URL)' }));
+  expect(within(dialog).queryByRole('alert')).toBeNull();
+  await user.click(within(dialog).getByRole('radio', { name: 'Runs on an SSH server' }));
+
+  hub.sshRefusal = null;
+  await user.click(within(dialog).getByRole('button', { name: 'Add server' }));
+  const card = await waitFor(() => cardOf('unreal'));
+  expect(lastBody(hub.requests, 'POST', '/mcp-servers')).toEqual({
+    name: 'unreal',
+    ssh: { serverId: 7, port: 8123, path: '/mcp' },
+  });
+  expect(within(card).getByText('SSH server edge-vm · port 8123 · /mcp')).toBeDefined();
+});
