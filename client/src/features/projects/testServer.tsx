@@ -13,6 +13,7 @@ import type {
 } from '@shared/validation/Board';
 import type { EditorView } from '@shared/validation/Editor';
 import { DEFAULT_GIT_APPROVALS } from '@shared/validation/Project';
+import type { LiveWorkSnapshot } from '@shared/validation/LiveWork';
 import type { AttachmentView } from '@shared/validation/ServiceAttachment';
 import type {
   WorktreeChangesView,
@@ -124,6 +125,8 @@ export interface ProjectsSeed {
   readonly worktrees?: ReadonlyArray<WorktreeView>;
   /** Each owner worktree's standing against GitHub (GET /worktrees/:id/publish), by worktree id; a project with no GitHub repository when left out. */
   readonly publish?: Readonly<Record<number, WorktreePublishView>>;
+  /** Each project's live work snapshot (GET /projects/:id/live), by project id; no route when left out. */
+  readonly live?: Readonly<Record<number, LiveWorkSnapshot>>;
   /** Each worktree's uncommitted files, by worktree id. */
   readonly changes?: Readonly<Record<number, WorktreeChangesView>>;
   /** The org chart's groups and seats (GET /org); no groups or seats when left out. */
@@ -156,6 +159,8 @@ export interface ProjectsServer {
   readonly pushEditor: (row: EditorView) => Promise<void>;
   /** Every frame the page has sent over its sockets, parsed, in order. */
   readonly sentFrames: ReadonlyArray<Record<string, unknown>>;
+  /** The page's sockets report closed, as a browser does when the connection drops. */
+  readonly closeSockets: () => Promise<void>;
   /** The page's sockets report open, as a browser does once the connection is made. */
   readonly openSockets: () => Promise<void>;
   /** Delivers one server frame (a session's live event, say) to every socket, as the hub does. */
@@ -332,6 +337,16 @@ const fakeOrg = (
   };
 };
 
+/** The seeded live work snapshot GET /projects/:id/live answers, when there is one for that project. */
+const liveSnapshot = (
+  seeded: ProjectsSeed['live'],
+  method: string,
+  path: string,
+): LiveWorkSnapshot | undefined => {
+  const live = /^\/projects\/(\d+)\/live$/.exec(path);
+  return method === 'GET' && live !== null ? seeded?.[Number(live[1])] : undefined;
+};
+
 /**
  * The Editor's routes: the live worktrees are the seeded ones and the owner's made since, an open
  * answers a starting editor, a stop a stopped one, and a worktree's changes are the seeded ones or
@@ -350,6 +365,10 @@ const fakeEditor = (
   return (method, path, body) => {
     if (method === 'GET' && path === '/worktrees') {
       return json(liveWorktrees);
+    }
+    const snapshot = liveSnapshot(seed.live, method, path);
+    if (snapshot !== undefined) {
+      return json(snapshot);
     }
     const own = /^\/projects\/(\d+)\/worktrees$/.exec(path);
     if (own !== null && method === 'POST') {
@@ -648,6 +667,13 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
     pushWorktree: async (row) => deliver({ type: 'rowUpdated', kind: 'worktree', row }),
     pushEditor: async (row) => deliver({ type: 'rowUpdated', kind: 'editor', row }),
     sentFrames,
+    closeSockets: async () =>
+      act(async () => {
+        for (const socket of sockets) {
+          socket.onclose?.({ code: 1006 } as CloseEvent);
+        }
+        await settle();
+      }),
     openSockets: async () =>
       act(async () => {
         for (const socket of sockets) {

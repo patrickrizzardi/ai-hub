@@ -159,27 +159,6 @@ export const pickedRow = (
   pickedId: number | undefined,
 ): WorktreeRow | null => rows.find((row) => row.worktree.id === pickedId) ?? rows[0] ?? null;
 
-/** The hub bar's line about the agents: how many work in their worktrees, or this one's end. */
-export const agentsLine = (rows: ReadonlyArray<WorktreeRow>, open: WorktreeRow): string => {
-  if (!open.live && !open.mine) {
-    return open.who === null
-      ? 'Its session is gone. Nothing is running in this worktree.'
-      : `${open.who} finished here. Nothing is running in this worktree.`;
-  }
-  // an agent waiting on an answer is still at work in its worktree, as the picker's dot says
-  const working = rows.filter((row) => row.live).length;
-  if (working === 0) {
-    return 'No agent is working in a worktree right now';
-  }
-  return working === 1
-    ? '1 agent working in its own worktree'
-    : `${working} agents working in their own worktrees`;
-};
-
-/** The hub bar's count of what the open worktree holds uncommitted. */
-export const uncommittedLine = (count: number): string =>
-  count === 0 ? 'No uncommitted changes' : `${plural(count, 'file')} changed · not committed`;
-
 /** "your worktree (patrick-shop)", "builder’s worktree", or "this agent’s worktree" when its agent is not known. */
 export const worktreeOf = (row: WorktreeRow): string => {
   if (row.mine) {
