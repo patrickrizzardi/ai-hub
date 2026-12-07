@@ -2,6 +2,7 @@ import { BaseError, QueryTypes, UniqueConstraintError } from 'sequelize';
 import type { Transaction } from 'sequelize';
 import * as v from 'valibot';
 import { sequelize } from '../../database/models';
+import McpServer from '../../database/models/McpServer';
 import Server from '../../database/models/Server';
 import {
   MAX_SERVERS_PER_USER,
@@ -274,11 +275,23 @@ const dropKeySecret = async (
   await recordEvents(transaction, userId, [eventOf(plainRow(secret), 'deleted')]);
 };
 
-// Deletes the server and, with it, its key.
+// Deletes the server and, with it, its key; refused (409 usedByMcpServer) while an MCP server runs on it.
 export const deleteServer = async (userId: number, id: number): Promise<void> => {
   await guardedWrite(async () =>
     sequelize.transaction(async (transaction) => {
       const server = await lockServer(userId, id, transaction);
+      const tunnelled = await McpServer.findAll({
+        where: { userId, sshServerId: id },
+        order: [['name', 'ASC']],
+        transaction,
+      });
+      if (tunnelled.length > 0) {
+        throw new ServersError(
+          `Server "${server.name}" is in use: MCP ${tunnelled.length === 1 ? 'server' : 'servers'} ${tunnelled.map(({ name }) => `"${name}"`).join(', ')} run${tunnelled.length === 1 ? 's' : ''} on it. Delete ${tunnelled.length === 1 ? 'it' : 'them'} first`,
+          'conflict',
+          'usedByMcpServer',
+        );
+      }
       await server.destroy({ transaction });
       if (server.keySecretId !== null) await dropKeySecret(userId, server.keySecretId, transaction);
     }),

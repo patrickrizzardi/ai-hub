@@ -52,6 +52,24 @@ import { objectMessage } from './Secret';
  * the row on a success and on a failure.
  *
  *
+ * Runs on an SSH server (migration 150, modules/mcp/tunnel.ts): instead of `url`, POST and PATCH take
+ * `ssh: { serverId, port, path }`, an MCP service that listens on the loopback of one of the owner's
+ * servers (a server of /api/v1/servers, Server.ts). The hub reaches it through a port forward on
+ * that server's own SSH connection (the stored key, the confirmed host key, the address policy and the
+ * owner's SSH switch all apply, as for the ssh tool), so nothing on the network is opened, no key is
+ * added and the service stays bound to 127.0.0.1. The agent gets the service's tools as
+ * `mcp__<name>__<tool>` and nothing else: no shell, no SSH grant is needed and none is given. Such a
+ * server holds no API key and no OAuth sign-in (the service has none): POST with `ssh` and a key or
+ * `oauth` is a 400, and PATCH `ssh` deletes a stored key or sign-in, as setting one sign-in deletes
+ * the other. PATCH `url` turns a tunnelled server back into a hosted one. `url` in the view is what
+ * the hub sends requests to: the https address, or for a tunnelled server the derived
+ * http://127.0.0.1:<port><path> (shown, never typed). The server must be the owner's (404 as one
+ * that does not exist), have a key, a confirmed host key and the owner's SSH switch on when it is
+ * saved (409 naming what is missing); a server that has one in use cannot be deleted (409 naming the
+ * MCP servers that run on it). Where an image comes back from a tool as JSON text
+ * `{ "mimeType": "image/png", "data": "<base64>" }` the agent gets an image block instead
+ * (modules/mcp/imageBlocks.ts).
+ *
  * The API key is write-only and Bearer only. It is sealed in the secrets store as a secret of kind
  * `mcp` (Secret.ts), created, replaced and deleted only through these routes (the generic secret
  * routes refuse it), and opened only on the hub's server side, for a Test and for a turn's
@@ -355,15 +373,60 @@ export const mcpOAuthFailureMessages: Record<McpOAuthFailureCode, string> = {
   not_saved: 'The tokens could not be saved. Connect again.',
 };
 
+export const MCP_SSH_PATH_MAX = 256;
+
+/*
+ * Where an MCP service listens on one of the owner's SSH servers: the server (its id), the port on
+ * that server's loopback and the path of the MCP endpoint, "/mcp" for Unreal Engine's. The path
+ * starts with "/", holds no space, control character, "?" or "#", and is at most 256 characters.
+ */
+export const McpSshSchema = v.strictObject(
+  {
+    serverId: v.pipe(
+      v.number('Must be a number'),
+      v.integer('Must be a whole number'),
+      v.minValue(1),
+    ),
+    port: v.pipe(
+      v.number('Must be a number'),
+      v.integer('Must be a whole number'),
+      v.minValue(1, 'Must be 1 to 65535'),
+      v.maxValue(65_535, 'Must be 1 to 65535'),
+    ),
+    path: v.pipe(
+      v.string('Must be text'),
+      v.trim(),
+      v.maxLength(MCP_SSH_PATH_MAX, `Must be at most ${MCP_SSH_PATH_MAX} characters`),
+      v.regex(
+        /^\/[^\s\x00-\x1F\x7F?#]*$/,
+        'Must start with "/" and hold no spaces, "?" or "#", such as /mcp',
+      ),
+    ),
+  },
+  objectMessage,
+);
+export type McpSsh = v.InferOutput<typeof McpSshSchema>;
+
+// The address the hub sends requests to for a server that runs on an SSH server (the migration 150
+// check insists on exactly this).
+export const mcpSshUrl = (ssh: Pick<McpSsh, 'port' | 'path'>): string =>
+  `http://127.0.0.1:${ssh.port}${ssh.path}`;
+
+const SSH_NO_SIGN_IN_MESSAGE =
+  'A server that runs on an SSH server takes no apiKey or oauth: the service on its loopback has no sign-in';
+const URL_OR_SSH_MESSAGE =
+  'Give url (a hosted server) or ssh (a server that runs on your SSH server), not both and not neither';
+
 const BOTH_AUTH_MESSAGE =
   'apiKey and oauth cannot both be set: a server signs in with one, so send null for the other';
 
-// POST /api/v1/mcp-servers. apiKey and oauth left out: the server needs no sign-in.
+// POST /api/v1/mcp-servers. Exactly one of url and ssh. apiKey and oauth left out: the server needs no sign-in.
 export const McpServerCreateSchema = v.pipe(
   v.strictObject(
     {
       name: McpServerNameSchema,
-      url: McpServerUrlSchema,
+      url: v.optional(McpServerUrlSchema),
+      ssh: v.optional(McpSshSchema),
       apiKey: v.optional(McpApiKeySchema),
       oauth: v.optional(McpOAuthSchema),
       oauthSettings: v.optional(McpOAuthSettingsSchema),
@@ -374,10 +437,22 @@ export const McpServerCreateSchema = v.pipe(
     v.check((body) => body.apiKey === undefined || body.oauth === undefined, BOTH_AUTH_MESSAGE),
     ['oauth'],
   ),
+  v.forward(
+    v.check((body) => (body.url === undefined) !== (body.ssh === undefined), URL_OR_SSH_MESSAGE),
+    ['ssh'],
+  ),
+  v.forward(
+    v.check(
+      (body) => body.ssh === undefined || (body.apiKey === undefined && body.oauth === undefined),
+      SSH_NO_SIGN_IN_MESSAGE,
+    ),
+    ['apiKey'],
+  ),
 );
 export type McpServerCreate = v.InferOutput<typeof McpServerCreateSchema>;
 
-// PATCH /api/v1/mcp-servers/:id: a field left out keeps what is stored; apiKey a string replaces the
+// PATCH /api/v1/mcp-servers/:id: a field left out keeps what is stored; ssh replaces the whole place it
+// runs and url makes it a hosted server again (never both); apiKey a string replaces the
 // key and null removes it; oauth an object replaces the OAuth sign-in and null removes it. A
 // non-null apiKey with a non-null oauth is refused.
 export const McpServerPatchSchema = v.pipe(
@@ -385,6 +460,7 @@ export const McpServerPatchSchema = v.pipe(
     {
       name: v.optional(McpServerNameSchema),
       url: v.optional(McpServerUrlSchema),
+      ssh: v.optional(McpSshSchema),
       apiKey: v.optional(v.nullable(McpApiKeySchema)),
       oauth: v.optional(v.nullable(McpOAuthSchema)),
       oauthSettings: v.optional(v.nullable(McpOAuthSettingsSchema)),
@@ -398,9 +474,22 @@ export const McpServerPatchSchema = v.pipe(
     ),
     ['oauth'],
   ),
+  v.forward(
+    v.check((patch) => patch.url === undefined || patch.ssh === undefined, URL_OR_SSH_MESSAGE),
+    ['ssh'],
+  ),
+  v.forward(
+    v.check(
+      (patch) =>
+        patch.ssh === undefined ||
+        ((patch.apiKey ?? null) === null && (patch.oauth ?? null) === null),
+      SSH_NO_SIGN_IN_MESSAGE,
+    ),
+    ['apiKey'],
+  ),
   v.check(
     (patch) => Object.values(patch).some((field) => field !== undefined),
-    'Give at least one of name, url, apiKey, oauth and oauthSettings',
+    'Give at least one of name, url, ssh, apiKey, oauth and oauthSettings',
   ),
 );
 export type McpServerPatch = v.InferOutput<typeof McpServerPatchSchema>;
@@ -444,6 +533,8 @@ export const McpServerViewSchema = v.object({
   id: v.number(),
   name: v.string(),
   url: v.string(),
+  // where it runs on one of the owner's SSH servers; null for a hosted server
+  ssh: v.nullable(McpSshSchema),
   hasKey: v.boolean(),
   auth: v.picklist(mcpAuthModes),
   oauthClientId: v.nullable(v.string()),
