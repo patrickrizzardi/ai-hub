@@ -24,14 +24,17 @@ import {
 import { useDiscovery } from '../logic/useDiscovery';
 import { useMcpDraft } from '../logic/useMcpDraft';
 import { useMcpSession } from '../logic/useMcpSession';
+import { refusalForFoot, sshFieldPaths, sshServerError } from '../logic/sshErrors';
 import { McpDialogFooter } from './McpDialogFooter';
 import { AuthField, OauthSection } from './McpOauthFields';
 import { AddressField, KeyFields, NameField } from './McpServerFields';
+import { PlaceField, SshFields } from './McpSshFields';
 import type { McpServerView } from '@shared/validation/McpServer';
 
 const staticFields = [
   'name',
   'url',
+  ...sshFieldPaths,
   'apiKey',
   'clientId',
   'clientSecret',
@@ -60,8 +63,8 @@ const addressNotice = (errors: OauthErrors): string | null => {
 
 const descriptionOf = (adding: boolean): string =>
   adding
-    ? 'A hosted MCP server whose tools agents can use. The hub connects to it for the agent, so agents never hold the key.'
-    : 'Change its address or sign-in, or delete it. A new address or sign-in clears its last Test.';
+    ? 'An MCP server whose tools agents can use, hosted at an address or running on one of your SSH servers. The hub connects to it for the agent, so agents never hold a key.'
+    : 'Change where it runs or its sign-in, or delete it. A new address, place or sign-in clears its last Test.';
 
 /**
  * Add a remote MCP server, or edit one and delete it. The draft is local to the dialog and nothing
@@ -82,7 +85,9 @@ export const McpServerDialog = ({
   readonly onClose: () => void;
 }): ReactElement => {
   const { draft, ...state } = useMcpDraft(opened);
-  const oauthOn = draft.auth === 'oauth';
+  const sshChosen = draft.place === 'ssh';
+  // a server on an SSH server has no sign-in, so the OAuth parts stay out of it
+  const oauthOn = !sshChosen && draft.auth === 'oauth';
   const discovery = useDiscovery({ url: draft.url, active: oauthOn });
   const { phase } = discovery.view;
   const addressesShown = addressesShownOf(discovery.view);
@@ -101,6 +106,7 @@ export const McpServerDialog = ({
   const now = useNow();
   const clientIdRequired = clientIdRequiredOf(draft, discovery.view);
   const refusal = session.errors.start ?? session.errors.save;
+  const sshProblem = sshChosen ? sshServerError(refusal) : null;
   const errorsFor = (checked: boolean): OauthErrors =>
     oauthErrorsOf({
       draft,
@@ -173,7 +179,10 @@ export const McpServerDialog = ({
       }
       notice={joinNotices(
         adding ? null : deletion.notice,
-        footAlert(footMessage(refusal, [...staticFields, ...extraParamPaths]), true),
+        footAlert(
+          footMessage(refusalForFoot(refusal, sshChosen), [...staticFields, ...extraParamPaths]),
+          true,
+        ),
         footAlert(footMessage(session.errors.secret), true),
         footAlert(footMessage(remove.error), true),
         oauthOn ? footAlert(addressNotice(errors), true) : undefined,
@@ -184,14 +193,33 @@ export const McpServerDialog = ({
         onChange={(name) => state.set({ name })}
         error={issueFor(refusal, 'name')}
       />
-      <AddressField
-        value={draft.url}
-        onChange={(url) => state.set({ url })}
-        onBlur={discovery.lookUp}
-        error={issueFor(refusal, 'url')}
-      />
-      <AuthField value={draft.auth} onChange={state.setAuth} />
-      {draft.auth === 'key' ? (
+      <PlaceField value={draft.place} onChange={(place) => state.set({ place })} />
+      {sshChosen ? (
+        <SshFields
+          serverId={draft.sshServerId}
+          port={draft.sshPort}
+          path={draft.sshPath}
+          onServerId={(sshServerId) => state.set({ sshServerId })}
+          onPort={(sshPort) => state.set({ sshPort })}
+          onPath={(sshPath) => state.set({ sshPath })}
+          errors={{
+            server: sshProblem,
+            port: issueFor(refusal, 'ssh.port'),
+            path: issueFor(refusal, 'ssh.path'),
+          }}
+        />
+      ) : (
+        <>
+          <AddressField
+            value={draft.url}
+            onChange={(url) => state.set({ url })}
+            onBlur={discovery.lookUp}
+            error={issueFor(refusal, 'url')}
+          />
+          <AuthField value={draft.auth} onChange={state.setAuth} />
+        </>
+      )}
+      {!sshChosen && draft.auth === 'key' ? (
         <KeyFields
           server={server}
           value={draft.newKey}
