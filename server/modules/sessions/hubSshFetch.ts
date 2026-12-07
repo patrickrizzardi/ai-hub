@@ -46,7 +46,7 @@ export const localNameOf = (remotePath: string): string => {
 };
 
 // Why the path cannot be sent, or null.
-const pathProblem = (remotePath: string): string | null => {
+export const pathProblem = (remotePath: string): string | null => {
   if (remotePath.trim() === '') return 'the path is empty';
   if (remotePath.length > MAX_REMOTE_PATH_CHARACTERS) {
     return `the path is longer than ${MAX_REMOTE_PATH_CHARACTERS} characters`;
@@ -62,7 +62,7 @@ const pathProblem = (remotePath: string): string | null => {
 };
 
 // What scp said, as the reason the copy failed.
-const copyFailure = (stderr: string, exitCode: number, remotePath: string): string => {
+export const copyFailure = (stderr: string, exitCode: number, remotePath: string): string => {
   const said = stderr.trim();
   if (exitCode === 0) return `${JSON.stringify(remotePath)} did not name exactly one regular file`;
   if (/not a regular file/i.test(said)) {

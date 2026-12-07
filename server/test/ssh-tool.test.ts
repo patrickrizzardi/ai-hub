@@ -25,8 +25,9 @@ import type { SshdFixtures } from './sshdFixtures';
  * secrets, untrusted input): which calls run nothing (a table, each row a refusal), what an answer
  * and its log row hold, and the wiring that keeps a stale connection from outliving its server.
  * ssh_fetch (claude/tools/sshFetch.ts, sessions/hubSshFetch.ts) is tested in its own describe at the
- * end, over the same worlds. Nine tests, over the usual eight for one unit: the refusal table and the connection table run as
- * one test per row, so each row is its own named case.
+ * end, over the same worlds, and its pure rules in sessions/hubSshFetch.test.ts. Of the rest, nine
+ * tests are over the usual eight for one unit: the refusal table and the connection table run as one
+ * test per row, so each row is its own named case.
  */
 
 const api = '/api/v1';

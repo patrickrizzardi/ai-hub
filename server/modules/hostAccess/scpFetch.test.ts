@@ -103,6 +103,20 @@ describe('copyFrom', () => {
     expect(kept).toBeLessThan(HUGE_BYTES / 4);
   });
 
+  // bug caught: an off-by-one at the cap, which refuses a file of exactly the cap or keeps one a byte
+  // past it
+  const boundaries = [
+    { name: 'exactly the cap', bytes: CAP_BYTES, overCap: false },
+    { name: 'one byte past the cap', bytes: CAP_BYTES + 1, overCap: true },
+  ];
+  test.each(boundaries)('treats a file of $name as over the cap: $overCap', async (boundary) => {
+    const remote = `${remoteFolder}/edge-${boundary.bytes}.bin`;
+    await onServer(`mkdir -p ${remoteFolder} && truncate -s ${boundary.bytes} ${remote}`);
+    const { copied } = await fetchFile(remote, `edge-${boundary.bytes}.bin`);
+    expect(copied.ok && copied.value.overCap).toBe(boundary.overCap);
+    expect(copied.ok && copied.value.bytes).toBe(boundary.bytes);
+  });
+
   // bug caught: a refusal that does not tell a missing file from a directory sends the agent
   // looking in the wrong place
   const refusals: Array<{ name: string; path: () => string; says: RegExp }> = [
