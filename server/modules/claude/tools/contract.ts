@@ -516,6 +516,7 @@ export interface HubOps
     reason?: string | undefined;
     blockedBy?: BlockedBy | undefined;
     noSteps?: string | undefined;
+    skippedSteps?: Array<{ stepId: number; reason: string }> | undefined;
     claims?: Array<Claim> | undefined;
   }) => Promise<TaskView>;
   taskUpdate: (request: {

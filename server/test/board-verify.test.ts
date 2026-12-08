@@ -246,7 +246,7 @@ const queuedCard = async (
     ...extra,
   });
   const { default: TaskTodo } = await import('../database/models/TaskTodo');
-  await TaskTodo.create({ taskId: id, userId: w.user, text: 'step' });
+  await TaskTodo.create({ taskId: id, userId: w.user, text: 'step', done: true });
   return id;
 };
 
