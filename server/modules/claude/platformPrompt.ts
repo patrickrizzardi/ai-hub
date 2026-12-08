@@ -71,6 +71,7 @@ const HUB_BLOCK_TAGS = {
   boardTools: PROMPT_TAGS.boardTools,
   planningTools: PROMPT_TAGS.planningTools,
   libraryReadTools: PROMPT_TAGS.libraryReadTools,
+  agentControl: PROMPT_TAGS.agentControl,
   toolMap: PROMPT_TAGS.toolMap,
 } as const;
 

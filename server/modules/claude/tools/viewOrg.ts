@@ -14,7 +14,7 @@ import { escapePromptText } from '../../notes/promptText';
  */
 
 export const VIEW_ORG_DESCRIPTION =
-  "Read the org chart of this hub: which agents there are, who may dispatch whom, who may consult whom, and who reports to the owner. Use it when you are unsure how agents here communicate or whom you can reach. With no agentId it lists every seat and every line; with an agentId it shows that agent's place in detail: who may dispatch it, whom it may dispatch and consult, its hub tools, and the text its sessions receive about their lines. Read-only: it changes nothing, and knowing a seat gives you no way to reach it. To propose changes to the chart, use write_org, which waits for the owner's approval.";
+  "Read the org chart (read-only): the agents' seats, the lines (who may dispatch whom, who may consult whom, with each line's switches) and who reports to the owner. With an agentId it shows that agent's place instead: who may dispatch it, whom it may dispatch and consult, its hub tools, and the text its sessions receive about their lines. An agentId that is none of the owner's agents is refused. To propose changes to the chart, use write_org.";
 
 const inputSchema = {
   agentId: z
@@ -22,7 +22,7 @@ const inputSchema = {
     .int()
     .positive()
     .optional()
-    .describe('An agent to show in detail; leave out for the whole chart'),
+    .describe('An agent id as the chart lists it; leave out for the whole chart'),
 };
 
 const seatText = ({ name, agentId, description }: OrgSeatEntry): string =>
