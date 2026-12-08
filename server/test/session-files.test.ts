@@ -240,9 +240,10 @@ describe('a file upload', () => {
 describe('a file download', () => {
   // High tier (untrusted input: a stored file opened as a page must run nothing). Bug caught: an
   // .html file served as html (it would run in the app's origin), a PDF not served inline as a pdf,
-  // an Office file shown instead of saved, a missing nosniff or sandbox policy, a name that does not
+  // an Office file shown instead of saved, a missing nosniff, a missing sandbox policy on text or Office
+  // files or one left on a PDF (a blank PDF tab), a name that does not
   // reach Content-Disposition, or other bytes than the original.
-  test('serves pdf and text inline, text as plain text, and Office files as attachments', async () => {
+  test('serves pdf and text inline, text as plain text, Office files as attachments, and the sandbox on all but a pdf', async () => {
     const { user, sessionId } = await setUp();
     const pdf = pdfBytes(1);
     const docx = docxBytes('hello');
@@ -265,7 +266,10 @@ describe('a file download', () => {
         `${disposition}; filename*=UTF-8''${encodeURIComponent(name)}`,
       );
       expect(response.headers.get('x-content-type-options')).toBe('nosniff');
-      expect(response.headers.get('content-security-policy')).toBe('sandbox');
+      // Chrome's PDF viewer shows nothing for a PDF served under a sandbox policy
+      expect(response.headers.get('content-security-policy')).toBe(
+        type === 'application/pdf' ? null : 'sandbox',
+      );
       expect(response.headers.get('cache-control')).toBe('private, max-age=31536000, immutable');
       expect(Buffer.from(await response.arrayBuffer()).equals(Buffer.from(bytes))).toBe(true);
     }

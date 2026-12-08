@@ -32,7 +32,8 @@ import { putChunk, readImage } from './store';
  * A file goes out as shared/validation/SessionFile.ts says: a PDF inline as application/pdf, a text
  * file inline as text/plain whatever its extension (so .html and .svg show as source and never run),
  * an Office file as an attachment under its own type; always with the file's name in
- * Content-Disposition, nosniff, a sandbox Content-Security-Policy and the images' cache header.
+ * Content-Disposition, nosniff, a sandbox Content-Security-Policy (not on a PDF, which Chrome's viewer
+ * refuses to show under it) and the images' cache header.
  *
  * A PUT's body is read only up to UPLOAD_CHUNK_BYTES: a Content-Length over it, or a body that runs
  * past it, is 413 and the connection is closed. An image goes out with the type found in its bytes
@@ -203,13 +204,21 @@ const FILE_SECURITY_HEADERS = {
   'content-security-policy': 'sandbox',
 } as const;
 
+// A PDF carries no Content-Security-Policy: Chrome's PDF viewer shows nothing for a PDF served
+// with `sandbox`. Its viewer runs the document outside the hub's origin, so it gets no access to the
+// hub's cookies or API.
+const PDF_SECURITY_HEADERS = {
+  'x-content-type-options': SECURITY_HEADERS['x-content-type-options'],
+  'cross-origin-resource-policy': SECURITY_HEADERS['cross-origin-resource-policy'],
+} as const;
+
 const contentDispositionOf = (disposition: 'inline' | 'attachment', name: string): string =>
   `${disposition}; filename*=UTF-8''${encodeURIComponent(name).replaceAll(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)}`;
 
 const fileHeaders = (file: FileDownload): Record<string, string | number> => {
   const inline = file.kind === 'pdf' || file.kind === 'text';
   return {
-    ...FILE_SECURITY_HEADERS,
+    ...(file.kind === 'pdf' ? PDF_SECURITY_HEADERS : FILE_SECURITY_HEADERS),
     'content-type': file.kind === 'text' ? 'text/plain; charset=utf-8' : file.mime,
     'content-length': file.data.length,
     'content-disposition': contentDispositionOf(inline ? 'inline' : 'attachment', file.name),
