@@ -13,6 +13,7 @@ export const PROMPT_TAGS = {
   toolchains: 'toolchains', // hub block, platformPrompt.ts HUB_BLOCK_TAGS
   shellWaiting: 'shell-waiting', // hub block, platformPrompt.ts HUB_BLOCK_TAGS
   mcpServers: 'mcp-servers', // hub block, platformPrompt.ts HUB_BLOCK_TAGS
+  gitTools: 'git-tools', // hub block, toolGroups/gitBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS
   runbooks: 'runbooks', // context/runbookIndex.ts
   alwaysRules: 'always-rules', // context/alwaysRules.ts
   notes: 'notes', // context/noteIndex.ts and the relevance block, context/relevanceNotes.ts

@@ -51,3 +51,8 @@ export const PLAN_SHAPE =
 // For text that asks the owner to decide.
 export const OWNER_ASK =
   'For an ask or approval request, state what is being decided first, then list the options with the recommended one first.';
+
+// What a tool's description or field says in place of the properties above, since every agent's
+// prompt already carries them (platformPrompt.ts writingForTheOwner).
+export const OWNER_READS =
+  'Read by the owner as rendered markdown; write it as the writing-for-the-owner part of your prompt says';
