@@ -383,12 +383,15 @@ test('a restart VS Code does not come back from says so after 30 s and offers to
     fireEvent.click(await screen.findByRole('button', { name: 'Unlock and restart' }));
     await tick(0);
     expect(screen.getByText(/^Restarting VS Code to unlock/)).toBeTruthy();
+    expect(screen.getByText('Unlocking…')).toBeTruthy();
 
     await tick(29_000);
     expect(screen.queryByText('VS Code did not come back after the restart')).toBeNull();
     await tick(2_000);
     expect(screen.getByText('VS Code did not come back after the restart')).toBeTruthy();
     expect(screen.queryByText(/^Restarting VS Code to unlock/)).toBeNull();
+    // nothing is in progress any more: the strip stops spinning too
+    expect(screen.queryByText('Unlocking…')).toBeNull();
 
     const reopened = server.sent('POST', '/projects/1/editor').length;
     fireEvent.click(screen.getByRole('button', { name: 'Start VS Code again' }));

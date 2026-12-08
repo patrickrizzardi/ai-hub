@@ -145,7 +145,8 @@ const OpenEditor = ({
             lanes={lanes}
             feed={feed}
             roots={roots}
-            restarts={restarts.waiting}
+            // gave up: nothing is in progress any more, so no strip spins
+            restarts={restarts.gaveUp ? [] : restarts.waiting}
             targetId={target?.worktree.id ?? null}
             tall={wide}
             onRestart={restarts.begin}
