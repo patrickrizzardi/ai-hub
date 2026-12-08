@@ -140,10 +140,10 @@ services:
       # RECONCILE_RETRY_MS in server/modules/services/reconcile.ts, PING_TIMEOUT_MS in daemon.ts)
       HUB_SERVICE_IDLE_MINUTES: '${HUB_SERVICE_IDLE_MINUTES:-}'
       # the base of every editor's origin as the browser reaches the proxy, on the published port
-      # above (server/modules/editor/editors.ts): worktree 42's editor is at
-      # http://w42.editor.localhost:3300. Browsers resolve every name under localhost to loopback
+      # above (server/modules/editor/editors.ts): project 42's editor is at
+      # http://p42.editor.localhost:3300. Browsers resolve every name under localhost to loopback
       # themselves. With EDITOR_DOMAIN set it is https://EDITOR_DOMAIN instead, through `caddy`
-      # below (w42.edit.redact.digital). It must be a host name, not an IP address; unset, the hub
+      # below (p42.edit.redact.digital). It must be a host name, not an IP address; unset, the hub
       # opens no editor
       EDITOR_PUBLIC_ORIGIN: '${EDITOR_PUBLIC_ORIGIN:-${EDITOR_DOMAIN:+https://}${EDITOR_DOMAIN:-http://editor.localhost:${EDITOR_HOST_PORT:-3300}}}'
       # minutes an editor with no window open runs before the hub stops it; unset means 30

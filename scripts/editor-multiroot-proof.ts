@@ -13,18 +13,48 @@ import { writeWorkspace } from '../server/modules/editor/workspace';
 import { realClock } from '../server/modules/services/keeper';
 import type { EditorView } from '../shared/validation/Editor';
 
-// cspell:words bwrap openvscode EROFS
+// cspell:words bwrap openvscode EROFS patrickrizzardi
 
 /*
  * The proof of the one-editor-per-project design on the hub host (docs/editor.md, "Not proven"), not
  * part of `bun run test`: nothing in CI runs real bwrap, and a hub sandbox cannot (bwrap cannot
- * nest). Run it where the hub runs, in the server's own environment (its database, HOME and bwrap):
+ * nest). It runs in a container of the hub's own image (database, HOME and bwrap as the hub has
+ * them), best in a stack of its own so the running hub is never touched. On the host, from a
+ * separate checkout of this branch (the image is the live stack's own, never rebuilt, so its tag
+ * `ai-hub` stays as it is; every volume, network and container is named after the compose project):
  *
- *   docker compose exec server bun scripts/editor-multiroot-proof.ts
+ *   git clone --branch feat/editor-mixing-desk-editor git@github.com:patrickrizzardi/ai-hub.git ~/editor-proof
+ *   cd ~/editor-proof
+ *   ss -ltn | grep -E ':(13200|13300|15173|15432)\b' || echo "ports free"
+ *   docker image inspect ai-hub --format '{{.Id}}' | tee /tmp/ai-hub-image-before
+ *   cat > .env <<EOF
+ *   COMPOSE_PROJECT_NAME=editorproof
+ *   POSTGRES_PASSWORD=$(openssl rand -hex 16)
+ *   DRAGONFLY_PASSWORD=$(openssl rand -hex 16)
+ *   SECRETS_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d =)
+ *   HUB_HOST_PORT=13200
+ *   EDITOR_HOST_PORT=13300
+ *   CLIENT_HOST_PORT=15173
+ *   POSTGRES_HOST_PORT=15432
+ *   CLOUDFLARE_API_TOKEN_FILE=/dev/null
+ *   EOF
+ *   docker compose -p editorproof config | grep -E 'name: editorproof|published|source:'   # all editorproof_*, ports above
+ *   docker compose -p editorproof up -d --no-build --pull never postgres dragonfly
+ *   docker compose -p editorproof run -d --no-deps --name editorproof-server server sleep infinity
+ *   docker exec editorproof-server bun install --frozen-lockfile
+ *   docker exec editorproof-server bun run migrate
+ *   docker exec editorproof-server bun scripts/editor-multiroot-proof.ts
  *
- * or, on a host without compose, from the checkout with the hub's environment:
+ * The stack's own postgres is the throwaway database, and the proof's repository, worktrees,
+ * EDITOR_DATA_ROOT and EDITOR_SCRATCH_ROOT are made inside the container's own /var/tmp, so neither
+ * the live EDITOR_DATA_ROOT nor WORKTREES_ROOT is touched. Clean-up, always:
  *
- *   bun scripts/editor-multiroot-proof.ts
+ *   docker exec editorproof-server rm -rf /app/node_modules /app/client/node_modules /app/server/node_modules
+ *   docker rm -f editorproof-server
+ *   docker compose -p editorproof down -v --remove-orphans
+ *   cd ~ && rm -rf ~/editor-proof
+ *   docker ps -a --filter name=editorproof; docker volume ls --filter name=editorproof; docker network ls --filter name=editorproof   # all empty
+ *   [ "$(docker image inspect ai-hub --format '{{.Id}}')" = "$(cat /tmp/ai-hub-image-before)" ] && echo "image untouched"
  *
  * It goes through the real registry (modules/editor/editors.ts) and the real launch (launch.ts,
  * the same bwrap recipe as an agent), for a throwaway user and project, a bare repository and two

@@ -237,7 +237,9 @@ check before any work, the window cap, and the platform's header and request tim
 
 The editor's workspace is a VS Code `.code-workspace` file naming every attached root, one folder
 per live worktree, the owner's own first, each named after its branch (a read-only one as
-"<branch> (read-only)"). `place.ts` reads the roots: the project's live worktrees (a live status,
+"<branch> (read-only)"), and the workspace setting `files.readonlyInclude` naming every read-only
+root's files by absolute glob, so VS Code shows them read-only up front rather than failing on save
+(UX only; the kernel's bind is the boundary). `place.ts` reads the roots: the project's live worktrees (a live status,
 no removal begun) whose folder is under `WORKTREES_ROOT` and there; `open` answers 409 when there
 is none. `access.ts` decides each root's access, the one authorization decision of the editor:
 
@@ -261,8 +263,9 @@ chooses that.
 access it will get once attached, until `POST .../editor/attach` restarts the editor with every
 live worktree bound. Nothing restarts by itself. **A worktree removed** drops out of the editor's
 roots and out of the workspace file at once, with no restart: the editor follows the file live, and
-the folder the sandbox still holds goes with the removal (a mount of a folder removed on the host
-is detached from the other namespaces). The removal never stops the editor.
+a read-write root is first taken out by a restart (Lifecycle, below), and the folder a read-only
+root's sandbox still holds goes with the removal (a mount of a folder removed on the host is
+detached from the other namespaces).
 
 **The workspace file** is at one path for the project
 (`EDITOR_DATA_ROOT/<projectId>/workspace/project.code-workspace`), the same at every launch, because
@@ -294,13 +297,19 @@ a lease from its upgrade to its close, and when a ready editor has none the idle
 `EDITOR_IDLE_MINUTES` (30 by default). It runs from the moment the editor is ready, so one nobody
 opens stops too.
 
-A worktree's removal (`worktrees/lifecycle.ts removeWorktree`) holds the worktree and judges what it
-holds, then deletes its folder; it does not stop the editor, which drops the root live (above). The
-data risk that carries: a file the owner saves in a read-write root between the removal's check of
-what the worktree holds and the deletion of its folder is lost. An agent's worktree is read-only in
-the editor unless unlocked, so only an unlocked agent worktree and the owner's own can be hit, and
-a removal of the owner's own is asked for by the owner. A project's delete removes its worktrees that way (the editor drops each root), then stops its
-editor and removes its extensions and workspace folders.
+A worktree's removal (`worktrees/lifecycle.ts removeWorktree`) never stops the editor, and treats
+the two kinds of root differently. A **read-only** root cannot be saved into, so it drops out of the
+workspace live with no restart. A **read-write** root (the owner's, or an unlocked agent's) is taken
+out first: once the removal has judged what the worktree holds and held it, `detachRoot` restarts the
+editor without that root and waits for the old process to end, and the worktree is judged a second
+time before anything is deleted. So no save from the editor can land between that judgement and the
+delete, and a file saved while the first judgement ran refuses the removal like any unsaved work
+(the owner is asked again, with a new token). A refused removal leaves the root listed with
+`attached: false`, for an attach. A restart that fails leaves the editor stopped, which closes the
+same window; a project whose only root is removed has its editor stopped. The restart ends the
+editor's terminals. Anything else writing into the folder (an agent in an unlocked worktree) is
+outside this. A project's delete removes its worktrees that way, then stops its editor and removes
+its extensions and workspace folders.
 
 On SIGINT or SIGTERM the hub stops every editor. A hub that dies any other way takes its editors
 with it (`--die-with-parent`), and its next start removes their leftover scratch (sockets, HOME,
@@ -443,8 +452,8 @@ on GitHub, or a live worktree. The section then opens it.
   cut short, or closes one whose folder went with nothing in it, as for any worktree.
 - **Only the owner removes it**, from the picker's "Remove this worktree…" (shown on one of the
   owner's) or a project's delete, through the same removal as an agent's
-  (`DELETE /api/v1/worktrees/:id`): the project's editor, if open, drops its root and keeps
-  running, and a worktree holding uncommitted changes or commits kept nowhere else is refused with what it holds (`lost`) and a token, which the
+  (`DELETE /api/v1/worktrees/:id`): the project's editor, if open, restarts without its root
+  (and keeps running), and a worktree holding uncommitted changes or commits kept nowhere else is refused with what it holds (`lost`) and a token, which the
   second ask sends back.
 - **Only the owner pushes it.** Commit… commits on its branch as for any worktree; in a project on
   GitHub a commit counts as unsaved until GitHub has it, so removing it asks. The owner pushes it and
@@ -480,8 +489,8 @@ change `OPENVSCODE_VERSION` and `OPENVSCODE_SHA256` together, with the digest re
 
 What no run has shown yet is in `.claude/plans/parked.md` under the entries that start "Editor", and
 this, for the one-editor-per-project design (predicted from the multi-root spike and from reading the
-code, not run: no hub sandbox can run bubblewrap, and no CI job runs it). `bun scripts/editor-multiroot-proof.ts`
-on the hub host runs these through the real launch with two worktrees, one read-only;
+code, not run: no hub sandbox can run bubblewrap, and no CI job runs it). `scripts/editor-multiroot-proof.ts`
+(its header has the commands for a throwaway stack of its own beside the running hub) runs these through the real launch with two worktrees, one read-only;
 the registry's access decisions are covered by `server/modules/editor/editors-roots.test.ts`, and
 the real-sandbox `server/test/editor.test.ts` asserts EROFS and the unlock where bubblewrap runs.
 
@@ -493,6 +502,7 @@ the real-sandbox `server/test/editor.test.ts` asserts EROFS and the unlock where
 - VS Code following the workspace file's in-place rewrite when a root is dropped, and its tabs and
   unsaved buffers surviving a relaunch on the same origin and workspace path (the spike showed it
   natively, not through this hub);
-- a locked root's name in the workspace file ("(read-only)") reaching the explorer;
-- a read-only root has no `files.readonlyInclude`, so VS Code only learns a file is read-only when a
-  save fails.
+- a locked root's name and `files.readonlyInclude` in the workspace file reaching the explorer (the
+  absolute glob is matched as VS Code documents, not run);
+- the removal of a read-write root: the restart finishing before the second judgement, in a real
+  sandbox (the registry's part is tested with a stand-in launch).
