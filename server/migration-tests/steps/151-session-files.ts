@@ -159,10 +159,12 @@ const step: Step = {
       fileId,
     ]);
     await db.rows(UPLOAD, [crypto.randomUUID(), session, owner, 'text/csv', 5]);
+    // a file announced with an image type, over the image cap: the old bytes check would refuse it
+    await db.rows(UPLOAD, [crypto.randomUUID(), session, owner, 'image/png', 15 * MIB]);
   },
 
   // Bug caught: a down that leaves sessionFiles or the fileId column, deletes the image upload, keeps
-  // a file upload (so the old image-only checks fail), or does not put the old checks back.
+  // a file upload, or fails on a file announced as an image over 10 MiB (so the old image-only checks fail), or does not put the old checks back.
   afterDown: async (db) => {
     const { owner, session, imageUpload } = fixture;
     expect(await db.rows(`SELECT to_regclass('"sessionFiles"') AS "t"`)).toEqual([{ t: null }]);

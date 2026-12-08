@@ -106,8 +106,12 @@ export const up = async (transaction: Transaction): Promise<void> => {
 };
 
 export const down = async (transaction: Transaction): Promise<void> => {
-  // every upload that is not an image's: finished into a file, or on its way up as one
-  await run(transaction, `DELETE FROM "imageUploads" WHERE "mime" NOT IN ${IMAGE_MIMES}`);
+  // every upload that is not an image's: finished into a file, or on its way up as one (a file's
+  // announced type is a hint, so a file may carry an image type and a size over the image cap)
+  await run(
+    transaction,
+    `DELETE FROM "imageUploads" WHERE "mime" NOT IN ${IMAGE_MIMES} OR "bytes" > ${IMAGE_MAX_BYTES}`,
+  );
   await run(transaction, 'DELETE FROM "imageUploads" WHERE "fileId" IS NOT NULL');
   await run(transaction, 'ALTER TABLE "imageUploads" DROP CONSTRAINT "imageUploads_bytes_check"');
   await run(
