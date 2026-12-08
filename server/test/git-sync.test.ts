@@ -64,6 +64,8 @@ const TOOLS = [
   'mcp__hub__git_status',
   'mcp__hub__git_commit',
   'mcp__hub__git_sync',
+  'mcp__hub__worktree_status',
+  'mcp__hub__git_diff',
 ] as const satisfies ReadonlyArray<HubToolName>;
 
 type Tool = (typeof TOOLS)[number];
@@ -219,6 +221,30 @@ const onMain = async (file: string, content: string): Promise<void> => {
   await git(work, ['push', '--quiet', 'origin', 'main']);
 };
 
+// Work in a fresh clone of the hosted repository, as another contributor would, and push from it.
+const onHost = async (steps: (work: string) => Promise<void>): Promise<void> => {
+  const clone = await mkdtemp(join(scratch, 'h-'));
+  await git(clone, ['clone', '--quiet', join(host.root, OWNER, `${NAME}.git`), 'c']);
+  await steps(join(clone, 'c'));
+};
+
+// A branch on the hosted repository, from its main, holding one file.
+const branchOnHost = async (branch: string, file: string, content: string): Promise<void> =>
+  onHost(async (work) => {
+    await git(work, ['checkout', '--quiet', '-b', branch]);
+    await writeFile(join(work, file), content);
+    await git(work, ['add', '--', file]);
+    await git(work, ['commit', '--quiet', '-m', `${branch}: ${file}`]);
+    await git(work, ['push', '--quiet', 'origin', branch]);
+  });
+
+const baseOf = async (sessionId: string): Promise<string> => {
+  const { default: Worktree } = await import('../database/models/Worktree');
+  const row = await Worktree.findOne({ where: { sessionId }, order: [['id', 'DESC']] });
+  if (row === null) throw new Error('no worktree');
+  return row.baseBranch;
+};
+
 // git in the worktree as git itself records it, for reading what the hub did.
 const inWorktree = async (path: string, args: Array<string>): Promise<string> => {
   const { repoPath } = await import('../modules/worktrees/paths');
@@ -267,6 +293,8 @@ describe('git_sync brings the base in', () => {
     await onMain(`ff-${n}.txt`, 'new on main\n');
     const synced = await s.call('mcp__hub__git_sync');
     expect(synced.text).toContain('was fast-forwarded to main');
+    // no base named: the recorded base is brought in and stays
+    expect(synced.text).not.toContain('base changed');
     expect([existsSync(join(path, `ff-${n}.txt`)), await parentsOfHead(path)]).toEqual([true, 1]);
   });
 
@@ -450,5 +478,101 @@ describe('what a create or a removal may delete', () => {
       status.mockRestore();
     }
     expect(existsSync(path)).toBe(true);
+  });
+});
+
+describe('git_sync with a base branch', () => {
+  // A worktree stacked on a feature branch with one commit of its own; the feature branch is then
+  // squash-merged into main and deleted on GitHub, as a pull request's merge does.
+  const squashMergedBase = async (): Promise<{
+    s: Caller;
+    path: string;
+    n: number;
+    feature: string;
+  }> => {
+    const n = tests + 1;
+    tests += 1;
+    const feature = `feat/stack-${n}`;
+    await branchOnHost(feature, `feat-${n}.txt`, 'feature\n');
+    const s = await session();
+    const created = await s.call('mcp__hub__worktree_create', {
+      branch: `agent/stack-${n}`,
+      base: feature,
+    });
+    expect(created.text).toContain(`from ${feature}`);
+    const path = await pathOf(s.sessionId);
+    expect((await commitAs(s, path, `own-${n}.txt`, 'own\n')).error).toBe(false);
+    await onHost(async (work) => {
+      await git(work, ['merge', '--squash', '--quiet', `origin/${feature}`]);
+      await git(work, ['commit', '--quiet', '-m', `squash ${feature}`]);
+      await git(work, ['push', '--quiet', 'origin', 'main']);
+      await git(work, ['push', '--quiet', 'origin', '--delete', feature]);
+    });
+    return { s, path, n, feature };
+  };
+
+  // Bug caught: a branch stacked on a squash-merged feature branch could not take main in, so its
+  // pull request kept showing the feature's changes and pr_create kept targeting the deleted base;
+  // or the call with no base failed with an error that did not say to name one. Tier: Medium.
+  test('after the base was squash-merged and deleted, no base is refused, base main re-points it', async () => {
+    const { s, path, n, feature } = await squashMergedBase();
+    const before = await inWorktree(path, ['rev-parse', 'HEAD']);
+    const refused = await s.call('mcp__hub__git_sync');
+    expect([refused.error, refused.text.includes(`${feature} no longer exists on GitHub`)]).toEqual(
+      [true, true],
+    );
+    expect(refused.text).toContain('base set to the branch to bring in');
+    expect([await baseOf(s.sessionId), await inWorktree(path, ['rev-parse', 'HEAD'])]).toEqual([
+      feature,
+      before,
+    ]);
+    const synced = await s.call('mcp__hub__git_sync', { base: 'main' });
+    expect(synced.text).toContain(`Your base changed from ${feature} to main`);
+    expect(synced.text).toContain('merged in, as a merge commit');
+    // what pr_create reads for its default base, and what the diff and status are judged against
+    expect(await baseOf(s.sessionId)).toBe('main');
+    expect((await s.call('mcp__hub__worktree_status')).text).toContain('Against main');
+    const diff = (await s.call('mcp__hub__git_diff', { mode: 'base' })).text;
+    expect([diff.includes(`own-${n}.txt`), diff.includes(`feat-${n}.txt`)]).toEqual([true, false]);
+  });
+
+  // Bug caught: a conflict from another branch not leaving the base re-pointed (a finished merge
+  // then leaves the pull request on the old base), or an abort putting the old base back after the
+  // agent asked for the new one. Tier: Medium.
+  test('a conflict with another branch stops the merge with the base changed, and an abort keeps it', async () => {
+    const file = `other-${tests + 1}.txt`;
+    const { s, path, n } = await worktree({ [file]: 'base\n' });
+    expect((await commitAs(s, path, file, 'ours\n')).error).toBe(false);
+    const other = `other/branch-${n}`;
+    await branchOnHost(other, file, 'theirs\n');
+    const before = await inWorktree(path, ['rev-parse', 'HEAD']);
+    const synced = await s.call('mcp__hub__git_sync', { base: other });
+    expect(synced.text).toContain(`Your base changed from main to ${other}`);
+    expect(synced.text).toContain('hit conflicts');
+    expect(synced.text).toContain(`your base stays ${other}`);
+    expect(await baseOf(s.sessionId)).toBe(other);
+    expect((await s.call('mcp__hub__git_sync', { abort: true })).text).toContain('Backed out');
+    expect([await inWorktree(path, ['rev-parse', 'HEAD']), await baseOf(s.sessionId)]).toEqual([
+      before,
+      other,
+    ]);
+  });
+
+  // Bug caught: a base that is missing, the worktree's own branch or not a branch name reaching
+  // the merge (an obscure git error, or a merge of the branch into itself) or moving the recorded
+  // base before it was checked. Tier: Medium.
+  test.each([
+    ['a branch that does not exist on GitHub', 'no/such-branch', 'no/such-branch does not exist'],
+    ['a name that is not a branch name', 'a..b', 'not a branch name'],
+    ["the worktree's own branch", '$own', "this worktree's own branch"],
+  ])('%s is refused and nothing changes', async (_what, given, expected) => {
+    const { s, path, branch } = await worktree();
+    const before = await inWorktree(path, ['rev-parse', 'HEAD']);
+    const refused = await s.call('mcp__hub__git_sync', { base: given === '$own' ? branch : given });
+    expect([refused.error, refused.text.includes(expected)]).toEqual([true, true]);
+    expect([await baseOf(s.sessionId), await inWorktree(path, ['rev-parse', 'HEAD'])]).toEqual([
+      'main',
+      before,
+    ]);
   });
 });

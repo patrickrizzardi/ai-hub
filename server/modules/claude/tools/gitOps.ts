@@ -34,7 +34,7 @@ export interface GitOps extends GitReadOps {
     trailers?: Array<string> | undefined;
   }) => Promise<string>;
   push: (input: { reason?: string | undefined }) => Promise<string>;
-  sync: (input: { abort?: boolean | undefined }) => Promise<string>;
+  sync: (input: { abort?: boolean | undefined; base?: string | undefined }) => Promise<string>;
   merge: (input: { reason?: string | undefined }) => Promise<string>;
   attachGithub: (input: { url: string; reason?: string | undefined }) => Promise<string>;
   prCreate: (input: {

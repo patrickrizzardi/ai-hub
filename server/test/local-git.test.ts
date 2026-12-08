@@ -65,6 +65,7 @@ const TOOLS = [
   'mcp__hub__worktree_create',
   'mcp__hub__git_commit',
   'mcp__hub__git_merge',
+  'mcp__hub__git_sync',
   'mcp__hub__git_push',
   'mcp__hub__pr_create',
   'mcp__hub__git_attach_github',
@@ -316,6 +317,22 @@ describe('git_merge in a project with no GitHub repository', () => {
     expect([answer.error, answer.text]).toEqual([true, expect.stringContaining(instead)]);
     expect(await tip('refs/heads/main')).toBe(before);
     await endRun(session.sessionId);
+  });
+});
+
+describe('git_sync with a base in a project with no GitHub repository', () => {
+  // Bug caught: another branch of the hub's repository accepted as the base, so the worktree's
+  // base (where git_merge lands its work) moves off the default branch. Tier: Medium.
+  test('only the default branch is accepted as base', async () => {
+    const { session } = await committed('agent/stacked', 'two\n');
+    await git(world.repo, ['--git-dir', world.repo, 'branch', 'other', 'refs/heads/main']);
+    const refused = await session.call('mcp__hub__git_sync', { base: 'other' });
+    expect([refused.error, refused.text.includes('only base is the default branch main')]).toEqual([
+      true,
+      true,
+    ]);
+    const named = await session.call('mcp__hub__git_sync', { base: 'main' });
+    expect([named.error, named.text.includes('base changed')]).toEqual([false, false]);
   });
 });
 

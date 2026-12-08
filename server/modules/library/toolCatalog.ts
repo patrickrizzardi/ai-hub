@@ -459,7 +459,7 @@ const CUSTOM: Record<
     category: 'git',
     label: 'Git Sync',
     description:
-      "Brings the base branch (from GitHub, or the hub's repository in a project without one) into the worktree's branch, reporting conflicts",
+      "Brings the base branch, or a branch you name that then becomes the base (from GitHub, or the hub's repository in a project without one), into the worktree's branch, reporting conflicts",
   },
   mcp__hub__git_merge: {
     category: 'git',

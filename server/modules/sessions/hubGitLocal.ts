@@ -20,6 +20,7 @@ import { pullOfWorktree } from '../worktrees/pull';
 import type Worktree from '../../database/models/Worktree';
 import { checkPath, OUTPUT_CAP, pullLine, short, statusLine, TRAILER } from './hubGitContext';
 import type { Fence, GitContext } from './hubGitContext';
+import { syncOps } from './hubGitSync';
 
 /*
  * The worktree and local git ops (claude/tools/git.ts): making, reading and removing the session's
@@ -212,6 +213,7 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
   } = ctx;
   return {
     ...mergeOps(ctx),
+    ...syncOps(ctx),
     ...attachOps(ctx),
     worktreeCreate: async ({ branch, base }) =>
       guarded('mcp__hub__worktree_create', async () => {
@@ -457,56 +459,6 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
           fields,
           proposerReason(reason, `The agent asks to push its branch ${row.branch}.`),
         );
-      }),
-
-    sync: async ({ abort = false }) =>
-      guarded('mcp__hub__git_sync', async (fence) => {
-        const { project, row, repoDir } = await anyWorktreeOf();
-        if (abort) {
-          return withProjectLock(row.projectId, async () => {
-            const state = await repoGit.status(repoDir, row.path);
-            if (!state.merging) return 'No merge is in progress; nothing to abort.';
-            await repoGit.abortMerge(repoDir, row.path);
-            return 'Backed out of the merge: your branch is as it was before git_sync.';
-          });
-        }
-        const token = project.github === null ? null : await gitTokenOf(userId);
-        const by = await identity();
-        return withProjectLock(row.projectId, async () => {
-          const state = await repoGit.status(repoDir, row.path);
-          if (state.merging) {
-            throw new HubToolError(
-              'A merge is already in progress: resolve its conflicts and git_commit, or git_sync with abort: true.',
-            );
-          }
-          if (state.entries.some((entry) => entry.index !== '?')) {
-            throw new HubToolError(
-              'Your worktree has uncommitted changes to tracked files: commit them (git_commit) or undo them before you sync.',
-            );
-          }
-          await fetchRepo(project, token);
-          const result = await repoGit.merge(repoDir, row.path, {
-            base: row.baseBranch,
-            baseRef: await baseRefOf(project, row.baseBranch),
-            by,
-          });
-          const from = project.github === null ? '' : ' from GitHub';
-          if (result.state === 'conflicts') {
-            return [
-              `Merging ${row.baseBranch}${from} into ${row.branch} hit conflicts in ${result.paths.length} ${result.paths.length === 1 ? 'file' : 'files'}; nothing was resolved for you:`,
-              ...result.paths.map((path) => `  ${fence(path)}`),
-              'Edit each file to resolve the <<<<<<< ======= >>>>>>> sections, then git_commit those paths to finish the merge; or git_sync with abort: true to back out.',
-            ].join('\n');
-          }
-          const how = {
-            upToDate: `already has everything on ${row.baseBranch}; nothing changed`,
-            fastForward: `was fast-forwarded to ${row.baseBranch}`,
-            merged: `now has ${row.baseBranch} merged in, as a merge commit`,
-          }[result.state];
-          return project.github === null
-            ? `${row.branch} ${how} (HEAD ${short(result.head)}). It is on your branch only until git_merge lands it on ${row.baseBranch}.`
-            : `Fetched from GitHub. ${row.branch} ${how} (HEAD ${short(result.head)}). It is local until you push it.`;
-        });
       }),
   };
 };
