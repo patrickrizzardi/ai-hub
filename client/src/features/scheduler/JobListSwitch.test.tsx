@@ -18,6 +18,20 @@ const uptime = jobRow(2, 'Uptime check', { kind: 'hourly', minute: 15 });
 const enabledPatches = (server: ReturnType<typeof fakeSchedulerServer>): Array<unknown> =>
   server.requests.filter((one) => one.method === 'PATCH').map((one) => one.body);
 
+/** The fake hub, except that it refuses every on/off change. */
+const refusingTransport = (
+  server: ReturnType<typeof fakeSchedulerServer>,
+): typeof server.transport => ({
+  ...server.transport,
+  fetch: async (input: string, init?: RequestInit): Promise<Response> =>
+    init?.method === 'PATCH' && (init.body as string).includes('enabled')
+      ? new Response(JSON.stringify({ error: 'The job is locked by another change.' }), {
+          status: 409,
+          headers: { 'content-type': 'application/json' },
+        })
+      : server.transport.fetch(input, init),
+});
+
 // Tier: Medium (the list row's switch, the network mocked at HTTP). Bugs caught: a row switch that
 // opens the job instead of flipping it, a flip from the keyboard that does nothing, and the header
 // and the list showing different states of one job.
@@ -56,30 +70,35 @@ test('a list row switch turns its job off and on, by click and by Space, without
 // so the owner cannot tell from the list that the job was not changed.
 test('a refused change leaves the job as it was and says why on its row and in the header', async () => {
   const server = fakeSchedulerServer([audit], []);
-  const refusing = {
-    ...server.transport,
-    fetch: async (input: string, init?: RequestInit): Promise<Response> =>
-      init?.method === 'PATCH'
-        ? new Response(JSON.stringify({ error: 'The job is locked by another change.' }), {
-            status: 409,
-            headers: { 'content-type': 'application/json' },
-          })
-        : server.transport.fetch(input, init),
-  };
   const user = userEvent.setup();
-  render(<SchedulerHarness transport={refusing} />);
+  render(<SchedulerHarness transport={refusingTransport(server)} />);
 
   const list = await screen.findByRole('list', { name: 'Jobs' });
   const rowSwitch = within(list).getByRole('switch', { name: 'Dependency audit' });
   await user.click(rowSwitch);
 
+  // the open job: the header's alert is the one a screen reader gets, the row's line is only seen
   const alerts = await screen.findAllByRole('alert');
   expect(alerts.map((alert) => alert.textContent)).toEqual([
-    'Not changed: The job is locked by another change.',
     '✕ Not changed: The job is locked by another change.',
   ]);
+  expect(within(list).getByText(/Not changed: The job is locked/)).toBeTruthy();
   expect(rowSwitch.getAttribute('aria-checked')).toBe('true');
-  expect(within(list).getByRole('alert').textContent).toContain('The job is locked');
+});
+
+// Tier: Medium. Bug caught: a refusal on a job that is not open that no screen reader hears, since
+// the row's visible line is hidden from them and its header is not on screen.
+test('a refusal on a job that is not open is announced once, from its row', async () => {
+  const server = fakeSchedulerServer([audit, uptime], []);
+  const user = userEvent.setup();
+  render(<SchedulerHarness transport={refusingTransport(server)} />);
+
+  const list = await screen.findByRole('list', { name: 'Jobs' });
+  await user.click(within(list).getByRole('switch', { name: 'Uptime check' }));
+
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toBe('Not changed: The job is locked by another change.');
+  expect(screen.getAllByRole('alert')).toHaveLength(1);
 });
 
 // Tier: Medium. Bug caught: a refusal kept in the mutation cache that outlives the job it was about,

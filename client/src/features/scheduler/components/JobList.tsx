@@ -133,7 +133,8 @@ const JobRow = ({
           <RowStatus job={job} now={now} switching={switching} refusal={refusal} />
         </span>
       </button>
-      {refusal === null ? null : (
+      {refusal === null || selected ? null : (
+        // The open job's header carries the same refusal as its own alert; one alert, not two.
         <p role="alert" className="sr-only">
           Not changed: {refusal}
         </p>
