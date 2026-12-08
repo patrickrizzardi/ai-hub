@@ -11,6 +11,7 @@
  * in TOOL_BLOCKS below.
  */
 import { gitBlock } from './gitBlock';
+import { libraryReadBlock } from './libraryReadBlock';
 
 // The CLI's prefix on every hub tool's name; a section names tools without it.
 export const HUB_TOOL_PREFIX = 'mcp__hub__';
@@ -30,9 +31,9 @@ export interface ToolBlock {
 }
 
 // The ids of the blocks below; platformPrompt.ts gives each its tag.
-export type ToolBlockId = 'gitTools';
+export type ToolBlockId = 'gitTools' | 'libraryReadTools';
 
-const TOOL_BLOCKS: ReadonlyArray<ToolBlock> = [gitBlock];
+const TOOL_BLOCKS: ReadonlyArray<ToolBlock> = [gitBlock, libraryReadBlock];
 
 const matches = (pattern: string, name: string): boolean =>
   pattern.endsWith('*') ? name.startsWith(pattern.slice(0, -1)) : name === pattern;
