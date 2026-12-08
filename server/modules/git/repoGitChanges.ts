@@ -42,7 +42,7 @@ const statusOf = (codes: string): WorktreeChangeStatus => {
  * "u XY sub m1 m2 m3 mW h1 h2 h3 path" for a conflict, "? path" for an untracked file, and
  * "# branch.oid <sha>" for HEAD. With renames off no record carries a second path.
  */
-const parseStatus = (
+export const parseStatus = (
   out: Buffer,
 ): {
   head: string | null;

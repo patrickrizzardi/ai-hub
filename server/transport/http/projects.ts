@@ -12,6 +12,7 @@ import {
 import { attachProjectGithub } from '../../modules/projects/attach';
 import type { AuthedContext } from '../hooks/auth';
 import { idParam } from './params';
+import { registerLiveWorkRoutes } from './liveWork';
 
 /*
  * /projects: the same shape as /rules (see rules.ts for how a handler is built). A POST without a
@@ -28,6 +29,8 @@ import { idParam } from './params';
  * projectIds (agents.ts), the same way an agent's rules and runbooks are.
  */
 export const registerProjectRoutes = (api: RouteGroup): void => {
+  registerLiveWorkRoutes(api);
+
   api.get('/projects', async (ctx: AuthedContext) =>
     (await findAllProjects(ctx.state.userId)).map((project) => project.get({ plain: true })),
   );
