@@ -156,6 +156,7 @@ describe('the text hub tools share, sent once per block and only for tools the r
       'Write for the owner, who reads it rendered as markdown',
       'Markdown the owner reads rendered (no underline',
       FILING_TEXT,
+      DECISION_TEXT,
       WAITING_TEXT,
       CLASH_TEXT,
       FIELDS_TEXT,
