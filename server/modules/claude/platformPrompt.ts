@@ -101,10 +101,18 @@ export const hubBlocks: Array<Extract<PromptPart, { source: 'hub' }>> = [
 ];
 
 // How an agent with the shell tool waits: the CLI's own Bash text sends it to Monitor, which the hub's
-// runs do not offer, so this says what to do instead. The time limit of such a wait is the hub's
-// waitTimeoutSeconds (bashTimeout.ts).
-export const SHELL_WAITING_NOTE =
-  'Monitor is not available here. To wait, run the job in the foreground, or an until-loop with sleep 2 (`until <check>; do sleep 2; done`).';
+// runs do not offer, so this says what to do instead (hub-wait and hub-run, server/modules/bashIdle).
+// The time limit of a Bash call is the hub's waitTimeoutSeconds (bashTimeout.ts); a call whose command
+// has been idle for 5 minutes is returned before it. Bump the block's version in launchBlocks when
+// this text changes.
+export const SHELL_WAITING_NOTE = [
+  'Monitor is not available here. To wait, run the job in the foreground, or use hub-wait. A hand-written `until`/`while … sleep` wait loop is refused.',
+  '- hub-wait --pid PID: until that process ends.',
+  "- hub-wait --log FILE --ok 'text that means done' --fail 'text that means failed': until a line shows in a log (add --pid PID to also return if that process ends).",
+  "- hub-wait --until 'curl -fsS http://127.0.0.1:PORT/health': until a check command exits 0, such as a port or health endpoint that answers (add --pid PID to also return if that process ends).",
+  'hub-wait shows the output that is new since its last look and returns on success, failure, the process ending, or 5 minutes of idleness.',
+  'A Bash call whose command has been idle for 5 minutes (its processes under 1% of a core, no new output) is returned to you with the command still running, its PID and its output so far. Keep waiting with `hub-wait --pid PID`, or stop it with `hub-run --stop PID`, which kills the whole process group. A second idle report on the same process kills it.',
+].join('\n');
 
 /*
  * The hub's blocks for one launch: its toolchains (toolchains/prompt.ts), when its project picks
@@ -122,7 +130,7 @@ export const launchBlocks = ({
   mcpFailures?: ReadonlyArray<string>;
 }): Array<PromptPart> => [
   ...(toolchains === null ? [] : [hubBlock('toolchains', 1, toolchains)]),
-  ...(tools.includes('Bash') ? [hubBlock('shellWaiting', 1, SHELL_WAITING_NOTE)] : []),
+  ...(tools.includes('Bash') ? [hubBlock('shellWaiting', 2, SHELL_WAITING_NOTE)] : []),
   ...(mcpFailures.length === 0 ? [] : [hubBlock('mcpServers', 1, mcpFailures.join('\n'))]),
 ];
 

@@ -17,8 +17,9 @@ import { forgetRunScratch, noteRunScratch } from './runScratch';
 import type { RunScratch } from './runScratch';
 import { NO_REDACTION } from '../secrets/redact';
 import type { Redactor } from '../secrets/redact';
+import { IDLE_PROGRAM_DIR, installIdleScripts } from '../bashIdle/launch';
 import { launchLayout, makeLaunchHome, NO_TOOLCHAINS } from '../toolchains/launch';
-import type { LaunchToolchains } from '../toolchains/launch';
+import type { LaunchLayout, LaunchToolchains } from '../toolchains/launch';
 
 // cspell:words bwrap
 
@@ -52,6 +53,8 @@ import type { LaunchToolchains } from '../toolchains/launch';
  *    (/toolchains/.cache/<projectId>/<name>); no other version, toolchain or project's cache and
  *    nothing else of the volume. A read-only launch's caches are folders in its own HOME. The
  *    launch's PATH puts the installs' programs first (toolchains/launch.ts launchLayout);
+ *  - the idle watch's program (bashIdle/run), read-only at its own path, run by hub-run and hub-wait,
+ *    two scripts in HOME/.hub-bin that go first on PATH (bashIdle/launch.ts);
  *  - its own HOME and /tmp, fresh per launch (below);
  *  - a fresh /proc for a new PID namespace, so no process outside the launch is visible, the hub
  *    and its environment included;
@@ -199,6 +202,18 @@ const checkPlace = (cwd: string, readOnly: boolean, gitDir: string | undefined):
   }
 };
 
+// Makes what the launch puts in HOME (the toolchains' folders and links, hub-run and hub-wait) and
+// returns the folder of the two scripts as the sandbox sees it; the scratch is removed if it fails.
+const prepareLaunchHome = (layout: LaunchLayout, home: string, scratch: string): string => {
+  try {
+    makeLaunchHome(layout, home, join(scratch, 'home'));
+    return installIdleScripts(join(scratch, 'home'), home);
+  } catch (error) {
+    dropScratch(scratch);
+    throw error;
+  }
+};
+
 export const confinedSpawn =
   (
     cwd: string,
@@ -228,10 +243,13 @@ export const confinedSpawn =
     checkServiceRoutes(services);
     const layout = launchLayout(toolchains, home);
 
+    const scratch = newScratch('agent-');
+    const idleBin = prepareLaunchHome(layout, home, scratch);
     // the token goes on descriptor 3, never in the environment (see the top of this file); the
-    // toolchains' variables after the given ones, and their folders first on PATH
+    // toolchains' variables after the given ones, and hub-run and hub-wait, then the toolchains'
+    // folders, first on PATH
     const { [TOKEN_ENV]: _dropped, PATH: givenPath, ...rest } = env;
-    const path = pathWith(layout.path, givenPath);
+    const path = pathWith([idleBin, ...layout.path], givenPath);
     const childEnv = {
       ...rest,
       ...layout.env,
@@ -239,13 +257,6 @@ export const confinedSpawn =
       [TOKEN_FD_ENV]: String(TOKEN_FD),
     };
 
-    const scratch = newScratch('agent-');
-    try {
-      makeLaunchHome(layout, home, join(scratch, 'home'));
-    } catch (error) {
-      dropScratch(scratch);
-      throw error;
-    }
     // the egress sockets, served in the hub's own network namespace and bound into the sandbox
     const egress = egressIn(scratch, services);
     const noted: RunScratch = {
@@ -257,6 +268,8 @@ export const confinedSpawn =
     const binds = [
       ...(configDir === undefined ? [] : [{ path: configDir, readOnly: false }]),
       { path: command, readOnly: true },
+      // the idle watch's program, which hub-run and hub-wait in HOME/.hub-bin run
+      { path: IDLE_PROGRAM_DIR, readOnly: true },
       // the repository a worktree or the shared folder is checked out of, read-only beside it
       ...(gitDir === undefined ? [] : [{ path: gitDir, readOnly: true }]),
       // the installs read-only, and a writable launch's project caches
