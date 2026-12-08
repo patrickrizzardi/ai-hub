@@ -100,6 +100,8 @@ const AttachButton = ({
         iconOnly
         aria-label="Attach files"
         title="Attach files"
+        // 40 px touch target when the conversation pane is phone-width, as the mockup draws it
+        className="@max-[620px]/pane:size-10"
         onClick={() => picker.current?.click()}
       >
         <Icon name="clip" size={16} />
@@ -156,6 +158,11 @@ const KeyHint = ({
   </span>
 );
 
+// the approved mockup draws Send held or empty as a grey fill with a dim label, not the accent at
+// 40% (dim on surface-3 is 5.09:1); the `!` beats the button's own disabled opacity and hover
+const DISABLED_SEND_LOOK =
+  'disabled:bg-surface-3! disabled:text-dim! disabled:opacity-100! disabled:hover:bg-surface-3! aria-disabled:bg-surface-3! aria-disabled:text-dim! aria-disabled:opacity-100! aria-disabled:hover:bg-surface-3!';
+
 /** Send: plainly disabled while there is nothing to send, or held with its reason as the tip. */
 const SendButton = ({
   size,
@@ -163,6 +170,7 @@ const SendButton = ({
   blocked,
   gated,
   tip,
+  touchTall,
   onSend,
 }: {
   readonly size: 'sm' | 'md';
@@ -171,6 +179,8 @@ const SendButton = ({
   /** The caller gates it: blocked keeps it focusable (aria-disabled) so the tip can say why. */
   readonly gated: boolean;
   readonly tip: string | undefined;
+  /** Grows to a 40 px touch target when the conversation pane is phone-width. */
+  readonly touchTall: boolean;
   readonly onSend: () => void;
 }): ReactElement => {
   const button = (
@@ -182,7 +192,11 @@ const SendButton = ({
           onSend();
         }
       }}
-      {...(gated && blocked ? { 'aria-disabled': true, className: 'opacity-40' } : {})}
+      {...(gated && blocked ? { 'aria-disabled': true } : {})}
+      className={cx(
+        blocked && DISABLED_SEND_LOOK,
+        touchTall && '@max-[620px]/pane:h-10 @max-[620px]/pane:px-3.5',
+      )}
     >
       {label}
     </Button>
@@ -284,6 +298,7 @@ export const Composer = ({
             blocked={blocked}
             gated={gated}
             tip={typeof blockedReason === 'string' ? blockedReason : sendTip}
+            touchTall={variant === 'page'}
             onSend={onSend}
           />
         </div>
