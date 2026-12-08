@@ -129,6 +129,13 @@ const paths = {
       <path d="M8 11V8a4 4 0 0 1 8 0v3" />
     </>
   ),
+  // the same padlock with its shackle lifted: a root VS Code can write to
+  unlock: (
+    <>
+      <rect x="5" y="11" width="14" height="9" rx="1.5" />
+      <path d="M8 11V8a4 4 0 0 1 7.6-1.7" />
+    </>
+  ),
   key: (
     <>
       <circle cx="8" cy="15" r="4" />

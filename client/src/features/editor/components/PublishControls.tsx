@@ -71,17 +71,23 @@ const statusWords = (publish: WorktreePublishView, status: PublishLine['status']
 };
 
 /**
- * The hub bar's git group: the branch's standing against GitHub and the one button it offers. On a
- * phone it takes its own line, its buttons as wide as the others, in the bar's flex order.
+ * The hub bar's status and git group for the worktree Commit… acts on: how many files are
+ * uncommitted, then (with a GitHub remote) the branch's standing against GitHub, `commit` (the
+ * Commit… button) and the one git button the standing offers. The remote's half is set off from the
+ * rest by a `line-strong` rule, and the buttons come after the words they act on: Commit…, then
+ * Push or Open PR…. On a phone it takes its own line, its buttons as wide as the others, in the
+ * bar's flex order.
  */
 export const GitGroup = ({
   publish,
   uncommitted,
   push,
   landing,
+  commit,
   onOpenPr,
 }: {
-  readonly publish: WorktreePublishView;
+  /** The branch against GitHub; null for a project with no GitHub repository, which shows the count and Commit… only. */
+  readonly publish: WorktreePublishView | null;
   readonly uncommitted: number;
   readonly push: PushBranch;
   /**
@@ -90,28 +96,29 @@ export const GitGroup = ({
    * focus to when its opener is gone: focus never falls to the page body.
    */
   readonly landing: RefObject<HTMLSpanElement | null>;
+  /** The Commit… button, which sits between the status and the git button. */
+  readonly commit: ReactElement;
   readonly onOpenPr: () => void;
 }): ReactElement => {
-  const line = publishLine(publish, uncommitted);
-  const hadButton = useRef(line.action !== null);
+  const line = publish === null ? null : publishLine(publish, uncommitted);
+  const action = line?.action ?? null;
+  const hadButton = useRef(action !== null);
   useEffect(() => {
-    const hasButton = line.action !== null;
+    const hasButton = action !== null;
     // a removed focused element leaves focus on the body; focus inside the dialog stays there
     if (hadButton.current && !hasButton && document.activeElement === document.body) {
       landing.current?.focus();
     }
     hadButton.current = hasButton;
-  }, [line.action, landing]);
-  const { status } = line;
-  const link = <PullRequestLink publish={publish} />;
-  const words = statusWords(publish, status);
-  const variant = line.solid ? 'primary' : 'secondary';
+  }, [action, landing]);
+  const variant = line?.solid === true ? 'primary' : 'secondary';
   let button: ReactElement | null = null;
-  if (line.action === 'push') {
+  if (publish !== null && action === 'push') {
     button = (
       <Tooltip content={`Pushes ${publish.branch} to GitHub. It is never forced.`}>
         <Button
           variant={push.isPending ? 'primary' : variant}
+          size="sm"
           className={phoneButton}
           aria-disabled={push.isPending}
           onClick={() => {
@@ -131,28 +138,44 @@ export const GitGroup = ({
         </Button>
       </Tooltip>
     );
-  } else if (line.action === 'openPr') {
+  } else if (action === 'openPr') {
     button = (
       <Tooltip content="Opens a pull request from this branch on GitHub">
-        <Button variant={variant} className={phoneButton} onClick={onOpenPr}>
+        <Button variant={variant} size="sm" className={phoneButton} onClick={onOpenPr}>
           Open PR…
         </Button>
       </Tooltip>
     );
   }
   return (
-    <span className="inline-flex items-center gap-2.5 border-l border-line-strong pl-3.5 max-[760px]:contents">
+    <>
       <span
         ref={landing}
         tabIndex={-1}
         role="status"
-        className="text-label leading-normal text-dim outline-none max-[760px]:order-5 max-[760px]:basis-full"
+        className="inline-flex items-center gap-1.5 text-label leading-normal text-dim outline-none max-[760px]:order-5 max-[760px]:basis-full"
       >
-        {words}
-        {publish.pullRequest === null ? null : <> · {link}</>}
+        <span>
+          <b className="font-medium text-fg">{uncommitted}</b> uncommitted
+        </span>
+        {publish === null || line === null ? null : (
+          <>
+            <span aria-hidden="true">·</span>
+            <span>
+              {statusWords(publish, line.status)}
+              {publish.pullRequest === null ? null : (
+                <>
+                  {' '}
+                  · <PullRequestLink publish={publish} />
+                </>
+              )}
+            </span>
+          </>
+        )}
       </span>
+      {commit}
       {button}
-    </span>
+    </>
   );
 };
 

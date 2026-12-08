@@ -1,8 +1,10 @@
-import type { ReactElement, ReactNode } from 'react';
+import type { ReactElement } from 'react';
+import { useState } from 'react';
 
 import { Tooltip } from '@/components/ui/Tooltip';
 import { cx } from '@/lib/cx';
 import { useNow } from '@/lib/clock';
+import type { EditorRoot } from '@shared/validation/Editor';
 import type { LiveWorkSnapshot, WorktreeLive } from '@shared/validation/LiveWork';
 
 import type { LiveWorkFeed } from '../api/liveWork';
@@ -11,22 +13,31 @@ import type { Lane } from '../logic/lanes';
 import {
   collisionTally,
   lastPresence,
+  lastWrite,
   lineCounts,
   noChanges,
   presenceNow,
 } from '../logic/liveWork';
+import type { Restart } from '../logic/restart';
+import { busyKind } from '../logic/restart';
 import type { WorktreeRow } from '../logic/worktrees';
 import { plural } from '../logic/worktrees';
+import { AttachCard } from './AttachCard';
 import { LaneBadge, laneClasses } from './LaneBadge';
 import { PresenceChip } from './PresenceChip';
+import { RestartConfirm } from './RestartConfirm';
 import { StripStatus } from './StripStatus';
+import { BusyWords, StripControl, stripAccess } from './StripControl';
 import type { MeterMode } from './WriteMeter';
 import { WriteMeter } from './WriteMeter';
 
 /*
  * The mixing desk's channel strips (ui-standards "Editor"): one per worktree across the top of the
- * Editor, yours first. At 2560 a strip is 104px tall and adds the branch, the +/− counts and what
- * the agent is doing now; at 1080 it is one 40px row. Pressing a strip opens that worktree's VS Code.
+ * Editor, yours first. At 2560 a strip is 104px tall and adds the branch, the +/− counts, what
+ * the agent is doing now, a state chip and one labelled button; at 1080 it is one 40px row with one
+ * 24×24 control. The control unlocks, locks or attaches (each restarts VS Code, so each asks first)
+ * or, on yours, opens Your worktrees. VS Code is one editor for every worktree, so a strip opens
+ * nothing of its own.
  */
 
 const noWrites: ReadonlyArray<number> = Array.from({ length: 10 }, () => 0);
@@ -79,9 +90,11 @@ const Counts = ({
 const CollisionFlag = ({
   files,
   sameLines,
+  className,
 }: {
   readonly files: number;
   readonly sameLines: number;
+  readonly className?: string;
 }): ReactElement | null =>
   files === 0 ? null : (
     <Tooltip
@@ -89,7 +102,10 @@ const CollisionFlag = ({
     >
       <span
         tabIndex={0}
-        className="inline-flex flex-none items-center gap-1 rounded-chip bg-warn-soft px-1.5 py-[3px] text-micro leading-none font-medium text-warn"
+        className={cx(
+          'inline-flex flex-none items-center gap-1 rounded-chip bg-warn-soft px-1.5 py-[3px] text-micro leading-none font-medium text-warn',
+          className,
+        )}
       >
         <span aria-hidden="true">⚠</span>
         <span className="sr-only">Collision: </span>
@@ -104,10 +120,13 @@ const NowLine = ({
   row,
   live,
   feed,
+  onOpenFile,
 }: {
   readonly row: WorktreeRow;
   readonly live: WorktreeLive | undefined;
   readonly feed: LiveWorkFeed;
+  /** An unattached worktree's file is a link that opens its Attach card; absent for attached ones. */
+  readonly onOpenFile?: (() => void) | undefined;
 }): ReactElement => {
   const now = useNow();
   const frozen = feed.status === 'paused';
@@ -128,9 +147,23 @@ const NowLine = ({
     return (
       <span className="flex min-w-0 items-center gap-1.5">
         <PresenceChip kind={presence.kind} secondsAgo={secondsSince(presence.at, now)} />
-        <span className="min-w-0 truncate text-small text-fg" title={presence.path}>
-          {presence.path.split('/').at(-1)}
-        </span>
+        {onOpenFile === undefined ? (
+          <span className="min-w-0 truncate text-small text-fg" title={presence.path}>
+            {presence.path.split('/').at(-1)}
+          </span>
+        ) : (
+          <button
+            type="button"
+            title={`${presence.path}: attach this worktree to open it`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onOpenFile();
+            }}
+            className="min-w-0 cursor-pointer truncate bg-transparent p-0 text-left text-small text-read underline underline-offset-[3px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-acc"
+          >
+            {presence.path.split('/').at(-1)}
+          </button>
+        )}
       </span>
     );
   }
@@ -146,66 +179,214 @@ const NowLine = ({
   return <span className="min-w-0 truncate text-meta text-faint">{text}</span>;
 };
 
-/** The strip's identity: badge, name and status, pressed to open this worktree's VS Code. */
-const Identity = ({
-  row,
-  lane,
-  open,
-  pulse,
-  tall,
-  onOpen,
-}: {
+/** Seven or more strips at 1080: agent strips drop the name, since the badge and a tooltip carry it. */
+const COMPACT_FROM = 7;
+
+type Popover = 'confirm' | 'attach' | null;
+
+/** The 3px lane edge and the strip's flex weight: an unattached strip is wide, yours widens when crowded. */
+const stripGrow = (row: WorktreeRow, unattached: boolean, compact: boolean): number => {
+  if (unattached) {
+    return 2.6;
+  }
+  return compact && row.mine ? 1.8 : 1;
+};
+
+/** ✎ or ◎ and nothing else: the strip's presence mark at 1080, coloured as the chip is. */
+const PresenceGlyph = ({ kind }: { readonly kind: 'editing' | 'reading' }): ReactElement => (
+  <span
+    role="img"
+    aria-label={kind === 'editing' ? 'editing now' : 'reading now'}
+    className={cx('flex-none', kind === 'editing' ? 'text-ok' : 'text-read')}
+  >
+    {kind === 'editing' ? '✎' : '◎'}
+  </span>
+);
+
+interface StripProps {
   readonly row: WorktreeRow;
   readonly lane: Lane;
-  readonly open: boolean;
-  readonly pulse: boolean;
+  readonly root: EditorRoot | undefined;
+  readonly feed: LiveWorkFeed;
+  readonly restarts: ReadonlyArray<Restart>;
+  readonly picked: boolean;
   readonly tall: boolean;
-  readonly onOpen: () => void;
-}): ReactElement => {
+  readonly compact: boolean;
+  readonly onRestart: (kind: 'unlock' | 'lock' | 'attach', worktreeId: number) => void;
+  readonly onWorktrees: () => void;
+}
+
+/** One worktree's strip with its control and the popover the control opens. */
+const Strip = ({
+  row,
+  lane,
+  root,
+  feed,
+  restarts,
+  picked,
+  tall,
+  compact,
+  onRestart,
+  onWorktrees,
+}: StripProps): ReactElement => {
+  const [popover, setPopover] = useState<Popover>(null);
+  const now = useNow();
+  const mode = meterMode(feed);
+  const live = liveRowOf(feed.data, row.worktree.id);
+  const tally = collisionTally(feed.data?.collisions ?? [], row.worktree.id);
+  const access = stripAccess(row, root);
+  const unattached = access === 'unattached';
+  const busy = busyKind(restarts, row.worktree.id, root?.attached ?? true);
   const name = row.mine ? 'You' : (row.who ?? 'Agent');
-  return (
-    <button
-      type="button"
-      aria-pressed={open}
-      aria-label={`Open ${lane.monogram} ${name}'s worktree in VS Code`}
-      onClick={onOpen}
+  const showName = tall || !compact || row.mine || unattached;
+  const presence =
+    feed.data === null || feed.status === 'paused'
+      ? undefined
+      : presenceNow(feed.data.presence, row.worktree.id, now);
+  const meter = (
+    <WriteMeter mode={mode} tone={lane.tone} writesPerMinute={live?.writesPerMinute ?? noWrites} />
+  );
+  const press = (): void => {
+    if (access === 'yours') {
+      onWorktrees();
+    } else {
+      setPopover(unattached ? 'attach' : 'confirm');
+    }
+  };
+  const control =
+    busy === null ? (
+      <StripControl
+        row={row}
+        access={access}
+        tall={tall}
+        expanded={popover !== null}
+        onPress={press}
+      />
+    ) : (
+      <BusyWords kind={busy} />
+    );
+  const strip = (
+    <li
+      aria-label={`${name}, ${lane.monogram}`}
+      title={tall ? undefined : `${name} · ${row.worktree.branch}`}
+      // a click anywhere on an unattached strip opens its Attach card (the button is the keyboard's way in)
+      onClick={unattached && busy === null ? () => setPopover('attach') : undefined}
+      style={{ flexGrow: stripGrow(row, unattached, compact) }}
       className={cx(
-        'flex min-w-0 flex-1 items-center gap-2.5 rounded-control text-left',
-        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-acc',
+        '@container min-w-[180px] flex-[1_1_0%] border-t-[3px] border-l border-l-line-solid first:border-l-0',
+        laneClasses[lane.tone].top,
+        picked && 'bg-hover',
+        (unattached || busy === 'attach') &&
+          'bg-[repeating-linear-gradient(135deg,transparent_0_6px,rgb(255_255_255/0.035)_6px_7px)]',
+        unattached && 'min-w-[260px]',
+        tall
+          ? 'grid h-[104px] content-between gap-1.5 px-3 pt-2.5 pb-2.5'
+          : 'flex h-10 items-center gap-2 pr-2 pl-2.5',
       )}
     >
-      <LaneBadge lane={lane} size={tall ? 'lg' : 'sm'} />
       {tall ? (
-        <span className="grid min-w-0 flex-1 gap-1">
-          <b className="truncate text-ui leading-tight font-semibold text-fg">{name}</b>
-          <StripStatus row={row} pulse={pulse} />
-        </span>
+        <>
+          <div className="flex items-center gap-2.5">
+            <LaneBadge lane={lane} size="lg" />
+            <span className="grid min-w-0 flex-1 gap-1">
+              <b className="truncate text-ui leading-tight font-semibold text-fg">{name}</b>
+              <StripStatus row={row} pulse={feed.status === 'live'} />
+            </span>
+            {busy === null ? meter : null}
+          </div>
+          <div className="flex min-w-0 items-center gap-2">
+            <span
+              className="min-w-0 flex-1 truncate font-mono text-meta text-placeholder"
+              title={row.worktree.branch}
+            >
+              {row.worktree.branch}
+            </span>
+            <CollisionFlag {...tally} />
+            <Counts live={live} feed={feed} />
+          </div>
+          <div className="flex min-w-0 items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <NowLine
+                row={row}
+                live={live}
+                feed={feed}
+                onOpenFile={unattached && busy === null ? () => setPopover('attach') : undefined}
+              />
+            </div>
+            {control}
+          </div>
+        </>
       ) : (
         <>
-          <StripStatus row={row} pulse={pulse} className="*:last:sr-only" />
-          <b className="min-w-0 flex-1 truncate text-small leading-tight font-medium text-fg">
-            {name}
+          <LaneBadge lane={lane} />
+          <StripStatus row={row} pulse={feed.status === 'live'} className="*:last:sr-only" />
+          {/* a narrow strip drops its agent's name, as seven strips do: the badge and the tooltip carry it */}
+          <b
+            className={cx(
+              'min-w-0 truncate text-small leading-tight font-medium text-fg',
+              row.mine && 'font-mono',
+              !showName && 'sr-only',
+              showName && !row.mine && !unattached && '@max-[239px]:sr-only',
+            )}
+          >
+            {row.mine ? row.worktree.branch : name}
           </b>
+          <span className="min-w-0 flex-1" />
+          {presence === undefined ? null : <PresenceGlyph kind={presence.kind} />}
+          <CollisionFlag {...tally} className="@max-[259px]:sr-only" />
+          {busy === null ? meter : null}
+          {control}
         </>
       )}
-    </button>
+    </li>
   );
+  if (access === 'locked' || access === 'unlocked') {
+    return (
+      <RestartConfirm
+        kind={access === 'locked' ? 'unlock' : 'lock'}
+        row={row}
+        lastWrite={feed.data === null ? null : lastWrite(feed.data.presence, row.worktree.id, now)}
+        open={popover === 'confirm'}
+        onOpenChange={(open) => setPopover(open ? 'confirm' : null)}
+        onConfirm={() => onRestart(access === 'locked' ? 'unlock' : 'lock', row.worktree.id)}
+      >
+        {strip}
+      </RestartConfirm>
+    );
+  }
+  if (unattached) {
+    return (
+      <AttachCard
+        row={row}
+        lane={lane}
+        live={live}
+        presence={feed.data?.presence ?? []}
+        open={popover === 'attach'}
+        onOpenChange={(open) => setPopover(open ? 'attach' : null)}
+        onAttach={() => onRestart('attach', row.worktree.id)}
+      >
+        {strip}
+      </AttachCard>
+    );
+  }
+  return strip;
 };
 
 interface ChannelStripsProps {
   readonly rows: ReadonlyArray<WorktreeRow>;
   readonly lanes: ReadonlyMap<number, Lane>;
   readonly feed: LiveWorkFeed;
-  /** The worktree whose VS Code is open. */
-  readonly openId: number;
+  /** The editor's roots by worktree id: what each is to VS Code. Empty until the editor has said. */
+  readonly roots: ReadonlyMap<number, EditorRoot>;
+  /** The owner's restarts still waiting for VS Code, whose strips show busy. */
+  readonly restarts: ReadonlyArray<Restart>;
+  /** The worktree of yours that Commit… and Push act on. */
+  readonly targetId: number | null;
   /** 104px strips with the branch, counts and what the agent is doing, else 40px rows. */
   readonly tall: boolean;
-  readonly onOpen: (worktreeId: number) => void;
-  /**
-   * The slot at a strip's end, left clean for the Read-only / Editable control and the worktree
-   * actions the design has yet to draw; nothing renders in it today.
-   */
-  readonly control?: (row: WorktreeRow, lane: Lane) => ReactNode;
+  readonly onRestart: (kind: 'unlock' | 'lock' | 'attach', worktreeId: number) => void;
+  /** Opens Your worktrees. */
+  readonly onWorktrees: () => void;
 }
 
 /** The row of channel strips, one per worktree. O(n) per render in the worktrees. */
@@ -213,82 +394,34 @@ export const ChannelStrips = ({
   rows,
   lanes,
   feed,
-  openId,
+  roots,
+  restarts,
+  targetId,
   tall,
-  onOpen,
-  control,
-}: ChannelStripsProps): ReactElement => {
-  const mode = meterMode(feed);
-  const pulse = feed.status === 'live';
-  return (
-    <ul
-      aria-label="Worktrees"
-      className="m-0 flex flex-none list-none overflow-x-auto border-b border-line-solid bg-rail p-0"
-    >
-      {rows.map((row) => {
-        const lane = lanes.get(row.worktree.id);
-        if (lane === undefined) {
-          return null;
-        }
-        const live = liveRowOf(feed.data, row.worktree.id);
-        const tally = collisionTally(feed.data?.collisions ?? [], row.worktree.id);
-        const open = row.worktree.id === openId;
-        const meter = (
-          <WriteMeter
-            mode={mode}
-            tone={lane.tone}
-            writesPerMinute={live?.writesPerMinute ?? noWrites}
-          />
-        );
-        return (
-          <li
-            key={row.worktree.id}
-            className={cx(
-              'min-w-[200px] flex-1 border-t-[3px] border-l border-l-line-solid first:border-l-0',
-              laneClasses[lane.tone].top,
-              open && 'bg-hover',
-              tall
-                ? 'grid h-[104px] content-between gap-1.5 px-3 pt-2.5 pb-2.5'
-                : 'flex h-10 items-center gap-2.5 px-2.5',
-            )}
-          >
-            <div className={cx('flex items-center gap-2.5', !tall && 'min-w-0 flex-1')}>
-              <Identity
-                row={row}
-                lane={lane}
-                open={open}
-                pulse={pulse}
-                tall={tall}
-                onOpen={() => onOpen(row.worktree.id)}
-              />
-              {tall ? null : <CollisionFlag {...tally} />}
-              {meter}
-            </div>
-            {tall ? (
-              <>
-                <div className="flex min-w-0 items-center gap-2">
-                  <span
-                    className="min-w-0 flex-1 truncate font-mono text-meta text-placeholder"
-                    title={row.worktree.branch}
-                  >
-                    {row.worktree.branch}
-                  </span>
-                  <CollisionFlag {...tally} />
-                  <Counts live={live} feed={feed} />
-                </div>
-                <div className="flex min-w-0 items-center gap-2">
-                  <div className="min-w-0 flex-1">
-                    <NowLine row={row} live={live} feed={feed} />
-                  </div>
-                  {control?.(row, lane)}
-                </div>
-              </>
-            ) : (
-              control?.(row, lane)
-            )}
-          </li>
-        );
-      })}
-    </ul>
-  );
-};
+  onRestart,
+  onWorktrees,
+}: ChannelStripsProps): ReactElement => (
+  <ul
+    aria-label="Worktrees"
+    className="m-0 flex flex-none list-none overflow-x-auto border-b border-line-solid bg-rail p-0"
+  >
+    {rows.map((row) => {
+      const lane = lanes.get(row.worktree.id);
+      return lane === undefined ? null : (
+        <Strip
+          key={row.worktree.id}
+          row={row}
+          lane={lane}
+          root={roots.get(row.worktree.id)}
+          feed={feed}
+          restarts={restarts}
+          picked={row.worktree.id === targetId}
+          tall={tall}
+          compact={rows.length >= COMPACT_FROM}
+          onRestart={onRestart}
+          onWorktrees={onWorktrees}
+        />
+      );
+    })}
+  </ul>
+);

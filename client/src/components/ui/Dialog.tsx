@@ -28,7 +28,12 @@ interface DialogProps {
    * `large` is a reading surface: a tall window of up to 1040px that fills the screen at phone
    * width. Its children lay themselves out and scroll themselves, edge to edge under the header.
    */
-  readonly size?: 'default' | 'large';
+  readonly size?: 'default' | 'narrow' | 'large';
+  /**
+   * A confirm for something that cannot be undone: it is announced as an alert dialog, so a screen
+   * reader reads it at once. Pair it with `focusOn` the safe button.
+   */
+  readonly alert?: boolean;
   /** Buttons in the header, left of Close (Copy all). */
   readonly actions?: ReactNode;
   /**
@@ -86,6 +91,8 @@ const landingTarget = (): HTMLElement | null =>
 const frames = {
   default:
     'max-h-[80%] w-[560px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 top-1/2 left-1/2',
+  narrow:
+    'max-h-[80%] w-[520px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 top-1/2 left-1/2',
   large: cx(
     'top-1/2 left-1/2 h-[min(88dvh,920px)] w-[min(1040px,calc(100vw-48px))] -translate-x-1/2 -translate-y-1/2 overflow-hidden',
     'max-[760px]:top-0 max-[760px]:left-0 max-[760px]:h-dvh max-[760px]:w-full max-[760px]:translate-x-0 max-[760px]:translate-y-0 max-[760px]:rounded-none',
@@ -106,6 +113,7 @@ export const Dialog = ({
   notice,
   status,
   size = 'default',
+  alert = false,
   actions,
   busy = false,
   focusFirstField = false,
@@ -122,6 +130,7 @@ export const Dialog = ({
       <RadixDialog.Portal>
         <RadixDialog.Overlay className="fixed inset-0 z-20 bg-scrim" />
         <RadixDialog.Content
+          {...(alert ? { role: 'alertdialog' } : {})}
           {...(description === undefined ? { 'aria-describedby': undefined } : {})}
           onEscapeKeyDown={(event) => {
             if (busy) {

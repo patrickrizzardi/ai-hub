@@ -48,6 +48,12 @@ export const laneClasses: Record<
     top: 'border-t-lane-rose',
     bar: 'bg-lane-rose',
   },
+  gold: {
+    text: 'text-lane-gold',
+    edge: 'border-lane-gold',
+    top: 'border-t-lane-gold',
+    bar: 'bg-lane-gold',
+  },
 };
 
 /** A worktree's two-letter monogram in its lane colour: the same on the strip, the dock's tabs and a pinned question. */
