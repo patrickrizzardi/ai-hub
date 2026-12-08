@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { TriggerPathSchema } from './Board';
 import { IdSchema } from './IdList';
 import { TEXT_EDIT_CALL_MAX, TextEditSchema } from './TextEdit';
 
@@ -49,7 +50,12 @@ import { TEXT_EDIT_CALL_MAX, TextEditSchema } from './TextEdit';
  * `version`, the version it was drawn on, and to `frameId`.
  */
 
-export const artifactKinds = ['html', 'markdown'] as const;
+export const textFrameKinds = ['html', 'markdown'] as const;
+export type TextFrameKind = (typeof textFrameKinds)[number];
+
+export const repoFrameKind = 'repo';
+
+export const artifactKinds = [...textFrameKinds, repoFrameKind] as const;
 export type ArtifactKind = (typeof artifactKinds)[number];
 
 export const hubFrameKinds = ['video', 'screenshot'] as const;
@@ -83,6 +89,7 @@ export const MARK_SELECTOR_MAX = 1000;
 export const MARK_SNIPPET_MAX = 200;
 
 export const ArtifactKindSchema = v.picklist(artifactKinds);
+export const TextFrameKindSchema = v.picklist(textFrameKinds);
 export const FrameKindSchema = v.picklist(frameKinds);
 
 export const ArtifactTitleSchema = v.pipe(
@@ -118,6 +125,33 @@ export const ArtifactFrameLabelSchema = v.pipe(
   v.maxLength(FRAME_LABEL_MAX, `A label can be at most ${FRAME_LABEL_MAX} characters`),
 );
 
+export const REPO_REF_MAX = 200;
+
+// What an agent gives for a repo-linked frame: the file of a project's repository, at a branch, tag or
+// sha; a ref left out follows the project's default branch.
+export const RepoLinkInputSchema = v.strictObject({
+  projectId: IdSchema,
+  path: TriggerPathSchema,
+  ref: v.optional(
+    v.nullable(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(REPO_REF_MAX))),
+  ),
+});
+
+export type RepoLinkInput = v.InferOutput<typeof RepoLinkInputSchema>;
+
+// A repo frame as of the read: the link as stored and what it resolved to now. `sha` is null when
+// the ref named no commit, and `problem` says why the file is not shown; `content` is then ''.
+export const ArtifactFrameRepoSchema = v.object({
+  projectId: v.nullable(v.number()),
+  projectName: v.nullable(v.string()),
+  path: v.string(),
+  ref: v.nullable(v.string()),
+  sha: v.nullable(v.string()),
+  problem: v.nullable(v.string()),
+});
+
+export type ArtifactFrameRepoView = v.InferOutput<typeof ArtifactFrameRepoSchema>;
+
 // A frame as of one version of its artifact: that version's label, kind and content, and the page
 // width the side-by-side view draws it at (FRAME_WIDTH_DEFAULT; only frames migration 123 took
 // from a board have another).
@@ -126,6 +160,8 @@ export const ArtifactFrameSchema = v.object({
   label: v.string(),
   kind: FrameKindSchema,
   content: v.string(),
+  // the repo link of a repo frame, null for any other
+  repo: v.nullable(ArtifactFrameRepoSchema),
   width: v.number(),
   // the frame's tab order, from 0
   position: v.number(),
