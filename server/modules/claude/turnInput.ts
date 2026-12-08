@@ -24,7 +24,8 @@ import type { ImageMime } from '../../../shared/validation/SessionImage';
  *
  * A message's files (files/send.ts) go after its images and before its text: a PDF as the API's
  * base64 `document` block with its name as the title, every other file as a text block
- * `<attachment name="…" kind="…">` around the text the hub made of it (files/sniff.ts). The CLI
+ * `<attachment name="…" kind="…">` around the text the hub made of it (files/sniff.ts), with any
+ * `</attachment` in that text written `&lt;/attachment` so the file cannot close its block. The CLI
  * does not touch these blocks, unlike images (measured against a fake API: a document block, a
  * text-source document and a text block reached the request byte for byte). Every later request of
  * the session carries them again, as the session's history, so a PDF costs its tokens each turn.
@@ -108,6 +109,11 @@ const attributeOf = (value: string): string =>
 const ATTACHMENT_OPEN = '<attachment name="';
 const ATTACHMENT_CLOSE = '\n</attachment>';
 
+// A file's text with every closing tag of its block made harmless, so the file cannot end its block
+// early and have its own words read as the owner's message after it. Only that tag is touched: code
+// and markup keep their `<`. O(n) time and memory in the text's length.
+const contentOf = (text: string): string => text.replaceAll(/<\/(attachment)/gi, '&lt;/$1');
+
 // Whether a stored text block is a file's text as fileBlocks wrote it, not words someone typed:
 // the transcript leaves it out of a message's text (the file rides on the message in `files`).
 export const isAttachmentBlock = (text: string): boolean =>
@@ -125,7 +131,7 @@ const fileBlocks = (files: ReadonlyArray<PromptFile>): Blocks => [
     .filter(({ kind }) => kind !== 'pdf')
     .map(({ name, kind, data }) => ({
       type: 'text' as const,
-      text: `${ATTACHMENT_OPEN}${attributeOf(name)}" kind="${kind}">\n${data}${ATTACHMENT_CLOSE}`,
+      text: `${ATTACHMENT_OPEN}${attributeOf(name)}" kind="${kind}">\n${contentOf(data)}${ATTACHMENT_CLOSE}`,
     })),
 ];
 

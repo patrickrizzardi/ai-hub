@@ -70,7 +70,8 @@ import * as v from 'valibot';
  * A message may be files alone (`text` '').
  *
  * What the agent receives, in order: the images, the PDFs as document blocks, each other file as a
- * text block `<attachment name="…" kind="…">text</attachment>`, then the message's text.
+ * text block `<attachment name="…" kind="…">text</attachment>`, then the message's text. A
+ * `</attachment` inside the text goes as `&lt;/attachment`, so a file cannot close its own block.
  */
 
 export const FILE_KINDS = ['pdf', 'text', 'docx', 'xlsx', 'pptx'] as const;
