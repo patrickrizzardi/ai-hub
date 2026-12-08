@@ -10,7 +10,7 @@ import { escapePromptText } from '../../notes/promptText';
  * (shared/validation/Claude.ts alwaysOnHubTools), a consultant excepted as for share_image.
  */
 
-export const FORWARD_IMAGE_DESCRIPTION = `Pass an image up the chain, to the agent that dispatched you or to the owner's main chat, so they see it without opening your own session. Only an image in your own session can be forwarded: one you shared or one forwarded to you. Anything else, an image of another session, one the owner attached to a message to you, or an id that does not exist, is refused with "not in your session", with no other detail. The target sees the image as it would one the owner attached.`;
+export const FORWARD_IMAGE_DESCRIPTION = `Pass an image up the chain, so the target sees it without opening your own session. Only an image in your own session can be forwarded: one you shared or one forwarded to you. Anything else, an image of another session, one the owner attached to a message to you, or an id that does not exist, is refused with "not in your session", with no other detail. The target sees the image as it would one the owner attached.`;
 
 const inputSchema = {
   imageId: z

@@ -24,13 +24,7 @@ const KILOBYTE = 1024;
 export const SHARE_FILE_DESCRIPTION = `Show the owner a file you made, such as a report or a PDF, in this session's chat, right under this call, and get an id you can pass on. The hub takes the same files the owner can attach and checks them the same way, by their bytes, not their name: a PDF (at most ${FILE_MAX_BYTES_OF_KIND.pdf / MIB} MB and ${PDF_MAX_PAGES} pages, not password-protected), a Word (.docx), Excel (.xlsx) or PowerPoint (.pptx) file (at most ${FILE_MAX_BYTES_OF_KIND.docx / MIB} MB, with text a reader can read, and at most ${FILE_MAX_BYTES_OF_KIND.text / KILOBYTE} KB of it once converted: images, charts, comments and formulas are not kept in the text), or a UTF-8 text file (at most ${FILE_MAX_BYTES_OF_KIND.text / KILOBYTE} KB, no binary data) whose name ends in .${TEXT_FILE_EXTENSIONS.slice(0, 8).join(', .')} or another common text extension such as source code. Any other file (an image, a zip, a video, legacy .doc, .xls or .ppt, a name with no such extension), a file over its kind's cap and a file whose bytes are not the kind its name says are each refused with the reason named, and nothing is kept. Answers with the file's id, kind and size.`;
 
 const inputSchema = {
-  path: z
-    .string()
-    .min(1)
-    .max(4096)
-    .describe(
-      'The file: relative to your working directory (out/report.pdf), or absolute (/tmp/report.pdf)',
-    ),
+  path: z.string().min(1).max(4096).describe('Where you saved it'),
 };
 
 export const shareFileTool = (ops: HubOps): ReturnType<typeof tool<typeof inputSchema>> =>

@@ -11,7 +11,7 @@ import { escapePromptText } from '../../notes/promptText';
  * for share_image.
  */
 
-export const FORWARD_FILE_DESCRIPTION = `Pass a file (a PDF, a text file or a Word, Excel or PowerPoint document) up the chain, to the agent that dispatched you or to the owner's main chat, so they can read it without opening your own session. Only a file in your own session can be forwarded: one a message carried to you (the owner's upload included) or one you shared. Anything else, an upload still waiting in the owner's composer, a file of another session, an image (use forward_image) or an id that does not exist, is refused with "not in your session", with no other detail. The target gets the file as it would one the owner attached: a PDF as a document, any other file as text.`;
+export const FORWARD_FILE_DESCRIPTION = `Pass a file (a PDF, a text file or a Word, Excel or PowerPoint document) up the chain, so the target can read it without opening your own session. Only a file in your own session can be forwarded: one a message carried to you (the owner's upload included) or one you shared. Anything else, an upload still waiting in the owner's composer, a file of another session, an image (use forward_image) or an id that does not exist, is refused with "not in your session", with no other detail. The target gets the file as it would one the owner attached: a PDF as a document, any other file as text.`;
 
 const inputSchema = {
   fileId: z

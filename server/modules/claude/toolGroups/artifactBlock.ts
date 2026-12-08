@@ -1,8 +1,3 @@
-/*
- * The artifact tools' shared text (artifact_create, artifact_update, artifact_read; tools/artifacts.ts),
- * said once here and not in each tool's description. Each section's `tools` list keys it to the tools
- * its sentences are true of (toolBlocks.ts).
- */
 import { ARTIFACT_CONTENT_MAX_BYTES } from '../../../../shared/validation/Artifact';
 import type { ToolBlock } from './toolBlocks';
 
