@@ -52,7 +52,7 @@ const dialDirect = async (port: number): Promise<Socket> =>
 export const startDriverFixture = async (h: Harness): Promise<DriverFixture> => {
   Bun.env['PROOF_DATA_ROOT'] = `${Bun.env['TMPDIR'] ?? '/tmp'}/browser-driver-proof-${process.pid}`;
   const userId = await h.newUser();
-  const projectId = await h.newProject(userId, 'Thrively');
+  const projectId = await h.newProject(userId, 'Driver project');
   const app = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
