@@ -177,9 +177,11 @@ calls `ensureRunning` for everything the project attaches and returns its resolv
 (`server/modules/services/runtimeEnv.ts`); the project's typed secrets come from the secrets store
 beside it. The consumer decides what host and port a value resolves to: inside the sandbox it is
 `127.0.0.1:<sandbox port>`, and for a process in the hub it is the daemon's published address.
-A launch with no session (a terminal, once one is built; the agent's turn is the only caller today)
-of a project with a session-scoped attachment is refused
-with the code `sessionScopeNeedsSession`, since there is no session to make the copies for. A
+A launch with no session (the owner's editor; a terminal, once one is built) leaves the project's
+session-scoped attachments out, since there is no session to make the copies for: no variables, no
+lease, no copies, and each is named in the result's `skipped` list. The project-scoped attachments
+are served as ever. (`sessionScopeNeedsSession` stays as the guard in `databasesFor` that this
+filter keeps unreachable.) A
 sandbox port is chosen per launch: each instance gets the port its service usually listens on
 (5432, 3306, 6379) unless an earlier one in the same launch took it, then the lowest free port from
 1024, never the proxy's 3128. It also returns the sandbox's routes, each accepted only when its

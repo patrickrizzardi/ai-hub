@@ -27,7 +27,8 @@ import { allocateSandboxPorts, checkRoute } from './sandboxPorts';
  * something that uses a project's services gets from them, for an agent's sandbox (claude/execute.ts
  * hands `env` to the agent, `routes` to confinedSpawn's `services`, `secretsForRedaction` to its
  * redactor) or for a process in the hub (the consumer a terminal will use once one is built; there
- * is no caller yet, and no agent or sandbox in it). The project's
+ * is no caller yet, and no agent or sandbox in it), or for the owner's editor (editor/launch.ts,
+ * a sandbox with no session). The project's
  * typed secrets are not here: the secrets store gives those (secrets/store.ts projectEnvironment).
  *
  * In order: a lease on every attachment's instance, taken under the attachments' project lock so a
@@ -58,8 +59,10 @@ import { allocateSandboxPorts, checkRoute } from './sandboxPorts';
  * session's copies, the sweep), and one that comes before the leases are taken takes none.
  * Every attachment is provisioned again (attachmentProvision.ts ensureServed: its users exist and
  * each database is its own user's), and one that cannot be made fails the launch with its reason
- * (attachmentBroken). A session-scoped
- * attachment needs a session (sessionScopeNeedsSession, for a launch with none: a terminal's, once built). A session keeps its copies
+ * (attachmentBroken). A launch with no session (the owner's editor, a terminal once built) leaves
+ * its project's session-scoped attachments out: no variable, no lease, no copies, and each is
+ * named in `skipped` for the caller to say so; databasesFor's sessionScopeNeedsSession is the
+ * guard that this filter keeps unreachable. A session keeps its copies
  * between turns; a launch of a project with a session-scoped attachment drops the copies of the
  * sessions that are over (sweepSessionDatabases), awaited, under the project's lock its correctness
  * rests on, each admin connection within its deadline (definition.ts ADMIN_WORK_MS).
@@ -71,6 +74,9 @@ export interface RuntimeEnv {
   routes: Array<ServiceRoute>;
   // per attachment id, what its client libraries need to be told
   notes: Map<number, Array<string>>;
+  // the session-scoped attachments a launch with no session left out (no env, no lease), so its
+  // caller can say so; empty for a launch with a session
+  skipped: Array<{ id: number; service: string; version: string }>;
   // ends the launch's leases, once; never throws
   release: () => void;
 }
@@ -316,17 +322,30 @@ export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
     // nothing, or gives back what it took
     const taking = withProject(projectId, async () => {
       stop.throwIfAborted();
-      const loaded = await loadProject(projectId);
+      const everything = await loadProject(projectId);
       stop.throwIfAborted();
+      // a launch with no session has no one to make a session-scoped attachment's copies for: it
+      // is left out, with no variable and no lease (docs/services.md), and told to the caller
+      const loaded =
+        sessionId === null
+          ? everything.filter(({ attachment }) => attachment.scope === 'project')
+          : everything;
       return {
         rows: loaded,
+        skipped: everything
+          .filter((row) => !loaded.includes(row))
+          .map(({ attachment }) => ({
+            id: attachment.id,
+            service: attachment.service,
+            version: attachment.version,
+          })),
         held: instances.holdLeases(
           loaded.map(({ attachment }) => attachment.instanceId),
           holder,
         ),
       };
     });
-    const { rows, held } = await untilAborted(stop, taking).catch((error: unknown) => {
+    const { rows, held, skipped } = await untilAborted(stop, taking).catch((error: unknown) => {
       if (stop.aborted) {
         taking.then(
           ({ held: late }) => late.release(),
@@ -391,7 +410,7 @@ export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
       }
       await afterLaunch(projectId, rows, stop);
       stop.throwIfAborted();
-      return { env, secretsForRedaction, routes, notes, release: held.release };
+      return { env, secretsForRedaction, routes, notes, skipped, release: held.release };
     } catch (error) {
       held.release();
       throw error;
