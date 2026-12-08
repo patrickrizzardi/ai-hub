@@ -318,6 +318,70 @@ describe('dispatch_agent attachmentIds: who may pass what to whom', () => {
   });
 });
 
+describe('a hand-over that fails after the copies were made', () => {
+  // The files and images of `sessionId` no message holds: the unsent copies it was handed.
+  const unsentIn = async (sessionId: string): Promise<Array<string>> => {
+    const { sequelize } = await import('../database/models');
+    const ids: Array<string> = [];
+    for (const table of ['sessionImages', 'sessionFiles']) {
+      const rows = await sequelize.query<{ id: string }>(
+        `SELECT "id" FROM "${table}" WHERE "sessionId" = $1 AND "messageId" IS NULL`,
+        { bind: [sessionId], type: QueryTypes.SELECT },
+      );
+      ids.push(...rows.map(({ id }) => id));
+    }
+    return ids;
+  };
+
+  // High tier (data integrity: the copies are the owner's data). Bug caught: a dispatch whose
+  // hand-over fails before its message took the copies leaving them in the target session as
+  // unsent uploads nothing can send or show again (discardingOnFailure); or deleting a copy that a
+  // message already carries, whose bytes the agent was given. The hand-over is stubbed to fail: no
+  // real hand-over fails between the copy and the message on demand (the turn's start fails only
+  // after the message was told, when the copies are the message's).
+  test('deletes the unsent copies and keeps the ones a message carries, and fails as the hand-over did', async () => {
+    const chain = await chainOf(h, 'da8');
+    const sent = await ownerSends(chain, 'da8');
+    const { copyAttachments, discardingOnFailure } = await import('../modules/images/pass');
+    const { sequelize } = await import('../database/models');
+    const target = chain.lead.sessionId;
+    const copyOf = async (ids: Array<string>) =>
+      copyAttachments({
+        userId: chain.user,
+        fromSessionId: chain.root.sessionId,
+        toSessionId: target,
+        senderAgentName: 'Root',
+        ids,
+        kinds: 'both',
+      });
+    const copies = await copyOf([sent.image, sent.pdf, sent.notes]);
+    expect((await unsentIn(target)).sort()).toEqual([...copies.imageIds, ...copies.fileIds].sort());
+
+    // one copy was taken by a message before the failure
+    const [taken = ''] = copies.fileIds;
+    await sequelize.query(`UPDATE "sessionFiles" SET "messageId" = $2, "position" = 0 WHERE "id" = $1`, {
+      bind: [taken, crypto.randomUUID()],
+    });
+    const failure = new Error('the hand-over failed');
+    const attempt = discardingOnFailure(
+      { userId: chain.user, sessionId: target, copies },
+      async () => Promise.reject(failure),
+    );
+    expect(attempt).rejects.toBe(failure);
+    await attempt.catch(() => undefined);
+    expect(await unsentIn(target)).toEqual([]);
+    const kept = await h.api(chain.user, 'GET', `/api/v1/sessions/${target}/files`);
+    expect((kept.json['files'] as Array<{ id: string }>).map(({ id }) => id)).toEqual([taken]);
+
+    // a hand-over that succeeds discards nothing
+    const second = await copyOf([sent.pdf]);
+    await discardingOnFailure({ userId: chain.user, sessionId: target, copies: second }, async () =>
+      Promise.resolve(),
+    );
+    expect(await unsentIn(target)).toEqual(second.fileIds);
+  });
+});
+
 describe('what the dispatched agent is given', () => {
   // Medium tier. Bug caught: the attachments not delivered to a new agent in its first turn, in
   // any form (an image not an image block, a PDF not a document, a text file not an <attachment>
