@@ -5,7 +5,8 @@ import * as v from 'valibot';
  * message, next to the images of SessionImage.ts (the image routes and this file's routes share one
  * upload mechanism). The agent reads them in the turn the message starts. Every route is under
  * /api/v1, needs the session owner's sign-in, and answers 404 for a file, an upload or a session
- * that is not the caller's. Owner uploads only: an agent cannot attach a file.
+ * that is not the caller's. The owner attaches files to a message; an agent can only show one in
+ * its own chat (share_file) or pass one on (forward_file, dispatch_agent's attachmentIds), below.
  *
  * Kinds, what is taken, and the cap on each (the byte caps are on the file as uploaded):
  *   pdf   `%PDF-` bytes that parse, are not encrypted, and have at most PDF_MAX_PAGES pages;
@@ -21,6 +22,24 @@ import * as v from 'valibot';
  *   another is refused. A file over its cap is refused whole, never cut.
  *
  * A message carries at most ATTACHMENTS_PER_MESSAGE attachments, images and files together.
+ *
+ * Where a file comes from (`source`), as for an image (SessionImage.ts):
+ *   user     the owner's upload, above.
+ *   agent    a file the session's agent shared with share_file, copied out of its working folder, its
+ *            sandbox /tmp or HOME or its tool-results folder when it called. It goes through the
+ *            same kind, size and conversion checks as an upload, so it is a pdf, text, docx, xlsx or
+ *            pptx file of the same caps. It rides in no message: its messageId is always null, it
+ *            is in no GET /sessions/:id/files list and no `send` frame can take it, the sweep leaves
+ *            it, and DELETE /files/:fileId answers 409 for it. A client shows it where the agent
+ *            put it: as a `file` entry of the transcript right after the result of its share_file
+ *            call (Transcript.ts), and live as a `fileAdded` event (SessionEvent.ts) whose file has
+ *            source `agent`, which a client that fills its message files from `fileAdded` must not
+ *            put in any message. GET /media/files/:fileId serves it like any other file.
+ *   forward  a file passed to this session by another session's agent (forward_file, or
+ *            dispatch_agent's attachmentIds): its own copy of the bytes, riding in the hub message
+ *            that carried it like an upload does (messageId set, in the list, `files` of that
+ *            message). forwardedBySessionId and forwardedByAgentName name the sender; they survive
+ *            the sender's session being deleted, and forwardedFromFileId goes null then.
  *
  * A file goes up exactly as an image does, in chunks, so a dropped connection resumes from what the
  * server holds. The upload routes are the ones of SessionImage.ts, and the type decides which side
@@ -171,8 +190,20 @@ export const SessionFileSchema = v.object({
   bytes: v.number(),
   // a PDF's page count; null for any other kind
   pages: v.nullable(v.number()),
-  // the transcript message it rides in; null while it waits to be sent
+  // `user`, `agent` or `forward`: see the header
+  source: v.picklist(['user', 'agent', 'forward']),
+  // where the agent saved a file it shared, as the agent names it: relative to its working
+  // directory, or absolute in its sandbox /tmp or HOME; null for any other source. `name` is the
+  // file name of this path for an agent's file.
+  path: v.nullable(v.string()),
+  // the transcript message it rides in; null while it waits to be sent, and always for an agent's file
   messageId: v.nullable(v.pipe(v.string(), v.uuid())),
+  // A forward only, null for any other file. The sender's session and agent name are text kept
+  // with the file, so the tag survives the sender's session being deleted; the original file is
+  // null once that one is deleted.
+  forwardedFromFileId: v.nullable(v.pipe(v.string(), v.uuid())),
+  forwardedBySessionId: v.nullable(v.string()),
+  forwardedByAgentName: v.nullable(v.string()),
   // ISO timestamp
   createdAt: v.string(),
 });

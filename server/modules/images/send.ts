@@ -135,7 +135,7 @@ export const claimAttachments = async (
       `UPDATE "sessionFiles"
        SET "messageId" = $1, "position" = array_position($4::uuid[], "id") - 1
        WHERE "id" = ANY($4::uuid[]) AND "sessionId" = $2 AND "userId" = $3
-         AND "messageId" IS NULL
+         AND "source" IN ('user', 'forward') AND "messageId" IS NULL
        RETURNING "id", "name", "kind", "data", "text"`,
       { bind: [id, sessionId, userId, files], type: QueryTypes.SELECT, transaction },
     );
