@@ -10,10 +10,6 @@ import type { LaunchLayout, LaunchToolchains } from './launch';
  * version of is listed as available, not attached, with what the agent does about it: ask the owner
  * to attach it (the hub has no tool for the agent to attach one), so a project that picks none gets
  * the block too. Only a session with no project, which has no picks to speak of, gets none.
- *
- * The block also carries the owner's word on git: the hub owns each project's repository, so the
- * shell's git can only read it, and committing, branching, pushing, pull requests and CI are the
- * hub's git tools' (claude/tools/git.ts, whose descriptions say the same).
  */
 
 const listed = (items: ReadonlyArray<string>): string => {
@@ -22,9 +18,6 @@ const listed = (items: ReadonlyArray<string>): string => {
 };
 
 const code = (name: string): string => `\`${name}\``;
-
-export const GIT_NOTE =
-  "Git: we suggest you use the hub's git tools rather than git in your shell; they give agents more control. The hub owns this project's repository, so git in your shell can only read it (status, diff, log): commits, branches, merges, pushes, pull requests and CI all go through the hub's git tools.";
 
 const toolchainLine = (
   { definition, versions }: LaunchToolchains['mounted'][number],
@@ -89,7 +82,6 @@ export const toolchainsPromptText = (
       `Available, not attached to this project: ${offered.join('; ')}. They are not on your PATH. If you need one, ask the owner to attach it to the project (through the agent that dispatched you, if one did) rather than installing it yourself.`,
     );
   }
-  parts.push(GIT_NOTE);
   return parts.join('\n\n');
 };
 

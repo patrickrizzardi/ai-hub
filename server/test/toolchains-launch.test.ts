@@ -520,7 +520,7 @@ describe("a writable launch of a project's toolchains", () => {
 
   // Bug caught: the agent not told what it has (the plain name, the versioned names, where its
   // cache is and that it is kept), or not told that a picked version is missing and why, so it
-  // goes looking for Python; the owner's word on git left out.
+  // goes looking for Python.
   test('is told what it has, what is missing and why', () => {
     const cache = join(root, '.cache', String(world.shop), 'node');
     expect(seen.prompt).toContain('<toolchains>');
@@ -532,7 +532,6 @@ describe("a writable launch of a project's toolchains", () => {
     expect(seen.prompt).toMatch(
       /- \*\*Python 3\.13\.18\+20261026\*\* could not be installed: .*sha256/,
     );
-    expect(seen.prompt).toContain("we suggest you use the hub's git tools rather than git");
   });
 });
 
