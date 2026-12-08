@@ -23,3 +23,11 @@ export const SNAPSHOT_MAX_CHARS = 40_000;
 
 export const PROXY_HEAD_TIMEOUT_MS = 10_000;
 export const REACH_ANSWER_TIMEOUT_MS = 5_000;
+
+// inside the browser's sandbox: where Chromium serves the DevTools protocol, which the hub reaches
+// through the sandbox's reach socket, and where the relay serves the hub's proxy for the browser
+export const BROWSER_CDP_PORT = 9222;
+export const BROWSER_PROXY_PORT = 3128;
+// how long the hub waits for a launched browser to answer the DevTools protocol
+export const BROWSER_START_MS = 20_000;
+export const BROWSER_STOP_GRACE_MS = 2_000;

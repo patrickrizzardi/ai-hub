@@ -11,6 +11,7 @@ import type { RecordProofInput } from '../artifacts/proof/record';
 import { appendRoute, finishDrive } from './driveLog';
 import {
   ACTION_TIMEOUT_MS,
+  BROWSER_START_MS,
   MAX_SCREENSHOT_BYTES_PER_DRIVE,
   MAX_SCREENSHOTS_PER_DRIVE,
   NAVIGATION_TIMEOUT_MS,
@@ -20,17 +21,18 @@ import {
   VIEWPORT,
 } from './limits';
 import type { BrowserEnvironment } from './kit';
-import { startDriveProxy } from './proxy';
-import type { DriveProxy } from './proxy';
+import { startCdpForwarder } from './cdpForwarder';
+import type { CdpForwarder } from './cdpForwarder';
+import type { LaunchedBrowser } from './browserLaunch';
 import type { DialApp } from './reach';
 import { driveOk, driveRefused, messageOf } from './result';
 import type { DriveResult } from './result';
 import type { DriveRole } from './roles';
 
 /*
- * One drive: one headless Chromium with one tab, launched by the hub in its own process tree behind
- * a proxy that reaches only the session's sandbox loopback (proxy.ts, reach.ts), recording its own
- * video. The agent's calls (navigate, snapshot, click, type, screenshot) run one at a time. Nothing
+ * One drive: one headless Chromium with one tab, started by the hub inside its own bubblewrap
+ * (browserLaunch.ts) behind a proxy that reaches only the session's sandbox loopback (proxy.ts,
+ * reach.ts), and driven over the DevTools protocol, recording its own video. The agent's calls (navigate, snapshot, click, type, screenshot) run one at a time. Nothing
  * the agent says is the record: the routes come from the browser's own navigation events, the video
  * from the browser's recorder, the screenshots from the hub's own capture, and finalise stores them
  * through the proof recorder (artifacts/proof/record.ts) and closes the row in the drive log, from
@@ -81,7 +83,8 @@ interface DriveParts {
   browser: Browser;
   context: BrowserContext;
   page: Page;
-  proxy: DriveProxy;
+  launched: LaunchedBrowser;
+  forwarder: CdpForwarder;
   folder: string;
 }
 
@@ -94,6 +97,36 @@ interface OpenParameters {
   scratchRoot: string;
   onGone: (reason: string) => void;
 }
+
+// Connects to the DevTools protocol of a browser that was just started, trying again until it
+// answers or its process ends, for at most BROWSER_START_MS.
+const connectWhenReady = async (
+  environment: BrowserEnvironment,
+  url: string,
+  exited: Promise<string>,
+): Promise<Browser> => {
+  const ended = { reason: null as string | null };
+  exited.then(
+    (reason) => {
+      ended.reason = reason;
+    },
+    () => undefined,
+  );
+  const deadline = Date.now() + BROWSER_START_MS;
+  let lastError = 'it never answered';
+  while (Date.now() < deadline) {
+    if (ended.reason !== null) throw new Error(ended.reason);
+    try {
+      return await environment.chromium.connectOverCDP(url, { timeout: SETTLE_MAX_MS });
+    } catch (error) {
+      lastError = messageOf(error);
+      await sleep(200);
+    }
+  }
+  throw new Error(
+    `The browser did not answer within ${BROWSER_START_MS / 1000} seconds: ${lastError}`,
+  );
+};
 
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const VIDEO_LABEL = 'Video of the drive';
@@ -153,23 +186,14 @@ export class Drive {
   static async open(parameters: OpenParameters): Promise<DriveResult<Drive>> {
     const folder = join(parameters.scratchRoot, parameters.driveId);
     const { environment } = parameters;
-    let proxy: DriveProxy | null = null;
+    let launched: LaunchedBrowser | null = null;
+    let forwarder: CdpForwarder | null = null;
     let browser: Browser | null = null;
     try {
       await mkdir(join(folder, 'video'), { recursive: true });
-      await mkdir(join(folder, 'home'), { recursive: true });
-      proxy = await startDriveProxy(parameters.dial);
-      browser = await environment.chromium.launch({
-        proxy: { server: `http://127.0.0.1:${proxy.port}` },
-        args: ['--force-webrtc-ip-handling-policy=disable_non_proxied_udp'],
-        chromiumSandbox: environment.chromiumSandbox,
-        env: {
-          FONTCONFIG_FILE: environment.fontconfigFile,
-          HOME: join(folder, 'home'),
-          TMPDIR: join(folder, 'home'),
-          PATH: '/usr/bin:/bin',
-        },
-      });
+      launched = await environment.launchBrowser({ folder, dial: parameters.dial });
+      forwarder = await startCdpForwarder(launched.dialCdp);
+      browser = await connectWhenReady(environment, forwarder.url, launched.exited);
       const context = await browser.newContext({
         viewport: VIEWPORT,
         recordVideo: { dir: join(folder, 'video'), size: VIEWPORT },
@@ -179,17 +203,15 @@ export class Drive {
       const page = await context.newPage();
       page.setDefaultTimeout(ACTION_TIMEOUT_MS);
       page.setDefaultNavigationTimeout(NAVIGATION_TIMEOUT_MS);
-      const drive = new Drive(parameters, { browser, context, page, proxy, folder });
+      const drive = new Drive(parameters, { browser, context, page, launched, forwarder, folder });
       drive.watch();
       return driveOk(drive);
     } catch (error) {
       await browser?.close().catch(() => undefined);
-      await proxy?.close().catch(() => undefined);
+      await forwarder?.close().catch(() => undefined);
+      await launched?.close().catch(() => undefined);
       await rm(folder, { recursive: true, force: true });
-      const sandbox = environment.chromiumSandbox
-        ? " (Chromium's own sandbox is on and may not be able to start in this hub's container)"
-        : '';
-      return driveRefused(`The browser could not be started${sandbox}: ${messageOf(error)}`);
+      return driveRefused(`The browser could not be started: ${messageOf(error)}`);
     }
   }
 
@@ -212,6 +234,12 @@ export class Drive {
     browser.on('disconnected', () => {
       if (this.ending === null) this.parameters.onGone('browserCrashed');
     });
+    this.parts.launched.exited.then(
+      () => {
+        if (this.ending === null) this.parameters.onGone('browserCrashed');
+      },
+      () => undefined,
+    );
   }
 
   setPullRequest(pullRequest: PullRequestOfDrive): void {
@@ -367,7 +395,8 @@ export class Drive {
     }
     await this.parts.context.close().catch(() => undefined);
     await this.parts.browser.close().catch(() => undefined);
-    await this.parts.proxy.close().catch(() => undefined);
+    await this.parts.forwarder.close().catch(() => undefined);
+    await this.parts.launched.close().catch(() => undefined);
     await this.routeWrites;
     const video = await this.readVideo(videoPath);
     const frames: RecordProofInput['frames'] = [

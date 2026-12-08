@@ -2,6 +2,8 @@ import { join } from 'node:path';
 import type { Browser, BrowserType } from 'playwright-core';
 import { playwright, RELEASES } from '../toolchains/definitions/playwright';
 import { toolchains } from '../toolchains/toolchains';
+import { confinedLauncher } from './browserLaunch';
+import type { LaunchBrowser } from './browserLaunch';
 import { KIT_WAIT_MS } from './limits';
 import { driveOk, driveRefused, messageOf } from './result';
 import type { DriveResult } from './result';
@@ -14,15 +16,16 @@ import type { DriveResult } from './result';
  * and its promise kept; a drive that finds it still downloading waits for it up to KIT_WAIT_MS and
  * then refuses with a message to retry, the download going on.
  *
- * chromiumSandbox is Chromium's own sandbox: always on in production. A test hands in its own
- * environment (useBrowserEnvironmentForTests) with it off, because the test's host has no
- * namespaces to give it.
+ * The browser runs in its own bubblewrap (browserLaunch.ts), and playwright-core only connects to it
+ * over the DevTools protocol, so `chromium` here is the connecting half. The launcher is the
+ * confined one in production; a test hands in its own environment (useBrowserEnvironmentForTests)
+ * with a launcher that runs the browser in the test's own process tree, because the test's host has
+ * no namespaces to give it.
  */
 
 export interface BrowserEnvironment {
   chromium: BrowserType<Browser>;
-  fontconfigFile: string;
-  chromiumSandbox: boolean;
+  launchBrowser: LaunchBrowser;
 }
 
 interface KitFolders {
@@ -48,12 +51,34 @@ const newestVersion = (): string => {
   return newest;
 };
 
+// What the installed kit gives a drive: the connecting half of playwright-core and the confined
+// launcher over the kit's headless shell.
+export const environmentOfKit = (
+  installPath: string,
+  revision: string,
+  chromium: BrowserType<Browser>,
+): BrowserEnvironment => {
+  const folders = foldersOfKit(installPath);
+  const installFolder = join(folders.browsers, `chromium_headless_shell-${revision}`);
+  return {
+    chromium,
+    launchBrowser: confinedLauncher({
+      executable: join(installFolder, 'chrome-headless-shell-linux64', 'chrome-headless-shell'),
+      installFolder,
+      fontconfigFile: folders.fontconfig,
+    }),
+  };
+};
+
 const installKit = async (): Promise<BrowserEnvironment> => {
-  const installed = await toolchains().states.install(playwright, newestVersion());
+  const version = newestVersion();
+  const installed = await toolchains().states.install(playwright, version);
   const folders = foldersOfKit(installed.path);
   Bun.env['PLAYWRIGHT_BROWSERS_PATH'] = folders.browsers;
   const core = (await import(folders.core)) as { chromium: BrowserType<Browser> };
-  return { chromium: core.chromium, fontconfigFile: folders.fontconfig, chromiumSandbox: true };
+  const release = RELEASES[version];
+  if (release === undefined) throw new Error(`The Playwright toolchain has no release ${version}`);
+  return environmentOfKit(installed.path, release.revision, core.chromium);
 };
 
 export const browserEnvironment = async (): Promise<DriveResult<BrowserEnvironment>> => {

@@ -1,13 +1,18 @@
-import { existsSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { existsSync, readdirSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import type { Socket } from 'node:net';
+import { join } from 'node:path';
+import type { LaunchBrowser } from '../modules/browserDriver/browserLaunch';
+import { chromiumFlags } from '../modules/browserDriver/browserLaunch';
+import { startDriveProxy } from '../modules/browserDriver/proxy';
 import type { Harness } from './harness';
 
 /*
  * The fixture the browser driver's real-browser tests share (browser-driver.test.ts,
  * browser-tools.test.ts): a small app on 127.0.0.1 that stands in for the one an agent boots in its
  * sandbox, a direct dial in place of the relay's reach, and a kit whose Chromium runs without its own
- * sandbox (the test host has no namespaces). BROWSER_DRIVER_TEST_BROWSERS names the kit's
+ * sandbox (the test host has no namespaces; see directLauncher). BROWSER_DRIVER_TEST_BROWSERS names the kit's
  * PLAYWRIGHT_BROWSERS_PATH, with ffmpeg in it, and BROWSER_DRIVER_TEST_CORE its core/index.mjs;
  * without both, realBrowser is false and the real-browser tests are skipped.
  */
@@ -49,6 +54,57 @@ const dialDirect = async (port: number): Promise<Socket> =>
     socket.once('error', reject);
   });
 
+const freePort = async (): Promise<number> => {
+  const probe = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('') });
+  const port = probe.port ?? 0;
+  await probe.stop(true);
+  return port;
+};
+
+const KIT_FONTS = '/toolchains/playwright/1.65.0/fonts/fonts.conf';
+
+// A launcher for a test: the kit's browser run in the test's own process tree, with its own sandbox
+// off, since the test host has no namespaces. The proxy is on the host's loopback. Production never
+// has this: the environment only ever gets it from useBrowserEnvironmentForTests.
+export const directLauncher =
+  (): LaunchBrowser =>
+  async ({ folder, dial }) => {
+    const shell = readdirSync(BROWSERS).find((name) => name.startsWith('chromium_headless_shell-'));
+    const executable = join(
+      BROWSERS,
+      shell ?? 'missing',
+      'chrome-headless-shell-linux64',
+      'chrome-headless-shell',
+    );
+    const proxy = await startDriveProxy(dial, { kind: 'loopback' });
+    const cdpPort = await freePort();
+    const child = spawn(
+      executable,
+      [
+        ...chromiumFlags(proxy.port ?? 0, cdpPort),
+        '--no-sandbox',
+        `--user-data-dir=${join(folder, 'profile')}`,
+        'about:blank',
+      ],
+      {
+        env: { PATH: '/usr/bin:/bin', HOME: folder, FONTCONFIG_FILE: KIT_FONTS },
+        stdio: 'ignore',
+      },
+    );
+    const exited = new Promise<string>((resolve) => {
+      child.once('error', (error) => resolve(`The test browser could not start: ${error.message}`));
+      child.once('exit', (code) => resolve(`The test browser ended (${code})`));
+    });
+    return {
+      dialCdp: async () => dialDirect(cdpPort),
+      exited,
+      close: async () => {
+        child.kill('SIGKILL');
+        await proxy.close();
+      },
+    };
+  };
+
 export const startDriverFixture = async (h: Harness): Promise<DriverFixture> => {
   Bun.env['PROOF_DATA_ROOT'] = `${Bun.env['TMPDIR'] ?? '/tmp'}/browser-driver-proof-${process.pid}`;
   const userId = await h.newUser();
@@ -75,11 +131,7 @@ export const startDriverFixture = async (h: Harness): Promise<DriverFixture> => 
     Bun.env['PLAYWRIGHT_BROWSERS_PATH'] = BROWSERS;
     const core = (await import(CORE)) as { chromium: never };
     const kit = await import('../modules/browserDriver/kit');
-    kit.useBrowserEnvironmentForTests({
-      chromium: core.chromium,
-      fontconfigFile: '/toolchains/playwright/1.65.0/fonts/fonts.conf',
-      chromiumSandbox: false,
-    });
+    kit.useBrowserEnvironmentForTests({ chromium: core.chromium, launchBrowser: directLauncher() });
   }
   return {
     appOrigin: `http://localhost:${app.port}`,

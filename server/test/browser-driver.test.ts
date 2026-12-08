@@ -165,31 +165,25 @@ describe('a drive of the app', () => {
 });
 
 describe('a drive that cannot start', () => {
-  // Bug caught: a failed launch falling back to a browser without its sandbox, or leaving an open
-  // row in the drive log, or an error with no cause.
+  // Bug caught: a failed launch (the browser's sandbox could not start) falling back to some other
+  // way of running the browser, or leaving an open row in the drive log, or an error with no cause.
   test('refuses with the cause and logs the failed drive', async () => {
     const kit = await import('../modules/browserDriver/kit');
     const { driveOfSession } = await import('../modules/browserDriver/drives');
     const { readDrivesOfSession } = await import('../modules/browserDriver/driveLog');
-    const launches: Array<unknown> = [];
+    const launches: Array<string> = [];
     kit.useBrowserEnvironmentForTests({
-      chromium: {
-        launch: async (options: unknown) => {
-          launches.push(options);
-          throw new Error('Chromium sandboxing failed!');
-        },
-      } as never,
-      fontconfigFile: '/none',
-      chromiumSandbox: true,
+      chromium: {} as never,
+      launchBrowser: async ({ folder }) => {
+        launches.push(folder);
+        throw new Error('bwrap: Creating new namespace failed');
+      },
     });
     const next = await newOwner();
     const started = await driveOfSession(next);
     expect(started.ok).toBe(false);
-    expect(!started.ok && started.message).toContain('Chromium sandboxing failed!');
-    expect(!started.ok && started.message).toContain("Chromium's own sandbox is on");
+    expect(!started.ok && started.message).toContain('bwrap: Creating new namespace failed');
     expect(launches).toHaveLength(1);
-    expect(launches[0]).toMatchObject({ chromiumSandbox: true });
-    expect(JSON.stringify(launches[0])).not.toContain('no-sandbox');
     const [row] = await readDrivesOfSession(next.sessionId);
     expect(row).toMatchObject({ status: 'failed', endReason: 'launchFailed' });
     kit.useBrowserEnvironmentForTests(null);

@@ -6,8 +6,10 @@ import type { DialApp } from './reach';
 import { PROXY_HEAD_TIMEOUT_MS } from './limits';
 
 /*
- * The proxy a drive's browser is launched with, on 127.0.0.1 in the hub's own network, one per
- * drive. The browser's every request goes through it, and it connects each one to the session's
+ * The proxy a drive's browser is launched with, one per drive, on a unix socket the browser's relay
+ * reaches from inside its own sandbox (browserLaunch.ts), or on 127.0.0.1 in the hub's network for
+ * a browser a test runs outside a sandbox. The browser's every request goes through it, and it
+ * connects each one to the session's
  * sandbox loopback through the drive's dial (reach.ts), never anywhere else: only the names of
  * the local machine (127.0.0.1, localhost, ::1) are allowed, whatever port, and the port is the
  * one dialled inside the sandbox. So the browser can open the agent's app and nothing the hub's
@@ -17,12 +19,15 @@ import { PROXY_HEAD_TIMEOUT_MS } from './limits';
 
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
 
+export type ProxyListen = { kind: 'socket'; path: string } | { kind: 'loopback' };
+
 export interface DriveProxy {
-  port: number;
+  // the port on 127.0.0.1 of a loopback proxy; null for a proxy on a socket
+  port: number | null;
   close: () => Promise<void>;
 }
 
-export const startDriveProxy = async (dial: DialApp): Promise<DriveProxy> => {
+export const startDriveProxy = async (dial: DialApp, listen: ProxyListen): Promise<DriveProxy> => {
   const open = new Set<Socket>();
   const serve = (client: Socket): void => {
     open.add(client);
@@ -86,8 +91,12 @@ export const startDriveProxy = async (dial: DialApp): Promise<DriveProxy> => {
     client.on('data', onData);
   };
   const server: Server = createServer(serve);
-  const port = await new Promise<number>((resolve, reject) => {
+  const port = await new Promise<number | null>((resolve, reject) => {
     server.once('error', reject);
+    if (listen.kind === 'socket') {
+      server.listen({ path: listen.path }, () => resolve(null));
+      return;
+    }
     server.listen({ host: '127.0.0.1', port: 0 }, () => {
       const address = server.address();
       if (address === null || typeof address === 'string') {
