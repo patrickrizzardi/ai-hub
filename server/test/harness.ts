@@ -378,7 +378,7 @@ export const freePort = async (): Promise<number> => {
   return port;
 };
 
-const runGit = async (cwd: string, args: Array<string>): Promise<void> => {
+export const runGit = async (cwd: string, args: Array<string>): Promise<void> => {
   const child = Bun.spawn(['git', ...args], {
     cwd,
     env: {
