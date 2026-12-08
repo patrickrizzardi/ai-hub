@@ -17,7 +17,7 @@ import type { HubOps, WaitEntry } from './contract';
 
 export const waitForAgentsDescription = (waitMs: number): string =>
   [
-    'Wait for agents you dispatched or consulted to finish their current work, then take each one\'s report. until "all" (the default) answers when every one has finished, "any" as soon as one has. With none running to wait on it answers at once and says so. Your own session or one above you is refused: it waits on you. A session that was handed off is refused, naming its successor.',
+    'Wait for agents you dispatched or consulted to finish their current work, then take each one\'s report. until "all" (the default) answers when every one has finished, "any" as soon as one has. With none running to wait on it answers at once and says so. Your own session or one above you is refused: it waits on you.',
     `A wait lasts at most ${Math.round(waitMs / 60_000)} minutes. An agent still working then is listed as still running and keeps working: wait again, or carry on and its result reaches you as a <hub-message> when it ends.`,
     'A hub restart ends your wait along with its run. An agent you waited on whose run the restart cut starts again by itself, unless it is held, and its result then reaches you once, as a <hub-message>.',
     'An agent that got a follow-up as its run ended runs again before it settles: its closing reply then holds each run\'s reply, labelled "Reply 1 of 2:" and so on, and the outcome, failure and context note are those of its last run.',

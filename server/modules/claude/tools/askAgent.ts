@@ -26,8 +26,8 @@ const askSchema = {
 
 const unansweredText = (outcome: Extract<AskOutcome, { state: 'unanswered' }>): string =>
   outcome.delivered
-    ? `No answer: the agent that dispatched you had your question and did not answer it within ${durationText(outcome.waitedMs)}. The question is withdrawn. Carry on with your best judgement and say in your closing reply what you assumed, or ask again.`
-    : `No answer: your question had not reached the agent that dispatched you after ${durationText(outcome.waitedMs)} (it may be busy in a long step). The question is withdrawn. Carry on with your best judgement and say in your closing reply what you assumed, or ask again.`;
+    ? `No answer: the agent that dispatched you had your question and did not answer it within ${durationText(outcome.waitedMs)}. The question is withdrawn. The question can be asked again.`
+    : `No answer: your question had not reached the agent that dispatched you after ${durationText(outcome.waitedMs)} (it may be busy in a long step). The question is withdrawn. The question can be asked again.`;
 
 export const askAgentTool = (
   ops: HubOps,

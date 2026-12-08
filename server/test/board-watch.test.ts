@@ -522,7 +522,7 @@ describe('answering a wait', () => {
     await h.api(w.user, 'GET', '/api/v1/health');
     expect(worker.sent).toHaveLength(1);
     expect(worker.sent[0]).toContain(`#${id} Watched ask`);
-    expect(worker.sent[0]).toContain(`Patrick approved #${id} Watched ask.`);
+    expect(worker.sent[0]).toContain(`The owner approved #${id} Watched ask.`);
     expect(worker.sent[0]).toContain('The card is now inProgress');
   });
 
@@ -531,7 +531,7 @@ describe('answering a wait', () => {
     const { id, worker } = await waiting('ansb', 'Plain ask', false);
     await answer(id, 'rejected', 'use the prod key');
     await until(() => (worker.sent.length > 0 ? true : undefined));
-    expect(worker.sent[0]).toContain(`Patrick rejected #${id} Plain ask: use the prod key.`);
+    expect(worker.sent[0]).toContain(`The owner rejected #${id} Plain ask: use the prod key.`);
     expect(worker.sent[0]).toContain('You hold it again.');
   });
 

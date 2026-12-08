@@ -278,7 +278,7 @@ export const compilePack = async (userId: number, planId: number): Promise<Pack>
 };
 
 const PURPOSE =
-  'Why this review exists: the owner wants to learn why some plans execute better than others, so name causes the records show, never guesses.';
+  'Why this review exists: the owner wants to learn why some plans execute better than others.';
 
 const troubledQuestions = (troubles: Troubles): string =>
   [

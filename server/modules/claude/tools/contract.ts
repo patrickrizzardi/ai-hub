@@ -695,10 +695,8 @@ export const endSentence = (text: string): string => {
 };
 
 // A thrown error as the agent reads it.
-// `after` is a line the refusal ends with, such as what the agent does next.
-export const failure = (prefix: string, error: unknown, after?: string): ToolText => {
-  const tail = after === undefined ? '' : `\n${after}`;
-  if (error instanceof HubToolError) return toolText(`${prefix}: ${error.message}${tail}`, true);
+export const failure = (prefix: string, error: unknown): ToolText => {
+  if (error instanceof HubToolError) return toolText(`${prefix}: ${error.message}`, true);
   console.error(`${prefix}: unexpected error`, error);
-  return toolText(`${prefix}: the hub could not do this. Try again later.${tail}`, true);
+  return toolText(`${prefix}: the hub could not do this. Try again later.`, true);
 };
