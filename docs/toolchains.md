@@ -708,7 +708,11 @@ machine, though `/tmp` and HOME are new every launch and every worktree is new. 
   modification time in it (folders' own access times are ignored, because the scan itself reads
   them); with `relatime` an access is recorded at most about once a day, so this is a day-grained
   LRU, and a volume mounted `noatime` makes it least recently written. A unit used in the last hour
-  is never evicted, so the cap is soft: a run can exceed it, and the next launch trims it.
+  is never evicted, so the cap is soft: a run can exceed it, and the next launch trims it. Recency
+  cannot say that a unit is in use, so the scan also waits for a quiet cache: it runs only when no
+  launch of the project is live (`sandbox/projectCacheUse.ts`, held from the launch's start until
+  its sandbox has exited), and a launch starting during a scan waits for it. A project that always
+  has a launch live is not trimmed until a gap.
 - **Not in it:** secrets. A project's agents share its secrets already; the cache holds package
   downloads and tool caches, so one session's agent can poison what the next installs (the trust
   boundary of the project's own folder).

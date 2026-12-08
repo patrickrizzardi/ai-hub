@@ -9,6 +9,7 @@ import {
 } from '../toolchains/paths';
 import { SANDBOX_CACHE, XDG_CACHE_UNIT } from './projectCacheConfig';
 import { evictProjectCache } from './projectCacheEvict';
+import { holdProjectCache } from './projectCacheUse';
 import { removeTree } from './removeTree';
 import { dropDotCache, publishDotCache, seedDotCache } from './worktreeDotCache';
 import type { SeededWrites } from './worktreeDotCache';
@@ -63,8 +64,10 @@ export const prepareProjectCache = async ({
   await keepingHouse(`Sweeping project ${projectId}'s stale launch folders`, async () =>
     sweepStaleLaunches(launchesDir),
   );
-  await keepingHouse(`Trimming project ${projectId}'s cache`, async () =>
-    evictProjectCache(projectId, [dir, sharedDotCache]),
+  const releaseUse = await holdProjectCache(dir, async () =>
+    keepingHouse(`Trimming project ${projectId}'s cache`, async () =>
+      evictProjectCache(projectId, [dir, sharedDotCache]),
+    ),
   );
   liveLaunchDirs.add(dotCacheDir);
   let seeded: SeededWrites = new Map();
@@ -72,6 +75,7 @@ export const prepareProjectCache = async ({
     seeded = await seedDotCache(sharedDotCache, dotCacheDir);
   } catch (error) {
     liveLaunchDirs.delete(dotCacheDir);
+    releaseUse();
     await dropDotCache(dotCacheDir);
     throw error;
   }
@@ -82,6 +86,7 @@ export const prepareProjectCache = async ({
       console.error(`Publishing project ${projectId}'s worktree .cache failed`, error);
     } finally {
       liveLaunchDirs.delete(dotCacheDir);
+      releaseUse();
       await dropDotCache(dotCacheDir);
     }
   };
