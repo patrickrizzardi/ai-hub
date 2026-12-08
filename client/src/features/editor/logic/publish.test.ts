@@ -47,7 +47,7 @@ test.each<[string, WorktreePublishView, number, PublishLine]>([
     { status: { kind: 'onGithub' }, action: 'openPr', solid: true },
   ],
   [
-    'pushed, no pull request, files uncommitted: Open PR is secondary, Commit stays the solid one',
+    'pushed, no pull request, files uncommitted: Open PR is secondary (Commit… is always secondary)',
     status({}),
     2,
     { status: { kind: 'onGithub' }, action: 'openPr', solid: false },

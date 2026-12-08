@@ -59,7 +59,12 @@ import { ProjectsPage } from './ProjectsPage';
  * POST /projects/:id/editor answers a starting editor whose url names the project, POST
  * /projects/:id/editor/ticket that url with a new `?ticket=ticket-<project id>-<n>`
  * each time (n counts the tickets this server has minted), and DELETE
- * /projects/:id/editor a stopped one. The editor's later states arrive by `pushEditor`.
+ * /projects/:id/editor a stopped one. The editor's later states arrive by `pushEditor`. Its
+ * `roots` are the live worktrees (an agent's read-only until unlocked, `unattached` ones not
+ * attached); POST /projects/:id/editor/attach and /editor/worktrees/:id/unlock|lock answer a
+ * starting editor at a new launch url with the roots changed, as the hub's restarts do. DELETE
+ * /worktrees/:id removes an owner worktree at once, or answers 409 `{ lossToken, lost }` for one
+ * seeded in `lostWork` until the token is sent back.
  */
 
 /**
@@ -125,6 +130,10 @@ export interface ProjectsSeed {
   readonly worktrees?: ReadonlyArray<WorktreeView>;
   /** Each owner worktree's standing against GitHub (GET /worktrees/:id/publish), by worktree id; a project with no GitHub repository when left out. */
   readonly publish?: Readonly<Record<number, WorktreePublishView>>;
+  /** Worktrees (by id) the editor was started without: listed with `attached: false` until an attach. */
+  readonly unattached?: ReadonlyArray<number>;
+  /** What a removal of an owner worktree (DELETE /worktrees/:id) would lose, by id: refused 409 with a loss token until it is sent back. */
+  readonly lostWork?: Readonly<Record<number, string>>;
   /** Each project's live work snapshot (GET /projects/:id/live), by project id; no route when left out. */
   readonly live?: Readonly<Record<number, LiveWorkSnapshot>>;
   /** Each worktree's uncommitted files, by worktree id. */
@@ -362,6 +371,36 @@ const fakeEditor = (
   );
   // tickets minted so far, so each one the fake answers is new
   let tickets = 0;
+  // the editor's launch counter (each restart is a new launch), the worktrees it holds unattached, and the agents' unlocked ones
+  let launches = 1;
+  const unattached = new Set(seed.unattached ?? []);
+  const unlocked = new Set<number>();
+  const rootsOf = (projectId: number): EditorView['roots'] =>
+    liveWorktrees
+      .filter((row) => row.projectId === projectId)
+      .map((row) => ({
+        worktreeId: row.id,
+        branch: row.branch,
+        ownerWorktree: row.kind === 'owner',
+        access: row.kind === 'owner' || unlocked.has(row.id) ? 'rw' : 'ro',
+        attached: !unattached.has(row.id),
+      }));
+  const launchUrl = (projectId: number): string =>
+    launches === 1
+      ? `http://editor.test/launch-${projectId}/`
+      : `http://editor.test/launch-${projectId}-${launches}/`;
+  /** A restart: the editor starts again under a new launch with the roots as they stand. */
+  const restarted = (projectId: number): Response => {
+    launches += 1;
+    const view: EditorView = {
+      projectId,
+      state: 'starting',
+      reason: null,
+      url: launchUrl(projectId),
+      roots: rootsOf(projectId),
+    };
+    return json(view, 202);
+  };
   return (method, path, body) => {
     if (method === 'GET' && path === '/worktrees') {
       return json(liveWorktrees);
@@ -393,7 +432,37 @@ const fakeEditor = (
         removedAt: null,
       };
       liveWorktrees.unshift(made);
+      unattached.add(id);
       return json(made, 201);
+    }
+    const removing = /^\/worktrees\/(\d+)$/.exec(path);
+    if (removing !== null && method === 'DELETE') {
+      const id = Number(removing[1]);
+      const index = liveWorktrees.findIndex((row) => row.id === id);
+      const lost = seed.lostWork?.[id];
+      const { lossToken } = (body ?? {}) as { lossToken?: string };
+      if (lost !== undefined && lossToken !== `loss-${id}`) {
+        return json(
+          { error: 'This worktree holds work kept nowhere else.', lost, lossToken: `loss-${id}` },
+          409,
+        );
+      }
+      const [gone] = liveWorktrees.splice(index, 1);
+      return json({ ...gone, status: 'removed' }, 200);
+    }
+    const restart = /^\/projects\/(\d+)\/editor\/(attach|worktrees\/(\d+)\/(unlock|lock))$/.exec(
+      path,
+    );
+    if (restart !== null && method === 'POST') {
+      const projectId = Number(restart[1]);
+      const worktreeId = restart[3] === undefined ? null : Number(restart[3]);
+      unattached.clear();
+      if (worktreeId !== null && restart[4] === 'unlock') {
+        unlocked.add(worktreeId);
+      } else if (worktreeId !== null) {
+        unlocked.delete(worktreeId);
+      }
+      return restarted(projectId);
     }
     const ticket = /^\/projects\/(\d+)\/editor\/ticket$/.exec(path);
     if (ticket !== null && method === 'POST') {
@@ -409,8 +478,8 @@ const fakeEditor = (
         projectId: Number(editor[1]),
         state: 'starting',
         reason: null,
-        url: `http://editor.test/launch-${editor[1]}/`,
-        roots: [],
+        url: launchUrl(Number(editor[1])),
+        roots: rootsOf(Number(editor[1])),
       };
       return json(opened, 202);
     }
