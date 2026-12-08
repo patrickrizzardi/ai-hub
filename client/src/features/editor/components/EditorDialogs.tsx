@@ -5,10 +5,17 @@ import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { Field } from '@/components/ui/Field';
 import { TextArea } from '@/components/ui/TextArea';
+import { inBackground } from '@/lib/background';
 import { describeFailure } from '@/lib/failure';
 import type { WorktreeChangesView } from '@shared/validation/Worktree';
 
-import { lossOf, useCommitChanges, useDiscardChanges, useRemoveWorktree } from '../api/queries';
+import {
+  lossOf,
+  useCommitChanges,
+  useDiscardChanges,
+  useRemoveWorktree,
+  useWorktreeChanges,
+} from '../api/queries';
 import type { WorktreeRow } from '../logic/worktrees';
 import { plural, worktreeOf } from '../logic/worktrees';
 import { ChangedFiles } from './ChangedFiles';
@@ -16,7 +23,7 @@ import { ChangedFiles } from './ChangedFiles';
 /*
  * The Editor's dialogs, each the project's Dialog atom: the close prompt (what to do with
  * uncommitted files before the editor closes), its second ask before a discard, the commit, and
- * the removal of a worktree of the owner's own.
+ * the removal of a worktree of the owner's own that holds unsaved work.
  * Nothing is committed or thrown away on its own: each is a button the owner presses, and each
  * acts on exactly the files the dialog lists (the hub refuses, and the list is read again, when
  * they moved since).
@@ -226,44 +233,46 @@ export const CommitDialog = ({
 };
 
 /**
- * Remove… on a worktree of the owner's own: its folder and its local branch go, its editor stopped
- * first. The first ask removes it only if that loses nothing; one holding work kept nowhere else is
- * refused with what it holds, and the second ask names that work and sends the hub's token back,
- * so only exactly that work is thrown away (the hub refuses again if it changed meanwhile).
+ * What removing your worktree throws away, when the hub refused to remove it for holding work kept
+ * nowhere else (`lossOf`): the hub's own words for it and the uncommitted files, with the token that
+ * pins a removal to exactly this work. Press Remove worktree and its work and the hub removes it only
+ * while the work is still that; if it moved, the dialog shows the new list and says so, and deletes
+ * nothing. The hub says how many commits are not on GitHub but not what they say, so the list holds
+ * their count only. Focus starts on Cancel.
  */
 export const RemoveDialog = ({
   row,
+  loss,
   onClose,
   onRemoved,
 }: {
   readonly row: WorktreeRow;
+  readonly loss: { readonly token: string; readonly lost: string };
   readonly onClose: () => void;
   readonly onRemoved: () => void;
 }): ReactElement => {
   const remove = useRemoveWorktree();
-  const [loss, setLoss] = useState<{ token: string; lost: string } | null>(null);
-  const forward = useRef<HTMLButtonElement>(null);
+  const changes = useWorktreeChanges(row.worktree.id, undefined);
+  const [held, setHeld] = useState(loss);
+  const [moved, setMoved] = useState(false);
+  const cancel = useRef<HTMLButtonElement>(null);
   const { branch } = row.worktree;
-  useEffect(() => {
-    forward.current?.focus();
-  }, [loss]);
-  let label = loss === null ? 'Remove' : 'Remove and lose it';
-  if (remove.isPending) {
-    label = 'Removing…';
-  }
   const send = (): void => {
     if (remove.isPending) {
       return;
     }
     remove.mutate(
-      { worktreeId: row.worktree.id, lossToken: loss?.token ?? null },
+      { worktreeId: row.worktree.id, lossToken: held.token },
       {
         onSuccess: onRemoved,
         onError: (error) => {
           const found = lossOf(error);
           if (found !== null) {
+            // the work changed while the owner decided: show it again, with its own token
             remove.reset();
-            setLoss(found);
+            setHeld(found);
+            setMoved(true);
+            inBackground(changes.refetch());
           }
         },
       },
@@ -278,18 +287,16 @@ export const RemoveDialog = ({
         }
       }}
       busy={remove.isPending}
-      focusOn={() => forward.current}
-      title={loss === null ? `Remove your worktree on ${branch}?` : `Lose the work on ${branch}?`}
-      description={
-        loss === null
-          ? `Its folder and its local branch ${branch} go, and the editor on it stops.`
-          : `It holds ${loss.lost}.`
-      }
+      focusOn={() => cancel.current}
+      alert
+      size="narrow"
+      title={`Remove your worktree ${branch}?`}
       footer={
         <>
           <Button
-            ref={loss === null ? undefined : forward}
-            variant="secondary"
+            ref={cancel}
+            variant="ghost"
+            size="sm"
             className={`${stacked} max-[520px]:order-1`}
             onClick={onClose}
             disabled={remove.isPending}
@@ -297,23 +304,52 @@ export const RemoveDialog = ({
             Cancel
           </Button>
           <Button
-            ref={loss === null ? forward : undefined}
-            variant="danger"
-            className={`${stacked} max-[520px]:order-2`}
+            variant="danger-solid"
+            size="sm"
+            className={`${stacked} text-on-crit-dark max-[520px]:order-2`}
             aria-disabled={remove.isPending}
             onClick={send}
           >
-            {label}
+            {remove.isPending ? 'Removing…' : 'Remove worktree and its work'}
           </Button>
         </>
       }
-      notice={remove.isError ? refusal(remove.error) : undefined}
     >
-      <p className="m-0 text-ui leading-[1.45] text-dim">
-        {loss === null
-          ? 'If it holds anything not kept elsewhere, the hub says what before anything goes.'
-          : 'Removing it throws that away for good. Unless you pushed it, nothing keeps that work elsewhere, so to keep it, cancel: the worktree stays until you remove it.'}
+      <div className="grid gap-1.5 rounded-control bg-crit-wash px-3 py-2.5 ring-1 ring-crit-edge ring-inset">
+        <b className="text-ui leading-[1.4] font-semibold">
+          This work is kept nowhere else and is deleted for good:
+        </b>
+        <p className="m-0 text-small leading-[1.4] text-dim">{held.lost}</p>
+        {changes.data === undefined || changes.data.files.length === 0 ? null : (
+          <ul
+            aria-label="Uncommitted files"
+            className="m-0 grid list-none gap-0.5 p-0 font-mono text-small leading-[1.4]"
+          >
+            {changes.data.files.map((file) => (
+              <li key={file.path} className="[overflow-wrap:anywhere]">
+                {file.path}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <p className="m-0 text-ui leading-[1.45] text-prose">
+        The folder and its local branch go too. If VS Code is open it restarts first (about 2 s;
+        open terminals close), so no save can land after the check for unsaved work. This cannot be
+        undone.
       </p>
+      {moved || remove.isError ? (
+        <span role="alert" className="flex gap-2 text-label leading-[1.4] text-crit">
+          <span aria-hidden="true" className="font-bold">
+            ✕
+          </span>
+          <span>
+            {moved
+              ? 'The hub could not remove it: the worktree changed while you were deciding. Nothing was deleted. Read the list again, then remove.'
+              : `The hub could not remove it: ${describeFailure(remove.error).message} Nothing was deleted.`}
+          </span>
+        </span>
+      ) : null}
     </Dialog>
   );
 };

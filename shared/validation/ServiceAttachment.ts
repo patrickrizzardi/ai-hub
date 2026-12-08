@@ -77,7 +77,7 @@ export type EnvValueKind = (typeof envValueKinds)[number];
  * error body's `detail` (ErrorResponse.ts).
  *   attachmentBroken     a launch: the attachment's user or databases could not be made (its
  *                        password will not open, the service refuses it); the attachment's failure
- *   sessionScopeNeedsSession  a launch with no session of a project with a session-scoped attachment
+ *   sessionScopeNeedsSession  an internal guard: a launch with no session leaves a session-scoped attachment out, so it is not reached
  *   databaseNamesOverlap two names of one list that the service counts as one (its definition's
  *                        namesCollide): on MySQL equal, or one extending the other with `_`
  *                        (`shop`, `shop_test`); on Postgres and Dragonfly equal only

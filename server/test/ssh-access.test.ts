@@ -305,7 +305,7 @@ describe('the level of an access row', () => {
 describe('the tools a level gives', () => {
   const tools = async (agent: number): Promise<Array<string>> => {
     const { grantedHubTools } = await import('../modules/org/reach');
-    return (await grantedHubTools(owner, agent))
+    return (await grantedHubTools(owner, agent, null))
       .filter((name) => name.startsWith('mcp__hub__ssh'))
       .toSorted();
   };
@@ -347,7 +347,7 @@ describe('the ssh tool as the agent has it', () => {
   test('is granted while access is live and by nothing else', async () => {
     const { grantedHubTools } = await import('../modules/org/reach');
     const granted = async (agent: number): Promise<boolean> =>
-      (await grantedHubTools(owner, agent)).includes('mcp__hub__ssh');
+      (await grantedHubTools(owner, agent, null)).includes('mcp__hub__ssh');
     const [one, other, expired] = [await newAgent(), await newAgent(), await newAgent()];
     expect(await granted(one)).toBe(false);
     await grantBase(one);

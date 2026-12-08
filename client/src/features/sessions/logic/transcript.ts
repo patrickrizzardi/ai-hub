@@ -8,7 +8,7 @@ import type { Sender, SessionTreeEntry, TranscriptEntry } from '../api/types';
 import type { CutState, LiveSession } from './live';
 import type { ToolCall } from './tools';
 import type { Block } from './storedCopies';
-import { storedCopyCount } from './storedCopies';
+import { storedCopyCount, storedCopyCountFromStart } from './storedCopies';
 import { dispatchTool, isOpen, mergedToolCalls, questionTool } from './tools';
 
 /*
@@ -83,6 +83,11 @@ interface Atom {
   readonly key: string;
   /** The stored message's index; absent for what only the live stream has. */
   readonly index?: number;
+  /**
+   * A user message's id: the uuid the hub stamped on it, which a stored message and its live copy
+   * share. Absent for anything else, and for a message the server recorded no id for.
+   */
+  readonly id?: string;
   /** When it was written, for placing cards; only stored messages carry a server time. */
   readonly ms: number | null;
   readonly anchor?: number | undefined;
@@ -200,6 +205,7 @@ const storedAtom = (
   }
   return {
     ...base,
+    ...(entry.id === undefined ? {} : { id: entry.id }),
     body: {
       kind: 'user',
       text: entry.text,
@@ -225,6 +231,7 @@ const liveAtoms = (
         return [
           {
             ...base,
+            ...(item.id === undefined ? {} : { id: item.id }),
             anchor: item.anchor,
             body: {
               kind: 'user',
@@ -291,7 +298,11 @@ const liveAtoms = (
 
 /** Stored messages in order, with the kept live atoms of settled turns slotted in at their anchor. */
 const interleave = (stored: ReadonlyArray<Atom>, live: ReadonlyArray<Atom>): Array<Atom> => {
-  const anchored = live.filter((atom) => atom.anchor !== undefined);
+  // settled turns and matched messages anchor in the order they happened, but the sort keeps the
+  // walk below right whichever came first; it is stable, so equal anchors keep their live order
+  const anchored = live
+    .filter((atom) => atom.anchor !== undefined)
+    .sort((a, b) => (a.anchor ?? 0) - (b.anchor ?? 0));
   const result: Array<Atom> = [];
   let next = 0;
   for (const atom of stored) {
@@ -349,6 +360,78 @@ const withoutStoredCopies = (
   }
   const held = new Set(worded.slice(0, copies));
   return live.filter((atom) => !held.has(atom));
+};
+
+/** Whether a live atom can be held by a stored block: streamed, not yet settled, not a cut answer. */
+const matchesStoredBlock = (atom: Atom): boolean =>
+  atom.anchor === undefined && !(atom.body.kind === 'say' && atom.body.cut !== null);
+
+/**
+ * The live atoms without the messages the transcript holds, found by identity. A live message
+ * (user item) whose id is a stored message's id is that message: the stored copy shows it, and the
+ * live one goes. The live blocks that follow it, up to the next live message, are the turn that
+ * message started, so they are lined up with the stored blocks after it, up to the next stored
+ * message, from the start (storedCopyCountFromStart): the ones the transcript holds go. Rules
+ * notices that came right after the message stay, since the transcript holds no such line, and
+ * are placed right after its stored copy. Everything else live (a notice, an image) stays as it
+ * is. A message with no stored copy yet (or no id yet) is left whole with its blocks. O(S + L)
+ * time and O(S) memory for S stored and L live atoms.
+ */
+const withoutStoredMessages = (
+  stored: ReadonlyArray<Atom>,
+  live: ReadonlyArray<Atom>,
+): Array<Atom> => {
+  const storedAt = new Map<string, number>();
+  stored.forEach((atom, position) => {
+    if (atom.body.kind === 'user' && atom.id !== undefined) {
+      storedAt.set(atom.id, position);
+    }
+  });
+  const result: Array<Atom> = [];
+  let at = 0;
+  while (at < live.length) {
+    const message = live[at];
+    const position =
+      message?.body.kind === 'user' && message.anchor === undefined && message.id !== undefined
+        ? storedAt.get(message.id)
+        : undefined;
+    if (message === undefined || position === undefined) {
+      if (message !== undefined) {
+        result.push(message);
+      }
+      at += 1;
+      continue;
+    }
+    let end = at + 1;
+    while (end < live.length && live[end]?.body.kind !== 'user') {
+      end += 1;
+    }
+    const turn = live.slice(at + 1, end);
+    let notices = 0;
+    while (turn[notices]?.body.kind === 'notice') {
+      notices += 1;
+    }
+    // the transcript holds no rules line, so it stays: right after the message it belongs to
+    const after = (stored[position]?.index ?? position) + 1;
+    result.push(...turn.slice(0, notices).map((notice) => ({ ...notice, anchor: after })));
+    const rest = turn.slice(notices);
+    const turnEnd = stored.findIndex((atom, next) => next > position && atom.body.kind === 'user');
+    const storedBlocks = stored
+      .slice(position + 1, turnEnd === -1 ? undefined : turnEnd)
+      .flatMap((atom) => blockOf(atom) ?? []);
+    // as in withoutStoredCopies, a block of only whitespace is not in the transcript
+    const worded = rest.filter(
+      (atom) => matchesStoredBlock(atom) && (blockOf(atom)?.text.trim() ?? '') !== '',
+    );
+    const copies = storedCopyCountFromStart(
+      storedBlocks,
+      worded.flatMap((atom) => blockOf(atom) ?? []),
+    );
+    const held = new Set(worded.slice(0, copies));
+    result.push(...rest.filter((atom) => !held.has(atom)));
+    at = end;
+  }
+  return result;
 };
 
 /** The dispatch call a card placed by creation time stands in for: one that already answered. */
@@ -577,7 +660,10 @@ export const assembleTranscript = ({
     const call = calls.get(atom.body.call.id) ?? atom.body.call;
     return held.has(call.id) ? [] : [{ ...atom, body: { kind: 'tool', call } }];
   });
-  const atoms = interleave(stored, withoutStoredCopies(stored, fresh));
+  const atoms = interleave(
+    stored,
+    withoutStoredMessages(stored, withoutStoredCopies(stored, fresh)),
+  );
   // a dispatch call still in progress may be about to claim a session
   const claiming = atoms.some(
     (atom) =>

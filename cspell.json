@@ -30,6 +30,8 @@
     "spreadsheetml",
     "presentationml",
     "pkce", // Proof Key for Code Exchange, RFC 7636 (the MCP OAuth Connect flow)
+    "wcag", // Web Content Accessibility Guidelines, named in docs/design/ui-standards.md
+    "dont", // Chief's verbatim quote on the Editor rail tab (docs/design/ui-standards.md), kept as he wrote it
     "acked", // a send the hub answered with its `sent` ack (sessions socket)
     "acks",
     "stdc", // libstdc++ and lib32stdc++6, the C++ runtime packages the Dockerfile installs

@@ -8,9 +8,11 @@ import {
   deltaOf,
   filterSettings,
   HUB_DEFAULTS,
+  HUB_ENFORCED,
   MAX_FILE_BYTES,
   MAX_KEYS,
   readSettingsFile,
+  seededSettings,
 } from './settings';
 import type { Settings, SettingValue } from './settings';
 
@@ -159,4 +161,18 @@ test('a delta changes only the names it touches and stores no defaults', () => {
   const light = { ...stored, [theme]: 'Default Light Modern' };
   const back = deltaOf({ ...HUB_DEFAULTS, ...light }, { ...HUB_DEFAULTS, ...stored });
   expect(applyDelta(light, back)).toEqual(stored);
+});
+
+// High tier. Bug caught: a root's folder-open task running by itself in an editor with workspace
+// trust off (an agent's worktree planting one), because the seed lost the enforced setting, the
+// user's row overrode it, or a sandbox's write of it was read back into the row.
+test('the seed always turns automatic tasks off, and that setting is never read back', () => {
+  expect(HUB_ENFORCED).toEqual({ 'task.allowAutomaticTasks': 'off' });
+  expect(seededSettings({})['task.allowAutomaticTasks']).toBe('off');
+  expect(seededSettings({ 'task.allowAutomaticTasks': 'on', 'editor.tabSize': 2 })).toEqual({
+    ...HUB_DEFAULTS,
+    'editor.tabSize': 2,
+    'task.allowAutomaticTasks': 'off',
+  });
+  expect(filterSettings({ 'task.allowAutomaticTasks': 'on' })).toEqual({});
 });

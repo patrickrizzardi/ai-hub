@@ -422,6 +422,7 @@ const messageOf = (row: Row, index: number, images: PageImages): Entry | null =>
     type: 'message',
     index,
     role: 'user',
+    ...(row.messageUuid === null ? {} : { id: row.messageUuid }),
     ...words,
     ...(carried === undefined ? {} : { images: carried }),
     ...(carriedFiles === undefined ? {} : { files: carriedFiles }),

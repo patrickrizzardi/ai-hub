@@ -14,6 +14,7 @@ import {
   findSession,
 } from '../modules/auth/sessions';
 import { createEditors } from '../modules/editor/editors';
+import { noPresence } from '../modules/editor/presence/presenceFeed';
 import type { Editors } from '../modules/editor/editors';
 import { createEditorProxy } from '../modules/editor/proxy';
 import {
@@ -49,7 +50,6 @@ import type { ScratchDatabase } from './harness';
  */
 
 const IDLE_MINUTES = 30;
-const PROJECT = 7;
 
 let db: ScratchDatabase;
 let dir = '';
@@ -65,7 +65,7 @@ let otherUserId = 0;
 // the owner's hub session: its id, and its token as the hub_session cookie carries it
 let hubSessionId = 0;
 let hubToken = '';
-// the owner's editors of worktrees 1, 2 and 3: launch id and host
+// the owner's editors of projects 1, 2 and 3: launch id and host
 const launch: Record<number, { id: string; host: string }> = {};
 
 // While set, every session read waits for `release` once it has its answer, and `started` resolves
@@ -108,10 +108,16 @@ beforeAll(async () => {
     },
   });
   registry = createEditors({
+    presence: noPresence,
     clock,
     idleMinutes: () => IDLE_MINUTES,
-    origin: (worktreeId) => `http://w${worktreeId}.editor.test:3300`,
-    place: async () => Promise.resolve({ path: '/w', gitDir: '/r', sessionId: null }),
+    origin: (projectId) => `http://p${projectId}.editor.test:3300`,
+    writeWorkspace: async () => Promise.resolve(),
+    place: async () =>
+      Promise.resolve({
+        gitDir: '/r',
+        roots: [{ worktreeId: 1, path: '/w', branch: 'main', ownerWorktree: true }],
+      }),
     publish: (_, view) => {
       pushed.push(view);
     },
@@ -129,11 +135,11 @@ beforeAll(async () => {
       });
     },
   });
-  for (const worktreeId of [1, 2, 3]) {
-    await registry.open(userId, PROJECT, { worktreeId });
-    while (registry.statusOf(userId, PROJECT, worktreeId).state === 'starting') await settle();
-    const url = new URL(registry.statusOf(userId, PROJECT, worktreeId).url ?? '');
-    launch[worktreeId] = { id: url.pathname.slice(1, -1), host: url.host };
+  for (const projectId of [1, 2, 3]) {
+    await registry.open(userId, projectId);
+    while (registry.statusOf(userId, projectId).state === 'starting') await settle();
+    const url = new URL(registry.statusOf(userId, projectId).url ?? '');
+    launch[projectId] = { id: url.pathname.slice(1, -1), host: url.host };
   }
   proxy = createEditorProxy({
     signIn,
@@ -501,5 +507,5 @@ test('a connection closed during the session read takes no window and no lease',
   expect(signIn.held().windows).toBe(0);
   clock.advance(IDLE_MINUTES * 60_000);
   await settle();
-  expect(pushed.some((view) => view.worktreeId === 3 && view.state === 'stopped')).toBe(true);
+  expect(pushed.some((view) => view.projectId === 3 && view.state === 'stopped')).toBe(true);
 });

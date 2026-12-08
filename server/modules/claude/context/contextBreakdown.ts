@@ -591,7 +591,7 @@ export const promptTotals = async (
   // context blocks, as a session started now would get them.
   const read = await Promise.all(
     agents.map(async (agent) => ({
-      granted: await grantedHubTools(userId, agent.id),
+      granted: await grantedHubTools(userId, agent.id, null),
       lineContext: await buildLineContext(agent),
       // outside any project, as the agent's own breakdown reads them
       notes: await loadAudienceNotes(agent, null),

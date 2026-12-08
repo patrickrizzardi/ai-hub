@@ -19,6 +19,7 @@ import { registerHooks } from './hooks';
 import { registerRoutes } from './http/routes';
 import { log, logLevel } from './log';
 import { createRateLimitClient } from './redis';
+import { publishLiveOn } from './ws/liveWatch';
 import { readAllowedOrigins, websocketOptions } from './ws/options';
 import {
   followDispatched,
@@ -153,6 +154,8 @@ export const createApp = async (options: AppOptions = {}): Promise<YinzerFlow> =
     },
     (userId) => app.subscriberCount(userChannel(userId)) > 0,
   );
+  // a project's live work data (presence, worktree changes, collisions) goes to whoever watches it
+  publishLiveOn(app);
   // a Library change request the item changed under goes back to its authors' sessions
   setCardReturnedListener(askAuthorsToRedo);
   // and one a revision from the same job replaced tells the authors which request took its place

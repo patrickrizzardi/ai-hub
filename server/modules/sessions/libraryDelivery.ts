@@ -163,12 +163,18 @@ export const readLibrary = async (
   consult: boolean,
   projectId: number | null,
 ): Promise<NoteResult<SessionLibrary>> => {
-  const [granted, lineContext, read] = await Promise.all([
-    consult ? [] : grantedHubTools(userId, agent.id),
+  const [grant, lineContext, read] = await Promise.all([
+    consult
+      ? succeed<Array<HubToolName>>([])
+      : attempt(async () => grantedHubTools(userId, agent.id, projectId)),
     consult ? [] : buildLineContext(agent),
     loadContextRows(agent, projectId),
   ]);
+  // the grant reads the session's project's runbooks too (read_runbook), so a failed read of them is
+  // the same refusal as a failed read of the rows
+  if (!grant.ok) return grant;
   if (!read.ok) return read;
+  const granted = grant.value;
   const rows = read.value;
   const items = libraryItems({
     definition: agent.definition,

@@ -12,6 +12,7 @@ import type { ContextBreakdown } from '../../shared/validation/ContextBreakdown'
 import type { OrgChartView } from '../../shared/validation/Org';
 import type { LibraryChangeEntry } from '../../shared/validation/LibraryChange';
 import type { FlowMessage } from '../../shared/validation/Socket';
+import { bashIdleHooks } from '../modules/bashIdle/hook';
 import { HUB_TOOLS_REQUEST_TOKENS } from '../modules/claude/context/contextConstants';
 import type { RunOptions, startTurn, TurnPrompt } from '../modules/claude/execute';
 import type { HubToolDefinition } from '../modules/claude/tools';
@@ -4183,14 +4184,18 @@ describe('the back brief', () => {
     await call('dispatch_agent', { sessionId: child, text: '', approve: true });
     const approved = await until(() => runsOf(child)[2]);
     expect(approved.prompt).toStartWith('<hub-message>\nApproved. Start the work.');
-    expect(approved.options.hooks?.PreToolUse).toBeUndefined();
+    // a work run has no mode restriction: its only PreToolUse hook is the Bash idle guard
+    expect(approved.options.hooks?.PreToolUse).toEqual(bashIdleHooks().PreToolUse);
     expect(await reported(3)).toStartWith(
       '<hub-message>\nAn agent you dispatched has finished its work.',
     );
     // stored: a later message is read from the row, runs unrestricted and is no addendum
     await call('dispatch_agent', { sessionId: child, text: 'And the fence.' });
     const later = await until(() => runsOf(child)[3]);
-    expect([later.prompt, later.options.hooks?.PreToolUse]).toEqual(['And the fence.', undefined]);
+    expect([later.prompt, later.options.hooks?.PreToolUse]).toEqual([
+      'And the fence.',
+      bashIdleHooks().PreToolUse,
+    ]);
     expect(
       textOf(await call('dispatch_agent', { sessionId: child, text: '', approve: true })),
     ).toBe(
@@ -4202,7 +4207,10 @@ describe('the back brief', () => {
       await call('dispatch_agent', { agentId: w.worker, projectId: w.alpha, text: 'Mow it.' }),
     );
     const plainRun = await until(() => runsOf(plain)[0]);
-    expect([plainRun.prompt, plainRun.options.hooks?.PreToolUse]).toEqual(['Mow it.', undefined]);
+    expect([plainRun.prompt, plainRun.options.hooks?.PreToolUse]).toEqual([
+      'Mow it.',
+      bashIdleHooks().PreToolUse,
+    ]);
     await reported(5);
     release('brief-m');
   });
@@ -5322,7 +5330,7 @@ describe('handing a session over', () => {
       projectId: w.alpha,
       title: 'Idle manager',
       lineContext: [],
-      grantedHubTools: await grantedHubTools(w.user, w.manager),
+      grantedHubTools: await grantedHubTools(w.user, w.manager, null),
       mode: 'work',
     });
     // a client following the receiver, as the owner's open view of it does

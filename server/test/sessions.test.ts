@@ -29,6 +29,7 @@ import { TranscriptSchema } from '../../shared/validation/Transcript';
 import { freePort, openSocket, startHarness, TEST_ORIGIN, upgradeStatus } from './harness';
 import type { Harness, SocketClient } from './harness';
 import { standInSession } from './signInStandIn';
+import { bashIdleHooks } from '../modules/bashIdle/hook';
 import { unwrapNote } from '../modules/notes/errors';
 import { textOf } from '../modules/claude/turnInput';
 import type { Message } from '../modules/claude/turnInput';
@@ -584,7 +585,8 @@ describe("one user's session, reached by another", () => {
       rows: unwrapNote(await loadContextRows(forgedAgent, a.projectId)),
     });
     expect(forged.context).toEqual([]);
-    expect(forged.hooks).toBeUndefined();
+    // no glob rule reached the hooks; the Bash idle guard is the only one a work run has
+    expect(forged.hooks).toEqual(bashIdleHooks());
     // the same ids are injected for their owner, so the empty list above is the filter's doing
     const ownAgent = { ...agent.json, userId: a.user, ruleIds, runbookIds };
     const own = await buildRunOptions(ownAgent, h.workspaceRoot, 't', {
@@ -2121,6 +2123,10 @@ describe("a session's transcript", () => {
   // stored (sessionStore.append): the user's prompt with the hub's rules block, bookkeeping, a
   // tool call with the thinking and words before it and its result, a message sent mid-turn, and
   // the final answer.
+  // the ids a client matches a stored user message to its live copy by (messageDelivered's id)
+  const openingUuid = crypto.randomUUID();
+  const midTurnUuid = crypto.randomUUID();
+  const interruptUuid = crypto.randomUUID();
   const entries = (sessionId: string): Array<SessionStoreEntry> => [
     { type: 'custom-title', customTitle: 'Work', sessionId },
     {
@@ -2131,7 +2137,7 @@ describe("a session's transcript", () => {
     },
     {
       type: 'user',
-      uuid: crypto.randomUUID(),
+      uuid: openingUuid,
       timestamp: at(1),
       message: {
         role: 'user',
@@ -2167,7 +2173,12 @@ describe("a session's transcript", () => {
       type: 'attachment',
       uuid: crypto.randomUUID(),
       timestamp: at(4),
-      attachment: { type: 'queued_command', commandMode: 'prompt', prompt: 'also add logout' },
+      attachment: {
+        type: 'queued_command',
+        commandMode: 'prompt',
+        prompt: 'also add logout',
+        source_uuid: midTurnUuid,
+      },
     },
     {
       type: 'assistant',
@@ -2193,7 +2204,7 @@ describe("a session's transcript", () => {
     // turn never delivered (with its rules), then the new message
     {
       type: 'user',
-      uuid: crypto.randomUUID(),
+      uuid: interruptUuid,
       timestamp: at(7),
       message: {
         role: 'user',
@@ -2221,7 +2232,8 @@ describe("a session's transcript", () => {
   // session) as something the user typed, loses the interrupted or mid-turn marker or the order,
   // lists a tool result's text, the CLI's bookkeeping or its interruption marker as words, leaves a
   // tool call out of the order it happened in, pages wrongly (after, limit), or answers another
-  // user's session.
+  // user's session, or loses the id a user message carries (the client's only way to match it to
+  // its live copy, so a lost one shows the message twice).
   test("returns the words in order with the hub's additions cut off, pages, and refuses another user", async () => {
     const u = await setUpUser();
     const socket = await opened(h.connect(u.user));
@@ -2243,6 +2255,7 @@ describe("a session's transcript", () => {
       {
         type: 'message',
         index: 0,
+        id: openingUuid,
         role: 'user',
         text: 'build login',
         timestamp: at(1),
@@ -2276,6 +2289,7 @@ describe("a session's transcript", () => {
       {
         type: 'message',
         index: 5,
+        id: midTurnUuid,
         role: 'user',
         text: 'also add logout',
         timestamp: at(4),
@@ -2299,6 +2313,7 @@ describe("a session's transcript", () => {
       {
         type: 'message',
         index: 7,
+        id: interruptUuid,
         role: 'user',
         text: 'also hash them\n\nstop, use sessions',
         timestamp: at(7),

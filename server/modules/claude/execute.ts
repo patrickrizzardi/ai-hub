@@ -46,6 +46,7 @@ import { createModelWatch, stallNotice } from './turnNotice';
 import type { ModelWatch } from './turnNotice';
 import { createRequestLog } from './requestLog';
 import type { RequestLog } from './requestLog';
+import { toolObserverFor } from '../liveWork/ingest';
 import { createToolTracker } from './toolEvents';
 import type { ToolTracker } from './toolEvents';
 import type { HubToolSet } from './tools';
@@ -665,7 +666,7 @@ export const startTurn = (
         requests,
         opening: { id: openingId, carried },
         watch,
-        tools: createToolTracker(emit, redactor),
+        tools: createToolTracker(emit, redactor, Date.now, toolObserverFor(session.id)),
         hubSent,
         nudgesTaken: new Set(),
         contextNudgeTokens: limits.contextNudgeTokens,

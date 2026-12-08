@@ -691,10 +691,56 @@ so a project with no picks gets the block too; a session with no project gets no
 this block.
 
 An agent with the `Bash` tool also gets a `shell-waiting` block (`platformPrompt.ts` `SHELL_WAITING_NOTE`):
-Monitor is not available, so wait in the foreground, or in an `until <check>; do sleep 2; done`
-loop. The time limit of one Bash call is the hub's `waitTimeoutSeconds`: the run's environment sets
-the CLI's `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS` to it when the run starts
-(`server/modules/claude/bashTimeout.ts`).
+Monitor is not available, so wait in the foreground or with `hub-wait` (below); a hand-written
+`until`/`while … sleep` loop is refused. The time limit of one Bash call is the hub's
+`waitTimeoutSeconds`: the run's environment sets the CLI's `BASH_DEFAULT_TIMEOUT_MS` and
+`BASH_MAX_TIMEOUT_MS` to it when the run starts (`server/modules/claude/bashTimeout.ts`); the idle
+watch below returns a call before that limit when its command has stopped doing anything.
+
+### Idle watch: `hub-run` and `hub-wait`
+
+A Bash call that never returns (a script whose open handle keeps it alive, a wait loop whose job
+died) holds the agent for the whole 30 minutes. The hub detects idleness, never duration: a command
+that is busy for hours is left alone, and nothing is guessed about how long a command should take.
+It nudges the agent and leaves the process running; the agent decides. All of it is in
+`server/modules/bashIdle/`.
+
+- **Hook** (`hook.ts`, a `PreToolUse` hook on `Bash` in work sessions). A command with a
+  hand-written `until`/`while … sleep … done` loop is denied, with a reason that names
+  `hub-wait --pid`, `--log … --ok/--fail` and `--until` (`refusal.ts`; a text check, so a quoted
+  string holding such a loop is refused too, and heredoc bodies are not read). Any other command gets one
+  line in front, `( setsid hub-run guard $$ … & )`, and is otherwise untouched: it runs in the CLI's own
+  shell, so its output, exit code, `cd` and the CLI's working-directory tracking are as without the hook.
+  A call with `run_in_background` is neither refused nor guarded.
+- **Guard** (`run/guard.ts`). Started per call, in a session of its own. Each poll it samples the
+  shell's tree (its descendants and the members of its process group, from `/proc`, `run/tree.ts`)
+  for CPU, and the size of the file the shell's output goes to (the CLI sends a call's output to a
+  file). A tree using under 1% of a core, with no new output, for 5 minutes (`run/idle.ts`; CPU is judged
+  over a trailing 30 s) is idle. The guard then appends the nudge (`run/messages.ts`) to the call's
+  output and kills the shell, so the call returns (as an error, "Exit code 1": the nudge says it comes
+  from the hub) while the command's processes go on in their group. The nudge gives how long it was
+  idle, the PID (the shell's pid, which is its process group's id), the output so far and the commands
+  below. CPU counts on its own: a command piped into `tail` shows no output until it ends. The
+  guard leaves when the shell does, and counts a tree holding a running `hub-wait` as active, which
+  watches for itself.
+- **`hub-wait`** (`run/wait.ts`). `--pid PID`, `--file`/`--log FILE` with `--ok`/`--fail` regular
+  expressions (fail is tried first), and `--until 'check'` (run with `sh -c` every second, success on
+  exit 0). It returns on success (exit 0), failure (1), the process ending (0, or 1 when `--ok` never
+  matched), idleness (3, the process still running) or an idle kill (4), and shows the output that is
+  new since its last look. Idleness is the guard's rule counted from the call's start. The state is
+  one file per process group (`run/state.ts`, in the sandbox's `/tmp`): the guard's return counts as
+  the first idle report, hub-wait's counts as the next, and **the second report on the same process
+  kills it**, the result saying so. Activity seen while waiting starts the count again.
+- **`hub-run --stop PID`** (`run/stop.ts`) kills the whole tree: SIGTERM to the group PID leads and to
+  every process under it (a child in a session of its own included), SIGKILL after a grace period.
+  It refuses a PID that is the caller or one of its ancestors (the shell, the program that runs the
+  agent) and any PID of 1 or below.
+- **Delivery** (`launch.ts`, `claude/confine.ts`). The `run/` folder (only Node built-ins, run by
+  Bun like the relay) is bound read-only into the sandbox; `hub-run` and `hub-wait` are two shell
+  scripts in `HOME/.hub-bin`, first on the agent's PATH. Processes an agent started still end with
+  its run.
+- **Settings for tests** (`run/config.ts`): `HUB_IDLE_SECONDS` (300), `HUB_IDLE_POLL_MS` (2000),
+  `HUB_IDLE_CPU_PERCENT` (1), `HUB_IDLE_STOP_GRACE_MS` (2000), `HUB_IDLE_STATE_DIR`.
 
 ## Endpoints
 

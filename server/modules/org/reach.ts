@@ -16,6 +16,7 @@ import type { BoardScope, TaskStatus } from '../../../shared/validation/Board';
 import type { OrgLineKind } from '../../../shared/validation/Org';
 import type { SessionMode } from '../../../shared/validation/Session';
 import { toolsGrantedByLines } from '../../../shared/utils/orgChart';
+import { receivesRunbook } from '../claude/context/loadContext';
 import { sshToolsFor } from '../hostAccess/sshAccess';
 import { sshRequestToolsFor } from '../hostAccess/sshRequestAvailability';
 
@@ -303,6 +304,9 @@ const boardGrantsOf = async (userId: number, agentId: number): Promise<Array<Tas
  * granted whatever the settings say.
  * The user's SSH access for the agent (hostAccess/sshAccess.ts) grants the ssh tool while it is live,
  * and nothing else does: the tool list cannot name it (Agent.ts AgentToolsSchema).
+ * A session that receives at least one runbook (by a role, by hand or from its project) is also
+ * granted read_runbook, so the runbook names in its prompt can be opened: this depends on the
+ * session's project, which is why grantedHubTools takes it (null for an agent outside a session).
  * Its verifierLens grants submit_verdict (board/verify.ts), which only a session launched to verify
  * a card can use on that card. The read-only tools a verifier checks claims with (read_task, pr_checks,
  * ci_logs) are no per-agent grant: only the verifier session itself is served them
@@ -344,6 +348,7 @@ const seatLinesOf = async (
 export const grantedHubTools = async (
   userId: number,
   agentId: number,
+  projectId: number | null,
 ): Promise<Array<HubToolName>> => {
   const [
     { seatId, lines },
@@ -351,12 +356,14 @@ export const grantedHubTools = async (
     grants,
     sshTools,
     askTools,
+    getsRunbook,
   ] = await Promise.all([
     seatLinesOf(userId, agentId),
     agentGrantRowOf(userId, agentId),
     boardGrantsOf(userId, agentId),
     sshToolsFor(userId, agentId),
     sshRequestToolsFor(userId, agentId),
+    receivesRunbook(userId, agentId, projectId),
   ]);
   const filesLibraryChanges = attached.some((name) =>
     (libraryWriteHubTools as ReadonlyArray<string>).includes(name),
@@ -371,6 +378,7 @@ export const grantedHubTools = async (
     ...(verifier ? (['mcp__hub__submit_verdict'] as const) : []),
     ...sshTools,
     ...askTools,
+    ...(exists && getsRunbook ? (['mcp__hub__read_runbook'] as const) : []),
   ]);
   return hubTools.filter((name) => granted.has(name));
 };

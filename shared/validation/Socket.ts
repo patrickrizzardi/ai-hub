@@ -5,6 +5,13 @@ import type { RowUpdatedMessage } from './RowUpdated';
 import type { SessionEvent } from './SessionEvent';
 import { ATTACHMENTS_PER_MESSAGE } from './SessionFile';
 import { IMAGES_PER_MESSAGE } from './SessionImage';
+import { LiveUnwatchSchema, LiveWatchSchema } from './LiveWork';
+import type {
+  CollisionsMessage,
+  LiveWatchingMessage,
+  PresenceMessage,
+  WorktreeLiveMessage,
+} from './LiveWork';
 
 const SessionIdSchema = v.pipe(v.string(), v.uuid());
 const IdSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
@@ -125,6 +132,10 @@ const SendSchema = v.variant('interrupt', [
  *            controlsWatch (it replaces the old one) or the connection closes. A session that is
  *            not the user's is an `error`
  * controlsUnwatch  ends the connection's watch; nothing happens when it has none
+ * liveWatch  follows a project's live work data (LiveWork.ts): answered with liveWatching, then
+ *            presence, worktreeLive and collisions messages for that project until liveUnwatch or the
+ *            connection closes. A project that is not the user's is an `error`
+ * liveUnwatch  stops following the project; nothing happens when it was not followed
  * ping       answered with pong, for a client that wants to check the connection is alive
  */
 export const ClientMessageSchema = v.pipe(
@@ -143,6 +154,8 @@ export const ClientMessageSchema = v.pipe(
     }),
     v.object({ type: v.literal('controlsWatch'), scope: ControlsScopeSchema }),
     v.object({ type: v.literal('controlsUnwatch') }),
+    LiveWatchSchema,
+    LiveUnwatchSchema,
     v.object({ type: v.literal('ping') }),
   ]),
   v.check(
@@ -246,6 +259,10 @@ export type SentMessage = v.InferOutput<typeof SentMessageSchema>;
  *             rowUpdated, to every connection of the owner, with no subscribe.
  * controlsPreview  the live data of the connection's controlsWatch (AgentControls.ts), to that
  *             connection only
+ * liveWatching, presence, collisions, and the rowUpdated of kind worktreeLive  a project's live work
+ *             data (LiveWork.ts), to the connections that sent liveWatch for it. The worktreeLive
+ *             message is not in RowUpdated.ts's union: it goes to a project's watchers, not to the
+ *             owner's channel
  */
 export type ServerMessage =
   | SessionEvent
@@ -255,4 +272,8 @@ export type ServerMessage =
   | { type: 'subscribed'; sessionIds: Array<string> }
   | { type: 'pong' }
   | { type: 'controlsPreview'; preview: ControlsPreview }
-  | { type: 'error'; message: string; freedImageIds?: Array<string>; freedFileIds?: Array<string> };
+  | { type: 'error'; message: string; freedImageIds?: Array<string>; freedFileIds?: Array<string> }
+  | LiveWatchingMessage
+  | WorktreeLiveMessage
+  | PresenceMessage
+  | CollisionsMessage;

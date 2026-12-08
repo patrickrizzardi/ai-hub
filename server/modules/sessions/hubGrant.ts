@@ -1,3 +1,4 @@
+import Session from '../../database/models/Session';
 import TaskVerification from '../../database/models/TaskVerification';
 import { libraryWriteHubTools, verifierSessionHubTools } from '../../../shared/validation/Claude';
 import type {
@@ -14,7 +15,8 @@ import { grantedHubTools } from '../org/reach';
  * share_image (alwaysOnHubTools, which only an agent that no longer exists loses), makes on each
  * call: the agent must still have the tool. A session's grant is worked out again with each
  * message, but a run already going keeps the tools it was served, so without this check a tool the
- * owner unticked on the agent's Tools tab would keep answering until that run ended.
+ * owner unticked on the agent's Tools tab would keep answering until that run ended. read_runbook
+ * is also granted by receiving a runbook, so it is checked against the session's own project.
  */
 
 type AttachedTool =
@@ -107,6 +109,19 @@ export const verifierSessionGranted = async ({
     ? verifierSessionHubTools
     : [];
 
+// The project the calling session is in now (null for none), which decides the runbooks it
+// receives and so its read_runbook grant (org/reach.ts grantedHubTools).
+const sessionProjectId = async (caller: {
+  userId: number;
+  sessionId: string;
+}): Promise<number | null> =>
+  (
+    await Session.findOne({
+      attributes: ['projectId'],
+      where: { id: caller.sessionId, userId: caller.userId },
+    })
+  )?.projectId ?? null;
+
 // Refuses once the agent no longer has the tool, whatever its run was served. A verifier session's
 // own reads (verifierSessionGranted) count as the session's grant.
 export const stillGranted = async (
@@ -114,7 +129,9 @@ export const stillGranted = async (
   tool: AttachedTool,
 ): Promise<void> => {
   const [granted, verifierReads] = await Promise.all([
-    grantedHubTools(caller.userId, caller.agentId),
+    sessionProjectId(caller).then(async (projectId) =>
+      grantedHubTools(caller.userId, caller.agentId, projectId),
+    ),
     verifierSessionGranted(caller),
   ]);
   if (!granted.includes(tool) && !verifierReads.includes(tool)) {

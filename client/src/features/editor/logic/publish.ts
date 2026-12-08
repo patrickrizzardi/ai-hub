@@ -5,8 +5,8 @@ import { plural } from './worktrees';
 /*
  * What the hub bar's git group says about an owner worktree's branch and which button it offers,
  * read from the hub's publish status (shared/validation/Worktree.ts WorktreePublishView) and the
- * count of uncommitted files. One solid button at a time: Push is the solid one once nothing is
- * left to commit, and Commit… is solid while files wait.
+ * count of uncommitted files. Commit… is always secondary, so the git button is the bar's one solid
+ * button once nothing is left to commit, and secondary while files wait.
  */
 
 export interface PublishLine {

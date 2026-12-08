@@ -10,9 +10,8 @@ import type { WorktreeChangesView, WorktreePublishView } from '@shared/validatio
  */
 export const editorKeys = {
   all: ['library', 'editor'] as const,
-  /** One worktree's editor as the hub last said it is (POST /projects/:id/editor, then pushes). */
-  view: (projectId: number, worktreeId: number) =>
-    ['library', 'editor', 'view', projectId, worktreeId] as const,
+  /** One project's editor as the hub last said it is (POST /projects/:id/editor, then pushes). */
+  view: (projectId: number) => ['library', 'editor', 'view', projectId] as const,
   /** One worktree's uncommitted files (GET /worktrees/:id/changes). */
   changes: (worktreeId: number) => ['library', 'editor', 'changes', worktreeId] as const,
   /** One owner worktree's standing against GitHub (GET /worktrees/:id/publish, then a push or an Open PR's answer). */
@@ -27,15 +26,15 @@ export const editorKeys = {
 /** When the last push for each editor landed, to judge an open's answer that crossed it. */
 const pushedAt = new Map<string, number>();
 
-const keyText = (projectId: number, worktreeId: number): string => `${projectId}:${worktreeId}`;
+const keyText = (projectId: number): string => `${projectId}`;
 
 /**
  * An editor's row the hub pushed (ready, failed, stopped): swapped in as it is. A push is always
  * newer than the open whose answer may still be on its way (`openAnswer`).
  */
 export const swapEditor = (client: QueryClient, row: EditorView): void => {
-  pushedAt.set(keyText(row.projectId, row.worktreeId), Date.now());
-  client.setQueryData<EditorView>(editorKeys.view(row.projectId, row.worktreeId), row);
+  pushedAt.set(keyText(row.projectId), Date.now());
+  client.setQueryData<EditorView>(editorKeys.view(row.projectId), row);
 };
 
 /**
@@ -44,8 +43,8 @@ export const swapEditor = (client: QueryClient, row: EditorView): void => {
  * stands and the older `starting` is dropped. EditorView carries no time of its own to compare.
  */
 export const openAnswer = (client: QueryClient, row: EditorView, sentAt: number): EditorView => {
-  const pushed = pushedAt.get(keyText(row.projectId, row.worktreeId)) ?? 0;
-  const held = client.getQueryData<EditorView>(editorKeys.view(row.projectId, row.worktreeId));
+  const pushed = pushedAt.get(keyText(row.projectId)) ?? 0;
+  const held = client.getQueryData<EditorView>(editorKeys.view(row.projectId));
   return row.state === 'starting' && pushed >= sentAt && held !== undefined ? held : row;
 };
 

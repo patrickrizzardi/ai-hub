@@ -15,6 +15,7 @@ import { runningTurn } from '../../modules/sessions/turns';
 import type { Sent } from '../../modules/sessions/dispatch';
 import { pauseSession, resumeSession } from '../../modules/sessions/pause';
 import { handleControlsMessage, unwatchControls } from './controlsWatch';
+import { handleLiveMessage, unwatchAllLive } from './liveWatch';
 import { NO_SUCH_SESSION, ownedSessionIds } from '../../modules/sessions/sessions';
 import { log } from '../log';
 import { isOpen, registerWsRoute } from './register';
@@ -275,6 +276,10 @@ const handle = async (app: YinzerFlow, ws: WsSocket, message: ClientMessage): Pr
     case 'controlsUnwatch':
       await handleControlsMessage(ws, message);
       return;
+    case 'liveWatch':
+    case 'liveUnwatch':
+      await handleLiveMessage(ws, message);
+      return;
     case 'ping':
       reply(ws, { type: 'pong' });
       return;
@@ -304,6 +309,7 @@ export const registerSessionSocket = (app: YinzerFlow, allowedOrigins: Array<str
         const own = connections.get(ws.data.userId);
         own?.delete(ws);
         unwatchControls(ws);
+        unwatchAllLive(ws);
         if (own?.size === 0) connections.delete(ws.data.userId);
       },
       message: async (ws, data) => {

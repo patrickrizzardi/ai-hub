@@ -1,0 +1,41 @@
+{
+  "name": "hub-presence",
+  "displayName": "Hub live presence",
+  "description": "Shows which agents are reading or editing which files in the hub's Editor, and where saves land.",
+  "publisher": "hub",
+  "version": "1.0.0",
+  "private": true,
+  "engines": { "vscode": "^1.100.0" },
+  "extensionKind": ["workspace"],
+  "categories": ["Other"],
+  "main": "./extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": true },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "colors": [
+      {
+        "id": "hubPresence.editing",
+        "description": "An agent is editing this file",
+        "defaults": {
+          "dark": "#3ecf8e",
+          "light": "#1f8f5f",
+          "highContrast": "#3ecf8e",
+          "highContrastLight": "#1f8f5f"
+        }
+      },
+      {
+        "id": "hubPresence.reading",
+        "description": "An agent is reading this file",
+        "defaults": {
+          "dark": "#7fb6e6",
+          "light": "#2a6fa8",
+          "highContrast": "#7fb6e6",
+          "highContrastLight": "#2a6fa8"
+        }
+      }
+    ]
+  }
+}
