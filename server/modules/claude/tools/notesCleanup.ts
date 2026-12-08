@@ -20,8 +20,8 @@ export const PROPOSE_NOTES_CLEANUP_DESCRIPTION = `Propose a cleanup of the notes
 
 A change may name any note you can see, including notes other agents wrote (the owner decides). Each note goes in one change only. Three kinds of change:
 - "archive": the note is archived (the owner can restore it).
-- "merge": one new note with the text you give is written under you, and every note in noteIds is archived. Give its title, readWhen, body, appliesTo, whoElseActs and mustNeverBeMissed as for a new note; its title must not nearly duplicate that of a note you can see that the merge does not replace. The merged text must keep every fact still worth keeping.
-- "narrow": the note keeps its text and owner and reaches fewer sessions, by the to… fields. Name at least one; a narrowing that changes nothing, or does not shrink who sees the note, is refused.
+- "merge": one new note with the text you give is written under you, and every note in noteIds is archived. Its text and answers are as for a new note; its title must not nearly duplicate that of a note you can see that the merge does not replace.
+- "narrow": the note keeps its text and author and reaches fewer sessions, by the to… fields. Name at least one; a narrowing that changes nothing, or does not shrink who sees the note, is refused.
 
 A refused call saves nothing and says why; fix it and send again. The answer gives your always-on tokens before and after the changes.`;
 
@@ -38,7 +38,10 @@ const archiveChange = z.object({
 
 const mergeChange = z.object({
   kind: z.literal('merge'),
-  noteIds: z.array(noteId).min(2).describe('The notes the merged note replaces, from list_notes'),
+  noteIds: z
+    .array(noteId)
+    .min(2)
+    .describe('Two or more different notes the merged note replaces, from list_notes'),
   title: z.string(),
   readWhen: z.string(),
   body: z.string(),

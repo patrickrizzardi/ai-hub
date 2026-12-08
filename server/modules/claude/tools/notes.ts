@@ -27,17 +27,17 @@ import type { NoteDetail, NoteShown, NoteWritten } from './noteOps';
  * runbooks, and name no hub rule or role.
  */
 
-export const CREATE_NOTE_DESCRIPTION = `Save a new note of your own; answers with the note as saved. Notes are for agents: what people need goes in the project's own files. It cannot write a note for another agent.`;
+export const CREATE_NOTE_DESCRIPTION = `Save a new note of your own; answers with the note as saved. It cannot write a note for another agent.`;
 
-export const UPDATE_NOTE_DESCRIPTION = `Change one of your own notes, from the version you read. Replaces only the fields you give and keeps the rest; answers with the note as saved. A call that gives no field to change is refused. If the note changed since your version, the update is refused naming both versions: read the note again and redo the edit. The changed note gets every check a new note gets; for an always-on note only the growth over its current header counts toward the budget. It cannot archive a note or change its owner.`;
+export const UPDATE_NOTE_DESCRIPTION = `Change one of your own notes, from the version you read. Replaces only the fields you give and keeps the rest; answers with the note as saved. A call that gives no field to change is refused. If the note changed since your version, the update is refused naming both versions: read the note again and redo the edit. For an always-on note only the growth over its current header counts toward the budget. It cannot archive a note or change its author.`;
 
-export const DELETE_NOTE_DESCRIPTION = `Archive one of your own notes: it reaches no session from then on and its text is kept. Nothing is deleted: the owner can restore an archived note, and read_archived_notes reads yours. The hub records the reason with you as the archiver, and the owner reads both beside the note. Answers with the note's id and token cost, as stored.`;
+export const DELETE_NOTE_DESCRIPTION = `Archive one of your own notes: it reaches no session from then on and its text is kept. The owner can restore an archived note, and read_archived_notes reads yours. Answers with the note's id and token cost, as stored.`;
 
 export const READ_NOTE_DESCRIPTION = `Read one note whole, with its body.`;
 
 export const LIST_NOTES_DESCRIPTION = `List the notes you can see, one line each, with no body. A line also shows whether you own the note and its token costs (header and content) when measured.`;
 
-export const READ_ARCHIVED_NOTES_DESCRIPTION = `Read your own archived notes of this session's project and the global ones, archived by delete_note, by the owner or by expiry. Each also shows who archived it, when and why: you, the owner or the hub's expiry pass, with the reason when one was recorded. A note that is not yours, not archived, or in another project answers that there is no such note. It changes nothing, restores nothing (the owner restores notes; to bring one back, write a new one) and does not confirm the note.`;
+export const READ_ARCHIVED_NOTES_DESCRIPTION = `Read your own archived notes of this session's project and the global ones, archived by delete_note, by the owner or by expiry. Each also shows who archived it, when and why: you, the owner or the hub's expiry pass, with the reason when one was recorded. A note that is not yours, not archived, or in another project answers that there is no such note. It changes nothing: the owner restores notes; to bring one back, write a new one.`;
 
 const noteId = z.number().int().positive();
 
@@ -63,7 +63,11 @@ const createInput = {
 
 const updateInput = {
   noteId: noteId.describe('The note to change, from list_notes or read_note; it must be yours'),
-  version: z.number().int().positive().describe('The version you read; an older one is refused'),
+  version: z
+    .number()
+    .int()
+    .positive()
+    .describe('From read_note or list_notes; an older one is refused'),
   title: z.string().optional(),
   readWhen: z.string().optional(),
   body: z

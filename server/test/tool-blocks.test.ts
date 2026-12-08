@@ -19,6 +19,7 @@ const SHELL_TEXT = 'Use it rather than git in your shell';
 // Text of each note section, by a phrase only that section has.
 const MODEL_TEXT = 'A note belongs to the agent that wrote it';
 const VISIBLE_TEXT = 'It works only on notes you can see';
+const NO_SUCH_TEXT = 'A note outside that is refused in the same words';
 const OWN_ONLY_TEXT = 'A note you did not write is refused';
 const CLEANUP_TEXT = 'It is refused in a notes cleanup session';
 const WRITING_TEXT = 'Where a note goes is set by these answers';
@@ -78,8 +79,13 @@ describe('the text hub tools share, sent once per block and only for tools the r
     },
     {
       held: hub('read_note'),
-      present: [MODEL_TEXT, VISIBLE_TEXT, CONFIRMS_TEXT, SHOWN_TEXT],
+      present: [MODEL_TEXT, VISIBLE_TEXT, NO_SUCH_TEXT, CONFIRMS_TEXT, SHOWN_TEXT],
       absent: [OWN_ONLY_TEXT, CLEANUP_TEXT, WRITING_TEXT, COUNTED_TEXT],
+    },
+    {
+      held: hub('list_notes'),
+      present: [MODEL_TEXT, VISIBLE_TEXT, SHOWN_TEXT],
+      absent: [NO_SUCH_TEXT, OWN_ONLY_TEXT, CONFIRMS_TEXT],
     },
     {
       held: hub('read_archived_notes'),
@@ -127,6 +133,7 @@ describe('the text hub tools share, sent once per block and only for tools the r
       'Text that came from GitHub or a commit',
       MODEL_TEXT,
       VISIBLE_TEXT,
+      NO_SUCH_TEXT,
       OWN_ONLY_TEXT,
       CLEANUP_TEXT,
       WRITING_TEXT,
