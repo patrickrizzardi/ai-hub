@@ -32,6 +32,7 @@ import type { OrgLineKind } from '../../../../shared/validation/Org';
 import type { RuleAttributes } from '../../../../shared/validation/Rule';
 import type { RunErrorKind, RunOutcome } from '../../../../shared/validation/Run';
 import type { SessionPause } from '../../../../shared/validation/Session';
+import type { SessionFile } from '../../../../shared/validation/SessionFile';
 import type { SessionImage } from '../../../../shared/validation/SessionImage';
 import type { TurnTokens } from '../usage';
 import type { CreatedHeld, PauseOutcome, ResumeOutcome } from './pauseOutcome';
@@ -483,6 +484,10 @@ export interface HubOps
   // copies an image file inside the caller's own working directory into its session's chat and
   // answers the stored image (sessions/hubImages.ts)
   shareImage: (path: string) => Promise<SessionImage>;
+  // copies a file (pdf, text, docx, xlsx or pptx) inside the caller's own working directory, sandbox
+  // /tmp or HOME or tool-results folder into its session's chat as a file of source `agent` and
+  // answers the stored file (sessions/hubImages.ts, files/share.ts)
+  shareFile: (path: string) => Promise<SessionFile>;
   // copies an image of the caller's own session to the session that dispatched it, or to the owner's
   // main chat at the top of its chain, as a hub message, and answers where it went
   // (sessions/hubForward.ts)
@@ -605,6 +610,7 @@ export type OpsMadeElsewhere =
   | 'libraryMcpServers'
   | 'changeProject'
   | 'shareImage'
+  | 'shareFile'
   | 'handOff'
   | 'askOwner'
   | 'boardRead'

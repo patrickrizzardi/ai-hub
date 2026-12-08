@@ -1121,13 +1121,13 @@ describe('the share_image tool', () => {
     const agentId = await h.newAgent(user, { name: 'Shooter', tools: [] });
     const sessionId = await newSession(user, accountId, agentId);
     const { makeScratch } = await import('../modules/projects/workspace');
-    const { imageOps } = await import('../modules/sessions/hubImages');
+    const { shareOps } = await import('../modules/sessions/hubImages');
     const { shareImageTool } = await import('../modules/claude/tools/shareImage');
     const folder = makeScratch(sessionId);
     await writeFile(join(folder, 'shot.png'), noisePng(10));
     const added: Array<string> = [];
-    const ops = imageOps({ userId: user, sessionId, agentId }, (image) => {
-      added.push(image.id);
+    const ops = shareOps({ userId: user, sessionId, agentId }, (event) => {
+      if (event.type === 'imageAdded') added.push(event.image.id);
     });
     const definition = shareImageTool(ops as never);
     const call = async (

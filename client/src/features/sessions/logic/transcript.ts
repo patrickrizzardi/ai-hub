@@ -182,6 +182,10 @@ const storedAtom = (
   if (entry.type === 'toolResult') {
     return null;
   }
+  // A file the agent shared (share_file): not drawn until the client renders it under its call.
+  if (entry.type === 'file') {
+    return null;
+  }
   if (entry.type === 'image') {
     const shared = Date.parse(entry.image.createdAt);
     return {
