@@ -8,7 +8,7 @@ import { unwrapNote } from '../modules/notes/errors';
  * with no read_runbook tick is served the tool exactly when a runbook reaches the session, by a
  * role, by hand or from the session's project. High tier (authorization: which session may read
  * the owner's runbook texts), through a real database. Bug caught: a session shown runbook names
- * it cannot open (the tool missing), or an agent with no runbook handed a library read it was
+ * it cannot open (the tool missing), or an agent with no runbook (or only an excluded one) handed a library read it was
  * never given, or the per-call check (hubGrant.ts stillGranted) refusing the tool the session was
  * served because it ignores the session's project.
  */
@@ -33,6 +33,7 @@ const world = async (): Promise<{
   byHand: number;
   inProject: number;
   bare: number;
+  excluded: number;
 }> => {
   const user = await h.newUser();
   const project = await h.newProject(user, 'Here');
@@ -43,11 +44,18 @@ const world = async (): Promise<{
   await book('Role book', { roleIds: [role] });
   const handBook = await book('Hand book');
   await book('Here book', { projectId: project });
+  const excludedRole = await h.newRole(user, 'Muted');
+  const excludedBook = await book('Excluded book', { roleIds: [excludedRole] });
   const agentOf = async (
     name: string,
     extra: { roleIds?: Array<number>; runbookIds?: Array<number> },
   ) => h.newAgent(user, { name, tools: [], ...extra });
+  const excluded = await agentOf('Excluded', { roleIds: [excludedRole] });
+  const { default: AgentRunbookExclusion } =
+    await import('../database/models/AgentRunbookExclusion');
+  await AgentRunbookExclusion.create({ agentId: excluded, runbookId: excludedBook, userId: user });
   return {
+    excluded,
     user,
     project,
     otherProject,
@@ -87,6 +95,8 @@ describe('read_runbook is granted by receiving a runbook', () => {
     expect(await served(w.user, w.bare, null)).not.toContain(readRunbook);
     expect(await served(w.user, w.bare, w.otherProject)).not.toContain(readRunbook);
     expect(await served(w.user, w.inProject, null)).not.toContain(readRunbook);
+    // the only runbook the agent's role brings is one the owner excluded for it
+    expect(await served(w.user, w.excluded, null)).not.toContain(readRunbook);
   });
 
   test('the per-call check accepts it for the session whose project brings the runbook', async () => {
