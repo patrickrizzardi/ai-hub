@@ -1,6 +1,6 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
-import type { ArtifactKind } from '../../../shared/validation/Artifact';
+import type { FrameKind } from '../../../shared/validation/Artifact';
 
 // `kind` and `content` are null exactly when `removed` is true (the database checks it).
 export interface ArtifactFrameRevisionRow {
@@ -9,7 +9,7 @@ export interface ArtifactFrameRevisionRow {
   artifactId: string;
   userId: number;
   label: string;
-  kind: ArtifactKind | null;
+  kind: FrameKind | null;
   content: string | null;
   removed: boolean;
 }
@@ -23,7 +23,7 @@ export default class ArtifactFrameRevision
   declare readonly artifactId: string;
   declare readonly userId: number;
   declare readonly label: string;
-  declare readonly kind: ArtifactKind | null;
+  declare readonly kind: FrameKind | null;
   declare readonly content: string | null;
   declare readonly removed: boolean;
 }

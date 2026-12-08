@@ -18,11 +18,13 @@ import {
   ArtifactListQuerySchema,
   ArtifactReadQuerySchema,
   ArtifactTitleSchema,
+  isHubFrameKind,
 } from '../../../shared/validation/Artifact';
 import type {
   ArtifactDetailView,
   ArtifactKind,
   ArtifactMarkView,
+  FrameKind,
   ArtifactView,
 } from '../../../shared/validation/Artifact';
 import { publishRowUpdated } from '../library/rowUpdated';
@@ -36,6 +38,7 @@ import {
 } from './errors';
 import type { ArtifactResult } from './errors';
 import { applyFrameEdits } from './edits';
+import { proofOf } from './proof/read';
 import { NEW_FRAME_LAYOUT, framesAt, frameStatesAt, summariesAtLatest } from './frames';
 import type { FrameState, FrameSummary } from './frames';
 
@@ -96,7 +99,7 @@ export const viewOfMark = (row: ArtifactMark): ArtifactMarkView => ({
   sentSessionId: row.sentSessionId,
 });
 
-const publishArtifact = (view: ArtifactView): void => {
+export const publishArtifact = (view: ArtifactView): void => {
   publishRowUpdated(view.userId, { type: 'rowUpdated', kind: 'artifact', row: view });
 };
 
@@ -148,6 +151,12 @@ export interface NewFrameInput {
   content: string;
 }
 
+export interface HubFrameInput {
+  label: string;
+  kind: FrameKind;
+  content: string;
+}
+
 // Inserts a frame and its first revision, at `position`, as a revision of `version`.
 const insertFrame = async ({
   artifact,
@@ -157,7 +166,7 @@ const insertFrame = async ({
   transaction,
 }: {
   artifact: { id: string; userId: number };
-  frame: NewFrameInput;
+  frame: HubFrameInput;
   position: number;
   version: number;
   transaction: Transaction;
@@ -188,6 +197,46 @@ const insertFrame = async ({
   };
 };
 
+export const insertArtifact = async (
+  actor: ArtifactActor,
+  input: { title: string; projectId: number | null; frames: ReadonlyArray<HubFrameInput> },
+  transaction: Transaction,
+): Promise<ArtifactWritten> => {
+  const artifact = await Artifact.create(
+    {
+      userId: actor.userId,
+      projectId: input.projectId,
+      title: input.title,
+      createdBySessionId: actor.sessionId,
+      createdByAgentId: actor.agentId,
+      latestVersion: 1,
+    },
+    { transaction },
+  );
+  await ArtifactVersion.create(
+    {
+      artifactId: artifact.id,
+      version: 1,
+      userId: actor.userId,
+      sessionId: actor.sessionId,
+      agentId: actor.agentId,
+    },
+    { transaction },
+  );
+  const placed: Array<FrameState> = [];
+  for (const frame of input.frames) {
+    placed.push(
+      await insertFrame({ artifact, frame, position: placed.length, version: 1, transaction }),
+    );
+  }
+  const summaries = await summariesAtLatest([artifact.id], transaction);
+  return {
+    artifact: viewOfArtifact(artifact, summaries.get(artifact.id) ?? { frameCount: 0, kinds: [] }),
+    version: 1,
+    frames: placed.map(nameOf),
+  };
+};
+
 /*
  * Makes an artifact with version 1 and its frames, in the order given, and answers it. `projectId`
  * null is none. O(frames) time, O(content) memory.
@@ -205,44 +254,9 @@ export const createArtifact = async (
   const { title, frames } = parsed.value;
   const result = await attempt(async () => {
     await checkProject(actor.userId, input.projectId);
-    return sequelize.transaction(async (transaction) => {
-      const artifact = await Artifact.create(
-        {
-          userId: actor.userId,
-          projectId: input.projectId,
-          title,
-          createdBySessionId: actor.sessionId,
-          createdByAgentId: actor.agentId,
-          latestVersion: 1,
-        },
-        { transaction },
-      );
-      await ArtifactVersion.create(
-        {
-          artifactId: artifact.id,
-          version: 1,
-          userId: actor.userId,
-          sessionId: actor.sessionId,
-          agentId: actor.agentId,
-        },
-        { transaction },
-      );
-      const placed: Array<FrameState> = [];
-      for (const frame of frames) {
-        placed.push(
-          await insertFrame({ artifact, frame, position: placed.length, version: 1, transaction }),
-        );
-      }
-      const summaries = await summariesAtLatest([artifact.id], transaction);
-      return {
-        artifact: viewOfArtifact(
-          artifact,
-          summaries.get(artifact.id) ?? { frameCount: 0, kinds: [] },
-        ),
-        version: 1,
-        frames: placed.map(nameOf),
-      };
-    });
+    return sequelize.transaction(async (transaction) =>
+      insertArtifact(actor, { title, projectId: input.projectId, frames }, transaction),
+    );
   });
   if (result.ok) publishArtifact(result.value.artifact);
   return result;
@@ -284,6 +298,18 @@ const UpdateSchema = v.strictObject({
   ),
   remove: v.optional(v.pipe(v.array(FrameIdSchema), v.maxLength(ARTIFACT_FRAME_CALL_MAX))),
 });
+
+type AgentFrameState = FrameState & { kind: ArtifactKind };
+
+const agentFrameOnly = (path: string, frame: FrameState): AgentFrameState => {
+  if (isHubFrameKind(frame.kind)) {
+    throw invalidField(
+      path,
+      `A ${frame.kind} frame is recorded by the hub and cannot be changed or removed by an agent`,
+    );
+  }
+  return { ...frame, kind: frame.kind };
+};
 
 const lockArtifact = async (
   userId: number,
@@ -399,13 +425,16 @@ export const updateArtifact = async (
       }
 
       for (const [index, frameId] of remove.entries()) {
-        const frame = present(`remove.${index}`, frameId);
+        const frame = agentFrameOnly(`remove.${index}`, present(`remove.${index}`, frameId));
         await writeRevision(frame, { label: frame.label, kind: null, content: null });
         state.delete(frameId);
       }
 
       for (const [index, entry] of update.entries()) {
-        const frame = present(`update.${index}.frame`, entry.frame);
+        const frame = agentFrameOnly(
+          `update.${index}.frame`,
+          present(`update.${index}.frame`, entry.frame),
+        );
         if (revised.has(frame.id)) {
           throw invalidField(`update.${index}.frame`, 'A frame can be updated once per call');
         }
@@ -532,7 +561,7 @@ const detailOf = async (
     throw invalidField('version', `This artifact has versions 1 to ${artifact.latestVersion}`);
   }
   const inTransaction = transaction === undefined ? {} : { transaction };
-  const [frames, versions, marks, summaries] = await Promise.all([
+  const [frames, versions, marks, summaries, proof] = await Promise.all([
     framesAt(artifact.id, version, transaction),
     ArtifactVersion.findAll({
       attributes: ['version', 'createdAt', 'sessionId', 'agentId'],
@@ -549,6 +578,7 @@ const detailOf = async (
       ...inTransaction,
     }),
     summariesAtLatest([artifact.id], transaction),
+    proofOf(artifact.id, transaction),
   ]);
   return {
     ...viewOfArtifact(artifact, summaries.get(artifact.id) ?? { frameCount: 0, kinds: [] }),
@@ -561,6 +591,7 @@ const detailOf = async (
       agentId: row.agentId,
     })),
     marks: marks.map(viewOfMark),
+    proof,
   };
 };
 
