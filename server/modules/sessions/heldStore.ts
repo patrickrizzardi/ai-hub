@@ -313,7 +313,11 @@ const decodeBlock = (block: StoredPart, sessionId: string, attachments: Attachme
       carriedFiles.push({ fileId, links, ...content });
     }
   }
-  const message: ImageMessage = { text: block.text, images: carried, files: carriedFiles };
+  const message: ImageMessage = {
+    text: block.text,
+    images: carried,
+    ...(carriedFiles.length === 0 ? {} : { files: carriedFiles }),
+  };
   return message;
 };
 
