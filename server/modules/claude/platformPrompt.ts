@@ -65,6 +65,7 @@ const HUB_BLOCK_TAGS = {
   sshTools: PROMPT_TAGS.sshTools,
   agentTools: PROMPT_TAGS.agentTools,
   libraryTools: PROMPT_TAGS.libraryTools,
+  noteTools: PROMPT_TAGS.noteTools,
   toolMap: PROMPT_TAGS.toolMap,
 } as const;
 

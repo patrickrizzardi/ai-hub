@@ -7,6 +7,7 @@ import { agentsBlock } from '../modules/claude/toolGroups/agentsBlock';
 import { gitBlock } from '../modules/claude/toolGroups/gitBlock';
 import { sshBlock } from '../modules/claude/toolGroups/sshBlock';
 import { libraryBlock } from '../modules/claude/toolGroups/libraryBlock';
+import { noteBlock } from '../modules/claude/toolGroups/noteBlock';
 import { OWNER_READS } from '../../shared/ownerText';
 
 const hub = (...names: Array<string>): Array<string> => names.map((name) => `mcp__hub__${name}`);
@@ -47,6 +48,17 @@ const DECISION_TEXT = 'the decision reaches you as a hub message';
 const RULES_TEXT = 'A global rule or runbook with no role';
 const DELETE_TEXT = 'An approved delete is permanent';
 const CHANGES_TEXT = 'It covers only the requests the write and delete tools file';
+
+// Text of each note section, by a phrase only that section has.
+const MODEL_TEXT = 'A note belongs to the agent that wrote it';
+const VISIBLE_TEXT = 'It works only on notes you can see';
+const NO_SUCH_TEXT = 'A note outside that is refused in the same words';
+const OWN_ONLY_TEXT = 'A note you did not write is refused';
+const CLEANUP_TEXT = 'It is refused in a notes cleanup session';
+const WRITING_TEXT = 'Where a note goes is set by these answers';
+const COUNTED_TEXT = "Counting a note's tokens";
+const CONFIRMS_TEXT = 'counts as confirming';
+const SHOWN_TEXT = "It shows each note's id";
 
 describe('the text hub tools share, sent once per block and only for tools the run holds', () => {
   // Medium tier. Bug caught: the git text sent to an agent with no git or GitHub tool (context
@@ -273,6 +285,56 @@ describe('the text hub tools share, sent once per block and only for tools the r
     expect(text === '' || text.startsWith('<library-tools>\n')).toBe(true);
   });
 
+  // Medium tier. Bug caught: the note text sent to an agent with no note tool, or a section that is
+  // not true of the tools the run holds sent with them (the write limits to a reader, the
+  // cleanup-session refusal to read_note, the ownership refusal to a creator).
+  test.each([
+    {
+      held: ['Read', ...hub('git_status')],
+      present: [],
+      absent: [MODEL_TEXT],
+    },
+    {
+      held: hub('read_note'),
+      present: [MODEL_TEXT, VISIBLE_TEXT, NO_SUCH_TEXT, CONFIRMS_TEXT, SHOWN_TEXT],
+      absent: [OWN_ONLY_TEXT, CLEANUP_TEXT, WRITING_TEXT, COUNTED_TEXT],
+    },
+    {
+      held: hub('list_notes'),
+      present: [MODEL_TEXT, VISIBLE_TEXT, SHOWN_TEXT],
+      absent: [NO_SUCH_TEXT, OWN_ONLY_TEXT, CONFIRMS_TEXT],
+    },
+    {
+      held: hub('read_archived_notes'),
+      present: [MODEL_TEXT, SHOWN_TEXT],
+      absent: [VISIBLE_TEXT, CONFIRMS_TEXT, WRITING_TEXT],
+    },
+    {
+      held: hub('create_note'),
+      present: [MODEL_TEXT, CLEANUP_TEXT, WRITING_TEXT, COUNTED_TEXT],
+      absent: [VISIBLE_TEXT, OWN_ONLY_TEXT, CONFIRMS_TEXT, SHOWN_TEXT],
+    },
+    {
+      held: hub('delete_note'),
+      present: [MODEL_TEXT, VISIBLE_TEXT, OWN_ONLY_TEXT, CLEANUP_TEXT],
+      absent: [WRITING_TEXT, COUNTED_TEXT, CONFIRMS_TEXT],
+    },
+    {
+      held: hub('propose_notes_cleanup'),
+      present: [MODEL_TEXT, VISIBLE_TEXT, WRITING_TEXT],
+      absent: [OWN_ONLY_TEXT, CLEANUP_TEXT, COUNTED_TEXT, SHOWN_TEXT],
+    },
+  ])('$held gets the note sections it holds a tool of', ({ held, present, absent }) => {
+    const blocks = launchBlocks({ toolchains: null, tools: held }).filter(
+      (part) => part.source === 'hub' && part.id === 'noteTools',
+    );
+    expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
+    const text = blocks[0]?.text ?? '';
+    for (const sentence of present) expect(text).toContain(sentence);
+    for (const sentence of absent) expect(text).not.toContain(sentence);
+    expect(text === '' || text.startsWith('<note-tools>\n')).toBe(true);
+  });
+
   // Medium tier. Bug caught: a tool's own text and the shared block both carrying a moved
   // sentence (the same words paid for twice), or the owner-markdown paragraph left in a tool or
   // field description after the system prompt's writing block gave it to every agent.
@@ -303,6 +365,14 @@ describe('the text hub tools share, sent once per block and only for tools the r
       HANDOFF_TEXT,
       'Only an attachment a message carried into your session',
       'a waiting upload, another session',
+      MODEL_TEXT,
+      VISIBLE_TEXT,
+      NO_SUCH_TEXT,
+      OWN_ONLY_TEXT,
+      CLEANUP_TEXT,
+      WRITING_TEXT,
+      COUNTED_TEXT,
+      SHOWN_TEXT,
       'Write for the owner, who reads it rendered as markdown',
       'Markdown the owner reads rendered (no underline',
       FILING_TEXT,
@@ -345,6 +415,7 @@ describe('the text hub tools share, sent once per block and only for tools the r
       ...sshBlock.sections,
       ...agentsBlock.sections,
       ...libraryBlock.sections,
+      ...noteBlock.sections,
     ].flatMap(({ tools }) =>
       tools.filter(
         (pattern) =>
