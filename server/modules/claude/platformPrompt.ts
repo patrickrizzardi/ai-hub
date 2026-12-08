@@ -63,6 +63,7 @@ const HUB_BLOCK_TAGS = {
   mcpServers: PROMPT_TAGS.mcpServers,
   gitTools: PROMPT_TAGS.gitTools,
   sshTools: PROMPT_TAGS.sshTools,
+  agentTools: PROMPT_TAGS.agentTools,
   toolMap: PROMPT_TAGS.toolMap,
 } as const;
 

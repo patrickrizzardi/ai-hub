@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { hubTools } from '../../shared/validation/Claude';
 import { launchBlocks } from '../modules/claude/platformPrompt';
 import { hubToolsToMeasure } from '../modules/claude/tools';
+import { agentsBlock } from '../modules/claude/toolGroups/agentsBlock';
 import { gitBlock } from '../modules/claude/toolGroups/gitBlock';
 import { sshBlock } from '../modules/claude/toolGroups/sshBlock';
 import { OWNER_READS } from '../../shared/ownerText';
@@ -26,6 +27,13 @@ const CUT_OFF_TEXT = 'An answer past 60,000 characters is cut off';
 const LEVELS_TEXT = 'It is about SSH access';
 const SERVER_TEXT = "It runs on one of the owner's own servers";
 const STREAMS_TEXT = 'Each stream is cut at 64 KiB';
+
+// Text of the agents block's sections, by a phrase only that section has.
+const ATTACHMENTS_TEXT = 'attachmentIds sends images and files of your own session';
+const WHOLE_TEXT = 'The receiver never sees your conversation';
+const NEW_AGENT_RUN_TEXT = 'The call answers at once with the session id';
+const CONTEXT_TEXT = 'the hub asks the session to hand its work off';
+const HANDOFF_TEXT = 'A handoff is state, remaining and traps';
 
 describe('the text hub tools share, sent once per block and only for tools the run holds', () => {
   // Medium tier. Bug caught: the git text sent to an agent with no git or GitHub tool (context
@@ -135,6 +143,52 @@ describe('the text hub tools share, sent once per block and only for tools the r
     expect(text === '' || text.startsWith('<ssh-tools>\n')).toBe(true);
   });
 
+  // Medium tier. Bug caught: the agents text sent to an agent with none of its tools (context spent
+  // on tools it cannot call), or a paragraph sent to an agent whose tools it is not true of: the
+  // hand-off and result-arrival paragraphs to an agent that only asks or answers, or the
+  // attachments paragraph to one that only hands off.
+  test.each([
+    {
+      held: ['Read', ...hub('read_task', 'agent_status', 'wait_for_agents')],
+      present: [],
+      absent: [ATTACHMENTS_TEXT, HANDOFF_TEXT],
+    },
+    {
+      held: hub('ask_agent'),
+      present: [ATTACHMENTS_TEXT, WHOLE_TEXT],
+      absent: [NEW_AGENT_RUN_TEXT, CONTEXT_TEXT, HANDOFF_TEXT],
+    },
+    {
+      held: hub('answer_agent'),
+      present: [ATTACHMENTS_TEXT, WHOLE_TEXT],
+      absent: [NEW_AGENT_RUN_TEXT, CONTEXT_TEXT, HANDOFF_TEXT],
+    },
+    {
+      held: hub('consult_agent'),
+      present: [ATTACHMENTS_TEXT, WHOLE_TEXT, NEW_AGENT_RUN_TEXT],
+      absent: [CONTEXT_TEXT, HANDOFF_TEXT],
+    },
+    {
+      held: hub('hand_off'),
+      present: [CONTEXT_TEXT, HANDOFF_TEXT],
+      absent: [ATTACHMENTS_TEXT, WHOLE_TEXT, NEW_AGENT_RUN_TEXT],
+    },
+    {
+      held: hub('dispatch_agent'),
+      present: [ATTACHMENTS_TEXT, WHOLE_TEXT, NEW_AGENT_RUN_TEXT, CONTEXT_TEXT, HANDOFF_TEXT],
+      absent: [],
+    },
+  ])('$held gets the agents sections it holds a tool of', ({ held, present, absent }) => {
+    const blocks = launchBlocks({ toolchains: null, tools: held }).filter(
+      (part) => part.source === 'hub' && part.id === 'agentTools',
+    );
+    expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
+    const text = blocks[0]?.text ?? '';
+    for (const sentence of present) expect(text).toContain(sentence);
+    for (const sentence of absent) expect(text).not.toContain(sentence);
+    expect(text === '' || text.startsWith('<agent-tools>\n')).toBe(true);
+  });
+
   // Medium tier. Bug caught: a tool's own text and the shared block both carrying a moved
   // sentence (the same words paid for twice), or the owner-markdown paragraph left in a tool or
   // field description after the system prompt's writing block gave it to every agent.
@@ -158,6 +212,13 @@ describe('the text hub tools share, sent once per block and only for tools the r
       STREAMS_TEXT,
       'no tool takes a repository or address',
       'Text that came from GitHub or a commit',
+      ATTACHMENTS_TEXT,
+      WHOLE_TEXT,
+      NEW_AGENT_RUN_TEXT,
+      CONTEXT_TEXT,
+      HANDOFF_TEXT,
+      'Only an attachment a message carried into your session',
+      'a waiting upload, another session',
       'Write for the owner, who reads it rendered as markdown',
       'Markdown the owner reads rendered (no underline',
     ];
@@ -185,15 +246,16 @@ describe('the text hub tools share, sent once per block and only for tools the r
   // Medium tier. Bug caught: a section naming a tool that was renamed or never existed, so the
   // sentence it moved out of that tool's description reaches no agent and nothing fails.
   test('every tool a section names is a real hub tool', () => {
-    const unmatched = [...gitBlock.sections, ...sshBlock.sections].flatMap(({ tools }) =>
-      tools.filter(
-        (pattern) =>
-          !hubTools.some((name) =>
-            pattern.endsWith('*')
-              ? name.startsWith(`mcp__hub__${pattern.slice(0, -1)}`)
-              : name === `mcp__hub__${pattern}`,
-          ),
-      ),
+    const unmatched = [...gitBlock.sections, ...sshBlock.sections, ...agentsBlock.sections].flatMap(
+      ({ tools }) =>
+        tools.filter(
+          (pattern) =>
+            !hubTools.some((name) =>
+              pattern.endsWith('*')
+                ? name.startsWith(`mcp__hub__${pattern.slice(0, -1)}`)
+                : name === `mcp__hub__${pattern}`,
+            ),
+        ),
     );
     expect(unmatched).toEqual([]);
   });
