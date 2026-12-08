@@ -36,6 +36,7 @@ import { OWNER_KIT, OWNER_NOT, OWNER_PROPERTIES } from '../../../shared/ownerTex
 
 import { PROMPT_TAGS } from './promptTags';
 import { toolBlocksFor } from './toolGroups/toolBlocks';
+import { toolMapBlockFor } from './toolGroups/toolMap';
 
 // A part's markdown body inside the tag that names it.
 export const wrapPart = (tag: string, body: string): string => `<${tag}>\n${body}\n</${tag}>`;
@@ -61,6 +62,7 @@ const HUB_BLOCK_TAGS = {
   shellWaiting: PROMPT_TAGS.shellWaiting,
   mcpServers: PROMPT_TAGS.mcpServers,
   gitTools: PROMPT_TAGS.gitTools,
+  toolMap: PROMPT_TAGS.toolMap,
 } as const;
 
 const hubBlock = (
@@ -117,14 +119,18 @@ export const SHELL_WAITING_NOTE = [
   'A Bash call whose command has been idle for 5 minutes (its processes under 1% of a core, no new output) is returned to you with the command still running, its PID and its output so far. Keep waiting with `hub-wait --pid PID`, or stop it with `hub-run --stop PID`, which kills the whole process group. A second idle report on the same process kills it.',
 ].join('\n');
 
-// The blocks of the text that hub tools share, for the tools a run (or an agent) holds.
+// The blocks about the hub tools a run (or an agent) holds: the text they share (toolGroups/) and
+// the map of what each tool is for (toolGroups/toolMap.ts).
 export const toolPromptBlocks = (tools: ReadonlyArray<string>): Array<PromptPart> =>
-  toolBlocksFor(tools).map(({ id, version, body }) => hubBlock(id, version, body));
+  [...toolBlocksFor(tools), ...toolMapBlockFor(tools)].map(({ id, version, body }) =>
+    hubBlock(id, version, body),
+  );
 
 /*
  * The hub's blocks for one launch: its toolchains (toolchains/prompt.ts), when its project picks
  * any, how to wait, when the agent has the Bash tool, the text its hub tools share (toolGroups/,
- * each block only when the agent holds a tool the block is about), and one line for each attached
+ * each block only when the agent holds a tool the block is about), the map of the tools it holds,
+ * and one line for each attached
  * remote MCP server that could not be connected for this turn (mcp/turnServers.ts). The agent's
  * context breakdown (context/contextBreakdown.ts) is worked out per agent, not per launch, so it
  * counts the tool blocks, which depend on the agent's tools alone (toolPromptBlocks), and none of

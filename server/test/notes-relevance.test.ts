@@ -212,10 +212,31 @@ const picking =
   (ruleIds: Array<number>, noteIds: Array<number>): Answer =>
   async () => ({ ruleIds, noteIds, model: 'claude-haiku-test', usage: null });
 
-describe('one picker call per message', () => {
-  // Medium tier. Bug caught: a second model call for notes, a call for an agent with neither
-  // rules nor notes, or an agent with notes only that is never asked.
-  test('is one call with rules, notes or both, and none with neither', async () => {
+describe('one picker call per kind', () => {
+  // A world whose agent holds one RELEVANCE rule and one RELEVANCE note.
+  const withRuleAndNote = async () => {
+    const w = await world();
+    const rule = await h.api(w.user, 'POST', '/api/v1/rules', {
+      name: 'Logging',
+      description: 'Applies when adding log lines',
+      content: 'Log JSON.',
+      trigger: { by: 'RELEVANCE' },
+      projectId: null,
+    });
+    expect(rule.status).toBe(201);
+    const put = await h.api(w.user, 'PUT', `/api/v1/agents/${w.agent}`, {
+      ...agentBody('Helper', [w.home], [w.role]),
+      ruleIds: [rule.json.id],
+    });
+    expect(put.status).toBe(200);
+    const note = await noteFor(w.user, w.agent, { title: 'Alpha' });
+    return { ...w, ruleId: rule.json.id as number, noteId: note.id as number };
+  };
+
+  // Medium tier. Bug caught (card #1695): rules and notes asked in one call again (the notes index
+  // crowding rules out of the pick), a call made for a kind the agent has none of, or an agent
+  // with notes only that is never asked.
+  test('is a rules call and a notes call, each only for a kind the agent has', async () => {
     const w = await world();
     const rulesOnly = await h.newAgent(w.user, { name: 'RulesOnly', projectIds: [w.home] });
     const bare = await h.newAgent(w.user, { name: 'Bare', projectIds: [w.home] });
@@ -248,9 +269,13 @@ describe('one picker call per message', () => {
         return shown.slice(before);
       };
       const withBoth = await callsFor(w.agent);
-      expect(withBoth).toHaveLength(1);
-      expect(withBoth[0]?.rules.map((r) => r.id)).toEqual([ruleId]);
-      expect(withBoth[0]?.notes).toHaveLength(1);
+      expect(withBoth).toHaveLength(2);
+      const rulesCall = withBoth.find((call) => call.rules.length > 0);
+      const notesCall = withBoth.find((call) => call.notes.length > 0);
+      expect(rulesCall?.rules.map((r) => r.id)).toEqual([ruleId]);
+      expect(rulesCall?.notes).toEqual([]);
+      expect(notesCall?.rules).toEqual([]);
+      expect(notesCall?.notes).toHaveLength(1);
       const rulesAlone = await callsFor(rulesOnly);
       expect(rulesAlone).toHaveLength(1);
       expect(rulesAlone[0]?.notes).toEqual([]);
@@ -259,6 +284,87 @@ describe('one picker call per message', () => {
       const notesAlone = await callsFor(bare);
       expect(notesAlone).toHaveLength(1);
       expect(notesAlone[0]?.rules).toEqual([]);
+    } finally {
+      await socket.close();
+    }
+  });
+
+  // Medium tier. Bug caught (card #1695): the two calls run one after the other (the second waits
+  // for the first), or a record that makes one call's usage row carry the other kind's figures. Each
+  // fake call waits until both are in flight, so a serial run never finishes and times out.
+  test('run at the same time, and each is recorded as a row of its own', async () => {
+    const w = await withRuleAndNote();
+    const socket = h.connect(w.user);
+    await socket.opened;
+    try {
+      const bothStarted = Promise.withResolvers<void>();
+      let started = 0;
+      answer = async () => {
+        started += 1;
+        if (started === 2) bothStarted.resolve();
+        await bothStarted.promise;
+        return {
+          ruleIds: [w.ruleId],
+          noteIds: [w.noteId],
+          model: 'claude-haiku-test',
+          usage: null,
+        };
+      };
+      const sessionId = await send(socket, { agentId: w.agent, projectId: w.home }, 'add logging');
+      expect(receivedBy(sessionId)[0]).toContain('Log JSON.');
+      expect(receivedBy(sessionId)[0]).toContain('<notes>');
+      const rows = await usageRowsAfter(sessionId, 2);
+      const byPurpose = Object.fromEntries(rows.map((row) => [row.purpose, row]));
+      expect(Object.keys(byPurpose).toSorted()).toEqual(['relevance', 'relevance-notes']);
+      expect(byPurpose['relevance']).toMatchObject({
+        outcome: 'ok',
+        ruleCount: 1,
+        pickedRuleIds: [w.ruleId],
+        injectedRuleIds: [w.ruleId],
+        noteCount: 0,
+        pickedNoteIds: [],
+      });
+      expect(byPurpose['relevance-notes']).toMatchObject({
+        outcome: 'ok',
+        ruleCount: 0,
+        pickedRuleIds: [],
+        noteCount: 1,
+        pickedNoteIds: [w.noteId],
+        injectedNoteIds: [w.noteId],
+      });
+    } finally {
+      await socket.close();
+    }
+  });
+
+  // High tier (what is injected into an agent). Bug caught (card #1695): one call failing or timing
+  // out dropping the other kind's picks, in either direction.
+  test.each([
+    ['notes call fails', 'notes'],
+    ['rules call fails', 'rules'],
+  ] as const)('the other kind is still sent when the %s', async (_case, failing) => {
+    const w = await withRuleAndNote();
+    const socket = h.connect(w.user);
+    await socket.opened;
+    try {
+      answer = async (call) => {
+        if ((failing === 'notes') === call.notes.length > 0) throw new Error('this call is down');
+        return {
+          ruleIds: [w.ruleId],
+          noteIds: [w.noteId],
+          model: 'claude-haiku-test',
+          usage: null,
+        };
+      };
+      const sessionId = await send(socket, { agentId: w.agent, projectId: w.home }, 'add logging');
+      const [received] = receivedBy(sessionId);
+      expect(received?.includes('Log JSON.')).toBe(failing === 'notes');
+      expect(received?.includes('<notes>')).toBe(failing === 'rules');
+      const rows = await usageRowsAfter(sessionId, 2);
+      const failed = rows.find(
+        (row) => row.purpose === (failing === 'notes' ? 'relevance-notes' : 'relevance'),
+      );
+      expect(failed).toMatchObject({ outcome: 'error', pickedRuleIds: [], pickedNoteIds: [] });
     } finally {
       await socket.close();
     }
