@@ -527,6 +527,8 @@ export const ChannelStrips = ({
 }: ChannelStripsProps): ReactElement => (
   <ul
     aria-label="Worktrees"
+    // the Editor's rail tab keeps clear below the strips: it looks for this attribute
+    data-rail-limit=""
     className="m-0 flex flex-none list-none overflow-x-auto border-b border-line-solid bg-rail p-0"
   >
     {rows.map((row) => {
