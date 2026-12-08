@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, statSync } from 'node:fs';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
@@ -24,10 +24,14 @@ import {
 import type { LaunchToolchains } from '../toolchains/launch';
 import { rootBinds } from './access';
 import type { BoundRoot } from './access';
+import { presenceExtensionFolder } from './extension/build';
 import {
   editorScratchRoot,
   editorServerRoot,
+  presenceExtensionMount,
   projectExtensions,
+  projectPresenceDir,
+  projectPresenceFile,
   projectWorkspaceDir,
   projectWorkspaceFile,
 } from './paths';
@@ -67,6 +71,16 @@ import { tryConnectPinned } from './socket';
  *    more after it exits, before the scratch goes (settings.ts).
  * HOME, /tmp and the rest of the user-data folder are the launch's own and go with it, so whatever
  * else the server stores (an extension's global storage, its logs) starts fresh at every launch.
+ * And two for live presence (docs/editor.md, "Live presence in VS Code"):
+ *  - the folder of the project's presence file (paths.ts projectPresenceDir), read-only: the hub
+ *    rewrites the file as presence changes (presence/presenceFeed.ts) and the extension reads it,
+ *    named by HUB_PRESENCE_FILE in the server's environment;
+ *  - the hub's presence extension (extension/build.ts), built from the repository and bound
+ *    read-only over a folder of the server's own built-in extensions (paths.ts
+ *    presenceExtensionMount), so it is a built-in the server loads at start and no code in the
+ *    project can replace it. The image makes that folder (Dockerfile), because a mount point cannot
+ *    be made inside the read-only bind of the server's install; a launch with no such folder fails
+ *    and says so.
  *
  * The server runs with no connection token: its socket is reachable only from the hub's process and
  * from inside its own sandbox, and the proxy checks the caller before it forwards anything. It runs
@@ -319,8 +333,18 @@ const prepare = async (
   const socket = join(socketDir, 'editor.sock');
   const { command, args } = serverArgs(launch, socket, extensions, userDataDir(scratch));
   const { cwd, binds: rootsBound } = rootBinds(launch.roots);
+  const presenceDir = projectPresenceDir(launch.projectId);
+  mkdirSync(presenceDir, { recursive: true, mode: 0o700 });
+  const presenceMount = presenceExtensionMount();
+  if (statSync(presenceMount, { throwIfNoEntry: false })?.isDirectory() !== true) {
+    throw new EditorLaunchFailed(
+      `The VS Code server's install has no ${presenceMount} folder to bind the presence extension onto; rebuild the hub's image (Dockerfile) or make the folder`,
+    );
+  }
   const binds = [
     { path: editorServerRoot(), readOnly: true },
+    { path: await presenceExtensionFolder(), readOnly: true, at: presenceMount },
+    { path: presenceDir, readOnly: true },
     { path: launch.gitDir, readOnly: true },
     { path: projectWorkspaceDir(launch.projectId), readOnly: true },
     ...rootsBound,
@@ -343,7 +367,12 @@ const prepare = async (
     socket,
     cwd: cwd.path,
     argv: [...sandbox, ...args],
-    env: { ...rest, ...layout.env, ...(path === undefined ? {} : { PATH: path }) },
+    env: {
+      ...rest,
+      ...layout.env,
+      ...(path === undefined ? {} : { PATH: path }),
+      HUB_PRESENCE_FILE: projectPresenceFile(launch.projectId),
+    },
   };
 };
 

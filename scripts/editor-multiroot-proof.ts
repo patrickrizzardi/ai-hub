@@ -6,6 +6,7 @@ import { sequelize } from '../server/database/models';
 import Project from '../server/database/models/Project';
 import User from '../server/database/models/User';
 import { createEditors } from '../server/modules/editor/editors';
+import { noPresence } from '../server/modules/editor/presence/presenceFeed';
 import type { Editors, PlaceRoot } from '../server/modules/editor/editors';
 import { launchEditor } from '../server/modules/editor/launch';
 import { projectWorkspaceFile } from '../server/modules/editor/paths';
@@ -318,6 +319,7 @@ const runProof = async (base: string, user: User, project: Project): Promise<voi
   if (ownerRoot === undefined || agentRoot === undefined) throw new Error('no roots');
   const live = [...roots];
   const editors = createEditors({
+    presence: noPresence,
     launch: launchEditor,
     clock: realClock,
     idleMinutes: () => 30,

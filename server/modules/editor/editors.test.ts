@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import type { EditorView } from '../../../shared/validation/Editor';
 import { fakeClock } from '../../test/fakeClock';
 import { createEditors } from './editors';
+import { noPresence } from './presence/presenceFeed';
 import type { RunningEditor } from './launch';
 
 /*
@@ -33,6 +34,7 @@ const run = async (steps: ReadonlyArray<Step>): Promise<{ stopped: boolean; last
   const pushed: Array<EditorView> = [];
   let launchId = '';
   const editors = createEditors({
+    presence: noPresence,
     clock,
     idleMinutes: () => IDLE_MINUTES,
     origin: () => 'http://editor.test',

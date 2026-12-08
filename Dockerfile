@@ -119,7 +119,10 @@ RUN mkdir /workspaces /worktrees /toolchains /editor-data \
 # binds read-only from here (OPENVSCODE_ROOT, modules/editor/paths.ts). The release publishes no
 # checksum file; the sha256 is the asset digest GitHub's releases API lists for this tarball, pinned
 # here so a changed download fails the build. It carries its own Node, which runs on the image's
-# glibc. Owned by root, so nothing the hub or an editor runs can change it.
+# glibc. Owned by root, so nothing the hub or an editor runs can change it. The empty
+# extensions/hub-presence folder is the mount point the hub binds its presence extension onto at each
+# launch (modules/editor/launch.ts): a mount point cannot be made inside the read-only bind of this
+# install, so it has to exist here.
 ARG OPENVSCODE_VERSION=1.109.5
 ARG OPENVSCODE_SHA256=b433bf4f0227321a7014d8460d10a8f958adc0f45aa79bd889e84e65e8f88363
 RUN curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
@@ -129,6 +132,7 @@ RUN curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
   && mkdir /opt/openvscode-server \
   && tar --extract --gzip --file /tmp/openvscode-server.tar.gz --directory /opt/openvscode-server \
     --strip-components=1 --no-same-owner \
+  && mkdir /opt/openvscode-server/extensions/hub-presence \
   && rm /tmp/openvscode-server.tar.gz
 
 # No Claude Code CLI is installed here: the agent SDK spawns the binary bundled with it

@@ -115,6 +115,19 @@ const writeFrom = async (
   return body.ok === true ? 'ok' : (body.code ?? 'unknown');
 };
 
+// Asks the editor's own process for a file's text, as the sandbox sees it
+const readFrom = async (
+  url: URL,
+  headers: Record<string, string>,
+  file: string,
+): Promise<string | null> => {
+  const answer = await fetch(
+    `http://127.0.0.1:${proxy.port}${url.pathname}_read?file=${encodeURIComponent(file)}`,
+    { headers },
+  );
+  return ((await answer.json()) as { text?: string }).text ?? null;
+};
+
 const accessOfRoots = (json: Record<string, unknown>): Record<number, string> =>
   Object.fromEntries(
     (json['roots'] as Array<{ worktreeId: number; access: string }>).map((root) => [
@@ -156,6 +169,41 @@ test('an editor opens on a project, signs the browser in with a ticket, answers 
   // the kernel's answer, from inside the sandbox
   expect(await writeFrom(url, signedIn, ownerPath)).toBe('ok');
   expect(await writeFrom(url, signedIn, agentPath)).toBe('EROFS');
+
+  // the presence extension is a built-in of the server, read-only, and the presence file is there
+  // to read, named in the server's environment, in a folder the editor cannot write
+  const extensionFolder = join(h.outsideRoot, 'openvscode', 'extensions', 'hub-presence');
+  const manifest = await readFrom(url, signedIn, join(extensionFolder, 'package.json'));
+  expect(JSON.parse(manifest ?? 'null')).toMatchObject({
+    name: 'hub-presence',
+    main: './extension.js',
+  });
+  expect(await readFrom(url, signedIn, join(extensionFolder, 'extension.js'))).toContain(
+    'activate',
+  );
+  expect(await writeFrom(url, signedIn, extensionFolder)).toBe('EROFS');
+  const presenceFile = join(
+    h.outsideRoot,
+    'editor-data',
+    String(projectId),
+    'presence',
+    'presence.json',
+  );
+  const presence = JSON.parse((await readFrom(url, signedIn, presenceFile)) ?? 'null') as {
+    roots: Array<{ worktreeId: number; access: string; lane: string }>;
+  };
+  expect(presence.roots.map((root) => [root.worktreeId, root.access])).toEqual([
+    [ownerWorktreeId, 'rw'],
+    [agentWorktreeId, 'ro'],
+  ]);
+  expect(await writeFrom(url, signedIn, join(presenceFile, '..'))).toBe('EROFS');
+  const named = await fetch(
+    `http://127.0.0.1:${proxy.port}${url.pathname}_env?name=HUB_PRESENCE_FILE`,
+    {
+      headers: signedIn,
+    },
+  );
+  expect(((await named.json()) as { value: string }).value).toBe(presenceFile);
 
   const another = await h.newUser();
   const unlockRoute = `${route()}/worktrees/${agentWorktreeId}/unlock`;

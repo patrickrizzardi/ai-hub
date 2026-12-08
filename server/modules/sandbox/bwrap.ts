@@ -85,8 +85,9 @@ export interface SandboxSpec {
   home: string;
   // this launch's scratch directory (newScratch), holding the home and tmp directories bound in
   scratch: string;
-  // further paths bound in at their own path, after HOME and before the project
-  binds: ReadonlyArray<{ path: string; readOnly: boolean }>;
+  // further paths bound in, after HOME and before the project: at their own path, or at `at` when
+  // given (which must already exist inside the sandbox, as a folder in a read-only bind does)
+  binds: ReadonlyArray<{ path: string; readOnly: boolean; at?: string }>;
   // the program to start; its arguments follow the returned list
   command: string;
 }
@@ -171,10 +172,10 @@ export const sandboxArgs = ({
   '--bind',
   join(scratch, 'home'),
   home,
-  ...binds.flatMap(({ path, readOnly: bindReadOnly }) => [
+  ...binds.flatMap(({ path, readOnly: bindReadOnly, at }) => [
     bindReadOnly ? '--ro-bind' : '--bind',
     path,
-    path,
+    at ?? path,
   ]),
   ...egressBinds(network),
   readOnly ? '--ro-bind' : '--bind',

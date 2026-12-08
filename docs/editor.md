@@ -30,12 +30,15 @@ relay as its first process. It gets what an agent working in the project gets:
 - public hosts over the egress proxy, which is how Open VSX's extension downloads arrive;
 - the project's toolchains, laid out as a writable launch's (`toolchains/launch.ts launchLayout`).
 
-And five paths of its own: the VS Code server's install (`/opt/openvscode-server`), read-only; the
+And seven paths of its own: the VS Code server's install (`/opt/openvscode-server`), read-only; the
 project's extensions folder (`EDITOR_DATA_ROOT/<projectId>/extensions`), read-write and kept
 between launches; the folder of the project's workspace file
 (`EDITOR_DATA_ROOT/<projectId>/workspace`), read-only; a folder in its scratch where it makes its
 socket; and a folder in its scratch as its user-data folder (`<scratch>/user-data`), with its
-`Machine` folder bound again on top, which holds the owner's settings (below).
+`Machine` folder bound again on top, which holds the owner's settings (below); and the two for live
+presence, the project's presence folder (`EDITOR_DATA_ROOT/<projectId>/presence`), read-only, and
+the hub's presence extension, bound read-only over `<OPENVSCODE_ROOT>/extensions/hub-presence`
+(below, "Live presence in VS Code").
 
 **The repository is read-only on purpose.** A worktree's index and HEAD live in the repository, so
 staging and committing fail in the kernel, and VS Code's Source Control view only shows state.
@@ -233,13 +236,75 @@ past that). The hub's rate limiter does not apply to this listener, so the workb
 about thirty requests on load never counts against the hub's API; what bounds it is the sign-in
 check before any work, the window cap, and the platform's header and request timeouts.
 
+## Live presence in VS Code
+
+The hub shows who is reading or editing which file inside VS Code itself (design: `docs/design/ui-standards.md`,
+"## Editor"). There is no network channel and no new sign-in: the hub writes a JSON file, the editor's
+sandbox gets its folder read-only, and a small extension watches it.
+
+**The file.** `EDITOR_DATA_ROOT/<projectId>/presence/presence.json`, the contract
+`shared/validation/EditorPresence.ts` (valibot):
+
+```
+{ version: 1,
+  roots:    [{ folder, worktreeId, lane, laneColour, agentName | null, access: 'rw' | 'ro' }],
+  presence: [{ worktreeId, path, kind: 'editing' | 'reading', agentName, line | null, at }] }
+```
+
+- `roots`: the roots the editor was launched with. `folder` is absolute, the same in the sandbox as on
+  the hub; `lane` and `laneColour` are the client's lane for the worktree, worked out by the same code
+  (`shared/utils/lanes.ts`); `agentName` is null for the owner's own worktree.
+- `presence`: the latest tool call per worktree, path and kind (`liveWork`, `LiveWork.ts`), `path`
+  relative to the root, `at` ISO text. The hub leaves expired entries out; the extension also expires
+  each by `at` plus its hold (editing 15 s, reading 8 s), so a file the hub can no longer rewrite
+  runs out by itself.
+
+**Writing.** `presence/presenceFile.ts` writes a temporary file in the folder and renames it over
+`presence.json`, so a reader never sees half a file. The folder is bound, not the file: a rename over a
+single bound file would leave the sandbox on the old inode. `presence/presenceFeed.ts` rewrites it on
+every presence or root change, at most `PRESENCE_FILE_DEBOUNCE_MS` (200 ms) after the first change,
+one write for a burst, one at a time. The launch writes it first (`prepare`), and an editor that cannot
+get its file does not start.
+
+**The extension.** `server/modules/editor/extension/` (`extension.ts` for VS Code, `presenceModel.ts`
+for everything it decides), a node extension for the server-side extension host, where `fs.watch`
+works. It finds the file by `HUB_PRESENCE_FILE` in the server's environment and watches the folder.
+It shows:
+
+- a badge on the file in the explorer, tabs and Source Control: ✎ editing (green `#3ecf8e`), ◎
+  reading (blue `#7fb6e6`), the tooltip naming the agent, the time and the line, and a dot on every
+  folder above it. VS Code joins badges ("✎, M") and takes the colour of the provider registered last,
+  so the extension registers again after each repository git opens;
+- "✎ FE editing · 2s" after the line the agent last wrote;
+- two status bar items for the active file: "Saves to FE", or "Focused: FE · read-only" for a locked
+  root, and "✎ FE editing this file" / "◎ FE reading this file" while an agent is in it. A presence
+  file that is missing, invalid or unwatchable shows "⚠ Live presence paused" with the reason in its
+  tooltip.
+
+Decorations cannot animate: an entry simply goes when its hold runs out, found by a one-second tick
+that runs only while an entry is live.
+
+**Packaging.** The source is in the repository; `extension/build.ts` bundles it (Bun, CommonJS, valibot
+inside, `vscode` left to the editor) into `EDITOR_DATA_ROOT/builtin/hub-presence-<hash>` once per hub
+process. Each launch binds that folder read-only onto `<OPENVSCODE_ROOT>/extensions/hub-presence`, so
+the server loads it as a built-in at start and code in the project cannot replace it (the
+per-project extensions folder is read-write, which is why it is not there). The Dockerfile makes that
+folder: a mount point cannot be created inside the read-only bind of the server's install, so a
+launch with no such folder fails and says so. Why not `--builtin-extensions-dir`: the server sets it
+to its own folder after reading its arguments.
+
+**No VS Code read-only setting.** The workspace file sets no `files.readonlyInclude`: its lock icon
+replaces every file badge, including these. A locked root is read-only in the kernel and says so in
+the status bar. Marking the file read-only for the session by command brings the lock back in the
+explorer and on the tab, so it is not used.
+
 ## Roots and access
 
 The editor's workspace is a VS Code `.code-workspace` file naming every attached root, one folder
 per live worktree, the owner's own first, each named after its branch (a read-only one as
-"<branch> (read-only)"), and the workspace setting `files.readonlyInclude` naming every read-only
-root's files by absolute glob, so VS Code shows them read-only up front rather than failing on save
-(UX only; the kernel's bind is the boundary). `place.ts` reads the roots: the project's live worktrees (a live status,
+"<branch> (read-only)"). It sets no VS Code read-only setting (`files.readonlyInclude`): the lock
+icon that gives replaces every file badge, including the presence extension's, so a save into a
+locked root fails with VS Code's own error and the status bar item says "read-only". `place.ts` reads the roots: the project's live worktrees (a live status,
 no removal begun) whose folder is under `WORKTREES_ROOT` and there; `open` answers 409 when there
 is none. `access.ts` decides each root's access, the one authorization decision of the editor:
 
@@ -473,7 +538,7 @@ on GitHub, or a live worktree. The section then opens it.
 | `EDITOR_PORT`          | 3300                                                         | the proxy's port inside the container                                                                                                                                                  |
 | `EDITOR_HOST_PORT`     | 3300                                                         | the published loopback port (compose), for side-by-side stacks                                                                                                                         |
 | `EDITOR_IDLE_MINUTES`  | 30                                                           | minutes with no window before an editor stops                                                                                                                                          |
-| `EDITOR_DATA_ROOT`     | `/editor-data` (the `editor_data` volume)                    | per-project extensions and workspace file                                                                                                                                              |
+| `EDITOR_DATA_ROOT`     | `/editor-data` (the `editor_data` volume)                    | per-project extensions, workspace file and presence file; the built presence extension                                                                                                 |
 | `EDITOR_SCRATCH_ROOT`  | `<tmpdir>/hub-editors`                                       | per-launch scratch (HOME, /tmp, socket, user-data), swept at start                                                                                                                     |
 | `OPENVSCODE_ROOT`      | `/opt/openvscode-server`                                     | the server's install                                                                                                                                                                   |
 
@@ -483,7 +548,8 @@ The Dockerfile downloads the openvscode-server release tarball (Linux x64), chec
 pinned sha256, and unpacks it into `/opt/openvscode-server`, owned by root. The release publishes no
 checksum file; the pin is the asset digest GitHub's releases API lists. To move to a new release,
 change `OPENVSCODE_VERSION` and `OPENVSCODE_SHA256` together, with the digest read from
-`https://api.github.com/repos/gitpod-io/openvscode-server/releases`.
+`https://api.github.com/repos/gitpod-io/openvscode-server/releases`. It also makes the empty
+`extensions/hub-presence` folder the hub binds its presence extension onto (above).
 
 ## Not proven
 
@@ -502,7 +568,5 @@ the real-sandbox `server/test/editor.test.ts` asserts EROFS and the unlock where
 - VS Code following the workspace file's in-place rewrite when a root is dropped, and its tabs and
   unsaved buffers surviving a relaunch on the same origin and workspace path (the spike showed it
   natively, not through this hub);
-- a locked root's name and `files.readonlyInclude` in the workspace file reaching the explorer (the
-  absolute glob is matched as VS Code documents, not run);
 - the removal of a read-write root: the restart finishing before the second judgement, in a real
   sandbox (the registry's part is tested with a stand-in launch).

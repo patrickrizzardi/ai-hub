@@ -14,6 +14,7 @@ import {
   findSession,
 } from '../modules/auth/sessions';
 import { createEditors } from '../modules/editor/editors';
+import { noPresence } from '../modules/editor/presence/presenceFeed';
 import type { Editors } from '../modules/editor/editors';
 import { createEditorProxy } from '../modules/editor/proxy';
 import {
@@ -107,6 +108,7 @@ beforeAll(async () => {
     },
   });
   registry = createEditors({
+    presence: noPresence,
     clock,
     idleMinutes: () => IDLE_MINUTES,
     origin: (projectId) => `http://p${projectId}.editor.test:3300`,

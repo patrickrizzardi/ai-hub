@@ -1,5 +1,6 @@
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { PRESENCE_FILE_NAME } from '../../../shared/validation/EditorPresence';
 
 /*
  * Where the Editor's files live (docs/editor.md). Each is read on every call, so a test can point it
@@ -16,7 +17,11 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
  *    with the workspace file (workspace.ts). Only that project's editor gets them, so an extension
  *    one project's code installed never runs in another project. The project folder itself is never
  *    bound in, only the two folders under it, so code in the editor cannot replace either with a
- *    link; the workspace folder is bound read-only, since the hub alone decides the roots.
+ *    link; the workspace folder is bound read-only, since the hub alone decides the roots;
+ *  - <root>/<projectId>/presence: the presence file (presence/presenceFile.ts), one JSON file the
+ *    hub rewrites and the editor's extension reads; its folder is bound read-only likewise;
+ *  - <root>/builtin: the hub's own VS Code extension, built from the repository
+ *    (extension/build.ts) and bound read-only into every editor as a built-in extension.
  */
 
 const absolute = (name: string, fallback: string): string => {
@@ -51,3 +56,23 @@ export const projectWorkspaceDir = (projectId: number): string =>
 
 export const projectWorkspaceFile = (projectId: number): string =>
   join(projectWorkspaceDir(projectId), 'project.code-workspace');
+
+// The folder holding the project's presence file, bound into its editor read-only. A folder, not
+// the file: a rename over a bound single file would leave the sandbox on the old inode.
+export const projectPresenceDir = (projectId: number): string =>
+  join(projectEditorData(projectId), 'presence');
+
+export const projectPresenceFile = (projectId: number): string =>
+  join(projectPresenceDir(projectId), PRESENCE_FILE_NAME);
+
+// Where the built presence extension is kept, one folder per build (extension/build.ts).
+export const builtinExtensionsDir = (): string => join(editorDataRoot(), 'builtin');
+
+// The name of the presence extension's folder among the server's built-in extensions.
+const PRESENCE_EXTENSION_FOLDER = 'hub-presence';
+
+// The folder the VS Code server scans for its built-in extensions, and the folder inside it the
+// presence extension is bound onto. The image makes it (Dockerfile), since a mount point cannot be
+// made inside the read-only bind of the server's install.
+export const presenceExtensionMount = (): string =>
+  join(editorServerRoot(), 'extensions', PRESENCE_EXTENSION_FOLDER);

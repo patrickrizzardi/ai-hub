@@ -5,6 +5,7 @@ import { sandboxArgs } from '../sandbox/bwrap';
 import { rootBinds } from './access';
 import type { BoundRoot, PlaceRoot } from './access';
 import { createEditors } from './editors';
+import { noPresence } from './presence/presenceFeed';
 import type { EditorLaunch, RunningEditor } from './launch';
 import { renderWorkspace } from './workspace';
 
@@ -65,6 +66,7 @@ const rig = (): Rig => {
   const live = [ownerRoot, agentRoot];
   let failing = false;
   const editors = createEditors({
+    presence: noPresence,
     clock: fakeClock(),
     idleMinutes: () => 30,
     origin: (projectId) => `http://p${projectId}.editor.test`,
@@ -361,10 +363,8 @@ test('the roots become --ro-bind and --bind arguments, and the workspace names t
   expect(mounts).toContain('--ro-bind /w/late');
   expect(mounts).toContain('--bind /w/owner');
   expect(mounts).not.toContain('--bind /w/agent');
-  expect(JSON.parse(renderWorkspace(roots)).settings).toEqual({
-    'files.readonlyInclude': { '/w/agent/**': true, '/w/late/**': true },
-  });
-  expect(JSON.parse(renderWorkspace([{ ...ownerRoot, access: 'rw' }])).settings).toBeUndefined();
+  // no readonly setting: its lock icon would hide the presence badges (workspace.ts)
+  expect(JSON.parse(renderWorkspace(roots)).settings).toBeUndefined();
   expect(JSON.parse(renderWorkspace(roots)).folders).toEqual([
     { path: '/w/agent', name: 'agent-a (read-only)' },
     { path: '/w/owner', name: 'main' },

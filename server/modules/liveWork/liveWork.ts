@@ -22,6 +22,9 @@ import type { UntrackedCounts } from './worktreeChanges';
 import { bucketsAt, newWriteMeter, rolledTo, withWrites } from './writeMeter';
 import type { WriteMeter } from './writeMeter';
 
+// The presence entries still within their hold for the worktrees named (presenceStore.ts)
+export { heldPresence };
+
 /*
  * The live work data of a project (LiveWork.ts): every live worktree's changed files and writes per
  * minute, the collisions between them, and the presence of the agents' tool calls. It lives in
@@ -242,7 +245,7 @@ const newState = (
   lastError: null,
 });
 
-const agentNamesOf = async (sessionIds: Array<string>): Promise<Map<string, string>> => {
+export const agentNamesOf = async (sessionIds: Array<string>): Promise<Map<string, string>> => {
   if (sessionIds.length === 0) return new Map();
   const sessions = await Session.findAll({
     where: { id: { [Op.in]: sessionIds } },
@@ -472,6 +475,17 @@ export const unwatchProject = (projectId: number): void => {
 // How many connections watch the project (for tests and the transport's bookkeeping).
 export const watchersOf = (projectId: number): number => projects.get(projectId)?.watchers ?? 0;
 
+const presenceListeners = new Set<(projectId: number) => void>();
+
+/*
+ * Calls `listener` with the project's id each time a presence entry is recorded, for as long as the
+ * process runs (the Editor's presence file, editor/presence/presenceFeed.ts). A listener must not
+ * throw and must not wait.
+ */
+export const onPresence = (listener: (projectId: number) => void): void => {
+  presenceListeners.add(listener);
+};
+
 /*
  * An agent's tool call that reads or edits a file (ingest.ts): kept for the snapshot and sent to
  * the connections watching the project.
@@ -479,6 +493,7 @@ export const watchersOf = (projectId: number): number => projects.get(projectId)
 export const notePresence = (projectId: number, entry: PresenceEntry): void => {
   const now = Date.now();
   recordPresence(entry, now);
+  for (const listener of presenceListeners) listener(projectId);
   if ((projects.get(projectId)?.watchers ?? 0) > 0) {
     publishLive(projectId, { type: 'presence', entry });
   }

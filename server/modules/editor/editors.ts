@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { EditorView } from '../../../shared/validation/Editor';
 import { publishRowUpdated } from '../library/rowUpdated';
+import { heldPresence, onPresence } from '../liveWork/liveWork';
 import { removeTree } from '../sandbox/removeTree';
 import { createLocks } from '../services/instances';
 import { createKeeper, LEASE_TTL_MS, realClock } from '../services/keeper';
@@ -13,6 +14,11 @@ import type { EditorLaunch, RunningEditor } from './launch';
 import { editorScratchRoot, projectEditorData } from './paths';
 import { placeOfProject } from './place';
 import type { Place } from './place';
+import { PRESENCE_FILE_DEBOUNCE_MS } from '../../../shared/validation/EditorPresence';
+import { writePresenceFile } from './presence/presenceFile';
+import { createPresenceFeed } from './presence/presenceFeed';
+import { worktreeLaneSubjects } from './presence/worktreeLanes';
+import type { EditorRoots, PresenceSink } from './presence/presenceFeed';
 import { createRootEvents } from './rootEvents';
 import { writeWorkspace } from './workspace';
 import { isRunning } from './editorState';
@@ -88,6 +94,8 @@ export interface EditorsOptions {
   // writes the project's workspace file for the roots (workspace.ts); the launch and a removal use it
   writeWorkspace: (projectId: number, roots: ReadonlyArray<BoundRoot>) => Promise<void>;
   publish: (userId: number, view: EditorView) => void;
+  // keeps the presence file of each running editor current (presence/presenceFeed.ts)
+  presence: PresenceSink;
 }
 
 export interface Editors {
@@ -158,6 +166,27 @@ const closeWindows = (editor: Editor): void => {
   editor.windows.clear();
 };
 
+// The roots the presence file is written for: the editor's, or null once it no longer runs.
+const presenceRootsOf = (editor: Editor): EditorRoots | null =>
+  isRunning(editor)
+    ? { known: [...editor.known.values()], bound: [...editor.bound.values()] }
+    : null;
+
+// Writes the presence file before a launch; an editor with no file does not start.
+const preparePresence = async (
+  presence: PresenceSink,
+  projectId: number,
+  roots: EditorRoots,
+): Promise<void> => {
+  await presence.prepare(projectId, roots).catch((error: unknown) => {
+    console.error(`Writing the presence file of project ${projectId} failed`, error);
+    throw new EditorError(
+      "The editor's presence file could not be written; the hub's log says why",
+      'conflict',
+    );
+  });
+};
+
 export const createEditors = (options: EditorsOptions): Editors => {
   const byProject = new Map<number, Editor>();
   const byLaunch = new Map<string, Editor>();
@@ -175,6 +204,7 @@ export const createEditors = (options: EditorsOptions): Editors => {
 
   const push = (editor: Editor): void => {
     options.publish(editor.userId, view(editor));
+    options.presence.rootsChanged(editor.projectId, presenceRootsOf(editor));
   };
 
   const forget = (editor: Editor): void => {
@@ -305,6 +335,7 @@ export const createEditors = (options: EditorsOptions): Editors => {
         'conflict',
       );
     });
+    await preparePresence(options.presence, projectId, { known: place.roots, bound });
     lastSerial += 1;
     const launchId = randomBytes(16).toString('hex');
     const editor: Editor = {
@@ -524,17 +555,27 @@ let instance: Editors | null = null;
 
 // The hub's one registry.
 export const editors = (): Editors => {
-  instance ??= createEditors({
-    launch: launchEditor,
-    clock: realClock,
-    idleMinutes: readIdleMinutes,
-    place: placeOfProject,
-    origin: originOfProject,
-    writeWorkspace,
-    publish: (userId, row) => {
-      publishRowUpdated(userId, { type: 'rowUpdated', kind: 'editor', row });
-    },
-  });
+  if (instance === null) {
+    const presence = createPresenceFeed({
+      lanes: worktreeLaneSubjects,
+      held: heldPresence,
+      write: writePresenceFile,
+      debounceMs: PRESENCE_FILE_DEBOUNCE_MS,
+    });
+    onPresence(presence.presenceChanged);
+    instance = createEditors({
+      launch: launchEditor,
+      clock: realClock,
+      idleMinutes: readIdleMinutes,
+      place: placeOfProject,
+      origin: originOfProject,
+      writeWorkspace,
+      publish: (userId, row) => {
+        publishRowUpdated(userId, { type: 'rowUpdated', kind: 'editor', row });
+      },
+      presence,
+    });
+  }
   return instance;
 };
 
