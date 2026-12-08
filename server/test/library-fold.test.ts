@@ -308,6 +308,25 @@ describe('an agent reads a waiting change before it writes', () => {
   });
 });
 
+describe('an agent reads a waiting change before it writes: update and delete', () => {
+  // Bug caught (Chief, 2026-12-08): see above. The tool text promises an update and a delete of one
+  // item are separate changes and a by-item read shows both. Tier: High (data integrity).
+  test('reading an item by kind and id shows its waiting update and its waiting delete', async () => {
+    const w = await world();
+    const rule = await createdId(w.user, 'rules', ruleBody());
+    const update = submitted(
+      await w.alice.call('write_rule', { ruleId: rule, reason: 'draft', content: 'Alice text' }),
+    ).id;
+    const removal = submitted(
+      await w.alice.call('delete_rule', { ruleId: rule, reason: 'gone' }),
+    ).id;
+    expect(removal).not.toBe(update);
+    const both = textOf(await w.bob.call('read_library_change', { kind: 'rule', itemId: rule }));
+    expect(both).toContain(`Change ${update}: rule update`);
+    expect(both).toContain(`Change ${removal}: rule delete`);
+  });
+});
+
 describe('a revision from the same job replaces; another job folds in', () => {
   const REVISED = withLine(FIVE_TEXT, 0, 'ONE');
   // Bug caught (Chief, 2026-12-01): the Library Fixer, dispatched by the same lead as the Rule Author,
