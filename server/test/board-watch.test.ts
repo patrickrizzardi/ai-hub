@@ -523,6 +523,7 @@ describe('answering a wait', () => {
     expect(worker.sent).toHaveLength(1);
     expect(worker.sent[0]).toContain(`#${id} Watched ask`);
     expect(worker.sent[0]).toContain(`The owner approved #${id} Watched ask.`);
+    expect(worker.sent[0]).not.toContain('Patrick');
     expect(worker.sent[0]).toContain('The card is now inProgress');
   });
 
@@ -532,6 +533,7 @@ describe('answering a wait', () => {
     await answer(id, 'rejected', 'use the prod key');
     await until(() => (worker.sent.length > 0 ? true : undefined));
     expect(worker.sent[0]).toContain(`The owner rejected #${id} Plain ask: use the prod key.`);
+    expect(worker.sent[0]).not.toContain('Patrick');
     expect(worker.sent[0]).toContain('You hold it again.');
   });
 

@@ -615,9 +615,13 @@ describe('forward_file up the chain', () => {
     });
     expect(noDispatcher.isError).toBe(true);
     expect(textOf(noDispatcher)).toContain('No agent dispatched you');
+    expect(textOf(noDispatcher)).toContain('sees its files in this chat');
+    expect(textOf(noDispatcher)).not.toContain('image');
     const ownerChat = await toolsOf(root)('forward_file', { fileId: sent.pdf, to: 'owner' });
     expect(ownerChat.isError).toBe(true);
     expect(textOf(ownerChat)).toContain("You are the owner's chat");
+    expect(textOf(ownerChat)).toContain('sees its files here');
+    expect(textOf(ownerChat)).not.toContain('image');
 
     expect(await countsOf(user)).toEqual(before);
     expect(root.taken).toHaveLength(rootBefore);
