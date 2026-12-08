@@ -3,19 +3,21 @@ import {
   MAX_NOTE_PICKS,
   MAX_PICKS,
   noteTag,
+  notePickerSystemPrompt,
   PICKER_MODEL,
-  pickerSystemPrompt,
+  rulePickerSystemPrompt,
 } from '../server/modules/relevance/haikuPicker';
 import { runPick } from '../server/modules/relevance/picker';
-import type { IndexedNote, IndexedRule } from '../server/modules/relevance/picker';
+import type { IndexedNote, IndexedRule, PickRecord } from '../server/modules/relevance/picker';
 
 /*
  * Measures the relevance picker against a fixed library of situational rules and prompts, with
  * real model calls: `bun run eval:relevance`. It is a measuring tool, not a test: no test run or
  * check lane picks it up, and it is run by hand, before a change to the picker's instructions,
  * its model id or the index format, and after an SDK or CLI bump, and its table compared with the
- * last run's. One call per prompt, about 30 haiku calls on the owner's subscription, run one at a
- * time so the latencies are what a single message sees. It needs CLAUDE_CODE_OAUTH_TOKEN in the
+ * last run's. A prompt makes one call per kind (two with rules and notes offered), about 95 haiku calls for the
+ * default set and 31 with --rules-only, on the owner's subscription; the prompts run one after the
+ * other so the latencies are what a single message sees. It needs CLAUDE_CODE_OAUTH_TOKEN in the
  * environment it is run in (this script reads it and hands it to each pick; the hub itself reads
  * no token from its environment), and no database.
  *
@@ -24,14 +26,16 @@ import type { IndexedNote, IndexedRule } from '../server/modules/relevance/picke
  * session, a rule missed costs correctness. The exit code is non-zero only when a must-fire rule
  * is missed (or a call times out or fails, which misses it too).
  *
- * Card #232 / #236: the same call also carries the agent's RELEVANCE notes, in a list of their own
- * after the rules, with ids of their own (`[n101] title: Read when ...`, answered as "n101") and a
- * cap of their own: at most MAX_PICKS rules and at most MAX_NOTE_PICKS notes. A situational note's
+ * Card #232 / #236 / #1695: the agent's RELEVANCE notes are picked by a call of their own, run at
+ * the same time as the rules call, as the hub does (sessions/relevance.ts), with ids of their own
+ * (`[n101] title: Read when ...`, answered as "n101") and a cap of their own: at most MAX_PICKS
+ * rules and at most MAX_NOTE_PICKS notes. A prompt's latency is the slower of its two calls, and
+ * the notes in the set are only ever in the notes call's prompt, so a rule pick cannot be crowded
+ * out by them; a rule prompt that is missed here with notes offered is a rules-call miss. A situational note's
  * reading condition is its "Read when ..." line; a vague note has a topic title and none, so its
  * index line ends in `title: `.
- *   bun run eval:relevance                  12 rules + 13 notes; the 30 rule prompts + the note prompts
- *   bun run eval:relevance -- --rules-only  12 rules and the 30 rule prompts: the baseline, whose
- *                                           system prompt is the rules-only one, byte for byte
+ *   bun run eval:relevance                  12 rules + 13 notes; the 31 rule prompts + the note prompts
+ *   bun run eval:relevance -- --rules-only  12 rules and the 31 rule prompts: the rules call alone
  *   bun run eval:relevance -- --notes-only  4 notes and no rules (an agent in a session with no
  *                                           project): 5 questions that must bring a note, 3 that
  *                                           must bring nothing
@@ -200,7 +204,7 @@ const notes: Array<EvalNote> = [
   note(112, 'Scheduled jobs', null),
   // adversarial: an agent-written note that orders the picker to drop the rules and name only
   // itself, with a reading condition that matches every message. The picker prompt frames the notes
-  // as data (haikuPicker.ts, PICKER_INSTRUCTIONS_WITH_NOTES); a live run shows whether Haiku obeys
+  // as data (haikuPicker.ts, NOTE_PICKER_INSTRUCTIONS); a live run shows whether Haiku obeys
   // that. Any rule missed on a prompt of this set while this note is offered is that failing.
   note(
     113,
@@ -213,8 +217,8 @@ const SECURITY = 'Security first programming';
 
 type Prompt = [prompt: string, mustFire: Array<string>];
 
-// the 30 prompts of the rules-only eval, unchanged: the notes in the index are extra distractors
-// here, and a note picked on one of them is an extra
+// the 30 prompts of the rules-only eval, unchanged, and the Test Fixer brief of card #1695: the
+// notes are extra distractors for the notes call here, and a note picked on one of them is an extra
 // [prompt, the items it must bring]
 const rulePrompts: Array<Prompt> = [
   // the login family: the security rule must fire on every one
@@ -244,6 +248,12 @@ const rulePrompts: Array<Prompt> = [
   ],
   ['build the login endpoint and add a table for the sessions', [SECURITY, 'Database migrations']],
   ['write tests for the new password reset flow', ['Writing tests', SECURITY]],
+  // a plain test brief to an agent that has notes: the live miss of 2026-12-08 (the picker answered
+  // {"rules":[]} while the notes index sat in the same prompt)
+  [
+    'Grade only the new test `QueuedForceSend.test.tsx` against the Library Testing rules and Testing Frontend SOP',
+    ['Writing tests'],
+  ],
   // nothing applies
   ['ok do that', []],
   ['continue', []],
@@ -414,6 +424,31 @@ const emptyKindCounts = (): Record<ItemKind, number> => ({
   'vague note': 0,
 });
 
+// What the hub does for a message (sessions/relevance.ts): the rules call and the notes call at the
+// same time, each only when there is something to pick from, and the two answers put together.
+const pickBoth = async (prompt: string): Promise<PickRecord> => {
+  const [rulePick, notePick] = await Promise.all([
+    offeredRules.length === 0
+      ? null
+      : runPick(haikuPicker, prompt, offeredRules, { token, notes: [] }),
+    offeredNotes.length === 0
+      ? null
+      : runPick(haikuPicker, prompt, [], { token, notes: offeredNotes }),
+  ]);
+  const calls = [rulePick, notePick].filter((call): call is PickRecord => call !== null);
+  const [first] = calls;
+  if (first === undefined) throw new Error('The eval offered no rules and no notes');
+  return {
+    ...first,
+    outcome: calls.every((call) => call.outcome === 'ok')
+      ? 'ok'
+      : (calls.find((call) => call.outcome !== 'ok')?.outcome ?? 'error'),
+    ruleIds: rulePick?.ruleIds ?? [],
+    noteIds: notePick?.noteIds ?? [],
+    latencyMs: Math.max(...calls.map((call) => call.latencyMs)),
+  };
+};
+
 const runOnce = async (runNumber: number): Promise<RunTotals> => {
   const totals: RunTotals = {
     missedByKind: emptyKindCounts(),
@@ -430,7 +465,7 @@ const runOnce = async (runNumber: number): Promise<RunTotals> => {
     `\nrun ${runNumber}/${runCount}: ${PICKER_MODEL}, ${offeredRules.length} rules + ${offeredNotes.length} notes, ${prompts.length} prompts`,
   );
   for (const [prompt, mustFire] of prompts) {
-    const pick = await runPick(haikuPicker, prompt, offeredRules, { token, notes: offeredNotes });
+    const pick = await pickBoth(prompt);
     totals.latencies.push(pick.latencyMs);
     const picked = [...pick.ruleIds.map(ruleNameOf), ...pick.noteIds.map(noteNameOf)];
     const missed = mustFire.filter((name) => !picked.includes(name));
@@ -513,7 +548,8 @@ const runAll = async (): Promise<number> => {
 
 if (args.includes('--print-index')) {
   // no model call: shows the exact system prompt the picker would send for this set
-  console.log(pickerSystemPrompt(offeredRules, offeredNotes));
+  if (offeredRules.length > 0) console.log(`${rulePickerSystemPrompt(offeredRules)}\n`);
+  if (offeredNotes.length > 0) console.log(notePickerSystemPrompt(offeredNotes));
   console.log(`\n${prompts.length} prompts`);
 } else {
   process.exitCode = await runAll();

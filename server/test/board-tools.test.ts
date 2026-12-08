@@ -169,6 +169,14 @@ afterAll(async () => {
 // at the call it proves. The plan is the lead's, made once in beforeAll.
 let planId = 0;
 
+// A step the worker adds through update_task and ticks at once, so finishing the card is not held
+// by an unticked step.
+const addTickedStep = async (id: number, text: string): Promise<void> => {
+  const added = textOf(await w.worker('update_task', { id, addSteps: [text] }));
+  const stepId = Number(/stepId (\d+), open/.exec(added)?.[1]);
+  await w.worker('update_task', { id, tickSteps: [{ stepId, done: true }] });
+};
+
 const takeCard = async (): Promise<number> => {
   const { workerId, project, lead } = w;
   const made = textOf(
@@ -238,7 +246,7 @@ describe('the board tools', () => {
   test('the worker finishes its card with claims: refused without them, kept with them', async () => {
     const id = await takeCard();
     await w.worker('accept_task', { id });
-    await w.worker('update_task', { id, addSteps: ['do it'] });
+    await addTickedStep(id, 'do it');
     for (const attempt of [{}, { claims: [] }]) {
       const refused = await w.worker('move_task', { id, to: 'done', ...attempt });
       expect(refused.isError).toBe(true);
@@ -265,7 +273,7 @@ describe('the board tools', () => {
   test('move_task takes claim evidence of 4,000 characters and refuses 4,001', async () => {
     const id = await takeCard();
     await w.worker('accept_task', { id });
-    await w.worker('update_task', { id, addSteps: ['do it'] });
+    await addTickedStep(id, 'do it');
     const claimWith = (evidence: string) => [{ criterion: 'it runs', evidence }];
     const tooLong = await w.worker('move_task', {
       id,
@@ -277,6 +285,23 @@ describe('the board tools', () => {
     expect(textOf(await w.worker('move_task', { id, to: 'done', claims }))).toContain('now done');
     const { default: Task } = await import('../database/models/Task');
     expect((await Task.findByPk(id))?.claims).toEqual(claims);
+  });
+
+  // Medium tier. Bug caught: move_task's input schema dropping skippedSteps, so the gate's way past
+  // an open step does not reach the board, or the refusal not naming the open step to the agent.
+  test('move_task refuses an unticked step by name, and skippedSteps finishes it with the reason kept', async () => {
+    const id = await takeCard();
+    await w.worker('accept_task', { id });
+    const added = textOf(await w.worker('update_task', { id, addSteps: ['2026-12-06 decisions'] }));
+    const stepId = Number(/stepId (\d+), open/.exec(added)?.[1]);
+    const refused = await w.worker('move_task', { id, to: 'needsReview' });
+    expect(refused.isError).toBe(true);
+    expect(textOf(refused)).toContain(`stepId ${stepId}: 2026-12-06 decisions`);
+    const skippedSteps = [{ stepId, reason: 'a decision, kept in the notes' }];
+    const claims = [{ criterion: 'it runs', evidence: 'bun run test: green' }];
+    const finished = await w.worker('move_task', { id, to: 'needsReview', skippedSteps, claims });
+    expect(textOf(finished)).toContain('now needsReview');
+    expect(textOf(await w.lead('read_task', { id }))).toContain('a decision, kept in the notes');
   });
 
   // Bug caught: a notes edit that overwrites a newer one without sending the current text back.
@@ -451,7 +476,7 @@ describe('executing a card', () => {
     const claims = [
       { criterion: 'Is the cache safe?', evidence: 'No: test/cache.test.ts:40 races' },
     ];
-    await w.worker('update_task', { id, addSteps: ['probe'] });
+    await addTickedStep(id, 'probe');
     await w.worker('move_task', { id, to: 'needsReview', claims });
     const read = textOf(await w.lead('read_task', { id }));
     expect(read).toContain('Predicted (before the spike started): It is safe');

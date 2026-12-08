@@ -129,6 +129,21 @@ export const authorNames = async (userId: number, changeId: number): Promise<Arr
   return [...new Set(authors.flatMap(({ agentName }) => (agentName === null ? [] : [agentName])))];
 };
 
+// The names of the given agents that still exist, in the order given. O(agents), one query.
+export const agentNamesOf = async (
+  userId: number,
+  agentIds: ReadonlyArray<number>,
+  transaction: Transaction,
+): Promise<Array<string>> => {
+  if (agentIds.length === 0) return [];
+  const rows = await sequelize.query<{ id: number; name: string }>(
+    `SELECT "id", "name" FROM "agents" WHERE "userId" = :userId AND "id" IN (:agentIds)`,
+    { replacements: { userId, agentIds: [...agentIds] }, type: QueryTypes.SELECT, transaction },
+  );
+  const nameOf = new Map(rows.map(({ id, name }) => [id, name]));
+  return agentIds.flatMap((agentId) => nameOf.get(agentId) ?? []);
+};
+
 // How many pending requests the agent has written to, which is what the cap on an agent counts.
 export const countPendingAuthored = async (
   userId: number,

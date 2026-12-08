@@ -579,6 +579,12 @@ export const LibraryChangeDetailSchema = v.variant('kind', [
 
 export type LibraryChangeDetail = v.InferOutput<typeof LibraryChangeDetailSchema>;
 
+// The kinds read_library_change finds by item: those with an item id of their own (not org).
+export const itemChangeKinds = ['agent', 'rule', 'runbook', 'role', 'project'] as const;
+export type ItemChangeKind = (typeof itemChangeKinds)[number];
+// What read_library_change reads: one change by its number, or every change waiting for an item.
+export type ChangeTarget = { changeId: number } | { kind: ItemChangeKind; itemId: number };
+
 export const libraryChangeListStatuses = ['pending', 'decided', 'all'] as const;
 export type LibraryChangeListStatus = (typeof libraryChangeListStatuses)[number];
 

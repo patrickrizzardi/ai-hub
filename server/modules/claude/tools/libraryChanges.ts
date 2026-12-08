@@ -1,20 +1,26 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { libraryChangeListStatuses } from '../../../../shared/validation/LibraryChange';
+import {
+  itemChangeKinds,
+  libraryChangeListStatuses,
+} from '../../../../shared/validation/LibraryChange';
 import type {
+  ChangeTarget,
+  ItemChangeKind,
   LibraryChangeDetail,
   LibraryChangeEntry,
 } from '../../../../shared/validation/LibraryChange';
-import { failure, toolText } from './contract';
+import { HubToolError, failure, toolText } from './contract';
 import type { HubOps, ToolText } from './contract';
 import { escapePromptText } from '../../notes/promptText';
 
 /*
- * list_library_changes, read_library_change and withdraw_library_change: the caller's own Library
- * change requests, the ones write_agent, write_rule, write_runbook, write_role, write_project,
- * write_org and the delete tools file for the owner's Inbox. They show and withdraw only requests
- * of the calling agent (library/ownChanges.ts), and
- * nothing else of the owner's. Withdrawing sets the request to withdrawn, which the Inbox lists as
+ * list_library_changes, read_library_change and withdraw_library_change: the Library change
+ * requests write_agent, write_rule, write_runbook, write_role, write_project, write_org and the
+ * delete tools file for the owner's Inbox. The list and the withdrawal cover only requests of the
+ * calling agent (library/ownChanges.ts); the read also covers any request still pending, whoever
+ * wrote it, by number or by item, so an agent sees a waiting change before a write replaces or
+ * merges into it. Nothing else of the owner's is shown. Withdrawing sets the request to withdrawn, which the Inbox lists as
  * decided and no longer offers for approval. An agent has them while it holds a write or delete
  * tool (shared/validation/Claude.ts libraryChangeHubTools); no tool list names them.
  */
@@ -22,9 +28,9 @@ import { escapePromptText } from '../../notes/promptText';
 const FILED_BY_THE_WRITE_TOOLS =
   'the requests your write_agent, write_rule, write_runbook, write_role, write_project, write_org and delete_* calls filed for the owner';
 
-export const LIST_LIBRARY_CHANGES_DESCRIPTION = `List your own Library change requests: ${FILED_BY_THE_WRITE_TOOLS}. Each line gives its change number, what it is (kind, create, update or delete, and the item's name and id), its status, when you filed it, the owner's note once decided, and which change replaced it. Status is pending (waiting for the owner; the default), approved, rejected, replaced (a newer request took its place: yours, or a revision from the same job as you) or withdrawn. A change on an item several agents proposed to is one shared card: it is listed for each of them, with how many others wrote to it, and when the hub sent it back to be written again because the item changed under it. Pass status "decided" for the ones already decided, or "all". Newest first, at most 50; the answer says when older ones were left out. Only requests you wrote to are listed, never another agent's or a git or SSH access request. Read-only: it changes nothing.`;
+export const LIST_LIBRARY_CHANGES_DESCRIPTION = `List your own Library change requests: ${FILED_BY_THE_WRITE_TOOLS}. Each line gives its change number, what it is (kind, create, update or delete, and the item's name and id), its status, when you filed it, the owner's note once decided, and which change replaced it. Status is pending (waiting for the owner; the default), approved, rejected, replaced (a newer request took its place: yours, or a revision from the same job as you) or withdrawn. A change on an item several agents proposed to is one shared card: it is listed for each of them, with how many others wrote to it, and when the hub sent it back to be written again because the item changed under it. Pass status "decided" for the ones already decided, or "all". Newest first, at most 50; the answer says when older ones were left out. Only requests you wrote to are listed, never another agent's or a git or SSH access request; to read another agent's waiting change use read_library_change. Read-only: it changes nothing.`;
 
-export const READ_LIBRARY_CHANGE_DESCRIPTION = `Read one of your own Library change requests whole, by its changeId (the number the write tool answered with, or list_library_changes shows): what it is, its status, when you filed it, your reason, the fields it changes, the owner's note and any apply error, and the proposed fields word for word as the owner sees them. It also lists every agent that wrote to it with each one's reason (a card is shared by every agent that proposed a change to the item), and says when the hub sent it back to be written again because the item changed under it: write the item again with the write tool and your write lands on the same change. Refused, with the reason, for a changeId that does not exist, that you did not write to, or that is a git or SSH access request. Read-only: it changes nothing. To cancel a pending one use withdraw_library_change.`;
+export const READ_LIBRARY_CHANGE_DESCRIPTION = `Read a Library change request whole, by its changeId, or every change now waiting for one item by kind and itemId. A write to an item with a change waiting replaces or merges into that change, so read it first. You see what it is, its status, when it was filed, the reason, the fields it changes, the owner's note and any apply error, and the proposed fields word for word as the owner sees them. It also lists every agent that wrote to it with each one's reason, and says when the hub sent it back to be written again because the item changed under it: write the item again with the write tool and your write lands on the same change. A change still pending can be read whoever wrote it; a decided one (approved, rejected, replaced or withdrawn) only by an agent that wrote to it. By item, an update and a delete of it are separate changes and both are shown; when none is waiting, the answer says so. A new item has no id yet: read its change by changeId. Refused, with the reason, for a changeId that does not exist, that is a decided change another agent wrote, or that is a git, SSH access or toolchain request; also when you give both or neither of changeId and kind with itemId. Read-only: it changes nothing. To cancel your own pending change use withdraw_library_change.`;
 
 export const WITHDRAW_LIBRARY_CHANGE_DESCRIPTION = `Withdraw one of your own Library change requests that is still pending, by its changeId (list_library_changes shows them). It then shows in the owner's Inbox as withdrawn and can no longer be approved; the item is not touched, and you may propose again. A change that also holds another agent's work cannot be withdrawn (it would erase theirs): write the item again with onPending set to its number and the fields as you want them. Nothing is asked of the owner and no hub message follows. Refused, with the reason, for a changeId that does not exist, that you did not write to, that is a git or SSH access request, or that is no longer pending (already approved, rejected, replaced or withdrawn: the answer says which). Withdrawing is permanent: to put the change back, propose it again.`;
 
@@ -35,6 +41,29 @@ const changeIdInput = {
     .positive()
     .describe(
       'The number of your change request, as the write tool or list_library_changes gave it',
+    ),
+};
+
+const readInput = {
+  changeId: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe(
+      'The number of the change, as the write tool or list_library_changes gave it; leave out when you give kind and itemId',
+    ),
+  kind: z
+    .enum(itemChangeKinds)
+    .optional()
+    .describe('The kind of item whose waiting changes to read; give it with itemId'),
+  itemId: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe(
+      'The id of that item, as read_agent, read_rule, read_runbook, read_role or list_projects shows it; give it with kind',
     ),
 };
 
@@ -124,14 +153,42 @@ export const listLibraryChangesTool = (ops: HubOps): ReturnType<typeof tool<type
     },
   );
 
-export const readLibraryChangeTool = (ops: HubOps): ReturnType<typeof tool<typeof changeIdInput>> =>
+// What to read: a change by number, or the changes waiting for an item; exactly one of the two.
+const targetOf = ({
+  changeId,
+  kind,
+  itemId,
+}: {
+  changeId?: number | undefined;
+  kind?: ItemChangeKind | undefined;
+  itemId?: number | undefined;
+}): ChangeTarget | null => {
+  if (changeId !== undefined && kind === undefined && itemId === undefined) return { changeId };
+  if (changeId === undefined && kind !== undefined && itemId !== undefined) {
+    return { kind, itemId };
+  }
+  return null;
+};
+
+export const readLibraryChangeTool = (ops: HubOps): ReturnType<typeof tool<typeof readInput>> =>
   tool(
     'read_library_change',
     READ_LIBRARY_CHANGE_DESCRIPTION,
-    changeIdInput,
-    async ({ changeId }): Promise<ToolText> => {
+    readInput,
+    async (input): Promise<ToolText> => {
+      const target = targetOf(input);
+      if (target === null) {
+        return failure(
+          'Could not read the change',
+          new HubToolError('Give either changeId, or both kind and itemId.'),
+        );
+      }
       try {
-        return toolText(detailText(await ops.readLibraryChange(changeId)));
+        const changes = await ops.readLibraryChange(target);
+        if (changes.length === 0 && 'kind' in target) {
+          return toolText(`No change is waiting for ${target.kind} ${target.itemId}.`);
+        }
+        return toolText(changes.map(detailText).join('\n\n'));
       } catch (error) {
         return failure('Could not read the change', error);
       }

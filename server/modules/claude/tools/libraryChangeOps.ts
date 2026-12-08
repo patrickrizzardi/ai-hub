@@ -1,4 +1,5 @@
 import type {
+  ChangeTarget,
   LibraryChangeDetail,
   LibraryDeleteProposal,
   LibraryToolProposal,
@@ -9,16 +10,20 @@ import type {
 /*
  * The ops behind the Library change tools (sessions/hubLibraryWrite.ts), part of HubOps
  * (contract.ts), each bound to the calling session: the two that file a request (write_agent and
- * the other write tools; delete_agent and the other delete tools), and the three that reach only
- * the requests the calling agent filed (list_library_changes, read_library_change and
- * withdraw_library_change, libraryChanges.ts; library/ownChanges.ts). Each of the three refuses, as a HubToolError naming why, a request that is missing,
- * another agent's, or not a library change (a git or SSH access request), and the withdrawal one
- * that is no longer pending.
+ * the other write tools; delete_agent and the other delete tools), and the three that reach the
+ * requests the calling agent filed (list_library_changes, read_library_change and
+ * withdraw_library_change, libraryChanges.ts; library/ownChanges.ts), the read also any request
+ * still pending. Each of the three refuses, as a HubToolError naming why, a request that is missing,
+ * another agent's (the read: a decided one of another agent's), or not a library change (a git or
+ * SSH access request), and the withdrawal one that is no longer pending.
  */
 export interface ProposeOutcome {
   changeId: number;
   // the caller's earlier pending request it replaced, for a kind that is not folded (null when none)
   replacedChangeId: number | null;
+  // the names of the agents, other than the caller, whose text on that replaced request is gone
+  // from the card (empty when the caller's own was replaced)
+  replacedAuthors: Array<string>;
   // the card the proposal was folded into (the same as changeId), null for a new card
   foldedInto: number | null;
   // when folded: the names of every agent that wrote to the card
@@ -38,8 +43,9 @@ export interface LibraryChangeOps {
   listLibraryChanges: (
     status: LibraryChangeListStatus,
   ) => Promise<{ entries: Array<LibraryChangeEntry>; more: boolean }>;
-  // one request whole, with the proposed fields
-  readLibraryChange: (changeId: number) => Promise<LibraryChangeDetail>;
+  // the request asked for by number, or every request pending for the item, whole with the
+  // proposed fields; a pending one of any agent, a decided one only if the caller wrote to it
+  readLibraryChange: (target: ChangeTarget) => Promise<Array<LibraryChangeDetail>>;
   // a pending request set to withdrawn, which the owner's Inbox then no longer offers for approval
   withdrawLibraryChange: (changeId: number) => Promise<LibraryChangeDetail>;
 }

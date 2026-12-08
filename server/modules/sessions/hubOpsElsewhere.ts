@@ -23,6 +23,7 @@ import { sshFetchOps } from './hubSshFetch';
 import { sshAccessRequestOps } from './sshAccessRequests';
 import { toolchainRequestOps } from './toolchainRequests';
 import { pauseOps } from './pause';
+import { withOpenStepsNudge } from './openStepsNudge';
 import { killOps } from './kill';
 
 // Every hub op hubOps.ts leaves to the files that make them (claude/tools/contract.ts
@@ -34,27 +35,31 @@ export const opsMadeElsewhere = (
   limits: HubToolLimits,
   move: MoveSession,
   added: SharedEmit,
-): Pick<HubOps, OpsMadeElsewhere> => ({
-  ...agentsOps(caller),
-  ...pauseOps(caller),
-  ...killOps(caller, limits),
-  ...orgOps(caller),
-  ...libraryOps(caller),
-  ...libraryWriteOps(caller),
-  ...boardOps(caller),
-  ...planOps(caller, limits),
-  ...projectOps(caller),
-  ...shareOps(caller, added),
-  ...artifactOps(caller),
-  ...handOffOps(caller),
-  ...ownerQuestionOps(caller, limits),
-  ...gitOps(caller, limits, move),
-  ...servicesOps(caller, limits),
-  ...sshOps(caller, limits),
-  ...sshFetchOps(caller, limits),
-  ...sshAccessRequestOps(caller, limits),
-  ...toolchainRequestOps(caller),
-  ...reconOps(caller),
-  ...noteToolOps(caller, limits),
-  ...noteCleanupOps(caller, limits),
-});
+): Pick<HubOps, OpsMadeElsewhere> =>
+  withOpenStepsNudge(
+    {
+      ...agentsOps(caller),
+      ...pauseOps(caller),
+      ...killOps(caller, limits),
+      ...orgOps(caller),
+      ...libraryOps(caller),
+      ...libraryWriteOps(caller),
+      ...boardOps(caller),
+      ...planOps(caller, limits),
+      ...projectOps(caller),
+      ...shareOps(caller, added),
+      ...artifactOps(caller),
+      ...handOffOps(caller),
+      ...ownerQuestionOps(caller, limits),
+      ...gitOps(caller, limits, move),
+      ...servicesOps(caller, limits),
+      ...sshOps(caller, limits),
+      ...sshFetchOps(caller, limits),
+      ...sshAccessRequestOps(caller, limits),
+      ...toolchainRequestOps(caller),
+      ...reconOps(caller),
+      ...noteToolOps(caller, limits),
+      ...noteCleanupOps(caller, limits),
+    },
+    caller,
+  );

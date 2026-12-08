@@ -11,6 +11,7 @@ import Task from '../../database/models/Task';
 import TaskTodo from '../../database/models/TaskTodo';
 import { hubSettings } from '../settings/hubSettings';
 import { BoardError } from './errors';
+import { openStepsOf } from './openSteps';
 import { assertMoveAllowed } from './permission';
 import { spikeOf } from './spike';
 import type { MoveActor, MoveVia } from './permission';
@@ -71,6 +72,11 @@ import { assertSees } from './visibility';
  * which board/triggers.ts turns into a wake of the accepting session.
  */
 
+export interface SkippedStep {
+  stepId: number;
+  reason: string;
+}
+
 export interface MoveRequest {
   to: TaskStatus;
   version?: number | undefined;
@@ -85,6 +91,10 @@ export interface MoveRequest {
   // refused unless this says why the card needs none; it then is the history line. Ignored on a
   // card with steps and on any actor but an agent.
   noSteps?: string | undefined;
+  // an agent's finishing move (inProgress to needsReview or done) of a card with unticked steps is
+  // refused unless each one is ticked or named here with a reason; each reason goes into the history
+  // line and the step stays unticked. Ignored on any actor but an agent.
+  skippedSteps?: Array<SkippedStep> | undefined;
   // an agent's finishing move (inProgress to needsReview or done) of a card with an exit test is
   // refused unless this holds at least one claim; the claims are then kept on the card. Ignored on
   // a card with no exit test and on any actor but an agent.
@@ -147,6 +157,9 @@ export const REJECTED_PREFIX = 'Rejected: ';
 // What the move's history line says, once the reason and the decision are in order: a blocked card
 // needs a reason; a release of a card waiting on Patrick carries his decision (a rejection with its
 // note as the reason), and nothing else carries one.
+const joinedNote = (first: string | null, second: string | null): string | null =>
+  first === null || second === null ? (first ?? second) : `${first}\n${second}`;
+
 const checkedNote = (
   to: TaskStatus,
   reason: string,
@@ -197,10 +210,66 @@ const checkedNoSteps = async (
     throw await taskConflict(
       write,
       task,
-      'This card has no steps. Add them with update_task addSteps, or pass noSteps with a reason if the card truly needs none',
+      'This card has no steps. Add the pieces of work to do with update_task addSteps (steps are actions to do and tick as each is done; decisions, logs and findings go in the card notes), or pass noSteps with a reason if the card truly needs none',
     );
   }
   return reason;
+};
+
+const stepLine = ({ stepId, text }: { stepId: number; text: string }): string =>
+  `stepId ${stepId}: ${text}`;
+
+// An agent finishing a card with unticked steps ticks each (update_task tickSteps) or skips it with
+// a reason (move_task skippedSteps), or is refused. Answers the history lines for the skips, or null
+// when the rule does not apply or nothing was skipped. A skip names an unticked step of this card
+// and carries a reason; any other is refused saying which. The skipped step stays unticked.
+const checkedOpenSteps = async (
+  write: Write,
+  task: Task,
+  move: { actor: MoveActor; to: TaskStatus; skippedSteps: Array<SkippedStep> | undefined },
+): Promise<string | null> => {
+  const { actor, to, skippedSteps = [] } = move;
+  if (actor.kind !== 'agent' || task.status !== 'inProgress') return null;
+  if (to !== 'needsReview' && to !== 'done') return null;
+  const open = await openStepsOf(task.id, write.transaction);
+  const skipped = new Map<number, string>();
+  for (const { stepId, reason } of skippedSteps) {
+    const step = open.find((candidate) => candidate.stepId === stepId);
+    if (step === undefined) {
+      const onCard = await TaskTodo.count({
+        where: { id: stepId, taskId: task.id },
+        transaction: write.transaction,
+      });
+      throw await taskConflict(
+        write,
+        task,
+        onCard === 0
+          ? `skippedSteps names stepId ${stepId}, which is not a step of this card`
+          : `skippedSteps names stepId ${stepId}, which is already ticked`,
+      );
+    }
+    const trimmed = reason.trim();
+    if (trimmed === '') {
+      throw await taskConflict(
+        write,
+        task,
+        `skippedSteps gives no reason for stepId ${stepId} "${step.text}": each skipped step needs one`,
+      );
+    }
+    skipped.set(stepId, trimmed);
+  }
+  const unaddressed = open.filter((step) => !skipped.has(step.stepId));
+  if (unaddressed.length > 0) {
+    throw await taskConflict(
+      write,
+      task,
+      `This card has unticked steps:\n${unaddressed.map(stepLine).join('\n')}\nTick each one you finished with update_task tickSteps, or pass skippedSteps with a stepId and a reason for each you will not do. A step is an action to do; if one of these is a decision or a finding, it belongs in the card notes, so skip it with that as the reason`,
+    );
+  }
+  if (skipped.size === 0) return null;
+  return open
+    .map((step) => `Skipped step #${step.stepId} "${step.text}": ${skipped.get(step.stepId)}`)
+    .join('\n');
 };
 
 // An agent finishing a card that has an exit test names, for each done criterion, where its proof
@@ -336,6 +405,11 @@ const performMove = async (
         to: request.to,
         noSteps: request.noSteps,
       });
+      const skippedNote = await checkedOpenSteps(write, task, {
+        actor,
+        to: request.to,
+        skippedSteps: request.skippedSteps,
+      });
       const claims = await checkedClaims(write, task, {
         actor,
         to: request.to,
@@ -343,7 +417,10 @@ const performMove = async (
       });
       const finish = await withVerifiers(write, task, actor, {
         to: request.to,
-        note: noStepsNote ?? checkedNote(request.to, reason, decision, answering),
+        note: joinedNote(
+          noStepsNote ?? checkedNote(request.to, reason, decision, answering),
+          skippedNote,
+        ),
         claims,
       });
       if (request.to === 'inProgress') {
