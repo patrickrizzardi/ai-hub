@@ -4,7 +4,9 @@
  * folded since it subscribed. A page opened or reconnected mid-turn reads the transcript while its
  * live copy already holds blocks that finished a moment before the read, so both hold them. A
  * block has no id the two share (the CLI's entries carry no block number), so the page lines them
- * up by what they say, at the seam where one source takes over from the other.
+ * up by what they say, at the seam where one source takes over from the other. A message does have
+ * one (its uuid, which stored and live both carry): transcript.ts matches messages by it and then
+ * uses these helpers only on the blocks inside the turn that message opened.
  */
 
 /** One thinking or answer block, as either source holds it. */
