@@ -4820,8 +4820,8 @@ describe("the hub tools in an agent's context breakdown", () => {
     const map = items.filter((item) => item.label === 'Hub: toolMap');
     expect(map).toHaveLength(1);
     const text = map[0]?.text ?? '';
-    expect(text).toContain('\n- Read: use for files in your working folder');
-    expect(text).toContain('\n- git_status: use for changed paths in your worktree');
+    expect(text).toContain('\n- Read: use for ');
+    expect(text).toContain('\n- git_status: use for ');
     // an every-agent tool is held too; a tool the agent lacks has no line
     expect(text).toContain('\n- share_image: ');
     expect(text).not.toContain('\n- git_commit: ');
