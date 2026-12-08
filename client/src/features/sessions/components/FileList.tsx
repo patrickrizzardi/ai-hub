@@ -27,7 +27,7 @@ const FileRow = ({ file }: { readonly file: SessionFile }): ReactElement => {
         className="open grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-2.5 text-inherit no-underline outline-none"
       >
         <TypeTile name={file.name} size="row" />
-        <span className="grid min-w-0 gap-[3px]">
+        <span className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-[3px]">
           <span className="flex items-center gap-[5px] text-ui leading-[1.2] font-medium">
             <span
               title={file.name}
@@ -71,4 +71,20 @@ export const FileList = ({
       <FileRow key={file.id} file={file} />
     ))}
   </ul>
+);
+
+/**
+ * An agent's shared files in its turn, under the call that shared them, indented as its images are
+ * and, as the image set is, no wider than 420px.
+ */
+export const AgentFiles = ({
+  files,
+}: {
+  readonly files: ReadonlyArray<SessionFile>;
+}): ReactElement => (
+  <div className="min-w-0 pl-6 max-sm:pl-0">
+    <div className="max-w-[420px]">
+      <FileList files={files} />
+    </div>
+  </div>
 );

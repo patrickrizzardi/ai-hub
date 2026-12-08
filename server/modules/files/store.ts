@@ -15,9 +15,11 @@ import type { InspectedFile } from './sniff';
  * one that does not exist. No query reads `data` or `text` but readFile and the send path
  * (files/send.ts); a listing names its columns.
  *
- * A finished file waits, with messageId null, for a message to take it (files/send.ts); until then
+ * A finished file waits, with messageId null, for a message to take it (images/send.ts); until then
  * the owner may delete it, and the chat's list (listFiles) leaves it out. A file no message took is
- * swept a day after it finished (images/store.ts sweepAbandoned).
+ * swept a day after it finished (images/store.ts sweepAbandoned). A file an agent shared (source
+ * `agent`, migration 152, files/share.ts) is never taken by a message, deleted by the owner, listed
+ * or swept: the transcript shows it under the call that shared it.
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -30,7 +32,12 @@ const FILE_COLUMN_NAMES = [
   'mime',
   'bytes',
   'pages',
+  'source',
+  'path',
   'messageId',
+  'forwardedFromFileId',
+  'forwardedBySessionId',
+  'forwardedByAgentName',
   'createdAt',
 ];
 
@@ -50,7 +57,12 @@ export interface FileRow {
   mime: string;
   bytes: number;
   pages: number | null;
+  source: SessionFile['source'];
+  path: string | null;
   messageId: string | null;
+  forwardedFromFileId: string | null;
+  forwardedBySessionId: string | null;
+  forwardedByAgentName: string | null;
   createdAt: Date;
 }
 
@@ -62,7 +74,12 @@ export const toFile = (row: FileRow): SessionFile => ({
   mime: row.mime,
   bytes: row.bytes,
   pages: row.pages,
+  source: row.source,
+  path: row.path,
   messageId: row.messageId,
+  forwardedFromFileId: row.forwardedFromFileId,
+  forwardedBySessionId: row.forwardedBySessionId,
+  forwardedByAgentName: row.forwardedByAgentName,
   createdAt: new Date(row.createdAt).toISOString(),
 });
 
@@ -85,24 +102,28 @@ export const fileOfUpload = async (
   return toFile(row);
 };
 
-// Stores an upload's inspected bytes as a file of the upload's session and owner, unsent.
-export const insertFile = async (
-  upload: { sessionId: string; userId: number; name: string },
+// Stores inspected bytes as a file of the session and owner: the owner's upload, unsent, or with
+// `path` a file an agent shared (storeAgentFile), which waits for no message.
+const insertFile = async (
+  file: { sessionId: string; userId: number; name: string; path?: string },
   inspected: InspectedFile,
   data: Buffer,
-  transaction: Transaction,
+  transaction?: Transaction,
 ): Promise<SessionFile> => {
   const [row] = await sequelize.query<FileRow>(
     `INSERT INTO "sessionFiles"
-       ("id", "sessionId", "userId", "name", "kind", "mime", "bytes", "pages", "text", "data")
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       ("id", "sessionId", "userId", "source", "path", "name", "kind", "mime", "bytes", "pages",
+        "text", "data")
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
      RETURNING ${FILE_COLUMNS}`,
     {
       bind: [
         crypto.randomUUID(),
-        upload.sessionId,
-        upload.userId,
-        upload.name,
+        file.sessionId,
+        file.userId,
+        file.path === undefined ? 'user' : 'agent',
+        file.path ?? null,
+        file.name,
         inspected.kind,
         inspected.mime,
         data.length,
@@ -111,12 +132,28 @@ export const insertFile = async (
         data,
       ],
       type: QueryTypes.SELECT,
-      transaction,
+      ...(transaction === undefined ? {} : { transaction }),
     },
   );
-  if (row === undefined) throw new Error('The uploaded file was not stored');
+  if (row === undefined) throw new Error('The stored file was not returned');
   return toFile(row);
 };
+
+// Stores an upload's inspected bytes as a file of the upload's session and owner, unsent.
+export const insertUploadedFile = async (
+  upload: { sessionId: string; userId: number; name: string },
+  inspected: InspectedFile,
+  data: Buffer,
+  transaction: Transaction,
+): Promise<SessionFile> => insertFile(upload, inspected, data, transaction);
+
+// Stores a file an agent shared (share.ts), already inspected, in its session as the session
+// owner's; `path` is where the agent saved it. It is in no message and stays unsent for good.
+export const storeAgentFile = async (
+  file: { sessionId: string; userId: number; name: string; path: string },
+  inspected: InspectedFile,
+  data: Buffer,
+): Promise<SessionFile> => insertFile(file, inspected, data);
 
 // Every file of the caller's session that a message carried: messages oldest first (by the message's
 // earliest file), each message's files in the order attached (its `position`), not the order they
@@ -126,14 +163,15 @@ export const listFiles = async (userId: number, sessionId: string): Promise<Arra
   const session = await ownedSession(userId, sessionId);
   const rows = await sequelize.query<FileRow>(
     `SELECT ${FILE_COLUMNS} FROM "sessionFiles"
-     WHERE "sessionId" = $1 AND "messageId" IS NOT NULL
+     WHERE "sessionId" = $1 AND "messageId" IS NOT NULL AND "source" <> 'agent'
      ORDER BY MIN("createdAt") OVER (PARTITION BY "messageId"), "messageId", "position", "id"`,
     { bind: [session.id], type: QueryTypes.SELECT },
   );
   return rows.map(toFile);
 };
 
-// Removes the caller's file while no message has taken it.
+// Removes the caller's own upload while no message has taken it; a file an agent shared or was
+// passed is never deleted this way.
 export const deleteFile = async (userId: number, fileId: string): Promise<void> => {
   if (!UUID.test(fileId)) throw noFile();
   const [row] = await sequelize.query<{ id: string }>(
@@ -143,7 +181,8 @@ export const deleteFile = async (userId: number, fileId: string): Promise<void> 
   if (row === undefined) throw noFile();
   const deleted = await sequelize.query<{ id: string }>(
     `DELETE FROM "sessionFiles"
-     WHERE "id" = $1 AND "userId" = $2 AND "messageId" IS NULL RETURNING "id"`,
+     WHERE "id" = $1 AND "userId" = $2 AND "source" = 'user' AND "messageId" IS NULL
+     RETURNING "id"`,
     { bind: [fileId, userId], type: QueryTypes.SELECT },
   );
   if (deleted.length === 0) {

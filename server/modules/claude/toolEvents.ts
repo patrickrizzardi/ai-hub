@@ -36,6 +36,11 @@ export const CHILD_SESSION_META = 'hub/childSessionId';
 export const SHARE_IMAGE_TOOL = 'mcp__hub__share_image';
 export const SHARED_IMAGE_META = 'hub/imageId';
 
+// And share_file (tools/shareFile.ts) puts the id of the file it stored under SHARED_FILE_META,
+// which a reloaded transcript reads the same way.
+export const SHARE_FILE_TOOL = 'mcp__hub__share_file';
+export const SHARED_FILE_META = 'hub/fileId';
+
 // And the question tool (tools/askUserQuestion.ts) puts the id of the question it asked the owner
 // under QUESTION_META, which a result carries on as `questionId`, live and reloaded, so the page
 // shows that question's card in the place of the call.

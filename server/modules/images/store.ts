@@ -12,7 +12,7 @@ import {
   UPLOAD_CHUNK_BYTES,
 } from '../../../shared/validation/SessionImage';
 import type { ImageMime, SessionImage, Upload } from '../../../shared/validation/SessionImage';
-import { fileOfUpload, insertFile } from '../files/store';
+import { fileOfUpload, insertUploadedFile } from '../files/store';
 import { inspectFile, requestedKind, sizeRefusal } from '../files/sniff';
 import type { InspectedFile } from '../files/sniff';
 import { ownedSession } from '../sessions/sessions';
@@ -356,7 +356,7 @@ const storeFile = async (
   data: Buffer,
   transaction: Transaction,
 ): Promise<Finished> => {
-  const file = await insertFile(upload, inspected, data, transaction);
+  const file = await insertUploadedFile(upload, inspected, data, transaction);
   await sequelize.query(`UPDATE "imageUploads" SET "fileId" = $2 WHERE "id" = $1`, {
     bind: [upload.id, file.id],
     transaction,
@@ -592,7 +592,9 @@ export const sweepAbandoned = async (
     [before],
   );
   const files = await select<{ id: string }>(
-    `DELETE FROM "sessionFiles" WHERE "messageId" IS NULL AND "createdAt" < $1 RETURNING "id"`,
+    `DELETE FROM "sessionFiles"
+     WHERE "source" IN ('user', 'forward') AND "messageId" IS NULL AND "createdAt" < $1
+     RETURNING "id"`,
     [before],
   );
   return { uploads: uploads.length, images: images.length, files: files.length };

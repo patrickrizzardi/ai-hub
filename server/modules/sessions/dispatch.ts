@@ -286,9 +286,7 @@ const hubToolsOf = async (
           // oxlint-disable-next-line typescript/no-use-before-define -- defined below, and only called later, at run time
           moveSession(userId, sessionId, text);
         },
-        (image) => {
-          attach(sessionId)({ type: 'imageAdded', sessionId, image });
-        },
+        attach(sessionId),
       ),
     },
     limits,

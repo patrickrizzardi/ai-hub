@@ -8,6 +8,7 @@ import type { Sender, SessionTreeEntry, TranscriptEntry } from '../api/types';
 import type { CutState, LiveSession } from './live';
 import type { ToolCall } from './tools';
 import type { Block } from './storedCopies';
+import { joinedSet } from './joinedSet';
 import { storedCopyCount, storedCopyCountFromStart } from './storedCopies';
 import { dispatchTool, isOpen, mergedToolCalls, questionTool } from './tools';
 
@@ -53,6 +54,8 @@ export type Part =
   | { kind: 'notice'; key: string; tone: 'warn' | 'info'; text: string }
   /** Images the agent shared, one after another in its turn, drawn as one set. */
   | { kind: 'images'; key: string; images: ReadonlyArray<SessionImage> }
+  /** Files the agent shared, one after another in its turn, drawn as one list. */
+  | { kind: 'files'; key: string; files: ReadonlyArray<SessionFile> }
   /** A question the agent asked you: the form while it is open, one line once it is not. */
   | { kind: 'question'; key: string; question: SessionQuestionView };
 
@@ -105,6 +108,7 @@ interface Atom {
       }
     | { kind: 'say'; text: string; cut: CutState | null }
     | { kind: 'image'; image: SessionImage }
+    | { kind: 'file'; file: SessionFile }
     | { kind: 'question'; question: SessionQuestionView }
     | { kind: 'tool'; call: ToolCall }
     | { kind: 'stats'; durationMs: number; tokens: number; finalText: string }
@@ -181,6 +185,15 @@ const storedAtom = (
 ): Atom | null => {
   if (entry.type === 'toolResult') {
     return null;
+  }
+  if (entry.type === 'file') {
+    const shared = Date.parse(entry.file.createdAt);
+    return {
+      key: `m${entry.index}`,
+      index: entry.index,
+      ms: Number.isNaN(shared) ? null : shared,
+      body: { kind: 'file', file: entry.file },
+    };
   }
   if (entry.type === 'image') {
     const shared = Date.parse(entry.image.createdAt);
@@ -278,6 +291,8 @@ const liveAtoms = (
         return [{ ...base, ms: item.call.startedAt, body: { kind: 'tool', call: item.call } }];
       case 'image':
         return [{ ...base, body: { kind: 'image', image: item.image } }];
+      case 'file':
+        return [{ ...base, body: { kind: 'file', file: item.file } }];
       case 'stats':
         return [
           {
@@ -569,6 +584,8 @@ const partOf = (atom: Atom, linked: Set<string>): Part | null => {
       return { kind: 'notice', key, tone: body.tone, text: body.text };
     case 'image':
       return { kind: 'images', key, images: [body.image] };
+    case 'file':
+      return { kind: 'files', key, files: [body.file] };
     case 'question':
       return { kind: 'question', key, question: body.question };
     case 'tool': {
@@ -706,10 +723,9 @@ export const assembleTranscript = ({
     }
     const last = entries.at(-1);
     const lastPart = last?.kind === 'agent' ? last.parts.at(-1) : undefined;
-    if (last?.kind === 'agent' && lastPart?.kind === 'images' && part.kind === 'images') {
-      // images shared one after another are one set
-      const set: Part = { ...lastPart, images: [...lastPart.images, ...part.images] };
-      entries[entries.length - 1] = { ...last, parts: [...last.parts.slice(0, -1), set] };
+    const joined = lastPart === undefined ? null : joinedSet(lastPart, part);
+    if (last?.kind === 'agent' && joined !== null) {
+      entries[entries.length - 1] = { ...last, parts: [...last.parts.slice(0, -1), joined] };
     } else if (last?.kind === 'agent') {
       entries[entries.length - 1] = { ...last, parts: [...last.parts, part] };
     } else {

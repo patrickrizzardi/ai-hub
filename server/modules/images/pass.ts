@@ -20,10 +20,10 @@ import { isUuid } from './store';
  * What may be passed is decided in the copying statement itself, so no check can go stale: the
  * original must be in the sender's own session and the sender's user's, and a message carried it
  * (its messageId is set: the owner's upload that was sent, a file or image passed down or forwarded
- * to the sender, which a message carried), or it is an image the sender shared (source `agent`).
- * An upload still waiting in the owner's composer is never passed. Images copy as source `forward`
- * with the sender's session id and agent name, so the receiver's chat shows who passed it; files
- * carry no source and copy as plain rows.
+ * to the sender, which a message carried), or it is an image or file the sender shared (source
+ * `agent`). An upload still waiting in the owner's composer is never passed. Images and files copy
+ * as source `forward` with the sender's session id and agent name, so the receiver's chat shows who
+ * passed it.
  *
  * All or nothing: when any id does not match, the transaction rolls back and nothing is copied. One
  * sentence refuses every cause (an id of another session, another user's, a waiting upload, one
@@ -42,7 +42,7 @@ export const hasAttachments = ({ imageIds, fileIds }: AttachmentIds): boolean =>
   imageIds.length + fileIds.length > 0;
 
 const NOT_PASSABLE =
-  'is not an image or file in your own session that a message carried. Pass an attachment by the id shown in the message that brought it, or an image you shared with share_image.';
+  'is not an image or file in your own session that a message carried, or one you shared. Pass an attachment by the id shown in the message that brought it, or by the id share_image or share_file answered.';
 
 // What a dispatch passes on: the sender's attachment ids, and the name its agent goes by on each
 // copied image's forward tag.
@@ -117,16 +117,18 @@ const copyIn = async (
       ? []
       : await idsOf(
           `INSERT INTO "sessionFiles"
-             ("id", "sessionId", "userId", "name", "kind", "mime", "bytes", "pages", "text", "data")
-           SELECT "pair"."target", $1, "original"."userId", "original"."name", "original"."kind",
-                  "original"."mime", "original"."bytes", "original"."pages", "original"."text",
-                  "original"."data"
+             ("id", "sessionId", "userId", "source", "name", "kind", "mime", "bytes", "pages", "text",
+              "data", "path", "forwardedFromFileId", "forwardedBySessionId", "forwardedByAgentName")
+           SELECT "pair"."target", $1, "original"."userId", 'forward', "original"."name",
+                  "original"."kind", "original"."mime", "original"."bytes", "original"."pages",
+                  "original"."text", "original"."data", NULL, "original"."id",
+                  "original"."sessionId"::text, $6
            FROM unnest($2::uuid[], $3::uuid[]) AS "pair"("source", "target")
            JOIN "sessionFiles" AS "original" ON "original"."id" = "pair"."source"
            WHERE "original"."sessionId" = $4 AND "original"."userId" = $5
-             AND "original"."messageId" IS NOT NULL
+             AND ("original"."messageId" IS NOT NULL OR "original"."source" = 'agent')
            RETURNING "id"`,
-          [toSessionId, sources, targets, fromSessionId, userId],
+          [toSessionId, sources, targets, fromSessionId, userId, senderAgentName],
           transaction,
         );
   return { imageIds, fileIds };

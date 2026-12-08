@@ -41,7 +41,12 @@ export const sessionFile = (id: string, over: Partial<SessionFile> = {}): Sessio
   mime: FILE_MIMES.pdf,
   bytes: 2_516_582,
   pages: 18,
+  source: 'user',
+  path: null,
   messageId: null,
+  forwardedFromFileId: null,
+  forwardedBySessionId: null,
+  forwardedByAgentName: null,
   createdAt: stamp,
   ...over,
 });

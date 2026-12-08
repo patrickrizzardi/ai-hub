@@ -674,3 +674,81 @@ test('a live message takes the session files whose messageId is its id, and its 
     entries.map((entry) => (entry.kind === 'user' ? entry.files.map(({ id }) => id) : null)),
   ).toEqual([[attached.id], [attached.id], []]);
 });
+
+// Bug: a file the agent shared (share_file) is dropped, shows inside a message, or shows twice (live
+// and stored). Tier: Medium (assembly of a stored file entry and a live fileAdded under its call).
+test('an agent-shared file shows as a files part right after its call, stored or live, never in a message', () => {
+  const shared = sessionFile('88888888-8888-4888-8888-0000000000b1', {
+    source: 'agent',
+    path: '/tmp/report.pdf',
+  });
+  const userUpload = sessionFile('88888888-8888-4888-8888-0000000000b2', { messageId: 'm-mine' });
+  const storedEntries = assembleTranscript({
+    messages: [
+      message(0, 'user', 'Make the report', '2026-10-30T12:00:00Z'),
+      call(1, 'c1', 'mcp__hub__share_file'),
+      outcome(2, 'c1'),
+      { type: 'file', index: 3, file: shared },
+    ],
+    live: emptyLive,
+    children: [],
+    questions: [],
+    active: false,
+    senderName,
+    sessionFiles: [userUpload],
+  });
+  expect(shape(storedEntries)).toEqual(['user:You', ['tool', 'files']]);
+  expect(storedEntries[0]?.kind === 'user' && storedEntries[0].files).toEqual([]);
+  const liveEntries = assembleTranscript({
+    messages: [message(0, 'user', 'Make the report', '2026-10-30T12:00:00Z')],
+    live: {
+      ...emptyLive,
+      items: [
+        {
+          kind: 'tool',
+          key: 't',
+          turn: 1,
+          call: {
+            id: 'c1',
+            name: 'mcp__hub__share_file',
+            label: 'share',
+            startedAt: 0,
+            result: null,
+            over: false,
+          },
+        },
+        { kind: 'file', key: 'f', turn: 1, file: shared },
+      ],
+    },
+    children: [],
+    questions: [],
+    active: true,
+    senderName,
+  });
+  expect(shape(liveEntries)).toEqual(['user:You', ['tool', 'files']]);
+});
+
+test('files shared one after another are one list, and only an agent file joins the live turn', () => {
+  const first = sessionFile('88888888-8888-4888-8888-0000000000c1', { source: 'agent' });
+  const second = sessionFile('88888888-8888-4888-8888-0000000000c2', { source: 'agent' });
+  const forwarded = sessionFile('88888888-8888-4888-8888-0000000000c3', {
+    source: 'forward',
+    messageId: 'm-hub',
+    forwardedByAgentName: 'Ada',
+  });
+  const added = liveAfter(
+    ...[first, second, forwarded].map((file) => streamed({ type: 'fileAdded', file }, 0)),
+  );
+  const entries = assembleTranscript({
+    messages: [],
+    live: added,
+    children: [],
+    questions: [],
+    active: true,
+    senderName,
+  });
+  const parts = entries.flatMap((entry) => (entry.kind === 'agent' ? entry.parts : []));
+  expect(parts.map((part) => part.kind === 'files' && part.files.map(({ id }) => id))).toEqual([
+    [first.id, second.id],
+  ]);
+});

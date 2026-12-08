@@ -1,4 +1,4 @@
-import type { SessionImage } from '../../../shared/validation/SessionImage';
+import type { SharedEmit } from './hubImages';
 import type { HubCaller, HubOps, OpsMadeElsewhere } from '../claude/tools/contract';
 import type { HubToolLimits } from '../claude/tools/settings';
 import { agentsOps } from './hubAgents';
@@ -14,7 +14,7 @@ import { noteToolOps } from './hubNotes';
 import { ownerQuestionOps } from './ownerQuestions';
 import { orgOps } from './hubOrg';
 import { planOps } from './hubPlan';
-import { imageOps } from './hubImages';
+import { shareOps } from './hubImages';
 import { projectOps } from './hubProject';
 import { reconOps } from './hubRecon';
 import { servicesOps } from './hubServices';
@@ -28,12 +28,12 @@ import { killOps } from './kill';
 // Every hub op hubOps.ts leaves to the files that make them (claude/tools/contract.ts
 // OpsMadeElsewhere), bound to the calling session; the type fails the build when one is missing.
 // `move` is dispatch.ts moveSession bound to the session, handed in so this file does not import
-// dispatch.ts, which imports it; `added` reports an image the session shared on its channel.
+// dispatch.ts, which imports it; `added` reports an image or file the session shared on its channel.
 export const opsMadeElsewhere = (
   caller: HubCaller & { agentId: number },
   limits: HubToolLimits,
   move: MoveSession,
-  added: (image: SessionImage) => void,
+  added: SharedEmit,
 ): Pick<HubOps, OpsMadeElsewhere> => ({
   ...agentsOps(caller),
   ...pauseOps(caller),
@@ -44,7 +44,7 @@ export const opsMadeElsewhere = (
   ...boardOps(caller),
   ...planOps(caller, limits),
   ...projectOps(caller),
-  ...imageOps(caller, added),
+  ...shareOps(caller, added),
   ...artifactOps(caller),
   ...handOffOps(caller),
   ...ownerQuestionOps(caller, limits),

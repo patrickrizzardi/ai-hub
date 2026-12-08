@@ -42,6 +42,7 @@ import { isOpen, isReplyTool, openTool, replySections, toolCalls, toolWords } fr
 import type { Part } from '../logic/transcript';
 import { isFromOwner } from '../logic/transcript';
 import { MessageAttachments } from './MessageAttachments';
+import { AgentFiles } from './FileList';
 import { AgentImages } from './ImageSet';
 
 /** The stream's record of which rows are open; see `OpenRows`. */
@@ -363,6 +364,8 @@ const partBody = (
       return <ThinkingPart rowKey={row.key} part={part} />;
     case 'images':
       return <AgentImages images={part.images} />;
+    case 'files':
+      return <AgentFiles files={part.files} />;
     case 'question':
       return <QuestionPart part={part} />;
     case 'notice':
