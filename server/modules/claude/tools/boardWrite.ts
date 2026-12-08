@@ -43,16 +43,14 @@ const trigger = z
     z.object({ kind: z.literal('text'), text: SHORT_TEXT.describe('For a person to judge') }),
     z.object({
       kind: z.literal('cardDone'),
-      taskId: id.describe('A card you can see; the trigger fires when it reaches done'),
+      taskId: id.describe(
+        'A card you can see, as read_board lists them, other than this one; the trigger fires when it reaches done',
+      ),
       text: SHORT_TEXT.optional(),
     }),
     z.object({
       kind: z.literal('date'),
-      at: z
-        .string()
-        .describe(
-          'An ISO time with its zone, such as 2026-11-02T09:00:00Z; a past time fires at once',
-        ),
+      at: z.string().describe('An ISO time with its zone, such as 2026-11-02T09:00:00Z'),
       text: SHORT_TEXT.optional(),
     }),
     z.object({
@@ -70,17 +68,12 @@ const trigger = z
   .nullable()
   .optional()
   .describe(
-    `When a parked card returns to backlog; only a parked card has one; null clears it. A fileChange trigger needs the card in a project whose workspace is ready, and a project holds at most ${MAX_FILE_TRIGGERS} waiting ones; a card with an unfired fileChange trigger refuses a projectId change unless the same call sets or clears the trigger`,
+    `When a parked card returns to backlog; only a parked card has one; null clears it; one already met when set fires at once. A fileChange trigger needs the card in a project whose workspace is ready, and a project holds at most ${MAX_FILE_TRIGGERS} waiting ones; a card with an unfired fileChange trigger refuses a projectId change unless the same call sets or clears the trigger`,
   );
 
 const updateInput = {
   id: id.describe(CARD_ID),
-  version: z
-    .number()
-    .int()
-    .positive()
-    .optional()
-    .describe('From read_task; needed only with notes'),
+  version: z.number().int().positive().optional().describe('From read_task; ignored without notes'),
   title: z.string().min(1).max(TITLE_MAX).optional(),
   notes: z.string().max(NOTES_MAX).optional().describe(`The notes, whole. ${OWNER_READS}`),
   exitTest: z
@@ -95,7 +88,7 @@ const updateInput = {
     .max(DEPENDS_ON_MAX)
     .optional()
     .describe(
-      "Cards this card waits on, each one you can see; replaces the list. Only the card's lead, or its creator while it is unassigned, may change it; a chain leading back to the card is refused",
+      "Cards this card waits on, each one you can see, as read_board lists them; replaces the list. Only the card's lead, or its creator while it is unassigned, may change it; a chain leading back to the card is refused",
     ),
   assignedAgentId: id.nullable().optional().describe(ASSIGNEE),
   projectId: id.nullable().optional().describe(`${PROJECT}; null clears it`),
@@ -113,7 +106,9 @@ const updateInput = {
   orderSteps: z
     .array(id)
     .optional()
-    .describe('stepIds to put first, in this order; the other steps follow'),
+    .describe(
+      'stepIds, as read_task shows them, to put first in this order; the other steps follow',
+    ),
 };
 
 const createInput = {
@@ -125,7 +120,7 @@ const createInput = {
     .array(id)
     .max(DEPENDS_ON_MAX)
     .optional()
-    .describe('Cards this card waits on, each one you can see'),
+    .describe('Cards this card waits on, each one you can see, as read_board lists them'),
   assignedAgentId: id.optional().describe(ASSIGNEE_NEW),
   projectId: id.optional().describe(PROJECT),
   planId: id.optional().describe('An existing plan, as read_board lists them'),

@@ -113,6 +113,8 @@ describe('the text hub tools share, sent once per block and only for tools the r
 
 // Text of the board sections, by a phrase only that section has.
 const SIGHT_TEXT = 'You can see the cards assigned to you';
+const ADMIN_EDITS_TEXT = 'A board admin edits any card';
+const ADMIN_MOVES_TEXT = 'A board admin has no more power to move or accept';
 const NOT_FOUND_TEXT = 'A card you cannot see answers "Card not found"';
 const HELD_PLAN_TEXT = "A plan that awaits the owner's approval";
 const STEPS_TEXT = 'A step is a piece of work to do';
@@ -128,32 +130,62 @@ describe('the board tools share their text once, sent only for the tools a run h
     {
       held: hub('read_board'),
       present: [SIGHT_TEXT, HELD_PLAN_TEXT],
-      absent: [NOT_FOUND_TEXT, STEPS_TEXT, GATE_TEXT, VERIFIERS_TEXT],
+      absent: [
+        ADMIN_EDITS_TEXT,
+        ADMIN_MOVES_TEXT,
+        NOT_FOUND_TEXT,
+        STEPS_TEXT,
+        GATE_TEXT,
+        VERIFIERS_TEXT,
+      ],
     },
     {
       held: hub('watch'),
       present: [SIGHT_TEXT, NOT_FOUND_TEXT],
-      absent: [HELD_PLAN_TEXT, STEPS_TEXT, GATE_TEXT, VERIFIERS_TEXT],
+      absent: [
+        ADMIN_EDITS_TEXT,
+        ADMIN_MOVES_TEXT,
+        HELD_PLAN_TEXT,
+        STEPS_TEXT,
+        GATE_TEXT,
+        VERIFIERS_TEXT,
+      ],
     },
     {
       held: hub('accept_task'),
-      present: [SIGHT_TEXT, NOT_FOUND_TEXT, HELD_PLAN_TEXT, GATE_TEXT],
-      absent: [STEPS_TEXT, VERIFIERS_TEXT],
+      present: [SIGHT_TEXT, ADMIN_MOVES_TEXT, NOT_FOUND_TEXT, HELD_PLAN_TEXT, GATE_TEXT],
+      absent: [ADMIN_EDITS_TEXT, STEPS_TEXT, VERIFIERS_TEXT],
     },
     {
       held: hub('update_task'),
-      present: [SIGHT_TEXT, NOT_FOUND_TEXT, HELD_PLAN_TEXT, STEPS_TEXT],
-      absent: [GATE_TEXT, VERIFIERS_TEXT],
+      present: [SIGHT_TEXT, ADMIN_EDITS_TEXT, NOT_FOUND_TEXT, HELD_PLAN_TEXT, STEPS_TEXT],
+      absent: [ADMIN_MOVES_TEXT, GATE_TEXT, VERIFIERS_TEXT],
     },
     {
       held: hub('submit_verdict'),
       present: [VERIFIERS_TEXT],
-      absent: [SIGHT_TEXT, NOT_FOUND_TEXT, HELD_PLAN_TEXT, STEPS_TEXT, GATE_TEXT],
+      absent: [
+        SIGHT_TEXT,
+        ADMIN_EDITS_TEXT,
+        ADMIN_MOVES_TEXT,
+        NOT_FOUND_TEXT,
+        HELD_PLAN_TEXT,
+        STEPS_TEXT,
+        GATE_TEXT,
+      ],
     },
     {
       held: hub('move_task'),
-      present: [SIGHT_TEXT, NOT_FOUND_TEXT, HELD_PLAN_TEXT, STEPS_TEXT, GATE_TEXT, VERIFIERS_TEXT],
-      absent: [],
+      present: [
+        SIGHT_TEXT,
+        ADMIN_MOVES_TEXT,
+        NOT_FOUND_TEXT,
+        HELD_PLAN_TEXT,
+        STEPS_TEXT,
+        GATE_TEXT,
+        VERIFIERS_TEXT,
+      ],
+      absent: [ADMIN_EDITS_TEXT],
     },
   ])('$held gets the sections it holds a tool of', ({ held, present, absent }) => {
     const blocks = launchBlocks({ toolchains: null, tools: held }).filter(
@@ -172,6 +204,8 @@ describe('the board tools share their text once, sent only for the tools a run h
     const { tools } = hubToolsToMeasure([...hubTools], { toolTimeoutMs: 600_000, waitMs: 597_000 });
     const moved = [
       SIGHT_TEXT,
+      ADMIN_EDITS_TEXT,
+      ADMIN_MOVES_TEXT,
       NOT_FOUND_TEXT,
       HELD_PLAN_TEXT,
       STEPS_TEXT,

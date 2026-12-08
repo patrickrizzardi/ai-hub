@@ -22,7 +22,7 @@ import { OWNER_ASK, OWNER_READS } from '../../../../shared/ownerText';
  * attachedHubTools); submit_verdict by the agent's verifierLens (org/reach.ts grantedHubTools).
  */
 
-export const ACCEPT_TASK_DESCRIPTION = `Starts a queued card assigned to you: it moves to inProgress and your session holds it. The answer is your grounding, so you need not go looking: the card (title, notes, done criteria, links), the intent of its plan word for word with that of any parent plan it carries, which cited paths changed since the card was filed (citations are trusted: re-read only those listed as changed), and for a spike its prediction, time box and fallback. When the citations cannot be checked (no filing commit or project, no readable checkout, git failed) the answer says so in one line and the accept stands. Refused when the card is not assigned to you, not queued, or already accepted. Set the card's status with move_task before your task ends: a card still inProgress after your task ends twice is blocked on your lead.`;
+export const ACCEPT_TASK_DESCRIPTION = `Starts a queued card assigned to you: it moves to inProgress and your session holds it. The answer is your grounding: the card (title, notes, done criteria, links), the intent of its plan word for word with that of any parent plan it carries, which cited paths changed since the card was filed (citations are trusted: re-read only those listed as changed), and for a spike its prediction, time box and fallback. When the citations cannot be checked (no filing commit or project, no readable checkout, git failed) the answer says so in one line and the accept stands. Refused when the card is not assigned to you, not queued, or already accepted. Set the card's status with move_task before your task ends: a card still inProgress after your task ends twice is blocked on your lead.`;
 
 // Added to every refused accept: the worker must not do work the board did not hand it.
 const STOP_AFTER_REFUSAL =
@@ -41,21 +41,23 @@ const afterAccept = (reports: boolean): string =>
     'break the card into steps with update_task addSteps, tick each with update_task tickSteps as it is done, and end with move_task to needsReview, done or blocked (with a reason).',
   ].join(' ');
 
-export const MOVE_TASK_DESCRIPTION = `Moves a task board card to another status and answers with the card. You may move your own card out of inProgress to needsReview, blocked or done (done only from inProgress, needsReview or inReview; cancelled drops work), and a card you blocked yourself back to inProgress; a lead may move the cards of the agents it leads; a status you hold a grant on may be moved out of. A queued card is never started here.
+export const MOVE_TASK_DESCRIPTION = `Moves a task board card to another status and answers with the card. You may move your own card out of inProgress to needsReview, blocked or done (done only from inProgress, needsReview or inReview; cancelled drops work), and a card you blocked yourself back to inProgress; a lead may move the cards of the agents it leads; a status you hold a grant on may be moved out of. A queued card is never started here, and a move to the status the card already has is refused.
 
 Blocked: a move to blocked needs a reason and a blockedBy. "lead" (default) waits on a lead agent. "owner" asks the owner to approve or reject, so the reason must be a proposal Approve alone completes: "Order the quiet case fan, $34", not "which fan?"; you are woken with the answer. A card blocked on the owner leaves blocked only by the owner.
 
-Finishing: a card with done criteria (an exit test, shown by accept_task and read_task) needs claims to move from inProgress to needsReview or done, one for each criterion; they stay on the card for the board and any verifier, and on a spike are your findings, one per exit question. You are not woken for a verifier round.
+Finishing: a card with done criteria (an exit test, shown by accept_task and read_task) needs claims to move from inProgress to needsReview or done; on a spike they are your findings. You are not woken for a verifier round.
 
 For a lead: a card blocked on you after verification can be sent back to the worker (move it to queued, or to inProgress and message the worker) or moved to done. After ${VERIFY_FAIL_LIMIT} failed verifications it cannot be sent back (blocked to queued or inProgress is refused): move it to done, or escalate it.`;
 
 export const REPORT_UNDERSTANDING_DESCRIPTION =
-  "Logs how you understood the card you just accepted and what you could not settle, and tells the session that dispatched you the unclear points. Call it right after accept_task. It writes a one-line restatement and your unclear points into the card's history, where its leader reads them, and messages the dispatcher when points are unclear (a session the owner started has no dispatcher, and the history line is all there is). It returns at once: keep working on your best reading, since any answer reaches you later as a message. Refused when the card is not assigned to you or is not inProgress. It changes no status or field.";
+  "Logs your one-line restatement of the card you just accepted and the points you could not settle in the card's history, where its leader reads them, and messages the session that dispatched you when points are unclear (a session the owner started has no dispatcher, and the history line is all there is). Call it right after accept_task. It returns at once: any answer reaches you later as a message. Refused when the card is not assigned to you or is not inProgress. It changes no status or field.";
 
-const acceptInput = { id: z.number().int().positive().describe('The card number') };
+const acceptInput = {
+  id: z.number().int().positive().describe('The card number, as read_board lists it'),
+};
 
 const reportInput = {
-  id: z.number().int().positive().describe('The card number'),
+  id: z.number().int().positive().describe('The card number, as read_board lists it'),
   restatement: z
     .string()
     .min(1)
@@ -67,7 +69,7 @@ const reportInput = {
     .array(z.string().min(1).max(2000))
     .max(20)
     .describe(
-      'The points you could not settle, one per entry, each a question your lead could answer. Required: an empty list says nothing was unclear and messages nobody',
+      'The points you could not settle, one per entry, each a question your lead could answer. An empty list says nothing was unclear and messages nobody',
     ),
 };
 
@@ -106,7 +108,7 @@ const moveInput = {
     .boolean()
     .optional()
     .describe(
-      'Hands a card blocked on its lead, which you lead, to the lead of the session that dispatched you instead of moving it: the card is assigned to you and that lead is woken; with no such lead it is blocked on the owner. Needs to: blocked and a reason. Left out or false: a plain move',
+      'For a card blocked on its lead whose assignee you lead: hands it to the lead of the session that dispatched you instead of moving it. The card is assigned to you and that lead is woken; with no such lead it is blocked on the owner. Needs to: blocked and a reason. Left out or false: a plain move',
     ),
   claims: z
     .array(

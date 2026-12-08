@@ -23,9 +23,9 @@ export const READ_BOARD_DESCRIPTION =
   'Read-only list of the task board cards you can see with status, agent, plan, dependencies and version, the plans, and what each status shown means. Without a status filter, done and cancelled cards are only counted. Plans are listed whichever cards you see, by the project filter; cancelled plans are only counted, except that with planId that plan is listed whatever its status.';
 
 export const READ_TASK_DESCRIPTION =
-  'Read-only: one task board card whole: its fields, the cards it waits on with their statuses, its checklist with stepIds, the claims a worker finished it with (on a spike, its findings beside its prediction), its notes and its history. update_task needs the version it shows to edit notes.';
+  'Read-only: one task board card whole: its fields, the cards it waits on with their statuses, its checklist with stepIds, the claims a worker finished it with (on a spike, its findings beside its prediction), its notes and its history.';
 
-export const READ_PLAN_DESCRIPTION = `Read-only: one plan whole, as the owner's Plan page shows it: title, status, project, level, style, rigor, parent plan and superseded plan, version, the intent and the planner's reading of it, measures, the style's own fields, the full body, and its after action review once submitted. edit_plan changes a plan. Only a plan in a project attached to you (by hand or through its org group) can be read; any other plan, or none, answers "Plan not found".`;
+export const READ_PLAN_DESCRIPTION = `Read-only: one plan whole, as the owner's Plan page shows it: its fields, intent, measures and full body, and its after action review once submitted. edit_plan changes a plan. Only a plan in a project attached to you (by hand or through its org group) can be read; any other plan, or none, answers "Plan not found".`;
 
 const boardInput = {
   projectId: z
@@ -40,10 +40,7 @@ const boardInput = {
     .positive()
     .optional()
     .describe('Only the cards of this plan, as listed under Plans'),
-  status: z
-    .enum(taskStatuses)
-    .optional()
-    .describe('Only cards in this status; done and cancelled are listed when asked for'),
+  status: z.enum(taskStatuses).optional().describe('Only cards in this status'),
 };
 
 const taskInput = {
