@@ -9,11 +9,16 @@ import { OWNER_READS } from '../../shared/ownerText';
 const hub = (...names: Array<string>): Array<string> => names.map((name) => `mcp__hub__${name}`);
 
 // Text of the GitHub sections and of the local ones, by a phrase only that section has.
-const GITHUB_TEXT = "It uses the owner's GitHub token";
+const GITHUB_TEXT = "When it asks GitHub it uses the owner's GitHub token";
+const GITHUB_ONLY_TEXT = 'It works only in a project with a GitHub repository';
 const BASE_CHOICE_TEXT = 'A branch may have one open pull request per base branch';
-const APPROVAL_TEXT = 'Either way the call returns at once';
+const APPROVAL_TEXT = "A call that needs the owner's approval returns at once";
 const LOCAL_TEXT = "It works only on this session's own worktree";
-const SHELL_TEXT = 'Use it rather than git in your shell';
+const PROJECT_TEXT = "It acts on this session's project's repository";
+const SHARED_FOLDER_TEXT = "A session with no worktree works in the project's shared folder";
+const SHELL_TEXT = "Your shell's git can only read";
+const REF_TEXT = 'ref is a commit sha (7 to 40 hex digits';
+const NAME_TEXT = 'A branch or tag name you give is refused unless';
 
 describe('the text hub tools share, sent once per block and only for tools the run holds', () => {
   // Medium tier. Bug caught: the git text sent to an agent with no git or GitHub tool (context
@@ -27,17 +32,39 @@ describe('the text hub tools share, sent once per block and only for tools the r
     },
     {
       held: hub('worktree_status'),
-      present: [LOCAL_TEXT],
-      absent: [GITHUB_TEXT, BASE_CHOICE_TEXT, APPROVAL_TEXT, SHELL_TEXT],
+      present: [PROJECT_TEXT, LOCAL_TEXT],
+      absent: [GITHUB_TEXT, BASE_CHOICE_TEXT, APPROVAL_TEXT, SHELL_TEXT, SHARED_FOLDER_TEXT],
     },
     {
       held: hub('git_commit'),
-      present: [LOCAL_TEXT, SHELL_TEXT],
-      absent: [GITHUB_TEXT, BASE_CHOICE_TEXT, APPROVAL_TEXT],
+      present: [PROJECT_TEXT, LOCAL_TEXT, SHELL_TEXT],
+      absent: [GITHUB_TEXT, GITHUB_ONLY_TEXT, BASE_CHOICE_TEXT, APPROVAL_TEXT, REF_TEXT],
+    },
+    // git_show and git_read need no worktree, so they are not told one is needed
+    {
+      held: hub('git_show', 'git_read'),
+      present: [PROJECT_TEXT, REF_TEXT, NAME_TEXT],
+      absent: [LOCAL_TEXT, SHELL_TEXT, GITHUB_TEXT, APPROVAL_TEXT],
+    },
+    {
+      held: hub('worktree_create'),
+      present: [PROJECT_TEXT, SHARED_FOLDER_TEXT, SHELL_TEXT, NAME_TEXT, GITHUB_TEXT],
+      absent: [LOCAL_TEXT, GITHUB_ONLY_TEXT, APPROVAL_TEXT, REF_TEXT],
+    },
+    // an attach needs no worktree and always waits for the owner, so it gets the approval text only
+    {
+      held: hub('git_attach_github'),
+      present: [APPROVAL_TEXT],
+      absent: [PROJECT_TEXT, LOCAL_TEXT, GITHUB_TEXT, SHELL_TEXT],
+    },
+    {
+      held: hub('git_push'),
+      present: [LOCAL_TEXT, GITHUB_TEXT, GITHUB_ONLY_TEXT, APPROVAL_TEXT],
+      absent: [BASE_CHOICE_TEXT, SHARED_FOLDER_TEXT],
     },
     {
       held: hub('pr_read'),
-      present: [GITHUB_TEXT, BASE_CHOICE_TEXT],
+      present: [GITHUB_TEXT, GITHUB_ONLY_TEXT, BASE_CHOICE_TEXT],
       absent: [LOCAL_TEXT, SHELL_TEXT, APPROVAL_TEXT],
     },
     {
@@ -63,8 +90,13 @@ describe('the text hub tools share, sent once per block and only for tools the r
     const { tools } = hubToolsToMeasure([...hubTools], { toolTimeoutMs: 600_000, waitMs: 597_000 });
     const moved = [
       LOCAL_TEXT,
+      PROJECT_TEXT,
+      SHARED_FOLDER_TEXT,
       SHELL_TEXT,
+      REF_TEXT,
+      NAME_TEXT,
       GITHUB_TEXT,
+      GITHUB_ONLY_TEXT,
       BASE_CHOICE_TEXT,
       APPROVAL_TEXT,
       'no tool takes a repository or address',
