@@ -190,6 +190,17 @@ const timestampOf = (message: object): string =>
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/*
+ * Sees each call of the main conversation with its whole input, and each result: what the live work
+ * data's presence is made from (liveWork/ingest.ts). `call` runs when the assistant message holding
+ * the call arrives, before the tool runs. Both are fire-and-forget: a throw is not caught here, so
+ * an observer must not throw.
+ */
+export interface ToolObserver {
+  call: (name: string, id: string, input: unknown) => void;
+  result: (id: string) => void;
+}
+
 export interface ToolTracker {
   // takes every message of a turn's stream and ignores the ones that hold no tool call or result
   note: (message: SDKMessage) => void;
@@ -223,6 +234,7 @@ export const createToolTracker = (
   emit: (event: ToolUse | ToolResult | ToolTyping) => void,
   redactor: Redactor,
   now: () => number = Date.now,
+  observer?: ToolObserver,
 ): ToolTracker => {
   let cwd: string | null = null;
   const open = new Map<string, { name: string; startedAt: string }>();
@@ -273,6 +285,7 @@ export const createToolTracker = (
       if (block.type !== 'tool_use') continue;
       open.set(block.id, { name: block.name, startedAt });
       const input = isRecord(block.input) ? block.input : {};
+      observer?.call(block.name, block.id, input);
       emit({
         type: 'toolUse',
         id: block.id,
@@ -307,6 +320,7 @@ export const createToolTracker = (
       if (block.type !== 'tool_result') continue;
       const call = open.get(block.tool_use_id);
       open.delete(block.tool_use_id);
+      observer?.result(block.tool_use_id);
       emit({
         type: 'toolResult',
         id: block.tool_use_id,
