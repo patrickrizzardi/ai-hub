@@ -188,3 +188,53 @@ test('the owner answers over HTTP and the waiting call returns it; nobody else c
   });
   expect([late.status, late.json.current?.state]).toEqual([409, 'ended']);
 });
+
+// Bug caught (the description's refusals): a session another agent dispatched reaching the owner
+// past the agent above it, and a second question opened while one waits, which would make the
+// owner's single answer ambiguous or leave the first call blocked. Tier: High (authorization).
+test('a dispatched session is refused, and a second question is refused while one is open', async () => {
+  const owner = await h.newUser();
+  await h.newAccount(owner);
+  const project = await h.newProject(owner, 'beta');
+  const agent = await h.newAgent(owner, {
+    name: 'Asker',
+    tools: ['Read', 'mcp__hub__ask_user_question'],
+    projectIds: [project],
+  });
+  const { dispatch, hubAttachOf } = await import('../modules/sessions/dispatch');
+  const start = async (parentSessionId?: string): Promise<Run> => {
+    const sessionId = await dispatch({
+      userId: owner,
+      agentId: agent,
+      projectId: project,
+      text: 'Ask.',
+      attach: hubAttachOf,
+      ...(parentSessionId === undefined ? {} : { parentSessionId }),
+    });
+    return until(async () =>
+      Promise.resolve(runs.find((candidate) => candidate.sessionId === sessionId)),
+    );
+  };
+  const parent = await start();
+  const child = await start(parent.sessionId);
+
+  const refused = await ask(child, { kind: 'open', question: 'Can I decide this?' });
+  expect(refused.isError).toBe(true);
+  expect(textOf(refused)).toContain('only an agent the owner talks to directly can ask the owner');
+
+  const waiting = ask(parent, { kind: 'open', question: 'First?' });
+  const first = await until(async () => {
+    const answer = await h.api(owner, 'GET', `/api/v1/sessions/${parent.sessionId}/questions`);
+    return answer.json.questions?.[0]?.state === 'open' ? answer.json.questions[0] : undefined;
+  });
+  const second = await ask(parent, { kind: 'open', question: 'Second?' });
+  expect(second.isError).toBe(true);
+  expect(textOf(second)).toContain('you already have a question open');
+
+  const answered = await h.api(owner, 'POST', `/api/v1/questions/${first.id}/answer`, {
+    picked: [],
+    text: 'Yes',
+  });
+  expect(answered.status).toBe(200);
+  expect(textOf(await waiting)).toContain('Yes');
+});
