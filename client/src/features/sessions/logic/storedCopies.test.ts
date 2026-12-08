@@ -239,3 +239,185 @@ test("a turn you sent keeps its words even when they repeat the previous turn's 
     ),
   ).toEqual(['user', 'final', 'user', 'interim']);
 });
+
+const openingId = '11111111-1111-4111-8111-111111111111';
+const midRunId = '22222222-2222-4222-8222-222222222222';
+const dispatcherSays = 'Fix the dedupe bug in the session view.';
+const rulesLine = 'Rules added to the message: Commit Standard Protocol';
+
+const storedMessage = (
+  index: number,
+  text: string,
+  extra: Partial<Extract<TranscriptEntry, { type: 'message' }>>,
+): TranscriptEntry => ({
+  type: 'message',
+  index,
+  role: 'user',
+  text,
+  timestamp: '2026-12-08T01:41:00Z',
+  midTurn: false,
+  rulesAdded: false,
+  interrupted: false,
+  fromHub: false,
+  ...extra,
+});
+
+const bash = (index: number, id: string): TranscriptEntry => ({
+  type: 'toolUse',
+  index,
+  id,
+  name: 'Bash',
+  label: 'bun run test',
+  startedAt: '2026-12-08T01:41:30Z',
+});
+
+/** What a run stores while it is going: its opening message, thinking, a finished call, a running one. */
+const storedRun: ReadonlyArray<TranscriptEntry> = [
+  storedMessage(0, dispatcherSays, {
+    id: openingId,
+    rulesAdded: true,
+    from: { kind: 'session', sessionId: 'boss' },
+  }),
+  { type: 'thinking', index: 1, text: 'Read the scout notes.', timestamp: '2026-12-08T01:41:02Z' },
+  bash(2, 'call-1'),
+  { type: 'toolResult', index: 3, id: 'call-1', ok: true, output: 'ok', durationMs: 900 },
+  {
+    type: 'thinking',
+    index: 4,
+    text: 'Write the failing test.',
+    timestamp: '2026-12-08T01:41:20Z',
+  },
+  bash(5, 'call-2'),
+];
+
+/** The socket's events for that run, from the opening message on, in the order the server sends them. */
+const runEvents: ReadonlyArray<LiveAction> = [
+  streamed({
+    type: 'messageDelivered',
+    id: openingId,
+    text: dispatcherSays,
+    from: { kind: 'session', sessionId: 'boss' },
+  }),
+  streamed({
+    type: 'rulesInjected',
+    rules: [{ id: 1, name: 'Commit Standard Protocol' }],
+    delivery: 'newTurn',
+  }),
+  streamed({ type: 'thinking', block: 0, text: 'Read the scout notes.' }),
+  streamed({
+    type: 'toolUse',
+    id: 'call-1',
+    name: 'Bash',
+    label: 'bun run test',
+    startedAt: '2026-12-08T01:41:30Z',
+  }),
+  streamed({ type: 'toolResult', id: 'call-1', ok: true, output: 'ok', durationMs: 900 }),
+  streamed({ type: 'thinking', block: 1, text: 'Write the failing test.' }),
+  streamed({
+    type: 'toolUse',
+    id: 'call-2',
+    name: 'Bash',
+    label: 'bun run test',
+    startedAt: '2026-12-08T01:41:30Z',
+  }),
+];
+
+/** Every row of the page, top to bottom, as "kind: words". */
+const rowsOf = (stored: ReadonlyArray<TranscriptEntry>, live: LiveSession): Array<string> =>
+  assembleTranscript({
+    messages: [...stored],
+    live,
+    children: [],
+    questions: [],
+    active: true,
+    senderName: () => 'Agent',
+  }).flatMap((each) =>
+    each.kind === 'user'
+      ? [`user: ${each.text}`]
+      : each.parts.map((part) =>
+          part.kind === 'tool'
+            ? `tool: ${part.call.id}`
+            : `${part.kind}: ${'text' in part ? part.text : ''}`,
+        ),
+  );
+
+const runOnce = [
+  `user: ${dispatcherSays}`,
+  `notice: ${rulesLine}`,
+  'thinking: Read the scout notes.',
+  'tool: call-1',
+  'thinking: Write the failing test.',
+  'tool: call-2',
+];
+
+// Bug (Chief saw it live): a page open from the start of a run shows the run twice once the stored transcript is read mid-run: the stored history, then a live copy of the run's opening (the dispatcher's message, its rules line, every thinking block) below it. Tier: Medium (a user flow through the merge of stored and live entries); the match is the message's id, not its text.
+test('a stored read mid-run shows each message, rules line and thinking block once, in stored order', () => {
+  const live = runEvents.reduce(liveReducer, {})['s1'] ?? emptyLive;
+  expect(rowsOf(storedRun, live)).toEqual(runOnce);
+});
+
+// Bug: the same run shown twice after a reload or a socket reconnect mid-run. Reload: nothing live, only the transcript. Reconnect: the live copy is cleared and rebuilt from the join's blockSnapshots, which hold the turn's blocks and no message. Tier: Medium (the same merge, over how the page came to hold the run).
+const storedRows: Array<string> = [
+  `user: ${dispatcherSays}`,
+  'thinking: Read the scout notes.',
+  'tool: call-1',
+  'thinking: Write the failing test.',
+  'tool: call-2',
+];
+
+test.each([
+  {
+    name: 'reload, nothing live',
+    events: [],
+    expected: storedRows,
+  },
+  {
+    name: 'reconnect, the join sent every block of the turn',
+    events: [
+      streamed({
+        type: 'blockSnapshot',
+        kind: 'thinking',
+        block: 0,
+        text: 'Read the scout notes.',
+        open: false,
+      }),
+      streamed({
+        type: 'blockSnapshot',
+        kind: 'thinking',
+        block: 1,
+        text: 'Write the failing test.',
+        open: false,
+      }),
+    ],
+    expected: storedRows,
+  },
+])('a run still going, after a $name, shows once', ({ events: after, expected }) => {
+  const live = after.reduce(liveReducer, {})['s1'] ?? emptyLive;
+  expect(rowsOf(storedRun, live)).toEqual(expected);
+});
+
+// Bug: a message sent into the running turn shows twice (its live bubble and its stored copy, which the CLI keys by the message's id), or lands out of order against the thinking around it. Tier: Medium (the same merge, for a second message of the run).
+test('a message sent mid-run shows once, at its stored place, with the blocks after it', () => {
+  const stored: ReadonlyArray<TranscriptEntry> = [
+    ...storedRun,
+    storedMessage(6, 'Also check the phone width.', {
+      id: midRunId,
+      midTurn: true,
+      from: { kind: 'user' },
+    }),
+    { type: 'thinking', index: 7, text: 'Phone width too.', timestamp: '2026-12-08T01:42:00Z' },
+  ];
+  const live =
+    [
+      ...runEvents,
+      streamed({ type: 'messageDelivered', id: midRunId, text: 'Also check the phone width.' }),
+      streamed({ type: 'thinking', block: 2, text: 'Phone width too.' }),
+      streamed({ type: 'thinking', block: 3, text: 'Newest, not stored yet.' }),
+    ].reduce(liveReducer, {})['s1'] ?? emptyLive;
+  expect(rowsOf(stored, live)).toEqual([
+    ...runOnce,
+    'user: Also check the phone width.',
+    'thinking: Phone width too.',
+    'thinking: Newest, not stored yet.',
+  ]);
+});
