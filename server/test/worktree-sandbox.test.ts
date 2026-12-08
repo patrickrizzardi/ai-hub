@@ -207,7 +207,9 @@ test.each([
 // Bug caught: a session's live worktree not reaching its turn's launch (placeOf's answer dropped
 // in dispatch, buildRunOptions or startTurn), so the turn runs in the project's shared folder, or
 // in the worktree without its repository mounted beside it (git broken inside), the worktree not
-// writable (the session could change nothing at all), or with the project's folder still mounted.
+// writable (the session could change nothing at all), or with the project's folder still mounted;
+// the worktree not at /work/repo (the stable path the project cache's .cache hits need) or no
+// longer at its host path (a resumed session's old paths, and the path git recorded, break).
 test("a session's turn launches in its worktree, its repository read-only beside it", async () => {
   const { default: Session } = await import('../database/models/Session');
   const { default: Worktree } = await import('../database/models/Worktree');
@@ -246,6 +248,7 @@ test("a session's turn launches in its worktree, its repository read-only beside
       'run worktree-write sh -c "echo two >> a.txt"',
       `run repo-write touch '${ownRepo}/planted'`,
       `run workspace ls '${workspace}'`,
+      `run host-path test -f '${path}/a.txt'`,
     ].join('\n'),
   );
   // the owner's socket: the agent's row pushed idle again is the last thing the turn's end does
@@ -273,11 +276,12 @@ test("a session's turn launches in its worktree, its repository read-only beside
     await socket.close();
   }
   expect((await readFile(join(path, '.launch-out'), 'utf8')).trim().split('\n')).toEqual([
-    `cwd: ${path}`,
+    'cwd: /work/repo',
     'branch: 0',
     'worktree-write: 0',
     'repo-write: 1',
     'workspace: 2',
+    'host-path: 0',
   ]);
 });
 
