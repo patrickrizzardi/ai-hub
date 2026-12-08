@@ -15,6 +15,7 @@ const kindWords = {
   markdown: 'Markdown',
   video: 'Video',
   screenshot: 'Screenshot',
+  repo: 'Repo file',
 } as const;
 
 /**
