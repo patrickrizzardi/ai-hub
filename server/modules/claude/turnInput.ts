@@ -81,8 +81,9 @@ export type Message = string | ImageMessage;
 // with images alone goes as a list of one.
 export type TurnPrompt = string | Array<Message>;
 
+// A message's text, as the model gets it (typedText).
 export const textOf = (message: Message): string =>
-  typeof message === 'string' ? message : message.text;
+  typedText(typeof message === 'string' ? message : message.text);
 
 // A message as a push takes it.
 export const promptOf = (message: Message): TurnPrompt =>
@@ -129,6 +130,14 @@ export const isAttachmentBlock = (text: string): boolean =>
   (text.startsWith(ATTACHMENT_OPEN) && text.endsWith(ATTACHMENT_CLOSE)) ||
   (text.startsWith(IDS_OPEN) && text.endsWith(IDS_CLOSE));
 
+/*
+ * A message's own text as it goes to the model and as the hub keeps it: unchanged, unless it reads
+ * as an attachment block, when its closing tags are escaped as a file's are (contentOf). The
+ * transcript hides a block of that shape, so without this an agent (or text a hostile file talked it
+ * into) could send another agent words the owner never sees in that agent's chat. O(n) in its length.
+ */
+const typedText = (text: string): string => (isAttachmentBlock(text) ? contentOf(text) : text);
+
 const fileBlocks = (files: ReadonlyArray<PromptFile>): Blocks => [
   ...files
     .filter(({ kind }) => kind === 'pdf')
@@ -168,7 +177,7 @@ const idBlock = (images: ReadonlyArray<PromptImage>, files: ReadonlyArray<Prompt
 };
 
 const blocksOf = (message: Message): Blocks => {
-  if (typeof message === 'string') return [{ type: 'text', text: message }];
+  if (typeof message === 'string') return [{ type: 'text', text: typedText(message) }];
   return [
     ...message.images.map(({ mime, data }) => ({
       type: 'image' as const,
@@ -176,12 +185,12 @@ const blocksOf = (message: Message): Blocks => {
     })),
     ...fileBlocks(message.files ?? []),
     ...idBlock(message.images, message.files ?? []),
-    ...(message.text === '' ? [] : [{ type: 'text' as const, text: message.text }]),
+    ...(message.text === '' ? [] : [{ type: 'text' as const, text: typedText(message.text) }]),
   ];
 };
 
 const messageContent = (content: TurnPrompt): SDKUserMessage['message']['content'] =>
-  typeof content === 'string' ? content : content.flatMap(blocksOf);
+  typeof content === 'string' ? typedText(content) : content.flatMap(blocksOf);
 
 export const createTurnInput = (): TurnInput => {
   const queue: Array<SDKUserMessage> = [];
