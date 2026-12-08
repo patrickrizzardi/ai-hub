@@ -529,9 +529,12 @@ const onEvent = (s: LiveSession, event: SessionEvent, at: number): LiveSession =
       : s;
   }
   if (event.type === 'fileAdded') {
-    // a file belongs to its message, which the transcript carries; the socket puts the file in the
-    // session's file list (api/files.ts), which a message shown live without its own files reads
-    return s;
+    // a user's or a forwarded file belongs to its message, which the transcript carries; the socket
+    // puts it in the session's file list (api/files.ts), which a message shown live without its own
+    // files reads. Only an agent's is a new part of the turn.
+    return event.file.source === 'agent'
+      ? withItem(s, (key, turn) => ({ kind: 'file', key, turn, file: event.file }))
+      : s;
   }
   if (event.type === 'thinking' || event.type === 'answer' || event.type === 'blockSnapshot') {
     return onBlockEvent(s, event, at);

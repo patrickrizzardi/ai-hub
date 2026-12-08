@@ -28,8 +28,14 @@ export const useSessionFiles = (
   });
 };
 
-/** Puts a file an event announced into its session's list, replacing one held with its id. */
+/**
+ * Puts a file an event announced into its session's list, replacing one held with its id. An
+ * agent's shared file is in no list (it rides in no message): the live view shows it under its call.
+ */
 export const addFile = (client: QueryClient, file: SessionFile): void => {
+  if (file.source === 'agent') {
+    return;
+  }
   client.setQueryData<ReadonlyArray<SessionFile>>(sessionKeys.files(file.sessionId), (held) => {
     if (held === undefined) {
       return undefined;

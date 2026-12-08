@@ -72,3 +72,14 @@ export const FileList = ({
     ))}
   </ul>
 );
+
+/** An agent's shared files in its turn, under the call that shared them, indented as its images are. */
+export const AgentFiles = ({
+  files,
+}: {
+  readonly files: ReadonlyArray<SessionFile>;
+}): ReactElement => (
+  <div className="min-w-0 pl-6 max-sm:pl-0">
+    <FileList files={files} />
+  </div>
+);
