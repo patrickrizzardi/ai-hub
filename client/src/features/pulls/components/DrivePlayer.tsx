@@ -2,7 +2,6 @@ import type { ReactElement } from 'react';
 import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 
-
 import { useArtifact } from '../../artifacts/api/queries';
 import { formatClock, shortSha } from '../../artifacts/logic/proofFrames';
 import { ShotChips } from './ShotChips';
