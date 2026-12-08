@@ -8,7 +8,14 @@ import { baseEnv, configEnv, run } from '../git/git';
 import type { GitResult } from '../git/git';
 import { HARDENED } from '../git/repoGitRun';
 import { isScratchPath, isWorkspacePath } from '../projects/workspace';
-import { bwrapBinary, dropScratch, newScratch, sandboxArgs, systemArgs } from '../sandbox/bwrap';
+import {
+  bwrapBinary,
+  dropScratch,
+  newScratch,
+  REACH_SOCKET_INSIDE,
+  sandboxArgs,
+  systemArgs,
+} from '../sandbox/bwrap';
 import { checkServiceRoutes, openEgress } from '../sandbox/egress';
 import type { Egress, ServiceRoute } from '../sandbox/egress';
 import { isRepoPath, isWorktreePath } from '../worktrees/paths';
@@ -60,7 +67,9 @@ import type { LaunchLayout, LaunchToolchains } from '../toolchains/launch';
  *    and its environment included;
  *  - nothing else, and the sandbox's own root is read-only, so a write outside the project, HOME,
  *    /tmp and a writable launch's toolchain caches fails.
- * The network is the sandbox's own, with only a loopback, and the one way out is the launch's
+ * The relay also listens on /tmp/.hub-reach.sock for the hub's browser driver, which dials the
+ * sandbox's own loopback ports through it (sandbox/relay.ts --reach). The network is the sandbox's
+ * own, with only a loopback, and the one way out is the launch's
  * egress (sandbox/egress.ts, proven by server/test/sandbox-egress.test.ts): HTTP and HTTPS to
  * public hosts through the proxy the relay names in HTTPS_PROXY and the rest, and each service the
  * caller allows on its own 127.0.0.1 port. The hub's HTTP API, the compose services, the host and
@@ -279,7 +288,16 @@ export const confinedSpawn =
     const child = spawn(
       bwrapBinary(),
       [
-        ...sandboxArgs({ cwd, readOnly, network: egress.network, command, home, scratch, binds }),
+        ...sandboxArgs({
+          cwd,
+          readOnly,
+          network: egress.network,
+          command,
+          home,
+          scratch,
+          binds,
+          reachSocket: REACH_SOCKET_INSIDE,
+        }),
         ...args,
       ],
       {
