@@ -52,6 +52,7 @@ export const spawnCli = async (
         redactor: access.redactor,
         services: access.routes,
         toolchains: access.toolchains,
+        projectCache: access.projectCache,
         sessionId: session.id,
         ...(gitDir === undefined ? {} : { gitDir }),
       }),

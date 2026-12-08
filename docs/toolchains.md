@@ -1,6 +1,6 @@
 # Toolchains
 
-<!-- cspell:words cgo cpython GOCACHE GOFLAGS GOPATH GOTOOLCHAIN libatomic libc modcacherw pycache rustc venv zstd chromium fontconfig libgbm libllvm mesa gallium liberationfonts dejavu libz BtbN ffprobe ffplay fribidi harfbuzz libaom libx shentsize shnum shoff Xvid libopenh EEVEE llvmpipe libegl libgl libice libsm squashfs unsquashfs AppRun AppImage appimage nluug dotsrc rwth freedif halifax magick MSVG MVG EPHEMERAL cdn sccache RUSTC clippy rustfmt llvm -->
+<!-- cspell:words relatime noatime cgo cpython GOCACHE GOFLAGS GOPATH GOTOOLCHAIN libatomic libc modcacherw pycache rustc venv zstd chromium fontconfig libgbm libllvm mesa gallium liberationfonts dejavu libz BtbN ffprobe ffplay fribidi harfbuzz libaom libx shentsize shnum shoff Xvid libopenh EEVEE llvmpipe libegl libgl libice libsm squashfs unsquashfs AppRun AppImage appimage nluug dotsrc rwth freedif halifax magick MSVG MVG EPHEMERAL cdn sccache RUSTC clippy rustfmt llvm -->
 
 Reader: an engineer building or changing the Toolchains feature (the sandbox's mounts and the
 settings and project screens are built on what is here), and the one who maintains it later.
@@ -663,6 +663,51 @@ a secret.
 - Deleting a project deletes `/toolchains/.cache/<projectId>` (`removeProjectCaches`). The settings
   page's disk total counts installs only, not caches.
 
+### The project's general cache
+
+Every writable launch of a project (a worktree, never a read-only shared folder) also mounts that
+project's general cache, so installs and tool caches are warm the way they are on a developer's
+machine, though `/tmp` and HOME are new every launch and every worktree is new. Code:
+`server/modules/sandbox/projectCache*.ts`, `worktreeMount.ts`, `worktreeDotCache.ts`.
+
+- **`/cache`** is `/toolchains/.project-cache/<projectId>` on the same `toolchains_data` volume
+  (so no compose change), read-write, never another project's. The launch's environment points at
+  it: `BUN_INSTALL_CACHE_DIR=/cache/bun`, `XDG_CACHE_HOME=/cache/xdg`,
+  `npm_config_cache=/cache/npm`, `ELAN_HOME=/cache/elan` (`/cache/elan/bin` last on PATH). HOME is
+  still the launch's own scratch, so credentials, `.npmrc` and `~/.claude` never reach the cache.
+- **The worktree is at `/work/repo`** inside every worktree launch, whatever its host path
+  (`/worktrees/<uuid>`). Prettier's cache stores absolute paths and only hits when the checkout is
+  at the same path; the same inside path never collides because each launch has its own mount
+  namespace. The hub maps a path the agent sends (`/work/repo/...`) back to the host worktree
+  wherever it reads one (`sandbox/worktreeMount.ts hubPathOf`: glob rules, live-work presence,
+  share_image and share_file) and shows the agent `/work/repo` where it names its worktree.
+  `.git` still points at the repository bound read-only at its own path
+  (`/worktrees/.repos/<id>.git`), so git works inside; the repository's backlink to the host path
+  is only read by `git worktree list` and `prune`, which the hub runs host-side.
+- **`<worktree>/.cache`** is a bind of the launch's own copy of the project's `worktree-dot-cache`,
+  so `--cache --cache-strategy content --cache-location .cache/<tool>` is warm in a new worktree
+  with no repository change. Prettier fails (exit 1, "isn't a valid JSON file") on a torn cache
+  file, and its cache and cspell's are rewritten whole, not atomically; one session stopped
+  mid-write would break every other session. So a launch gets a copy
+  (`/toolchains/.project-cache/<projectId>.launches/<id>`) and, when its turn ends, each entry it
+  changed is published back by an atomic rename, a file that does not parse as complete JSON being
+  dropped. Two sessions ending at once: the last one wins, whole. A launch folder left by a hub
+  that stopped is swept at the next launch.
+- **Cap and eviction.** `PROJECT_CACHE_CAP_BYTES` (20 GiB per project, in
+  `sandbox/projectCacheConfig.ts`). At the start of each writable launch (at most once per five
+  minutes per project) the cache's units are measured: each folder directly under `/cache`, and
+  each folder under `xdg` and `worktree-dot-cache`, since deleting part of a tool's cache corrupts
+  it and deleting all of it only makes that tool cold. Over the cap, the least recently used units
+  are deleted until the total is under 90% of it. A unit's recency is the newest file access or
+  modification time in it (folders' own access times are ignored, because the scan itself reads
+  them); with `relatime` an access is recorded at most about once a day, so this is a day-grained
+  LRU, and a volume mounted `noatime` makes it least recently written. A unit used in the last hour
+  is never evicted, so the cap is soft: a run can exceed it, and the next launch trims it.
+- **Not in it:** secrets. A project's agents share its secrets already; the cache holds package
+  downloads and tool caches, so one session's agent can poison what the next installs (the trust
+  boundary of the project's own folder).
+- Deleting a project deletes its general cache with its toolchain caches (`removeProjectCaches`).
+
 A launch's scratch, and any tree an agent wrote that the hub deletes (a session's scratch folder, a
 worktree), is removed by `server/modules/sandbox/removeTree.ts`: when a plain recursive removal is
 refused, every folder in the tree is made writable by its owner, never following a symlink even if
@@ -856,6 +901,8 @@ The layout is a contract (`server/modules/toolchains/paths.ts` is the one place 
   <name>/<version>/.install.json   its pin
   .staging/                        installs and removals under way
   .cache/<projectId>/<name>/       one project's cache for one toolchain (folders made 0700)
+  .project-cache/<projectId>/      one project's general cache, mounted at /cache (below)
+  .project-cache/<projectId>.launches/<id>/   one launch's own copy of the worktree .cache
 ```
 
 The volume is created and owned by `bun` in the image, as `/workspaces` and `/worktrees` are, so it

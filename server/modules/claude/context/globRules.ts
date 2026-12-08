@@ -4,6 +4,7 @@ import { renderPromptRule } from '../../library/promptText';
 import { triggerBy } from '../../../../shared/validation/Rule';
 import type { RuleAttributes } from '../../../../shared/validation/Rule';
 import type { RunOptions } from '../execute';
+import { hubPathOf } from '../../sandbox/worktreeMount';
 
 // A '/*' comment cannot hold the glob examples below, so this header is line comments.
 // The glob-triggered rules: each rule of the agent whose trigger is GLOB is sent once per session,
@@ -69,7 +70,7 @@ const projectPath = (toolInput: unknown, cwd: string): string | null => {
   }
   const filePath = toolInput.file_path;
   if (typeof filePath !== 'string') return null;
-  const path = relative(cwd, resolve(cwd, filePath));
+  const path = relative(cwd, resolve(cwd, hubPathOf(cwd, filePath)));
   if (path === '' || path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path)) return null;
   return path;
 };

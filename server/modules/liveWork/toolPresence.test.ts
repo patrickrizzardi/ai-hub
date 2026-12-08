@@ -98,3 +98,29 @@ test.each([
 ])('the path %s is inside the worktree as %p', (absolutePath, expected) => {
   expect(insideWorktree(ROOT, absolutePath)).toBe(expected);
 });
+
+// Catches: the path the agent sees (/work/repo) read as outside the worktree, which hides its reads
+// and edits from the live view.
+test('a path under /work/repo is the worktree file, for every presence tool', () => {
+  const previous = Bun.env['WORKTREES_ROOT'];
+  Bun.env['WORKTREES_ROOT'] = '/tmp/presence-root';
+  try {
+    const root = '/tmp/presence-root/0f8f7c2e-1a2b-4c3d-8e4f-5a6b7c8d9e0f';
+    expect(presenceTargetOf('Edit', { file_path: '/work/repo/src/a.ts' }, root)?.absolutePath).toBe(
+      `${root}/src/a.ts`,
+    );
+    expect(presenceTargetOf('Grep', { pattern: 'x', path: '/work/repo/a.ts' }, root)).toEqual({
+      kind: 'reading',
+      absolutePath: `${root}/a.ts`,
+      mustBeSingleFile: true,
+    });
+    expect(
+      presenceTargetOf('Glob', { pattern: 'a.ts', path: '/work/repo/src' }, root)?.absolutePath,
+    ).toBe(`${root}/src/a.ts`);
+    const outside = presenceTargetOf('Read', { file_path: '/work/repo/../x.ts' }, root);
+    expect(insideWorktree(root, outside?.absolutePath ?? '')).toBeNull();
+  } finally {
+    if (previous === undefined) delete Bun.env['WORKTREES_ROOT'];
+    else Bun.env['WORKTREES_ROOT'] = previous;
+  }
+});

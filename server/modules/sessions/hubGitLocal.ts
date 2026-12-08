@@ -21,6 +21,7 @@ import type Worktree from '../../database/models/Worktree';
 import { checkPath, OUTPUT_CAP, pullLine, short, statusLine, TRAILER } from './hubGitContext';
 import type { Fence, GitContext } from './hubGitContext';
 import { syncOps } from './hubGitSync';
+import { sandboxCwdOf } from '../sandbox/worktreeMount';
 
 /*
  * The worktree and local git ops (claude/tools/git.ts): making, reading and removing the session's
@@ -225,7 +226,7 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
         moveSoon(`${worktreeReadyText(project, row)} Carry on with your task there.`);
         const picked = startText(project, row);
         return [
-          `Created your worktree on branch ${row.branch} from ${row.baseBranch}${picked}, at ${row.path}.`,
+          `Created your worktree on branch ${row.branch} from ${row.baseBranch}${picked}, at ${sandboxCwdOf(row.path)}.`,
           'The hub now stops this step and starts your next one inside the worktree, with a message saying so; nothing you do in this step reaches the worktree, so end it now.',
           'The worktree has no installed dependencies: run the project install there before you build or test.',
           ...(held?.refusal === undefined || held.refusal === null
@@ -265,7 +266,7 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
         const where =
           github === null ? "in the hub's repository" : 'on GitHub (as of the last fetch)';
         return [
-          `Worktree ${row.path}`,
+          `Worktree ${sandboxCwdOf(row.path)}`,
           `Project: ${project.name} (${github === null ? 'no GitHub repository' : github.slug}); branch ${row.branch}, base ${row.baseBranch}; status ${row.status}${row.attention === null ? '' : ` (${row.attention})`}`,
           github === null
             ? `HEAD: ${short(state.head)}; ${commits(unpushed)} ${keptWhere(project, row)}`

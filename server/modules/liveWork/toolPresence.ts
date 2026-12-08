@@ -1,5 +1,6 @@
 import { isAbsolute, relative, resolve } from 'node:path';
 import type { PresenceKind } from '../../../shared/validation/LiveWork';
+import { hubPathOf } from '../sandbox/worktreeMount';
 
 /*
  * What a tool call of an agent's session says about a file in its worktree (LiveWork.ts presence).
@@ -53,7 +54,7 @@ export const presenceTargetOf = (
     if (path === null) return null;
     return {
       kind: EDITING.has(name) ? 'editing' : 'reading',
-      absolutePath: resolve(root, path),
+      absolutePath: resolve(root, hubPathOf(root, path)),
       mustBeSingleFile: false,
     };
   }
@@ -61,7 +62,11 @@ export const presenceTargetOf = (
     const path = textField(input, 'path');
     return path === null
       ? null
-      : { kind: 'reading', absolutePath: resolve(root, path), mustBeSingleFile: true };
+      : {
+          kind: 'reading',
+          absolutePath: resolve(root, hubPathOf(root, path)),
+          mustBeSingleFile: true,
+        };
   }
   if (name === 'Glob') {
     const pattern = textField(input, 'pattern');
@@ -69,7 +74,7 @@ export const presenceTargetOf = (
     const folder = textField(input, 'path') ?? root;
     return {
       kind: 'reading',
-      absolutePath: resolve(resolve(root, folder), pattern),
+      absolutePath: resolve(resolve(root, hubPathOf(root, folder)), hubPathOf(root, pattern)),
       mustBeSingleFile: true,
     };
   }
