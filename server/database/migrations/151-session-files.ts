@@ -57,7 +57,7 @@ export const up = async (transaction: Transaction): Promise<void> => {
        ),
        CONSTRAINT "sessionFiles_name_check" CHECK (char_length("name") BETWEEN 1 AND 255),
        CONSTRAINT "sessionFiles_content_check" CHECK (
-         ("kind" = 'pdf' AND "text" IS NULL AND "pages" BETWEEN 1 AND ${PDF_MAX_PAGES})
+         ("kind" = 'pdf' AND "text" IS NULL AND "pages" IS NOT NULL AND "pages" BETWEEN 1 AND ${PDF_MAX_PAGES})
          OR ("kind" <> 'pdf' AND "pages" IS NULL AND "text" IS NOT NULL
              AND octet_length("text") <= ${TEXT_MAX_BYTES})
        ),
