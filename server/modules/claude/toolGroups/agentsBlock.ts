@@ -15,7 +15,7 @@ const ATTACHMENTS = `attachmentIds sends images and files of your own session wi
 
 const WHOLE_TEXT = `The receiver never sees your conversation: your text and attachments are all it gets, so put in them everything it needs, such as the facts, file contents and decisions the work depends on.`;
 
-const NEW_AGENT_RUN = `The call answers at once with the session id while the agent works on its own. Get the result with wait_for_agents, or carry on: when the agent finishes and you are not waiting on it, the hub sends its closing reply in a <hub-message>. Anything it started in the background stops when its run ends. A call that would start a run is refused when the hub's limit on running agents or the agent's own cap is reached; a message to an agent that is already running counts toward neither. While you are held (pause_agent, stop_agent, or the owner's Pause, Stop, Pause all or Stop all), a new agent is created held: its first message waits, and the answer says which holds hold it and what releases each.`;
+const NEW_AGENT_RUN = `The call answers at once with the session id while the agent works on its own. Get the result with wait_for_agents, or carry on: when the agent finishes and you are not waiting on it, the hub sends its closing reply in a <hub-message>. A call that would start a run is refused when the hub's limit on running agents or the agent's own cap is reached; a message to an agent that is already running counts toward neither. While you are held (pause_agent, stop_agent, or the owner's Pause, Stop, Pause all or Stop all), a new agent is created held: its first message waits, and the answer says which holds hold it and what releases each.`;
 
 const CONTEXT_AND_SUCCESSOR = `Once per session, the first time its context grows large (the hub's context size setting), the hub asks the session to hand its work off to a fresh session of itself with hand_off, and never again in that session. A session that handed off is retired: what it owned, the agents it dispatched included, now belongs to its successor, and a message or wait aimed at its id is refused naming the successor.`;
 
@@ -25,7 +25,7 @@ const HANDOFF_FIELDS = `A handoff is state, remaining and traps: what the succes
 
 export const agentsBlock: ToolBlock = {
   id: 'agentTools',
-  version: 1,
+  version: 2,
   sections: [
     // the four tools that send a message to another agent
     {
