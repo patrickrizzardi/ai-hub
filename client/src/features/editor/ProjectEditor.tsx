@@ -162,13 +162,15 @@ const OpenEditor = ({
             onOpenSessions={onOpenSessions}
           />
           <PushBand push={push} />
-          <UnlockBanners
-            rows={rows}
-            lanes={lanes}
-            roots={roots}
-            feed={feed}
-            onLock={(worktreeId) => restarts.begin('lock', worktreeId)}
-          />
+          {restarts.current === undefined ? (
+            <UnlockBanners
+              rows={rows}
+              lanes={lanes}
+              roots={roots}
+              feed={feed}
+              onLock={(worktreeId) => restarts.begin('lock', worktreeId)}
+            />
+          ) : null}
           <EditorFrame
             project={project}
             rows={rows}

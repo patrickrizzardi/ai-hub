@@ -313,16 +313,17 @@ const CompactBody = ({
         'min-w-0 truncate text-small leading-tight font-medium text-fg',
         row.mine && 'font-mono',
         !showName && 'sr-only',
-        showName && !row.mine && !unattached && '@max-[239px]:sr-only',
+        showName && !row.mine && (unattached ? '@max-[359px]:sr-only' : '@max-[239px]:sr-only'),
       )}
     >
       {row.mine ? row.worktree.branch : name}
     </b>
-    <span className="min-w-0 flex-1" />
-    {presenceKind === undefined ? null : <PresenceGlyph kind={presenceKind} />}
-    <CollisionFlag {...tally} className="@max-[259px]:sr-only" />
-    {meter}
-    {control}
+    <span className="ml-auto flex flex-none items-center gap-1.5">
+      {presenceKind === undefined ? null : <PresenceGlyph kind={presenceKind} />}
+      <CollisionFlag {...tally} className="@max-[259px]:sr-only" />
+      {meter}
+      {control}
+    </span>
   </>
 );
 
@@ -469,11 +470,12 @@ const Strip = ({
         onClick={openAttach}
         style={{ flexGrow: stripGrow(row, unattached, compact) }}
         className={cx(
-          '@container min-w-[180px] flex-[1_1_0%] border-t-[3px] border-l border-l-line-solid first:border-l-0',
+          '@container flex-[1_1_0%] border-t-[3px] border-l border-l-line-solid first:border-l-0',
           laneClasses[lane.tone].top,
           picked && 'bg-hover',
           (unattached || busy === 'attach') && hatch,
-          unattached && 'min-w-[260px]',
+          compact ? 'min-w-[172px]' : 'min-w-[180px]',
+          unattached && 'min-w-[330px]',
           tall
             ? 'grid h-[104px] content-between gap-1.5 px-3 pt-2.5 pb-2.5'
             : 'flex h-10 items-center gap-2 pr-2 pl-2.5',
