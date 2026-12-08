@@ -125,6 +125,8 @@ Bun.serve({
 
 const makeStandInRoot = (root: string): void => {
   mkdirSync(join(root, 'out'), { recursive: true });
+  // the real install's mount point for the hub's presence extension (the Dockerfile makes it)
+  mkdirSync(join(root, 'extensions', 'hub-presence'), { recursive: true });
   symlinkSync(process.execPath, join(root, 'node'));
   writeFileSync(join(root, 'out', 'server-main.js'), standInServer);
 };
