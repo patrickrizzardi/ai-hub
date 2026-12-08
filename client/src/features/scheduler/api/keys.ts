@@ -12,6 +12,8 @@ export interface HistoryFilter {
 export const schedulerKeys = {
   all: ['scheduler'] as const,
   jobs: ['scheduler', 'jobs'] as const,
+  /** The one on/off change of a job: its pending and refused states are read by the list row and the header alike. */
+  enabledOf: (jobId: number) => ['scheduler', 'jobs', jobId, 'enabled'] as const,
   /** Every list of runs: History's pages and a job's last runs. */
   history: ['scheduler', 'history'] as const,
   historyOf: (filter: HistoryFilter) => ['scheduler', 'history', filter] as const,
