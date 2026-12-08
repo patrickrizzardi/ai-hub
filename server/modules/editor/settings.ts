@@ -28,7 +28,7 @@ import EditorSettings from '../../database/models/EditorSettings';
  * arguments, a shell, a terminal profile, a task, an environment, a URL or a proxy is on it. A file
  * that is missing, refused or does not parse changes nothing.
  *
- * Saving as a delta. One user can have editors open in several worktrees at once, each with its
+ * Saving as a delta. One user can have editors open in several projects at once, each with its
  * own file. Each running editor keeps the settings it last seeded or saved (its snapshot); a sync
  * saves only what changed against that snapshot (deltaOf: names set to a new value, names removed)
  * onto the row, in one transaction that locks it (saveDelta), and the snapshot moves on. The row
