@@ -357,6 +357,11 @@ describe('a message with files', () => {
             /^<attachment name="memo\.docx" kind="docx">\nthe plan\n<\/attachment>$/,
           ),
         },
+        // the hub's ids block (claude/turnInput.ts idBlock): the PDF first, then the others
+        {
+          type: 'text',
+          text: `<attachments>\nfile id="${pdf.id}" name="paper.pdf" kind="pdf"\nfile id="${csv.id}" name="data.csv" kind="text"\nfile id="${docx.id}" name="memo.docx" kind="docx"\n</attachments>`,
+        },
       ]);
       // taken already, or another session's: the whole send is refused, and nothing is taken
       for (const fileIds of [

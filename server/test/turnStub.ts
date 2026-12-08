@@ -5,6 +5,7 @@ import type { ToolText } from '../modules/claude/tools/contract';
 import { createTurnInput, promptOf, textOf as messageText } from '../modules/claude/turnInput';
 import type { Message, TurnPrompt } from '../modules/claude/turnInput';
 import { pushStamper } from '../modules/images/send';
+import type { Harness } from './harness';
 
 type TurnResult = Awaited<ReturnType<typeof startTurn>['done']>;
 
@@ -165,4 +166,67 @@ export const dispatched = (result: ToolText): string => {
   const match = /^sessionId: (\S+)$/.exec(textOf(result));
   if (match?.[1] === undefined) throw new Error(`not dispatched: ${textOf(result)}`);
   return match[1];
+};
+
+export interface Chain {
+  user: number;
+  root: Run;
+  lead: Run;
+  asker: Run;
+  project: number;
+  // Lead's and Asker's agents, and an Outsider no delegate line reaches from Root or Lead
+  agents: { lead: number; asker: number; outsider: number };
+}
+
+// A user with Root (started by the owner), Lead and Asker, each dispatching the next. `tag` makes
+// the gate names of a test its own: a run is found by its text.
+export const chainOf = async (h: Harness, tag: string): Promise<Chain> => {
+  const user = await h.newUser();
+  await h.newAccount(user);
+  const project = await h.newProject(user, 'alpha');
+  const dispatcherTools = ['Read', 'mcp__hub__dispatch_agent', 'mcp__hub__wait_for_agents'];
+  const [rootAgent, leadAgent, askerAgent, outsiderAgent] = await Promise.all([
+    h.newAgent(user, { name: 'Root', tools: dispatcherTools, projectIds: [project] }),
+    h.newAgent(user, { name: 'Lead', tools: dispatcherTools, projectIds: [project] }),
+    h.newAgent(user, { name: 'Asker', tools: ['Read'], projectIds: [project] }),
+    h.newAgent(user, { name: 'Outsider', tools: ['Read'], projectIds: [project] }),
+  ]);
+  const seats = await Promise.all(
+    [rootAgent, leadAgent, askerAgent].map(async (a) => h.newSeat(user, a)),
+  );
+  await h.newLine(user, seats[1] ?? 0, seats[2] ?? 0, 'delegate');
+  await h.newLine(user, seats[0] ?? 0, seats[1] ?? 0, 'delegate');
+  const { dispatch, hubAttachOf } = await import('../modules/sessions/dispatch');
+  await dispatch({
+    userId: user,
+    agentId: rootAgent,
+    projectId: project,
+    text: `GATE ${tag}-r`,
+    attach: hubAttachOf,
+  });
+  const root = await until(() => runs.find((run) => run.prompt === `GATE ${tag}-r`));
+  const leadId = dispatched(
+    await toolsOf(root)('dispatch_agent', {
+      agentId: leadAgent,
+      projectId: project,
+      text: `GATE ${tag}-l`,
+    }),
+  );
+  const lead = await until(() => runs.find((run) => run.sessionId === leadId));
+  const askerId = dispatched(
+    await toolsOf(lead)('dispatch_agent', {
+      agentId: askerAgent,
+      projectId: project,
+      text: `GATE ${tag}-a`,
+    }),
+  );
+  const asker = await until(() => runs.find((run) => run.sessionId === askerId));
+  return {
+    user,
+    root,
+    lead,
+    asker,
+    project,
+    agents: { lead: leadAgent, asker: askerAgent, outsider: outsiderAgent },
+  };
 };
