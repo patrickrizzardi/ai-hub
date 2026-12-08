@@ -1,6 +1,8 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createConnection } from 'node:net';
+import type { Socket } from 'node:net';
 import type { ChildProcess } from 'node:child_process';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import * as v from 'valibot';
 import { AgentToolsSchema } from '../shared/validation/Agent';
 import { sequelize } from '../server/database/models';
@@ -13,6 +15,8 @@ import { QueryTypes } from 'sequelize';
 import { mediaPath } from '../server/modules/artifacts/proof/paths';
 import { endAllDrives } from '../server/modules/browserDriver/drives';
 import { readDrivesOfSession } from '../server/modules/browserDriver/driveLog';
+import { isConfinedLauncher } from '../server/modules/browserDriver/browserLaunch';
+import { startCdpForwarder } from '../server/modules/browserDriver/cdpForwarder';
 import { dialReach } from '../server/modules/browserDriver/reach';
 import { browserEnvironment } from '../server/modules/browserDriver/kit';
 import type { BrowserEnvironment } from '../server/modules/browserDriver/kit';
@@ -77,7 +81,11 @@ import { opsMadeElsewhere } from '../server/modules/sessions/hubOpsElsewhere';
  *  1. the app, a two-page static server, is started by confinedSpawn (claude/confine.ts) inside
  *     bubblewrap on the sandbox's own loopback, with the relay's --reach socket;
  *  2. the Playwright kit comes from the hub's toolchain installer into this stack's TOOLCHAINS_ROOT,
- *     and Chromium launches with its own sandbox on (chromiumSandbox true);
+ *     and the browser is the kit's headless shell started by the confined launcher: in its own
+ *     bubblewrap, with --no-sandbox written only after the `--` that ends bubblewrap's arguments (a
+ *     host that refuses Chromium its own sandbox, as the Dell's AppArmor does, is why). While the
+ *     drive runs, the script reads /proc and fails unless the browser's command line starts with
+ *     bwrap, --no-sandbox is after the `--`, and every process with --no-sandbox is inside it;
  *  3. an agent's seven browser tools run a drive through the reach socket and the drive's proxy:
  *     start with a pull request and head SHA, navigate, snapshot, click by accessible name, type,
  *     screenshot, end;
@@ -292,6 +300,78 @@ const callerOf = (
   };
 };
 
+interface LiveProcess {
+  pid: number;
+  parentPid: number;
+  argv: Array<string>;
+}
+
+const liveProcesses = (): Array<LiveProcess> =>
+  readdirSync('/proc')
+    .filter((name) => /^\d+$/.test(name))
+    .flatMap((name) => {
+      try {
+        const argv = readFileSync(`/proc/${name}/cmdline`, 'utf8')
+          .split('\0')
+          .filter((argument) => argument !== '');
+        const stat = readFileSync(`/proc/${name}/stat`, 'utf8');
+        const parentPid = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]);
+        return [{ pid: Number(name), parentPid, argv }];
+      } catch {
+        return [];
+      }
+    });
+
+const BROWSER_PROGRAM = 'chrome-headless-shell';
+
+// Reads the running browser's own command line: what the hub started, not what the code says.
+const checkBrowserCommandLine = (): void => {
+  const all = liveProcesses();
+  const roots = all.filter(
+    (entry) =>
+      basename(entry.argv[0] ?? '') === 'bwrap' &&
+      entry.argv.some((argument) => basename(argument) === BROWSER_PROGRAM),
+  );
+  expectThat(
+    roots.length > 0,
+    "the browser's command line starts with bwrap",
+    `${roots.length} processes`,
+  );
+  const [root] = roots;
+  const argv = root?.argv ?? [];
+  const separator = argv.indexOf('--');
+  const noSandbox = argv.indexOf('--no-sandbox');
+  expectThat(
+    separator > 0 &&
+      noSandbox > separator &&
+      argv.filter((argument) => argument === '--no-sandbox').length === 1,
+    'the browser gets --no-sandbox once, only after the -- that ends bwrap',
+    `-- at ${separator}, --no-sandbox at ${noSandbox}`,
+  );
+  expectThat(
+    argv.includes('--unshare-all') &&
+      !argv.includes('--share-net') &&
+      argv.includes('--proxy-bypass-list=<-loopback>') &&
+      !argv.some((argument) => argument.startsWith('--remote-allow-origins')),
+    'the browser has its own namespaces, sends loopback to the proxy and opens no DevTools origin',
+    '',
+  );
+  const rootPids = new Set(roots.map((entry) => entry.pid));
+  const byPid = new Map(all.map((entry) => [entry.pid, entry]));
+  const outside = all.filter((entry) => {
+    if (!entry.argv.includes('--no-sandbox') || rootPids.has(entry.pid)) return false;
+    for (let pid = entry.parentPid; pid > 1; pid = byPid.get(pid)?.parentPid ?? 0) {
+      if (rootPids.has(pid)) return false;
+    }
+    return true;
+  });
+  expectThat(
+    outside.length === 0,
+    "every process run with --no-sandbox is inside the browser's bwrap",
+    outside.map((entry) => `${entry.pid}: ${entry.argv.slice(0, 3).join(' ')}`).join('; '),
+  );
+};
+
 const runDrive = async (rows: Rows, agentId: number): Promise<string> => {
   const call = callerOf(rows, agentId);
   const step = async (tool: BrowserTool, input?: Record<string, unknown>): Promise<Answer> => {
@@ -304,6 +384,7 @@ const runDrive = async (rows: Rows, agentId: number): Promise<string> => {
   };
   await step('mcp__hub__browser_start_drive', { prNumber: PULL_REQUEST, headSha: HEAD_SHA });
   await step('mcp__hub__browser_navigate', { url: `http://localhost:${APP_PORT}/` });
+  checkBrowserCommandLine();
   const snapshot = await step('mcp__hub__browser_snapshot');
   expectThat(
     snapshot.text.includes('link "Go to the second page"'),
@@ -380,6 +461,13 @@ const sampleAt = (time: number): string => `(async () => {
   return Array.from(context.getImageData(1200, 700, 1, 1).data).slice(0, 3);
 })()`;
 
+const dialLocal = async (port: number): Promise<Socket> =>
+  new Promise((resolve, reject) => {
+    const socket = createConnection({ host: '127.0.0.1', port });
+    socket.once('connect', () => resolve(socket));
+    socket.once('error', reject);
+  });
+
 const FRAME_FRACTIONS = [0.15, 0.3, 0.45, 0.6, 0.75, 0.9];
 
 // Decodes the video in the kit's own Chromium (Playwright's ffmpeg has no image encoder), samples a
@@ -402,13 +490,18 @@ const writeFrame = async (
             },
           ),
   });
-  const home = mkdtempSync('/tmp/browser-proof-reader-');
-  const browser = await environment.chromium.launch({
-    chromiumSandbox: environment.chromiumSandbox,
-    env: { FONTCONFIG_FILE: environment.fontconfigFile, HOME: home, PATH: '/usr/bin:/bin' },
+  const folder = join(Bun.env['BROWSER_PROOF_OUT'] ?? '/tmp/browser-drive-proof-out', 'reader');
+  mkdirSync(folder, { recursive: true });
+  const launched = await environment.launchBrowser({
+    folder,
+    dial: async (port) => dialLocal(port),
   });
+  const forwarder = await startCdpForwarder(launched.dialCdp);
+  const browser = await environment.chromium.connectOverCDP(forwarder.url, { timeout: 30_000 });
   try {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    const page = await (
+      await browser.newContext({ viewport: { width: 1280, height: 720 } })
+    ).newPage();
     await page.goto(`http://127.0.0.1:${server.port}/`);
     const duration = (await page.evaluate(LOAD_VIDEO)) as number;
     const seen: Array<string> = [];
@@ -430,8 +523,9 @@ const writeFrame = async (
     return seen.join(', ');
   } finally {
     await browser.close().catch(() => undefined);
+    await forwarder.close();
+    await launched.close();
     await server.stop(true);
-    rmSync(home, { recursive: true, force: true });
   }
 };
 
@@ -485,8 +579,8 @@ const main = async (): Promise<void> => {
   }
   if (environment === null) return fail('The browser kit did not install');
   expectThat(
-    environment.chromiumSandbox,
-    "the production launch has Chromium's own sandbox on",
+    isConfinedLauncher(environment.launchBrowser),
+    "the kit's launcher is the confined (bubblewrap) launcher",
     '',
   );
   const rows = await makeRows();
