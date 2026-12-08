@@ -118,14 +118,16 @@ export const insertFile = async (
   return toFile(row);
 };
 
-// Every file of the caller's session that a message carried, oldest first. One not sent yet is
-// the composer's, not the chat's.
+// Every file of the caller's session that a message carried: messages oldest first (by the message's
+// earliest file), each message's files in the order attached (its `position`), not the order they
+// finished uploading in, so a client that fills a message's files from this list shows them as the
+// transcript does. One not sent yet is the composer's, not the chat's.
 export const listFiles = async (userId: number, sessionId: string): Promise<Array<SessionFile>> => {
   const session = await ownedSession(userId, sessionId);
   const rows = await sequelize.query<FileRow>(
     `SELECT ${FILE_COLUMNS} FROM "sessionFiles"
      WHERE "sessionId" = $1 AND "messageId" IS NOT NULL
-     ORDER BY "createdAt", "id"`,
+     ORDER BY MIN("createdAt") OVER (PARTITION BY "messageId"), "messageId", "position", "id"`,
     { bind: [session.id], type: QueryTypes.SELECT },
   );
   return rows.map(toFile);

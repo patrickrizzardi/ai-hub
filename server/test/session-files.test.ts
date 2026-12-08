@@ -485,3 +485,42 @@ describe('the sweep of abandoned files', () => {
     expect(await exists(unsentNew.id)).toBe(true);
   });
 });
+
+describe("the session's file list", () => {
+  // High tier (data integrity). Bug caught: a message's files listed in the order they finished
+  // uploading, so a client filling a live message from this list showed them in another order than
+  // the transcript and a reload did.
+  test('lists a message by its files in the order attached, messages oldest first', async () => {
+    const { user, sessionId } = await setUp();
+    const { sequelize } = await import('../database/models');
+    const first = await fileOf(user, sessionId, 'first.csv', CSV);
+    const second = await fileOf(user, sessionId, 'second.csv', CSV);
+    const third = await fileOf(user, sessionId, 'third.csv', CSV);
+    const fourth = await fileOf(user, sessionId, 'fourth.csv', CSV);
+    // finished in the order first..fourth; one message took them attached as third, first, second,
+    // and a later one took the fourth
+    const earlier = crypto.randomUUID();
+    const later = crypto.randomUUID();
+    for (const [file, messageId, position] of [
+      [third, earlier, 0],
+      [first, earlier, 1],
+      [second, earlier, 2],
+      [fourth, later, 0],
+    ] as const) {
+      await sequelize.query(
+        `UPDATE "sessionFiles" SET "messageId" = $2, "position" = $3 WHERE "id" = $1`,
+        { bind: [file.id, messageId, position] },
+      );
+    }
+    const listed = v.parse(
+      SessionFileListSchema,
+      (await h.api(user, 'GET', `/api/v1/sessions/${sessionId}/files`)).json,
+    );
+    expect(listed.files.map(({ name }) => name)).toEqual([
+      'third.csv',
+      'first.csv',
+      'second.csv',
+      'fourth.csv',
+    ]);
+  });
+});

@@ -45,8 +45,9 @@ import * as v from 'valibot';
  * DELETE /uploads/:uploadId                 -> 204: abandons an unfinished upload.
  * DELETE /files/:fileId                     -> 204: removes a file not yet sent (messageId null);
  *                                           409 once it rides in a message.
- * GET    /sessions/:id/files                -> SessionFileList, oldest first: every file a message
- *                                           of the session carried. A client reads it on load and
+ * GET    /sessions/:id/files                -> SessionFileList: every file a message of the session
+ *                                           carried, messages oldest first and each message's
+ *                                           files in the order attached. A client reads it on load and
  *                                           after every reconnect, and adds `fileAdded` events
  *                                           (SessionEvent.ts) to it between reads.
  * GET    /media/files/:fileId               -> the original bytes. A pdf is served inline as

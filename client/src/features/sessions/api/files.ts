@@ -8,7 +8,8 @@ import { useRequest } from '../../library/api/http';
 import { sessionKeys } from './cache';
 
 /**
- * Every file a message of the session carried, oldest first. Read on load and again after every
+ * Every file a message of the session carried: messages oldest first, each message's files in the
+ * order attached. Read on load and again after every
  * reconnect (the socket invalidates every session key), with each `fileAdded` between reads put
  * in by `addFile`. A message the live view shows before the transcript holds it takes its files
  * from here when it did not come from this page's own send.
