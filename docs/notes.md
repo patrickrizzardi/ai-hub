@@ -238,21 +238,25 @@ carries it. `server/modules/claude/context/libraryNote.ts:14-43,74-134,140-178`;
 
 ### 3. Relevance notes: the user message, after `<rules>`
 
-For each message, one picker model call (`claude-haiku-5-5`, 2,500 ms limit) is shown:
+For each message, up to two picker model calls (`claude-haiku-5-5`, 10 s limit each) run at the same
+time, one per kind, so the notes index never crowds the rules out of the pick:
 
-- the agent's `RELEVANCE` rules by name and description;
-- the agent's `RELEVANCE` notes in the audience by **title and `readWhen` only**, never the body,
-  named `n<id>` in their own section between `<agent_notes>` tags;
-- the user's message.
+- **rules call:** the agent's `RELEVANCE` rules by name and description, and the user's message;
+- **notes call:** the agent's `RELEVANCE` notes in the audience by **title and `readWhen` only**, never
+  the body, named `n<id>` in their own section between `<agent_notes>` tags, and the user's message.
 
-Notes add no extra model call. `server/modules/relevance/haikuPicker.ts:38-47,60-94,109-142,273-335`;
-`server/modules/sessions/relevance.ts:12-38`
+An agent with no `RELEVANCE` notes makes no notes call, and one with no `RELEVANCE` rules makes no rules
+call. Each call is recorded in `modelCalls` as its own row: purpose `relevance` for rules and
+`relevance-notes` for notes, so the usage figures for rules stay rules-only.
+`server/modules/relevance/haikuPicker.ts` (`rulePickerSystemPrompt`, `notePickerSystemPrompt`);
+`server/modules/sessions/relevance.ts` (`pickRelevantRules`)
 
-**Caps.** The answer is `{"rules":[ids],"notes":["n12"]}`. At most **5 rules** and, separately, at most
-**5 notes** are kept, so rules never crowd notes out. Ids not offered, duplicates, and a note id in the
-rules list (or the reverse) are dropped. A timeout (2,500 ms), an error or an unparsable answer picks
-nothing, and the message goes out as written. `server/modules/relevance/haikuPicker.ts:42-47,168-210`;
-`server/modules/relevance/picker.ts:102-151`
+**Caps.** The rules call answers `{"rules":[ids]}` and the notes call `{"notes":["n12"]}`. At most
+**5 rules** and, separately, at most **5 notes** are kept. Ids not offered and duplicates are dropped,
+and each call keeps only the kind it was given. The calls fail independently: a timeout (10 s), an error
+or an unparsable answer in one call picks nothing for that kind only, the other kind's picks are still
+used, and a message where both fail goes out as written. `server/modules/relevance/haikuPicker.ts`
+(`parsePick`, `parseNotePick`); `server/modules/relevance/picker.ts` (`runPick`)
 
 **Once per session.** A picked note is recorded as sent in the session before it is attached; only notes
 this call recorded are appended, so a note already in the conversation is never sent again. If recording
