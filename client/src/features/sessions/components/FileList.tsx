@@ -19,7 +19,7 @@ const FileRow = ({ file }: { readonly file: SessionFile }): ReactElement => {
   const url = fileUrl(file.id);
   const inTab = opensInTab(file.kind);
   return (
-    <li className="group/file grid grid-cols-[minmax(0,1fr)_auto] items-center rounded-control bg-file-row py-[5px] pr-[5px] pl-1.5 ring-1 ring-acc-hair transition-[background-color,box-shadow] duration-150 ease-out ring-inset hover:bg-file-row-hover hover:ring-acc-edge has-[.open:active]:bg-file-row-press has-[.open:focus-visible]:outline-2 has-[.open:focus-visible]:outline-offset-2 has-[.open:focus-visible]:outline-acc @max-[620px]:py-1.5">
+    <li className="group/file grid grid-cols-[minmax(0,1fr)_auto] items-center rounded-control bg-file-row py-[5px] pr-[5px] pl-1.5 ring-1 ring-acc-hair transition-[background-color,box-shadow] duration-150 ease-out ring-inset hover:bg-file-row-hover hover:ring-acc-edge has-[.open:active]:bg-file-row-press has-[.open:focus-visible]:outline-2 has-[.open:focus-visible]:outline-offset-2 has-[.open:focus-visible]:outline-acc @max-[620px]/pane:py-1.5">
       <a
         href={url}
         title={inTab ? `Open ${file.name} in a new tab` : `Download ${file.name}`}
@@ -39,7 +39,7 @@ const FileRow = ({ file }: { readonly file: SessionFile }): ReactElement => {
               <Icon
                 name="external"
                 size={13}
-                className="flex-none text-dim opacity-0 group-focus-within/file:opacity-100 group-hover/file:opacity-100 @max-[620px]:hidden"
+                className="flex-none text-dim opacity-0 group-focus-within/file:opacity-100 group-hover/file:opacity-100 @max-[620px]/pane:hidden"
               />
             ) : null}
           </span>
@@ -52,7 +52,7 @@ const FileRow = ({ file }: { readonly file: SessionFile }): ReactElement => {
         href={url}
         download={file.name}
         aria-label={`Download ${file.name}`}
-        className="grid size-[30px] place-items-center rounded-chip text-dim hover:bg-hover hover:text-fg @max-[620px]:size-10"
+        className="grid size-[30px] place-items-center rounded-chip text-dim hover:bg-hover hover:text-fg @max-[620px]/pane:size-10"
       >
         <Icon name="download" size={16} />
       </a>

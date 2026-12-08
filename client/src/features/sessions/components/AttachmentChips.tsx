@@ -88,7 +88,7 @@ export const AttachmentChips = ({
       aria-label="Files to send"
       // on a phone the chips stack full width: the tray holds two and a half and scrolls the rest, so
       // eight of them never push Send off the screen
-      className="m-0 flex list-none flex-wrap gap-2 px-3 pt-2.5 pb-0 @max-[620px]:max-h-[148px] @max-[620px]:overflow-y-auto @max-[620px]:pb-1"
+      className="m-0 flex list-none flex-wrap gap-2 px-3 pt-2.5 pb-0 @max-[620px]/pane:max-h-[148px] @max-[620px]/pane:overflow-y-auto @max-[620px]/pane:pb-1"
     >
       {attachments.map((attachment) => {
         const { phase } = attachment;
@@ -101,7 +101,7 @@ export const AttachmentChips = ({
           <li
             key={attachment.key}
             className={cx(
-              'relative grid w-[210px] max-w-full grid-cols-[44px_minmax(0,1fr)] items-center gap-x-[9px] gap-y-0.5 rounded-control py-1.5 pr-7 pl-1.5 ring-1 ring-inset @max-[620px]:w-full',
+              'relative grid w-[210px] max-w-full grid-cols-[44px_minmax(0,1fr)] items-center gap-x-[9px] gap-y-0.5 rounded-control py-1.5 pr-7 pl-1.5 ring-1 ring-inset @max-[620px]/pane:w-full',
               wrong ? 'bg-crit-soft ring-crit-edge' : 'bg-surface-2 ring-line',
             )}
           >
