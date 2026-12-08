@@ -90,8 +90,8 @@ export const GIT_TOOLS = {
     category: 'git',
     label: 'Git Sync',
     description:
-      "Brings the base branch (from GitHub, or the hub's repository in a project without one) into the worktree's branch, reporting conflicts",
-    useFor: 'use for bringing the base branch into yours',
+      "Brings the base branch, or a branch you name that then becomes the base (from GitHub, or the hub's repository in a project without one), into the worktree's branch, reporting conflicts",
+    useFor: 'use for bringing the base branch, or another branch you name, into yours',
     lookAlikes: [{ notFor: 'landing yours on default', instead: ['git_merge'] }],
   },
   mcp__hub__git_merge: {

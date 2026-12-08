@@ -207,7 +207,7 @@ export const agentIdentity = (agentId: number, name: string): Identity => ({
 // (projects/convert.ts).
 export const HUB_IDENTITY: Identity = { name: 'AI Hub', email: 'hub@noreply.ai-hub.invalid' };
 
-const branchRefusal = (what: string, name: string): WorktreeError =>
+export const branchRefusal = (what: string, name: string): WorktreeError =>
   new WorktreeError(`${what} "${name}" is not a branch name the hub accepts: ${BRANCH_NAME_RULE}.`);
 
 export interface CreateRequest {
