@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { EventEmitter } from 'node:events';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { prepareProjectCache, projectCacheMounts } from './projectCache';
@@ -197,4 +198,71 @@ test('High: a symlink in a launch .cache is never followed, so a publish cannot 
   await launch.release();
   expect(await readdir(sharedDotCache(17))).toEqual(['oxlint']);
   expect(await readdir(join(sharedDotCache(17), 'oxlint'))).toEqual(['real']);
+});
+
+class FakeSandbox extends EventEmitter {
+  pid: number | undefined = 4242;
+  signals: Array<string> = [];
+  exitsOnKill = true;
+
+  kill(signal: NodeJS.Signals): boolean {
+    this.signals.push(signal);
+    if (this.exitsOnKill) this.emit('exit', null);
+    return true;
+  }
+}
+
+test('High: a launch publishes its .cache only after its sandbox has exited, so a write after the turn ended is whole', async () => {
+  const launch = await launchOf(18);
+  const sandbox = new FakeSandbox();
+  launch.attach(sandbox);
+  await writeFile(join(launch.dotCacheDir, 'prettier'), '{"v":1}');
+  const released = launch.release();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(await readdir(sharedDotCache(18))).toEqual([]);
+  await writeFile(join(launch.dotCacheDir, 'prettier'), '{"v":2}');
+  sandbox.emit('exit', 0);
+  await released;
+  expect(await readFile(join(sharedDotCache(18), 'prettier'), 'utf8')).toBe('{"v":2}');
+  expect(sandbox.signals).toEqual([]);
+});
+
+test('a sandbox that outlives the grace is killed, then its .cache is published', async () => {
+  const launch = await launchOf(19);
+  const sandbox = new FakeSandbox();
+  launch.attach(sandbox);
+  await writeFile(join(launch.dotCacheDir, 'prettier'), '{"v":1}');
+  await launch.release(10);
+  expect(sandbox.signals).toEqual(['SIGKILL']);
+  expect(await readFile(join(sharedDotCache(19), 'prettier'), 'utf8')).toBe('{"v":1}');
+});
+
+test('a sandbox that will not die keeps its launch folder, and the publish follows its exit', async () => {
+  const logged = spyOn(console, 'error').mockImplementation(() => undefined);
+  try {
+    const launch = await launchOf(20);
+    const sandbox = new FakeSandbox();
+    sandbox.exitsOnKill = false;
+    launch.attach(sandbox);
+    await writeFile(join(launch.dotCacheDir, 'prettier'), '{"v":1}');
+    await launch.release(10);
+    expect(await readdir(sharedDotCache(20))).toEqual([]);
+    expect(await readdir(launch.dotCacheDir)).toEqual(['prettier']);
+    sandbox.emit('exit', 137);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(await readFile(join(sharedDotCache(20), 'prettier'), 'utf8')).toBe('{"v":1}');
+  } finally {
+    logged.mockRestore();
+  }
+});
+
+test('a sandbox that never started does not hold the publish back', async () => {
+  const launch = await launchOf(21);
+  const sandbox = new FakeSandbox();
+  sandbox.pid = undefined;
+  launch.attach(sandbox);
+  await writeFile(join(launch.dotCacheDir, 'prettier'), '{"v":1}');
+  sandbox.emit('error', new Error('spawn failed'));
+  await launch.release();
+  expect(await readFile(join(sharedDotCache(21), 'prettier'), 'utf8')).toBe('{"v":1}');
 });

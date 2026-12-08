@@ -694,7 +694,9 @@ machine, though `/tmp` and HOME are new every launch and every worktree is new. 
   with no repository change. Prettier fails (exit 1, "isn't a valid JSON file") on a torn cache
   file, and its cache and cspell's are rewritten whole, not atomically; one session stopped
   mid-write would break every other session. So a launch gets a copy
-  (`/toolchains/.project-cache/<projectId>.launches/<id>`) and, when its turn ends, each entry it
+  (`/toolchains/.project-cache/<projectId>.launches/<id>`) and, once the launch's sandbox process has
+  exited (`claude/confine.ts` hands it to the cache, which waits for it after the turn ends, kills it
+  after 10 s and publishes when it exits), each entry it
   changed is published back by an atomic rename, a file that does not parse as complete JSON being
   dropped. The publish never follows a symlink: links in the copy are left out. Two sessions ending at once: the last one wins, whole. A launch folder left by a hub
   that stopped is swept at the next launch.

@@ -314,6 +314,7 @@ export const confinedSpawn =
         stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
       },
     );
+    projectCache?.attach(child);
     const tokenPipe = child.stdio[TOKEN_FD];
     if (tokenPipe instanceof Writable) {
       // a process that dies before reading closes the pipe; that failure is the exit's to report,

@@ -7,18 +7,42 @@ import {
   projectLaunchesPath,
   toolchainsRoot,
 } from '../toolchains/paths';
-import { SANDBOX_CACHE, XDG_CACHE_UNIT } from './projectCacheConfig';
+import { SANDBOX_CACHE, SANDBOX_EXIT_GRACE_MS, XDG_CACHE_UNIT } from './projectCacheConfig';
 import { evictProjectCache } from './projectCacheEvict';
 import { holdProjectCache } from './projectCacheUse';
 import { removeTree } from './removeTree';
 import { dropDotCache, publishDotCache, seedDotCache } from './worktreeDotCache';
 import type { SeededWrites } from './worktreeDotCache';
 
+export interface SandboxProcess {
+  pid?: number | undefined;
+  once: (event: 'exit' | 'error', listener: () => void) => unknown;
+  kill: (signal: NodeJS.Signals) => boolean;
+}
+
 export interface ProjectCacheLaunch {
   dir: string;
   dotCacheDir: string;
-  release: () => Promise<void>;
+  attach: (sandbox: SandboxProcess) => void;
+  release: (exitGraceMs?: number) => Promise<void>;
 }
+
+const exitedWithin = async (exited: Promise<unknown>, graceMs: number): Promise<boolean> => {
+  const timeout = new AbortController();
+  const timedOut = new Promise<false>((resolve) => {
+    const timer = setTimeout(() => {
+      resolve(false);
+    }, graceMs);
+    timeout.signal.addEventListener('abort', () => {
+      clearTimeout(timer);
+    });
+  });
+  try {
+    return await Promise.race([exited.then(() => true), timedOut]);
+  } finally {
+    timeout.abort();
+  }
+};
 
 const liveLaunchDirs = new Set<string>();
 
@@ -79,7 +103,20 @@ export const prepareProjectCache = async ({
     await dropDotCache(dotCacheDir);
     throw error;
   }
-  const release = async (): Promise<void> => {
+  const sandboxes: Array<SandboxProcess> = [];
+  const gone: Array<Promise<void>> = [];
+  const attach = (sandbox: SandboxProcess): void => {
+    sandboxes.push(sandbox);
+    gone.push(
+      new Promise<void>((resolve) => {
+        sandbox.once('exit', resolve);
+        sandbox.once('error', () => {
+          if (sandbox.pid === undefined) resolve();
+        });
+      }),
+    );
+  };
+  const finish = async (): Promise<void> => {
     try {
       await publishDotCache(dotCacheDir, sharedDotCache, seeded);
     } catch (error) {
@@ -90,7 +127,24 @@ export const prepareProjectCache = async ({
       await dropDotCache(dotCacheDir);
     }
   };
-  return { dir, dotCacheDir, release };
+  let finishing: Promise<void> | null = null;
+  const release = async (exitGraceMs = SANDBOX_EXIT_GRACE_MS): Promise<void> => {
+    const exited = Promise.all(gone);
+    finishing ??= exited.then(finish).catch((error: unknown) => {
+      console.error(`Removing project ${projectId}'s launch folder failed`, error);
+    });
+    if (!(await exitedWithin(exited, exitGraceMs))) {
+      for (const sandbox of sandboxes) sandbox.kill('SIGKILL');
+      if (!(await exitedWithin(exited, exitGraceMs))) {
+        console.error(
+          `A sandbox of project ${projectId} has not exited; its .cache is published when it does`,
+        );
+        return;
+      }
+    }
+    await finishing;
+  };
+  return { dir, dotCacheDir, attach, release };
 };
 
 export const projectCacheLayout = (cache: ProjectCacheLaunch): ProjectCacheLayout => ({
