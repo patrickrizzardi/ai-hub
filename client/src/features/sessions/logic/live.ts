@@ -434,7 +434,10 @@ const nudgeLabels = { run: 'Run-time nudge', context: 'Context nudge' } as const
 
 const onTurnEvent = (
   s: LiveSession,
-  event: Exclude<SessionEvent, { type: 'imageAdded' | 'thinking' | 'answer' | 'blockSnapshot' }>,
+  event: Exclude<
+    SessionEvent,
+    { type: 'imageAdded' | 'fileAdded' | 'thinking' | 'answer' | 'blockSnapshot' }
+  >,
   at: number,
 ): LiveSession => {
   switch (event.type) {
@@ -520,6 +523,11 @@ const onEvent = (s: LiveSession, event: SessionEvent, at: number): LiveSession =
     return event.image.source === 'agent'
       ? withItem(s, (key, turn) => ({ kind: 'image', key, turn, image: event.image }))
       : s;
+  }
+  if (event.type === 'fileAdded') {
+    // a file belongs to its message, which the transcript carries; the socket does not read this
+    // event yet (the client's file list is the Frontend Engineer's)
+    return s;
   }
   if (event.type === 'thinking' || event.type === 'answer' || event.type === 'blockSnapshot') {
     return onBlockEvent(s, event, at);

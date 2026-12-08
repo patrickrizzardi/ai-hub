@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { strToU8, zipSync } from 'fflate';
 import { TEXT_MAX_BYTES } from '../../shared/validation/SessionFile';
+import type { FileKind } from '../../shared/validation/SessionFile';
 import { inspectFile, requestedKind } from '../modules/files/sniff';
 import { docxBytes, pdfBytes, pptxBytes, xlsxBytes } from './fileFixtures';
 
@@ -20,7 +21,7 @@ const text = (value: string): Uint8Array => strToU8(value);
 
 describe('the kind a name asks for', () => {
   // Bug caught: a name outside the list reaching the byte checks, or a source file refused.
-  test.each([
+  test.each<[string, FileKind]>([
     ['a.pdf', 'pdf'],
     ['A.PDF', 'pdf'],
     ['notes.md', 'text'],
