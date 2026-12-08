@@ -4,7 +4,9 @@
  * folded since it subscribed. A page opened or reconnected mid-turn reads the transcript while its
  * live copy already holds blocks that finished a moment before the read, so both hold them. A
  * block has no id the two share (the CLI's entries carry no block number), so the page lines them
- * up by what they say, at the seam where one source takes over from the other.
+ * up by what they say, at the seam where one source takes over from the other. A message does have
+ * one (its uuid, which stored and live both carry): transcript.ts matches messages by it and then
+ * uses these helpers only on the blocks inside the turn that message opened.
  */
 
 /** One thinking or answer block, as either source holds it. */
@@ -44,6 +46,23 @@ export const storedCopyCount = (
     }
   }
   return 0;
+};
+
+/**
+ * How many blocks at the head of `live` a stored turn already holds, when both are known to begin
+ * at the same message (a live message and its stored copy share an id), so the live blocks line up
+ * with the stored ones from the start. All of the shorter side must match, as in the from-start
+ * case of `storedCopyCount`; zero when it does not, which shows the live blocks as they are. There
+ * is no seam match: the turn's start is known, so a repeat of the stored tail is no copy.
+ *
+ * O(min(S, L)) time, O(1) extra memory.
+ */
+export const storedCopyCountFromStart = (
+  storedTurn: ReadonlyArray<Block>,
+  live: ReadonlyArray<Block>,
+): number => {
+  const length = Math.min(storedTurn.length, live.length);
+  return length > 0 && copiesAt(storedTurn, 0, live, length) ? length : 0;
 };
 
 /** Whether the first `length` live blocks are the stored blocks from `first` on. */
