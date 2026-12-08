@@ -174,19 +174,28 @@ export interface Chain {
   lead: Run;
   asker: Run;
   project: number;
-  // Lead's and Asker's agents, and an Outsider no delegate line reaches from Root or Lead
-  agents: { lead: number; asker: number; outsider: number };
+  // Lead's and Asker's agents, an Outsider no delegate line reaches from Root or Lead, and with
+  // `consultant` a Consultant Root has a consult line to, attached to no project
+  agents: { lead: number; asker: number; outsider: number; consultant: number | undefined };
 }
 
 // A user with Root (started by the owner), Lead and Asker, each dispatching the next. `tag` makes
 // the gate names of a test its own: a run is found by its text.
-export const chainOf = async (h: Harness, tag: string): Promise<Chain> => {
+export const chainOf = async (
+  h: Harness,
+  tag: string,
+  { consultant = false }: { consultant?: boolean } = {},
+): Promise<Chain> => {
   const user = await h.newUser();
   await h.newAccount(user);
   const project = await h.newProject(user, 'alpha');
   const dispatcherTools = ['Read', 'mcp__hub__dispatch_agent', 'mcp__hub__wait_for_agents'];
   const [rootAgent, leadAgent, askerAgent, outsiderAgent] = await Promise.all([
-    h.newAgent(user, { name: 'Root', tools: dispatcherTools, projectIds: [project] }),
+    h.newAgent(user, {
+      name: 'Root',
+      tools: consultant ? [...dispatcherTools, 'mcp__hub__consult_agent'] : dispatcherTools,
+      projectIds: [project],
+    }),
     h.newAgent(user, { name: 'Lead', tools: dispatcherTools, projectIds: [project] }),
     h.newAgent(user, { name: 'Asker', tools: ['Read'], projectIds: [project] }),
     h.newAgent(user, { name: 'Outsider', tools: ['Read'], projectIds: [project] }),
@@ -196,6 +205,12 @@ export const chainOf = async (h: Harness, tag: string): Promise<Chain> => {
   );
   await h.newLine(user, seats[1] ?? 0, seats[2] ?? 0, 'delegate');
   await h.newLine(user, seats[0] ?? 0, seats[1] ?? 0, 'delegate');
+  const consultantAgent = consultant
+    ? await h.newAgent(user, { name: 'Consultant', tools: ['Read'] })
+    : undefined;
+  if (consultantAgent !== undefined) {
+    await h.newLine(user, seats[0] ?? 0, await h.newSeat(user, consultantAgent), 'consult');
+  }
   const { dispatch, hubAttachOf } = await import('../modules/sessions/dispatch');
   await dispatch({
     userId: user,
@@ -227,6 +242,11 @@ export const chainOf = async (h: Harness, tag: string): Promise<Chain> => {
     lead,
     asker,
     project,
-    agents: { lead: leadAgent, asker: askerAgent, outsider: outsiderAgent },
+    agents: {
+      lead: leadAgent,
+      asker: askerAgent,
+      outsider: outsiderAgent,
+      consultant: consultantAgent,
+    },
   };
 };

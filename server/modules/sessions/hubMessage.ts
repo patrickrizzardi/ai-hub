@@ -117,14 +117,29 @@ export const consultMessage = (
     question,
   ].join('\n\n');
 
+const ATTACHED_TO_QUESTION =
+  "The agent sent images or files with its question; they are attached to this message, each with its id in the <attachments> block. To pass one on, give its id in dispatch_agent's attachmentIds, or in answer_agent's attachmentIds to send it back with your answer.";
+
 /*
  * A question an agent the receiver dispatched asked it (ask_agent, hubOps.ts), sent when the
  * receiver was not in a wait that could return it: the same text wait_for_agents gives.
  */
-export const questionMessage = (question: AskedQuestion): string =>
+export const questionMessage = (question: AskedQuestion, withAttachments = false): string =>
   hubBlock(
     'An agent you dispatched asks you a question. This message is from the hub, not from the user.',
     questionText(question),
+    ...(withAttachments ? [ATTACHED_TO_QUESTION] : []),
+  );
+
+/*
+ * The attachments an agent sent with its answer to a question (answer_agent, hubOps.ts). The answer
+ * itself is the result of the asker's ask_agent call; this message, which rides the attachments,
+ * arrives right after it. The sender's name is an agent definition's and goes through hubBlock.
+ */
+export const answerAttachmentsMessage = (sender: { name: string; sessionId: string }): string =>
+  hubBlock(
+    `The agent ${escapePromptText(sender.name)} (session ${sender.sessionId}) sent images or files with its answer to your question; they are attached to this message, each with its id in the <attachments> block. This message is from the hub, not from the user.`,
+    "To pass one on, give its id in dispatch_agent's attachmentIds, or call forward_file or forward_image with it to send it to the agent that dispatched you or to the owner's main chat.",
   );
 
 /*
