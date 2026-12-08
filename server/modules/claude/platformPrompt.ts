@@ -6,7 +6,8 @@ import { OWNER_KIT, OWNER_NOT, OWNER_PROPERTIES } from '../../../shared/ownerTex
  * Three things go into it, in this order. The hub's blocks below (how to take a message that arrives
  * mid-turn, and how to write for the owner): text kept in code, versioned by
  * git, and not editable by users, then the hub's blocks for this one launch (launchBlocks: the
- * toolchains its project picks, toolchains/prompt.ts), worked out as the turn starts. The agent's
+ * toolchains its project picks, toolchains/prompt.ts, and the text that tools the agent holds share,
+ * toolGroups/), worked out as the turn starts. The agent's
  * own prompt, written by the agent's owner and stored
  * with the agent definition. Then what the hub injects for this agent (composeContext,
  * context/composeContext.ts): the index of the agent's runbooks, its always-on rules, the hub's
@@ -34,6 +35,7 @@ import { OWNER_KIT, OWNER_NOT, OWNER_PROPERTIES } from '../../../shared/ownerTex
  */
 
 import { PROMPT_TAGS } from './promptTags';
+import { toolBlocksFor } from './toolGroups/toolBlocks';
 
 // A part's markdown body inside the tag that names it.
 export const wrapPart = (tag: string, body: string): string => `<${tag}>\n${body}\n</${tag}>`;
@@ -58,6 +60,7 @@ const HUB_BLOCK_TAGS = {
   toolchains: PROMPT_TAGS.toolchains,
   shellWaiting: PROMPT_TAGS.shellWaiting,
   mcpServers: PROMPT_TAGS.mcpServers,
+  gitTools: PROMPT_TAGS.gitTools,
 } as const;
 
 const hubBlock = (
@@ -114,11 +117,18 @@ export const SHELL_WAITING_NOTE = [
   'A Bash call whose command has been idle for 5 minutes (its processes under 1% of a core, no new output) is returned to you with the command still running, its PID and its output so far. Keep waiting with `hub-wait --pid PID`, or stop it with `hub-run --stop PID`, which kills the whole process group. A second idle report on the same process kills it.',
 ].join('\n');
 
+// The blocks of the text that hub tools share, for the tools a run (or an agent) holds.
+export const toolPromptBlocks = (tools: ReadonlyArray<string>): Array<PromptPart> =>
+  toolBlocksFor(tools).map(({ id, version, body }) => hubBlock(id, version, body));
+
 /*
  * The hub's blocks for one launch: its toolchains (toolchains/prompt.ts), when its project picks
- * any, how to wait, when the agent has the Bash tool, and one line for each attached remote MCP
- * server that could not be connected for this turn (mcp/turnServers.ts). The agent's context breakdown
- * (context/contextBreakdown.ts) is worked out per agent, not per launch, so it counts none of these.
+ * any, how to wait, when the agent has the Bash tool, the text its hub tools share (toolGroups/,
+ * each block only when the agent holds a tool the block is about), and one line for each attached
+ * remote MCP server that could not be connected for this turn (mcp/turnServers.ts). The agent's
+ * context breakdown (context/contextBreakdown.ts) is worked out per agent, not per launch, so it
+ * counts the tool blocks, which depend on the agent's tools alone (toolPromptBlocks), and none of
+ * the others.
  */
 export const launchBlocks = ({
   toolchains,
@@ -131,6 +141,7 @@ export const launchBlocks = ({
 }): Array<PromptPart> => [
   ...(toolchains === null ? [] : [hubBlock('toolchains', 1, toolchains)]),
   ...(tools.includes('Bash') ? [hubBlock('shellWaiting', 2, SHELL_WAITING_NOTE)] : []),
+  ...toolPromptBlocks(tools),
   ...(mcpFailures.length === 0 ? [] : [hubBlock('mcpServers', 1, mcpFailures.join('\n'))]),
 ];
 

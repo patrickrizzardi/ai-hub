@@ -18,7 +18,11 @@ import type { RunOptions, startTurn, TurnPrompt } from '../modules/claude/execut
 import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
 import { DISPATCH_AGENT_DESCRIPTION } from '../modules/claude/tools/dispatchAgent';
-import { composeSystemPrompt, PROMPT_SEPARATOR } from '../modules/claude/platformPrompt';
+import {
+  composeSystemPrompt,
+  PROMPT_SEPARATOR,
+  toolPromptBlocks,
+} from '../modules/claude/platformPrompt';
 import { RUN_NUDGE_MESSAGE } from '../modules/sessions/hubMessage';
 import { TranscriptSchema } from '../../shared/validation/Transcript';
 import type { Sender } from '../../shared/validation/Transcript';
@@ -4781,6 +4785,26 @@ describe("the hub tools in an agent's context breakdown", () => {
       'interruptNote',
       'contextNudge',
     ]);
+  });
+
+  // Medium tier. Bug caught: the text hub tools share (the git block) sent in a run's system prompt
+  // but missing from the agent's breakdown and prompt read, so the owner's figure falls short of
+  // what the model is sent; or shown for an agent that holds no tool of the group.
+  test('counts the git block for an agent that holds a git tool, and for no other', async () => {
+    const w = await setUp();
+    const gitter = await extraAgent(w, 'Gitter', ['Read', 'mcp__hub__git_status']);
+    const plain = await extraAgent(w, 'Plain', ['Read']);
+    const hubItems = async (agentId: number) =>
+      (
+        (await h.api(w.user, 'GET', `/api/v1/agents/${agentId}/prompt`)).json.items as Array<{
+          label: string;
+          text: string | null;
+        }>
+      ).filter((item) => item.label === 'Hub: gitTools');
+    expect((await hubItems(gitter)).map((item) => item.text)).toEqual(
+      toolPromptBlocks(['mcp__hub__git_status']).map((part) => part.text),
+    );
+    expect(await hubItems(plain)).toEqual([]);
   });
 
   // Medium tier (the owner reads the text behind each budget bullet). Bug caught: the prompt read

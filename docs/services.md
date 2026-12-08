@@ -449,8 +449,9 @@ together, so nothing of another project or user is reachable. They are granted b
 the agent's Tools tab, under the catalog's Services group, as the git tools are
 (`attachedHubTools`), and each call checks the grant again. Starting an attached service is not
 destructive, so neither tool has an owner approval path. Their descriptions follow
-`.claude/rules/tool-descriptions.md`; the git tools carry no steering text in the platform prompt,
-and these carry none either: the descriptions are all the agent is told.
+`.claude/rules/tool-descriptions.md`; the services tools carry no steering text in the platform
+prompt (the git tools' shared text is the `git-tools` block, `toolGroups/gitBlock.ts`): the
+descriptions are all the agent is told.
 
 - `services_status` (read only, answers at once, asks no container): for each attachment, the
   service's catalog name, label and version; its instance's state as the hub last recorded it
