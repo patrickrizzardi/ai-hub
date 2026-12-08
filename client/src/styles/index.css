@@ -90,6 +90,18 @@
   /* the words that changed inside a removed line: a lighter red than the line's tint, the text at
      about 7:1 */
   --color-crit-mark: rgb(255 120 124 / 0.4);
+  /* the Editor's lane colours (ui-standards "Editor"): one per worktree, each 5.5:1 or more on #181818.
+     They mark worktrees only, never actions or status, and always go with the monogram. */
+  --color-lane-you: #d5dbe1;
+  --color-lane-blue: #5b8def;
+  --color-lane-violet: #a77cf0;
+  --color-lane-orange: #e8743b;
+  --color-lane-teal: #2fb7a8;
+  --color-lane-rose: #ec7fb0;
+  /* a file an agent has open to read (the Editor's presence chip), 7.4:1 or more on its fill; editing uses ok */
+  --color-read: #7fb6e6;
+  --color-read-soft: rgb(74 144 200 / 0.14);
+  --color-read-edge: rgb(74 144 200 / 0.45);
   --color-vc-modified: #e2c08d; /* a file changed and not committed, the colour VS Code marks it */
   --color-on-crit: #fff; /* text on a solid crit fill */
   --color-on-crit-dark: #1f0607; /* dark text on a solid crit fill: 5.4:1, where white is 3.7:1 */

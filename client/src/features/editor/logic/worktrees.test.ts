@@ -35,7 +35,8 @@ const SESSION = '77777777-7777-4777-8777-777777777777';
 
 // Medium tier (which worktree carries the running band). Catches: an agent mid-run left without the
 // band (one waiting on agents it dispatched writes again the moment they answer, so the owner's
-// edits race it unwarned), or a finished or vanished agent's worktree shown as still running.
+// edits race it unwarned), a finished or vanished agent's worktree shown as still running, or an
+// agent blocked on the owner's question read as waiting on its dispatcher or as still working.
 test.each([
   ['working', { state: 'running' }, { running: true, dot: 'run', sub: 'agent · working now' }],
   [
@@ -47,6 +48,16 @@ test.each([
     'asking its dispatcher',
     { state: 'idle', asking: true, parentSessionId: SESSION.replace('7', '8') },
     { running: false, dot: 'wait', sub: 'agent · waiting on its dispatcher' },
+  ],
+  [
+    'blocked on a question to the owner',
+    {
+      state: 'waiting',
+      askingOwner: true,
+      asking: true,
+      parentSessionId: SESSION.replace('7', '8'),
+    },
+    { running: false, dot: 'wait', state: 'need', sub: 'agent · waiting for you' },
   ],
   [
     'finished and reported',

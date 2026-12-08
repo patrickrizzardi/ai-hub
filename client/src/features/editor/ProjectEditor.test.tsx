@@ -55,26 +55,22 @@ const makeFromOtherBases = async (
   // from the default branch it posts no base; from a typed one it posts that base, trimmed, and an
   // empty field makes nothing; a base the hub refuses shows its error and makes nothing else
   const openPicker = async (): Promise<void> => {
-    await user.click(within(editor).getByRole('button', { name: /^Worktree: yours/ }));
+    await user.click(screen.getByRole('button', { name: /^Worktree: yours/ }));
   };
   // Escape closes the picker with focus back on its button (which is mounted again as it closes)
   await openPicker();
   await user.keyboard('{Escape}');
-  expect(document.activeElement).toBe(
-    within(editor).getByRole('button', { name: /^Worktree: yours/ }),
-  );
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Worktree: yours/ }));
 
   await openPicker();
-  await user.click(
-    within(editor).getByRole('option', { name: /New worktree from the default branch/ }),
-  );
+  await user.click(screen.getByRole('option', { name: /New worktree from the default branch/ }));
   await waitFor(() =>
     expect(server.sent('POST', '/projects/1/worktrees')).toEqual([{ base: 'dev' }, {}]),
   );
   await waitFor(() => expect(server.sent('POST', '/projects/1/editor').length).toBeGreaterThan(0));
 
   await openPicker();
-  const typed = within(editor).getByRole('textbox', {
+  const typed = screen.getByRole('textbox', {
     name: 'New worktree from a branch you type',
   });
   await user.type(typed, '{Enter}');
@@ -97,9 +93,9 @@ const makeFromOtherBases = async (
     error: 'Invalid input',
     issues: [{ path: 'base', message: 'base must be a branch name, but "bad..name" is not one.' }],
   });
-  await user.click(within(editor).getByRole('button', { name: 'Dismiss' }));
+  await user.click(screen.getByRole('button', { name: 'Dismiss' }));
   await openPicker();
-  const malformed = within(editor).getByRole('textbox', {
+  const malformed = screen.getByRole('textbox', {
     name: 'New worktree from a branch you type',
   });
   await user.clear(malformed);
@@ -109,9 +105,9 @@ const makeFromOtherBases = async (
   // a dropped connection rejects fetch with a TypeError, which has no issues: the band words it
   // instead of the render throwing
   server.dropNext('POST', '/projects/1/worktrees');
-  await user.click(within(editor).getByRole('button', { name: 'Dismiss' }));
+  await user.click(screen.getByRole('button', { name: 'Dismiss' }));
   await openPicker();
-  const dropped = within(editor).getByRole('textbox', {
+  const dropped = screen.getByRole('textbox', {
     name: 'New worktree from a branch you type',
   });
   await user.clear(dropped);
@@ -120,14 +116,14 @@ const makeFromOtherBases = async (
     'The connection dropped before the hub answered',
   );
 
-  await user.click(within(editor).getByRole('button', { name: 'Dismiss' }));
+  await user.click(screen.getByRole('button', { name: 'Dismiss' }));
   await openPicker();
-  const retyped = within(editor).getByRole('textbox', {
+  const retyped = screen.getByRole('textbox', {
     name: 'New worktree from a branch you type',
   });
   await user.clear(retyped);
   await user.type(retyped, 'release/2');
-  await user.click(within(editor).getByRole('button', { name: 'Create' }));
+  await user.click(screen.getByRole('button', { name: 'Create' }));
   await waitFor(() =>
     expect(server.sent('POST', '/projects/1/worktrees').at(-1)).toEqual({ base: 'release/2' }),
   );
@@ -179,14 +175,17 @@ test('the Editor opens a running agent’s worktree under the band, switches to 
     'http://editor.test/launch-1/?ticket=ticket-1-1',
   );
 
-  await user.click(within(editor).getByRole('button', { name: /^Worktree: executor/ }));
-  await user.click(within(editor).getByRole('option', { name: /recon · delete-flow-tests/ }));
+  await user.click(screen.getByRole('button', { name: /^Worktree: executor/ }));
+  await user.click(screen.getByRole('option', { name: /recon · delete-flow-tests/ }));
 
-  await within(editor).findByText('1 file changed · not committed');
+  // its one changed file arrives: Commit… is on offer
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Commit…' }).hasAttribute('disabled')).toBe(false),
+  );
   expect(server.sent('POST', '/projects/1/editor').length).toBeGreaterThan(0);
   expect(within(editor).queryByRole('note')).toBeNull();
 
-  await user.click(within(editor).getByRole('button', { name: 'Close editor' }));
+  await user.click(screen.getByRole('button', { name: 'Close editor' }));
   const prompt = await screen.findByRole('dialog', { name: '1 file changed, not committed' });
   await user.click(within(prompt).getByRole('button', { name: 'Keep for later' }));
 
@@ -196,13 +195,15 @@ test('the Editor opens a running agent’s worktree under the band, switches to 
     ),
   );
   expect(server.sent('DELETE', '/projects/1/editor')).toEqual([]);
-  expect(within(tabs).getByRole('tab', { name: /^Editor/ }).textContent).toBe('Editor1');
+  await waitFor(() =>
+    expect(within(tabs).getByRole('tab', { name: /^Editor/ }).textContent).toBe('Editor1'),
+  );
 
   await user.click(within(tabs).getByRole('tab', { name: /^Editor/ }));
-  await user.click(within(editor).getByRole('button', { name: /^Worktree: recon/ }));
-  await user.click(within(editor).getByRole('option', { name: /New worktree from dev/ }));
+  await user.click(screen.getByRole('button', { name: /^Worktree: recon/ }));
+  await user.click(screen.getByRole('option', { name: /New worktree from dev/ }));
 
-  await within(editor).findByRole('button', { name: 'Worktree: yours · patrick-1' });
+  await screen.findByRole('button', { name: 'Worktree: yours · patrick-1' });
   expect(server.sent('POST', '/projects/1/worktrees')).toEqual([{ base: 'dev' }]);
   expect(server.sent('POST', '/projects/1/editor').length).toBeGreaterThan(0);
 });
@@ -229,10 +230,9 @@ test('the picker makes a worktree from the default branch or a typed base, and w
   const tabs = await screen.findByRole('tablist', { name: 'ai-hub sections' });
   await user.click(within(tabs).getByRole('tab', { name: /^Editor/ }));
   const editor = screen.getByRole('tabpanel', { name: /^Editor/ });
-
-  await user.click(await within(editor).findByRole('button', { name: /^Worktree: executor/ }));
-  await user.click(within(editor).getByRole('option', { name: /New worktree from dev/ }));
-  await within(editor).findByRole('button', { name: 'Worktree: yours · patrick-1' });
+  await user.click(await screen.findByRole('button', { name: /^Worktree: executor/ }));
+  await user.click(screen.getByRole('option', { name: /New worktree from dev/ }));
+  await screen.findByRole('button', { name: 'Worktree: yours · patrick-1' });
 
   await makeFromOtherBases(user, editor, server);
 });
@@ -255,11 +255,9 @@ test.each([
     render(<ProjectsHarness transport={server.transport} entry="/projects/1" />);
     const tabs = await screen.findByRole('tablist', { name: 'ai-hub sections' });
     await user.click(within(tabs).getByRole('tab', { name: /^Editor/ }));
-    const editor = screen.getByRole('tabpanel', { name: /^Editor/ });
+    await user.click(await screen.findByRole('button', { name: /^Worktree: executor/ }));
 
-    await user.click(await within(editor).findByRole('button', { name: /^Worktree: executor/ }));
-
-    const making = within(editor).getAllByRole('option', { name: /^New worktree from/ });
+    const making = screen.getAllByRole('option', { name: /^New worktree from/ });
     expect(making).toHaveLength(rows.length);
     rows.forEach((row, index) => expect(making[index]?.textContent).toMatch(row));
   },

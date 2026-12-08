@@ -1,6 +1,7 @@
 import type { UseMutationResult } from '@tanstack/react-query';
 import type { ReactElement, RefObject } from 'react';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 import { Button } from '@/components/ui/Button';
 import { FocusReturnContext } from '@/components/ui/Dialog';
@@ -8,6 +9,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { describeFailure } from '@/lib/failure';
 import { inBackground } from '@/lib/background';
+import { useMediaQuery } from '@/lib/useMediaQuery';
 import type { EditorView } from '@shared/validation/Editor';
 import type { WorktreePublishView, WorktreeView } from '@shared/validation/Worktree';
 
@@ -24,12 +26,17 @@ import {
   useStopEditor,
   useWorktreeChanges,
 } from './api/queries';
+import { ChannelStrips } from './components/ChannelStrips';
+import { ChatDock } from './components/ChatDock';
 import { ClosePrompt, CommitDialog, RemoveDialog } from './components/EditorDialogs';
+import { EmptyLine, PausedLine } from './components/FeedLines';
 import type { PushBranch } from './components/PublishControls';
 import { GitGroup, OpenPullDialog, PushBand } from './components/PublishControls';
 import { EditorDot, WorktreePicker } from './components/WorktreePicker';
 import type { WorktreeRow } from './logic/worktrees';
-import { agentsLine, baseOf, uncommittedLine } from './logic/worktrees';
+import { assignLanes } from './logic/lanes';
+import { noChanges } from './logic/liveWork';
+import { baseOf } from './logic/worktrees';
 import type { EditorWorktrees } from './useEditorWorktrees';
 
 /*
@@ -154,8 +161,13 @@ const Frame = ({
   );
 };
 
-/** The strip across the top: the worktree, its branch, the agents, the uncommitted files, and the two buttons. */
-const HubBar = ({
+/**
+ * What the Editor's one-row header holds at its end: the worktree picker, the git group (the
+ * owner's own worktree only: Push, Open PR… and the pull request's link,
+ * components/PublishControls.tsx), Commit… and Close editor. The editor's own repository access is
+ * read-only, so commits, discards and pushes go through the hub here.
+ */
+const HeaderActions = ({
   rows,
   row,
   uncommitted,
@@ -185,11 +197,10 @@ const HubBar = ({
   readonly onOpenPr: () => void;
   readonly onClose: () => void;
 }): ReactElement => {
-  const phoneButton = 'max-[760px]:order-5 max-[760px]:flex-1 max-[760px]:basis-0 max-[760px]:py-3';
   const commit = (
     <Button
       variant={uncommitted === 0 ? 'secondary' : 'primary'}
-      className={phoneButton}
+      size="sm"
       disabled={uncommitted === 0}
       onClick={onCommit}
     >
@@ -197,7 +208,7 @@ const HubBar = ({
     </Button>
   );
   return (
-    <div className="flex flex-none flex-wrap items-center gap-x-3.5 gap-y-2 border-b border-line-solid bg-rail px-3.5 py-2 text-ui max-[760px]:gap-x-3 max-[760px]:px-3 max-[760px]:py-2.5">
+    <>
       <WorktreePicker
         rows={rows}
         open={row}
@@ -207,37 +218,6 @@ const HubBar = ({
         onNew={onNew}
         onRemove={onRemove}
       />
-      <Tooltip content="The branch this worktree is on">
-        <span
-          tabIndex={0}
-          className="font-mono text-label leading-normal text-dim max-[760px]:order-2"
-        >
-          ⎇ {row.worktree.branch}
-        </span>
-      </Tooltip>
-      <Tooltip content="Agents each have their own worktree, so nothing one does touches another’s.">
-        <span
-          tabIndex={0}
-          className="min-w-0 text-label leading-normal text-dim max-[760px]:order-4 max-[760px]:basis-full"
-        >
-          {agentsLine(rows, row)}
-        </span>
-      </Tooltip>
-      <Tooltip
-        content={
-          row.mine
-            ? 'Your edits stay on disk until you commit or discard them. Nothing is committed or thrown away on its own.'
-            : 'Everything changed in this worktree and not yet committed, whoever made it.'
-        }
-      >
-        <span
-          tabIndex={0}
-          role="status"
-          className="ml-auto text-label leading-normal text-dim max-[760px]:order-3 max-[760px]:flex-1 max-[760px]:text-right"
-        >
-          {uncommittedLine(uncommitted)}
-        </span>
-      </Tooltip>
       {publish === null ? null : (
         <GitGroup
           publish={publish}
@@ -261,11 +241,11 @@ const HubBar = ({
             : 'Asks what to do with the uncommitted files before it closes'
         }
       >
-        <Button variant="secondary" className={phoneButton} onClick={onClose}>
+        <Button variant="secondary" size="sm" onClick={onClose}>
           Close editor
         </Button>
       </Tooltip>
-    </div>
+    </>
   );
 };
 
@@ -314,36 +294,51 @@ const CreateBand = ({ create }: { readonly create: CreateOwn }): ReactElement | 
   );
 };
 
+/** The 2560 layout: tall strips, peek tabs in the dock, a 600px dock to start with. */
+const WIDE_QUERY = '(min-width: 2200px)';
+
 type Asking = null | 'close' | 'commit' | 'commitThenClose' | 'remove' | 'openPr';
 
 /** The Editor section of one project, once it is ready and has a worktree to open. */
 const OpenEditor = ({
   project,
+  worktrees,
   rows,
   row,
   visible,
+  actionsSlot,
   create,
   onNew,
   onPick,
+  onOpenSessions,
   onLeave,
 }: {
   readonly project: Project;
+  readonly worktrees: EditorWorktrees;
   readonly rows: ReadonlyArray<WorktreeRow>;
   readonly row: WorktreeRow;
   readonly visible: boolean;
+  /** The header's slot for the section's buttons; null while the header is not the one-row one. */
+  readonly actionsSlot: HTMLElement | null;
   readonly create: CreateOwn;
   readonly onNew: (base: string | null) => void;
   readonly onPick: (worktreeId: number) => void;
+  readonly onOpenSessions: () => void;
   readonly onLeave: () => void;
 }): ReactElement => {
   const view = useEditorView(project.id, visible);
-  const changes = useWorktreeChanges(row.worktree.id, visible);
+  // the same read the Editor tab's count makes (useEditorWorktrees re-reads it when the live feed
+  // says this worktree's files changed), so this one needs no trigger of its own
+  const changes = useWorktreeChanges(row.worktree.id, undefined);
   // only the owner's own worktree has a git group: agents push their own
   const publish = usePublishStatus(row.worktree.id, row.mine, visible);
   const push = usePushBranch(row.worktree.id);
   const gitLanding = useRef<HTMLSpanElement>(null);
   const stop = useStopEditor(project.id);
   const [asking, setAsking] = useState<Asking>(null);
+  const wide = useMediaQuery(WIDE_QUERY);
+  const lanes = useMemo(() => assignLanes(rows), [rows]);
+  const { feed } = worktrees;
   const files = changes.data?.files.length ?? 0;
   const published = publish.data?.github === true ? publish.data : null;
   const leave = (stopIt: boolean): void => {
@@ -355,37 +350,65 @@ const OpenEditor = ({
   };
   return (
     <>
-      <HubBar
-        rows={rows}
-        row={row}
-        uncommitted={files}
-        publish={published}
-        push={push}
-        gitLanding={gitLanding}
-        creating={create.isPending}
-        onPick={onPick}
-        onNew={onNew}
-        onRemove={() => setAsking('remove')}
-        onCommit={() => setAsking('commit')}
-        onOpenPr={() => setAsking('openPr')}
-        onClose={() => {
-          if (files === 0) {
-            leave(true);
-          } else {
-            setAsking('close');
-          }
-        }}
-      />
-      <CreateBand create={create} />
-      <PushBand push={push} />
-      {row.running ? <RunningBand row={row} /> : null}
-      <Frame
-        project={project}
-        row={row}
-        view={view.data}
-        failure={view.error}
-        onRetry={() => inBackground(view.refetch())}
-      />
+      {actionsSlot === null
+        ? null
+        : createPortal(
+            <HeaderActions
+              rows={rows}
+              row={row}
+              uncommitted={files}
+              publish={published}
+              push={push}
+              gitLanding={gitLanding}
+              creating={create.isPending}
+              onPick={onPick}
+              onNew={onNew}
+              onRemove={() => setAsking('remove')}
+              onCommit={() => setAsking('commit')}
+              onOpenPr={() => setAsking('openPr')}
+              onClose={() => {
+                if (files === 0) {
+                  leave(true);
+                } else {
+                  setAsking('close');
+                }
+              }}
+            />,
+            actionsSlot,
+          )}
+      <div className="flex min-h-0 flex-1">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <ChannelStrips
+            rows={rows}
+            lanes={lanes}
+            feed={feed}
+            openId={row.worktree.id}
+            tall={wide}
+            onOpen={onPick}
+          />
+          {feed.status === 'paused' ? <PausedLine feed={feed} /> : null}
+          {feed.status === 'live' && feed.data !== null && noChanges(feed.data) ? (
+            <EmptyLine rows={rows} lanes={lanes} data={feed.data} onOpenSessions={onOpenSessions} />
+          ) : null}
+          <CreateBand create={create} />
+          <PushBand push={push} />
+          {row.running ? <RunningBand row={row} /> : null}
+          <Frame
+            project={project}
+            row={row}
+            view={view.data}
+            failure={view.error}
+            onRetry={() => inBackground(view.refetch())}
+          />
+        </div>
+        <ChatDock
+          projectId={project.id}
+          rows={rows}
+          lanes={lanes}
+          wide={wide}
+          onOpenSessions={onOpenSessions}
+        />
+      </div>
       {asking === 'close' && changes.data !== undefined ? (
         <ClosePrompt
           row={row}
@@ -427,13 +450,22 @@ export const ProjectEditor = ({
   project,
   worktrees,
   visible,
+  phone,
+  actionsSlot,
+  onOpenSessions,
   onPick,
   onLeave,
 }: {
   readonly project: Project;
   readonly worktrees: EditorWorktrees;
-  /** The section shows: the editor opens, and the changes are read again every few seconds. */
+  /** The section shows: the editor opens and the live work feed is followed. */
   readonly visible: boolean;
+  /** Phone width: the section is only a note to open it on a desktop. */
+  readonly phone: boolean;
+  /** The one-row header's slot for the section's buttons; null while that header is not showing. */
+  readonly actionsSlot: HTMLElement | null;
+  /** To the project's Sessions tab. */
+  readonly onOpenSessions: () => void;
   readonly onPick: (worktreeId: number) => void;
   /** Back to the project's Overview, the editor closed or kept. */
   readonly onLeave: () => void;
@@ -442,6 +474,14 @@ export const ProjectEditor = ({
   const newWorktree = (base: string | null): void => {
     create.mutate(base, { onSuccess: (row) => onPick(row.id) });
   };
+  if (phone) {
+    return (
+      <CentreNote
+        title="Open the Editor on a desktop"
+        description="VS Code and the live view of every worktree need more room than a phone has. Open this project on a desktop to use the Editor."
+      />
+    );
+  }
   if (project.status === 'cloning') {
     return (
       <CentreNote
@@ -509,12 +549,15 @@ export const ProjectEditor = ({
     <OpenEditor
       key={open.worktree.id}
       project={project}
+      worktrees={worktrees}
       rows={rows}
       row={open}
       visible={visible}
+      actionsSlot={actionsSlot}
       create={create}
       onNew={newWorktree}
       onPick={onPick}
+      onOpenSessions={onOpenSessions}
       onLeave={onLeave}
     />
   );

@@ -48,7 +48,27 @@ interface ConversationProps {
   /** Set on the switch to a successor: the session it replaced, which the notice links back to. */
   readonly handedOffFrom: string | null;
   readonly onDismissHandedOff: () => void;
+  /**
+   * Leaves out the session's header (its title, tags and buttons) for a dock that names the
+   * session itself, such as the Editor's chat; the chat, the questions and the box stay.
+   */
+  readonly bare?: boolean;
 }
+
+/** The context fill's words for the header, or null when the session has none. */
+const contextTextOf = (
+  session: SessionView,
+  live: ReturnType<typeof useLiveSession>,
+): string | null => {
+  const fill = contextOf(session, live);
+  return fill === null ? null : contextLabel(fill);
+};
+
+/** The name of the tool call running now, or null. */
+const openToolNameOf = (live: ReturnType<typeof useLiveSession>): string | null => {
+  const runningCall = openTool(toolCalls([], live), true);
+  return runningCall === null ? null : toolWords(runningCall).name;
+};
 
 /** Whether a drag carries files, as opposed to text or a link. */
 const carriesFiles = (event: DragEvent): boolean => [...event.dataTransfer.types].includes('Files');
@@ -72,15 +92,15 @@ export const Conversation = ({
   onSelectAgent,
   handedOffFrom,
   onDismissHandedOff,
+  bare = false,
 }: ConversationProps): ReactElement => {
   const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
   const live = useLiveSession(store, session.id);
   const name = agentName(session);
   const draft = drafts[session.id] ?? '';
   const handingOff = useHandingOffSince(session) !== null;
-  const fill = contextOf(session, live);
-  const runningCall = openTool(toolCalls([], live), true);
-  const openToolName = runningCall === null ? null : toolWords(runningCall).name;
+  const contextText = contextTextOf(session, live);
+  const openToolName = openToolNameOf(live);
   const below = tree.filter((entry) => entry.id !== session.id && entry.state !== 'idle').length;
 
   const attachments = useAttachments();
@@ -156,24 +176,26 @@ export const Conversation = ({
   return (
     <ImageViewerProvider images={listed} agentName={name} onJump={onJump} onSeen={markSeen}>
       <div className="@container/pane flex min-h-0 flex-1 flex-col" {...dropHandlers}>
-        <SessionHeader
-          key={`header-${session.id}`}
-          session={session}
-          agent={agent}
-          agentName={name}
-          projectName={projectName}
-          agentsRunning={below}
-          live={session.state !== 'idle' || live.open}
-          handedToName={handedToName}
-          known={known}
-          contextText={fill === null ? null : contextLabel(fill)}
-          openToolName={openToolName}
-          {...(contents === null ? {} : { contents: <ContentsMenu model={contents} /> })}
-          {...(listed.length === 0
-            ? {}
-            : { images: <ImagesButton count={listed.length} unseen={unseen} /> })}
-          artifacts={<SessionArtifactsButton sessionId={session.id} />}
-        />
+        {bare ? null : (
+          <SessionHeader
+            key={`header-${session.id}`}
+            session={session}
+            agent={agent}
+            agentName={name}
+            projectName={projectName}
+            agentsRunning={below}
+            live={session.state !== 'idle' || live.open}
+            handedToName={handedToName}
+            known={known}
+            contextText={contextText}
+            openToolName={openToolName}
+            {...(contents === null ? {} : { contents: <ContentsMenu model={contents} /> })}
+            {...(listed.length === 0
+              ? {}
+              : { images: <ImagesButton count={listed.length} unseen={unseen} /> })}
+            artifacts={<SessionArtifactsButton sessionId={session.id} />}
+          />
+        )}
         {handedOffFrom === null ? null : (
           <HandedOffNotice
             agentName={name}

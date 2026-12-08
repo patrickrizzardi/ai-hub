@@ -29,14 +29,31 @@ export interface SocketHandlers {
    * server cannot close that window: it has no way to know what the page already read.
    */
   readonly onOpen: () => void;
+  /** The socket closed, or an attempt failed, and the next try is scheduled. */
+  readonly onDrop?: (retry: SocketRetry) => void;
+  /** False keeps the socket shut (nothing opens, and an open one closes); left out, it is on. */
+  readonly enabled?: boolean;
 }
 
 export interface SocketConnection {
   /** Sends one frame; false when the socket is not open, so nothing was sent. */
   readonly send: (frame: string) => boolean;
+  /**
+   * Tries again now instead of at the scheduled time: nothing when the socket is open or the hook
+   * is off, otherwise the waiting retry is cancelled and a new attempt starts at once.
+   */
+  readonly reconnectNow: () => void;
 }
 
-const closed: SocketConnection = { send: (): boolean => false };
+/** A socket that dropped or never opened: which consecutive try this is, and when the next starts. */
+export interface SocketRetry {
+  /** 1 for the first retry after a drop; counts up while sockets keep failing, and starts over once one has stayed open. */
+  readonly attempt: number;
+  /** Epoch ms of the scheduled retry. */
+  readonly at: number;
+}
+
+const closed: Pick<SocketConnection, 'send'> = { send: (): boolean => false };
 
 /**
  * The user's socket, kept open: a drop is retried with a doubling delay up to 30 s, which starts
@@ -53,38 +70,45 @@ export const useReconnectingSocket = (handlers: SocketHandlers): SocketConnectio
   latest.current = handlers;
   const latestSessionLost = useRef(onSessionLost);
   latestSessionLost.current = onSessionLost;
-  const open = useRef<SocketConnection>(closed);
+  const open = useRef<Pick<SocketConnection, 'send'>>(closed);
+  const reconnect = useRef<() => void>(() => undefined);
+  const enabled = handlers.enabled ?? true;
 
   useEffect(() => {
-    if (openSocket === null) {
+    if (openSocket === null || !enabled) {
       return undefined;
     }
     let stopped = false;
     let delay = retryFrom;
+    // consecutive tries since a socket last stayed open
+    let attempt = 0;
     // when the current socket opened; null while it has not
     let openedAt: number | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined = undefined;
+    // a retry is scheduled and no socket is trying: the only time reconnectNow may start one
+    let waiting = false;
     let socket: ReturnType<typeof openSocket> | null = null;
 
     const connect = (): void => {
-      const attempt = openSocket(socketUrl());
-      socket = attempt;
-      attempt.onopen = (): void => {
+      waiting = false;
+      const current = openSocket(socketUrl());
+      socket = current;
+      current.onopen = (): void => {
         openedAt = Date.now();
         open.current = {
           send: (frame): boolean => {
             // a half-open socket (closing, or dropped without a close event yet) swallows a frame
-            if (attempt.readyState !== WebSocket.OPEN) {
+            if (current.readyState !== WebSocket.OPEN) {
               return false;
             }
-            attempt.send(frame);
+            current.send(frame);
             return true;
           },
         };
         latest.current.onOpen();
       };
-      attempt.onmessage = (event): void => latest.current.onFrame(event.data);
-      attempt.onclose = (event): void => {
+      current.onmessage = (event): void => latest.current.onFrame(event.data);
+      current.onclose = (event): void => {
         // a socket the effect already closed says so late, after its replacement may have opened
         if (stopped) {
           return;
@@ -98,24 +122,36 @@ export const useReconnectingSocket = (handlers: SocketHandlers): SocketConnectio
         open.current = closed;
         if (openedAt !== null && Date.now() - openedAt >= stableOpen) {
           delay = retryFrom;
+          attempt = 0;
         }
         openedAt = null;
+        attempt += 1;
+        waiting = true;
         timer = setTimeout(connect, delay);
+        latest.current.onDrop?.({ attempt, at: Date.now() + delay });
         delay = Math.min(delay * 2, retryCap);
       };
+    };
+    reconnect.current = (): void => {
+      if (waiting && !stopped) {
+        clearTimeout(timer);
+        connect();
+      }
     };
     connect();
 
     return (): void => {
       stopped = true;
       open.current = closed;
+      reconnect.current = (): void => undefined;
       clearTimeout(timer);
       socket?.close();
     };
-  }, [openSocket]);
+  }, [openSocket, enabled]);
 
   const connection = useRef<SocketConnection>({
     send: (frame): boolean => open.current.send(frame),
+    reconnectNow: (): void => reconnect.current(),
   });
   return connection.current;
 };

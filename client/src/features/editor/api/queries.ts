@@ -1,5 +1,6 @@
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef } from 'react';
 
 import { inBackground } from '@/lib/background';
 import type { EditorTicketView, EditorView } from '@shared/validation/Editor';
@@ -27,8 +28,10 @@ import { editorKeys, openAnswer, swapChanges, swapPublish } from './cache';
  * refetch.
  */
 
-/** How often the open worktree's changes are read again while the editor shows: files change in it
- * as the owner types in VS Code and as its agent works, and nothing pushes that. */
+/**
+ * How often a project's publish status is read again while the editor shows: the hub answers it
+ * from its own repository and nothing pushes it.
+ */
 export const CHANGES_POLL_MS = 10_000;
 
 /** The user's live worktrees, every project's, newest first; pushed rows keep it current. */
@@ -109,17 +112,28 @@ export const useStopEditor = (projectId: number): UseMutationResult<EditorView, 
   });
 };
 
-/** A worktree's uncommitted files, read again every CHANGES_POLL_MS while `live`. */
+/**
+ * A worktree's uncommitted files (the commit and discard dialogs list them with their token), read
+ * once and again whenever `changedAt` moves: the live feed's row for the worktree (its
+ * `updatedAt`) says its files changed, so nothing polls.
+ */
 export const useWorktreeChanges = (
   worktreeId: number | null,
-  live: boolean,
+  changedAt: string | undefined,
 ): UseQueryResult<WorktreeChangesView, ApiError> => {
   const request = useRequest();
+  const client = useQueryClient();
+  const seen = useRef(changedAt);
+  useEffect(() => {
+    if (seen.current !== changedAt) {
+      seen.current = changedAt;
+      inBackground(client.invalidateQueries({ queryKey: editorKeys.changes(worktreeId ?? 0) }));
+    }
+  }, [changedAt, client, worktreeId]);
   return useQuery({
     queryKey: editorKeys.changes(worktreeId ?? 0),
     queryFn: async () => request('GET', `/worktrees/${worktreeId}/changes`),
     enabled: worktreeId !== null,
-    refetchInterval: live ? CHANGES_POLL_MS : false,
   });
 };
 
@@ -220,8 +234,8 @@ export const useDiscardChanges = (
 /**
  * Where an owner worktree's branch stands against GitHub: how many commits are not there, whether
  * its copy is at HEAD, and the pull request the hub recorded. The hub answers from its own
- * repository and never calls GitHub, so it is read again every CHANGES_POLL_MS while `live`, as
- * the changes are. A project with no GitHub repository answers `github: false`.
+ * repository and never calls GitHub, so it is read again every CHANGES_POLL_MS while `live`. A
+ * project with no GitHub repository answers `github: false`.
  */
 export const usePublishStatus = (
   worktreeId: number,

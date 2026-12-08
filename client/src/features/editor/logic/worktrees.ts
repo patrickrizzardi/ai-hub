@@ -2,6 +2,7 @@ import type { SessionView } from '@/features/sessions/api/types';
 import { formatAgo } from '@/lib/duration';
 import type { WorktreeChangeStatus, WorktreeView } from '@shared/validation/Worktree';
 
+import type { RunState } from '../../org/running/sessionTrees';
 import { runState } from '../../org/running/sessionTrees';
 
 /*
@@ -34,20 +35,32 @@ export interface WorktreeRow {
   readonly running: boolean;
   /** Its agent has not finished: running, or waiting on an answer. */
   readonly live: boolean;
+  /** What its agent is doing, in the session's own states; null for the owner's worktree and for a session that is gone. */
+  readonly state: RunState | null;
 }
 
 /** What an agent with a worktree is doing, in the picker's words. */
 const stateOf = (
   session: SessionView | undefined,
-): Pick<WorktreeRow, 'dot' | 'running' | 'live'> & { readonly doing: string } => {
+): Pick<WorktreeRow, 'dot' | 'running' | 'live' | 'state'> & { readonly doing: string } => {
   if (session === undefined) {
-    return { doing: 'its session is gone', dot: null, running: false, live: false };
+    return { doing: 'its session is gone', dot: null, running: false, live: false, state: null };
+  }
+  // blocked on a question to the owner: it needs you, whatever else the run is in
+  if (session.askingOwner) {
+    return { doing: 'waiting for you', dot: 'wait', running: false, live: true, state: 'need' };
   }
   if (session.state === 'running') {
-    return { doing: 'working now', dot: 'run', running: true, live: true };
+    return { doing: 'working now', dot: 'run', running: true, live: true, state: 'run' };
   }
   if (session.state === 'waiting') {
-    return { doing: 'waiting on agents it dispatched', dot: 'run', running: true, live: true };
+    return {
+      doing: 'waiting on agents it dispatched',
+      dot: 'run',
+      running: true,
+      live: true,
+      state: 'run',
+    };
   }
   const state = runState(session, session.parentSessionId !== null);
   const words: Record<typeof state, string> = {
@@ -61,7 +74,13 @@ const stateOf = (
     stop: 'stopped',
   };
   const waiting = state === 'need' || state === 'wait';
-  return { doing: words[state], dot: waiting ? 'wait' : null, running: false, live: waiting };
+  return {
+    doing: words[state],
+    dot: waiting ? 'wait' : null,
+    running: false,
+    live: waiting,
+    state,
+  };
 };
 
 const order = (row: WorktreeRow): number => {
@@ -87,6 +106,7 @@ const ownRow = (worktree: WorktreeView, now: number): WorktreeRow => ({
   dot: null,
   running: false,
   live: false,
+  state: null,
 });
 
 const agentRow = (
@@ -142,27 +162,6 @@ export const pickedRow = (
   rows: ReadonlyArray<WorktreeRow>,
   pickedId: number | undefined,
 ): WorktreeRow | null => rows.find((row) => row.worktree.id === pickedId) ?? rows[0] ?? null;
-
-/** The hub bar's line about the agents: how many work in their worktrees, or this one's end. */
-export const agentsLine = (rows: ReadonlyArray<WorktreeRow>, open: WorktreeRow): string => {
-  if (!open.live && !open.mine) {
-    return open.who === null
-      ? 'Its session is gone. Nothing is running in this worktree.'
-      : `${open.who} finished here. Nothing is running in this worktree.`;
-  }
-  // an agent waiting on an answer is still at work in its worktree, as the picker's dot says
-  const working = rows.filter((row) => row.live).length;
-  if (working === 0) {
-    return 'No agent is working in a worktree right now';
-  }
-  return working === 1
-    ? '1 agent working in its own worktree'
-    : `${working} agents working in their own worktrees`;
-};
-
-/** The hub bar's count of what the open worktree holds uncommitted. */
-export const uncommittedLine = (count: number): string =>
-  count === 0 ? 'No uncommitted changes' : `${plural(count, 'file')} changed · not committed`;
 
 /** "your worktree (patrick-shop)", "builder’s worktree", or "this agent’s worktree" when its agent is not known. */
 export const worktreeOf = (row: WorktreeRow): string => {
