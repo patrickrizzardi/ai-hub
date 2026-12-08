@@ -222,6 +222,8 @@ export const discardingOnFailure = async (
     await handOver();
   } catch (error) {
     const { userId, sessionId, copies } = owner;
+    // a hand-over that passed nothing has nothing to delete: no queries on every failed message
+    if (!hasAttachments(copies)) throw error;
     await discardUnsentCopies(userId, sessionId, copies).catch((discardError: unknown) => {
       console.error(`Session ${sessionId}: discarding passed attachments failed`, discardError);
     });
