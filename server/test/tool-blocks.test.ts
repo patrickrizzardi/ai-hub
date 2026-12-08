@@ -4,6 +4,7 @@ import { hubTools } from '../../shared/validation/Claude';
 import { launchBlocks } from '../modules/claude/platformPrompt';
 import { hubToolsToMeasure } from '../modules/claude/tools';
 import { gitBlock } from '../modules/claude/toolGroups/gitBlock';
+import { libraryBlock } from '../modules/claude/toolGroups/libraryBlock';
 import { OWNER_READS } from '../../shared/ownerText';
 
 const hub = (...names: Array<string>): Array<string> => names.map((name) => `mcp__hub__${name}`);
@@ -14,6 +15,16 @@ const BASE_CHOICE_TEXT = 'A branch may have one open pull request per base branc
 const APPROVAL_TEXT = 'Either way the call returns at once';
 const LOCAL_TEXT = "It works only on this session's own worktree";
 const SHELL_TEXT = 'Use it rather than git in your shell';
+
+// The library sections, by a phrase only that section has.
+const FILING_TEXT = 'It files a request for the owner and changes nothing now';
+const WAITING_TEXT = 'When the item already has a change waiting';
+const CLASH_TEXT = 'A merge clashes when the same field';
+const FIELDS_TEXT = 'A field left out keeps the item';
+const ROLES_TEXT = 'Keep roles narrow';
+const RULES_TEXT = 'A global rule or runbook with no role';
+const DELETE_TEXT = 'An approved delete is permanent';
+const CHANGES_TEXT = 'It covers only the requests the write and delete tools file';
 
 describe('the text hub tools share, sent once per block and only for tools the run holds', () => {
   // Medium tier. Bug caught: the git text sent to an agent with no git or GitHub tool (context
@@ -56,6 +67,53 @@ describe('the text hub tools share, sent once per block and only for tools the r
     expect(text === '' || text.startsWith('<git-tools>\n')).toBe(true);
   });
 
+  // Medium tier. Bug caught: the library text sent to an agent with no library tool, sent more than
+  // once, or a paragraph sent to a tool it is not true of (the clash and onPending text to
+  // write_org, which has no onPending; the delete text to a write tool; the project-item text to a
+  // tool that sets no project).
+  test.each([
+    { held: ['Read', ...hub('read_task', 'recon')], present: [], absent: [FILING_TEXT] },
+    {
+      held: hub('write_org'),
+      present: [FILING_TEXT, WAITING_TEXT],
+      absent: [CLASH_TEXT, FIELDS_TEXT, ROLES_TEXT, RULES_TEXT, DELETE_TEXT, CHANGES_TEXT],
+    },
+    {
+      held: hub('write_project'),
+      present: [FILING_TEXT, WAITING_TEXT, CLASH_TEXT],
+      absent: [FIELDS_TEXT, ROLES_TEXT, RULES_TEXT, DELETE_TEXT, CHANGES_TEXT],
+    },
+    {
+      held: hub('write_role'),
+      present: [FILING_TEXT, WAITING_TEXT, CLASH_TEXT, FIELDS_TEXT, ROLES_TEXT],
+      absent: [RULES_TEXT, DELETE_TEXT, CHANGES_TEXT],
+    },
+    {
+      held: hub('write_rule'),
+      present: [FILING_TEXT, WAITING_TEXT, CLASH_TEXT, FIELDS_TEXT, ROLES_TEXT, RULES_TEXT],
+      absent: [DELETE_TEXT, CHANGES_TEXT],
+    },
+    {
+      held: hub('delete_role'),
+      present: [FILING_TEXT, DELETE_TEXT],
+      absent: [WAITING_TEXT, CLASH_TEXT, FIELDS_TEXT, ROLES_TEXT, RULES_TEXT, CHANGES_TEXT],
+    },
+    {
+      held: hub('list_library_changes'),
+      present: [CHANGES_TEXT],
+      absent: [FILING_TEXT, WAITING_TEXT, DELETE_TEXT],
+    },
+  ])('$held gets the library sections it holds a tool of', ({ held, present, absent }) => {
+    const blocks = launchBlocks({ toolchains: null, tools: held }).filter(
+      (part) => part.source === 'hub' && part.id === 'libraryTools',
+    );
+    expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
+    const text = blocks[0]?.text ?? '';
+    for (const sentence of present) expect(text).toContain(sentence);
+    for (const sentence of absent) expect(text).not.toContain(sentence);
+    expect(text === '' || text.startsWith('<library-tools>\n')).toBe(true);
+  });
+
   // Medium tier. Bug caught: a tool's own text and the shared block both carrying a moved
   // sentence (the same words paid for twice), or the owner-markdown paragraph left in a tool or
   // field description after the system prompt's writing block gave it to every agent.
@@ -71,6 +129,14 @@ describe('the text hub tools share, sent once per block and only for tools the r
       'Text that came from GitHub or a commit',
       'Write for the owner, who reads it rendered as markdown',
       'Markdown the owner reads rendered (no underline',
+      FILING_TEXT,
+      WAITING_TEXT,
+      CLASH_TEXT,
+      FIELDS_TEXT,
+      ROLES_TEXT,
+      RULES_TEXT,
+      DELETE_TEXT,
+      CHANGES_TEXT,
     ];
     const texts = tools.flatMap(({ name, description, inputSchema }) => [
       [name, description] as const,
@@ -96,7 +162,7 @@ describe('the text hub tools share, sent once per block and only for tools the r
   // Medium tier. Bug caught: a section naming a tool that was renamed or never existed, so the
   // sentence it moved out of that tool's description reaches no agent and nothing fails.
   test('every tool a section names is a real hub tool', () => {
-    const unmatched = gitBlock.sections.flatMap(({ tools }) =>
+    const unmatched = [...gitBlock.sections, ...libraryBlock.sections].flatMap(({ tools }) =>
       tools.filter(
         (pattern) =>
           !hubTools.some((name) =>

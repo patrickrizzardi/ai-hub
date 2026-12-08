@@ -12,7 +12,8 @@ import type { ProposeOutcome } from './libraryChangeOps';
  * write_agent, write_rule, write_runbook and write_role: propose a new agent, rule, runbook or role
  * of the caller's user's, or a change to one (for a role, a new name: a role has nothing else; the
  * delete tools are deleteLibrary.ts). A rule or runbook may be given a project (projectId), which
- * the descriptions explain as library/projectItems.ts enforces it. write_project proposes one thing only, a new one-line
+ * toolGroups/libraryBlock.ts explains as library/projectItems.ts enforces it; the text the write and
+ * delete tools share (filing, merging, roles) is that block's. write_project proposes one thing only, a new one-line
  * description for an existing project: no new project, no new name, nothing about where it lives
  * or what account it runs on, since those decide what code an agent runs and stay the owner's.
  * None of them changes the library. Each call records a change request
@@ -27,54 +28,37 @@ import type { ProposeOutcome } from './libraryChangeOps';
  * sees it. Granted by attaching each to the agent (shared/validation/Claude.ts attachedHubTools).
  */
 
-// How every proposal is filed and decided (library/changes.ts proposeChange), for every write tool.
-const SUBMITTED =
-  "Nothing changes now: the call files the change for the owner and returns at once (\"Submitted as change N for the owner's approval\"); the decision reaches you later as a hub message. Carry on meanwhile. The owner sees one card per item, never two. When the item already has a change waiting, what happens depends on who wrote it. From the same job as you (you, an earlier call of yours, an agent you dispatched or that dispatched you, an agent dispatched by the same agent session as you, or a session that took over from yours), your change is a revision: it replaces that change, the answer says which one (and names the agents, other than you, whose text on it is gone), and the owner sees only yours. Your change is then built from your fields alone over the item as it is now, so a field you leave out keeps the item's value and does not keep what the replaced change set; give every field you want. What other, unrelated agents had merged into the waiting change stays on yours. The authors of the replaced change are told by a hub message. From an unrelated agent, your change is merged into that card (the answer says so and names the agents who wrote to it) and your reason is added beside theirs, so a field you leave out never undoes what the card already asks for. A merge clashes when the same field, or the same lines of a text, is changed to something different: the call is then refused, nothing changes, and the answer gives the waiting version of the clashing fields. Call again with onPending set to that change's number and the fields you want: they replace its values and the rest of the card stays (a write with onPending is always merged, never a revision). A revision whose result does not merge with another agent's edits on the waiting change is refused too, and the waiting change goes back to its authors to write again. If the item changes before the owner decides, the change is reapplied onto the item as it is then and applies when that is clean; when it is not, the hub sends the change back to you in a message to write again, and your write lands on the same change, so the owner never has to reject it. Refused at once, with the reason: what the item's own save refuses, an id that is not the owner's, a change that changes nothing, or 25 of the changes waiting that you wrote to. Before you write to an item that has a change waiting, read that change with read_library_change (by kind and itemId): your write replaces or merges into it. To list or withdraw your own changes while they wait, use list_library_changes and withdraw_library_change (a change that also holds another agent's work cannot be withdrawn). An approved change reaches the running sessions of the agents that have the item with the next message each is sent; no new session is needed.";
-
-const APPROVAL = `${SUBMITTED} A field left out keeps its value (for a new item, its default) and a list replaces the whole list, so a proposal names every field you want changed (a new item is matched by its name: two agents proposing the same new name write to one card, or the later replaces the earlier when they are the same job). A new item's id comes in the approval message.`;
-
-// How roles work (library/agentLibrary.ts), told to every write tool before it proposes one.
-const ROLE_MEANING =
-  'An agent gets every rule and runbook that shares a role with it, so whatever sits on a broad role reaches every agent holding it.';
-
-// What to check before putting something on a role, for the tools that do.
-const ROLES = `${ROLE_MEANING} Keep roles narrow, and check with read_role who holds a role and what it carries before using it. A global rule or runbook with no role reaches no agent until it gets one or is attached to an agent (its ruleIds or runbookIds).`;
-
-// What a project rule or runbook is (library/agentLibrary.ts reachesSession, projectItems.ts), told
-// to write_rule and write_runbook, which set it.
-const projectItem = (what: string, mirror = ''): string =>
-  `A ${what} can belong to one project (projectId; list_projects lists them): it then reaches every session that runs in that project, whichever agent runs it, and no other session, with no role or attachment; its trigger works as usual inside those sessions. Prefer a project ${what} to a global one when it only matters in one project. A project ${what} takes no roles (give roleIds [] with projectId when it has some), and no agent can have it in ruleIds, runbookIds or the excluded lists; an existing ${what} becomes a project ${what} only once no agent has it by hand or excludes it (propose that on those agents with write_agent first). The project must be one of the owner's. Deleting the project deletes its ${what}s. Names stay unique across global and project ${what}s.${mirror}`;
-
-// What the hub does with a project rule beyond the hub (rulesSync/), told to write_rule only.
+// What a rule's or runbook's mirror into the project's repository is (rulesSync/), told to write_rule
+// only; its wording is pinned by rules-sync-tool-text.test.ts.
 const RULE_MIRROR =
-  " The hub also writes a project rule to the project's repository as a file in .claude/rules/, through a pull request it opens (a request to merge it into the base branch for a project with no GitHub repository, which waits for the owner when the project's merge switch is on), so Claude Code users without the hub get it, and it imports rules found in that folder. Never edit .claude/rules yourself: change the rule here.";
+  "The hub also writes a project rule to the project's repository as a file in .claude/rules/, through a pull request it opens (a request to merge it into the base branch for a project with no GitHub repository, which waits for the owner when the project's merge switch is on), and imports rules found in that folder. Never edit .claude/rules yourself: change the rule here.";
 
-// What to do when one agent must not get what a broad role would hand it.
-const EXCLUDE =
-  'To keep one agent from a rule or runbook its roles give it, propose excludedRuleIds or excludedRunbookIds on that agent with write_agent; a project rule or runbook cannot be excluded.';
+export const WRITE_AGENT_DESCRIPTION =
+  "Propose a new agent, or a change to one, for the owner's approval. A new agent needs name, definition, defaultModel and defaultEffort. An agent cannot add, edit or delete an MCP server or its key, only attach the owner's (mcpServerIds).";
 
-export const WRITE_AGENT_DESCRIPTION = `Propose a new agent for the owner's library, or a change to one (give its agentId; read_agent lists them). ${APPROVAL} A new agent needs name, definition, defaultModel and defaultEffort. ${ROLES} A rule or runbook that belongs to a project (read_rule and read_runbook show its project) reaches the agent's sessions in that project by itself, and is refused in ruleIds, runbookIds and the excluded lists. mcpServerIds attaches the owner's remote MCP servers (read_tools lists their ids); it is the whole list, so repeat every server the agent keeps, and it goes through the same owner approval as every other field. An agent cannot add, edit or delete an MCP server or its key, only attach the ones the owner made.`;
+export const WRITE_RULE_DESCRIPTION = `Propose a new rule, or a change to one, for the owner's approval. A new rule needs name, description, content and trigger, and a GLOB rule needs globs. ${RULE_MIRROR}`;
 
-export const WRITE_RULE_DESCRIPTION = `Propose a new rule for the owner's library, or a change to one (give its ruleId; read_rule lists them). ${APPROVAL} A new rule needs name, description, content and trigger, and a GLOB rule needs globs. Rule names are unique. ${projectItem('rule', RULE_MIRROR)} ${ROLES} ${EXCLUDE}`;
+export const WRITE_ROLE_DESCRIPTION =
+  "Propose a new role, or a new name for one, for the owner's approval. A role has only a name: who holds it and what it carries are set with roleIds on write_agent, write_rule and write_runbook, once its id is known.";
 
-export const WRITE_ROLE_DESCRIPTION = `Propose a new role for the owner's library, or a new name for one (give its roleId; read_role lists them). ${APPROVAL} A role has only a name, unique ignoring case; who holds it and what it carries are set with roleIds on write_agent, write_rule and write_runbook, once its id is known. ${ROLE_MEANING}`;
+export const WRITE_RUNBOOK_DESCRIPTION =
+  "Propose a new runbook, or a change to one, for the owner's approval. A new runbook needs name, description and content.";
 
-export const WRITE_RUNBOOK_DESCRIPTION = `Propose a new runbook for the owner's library, or a change to one (give its runbookId; read_runbook lists them). ${APPROVAL} A new runbook needs name, description and content. Runbook names are unique. ${projectItem('runbook')} ${ROLES} ${EXCLUDE}`;
+export const WRITE_PROJECT_DESCRIPTION =
+  "Propose a new one-line description for one of the owner's projects, for the owner's approval. Nothing else about a project can be proposed: creating, renaming or deleting one, and where it lives, are the owner's.";
 
-export const WRITE_PROJECT_DESCRIPTION = `Propose a new one-line description for one of the owner's projects (give its projectId; list_projects lists them with their descriptions). Nothing else about a project can be proposed: creating, renaming or deleting one, and where it lives, stay the owner's. ${SUBMITTED}`;
-
-const targetId = (what: string): z.ZodOptional<z.ZodNumber> =>
+const targetId = (what: string, lister: string): z.ZodOptional<z.ZodNumber> =>
   z
     .number()
     .int()
     .positive()
     .optional()
-    .describe(`The ${what} to change; leave out to propose a new one`);
+    .describe(`The ${what} to change (${lister} lists them); leave out to propose a new one`);
 
 const reason = z
   .string()
   .min(1)
-  .describe('Why you propose this change, up to 2000 characters; the owner reads it beside it');
+  .describe('Why you propose this, up to 2000 characters; the owner reads it beside the change');
 
 const onPending = z
   .number()
@@ -82,16 +66,14 @@ const onPending = z
   .positive()
   .optional()
   .describe(
-    'The number of the waiting change for this item that a refusal named, when you write on top of it: the fields you give replace its values and the rest of it stays, and your write is merged into it even when it is from your own job (without it, a change from your own job is replaced by yours). Leave out unless a refusal told you to; it is refused when that change is not waiting for this item',
+    'The waiting change a clash refusal named, to write on top of it; leave out otherwise. Refused when that change is not waiting for this item',
   );
 
 const ids = (what: string): z.ZodOptional<z.ZodArray<z.ZodNumber>> =>
   z
     .array(z.number().int().positive())
     .optional()
-    .describe(
-      `Every ${what} id the agent has after the change; replaces the list (read_agent shows it now)`,
-    );
+    .describe(`Every ${what} the agent has after the change (read_agent shows them now)`);
 
 // A library item's name: one line, unique where `unique` says.
 const nameOf = (unique: string): z.ZodOptional<z.ZodString> =>
@@ -103,7 +85,7 @@ const itemRoles = (what: string): z.ZodOptional<z.ZodArray<z.ZodNumber>> =>
     .array(z.number().int().positive())
     .optional()
     .describe(
-      `Every id of the owner's roles the ${what} has after the change; replaces the list, and an empty list removes them all. Every agent holding one gets the ${what}`,
+      `Every id of the owner's roles the ${what} has after the change (read_role lists them)`,
     );
 
 // The project a rule or runbook belongs to.
@@ -115,7 +97,7 @@ const itemProject = (what: string): z.ZodOptional<z.ZodNullable<z.ZodNumber>> =>
     .nullable()
     .optional()
     .describe(
-      `The id of the owner's project the ${what} belongs to (list_projects lists them): it then reaches every session in that project and no other, and takes no roles. null makes it a global ${what}; leave out to keep its project (a new ${what} is global)`,
+      `The id of the owner's project the ${what} belongs to (list_projects lists them); null makes it global; leave out to keep its project (a new ${what} is global)`,
     );
 
 // An agent's roles: it gets every rule and runbook they carry.
@@ -123,11 +105,11 @@ const agentRoles = z
   .array(z.number().int().positive())
   .optional()
   .describe(
-    "Every id of the owner's roles the agent holds after the change; replaces the list (read_agent shows it now). The agent gets every rule and runbook they carry, less its exclusions",
+    "Every id of the owner's roles the agent holds after the change (read_role lists them)",
   );
 
 const agentInput = {
-  agentId: targetId('agent'),
+  agentId: targetId('agent', 'read_agent'),
   reason,
   onPending,
   name: nameOf('; agent names may repeat'),
@@ -136,29 +118,29 @@ const agentInput = {
     .nullable()
     .optional()
     .describe('What the agent is for: one line, 1 to 255 characters; null clears it'),
-  definition: z.string().optional().describe("The agent's own system prompt, whole; may be empty"),
+  definition: z.string().optional().describe("The agent's system prompt, whole; may be empty"),
   defaultModel: z.enum(claudeModel).optional(),
   defaultEffort: z.enum(claudeEffort).optional(),
   tools: z
     .array(z.string())
     .optional()
     .describe(
-      'Every tool the agent has after the change, by name; replaces the list (read_agent shows it now). Dispatch, consult and ask tools come from org lines, not from this list. The ssh tool cannot be named here: the user grants it with SSH access on the Tools tab of the agent, and the request is refused if the list names it',
+      "Every tool the agent has after the change, by name (read_agent shows them now). Dispatch, consult and ask tools come from org lines, not from this list. The ssh tools cannot be named: the owner grants them as SSH access on the agent's Tools tab, and a list naming one is refused",
     ),
   roleIds: agentRoles,
-  ruleIds: ids('rule attached by hand (read_rule lists them), never a project rule'),
-  runbookIds: ids('runbook attached by hand (read_runbook lists them), never a project runbook'),
+  ruleIds: ids('rule id attached by hand (read_rule lists them), never a project rule'),
+  runbookIds: ids('runbook id attached by hand (read_runbook lists them), never a project runbook'),
   projectIds: ids(
-    "project attached to it by hand, so it may be started in it (list_projects shows the projects and their ids); projects linked to the org group its seat is in come on top of this list, are the owner's to set, and are neither shown nor changed here",
+    "project id attached by hand, so the agent may be started in it (list_projects lists them); projects linked through its org group come on top, are the owner's to set, and are neither shown nor changed here",
   ),
   mcpServerIds: ids(
-    "remote MCP server it uses, one of the owner's own (read_tools lists them with their mcpServerId); it gets that server's tools as mcp__<name>__<tool> in its work sessions, the hub connecting for it so the server's API key never reaches the agent. An id that is not the owner's is refused; left out, the agent keeps its current servers; an empty list removes them all",
+    "remote MCP server id, one of the owner's (read_tools lists them with their mcpServerId); the agent gets that server's tools as mcp__<name>__<tool>, the hub connecting for it so the server's key never reaches the agent",
   ),
   excludedRuleIds: ids(
-    'rule it must not get although a role brings it in, never one in ruleIds nor a project rule',
+    'rule id it must not get although a role brings it in, never one in ruleIds nor a project rule',
   ),
   excludedRunbookIds: ids(
-    'runbook it must not get although a role brings it in, never one in runbookIds nor a project runbook',
+    'runbook id it must not get although a role brings it in, never one in runbookIds nor a project runbook',
   ),
   defaultWatch: z
     .enum(watchKinds)
@@ -173,14 +155,14 @@ const agentInput = {
 };
 
 const ruleInput = {
-  ruleId: targetId('rule'),
+  ruleId: targetId('rule', 'read_rule'),
   reason,
   onPending,
   name: nameOf(', unique among rules'),
   description: z
     .string()
     .optional()
-    .describe('One line, 1 to 255 characters; for a RELEVANCE rule it says when the rule applies'),
+    .describe('One line, 1 to 255 characters; for a RELEVANCE rule, when the rule applies'),
   trigger: z
     .enum(Object.values(triggerBy))
     .optional()
@@ -190,14 +172,14 @@ const ruleInput = {
   globs: z
     .array(z.string())
     .optional()
-    .describe("A GLOB rule's file patterns; replaces the list. Only a GLOB rule has globs"),
+    .describe("A GLOB rule's file patterns; only a GLOB rule has globs"),
   content: z.string().optional().describe("The rule's text, whole; not empty"),
   roleIds: itemRoles('rule'),
   projectId: itemProject('rule'),
 };
 
 const runbookInput = {
-  runbookId: targetId('runbook'),
+  runbookId: targetId('runbook', 'read_runbook'),
   reason,
   onPending,
   name: nameOf(', unique among runbooks'),
@@ -211,22 +193,26 @@ const runbookInput = {
 };
 
 const roleInput = {
-  roleId: targetId('role'),
+  roleId: targetId('role', 'read_role'),
   reason,
   onPending,
   name: z
     .string()
     .optional()
-    .describe('One line, 1 to 120 characters, unique ignoring case; required for a new role'),
+    .describe('One line, 1 to 120 characters, unique ignoring case; needed for a new role'),
 };
 
 const projectInput = {
-  projectId: z.number().int().positive().describe('The project whose description to change'),
+  projectId: z
+    .number()
+    .int()
+    .positive()
+    .describe('The project whose description to change (list_projects lists them)'),
   reason,
   onPending,
   description: z
     .string()
-    .describe("The project's new description: one line, at most 255 characters; empty clears it"),
+    .describe('The new description: one line, at most 255 characters; empty clears it'),
 };
 
 // What the call answers once the change is filed: a new card, one that replaced a waiting request
