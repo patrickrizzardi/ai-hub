@@ -17,7 +17,7 @@ import { serverField, timeoutField } from './sshFields';
  */
 
 const describeTool = (): string =>
-  `Run one fixed probe on one of the owner's servers over SSH. A probe is a command the hub builds from the probe's name and arguments: you cannot give a command, a flag or a shell line, and a name or an argument not listed here is refused and nothing runs. It changes nothing on the server. The probes are:
+  `Run one fixed, read-only probe on one of the owner's servers over SSH; it changes nothing on the server. A probe is a command the hub builds from the probe's name and arguments: you cannot give a command, a flag or a shell line, and a name or an argument not listed here is refused and nothing runs. The probes are:
 ${probeCatalogText()}`;
 
 const inputShape = (maxCallSeconds: number): Record<string, z.ZodType> => ({

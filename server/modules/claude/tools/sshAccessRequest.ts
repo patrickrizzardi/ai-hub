@@ -24,7 +24,7 @@ const minutesText = (waitMs: number): string => {
 };
 
 const describeTool = (waitMs: number): string =>
-  `Ask the owner for SSH access for yourself, at the level you name. Nothing is granted until the owner approves. An approved grant lasts as you asked: a number of hours counted from the approval, no time limit, or until one board card or plan is done or cancelled (then it is gone for good, even if the card or plan is reopened). It replaces any SSH access you already have while it lasts; when it ends you are back on the access you had before, if that is still live, and on none otherwise. The tools of the granted level are in your tools from your next turn on, because the hub reads your tools at the start of each turn. Asking again replaces your earlier request that is still waiting: you have one at a time, and a new one cannot add to what was approved. You cannot choose a server, run a command, shorten, end or change any access, or ask for someone else.
+  `Ask the owner for SSH access for yourself, at the level you name. Nothing is granted until the owner approves. An approved grant lasts as long as you asked; one tied to a board card or plan is gone for good once that is done or cancelled, even if it is reopened. It replaces any SSH access you already have while it lasts; when it ends you are back on the access you had before, if that is still live, and on none otherwise. The tools of the granted level are in your tools from your next turn on, because the hub reads your tools at the start of each turn. Asking again replaces your earlier request that is still waiting: you have one at a time, and a new one cannot add to what was approved. You cannot choose a server, run a command, shorten, end or change any access, or ask for someone else.
 
 Where the answer comes from depends on where you run. If the owner talks to you directly in this session, the request shows in the chat and the call waits up to ${minutesText(waitMs)} for the owner's decision, then answers with it: approved, with when your access ends, or rejected, with the owner's note if they wrote one. If the owner has not decided by then, the call answers that you carry on without the access, the request stays waiting in the owner's Inbox, never expires, and the decision reaches you later as a message from the hub. If another agent started or holds your session, you never wait: the call answers at once with "submitted as request N", the request waits in the owner's Inbox until they decide or you replace it, you keep working without the access, and the decision reaches you later as a message from the hub, so do not poll for it. If the owner switches off asking for your agent or SSH meanwhile, the request is withdrawn and you are told.
 
@@ -47,7 +47,7 @@ const inputShape = {
     ])
     .optional()
     .describe(
-      "Give this or hours, not both. How long the access lasts: hours counted from the approval, none for no time limit, or until a board card or plan is done or cancelled. A card or plan must be the owner's own and still open",
+      'Give this or hours. How long the access lasts: hours counted from the approval, none for no time limit, or until a board card or plan is done or cancelled',
     ),
   hours: z
     .number()
@@ -56,9 +56,7 @@ const inputShape = {
     .max(SSH_ACCESS_MAX_HOURS)
     .nullable()
     .optional()
-    .describe(
-      'Give this or until, not both. The same as an until of hours; null for no time limit',
-    ),
+    .describe('Give this or until. The same as an until of hours; null for no time limit'),
   level: z.enum(sshAccessLevels).optional().describe('Left out: admin'),
   reason: z
     .string()
