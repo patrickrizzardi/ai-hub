@@ -558,6 +558,44 @@ describe('git_sync with a base branch', () => {
     ]);
   });
 
+  // Bug caught: git_sync read its worktree row before it won the project lock, so a git_sync that
+  // re-pointed the base while this one waited left this one merging, comparing and reporting the
+  // old base. The lock is held here by the test; the row is re-pointed (as the other git_sync's
+  // re-point would) once this call has read it and is waiting. Tier: Medium.
+  test('a base re-pointed while the call waits for the project lock is the one brought in', async () => {
+    const { s, path, n } = await worktree();
+    const other = `other/queued-${n}`;
+    await branchOnHost(other, `queued-${n}.txt`, 'queued\n');
+    const { default: Worktree } = await import('../database/models/Worktree');
+    const { withProjectLock } = await import('../modules/worktrees/lock');
+    const { default: Session } = await import('../database/models/Session');
+    const owner = await Session.findByPk(s.sessionId);
+    if (owner === null || owner.projectId === null) throw new Error('no session project');
+    const projectId = owner.projectId;
+    // an observer on the model, changing nothing: says when the call has read its worktree row
+    let rowRead = (): void => undefined;
+    const read = new Promise<void>((resolve) => {
+      rowRead = resolve;
+    });
+    const hookName = `git-sync-row-read-${n}`;
+    const waiting = withProjectLock(projectId, async () => {
+      Worktree.addHook('afterFind', hookName, () => rowRead());
+      const call = s.call('mcp__hub__git_sync');
+      await read;
+      Worktree.removeHook('afterFind', hookName);
+      await Worktree.update({ baseBranch: other }, { where: { sessionId: s.sessionId } });
+      // handed back in an object: the call needs this lock, so the holder must not wait for it
+      return { call };
+    });
+    const synced = await (await waiting).call;
+    expect(synced.error).toBe(false);
+    expect(synced.text).toContain(`was fast-forwarded to ${other}`);
+    expect([existsSync(join(path, `queued-${n}.txt`)), await baseOf(s.sessionId)]).toEqual([
+      true,
+      other,
+    ]);
+  });
+
   // Bug caught: a base that is missing, the worktree's own branch or not a branch name reaching
   // the merge (an obscure git error, or a merge of the branch into itself) or moving the recorded
   // base before it was checked. Tier: Medium.
