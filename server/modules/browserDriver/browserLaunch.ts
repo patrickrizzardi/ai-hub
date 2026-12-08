@@ -27,7 +27,7 @@ import type { DialApp } from './reach';
  * and an environment that is a short allowlist. It has no hub secret and no route to the hub's
  * network: the one way out is the relay's loopback port, which reaches the drive's proxy
  * (proxy.ts) on a unix socket, and the proxy dials only the session's sandbox. Chromium's own
- * sandbox needs a user namespace that a host's AppArmor may refuse an unprofiled program, so it
+ * sandbox needs a user namespace that a host's AppArmor may refuse a program with no AppArmor profile, so it
  * runs with `--no-sandbox` inside this bubblewrap and nowhere else: the argv builder below is the
  * only place that flag is written, and it is after the `--` that ends bubblewrap's own arguments.
  * The hub reaches the browser's DevTools port through the relay's reach socket (sandbox/relay.ts
