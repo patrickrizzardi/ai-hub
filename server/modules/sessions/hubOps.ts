@@ -16,6 +16,7 @@ import type {
 } from '../claude/tools/contract';
 import type { CreatedHeld } from '../claude/tools/pauseOutcome';
 import type { HubToolLimits } from '../claude/tools/settings';
+import type { AttachmentIds, PassedAttachments } from '../images/pass';
 import { findAgent } from '../library/agents';
 import { LibraryError } from '../library/errors';
 import { addressableTarget, consultReach, delegateReach } from '../org/reach';
@@ -134,6 +135,8 @@ export interface HubContext extends HubCaller {
           sentForTaskId?: number;
           // the call's text as given (sessions.originalBrief), before the hub adds anything to it; a new consultant carries it too
           brief?: string;
+          // attachments of the caller's session to pass on with the first message (images/pass.ts)
+          passed?: PassedAttachments;
         }
       | {
           userId: number;
@@ -142,7 +145,10 @@ export interface HubContext extends HubCaller {
           skipRelevance: boolean;
           // the mode the session switches to before this message; absent is no change
           mode?: SessionMode;
+          // attachments of the caller's session to pass on with the message (images/pass.ts)
+          passed?: PassedAttachments;
           imageIds?: Array<string>;
+          fileIds?: Array<string>;
         },
     text: string,
     attach: (sessionId: string) => Emit,
@@ -153,7 +159,7 @@ export interface HubContext extends HubCaller {
     sessionId: string,
     text: string,
     fromSessionId: string | null,
-    imageIds?: Array<string>,
+    attachments?: AttachmentIds,
   ) => Promise<void>;
 }
 
@@ -278,6 +284,15 @@ interface Resolved {
   line: FlowMessage['line'];
 }
 
+// The attachments a dispatch passes on, named for the agent that sends them; none when it gives none.
+const passedOf = async (
+  caller: OrgCaller,
+  ids: Array<string> | undefined,
+): Promise<{ passed?: PassedAttachments }> =>
+  ids === undefined || ids.length === 0
+    ? {}
+    : { passed: { ids, senderAgentName: (await findAgent(caller.userId, caller.agentId)).name } };
+
 const resolveRequest = async (caller: OrgCaller, request: DispatchRequest): Promise<Resolved> => {
   if ('sessionId' in request) {
     const { sessionId, seat } = await addressable(caller, request.sessionId, await lineage(caller));
@@ -291,6 +306,7 @@ const resolveRequest = async (caller: OrgCaller, request: DispatchRequest): Prom
         interrupt: request.interrupt,
         skipRelevance: false,
         ...(mode === undefined ? {} : { mode }),
+        ...(await passedOf(caller, request.attachmentIds)),
       },
       text,
       seat,
@@ -328,6 +344,7 @@ const resolveRequest = async (caller: OrgCaller, request: DispatchRequest): Prom
       ...(replaced === null ? {} : { replaces: replaced }),
       ...(sentFor === null ? {} : { sentForTaskId: sentFor }),
       brief: request.text,
+      ...(await passedOf(caller, request.attachmentIds)),
     },
     text,
     seat,
@@ -639,8 +656,8 @@ const createAnswer =
 
 export const createHubOps = (ctx: HubContext): Omit<HubOps, OpsMadeElsewhere> => {
   const caller: OrgCaller = { userId: ctx.userId, sessionId: ctx.sessionId, agentId: ctx.agentId };
-  setInbox(ctx.sessionId, async (text, fromSessionId, imageIds) => {
-    await toCaller(ctx, text, fromSessionId, imageIds);
+  setInbox(ctx.sessionId, async (text, fromSessionId, attachments) => {
+    await toCaller(ctx, text, fromSessionId, attachments);
   });
   return {
     ...forwardOps(caller, ctx.hubMessage),

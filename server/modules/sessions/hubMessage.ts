@@ -143,6 +143,16 @@ export const forwardedImageMessage = (
     'To pass an image you hold, one you shared or one forwarded to you, on to the agent that dispatched you or to the owner\'s main chat, call forward_image with its imageId and to ("dispatcher" or "owner").',
   );
 
+// The hub's note on a file passed up the chain, which rides in the message (images/pass.ts).
+export const forwardedFileMessage = (
+  sender: { name: string; sessionId: string },
+  fileId: string,
+): string =>
+  hubBlock(
+    `The agent ${escapePromptText(sender.name)} (session ${sender.sessionId}) forwarded you a file (file ${fileId}), attached to this message. This message is from the hub, not from the user.`,
+    'To pass a file you hold on to the agent that dispatched you or to the owner\'s main chat, call forward_file with its fileId and to ("dispatcher" or "owner"); to send it to an agent you dispatch, give its id in dispatch_agent\'s attachmentIds.',
+  );
+
 /*
  * The hand-over (handover.ts): the owner handed the receiver a session they started, with a note.
  * One block, the note inside it, so the receiver's transcript shows it as the hub's; the note is

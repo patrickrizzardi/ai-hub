@@ -72,6 +72,14 @@ export interface ForwardedImage {
   imageId: string;
 }
 
+// What forward_file did: as ForwardedImage, for a file.
+export interface ForwardedFile {
+  to: ForwardTarget;
+  sessionId: string;
+  agentName: string;
+  fileId: string;
+}
+
 export class HubToolError extends Error {
   override readonly name = 'HubToolError';
 }
@@ -92,8 +100,18 @@ export type DispatchRequest =
       taskId?: number;
       // what the replaced session left, required with replacesSessionId (sessions/replacementHandoff.ts)
       handoff?: Handoff;
+      // ids of attachments of the caller's own session to pass on with the first message
+      // (images/pass.ts)
+      attachmentIds?: Array<string>;
     }
-  | { sessionId: string; text: string; interrupt: boolean; approve: boolean };
+  | {
+      sessionId: string;
+      text: string;
+      interrupt: boolean;
+      approve: boolean;
+      // as above, with the message to the session
+      attachmentIds?: Array<string>;
+    };
 
 // A question for a new consultant of a definition, or a follow-up to one the caller asked before.
 export type ConsultRequest =
@@ -469,6 +487,9 @@ export interface HubOps
   // main chat at the top of its chain, as a hub message, and answers where it went
   // (sessions/hubForward.ts)
   forwardImage: (imageId: string, to: ForwardTarget) => Promise<ForwardedImage>;
+  // copies a file of the caller's own session into the session that dispatched it or the owner's
+  // main chat and sends it with a hub message (sessions/hubForward.ts, images/pass.ts)
+  forwardFile: (fileId: string, to: ForwardTarget) => Promise<ForwardedFile>;
   // hands the caller's own session's work to a fresh successor, answers its session id, and ends the
   // caller's step; a refusal (a conflict of handOff.ts) is a HubToolError (sessions/hubHandOff.ts)
   handOff: (handoff: Handoff) => Promise<{ sessionId: string }>;
