@@ -1,16 +1,16 @@
 /*
- * Which of an agent's RELEVANCE rules and notes a user's message calls for, decided by one model
- * call that reads each rule's name and description and each note's title and reading condition
- * (never a content or a body) next to the message. An agent with no RELEVANCE note gets the call
- * it always got, byte for byte; notes ride the same call, in a list of their own with ids of their
- * own (`n12`), and are capped on their own. The hub runs it
- * before it hands a message to the agent, for a new turn and a mid-turn message alike
- * (sessions/relevance.ts sends what it picks).
+ * Which of an agent's RELEVANCE rules and notes a user's message calls for, decided by model calls
+ * that read each rule's name and description and each note's title and reading condition (never a
+ * content or a body) next to the message. Rules and notes are picked by separate calls, one for
+ * each kind, run side by side (sessions/relevance.ts), so the notes index never sits in the
+ * prompt that picks rules (Chief, 2026-12-08). A call carries rules or notes, not both. The hub
+ * runs them before it hands a message to the agent, for a new turn and a mid-turn message alike
+ * (sessions/relevance.ts sends what they pick).
  *
  * RulePicker is the seam: one model behind it (haikuPicker.ts), and a model swap rewrites only
- * that file. A picker answers with the ids it picked, every one of them among the rules and notes
- * it was given, and with what the call used; it throws when it has no answer, and it stops when `signal`
- * aborts.
+ * that file. A picker answers with the ids it picked, every one of them among the rules or notes
+ * it was given, and with what the call used; it throws when it has no answer, and it stops when
+ * `signal` aborts.
  *
  * runPick wraps any picker the same way: a hard cap (the picker's own timeoutMs) on how long the
  * message waits, and failing open, so a picker that times out, throws or ignores its signal costs
@@ -45,7 +45,7 @@ export interface PickUsage {
 
 export interface PickAnswer {
   ruleIds: Array<number>;
-  // the notes picked, as note ids; absent when the call was given no notes
+  // the notes picked, as note ids; absent on a rules call
   noteIds?: Array<number>;
   // the model id that answered, as the SDK names it; null when it named none
   model: string | null;
@@ -77,7 +77,8 @@ export interface RulePicker {
   timeoutMs: number;
   // `token` gives the Claude token the call runs on (the session's account, sessions/account.ts);
   // it is asked for inside the pick, so a token that cannot be had fails the pick, never the message.
-  // `notes` are the agent's RELEVANCE notes in its audience; empty for an agent with none.
+  // `notes` are the agent's RELEVANCE notes in its audience, given on a notes call, which is made
+  // with no rules; a rules call is made with no notes.
   pick: (
     message: string,
     rules: Array<IndexedRule>,
