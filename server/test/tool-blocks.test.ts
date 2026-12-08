@@ -162,6 +162,35 @@ describe('the board tools share their text once, sent only for the tools a run h
       absent: [ADMIN_MOVES_TEXT, GATE_TEXT, VERIFIERS_TEXT],
     },
     {
+      held: hub('create_task'),
+      present: [SIGHT_TEXT, ADMIN_EDITS_TEXT, HELD_PLAN_TEXT],
+      absent: [ADMIN_MOVES_TEXT, NOT_FOUND_TEXT, STEPS_TEXT, GATE_TEXT, VERIFIERS_TEXT],
+    },
+    {
+      held: hub('read_task'),
+      present: [SIGHT_TEXT, NOT_FOUND_TEXT],
+      absent: [
+        ADMIN_EDITS_TEXT,
+        ADMIN_MOVES_TEXT,
+        HELD_PLAN_TEXT,
+        STEPS_TEXT,
+        GATE_TEXT,
+        VERIFIERS_TEXT,
+      ],
+    },
+    {
+      held: hub('report_understanding'),
+      present: [SIGHT_TEXT, NOT_FOUND_TEXT],
+      absent: [
+        ADMIN_EDITS_TEXT,
+        ADMIN_MOVES_TEXT,
+        HELD_PLAN_TEXT,
+        STEPS_TEXT,
+        GATE_TEXT,
+        VERIFIERS_TEXT,
+      ],
+    },
+    {
       held: hub('submit_verdict'),
       present: [VERIFIERS_TEXT],
       absent: [

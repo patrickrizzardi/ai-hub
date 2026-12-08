@@ -270,6 +270,7 @@ describe('the owner’s decision on a card waiting on Patrick', () => {
     const task = await waiting(user);
     await expect(board.moveTask(user, owner, task.id, attempt)).rejects.toMatchObject({
       kind: 'invalid',
+      message: expect.stringContaining('on the owner'),
     });
   });
 
@@ -278,7 +279,7 @@ describe('the owner’s decision on a card waiting on Patrick', () => {
     const task = await card(user);
     await expect(
       board.moveTask(user, owner, task.id, { to: 'queued', decision: 'approved' }),
-    ).rejects.toMatchObject({ kind: 'invalid' });
+    ).rejects.toMatchObject({ kind: 'invalid', message: expect.stringContaining('on the owner') });
   });
 
   const lastNote = async (user: number, id: number): Promise<string | null | undefined> => {
