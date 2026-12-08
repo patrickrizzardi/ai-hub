@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -145,5 +145,30 @@ test("deleting a project removes its general cache and no other project's", asyn
   await Promise.all([gone.release(), kept.release()]);
   await removeProjectCaches(12);
   await expect(readdir(gone.dir)).rejects.toThrow();
+  await expect(readdir(join(root, '.project-cache', '12.launches'))).rejects.toThrow();
   expect(await readdir(kept.dir)).toContain('worktree-dot-cache');
+});
+
+test("a publisher's staging entries are not copied into a launch's .cache", async () => {
+  await mkdir(join(sharedDotCache(14), '.in-flight.old'), { recursive: true });
+  await writeFile(join(sharedDotCache(14), 'prettier'), '{"v":1}');
+  await writeFile(join(sharedDotCache(14), '.0f8f7c2e.tmp'), '{"half');
+  const launch = await launchOf(14);
+  expect(await readdir(launch.dotCacheDir)).toEqual(['prettier']);
+  await launch.release();
+});
+
+test('a cache that cannot be measured is logged and the launch still starts', async () => {
+  await mkdir(join(root, '.project-cache', '15'), { recursive: true });
+  await writeFile(join(root, '.project-cache', '15', 'xdg'), 'a file where the tools folders go');
+  const logged = spyOn(console, 'error').mockImplementation(() => undefined);
+  try {
+    const launch = await launchOf(15);
+    expect(logged.mock.calls.some(([line]) => String(line).includes("Trimming project 15's"))).toBe(
+      true,
+    );
+    await launch.release();
+  } finally {
+    logged.mockRestore();
+  }
 });
