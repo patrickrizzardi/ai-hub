@@ -201,13 +201,13 @@ const commit = {
 
 const sync = {
   base: branchField(
-    "The branch to bring in, as it is on GitHub (or in the hub's repository, in a project with no GitHub repository); left out, your current base branch, which is then unchanged",
+    'The branch to bring in; left out, your current base branch, which stays your base',
   ).optional(),
   abort: z
     .boolean()
     .optional()
     .describe(
-      'true backs out of a merge git_sync left with conflicts, putting the branch back where it was, and ignores base; left out or false, fetches and merges',
+      'true backs out of a merge git_sync left with conflicts and ignores base; left out or false, fetches and merges',
     ),
 };
 

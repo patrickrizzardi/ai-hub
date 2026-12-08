@@ -27,6 +27,9 @@ export const syncOps = (ctx: GitContext): Pick<GitOps, 'sync'> => {
         const token = project.github === null ? null : await gitTokenOf(userId);
         const by = await identity();
         return withProjectLock(row.projectId, async () => {
+          // the row was read before the lock was won: another git_sync of this worktree may have
+          // re-pointed its base meanwhile, and the merge and the re-point must start from that
+          await row.reload();
           const state = await repoGit.status(repoDir, row.path);
           if (state.merging) {
             throw new HubToolError(
