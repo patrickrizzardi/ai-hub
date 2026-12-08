@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { lstat } from 'node:fs/promises';
 import { lutimes, mkdir, mkdtemp, readdir, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { evictProjectCache, scanUnits, unitsToEvict } from './projectCacheEvict';
+import { evictProjectCache, SCAN_CONCURRENCY, scanUnits, unitsToEvict } from './projectCacheEvict';
 
 const KIB = 1024;
 const HOUR_MS = 60 * 60_000;
@@ -140,4 +141,36 @@ test("a folder's own access time is ignored, so scanning a unit never makes it l
   await utimes(file, new Date(NOW - 100 * HOUR_MS), new Date(NOW - 100 * HOUR_MS));
   const [scanned] = await scanUnits([cacheDir]);
   expect(scanned?.usedMs).toBe(NOW - 100 * HOUR_MS);
+});
+
+test('High: scanning a cache of many small files never has more file-system calls in flight than the bound', async () => {
+  const folder = join(cacheDir, 'bun');
+  await mkdir(folder, { recursive: true });
+  const fileCount = SCAN_CONCURRENCY * 8;
+  await Promise.all(
+    Array.from({ length: fileCount }, async (_, index) =>
+      writeFile(join(folder, `file-${index}`), 'x'),
+    ),
+  );
+  let inFlight = 0;
+  let mostInFlight = 0;
+  const track = async <Value>(call: () => Promise<Value>): Promise<Value> => {
+    inFlight += 1;
+    mostInFlight = Math.max(mostInFlight, inFlight);
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    try {
+      return await call();
+    } finally {
+      inFlight -= 1;
+    }
+  };
+  const countingFs = {
+    lstat: (async (path: string) => track(async () => lstat(path))) as typeof lstat,
+    readdir: async (path: string) => track(async () => readdir(path)),
+  };
+  const [scanned] = await scanUnits([cacheDir], countingFs);
+  expect(mostInFlight).toBeGreaterThan(1);
+  expect(mostInFlight).toBeLessThanOrEqual(SCAN_CONCURRENCY);
+  expect(scanned?.path).toBe(folder);
+  expect(scanned?.bytes).toBeGreaterThan(0);
 });

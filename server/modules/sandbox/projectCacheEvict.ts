@@ -28,25 +28,65 @@ export interface EvictionPolicy extends UnitPolicy {
 
 const BLOCK_BYTES = 512;
 
-const measure = async (path: string): Promise<{ bytes: number; usedMs: number }> => {
-  const info = await lstat(path).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return null;
+export const SCAN_CONCURRENCY = 32;
+
+export interface ScanFs {
+  lstat: typeof lstat;
+  readdir: (path: string) => Promise<Array<string>>;
+}
+
+const realScanFs: ScanFs = { lstat, readdir: async (path) => readdir(path) };
+
+const missingAsNull = async <Value>(
+  read: () => Promise<Value>,
+  whenMissing: Value,
+): Promise<Value> =>
+  read().catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return whenMissing;
     throw error;
   });
-  if (info === null) return { bytes: 0, usedMs: 0 };
-  let bytes = info.blocks * BLOCK_BYTES;
-  if (!info.isDirectory()) return { bytes, usedMs: Math.max(info.atimeMs, info.mtimeMs) };
-  let usedMs = info.mtimeMs;
-  const names = await readdir(path).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return [];
-    throw error;
-  });
-  const children = await Promise.all(names.map(async (name) => measure(join(path, name))));
-  for (const child of children) {
-    bytes += child.bytes;
-    usedMs = Math.max(usedMs, child.usedMs);
+
+const measureAll = async (
+  roots: ReadonlyArray<string>,
+  scanFs: ScanFs,
+  concurrency: number,
+): Promise<Array<CacheUnit>> => {
+  const units: Array<CacheUnit> = roots.map((path) => ({ path, bytes: 0, usedMs: 0 }));
+  const pending = units.map((unit, index) => ({ path: unit.path, index }));
+  const active = new Set<Promise<void>>();
+
+  const visit = async (entry: { path: string; index: number }): Promise<void> => {
+    const info = await missingAsNull(async () => scanFs.lstat(entry.path), null);
+    if (info === null) return;
+    const unit = units[entry.index];
+    if (unit === undefined) return;
+    unit.bytes += info.blocks * BLOCK_BYTES;
+    if (!info.isDirectory()) {
+      unit.usedMs = Math.max(unit.usedMs, info.atimeMs, info.mtimeMs);
+      return;
+    }
+    unit.usedMs = Math.max(unit.usedMs, info.mtimeMs);
+    const names = await missingAsNull(async () => scanFs.readdir(entry.path), []);
+    for (const name of names) pending.push({ path: join(entry.path, name), index: entry.index });
+  };
+
+  while (pending.length > 0 || active.size > 0) {
+    while (pending.length > 0 && active.size < concurrency) {
+      const entry = pending.pop();
+      if (entry === undefined) break;
+      const task: Promise<void> = visit(entry).finally(() => {
+        active.delete(task);
+      });
+      active.add(task);
+    }
+    try {
+      await Promise.race(active);
+    } catch (error) {
+      await Promise.allSettled(active);
+      throw error;
+    }
   }
-  return { bytes, usedMs };
+  return units;
 };
 
 const isRealFolder = async (path: string): Promise<boolean> => {
@@ -70,9 +110,13 @@ const unitPaths = async (dir: string): Promise<Array<string>> => {
   return paths;
 };
 
-export const scanUnits = async (dirs: ReadonlyArray<string>): Promise<Array<CacheUnit>> => {
+export const scanUnits = async (
+  dirs: ReadonlyArray<string>,
+  scanFs: ScanFs = realScanFs,
+  concurrency: number = SCAN_CONCURRENCY,
+): Promise<Array<CacheUnit>> => {
   const paths = (await Promise.all(dirs.map(unitPaths))).flat();
-  return Promise.all(paths.map(async (path) => ({ path, ...(await measure(path)) })));
+  return measureAll(paths, scanFs, concurrency);
 };
 
 export const unitsToEvict = (
