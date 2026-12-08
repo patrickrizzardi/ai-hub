@@ -4803,9 +4803,29 @@ describe("the hub tools in an agent's context breakdown", () => {
         }>
       ).filter((item) => item.label === 'Hub: gitTools');
     expect((await hubItems(gitter)).map((item) => item.text)).toEqual(
-      toolPromptBlocks(['mcp__hub__git_status']).map((part) => part.text),
+      toolPromptBlocks(['mcp__hub__git_status'])
+        .filter((part) => part.source === 'hub' && part.id === 'gitTools')
+        .map((part) => part.text),
     );
     expect(await hubItems(plain)).toEqual([]);
+  });
+
+  // Medium tier. Bug caught: the tool map sent in a run's system prompt but missing from the
+  // agent's prompt read (the owner's figure falls short of what the model is sent), or listing a
+  // tool the agent does not hold, or leaving out its built-in tools.
+  test("the prompt read holds the tool map with a line for each of the agent's tools", async () => {
+    const w = await setUp();
+    const gitter = await extraAgent(w, 'Mapper', ['Read', 'mcp__hub__git_status']);
+    const items = (await h.api(w.user, 'GET', `/api/v1/agents/${gitter}/prompt`)).json
+      .items as Array<{ label: string; text: string | null }>;
+    const map = items.filter((item) => item.label === 'Hub: toolMap');
+    expect(map).toHaveLength(1);
+    const text = map[0]?.text ?? '';
+    expect(text).toContain('\n- Read: use for ');
+    expect(text).toContain('\n- git_status: use for ');
+    // an every-agent tool is held too; a tool the agent lacks has no line
+    expect(text).toContain('\n- share_image: ');
+    expect(text).not.toContain('\n- git_commit: ');
   });
 
   // Medium tier (the owner reads the text behind each budget bullet). Bug caught: the prompt read
@@ -4860,7 +4880,8 @@ describe("the hub tools in an agent's context breakdown", () => {
       'tools',
       'hubTools',
       'cli',
-      // the hub's two blocks: mid-turn messages, writing for the owner
+      // the hub's blocks: mid-turn messages, writing for the owner, the tool map
+      'hub',
       'hub',
       'hub',
       'agent',
@@ -4881,7 +4902,13 @@ describe("the hub tools in an agent's context breakdown", () => {
         .filter((item) => systemKinds.includes(item.kind))
         .map((item) => item.text)
         .join(PROMPT_SEPARATOR),
-    ).toBe(composeSystemPrompt(run.options.systemPrompt, run.options.context).text);
+    ).toBe(
+      composeSystemPrompt(
+        run.options.systemPrompt,
+        run.options.context,
+        toolPromptBlocks(run.options.tools),
+      ).text,
+    );
     // the stub meter counts characters, so the system items must add up to the length of that
     // text, tags and breaks included (one runbook: its break is a blank line, as a join is priced)
     expect(contextBreakdown.complete).toBe(true);
@@ -4889,7 +4916,13 @@ describe("the hub tools in an agent's context breakdown", () => {
       items
         .filter((item) => systemKinds.includes(item.kind))
         .reduce((sum, item) => sum + (item.tokens ?? Number.NaN), 0),
-    ).toBe(composeSystemPrompt(run.options.systemPrompt, run.options.context).text.length);
+    ).toBe(
+      composeSystemPrompt(
+        run.options.systemPrompt,
+        run.options.context,
+        toolPromptBlocks(run.options.tools),
+      ).text.length,
+    );
     expect(byKind('agent')[0]?.text).toBe(
       '<agent-definition>\nYou are Manager.\n</agent-definition>',
     );

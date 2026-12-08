@@ -329,8 +329,9 @@ const compose = (
   const { parts } = composeSystemPrompt(
     agent.definition,
     pieces.map((piece) => piece.part),
-    // the blocks of the text the agent's hub tools share, as a launch sends them
-    toolPromptBlocks(granted),
+    // the blocks about the agent's tools (the text its hub tools share and the tool map), as a
+    // launch sends them; the map lines built-in tools too
+    toolPromptBlocks([...agent.tools.filter((name) => !isHubTool(name)), ...granted]),
   );
   return {
     pieces,

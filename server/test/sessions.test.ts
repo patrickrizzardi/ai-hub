@@ -1052,7 +1052,8 @@ describe("an agent's runbooks and rules in its system prompt", () => {
       'tools',
       'hubTools',
       'cli',
-      // the hub's two blocks: mid-turn messages, writing for the owner
+      // the hub's blocks: mid-turn messages, writing for the owner, the tool map
+      'hub',
       'hub',
       'hub',
       'agent',
