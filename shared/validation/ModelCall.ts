@@ -2,10 +2,16 @@ import * as v from 'valibot';
 
 /*
  * The model calls the hub makes on a user's behalf outside an agent's own turn (migration 21), by
- * purpose: the relevance picker, and the Haiku call that titles a session the owner starts
- * (autoNameSessions, modules/sessions/sessionNamer.ts). A session-title row records no rules or notes.
+ * purpose: the relevance picker's call for an agent's rules, its separate call for the agent's
+ * notes (one row each, so the rules' figures stay the rules' own), and the Haiku call that titles
+ * a session the owner starts (autoNameSessions, modules/sessions/sessionNamer.ts). A session-title
+ * row records no rules or notes. An older 'relevance' row can hold note ids too.
  */
-export const modelCallPurpose = { RELEVANCE: 'relevance', SESSION_TITLE: 'session-title' } as const;
+export const modelCallPurpose = {
+  RELEVANCE: 'relevance',
+  RELEVANCE_NOTES: 'relevance-notes',
+  SESSION_TITLE: 'session-title',
+} as const;
 
 export const modelCallOutcome = ['ok', 'timeout', 'error'] as const;
 

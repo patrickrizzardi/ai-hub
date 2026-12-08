@@ -7,7 +7,7 @@ import type { Options, SDKResultMessage, WarmQuery } from '@anthropic-ai/claude-
  * (live: timeouts ran 11 to 26% at load 4 to 8 and 73 to 93% at load 50 to 76, on 16 cores). This
  * pool keeps one CLI booted ahead of the next pick, so that pick only sends its message.
  *
- * A started CLI has its options fixed, and the picker's system prompt (an agent's rules and notes)
+ * A started CLI has its options fixed, and the picker's system prompt (an agent's rules, or its notes)
  * and its env (the account's token) are part of them, so a handle is good for one (token, system
  * prompt) pair only: that pair is its key. A handle is used once: a pick takes it out of the pool
  * (never back in, whatever happened to it) and the pool boots one replacement for the same key in
@@ -25,9 +25,11 @@ import type { Options, SDKResultMessage, WarmQuery } from '@anthropic-ai/claude-
  */
 
 // The most idle CLIs kept at once. An idle CLI is about 250 MB resident (measured on the hub's
-// host, which has about 55 GB free) and about 20 to 30 agent and account pairs exist, so 8 holds
-// the busiest pairs (about 2 GB) and a pair idle long enough to be evicted just boots cold.
-export const MAX_IDLE_HANDLES = 8;
+// host, which has about 55 GB free) and about 20 to 30 agent and account pairs exist. An agent with
+// notes keeps two (its rules call and its notes call have prompts of their own), so 12 holds the
+// busiest pairs as 8 did before the split (about 3 GB), and a pair idle long enough to be evicted
+// just boots cold.
+export const MAX_IDLE_HANDLES = 12;
 
 // How long an idle handle is kept before its process is closed: 10 minutes, so a conversation
 // that sends a message every few minutes stays warm and an agent nobody talks to holds no memory.
