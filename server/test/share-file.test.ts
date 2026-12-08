@@ -127,7 +127,7 @@ describe('share_file reads only what an owner could upload, from inside the sess
         ['leak.txt', 'refused "leak.txt" is not inside your working directory'],
         ['fake.pdf', 'refused This file is not a PDF'],
         ['bundle.zip', 'refused Only PDF, Word'],
-        ['empty.txt', 'refused A text file can be at most 256 KB.'],
+        ['empty.txt', 'refused This file is empty.'],
         ['long.txt', 'refused A text file can be at most 256 KB.'],
         ['huge.pdf', 'refused A file can be at most 20 MB.'],
         ['out', 'refused "out" is not inside your working directory'],

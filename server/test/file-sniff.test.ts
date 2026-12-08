@@ -69,7 +69,7 @@ describe('text files', () => {
 
   // Bug caught: an empty file accepted, or the cap off by one at the edge.
   test('are held to 1 byte through 256 KiB', async () => {
-    expect(await refusal('t.txt', new Uint8Array())).toBe('A text file can be at most 256 KB.');
+    expect(await refusal('t.txt', new Uint8Array())).toBe('This file is empty.');
     expect(await refusal('t.txt', new Uint8Array(TEXT_MAX_BYTES).fill(0x61))).toBe('accepted');
     expect(await refusal('t.txt', new Uint8Array(TEXT_MAX_BYTES + 1).fill(0x61))).toBe(
       'A text file can be at most 256 KB.',

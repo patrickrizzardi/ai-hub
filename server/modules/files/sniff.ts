@@ -49,6 +49,8 @@ const KIND_WORDS: Readonly<Record<FileKind, string>> = {
 
 const UNSUPPORTED_NAME = `Only PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx) and text files can be attached. Text files end in .${TEXT_FILE_EXTENSIONS.slice(0, 8).join(', .')} and the like.`;
 
+const EMPTY_FILE = 'This file is empty.';
+
 const refuse = (message: string): ImageError => new ImageError(message, 'invalid');
 
 const megabytes = (bytes: number): string => `${Math.round((bytes / 1024 / 1024) * 10) / 10} MB`;
@@ -181,9 +183,8 @@ const inspectText = (bytes: Uint8Array): InspectedFile => {
  */
 export const inspectFile = async (name: string, bytes: Uint8Array): Promise<InspectedFile> => {
   const requested = requestedKind(name);
-  if (bytes.length === 0 || bytes.length > FILE_MAX_BYTES_OF_KIND[requested]) {
-    throw refuse(sizeRefusal(requested));
-  }
+  if (bytes.length === 0) throw refuse(EMPTY_FILE);
+  if (bytes.length > FILE_MAX_BYTES_OF_KIND[requested]) throw refuse(sizeRefusal(requested));
   if (requested === 'pdf') return inspectPdf(bytes);
   if (requested === 'text') return inspectText(bytes);
   return inspectOffice(requested, bytes);
