@@ -8,6 +8,15 @@ import type { HubToolName } from '../../../../shared/validation/Claude';
 import { readAarPackTool, submitAarTool } from './aar';
 import { agentStatusTool } from './agentStatus';
 import { artifactCreateTool, artifactReadTool, artifactUpdateTool } from './artifacts';
+import {
+  browserClickTool,
+  browserEndDriveTool,
+  browserNavigateTool,
+  browserScreenshotTool,
+  browserSnapshotTool,
+  browserStartDriveTool,
+  browserTypeTool,
+} from './browser';
 import { answerAgentTool, askAgentTool } from './askAgent';
 import { askUserQuestionTool } from './askUserQuestion';
 import { changeProjectTool } from './changeProject';
@@ -174,6 +183,13 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__artifact_create: (ops) => asMember(artifactCreateTool(ops)),
   mcp__hub__artifact_read: (ops) => asMember(artifactReadTool(ops)),
   mcp__hub__artifact_update: (ops) => asMember(artifactUpdateTool(ops)),
+  mcp__hub__browser_click: (ops) => asMember(browserClickTool(ops)),
+  mcp__hub__browser_end_drive: (ops) => asMember(browserEndDriveTool(ops)),
+  mcp__hub__browser_navigate: (ops) => asMember(browserNavigateTool(ops)),
+  mcp__hub__browser_screenshot: (ops) => asMember(browserScreenshotTool(ops)),
+  mcp__hub__browser_snapshot: (ops) => asMember(browserSnapshotTool(ops)),
+  mcp__hub__browser_start_drive: (ops) => asMember(browserStartDriveTool(ops)),
+  mcp__hub__browser_type: (ops) => asMember(browserTypeTool(ops)),
   mcp__hub__ask_agent: (ops, limits) => asMember(askAgentTool(ops, limits.waitMs)),
   mcp__hub__ask_user_question: (ops, limits) => asMember(askUserQuestionTool(ops, limits.waitMs)),
   mcp__hub__change_project: (ops) => asMember(changeProjectTool(ops)),
@@ -399,6 +415,15 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       watchHeld: notForUse,
       git: Object.fromEntries(gitOpNames.map((name) => [name, notForUse])) as unknown as GitOps,
       services: { status: notForUse, start: notForUse },
+      browser: {
+        startDrive: notForUse,
+        navigate: notForUse,
+        snapshot: notForUse,
+        click: notForUse,
+        type: notForUse,
+        screenshot: notForUse,
+        endDrive: notForUse,
+      },
       ssh: notForUse,
       sshFetch: notForUse,
       sshProbe: notForUse,

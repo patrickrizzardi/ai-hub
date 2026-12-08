@@ -78,6 +78,7 @@ const BOARD_HELD_TOOLS: ReadonlyArray<AttachedTool> = [
 const refusedBy = (tool: AttachedTool): string => {
   if (tool === 'mcp__hub__change_project') return 'moves nothing';
   if (tool === 'mcp__hub__services_start') return 'starts nothing';
+  if (tool.startsWith('mcp__hub__browser_')) return 'drives nothing';
   if (tool === 'mcp__hub__ask_user_question') return 'asks nothing';
   if (tool === 'mcp__hub__suggest_hub_change') return 'files nothing';
   if (tool === 'mcp__hub__hand_off') return 'hands nothing off';
