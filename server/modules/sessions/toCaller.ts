@@ -1,17 +1,19 @@
+import { NO_ATTACHMENTS } from '../images/pass';
+import type { AttachmentIds } from '../images/pass';
 import type { HubContext } from './hubOps';
 import { liveEndOf } from './reports';
 
 /*
  * A hub message into the caller's own session, sent by another session: the report of one it
- * dispatched (a wake-up), a question one asks it, or an image forwarded to it (`imageIds`, images
- * of the session that wait for this message, images/send.ts claimAttachments); with no sender, the hub's
+ * dispatched (a wake-up), a question one asks it, or an image or file forwarded to it
+ * (`attachments`, those of the session that wait for this message, images/send.ts claimAttachments); with no sender, the hub's
  * own (a hand-over). Resolves to the dispatch's answer.
  */
 export const toCaller = async (
   ctx: HubContext,
   text: string,
   from: string | null,
-  imageIds: Array<string> = [],
+  attachments: AttachmentIds = NO_ATTACHMENTS,
 ): Promise<string> =>
   ctx.dispatch(
     {
@@ -19,7 +21,8 @@ export const toCaller = async (
       sessionId: ctx.sessionId,
       interrupt: false,
       skipRelevance: true,
-      imageIds,
+      imageIds: attachments.imageIds,
+      fileIds: attachments.fileIds,
     },
     text,
     ctx.attach,

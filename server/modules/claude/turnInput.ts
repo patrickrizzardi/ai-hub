@@ -29,6 +29,11 @@ import type { ImageMime } from '../../../shared/validation/SessionImage';
  * does not touch these blocks, unlike images (measured against a fake API: a document block, a
  * text-source document and a text block reached the request byte for byte). Every later request of
  * the session carries them again, as the session's history, so a PDF costs its tokens each turn.
+ *
+ * After the files and before the text, a message with any attachment carries one more text block,
+ * `<attachments>` with a line per attachment (`image id="…"`, `file id="…" name="…" kind="…"`):
+ * the hub ids the agent passes an attachment on by (dispatch_agent's attachmentIds). The model
+ * would otherwise never see an id, as the blocks above carry none.
  */
 
 // An image a message carries: its bytes as base64 and their type, and the hub's id for it, with
@@ -76,8 +81,9 @@ export type Message = string | ImageMessage;
 // with images alone goes as a list of one.
 export type TurnPrompt = string | Array<Message>;
 
+// A message's text, as the model gets it (typedText).
 export const textOf = (message: Message): string =>
-  typeof message === 'string' ? message : message.text;
+  typedText(typeof message === 'string' ? message : message.text);
 
 // A message as a push takes it.
 export const promptOf = (message: Message): TurnPrompt =>
@@ -114,10 +120,23 @@ const ATTACHMENT_CLOSE = '\n</attachment>';
 // and markup keep their `<`. O(n) time and memory in the text's length.
 const contentOf = (text: string): string => text.replaceAll(/<\/(attachment)/gi, '&lt;/$1');
 
-// Whether a stored text block is a file's text as fileBlocks wrote it, not words someone typed:
-// the transcript leaves it out of a message's text (the file rides on the message in `files`).
+const IDS_OPEN = '<attachments>\n';
+const IDS_CLOSE = '\n</attachments>';
+
+// Whether a stored text block is a file's text as fileBlocks wrote it, or the ids block idBlock
+// wrote, not words someone typed: the transcript leaves both out of a message's text (the file
+// rides on the message in `files`).
 export const isAttachmentBlock = (text: string): boolean =>
-  text.startsWith(ATTACHMENT_OPEN) && text.endsWith(ATTACHMENT_CLOSE);
+  (text.startsWith(ATTACHMENT_OPEN) && text.endsWith(ATTACHMENT_CLOSE)) ||
+  (text.startsWith(IDS_OPEN) && text.endsWith(IDS_CLOSE));
+
+/*
+ * A message's own text as it goes to the model and as the hub keeps it: unchanged, unless it reads
+ * as an attachment block, when its closing tags are escaped as a file's are (contentOf). The
+ * transcript hides a block of that shape, so without this an agent (or text a hostile file talked it
+ * into) could send another agent words the owner never sees in that agent's chat. O(n) in its length.
+ */
+const typedText = (text: string): string => (isAttachmentBlock(text) ? contentOf(text) : text);
 
 const fileBlocks = (files: ReadonlyArray<PromptFile>): Blocks => [
   ...files
@@ -135,20 +154,43 @@ const fileBlocks = (files: ReadonlyArray<PromptFile>): Blocks => [
     })),
 ];
 
+// A name as one line of an attribute: whitespace runs collapsed, `&`, `"` and `<` escaped, so a
+// name cannot close the block or start a line of its own.
+const lineAttributeOf = (value: string): string => attributeOf(value.replaceAll(/\s+/g, ' '));
+
+/*
+ * The ids block of a message with attachments: one line per attachment, in the order the model
+ * gets them (images, PDFs, then other files), with the hub id each has in this session, so the agent
+ * can pass one on by id (a tool that takes attachment ids). Built from the ids and names only: no
+ * file content goes in, and a name is escaped as in fileBlocks. O(n) in the attachments.
+ */
+const idBlock = (images: ReadonlyArray<PromptImage>, files: ReadonlyArray<PromptFile>): Blocks => {
+  if (images.length + files.length === 0) return [];
+  const fileLine = ({ fileId, name, kind }: PromptFile): string =>
+    `file id="${fileId}" name="${lineAttributeOf(name)}" kind="${kind}"`;
+  const lines = [
+    ...images.map(({ imageId }) => `image id="${imageId}"`),
+    ...files.filter(({ kind }) => kind === 'pdf').map(fileLine),
+    ...files.filter(({ kind }) => kind !== 'pdf').map(fileLine),
+  ];
+  return [{ type: 'text', text: `${IDS_OPEN}${lines.join('\n')}${IDS_CLOSE}` }];
+};
+
 const blocksOf = (message: Message): Blocks => {
-  if (typeof message === 'string') return [{ type: 'text', text: message }];
+  if (typeof message === 'string') return [{ type: 'text', text: typedText(message) }];
   return [
     ...message.images.map(({ mime, data }) => ({
       type: 'image' as const,
       source: { type: 'base64' as const, media_type: mime, data },
     })),
     ...fileBlocks(message.files ?? []),
-    ...(message.text === '' ? [] : [{ type: 'text' as const, text: message.text }]),
+    ...idBlock(message.images, message.files ?? []),
+    ...(message.text === '' ? [] : [{ type: 'text' as const, text: typedText(message.text) }]),
   ];
 };
 
 const messageContent = (content: TurnPrompt): SDKUserMessage['message']['content'] =>
-  typeof content === 'string' ? content : content.flatMap(blocksOf);
+  typeof content === 'string' ? typedText(content) : content.flatMap(blocksOf);
 
 export const createTurnInput = (): TurnInput => {
   const queue: Array<SDKUserMessage> = [];

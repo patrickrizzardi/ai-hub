@@ -1,3 +1,4 @@
+import type { Transaction } from 'sequelize';
 import Session from '../../database/models/Session';
 import { sequelize } from '../../database/models';
 import type { SessionCreationAttributes } from '../../../shared/validation/Session';
@@ -23,6 +24,9 @@ export const storeNewSession = async (
       Pick<SessionCreationAttributes, 'lineContext' | 'grantedHubTools' | 'deliveredLibrary'>
     > & { id: string; userId: number },
   adopted: boolean,
+  // runs in the insert's transaction once the row exists, for what must not outlive a refusal of
+  // its own (the attachments a dispatch passes: images/pass.ts); a throw leaves no session behind
+  within?: (transaction: Transaction) => Promise<void>,
 ): Promise<InheritedHold | null> => {
   if (!adopted) {
     return sequelize.transaction(async (transaction) => {
@@ -42,6 +46,7 @@ export const storeNewSession = async (
         },
         { transaction },
       );
+      await within?.(transaction);
       return inherited;
     });
   }
