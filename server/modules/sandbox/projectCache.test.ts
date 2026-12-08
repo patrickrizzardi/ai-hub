@@ -40,6 +40,7 @@ test('each project has its own cache folder, and a launch binds only its project
   expect(mounts.binds).toEqual([{ path: one.dir, readOnly: false, at: '/cache' }]);
   expect(mounts.insideProject).toEqual([
     { path: one.dotCacheDir, readOnly: false, at: '/work/repo/.cache' },
+    { path: one.dotCacheDir, readOnly: false, at: '/w/a/.cache' },
   ]);
   expect(mounts.env['BUN_INSTALL_CACHE_DIR']).toBe('/cache/bun');
   expect(mounts.env['XDG_CACHE_HOME']).toBe('/cache/xdg');
@@ -122,7 +123,7 @@ test('the .cache is bound inside the worktree only for a writable worktree launc
   await mkdir(checkout);
   const inWorktree = { cwd: checkout, cwdAt: '/work/repo' };
   expect(projectCacheMounts(cache, { ...inWorktree, readOnly: false }).insideProject).toHaveLength(
-    1,
+    2,
   );
   expect(projectCacheMounts(cache, { ...inWorktree, readOnly: true }).insideProject).toEqual([]);
   expect(

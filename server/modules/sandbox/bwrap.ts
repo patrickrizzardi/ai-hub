@@ -183,9 +183,7 @@ export const sandboxArgs = ({
     at ?? path,
   ]),
   ...egressBinds(network),
-  readOnly ? '--ro-bind' : '--bind',
-  cwd,
-  cwdAt,
+  ...[...new Set([cwdAt, cwd])].flatMap((at) => [readOnly ? '--ro-bind' : '--bind', cwd, at]),
   ...insideProject.flatMap(({ path, readOnly: bindReadOnly, at }) => [
     bindReadOnly ? '--ro-bind' : '--bind',
     path,

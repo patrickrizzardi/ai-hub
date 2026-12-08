@@ -30,7 +30,7 @@ test('the project folder is mounted at its own path unless asked for another', (
   expect(args[relayAt + 1]).toBe(spec.cwd);
 });
 
-test('a worktree is mounted at /work/repo, the relay starts the command there, and a bind inside it comes after', () => {
+test('a worktree is mounted at /work/repo and still at its host path, so old paths in a resumed session resolve, the relay starts the command there, and a bind inside it comes after', () => {
   const args = sandboxArgs({
     ...spec,
     cwdAt: '/work/repo',
@@ -51,10 +51,18 @@ test('a worktree is mounted at /work/repo, the relay starts the command there, a
   );
   expect(projectBind).toBeGreaterThan(-1);
   expect(dotCache).toBeGreaterThan(projectBind);
-  expect(args.filter((arg) => arg === spec.cwd)).toHaveLength(1);
+  expect(positionOf(args, '--bind', spec.cwd, spec.cwd)).toBeGreaterThan(-1);
   const relayAt = args.indexOf(network.relay, args.indexOf('--chdir'));
   expect(args[relayAt + 1]).toBe('/work/repo');
   expect(args.indexOf('--remount-ro')).toBeGreaterThan(dotCache);
+});
+
+test('a read-only project is mounted read-only at both paths', () => {
+  const args = sandboxArgs({ ...spec, cwdAt: '/work/repo', readOnly: true });
+  expect(positionOf(args, '--ro-bind', spec.cwd, '/work/repo')).toBeGreaterThan(-1);
+  expect(positionOf(args, '--ro-bind', spec.cwd, spec.cwd)).toBeGreaterThan(-1);
+  expect(positionOf(args, '--bind', spec.cwd, spec.cwd)).toBe(-1);
+  expect(positionOf(args, '--bind', spec.cwd, '/work/repo')).toBe(-1);
 });
 
 test("only the project's own cache is bound at /cache", () => {

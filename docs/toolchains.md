@@ -680,7 +680,11 @@ machine, though `/tmp` and HOME are new every launch and every worktree is new. 
   at the same path; the same inside path never collides because each launch has its own mount
   namespace. The hub maps a path the agent sends (`/work/repo/...`) back to the host worktree
   wherever it reads one (`sandbox/worktreeMount.ts hubPathOf`: glob rules, live-work presence,
-  share_image and share_file) and shows the agent `/work/repo` where it names its worktree.
+  share_image and share_file) and shows the agent `/work/repo` where it names its worktree. The
+  worktree (and its `.cache` bind) is also mounted at its host path, read-write or read-only as at
+  `/work/repo`, so a session that started before this existed and resumes with `/worktrees/<uuid>/...`
+  paths in its history still reaches its files; those paths reach the same files the hub always
+  confined and glob-checked, and `git worktree list` sees the path it recorded.
   `.git` still points at the repository bound read-only at its own path
   (`/worktrees/.repos/<id>.git`), so git works inside; the repository's backlink to the host path
   is only read by `git worktree list` and `prune`, which the hub runs host-side.

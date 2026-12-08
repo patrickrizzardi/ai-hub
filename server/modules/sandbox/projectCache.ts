@@ -99,18 +99,18 @@ export const projectCacheLayout = (cache: ProjectCacheLaunch): ProjectCacheLayou
   path: [join(SANDBOX_CACHE, 'elan', 'bin')],
 });
 
-export const worktreeDotCacheBind = (
+export const worktreeDotCacheBinds = (
   cache: ProjectCacheLaunch,
   cwd: string,
   cwdAt: string,
-): { path: string; readOnly: boolean; at: string } | null => {
+): Array<{ path: string; readOnly: boolean; at: string }> => {
   const existing = lstatSync(join(cwd, '.cache'), { throwIfNoEntry: false });
-  if (existing !== undefined && !existing.isDirectory()) return null;
-  return {
+  if (existing !== undefined && !existing.isDirectory()) return [];
+  return [cwdAt, cwd].map((root) => ({
     path: cache.dotCacheDir,
     readOnly: false,
-    at: join(cwdAt, '.cache'),
-  };
+    at: join(root, '.cache'),
+  }));
 };
 
 export interface ProjectCacheMounts extends ProjectCacheLayout {
@@ -122,6 +122,6 @@ export const projectCacheMounts = (
   { cwd, cwdAt, readOnly }: { cwd: string; cwdAt: string; readOnly: boolean },
 ): ProjectCacheMounts => {
   if (cache === null) return { binds: [], env: {}, path: [], insideProject: [] };
-  const dotCache = readOnly || cwdAt === cwd ? null : worktreeDotCacheBind(cache, cwd, cwdAt);
-  return { ...projectCacheLayout(cache), insideProject: dotCache === null ? [] : [dotCache] };
+  const insideProject = readOnly || cwdAt === cwd ? [] : worktreeDotCacheBinds(cache, cwd, cwdAt);
+  return { ...projectCacheLayout(cache), insideProject };
 };
