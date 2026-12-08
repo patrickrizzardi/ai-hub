@@ -204,6 +204,7 @@ export const isHubTool = (name: string): name is HubToolName =>
  * not listed here is granted by the org chart lines only, except the always-on ones
  * (alwaysOnHubTools), which every agent has. Four of these, read_board, read_task,
  * move_task and update_task, are also granted by the agent's board settings (Board.ts boardHeldTools).
+ * read_runbook is also granted to any session that receives a runbook, with no tick (reach.ts).
  */
 export const attachedHubTools = [
   'mcp__hub__accept_task',

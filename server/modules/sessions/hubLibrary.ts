@@ -67,7 +67,7 @@ const agentOf = async (userId: number, agentId: number): Promise<LibraryAgentEnt
   const agent = await orMissing('agent', agentId, findAgent(userId, agentId));
   const [library, hubTools, projects, mcpServers] = await Promise.all([
     loadLibrary(userId),
-    grantedHubTools(userId, agentId),
+    grantedHubTools(userId, agentId, null),
     findAllProjects(userId),
     findMcpServers(userId, agent.mcpServerIds),
   ]);

@@ -103,7 +103,7 @@ const agentOf = async (userId: number, agentId: number): Promise<OrgAgentEntry> 
     delegateReach(userId, agentId),
     delegatorReach(userId, agentId),
     consultReach(userId, agentId),
-    grantedHubTools(userId, agentId),
+    grantedHubTools(userId, agentId, null),
     lineContextBlocks({ id: agentId, userId }),
   ]);
   return {
