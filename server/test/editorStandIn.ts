@@ -6,7 +6,9 @@ import { join } from 'node:path';
  * the unix socket and base path it is given, answers every request under the base path with JSON
  * naming the path and the request headers it received, and on a websocket sends the upgrade's
  * headers first and then echoes each JSON message back as { echo }. Both answers carry a Set-Cookie,
- * which the proxy must drop. Anything outside the base path is 404.
+ * which the proxy must drop. Anything outside the base path is 404. `<base>/_write?file=<path>`
+ * tries to create that file from inside the sandbox and answers { ok } or { code }, the errno
+ * (EROFS for a read-only bind): the kernel's own answer for a root, which a test reads.
  *
  * serveStandIn runs it in the test's own process (modules/editor/proxy.test.ts). makeStandInRoot
  * lays it out as an install the editor's launch starts inside the real sandbox
@@ -22,6 +24,16 @@ export const serveStandIn = (socket: string, base: string): ReturnType<typeof Bu
       const path = new URL(request.url).pathname;
       if (path !== base && !path.startsWith(`${base}/`)) {
         return new Response('not here', { status: 404 });
+      }
+      if (path === `${base}/_write`) {
+        // self-contained: the sandboxed copy runs this function's source text alone
+        const fs = process.getBuiltinModule('node:fs');
+        try {
+          fs.writeFileSync(String(new URL(request.url).searchParams.get('file')), 'x');
+          return Response.json({ ok: true });
+        } catch (error) {
+          return Response.json({ code: (error as { code?: string }).code ?? 'UNKNOWN' });
+        }
       }
       const headers = Object.fromEntries(request.headers);
       if (server.upgrade(request, { data: { headers }, headers: { 'set-cookie': 'editor=1' } })) {
