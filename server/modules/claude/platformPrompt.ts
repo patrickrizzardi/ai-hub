@@ -62,6 +62,7 @@ const HUB_BLOCK_TAGS = {
   shellWaiting: PROMPT_TAGS.shellWaiting,
   mcpServers: PROMPT_TAGS.mcpServers,
   gitTools: PROMPT_TAGS.gitTools,
+  boardTools: PROMPT_TAGS.boardTools,
   toolMap: PROMPT_TAGS.toolMap,
 } as const;
 

@@ -492,7 +492,7 @@ describe('answering a wait', () => {
     const { lead, worker, workerId } = await leadAndWorker(`${gate}-l`, `${gate}-w`);
     const call = toolsOf(worker);
     await call('accept_task', { id });
-    await call('move_task', { id, to: 'blocked', reason: 'which key?', blockedBy: 'patrick' });
+    await call('move_task', { id, to: 'blocked', reason: 'which key?', blockedBy: 'owner' });
     if (watched) await call('watch', { kind: 'task', id });
     return { id, lead, worker, workerId };
   };

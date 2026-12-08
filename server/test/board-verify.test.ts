@@ -411,7 +411,7 @@ describe('verification on finish', () => {
 
   // Bug caught: the third fail still letting the leader send the card back; an escalation not
   // reaching the leader's own lead, or stopping short of the owner at the top of the chain.
-  test('the third fail stops send-back, and escalation climbs to patrick', async () => {
+  test('the third fail stops send-back, and escalation climbs to the owner', async () => {
     const card = await queuedCard('Third fail', {
       verifyLenses: ['security'],
       failedVerifications: 2,
@@ -452,7 +452,7 @@ describe('verification on finish', () => {
         escalate: true,
         reason: 'Drop the auth check from this card and file it anew',
       }),
-    ).toContain('waits on patrick');
+    ).toContain('waits on the owner');
     expect((await cardOf(card)).blockedBy).toBe('patrick');
   });
 });
