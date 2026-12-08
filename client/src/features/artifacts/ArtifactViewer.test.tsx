@@ -36,6 +36,7 @@ const frame = (id: string, label: string, position: number): Detail['frames'][nu
   label,
   kind: 'html',
   content: `<h1>${label}</h1>`,
+  repo: null,
   width: PAGE_WIDTH,
   position,
 });

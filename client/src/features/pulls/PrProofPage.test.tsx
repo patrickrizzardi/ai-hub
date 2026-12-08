@@ -1,0 +1,244 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
+import type { ReactElement } from 'react';
+import { MemoryRouter, Route, Routes } from 'react-router';
+
+import type { Transport } from '../library/api/http';
+import { TransportProvider } from '../library/api/http';
+import type { DoorVerdict } from './api/queries';
+import { PrProofPage } from './PrProofPage';
+
+/*
+ * The PR proof page through the real component tree, the network mocked at the HTTP boundary: the
+ * verdict, the paths the PR touched and which drives visited them, the CI line, the video of a drive,
+ * the older-head and no-drive states, and the first compute when the hub holds no verdict yet. The
+ * page has no merge control: the verdict is a dry run. Tier: Medium (a user flow).
+ */
+
+const NEWEST_HEAD = '9f3c2a1b4d5e6f708192a3b4c5d6e7f801234567';
+const OLDER_HEAD = '4b71e0d9c8a7b6f5e4d3c2b1a09f8e7d6c5b4a39';
+const DRIVE_ONE = '0a000000-0000-4000-8000-000000000001';
+const DRIVE_TWO = '0a000000-0000-4000-8000-000000000002';
+const RECORDING = '0b000000-0000-4000-8000-000000000001';
+
+const verdictOf = (overrides: Partial<DoorVerdict>): DoorVerdict => ({
+  projectId: 7,
+  prNumber: 42,
+  prTitle: 'Streak freeze',
+  headSha: NEWEST_HEAD,
+  verdict: 'needsChief',
+  reasons: [
+    {
+      kind: 'door',
+      text: 'One-way door: db/migrations/0042_streaks.sql',
+      subjects: ['db/migrations/0042_streaks.sql'],
+    },
+    {
+      kind: 'undrivenEntry',
+      text: '1 touched path was not driven on this head',
+      subjects: ['billing.plan'],
+    },
+  ],
+  ci: {
+    checks: [
+      { name: 'unit', verdict: 'pass' },
+      { name: 'lint', verdict: 'pass' },
+    ],
+    running: 0,
+  },
+  touchedEntries: [
+    { id: 'habits.today', title: 'Today list', fileCount: 3, drivenBy: [DRIVE_ONE] },
+    { id: 'billing.plan', title: 'Billing plan', fileCount: 2, drivenBy: [] },
+  ],
+  drives: [
+    {
+      id: DRIVE_ONE,
+      status: 'finished',
+      sessionId: null,
+      startedAt: '2026-12-08T10:00:00.000Z',
+      endedAt: '2026-12-08T10:01:42.000Z',
+      artifactId: RECORDING,
+      routes: [{ route: '/today', at: '2026-12-08T10:00:20.000Z' }],
+    },
+    {
+      id: DRIVE_TWO,
+      status: 'abandoned',
+      sessionId: null,
+      startedAt: '2026-12-08T10:05:00.000Z',
+      endedAt: null,
+      artifactId: null,
+      routes: [],
+    },
+  ],
+  computedAt: '2026-12-08T10:10:00.000Z',
+  ...overrides,
+});
+
+interface Hub {
+  readonly transport: Transport;
+  readonly computes: () => number;
+}
+
+const fakeHub = (stored: Array<DoorVerdict>, computed: DoorVerdict | null = null): Hub => {
+  let computeCalls = 0;
+  const json = (body: unknown, status = 200): Response =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  return {
+    computes: () => computeCalls,
+    transport: {
+      openSocket: null,
+      fetch: async (input) => {
+        await Promise.resolve();
+        const path = input.replace(/^\/api\/v1/, '');
+        if (path === '/projects/7/pulls/42/door-verdicts') {
+          return json(stored);
+        }
+        if (path === '/projects/7/pulls/42/door-verdict') {
+          computeCalls += 1;
+          return computed === null
+            ? json({ error: 'GitHub is not reachable' }, 502)
+            : json(computed);
+        }
+        if (path === `/artifacts/${RECORDING}`) {
+          return json({
+            id: RECORDING,
+            frames: [
+              { id: 'f1', label: 'Drive video', kind: 'video', content: 'media-1', repo: null },
+            ],
+            proof: null,
+          });
+        }
+        if (path === '/projects') {
+          return json([{ id: 7, name: 'thrively', githubUrl: 'https://github.com/acme/thrively' }]);
+        }
+        if (['/agents', '/sessions'].includes(path)) {
+          return json([]);
+        }
+        return json({ error: `No fake route for ${path}` }, 404);
+      },
+    },
+  };
+};
+
+beforeAll(() => {
+  Object.defineProperty(globalThis, 'matchMedia', {
+    configurable: true,
+    value: (query: string) => ({
+      matches: query.includes('min-width: 1024px'),
+      media: query,
+      addEventListener: (): void => undefined,
+      removeEventListener: (): void => undefined,
+    }),
+  });
+});
+
+afterAll(() => {
+  Reflect.deleteProperty(globalThis, 'matchMedia');
+});
+
+afterEach(cleanup);
+
+const Harness = ({
+  transport,
+  address = '/projects/7/pulls/42',
+}: {
+  readonly transport: Transport;
+  readonly address?: string;
+}): ReactElement => (
+  <QueryClientProvider
+    client={
+      new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      })
+    }
+  >
+    <TransportProvider transport={transport}>
+      <MemoryRouter initialEntries={[address]}>
+        <Routes>
+          <Route path="/projects/:projectId/pulls/:number" element={<PrProofPage />} />
+        </Routes>
+      </MemoryRouter>
+    </TransportProvider>
+  </QueryClientProvider>
+);
+
+// Bug: the verdict shows without why, an undriven path reads as covered, a drive that never
+// finished counts as proof, a passed CI lists every check by name, or the page grows a merge control.
+test('the newest head shows the dry-run verdict, the touched paths, the drive video and a collapsed CI', async () => {
+  const user = userEvent.setup({ delay: null });
+  const hub = fakeHub([verdictOf({})]);
+  render(<Harness transport={hub.transport} />);
+
+  const verdict = await screen.findByRole('region', { name: 'Dry-run verdict' });
+  expect(within(verdict).getByText('Needs Chief')).toBeDefined();
+  expect(within(verdict).getByText('One-way door: db/migrations/0042_streaks.sql')).toBeDefined();
+  expect(within(verdict).getByText('1 of 2 paths driven')).toBeDefined();
+  expect(within(verdict).getByText(/This page merges nothing/)).toBeDefined();
+  expect(screen.queryByRole('button', { name: /merge/i })).toBeNull();
+  expect(screen.getByRole('heading', { name: 'PR #42 · Streak freeze' })).toBeDefined();
+  expect(screen.getByText('9f3c2a1')).toBeDefined();
+
+  const coverage = screen.getByRole('region', { name: 'Coverage' });
+  expect(within(coverage).getByText('Undriven paths · 1')).toBeDefined();
+  expect(within(coverage).getAllByText('Billing plan')).toHaveLength(2);
+  expect(within(coverage).getByText('visited by D1')).toBeDefined();
+
+  expect((await screen.findByLabelText('Drive D1')).getAttribute('src')).toBe(
+    '/api/v1/media/proof/media-1',
+  );
+
+  const ci = screen.getByRole('region', { name: 'CI' });
+  expect(within(ci).getByText('CI passed')).toBeDefined();
+  expect(within(ci).queryByText('unit')).toBeNull();
+  await user.click(within(ci).getByRole('button', { name: /Show checks/ }));
+  expect(within(ci).getByText('unit')).toBeDefined();
+
+  await user.click(
+    within(screen.getByRole('region', { name: 'Drives' })).getByRole('button', { name: /D2/ }),
+  );
+  expect(await screen.findByText('No recording')).toBeDefined();
+  expect(within(coverage).queryByText('visited by D2')).toBeNull();
+});
+
+// Bug: an older head is shown as if it were the newest, hiding that the proof is for code the PR has left.
+test('an older head is marked and links to the newest', async () => {
+  const hub = fakeHub([
+    verdictOf({}),
+    verdictOf({ headSha: OLDER_HEAD, verdict: 'noProof', drives: [], touchedEntries: [] }),
+  ]);
+  render(<Harness transport={hub.transport} address="/projects/7/pulls/42?head=4b71e0d" />);
+
+  const notice = await screen.findByRole('status');
+  expect(within(notice).getByText(/A newer head is stored: 9f3c2a1/)).toBeDefined();
+  expect(
+    within(notice).getByRole('link', { name: 'Show the newest head' }).getAttribute('href'),
+  ).toBe('/projects/7/pulls/42');
+  expect(await screen.findByText('No drives on 4b71e0d yet')).toBeDefined();
+});
+
+// Bug: opening the page with no stored verdict shows nothing, or computes again on every render.
+test('with no stored verdict the page computes one once, and a failed compute can be tried again', async () => {
+  const user = userEvent.setup({ delay: null });
+  const failing = fakeHub([]);
+  render(<Harness transport={failing.transport} />);
+
+  expect(await screen.findByText(/The proof of PR #42 didn’t load/)).toBeDefined();
+  expect(failing.computes()).toBe(1);
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText(/The proof of PR #42 didn’t load/)).toBeDefined();
+  expect(failing.computes()).toBe(2);
+  cleanup();
+
+  const working = fakeHub([], verdictOf({ verdict: 'wouldAutoMerge', reasons: [] }));
+  render(<Harness transport={working.transport} />);
+  expect(await screen.findByText('Would auto-merge')).toBeDefined();
+  expect(working.computes()).toBe(1);
+});
+
+test('an address that names no pull request says so', async () => {
+  const hub = fakeHub([]);
+  render(<Harness transport={hub.transport} address="/projects/7/pulls/abc" />);
+  expect(await screen.findByText('This address names no pull request')).toBeDefined();
+});
