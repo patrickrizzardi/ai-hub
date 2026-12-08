@@ -1,0 +1,109 @@
+import { lstatSync } from 'node:fs';
+import { mkdir, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { projectGeneralCachePath, projectLaunchesPath, toolchainsRoot } from '../toolchains/paths';
+import { SANDBOX_CACHE, WORKTREE_DOT_CACHE_UNIT, XDG_CACHE_UNIT } from './projectCacheConfig';
+import { evictProjectCache } from './projectCacheEvict';
+import { removeTree } from './removeTree';
+import { dropDotCache, publishDotCache, seedDotCache } from './worktreeDotCache';
+import type { SeededWrites } from './worktreeDotCache';
+
+export interface ProjectCacheLaunch {
+  dir: string;
+  dotCacheDir: string;
+  release: () => Promise<void>;
+}
+
+const liveLaunchDirs = new Set<string>();
+
+const sweepStaleLaunches = async (launchesDir: string): Promise<void> => {
+  const names = await readdir(launchesDir).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  });
+  for (const name of names) {
+    const stale = join(launchesDir, name);
+    if (!liveLaunchDirs.has(stale)) await removeTree(stale);
+  }
+};
+
+export interface ProjectCacheLayout {
+  binds: Array<{ path: string; readOnly: boolean; at?: string }>;
+  env: Record<string, string>;
+  path: Array<string>;
+}
+
+export const prepareProjectCache = async ({
+  projectId,
+  writable,
+}: {
+  projectId: number | null;
+  writable: boolean;
+}): Promise<ProjectCacheLaunch | null> => {
+  if (projectId === null || !writable) return null;
+  const dir = projectGeneralCachePath(toolchainsRoot(), projectId);
+  const sharedDotCache = join(dir, WORKTREE_DOT_CACHE_UNIT);
+  const launchesDir = projectLaunchesPath(toolchainsRoot(), projectId);
+  const dotCacheDir = join(launchesDir, crypto.randomUUID());
+  await mkdir(sharedDotCache, { recursive: true, mode: 0o700 });
+  await sweepStaleLaunches(launchesDir);
+  await evictProjectCache(projectId, dir);
+  liveLaunchDirs.add(dotCacheDir);
+  let seeded: SeededWrites = new Map();
+  try {
+    seeded = await seedDotCache(sharedDotCache, dotCacheDir);
+  } catch (error) {
+    liveLaunchDirs.delete(dotCacheDir);
+    await dropDotCache(dotCacheDir);
+    throw error;
+  }
+  const release = async (): Promise<void> => {
+    try {
+      await publishDotCache(dotCacheDir, sharedDotCache, seeded);
+    } catch (error) {
+      console.error(`Publishing project ${projectId}'s worktree .cache failed`, error);
+    } finally {
+      liveLaunchDirs.delete(dotCacheDir);
+      await dropDotCache(dotCacheDir);
+    }
+  };
+  return { dir, dotCacheDir, release };
+};
+
+export const projectCacheLayout = (cache: ProjectCacheLaunch): ProjectCacheLayout => ({
+  binds: [{ path: cache.dir, readOnly: false, at: SANDBOX_CACHE }],
+  env: {
+    XDG_CACHE_HOME: join(SANDBOX_CACHE, XDG_CACHE_UNIT),
+    BUN_INSTALL_CACHE_DIR: join(SANDBOX_CACHE, 'bun'),
+    npm_config_cache: join(SANDBOX_CACHE, 'npm'),
+    ELAN_HOME: join(SANDBOX_CACHE, 'elan'),
+  },
+  path: [join(SANDBOX_CACHE, 'elan', 'bin')],
+});
+
+export const worktreeDotCacheBind = (
+  cache: ProjectCacheLaunch,
+  cwd: string,
+  cwdAt: string,
+): { path: string; readOnly: boolean; at: string } | null => {
+  const existing = lstatSync(join(cwd, '.cache'), { throwIfNoEntry: false });
+  if (existing !== undefined && !existing.isDirectory()) return null;
+  return {
+    path: cache.dotCacheDir,
+    readOnly: false,
+    at: join(cwdAt, '.cache'),
+  };
+};
+
+export interface ProjectCacheMounts extends ProjectCacheLayout {
+  insideProject: Array<{ path: string; readOnly: boolean; at: string }>;
+}
+
+export const projectCacheMounts = (
+  cache: ProjectCacheLaunch | null,
+  { cwd, cwdAt, readOnly }: { cwd: string; cwdAt: string; readOnly: boolean },
+): ProjectCacheMounts => {
+  if (cache === null) return { binds: [], env: {}, path: [], insideProject: [] };
+  const dotCache = readOnly || cwdAt === cwd ? null : worktreeDotCacheBind(cache, cwd, cwdAt);
+  return { ...projectCacheLayout(cache), insideProject: dotCache === null ? [] : [dotCache] };
+};

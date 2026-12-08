@@ -1,0 +1,103 @@
+import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
+import { prepareProjectCache, projectCacheMounts } from './projectCache';
+
+const previous = Bun.env['TOOLCHAINS_ROOT'];
+let root = '';
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'project-cache-'));
+  Bun.env['TOOLCHAINS_ROOT'] = root;
+});
+
+afterEach(async () => {
+  if (previous === undefined) delete Bun.env['TOOLCHAINS_ROOT'];
+  else Bun.env['TOOLCHAINS_ROOT'] = previous;
+  await rm(root, { recursive: true, force: true });
+});
+
+const launchOf = async (projectId: number) => {
+  const cache = await prepareProjectCache({ projectId, writable: true });
+  if (cache === null) throw new Error('no cache');
+  return cache;
+};
+
+const sharedDotCache = (projectId: number): string =>
+  join(root, '.project-cache', String(projectId), 'worktree-dot-cache');
+
+test('a launch with no project or a read-only folder gets no cache', async () => {
+  expect(await prepareProjectCache({ projectId: null, writable: true })).toBeNull();
+  expect(await prepareProjectCache({ projectId: 3, writable: false })).toBeNull();
+});
+
+test('each project has its own cache folder, and a launch binds only its project', async () => {
+  const [one, two] = await Promise.all([launchOf(1), launchOf(2)]);
+  expect(one.dir).not.toBe(two.dir);
+  const mounts = projectCacheMounts(one, { cwd: '/w/a', cwdAt: '/work/repo', readOnly: false });
+  expect(mounts.binds).toEqual([{ path: one.dir, readOnly: false, at: '/cache' }]);
+  expect(mounts.insideProject).toEqual([
+    { path: one.dotCacheDir, readOnly: false, at: '/work/repo/.cache' },
+  ]);
+  expect(mounts.env['BUN_INSTALL_CACHE_DIR']).toBe('/cache/bun');
+  expect(mounts.env['XDG_CACHE_HOME']).toBe('/cache/xdg');
+  await Promise.all([one.release(), two.release()]);
+});
+
+test('a launch starts from the project .cache and publishes what it wrote when it ends', async () => {
+  await mkdir(sharedDotCache(5), { recursive: true });
+  await writeFile(join(sharedDotCache(5), 'prettier'), '{"a":1}');
+  const first = await launchOf(5);
+  expect(await readFile(join(first.dotCacheDir, 'prettier'), 'utf8')).toBe('{"a":1}');
+  await writeFile(join(first.dotCacheDir, 'prettier'), '{"a":1,"b":2}');
+  await writeFile(join(first.dotCacheDir, 'cspell'), '{"c":3}');
+  await first.release();
+  expect(await readFile(join(sharedDotCache(5), 'prettier'), 'utf8')).toBe('{"a":1,"b":2}');
+  expect(await readFile(join(sharedDotCache(5), 'cspell'), 'utf8')).toBe('{"c":3}');
+  const second = await launchOf(5);
+  expect(await readFile(join(second.dotCacheDir, 'cspell'), 'utf8')).toBe('{"c":3}');
+  await second.release();
+});
+
+test('a torn JSON file, from a process stopped mid-write, never reaches the project cache', async () => {
+  await mkdir(sharedDotCache(6), { recursive: true });
+  await writeFile(join(sharedDotCache(6), 'prettier'), '{"good":true}');
+  const launch = await launchOf(6);
+  await writeFile(join(launch.dotCacheDir, 'prettier'), '{"good":tr');
+  await writeFile(join(launch.dotCacheDir, 'cspell'), '');
+  await launch.release();
+  expect(await readFile(join(sharedDotCache(6), 'prettier'), 'utf8')).toBe('{"good":true}');
+  expect(await readdir(sharedDotCache(6))).toEqual(['prettier']);
+});
+
+test('two launches at once keep their own copies, and the last to end wins whole', async () => {
+  const [left, right] = await Promise.all([launchOf(7), launchOf(7)]);
+  expect(left.dotCacheDir).not.toBe(right.dotCacheDir);
+  await writeFile(join(left.dotCacheDir, 'prettier'), '{"from":"left"}');
+  await writeFile(join(right.dotCacheDir, 'prettier'), '{"from":"right"}');
+  await Promise.all([left.release(), right.release()]);
+  expect(JSON.parse(await readFile(join(sharedDotCache(7), 'prettier'), 'utf8'))).toMatchObject({
+    from: expect.stringMatching(/left|right/),
+  });
+  expect(await readdir(join(root, '.project-cache', '7.launches'))).toEqual([]);
+});
+
+test('a folder a tool wrote in .cache is published whole', async () => {
+  const launch = await launchOf(8);
+  await mkdir(join(launch.dotCacheDir, 'oxlint', 'deep'), { recursive: true });
+  await writeFile(join(launch.dotCacheDir, 'oxlint', 'deep', 'entry'), 'binary-ish');
+  await launch.release();
+  expect(await readFile(join(sharedDotCache(8), 'oxlint', 'deep', 'entry'), 'utf8')).toBe(
+    'binary-ish',
+  );
+});
+
+test('a launch folder left by a hub that stopped is swept at the next launch', async () => {
+  await mkdir(join(root, '.project-cache', '9.launches', 'left-behind'), { recursive: true });
+  const launch = await launchOf(9);
+  expect(await readdir(join(root, '.project-cache', '9.launches'))).toEqual([
+    basename(launch.dotCacheDir),
+  ]);
+  await launch.release();
+});
