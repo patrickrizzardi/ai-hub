@@ -217,7 +217,7 @@ describe('a file upload', () => {
   });
 
   // High tier (untrusted input). Bug caught: a name or size that is not a kind's accepted at the
-  // announce, or bytes of another kind (a text file called .pdf, a pdf called .docx) kept, and
+  // announce (a NUL in the name or type answering 500), or bytes of another kind (a text file called .pdf, a pdf called .docx) kept, and
   // an upload that failed its check left behind.
   test('refuses, with a sentence, a name or size no kind takes and bytes that are not the kind', async () => {
     const { user, sessionId } = await setUp();
@@ -227,6 +227,11 @@ describe('a file upload', () => {
     const refusedSize = await announce(user, sessionId, 'big.txt', 256 * 1024 + 1);
     expect(refusedSize.status).toBe(400);
     expect(JSON.stringify(refusedSize.json)).toContain('A text file can be at most 256 KB.');
+    // a NUL, which a text column refuses, is refused at the announce, not a 500 at the insert
+    const nulName = await announce(user, sessionId, 'a\u0000b.txt', 10);
+    expect(nulName.status).toBe(400);
+    expect(JSON.stringify(nulName.json)).toContain('A file name cannot hold a NUL character.');
+    expect((await announce(user, sessionId, 'a.txt', 10, 'text/\u0000plain')).status).toBe(400);
     const fake = await upload(user, sessionId, 'fake.pdf', strToU8('just words'));
     expect(fake.status).toBe(400);
     expect(fake.json.error).toBe('This file is not a PDF the hub can read.');

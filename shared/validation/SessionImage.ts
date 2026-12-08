@@ -96,10 +96,19 @@ export const SessionImageSchema = v.object({
   createdAt: v.string(),
 });
 
+// A Postgres text column refuses a NUL, so one would fail the insert after the request was taken.
+const hasNoNul = (text: string): boolean => !text.includes('\u0000');
+
 export const CreateUploadSchema = v.object({
-  name: v.pipe(v.string(), v.trim(), v.nonEmpty(), v.maxLength(255)),
+  name: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty(),
+    v.maxLength(255),
+    v.check(hasNoNul, 'A file name cannot hold a NUL character.'),
+  ),
   // An image type for an image; anything else (or '') is a file's hint (SessionFile.ts).
-  mime: v.pipe(v.string(), v.maxLength(127)),
+  mime: v.pipe(v.string(), v.maxLength(127), v.check(hasNoNul)),
   // up to the largest file; the cap of the kind the name and type make is checked on top of this
   bytes: v.pipe(v.number(), v.safeInteger(), v.minValue(1), v.maxValue(FILE_MAX_BYTES)),
 });

@@ -152,9 +152,12 @@ const select = async <Row extends object>(
 
 // The sentence a refused announcement gets: what the owner can change, in words.
 const refusalOf = (issues: ReadonlyArray<v.BaseIssue<unknown>>): string => {
-  const field = v.getDotPath(issues[0] ?? ({} as v.BaseIssue<unknown>));
+  const [first] = issues;
+  const field = v.getDotPath(first ?? ({} as v.BaseIssue<unknown>));
   if (field === 'mime') return 'This file has a type the hub cannot take.';
   if (field === 'bytes') return `A file can be at most ${FILE_MAX_BYTES / 1024 / 1024} MB.`;
+  // the name's NUL check says its own sentence (CreateUploadSchema)
+  if (field === 'name' && first?.type === 'check') return first.message;
   return 'A file needs a name of at most 255 characters.';
 };
 
