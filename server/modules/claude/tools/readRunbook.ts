@@ -15,15 +15,10 @@ import { escapePromptText } from '../../notes/promptText';
  */
 
 export const READ_RUNBOOK_DESCRIPTION =
-  "Read the runbooks in the owner's library. With no runbookId it lists every runbook: its runbookId, name, one-line description and the project it belongs to, if any. With a runbookId it shows that runbook whole: its description, its project if it has one (it is then in the runbook list of every session in that project and no other), its roles, its text word for word, and the agents that get it (for a project runbook, the agents attached to its project). Every session that is given a runbook has this tool, to open the runbooks it is given; it reads every runbook of the owner's, not only those. Use it to see the procedure a runbook describes and whom it reaches. Read-only: it changes nothing; write_runbook proposes changes and delete_runbook a delete.";
+  "Read the owner's runbooks. The list shows each runbook's one-line description and project; shown whole, a runbook gives its text word for word, its roles and the agents that get it.";
 
 const inputSchema = {
-  runbookId: z
-    .number()
-    .int()
-    .positive()
-    .optional()
-    .describe('A runbook to show whole; leave out for the list of runbooks'),
+  runbookId: z.number().int().positive().optional().describe("A runbookId from this tool's list"),
 };
 
 const listText = (runbooks: Array<LibraryItemListEntry>): string =>

@@ -22,6 +22,7 @@ export const PROMPT_TAGS = {
   fileTools: 'file-tools', // hub block, toolGroups/fileBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS
   boardTools: 'board-tools', // hub block, toolGroups/boardBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS
   planningTools: 'planning-tools', // hub block, toolGroups/planningBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS
+  libraryReadTools: 'library-read-tools', // hub block, toolGroups/libraryReadBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS
   toolMap: 'tool-map', // hub block, toolGroups/toolMap.ts, platformPrompt.ts HUB_BLOCK_TAGS
   runbooks: 'runbooks', // context/runbookIndex.ts
   alwaysRules: 'always-rules', // context/alwaysRules.ts

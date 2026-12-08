@@ -8,8 +8,8 @@
  * is one section, sent once whichever of its tools the run holds.
  *
  * The text of each tool group is its own module (gitBlock.ts, sshBlock.ts, agentsBlock.ts, libraryBlock.ts,
- * noteBlock.ts, artifactBlock.ts, fileBlock.ts, boardBlock.ts, planningBlock.ts); a new group is a module and a
- * line in TOOL_BLOCKS below.
+ * noteBlock.ts, artifactBlock.ts, fileBlock.ts, boardBlock.ts, planningBlock.ts, libraryReadBlock.ts); a new
+ * group is a module and a line in TOOL_BLOCKS below.
  */
 import { agentsBlock } from './agentsBlock';
 import { artifactBlock } from './artifactBlock';
@@ -20,6 +20,7 @@ import { sshBlock } from './sshBlock';
 import { libraryBlock } from './libraryBlock';
 import { noteBlock } from './noteBlock';
 import { planningBlock } from './planningBlock';
+import { libraryReadBlock } from './libraryReadBlock';
 
 // The CLI's prefix on every hub tool's name; a section names tools without it.
 export const HUB_TOOL_PREFIX = 'mcp__hub__';
@@ -48,7 +49,8 @@ export type ToolBlockId =
   | 'artifactTools'
   | 'fileTools'
   | 'boardTools'
-  | 'planningTools';
+  | 'planningTools'
+  | 'libraryReadTools';
 
 const TOOL_BLOCKS: ReadonlyArray<ToolBlock> = [
   gitBlock,
@@ -60,6 +62,7 @@ const TOOL_BLOCKS: ReadonlyArray<ToolBlock> = [
   fileBlock,
   boardBlock,
   planningBlock,
+  libraryReadBlock,
 ];
 
 const matches = (pattern: string, name: string): boolean =>
