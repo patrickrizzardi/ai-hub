@@ -10,6 +10,7 @@ import { useNow } from '@/lib/clock';
 import { cx } from '@/lib/cx';
 import { formatElapsed } from '@/lib/duration';
 
+import { useSessionFiles } from '../api/files';
 import { useSessionImages } from '../api/images';
 import { useTranscript } from '../api/queries';
 import { useSessionQuestions } from '../api/questions';
@@ -26,7 +27,7 @@ import { hasStoppableStep, openTool, toolCalls } from '../logic/tools';
 import { assembleTranscript } from '../logic/transcript';
 import { estimateRow, flattenEntries } from '../logic/rows';
 import { useRowWindow } from '../useRowWindow';
-import { ImageSet } from './ImageSet';
+import { MessageAttachments } from './MessageAttachments';
 import { OpenRowsContext, StreamRow } from './StreamRow';
 
 interface SessionStreamProps {
@@ -70,6 +71,10 @@ const doingOf = (tool: ToolCall | null, session: SessionView, live: LiveSession)
   return { thinking: 'thinking', writing: 'writing', null: 'working' }[live.activity ?? 'null'];
 };
 
+/** How many images and files a queued message carries. */
+const attachedCount = (item: QueuedItem): number =>
+  (item.images?.length ?? 0) + (item.files?.length ?? 0);
+
 /** A message waiting for the agent, with how long its current work has run. */
 const Queued = ({
   item,
@@ -97,9 +102,11 @@ const Queued = ({
   return (
     <QueuedMessage
       source={item.text}
-      {...(item.images === undefined || item.images.length === 0
+      {...(attachedCount(item) === 0
         ? {}
-        : { attachments: <ImageSet images={item.images} align="end" /> })}
+        : {
+            attachments: <MessageAttachments images={item.images ?? []} files={item.files ?? []} />,
+          })}
       agent={agent}
       step={`${doing}, ${formatElapsed(now - (tool?.startedAt ?? startedAt))}`}
       canForceSend={hasStoppableStep(session, tool) && !item.interrupting}
@@ -138,6 +145,7 @@ export const SessionStream = ({
   const active = session.state !== 'idle' || live.open;
   const questions = useSessionQuestions(session.id);
   const sessionImages = useSessionImages(session.id);
+  const sessionFiles = useSessionFiles(session.id);
   const entries = useMemo(
     () =>
       assembleTranscript({
@@ -147,6 +155,7 @@ export const SessionStream = ({
         questions: questions.data ?? [],
         active,
         forwards: (sessionImages.data ?? []).filter((image) => image.source === 'forward'),
+        sessionFiles: sessionFiles.data ?? [],
         senderName: (sessionId) => {
           const sender = tree.find((entry) => entry.id === sessionId);
           return sender === undefined ? 'Agent' : agentName(sender);

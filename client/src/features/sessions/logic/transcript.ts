@@ -1,3 +1,4 @@
+import type { SessionFile } from '@shared/validation/SessionFile';
 import type { SessionImage } from '@shared/validation/SessionImage';
 import type { SessionQuestionView } from '@shared/validation/SessionQuestion';
 
@@ -62,6 +63,8 @@ export type Entry =
       text: string;
       /** The images it carries, above its words; empty for a message with none. */
       images: ReadonlyArray<SessionImage>;
+      /** The files it carries, in a list between its images and its words; empty for none. */
+      files: ReadonlyArray<SessionFile>;
       who: string;
       whoTip: string;
       undelivered: boolean;
@@ -88,6 +91,7 @@ interface Atom {
         kind: 'user';
         text: string;
         images: ReadonlyArray<SessionImage>;
+        files: ReadonlyArray<SessionFile>;
         who: string;
         whoTip: string;
         undelivered: boolean;
@@ -120,6 +124,11 @@ interface AssembleInput {
    * messageId is its id.
    */
   readonly forwards?: ReadonlyArray<SessionImage>;
+  /**
+   * The session's files its messages carried. A message the live view shows that this page did not
+   * send (so it holds no files of its own) takes the ones whose messageId is its id.
+   */
+  readonly sessionFiles?: ReadonlyArray<SessionFile>;
 }
 
 const youTip = 'You sent this message.';
@@ -195,6 +204,7 @@ const storedAtom = (
       kind: 'user',
       text: entry.text,
       images: entry.images ?? [],
+      files: entry.files ?? [],
       ...senderOf(entry, senderName),
       undelivered: false,
       midTurn: entry.midTurn,
@@ -206,6 +216,7 @@ const liveAtoms = (
   live: LiveSession,
   senderName: (sessionId: string) => string,
   forwards: ReadonlyArray<SessionImage>,
+  sessionFiles: ReadonlyArray<SessionFile>,
 ): Array<Atom> =>
   live.items.flatMap((item): Array<Atom> => {
     const base = { key: item.key, ms: null };
@@ -223,6 +234,11 @@ const liveAtoms = (
                 (item.id === undefined
                   ? []
                   : forwards.filter((image) => image.messageId === item.id)),
+              files:
+                item.files ??
+                (item.id === undefined
+                  ? []
+                  : sessionFiles.filter((file) => file.messageId === item.id)),
               ...senderOf({ from: item.from, interrupted: false }, senderName),
               undelivered: item.undelivered === true,
             },
@@ -548,12 +564,13 @@ export const assembleTranscript = ({
   active,
   senderName,
   forwards = [],
+  sessionFiles = [],
 }: AssembleInput): Array<Entry> => {
   // each call is shown once, merged from what the transcript and the live stream both know
   const calls = mergedToolCalls(messages, live);
   const held = new Set(messages.flatMap((entry) => (entry.type === 'toolUse' ? [entry.id] : [])));
   const stored = messages.flatMap((message) => storedAtom(message, calls, senderName) ?? []);
-  const fresh = liveAtoms(live, senderName, forwards).flatMap((atom): Array<Atom> => {
+  const fresh = liveAtoms(live, senderName, forwards, sessionFiles).flatMap((atom): Array<Atom> => {
     if (atom.body.kind !== 'tool') {
       return [atom];
     }
@@ -582,6 +599,7 @@ export const assembleTranscript = ({
         key: atom.key,
         text: atom.body.text,
         images: atom.body.images,
+        files: atom.body.files,
         who: atom.body.who,
         whoTip: atom.body.whoTip,
         undelivered: atom.body.undelivered,

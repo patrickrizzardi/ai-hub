@@ -1,12 +1,14 @@
 import { expect, test } from 'bun:test';
 
+import type { SessionFile } from '@shared/validation/SessionFile';
 import type { SessionImage } from '@shared/validation/SessionImage';
 import { UPLOAD_CHUNK_BYTES } from '@shared/validation/SessionImage';
 
 import type { Attachment, UploadEvent, UploadPhase } from './upload';
-import { admit, nextChunk, refusalOf, sendHold, uploadStep } from './upload';
+import { admit, nextChunk, readyToSend, refusalOf, sendHold, uploadStep } from './upload';
 
 const image = { id: 'i1' } as SessionImage;
+const file = { id: 'f1' } as SessionFile;
 const uploading: UploadPhase = { kind: 'uploading', uploadId: 'u1', received: 1024 };
 const failed: UploadPhase = { kind: 'failed', uploadId: 'u1', received: 1024, message: 'x' };
 const done: UploadPhase = { kind: 'done', image };
@@ -94,17 +96,41 @@ test.each([
   { file: { name: 'a.webp', type: 'image/webp', size: 10 * 1024 * 1024 }, reason: null },
   {
     file: { name: 'whiteboard-raw.heic', type: '', size: 1000 },
-    reason: 'HEIC can’t be shown. Use PNG, JPG, GIF or WebP.',
+    reason: 'HEIC can’t be attached.',
   },
   {
     file: { name: 'logo.svg', type: 'image/svg+xml', size: 1000 },
-    reason: 'SVG can’t be shown. Use PNG, JPG, GIF or WebP.',
+    reason: 'SVG can’t be attached.',
   },
   {
     file: { name: 'big.png', type: 'image/png', size: 14.2 * 1024 * 1024 },
     reason: '14.2 MB. The limit is 10 MB.',
   },
   { file: { name: 'empty.png', type: 'image/png', size: 0 }, reason: 'This file is empty.' },
+  { file: { name: 'contract.pdf', type: 'application/pdf', size: 20 * 1024 * 1024 }, reason: null },
+  // a browser names .md, .ts and .csv inconsistently, or not at all: the extension decides
+  { file: { name: 'runbook.md', type: '', size: 9 * 1024 }, reason: null },
+  { file: { name: 'SessionImages.tsx', type: 'video/mp2t', size: 256 * 1024 }, reason: null },
+  { file: { name: 'roadmap.pptx', type: '', size: 6.3 * 1024 * 1024 }, reason: null },
+  {
+    file: { name: 'site-survey-scans.pdf', type: 'application/pdf', size: 84.6 * 1024 * 1024 },
+    reason: '84.6 MB. The limit is 20 MB.',
+  },
+  {
+    file: { name: 'usage-export.csv', type: 'text/csv', size: 412 * 1024 },
+    reason: '412 KB. The limit is 256 KB.',
+  },
+  {
+    file: { name: 'budget.xlsx', type: '', size: 21 * 1024 * 1024 },
+    reason: '21.0 MB. The limit is 20 MB.',
+  },
+  {
+    file: { name: 'repo-snapshot.zip', type: 'application/zip', size: 5 },
+    reason: 'ZIP can’t be attached.',
+  },
+  { file: { name: 'old-report.doc', type: '', size: 5 }, reason: 'DOC can’t be attached.' },
+  { file: { name: 'Makefile', type: '', size: 5 }, reason: 'This file can’t be attached.' },
+  { file: { name: 'notes.txt', type: 'text/plain', size: 0 }, reason: 'This file is empty.' },
 ])('$file.name is refused with $reason', ({ file, reason }) => {
   expect(refusalOf(file)).toBe(reason);
 });
@@ -117,12 +143,29 @@ const attachment = (phase: UploadPhase): Attachment => {
 const png = { name: 'b.png', type: 'image/png', size: 10 };
 const svg = { name: 'c.svg', type: 'image/svg+xml', size: 10 };
 
-// Bug: a message carries a ninth image, or a refused file takes one of the eight places. Tier: High (a
-// limit on untrusted input).
-test('the eighth image fits, the ninth is turned away, and a refused file never takes a place', () => {
-  const seven = Array.from({ length: 7 }, () => attachment(done));
+// Bug: a message carries a ninth attachment because images and files are counted apart, or a refused
+// file takes one of the eight places. Tier: High (a limit on untrusted input).
+test('the eighth attachment fits, the ninth is turned away, and a refused file never takes a place', () => {
+  const pdf = { name: 'c.pdf', type: 'application/pdf', size: 10 };
+  const seven = [
+    ...Array.from({ length: 4 }, () => attachment(done)),
+    ...Array.from({ length: 3 }, () => attachment({ kind: 'done', file })),
+  ];
   const withRefused = [...seven, attachment({ kind: 'refused', reason: 'no' })];
-  expect(admit(withRefused, [png, svg, png])).toEqual({ admitted: [png, svg], turnedAway: 1 });
+  expect(admit(withRefused, [pdf, svg, png])).toEqual({ admitted: [pdf, svg], turnedAway: 1 });
+});
+
+// Bug: a finished file upload is stored as an image (or the reverse), so the send names it under the
+// wrong list and the hub refuses the message. Tier: High (the send's two lists).
+test('a finished upload keeps what it became, and the send carries images and files apart', () => {
+  expect(uploadStep(uploading, { type: 'finished', file })).toEqual({ kind: 'done', file });
+  expect(uploadStep(uploading, { type: 'finished', image })).toEqual({ kind: 'done', image });
+  const box = [
+    attachment({ kind: 'done', file }),
+    attachment(done),
+    attachment({ kind: 'refused', reason: 'no' }),
+  ];
+  expect(readyToSend(box)).toEqual({ images: [image], files: [file] });
 });
 
 // Bug: Send goes while an image is still uploading or has broken, so the message leaves without it; or a

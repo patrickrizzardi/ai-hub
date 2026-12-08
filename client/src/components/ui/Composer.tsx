@@ -44,16 +44,16 @@ interface ComposerProps {
    */
   readonly blockedReason?: string | null;
   /**
-   * Takes images: a paperclip before the chips opens the file picker, and images pasted into the
-   * box come here too. `accept` is the types the picker offers.
+   * Takes images and files: a paperclip before the chips opens the file picker, and files pasted
+   * into the box come here too. `accept` is the types the picker offers.
    */
   readonly attach?: {
     readonly onFiles: (files: ReadonlyArray<File>) => void;
     readonly accept: string;
   };
-  /** What waits to go with the message, drawn inside the box above the text (the image chips). */
+  /** What waits to go with the message, drawn inside the box above the text (the attachment chips). */
   readonly attachments?: ReactNode;
-  /** Something besides text will go, so an empty box can still be sent (images alone). */
+  /** Something besides text will go, so an empty box can still be sent (images or files alone). */
   readonly hasAttachments?: boolean;
   /**
    * Files are being dragged over the conversation: the box becomes the drop target, saying this
@@ -98,8 +98,8 @@ const AttachButton = ({
         variant="ghost"
         size="sm"
         iconOnly
-        aria-label="Attach images"
-        title="Attach images"
+        aria-label="Attach files"
+        title="Attach files"
         onClick={() => picker.current?.click()}
       >
         <Icon name="clip" size={16} />
@@ -118,7 +118,7 @@ const DropTarget = ({
 }): ReactElement => (
   <div className="pointer-events-none absolute inset-0 z-[2] grid place-content-center place-items-center gap-1 rounded-control border-[1.5px] border-dashed border-acc bg-drop p-2 text-center">
     <b className="flex items-center gap-2 text-[13.5px] font-semibold text-acc">
-      <Icon name="image" size={16} />
+      <Icon name="clip" size={16} />
       {title}
     </b>
     {detail === undefined ? null : <span className="text-small text-dim">{detail}</span>}
@@ -128,11 +128,11 @@ const DropTarget = ({
 /** The keys that send, and what else the box takes. */
 const KeyHint = ({
   variant,
-  images,
+  takesFiles,
   verb,
 }: {
   readonly variant: 'page' | 'pane' | 'panel';
-  readonly images: boolean;
+  readonly takesFiles: boolean;
   readonly verb: string;
 }): ReactElement => (
   <span
@@ -145,8 +145,8 @@ const KeyHint = ({
       variant === 'page' && '@max-[700px]:hidden',
     )}
   >
-    {images ? (
-      'Paste or drop images ·'
+    {takesFiles ? (
+      'Paste or drop files ·'
     ) : (
       <>
         <Kbd>Enter</Kbd> new line ·
@@ -276,7 +276,7 @@ export const Composer = ({
           {pane ? buttons : null}
         </div>
         <div className="flex flex-none items-center gap-1.5">
-          <KeyHint variant={variant} images={attach !== undefined} verb={hintVerb} />
+          <KeyHint variant={variant} takesFiles={attach !== undefined} verb={hintVerb} />
           {pane ? null : buttons}
           <SendButton
             size={size}

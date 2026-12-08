@@ -17,6 +17,8 @@ export const sessionKeys = {
   transcript: (id: string) => ['sessions', 'transcript', id] as const,
   /** A session's images, the gallery's source (api/images.ts). */
   images: (id: string) => ['sessions', 'images', id] as const,
+  /** A session's files (PDFs, text, Office documents) its messages carried (api/files.ts). */
+  files: (id: string) => ['sessions', 'files', id] as const,
   /** The questions a session's agent asked you (api/questions.ts). */
   questions: (id: string) => ['sessions', 'questions', id] as const,
   handoverReceivers: (id: string) => ['sessions', 'handover-receivers', id] as const,

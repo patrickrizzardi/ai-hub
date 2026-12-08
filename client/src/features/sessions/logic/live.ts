@@ -1,3 +1,4 @@
+import type { SessionFile } from '@shared/validation/SessionFile';
 import type { SessionImage } from '@shared/validation/SessionImage';
 
 import { assertNever } from '@/lib/assertNever';
@@ -95,6 +96,8 @@ export type LiveAction =
       text: string;
       /** The images the message carries; absent for one with none. */
       images?: ReadonlyArray<SessionImage>;
+      /** The files it carries; absent for one with none. */
+      files?: ReadonlyArray<SessionFile>;
       busy: boolean;
       at: number;
       order: number;
@@ -388,6 +391,7 @@ const messageDelivered = (
         turn,
         text: held.text,
         ...(held.images === undefined ? {} : { images: held.images }),
+        ...(held.files === undefined ? {} : { files: held.files }),
         at,
         id: event.id,
       }),
@@ -525,8 +529,8 @@ const onEvent = (s: LiveSession, event: SessionEvent, at: number): LiveSession =
       : s;
   }
   if (event.type === 'fileAdded') {
-    // a file belongs to its message, which the transcript carries; the socket does not read this
-    // event yet (the client's file list is the Frontend Engineer's)
+    // a file belongs to its message, which the transcript carries; the socket puts the file in the
+    // session's file list (api/files.ts), which a message shown live without its own files reads
     return s;
   }
   if (event.type === 'thinking' || event.type === 'answer' || event.type === 'blockSnapshot') {
@@ -556,7 +560,10 @@ const reduceOne = (s: LiveSession, action: LiveAction): LiveSession => {
       // a message that finds no turn running starts one, so it is shown as sent at once: no
       // `messageDelivered` ever comes for it, and its ack only stamps the id
       const opens = !(action.busy || s.open);
-      const images = action.images === undefined ? {} : { images: action.images };
+      const carried = {
+        ...(action.images === undefined ? {} : { images: action.images }),
+        ...(action.files === undefined ? {} : { files: action.files }),
+      };
       const awaiting = [
         ...s.awaiting,
         {
@@ -573,7 +580,7 @@ const reduceOne = (s: LiveSession, action: LiveAction): LiveSession => {
               key,
               turn,
               text: action.text,
-              ...images,
+              ...carried,
               at: action.at,
             })),
             awaiting,
@@ -587,7 +594,7 @@ const reduceOne = (s: LiveSession, action: LiveAction): LiveSession => {
               {
                 key: `live-${s.seq}`,
                 text: action.text,
-                ...images,
+                ...carried,
                 at: action.at,
                 interrupting: false,
               },
@@ -699,6 +706,7 @@ const refusedSend = (state: LiveState, message: string, at: number): LiveState =
           turn,
           text: waiting.text,
           ...(waiting.images === undefined ? {} : { images: waiting.images }),
+          ...(waiting.files === undefined ? {} : { files: waiting.files }),
           at: waiting.at,
           undelivered: true,
         }));

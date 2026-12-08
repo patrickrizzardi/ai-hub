@@ -55,7 +55,7 @@ test('an attached image uploads, rides in the send, and shows in your bubble; a 
     <SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />,
   );
   await server.socket.open();
-  await screen.findByRole('button', { name: 'Attach images' });
+  await screen.findByRole('button', { name: 'Attach files' });
   const picker = container.querySelector<HTMLInputElement>('input[type=file]');
   if (picker === null) {
     throw new Error('no file picker');
@@ -65,8 +65,8 @@ test('an attached image uploads, rides in the send, and shows in your bubble; a 
     new File([new Uint8Array(10)], 'whiteboard-raw.heic', { type: 'image/heic' }),
   ]);
 
-  const chips = screen.getByRole('list', { name: 'Images to send' });
-  expect(within(chips).getByText('HEIC can’t be shown. Use PNG, JPG, GIF or WebP.')).toBeDefined();
+  const chips = screen.getByRole('list', { name: 'Files to send' });
+  expect(within(chips).getByText('HEIC can’t be attached.')).toBeDefined();
   await within(chips).findByText('2 KB · ready');
 
   await user.click(screen.getByRole('textbox', { name: /^Message/ }));
@@ -80,7 +80,7 @@ test('an attached image uploads, rides in the send, and shows in your bubble; a 
     text: 'Same board on desktop.',
     imageIds: ['77777777-7777-4777-8777-000000000001'],
   });
-  expect(screen.queryByRole('list', { name: 'Images to send' })).toBeNull();
+  expect(screen.queryByRole('list', { name: 'Files to send' })).toBeNull();
   expect(await screen.findByRole('button', { name: 'Open board-desktop.png' })).toBeDefined();
 });
 
@@ -138,7 +138,7 @@ const sendOneImage = async (): Promise<{
     <SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />,
   );
   await server.socket.open();
-  await screen.findByRole('button', { name: 'Attach images' });
+  await screen.findByRole('button', { name: 'Attach files' });
   const picker = container.querySelector<HTMLInputElement>('input[type=file]');
   if (picker === null) {
     throw new Error('no file picker');
@@ -147,7 +147,7 @@ const sendOneImage = async (): Promise<{
   await screen.findByText('2 KB · ready');
   server.socket.mute = true;
   await user.click(screen.getByRole('button', { name: 'Send' }));
-  expect(screen.queryByRole('list', { name: 'Images to send' })).toBeNull();
+  expect(screen.queryByRole('list', { name: 'Files to send' })).toBeNull();
   return { user, server };
 };
 const sentImageId = '77777777-7777-4777-8777-000000000001';
@@ -162,9 +162,9 @@ test('a refused send’s images come back to the box once, and not again when th
     message: 'The session could not take the message.',
     freedImageIds: [sentImageId],
   });
-  const chips = await screen.findByRole('list', { name: 'Images to send' });
+  const chips = await screen.findByRole('list', { name: 'Files to send' });
   await user.click(within(chips).getByRole('button', { name: 'Remove board.png' }));
-  expect(screen.queryByRole('list', { name: 'Images to send' })).toBeNull();
+  expect(screen.queryByRole('list', { name: 'Files to send' })).toBeNull();
 
   await user.click(screen.getByRole('button', { name: 'New session' }));
   await user.click(
@@ -172,8 +172,8 @@ test('a refused send’s images come back to the box once, and not again when th
       name: /Wire session sockets/,
     }),
   );
-  await screen.findByRole('button', { name: 'Attach images' });
-  expect(screen.queryByRole('list', { name: 'Images to send' })).toBeNull();
+  await screen.findByRole('button', { name: 'Attach files' });
+  expect(screen.queryByRole('list', { name: 'Files to send' })).toBeNull();
 });
 
 // Bug: a refusal that comes after the message was handed over (its images went with it) puts them
@@ -183,5 +183,5 @@ test('a refusal that names no freed images puts nothing back', async () => {
   const { server } = await sendOneImage();
   await server.socket.push({ type: 'error', message: 'The turn failed to start.' });
   expect(await screen.findAllByText('The turn failed to start.')).not.toHaveLength(0);
-  expect(screen.queryByRole('list', { name: 'Images to send' })).toBeNull();
+  expect(screen.queryByRole('list', { name: 'Files to send' })).toBeNull();
 });

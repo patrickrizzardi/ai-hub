@@ -109,6 +109,13 @@
   --color-glass: rgb(23 26 30 / 0.7); /* an arrow floating over a full-screen image */
   --color-veil: rgb(10 11 13 / 0.62); /* over the last tile of a set, under its "+N" */
   --color-drop: rgb(12 13 15 / 0.9); /* the message box while images are dragged over it */
+  /* files in a chat (artifact bf5316b2, "Chat files"): the type tile's folded corner and text lines,
+     and a sent file's row on your cyan bubble (white at 4%, 6% hovered, 9% pressed) */
+  --color-tile-fold: #2b3138;
+  --color-tile-line: #353c44;
+  --color-file-row: rgb(255 255 255 / 0.04);
+  --color-file-row-hover: rgb(255 255 255 / 0.06);
+  --color-file-row-press: rgb(255 255 255 / 0.09);
   /* a task card's status, one colour each (docs/mockups/task-board.html); the board reads them as
      var(--color-st-*) through its --c custom property */
   --color-st-backlog: #6b727b;
