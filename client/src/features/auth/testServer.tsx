@@ -71,6 +71,9 @@ export interface AuthServer {
   readonly signInElsewhere: (email: string) => void;
   /** The next request to `path` fails as a network failure does, with no answer at all. */
   readonly dropNext: (path: string) => void;
+  /** The hub's rate limit answers every request to `path` with 429 until `stopThrottling` is called. */
+  readonly throttle: (path: string) => void;
+  readonly stopThrottling: (path: string) => void;
   /**
    * The next request to `path` is answered as the hub stands now, but the answer is held in flight
    * until the returned function lets it arrive.
@@ -88,6 +91,7 @@ export const fakeAuthServer = (
   const requests: Array<Recorded> = [];
   const sockets: Array<FakeSocket> = [];
   const dropped = new Set<string>();
+  const throttled = new Set<string>();
   const held = new Map<string, Promise<unknown>>();
   const view = ({ id, name, email }: Account): { user: AuthUser } => ({
     user: { id, name, email },
@@ -132,6 +136,7 @@ export const fakeAuthServer = (
 
   const answer = (method: string, path: string, body: unknown): Response => {
     requests.push({ method, path, body });
+    if (throttled.has(path)) return json({ error: 'Too many requests' }, 429);
     if (method === 'POST' && path === '/auth/login') return signIn(body);
     if (method === 'POST' && path === '/auth/signup') return signUp(body);
     if (session === null) return notSignedIn();
@@ -156,6 +161,12 @@ export const fakeAuthServer = (
     },
     dropNext: (path) => {
       dropped.add(path);
+    },
+    throttle: (path) => {
+      throttled.add(path);
+    },
+    stopThrottling: (path) => {
+      throttled.delete(path);
     },
     holdNext: (path) => {
       const { promise, resolve } = Promise.withResolvers<unknown>();

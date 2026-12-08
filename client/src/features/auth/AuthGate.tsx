@@ -9,7 +9,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { inBackground } from '@/lib/background';
 import type { AuthUser } from '@shared/validation/Auth';
 
-import { TransportProvider, useTransport } from '../library/api/http';
+import { ApiError, TransportProvider, useTransport } from '../library/api/http';
 import { meKey, SignOutIntent, useMe } from './api/session';
 
 /*
@@ -74,31 +74,53 @@ export const returnPath = (state: unknown): string => {
 /** What shows while the hub has not yet said who is signed in: the bare work-area colour. */
 const Waiting = (): ReactElement => <div aria-busy="true" className="h-full bg-region" />;
 
+const TOO_MANY_REQUESTS_STATUS = 429;
+
+/** What the gate says when the hub's answer to "who is signed in" did not come: silent, or throttling. */
+const unknownIdentityWords = (
+  error: unknown,
+): { readonly title: string; readonly description: string } =>
+  error instanceof ApiError && error.status === TOO_MANY_REQUESTS_STATUS
+    ? {
+        title: 'The hub is busy',
+        description:
+          'The hub is up but is answering too many requests right now, so it is not known who is signed in. Wait a moment, then try again.',
+      }
+    : {
+        title: 'Cannot reach the hub',
+        description: 'The hub did not answer, so it is not known who is signed in.',
+      };
+
 const Unreachable = ({
+  error,
   busy,
   onRetry,
 }: {
+  readonly error: unknown;
   readonly busy: boolean;
   readonly onRetry: () => void;
-}): ReactElement => (
-  <EmptyState
-    className="h-full bg-region"
-    title="Cannot reach the hub"
-    description="The hub did not answer, so it is not known who is signed in."
-    action={
-      <Button
-        aria-disabled={busy}
-        onClick={() => {
-          if (!busy) {
-            onRetry();
-          }
-        }}
-      >
-        {busy ? 'Trying again…' : 'Try again'}
-      </Button>
-    }
-  />
-);
+}): ReactElement => {
+  const { title, description } = unknownIdentityWords(error);
+  return (
+    <EmptyState
+      className="h-full bg-region"
+      title={title}
+      description={description}
+      action={
+        <Button
+          aria-disabled={busy}
+          onClick={() => {
+            if (!busy) {
+              onRetry();
+            }
+          }}
+        >
+          {busy ? 'Trying again…' : 'Try again'}
+        </Button>
+      }
+    />
+  );
+};
 
 /** Who an answer to "who is signed in" names: a user's id, nobody (null), or not known yet. */
 const identityOf = (answer: AuthUser | null | undefined): number | null | undefined =>
@@ -183,7 +205,11 @@ export const RequireSignIn = (): ReactElement => {
   if (me.data === undefined) {
     // a retry clears the error while it runs; errorUpdateCount still says the hub failed before
     return me.isError || me.errorUpdateCount > 0 ? (
-      <Unreachable busy={me.isFetching} onRetry={() => inBackground(me.refetch())} />
+      <Unreachable
+        error={me.error}
+        busy={me.isFetching}
+        onRetry={() => inBackground(me.refetch())}
+      />
     ) : (
       <Waiting />
     );
