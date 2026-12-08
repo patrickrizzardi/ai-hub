@@ -292,6 +292,34 @@ const paths = {
       <path d="M16.5 14.4c2.4 0 4 1.2 4.5 4" />
     </>
   ),
+  door: (
+    <>
+      <path d="M5 21V3h9v18M3 21h18" />
+      <path d="M14 3l4 2v16" />
+      <circle cx="11.5" cy="12.5" r=".6" />
+    </>
+  ),
+  shield: <path d="M12 3l7 3v5.5c0 4.5-3 8-7 9.5-4-1.5-7-5-7-9.5V6z" />,
+  branch: (
+    <>
+      <circle cx="6.5" cy="5.5" r="2" />
+      <circle cx="6.5" cy="18.5" r="2" />
+      <circle cx="17.5" cy="8" r="2" />
+      <path d="M6.5 7.5v9M17.5 10c0 4.5-11 3-11 6.5" />
+    </>
+  ),
+  checkCircle: (
+    <>
+      <circle cx="12" cy="12" r="9.5" />
+      <path d="M7.5 12.3l3 3 6-6.5" />
+    </>
+  ),
+  crossCircle: (
+    <>
+      <circle cx="12" cy="12" r="9.5" />
+      <path d="M8.5 8.5l7 7M15.5 8.5l-7 7" />
+    </>
+  ),
 } as const;
 
 export type IconName = keyof typeof paths;

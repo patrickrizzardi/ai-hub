@@ -18,6 +18,7 @@ interface MarkToolbarProps {
   readonly unsent: number;
   /** An artifact with no version has nothing to mark: the tools are off. */
   readonly disabled?: boolean;
+  readonly offReason?: string | null;
 }
 
 const segment =
@@ -43,6 +44,7 @@ export const MarkToolbar = ({
   total,
   unsent,
   disabled = false,
+  offReason = null,
 }: MarkToolbarProps): ReactElement => (
   <div className="flex flex-none flex-wrap items-center gap-2.5 border-b border-line px-3 py-2 max-sm:flex-nowrap max-sm:gap-1.5 max-sm:px-2 max-sm:py-1.5">
     <div
@@ -55,7 +57,7 @@ export const MarkToolbar = ({
           key={info.tool}
           type="button"
           aria-pressed={tool === info.tool}
-          disabled={disabled}
+          disabled={disabled || offReason !== null}
           aria-keyshortcuts={info.key}
           title={`${info.label} (${info.key})`}
           onClick={() => onTool(info.tool)}
@@ -69,6 +71,9 @@ export const MarkToolbar = ({
         </button>
       ))}
     </div>
+    {offReason === null ? null : (
+      <span className="text-small text-dim max-sm:hidden">{offReason}</span>
+    )}
     {earlierCount === 0 ? null : (
       <>
         <span className="text-small whitespace-nowrap text-dim max-sm:hidden">Earlier marks</span>

@@ -18,6 +18,7 @@ import { ArtifactFrame as HtmlFrame } from './ArtifactFrame';
 import { CommentPopover } from './CommentPopover';
 import { MarkOverlay } from './MarkOverlay';
 import type { EarlierMarks } from './MarkToolbar';
+import { ProofMedia } from './ProofMedia';
 
 const POPOVER_WIDTH = 336;
 /** How much of the page is kept above and left of a mark when it is scrolled to. */
@@ -62,6 +63,7 @@ interface FramePaneProps {
   readonly onLockedPointer: () => void;
   readonly onMarkSaved: (frameId: string, markId: number) => void;
   readonly onMarkSelect: (frameId: string, markId: number) => void;
+  readonly onImageSize?: (size: { width: number; height: number }) => void;
 }
 
 /** Where a Markdown frame's reading column sits in its scrolling box, in page px. */
@@ -98,6 +100,7 @@ export const FramePane = ({
   onLockedPointer,
   onMarkSaved,
   onMarkSelect,
+  onImageSize,
 }: FramePaneProps): ReactElement => {
   const isHtml = frame.kind === 'html';
   const bridge = useRef<FrameBridge | null>(null);
@@ -266,14 +269,28 @@ export const FramePane = ({
               onScroll={readGeometry}
               className="relative size-full overflow-auto bg-region"
             >
-              <div
-                ref={documentRef}
-                className="relative mx-auto max-w-[760px] px-2 pt-2 pb-10 max-sm:px-3"
-              >
-                <div data-artifact-root>
-                  <Markdown source={frame.content} />
+              {frame.kind === 'screenshot' ? (
+                <div ref={documentRef} className="relative mx-auto w-fit">
+                  <div data-artifact-root>
+                    <ProofMedia
+                      kind="screenshot"
+                      mediaId={frame.content}
+                      label={frame.label}
+                      onImageSize={onImageSize}
+                      className="!size-auto"
+                    />
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div
+                  ref={documentRef}
+                  className="relative mx-auto max-w-[760px] px-2 pt-2 pb-10 max-sm:px-3"
+                >
+                  <div data-artifact-root>
+                    <Markdown source={frame.content} />
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>

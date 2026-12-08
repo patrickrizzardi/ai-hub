@@ -3,6 +3,7 @@ import type {
   ArtifactFrameView,
   ArtifactMarkInput,
   ArtifactMarkView,
+  ArtifactProofView,
   ArtifactView,
   MarkShape,
 } from '@shared/validation/Artifact';
@@ -17,3 +18,5 @@ export type ArtifactDetail = Wire<ArtifactDetailView>;
 export type ArtifactFrame = Wire<ArtifactFrameView>;
 export type ArtifactMark = Wire<ArtifactMarkView>;
 export type { ArtifactMarkInput, MarkShape };
+
+export type ArtifactProof = Wire<ArtifactProofView>;
