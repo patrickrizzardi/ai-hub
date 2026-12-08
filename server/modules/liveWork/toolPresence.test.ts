@@ -99,8 +99,6 @@ test.each([
   expect(insideWorktree(ROOT, absolutePath)).toBe(expected);
 });
 
-// Catches: the path the agent sees (/work/repo) read as outside the worktree, which hides its reads
-// and edits from the live view.
 test('a path under /work/repo is the worktree file, for every presence tool', () => {
   const previous = Bun.env['WORKTREES_ROOT'];
   Bun.env['WORKTREES_ROOT'] = '/tmp/presence-root';

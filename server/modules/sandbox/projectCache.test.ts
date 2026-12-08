@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { prepareProjectCache, projectCacheMounts } from './projectCache';
+import { removeProjectCaches } from '../toolchains/launch';
 
 const previous = Bun.env['TOOLCHAINS_ROOT'];
 let root = '';
@@ -100,4 +101,49 @@ test('a launch folder left by a hub that stopped is swept at the next launch', a
     basename(launch.dotCacheDir),
   ]);
   await launch.release();
+});
+
+test('a launch that changed nothing does not publish over what another launch published meanwhile', async () => {
+  await mkdir(join(sharedDotCache(10), 'oxlint'), { recursive: true });
+  await writeFile(join(sharedDotCache(10), 'prettier'), '{"v":1}');
+  await writeFile(join(sharedDotCache(10), 'oxlint', 'entry'), 'v1');
+  const [idle, busy] = await Promise.all([launchOf(10), launchOf(10)]);
+  await writeFile(join(busy.dotCacheDir, 'prettier'), '{"v":2}');
+  await writeFile(join(busy.dotCacheDir, 'oxlint', 'entry'), 'v2');
+  await busy.release();
+  await idle.release();
+  expect(await readFile(join(sharedDotCache(10), 'prettier'), 'utf8')).toBe('{"v":2}');
+  expect(await readFile(join(sharedDotCache(10), 'oxlint', 'entry'), 'utf8')).toBe('v2');
+});
+
+test('the .cache is bound inside the worktree only for a writable worktree launch whose .cache is not a file', async () => {
+  const cache = await launchOf(11);
+  const checkout = join(root, 'checkout');
+  await mkdir(checkout);
+  const inWorktree = { cwd: checkout, cwdAt: '/work/repo' };
+  expect(projectCacheMounts(cache, { ...inWorktree, readOnly: false }).insideProject).toHaveLength(
+    1,
+  );
+  expect(projectCacheMounts(cache, { ...inWorktree, readOnly: true }).insideProject).toEqual([]);
+  expect(
+    projectCacheMounts(cache, { cwd: checkout, cwdAt: checkout, readOnly: false }).insideProject,
+  ).toEqual([]);
+  await writeFile(join(checkout, '.cache'), 'a file, not a folder');
+  expect(projectCacheMounts(cache, { ...inWorktree, readOnly: false }).insideProject).toEqual([]);
+  expect(projectCacheMounts(null, { ...inWorktree, readOnly: false })).toEqual({
+    binds: [],
+    env: {},
+    path: [],
+    insideProject: [],
+  });
+  await cache.release();
+});
+
+test("deleting a project removes its general cache and no other project's", async () => {
+  const [gone, kept] = await Promise.all([launchOf(12), launchOf(13)]);
+  await writeFile(join(gone.dir, 'bun-marker'), 'x');
+  await Promise.all([gone.release(), kept.release()]);
+  await removeProjectCaches(12);
+  await expect(readdir(gone.dir)).rejects.toThrow();
+  expect(await readdir(kept.dir)).toContain('worktree-dot-cache');
 });
