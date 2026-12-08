@@ -155,22 +155,21 @@ test.each([
 
 // High tier (a removal throws work away for good). Catches: the owner's removal of a worktree with
 // no session refusing it outright or removing it with its uncommitted work unasked, a refusal that
-// does not say what would be lost, or a removal that deletes the folder under a running editor or
-// leaves the folder or the local branch behind.
-test('removing a worktree of the owner’s asks before losing its work, and stops its editor first', async () => {
+// does not say what would be lost, or a removal that leaves the folder or the local branch behind.
+test('removing a worktree of the owner’s asks before losing its work', async () => {
   const made = (await create()).json;
   const route = `/api/v1/projects/${projectId}/editor`;
-  expect((await h.api(userId, 'POST', route, { worktreeId: made.id })).status).toBe(202);
-  let editor = await h.api(userId, 'GET', `${route}/${made.id}`);
+  expect((await h.api(userId, 'POST', route)).status).toBe(202);
+  let editor = await h.api(userId, 'GET', route);
   while (editor.json.state === 'starting') {
     await Bun.sleep(10);
-    editor = await h.api(userId, 'GET', `${route}/${made.id}`);
+    editor = await h.api(userId, 'GET', route);
   }
   expect(editor.json.state).toBe('ready');
   await writeFile(join(made.path, 'draft.md'), 'not committed\n');
 
   const asked = await h.api(userId, 'DELETE', `/api/v1/worktrees/${made.id}`);
-  const stillRunning = (await h.api(userId, 'GET', `${route}/${made.id}`)).json.state;
+  const stillRunning = (await h.api(userId, 'GET', route)).json.state;
   const removed = await h.api(userId, 'DELETE', `/api/v1/worktrees/${made.id}`, {
     acknowledgeLostWork: true,
     lossToken: asked.json.lossToken,
@@ -182,9 +181,45 @@ test('removing a worktree of the owner’s asks before losing its work, and stop
     'ready',
   ]);
   expect([removed.status, removed.json.status]).toEqual([200, 'removed']);
-  expect((await h.api(userId, 'GET', `${route}/${made.id}`)).status).toBe(404);
+  // the owner's worktree was a read-write root: the editor restarted without it, and runs on
+  const after = (await h.api(userId, 'GET', route)).json;
+  expect(['starting', 'ready']).toContain(after.state);
+  expect(after.roots.map((root: { worktreeId: number }) => root.worktreeId)).not.toContain(made.id);
   expect(existsSync(made.path)).toBe(false);
   expect(await git(repoDir, ['branch', '--list', made.branch])).toBe('');
+  await h.api(userId, 'DELETE', route);
+});
+
+// High tier (a removal throws work away for good). Catches: a removal that judges what it would
+// lose only before the read-write root is taken out of the editor, so a file the editor saves while
+// it restarts without the root is deleted unseen; the owner must be asked again about the work as
+// it is once the editor no longer holds the folder.
+test('a file the editor saves while it lets go of the root makes the removal ask again, and survives', async () => {
+  const made = (await create()).json;
+  const { editors } = await import('../modules/editor/editors');
+  const registry = editors();
+  const late = join(made.path, 'saved-on-the-way-out.md');
+  // the editor's restart without the root (answering true: the root was read-write) and its last save
+  const lastSave = spyOn(registry, 'detachRoot').mockImplementation(async () => {
+    await writeFile(late, 'the last save\n');
+    return true;
+  });
+  let removal: ApiResponse;
+  try {
+    removal = await h.api(userId, 'DELETE', `/api/v1/worktrees/${made.id}`);
+  } finally {
+    lastSave.mockRestore();
+  }
+
+  expect([removal.status, removal.json.lost, typeof removal.json.lossToken]).toEqual([
+    409,
+    '1 uncommitted change',
+    'string',
+  ]);
+  expect(existsSync(late)).toBe(true);
+  expect((await h.api(userId, 'GET', '/api/v1/worktrees')).json).toContainEqual(
+    expect.objectContaining({ id: made.id, status: 'active' }),
+  );
 });
 
 // High tier (an agent in the owner's checkout). Catches: an agent's worktree_create or dispatch
@@ -238,35 +273,27 @@ test('no agent path reaches a worktree of the owner’s', async () => {
   expect(existsSync(made.path)).toBe(true);
 });
 
-// High tier (a removal throws work away for good). Catches: a removal that judges what it would
-// lose before the worktree's editor stops, so a file the editor saves on its way out is deleted
-// unseen; the owner must be asked again about the work as it is once the editor is gone.
-test('a file the editor saves while it stops makes the removal ask again, and survives', async () => {
-  const made = (await create()).json;
-  const { editors } = await import('../modules/editor/editors');
-  const registry = editors();
-  const stop = registry.stopWorktreeEditor.bind(registry);
-  const late = join(made.path, 'saved-on-the-way-out.md');
-  const lastSave = spyOn(registry, 'stopWorktreeEditor').mockImplementation(async (id, why) => {
-    await writeFile(late, 'the last save\n');
-    return stop(id, why);
-  });
-  let removal: ApiResponse;
-  try {
-    removal = await h.api(userId, 'DELETE', `/api/v1/worktrees/${made.id}`);
-  } finally {
-    lastSave.mockRestore();
-  }
-
-  expect([removal.status, removal.json.lost, typeof removal.json.lossToken]).toEqual([
-    409,
-    '1 uncommitted change',
-    'string',
-  ]);
-  expect(existsSync(late)).toBe(true);
-  expect((await h.api(userId, 'GET', '/api/v1/worktrees')).json).toContainEqual(
-    expect.objectContaining({ id: made.id, status: 'active' }),
+// Medium tier (the project's one editor outlives a worktree's removal). Catches: a removal that
+// stops the whole project's editor (lifecycle.ts used to stop the removed worktree's own), or one
+// that leaves the removed worktree listed as a root.
+test("a worktree's removal leaves the project's editor running and drops the root", async () => {
+  const kept = (await create()).json;
+  const removed = (await create()).json;
+  const route = `/api/v1/projects/${projectId}/editor`;
+  const opened = await h.api(userId, 'POST', route);
+  expect(opened.json.roots.map((root: { worktreeId: number }) => root.worktreeId)).toContain(
+    removed.id,
   );
+
+  expect((await h.api(userId, 'DELETE', `/api/v1/worktrees/${removed.id}`)).status).toBe(200);
+
+  const after = await h.api(userId, 'GET', route);
+  expect(after.status).toBe(200);
+  expect(after.json.state).not.toBe('stopped');
+  const ids = after.json.roots.map((root: { worktreeId: number }) => root.worktreeId);
+  expect(ids).toContain(kept.id);
+  expect(ids).not.toContain(removed.id);
+  await h.api(userId, 'DELETE', route);
 });
 
 // High tier (the reconcile pass closes a row and deletes its branch when the folder reads as gone).

@@ -101,6 +101,12 @@ export const railRows = (
   return sortedBy(shown, railColumns(activity), controls.sort);
 };
 
+/** How many of the projects have a session waiting on the user: what the closed rail's tab shows. */
+export const projectsNeedingYou = (
+  projects: ReadonlyArray<Project>,
+  activity: (id: number) => ProjectActivity,
+): number => projects.filter((project) => activity(project.id).state === 'need').length;
+
 /** The mark in front of a row, hidden from assistive tech: the row's state text says the same. */
 const RowMark = ({
   project,

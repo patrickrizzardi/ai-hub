@@ -13,7 +13,7 @@ loopback only. One compose service, `caddy`, is published on the LAN: port 443 o
   `client-build` service, `/api` (REST and websockets) forwarded to the hub, and `/api/v1/media`
   (chat image bytes) forwarded to the hub's media listener;
 - `*.edit.redact.digital` (`EDITOR_DOMAIN`): every editor, forwarded to the editor proxy. A
-  wildcard, because each worktree's editor is its own origin, `w<worktreeId>.edit.redact.digital`
+  wildcard, because each project's editor is its own origin, `p<projectId>.edit.redact.digital`
   (docs/editor.md, "How the browser reaches it"); the bare `edit.redact.digital` is never used.
 
 Its certificate is a real Let's Encrypt one, for `hub.redact.digital` and `*.edit.redact.digital`.
@@ -61,7 +61,7 @@ profile, so a plain `docker compose up`, a worktree's stack and the tests never 
    would send the traffic through Cloudflare, which cannot reach a private address.
 
    The other way is local DNS records on the Ubiquiti gateway, with the same two names pointing at
-   10.1.4.4; the laptop must then use the gateway for DNS. If the gateway cannot hold a wildcard, each worktree's editor name needs a
+   10.1.4.4; the laptop must then use the gateway for DNS. If the gateway cannot hold a wildcard, each project's editor name needs a
    record of its own, so the Cloudflare records are the simpler choice. Either way the token in
    step 1 is still needed: the certificate is proven through the public zone.
 
@@ -76,7 +76,7 @@ profile, so a plain `docker compose up`, a worktree's stack and the tests never 
 
    `HUB_DOMAIN` adds `https://hub.redact.digital` to the origins the hub accepts
    (`WS_ALLOWED_ORIGINS`); without it the hub refuses every write and websocket from the LAN page. `EDITOR_DOMAIN`
-   moves every editor to `https://w<id>.edit.redact.digital` (`EDITOR_PUBLIC_ORIGIN`), so with it
+   moves every editor to `https://p<id>.edit.redact.digital` (`EDITOR_PUBLIC_ORIGIN`), so with it
    set the editors open only through Caddy. Do not put `COMPOSE_PROFILES=lan` in `.env`: worktrees
    copy it, and their stacks would then try to take port 443 too.
 
@@ -127,7 +127,7 @@ restart with Docker; a plain `docker compose up -d` later leaves them running.
 docker compose stop caddy client-build
 ```
 
-The LAN no longer reaches anything. To bring the editors back to `http://w<id>.editor.localhost`,
+The LAN no longer reaches anything. To bring the editors back to `http://p<id>.editor.localhost`,
 remove `EDITOR_DOMAIN` from `.env` and run `docker compose up -d server`. Setting `LAN_BIND_IP`
 back to 127.0.0.1 (or removing it) keeps Caddy on this machine's loopback the next time the
 profile starts it.

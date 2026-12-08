@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, statSync } from 'node:fs';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
@@ -22,7 +22,19 @@ import {
   prepareLaunchToolchains,
 } from '../toolchains/launch';
 import type { LaunchToolchains } from '../toolchains/launch';
-import { editorScratchRoot, editorServerRoot, projectExtensions } from './paths';
+import { rootBinds } from './access';
+import type { BoundRoot } from './access';
+import { presenceExtensionFolder } from './extension/build';
+import {
+  editorScratchRoot,
+  editorServerRoot,
+  presenceExtensionMount,
+  projectExtensions,
+  projectPresenceDir,
+  projectPresenceFile,
+  projectWorkspaceDir,
+  projectWorkspaceFile,
+} from './paths';
 import { machineDir, seedSettings, userDataDir } from './settings';
 import type { SettingsSync } from './settings';
 import { tryConnectPinned } from './socket';
@@ -30,23 +42,27 @@ import { tryConnectPinned } from './socket';
 // cspell:words bwrap openvscode
 
 /*
- * Starts one editor: openvscode-server for one worktree, inside the same bubblewrap recipe an agent
- * runs in (sandbox/bwrap.ts sandboxArgs, unchanged), listening on a unix socket the hub's editor
- * proxy reaches (proxy.ts) and nothing else. Placement and every flag were proven by
- * .claude/spikes/editor-seam-findings.md (placement A).
+ * Starts one editor: openvscode-server for one project, with the project's worktrees as the roots of
+ * its workspace, inside the same bubblewrap recipe an agent runs in (sandbox/bwrap.ts sandboxArgs,
+ * unchanged), listening on a unix socket the hub's editor proxy reaches (proxy.ts) and nothing
+ * else. Placement and every flag of one root were proven by .claude/spikes/editor-seam-findings.md
+ * (placement A); several roots by .claude/spikes/editor-multiroot-findings.md.
  *
- * What the server gets is what an agent launch in that worktree gets (claude/confine.ts, the same
- * pieces): the worktree read-write as its working folder; the project's hub repository read-only
- * beside it, so git status, diff and log work in the editor and every git write (stage, commit,
- * branch) fails in the kernel, the hub's own git tools being the one way to write it
- * (docs/design/ui-standards.md, "## Editor"); the project's typed secrets and its services'
+ * What the server gets is what an agent launch gets (claude/confine.ts, the same pieces): each root
+ * at its own path, read-write or read-only as its access says (access.ts rootBinds: the kernel's
+ * decision, since VS Code's readonly settings do not stop its terminal); the project's hub
+ * repository read-only beside them, so git status, diff and log work in every root and every git
+ * write (stage, commit, branch) fails in the kernel, the hub's own git tools being the one way to
+ * write it (docs/design/ui-standards.md, "## Editor"); the project's typed secrets and its services'
  * variables in its environment, under the hub's PATH and HOME; the services on their sandbox ports
  * and public hosts over the egress proxy (sandbox/egress.ts), where Open VSX's extension downloads
  * go; and the project's toolchains (toolchains/launch.ts, a writable launch's layout, with its
- * persistent caches). On top of that it gets four paths of its own:
+ * persistent caches). On top of that it gets five paths of its own:
  *  - the VS Code server's install (paths.ts editorServerRoot), read-only;
  *  - the project's extensions folder (paths.ts projectExtensions), read-write and kept between
  *    launches, never another project's;
+ *  - the folder of the project's workspace file (paths.ts projectWorkspaceDir), read-only: the hub
+ *    wrote the file before the launch (editors.ts, workspace.ts) and is the only one to change it;
  *  - a folder of its scratch for its socket, read-write, since the server makes the socket file;
  *  - a folder of its scratch as its --user-data-dir, read-write, with its Machine folder bound
  *    again on top, so that folder is a mount point inside the sandbox and only the settings file in
@@ -55,6 +71,16 @@ import { tryConnectPinned } from './socket';
  *    more after it exits, before the scratch goes (settings.ts).
  * HOME, /tmp and the rest of the user-data folder are the launch's own and go with it, so whatever
  * else the server stores (an extension's global storage, its logs) starts fresh at every launch.
+ * And two for live presence (docs/editor.md, "Live presence in VS Code"):
+ *  - the folder of the project's presence file (paths.ts projectPresenceDir), read-only: the hub
+ *    rewrites the file as presence changes (presence/presenceFeed.ts) and the extension reads it,
+ *    named by HUB_PRESENCE_FILE in the server's environment;
+ *  - the hub's presence extension (extension/build.ts), built from the repository and bound
+ *    read-only over a folder of the server's own built-in extensions (paths.ts
+ *    presenceExtensionMount), so it is a built-in the server loads at start and no code in the
+ *    project can replace it. The image makes that folder (Dockerfile), because a mount point cannot
+ *    be made inside the read-only bind of the server's install; a launch with no such folder fails
+ *    and says so.
  *
  * The server runs with no connection token: its socket is reachable only from the hub's process and
  * from inside its own sandbox, and the proxy checks the caller before it forwards anything. It runs
@@ -87,10 +113,11 @@ export interface EditorLaunch {
   launchId: string;
   userId: number;
   projectId: number;
-  worktreeId: number;
-  // the worktree's folder, the repository it is checked out of, and its session, whose
-  // session-scoped service databases the editor uses (null once that session is deleted)
-  worktree: { path: string; gitDir: string; sessionId: string | null };
+  // the repository every root is checked out of
+  gitDir: string;
+  // the project's worktrees to bind, each with the access the kernel gives it (access.ts); not
+  // empty, and already named in the workspace file the caller wrote (workspace.ts)
+  roots: ReadonlyArray<BoundRoot>;
   // a stop while it starts: every wait ends at once and everything taken is given back
   signal: AbortSignal;
 }
@@ -123,7 +150,7 @@ interface ProjectAccess {
  * secret or service variable replaces them, and SHELL with them.
  */
 const projectAccess = async (launch: EditorLaunch): Promise<ProjectAccess> => {
-  const { userId, projectId, worktree, signal } = launch;
+  const { userId, projectId, signal } = launch;
   const user = await loadRedaction(userId);
   const secrets = await projectEnvironment(userId, projectId);
   signal.throwIfAborted();
@@ -132,14 +159,14 @@ const projectAccess = async (launch: EditorLaunch): Promise<ProjectAccess> => {
       ? null
       : await serviceRuntime().projectRuntimeEnv(projectId, {
           consumer: 'sandbox',
-          sessionId: worktree.sessionId,
+          sessionId: null,
           signal,
         });
   let toolchains: LaunchToolchains = NO_TOOLCHAINS;
   try {
     toolchains = await prepareLaunchToolchains({
       projectId,
-      sessionId: `editor:${launch.worktreeId}`,
+      sessionId: `editor:project:${projectId}`,
       writable: true,
       signal,
     });
@@ -188,8 +215,8 @@ const serverArgs = (
       '--without-connection-token',
       '--server-base-path',
       `/${launch.launchId}`,
-      '--default-folder',
-      launch.worktree.path,
+      '--default-workspace',
+      projectWorkspaceFile(launch.projectId),
       '--extensions-dir',
       extensions,
       '--user-data-dir',
@@ -279,7 +306,12 @@ const prepare = async (
   launch: EditorLaunch,
   access: ProjectAccess,
   taken: Taken,
-): Promise<{ socket: string; argv: Array<string>; env: Record<string, string | undefined> }> => {
+): Promise<{
+  socket: string;
+  cwd: string;
+  argv: Array<string>;
+  env: Record<string, string | undefined>;
+}> => {
   const home = access.env['HOME'];
   if (home === undefined) throw new Error("The hub's HOME is not set");
   const layout = launchLayout(access.toolchains, home);
@@ -300,9 +332,22 @@ const prepare = async (
   mkdirSync(extensions, { recursive: true, mode: 0o700 });
   const socket = join(socketDir, 'editor.sock');
   const { command, args } = serverArgs(launch, socket, extensions, userDataDir(scratch));
+  const { cwd, binds: rootsBound } = rootBinds(launch.roots);
+  const presenceDir = projectPresenceDir(launch.projectId);
+  mkdirSync(presenceDir, { recursive: true, mode: 0o700 });
+  const presenceMount = presenceExtensionMount();
+  if (statSync(presenceMount, { throwIfNoEntry: false })?.isDirectory() !== true) {
+    throw new EditorLaunchFailed(
+      `The VS Code server's install has no ${presenceMount} folder to bind the presence extension onto; rebuild the hub's image (Dockerfile) or make the folder`,
+    );
+  }
   const binds = [
     { path: editorServerRoot(), readOnly: true },
-    { path: launch.worktree.gitDir, readOnly: true },
+    { path: await presenceExtensionFolder(), readOnly: true, at: presenceMount },
+    { path: presenceDir, readOnly: true },
+    { path: launch.gitDir, readOnly: true },
+    { path: projectWorkspaceDir(launch.projectId), readOnly: true },
+    ...rootsBound,
     { path: extensions, readOnly: false },
     { path: socketDir, readOnly: false },
     { path: userDataDir(scratch), readOnly: false },
@@ -310,8 +355,8 @@ const prepare = async (
     ...layout.binds,
   ];
   const sandbox = sandboxArgs({
-    cwd: launch.worktree.path,
-    readOnly: false,
+    cwd: cwd.path,
+    readOnly: cwd.readOnly,
     network: egress.network,
     home,
     scratch,
@@ -320,8 +365,14 @@ const prepare = async (
   });
   return {
     socket,
+    cwd: cwd.path,
     argv: [...sandbox, ...args],
-    env: { ...rest, ...layout.env, ...(path === undefined ? {} : { PATH: path }) },
+    env: {
+      ...rest,
+      ...layout.env,
+      ...(path === undefined ? {} : { PATH: path }),
+      HUB_PRESENCE_FILE: projectPresenceFile(launch.projectId),
+    },
   };
 };
 
@@ -336,7 +387,7 @@ interface Started {
 // settles after it.
 const start = (
   launch: EditorLaunch,
-  { argv, env }: { argv: Array<string>; env: Record<string, string | undefined> },
+  { argv, cwd, env }: { argv: Array<string>; cwd: string; env: Record<string, string | undefined> },
   redactor: Redactor,
   onEnd: () => Promise<void>,
 ): Started => {
@@ -344,7 +395,7 @@ const start = (
   // descriptor 3 is where the relay hands an agent its token (sandbox/relay.ts), and an editor,
   // which has none, gets an empty pipe there
   const child = spawn(bwrapBinary(), argv, {
-    cwd: launch.worktree.path,
+    cwd,
     env,
     stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
   });
@@ -372,7 +423,7 @@ const start = (
       .trim()
       .slice(-OUTPUT_LOGGED);
     console.warn(
-      `The editor of worktree ${launch.worktreeId} ${how}${output === '' ? '' : `:\n${output}`}`,
+      `The editor of project ${launch.projectId} ${how}${output === '' ? '' : `:\n${output}`}`,
     );
     exit.resolve(how);
   });

@@ -1,0 +1,42 @@
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, test } from 'bun:test';
+
+import { fakeProjectsServer, ProjectsHarness } from './testServer';
+
+beforeEach(() => window.localStorage.clear());
+afterEach(cleanup);
+
+const railList = (): HTMLElement | null => screen.queryByRole('list', { name: 'Projects' });
+
+// Medium tier (a user flow). Catches: the Editor opening with the project rail taking 248px it
+// does not need; the tab not opening it again; the choice lost on the next visit; and another
+// project tab losing its always-open rail.
+test('the Editor opens with the rail closed behind its tab, the tab opens it, and the choice is kept', async () => {
+  const server = fakeProjectsServer();
+  const user = userEvent.setup({ delay: null });
+  render(<ProjectsHarness transport={server.transport} entry="/projects/1/editor" />);
+
+  const tab = await screen.findByRole('button', { name: 'Show projects' });
+  expect(tab.getAttribute('aria-expanded')).toBe('false');
+  expect(railList()).toBeNull();
+
+  await user.click(tab);
+  expect(await screen.findByRole('list', { name: 'Projects' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Hide projects' }).getAttribute('aria-expanded')).toBe(
+    'true',
+  );
+  expect(window.localStorage.getItem('editorRail')).toContain('"open":true');
+
+  cleanup();
+  render(<ProjectsHarness transport={server.transport} entry="/projects/1/editor" />);
+  expect(await screen.findByRole('button', { name: 'Hide projects' })).toBeTruthy();
+  expect(railList()).toBeTruthy();
+});
+
+test('the other tabs keep the always-open rail and show no tab', async () => {
+  const server = fakeProjectsServer();
+  render(<ProjectsHarness transport={server.transport} entry="/projects/1" />);
+  expect(await screen.findByRole('list', { name: 'Projects' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /projects$/ })).toBeNull();
+});

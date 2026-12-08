@@ -19,10 +19,10 @@ import { tryConnectPinned } from './socket';
  * .claude/spikes/editor-seam-findings.md, section 3). And why its own origin: the editor serves the
  * project's files as they are (an .html file comes back as text/html with its scripts), and web
  * extensions run on the page's origin, so on the hub's origin any project file or extension would
- * run as the hub's page and call the hub's API as the owner. And each worktree's editor on an origin
+ * run as the hub's page and call the hub's API as the owner. And each project's editor on an origin
  * of its own (editors.ts): on one origin shared by every editor, a project's page or extension could
  * read and write another project's editor's browser storage and script its pages. The browser
- * reaches each at its worktree's host under EDITOR_PUBLIC_ORIGIN, never the hub's address.
+ * reaches each at its project's host under EDITOR_PUBLIC_ORIGIN, never the hub's address.
  *
  * Signing in (signIn.ts has the whole flow): the browser never sends the hub's session cookie here,
  * since it is host-only on the hub's own host and every editor has a host of its own. The client
@@ -39,10 +39,10 @@ import { tryConnectPinned } from './socket';
  *    nothing); a session lookup that fails is 500;
  *  - the launch id must name a ready editor of that user, and the Host header (lowercased, its port
  *    included) must be exactly that editor's own host, else 404, with nothing said about whether it
- *    exists: a launch id asked for on another worktree's host, the base's bare host, any other name
+ *    exists: a launch id asked for on another project's host, the base's bare host, any other name
  *    or no Host at all reaches nothing;
  *  - an upgrade that sends an Origin must send that editor's own origin or one of the hub client's
- *    (WS_ALLOWED_ORIGINS, as the hub's own websocket reads them), else 403; another worktree's
+ *    (WS_ALLOWED_ORIGINS, as the hub's own websocket reads them), else 403; another project's
  *    editor is a foreign page. An upgrade with no Origin is no browser, and still has to be signed
  *    in (the hub's websocket has the same rule, transport/ws/options.ts). Every answer that tells
  *    these apart comes after the cookie check, which only the owner's browser passes, so a page
@@ -58,7 +58,7 @@ import { tryConnectPinned } from './socket';
  * editor's own Content-Security-Policy is kept beside it (a browser enforces both). Every
  * Set-Cookie from the editor is dropped, on a response and on an upgrade's answer alike: nothing in
  * the editor needs a cookie, and every editor's host sits under the same base, where a cookie set
- * with a Domain reaches the other worktrees' editors, which the browser counts as the same site.
+ * with a Domain reaches the other projects' editors, which the browser counts as the same site.
  * The one cookie this listener sets is its own hub_editor, on the ticket's redirect.
  *
  * A proxied websocket is one window of the editor: it holds the editor's lease from its upgrade to

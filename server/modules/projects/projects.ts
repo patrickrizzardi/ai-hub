@@ -413,9 +413,10 @@ const assertNoPlans = async (
  * running and its port handed out again. Once the row is gone, the toolchains it picked are pushed
  * again without it (its picks went with the row, so an open Settings › Toolchains page would
  * still name it as a user), its toolchain caches go (toolchains/launch.ts removeProjectCaches),
- * and so do its editors' extensions (editor/editors.ts
- * removeProjectEditorData); a failure there is logged, and the project stays deleted. Its editors
- * stopped already, each with its worktree's removal (worktrees/lifecycle.ts).
+ * and so do its editor's extensions and workspace file (editor/editors.ts
+ * removeProjectEditorData, which stops the editor first: a worktree's removal
+ * (worktrees/lifecycle.ts) only drops its root from a running editor); a failure there is logged,
+ * and the project stays deleted.
  */
 export const deleteProject = async (userId: number, id: number): Promise<void> => {
   const found = await findProject(userId, id);

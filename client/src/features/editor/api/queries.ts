@@ -1,5 +1,6 @@
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef } from 'react';
 
 import { inBackground } from '@/lib/background';
 import type { EditorTicketView, EditorView } from '@shared/validation/Editor';
@@ -17,6 +18,7 @@ import type {
 import { libraryKeys, swapWorktree } from '../../library/api/cache';
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
+import type { RestartKind } from '../logic/restart';
 import { editorKeys, openAnswer, swapChanges, swapPublish } from './cache';
 
 /*
@@ -27,8 +29,10 @@ import { editorKeys, openAnswer, swapChanges, swapPublish } from './cache';
  * refetch.
  */
 
-/** How often the open worktree's changes are read again while the editor shows: files change in it
- * as the owner types in VS Code and as its agent works, and nothing pushes that. */
+/**
+ * How often a project's publish status is read again while the editor shows: the hub answers it
+ * from its own repository and nothing pushes it.
+ */
 export const CHANGES_POLL_MS = 10_000;
 
 /** The user's live worktrees, every project's, newest first; pushed rows keep it current. */
@@ -41,28 +45,25 @@ export const useLiveWorktrees = (): UseQueryResult<Array<WorktreeView>, ApiError
 };
 
 /**
- * The worktree's editor, opened while `open` holds: the open is idempotent (an editor starting or
+ * The project's editor, opened while `open` holds: the open is idempotent (an editor starting or
  * ready answers as it is, a stopped one starts again), so it is this query's read too, and a
  * reconnect's re-read re-opens nothing that runs. A stopped editor is stale at once, so showing
  * the section again starts it again; a failed one waits for `refetch`, the owner's Try again.
  */
 export const useEditorView = (
   projectId: number,
-  worktreeId: number | null,
   open: boolean,
 ): UseQueryResult<EditorView, ApiError> => {
   const request = useRequest();
   const client = useQueryClient();
   return useQuery({
-    queryKey: editorKeys.view(projectId, worktreeId ?? 0),
+    queryKey: editorKeys.view(projectId),
     queryFn: async () => {
       const sentAt = Date.now();
-      const row = await request<EditorView>('POST', `/projects/${projectId}/editor`, {
-        worktreeId,
-      });
+      const row = await request<EditorView>('POST', `/projects/${projectId}/editor`);
       return openAnswer(client, row, sentAt);
     },
-    enabled: open && worktreeId !== null,
+    enabled: open,
     staleTime: (query) => (query.state.data?.state === 'stopped' ? 0 : Infinity),
     refetchOnWindowFocus: false,
     retry: false,
@@ -79,19 +80,13 @@ export const useEditorView = (
  */
 export const useEditorFrameUrl = (
   projectId: number,
-  worktreeId: number,
   launchUrl: string,
 ): UseQueryResult<string, ApiError> => {
   const request = useRequest();
   return useQuery({
     queryKey: editorKeys.frameUrl(launchUrl),
     queryFn: async () =>
-      (
-        await request<EditorTicketView>(
-          'POST',
-          `/projects/${projectId}/editor/${worktreeId}/ticket`,
-        )
-      ).url,
+      (await request<EditorTicketView>('POST', `/projects/${projectId}/editor/ticket`)).url,
     staleTime: Infinity,
     gcTime: 0,
     refetchOnWindowFocus: false,
@@ -100,39 +95,78 @@ export const useEditorFrameUrl = (
   });
 };
 
-/** Stops the worktree's editor; one already gone (stopped while idle) counts as stopped. */
-export const useStopEditor = (
+/**
+ * Asks the hub to restart the project's editor for a changed root: Unlock or Lock one agent
+ * worktree (its id), or Attach every worktree made since it started (`worktreeId` null). The hub
+ * answers at once with the editor `starting` under a new url, or 200 with the editor as it is when
+ * nothing needed a restart; either is swapped in and the ready push follows.
+ */
+export const useRestartEditor = (
   projectId: number,
-): UseMutationResult<EditorView, ApiError, number> => {
+): UseMutationResult<EditorView, ApiError, RestartRequest> => {
   const request = useRequest();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (worktreeId) =>
-      request<EditorView>('DELETE', `/projects/${projectId}/editor/${worktreeId}`).catch(
-        (error: ApiError) => {
-          if (error.status !== 404) {
-            throw error;
-          }
-          return { projectId, worktreeId, state: 'stopped', reason: null, url: null } as const;
-        },
-      ),
+    mutationFn: async ({ kind, worktreeId }) => {
+      const sentAt = Date.now();
+      const path =
+        kind === 'attach'
+          ? `/projects/${projectId}/editor/attach`
+          : `/projects/${projectId}/editor/worktrees/${worktreeId}/${kind}`;
+      return openAnswer(client, await request<EditorView>('POST', path), sentAt);
+    },
     onSuccess: (row) => {
-      client.setQueryData<EditorView>(editorKeys.view(row.projectId, row.worktreeId), row);
+      client.setQueryData<EditorView>(editorKeys.view(row.projectId), row);
     },
   });
 };
 
-/** A worktree's uncommitted files, read again every CHANGES_POLL_MS while `live`. */
+/** What a restart asks for: unlock or lock one worktree, or attach (worktreeId null). */
+export interface RestartRequest {
+  readonly kind: RestartKind;
+  readonly worktreeId: number | null;
+}
+
+/** Stops the project's editor; one already gone (stopped while idle) counts as stopped. */
+export const useStopEditor = (projectId: number): UseMutationResult<EditorView, ApiError, void> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async () =>
+      request<EditorView>('DELETE', `/projects/${projectId}/editor`).catch((error: ApiError) => {
+        if (error.status !== 404) {
+          throw error;
+        }
+        return { projectId, state: 'stopped', reason: null, url: null, roots: [] } as const;
+      }),
+    onSuccess: (row) => {
+      client.setQueryData<EditorView>(editorKeys.view(row.projectId), row);
+    },
+  });
+};
+
+/**
+ * A worktree's uncommitted files (the commit and discard dialogs list them with their token), read
+ * once and again whenever `changedAt` moves: the live feed's row for the worktree (its
+ * `updatedAt`) says its files changed, so nothing polls.
+ */
 export const useWorktreeChanges = (
   worktreeId: number | null,
-  live: boolean,
+  changedAt: string | undefined,
 ): UseQueryResult<WorktreeChangesView, ApiError> => {
   const request = useRequest();
+  const client = useQueryClient();
+  const seen = useRef(changedAt);
+  useEffect(() => {
+    if (seen.current !== changedAt) {
+      seen.current = changedAt;
+      inBackground(client.invalidateQueries({ queryKey: editorKeys.changes(worktreeId ?? 0) }));
+    }
+  }, [changedAt, client, worktreeId]);
   return useQuery({
     queryKey: editorKeys.changes(worktreeId ?? 0),
     queryFn: async () => request('GET', `/worktrees/${worktreeId}/changes`),
     enabled: worktreeId !== null,
-    refetchInterval: live ? CHANGES_POLL_MS : false,
   });
 };
 
@@ -159,6 +193,19 @@ export const useCreateOwnerWorktree = (
  * loses nothing; one that holds unsaved work is refused 409 with the token (`lossOf`), and sending
  * that token back removes it only while the work is still exactly that.
  */
+/** The key of a worktree removal, so the Editor can tell one is under way (usePendingRemoval). */
+const removeWorktreeKey = ['editor', 'removeWorktree'] as const;
+
+/**
+ * The worktree whose removal is waiting on the hub, if any. A writable root's removal restarts
+ * VS Code first (about 2 s), and the Editor says so while it does (ui-standards "Editor").
+ */
+export const usePendingRemovalId = (): number | null =>
+  useMutationState({
+    filters: { mutationKey: removeWorktreeKey, status: 'pending' },
+    select: (mutation) => (mutation.state.variables as { worktreeId: number }).worktreeId,
+  }).at(-1) ?? null;
+
 export const useRemoveWorktree = (): UseMutationResult<
   WorktreeView,
   ApiError,
@@ -167,6 +214,7 @@ export const useRemoveWorktree = (): UseMutationResult<
   const request = useRequest();
   const client = useQueryClient();
   return useMutation({
+    mutationKey: removeWorktreeKey,
     mutationFn: async ({ worktreeId, lossToken }) =>
       request(
         'DELETE',
@@ -233,8 +281,8 @@ export const useDiscardChanges = (
 /**
  * Where an owner worktree's branch stands against GitHub: how many commits are not there, whether
  * its copy is at HEAD, and the pull request the hub recorded. The hub answers from its own
- * repository and never calls GitHub, so it is read again every CHANGES_POLL_MS while `live`, as
- * the changes are. A project with no GitHub repository answers `github: false`.
+ * repository and never calls GitHub, so it is read again every CHANGES_POLL_MS while `live`. A
+ * project with no GitHub repository answers `github: false`.
  */
 export const usePublishStatus = (
   worktreeId: number,

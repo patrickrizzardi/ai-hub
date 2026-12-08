@@ -14,6 +14,7 @@ import { useRunning } from '@/features/org/running/useRunning';
 import { useAllSessions } from '@/features/sessions/api/queries';
 import { SessionsPage } from '@/features/sessions/SessionsPage';
 import { inBackground } from '@/lib/background';
+import { useMediaQuery } from '@/lib/useMediaQuery';
 import { describeFailure } from '@/lib/failure';
 
 import { useProjectArtifacts } from '../artifacts/api/queries';
@@ -44,12 +45,14 @@ import { activityByProject, quietProject } from './projectActivity';
 import { ProjectHeader } from './ProjectHeader';
 import { newestLead } from './leadSession';
 import type { RailControls } from './ProjectRail';
-import { initialRail, ProjectRail, railRows, shortPlace } from './ProjectRail';
+import { initialRail, ProjectRail, projectsNeedingYou, railRows, shortPlace } from './ProjectRail';
 import { CentreNote } from './CentreNote';
 import { ProjectCredentials } from './ProjectCredentials';
 import { ProjectGit } from './ProjectGit';
 import { libraryCount, ProjectLibrary, useProjectLibrary } from './ProjectLibrary';
 import { ProjectOverview } from './ProjectOverview';
+import { RAIL_ID, RailToggle } from './RailTab';
+import { useEditorRail } from './useEditorRail';
 import type { ProjectSection } from './sections';
 import { sectionOf, sectionPath, sessionPath } from './sections';
 
@@ -157,7 +160,9 @@ const NoProject = ({
   );
 };
 
-const trigger = 'px-3 pt-3 pb-[11px]';
+const fullTrigger = 'px-3 pt-3 pb-[11px]';
+// on the Editor's one 40px row
+const compactTrigger = 'h-10 px-3';
 
 /**
  * The section tabs along the header's foot, each with its count; the Sessions', in amber, is the
@@ -169,12 +174,16 @@ const SectionTabs = ({
   uncommitted,
   needYou,
   overviewTab,
+  compact,
 }: {
   readonly project: Project;
   readonly uncommitted: number | null;
   readonly needYou: number;
   readonly overviewTab: RefObject<HTMLButtonElement | null>;
+  /** The tabs sit on the Editor's 40px header row. */
+  readonly compact: boolean;
 }): ReactElement => {
+  const trigger = compact ? compactTrigger : fullTrigger;
   const library = libraryCount(useProjectLibrary(project.id));
   const artifactCount = useProjectArtifacts(project.id).data?.length;
   const picked = useProjectPicks(project.id).data?.picks.length ?? 0;
@@ -187,7 +196,10 @@ const SectionTabs = ({
       ? null
       : credentialsCount(project, secrets.data, accounts.data);
   return (
-    <TabsList aria-label={`${project.name} sections`} className="gap-0.5 border-b-0 px-2.5">
+    <TabsList
+      aria-label={`${project.name} sections`}
+      className={compact ? 'h-full gap-0.5 border-b-0 px-0' : 'gap-0.5 border-b-0 px-2.5'}
+    >
       <TabsTrigger ref={overviewTab} value="overview" className={trigger}>
         Overview
       </TabsTrigger>
@@ -247,6 +259,9 @@ const SectionTabs = ({
   );
 };
 
+/** The width at and below which the Editor is a note: Chief's decision, phone width. */
+const PHONE_QUERY = '(max-width: 760px)';
+
 // a section kept mounted while another shows, so a switch keeps the picked plan, the open card and
 // the Library's filters where they were
 const kept = 'min-h-0 flex-1 data-[state=inactive]:hidden';
@@ -292,6 +307,11 @@ const ProjectWorkspace = ({
   const overviewTab = useRef<HTMLButtonElement>(null);
   const library = useProjectLibrary(project.id);
   const editing = section === 'editor';
+  // a phone gets only a note in the Editor, so it keeps the full header
+  const phone = useMediaQuery(PHONE_QUERY);
+  const compactHeader = editing && !phone;
+  // where the Editor's buttons go on its one-row header (a portal target the header holds)
+  const [editorActions, setEditorActions] = useState<HTMLElement | null>(null);
   const worktrees = useEditorWorktrees(project.id, editorPick, editing);
   useEffect(() => {
     if (editing) {
@@ -323,8 +343,17 @@ const ProjectWorkspace = ({
               uncommitted={worktrees.uncommitted}
               needYou={activity.attention}
               overviewTab={overviewTab}
+              compact={compactHeader}
             />
           }
+          {...(compactHeader
+            ? {
+                compact: {
+                  branch: worktrees.rows?.[0]?.worktree.defaultBranch ?? null,
+                  actions: setEditorActions,
+                },
+              }
+            : {})}
           onOpenEditor={editing ? null : () => go('editor')}
           onTalkToLead={() => {
             // the project's newest lead, else the start panel for this project
@@ -388,13 +417,16 @@ const ProjectWorkspace = ({
         <TabsContent
           value="editor"
           {...(editing || editorSeen === project.id ? { forceMount: true } : {})}
-          className={`flex flex-col bg-region ${kept} max-[1040px]:h-[max(600px,100dvh)] max-[1040px]:flex-none`}
+          className={`flex flex-col bg-region ${kept} max-[1040px]:h-[max(600px,100dvh)] max-[1040px]:flex-none max-[760px]:h-auto`}
         >
           <ProjectEditor
             key={project.id}
             project={project}
             worktrees={worktrees}
             visible={editing}
+            phone={phone}
+            actionsSlot={compactHeader ? editorActions : null}
+            onOpenSessions={() => go('sessions')}
             onPick={onEditorPick}
             onLeave={() => {
               go('overview');
@@ -497,6 +529,8 @@ export const ProjectsPage = (): ReactElement => {
 
   const list = projects.data;
   const selected = list?.find((project) => project.id === selectedId) ?? null;
+  // the Editor wants the page's whole width: its rail hides behind a tab and starts hidden
+  const rail = useEditorRail(sectionOf(sectionWord) === 'editor' && selected !== null);
 
   // /projects opens the rail's first row, which orders by what is running: until the sessions have
   // loaded every project reads quiet and the first row would be a by-name pick, not the busiest
@@ -535,23 +569,22 @@ export const ProjectsPage = (): ReactElement => {
 
   return (
     <>
-      <Regions
-        columns="248px minmax(0,1fr)"
-        className="max-[1360px]:grid-cols-[232px_minmax(0,1fr)] max-[1040px]:h-auto max-[1040px]:grid-cols-1"
-      >
-        <ProjectRail
-          projects={list ?? null}
-          failure={loadFailure}
-          activity={activityOf}
-          selectedId={selectedId}
-          fresh={fresh}
-          controls={controls}
-          onControlsChange={setControls}
-          onNew={() => setCreating(true)}
-          onRemove={setRemoving}
-          // switching project keeps the section in view
-          hrefOf={(id) => sectionPath(id, section ?? 'overview')}
-        />
+      <Regions columns={rail.columns} className={rail.className}>
+        <div id={RAIL_ID} hidden={rail.hidden} className="contents">
+          <ProjectRail
+            projects={list ?? null}
+            failure={loadFailure}
+            activity={activityOf}
+            selectedId={selectedId}
+            fresh={fresh}
+            controls={controls}
+            onControlsChange={setControls}
+            onNew={() => setCreating(true)}
+            onRemove={setRemoving}
+            // switching project keeps the section in view
+            hrefOf={(id) => sectionPath(id, section ?? 'overview')}
+          />
+        </div>
         {selected === null ? (
           <NoProject projects={choosing ? undefined : list} onNew={() => setCreating(true)} />
         ) : (
@@ -568,6 +601,7 @@ export const ProjectsPage = (): ReactElement => {
             onRemove={() => setRemoving(selected)}
           />
         )}
+        <RailToggle rail={rail} needYou={projectsNeedingYou(list ?? [], activityOf)} />
       </Regions>
       <NewProjectDialog open={creating} onOpenChange={setCreating} onCreated={onCreated} />
       <RemoveProjectDialog

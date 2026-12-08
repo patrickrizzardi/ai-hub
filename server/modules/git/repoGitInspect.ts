@@ -31,7 +31,7 @@ const SAFE_OPEN = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLO
  * most `cap` bytes are read from it (a sparse file of gigabytes costs nothing). Null for anything
  * else.
  */
-const readInside = async (
+export const readInside = async (
   root: string,
   path: string,
   file: string,

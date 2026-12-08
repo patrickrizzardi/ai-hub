@@ -44,11 +44,10 @@ const standing = (over: Partial<WorktreePublishView>): WorktreePublishView => ({
 const openEditor = async (
   server: ReturnType<typeof fakeProjectsServer>,
   user: ReturnType<typeof userEvent.setup>,
-): Promise<HTMLElement> => {
+): Promise<void> => {
   render(<ProjectsHarness transport={server.transport} entry="/projects/1" />);
   const tabs = await screen.findByRole('tablist', { name: 'ai-hub sections' });
   await user.click(within(tabs).getByRole('tab', { name: /^Editor/ }));
-  return screen.getByRole('tabpanel', { name: /^Editor/ });
 };
 
 // Medium tier (the Editor's publish flow, the exit test of card #520). Catches: the count of commits
@@ -62,28 +61,26 @@ test('the owner sees what is not on GitHub, pushes it, opens a pull request and 
     publish: { 9: standing({}) },
   });
   const user = userEvent.setup({ delay: null });
-  const editor = await openEditor(server, user);
+  await openEditor(server, user);
 
-  expect((await within(editor).findByText('2 commits')).textContent).toBe('2 commits');
-  expect(within(editor).getByText(/not on GitHub/)).toBeTruthy();
+  expect((await screen.findByText('2 commits')).textContent).toBe('2 commits');
+  expect(screen.getByText(/not on GitHub/)).toBeTruthy();
 
   server.failNext('POST', '/worktrees/9/push', 409, {
     error:
       'GitHub refused the push of patrick/fix-cart: the branch on GitHub has commits yours lacks. Nothing was pushed; the hub never force-pushes.',
   });
-  await user.click(within(editor).getByRole('button', { name: 'Push' }));
-  expect((await within(editor).findByRole('alert')).textContent).toContain(
-    'the hub never force-pushes',
-  );
-  expect(within(editor).getByText('2 commits')).toBeTruthy();
-  await user.click(within(editor).getByRole('button', { name: 'Dismiss' }));
-  expect(within(editor).queryByRole('alert')).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Push' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('the hub never force-pushes');
+  expect(screen.getByText('2 commits')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+  expect(screen.queryByRole('alert')).toBeNull();
 
-  await user.click(within(editor).getByRole('button', { name: 'Push' }));
-  await within(editor).findByText(/On GitHub · no pull request/);
+  await user.click(screen.getByRole('button', { name: 'Push' }));
+  await screen.findByText(/On GitHub · no pull request/);
   expect(server.sent('POST', '/worktrees/9/push')).toHaveLength(2);
 
-  await user.click(within(editor).getByRole('button', { name: 'Open PR…' }));
+  await user.click(screen.getByRole('button', { name: 'Open PR…' }));
   const dialog = await screen.findByRole('dialog', { name: 'Open a pull request' });
   const title = within(dialog).getByRole('textbox', { name: 'Title' });
   expect((title as HTMLInputElement).value).toBe(
@@ -94,11 +91,11 @@ test('the owner sees what is not on GitHub, pushes it, opens a pull request and 
   await user.click(within(dialog).getByRole('button', { name: 'Open PR' }));
 
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  const link = await within(editor).findByRole('link', { name: 'PR #612 ↗' });
+  const link = await screen.findByRole('link', { name: 'PR #612 ↗' });
   expect(link.getAttribute('href')).toBe('https://github.test/pull/612');
   // Open PR… left with the pull request, so the dialog returned focus to the group's status line
   expect(document.activeElement).toBe(link.closest('[role="status"]'));
-  expect(within(editor).queryByRole('button', { name: 'Open PR…' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Open PR…' })).toBeNull();
   expect(server.sent('POST', '/worktrees/9/pull-request')).toEqual([
     {
       title: 'fix(cart): keep the coupon when the cart reloads',
@@ -116,12 +113,11 @@ test('a project with no GitHub repository shows no git group', async () => {
     publish: { 9: standing({ github: false, unpushed: 3 }) },
   });
   const user = userEvent.setup({ delay: null });
-  const editor = await openEditor(server, user);
+  await openEditor(server, user);
 
-  await within(editor).findByText('No uncommitted changes');
   await waitFor(() => expect(server.sent('GET', '/worktrees/9/publish').length).toBeGreaterThan(0));
-  expect(within(editor).queryByRole('button', { name: 'Push' })).toBeNull();
-  expect(within(editor).queryByText(/not on GitHub/)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Push' })).toBeNull();
+  expect(screen.queryByText(/not on GitHub/)).toBeNull();
 });
 
 // Medium tier (keyboard use of the git group). Catches: focus falling to the page when Push goes
@@ -137,13 +133,13 @@ test('focus stays in the git group when a push removes the Push button', async (
     },
   });
   const user = userEvent.setup({ delay: null });
-  const editor = await openEditor(server, user);
+  await openEditor(server, user);
 
-  const push = await within(editor).findByRole('button', { name: 'Push' });
+  const push = await screen.findByRole('button', { name: 'Push' });
   push.focus();
   await user.keyboard('{Enter}');
 
-  const link = await within(editor).findByRole('link', { name: 'PR #612 ↗' });
-  await waitFor(() => expect(within(editor).queryByRole('button', { name: 'Push' })).toBeNull());
+  const link = await screen.findByRole('link', { name: 'PR #612 ↗' });
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Push' })).toBeNull());
   expect(document.activeElement).toBe(link.closest('[role="status"]'));
 });
