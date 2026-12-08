@@ -1,10 +1,11 @@
 import type { DoorVerdictView } from '../../../shared/validation/DoorVerdict';
 import { WorktreeError } from '../worktrees/errors';
 import { asGithub, gitTokenOf, repoProjectOf } from '../worktrees/project';
+import { touchedEntries } from './touched';
 import { decideVerdict } from './decide';
 import { DoorVerdictError } from './errors';
 import { readChangedFiles, readCi, readFeatureMap, readPullRequest } from './gather';
-import { CHANGED_FILES_KEPT, finishedDrivesAt, saveVerdict, storedVerdicts } from './store';
+import { CHANGED_FILES_KEPT, drivesAt, saveVerdict, storedVerdicts } from './store';
 
 /*
  * The dry-run door verdict of a pull request (shared/validation/DoorVerdict.ts has the contract),
@@ -49,13 +50,15 @@ export const computeDoorVerdict = async (
     readChangedFiles(token, project.slug, prNumber, changedFiles),
     readCi(token, project.slug, headSha),
     readFeatureMap(userId, project.id, headSha),
-    finishedDrivesAt(userId, project.id, prNumber, headSha),
+    drivesAt(userId, project.id, prNumber, headSha),
   ]);
   const decision = decideVerdict({
     pull: { files: changed.files, filesComplete: changed.complete, labels },
     ci,
     map,
-    visitedRoutes: drives.flatMap((drive) => drive.routes),
+    visitedRoutes: drives
+      .filter((drive) => drive.status === 'finished')
+      .flatMap((drive) => drive.routes.map(({ route }) => route)),
   });
   const again = await readPullRequest(token, project.slug, prNumber);
   if (again.pull.headSha !== headSha) {
@@ -72,11 +75,13 @@ export const computeDoorVerdict = async (
     verdict: decision.verdict,
     reasons: decision.reasons,
     inputs: {
+      prTitle: pull.title === '' ? null : pull.title,
       prState: pull.merged ? 'merged' : pull.state,
       changedFileCount: changed.files.length,
       changedFiles: changed.files.slice(0, CHANGED_FILES_KEPT).map((file) => file.path),
       labels,
-      ci,
+      ci: { checks: [...ci.checks], running: ci.running },
+      touchedEntries: touchedEntries(map, changed.files, drives),
       featureMap: {
         state: map.kind,
         entryIds: map.kind === 'ok' ? map.entries.map((entry) => entry.id) : [],

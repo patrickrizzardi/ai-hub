@@ -1,9 +1,12 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import type {
+  CiSummary,
   DoorReason,
   DoorVerdictKind,
   DoorVerdictView,
+  DriveProof,
+  TouchedEntry,
 } from '../../../shared/validation/DoorVerdict';
 
 /*
@@ -11,19 +14,15 @@ import type {
  * SHA). saveVerdict replaces the row of the head it is given and touches no other head's.
  */
 
-export interface DriveProof {
-  id: string;
-  artifactId: string | null;
-  routes: Array<string>;
-}
-
 export interface VerdictInputs {
+  prTitle: string | null;
   prState: string;
   changedFileCount: number;
   // at most the first CHANGED_FILES_KEPT paths
   changedFiles: Array<string>;
   labels: Array<string>;
-  ci: { checks: ReadonlyArray<{ name: string; verdict: string }>; running: number };
+  ci: CiSummary | null;
+  touchedEntries: Array<TouchedEntry>;
   featureMap: { state: 'ok' | 'missing' | 'unreadable'; entryIds: Array<string> };
   drives: Array<DriveProof>;
 }
@@ -55,7 +54,10 @@ const viewOf = (row: VerdictRow): DoorVerdictView => ({
   prNumber: row.prNumber,
   headSha: row.headSha,
   verdict: row.verdict,
+  prTitle: row.inputs.prTitle,
   reasons: row.reasons,
+  ci: row.inputs.ci,
+  touchedEntries: row.inputs.touchedEntries,
   drives: row.inputs.drives,
   computedAt: row.computedAt.toISOString(),
 });
@@ -101,8 +103,9 @@ export const storedVerdicts = async (
     )
   ).map(viewOf);
 
-// The finished drives of a pull request at a head commit (a drive may have logged a shortened SHA).
-export const finishedDrivesAt = async (
+// The drives of a pull request at a head commit that have ended, oldest first (a drive may have
+// logged a shortened SHA). An open drive is still running and is not listed.
+export const drivesAt = async (
   userId: number,
   projectId: number,
   prNumber: number,
@@ -110,18 +113,27 @@ export const finishedDrivesAt = async (
 ): Promise<Array<DriveProof>> => {
   const rows = await sequelize.query<{
     id: string;
+    status: DriveProof['status'];
+    sessionId: string | null;
+    startedAt: Date;
+    endedAt: Date;
     artifactId: string | null;
-    routes: Array<{ route: string }>;
+    routes: DriveProof['routes'];
   }>(
-    `SELECT "id", "artifactId", "routes" FROM "browserDrives"
-      WHERE "userId" = $1 AND "projectId" = $2 AND "prNumber" = $3 AND "status" = 'finished'
+    `SELECT "id", "status", "sessionId", "startedAt", "endedAt", "artifactId", "routes"
+       FROM "browserDrives"
+      WHERE "userId" = $1 AND "projectId" = $2 AND "prNumber" = $3 AND "status" <> 'open'
         AND "prHeadSha" IS NOT NULL AND starts_with($4, "prHeadSha")
       ORDER BY "startedAt"`,
     { bind: [userId, projectId, prNumber, headSha], type: QueryTypes.SELECT },
   );
   return rows.map((row) => ({
     id: row.id,
+    status: row.status,
+    sessionId: row.sessionId,
+    startedAt: row.startedAt.toISOString(),
+    endedAt: row.endedAt.toISOString(),
     artifactId: row.artifactId,
-    routes: row.routes.map((entry) => entry.route),
+    routes: row.routes.map(({ route, at }) => ({ route, at })),
   }));
 };

@@ -22,7 +22,8 @@ import * as v from 'valibot';
  *                   is in a feature-map entry (`feature-map.json` at the repository root, read at
  *                   the head SHA) whose routes a finished drive of that head visited
  *   noProof         everything else; the reasons name what is missing
- * The feature map is `{ entries: [{ id, title, routes: string[], paths: string[] }] }`; `paths` are
+ * `ci`, `touchedEntries`, `drives` and `prTitle` are what the verdict read, shown as read; only
+ * finished drives count toward the decision. The feature map is `{ entries: [{ id, title, routes: string[], paths: string[] }] }`; `paths` are
  * globs of source files and `routes` app route patterns with `:param` segments.
  */
 
@@ -48,19 +49,59 @@ export const DoorReasonSchema = v.object({
 
 export type DoorReason = v.InferOutput<typeof DoorReasonSchema>;
 
+export const driveStatuses = ['finished', 'abandoned', 'failed'] as const;
+
 export const DriveProofSchema = v.object({
   id: v.string(),
+  // finished is the only status that proves a route; abandoned and failed are shown, never counted
+  status: v.picklist(driveStatuses),
+  sessionId: v.nullable(v.string()),
+  // ISO text
+  startedAt: v.string(),
+  endedAt: v.nullable(v.string()),
+  // the proof artifact the recording was stored as, null when none was
   artifactId: v.nullable(v.string()),
-  routes: v.array(v.string()),
+  // the pages the browser visited, in order
+  routes: v.array(v.object({ route: v.string(), at: v.string() })),
 });
+
+export type DriveProof = v.InferOutput<typeof DriveProofSchema>;
+
+export const CheckVerdictSchema = v.picklist(['pass', 'fail', 'pending', 'skipped']);
+
+export const CiSummarySchema = v.object({
+  checks: v.array(v.object({ name: v.string(), verdict: CheckVerdictSchema })),
+  // workflow runs on the head commit not finished yet
+  running: v.number(),
+});
+
+export type CiSummary = v.InferOutput<typeof CiSummarySchema>;
+
+export const TouchedEntrySchema = v.object({
+  id: v.string(),
+  title: v.string(),
+  // changed files (a rename's old path counted too) matching one of the entry's paths
+  fileCount: v.number(),
+  // the finished drives that visited one of the entry's routes; empty means undriven
+  drivenBy: v.array(v.string()),
+});
+
+export type TouchedEntry = v.InferOutput<typeof TouchedEntrySchema>;
 
 export const DoorVerdictViewSchema = v.object({
   projectId: v.number(),
   prNumber: v.number(),
+  // the pull request's title when the verdict was computed, null when GitHub gave none
+  prTitle: v.nullable(v.string()),
   headSha: v.string(),
   verdict: v.picklist(doorVerdicts),
   reasons: v.array(DoorReasonSchema),
-  // the finished drives of this head the verdict read, with their proof artifacts
+  // CI as read when the verdict was computed; null when the stored verdict holds none
+  ci: v.nullable(CiSummarySchema),
+  // every feature-map entry the changed files touch, whatever the verdict (empty when the map is
+  // missing or unreadable)
+  touchedEntries: v.array(TouchedEntrySchema),
+  // every finished, abandoned or failed drive of this pull request at this head, oldest first
   drives: v.array(DriveProofSchema),
   // ISO text
   computedAt: v.string(),
