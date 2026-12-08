@@ -5330,7 +5330,7 @@ describe('handing a session over', () => {
       projectId: w.alpha,
       title: 'Idle manager',
       lineContext: [],
-      grantedHubTools: await grantedHubTools(w.user, w.manager),
+      grantedHubTools: await grantedHubTools(w.user, w.manager, null),
       mode: 'work',
     });
     // a client following the receiver, as the owner's open view of it does

@@ -44,7 +44,7 @@ export const registerAgentRoutes = (api: RouteGroup): void => {
   // computed on each request, so they are left out of the list and of what a save returns.
   api.get('/agents/:id', async (ctx: AuthedContext): Promise<AgentDetail> => {
     const agent = await findAgent(ctx.state.userId, idParam(ctx));
-    const granted = await grantedHubTools(agent.userId, agent.id);
+    const granted = await grantedHubTools(agent.userId, agent.id, null);
     // the agent's own prompt, in no session: no project's items
     const contextBreakdown = unwrapNote(
       await buildContextBreakdown(agent, granted, { projectId: null }),
@@ -67,7 +67,9 @@ export const registerAgentRoutes = (api: RouteGroup): void => {
   // agent's own, scoped like the GET: another user's agent answers 404.
   api.get('/agents/:id/prompt', async (ctx: AuthedContext): Promise<PromptText> => {
     const agent = await findAgent(ctx.state.userId, idParam(ctx));
-    return unwrapNote(await buildPromptText(agent, await grantedHubTools(agent.userId, agent.id)));
+    return unwrapNote(
+      await buildPromptText(agent, await grantedHubTools(agent.userId, agent.id, null)),
+    );
   });
 
   api.post('/agents', async (ctx: AuthedContext) => {

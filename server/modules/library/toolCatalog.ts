@@ -345,7 +345,8 @@ const CUSTOM: Record<
   mcp__hub__read_runbook: {
     category: 'library',
     label: 'Library Read Runbook',
-    description: "Reads the owner's runbooks: the list, or one runbook's whole text",
+    description:
+      "Reads the owner's runbooks: the list, or one runbook's whole text; a session that receives a runbook is served it without a tick",
   },
   mcp__hub__write_agent: {
     category: 'library',

@@ -2,6 +2,9 @@ import { Op } from 'sequelize';
 import type { WhereOptions } from 'sequelize';
 import type { AgentView } from '../../../../shared/validation/Agent';
 import Rule from '../../../database/models/Rules';
+import AgentRole from '../../../database/models/AgentRole';
+import AgentRunbook from '../../../database/models/AgentRunbook';
+import AgentRunbookExclusion from '../../../database/models/AgentRunbookExclusion';
 import Runbook from '../../../database/models/Runbook';
 import type { NoteAttributes } from '../../../../shared/validation/Note';
 import { effectiveRuleIds, effectiveRunbookIds, reachesSession } from '../../library/agentLibrary';
@@ -57,6 +60,38 @@ const reaching = async <Row extends { id: number; projectId: number | null }>(
 
 const findRules = async (where: ReachWhere): Rows<Rule> => Rule.findAll({ where });
 const findRunbooks = async (where: ReachWhere): Rows<Runbook> => Runbook.findAll({ where });
+
+/*
+ * Whether any runbook reaches a session of this agent in this project (null for none): the test
+ * behind the automatic read_runbook grant (org/reach.ts grantedHubTools). It reads the same rows
+ * loadContextRows does, through the same `reaching`, so the grant and the runbook list cannot
+ * disagree. Three queries for the agent's links, one for the runbooks, none of their text.
+ */
+export const receivesRunbook = async (
+  userId: number,
+  agentId: number,
+  projectId: number | null,
+): Promise<boolean> => {
+  const linked = { where: { agentId } };
+  const [roles, byHand, excluded] = await Promise.all([
+    AgentRole.findAll(linked),
+    AgentRunbook.findAll(linked),
+    AgentRunbookExclusion.findAll(linked),
+  ]);
+  const attachedIds = await effectiveRunbookIds({
+    userId,
+    roleIds: roles.map(({ roleId }) => roleId),
+    runbookIds: byHand.map(({ runbookId }) => runbookId),
+    excludedRunbookIds: excluded.map(({ runbookId }) => runbookId),
+  });
+  const reached = await reaching(
+    async (where) => Runbook.findAll({ where, attributes: ['id', 'projectId'] }),
+    userId,
+    attachedIds,
+    projectId,
+  );
+  return reached.length > 0;
+};
 
 // The ALWAYS notes in the audience of one agent's session (notes/audience.ts), oldest first, or
 // the refusal of a failed read, as the notes module answers it.

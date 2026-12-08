@@ -222,7 +222,7 @@ describe('a group is cosmetic', () => {
           context: await buildLineContext({ id, userId: user }),
           delegates: await delegateReach(user, id),
           consults: await consultReach(user, id),
-          tools: await grantedHubTools(user, id),
+          tools: await grantedHubTools(user, id, null),
         })),
       );
     const before = await told();
