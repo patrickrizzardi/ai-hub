@@ -56,9 +56,12 @@ import * as v from 'valibot';
  *                                           a client opens both in a new tab. A docx, xlsx or pptx
  *                                           is served as an attachment, under its own `mime`. Every
  *                                           response carries Content-Disposition with the file's
- *                                           name (`filename*`, so a manual save keeps it), nosniff,
- *                                           Content-Security-Policy: sandbox, and a private,
- *                                           immutable cache header.
+ *                                           name (`filename*`, so a manual save keeps it), nosniff
+ *                                           and a private, immutable cache header. Every kind but
+ *                                           a pdf also carries Content-Security-Policy: sandbox;
+ *                                           a pdf carries none, since Chrome's PDF viewer shows
+ *                                           nothing for a PDF served under it (the viewer runs
+ *                                           the document outside the hub's origin).
  *
  * A finished upload is a file with messageId null until a `send` frame names its id in `fileIds`
  * (Socket.ts); the message then holds it, `fileAdded` reports it with its messageId set, and the
