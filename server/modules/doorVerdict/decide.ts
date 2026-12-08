@@ -50,6 +50,12 @@ export interface Decision {
   reasons: Array<DoorReason>;
 }
 
+// Every path a pull request's files touch: each file's path and a rename's old path.
+export const changedPaths = (files: ReadonlyArray<ChangedFile>): Array<string> =>
+  files.flatMap((file) =>
+    file.previousPath === null ? [file.path] : [file.path, file.previousPath],
+  );
+
 const unique = (items: ReadonlyArray<string>): Array<string> => [...new Set(items)];
 
 const doorReasons = ({ files, filesComplete, labels }: PullFacts): Array<DoorReason> => {
@@ -122,9 +128,7 @@ const proofReasons = (facts: VerdictFacts): Array<DoorReason> => {
     reasons.push({ kind: 'map', text: map.problem, subjects: [FEATURE_MAP_PATH] });
     return reasons;
   }
-  const paths = facts.pull.files.flatMap((file) =>
-    file.previousPath === null ? [file.path] : [file.path, file.previousPath],
-  );
+  const paths = changedPaths(facts.pull.files);
   const unmapped = unique(
     paths.filter((path) => !map.entries.some((entry) => entryTouchedBy(entry, path))),
   );

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { QueryTypes } from 'sequelize';
 import { sequelize } from '../database/models';
 import { startFakeGithub, git } from './fakeGithub';
 import type { FakeGithub } from './fakeGithub';
@@ -63,6 +64,7 @@ interface PullShape {
   labels?: Array<string>;
   files: Array<{ filename: string; status?: string; previous_filename?: string }>;
   ci?: 'green' | 'red';
+  title?: string;
 }
 
 // GitHub's answers for one pull request at one head.
@@ -70,6 +72,7 @@ const routePull = (pull: PullShape): void => {
   api.route('GET', `/repos/${SLUG}/pulls/${pull.number}`, {
     body: {
       number: pull.number,
+      title: pull.title ?? `Pull request ${pull.number}`,
       state: 'open',
       head: { ref: 'feature', sha: pull.sha },
       base: { ref: 'main' },
@@ -105,12 +108,13 @@ const insertDrive = async (fields: {
   sha: string;
   routes: Array<string>;
   status?: string;
-}): Promise<void> => {
+}): Promise<string> => {
   const finished = (fields.status ?? 'finished') !== 'open';
-  await sequelize.query(
+  const [row] = await sequelize.query<{ id: string }>(
     `INSERT INTO "browserDrives" ("userId", "sessionId", "projectId", "prNumber", "prHeadSha", "status", "endedAt", "routes")
-     VALUES ($1, $2, $3, $4, $5, $6, ${finished ? 'now()' : 'NULL'}, $7::jsonb)`,
+     VALUES ($1, $2, $3, $4, $5, $6, ${finished ? 'now()' : 'NULL'}, $7::jsonb) RETURNING "id"`,
     {
+      type: QueryTypes.SELECT,
       bind: [
         world.user,
         world.session,
@@ -122,6 +126,8 @@ const insertDrive = async (fields: {
       ],
     },
   );
+  if (row === undefined) throw new Error('No drive id');
+  return row.id;
 };
 
 describe('the door verdict of a pull request', () => {
@@ -144,10 +150,24 @@ describe('the door verdict of a pull request', () => {
     await insertDrive({ number: 42, sha: first, routes: ['/cart'] });
     expect((await verdictOf(41)).json.verdict).toBe('noProof');
 
-    await insertDrive({ number: 41, sha: first, routes: ['/', '/cart?tab=1'] });
+    const driveId = await insertDrive({ number: 41, sha: first, routes: ['/', '/cart?tab=1'] });
     const proven = await verdictOf(41);
     expect(proven.json).toMatchObject({ headSha: first, verdict: 'wouldAutoMerge', reasons: [] });
     expect(proven.json.drives).toHaveLength(1);
+    expect(proven.json).toMatchObject({
+      prTitle: 'Pull request 41',
+      ci: { checks: [{ name: 'ci', verdict: 'pass' }], running: 0 },
+      touchedEntries: [{ id: 'cart', title: 'Cart', fileCount: 1, drivenBy: [driveId] }],
+    });
+    expect(proven.json.drives[0]).toMatchObject({
+      id: driveId,
+      status: 'finished',
+      sessionId: world.session,
+      artifactId: null,
+      routes: [{ route: '/' }, { route: '/cart?tab=1' }],
+    });
+    expect(Date.parse(proven.json.drives[0].startedAt)).toBeGreaterThan(0);
+    expect(Date.parse(proven.json.drives[0].endedAt)).toBeGreaterThan(0);
 
     const second = await commit({ 'client/src/cart/Cart.vue': 'v2' });
     routePull({ number: 41, sha: second, files: [{ filename: 'client/src/cart/Cart.vue' }] });
@@ -169,6 +189,68 @@ describe('the door verdict of a pull request', () => {
         [second, 'noProof'],
       ].toSorted(),
     );
+  });
+
+  // Bug caught (High): an abandoned or failed drive counted as proof because the view now lists
+  // it; and the touched entries missing from a verdict that is needsChief.
+  test('lists abandoned and failed drives marked by status, and they cover nothing', async () => {
+    const sha = await commit({ 'client/src/cart/Cart.vue': 'v7' });
+    routePull({ number: 48, sha, files: [{ filename: 'client/src/cart/Cart.vue' }] });
+    const abandoned = await insertDrive({
+      number: 48,
+      sha,
+      routes: ['/cart'],
+      status: 'abandoned',
+    });
+    const failed = await insertDrive({ number: 48, sha, routes: ['/cart'], status: 'failed' });
+    await insertDrive({ number: 48, sha, routes: ['/cart'], status: 'open' });
+    const unproven = await verdictOf(48);
+    expect(unproven.json.verdict).toBe('noProof');
+    expect(
+      unproven.json.drives.map((drive: { id: string; status: string }) => [drive.id, drive.status]),
+    ).toEqual([
+      [abandoned, 'abandoned'],
+      [failed, 'failed'],
+    ]);
+    expect(unproven.json.touchedEntries).toEqual([
+      { id: 'cart', title: 'Cart', fileCount: 1, drivenBy: [] },
+    ]);
+    expect(unproven.json.reasons[0].kind).toBe('undrivenEntry');
+    const finished = await insertDrive({ number: 48, sha, routes: ['/cart'] });
+    const proven = await verdictOf(48);
+    expect(proven.json.verdict).toBe('wouldAutoMerge');
+    expect(proven.json.drives).toHaveLength(3);
+    expect(proven.json.touchedEntries[0].drivenBy).toEqual([finished]);
+  });
+
+  // The stored history carries the same extended view, and a needsChief verdict still shows what
+  // it touches.
+  test('door-verdicts returns the extended view, touched entries on needsChief too', async () => {
+    const sha = await commit({ 'client/src/cart/Cart.vue': 'v8' });
+    routePull({
+      number: 49,
+      sha,
+      title: 'Cart and a migration',
+      files: [
+        { filename: 'client/src/cart/Cart.vue' },
+        { filename: 'client/src/cart/Totals.vue' },
+        { filename: 'server/database/migrations/201-y.ts' },
+      ],
+    });
+    const asked = await verdictOf(49);
+    expect(asked.json.verdict).toBe('needsChief');
+    const history = await h.api(
+      world.user,
+      'GET',
+      `/api/v1/projects/${world.project}/pulls/49/door-verdicts`,
+    );
+    expect(history.json).toEqual([asked.json]);
+    expect(history.json[0]).toMatchObject({
+      prTitle: 'Cart and a migration',
+      ci: { running: 0 },
+      drives: [],
+      touchedEntries: [{ id: 'cart', fileCount: 2, drivenBy: [] }],
+    });
   });
 
   // Exit line 2: red CI is noProof even with every entry driven.
