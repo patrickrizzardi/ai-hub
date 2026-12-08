@@ -6,6 +6,7 @@ import { composeContext } from '../claude/context/composeContext';
 import { globRules } from '../claude/context/globRules';
 import type { ContextRows } from '../claude/context/loadContext';
 import type { RunOptions } from '../claude/execute';
+import { bashIdleHooks } from '../bashIdle/hook';
 import { modeHooks } from '../claude/modeHook';
 import type { HubToolSet } from '../claude/tools';
 import { findMcpServers } from '../mcp/servers';
@@ -85,7 +86,12 @@ export const buildRunOptions = async (
           sshPort,
         }),
       );
-  const hooks = mode === 'work' ? globHooks : { ...globHooks, ...modeHooks(() => mode) };
+  // a work session's Bash calls are guarded against freezing (bashIdle/hook.ts); consult and brief
+  // sessions have Bash denied by the mode hook, which has the only PreToolUse entry there
+  const hooks =
+    mode === 'work'
+      ? { ...globHooks, ...bashIdleHooks() }
+      : { ...globHooks, ...modeHooks(() => mode) };
   return {
     model: agent.defaultModel,
     effort: agent.defaultEffort,
@@ -99,7 +105,7 @@ export const buildRunOptions = async (
     title,
     systemPrompt: agent.definition,
     context: composeContext({ runbooks, rules, lineContext, notes }).map((piece) => piece.part),
-    ...(hooks === null ? {} : { hooks }),
+    hooks,
     ...(hubTools === null || consult ? {} : { hubTools }),
     ...(remoteMcp.length === 0 ? {} : { remoteMcp }),
     ...(consult || isWorkspacePath(cwd) ? { readOnlyProject: true } : {}),

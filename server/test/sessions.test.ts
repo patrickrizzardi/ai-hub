@@ -29,6 +29,7 @@ import { TranscriptSchema } from '../../shared/validation/Transcript';
 import { freePort, openSocket, startHarness, TEST_ORIGIN, upgradeStatus } from './harness';
 import type { Harness, SocketClient } from './harness';
 import { standInSession } from './signInStandIn';
+import { bashIdleHooks } from '../modules/bashIdle/hook';
 import { unwrapNote } from '../modules/notes/errors';
 import { textOf } from '../modules/claude/turnInput';
 import type { Message } from '../modules/claude/turnInput';
@@ -584,7 +585,8 @@ describe("one user's session, reached by another", () => {
       rows: unwrapNote(await loadContextRows(forgedAgent, a.projectId)),
     });
     expect(forged.context).toEqual([]);
-    expect(forged.hooks).toBeUndefined();
+    // no glob rule reached the hooks; the Bash idle guard is the only one a work run has
+    expect(forged.hooks).toEqual(bashIdleHooks());
     // the same ids are injected for their owner, so the empty list above is the filter's doing
     const ownAgent = { ...agent.json, userId: a.user, ruleIds, runbookIds };
     const own = await buildRunOptions(ownAgent, h.workspaceRoot, 't', {
