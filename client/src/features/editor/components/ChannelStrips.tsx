@@ -288,7 +288,6 @@ const TallBody = ({
 
 interface CompactBodyProps extends BodyProps {
   readonly showName: boolean;
-  readonly unattached: boolean;
   readonly presenceKind: 'editing' | 'reading' | undefined;
 }
 
@@ -302,7 +301,6 @@ const CompactBody = ({
   meter,
   control,
   showName,
-  unattached,
   presenceKind,
 }: CompactBodyProps): ReactElement => (
   <>
@@ -313,14 +311,13 @@ const CompactBody = ({
         'min-w-0 truncate text-small leading-tight font-medium text-fg',
         row.mine && 'font-mono',
         !showName && 'sr-only',
-        showName && !row.mine && (unattached ? '@max-[359px]:sr-only' : '@max-[239px]:sr-only'),
       )}
     >
       {row.mine ? row.worktree.branch : name}
     </b>
     <span className="ml-auto flex flex-none items-center gap-1.5">
       {presenceKind === undefined ? null : <PresenceGlyph kind={presenceKind} />}
-      <CollisionFlag {...tally} className="@max-[259px]:sr-only" />
+      <CollisionFlag {...tally} className="@max-[240px]:sr-only" />
       {meter}
       {control}
     </span>
@@ -487,7 +484,6 @@ const Strip = ({
           <CompactBody
             {...bodyProps}
             showName={!compact || row.mine || unattached}
-            unattached={unattached}
             presenceKind={presenceKind}
           />
         )}
