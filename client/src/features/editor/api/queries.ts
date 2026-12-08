@@ -18,6 +18,7 @@ import type {
 import { libraryKeys, swapWorktree } from '../../library/api/cache';
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
+import type { RestartKind } from '../logic/restart';
 import { editorKeys, openAnswer, swapChanges, swapPublish } from './cache';
 
 /*
@@ -93,6 +94,38 @@ export const useEditorFrameUrl = (
     retry: false,
   });
 };
+
+/**
+ * Asks the hub to restart the project's editor for a changed root: Unlock or Lock one agent
+ * worktree (its id), or Attach every worktree made since it started (`worktreeId` null). The hub
+ * answers at once with the editor `starting` under a new url, or 200 with the editor as it is when
+ * nothing needed a restart; either is swapped in and the ready push follows.
+ */
+export const useRestartEditor = (
+  projectId: number,
+): UseMutationResult<EditorView, ApiError, RestartRequest> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ kind, worktreeId }) => {
+      const sentAt = Date.now();
+      const path =
+        kind === 'attach'
+          ? `/projects/${projectId}/editor/attach`
+          : `/projects/${projectId}/editor/worktrees/${worktreeId}/${kind}`;
+      return openAnswer(client, await request<EditorView>('POST', path), sentAt);
+    },
+    onSuccess: (row) => {
+      client.setQueryData<EditorView>(editorKeys.view(row.projectId), row);
+    },
+  });
+};
+
+/** What a restart asks for: unlock or lock one worktree, or attach (worktreeId null). */
+export interface RestartRequest {
+  readonly kind: RestartKind;
+  readonly worktreeId: number | null;
+}
 
 /** Stops the project's editor; one already gone (stopped while idle) counts as stopped. */
 export const useStopEditor = (projectId: number): UseMutationResult<EditorView, ApiError, void> => {

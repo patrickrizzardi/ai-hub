@@ -7,7 +7,7 @@
  */
 
 /** The agents' lane colours, in the order they are handed out; yours is always `you`. */
-export const AGENT_LANE_TONES = ['blue', 'violet', 'orange', 'teal', 'rose'] as const;
+export const AGENT_LANE_TONES = ['blue', 'violet', 'orange', 'teal', 'rose', 'gold'] as const;
 
 export type LaneTone = 'you' | (typeof AGENT_LANE_TONES)[number];
 
@@ -22,6 +22,7 @@ export const LANE_COLOURS: Readonly<Record<LaneTone, string>> = {
   orange: '#e8743b',
   teal: '#2fb7a8',
   rose: '#ec7fb0',
+  gold: '#c9b458',
 };
 
 export interface Lane {
@@ -66,8 +67,8 @@ export const monogramCandidates = (name: string | null): ReadonlyArray<string> =
 
 /**
  * The lane of every worktree of the project, by worktree id. The owner's is YOU in its own colour.
- * An agent's colour is the next of the five by worktree id order (wrapping when there are more
- * than five), so it holds while the set of worktrees does; its monogram is the first candidate no
+ * An agent's colour is the next of the six by worktree id order (wrapping when there are more
+ * than six), so it holds while the set of worktrees does; its monogram is the first candidate no
  * earlier worktree took, or the first when all are taken. O(n log n) time, O(n) memory.
  */
 export const assignLanes = (subjects: ReadonlyArray<LaneSubject>): ReadonlyMap<number, Lane> => {

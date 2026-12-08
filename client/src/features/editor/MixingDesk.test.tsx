@@ -88,7 +88,8 @@ test('the Editor watches the project, shows what the feed says as it changes, an
   await server.pushFrame({ type: 'liveWatching', projectId: 1 });
   await waitFor(() => expect(server.sent('GET', '/projects/1/live')).toHaveLength(1));
   expect((await screen.findByText(/No changes in any worktree yet/)).textContent).toBeTruthy();
-  expect(within(strips).getByRole('button', { name: /worktree in VS Code/ })).toBeTruthy();
+  // the editor's roots say the worktree is locked: its strip offers to unlock it
+  expect(within(strips).getByRole('button', { name: /^Unlock / })).toBeTruthy();
 
   // a file changes in the worktree, and the same file in another one: the line goes, ⚠ shows
   await server.pushFrame({ type: 'rowUpdated', kind: 'worktreeLive', row: liveRow([changedFile]) });

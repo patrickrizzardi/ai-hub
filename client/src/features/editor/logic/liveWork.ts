@@ -139,3 +139,23 @@ export const hasWrites = (writesPerMinute: ReadonlyArray<number>): boolean =>
 /** Whether no worktree of the project has a changed file: the Empty state. */
 export const noChanges = (snapshot: LiveWorkSnapshot): boolean =>
   snapshot.worktrees.every((worktree) => worktree.files.length === 0);
+
+/**
+ * The newest file an agent was seen editing in a worktree, whatever its age, with how many whole
+ * seconds ago that was at `now`; null when it was never seen editing (reading is not a write).
+ */
+export const lastWrite = (
+  entries: ReadonlyArray<PresenceEntry>,
+  worktreeId: number,
+  now: number,
+): { readonly secondsAgo: number; readonly path: string } | null => {
+  const [newest] = entries
+    .filter((entry) => entry.worktreeId === worktreeId && entry.kind === 'editing')
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  return newest === undefined
+    ? null
+    : {
+        secondsAgo: Math.max(0, Math.floor((now - Date.parse(newest.at)) / 1_000)),
+        path: newest.path,
+      };
+};

@@ -38,10 +38,11 @@ test('a second agent with the same initials takes another monogram, and each lan
   expect(new Set([3, 5, 9].map((id) => lanes.get(id)?.tone)).size).toBe(3);
 });
 
-test('more agents than colours wrap around, and a repeated monogram falls back to the first candidate', () => {
+test('more agents than the six colours wrap around, and a repeated monogram falls back to the first candidate', () => {
   const rows = Array.from({ length: 7 }, (_, index) => row(index + 1, 'Test Fixer'));
   const lanes = assignLanes(rows);
-  expect(lanes.get(1)?.tone).toBe(lanes.get(6)?.tone);
+  expect(lanes.get(1)?.tone).toBe(lanes.get(7)?.tone);
+  expect(new Set([1, 2, 3, 4, 5, 6].map((id) => lanes.get(id)?.tone)).size).toBe(6);
   expect(lanes.get(7)?.monogram).toBe('TF');
 });
 

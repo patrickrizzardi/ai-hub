@@ -7,6 +7,7 @@ import {
   addPresence,
   collisionTally,
   lastPresence,
+  lastWrite,
   meterHeights,
   presenceNow,
   swapWorktreeLive,
@@ -85,4 +86,23 @@ test('the last presence is the newest entry of that worktree whatever its age, o
 
   expect(lastPresence(entries, 4)?.path).toBe('newer.ts');
   expect(lastPresence(entries, 7)).toBeUndefined();
+});
+
+// High tier (the unlock confirm's "last write" clause). Catches: reading counted as a write, the
+// newest edit not winning over an older one, another worktree's edit used, an expired edit dropped
+// (the clause names the last write whatever its age), and a negative age from a skewed clock.
+test('lastWrite is the newest edit in the worktree, however old, and never a read', () => {
+  const entries = [
+    entry('editing', 'old.ts', 300),
+    entry('editing', 'new.ts', 40),
+    entry('reading', 'read.ts', 1),
+    { ...entry('editing', 'elsewhere.ts', 2), worktreeId: 9 },
+  ];
+  expect(lastWrite(entries, 4, T0)).toEqual({ secondsAgo: 40, path: 'new.ts' });
+  expect(lastWrite([entry('reading', 'read.ts', 1)], 4, T0)).toBeNull();
+  expect(lastWrite([], 4, T0)).toBeNull();
+  expect(lastWrite([entry('editing', 'ahead.ts', -5)], 4, T0)).toEqual({
+    secondsAgo: 0,
+    path: 'ahead.ts',
+  });
 });

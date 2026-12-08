@@ -98,6 +98,7 @@
   --color-lane-orange: #e8743b;
   --color-lane-teal: #2fb7a8;
   --color-lane-rose: #ec7fb0;
+  --color-lane-gold: #c9b458;
   /* a file an agent has open to read (the Editor's presence chip), 7.4:1 or more on its fill; editing uses ok */
   --color-read: #7fb6e6;
   --color-read-soft: rgb(74 144 200 / 0.14);
