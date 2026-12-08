@@ -294,6 +294,22 @@ describe('an agent finishing a card with unticked steps', () => {
     expect((await TaskTodo.findByPk(skipped))?.done).toBe(false);
   });
 
+  test('skipping one open step does not let the card finish past another', async () => {
+    const card = await cardAt('inProgress');
+    const skipped = await addStep(card.id, false, 'log: B7 done');
+    const unskipped = await addStep(card.id, false, 'write the gate');
+    const error = await moves
+      .moveTask(w.user, actorOf(w.worker), card.id, {
+        to: 'needsReview',
+        skippedSteps: [{ stepId: skipped, reason: 'a log line' }],
+      })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(BoardError);
+    expect((error as Error).message).toContain(`stepId ${unskipped}: write the gate`);
+    expect((error as Error).message).not.toContain('log: B7 done');
+    expect(await statusOf(card.id)).toBe('inProgress');
+  });
+
   test.each([
     ['a step that is not on the card', 'elsewhere', 'not a step of this card'],
     ['a step that is already ticked', 'ticked', 'already ticked'],

@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { HubOps } from '../modules/claude/tools/contract';
 import type { HubToolLimits } from '../modules/claude/tools/settings';
-import { startHarness } from './harness';
+import { commitToBranch, startHarness } from './harness';
 import type { Harness } from './harness';
 
 /*
@@ -129,6 +131,51 @@ describe('landing work while a held card has open steps', () => {
     expect(await nudging.git.commit({ message: 'feat: it' })).toBe('committed');
     expect(inboxed).toHaveLength(1);
     expect(inboxed[0]).toContain(`stepId ${held.stepIds[0]}: implement it`);
+  });
+
+  // The wrapper tested above is given a stub; this one proves hubOpsElsewhere wires it onto the real
+  // git_commit, which commits in a real worktree of a project on the hub's own repository.
+  test('the real git_commit of a session with a worktree sends the message, and a commit with nothing to commit sends none', async () => {
+    const { default: Session } = await import('../database/models/Session');
+    const { opsMadeElsewhere } = await import('../modules/sessions/hubOpsElsewhere');
+    const { setInbox } = await import('../modules/sessions/inbox');
+    const { repoPath } = await import('../modules/worktrees/paths');
+    const project = await h.newHubProject(user, 'Nudge repo');
+    await commitToBranch(repoPath(project.id), 'main', { 'shared.txt': 'one\n' });
+    const committer = await h.newAgent(user, {
+      name: 'Committer',
+      tools: ['mcp__hub__worktree_create', 'mcp__hub__git_commit'],
+      projectIds: [project.id],
+    });
+    const sessionId = crypto.randomUUID();
+    await Session.create({
+      id: sessionId,
+      accountId,
+      userId: user,
+      agentId: committer,
+      projectId: project.id,
+    });
+    const inboxed: Array<string> = [];
+    setInbox(sessionId, async (text) => {
+      inboxed.push(text);
+      return Promise.resolve();
+    });
+    const ops = opsMadeElsewhere(
+      { userId: user, sessionId, agentId: committer },
+      LIMITS,
+      () => undefined,
+      () => undefined,
+    ) as unknown as HubOps;
+    await ops.git.worktreeCreate({ branch: `nudge/${crypto.randomUUID().slice(0, 8)}` });
+    const held = await card('inProgress', sessionId, [{ text: 'commit the work', done: false }]);
+    const { default: Worktree } = await import('../database/models/Worktree');
+    const path = (await Worktree.findOne({ where: { sessionId } }))?.path ?? '';
+    await expect(ops.git.commit({ message: 'Nothing changed' })).rejects.toThrow();
+    expect(inboxed).toHaveLength(0);
+    await writeFile(join(path, 'work.ts'), 'export const work = 1;\n');
+    await ops.git.commit({ message: 'Work', paths: ['work.ts'] });
+    expect(inboxed).toHaveLength(1);
+    expect(inboxed[0]).toContain(`stepId ${held.stepIds[0]}: commit the work`);
   });
 
   // The agent that holds no card must never be nudged: each row lands work that succeeds and sends
