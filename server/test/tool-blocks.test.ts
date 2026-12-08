@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { hubTools } from '../../shared/validation/Claude';
 import { launchBlocks } from '../modules/claude/platformPrompt';
 import { hubToolsToMeasure } from '../modules/claude/tools';
+import { OWNER_READS } from '../../shared/ownerText';
 
 const hub = (...names: Array<string>): Array<string> => names.map((name) => `mcp__hub__${name}`);
 
@@ -86,5 +87,8 @@ describe('the text hub tools share, sent once per block and only for tools the r
       moved.filter((sentence) => text.includes(sentence)).map((sentence) => `${name}: ${sentence}`),
     );
     expect(repeats).toEqual([]);
+    // the owner-markdown pointer sits in the field that takes the text, not again in its tool's
+    // description
+    expect(tools.filter(({ description }) => description.includes(OWNER_READS))).toEqual([]);
   });
 });
