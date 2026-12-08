@@ -1,11 +1,12 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, setSystemTime, test } from 'bun:test';
+import { afterEach, expect, jest, setSystemTime, test } from 'bun:test';
 
 import { fakeSchedulerServer, jobRow, SchedulerHarness } from './testServer';
 
 afterEach(() => {
   cleanup();
+  jest.useRealTimers();
   setSystemTime();
 });
 
@@ -79,4 +80,62 @@ test('a refused change leaves the job as it was and says why on its row and in t
   ]);
   expect(rowSwitch.getAttribute('aria-checked')).toBe('true');
   expect(within(list).getByRole('alert').textContent).toContain('The job is locked');
+});
+
+/** Moves the fake clock `ms` on, then lets the answers and renders it set off land. */
+const tick = async (ms: number): Promise<void> => {
+  await act(async () => {
+    jest.advanceTimersByTime(ms);
+    for (let turn = 0; turn < 6; turn += 1) {
+      await new Promise<void>((resolve) => {
+        setImmediate(resolve);
+      });
+      jest.advanceTimersByTime(0);
+    }
+  });
+};
+
+// Tier: Medium, on a fake clock (no real wait). Bugs caught: an optimistic flip (the switch moves
+// before the hub answers), a second press sending a second PATCH while one is in flight, no sign of
+// saving on the row, and the row's switch not dimming when the header's switch is the one pressed.
+test('a change is not optimistic: the row waits for the hub, says "Turning off…" after a second', async () => {
+  jest.useFakeTimers();
+  const server = fakeSchedulerServer([audit], []);
+  let answer: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const slow = {
+    ...server.transport,
+    fetch: async (input: string, init?: RequestInit): Promise<Response> => {
+      if (init?.method === 'PATCH') {
+        await held;
+      }
+      return server.transport.fetch(input, init);
+    },
+  };
+  render(<SchedulerHarness transport={slow} />);
+  await tick(0);
+
+  const list = screen.getByRole('list', { name: 'Jobs' });
+  const rowSwitch = within(list).getByRole('switch', { name: 'Dependency audit' });
+  // pressed from the header: the list row follows the same pending state
+  fireEvent.click(screen.getByRole('switch', { name: 'On' }));
+  await tick(0);
+  expect(rowSwitch.getAttribute('aria-checked')).toBe('true');
+  expect(rowSwitch.getAttribute('aria-disabled')).toBe('true');
+  expect(within(list).queryByText('Turning off…')).toBeNull();
+
+  await tick(1000);
+  expect(within(list).getByText('Turning off…')).toBeTruthy();
+  fireEvent.click(rowSwitch);
+  await tick(0);
+  expect(enabledPatches(server)).toEqual([]);
+
+  answer();
+  await tick(0);
+  expect(enabledPatches(server)).toEqual([{ enabled: false }]);
+  expect(rowSwitch.getAttribute('aria-checked')).toBe('false');
+  expect(rowSwitch.getAttribute('aria-disabled')).toBeNull();
+  expect(within(list).queryByText('Turning off…')).toBeNull();
 });
