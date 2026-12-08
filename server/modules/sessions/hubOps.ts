@@ -16,6 +16,7 @@ import type {
 } from '../claude/tools/contract';
 import type { CreatedHeld } from '../claude/tools/pauseOutcome';
 import type { HubToolLimits } from '../claude/tools/settings';
+import { discardUnsentCopies, hasAttachments } from '../images/pass';
 import type { AttachmentIds, PassedAttachments } from '../images/pass';
 import { findAgent } from '../library/agents';
 import { LibraryError } from '../library/errors';
@@ -27,7 +28,13 @@ import { briefedSend, briefedStart } from './backBrief';
 import { contextLimitRefusal } from './contextLimit';
 import { consultProject } from './consultProject';
 import { cardSentFor, understandingOp } from './hubBoard';
-import { consultMessage, questionMessage, wakeUpMessage } from './hubMessage';
+import {
+  answerAttachmentsMessage,
+  consultMessage,
+  questionMessage,
+  wakeUpMessage,
+} from './hubMessage';
+import { copiesFor, sendWithCopies } from './hubAttachments';
 import { setInbox } from './inbox';
 import { forwardOps } from './hubForward';
 import { toCaller, toLiveCaller } from './toCaller';
@@ -361,7 +368,13 @@ const resolveConsult = async (caller: OrgCaller, request: ConsultRequest): Promi
     const { sessionId, seat } = await addressable(caller, request.sessionId, await lineage(caller));
     if (seat.mode !== 'consult') throw notFound();
     return {
-      input: { userId: caller.userId, sessionId, interrupt: false, skipRelevance: false },
+      input: {
+        userId: caller.userId,
+        sessionId,
+        interrupt: false,
+        skipRelevance: false,
+        ...(await passedOf(caller, request.attachmentIds)),
+      },
       text: request.text,
       seat,
       line: 'consult',
@@ -383,6 +396,7 @@ const resolveConsult = async (caller: OrgCaller, request: ConsultRequest): Promi
       title: `${seat.name}: ${request.text}`,
       // marks it as dispatched for good, which the top-level list reads (sessions.ts findAllSessions)
       brief: request.text,
+      ...(await passedOf(caller, request.attachmentIds)),
     },
     text: consultMessage(
       { name: asker.name, sessionId: caller.sessionId, hasProject: projectId !== null },
@@ -555,9 +569,16 @@ const createStatus =
  * which has nothing queued ahead of it and is delivered as the run starts. A paused session holds
  * it instead (turns.ts), and starts no run.
  */
-const sendQuestion = async (ctx: HubContext, question: Question): Promise<void> => {
-  const text = questionMessage(askedOf(question));
-  const sendId = sendInto(question.answererId, text, question.askerId);
+const sendQuestion = async (
+  ctx: HubContext,
+  question: Question,
+  copies: AttachmentIds,
+): Promise<void> => {
+  const text = questionMessage(askedOf(question), hasAttachments(copies) ? 'attached' : 'none');
+  // attachments travel only through a hub message to the session, which claims them (inbox.ts)
+  const sendId = hasAttachments(copies)
+    ? null
+    : sendInto(question.answererId, text, question.askerId);
   if (sendId !== null) {
     markSent(question.id, sendId);
     // a question held for a paused answerer is stored before the asker waits on it
@@ -565,7 +586,12 @@ const sendQuestion = async (ctx: HubContext, question: Question): Promise<void> 
     return;
   }
   const opensRun = !isBusy(question.answererId);
-  await ctx.hubMessage(question.answererId, text, question.askerId);
+  await sendWithCopies(ctx.hubMessage, {
+    sender: ctx,
+    to: question.answererId,
+    text,
+    copies,
+  });
   if (opensRun && runningTurn(question.answererId) !== undefined) markDelivered(question.id);
 };
 
@@ -596,16 +622,20 @@ const askable = async (caller: OrgCaller): Promise<string> => {
 
 const createAsk =
   (ctx: HubContext, caller: OrgCaller): HubOps['ask'] =>
-  async (text, signal) => {
+  async (text, signal, attachmentIds) => {
     const answererId = await askable(caller);
     const asker = await findAgent(caller.userId, caller.agentId);
+    // a refused id ends the call before a question opens or anything is sent
+    const copies = await copiesFor(caller, answererId, attachmentIds);
     const opened = openQuestion({
       askerId: caller.sessionId,
       askerName: asker.name,
       answererId,
       text,
+      attachmentIds: [...copies.imageIds, ...copies.fileIds],
     });
     if (opened === null) {
+      await discardUnsentCopies(caller.userId, answererId, copies);
       throw new HubToolError('you already have a question open; wait for its answer first.');
     }
     const { question, heard } = opened;
@@ -615,8 +645,9 @@ const createAsk =
     // for an ask this is also the push of the question just opened
     const resume = markSessionWaiting(caller.userId, caller.sessionId, 'answer');
     try {
-      if (!heard) {
-        sendQuestion(ctx, question).catch((error: unknown) => {
+      // a wait that heard the question shows it as text only: the attachments need the message
+      if (!heard || hasAttachments(copies)) {
+        sendQuestion(ctx, question, copies).catch((error: unknown) => {
           console.error(`Sending question ${question.id} to session ${answererId} failed`, error);
         });
       }
@@ -639,16 +670,34 @@ const createAsk =
     return { state: 'answered', answer: await question.answer };
   };
 
+const NO_OPEN_QUESTION =
+  'no open question with that questionId was asked of you. It may have been withdrawn: an agent stops waiting for an answer when the hub tool timeout runs out or its run ends.';
+
+/*
+ * The attachments go in a hub message to the asker, sent before the answer is given so that a
+ * refused id or a failed send leaves the question open and nothing behind; the asker's run, blocked
+ * in its ask_agent call, takes the message right after the call returns.
+ */
 const createAnswer =
-  (caller: OrgCaller): HubOps['answer'] =>
-  async (questionId, text) => {
+  (ctx: HubContext, caller: OrgCaller): HubOps['answer'] =>
+  async (questionId, text, attachmentIds) => {
     const id = questionId.toLowerCase();
     const asker = questionsFor(caller.sessionId).find((question) => question.id === id)?.askerId;
-    if (asker === undefined || !answerQuestion(id, caller.sessionId, text)) {
-      throw new HubToolError(
-        'no open question with that questionId was asked of you. It may have been withdrawn: an agent stops waiting for an answer when the hub tool timeout runs out or its run ends.',
-      );
+    if (asker === undefined) throw new HubToolError(NO_OPEN_QUESTION);
+    const copies = await copiesFor(caller, asker, attachmentIds);
+    if (hasAttachments(copies)) {
+      const sender = {
+        name: (await findAgent(caller.userId, caller.agentId)).name,
+        sessionId: caller.sessionId,
+      };
+      await sendWithCopies(ctx.hubMessage, {
+        sender: caller,
+        to: asker,
+        text: answerAttachmentsMessage(sender),
+        copies,
+      });
     }
+    if (!answerQuestion(id, caller.sessionId, text)) throw new HubToolError(NO_OPEN_QUESTION);
     messageFlow(caller.userId, caller.sessionId, asker, 'delegate');
     publishSessionUpdated(caller.userId, asker);
     return Promise.resolve();
@@ -666,7 +715,7 @@ export const createHubOps = (ctx: HubContext): Omit<HubOps, OpsMadeElsewhere> =>
     wait: createWait(caller, ctx.limits),
     status: createStatus(caller),
     ask: createAsk(ctx, caller),
-    answer: createAnswer(caller),
+    answer: createAnswer(ctx, caller),
     questions: async () => Promise.resolve(questionsFor(caller.sessionId).map(askedOf)),
     taskUnderstanding: understandingOp(caller, async (to, text) => ctx.hubMessage(to, text, null)),
   };

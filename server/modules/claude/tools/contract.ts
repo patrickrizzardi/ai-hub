@@ -115,8 +115,10 @@ export type DispatchRequest =
     };
 
 // A question for a new consultant of a definition, or a follow-up to one the caller asked before.
+// Either may pass images and files of the caller's own session on with the question (images/pass.ts).
 export type ConsultRequest =
-  { agentId: number; text: string } | { sessionId: string; text: string };
+  | { agentId: number; text: string; attachmentIds?: Array<string> }
+  | { sessionId: string; text: string; attachmentIds?: Array<string> };
 
 /*
  * How a session's work ended, measured by the hub over everything it did since its last report:
@@ -453,10 +455,15 @@ export interface HubOps
   // hold (sessions/pause.ts)
   pause: (sessionId: string) => Promise<PauseOutcome>;
   resume: (sessionId: string) => Promise<ResumeOutcome>;
-  // asks the session that dispatched the caller, and answers once it is answered or the cap runs out
-  ask: (text: string, signal: AbortSignal | undefined) => Promise<AskOutcome>;
-  // answers a question asked of the caller
-  answer: (questionId: string, text: string) => Promise<void>;
+  // asks the session that dispatched the caller, and answers once it is answered or the cap runs out;
+  // attachmentIds are images and files of the caller's own session to pass on with the question
+  ask: (
+    text: string,
+    signal: AbortSignal | undefined,
+    attachmentIds?: Array<string>,
+  ) => Promise<AskOutcome>;
+  // answers a question asked of the caller, passing images and files of its own session on with the answer
+  answer: (questionId: string, text: string, attachmentIds?: Array<string>) => Promise<void>;
   // the questions asked of the caller and not yet answered
   questions: () => Promise<Array<AskedQuestion>>;
   // the caller's user's whole org chart, read only

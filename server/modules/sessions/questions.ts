@@ -26,6 +26,9 @@ export interface Question {
   askerName: string;
   answererId: string;
   text: string;
+  // the ids of the attachments the question carried, as copies in the answerer's session, in the
+  // order they rode in the message; kept so a hand-off can copy them again for the successor
+  attachmentIds: Array<string>;
   state: 'open' | 'delivered';
   // resolves with the answer; never rejects, and stays pending when the question is withdrawn
   answer: Promise<string>;
@@ -71,6 +74,7 @@ export const openQuestion = (input: {
   askerName: string;
   answererId: string;
   text: string;
+  attachmentIds: Array<string>;
 }): { question: Question; heard: boolean } | null => {
   for (const entry of questions.values()) {
     if (entry.question.askerId === input.askerId) return null;
@@ -145,7 +149,8 @@ export const answerQuestion = (id: string, answererId: string, text: string): bo
 
 // The questions open for `from` are open for `to` from now on (a hand-off, handOff.ts): the same
 // question, so its asker's call goes on waiting and `to` answers it. They go back to open, since
-// `to` has read none of them; the moved questions are returned. A wait of `to` listening for
+// `to` has read none of them; the moved questions are returned. Their attachmentIds still name the
+// copies in `from`'s session: the caller copies them for `to` and records those (setAttachmentIds). A wait of `to` listening for
 // questions (untilAsked) is woken, as for a new one.
 export const moveQuestions = (from: string, to: string): Array<Question> => {
   const moved: Array<Question> = [];
@@ -157,6 +162,12 @@ export const moveQuestions = (from: string, to: string): Array<Question> => {
   }
   if (moved.length > 0) for (const wake of [...(listeners.get(to) ?? [])]) wake();
   return moved;
+};
+
+// Records the copies of a question's attachments that now stand in its answerer's session.
+export const setAttachmentIds = (id: string, attachmentIds: Array<string>): void => {
+  const entry = questions.get(id);
+  if (entry !== undefined) entry.question.attachmentIds = attachmentIds;
 };
 
 // The asker stopped waiting (its cap ran out, or its run ended), or the owner took the asker back

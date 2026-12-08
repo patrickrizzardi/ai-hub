@@ -21,7 +21,7 @@ import {
 import type { Chain, Run } from './turnStub';
 
 /*
- * dispatch_agent's attachmentIds and forward_file through the real hub: the app, the database,
+ * dispatch_agent's, consult_agent's, ask_agent's and answer_agent's attachmentIds and forward_file through the real hub: the app, the database,
  * dispatch, the hub tools and the media listener, with only the agent runner replaced by the stub
  * of turnStub.ts, which takes the hub's own turn input. What a receiving agent reads is the blocks
  * the stub took, so a break in any hop (the authorization, the copy, the claim, the link, the turn
@@ -206,40 +206,40 @@ const dispatchNew = async (
     attachmentIds,
   });
 
-describe('dispatch_agent attachmentIds: who may pass what to whom', () => {
-  // The ids Root may not pass, with what is wrong with each and the words its refusal must hold: an
-  // upload still waiting in the composer, a file of another session of the same user, an id that
-  // does not exist, one that is not an id, one bad id among good ones, and nine ids.
-  const unpassable = async (
-    chain: Chain,
-  ): Promise<Array<{ what: string; ids: Array<string>; names: string }>> => {
-    const sent = await ownerSends(chain, 'refused');
-    const unsent = await uploaded(chain.user, chain.root.sessionId, 'later.txt', NOTES);
-    const { dispatch, hubAttachOf } = await import('../modules/sessions/dispatch');
-    const leadFile = await uploaded(chain.user, chain.lead.sessionId, 'lead.txt', NOTES);
-    await dispatch({
-      userId: chain.user,
-      sessionId: chain.lead.sessionId,
-      text: 'for lead',
-      fileIds: [leadFile],
-      attach: hubAttachOf,
-    });
-    await withIds(chain.lead, 0);
-    const missing = crypto.randomUUID();
-    return [
-      { what: 'an unsent upload', ids: [unsent], names: unsent },
-      { what: 'another session’s file', ids: [leadFile], names: leadFile },
-      { what: 'a missing id', ids: [missing], names: missing },
-      { what: 'a malformed id', ids: ['not-an-id'], names: 'not-an-id' },
-      { what: 'one bad id among good ones', ids: [sent.pdf, unsent, sent.notes], names: unsent },
-      {
-        what: 'nine ids',
-        ids: Array.from({ length: ATTACHMENTS_PER_MESSAGE + 1 }, () => crypto.randomUUID()),
-        names: `at most ${ATTACHMENTS_PER_MESSAGE}`,
-      },
-    ];
-  };
+// The ids Root may not pass, with what is wrong with each and the words its refusal must hold: an
+// upload still waiting in the composer, a file of another session of the same user, an id that
+// does not exist, one that is not an id, one bad id among good ones, and nine ids.
+const unpassable = async (
+  chain: Chain,
+): Promise<Array<{ what: string; ids: Array<string>; names: string }>> => {
+  const sent = await ownerSends(chain, 'refused');
+  const unsent = await uploaded(chain.user, chain.root.sessionId, 'later.txt', NOTES);
+  const { dispatch, hubAttachOf } = await import('../modules/sessions/dispatch');
+  const leadFile = await uploaded(chain.user, chain.lead.sessionId, 'lead.txt', NOTES);
+  await dispatch({
+    userId: chain.user,
+    sessionId: chain.lead.sessionId,
+    text: 'for lead',
+    fileIds: [leadFile],
+    attach: hubAttachOf,
+  });
+  await withIds(chain.lead, 0);
+  const missing = crypto.randomUUID();
+  return [
+    { what: 'an unsent upload', ids: [unsent], names: unsent },
+    { what: 'another session’s file', ids: [leadFile], names: leadFile },
+    { what: 'a missing id', ids: [missing], names: missing },
+    { what: 'a malformed id', ids: ['not-an-id'], names: 'not-an-id' },
+    { what: 'one bad id among good ones', ids: [sent.pdf, unsent, sent.notes], names: unsent },
+    {
+      what: 'nine ids',
+      ids: Array.from({ length: ATTACHMENTS_PER_MESSAGE + 1 }, () => crypto.randomUUID()),
+      names: `at most ${ATTACHMENTS_PER_MESSAGE}`,
+    },
+  ];
+};
 
+describe('dispatch_agent attachmentIds: who may pass what to whom', () => {
   // High tier (authorization: the owner's attachments are data of one session of one user). Bug
   // caught, one id each: an upload still waiting in the composer passed (the owner never sent it);
   // another session's attachment passed (the id alone granted it); an id that does not exist or is
@@ -621,5 +621,306 @@ describe('forward_file up the chain', () => {
 
     expect(await countsOf(user)).toEqual(before);
     expect(root.taken).toHaveLength(rootBefore);
+  });
+});
+
+describe('consult_agent attachmentIds', () => {
+  // High tier (data integrity and authorization: the owner's files reach a read-only consultant
+  // with no project). Bug caught: the consult path dropping attachments (a new question or a
+  // follow-up), a copy written to disk where a consultant with no project has none to read (path
+  // set), the ids block missing so the consultant cannot say which it read, or the chips missing
+  // from the consultant's reload.
+  test('a new question and a follow-up reach a consultant with no project as blocks, with the bytes in the database', async () => {
+    const chain = await chainOf(h, 'ca1', { consultant: true });
+    const sent = await ownerSends(chain, 'ca1');
+    const call = toolsOf(chain.root);
+    const consultantId = dispatched(
+      await call('consult_agent', {
+        agentId: chain.agents.consultant,
+        text: 'read these',
+        attachmentIds: [sent.image, sent.pdf, sent.notes],
+      }),
+    );
+    const consultant = await until(() => runs.find((run) => run.sessionId === consultantId));
+    const [opening] = consultant.taken;
+    if (opening === undefined) throw new Error('the consultant took no message');
+    const copies = idsOf(opening) ?? [];
+    expect(copies).toHaveLength(3);
+    for (const id of copies) expect([sent.image, sent.pdf, sent.notes]).not.toContain(id);
+    expect(blocksOf(opening).map((block) => block.type)).toEqual([
+      'image',
+      'document',
+      'text',
+      'text',
+      'text',
+    ]);
+    expect(blocksOf(opening)[2]).toEqual({
+      type: 'text',
+      text: '<attachment name="notes.txt" kind="text">\ncode,word\n7431,pelican\n\n</attachment>',
+    });
+    expect(textBlocksOf(opening).join('\n')).toContain('read these');
+
+    const { sequelize } = await import('../database/models');
+    const onDisk = await sequelize.query<{ path: string | null }>(
+      `SELECT "path" FROM "sessionFiles" WHERE "sessionId" = $1 UNION ALL
+       SELECT "path" FROM "sessionImages" WHERE "sessionId" = $1`,
+      { bind: [consultantId], type: QueryTypes.SELECT },
+    );
+    expect(onDisk).toHaveLength(3);
+    expect(onDisk.every(({ path }) => path === null)).toBe(true);
+    const [chips] = await attachedIn(chain.user, consultantId, 1);
+    expect(chips?.images).toHaveLength(1);
+    expect(chips?.files).toHaveLength(2);
+
+    // a follow-up by sessionId carries its own; the first turn has ended, so the consultant resumes
+    const followUp = await call('consult_agent', {
+      sessionId: consultantId,
+      text: 'and this one',
+      attachmentIds: [sent.pdf],
+    });
+    expect(followUp.isError).toBeUndefined();
+    const resumed = await until(() =>
+      runs.find((run) => run.sessionId === consultantId && run !== consultant),
+    );
+    const [second] = resumed.taken;
+    if (second === undefined) throw new Error('the follow-up took no message');
+    expect(idsOf(second)).toHaveLength(1);
+    expect(blocksOf(second).map((block) => block.type)).toEqual(['document', 'text', 'text']);
+  });
+
+  // High tier (authorization). Bug caught: a consult that starts the consultant, or leaves copies,
+  // before a bad id refuses it; or another user's or another session's attachment, or an unsent
+  // upload, passed because its id was known.
+  test('refuses what dispatch_agent refuses, starting, copying and sending nothing', async () => {
+    const chain = await chainOf(h, 'ca2', { consultant: true });
+    const other = await chainOf(h, 'ca2o');
+    const otherSent = await ownerSends(other, 'ca2o');
+    const refused = [
+      ...(await unpassable(chain)),
+      {
+        what: 'another user’s file',
+        ids: [otherSent.pdf],
+        names: otherSent.pdf,
+      },
+    ];
+    // a consultant of this chain to follow up on, made with nothing attached
+    const consultantId = dispatched(
+      await toolsOf(chain.root)('consult_agent', {
+        agentId: chain.agents.consultant,
+        text: 'first',
+      }),
+    );
+    await until(() => runs.find((run) => run.sessionId === consultantId));
+    const before = await countsOf(chain.user);
+    const consultantRuns = runs.filter((run) => run.sessionId === consultantId).length;
+    for (const { what, ids, names } of refused) {
+      for (const target of [{ agentId: chain.agents.consultant }, { sessionId: consultantId }]) {
+        const answer = await toolsOf(chain.root)('consult_agent', {
+          ...target,
+          text: 'never sent',
+          attachmentIds: ids,
+        });
+        expect(answer.isError, what).toBe(true);
+        expect(textOf(answer), what).toContain(names);
+      }
+    }
+    // valid ids, but no consult line to the agent, and a session that is no consultant of Root's
+    const sent = await ownerSends(chain, 'ca2s');
+    const sentCounts = await countsOf(chain.user);
+    for (const target of [
+      { agentId: chain.agents.outsider },
+      { sessionId: chain.lead.sessionId },
+    ]) {
+      const answer = await toolsOf(chain.root)('consult_agent', {
+        ...target,
+        text: 'never sent',
+        attachmentIds: [sent.pdf],
+      });
+      expect(answer.isError).toBe(true);
+    }
+    expect(await countsOf(chain.user)).toEqual(sentCounts);
+    expect(await countsOf(chain.user)).toMatchObject({ sessions: before.sessions });
+    expect(runs.filter((run) => run.sessionId === consultantId)).toHaveLength(consultantRuns);
+    expect(runs.some((run) => run.prompt.includes('never sent'))).toBe(false);
+  });
+});
+
+describe('ask_agent and answer_agent attachmentIds', () => {
+  // The question id in the hub message a session took.
+  const questionIdIn = (message: Taken): string => {
+    const id = /questionId ([0-9a-f-]{36})/.exec(textBlocksOf(message).join('\n'))?.[1];
+    if (id === undefined) throw new Error('the message holds no question');
+    return id;
+  };
+
+  // The tool call of Asker's ask_agent, started and not awaited: the call blocks until its answer.
+  const asking = (chain: Chain, attachmentIds: Array<string>) =>
+    toolsOf(chain.asker)('ask_agent', { text: 'which of these?', attachmentIds });
+
+  // High tier for the flow of owner data between two agents, both ways. Bug caught: the question's
+  // attachments missing from the dispatcher's turn, or sent only when no wait heard the question;
+  // the answer's attachments missing from the asker's turn; the receiver's ids block naming the
+  // sender's ids (so it could not pass them on); a copy left unsent after delivery.
+  test('a question and its answer each carry attachments as blocks to the other agent', async () => {
+    const { chain, askerPdf, askerNotes } = await relayed('aa1');
+    const leadBefore = chain.lead.taken.length;
+    const asked = asking(chain, [askerPdf, askerNotes]);
+    const question = await withIds(chain.lead, leadBefore);
+    const [leadPdf = '', leadNotes = ''] = idsOf(question) ?? [];
+    expect([leadPdf, leadNotes]).not.toContain(askerPdf);
+    expect(blocksOf(question).map((block) => block.type)).toEqual([
+      'document',
+      'text',
+      'text',
+      'text',
+    ]);
+    expect(textBlocksOf(question).join('\n')).toContain('which of these?');
+
+    // Lead answers with the copy it was given, passing it on
+    const askerBefore = chain.asker.taken.length;
+    const answered = await toolsOf(chain.lead)('answer_agent', {
+      questionId: questionIdIn(question),
+      text: 'the notes',
+      attachmentIds: [leadNotes],
+    });
+    expect(answered.isError).toBeUndefined();
+    expect(textOf(await asked)).toBe('the notes');
+    const reply = await withIds(chain.asker, askerBefore);
+    expect(idsOf(reply)).toHaveLength(1);
+    expect(idsOf(reply)).not.toContain(leadNotes);
+    expect(blocksOf(reply).map((block) => block.type)).toEqual(['text', 'text', 'text']);
+    expect(textBlocksOf(reply).join('\n')).toContain(
+      `The agent Lead (session ${chain.lead.sessionId}) sent images or files with its answer`,
+    );
+    const [copyId] = idsOf(reply) ?? [];
+    const carried = (await transcriptOf(chain.user, chain.asker.sessionId)).flatMap((entry) =>
+      entry.type === 'message' && entry.files?.some(({ id }) => id === copyId) ? [entry] : [],
+    );
+    expect(carried).toHaveLength(1);
+  });
+
+  // High tier (authorization). Bug caught, ask_agent: a question opened, or a message or copy sent,
+  // before a bad id refused it, so the asker's retry fails with "you already have a question open".
+  test('ask_agent refuses what dispatch_agent refuses, opening no question and sending nothing', async () => {
+    const { chain, askerPdf } = await relayed('aa2');
+    const other = await chainOf(h, 'aa2o');
+    const otherSent = await ownerSends(other, 'aa2o');
+    const refused = [
+      ...(await unpassable(chain)),
+      { what: 'another user’s file', ids: [otherSent.pdf], names: otherSent.pdf },
+    ];
+    const before = await countsOf(chain.user);
+    const leadBefore = chain.lead.taken.length;
+    for (const { what, ids, names } of refused) {
+      const answer = await asking(chain, ids);
+      expect(answer.isError, what).toBe(true);
+      expect(textOf(answer), what).toContain(names);
+    }
+    expect(await countsOf(chain.user)).toEqual(before);
+    expect(chain.lead.taken).toHaveLength(leadBefore);
+    // no question is open: the next ask goes through
+    const asked = asking(chain, [askerPdf]);
+    const question = await withIds(chain.lead, leadBefore);
+    await toolsOf(chain.lead)('answer_agent', { questionId: questionIdIn(question), text: 'ok' });
+    expect(textOf(await asked)).toBe('ok');
+  });
+
+  // High tier (authorization). Bug caught, answer_agent: a bad id refusing after the answer was
+  // given (the asker carries on without what the answerer meant to send), or leaving a copy or a
+  // message in the asker's session.
+  test('answer_agent refuses what dispatch_agent refuses, leaving the question open and sending nothing', async () => {
+    const { chain, askerPdf } = await relayed('aa3');
+    const other = await chainOf(h, 'aa3o');
+    const otherSent = await ownerSends(other, 'aa3o');
+    const leadBefore = chain.lead.taken.length;
+    const asked = asking(chain, [askerPdf]);
+    const questionId = questionIdIn(await withIds(chain.lead, leadBefore));
+    // Lead's own file is Lead's to pass, so the case of a file in Lead's session is left out
+    const refused = [
+      ...(await unpassable(chain)).filter(({ what }) => what !== 'another session’s file'),
+      { what: 'another user’s file', ids: [otherSent.pdf], names: otherSent.pdf },
+    ];
+    const before = await countsOf(chain.user);
+    const askerBefore = chain.asker.taken.length;
+    for (const { what, ids, names } of refused) {
+      const answer = await toolsOf(chain.lead)('answer_agent', {
+        questionId,
+        text: 'never delivered',
+        attachmentIds: ids,
+      });
+      expect(answer.isError, what).toBe(true);
+      expect(textOf(answer), what).toContain(names);
+    }
+    expect(await countsOf(chain.user)).toEqual(before);
+    expect(chain.asker.taken).toHaveLength(askerBefore);
+    // the question is still open and the asker is still waiting
+    const answered = await toolsOf(chain.lead)('answer_agent', { questionId, text: 'plain' });
+    expect(answered.isError).toBeUndefined();
+    expect(textOf(await asked)).toBe('plain');
+  });
+
+  // High tier (data integrity: the owner's files must reach whoever answers). Bug caught: the
+  // answerer handed off while a question with attachments is open, and the successor, which is
+  // given the question again (handOff.ts), reads its text without them.
+  test('a question that carried attachments reaches the answerer’s successor with them', async () => {
+    const { chain, askerPdf } = await relayed('aa4');
+    const leadBefore = chain.lead.taken.length;
+    const asked = asking(chain, [askerPdf]);
+    const questionId = questionIdIn(await withIds(chain.lead, leadBefore));
+    const { handOffSession } = await import('../modules/sessions/handOff');
+    const successor = await handOffSession(chain.user, chain.lead.sessionId, {
+      state: 'a question is open',
+      remaining: 'answer it',
+      traps: 'none',
+    });
+    // the successor's first run may end before the question reaches it, which then starts another
+    const questionRun = await until(() =>
+      runs.find(
+        (run) =>
+          run.sessionId === successor.id &&
+          run.taken.some((message) =>
+            textBlocksOf(message).some((text) => text.includes(`questionId ${questionId}`)),
+          ),
+      ),
+    );
+    const put = questionRun.taken.find((message) =>
+      textBlocksOf(message).some((text) => text.includes(`questionId ${questionId}`)),
+    );
+    if (put === undefined) throw new Error('the successor took no question');
+    expect(idsOf(put)).toHaveLength(1);
+    expect(blocksOf(put).map((block) => block.type)).toContain('document');
+    const answered = await toolsOf(questionRun)('answer_agent', { questionId, text: 'done' });
+    expect(answered.isError).toBeUndefined();
+    expect(textOf(await asked)).toBe('done');
+  });
+
+  // High tier (authorization, data integrity). Bug caught: ask_agent copying the attachments before
+  // it noticed a question is already open, leaving copies in the dispatcher's session; answer_agent
+  // copying for a question that is gone (withdrawn or never asked of the caller).
+  test('a second question while one is open, and an answer to a question that is gone, copy and send nothing', async () => {
+    const { chain, askerPdf } = await relayed('aa5');
+    const leadBefore = chain.lead.taken.length;
+    const asked = asking(chain, [askerPdf]);
+    const question = await withIds(chain.lead, leadBefore);
+    const questionId = questionIdIn(question);
+    const [leadPdf = ''] = idsOf(question) ?? [];
+    const before = await countsOf(chain.user);
+    const leadTaken = chain.lead.taken.length;
+
+    const second = await asking(chain, [askerPdf]);
+    expect(second.isError).toBe(true);
+    expect(textOf(second)).toContain('you already have a question open');
+    const gone = await toolsOf(chain.lead)('answer_agent', {
+      questionId: crypto.randomUUID(),
+      text: 'nobody asked',
+      attachmentIds: [leadPdf],
+    });
+    expect(gone.isError).toBe(true);
+    expect(textOf(gone)).toContain('no open question');
+    expect(await countsOf(chain.user)).toEqual(before);
+    expect(chain.lead.taken).toHaveLength(leadTaken);
+
+    await toolsOf(chain.lead)('answer_agent', { questionId, text: 'ok' });
+    expect(textOf(await asked)).toBe('ok');
   });
 });
