@@ -967,7 +967,44 @@ describe('projectRuntimeEnv', () => {
     running.end();
     await ended(s4);
     expect(left()).toEqual([false, false, false, true, true]);
-    expect(await codeOf(launch(null))).toBe('sessionScopeNeedsSession');
+  });
+
+  // Medium tier (a launch with no session: the owner's editor). Bug caught: one session-scoped
+  // attachment failing the whole launch of a project (the editor did not start), or its variables
+  // or a lease reaching a launch that has no session to make its copies for, or the project-scoped
+  // attachments beside it being dropped with it.
+  test('a launch with no session leaves out the session-scoped attachments and serves the rest', async () => {
+    const w = world();
+    const mysql = await w.attachments.attach(user, blog, {
+      service: 'mysql',
+      databases: ['blog'],
+      scope: 'session',
+    });
+    const alone = await w.runtime.projectRuntimeEnv(blog, { consumer: 'sandbox', sessionId: null });
+    expect([alone.env, alone.routes, alone.skipped]).toEqual([
+      {},
+      [],
+      [{ id: mysql.id, service: 'mysql', version: mysql.version }],
+    ]);
+    expect(w.instances.leaseHolders(mysql.instance.id)).toEqual([]);
+    alone.release();
+    const df = await w.attachments.attach(user, blog, { service: 'dragonfly' });
+    const both = await w.runtime.projectRuntimeEnv(blog, { consumer: 'sandbox', sessionId: null });
+    expect(Object.keys(both.env).sort()).toEqual(
+      ['REDIS_ADMIN_PASSWORD', 'REDIS_ADMIN_USER', 'REDIS_HOST', 'REDIS_PORT', 'REDIS_URL'].sort(),
+    );
+    expect(both.skipped.map(({ id }) => id)).toEqual([mysql.id]);
+    expect(w.instances.leaseHolders(df.instance.id)).toEqual([`project:${blog}:sandbox`]);
+    expect(w.instances.leaseHolders(mysql.instance.id)).toEqual([]);
+    both.release();
+    // a session still gets its own copy of the session-scoped attachment's database
+    const withSession = await w.runtime.projectRuntimeEnv(blog, {
+      consumer: 'sandbox',
+      sessionId: 's-1',
+    });
+    expect(withSession.env['DB_NAME']).toMatch(/^blog_s[0-9a-f]{12}$/);
+    expect(withSession.skipped).toEqual([]);
+    withSession.release();
   });
 
   // High tier (leases). Bug caught: a turn's Stop while its launch waits for the project's lock (an

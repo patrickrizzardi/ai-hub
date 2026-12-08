@@ -26,7 +26,10 @@ relay as its first process. It gets what an agent working in the project gets:
   (below, "Roots and access");
 - the project's hub repository (`WORKTREES_ROOT/.repos/<projectId>.git`), read-only beside them;
 - the project's typed secrets and its services' variables in its environment, under the hub's
-  PATH and HOME, and the services on their sandbox ports;
+  PATH and HOME, and the services on their sandbox ports; a session-scoped attachment is not
+  among them (the editor has no session to make its database for): it gets no variables and no
+  lease, and the launch logs a warning naming it. The editor reports no notes to the owner, so the
+  warning in the hub's log is where it shows;
 - public hosts over the egress proxy, which is how Open VSX's extension downloads arrive;
 - the project's toolchains, laid out as a writable launch's (`toolchains/launch.ts launchLayout`).
 

@@ -162,6 +162,11 @@ const projectAccess = async (launch: EditorLaunch): Promise<ProjectAccess> => {
           sessionId: null,
           signal,
         });
+  for (const { service, version } of services?.skipped ?? []) {
+    console.warn(
+      `The editor of project ${projectId} runs with no ${service} ${version} variables: that attachment makes a database per session, and the editor has no session. Attach the service with project scope to use it from the editor.`,
+    );
+  }
   let toolchains: LaunchToolchains = NO_TOOLCHAINS;
   try {
     toolchains = await prepareLaunchToolchains({
