@@ -359,9 +359,12 @@ describe('a hand-over that fails after the copies were made', () => {
 
     // one copy was taken by a message before the failure
     const [taken = ''] = copies.fileIds;
-    await sequelize.query(`UPDATE "sessionFiles" SET "messageId" = $2, "position" = 0 WHERE "id" = $1`, {
-      bind: [taken, crypto.randomUUID()],
-    });
+    await sequelize.query(
+      `UPDATE "sessionFiles" SET "messageId" = $2, "position" = 0 WHERE "id" = $1`,
+      {
+        bind: [taken, crypto.randomUUID()],
+      },
+    );
     const failure = new Error('the hand-over failed');
     const attempt = discardingOnFailure(
       { userId: chain.user, sessionId: target, copies },
