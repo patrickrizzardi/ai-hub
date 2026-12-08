@@ -121,6 +121,11 @@ describe('the tool map a run is sent', () => {
     const bash = mapLines(['Bash', ...hub('read_note'), 'Grep']).get('Bash') ?? '';
     expect(bash).toContain('file search (use Grep)');
     expect(bash).not.toContain('Glob');
+    // a job the tool can still do when the alternatives are not held is not barred: Bash with no
+    // Grep or Glob is the only way to search files
+    const bashAlone = mapLines(['Bash', ...hub('read_note')]).get('Bash') ?? '';
+    expect(bashAlone).not.toContain('file search');
+    expect(bashAlone).toContain("not the owner's server");
     // a look-alike no tool answers is told in words, held tools or not
     expect(mapLines(hub('hand_off')).get('hand_off')).toContain('(use your closing reply)');
   });

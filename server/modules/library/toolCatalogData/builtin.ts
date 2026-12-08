@@ -18,7 +18,7 @@ export const BUILTIN_TOOLS = {
     description: 'Creates or overwrites a file',
     useFor: 'use for creating or replacing a whole file',
     lookAlikes: [
-      { notFor: 'part of a file', instead: ['Edit'] },
+      { notFor: 'part of a file', instead: ['Edit'], onlyIfHeld: true },
       { notFor: 'agent-only knowledge', instead: ['create_note'] },
     ],
   },
@@ -49,7 +49,7 @@ export const BUILTIN_TOOLS = {
     description: 'Runs a shell command in the workspace',
     useFor: 'use for commands in your sandbox',
     lookAlikes: [
-      { notFor: 'file search', instead: ['Grep', 'Glob'] },
+      { notFor: 'file search', instead: ['Grep', 'Glob'], onlyIfHeld: true },
       { notFor: "the owner's server", instead: ['ssh'] },
       { notFor: 'toolchains', instead: ['toolchain_request'] },
     ],

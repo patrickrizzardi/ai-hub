@@ -28,10 +28,12 @@ export interface ToolMapBlockText {
 const shortName = (name: string): string =>
   name.startsWith(HUB_TOOL_PREFIX) ? name.slice(HUB_TOOL_PREFIX.length) : name;
 
-const lookAlikeText = (lookAlike: LookAlike, isHeld: (name: string) => boolean): string => {
+// The "not …" clause of one look-alike, or null when the run's tools leave nothing to warn about.
+const lookAlikeText = (lookAlike: LookAlike, isHeld: (name: string) => boolean): string | null => {
   if ('insteadText' in lookAlike) return `${lookAlike.notFor} (use ${lookAlike.insteadText})`;
   const held = lookAlike.instead.filter(isHeld);
-  return held.length === 0 ? lookAlike.notFor : `${lookAlike.notFor} (use ${held.join(', ')})`;
+  if (held.length === 0) return lookAlike.onlyIfHeld === true ? null : lookAlike.notFor;
+  return `${lookAlike.notFor} (use ${held.join(', ')})`;
 };
 
 // The map line of one tool, for a run that holds the tools `isHeld` says. Public so the tests and
@@ -39,10 +41,13 @@ const lookAlikeText = (lookAlike: LookAlike, isHeld: (name: string) => boolean):
 export const toolMapLine = (
   { useFor, lookAlikes }: Pick<ToolMapEntry, 'useFor' | 'lookAlikes'>,
   isHeld: (name: string) => boolean = () => true,
-): string =>
-  lookAlikes.length === 0
-    ? useFor
-    : `${useFor}; not ${lookAlikes.map((lookAlike) => lookAlikeText(lookAlike, isHeld)).join(', ')}`;
+): string => {
+  const clauses = lookAlikes.flatMap((lookAlike) => {
+    const clause = lookAlikeText(lookAlike, isHeld);
+    return clause === null ? [] : [clause];
+  });
+  return clauses.length === 0 ? useFor : `${useFor}; not ${clauses.join(', ')}`;
+};
 
 /*
  * The map for a run that holds `tools` (built-in and hub names), or no block when the run holds no
