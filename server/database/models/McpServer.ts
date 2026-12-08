@@ -26,13 +26,18 @@ export interface McpServerAttributes {
   oauthSecretId: number | null;
   oauthSettings: McpOAuthSettings | null;
   oauthConnectResult: McpConnectResult | null;
+  // where it runs on one of the owner's SSH servers (migration 150, mcp/tunnel.ts), all null or all set
+  sshServerId: number | null;
+  sshPort: number | null;
+  sshPath: string | null;
   testedAt: Date | null;
   testResult: McpTestResult | null;
   createdAt: Date;
   updatedAt: Date;
 }
 
-export type McpServerCreationAttributes = Pick<McpServerAttributes, 'userId' | 'name' | 'url'>;
+export type McpServerCreationAttributes = Pick<McpServerAttributes, 'userId' | 'name' | 'url'> &
+  Partial<Pick<McpServerAttributes, 'sshServerId' | 'sshPort' | 'sshPath'>>;
 
 export default class McpServer
   extends Model<McpServerAttributes, McpServerCreationAttributes>
@@ -47,6 +52,9 @@ export default class McpServer
   declare readonly oauthSecretId: number | null;
   declare readonly oauthSettings: McpOAuthSettings | null;
   declare readonly oauthConnectResult: McpConnectResult | null;
+  declare readonly sshServerId: number | null;
+  declare readonly sshPort: number | null;
+  declare readonly sshPath: string | null;
   declare readonly testedAt: Date | null;
   declare readonly testResult: McpTestResult | null;
   declare readonly createdAt: Date;
@@ -64,6 +72,9 @@ McpServer.init(
     oauthSecretId: { type: DataTypes.BIGINT, allowNull: true },
     oauthSettings: { type: DataTypes.JSONB, allowNull: true },
     oauthConnectResult: { type: DataTypes.JSONB, allowNull: true },
+    sshServerId: { type: DataTypes.BIGINT, allowNull: true },
+    sshPort: { type: DataTypes.INTEGER, allowNull: true },
+    sshPath: { type: DataTypes.TEXT, allowNull: true },
     testedAt: { type: DataTypes.DATE, allowNull: true },
     testResult: { type: DataTypes.JSONB, allowNull: true },
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },

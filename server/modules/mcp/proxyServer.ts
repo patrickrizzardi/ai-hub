@@ -1,6 +1,7 @@
 import type { McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { liftImages } from './imageBlocks';
 import { CALL_TIMEOUT_MS } from './remoteClient';
 import type { RemoteConnection } from './remoteClient';
 
@@ -13,6 +14,8 @@ import type { RemoteConnection } from './remoteClient';
  * formats). Here tools/list answers the remote's tools as it listed them, input schema untouched,
  * and tools/call forwards the call over the hub's connection and answers the result as the remote
  * gave it. The agent's CLI reaches it over its own stdio; nothing here is reachable from the sandbox.
+ *
+ * A result whose JSON text holds an image gets it as an image block (imageBlocks.ts).
  *
  * alwaysLoad: the run's tool list is a plain list with no tool-search tool, so a tool the CLI
  * deferred behind tool search could never be reached (the hub's own tools carry it for the same reason).
@@ -43,7 +46,7 @@ export const proxyServer = (
     })),
   }));
   instance.server.setRequestHandler(CallToolRequestSchema, async (request) =>
-    connection.call(request.params.name, request.params.arguments),
+    liftImages(await connection.call(request.params.name, request.params.arguments)),
   );
   return { type: 'sdk', name: serverName, instance, timeout: CALL_TIMEOUT_MS };
 };

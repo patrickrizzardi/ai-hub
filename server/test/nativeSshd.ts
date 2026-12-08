@@ -20,7 +20,7 @@ import { sshBinDir } from '../modules/hostAccess/sshBinaries';
  * found on PATH.
  */
 
-const SERVER_PROGRAMS = ['ssh', 'ssh-agent', 'ssh-add', 'ssh-keyscan'] as const;
+const SERVER_PROGRAMS = ['ssh', 'ssh-agent', 'ssh-add', 'ssh-keyscan', 'scp'] as const;
 const START_ATTEMPTS = 3;
 // sshd in the background of a shell that outlives nothing: once the test process is gone (the
 // shell's parent), sshd is stopped and the test folder removed, so a crashed or killed run leaves
@@ -177,7 +177,8 @@ const startIn = async (folder: string, sshd: string, keygen: string): Promise<Na
     authorizedKeys,
     [
       `command="env PROBES_DIR=${probes} ${probeWrapper}",restrict ${await publicKey('observe_key')}`,
-      `restrict ${await publicKey('admin_key')}`,
+      // forwarding to the server's own loopback only: the MCP tunnel tests (mcp/tunnel.ts) need it
+      `restrict,port-forwarding,permitopen="127.0.0.1:*" ${await publicKey('admin_key')}`,
       '',
     ].join('\n'),
   );
@@ -199,6 +200,8 @@ const startIn = async (folder: string, sshd: string, keygen: string): Promise<Na
         'KbdInteractiveAuthentication no',
         'UsePAM no',
         'StrictModes no',
+        // scp copies over this (ssh_fetch)
+        'Subsystem sftp internal-sftp',
         'PidFile none',
         // the tests fail logins on purpose and from one address
         'PerSourcePenalties no',

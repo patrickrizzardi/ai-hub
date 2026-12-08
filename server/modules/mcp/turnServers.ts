@@ -23,6 +23,9 @@ export interface RemoteMcpRef {
   url: string;
   secretId: number | null;
   oauthSecretId: number | null;
+  // where it runs on one of the owner's SSH servers (tunnel.ts); both null for a hosted server
+  sshServerId: number | null;
+  sshPort: number | null;
 }
 
 export interface TurnMcpServers {

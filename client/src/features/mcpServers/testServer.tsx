@@ -11,9 +11,10 @@ import type {
   McpOAuthDiscovered,
   McpOAuthSettings,
   McpServerView,
+  McpSsh,
   McpTestResult,
 } from '@shared/validation/McpServer';
-import { McpServerNameSchema, McpServerUrlSchema } from '@shared/validation/McpServer';
+import { McpServerNameSchema, McpServerUrlSchema, mcpSshUrl } from '@shared/validation/McpServer';
 
 import type { SocketLike, Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
@@ -37,6 +38,7 @@ export const mcpServerView = (id: number, over: Partial<McpServerView> = {}): Mc
   id,
   name: `server_${id}`,
   url: `https://mcp.example.com/${id}`,
+  ssh: null,
   hasKey: true,
   auth: 'key',
   oauthClientId: null,
@@ -72,7 +74,8 @@ const refusal = (path: string, message: string): Response =>
 
 interface CreateBody {
   name: string;
-  url: string;
+  url?: string;
+  ssh?: McpSsh;
   apiKey?: string;
   oauthSettings?: McpOAuthSettings;
 }
@@ -126,6 +129,10 @@ export interface FakeMcpHub {
   readonly keysSent: Array<string>;
   /** What discovery answers by host; a host not listed finds a sign-in that registers the hub. */
   readonly discoveries: Map<string, McpOAuthDiscovered>;
+  /** The owner's SSH servers (the picker's list), as `GET /servers` answers them. */
+  sshServers: Array<{ id: number; name: string; host: string; sshUser: string }>;
+  /** What saving a place on an SSH server is refused with (status and message), or null to accept it. */
+  sshRefusal: { status: 404 | 409; message: string } | null;
   /** The sentence a discovery lookup is refused with (a 502: the server could not be asked), or null. */
   discoverFailure: string | null;
   /** The refusal (message) a Connect start answers with, or null to answer an address. */
@@ -184,6 +191,8 @@ export const fakeMcpHub = (
     keysSent: [],
     discoveries: new Map(),
     discoverFailure: null,
+    sshServers: [],
+    sshRefusal: null,
     startRefusal: null,
     authorizeUrl: 'https://auth.provider.example/authorize?state=abc',
     pendingUntil: null,
@@ -221,14 +230,20 @@ export const fakeMcpHub = (
     if (hub.servers.some((server) => server.name === create.name)) {
       return json({ error: 'You already have an MCP server with that name' }, 409);
     }
+    if (create.ssh !== undefined && hub.sshRefusal !== null) {
+      return json({ error: hub.sshRefusal.message }, hub.sshRefusal.status);
+    }
     if (create.apiKey !== undefined) {
       hub.keysSent.push(create.apiKey);
     }
     const created = mcpServerView(Math.max(0, ...hub.servers.map((server) => server.id)) + 1, {
       name: create.name,
-      url: create.url,
+      url: create.ssh === undefined ? (create.url ?? '') : mcpSshUrl(create.ssh),
+      ssh: create.ssh ?? null,
       oauthSettings: create.oauthSettings ?? null,
-      ...authView(create.apiKey, undefined, { auth: 'none', oauthClientId: null }),
+      ...(create.ssh === undefined
+        ? authView(create.apiKey, undefined, { auth: 'none', oauthClientId: null })
+        : { hasKey: false, auth: 'none' as const, oauthClientId: null }),
     });
     hub.servers.push(created);
     return json(withAgents(created), 201);
@@ -342,6 +357,9 @@ export const fakeMcpHub = (
       const url = new URL(input, 'http://localhost');
       const path = url.pathname.replace(/^\/api\/v1/, '');
       const method = init?.method ?? 'GET';
+      if (path === '/servers' && method === 'GET') {
+        return json(hub.sshServers);
+      }
       if (!path.startsWith('/mcp-')) {
         return base.transport.fetch(input, init);
       }

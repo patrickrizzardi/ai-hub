@@ -19,6 +19,7 @@ import { projectOps } from './hubProject';
 import { reconOps } from './hubRecon';
 import { servicesOps } from './hubServices';
 import { sshOps } from './hubSsh';
+import { sshFetchOps } from './hubSshFetch';
 import { sshAccessRequestOps } from './sshAccessRequests';
 import { toolchainRequestOps } from './toolchainRequests';
 import { pauseOps } from './pause';
@@ -50,6 +51,7 @@ export const opsMadeElsewhere = (
   ...gitOps(caller, limits, move),
   ...servicesOps(caller, limits),
   ...sshOps(caller, limits),
+  ...sshFetchOps(caller, limits),
   ...sshAccessRequestOps(caller, limits),
   ...toolchainRequestOps(caller),
   ...reconOps(caller),

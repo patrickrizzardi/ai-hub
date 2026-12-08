@@ -164,6 +164,7 @@ export const hubTools = [
   'mcp__hub__share_image',
   'mcp__hub__ssh',
   'mcp__hub__ssh_access_request',
+  'mcp__hub__ssh_fetch',
   'mcp__hub__ssh_probe',
   'mcp__hub__stop_agent',
   'mcp__hub__submit_aar',
@@ -401,7 +402,7 @@ export const libraryChangeHubTools = [
 /*
  * The hub tools the user's per-agent SSH access grants (shared/validation/SshAccess.ts,
  * server/modules/hostAccess/sshAccess.ts): the agent has them only while its access is live, and which
- * ones by its level: observe gives ssh_probe, admin gives ssh_probe and ssh. They are not attachable:
+ * ones by its level: observe gives ssh_probe, admin gives ssh_probe, ssh and ssh_fetch. They are not attachable:
  * the tool list cannot name them (AgentToolsSchema refuses it, so an agent's write_agent proposal
  * cannot either), the catalog leaves them out, and every call checks the access and its level again.
  */
@@ -411,6 +412,7 @@ export const sshObserveHubTools = [
 export const sshAdminHubTools = [
   'mcp__hub__ssh_probe',
   'mcp__hub__ssh',
+  'mcp__hub__ssh_fetch',
 ] as const satisfies ReadonlyArray<HubToolName>;
 export const sshAccessHubTools = sshAdminHubTools;
 
@@ -473,13 +475,14 @@ export const isSshRequestHubTool = (name: string): name is SshRequestHubToolName
   (sshRequestHubTools as ReadonlyArray<string>).includes(name);
 
 // The refusal when a tool list names one of the SSH tools: shown to the owner by a save and to the
-// agent by a write_agent proposal. The bare names `ssh`, `ssh_probe` and `ssh_access_request` are the ones an agent
+// agent by a write_agent proposal. The bare names `ssh`, `ssh_probe`, `ssh_fetch` and `ssh_access_request` are the ones an agent
 // calls them by.
 export const isSshToolName = (name: string): boolean =>
   isSshAccessHubTool(name) ||
   isSshRequestHubTool(name) ||
   name === 'ssh' ||
   name === 'ssh_probe' ||
+  name === 'ssh_fetch' ||
   name === 'ssh_access_request';
 
 export const sshToolInListMessage = (name: string): string =>

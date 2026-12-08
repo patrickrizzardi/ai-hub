@@ -74,6 +74,7 @@ describe('an MCP server', () => {
       id: created.id,
       name: 'meshy',
       url: FAKE_MCP_URL,
+      ssh: null,
       hasKey: true,
       auth: 'key',
       oauthClientId: null,

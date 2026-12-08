@@ -26,6 +26,14 @@ export interface SshRequestAnswer {
   text: string;
 }
 
+// What the ssh_fetch tool's operation answers: where the copy is, as the agent names the path, and
+// its size. logNote says when the log row could not be closed.
+export interface SshFetchAnswer {
+  path: string;
+  bytes: number;
+  logNote: string | null;
+}
+
 export interface SshOps {
   // the ssh tool: one command on one of the user's servers, refused unless the agent's SSH access is
   // live (sessions/hubSsh.ts); `signal` is the call's abort
@@ -37,6 +45,14 @@ export interface SshOps {
     detached?: boolean | undefined;
     signal: AbortSignal | undefined;
   }) => Promise<SshAnswer>;
+  // the ssh_fetch tool: one file of one of the user's servers copied into the agent's sandbox /tmp,
+  // refused unless the agent's SSH access is live at the admin level (sessions/hubSshFetch.ts)
+  sshFetch: (input: {
+    server: string;
+    path: string;
+    timeoutSeconds?: number | undefined;
+    signal: AbortSignal | undefined;
+  }) => Promise<SshFetchAnswer>;
   // the ssh_probe tool: one probe of the registry (hostAccess/probes.ts) on one of the user's
   // servers, refused unless the agent's SSH access is live at either level (sessions/hubSsh.ts)
   sshProbe: (input: {
