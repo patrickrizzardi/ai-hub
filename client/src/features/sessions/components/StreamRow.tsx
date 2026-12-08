@@ -426,9 +426,14 @@ const bodyOf = (props: StreamRowProps): ReactElement => {
     </>
   );
   const attached = entry.images.length + entry.files.length;
+  // the word for what a message of attachments alone carries: images alone read as they always did
+  const attachedNoun = ((): string => {
+    if (entry.files.length === 0) return 'image';
+    return entry.images.length === 0 ? 'file' : 'attachment';
+  })();
   const preview =
     entry.text.trim() === '' && attached > 0
-      ? `${attached} ${attached === 1 ? 'attachment' : 'attachments'}`
+      ? `${attached} ${attached === 1 ? attachedNoun : `${attachedNoun}s`}`
       : entry.text;
   // Another agent's or the hub's message folds in every view; only the owner's own words stay open.
   return compact || !isFromOwner(entry) ? (
