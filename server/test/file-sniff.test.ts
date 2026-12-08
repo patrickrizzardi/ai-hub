@@ -172,6 +172,17 @@ describe('Office files', () => {
     );
   });
 
+  // Bug caught: a cell holding an escaped NUL (`_x0000_`) decoded to a NUL that the text column
+  // refuses, so the upload's finish failed on insert and the upload stayed stuck.
+  test('xlsx: an escaped NUL in a cell is dropped, not kept', async () => {
+    const found = await inspectFile(
+      'a.xlsx',
+      xlsxBytes([{ name: 'Sheet', rows: [['a_x0000_b']] }]),
+    );
+    expect(found.text).toContain('| ab |');
+    expect(found.text).not.toContain('\u0000');
+  });
+
   // Bug caught: slides in file-name order instead of the presentation's, notes lost, or a slide
   // number field read as the slide's text.
   test('pptx: slides follow the presentation, notes follow their slide, fields are left out', async () => {

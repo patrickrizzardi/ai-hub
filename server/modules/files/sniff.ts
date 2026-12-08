@@ -148,7 +148,8 @@ const inspectOffice = async (
   if (zipKindOrRefusal(bytes, requested) !== requested) {
     throw refuse(`This file is not ${KIND_WORDS[requested]}.`);
   }
-  const text = await convertOffice(requested, bytes);
+  // an xlsx writes a NUL as `_x0000_`, which the reader decodes, and a text column cannot hold one
+  const text = (await convertOffice(requested, bytes)).replaceAll('\u0000', '');
   if (text.trim() === '') {
     throw refuse(
       `This ${requested} has no text the agent could read (images and charts are not read).`,
