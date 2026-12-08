@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { prepareProjectCache, projectCacheMounts } from './projectCache';
@@ -26,7 +26,7 @@ const launchOf = async (projectId: number) => {
 };
 
 const sharedDotCache = (projectId: number): string =>
-  join(root, '.project-cache', String(projectId), 'worktree-dot-cache');
+  join(root, '.project-cache', `${projectId}.dot-cache`);
 
 test('a launch with no project or a read-only folder gets no cache', async () => {
   expect(await prepareProjectCache({ projectId: null, writable: true })).toBeNull();
@@ -146,7 +146,9 @@ test("deleting a project removes its general cache and no other project's", asyn
   await removeProjectCaches(12);
   await expect(readdir(gone.dir)).rejects.toThrow();
   await expect(readdir(join(root, '.project-cache', '12.launches'))).rejects.toThrow();
-  expect(await readdir(kept.dir)).toContain('worktree-dot-cache');
+  await expect(readdir(sharedDotCache(12))).rejects.toThrow();
+  expect(await readdir(kept.dir)).toEqual([]);
+  expect(await readdir(sharedDotCache(13))).toEqual([]);
 });
 
 test("a publisher's staging entries are not copied into a launch's .cache", async () => {
@@ -159,8 +161,9 @@ test("a publisher's staging entries are not copied into a launch's .cache", asyn
 });
 
 test('a cache that cannot be measured is logged and the launch still starts', async () => {
-  await mkdir(join(root, '.project-cache', '15'), { recursive: true });
-  await writeFile(join(root, '.project-cache', '15', 'xdg'), 'a file where the tools folders go');
+  const locked = join(root, '.project-cache', '15', 'locked');
+  await mkdir(locked, { recursive: true });
+  await chmod(locked, 0o000);
   const logged = spyOn(console, 'error').mockImplementation(() => undefined);
   try {
     const launch = await launchOf(15);
@@ -170,5 +173,27 @@ test('a cache that cannot be measured is logged and the launch still starts', as
     await launch.release();
   } finally {
     logged.mockRestore();
+    await chmod(locked, 0o700);
   }
+});
+
+test("High: the shared .cache is outside the agent's /cache, so a launch publishes nothing where an agent can plant a symlink", async () => {
+  const launch = await launchOf(16);
+  await writeFile(join(launch.dotCacheDir, 'prettier'), '{"v":1}');
+  await launch.release();
+  expect(await readdir(launch.dir)).toEqual([]);
+  expect(await readdir(sharedDotCache(16))).toEqual(['prettier']);
+});
+
+test('High: a symlink in a launch .cache is never followed, so a publish cannot copy a file outside it', async () => {
+  const secret = join(root, 'hub-secret');
+  await writeFile(secret, '{"token":"hub-only"}');
+  const launch = await launchOf(17);
+  await symlink(secret, join(launch.dotCacheDir, 'prettier'));
+  await mkdir(join(launch.dotCacheDir, 'oxlint'));
+  await symlink(secret, join(launch.dotCacheDir, 'oxlint', 'entry'));
+  await writeFile(join(launch.dotCacheDir, 'oxlint', 'real'), 'kept');
+  await launch.release();
+  expect(await readdir(sharedDotCache(17))).toEqual(['oxlint']);
+  expect(await readdir(join(sharedDotCache(17), 'oxlint'))).toEqual(['real']);
 });

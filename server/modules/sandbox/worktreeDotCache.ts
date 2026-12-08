@@ -1,11 +1,12 @@
-import { cp, copyFile, lstat, mkdir, readdir, readFile, rename, rm } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { cp, lstat, mkdir, open, readdir, rename, rm, utimes, writeFile } from 'node:fs/promises';
+import type { FileHandle } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { removeTree } from './removeTree';
 
 const JSON_START = new Set(['{', '[']);
 
-const isTornJson = async (path: string): Promise<boolean> => {
-  const text = await readFile(path, 'utf8');
+const isTornJson = (text: string): boolean => {
   const [first] = text.trimStart();
   if (text.length === 0) return true;
   if (first === undefined || !JSON_START.has(first)) return false;
@@ -14,6 +15,61 @@ const isTornJson = async (path: string): Promise<boolean> => {
     return false;
   } catch {
     return true;
+  }
+};
+
+// oxlint-disable-next-line no-bitwise -- open's flags are a bit set
+const NO_FOLLOW_FILE = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+// oxlint-disable-next-line no-bitwise -- open's flags are a bit set
+const NO_FOLLOW_FOLDER = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_DIRECTORY;
+const NOT_COPIED = new Set(['ELOOP', 'ENOENT', 'ENOTDIR', 'ENXIO']);
+
+const openNoFollow = async (path: string, flags: number): Promise<FileHandle | null> => {
+  try {
+    return await open(path, flags);
+  } catch (error) {
+    if (NOT_COPIED.has((error as NodeJS.ErrnoException).code ?? '')) return null;
+    throw error;
+  }
+};
+
+const readFileNoFollow = async (path: string): Promise<Buffer | null> => {
+  const handle = await openNoFollow(path, NO_FOLLOW_FILE);
+  if (handle === null) return null;
+  try {
+    if (!(await handle.stat()).isFile()) return null;
+    return await handle.readFile();
+  } finally {
+    await handle.close();
+  }
+};
+
+const PERMISSION_BITS = 0o777;
+
+const copyTreeNoFollow = async (source: string, target: string): Promise<boolean> => {
+  const info = await lstat(source).catch(() => null);
+  if (info === null || info.isSymbolicLink()) return false;
+  // oxlint-disable-next-line no-bitwise -- a mode is a bit set
+  const mode = info.mode & PERMISSION_BITS;
+  if (!info.isDirectory()) {
+    const bytes = await readFileNoFollow(source);
+    if (bytes === null) return false;
+    await writeFile(target, bytes, { mode });
+    await utimes(target, info.atime, info.mtime);
+    return true;
+  }
+  const folder = await openNoFollow(source, NO_FOLLOW_FOLDER);
+  if (folder === null) return false;
+  try {
+    const self = `/proc/self/fd/${folder.fd}`;
+    await mkdir(target, { mode: 0o700 });
+    for (const name of await readdir(self)) {
+      await copyTreeNoFollow(join(self, name), join(target, name));
+    }
+    await utimes(target, info.atime, info.mtime);
+    return true;
+  } finally {
+    await folder.close();
   }
 };
 
@@ -61,19 +117,21 @@ export const seedDotCache = async (
 };
 
 const publishFile = async (source: string, target: string, folder: string): Promise<void> => {
-  if (await isTornJson(source)) {
+  const bytes = await readFileNoFollow(source);
+  if (bytes === null) return;
+  if (isTornJson(bytes.toString('utf8'))) {
     console.error(`Not publishing ${source} to the project cache: it is not complete JSON`);
     return;
   }
   const staged = join(folder, `.${crypto.randomUUID()}.tmp`);
-  await copyFile(source, staged);
+  await writeFile(staged, bytes, { mode: 0o600 });
   await rename(staged, target);
 };
 
 const publishFolder = async (source: string, target: string, folder: string): Promise<void> => {
   const staged = join(folder, `.${crypto.randomUUID()}.tmp`);
   const replaced = join(folder, `.${crypto.randomUUID()}.old`);
-  await cp(source, staged, { recursive: true, preserveTimestamps: true });
+  if (!(await copyTreeNoFollow(source, staged))) return;
   await rename(target, replaced).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'ENOENT') throw error;
   });

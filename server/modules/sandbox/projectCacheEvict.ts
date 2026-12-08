@@ -1,6 +1,6 @@
 import { lstat, readdir } from 'node:fs/promises';
-import { join } from 'node:path';
-import { removeTree } from './removeTree';
+import { basename, dirname, join } from 'node:path';
+import { removeTreeIn } from './removeTree';
 import {
   FLATTENED_UNITS,
   PROJECT_CACHE_CAP_BYTES,
@@ -49,20 +49,31 @@ const measure = async (path: string): Promise<{ bytes: number; usedMs: number }>
   return { bytes, usedMs };
 };
 
+const isRealFolder = async (path: string): Promise<boolean> => {
+  const info = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  return info?.isDirectory() === true;
+};
+
 const unitPaths = async (dir: string): Promise<Array<string>> => {
   const paths: Array<string> = [];
   for (const name of await readdir(dir)) {
-    if (!FLATTENED_UNITS.includes(name)) {
-      paths.push(join(dir, name));
+    const path = join(dir, name);
+    if (!FLATTENED_UNITS.includes(name) || !(await isRealFolder(path))) {
+      paths.push(path);
       continue;
     }
-    for (const inner of await readdir(join(dir, name))) paths.push(join(dir, name, inner));
+    for (const inner of await readdir(path)) paths.push(join(path, inner));
   }
   return paths;
 };
 
-export const scanUnits = async (dir: string): Promise<Array<CacheUnit>> =>
-  Promise.all((await unitPaths(dir)).map(async (path) => ({ path, ...(await measure(path)) })));
+export const scanUnits = async (dirs: ReadonlyArray<string>): Promise<Array<CacheUnit>> => {
+  const paths = (await Promise.all(dirs.map(unitPaths))).flat();
+  return Promise.all(paths.map(async (path) => ({ path, ...(await measure(path)) })));
+};
 
 export const unitsToEvict = (
   units: ReadonlyArray<CacheUnit>,
@@ -93,19 +104,22 @@ const running = new Map<string, Promise<Array<string>>>();
 
 export const evictProjectCache = async (
   projectId: number,
-  dir: string,
+  dirs: ReadonlyArray<string>,
   policy: Partial<EvictionPolicy> = {},
 ): Promise<Array<string>> => {
   const settled = { ...DEFAULT_POLICY, now: Date.now(), ...policy };
-  const pending = running.get(dir);
+  const key = dirs.join('\0');
+  const pending = running.get(key);
   if (pending !== undefined) return pending;
-  const last = lastScanMs.get(dir);
+  const last = lastScanMs.get(key);
   if (last !== undefined && settled.now - last < settled.scanIntervalMs) return [];
-  lastScanMs.set(dir, settled.now);
+  lastScanMs.set(key, settled.now);
   const run = (async (): Promise<Array<string>> => {
-    const units = await scanUnits(dir);
-    const evicted = unitsToEvict(units, settled);
-    for (const unit of evicted) await removeTree(unit.path);
+    const units = await scanUnits(dirs);
+    const evicted: Array<CacheUnit> = [];
+    for (const unit of unitsToEvict(units, settled)) {
+      if (await removeTreeIn(dirname(unit.path), basename(unit.path))) evicted.push(unit);
+    }
     if (evicted.length > 0) {
       console.error(
         `Project ${projectId}'s cache was over its cap: evicted ${evicted.map(({ path }) => path).join(', ')}`,
@@ -113,8 +127,8 @@ export const evictProjectCache = async (
     }
     return evicted.map(({ path }) => path);
   })().finally(() => {
-    running.delete(dir);
+    running.delete(key);
   });
-  running.set(dir, run);
+  running.set(key, run);
   return run;
 };

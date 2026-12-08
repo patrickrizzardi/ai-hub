@@ -684,19 +684,21 @@ machine, though `/tmp` and HOME are new every launch and every worktree is new. 
   `.git` still points at the repository bound read-only at its own path
   (`/worktrees/.repos/<id>.git`), so git works inside; the repository's backlink to the host path
   is only read by `git worktree list` and `prune`, which the hub runs host-side.
-- **`<worktree>/.cache`** is a bind of the launch's own copy of the project's `worktree-dot-cache`,
+- **`<worktree>/.cache`** is a bind of the launch's own copy of the project's shared `.cache`
+  (`/toolchains/.project-cache/<projectId>.dot-cache`, outside `/cache`, so no agent writes it),
   so `--cache --cache-strategy content --cache-location .cache/<tool>` is warm in a new worktree
   with no repository change. Prettier fails (exit 1, "isn't a valid JSON file") on a torn cache
   file, and its cache and cspell's are rewritten whole, not atomically; one session stopped
   mid-write would break every other session. So a launch gets a copy
   (`/toolchains/.project-cache/<projectId>.launches/<id>`) and, when its turn ends, each entry it
   changed is published back by an atomic rename, a file that does not parse as complete JSON being
-  dropped. Two sessions ending at once: the last one wins, whole. A launch folder left by a hub
+  dropped. The publish never follows a symlink: links in the copy are left out. Two sessions ending at once: the last one wins, whole. A launch folder left by a hub
   that stopped is swept at the next launch.
 - **Cap and eviction.** `PROJECT_CACHE_CAP_BYTES` (20 GiB per project, in
   `sandbox/projectCacheConfig.ts`). At the start of each writable launch (at most once per five
   minutes per project) the cache's units are measured: each folder directly under `/cache`, and
-  each folder under `xdg` and `worktree-dot-cache`, since deleting part of a tool's cache corrupts
+  each folder under `xdg` (a symlink there is a unit itself, never followed) and under the shared
+  `.cache`, since deleting part of a tool's cache corrupts
   it and deleting all of it only makes that tool cold. Over the cap, the least recently used units
   are deleted until the total is under 90% of it. A unit's recency is the newest file access or
   modification time in it (folders' own access times are ignored, because the scan itself reads
@@ -902,6 +904,7 @@ The layout is a contract (`server/modules/toolchains/paths.ts` is the one place 
   .staging/                        installs and removals under way
   .cache/<projectId>/<name>/       one project's cache for one toolchain (folders made 0700)
   .project-cache/<projectId>/      one project's general cache, mounted at /cache (below)
+  .project-cache/<projectId>.dot-cache/   the project's shared worktree .cache (hub-only)
   .project-cache/<projectId>.launches/<id>/   one launch's own copy of the worktree .cache
 ```
 

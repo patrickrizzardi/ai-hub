@@ -1,8 +1,13 @@
 import { lstatSync } from 'node:fs';
 import { mkdir, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { projectGeneralCachePath, projectLaunchesPath, toolchainsRoot } from '../toolchains/paths';
-import { SANDBOX_CACHE, WORKTREE_DOT_CACHE_UNIT, XDG_CACHE_UNIT } from './projectCacheConfig';
+import {
+  projectDotCachePath,
+  projectGeneralCachePath,
+  projectLaunchesPath,
+  toolchainsRoot,
+} from '../toolchains/paths';
+import { SANDBOX_CACHE, XDG_CACHE_UNIT } from './projectCacheConfig';
 import { evictProjectCache } from './projectCacheEvict';
 import { removeTree } from './removeTree';
 import { dropDotCache, publishDotCache, seedDotCache } from './worktreeDotCache';
@@ -50,15 +55,16 @@ export const prepareProjectCache = async ({
 }): Promise<ProjectCacheLaunch | null> => {
   if (projectId === null || !writable) return null;
   const dir = projectGeneralCachePath(toolchainsRoot(), projectId);
-  const sharedDotCache = join(dir, WORKTREE_DOT_CACHE_UNIT);
+  const sharedDotCache = projectDotCachePath(toolchainsRoot(), projectId);
   const launchesDir = projectLaunchesPath(toolchainsRoot(), projectId);
   const dotCacheDir = join(launchesDir, crypto.randomUUID());
+  await mkdir(dir, { recursive: true, mode: 0o700 });
   await mkdir(sharedDotCache, { recursive: true, mode: 0o700 });
   await keepingHouse(`Sweeping project ${projectId}'s stale launch folders`, async () =>
     sweepStaleLaunches(launchesDir),
   );
   await keepingHouse(`Trimming project ${projectId}'s cache`, async () =>
-    evictProjectCache(projectId, dir),
+    evictProjectCache(projectId, [dir, sharedDotCache]),
   );
   liveLaunchDirs.add(dotCacheDir);
   let seeded: SeededWrites = new Map();

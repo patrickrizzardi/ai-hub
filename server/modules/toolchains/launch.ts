@@ -8,6 +8,7 @@ import type { Hold } from './state';
 import {
   projectCachePath,
   projectCachesPath,
+  projectDotCachePath,
   projectGeneralCachePath,
   projectLaunchesPath,
   toolchainsRoot,
@@ -421,4 +422,5 @@ export const removeProjectCaches = async (projectId: number): Promise<void> => {
   await removeTree(projectCachesPath(root, projectId));
   await removeTree(projectGeneralCachePath(root, projectId));
   await removeTree(projectLaunchesPath(root, projectId));
+  await removeTree(projectDotCachePath(root, projectId));
 };

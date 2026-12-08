@@ -74,3 +74,6 @@ export const projectGeneralCachePath = (root: string, projectId: number): string
 
 export const projectLaunchesPath = (root: string, projectId: number): string =>
   `${projectGeneralCachePath(root, projectId)}.launches`;
+
+export const projectDotCachePath = (root: string, projectId: number): string =>
+  `${projectGeneralCachePath(root, projectId)}.dot-cache`;
