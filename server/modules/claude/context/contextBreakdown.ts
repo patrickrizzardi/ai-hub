@@ -26,7 +26,7 @@ import { projectsRoot } from '../../projects/workspace';
 import { hubSettings } from '../../settings/hubSettings';
 import { hubToolLimits } from '../tools/settings';
 import type { HubSettingValues } from '../../../../shared/validation/HubSettings';
-import { AGENT_TAG, composeSystemPrompt } from '../platformPrompt';
+import { AGENT_TAG, composeSystemPrompt, toolPromptBlocks } from '../platformPrompt';
 import type { PromptPart } from '../platformPrompt';
 import { composeContext } from './composeContext';
 import type { ContextInput } from './composeContext';
@@ -319,6 +319,7 @@ interface Sources {
 const compose = (
   agent: AgentView,
   { runbooks, rules, lineContext, notes, workspaces }: Sources,
+  granted: ReadonlyArray<HubToolName>,
 ): {
   pieces: Array<ContextPiece>;
   parts: Array<PromptPart>;
@@ -328,6 +329,8 @@ const compose = (
   const { parts } = composeSystemPrompt(
     agent.definition,
     pieces.map((piece) => piece.part),
+    // the blocks of the text the agent's hub tools share, as a launch sends them
+    toolPromptBlocks(granted),
   );
   return {
     pieces,
@@ -505,7 +508,7 @@ const buildAssembled = async (
       scratchFolder === undefined ? workspacesOf(await projectPaths(agent)) : [scratchFolder],
     scratch: scratchFolder !== undefined,
   };
-  const composed = compose(agent, sources);
+  const composed = compose(agent, sources, granted);
   const settings = await hubSettings();
   const [measured, hubToolTokens] = await Promise.all([
     measureFixed(composed.texts, agent.userId),
@@ -620,7 +623,12 @@ export const promptTotals = async (
       ),
       scratch: false,
     };
-    return { agent, granted: seat.granted, sources, composed: compose(agent, sources) };
+    return {
+      agent,
+      granted: seat.granted,
+      sources,
+      composed: compose(agent, sources, seat.granted),
+    };
   });
   const [measured, hubTools] = await Promise.all([
     measureFixed(
