@@ -171,6 +171,40 @@ describe('the idle watch on real processes', () => {
     expect(started.output()).toBe('finished\n');
   });
 
+  // High tier (kills processes). Bug caught: an old idle report outliving the process's activity, so
+  // a process that worked after being reported idle is killed by its next idle report instead of
+  // being reported as a first one again (forgetReports in wait.ts).
+  test('activity seen during a hub-wait starts the count of idle reports again', async () => {
+    const releaseFile = join(rigDir, 'release');
+    const script = join(rigDir, 'spin-then-idle.js');
+    writeFileSync(
+      script,
+      `const { existsSync } = require('node:fs');
+while (!existsSync(${JSON.stringify(releaseFile)})) {}
+setInterval(() => {}, 1000);`,
+    );
+    const child = spawn('bun', [script], { detached: true, stdio: 'ignore' });
+    const pid = child.pid ?? 0;
+    startedGroups.push(pid);
+    const stateFile = join(rigDir, 'state', `group-${pid}.json`);
+    mkdirSync(join(rigDir, 'state'));
+    writeFileSync(stateFile, JSON.stringify({ idleReports: 1, outputFile: null }));
+
+    const waiting = runHub('hub-wait', ['--pid', String(pid)]);
+    // hub-wait rewrites the state file with a count of 0 once it has seen the process busy
+    await within(
+      'hub-wait to see the process busy',
+      (async () => {
+        while (JSON.parse(readFileSync(stateFile, 'utf8')).idleReports !== 0) await sleep(10);
+      })(),
+    );
+    writeFileSync(releaseFile, '');
+
+    const result = await within('the idle report', waiting);
+    expect(result.code).toBe(3);
+    expect(liveProcessesOf(pid)).toBeGreaterThan(0);
+  });
+
   // High tier (kills processes). Bug caught: --stop leaving part of the tree running (a child that
   // started its own session), or stopping the agent's own session.
   test('hub-run --stop ends the whole tree, a descendant in a session of its own included, and refuses its own session', async () => {
