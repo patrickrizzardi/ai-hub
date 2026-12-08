@@ -3,6 +3,7 @@ import type { ChildProcess } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { Socket } from 'node:net';
+import { Writable } from 'node:stream';
 import {
   bwrapBinary,
   dropScratch,
@@ -133,6 +134,12 @@ export const confinedBrowserArgv = (launch: ConfinedLaunch): Array<string> => {
 };
 
 // The last lines of what a stream wrote, as a function that reads them.
+// The relay closes descriptor 3 once it has handed it on (the agent's token, relay.ts). The launch
+// must give it a real one, as an agent's launch does: with 'ignore' there is no descriptor 3, the
+// relay's own socket takes that number, and closing it ends the relay's listeners, so the proxy and
+// the DevTools reach socket accept connections and never answer.
+export const BROWSER_STDIO: Array<'ignore' | 'pipe'> = ['ignore', 'pipe', 'pipe', 'pipe'];
+
 const tailOf = (stream: NodeJS.ReadableStream | null): (() => string) => {
   const kept = { text: '' };
   stream?.on('data', (chunk: Buffer) => {
@@ -206,10 +213,14 @@ export const launchConfinedBrowser =
             TMPDIR: '/tmp',
             FONTCONFIG_FILE: kit.fontconfigFile,
           },
-          // descriptor 3 is where the relay expects an agent's token, and closes it
-          stdio: ['ignore', 'pipe', 'pipe', 'ignore'],
+          stdio: BROWSER_STDIO,
         },
       );
+      const [, , , handedOn] = child.stdio;
+      if (handedOn instanceof Writable) {
+        handedOn.on('error', () => undefined);
+        handedOn.end();
+      }
       const stderr = tailOf(child.stderr);
       const stdout = tailOf(child.stdout);
       const ending = { text: null as string | null };

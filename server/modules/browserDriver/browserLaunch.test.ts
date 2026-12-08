@@ -1,6 +1,17 @@
 import { describe, expect, test } from 'bun:test';
 import type { Browser, BrowserType } from 'playwright-core';
-import { confinedBrowserArgv, diagnosisText, isConfinedLauncher } from './browserLaunch';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { RELAY_SCRIPT } from '../sandbox/egress';
+import { dialReach } from './reach';
+import {
+  BROWSER_STDIO,
+  confinedBrowserArgv,
+  diagnosisText,
+  isConfinedLauncher,
+} from './browserLaunch';
 import { describeInside, listeningPorts } from './browserInside';
 import type { LaunchBrowser } from './browserLaunch';
 import { BROWSER_CDP_PORT, BROWSER_PROXY_PORT } from './limits';
@@ -123,6 +134,41 @@ describe('the cause a browser that does not answer gives', () => {
       'FATAL: no usable sandbox',
     ]) {
       expect(text).toContain(part);
+    }
+  });
+});
+
+describe('the relay of the browser launch', () => {
+  // Bug caught: the browser's relay started with no descriptor 3, so its own socket took that number
+  // and its closing of "the token" ended its listeners: the DevTools reach socket accepted the hub
+  // and never answered, and every drive failed with "socket hang up" (the Dell's confined launch).
+  test('answers the hub through the reach socket when started the way the launch starts it', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'browser-stdio-'));
+    const reach = join(directory, 'reach.sock');
+    const app = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('app') });
+    const relay = spawn(
+      process.execPath,
+      [
+        '--no-env-file',
+        '--config=/dev/null',
+        RELAY_SCRIPT,
+        directory,
+        `--reach=${reach}`,
+        `${app.port === undefined ? 0 : app.port + 1}=${join(directory, 'proxy.sock')}`,
+        '--',
+        '/usr/bin/sleep',
+        '30',
+      ],
+      { stdio: BROWSER_STDIO },
+    );
+    try {
+      await Bun.sleep(1000);
+      const socket = await dialReach(reach, app.port ?? 0);
+      socket.destroy();
+    } finally {
+      relay.kill('SIGKILL');
+      void app.stop(true);
+      rmSync(directory, { recursive: true, force: true });
     }
   });
 });
