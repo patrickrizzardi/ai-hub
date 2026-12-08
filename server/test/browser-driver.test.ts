@@ -1,9 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { existsSync } from 'node:fs';
-import { createConnection } from 'node:net';
-import type { Socket } from 'node:net';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { HEAD_SHA, realBrowser, startDriverFixture } from './browserDriverFixture';
+import type { DriverFixture, DriverOwner } from './browserDriverFixture';
 
 /*
  * The browser driver (modules/browserDriver/) end to end: a real headless Chromium, the hub's
@@ -16,85 +15,22 @@ import type { Harness } from './harness';
  * tests are skipped. Medium tier (an endpoint-like flow whose record is what a verdict reads).
  */
 
-const BROWSERS = Bun.env['BROWSER_DRIVER_TEST_BROWSERS'] ?? '';
-const CORE = Bun.env['BROWSER_DRIVER_TEST_CORE'] ?? '';
-const realBrowser = existsSync(BROWSERS) && existsSync(CORE);
-const SHA = 'abc1234def5678abc1234def5678abc1234def56';
-
-const APP_PAGES: Record<string, string> = {
-  '/': `<title>Home</title><h1>Welcome</h1><a href="/about" id="go">Open the about page</a>
-        <button onclick="history.pushState({}, '', '/pushed')">Push a route</button>`,
-  '/about': '<title>About</title><h1>About page</h1><label>Your name <input name="who"></label>',
-  '/start': '<title>Start</title><script>location.replace("/landed")</script>',
-  '/landed': '<title>Landed</title><h1>Landed after a redirect</h1>',
-  '/twins': '<button>Twin</button><button>Twin</button>',
-};
-
 let h: Harness;
-let app: ReturnType<typeof Bun.serve>;
+let fixture: DriverFixture;
 let appOrigin = '';
-let userId = 0;
-let projectId = 0;
-let owner: { userId: number; sessionId: string; projectId: number | null };
+let owner: DriverOwner;
 
-const dialDirect = async (port: number): Promise<Socket> =>
-  new Promise((resolve, reject) => {
-    const socket = createConnection({ host: '127.0.0.1', port });
-    socket.once('connect', () => resolve(socket));
-    socket.once('error', reject);
-  });
-
-const newOwner = async (): Promise<typeof owner> => {
-  const { default: Session } = await import('../database/models/Session');
-  const sessionId = crypto.randomUUID();
-  await Session.create({
-    id: sessionId,
-    accountId: await h.newAccount(userId),
-    userId,
-    agentId: null,
-    projectId,
-    noProject: false,
-  });
-  return { userId, sessionId, projectId };
-};
+const newOwner = async (): Promise<DriverOwner> => fixture.newOwner();
 
 beforeAll(async () => {
   h = await startHarness();
-  Bun.env['PROOF_DATA_ROOT'] = `${Bun.env['TMPDIR'] ?? '/tmp'}/browser-driver-proof-${process.pid}`;
-  userId = await h.newUser();
-  projectId = await h.newProject(userId, 'Thrively');
-  app = Bun.serve({
-    hostname: '127.0.0.1',
-    port: 0,
-    fetch: (request) => {
-      const page = APP_PAGES[new URL(request.url).pathname];
-      return page === undefined
-        ? new Response('not found', { status: 404 })
-        : new Response(`<!doctype html><html lang="en"><body>${page}</body></html>`, {
-            headers: { 'content-type': 'text/html' },
-          });
-    },
-  });
-  appOrigin = `http://localhost:${app.port}`;
-  const reach = await import('../modules/browserDriver/reach');
-  reach.useReachForTests(() => async (port) => dialDirect(port === 80 ? (app.port ?? 0) : port));
-  if (realBrowser) {
-    Bun.env['PLAYWRIGHT_BROWSERS_PATH'] = BROWSERS;
-    const core = (await import(CORE)) as { chromium: never };
-    const kit = await import('../modules/browserDriver/kit');
-    kit.useBrowserEnvironmentForTests({
-      chromium: core.chromium,
-      fontconfigFile: '/toolchains/playwright/1.65.0/fonts/fonts.conf',
-      chromiumSandbox: false,
-    });
-  }
+  fixture = await startDriverFixture(h);
+  appOrigin = fixture.appOrigin;
 });
 
 afterAll(async () => {
-  const drives = await import('../modules/browserDriver/drives');
-  await drives.endAllDrives('testEnded');
+  await fixture.stop();
   await h.stop();
-  app.stop(true);
 });
 
 const log = async (driveId: string) => {
@@ -126,7 +62,7 @@ describe('a drive of the app', () => {
   test.skipIf(!realBrowser)('records the video and screenshots and logs the routes', async () => {
     const { driveOfSession, endSessionDrive } = await import('../modules/browserDriver/drives');
     owner = await newOwner();
-    const started = await driveOfSession(owner, { prNumber: 41, prHeadSha: SHA });
+    const started = await driveOfSession(owner, { prNumber: 41, prHeadSha: HEAD_SHA });
     if (!started.ok) throw new Error(started.message);
     const { drive } = started.value;
     expect((await drive.navigate(`${appOrigin}/`)).ok).toBe(true);
@@ -147,7 +83,7 @@ describe('a drive of the app', () => {
     expect(row).toMatchObject({
       sessionId: owner.sessionId,
       prNumber: 41,
-      prHeadSha: SHA,
+      prHeadSha: HEAD_SHA,
       status: 'finished',
       endReason: 'ended',
       artifactId: outcome.artifactId,

@@ -1,0 +1,107 @@
+import { existsSync } from 'node:fs';
+import { createConnection } from 'node:net';
+import type { Socket } from 'node:net';
+import type { Harness } from './harness';
+
+/*
+ * The fixture the browser driver's real-browser tests share (browser-driver.test.ts,
+ * browser-tools.test.ts): a small app on 127.0.0.1 that stands in for the one an agent boots in its
+ * sandbox, a direct dial in place of the relay's reach, and a kit whose Chromium runs without its own
+ * sandbox (the test host has no namespaces). BROWSER_DRIVER_TEST_BROWSERS names the kit's
+ * PLAYWRIGHT_BROWSERS_PATH, with ffmpeg in it, and BROWSER_DRIVER_TEST_CORE its core/index.mjs;
+ * without both, realBrowser is false and the real-browser tests are skipped.
+ */
+
+const BROWSERS = Bun.env['BROWSER_DRIVER_TEST_BROWSERS'] ?? '';
+const CORE = Bun.env['BROWSER_DRIVER_TEST_CORE'] ?? '';
+
+export const realBrowser = existsSync(BROWSERS) && existsSync(CORE);
+
+export const HEAD_SHA = 'abc1234def5678abc1234def5678abc1234def56';
+
+const APP_PAGES: Record<string, string> = {
+  '/': `<title>Home</title><h1>Welcome</h1><a href="/about" id="go">Open the about page</a>
+        <button onclick="history.pushState({}, '', '/pushed')">Push a route</button>`,
+  '/about': '<title>About</title><h1>About page</h1><label>Your name <input name="who"></label>',
+  '/start': '<title>Start</title><script>location.replace("/landed")</script>',
+  '/landed': '<title>Landed</title><h1>Landed after a redirect</h1>',
+  '/twins': '<button>Twin</button><button>Twin</button>',
+};
+
+export interface DriverOwner {
+  userId: number;
+  sessionId: string;
+  projectId: number | null;
+}
+
+export interface DriverFixture {
+  appOrigin: string;
+  userId: number;
+  projectId: number;
+  newOwner: () => Promise<DriverOwner & { projectId: number }>;
+  stop: () => Promise<void>;
+}
+
+const dialDirect = async (port: number): Promise<Socket> =>
+  new Promise((resolve, reject) => {
+    const socket = createConnection({ host: '127.0.0.1', port });
+    socket.once('connect', () => resolve(socket));
+    socket.once('error', reject);
+  });
+
+export const startDriverFixture = async (h: Harness): Promise<DriverFixture> => {
+  Bun.env['PROOF_DATA_ROOT'] = `${Bun.env['TMPDIR'] ?? '/tmp'}/browser-driver-proof-${process.pid}`;
+  const userId = await h.newUser();
+  const projectId = await h.newProject(userId, 'Thrively');
+  const app = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch: (request): Response => {
+      const page = APP_PAGES[new URL(request.url).pathname];
+      return page === undefined
+        ? new Response('not found', { status: 404 })
+        : new Response(`<!doctype html><html lang="en"><body>${page}</body></html>`, {
+            headers: { 'content-type': 'text/html' },
+          });
+    },
+  });
+  const reach = await import('../modules/browserDriver/reach');
+  reach.useReachForTests(
+    () =>
+      async (port: number): Promise<Socket> =>
+        dialDirect(port === 80 ? (app.port ?? 0) : port),
+  );
+  if (realBrowser) {
+    Bun.env['PLAYWRIGHT_BROWSERS_PATH'] = BROWSERS;
+    const core = (await import(CORE)) as { chromium: never };
+    const kit = await import('../modules/browserDriver/kit');
+    kit.useBrowserEnvironmentForTests({
+      chromium: core.chromium,
+      fontconfigFile: '/toolchains/playwright/1.65.0/fonts/fonts.conf',
+      chromiumSandbox: false,
+    });
+  }
+  return {
+    appOrigin: `http://localhost:${app.port}`,
+    userId,
+    projectId,
+    newOwner: async () => {
+      const { default: Session } = await import('../database/models/Session');
+      const sessionId = crypto.randomUUID();
+      await Session.create({
+        id: sessionId,
+        accountId: await h.newAccount(userId),
+        userId,
+        agentId: null,
+        projectId,
+        noProject: false,
+      });
+      return { userId, sessionId, projectId };
+    },
+    stop: async () => {
+      const drives = await import('../modules/browserDriver/drives');
+      await drives.endAllDrives('testEnded');
+      await app.stop(true);
+    },
+  };
+};
