@@ -190,6 +190,38 @@ test('removing a worktree of the owner’s asks before losing its work', async (
   await h.api(userId, 'DELETE', route);
 });
 
+// High tier (a removal throws work away for good). Catches: a removal that judges what it would
+// lose only before the read-write root is taken out of the editor, so a file the editor saves while
+// it restarts without the root is deleted unseen; the owner must be asked again about the work as
+// it is once the editor no longer holds the folder.
+test('a file the editor saves while it lets go of the root makes the removal ask again, and survives', async () => {
+  const made = (await create()).json;
+  const { editors } = await import('../modules/editor/editors');
+  const registry = editors();
+  const late = join(made.path, 'saved-on-the-way-out.md');
+  // the editor's restart without the root (answering true: the root was read-write) and its last save
+  const lastSave = spyOn(registry, 'detachRoot').mockImplementation(async () => {
+    await writeFile(late, 'the last save\n');
+    return true;
+  });
+  let removal: ApiResponse;
+  try {
+    removal = await h.api(userId, 'DELETE', `/api/v1/worktrees/${made.id}`);
+  } finally {
+    lastSave.mockRestore();
+  }
+
+  expect([removal.status, removal.json.lost, typeof removal.json.lossToken]).toEqual([
+    409,
+    '1 uncommitted change',
+    'string',
+  ]);
+  expect(existsSync(late)).toBe(true);
+  expect((await h.api(userId, 'GET', '/api/v1/worktrees')).json).toContainEqual(
+    expect.objectContaining({ id: made.id, status: 'active' }),
+  );
+});
+
 // High tier (an agent in the owner's checkout). Catches: an agent's worktree_create or dispatch
 // taking the branch the owner's worktree has checked out, an agent's git request (push, merge,
 // removal) naming the owner's worktree and being accepted for the owner's approval, or an approved
