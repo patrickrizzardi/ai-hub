@@ -10,6 +10,7 @@ import type { HeadStanding } from '../logic/proofFrames';
 import { FramePane } from './FramePane';
 import type { Reveal } from './FramePane';
 import { ProofMetaStrip } from './ProofMetaStrip';
+import { RepoSourceStrip } from './RepoSourceStrip';
 import { UnsentCount, VersionName } from './VersionRow';
 import { VideoPane } from './VideoPane';
 
@@ -28,16 +29,23 @@ export interface PaneProps {
   readonly onMarkSelect: (frameId: string, markId: number) => void;
 }
 
+const olderVersionOf = (artifact: ArtifactDetail): number | null =>
+  artifact.version < artifact.latestVersion ? artifact.version : null;
+
 interface MediaReading {
   readonly onDuration: (seconds: number) => void;
   readonly onImageSize: (size: { width: number; height: number }) => void;
 }
 
+interface PanePlace {
+  readonly box: { readonly width: number; readonly height: number };
+  readonly scale: number;
+}
+
 const paneOf = (
   shared: PaneProps,
   frame: ArtifactFrame,
-  box: { readonly width: number; readonly height: number },
-  scale: number,
+  { box, scale }: PanePlace,
   reading?: MediaReading,
 ): ReactElement =>
   frame.kind === 'video' ? (
@@ -97,8 +105,16 @@ export const TabsStage = ({ shared, frame, panel, proofFacts }: TabsStageProps):
         : { role: 'tabpanel', id: panel.id, 'aria-labelledby': panel.labelledBy })}
       className="flex min-h-0 flex-1 flex-col"
     >
+      {frame.repo === null ? null : (
+        <RepoSourceStrip repo={frame.repo} olderVersion={olderVersionOf(shared.artifact)} />
+      )}
       <div ref={area} className="relative min-h-0 flex-1 bg-bg">
-        {paneOf(shared, frame, box, 1, { onDuration: setDuration, onImageSize: setImageSize })}
+        {paneOf(
+          shared,
+          frame,
+          { box, scale: 1 },
+          { onDuration: setDuration, onImageSize: setImageSize },
+        )}
       </div>
       {media && proof !== null ? (
         <ProofMetaStrip
@@ -163,6 +179,9 @@ const Column = ({
           </span>
         )}
       </button>
+      {frame.repo === null ? null : (
+        <RepoSourceStrip repo={frame.repo} olderVersion={olderVersionOf(shared.artifact)} />
+      )}
       <div
         ref={body}
         className={cx(
@@ -170,7 +189,7 @@ const Column = ({
           active ? 'border-acc-edge' : 'border-line-strong',
         )}
       >
-        {scale === null ? null : paneOf(shared, frame, box, scale)}
+        {scale === null ? null : paneOf(shared, frame, { box, scale })}
       </div>
     </section>
   );

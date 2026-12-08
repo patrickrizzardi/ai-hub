@@ -17,6 +17,8 @@ export type ArtifactDetail = Wire<ArtifactDetailView>;
 /** One frame of an artifact, shown as a version: label, kind, content and its page width. */
 export type ArtifactFrame = Wire<ArtifactFrameView>;
 export type ArtifactMark = Wire<ArtifactMarkView>;
+/** What a repo-linked frame resolved to now: the link as stored, the commit it names and why the file is not shown, if it is not. */
+export type RepoLink = NonNullable<ArtifactFrame['repo']>;
 export type { ArtifactMarkInput, MarkShape };
 
 export type ArtifactProof = Wire<ArtifactProofView>;

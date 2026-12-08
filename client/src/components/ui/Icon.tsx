@@ -320,6 +320,18 @@ const paths = {
       <path d="M8.5 8.5l7 7M15.5 8.5l-7 7" />
     </>
   ),
+  repo: (
+    <>
+      <path d="M5 4h13v14H6.5A1.5 1.5 0 0 0 5 19.5z" />
+      <path d="M5 19.5A1.5 1.5 0 0 1 6.5 18H18" />
+    </>
+  ),
+  commit: (
+    <>
+      <circle cx="12" cy="12" r="3.5" />
+      <path d="M2 12h6.5M15.5 12H22" />
+    </>
+  ),
 } as const;
 
 export type IconName = keyof typeof paths;

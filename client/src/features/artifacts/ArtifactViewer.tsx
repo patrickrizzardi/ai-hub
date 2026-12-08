@@ -22,10 +22,8 @@ import { ViewerHeader } from './components/ViewerHeader';
 import { SideStage, TabsStage } from './components/ViewerStage';
 import type { MarkTool } from './logic/marks';
 import { splitLabels } from './logic/versions';
-import { useAllSessions } from '../sessions/api/queries';
-import { useStoredDoorVerdicts } from '../pulls/api/queries';
-import { headStandingOf } from './logic/proofFrames';
 import { useLiveCue } from './useLiveCue';
+import { useProofFacts } from './useProofFacts';
 import { useSessionChat } from './useSessionChat';
 import { useToolKeys } from './useToolKeys';
 
@@ -64,7 +62,6 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
   const [drafting, setDrafting] = useState<string | null>(null);
   const discards = useRef(new Map<string, () => void>());
   const live = useLiveCue(artifact.version);
-  const allSessions = useAllSessions();
 
   // The version in front: the one picked, else the first. A version an agent removed falls back to the first.
   const activeFrame = frames.find((frame) => frame.id === pickedId) ?? frames[0];
@@ -75,20 +72,7 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
     inBackground(client.invalidateQueries({ queryKey: artifactKeys.detail(artifact.id) })),
   );
 
-  const proof = artifact.proof;
-  const verdictsWanted = proof !== null && proof.prNumber !== null && artifact.projectId !== null;
-  const storedVerdicts = useStoredDoorVerdicts(
-    artifact.projectId ?? 0,
-    proof?.prNumber ?? 0,
-    verdictsWanted,
-  );
-  const proofSession = allSessions.data?.find((session) => session.id === proof?.sessionId);
-  const newestHeadSha = storedVerdicts.data?.[0]?.headSha ?? null;
-  const proofFacts = {
-    agentName: proofSession === undefined ? null : names.agentName(proofSession.agentId),
-    standing: headStandingOf(proof?.prHeadSha ?? null, newestHeadSha),
-    newestHeadSha,
-  };
+  const proofFacts = useProofFacts(artifact, names);
 
   const onDrafting = useCallback((frameId: string, discard: (() => void) | null): void => {
     if (discard === null) {

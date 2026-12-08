@@ -9,6 +9,7 @@ import type { ElementReport, FrameBridge } from './components/ArtifactFrame';
 import { describeElement } from './logic/describeElement';
 import type { Point } from './logic/marks';
 import { anchorOf } from './logic/marks';
+import { pageKindOf } from './logic/proofFrames';
 
 /** The Markdown overlay reaches this far past the reading column on each side, so marks can hang off it. */
 export const MARKDOWN_BLEED = 24;
@@ -71,7 +72,7 @@ export const useMarkDraft = ({
   const nextNumber = Math.max(0, ...artifact.marks.map((mark) => mark.number)) + 1;
 
   const elementAt = async (point: Point): Promise<ElementReport> => {
-    if (frame.kind === 'html') {
+    if (pageKindOf(frame) === 'html') {
       return (
         (await bridge.current?.elementAt(point.x - pageScroll.x, point.y - pageScroll.y)) ?? NOTHING
       );

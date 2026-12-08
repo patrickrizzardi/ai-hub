@@ -5,7 +5,7 @@ export interface MediaProbe {
   readonly status: number;
 }
 
-export const useMediaProbe = (url: string, enabled: boolean): UseQueryResult<MediaProbe, Error> =>
+export const useMediaProbe = (url: string, enabled: boolean): UseQueryResult<MediaProbe> =>
   useQuery({
     queryKey: ['proof-media-probe', url],
     enabled,

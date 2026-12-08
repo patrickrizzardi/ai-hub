@@ -1,0 +1,276 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
+import type { ReactElement } from 'react';
+import { MemoryRouter, Route, Routes } from 'react-router';
+
+import { TooltipProvider } from '@/components/ui/Tooltip';
+
+import type { ArtifactDetailView } from '@shared/validation/Artifact';
+
+import { TransportProvider } from '../library/api/http';
+import type { Transport } from '../library/api/http';
+import type { Wire } from '../library/api/types';
+import { ArtifactViewerPage } from './ArtifactViewerPage';
+
+/*
+ * The viewer's proof frames through the real component tree, with the network mocked at the HTTP
+ * boundary: a repo-linked frame shows its source strip and renders by the path's extension, a
+ * link that no longer resolves shows the hub's words verbatim (and Try again only when the hub
+ * says to), and a recorded video shows its details with the PR's head standing. Tier: Medium.
+ */
+
+const ARTIFACT_ID = '0b0f1d6e-3333-4a11-8a11-000000000001';
+const SHA = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
+const NEWER_SHA = 'ffeeddccbbaa99887766554433221100aabbccdd';
+const BOX = { width: 900, height: 600 };
+
+type Detail = Wire<ArtifactDetailView>;
+type Frame = Detail['frames'][number];
+
+const frameId = (index: number): string => `0b0f1d6e-4444-4a22-8a22-00000000000${index}`;
+
+const repoFrame = (
+  index: number,
+  label: string,
+  repo: NonNullable<Frame['repo']>,
+  content = '',
+): Frame => ({
+  id: frameId(index),
+  label,
+  kind: 'repo',
+  content,
+  repo,
+  width: 1280,
+  position: index,
+});
+
+const resolved = (path: string): NonNullable<Frame['repo']> => ({
+  projectId: 7,
+  projectName: 'thrively',
+  path,
+  ref: null,
+  sha: SHA,
+  problem: null,
+});
+
+const detailOf = (frames: Array<Frame>, overrides: Partial<Detail> = {}): Detail => ({
+  id: ARTIFACT_ID,
+  userId: 1,
+  projectId: 7,
+  title: 'Thrively feature map',
+  createdBySessionId: null,
+  createdByAgentId: null,
+  latestVersion: 1,
+  frameCount: frames.length,
+  kinds: ['repo'],
+  archivedAt: null,
+  createdAt: '2026-12-08T10:00:00.000Z',
+  updatedAt: '2026-12-08T10:00:00.000Z',
+  version: 1,
+  proof: null,
+  frames,
+  versions: [{ version: 1, createdAt: '2026-12-08T10:00:00.000Z', sessionId: null, agentId: null }],
+  marks: [],
+  ...overrides,
+});
+
+interface Hub {
+  readonly transport: Transport;
+  readonly artifactReads: () => number;
+}
+
+const fakeHub = (detail: Detail, newestVerdictHead: string | null = null): Hub => {
+  let reads = 0;
+  const json = (body: unknown, status = 200): Response =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  return {
+    artifactReads: () => reads,
+    transport: {
+      openSocket: null,
+      fetch: async (input) => {
+        await Promise.resolve();
+        const path = input.replace(/^\/api\/v1/, '');
+        if (path === `/artifacts/${ARTIFACT_ID}`) {
+          reads += 1;
+          return json(detail);
+        }
+        if (path === '/projects/7/pulls/42/door-verdicts') {
+          return json(newestVerdictHead === null ? [] : [{ headSha: newestVerdictHead }]);
+        }
+        if (['/artifacts', '/agents', '/projects', '/sessions'].includes(path)) {
+          return json([]);
+        }
+        return json({ error: `No fake route for ${path}` }, 404);
+      },
+    },
+  };
+};
+
+beforeAll(() => {
+  for (const side of ['clientWidth', 'clientHeight'] as const) {
+    Object.defineProperty(HTMLElement.prototype, side, {
+      configurable: true,
+      get: () => (side === 'clientWidth' ? BOX.width : BOX.height),
+    });
+  }
+  Object.defineProperty(globalThis, 'matchMedia', {
+    configurable: true,
+    value: (query: string) => ({
+      matches: query.includes('min-width: 1024px'),
+      media: query,
+      addEventListener: (): void => undefined,
+      removeEventListener: (): void => undefined,
+    }),
+  });
+});
+
+afterAll(() => {
+  Reflect.deleteProperty(globalThis, 'matchMedia');
+});
+
+afterEach(cleanup);
+
+const Harness = ({ transport }: { readonly transport: Transport }): ReactElement => (
+  <QueryClientProvider
+    client={
+      new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      })
+    }
+  >
+    <TransportProvider transport={transport}>
+      <TooltipProvider>
+        <MemoryRouter initialEntries={[`/artifacts/${ARTIFACT_ID}`]}>
+          <Routes>
+            <Route path="/artifacts/:artifactId" element={<ArtifactViewerPage />} />
+          </Routes>
+        </MemoryRouter>
+      </TooltipProvider>
+    </TransportProvider>
+  </QueryClientProvider>
+);
+
+const READ_FAILED = 'Git could not read the file; try again later';
+
+// Bug: a repo frame is shown as one kind whatever its path, a problem is hidden behind an empty
+// page, the SHA is dropped when a problem comes with it, or Try again is offered for a problem the
+// hub says will not come back.
+test('a repo frame renders by extension and a problem shows the hub’s words with its SHA', async () => {
+  const user = userEvent.setup({ delay: null });
+  const hub = fakeHub(
+    detailOf([
+      repoFrame(0, 'Spec — Feature map', resolved('docs/feature-map.md'), '## Streak rules'),
+      repoFrame(1, 'Spec — Notes', resolved('notes/streaks.txt'), 'plain streak notes'),
+      repoFrame(2, 'Spec — Moved file', {
+        ...resolved('docs/old.md'),
+        problem: 'Nothing at path "docs/old.md" at "main"',
+      }),
+      repoFrame(3, 'Spec — Unreadable', {
+        ...resolved('docs/map.md'),
+        problem: READ_FAILED,
+      }),
+      repoFrame(4, 'Spec — Gone project', {
+        projectId: null,
+        projectName: null,
+        path: 'docs/map.md',
+        ref: 'main',
+        sha: null,
+        problem: 'The project this frame pointed at was deleted',
+      }),
+    ]),
+  );
+  render(<Harness transport={hub.transport} />);
+
+  const tabs = await screen.findByRole('tablist', { name: 'Versions' });
+  const strip = (): HTMLElement => screen.getByLabelText('Repo link');
+
+  expect(await screen.findByRole('heading', { name: 'Streak rules' })).toBeDefined();
+  expect(within(strip()).getByText('thrively')).toBeDefined();
+  expect(within(strip()).getByText('docs/feature-map.md')).toBeDefined();
+  expect(within(strip()).getByText('default branch')).toBeDefined();
+  expect(within(strip()).getByText('a1b2c3d')).toBeDefined();
+  expect(within(strip()).getByRole('button', { name: 'Copy the full SHA' })).toBeDefined();
+  expect(screen.queryByText('Not resolved')).toBeNull();
+
+  await user.click(within(tabs).getByRole('tab', { name: /Notes/ }));
+  expect(await screen.findByText('plain streak notes')).toBeDefined();
+  expect(screen.queryByRole('heading', { name: 'Streak rules' })).toBeNull();
+
+  await user.click(within(tabs).getByRole('tab', { name: /Moved file/ }));
+  expect(await screen.findByText('This frame’s file can’t be shown')).toBeDefined();
+  expect(screen.getByText('Nothing at path "docs/old.md" at "main"')).toBeDefined();
+  expect(screen.getByText(/The ref still resolves, to commit a1b2c3d/)).toBeDefined();
+  expect(within(strip()).getByText('Not resolved')).toBeDefined();
+  expect(within(strip()).getByText('a1b2c3d')).toBeDefined();
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+
+  await user.click(within(tabs).getByRole('tab', { name: /Unreadable/ }));
+  const readsBefore = hub.artifactReads();
+  await user.click(await screen.findByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(hub.artifactReads()).toBeGreaterThan(readsBefore));
+
+  await user.click(within(tabs).getByRole('tab', { name: /Gone project/ }));
+  expect(await screen.findByText('Deleted project')).toBeDefined();
+  expect(screen.getByText('The project this frame pointed at was deleted')).toBeDefined();
+  expect(screen.getByText('none resolved')).toBeDefined();
+  expect(screen.getByText('Nothing to open. The frame stays so its marks are kept.')).toBeDefined();
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+});
+
+// Bug: an older version looks like today's file, so a reader trusts content that has moved on.
+test('an older version of a repo frame says the file shown is the one at the ref now', async () => {
+  const hub = fakeHub(
+    detailOf(
+      [repoFrame(0, 'Feature map', { ...resolved('docs/feature-map.md'), ref: 'main' }, '# Map')],
+      {
+        version: 1,
+        latestVersion: 2,
+      },
+    ),
+  );
+  render(<Harness transport={hub.transport} />);
+
+  expect(await screen.findByText('Shows the file at main now, not as it was at v1')).toBeDefined();
+});
+
+// Bug: a recorded video loses its source, its PR link, or the fact that its PR has moved on.
+test('a video frame plays from the hub’s media route and says when its PR head is older', async () => {
+  const hub = fakeHub(
+    detailOf(
+      [
+        {
+          id: frameId(0),
+          label: 'Drive of the streak page',
+          kind: 'video',
+          content: 'media-1',
+          repo: null,
+          width: 1280,
+          position: 0,
+        },
+      ],
+      {
+        kinds: ['video'],
+        proof: {
+          sessionId: null,
+          recordedAt: '2026-12-08T10:30:00.000Z',
+          prNumber: 42,
+          prHeadSha: SHA,
+          prClosedAt: null,
+        },
+      },
+    ),
+    NEWER_SHA,
+  );
+  render(<Harness transport={hub.transport} />);
+
+  const video = await screen.findByLabelText('Drive of the streak page');
+  expect(video.getAttribute('src')).toBe('/api/v1/media/proof/media-1');
+  const details = screen.getByLabelText('Recording details');
+  expect(within(details).getByText('a1b2c3d')).toBeDefined();
+  expect(await within(details).findByText(/older head · PR is now at ffeeddc/)).toBeDefined();
+  expect(screen.getByRole('link', { name: /Open PR proof/ }).getAttribute('href')).toBe(
+    '/projects/7/pulls/42',
+  );
+});
