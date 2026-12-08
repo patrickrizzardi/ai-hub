@@ -4,6 +4,7 @@ import { EventEmitter } from 'node:events';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { prepareProjectCache, projectCacheMounts } from './projectCache';
+import * as evictModule from './projectCacheEvict';
 import { removeProjectCaches } from '../toolchains/launch';
 
 const previous = Bun.env['TOOLCHAINS_ROOT'];
@@ -249,7 +250,7 @@ test('a sandbox that will not die keeps its launch folder, and the publish follo
     expect(await readdir(sharedDotCache(20))).toEqual([]);
     expect(await readdir(launch.dotCacheDir)).toEqual(['prettier']);
     sandbox.emit('exit', 137);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await launch.release(10);
     expect(await readFile(join(sharedDotCache(20), 'prettier'), 'utf8')).toBe('{"v":1}');
   } finally {
     logged.mockRestore();
@@ -265,4 +266,30 @@ test('a sandbox that never started does not hold the publish back', async () => 
   sandbox.emit('error', new Error('spawn failed'));
   await launch.release();
   expect(await readFile(join(sharedDotCache(21), 'prettier'), 'utf8')).toBe('{"v":1}');
+});
+
+test("High: a project's cache is trimmed only while none of its launches is live, and a launch stays live until its sandbox exited", async () => {
+  const trims = spyOn(evictModule, 'evictProjectCache').mockResolvedValue([]);
+  try {
+    const first = await launchOf(22);
+    const sandbox = new FakeSandbox();
+    first.attach(sandbox);
+    expect(trims).toHaveBeenCalledTimes(1);
+    const second = await launchOf(22);
+    expect(trims).toHaveBeenCalledTimes(1);
+    await second.release();
+    const released = first.release();
+    const whileSandboxRuns = await launchOf(22);
+    expect(trims).toHaveBeenCalledTimes(1);
+    await whileSandboxRuns.release();
+    sandbox.emit('exit', 0);
+    await released;
+    const afterExit = await launchOf(22);
+    expect(trims).toHaveBeenCalledTimes(2);
+    await afterExit.release();
+    await launchOf(23).then(async (other) => other.release());
+    expect(trims).toHaveBeenCalledTimes(3);
+  } finally {
+    trims.mockRestore();
+  }
 });
