@@ -13,7 +13,7 @@
 import { gitBlock } from './gitBlock';
 
 // The CLI's prefix on every hub tool's name; a section names tools without it.
-const HUB_TOOL_PREFIX = 'mcp__hub__';
+export const HUB_TOOL_PREFIX = 'mcp__hub__';
 
 export interface ToolSection {
   // tool names without the CLI prefix; one ending in * names every tool with that start (`pr_*`)
