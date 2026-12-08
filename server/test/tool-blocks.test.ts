@@ -27,7 +27,12 @@ const PROJECT_TEXT = "It acts on this session's project's repository";
 const SHARED_FOLDER_TEXT = "A session with no worktree works in the project's shared folder";
 const SHELL_TEXT = "Your shell's git can only read";
 const REF_TEXT = 'ref is a commit sha (7 to 40 hex digits';
-const NAME_TEXT = 'A branch or tag name you give is refused unless';
+const NAME_TEXT =
+  'A branch name you give (a tag name too, for git_show and git_read) is refused unless';
+const OWN_REPO_TEXT = "It acts on this session's project's GitHub repository";
+const NAMED_BRANCH_TEXT = 'With no branch it acts on your own worktree';
+const FENCED_TEXT = 'comes back between ⟦id⟧ and ⟦/id⟧ markers';
+const SCRUBBED_TEXT = "The owner's secret values are taken out of what you send to GitHub";
 const PATHS_TEXT = "A path you give is relative to the repository's top folder";
 const CUT_OFF_TEXT = 'An answer past 60,000 characters is cut off';
 // Text of the SSH sections, by a phrase only that section has.
@@ -140,15 +145,62 @@ describe('the text hub tools share, sent once per block and only for tools the r
       present: [LOCAL_TEXT, GITHUB_TEXT, GITHUB_ONLY_TEXT, APPROVAL_TEXT],
       absent: [BASE_CHOICE_TEXT, SHARED_FOLDER_TEXT],
     },
+    // pr_read takes a number or acts on the worktree branch's pull request, never a branch name
     {
       held: hub('pr_read'),
-      present: [GITHUB_TEXT, GITHUB_ONLY_TEXT, BASE_CHOICE_TEXT],
-      absent: [LOCAL_TEXT, SHELL_TEXT, APPROVAL_TEXT],
+      present: [GITHUB_TEXT, GITHUB_ONLY_TEXT, OWN_REPO_TEXT, BASE_CHOICE_TEXT, FENCED_TEXT],
+      absent: [
+        PROJECT_TEXT,
+        LOCAL_TEXT,
+        SHELL_TEXT,
+        APPROVAL_TEXT,
+        NAMED_BRANCH_TEXT,
+        NAME_TEXT,
+        SCRUBBED_TEXT,
+      ],
+    },
+    // pr_merge is refused in a project with no GitHub repository, so it is not told the hub's own
+    // repository is an option
+    {
+      held: hub('pr_merge'),
+      present: [OWN_REPO_TEXT, LOCAL_TEXT, SHARED_FOLDER_TEXT, BASE_CHOICE_TEXT, APPROVAL_TEXT],
+      absent: [PROJECT_TEXT, NAMED_BRANCH_TEXT, NAME_TEXT, SCRUBBED_TEXT],
+    },
+    {
+      held: hub('pr_checks'),
+      present: [NAMED_BRANCH_TEXT, NAME_TEXT, BASE_CHOICE_TEXT, OWN_REPO_TEXT, FENCED_TEXT],
+      absent: [LOCAL_TEXT, SCRUBBED_TEXT, APPROVAL_TEXT],
+    },
+    {
+      held: hub('pr_comment'),
+      present: [OWN_REPO_TEXT, BASE_CHOICE_TEXT, SCRUBBED_TEXT, FENCED_TEXT],
+      absent: [NAMED_BRANCH_TEXT, NAME_TEXT, APPROVAL_TEXT],
+    },
+    {
+      held: hub('pr_create'),
+      present: [NAME_TEXT, SCRUBBED_TEXT, APPROVAL_TEXT, OWN_REPO_TEXT],
+      absent: [NAMED_BRANCH_TEXT, BASE_CHOICE_TEXT, LOCAL_TEXT],
+    },
+    // pr_diff reads any pull request by number: paths and the cut-off apply, a branch does not
+    {
+      held: hub('pr_diff'),
+      present: [OWN_REPO_TEXT, PATHS_TEXT, CUT_OFF_TEXT, FENCED_TEXT],
+      absent: [LOCAL_TEXT, BASE_CHOICE_TEXT, NAMED_BRANCH_TEXT, NAME_TEXT, SCRUBBED_TEXT],
+    },
+    {
+      held: hub('ci_runs'),
+      present: [OWN_REPO_TEXT, NAME_TEXT, FENCED_TEXT],
+      absent: [NAMED_BRANCH_TEXT, BASE_CHOICE_TEXT, SCRUBBED_TEXT, APPROVAL_TEXT],
     },
     {
       held: hub('issue_create'),
-      present: [GITHUB_TEXT, APPROVAL_TEXT],
-      absent: [LOCAL_TEXT, BASE_CHOICE_TEXT],
+      present: [GITHUB_TEXT, APPROVAL_TEXT, SCRUBBED_TEXT, FENCED_TEXT],
+      absent: [LOCAL_TEXT, BASE_CHOICE_TEXT, NAME_TEXT],
+    },
+    {
+      held: hub('issue_read'),
+      present: [OWN_REPO_TEXT, FENCED_TEXT],
+      absent: [SCRUBBED_TEXT, APPROVAL_TEXT, BASE_CHOICE_TEXT],
     },
   ])('$held gets the sections it holds a tool of', ({ held, present, absent }) => {
     const blocks = launchBlocks({ toolchains: null, tools: held }).filter(
@@ -477,6 +529,10 @@ describe('the text hub tools share, sent once per block and only for tools the r
       SHELL_TEXT,
       REF_TEXT,
       NAME_TEXT,
+      OWN_REPO_TEXT,
+      NAMED_BRANCH_TEXT,
+      FENCED_TEXT,
+      SCRUBBED_TEXT,
       PATHS_TEXT,
       CUT_OFF_TEXT,
       GITHUB_TEXT,

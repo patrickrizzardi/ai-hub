@@ -4,7 +4,6 @@ import { signalOf } from './contract';
 import type { HubOps } from './contract';
 import { gatedLead, reasonField, runGitTool } from './git';
 import { OWNER_READS } from '../../../../shared/ownerText';
-import { BRANCH_NAME_RULE } from '../../../../shared/validation/Worktree';
 import { RUNS_SHOWN_DEFAULT, WORKFLOW_NAME } from './gitOps';
 
 /*
@@ -22,55 +21,46 @@ import { RUNS_SHOWN_DEFAULT, WORKFLOW_NAME } from './gitOps';
  * for the run, as wait_for_agents's is.
  */
 
-export const PR_CREATE_DESCRIPTION = `Open a pull request from a branch into a base branch, with your title and body. With no branch named, the branch is this session's worktree branch, opened into its base branch (or the base you name). With branch, it is that branch of this project's GitHub repository, wherever it is checked out (another session's worktree included) or not at all, and no worktree of yours is needed; its base is the base of the worktree that holds it, else the repository's default branch, unless you name one. The branch must be pushed first (git_push, from the worktree that holds it), your own worktree's at its latest commit, and still be at that commit when the request runs; when it already has an open pull request into that same base, that one is shown instead and nothing is opened (change it with pr_update); a branch may have one open pull request per base, so a pull request into a different base opens beside it (for example a [main] one and a [development] one from one branch). A pull request is never opened from the repository's default branch or a protected branch. ${gatedLead('Opening it', 'opening pull requests', false)} The owner's secret values are taken out of what you send before it reaches GitHub.`;
+export const PR_CREATE_DESCRIPTION = `Open a pull request from a branch into a base branch, with your title and body. The head branch must be on GitHub (git_push, from the worktree that holds it), your own worktree's at its latest commit, and still at that commit when the request runs. A pull request is never opened from the default branch or a protected branch. When the branch already has an open pull request into that base, it is shown and nothing is opened (change it with pr_update); a pull request into another base opens beside it. ${gatedLead('Opening it', 'opening pull requests', false)}`;
 
-export const PR_READ_DESCRIPTION = `Read a pull request of the project's repository: its state, whether GitHub can merge it, its head commit, its body, every review (its author, verdict and summary text), and of its conversation comments the count with the last 20 shown. Reviews and comments are read page by page, up to 2,000 of each (a comment count past that says "more than"). Comments made on lines of code inside a review are not read. Left without a number, it reads your worktree branch's own pull request. Reading only; it answers at once, at most 60,000 characters. Its checks are in pr_checks.`;
+export const PR_READ_DESCRIPTION = `Read a pull request: its state, whether GitHub can merge it, its head commit, its body, every review (author, verdict, summary) and the last 20 conversation comments with the comment count. Reviews and comments are read up to 2,000 of each (a count past that says "more than"); comments on lines of code inside a review are not read. Read-only. Its checks are in pr_checks, its changed files in pr_diff.`;
 
-export const PR_COMMENT_DESCRIPTION = `Add a comment to a pull request of the project's repository: your worktree branch's own when you name no number, else the one you name. It needs no approval and answers at once with the comment's address. It cannot edit or delete a comment. The owner's secret values are taken out of what you send before it reaches GitHub.`;
+export const PR_COMMENT_DESCRIPTION = `Add a comment to a pull request. It needs no approval, and answers with the comment's address. It cannot edit or delete a comment.`;
 
-export const PR_UPDATE_DESCRIPTION = `Change a pull request: its title or body, close or reopen it with state, or take a draft out of draft with readyForReview. Only what you give changes; a call that gives none of them is refused. It acts on the pull request of this session's worktree branch, or with branch on the pull request of that branch. It needs no approval and answers at once with the pull request as it is then. It cannot change a merged pull request, it cannot change the base branch (open a new pull request into the other base with pr_create), and it cannot merge (pr_merge does). The owner's secret values are taken out of what you send before it reaches GitHub.`;
+export const PR_UPDATE_DESCRIPTION = `Change a pull request's title or body, close or reopen it with state, or take a draft out of draft with readyForReview. Only what you give changes; a call that gives none is refused. It needs no approval, and answers with the pull request as it is then. It cannot change a merged pull request or the base branch (open a new pull request into the other base with pr_create), and it cannot merge (pr_merge does).`;
 
-export const PR_MERGE_DESCRIPTION = `Merge your worktree branch's own pull request into its base on GitHub, by squash, merge or rebase as the repository allows (the first of squash, merge, rebase it allows when you name none; a method it does not allow is refused at once, naming those it does). Only a pull request of your own worktree's branch is merged, never another one; a closed one is refused, and one merged already is answered as merged. By default the pull request's branch on GitHub is deleted after the merge (deleteBranch: false keeps it), but only while it is still at the merged commit: a branch someone pushed to since is kept, and the answer says so. While another pull request is open from the same branch (into another base), the branch is kept on GitHub even when deleteBranch is left out or true, because deleting it closes that pull request, and your worktree and its local branch are kept too; this is checked when the merge runs, and the answer says it was kept. When everything in your worktree is in the pull request and no other pull request is open from the branch, the worktree and its local branch are then removed and your session works in the project's shared folder, which is read-only; one with work that is not in it is kept and marked as needing the owner's attention. The worktree is never removed while your session has a run going: a merge done during your own step (when no approval is needed) leaves it in place until that run ends, and the hub's clean-up then removes it, if everything in it is in the pull request; a merge the owner approves while your session is running leaves it the same way. GitHub refuses a merge its checks or reviews block, and says why. A pull request that moves on to a new commit after you ask is not merged. ${gatedLead('A merge', 'merges into the base branch', true)}`;
+export const PR_MERGE_DESCRIPTION = `Merge the pull request of your own worktree's branch into its base on GitHub, never another one. A closed pull request is refused, and one merged already is answered as merged. A method the repository does not allow is refused, naming those it does. GitHub refuses a merge its checks or reviews block, and says why. A pull request that moves on to a new commit after you ask is not merged. By default the branch on GitHub is then deleted (deleteBranch: false keeps it), only while it is still at the merged commit. While another pull request is open from the same branch (into another base), the branch on GitHub, your worktree and its local branch are all kept, because deleting the branch would close that pull request; the answer says so. Otherwise your worktree and its local branch are removed once everything in the worktree is in the pull request and your session has no run going (a merge done in your own step, or approved while you run, waits for the run to end); a worktree with other work is kept and marked as needing the owner's attention. ${gatedLead('A merge', 'merges into the base branch', true)}`;
 
-export const ISSUE_READ_DESCRIPTION = `Read an issue of the project's repository by its number: title, state, author, labels, body, and its comment count with the last 20 comments shown (comments are read page by page, up to 2,000; a count past that says "more than"). A pull request's number reads that pull request the same way. Reading only; it answers at once.`;
+export const ISSUE_READ_DESCRIPTION = `Read an issue: title, state, author, labels, body, and the last 20 comments with the comment count (read up to 2,000; a count past that says "more than"). A pull request's number reads that pull request the same way. Read-only.`;
 
-export const ISSUE_LIST_DESCRIPTION = `List issues of the project's repository, newest first, with their numbers, states, titles, labels and comment counts. GitHub lists pull requests among issues; they are left out, and the hub reads up to 1,000 entries to fill your limit, so a list can be shorter than the limit when pull requests crowd it. A label with a comma in it is refused. Reading only; it answers at once. Read one whole with issue_read.`;
+export const ISSUE_LIST_DESCRIPTION = `List issues, newest first, with number, state, title, labels and comment count. GitHub lists pull requests among issues; they are left out, and the hub reads up to 1,000 entries to fill your limit, so the list can be shorter than limit when pull requests crowd it. Read-only. Read one whole with issue_read.`;
 
-export const ISSUE_COMMENT_DESCRIPTION = `Add a comment to an issue of the project's repository by its number. It needs no approval and answers at once with the comment's address. It cannot edit, close or delete an issue or a comment. The owner's secret values are taken out of what you send before it reaches GitHub.`;
+export const ISSUE_COMMENT_DESCRIPTION = `Add a comment to an issue. It needs no approval, and answers with the comment's address. It cannot edit or delete a comment, or close an issue.`;
 
-export const ISSUE_CREATE_DESCRIPTION = `Open a new issue in the project's repository with your title, body and labels; the labels go to GitHub as you name them, and what GitHub does with one the repository lacks is GitHub's. ${gatedLead('Opening it', 'opening issues', false)} The owner's secret values are taken out of what you send before it reaches GitHub.`;
+export const ISSUE_CREATE_DESCRIPTION = `Open an issue with your title, body and labels. ${gatedLead('Opening it', 'opening issues', false)}`;
 
-export const PR_CHECKS_DESCRIPTION = `Show the CI of the pull request of this session's worktree branch (or with branch, of that branch), for its head commit: every GitHub Actions job, every other check run and every plain commit status (the latest per context), read page by page to the end (up to 2,000 of each), each as pass, fail, pending or skipped, with an Actions job's jobId for ci_logs, and how many workflow runs on that commit have not finished. Reading only; it answers at once. A verifier session has it with this read-only use, to check a card's pull request by its branch.`;
+export const PR_CHECKS_DESCRIPTION = `Show the CI of a pull request at its head commit: every GitHub Actions job, other check run and commit status (the latest per context), up to 2,000 of each, as pass, fail, pending or skipped, with an Actions job's jobId for ci_logs and the number of workflow runs on that commit not yet finished. Read-only.`;
 
-export const CI_LOGS_DESCRIPTION = `Read the log of one GitHub Actions job of the pull request of this session's worktree branch (or with branch, of that branch), by the jobId pr_checks shows: from the start of its failing step on, the last 300 lines at most; a job with no failed step gives the last 300 lines of its whole log. Only the last 2 MB of a log are read. What comes back is after GitHub's own masking and the hub's scrubbing of the owner's secret values. A job that did not run on the pull request's head commit is refused, and so is a log GitHub redirects to anywhere but its own log storage over https. It needs the token's Actions read permission. Reading only; it answers once the log is read. A verifier session has it with this read-only use.`;
+export const CI_LOGS_DESCRIPTION = `Read the log of one GitHub Actions job of a pull request, by the jobId pr_checks shows: the last 300 lines from the start of its failing step, or of the whole log when no step failed. Only the last 2 MB of a log is read. A job that did not run on the pull request's head commit is refused, and so is a log GitHub serves from anywhere but its own log storage. Read-only.`;
 
-export const PR_LIST_DESCRIPTION = `List pull requests of the project's repository, most recently updated first, each with its number, state, draft flag, title, author, head and base branch, and whether GitHub says it merges cleanly into its base (no conflicts, CONFLICTS, or unknown), with GitHub's own merge state (clean, dirty, behind, blocked, unstable, draft, has_hooks) beside it; the answer opens with the numbers of the open ones that conflict, so "which open pull requests conflict with main?" is one call with base set. GitHub works out whether a pull request merges only when asked, and its list never says: the hub reads each open pull request itself, and asks again, up to 3 more times with waits of 1, 2 and 3 seconds, for any GitHub had not worked out; one still unworked-out after that is shown as unknown and the answer says so, never guessed. At most 50 pull requests are shown (the answer says how many more matched: narrow it with base or author); closed and merged ones show their state and no merge verdict. A call costs one GitHub request per 100 pull requests listed (up to 20 pages), one per open pull request shown, and one per unknown one per retry, of the owner's 5,000 an hour. Reading only; it answers at once, within about 10 seconds. Read one whole with pr_read, its changes with pr_diff.`;
+export const PR_LIST_DESCRIPTION = `List pull requests, most recently updated first, each with number, state, draft flag, title, author, head and base branch, and whether GitHub says it merges cleanly (no conflicts, CONFLICTS or unknown) beside GitHub's merge state (clean, dirty, behind, blocked, unstable, draft, has_hooks). The answer opens with the open ones that conflict, so "which open pull requests conflict with main?" is one call with base set. The hub reads each open pull request itself, and asks again up to 3 more times, waiting 1, 2 and 3 seconds, for any GitHub had not worked out; one still not worked out is shown as unknown, never guessed. At most 50 are shown; the answer says how many more matched (narrow with base or author). Closed and merged ones show their state and no merge verdict. A call spends GitHub requests from the owner's hourly limit: one per 100 listed (up to 20 pages), one per open pull request shown, one per unknown one per retry. Read-only; it answers within about 10 seconds. Read one whole with pr_read, its changes with pr_diff.`;
 
-export const PR_DIFF_DESCRIPTION = `Show the changed files and diff of a pull request of the project's repository by its number, whoever opened it and wherever its branch is checked out: its title, state and branches, a summary line per changed file (status, lines added and removed; the first 300 files), then each file's patch as GitHub gives it. A file GitHub gives no patch for (binary, too large, or only renamed) is listed as having none. GitHub holds at most 3,000 files of a pull request; past that the answer says the rest are missing. paths (up to 200, relative to the repository's top folder, no .. and no .git) limits it to those files or folders. The answer is cut off at 60,000 characters, with a line saying how many files were not shown: name paths to see the rest. It needs no worktree. Reading only; it answers at once.`;
+export const PR_DIFF_DESCRIPTION = `Show the changed files and diff of a pull request by its number, whoever opened it: its title, state and branches, a summary line per changed file (status, lines added and removed; the first 300 files), then each file's patch as GitHub gives it. A file GitHub gives no patch for (binary, too large, or only renamed) is listed as having none. GitHub holds at most 3,000 files of a pull request; past that the answer says the rest are missing. The cut-off line says how many files were not shown: name paths to see the rest. It needs no worktree. Read-only.`;
 
-export const CI_RUNS_DESCRIPTION = `List the newest GitHub Actions workflow runs on a branch of the project's repository, a pull request's branch or not (the default branch's deploys and scheduled runs, a branch with no pull request), newest first, each with its id, workflow name, event, status or conclusion, commit, start time and address, and under it each of its jobs with its status or conclusion and jobId. workflow (a file name such as deploy.yml, or its numeric id) limits it to that workflow; limit (1 to 20, default ${RUNS_SHOWN_DEFAULT}) is how many runs; each run costs one more GitHub request for its jobs. The branch must be named; it needs no pull request and no worktree. It cannot read a job's log (ci_logs reads those of your pull request's runs) or rerun anything. It needs the token's Actions read permission. Reading only; it answers at once.`;
+export const CI_RUNS_DESCRIPTION = `List the newest GitHub Actions workflow runs on a branch, a pull request's branch or not (the default branch's deploys and scheduled runs, say), newest first: id, workflow name, event, status or conclusion, commit, start time and address, and under each run its jobs with status or conclusion and jobId. It needs no pull request and no worktree. Each run costs one more GitHub request for its jobs. Read-only. It cannot read a job's log (ci_logs reads those of a pull request's runs) or rerun anything.`;
 
-export const WORKFLOW_DISPATCH_DESCRIPTION = `Start a GitHub Actions workflow that declares the workflow_dispatch trigger, on a branch of the project's repository, with optional inputs: for a workflow that never fired, or one run by hand (a deploy among them). workflow is its file name (such as deploy.yml) or numeric id; the branch must exist on GitHub, or the call is refused at once, naming it. Inputs are sent as strings, up to 25, and the owner's secret values are taken out of them before they reach GitHub. GitHub answers a dispatch with no run id: after it, the hub reads GitHub back and names the newest run of that workflow on that branch since the dispatch, saying plainly that another run started at the same moment would look the same, or that none had registered yet; follow it with ci_runs. A workflow that has no workflow_dispatch trigger on that branch is refused by GitHub, with its reason. It needs the token's Actions read and write permission. ${gatedLead('Starting it', 'starting workflow runs', true)}`;
+export const WORKFLOW_DISPATCH_DESCRIPTION = `Start a GitHub Actions workflow that declares the workflow_dispatch trigger, on a branch, with optional inputs: for a workflow that never fired or one run by hand (a deploy among them). The branch must exist on GitHub, or the call is refused at once; GitHub refuses a workflow with no workflow_dispatch trigger on that branch, with its reason. GitHub answers a dispatch with no run id, so after the run starts the hub reads GitHub back and names the newest run of that workflow on that branch since the dispatch, saying plainly that another run started at the same moment would look the same, or that none had registered yet; follow it with ci_runs. ${gatedLead('Starting it', 'starting workflow runs', true)}`;
 
 export const waitForChecksDescription = (waitMs: number): string =>
-  `Wait until every check of the pull request of this session's worktree branch (or with branch, of that branch) has finished, then show them as pr_checks does. The hub looks every 15 seconds (every 60 while the owner's token has fewer than 300 GitHub requests left this hour), so this one call replaces polling. It answers that every check finished only once no check and no workflow run on the head commit is pending, two looks in a row saw the same finished checks, and at least 30 seconds have passed since the hub last recorded a change to your worktree (a push among them; for a branch you hold no worktree on, since the wait began), so a job that registers late is not missed; when no check has registered by then, it answers that none did. A wait lasts at most ${Math.round(waitMs / 60_000)} minutes; checks still running or not started by then are shown as they are, and you can wait again. When your step is stopped during the wait, it ends early with the checks as they are. A pause or stop on your session (the owner's, a lead's, or Pause all) also ends it at once with the checks as they are and a line saying so, and a wait begun while such a hold stands answers at once with one look at the checks; wait again once you are resumed. Reading only.`;
+  `Wait until every check of a pull request has finished, then show them as pr_checks does. The hub looks every 15 seconds (every 60 while the owner's token has fewer than 300 GitHub requests left this hour), so one call replaces polling. It answers that every check finished only once no check or workflow run on the head commit is pending, two looks in a row saw the same finished checks, and 30 seconds have passed since the hub last recorded a change to your worktree (a push among them; for a branch you hold no worktree on, since the wait began), so a late-registering job is not missed; when no check has registered by then, it says none did. A wait lasts at most ${Math.round(waitMs / 60_000)} minutes: checks still running or not started by then are shown as they are, and you can wait again. A pause or stop on your session (the owner's, a lead's, or Pause all), or a stop of your step, ends it early with the checks as they are; a wait begun while a pause or stop stands answers at once with one look, so wait again once you are resumed. Read-only.`;
 
-export const CI_RERUN_FAILED_DESCRIPTION = `Ask GitHub to rerun the failed jobs of every finished GitHub Actions run on the head commit of the pull request of this session's worktree branch (or with branch, of that branch). It asks for each run in turn, and one GitHub refuses does not stop the others: the answer names the runs whose reruns GitHub took and, for each one it refused, why. It needs no approval and answers once every run has been asked; follow the reruns with wait_for_checks. It cannot rerun other checks, or those of another pull request. It needs the token's Actions read and write permission.`;
+export const CI_RERUN_FAILED_DESCRIPTION = `Ask GitHub to rerun the failed jobs of every finished GitHub Actions run on the head commit of a pull request. It asks for each run in turn; one GitHub refuses does not stop the others, and the answer names the runs GitHub took and, for each refused, why. It needs no approval. Follow the reruns with wait_for_checks. It cannot rerun other checks.`;
 
 const number = z.number().int().positive();
 
-// What every tool with a `branch` field says about it; `whose` names what it is the branch of.
 const branchField = (whose: string, left: string): z.ZodOptional<z.ZodString> =>
-  z
-    .string()
-    .min(1)
-    .max(200)
-    .optional()
-    .describe(
-      `${whose}: a branch already pushed to this project's GitHub repository, wherever it is checked out, with no worktree needed (${BRANCH_NAME_RULE}); ${left}`,
-    );
+  z.string().min(1).max(200).optional().describe(`${whose}; ${left}`);
 
-// Which of a branch's open pull requests (one per base) a tool acts on.
 const baseChoice = {
   base: z
     .string()
@@ -78,39 +68,33 @@ const baseChoice = {
     .max(200)
     .optional()
     .describe(
-      'The branch the pull request merges into, such as main or development: picks the open pull request from the branch into it, and is refused when there is none. Needed only when the branch has several open pull requests; left out with one open, that one is used, and with several open the call is refused, naming each with its base',
+      'The branch the pull request merges into, to pick among several open from the branch; left out, the only open one',
     ),
 };
 
 const ownBranchOrNamed = {
   branch: branchField(
-    'The branch to act on',
-    "left out, your own worktree's branch (an error when you have no worktree)",
+    'The branch whose pull request to act on',
+    "left out, your own worktree's branch",
   ),
   ...baseChoice,
 };
 
 const prCreate = {
-  title: z.string().min(1).max(256).describe('The title, up to 256 characters'),
-  body: z
-    .string()
-    .max(60_000)
-    .describe(`The body, up to 60,000 characters; may be empty. ${OWNER_READS}`),
+  title: z.string().min(1).max(256).describe('The title'),
+  body: z.string().max(60_000).describe(`The body; may be empty. ${OWNER_READS}`),
   base: z
     .string()
     .min(1)
     .max(200)
     .optional()
     .describe(
-      "The branch to merge into, a branch name as worktree_create's branch field takes it (not HEAD; letters, digits and . _ / -, at most 200 characters); left out, the base branch of the worktree that holds the head branch, else the repository's default branch",
+      "The branch to merge into; left out, the base of the worktree that holds the head branch, else the repository's default branch",
     ),
-  draft: z
-    .boolean()
-    .optional()
-    .describe('true opens it as a draft; left out or false, ready for review'),
+  draft: z.boolean().optional().describe('true opens it as a draft; left out, ready for review'),
   branch: branchField(
-    'The head branch of the pull request',
-    "left out, your own worktree's branch (an error when you have no worktree)",
+    "The head branch: any branch pushed to the project's repository, wherever it is checked out",
+    "left out, your own worktree's branch",
   ),
   reason: reasonField,
 };
@@ -119,13 +103,13 @@ const prNumber = {
   number: number
     .optional()
     .describe(
-      "The pull request's number; left out, your worktree branch's own pull request (chosen with base when it has several open). Not together with base",
+      "The pull request's number; left out, your own worktree branch's pull request (refused when you have none). Not together with base",
     ),
   ...baseChoice,
 };
 
 const prComment = {
-  body: z.string().min(1).max(60_000).describe('The comment in Markdown, up to 60,000 characters'),
+  body: z.string().min(1).max(60_000).describe('The comment, in Markdown'),
   ...prNumber,
 };
 
@@ -140,7 +124,7 @@ const prUpdate = {
     .literal(true)
     .optional()
     .describe(
-      'true takes a draft pull request out of draft, ready for review (nothing happens to one that is not a draft); left out, kept. Only true is accepted: a pull request is never turned back into a draft',
+      'true takes a draft out of draft (nothing happens to one that is not a draft); left out, kept. A pull request is never turned back into a draft',
     ),
   ...ownBranchOrNamed,
 };
@@ -151,61 +135,42 @@ const prMerge = {
     .enum(['merge', 'squash', 'rebase'])
     .optional()
     .describe('How to merge; left out, the first of squash, merge, rebase the repository allows'),
-  deleteBranch: z
-    .boolean()
-    .optional()
-    .describe(
-      'false keeps the branch on GitHub after the merge; left out or true, it is deleted while it is still at the merged commit, except while another pull request is open from the same branch, when it is kept',
-    ),
+  deleteBranch: z.boolean().optional().describe('false keeps the branch on GitHub; left out, true'),
   reason: reasonField,
 };
 
 const issueNumber = { number: number.describe("The issue's number") };
 
 const issueList = {
-  state: z
-    .enum(['open', 'closed', 'all'])
-    .optional()
-    .describe('"open" (default), "closed" or "all"'),
+  state: z.enum(['open', 'closed', 'all']).optional().describe('Which issues; left out, "open"'),
   labels: z
     .array(z.string().min(1).max(100))
     .max(20)
     .optional()
     .describe(
-      'Only issues that have every one of these labels, up to 20, none with a comma; left out or empty, any',
+      'Only issues that have every one of these labels (none may contain a comma, or the call is refused); left out or empty, any',
     ),
-  limit: z
-    .number()
-    .int()
-    .min(1)
-    .max(100)
-    .optional()
-    .describe('How many to list, 1 to 100; left out, 30'),
+  limit: z.number().int().min(1).max(100).optional().describe('How many to list; left out, 30'),
 };
 
 const issueComment = {
   ...issueNumber,
-  body: z.string().min(1).max(60_000).describe('The comment in Markdown, up to 60,000 characters'),
+  body: z.string().min(1).max(60_000).describe('The comment, in Markdown'),
 };
 
 const issueCreate = {
-  title: z.string().min(1).max(256).describe('The title, up to 256 characters'),
-  body: z
-    .string()
-    .max(60_000)
-    .describe(`The body, up to 60,000 characters; may be empty. ${OWNER_READS}`),
+  title: z.string().min(1).max(256).describe('The title'),
+  body: z.string().max(60_000).describe(`The body; may be empty. ${OWNER_READS}`),
   labels: z
     .array(z.string().min(1).max(100))
     .max(20)
     .optional()
-    .describe(
-      'Up to 20 label names, each up to 100 characters, sent to GitHub as given; left out or empty, none',
-    ),
+    .describe('Label names, sent to GitHub as given; left out or empty, none'),
   reason: reasonField,
 };
 
 const ciLogs = {
-  jobId: number.describe("The GitHub Actions job's id, as pr_checks shows it"),
+  jobId: number.describe("The GitHub Actions job's id, from pr_checks"),
   ...ownBranchOrNamed,
 };
 
@@ -213,20 +178,20 @@ const prList = {
   state: z
     .enum(['open', 'closed', 'all'])
     .optional()
-    .describe('"open" (default), "closed" (merged ones included) or "all"'),
+    .describe('Which pull requests ("closed" includes merged ones); left out, "open"'),
   base: z
     .string()
     .min(1)
     .max(200)
     .optional()
-    .describe('Only pull requests into this base branch, such as main; left out, any base'),
+    .describe('Only pull requests into this base branch; left out, any base'),
   author: z
     .string()
     .min(1)
     .max(100)
     .optional()
     .describe(
-      'Only pull requests opened by this GitHub login (not case sensitive); left out, anyone',
+      'Only pull requests opened by this GitHub login, not case sensitive; left out, anyone',
     ),
 };
 
@@ -237,7 +202,7 @@ const prDiff = {
     .max(200)
     .optional()
     .describe(
-      'Up to 200 paths relative to the repository top folder (no .. and no .git); a folder takes every file under it; left out or empty, every changed file',
+      'Only these files or folders (a folder takes every file under it); left out or empty, every changed file',
     ),
 };
 
@@ -246,9 +211,7 @@ const ciRuns = {
     .string()
     .min(1)
     .max(200)
-    .describe(
-      `The branch whose runs to list: any branch of this project's GitHub repository, with or without a pull request (${BRANCH_NAME_RULE})`,
-    ),
+    .describe("The branch whose runs to list: any branch of the project's repository"),
   workflow: z
     .string()
     .min(1)
@@ -263,7 +226,7 @@ const ciRuns = {
     .min(1)
     .max(20)
     .optional()
-    .describe(`How many runs to list, 1 to 20; left out, ${RUNS_SHOWN_DEFAULT}`),
+    .describe(`How many runs; left out, ${RUNS_SHOWN_DEFAULT}`),
 };
 
 const workflowDispatch = {
@@ -280,14 +243,14 @@ const workflowDispatch = {
     .min(1)
     .max(200)
     .describe(
-      `The branch to run it on: a branch already pushed to this project's GitHub repository, the default branch included (${BRANCH_NAME_RULE})`,
+      "The branch to run it on: any branch pushed to the project's repository, the default branch included",
     ),
   inputs: z
     .record(z.string().min(1).max(100), z.string().max(2000))
     .refine((inputs) => Object.keys(inputs).length <= 25, 'At most 25 inputs')
     .optional()
     .describe(
-      "The workflow's inputs by name, each value a string of up to 2,000 characters, up to 25 inputs; left out, none (GitHub then uses each input's own default)",
+      "The workflow's inputs by name; left out, none (GitHub then uses each input's own default)",
     ),
   reason: reasonField,
 };
