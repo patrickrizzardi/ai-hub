@@ -9,7 +9,7 @@ import { Switch } from '@/components/ui/Switch';
 import { describeFailure } from '@/lib/failure';
 import { linkClass } from '../../inbox/components/DetailParts';
 import { sessionPath } from '../../notes/components/CleanupSlot';
-import { useRunNow, useUpdateJob } from '../api/queries';
+import { useJobEnabled, useRunNow } from '../api/queries';
 import { runningFor } from '../logic/words';
 
 /** The run of a job that is waiting for a place or going, among its latest runs. */
@@ -83,7 +83,7 @@ export const JobHeader = ({
   readonly active: ScheduledRunView | undefined;
   readonly now: Date;
 }): ReactElement => {
-  const update = useUpdateJob();
+  const enabled = useJobEnabled(job.id);
   return (
     <div className="flex flex-wrap items-start gap-x-3 gap-y-2 border-b border-line-solid px-5 pt-4 pb-3 max-[760px]:px-4">
       <div className="grid min-w-0 flex-1 gap-1 max-[760px]:contents">
@@ -94,18 +94,18 @@ export const JobHeader = ({
           <div className="w-fit max-[760px]:mr-auto">
             <Switch
               checked={job.enabled}
-              waiting={update.isPending}
+              waiting={enabled.isPending}
               label={job.enabled ? 'On' : 'Off'}
               {...(job.enabled ? {} : { description: 'No runs are planned. Run now still works.' })}
-              onCheckedChange={(enabled) => update.mutate({ id: job.id, fields: { enabled } })}
+              onCheckedChange={enabled.change}
             />
           </div>
         </div>
-        {update.isError ? (
+        {enabled.error === null ? null : (
           <p role="alert" className="m-0 text-label text-crit max-[760px]:basis-full">
-            <span aria-hidden="true">✕ </span>Not changed: {describeFailure(update.error).message}
+            <span aria-hidden="true">✕ </span>Not changed: {describeFailure(enabled.error).message}
           </p>
-        ) : null}
+        )}
       </div>
       <RunNow job={job} active={active} now={now} />
     </div>

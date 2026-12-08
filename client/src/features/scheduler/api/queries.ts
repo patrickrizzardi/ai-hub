@@ -8,6 +8,7 @@ import {
   keepPreviousData,
   useInfiniteQuery,
   useMutation,
+  useMutationState,
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
@@ -185,6 +186,47 @@ export const useUpdateJob = (): UseMutationResult<ScheduledJobView, ApiError, Jo
       request<ScheduledJobView>('PATCH', `/scheduled-jobs/${id}`, fields),
     onSuccess: (job) => applyJob(client, job),
   });
+};
+
+/** A job's on/off change as every switch of it sees it: pending, or refused with the hub's reason. */
+export interface JobEnabledChange {
+  /** Ask the hub to turn the job on or off. Ignored while a change of this job is pending. */
+  readonly change: (enabled: boolean) => void;
+  readonly isPending: boolean;
+  /** Why the latest change was refused; null after a flip that went through or has not been tried. */
+  readonly error: Error | null;
+}
+
+/**
+ * The on/off switch of a job, for the editor header and the list row alike. It is one mutation key
+ * per job, so a change begun from either switch shows as pending, and a refusal as an error, in
+ * both. Not optimistic: the job in the list changes only when the hub's answer is written back.
+ * The latest change per job decides, so the next flip clears an earlier refusal.
+ */
+export const useJobEnabled = (jobId: number): JobEnabledChange => {
+  const request = useRequest();
+  const client = useQueryClient();
+  const mutationKey = schedulerKeys.enabledOf(jobId);
+  const { mutate } = useMutation<ScheduledJobView, ApiError, boolean>({
+    mutationKey,
+    mutationFn: async (enabled) =>
+      request<ScheduledJobView>('PATCH', `/scheduled-jobs/${jobId}`, { enabled }),
+    onSuccess: (job) => applyJob(client, job),
+  });
+  const latest = useMutationState({
+    filters: { mutationKey },
+    select: (mutation) => mutation.state,
+  }).at(-1);
+  const isPending = latest?.status === 'pending';
+  return {
+    change: (enabled) => {
+      if (!isPending) {
+        mutate(enabled);
+      }
+    },
+    isPending,
+    error: latest?.status === 'error' ? latest.error : null,
+  };
 };
 
 export const useDeleteJob = (): UseMutationResult<undefined, ApiError, number> => {

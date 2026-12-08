@@ -55,7 +55,7 @@ test('the owner makes a weekly job, runs it, switches it off, reads History and 
   expect(nextRun.closest('[role="status"]')?.textContent).toContain('Next run');
 
   await user.click(screen.getByRole('button', { name: 'Create job' }));
-  const jobs = await screen.findByRole('listbox', { name: 'Jobs' });
+  const jobs = await screen.findByRole('list', { name: 'Jobs' });
   await within(jobs).findByText('Release notes check');
   const created = server.requests.find(
     (one) => one.method === 'POST' && one.path === '/scheduled-jobs',
