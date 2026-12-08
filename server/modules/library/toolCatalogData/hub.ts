@@ -128,7 +128,7 @@ export const HUB_TOOLS = {
   },
   mcp__hub__artifact_read: {
     category: 'hub',
-    useFor: "use for reading an artifact and the owner's marks on it",
+    useFor: "use for the owner's marks and comments on an artifact",
     lookAlikes: [],
   },
   mcp__hub__artifact_update: {

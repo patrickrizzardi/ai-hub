@@ -7,10 +7,12 @@
  * sections is. A list may name tools of any picker category, so a paragraph shared across groups
  * is one section, sent once whichever of its tools the run holds.
  *
- * The text of each tool group is its own module (gitBlock.ts, sshBlock.ts, agentsBlock.ts, libraryBlock.ts, noteBlock.ts); a new
- * group is a module and a line in TOOL_BLOCKS below.
+ * The text of each tool group is its own module (gitBlock.ts, sshBlock.ts, agentsBlock.ts, libraryBlock.ts,
+ * noteBlock.ts, artifactBlock.ts, fileBlock.ts); a new group is a module and a line in TOOL_BLOCKS below.
  */
 import { agentsBlock } from './agentsBlock';
+import { artifactBlock } from './artifactBlock';
+import { fileBlock } from './fileBlock';
 import { gitBlock } from './gitBlock';
 import { sshBlock } from './sshBlock';
 import { libraryBlock } from './libraryBlock';
@@ -34,7 +36,14 @@ export interface ToolBlock {
 }
 
 // The ids of the blocks below; platformPrompt.ts gives each its tag.
-export type ToolBlockId = 'gitTools' | 'sshTools' | 'agentTools' | 'libraryTools' | 'noteTools';
+export type ToolBlockId =
+  | 'gitTools'
+  | 'sshTools'
+  | 'agentTools'
+  | 'libraryTools'
+  | 'noteTools'
+  | 'artifactTools'
+  | 'fileTools';
 
 const TOOL_BLOCKS: ReadonlyArray<ToolBlock> = [
   gitBlock,
@@ -42,6 +51,8 @@ const TOOL_BLOCKS: ReadonlyArray<ToolBlock> = [
   agentsBlock,
   libraryBlock,
   noteBlock,
+  artifactBlock,
+  fileBlock,
 ];
 
 const matches = (pattern: string, name: string): boolean =>

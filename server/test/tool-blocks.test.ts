@@ -4,6 +4,8 @@ import { hubTools } from '../../shared/validation/Claude';
 import { launchBlocks } from '../modules/claude/platformPrompt';
 import { hubToolsToMeasure } from '../modules/claude/tools';
 import { agentsBlock } from '../modules/claude/toolGroups/agentsBlock';
+import { artifactBlock } from '../modules/claude/toolGroups/artifactBlock';
+import { fileBlock } from '../modules/claude/toolGroups/fileBlock';
 import { gitBlock } from '../modules/claude/toolGroups/gitBlock';
 import { sshBlock } from '../modules/claude/toolGroups/sshBlock';
 import { libraryBlock } from '../modules/claude/toolGroups/libraryBlock';
@@ -59,6 +61,13 @@ const WRITING_TEXT = 'Where a note goes is set by these answers';
 const COUNTED_TEXT = "Counting a note's tokens";
 const CONFIRMS_TEXT = 'counts as confirming';
 const SHOWN_TEXT = "It shows each note's id";
+// Text of the artifact and file sections, by a phrase only that section has.
+const ARTIFACT_KEPT_TEXT = 'never in a project folder';
+const FRAME_TEXT = 'sandboxed frame';
+const ARTIFACT_GIVEN_TEXT = 'No such artifact';
+const SHARE_SOURCE_TEXT = 'tool-results';
+const CAPTION_TEXT = 'It takes no caption';
+const FORWARD_ROUTE_TEXT = 'It sends only up the chain';
 
 describe('the text hub tools share, sent once per block and only for tools the run holds', () => {
   // Medium tier. Bug caught: the git text sent to an agent with no git or GitHub tool (context
@@ -356,6 +365,12 @@ describe('the text hub tools share, sent once per block and only for tools the r
       LEVELS_TEXT,
       SERVER_TEXT,
       STREAMS_TEXT,
+      FRAME_TEXT,
+      ARTIFACT_GIVEN_TEXT,
+      ARTIFACT_KEPT_TEXT,
+      SHARE_SOURCE_TEXT,
+      CAPTION_TEXT,
+      FORWARD_ROUTE_TEXT,
       'no tool takes a repository or address',
       'Text that came from GitHub or a commit',
       ATTACHMENTS_TEXT,
@@ -416,6 +431,8 @@ describe('the text hub tools share, sent once per block and only for tools the r
       ...agentsBlock.sections,
       ...libraryBlock.sections,
       ...noteBlock.sections,
+      ...artifactBlock.sections,
+      ...fileBlock.sections,
     ].flatMap(({ tools }) =>
       tools.filter(
         (pattern) =>
@@ -427,5 +444,86 @@ describe('the text hub tools share, sent once per block and only for tools the r
       ),
     );
     expect(unmatched).toEqual([]);
+  });
+});
+
+describe('the artifact and file blocks, keyed to the tools each sentence is true of', () => {
+  // Medium tier. Bug caught: the artifact text sent to an agent with no artifact tool, the frame
+  // paragraph (create and update only) sent for a read-only run, or the "given by id or link"
+  // paragraph (update and read only) sent for create, which takes no artifact.
+  test.each([
+    {
+      held: ['Read', ...hub('read_task', 'git_status')],
+      block: 'artifactTools',
+      present: [],
+      absent: [ARTIFACT_KEPT_TEXT, FRAME_TEXT, ARTIFACT_GIVEN_TEXT],
+    },
+    {
+      held: hub('artifact_create'),
+      block: 'artifactTools',
+      present: [ARTIFACT_KEPT_TEXT, FRAME_TEXT],
+      absent: [ARTIFACT_GIVEN_TEXT],
+    },
+    {
+      held: hub('artifact_update'),
+      block: 'artifactTools',
+      present: [ARTIFACT_KEPT_TEXT, FRAME_TEXT, ARTIFACT_GIVEN_TEXT],
+      absent: [],
+    },
+    {
+      held: hub('artifact_read'),
+      block: 'artifactTools',
+      present: [ARTIFACT_KEPT_TEXT, ARTIFACT_GIVEN_TEXT],
+      absent: [FRAME_TEXT],
+    },
+  ])('$held gets the $block sections it holds a tool of', ({ held, block, present, absent }) => {
+    const blocks = launchBlocks({ toolchains: null, tools: held }).filter(
+      (part) => part.source === 'hub' && part.id === block,
+    );
+    expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
+    const text = blocks[0]?.text ?? '';
+    for (const sentence of present) expect(text).toContain(sentence);
+    for (const sentence of absent) expect(text).not.toContain(sentence);
+    expect(text === '' || text.startsWith('<artifact-tools>\n')).toBe(true);
+  });
+
+  // Medium tier. Bug caught: the file text sent to an agent with no file tool, the where-to-save
+  // paragraph (share tools only) sent for a forward-only run, or the forwarding route (forward
+  // tools only) sent for a share-only run.
+  test.each([
+    {
+      held: ['Read', ...hub('read_task')],
+      present: [],
+      absent: [SHARE_SOURCE_TEXT, CAPTION_TEXT, FORWARD_ROUTE_TEXT],
+    },
+    {
+      held: hub('share_image'),
+      present: [CAPTION_TEXT, SHARE_SOURCE_TEXT],
+      absent: [FORWARD_ROUTE_TEXT],
+    },
+    {
+      held: hub('share_file'),
+      present: [CAPTION_TEXT, SHARE_SOURCE_TEXT],
+      absent: [FORWARD_ROUTE_TEXT],
+    },
+    {
+      held: hub('forward_file'),
+      present: [CAPTION_TEXT, FORWARD_ROUTE_TEXT],
+      absent: [SHARE_SOURCE_TEXT],
+    },
+    {
+      held: hub('forward_image'),
+      present: [CAPTION_TEXT, FORWARD_ROUTE_TEXT],
+      absent: [SHARE_SOURCE_TEXT],
+    },
+  ])('$held gets the fileTools sections it holds a tool of', ({ held, present, absent }) => {
+    const blocks = launchBlocks({ toolchains: null, tools: held }).filter(
+      (part) => part.source === 'hub' && part.id === 'fileTools',
+    );
+    expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
+    const text = blocks[0]?.text ?? '';
+    for (const sentence of present) expect(text).toContain(sentence);
+    for (const sentence of absent) expect(text).not.toContain(sentence);
+    expect(text === '' || text.startsWith('<file-tools>\n')).toBe(true);
   });
 });

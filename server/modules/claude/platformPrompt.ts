@@ -66,6 +66,8 @@ const HUB_BLOCK_TAGS = {
   agentTools: PROMPT_TAGS.agentTools,
   libraryTools: PROMPT_TAGS.libraryTools,
   noteTools: PROMPT_TAGS.noteTools,
+  artifactTools: PROMPT_TAGS.artifactTools,
+  fileTools: PROMPT_TAGS.fileTools,
   toolMap: PROMPT_TAGS.toolMap,
 } as const;
 
