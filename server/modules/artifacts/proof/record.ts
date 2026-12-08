@@ -142,7 +142,11 @@ const deleteArtifactsOfOtherHeads = async (
       WHERE a."userId" = $1 AND a."projectId" = $2 AND p."prNumber" = $3
         AND p."prHeadSha" IS DISTINCT FROM $4
       FOR UPDATE OF p`,
-    { bind: [key.userId, key.projectId, key.prNumber, key.prHeadSha], type: QueryTypes.SELECT, transaction },
+    {
+      bind: [key.userId, key.projectId, key.prNumber, key.prHeadSha],
+      type: QueryTypes.SELECT,
+      transaction,
+    },
   );
   const artifactIds = old.map((row) => row.artifactId);
   if (artifactIds.length === 0) return { artifactIds, mediaIds: [] };
@@ -184,7 +188,12 @@ export const recordProof = async (
     for (const frame of frames) tempPaths.push(await writeTempFile(frame.data));
 
     const committed = await sequelize.transaction(async (transaction) => {
-      const replaced = await replaceOlderProofs(transaction, { userId, projectId, prNumber, prHeadSha });
+      const replaced = await replaceOlderProofs(transaction, {
+        userId,
+        projectId,
+        prNumber,
+        prHeadSha,
+      });
       const written = await insertArtifact(
         { userId, sessionId, agentId: null },
         {
