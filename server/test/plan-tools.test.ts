@@ -2359,6 +2359,33 @@ describe('the owner review of the whole draft', () => {
     expect(back).toContain('Current question O8');
     expect((await Task.findByPk(cardId))?.status).toBe('done');
   });
+
+  // Medium tier. Bug caught: the owner sent a rapid draft whose commit would be refused (here a
+  // card with no done criterion), which plan_answer's text tells the planner cannot happen.
+  test('is refused, with no card for the owner, while the draft fails the commit checks', async () => {
+    const session = await seedRapid(THROUGH('O13'), {
+      O10: { checks: [{ card: 'C1', checks: [] }] },
+    });
+    const refused = await session.answer('O14', { ready: true });
+    expect(refused).toContain(
+      'the draft cannot commit as it stands, so it does not go to the owner',
+    );
+    expect(refused).toContain('Card C1 has no done criterion');
+    expect(refused).toContain('Revisit O10 with plan_revisit');
+    expect(refused).not.toContain('blocked on the owner (O14)');
+  });
+
+  // Medium tier. Bug caught: a reply that names the current question without its ask and answer
+  // shape, which plan_answer's text relies on instead of describing each question.
+  test('shows the current question with its ask and answer shape in the reply', async () => {
+    const { questionOf } = await import('../../shared/planning/sequences');
+    const review = questionOf('O14');
+    if (review === undefined) throw new Error('O14 is not a question');
+    const session = await seedRapid(THROUGH('O12'));
+    const reply = await session.answer('O13', SEEDED['O13'] as object);
+    expect(reply).toContain(`Current question O14 (${review.title}): ${review.ask}`);
+    expect(reply).toContain(`Answer shape: ${review.shape}`);
+  });
 });
 
 // A date `days` from today, as the strategic answers take it.
