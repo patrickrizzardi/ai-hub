@@ -83,7 +83,7 @@ export const JobHeader = ({
   readonly active: ScheduledRunView | undefined;
   readonly now: Date;
 }): ReactElement => {
-  const enabled = useJobEnabled(job.id);
+  const enabled = useJobEnabled(job);
   return (
     <div className="flex flex-wrap items-start gap-x-3 gap-y-2 border-b border-line-solid px-5 pt-4 pb-3 max-[760px]:px-4">
       <div className="grid min-w-0 flex-1 gap-1 max-[760px]:contents">

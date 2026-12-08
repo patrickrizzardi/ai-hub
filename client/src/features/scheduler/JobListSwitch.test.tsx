@@ -82,6 +82,35 @@ test('a refused change leaves the job as it was and says why on its row and in t
   expect(within(list).getByRole('alert').textContent).toContain('The job is locked');
 });
 
+// Tier: Medium. Bug caught: a refusal kept in the mutation cache that outlives the job it was about,
+// so a save made afterwards still shows "Not changed" for a flip the owner has long moved on from.
+test('a refusal goes once the job is written again, here by a save from the editor', async () => {
+  const server = fakeSchedulerServer([audit], []);
+  const refusing = {
+    ...server.transport,
+    fetch: async (input: string, init?: RequestInit): Promise<Response> =>
+      init?.method === 'PATCH' && (init.body as string).includes('enabled')
+        ? new Response(JSON.stringify({ error: 'The job is locked by another change.' }), {
+            status: 409,
+            headers: { 'content-type': 'application/json' },
+          })
+        : server.transport.fetch(input, init),
+  };
+  const user = userEvent.setup();
+  render(<SchedulerHarness transport={refusing} />);
+
+  const list = await screen.findByRole('list', { name: 'Jobs' });
+  await user.click(within(list).getByRole('switch', { name: 'Dependency audit' }));
+  await screen.findAllByRole('alert');
+
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Name' }), {
+    target: { value: 'Dependency audit, weekly' },
+  });
+  await user.click(screen.getByRole('button', { name: 'Save changes' }));
+  await within(list).findByText('Dependency audit, weekly');
+  await waitFor(() => expect(screen.queryAllByRole('alert')).toEqual([]));
+});
+
 /** Moves the fake clock `ms` on, then lets the answers and renders it set off land. */
 const tick = async (ms: number): Promise<void> => {
   await act(async () => {

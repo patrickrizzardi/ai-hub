@@ -103,7 +103,7 @@ const JobRow = ({
   const nameId = useId();
   const metaId = useId();
   const statusId = useId();
-  const enabled = useJobEnabled(job.id);
+  const enabled = useJobEnabled(job);
   const switching = useDebounced(enabled.isPending, 1000) && enabled.isPending;
   const refusal = enabled.error === null ? null : describeFailure(enabled.error).message;
   const turnTo = job.enabled ? 'Turn off' : 'Turn on';
