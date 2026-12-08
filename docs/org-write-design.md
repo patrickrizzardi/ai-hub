@@ -49,8 +49,10 @@ matters: a seat is added before a line to it.
 
 A group is named by its name (ignoring case, trimmed, 1 to 60 characters, unique per owner), since
 an agent has no group ids; a group added earlier in the request can be assigned to. Groups are
-cosmetic: they change nothing an agent is told, its tools, lines or permissions, so `orgEffectOf`
-ignores them and `view_org` does not show them. A refusal for an unknown group names the groups
+not part of an agent's tools, lines or permissions, so `orgEffectOf` ignores them and `view_org`
+does not show them. One thing a group does reach: a project linked to a group is usable by every
+agent whose seat is in it (`projects/agentAccess.ts`), so `assignSeatsToGroup` changes which
+projects those agents may use. A refusal for an unknown group names the groups
 there are, which is how a proposing agent learns them.
 
 A line is never moved in place: moving or redirecting one is a `removeLine` and an `addLine` in

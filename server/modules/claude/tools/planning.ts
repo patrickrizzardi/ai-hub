@@ -38,6 +38,7 @@ import type {
   PlanWait,
 } from '../../../../shared/validation/PlanSession';
 import { escapePromptText } from '../../notes/promptText';
+import { bankLines } from './planBankText';
 import { REVISE_CAPS } from '../../planning/revise';
 import { TITLE_MAX } from '../../planning/steps';
 import { endSentence, failure, signalOf, toolText } from './contract';
@@ -103,7 +104,7 @@ const PLAN_REVISIT_DESCRIPTION = `Reopen an answered or deferred question of one
 
 const PLAN_ABANDON_DESCRIPTION = `End one of your planning sessions without committing it, at any question, including while it waits on a card: the way out when the plan should not go ahead, such as after the owner rejects R5's items. If the owner has already answered the card the session waits on, that answer is taken in first (an approval closes the card done); otherwise the hub cancels the card with your reason. The plan row the session created (from O1 on) is cancelled when it has not been started (still in backlog or queued: a plan the owner moved on is theirs) and the only cards on it are the approval cards this session filed, which the hub records itself, so a card you put on the plan counts as another card whatever its notes say; a plan that was started or has any other card on it is kept, and the reply says so. An approval card of this session still open (moved by someone who could not decide it) is cancelled with the plan. Nothing else is deleted: the answers stay readable with plan_status. A committed session's plan and cards belong to the board and are changed with the board tools. Abandoning at R7 with plan_answer also ends a session abandoned, and records the route; this records none.`;
 
-const PLAN_STATUS_DESCRIPTION = `Show where one of your planning sessions stands, and do what is due on it, or list your open ones. With planSessionId it shows the session's sequence and status, every answer with its time, status and why it was reopened, what is still needed, the route the answers point to, the current question with what the hub shows with it, the card routing made or the plan row the session writes, and the card it waits on. It also does what is due: it takes in the owner's answer to the card the session waited on, then finishes a sequence whose questions are all answered, which moves the brainstorm on to routing, ends routing at a card it creates, moves the session to the rapid questions, abandons it at R7, or commits a plan with its cards (the checks across answers run again first, and a commit held on a finishFirst plan is retried). A committed plan's cards are listed in the reply of the call that committed it, and read_board shows them after. Leave planSessionId out to list your open and waiting sessions, newest first, up to 20, which changes nothing.`;
+const PLAN_STATUS_DESCRIPTION = `Show where one of your planning sessions stands, and do what is due on it, or list your open ones. With planSessionId it shows the session's sequence and status, every answer with its time, status and why it was reopened, what is still needed, the route the answers point to, the current question with what the hub shows with it, while it is open the bank questions not yet answered (key and text, one line each), the card routing made or the plan row the session writes, and the card it waits on. It also does what is due: it takes in the owner's answer to the card the session waited on, then finishes a sequence whose questions are all answered, which moves the brainstorm on to routing, ends routing at a card it creates, moves the session to the rapid questions, abandons it at R7, or commits a plan with its cards (the checks across answers run again first, and a commit held on a finishFirst plan is retried). A committed plan's cards are listed in the reply of the call that committed it, and read_board shows them after. Leave planSessionId out to list your open and waiting sessions, newest first, up to 20, which changes nothing.`;
 
 const id = z.number().int().positive();
 const SESSION = 'The planning session, by the planSessionId plan_start or plan_status gave';
@@ -389,12 +390,17 @@ const sessionText = (session: PlanSessionView): Array<string> => [
       ]),
 ];
 
-const stepText = (step: PlanStep, holdsAbandon: boolean): ToolText =>
+const stepText = (
+  step: PlanStep,
+  holdsAbandon: boolean,
+  closingLines: ReadonlyArray<string> = [],
+): ToolText =>
   toolText(
     [
       ...(step.refused === null ? [] : [`Refused: ${step.refused}`]),
       ...step.outcomes.map((outcome) => outcomeText(outcome, step.session, holdsAbandon)),
       ...sessionText(step.session),
+      ...closingLines,
     ].join('\n'),
     step.refused !== null,
   );
@@ -501,7 +507,8 @@ export const planStatusTool = (
   tool('plan_status', PLAN_STATUS_DESCRIPTION, statusInput, async ({ planSessionId }) => {
     try {
       if (planSessionId !== undefined) {
-        return stepText(await ops.planStatus(planSessionId), holdsAbandon);
+        const step = await ops.planStatus(planSessionId);
+        return stepText(step, holdsAbandon, bankLines(step.session));
       }
       const sessions = await ops.planList();
       return toolText(
