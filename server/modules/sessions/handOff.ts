@@ -5,14 +5,22 @@ import Session from '../../database/models/Session';
 import type { SessionView } from '../../../shared/validation/Session';
 import { LibraryError } from '../library/errors';
 import { liveWorktreeOf } from '../worktrees/store';
-import { sendHubMessage, dispatch, hubAttachOf } from './dispatch';
+import { deliverHubMessage, sendHubMessage, dispatch, hubAttachOf } from './dispatch';
 import type { ChildPlace } from './childStart';
 import { conversationText } from './handOffConversation';
 import { moveHandovers, receiverDispatcher } from './handover';
 import type { HoldFlags } from './holdRules';
 import { holdDeliveries } from './turns';
 import { HAND_OFF_NOW_TEXT, questionMessage } from './hubMessage';
-import { markDelivered, moveQuestions } from './questions';
+import { markDelivered, moveQuestions, setAttachmentIds } from './questions';
+import type { Question } from './questions';
+import {
+  copyAttachments,
+  discardingOnFailure,
+  hasAttachments,
+  NO_ATTACHMENTS,
+} from '../images/pass';
+import type { AttachmentIds } from '../images/pass';
 import { dispatcherOf, markHandedOff, reportTo } from './reports';
 import {
   HandoffSchema,
@@ -228,6 +236,69 @@ const followInMemory = (
   return moveQuestions(old.id, successorId);
 };
 
+/*
+ * Copies the attachments an open question carried from the retired answerer's session into the
+ * successor's, with the same copy every attachment route uses (images/pass.ts), tagged with the
+ * asker's name. The originals stay in the retired session, claimed by the message that carried
+ * them, so only copies can ride the question again. None when it carried none, or when they cannot
+ * be copied (the message that carried them was never delivered, so they are not passable yet): the
+ * question then says so instead of arriving without them unannounced.
+ */
+const copiesForSuccessor = async (
+  userId: number,
+  retiredId: string,
+  successorId: string,
+  question: Question,
+): Promise<{ copies: AttachmentIds; lost: boolean }> => {
+  if (question.attachmentIds.length === 0) return { copies: NO_ATTACHMENTS, lost: false };
+  try {
+    const copies = await copyAttachments({
+      userId,
+      fromSessionId: retiredId,
+      toSessionId: successorId,
+      senderAgentName: question.askerName,
+      ids: question.attachmentIds,
+      kinds: 'both',
+    });
+    setAttachmentIds(question.id, [...copies.imageIds, ...copies.fileIds]);
+    return { copies, lost: false };
+  } catch (error) {
+    console.error(
+      `Copying the attachments of question ${question.id} to ${successorId} failed`,
+      error,
+    );
+    return { copies: NO_ATTACHMENTS, lost: true };
+  }
+};
+
+// Puts an open question, with its attachments, in front of the answerer's successor.
+const putQuestion = async (
+  userId: number,
+  retiredId: string,
+  successorId: string,
+  question: Question,
+): Promise<void> => {
+  const { copies, lost } = await copiesForSuccessor(userId, retiredId, successorId, question);
+  let attachments: 'none' | 'attached' | 'lost' = 'none';
+  if (hasAttachments(copies)) attachments = 'attached';
+  else if (lost) attachments = 'lost';
+  await discardingOnFailure({ userId, sessionId: successorId, copies }, async () =>
+    deliverHubMessage(userId, successorId, {
+      text: questionMessage(
+        {
+          questionId: question.id,
+          sessionId: question.askerId,
+          agentName: question.askerName,
+          text: question.text,
+        },
+        attachments,
+      ),
+      fromSessionId: question.askerId,
+      attachments: copies,
+    }),
+  );
+};
+
 // Hands the user's session to a fresh successor (see the header); the successor's view.
 export const handOffSession = async (
   userId: number,
@@ -256,17 +327,7 @@ export const handOffSession = async (
     publishSessionsUpdated(userId, made.childIds);
     await start(userId, old, made);
     for (const question of asked) {
-      sendHubMessage(
-        userId,
-        made.successorId,
-        questionMessage({
-          questionId: question.id,
-          sessionId: question.askerId,
-          agentName: question.askerName,
-          text: question.text,
-        }),
-        question.askerId,
-      ).then(
+      putQuestion(userId, old.id, made.successorId, question).then(
         () => {
           markDelivered(question.id);
         },

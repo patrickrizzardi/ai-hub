@@ -574,7 +574,7 @@ const sendQuestion = async (
   question: Question,
   copies: AttachmentIds,
 ): Promise<void> => {
-  const text = questionMessage(askedOf(question), hasAttachments(copies));
+  const text = questionMessage(askedOf(question), hasAttachments(copies) ? 'attached' : 'none');
   // attachments travel only through a hub message to the session, which claims them (inbox.ts)
   const sendId = hasAttachments(copies)
     ? null
@@ -632,6 +632,7 @@ const createAsk =
       askerName: asker.name,
       answererId,
       text,
+      attachmentIds: [...copies.imageIds, ...copies.fileIds],
     });
     if (opened === null) {
       await discardUnsentCopies(caller.userId, answererId, copies);
