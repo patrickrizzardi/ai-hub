@@ -20,8 +20,11 @@ import { sequelize } from '../models';
  * `source` defaults to 'user', which every row that exists keeps, so no row changes. An agent's
  * file never waits for a message (messageId stays null), so the sweep of unsent files
  * (files/store.ts) must leave it alone: the partial index that serves the sweep now names the
- * two kinds that can wait. The down deletes every `agent` and `forward` row (neither can stay
- * under the checks of the schema before) and drops the columns.
+ * two kinds that can wait. The down deletes every `agent` file, which the schema before has no
+ * place for (a copy that waits for no message would only be swept), and keeps every `forward` copy
+ * as the plain row that schema held it as (migration 151: passed files carried no source), so a
+ * message that carries a forwarded file keeps it. It then drops the columns, and with them the
+ * sender's tag and the link to the original.
  */
 export const up = async (transaction: Transaction): Promise<void> => {
   const run = async (sql: string): Promise<unknown> => sequelize.query(sql, { transaction });
@@ -57,7 +60,7 @@ export const up = async (transaction: Transaction): Promise<void> => {
 
 export const down = async (transaction: Transaction): Promise<void> => {
   const run = async (sql: string): Promise<unknown> => sequelize.query(sql, { transaction });
-  await run(`DELETE FROM "sessionFiles" WHERE "source" <> 'user'`);
+  await run(`DELETE FROM "sessionFiles" WHERE "source" = 'agent'`);
   await run(`DROP INDEX "sessionFiles_unsent"`);
   await run(
     `CREATE INDEX "sessionFiles_unsent" ON "sessionFiles" ("createdAt") WHERE "messageId" IS NULL`,

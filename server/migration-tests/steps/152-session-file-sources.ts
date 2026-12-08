@@ -7,11 +7,18 @@ import type { Step } from '../step';
  * shares and files passed between sessions), over a file from before it. High tier (migration;
  * data integrity): a file from before keeps its bytes and reads as the owner's upload; the checks
  * tie an agent's file to a path, a forward to its sender, and no other source to either; the
- * original of a copy going leaves the copy; the down must lose only agent and forward files. The
+ * original of a copy going leaves the copy; the down must lose only agent files and keep forward copies. The
  * up changes no row and redefines nothing that existed except the unsent index, which it declares.
  */
 
-const fixture = { owner: 0, session: '', existing: '' };
+const fixture = {
+  owner: 0,
+  session: '',
+  existing: '',
+  agentFile: '',
+  forwardCopy: '',
+  ownerFile: '',
+};
 
 const FILE = `INSERT INTO "sessionFiles"
   ("id", "sessionId", "userId", "name", "kind", "mime", "bytes", "text", "data")
@@ -109,11 +116,16 @@ const step: Step = {
     });
   },
 
-  // An agent's file and a forward: the down removes both and keeps the owner's file.
+  // An agent's file and a forward: the down removes the agent's file and keeps the forward and the
+  // owner's file.
   beforeDown: async (db) => {
     const { owner, session } = fixture;
+    fixture.agentFile = crypto.randomUUID();
+    fixture.forwardCopy = crypto.randomUUID();
+    fixture.ownerFile = crypto.randomUUID();
+    await db.rows(FILE, [fixture.ownerFile, session, owner, two]);
     await db.rows(SOURCED, [
-      crypto.randomUUID(),
+      fixture.agentFile,
       session,
       owner,
       'agent',
@@ -124,7 +136,7 @@ const step: Step = {
       two,
     ]);
     await db.rows(SOURCED, [
-      crypto.randomUUID(),
+      fixture.forwardCopy,
       session,
       owner,
       'forward',
@@ -136,8 +148,8 @@ const step: Step = {
     ]);
   },
 
-  // Bug caught: a down that leaves a column or check behind, keeps an agent file or a forward
-  // (which the old schema cannot hold), or deletes the owner's files.
+  // Bug caught: a down that leaves a column or check behind, keeps an agent file (the old schema
+  // has no place for it), or deletes a forward copy or the owner's files (the old schema holds both).
   afterDown: async (db) => {
     expect(
       await db.count(
@@ -146,11 +158,13 @@ const step: Step = {
              AND column_name IN ('source', 'path', 'forwardedFromFileId', 'forwardedBySessionId', 'forwardedByAgentName')`,
       ),
     ).toBe(0);
-    expect(
-      await db.count(`SELECT count(*)::int AS "n" FROM "sessionFiles" WHERE "sessionId" = $1`, [
-        fixture.session,
-      ]),
-    ).toBeGreaterThan(0);
+    const remaining = await db.rows(
+      `SELECT "id" FROM "sessionFiles" WHERE "sessionId" = $1 AND "id" = ANY($2::uuid[])`,
+      [fixture.session, [fixture.agentFile, fixture.forwardCopy, fixture.ownerFile]],
+    );
+    expect(remaining.map((row) => (row as { id: string }).id).toSorted()).toEqual(
+      [fixture.forwardCopy, fixture.ownerFile].toSorted(),
+    );
   },
 };
 
