@@ -98,6 +98,7 @@ export const directLauncher =
     return {
       dialCdp: async () => dialDirect(cdpPort),
       exited,
+      diagnose: () => 'the test browser, outside a sandbox',
       close: async () => {
         child.kill('SIGKILL');
         await proxy.close();

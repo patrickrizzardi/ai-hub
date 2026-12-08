@@ -207,11 +207,14 @@ export class Drive {
       drive.watch();
       return driveOk(drive);
     } catch (error) {
+      const diagnosis = launched?.diagnose();
       await browser?.close().catch(() => undefined);
       await forwarder?.close().catch(() => undefined);
       await launched?.close().catch(() => undefined);
       await rm(folder, { recursive: true, force: true });
-      return driveRefused(`The browser could not be started: ${messageOf(error)}`);
+      return driveRefused(
+        `The browser could not be started: ${messageOf(error)}${diagnosis === undefined ? '' : `\n${diagnosis}`}`,
+      );
     }
   }
 

@@ -12,6 +12,7 @@ import {
   sandboxArgs,
 } from '../sandbox/bwrap';
 import { RELAY_SCRIPT } from '../sandbox/egress';
+import { describeInside } from './browserInside';
 import { BROWSER_CDP_PORT, BROWSER_PROXY_PORT, BROWSER_STOP_GRACE_MS } from './limits';
 import { startDriveProxy } from './proxy';
 import type { DriveProxy } from './proxy';
@@ -58,6 +59,10 @@ export interface LaunchedBrowser {
   dialCdp: () => Promise<Socket>;
   // settles with a reason when the browser's process ends
   exited: Promise<string>;
+  // what the launch can say about a browser that is not answering: how its process ended or that it
+  // still runs, what runs and listens inside, how the DevTools dials went, its last output; may be
+  // called at any time and never throws
+  diagnose: () => string;
   // stops the browser and everything the launch started, and waits for it to be gone
   close: () => Promise<void>;
 }
@@ -65,7 +70,8 @@ export interface LaunchedBrowser {
 export type LaunchBrowser = (request: LaunchRequest) => Promise<LaunchedBrowser>;
 
 const HOME_INSIDE = '/home/browser';
-const STDERR_TAIL = 2000;
+const OUTPUT_LINES_KEPT = 50;
+const OUTPUT_CHARS_KEPT = 8000;
 
 // The flags every Chromium of a drive gets: the DevTools port on the browser's own loopback and
 // every request, loopback names included, sent to the proxy (the bypass list `<-loopback>` removes
@@ -126,12 +132,45 @@ export const confinedBrowserArgv = (launch: ConfinedLaunch): Array<string> => {
   ];
 };
 
+// The last lines of what a stream wrote, as a function that reads them.
 const tailOf = (stream: NodeJS.ReadableStream | null): (() => string) => {
   const kept = { text: '' };
   stream?.on('data', (chunk: Buffer) => {
-    kept.text = (kept.text + chunk.toString()).slice(-STDERR_TAIL);
+    kept.text = (kept.text + chunk.toString()).split('\n').slice(-OUTPUT_LINES_KEPT).join('\n');
+    if (kept.text.length > OUTPUT_CHARS_KEPT) kept.text = kept.text.slice(-OUTPUT_CHARS_KEPT);
   });
   return () => kept.text.trim();
+};
+
+interface DialRecord {
+  tried: number;
+  answered: number;
+  lastError: string | null;
+}
+
+export interface BrowserSnapshot {
+  pid: number | undefined;
+  ended: string | null;
+  dials: DialRecord;
+  inside: { processes: string; listening: string };
+  output: string;
+}
+
+// The text a failed launch gives as its cause: the facts, with none of them guessed.
+export const diagnosisText = (snapshot: BrowserSnapshot): string => {
+  const { pid, ended, dials, inside, output } = snapshot;
+  const dialText =
+    dials.tried === 0
+      ? 'none made'
+      : `${dials.tried} tried, ${dials.answered} answered${dials.lastError === null ? '' : `, last failure: ${dials.lastError}`}`;
+  return [
+    `Browser sandbox (bwrap pid ${pid ?? 'none'}): ${ended ?? 'still running'}`,
+    `Processes inside: ${inside.processes}`,
+    `TCP ports listening inside its network: ${inside.listening}`,
+    `DevTools connections through the reach socket (port ${BROWSER_CDP_PORT}): ${dialText}`,
+    `Last output of the browser (stderr and stdout, up to ${OUTPUT_LINES_KEPT} lines):`,
+    output === '' ? '(none)' : output,
+  ].join('\n');
 };
 
 const waitForExit = async (child: ChildProcess, graceMs: number): Promise<void> => {
@@ -172,20 +211,52 @@ export const launchConfinedBrowser =
         },
       );
       const stderr = tailOf(child.stderr);
-      tailOf(child.stdout);
+      const stdout = tailOf(child.stdout);
+      const ending = { text: null as string | null };
       const exited = new Promise<string>((resolve) => {
-        child.once('error', (error) =>
-          resolve(`The browser's sandbox could not start: ${error.message}`),
-        );
+        child.once('error', (error) => {
+          ending.text = `could not start: ${error.message}`;
+          resolve(`The browser's sandbox could not start: ${error.message}`);
+        });
         child.once('exit', (code, signal) => {
-          resolve(`The browser's process ended (${code ?? signal}): ${stderr()}`);
+          ending.text =
+            signal === null ? `ended with exit code ${code ?? '?'}` : `ended by signal ${signal}`;
+          resolve(`The browser's process ${ending.text}`);
         });
       });
       const reachSocket = join(scratch, 'tmp', REACH_SOCKET_NAME);
+      const dials: DialRecord = { tried: 0, answered: 0, lastError: null };
       const startedProxy = proxy;
       return {
-        dialCdp: async () => dialReach(reachSocket, BROWSER_CDP_PORT),
+        dialCdp: async () => {
+          dials.tried += 1;
+          try {
+            const socket = await dialReach(reachSocket, BROWSER_CDP_PORT);
+            dials.answered += 1;
+            return socket;
+          } catch (error) {
+            dials.lastError = error instanceof Error ? error.message : String(error);
+            throw error;
+          }
+        },
         exited,
+        diagnose: () => {
+          try {
+            const { pid } = child;
+            return diagnosisText({
+              pid,
+              ended: ending.text,
+              dials,
+              inside:
+                pid === undefined || ending.text !== null
+                  ? { processes: 'none (the sandbox is not running)', listening: 'unknown' }
+                  : describeInside(pid, BROWSER_CDP_PORT),
+              output: [stderr(), stdout()].filter((part) => part !== '').join('\n'),
+            });
+          } catch (error) {
+            return `The browser could not be examined: ${error instanceof Error ? error.message : String(error)}`;
+          }
+        },
         close: async () => {
           await waitForExit(child, BROWSER_STOP_GRACE_MS);
           await startedProxy.close().catch(() => undefined);

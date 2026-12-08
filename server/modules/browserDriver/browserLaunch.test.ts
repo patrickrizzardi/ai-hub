@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { Browser, BrowserType } from 'playwright-core';
-import { confinedBrowserArgv, isConfinedLauncher } from './browserLaunch';
+import { confinedBrowserArgv, diagnosisText, isConfinedLauncher } from './browserLaunch';
+import { describeInside, listeningPorts } from './browserInside';
 import type { LaunchBrowser } from './browserLaunch';
 import { BROWSER_CDP_PORT, BROWSER_PROXY_PORT } from './limits';
 import { environmentOfKit } from './kit';
@@ -76,5 +77,52 @@ describe('the installed kit environment', () => {
       throw new Error('a test launcher');
     };
     expect(isConfinedLauncher(injected)).toBe(false);
+  });
+});
+
+describe('the cause a browser that does not answer gives', () => {
+  // Bug caught: a launch that fails with only "socket hang up", so nobody can tell a browser that
+  // died from one that runs and listens on no DevTools port (the Dell's first run of the confined
+  // launch). The listening ports come from the table the kernel writes for the namespace.
+  test('reads the listening ports of a network table and says whether the DevTools port is among them', () => {
+    const table = [
+      '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid',
+      '   0: 0100007F:2406 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000',
+      '   1: 0100007F:0C38 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000',
+      '   2: 0100007F:C350 0100007F:2406 01 00000000:00000000 00:00000000 00000000  1000',
+    ].join('\n');
+    expect(listeningPorts(table)).toEqual([9222, 3128]);
+    const spawned = Bun.spawn(['sleep', '5']);
+    const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('') });
+    try {
+      const report = describeInside(process.pid, server.port ?? 0);
+      expect(report.processes).toContain('sleep(');
+      expect(report.listening).toContain(`DevTools port ${server.port} IS listening`);
+      expect(describeInside(process.pid, 1).listening).toContain('is NOT listening');
+    } finally {
+      void server.stop(true);
+      spawned.kill();
+    }
+  });
+
+  test('puts how the sandbox ended, the dials and the last output in one text', () => {
+    const text = diagnosisText({
+      pid: 77,
+      ended: 'ended with exit code 1',
+      dials: {
+        tried: 3,
+        answered: 0,
+        lastError: 'Nothing listens on port 9222 inside the sandbox',
+      },
+      inside: { processes: 'none', listening: 'unknown' },
+      output: 'FATAL: no usable sandbox',
+    });
+    for (const part of [
+      'bwrap pid 77): ended with exit code 1',
+      '3 tried, 0 answered, last failure: Nothing listens on port 9222',
+      'FATAL: no usable sandbox',
+    ]) {
+      expect(text).toContain(part);
+    }
   });
 });

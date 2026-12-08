@@ -497,7 +497,13 @@ const writeFrame = async (
     dial: async (port) => dialLocal(port),
   });
   const forwarder = await startCdpForwarder(launched.dialCdp);
-  const browser = await environment.chromium.connectOverCDP(forwarder.url, { timeout: 30_000 });
+  const browser = await environment.chromium
+    .connectOverCDP(forwarder.url, { timeout: 30_000 })
+    .catch((error: unknown) => {
+      throw new Error(
+        `The frame reader's browser did not answer: ${error instanceof Error ? error.message : String(error)}\n${launched.diagnose()}`,
+      );
+    });
   try {
     const page = await (
       await browser.newContext({ viewport: { width: 1280, height: 720 } })
@@ -614,7 +620,16 @@ try {
   console.log('\nPROOF PASSED');
   process.exitCode = 0;
 } catch (error) {
-  console.error(`\nPROOF FAILED: ${error instanceof Error ? error.message : String(error)}`);
+  const cause = error instanceof Error ? error.message : String(error);
+  console.error(`\nPROOF FAILED: ${cause}`);
+  try {
+    const outDirectory = Bun.env['BROWSER_PROOF_OUT'] ?? '/tmp/browser-drive-proof-out';
+    mkdirSync(outDirectory, { recursive: true });
+    writeFileSync(join(outDirectory, 'failure.txt'), `${cause}\n`);
+    console.error(`The cause is also in ${join(outDirectory, 'failure.txt')}`);
+  } catch (writeError) {
+    console.error(`The cause could not be written to the out directory: ${String(writeError)}`);
+  }
   process.exitCode = 1;
 } finally {
   await sequelize.close().catch(() => undefined);
