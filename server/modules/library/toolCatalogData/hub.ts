@@ -46,7 +46,10 @@ export const HUB_TOOLS = {
     description:
       'Kills a dispatched agent and every agent below it: their runs and unread messages are dropped, no report goes up',
     useFor: "use for dropping a dispatched agent's work for good",
-    lookAlikes: [{ notFor: 'interrupting and keeping messages', instead: ['stop_agent'] }],
+    lookAlikes: [
+      { notFor: 'interrupting and keeping messages', instead: ['stop_agent'] },
+      { notFor: 'pausing', instead: ['pause_agent'] },
+    ],
   },
   mcp__hub__stop_agent: {
     category: 'hub',
@@ -64,8 +67,11 @@ export const HUB_TOOLS = {
     label: 'Org Pause',
     description:
       'Holds a dispatched agent and every agent below it once their running tool call finishes, losing nothing',
-    useFor: 'use for holding a dispatched agent after its running call finishes',
-    lookAlikes: [{ notFor: 'interrupting now', instead: ['stop_agent'] }],
+    useFor: 'use for holding an agent once its running call finishes',
+    lookAlikes: [
+      { notFor: 'interrupting now', instead: ['stop_agent'] },
+      { notFor: 'dropping its work', instead: ['kill_agent'] },
+    ],
   },
   mcp__hub__resume_agent: {
     category: 'hub',

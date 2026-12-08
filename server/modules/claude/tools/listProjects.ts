@@ -13,7 +13,7 @@ import { escapePromptText } from '../../notes/promptText';
  */
 
 export const LIST_PROJECTS_DESCRIPTION =
-  "List the owner's projects: each one's projectId, name, one-line description, status and where it lives (its GitHub address, its workspace folder, or both). Only a ready project can be launched in: one still cloning, or whose clone failed, is refused. Use it to pick the project for a dispatch_agent call or the projectIds of an agent (write_agent). Read-only: it changes nothing. To propose a new description for a project, use write_project, which waits for the owner's approval; no tool creates a project or changes anything else about one, the owner does.";
+  "List the owner's projects (read-only): each one's projectId, name, one-line description, status (ready, cloning, or clone failed with its reason) and where it lives (GitHub address, workspace folder, or both). Only a ready project can be launched in. Use it to pick the project for dispatch_agent or the projectIds of write_agent. To propose a new description for a project, use write_project; no tool creates a project or changes anything else about one.";
 
 const inputSchema = {};
 

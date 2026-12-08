@@ -10,6 +10,7 @@
  * The text of each tool group is its own module (gitBlock.ts); a new group is a module and a line
  * in TOOL_BLOCKS below.
  */
+import { agentControlBlock } from './agentControlBlock';
 import { gitBlock } from './gitBlock';
 
 // The CLI's prefix on every hub tool's name; a section names tools without it.
@@ -30,9 +31,9 @@ export interface ToolBlock {
 }
 
 // The ids of the blocks below; platformPrompt.ts gives each its tag.
-export type ToolBlockId = 'gitTools';
+export type ToolBlockId = 'gitTools' | 'agentControl';
 
-const TOOL_BLOCKS: ReadonlyArray<ToolBlock> = [gitBlock];
+const TOOL_BLOCKS: ReadonlyArray<ToolBlock> = [gitBlock, agentControlBlock];
 
 const matches = (pattern: string, name: string): boolean =>
   pattern.endsWith('*') ? name.startsWith(pattern.slice(0, -1)) : name === pattern;

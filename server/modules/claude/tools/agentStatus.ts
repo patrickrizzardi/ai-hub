@@ -12,7 +12,7 @@ import type { HubOps, StatusEntry } from './contract';
  */
 
 export const AGENT_STATUS_DESCRIPTION =
-  'See how agents you dispatched or consulted are doing, without waiting or taking their results: for each session, whether it is running or idle, whether its back brief waits on your approval, whether its last result could not be sent to you and waits for your next wait_for_agents, whether you paused it, how long its current work has run, its context size when known, and when it last did something. Read the context size before you send an agent more work: the hub asks an agent to hand its work off to a fresh session (hand_off) once per session, the first time its context grows large, and the report it then gives says so and carries a hub note on its size. With no sessionIds it lists every one you dispatched or consulted whose line from your seat still stands. You may also give the sessionId of an agent below the ones you dispatched, at any depth (the ones they dispatched, and so on) to see how it is doing; a session outside your own dispatch tree answers "No such session". Seeing a session gives you no right to send to, kill, stop or pause it. Questions they asked you and you have not answered are listed first.';
+  'Look at agents you dispatched or consulted, without waiting or taking their results (read-only). For each session: running (and for how long) or idle, whether its back brief waits on your approval, whether a result owed to you could not be sent (your next wait_for_agents gives it), whether it is paused, its context size when known, and its last activity. With no sessionIds it lists every agent you dispatched or consulted whose org line still stands.';
 
 const inputSchema = {
   sessionIds: z
@@ -20,7 +20,7 @@ const inputSchema = {
     .max(50)
     .optional()
     .describe(
-      'Up to 50 session ids, yours or from further down your dispatch tree; leave out for all you dispatched yourself',
+      'From dispatch_agent or consult_agent, or from further down your tree; leave out for every agent you dispatched or consulted; an empty list shows none',
     ),
 };
 
