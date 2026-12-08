@@ -1,5 +1,5 @@
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 
 import { inBackground } from '@/lib/background';
@@ -193,6 +193,19 @@ export const useCreateOwnerWorktree = (
  * loses nothing; one that holds unsaved work is refused 409 with the token (`lossOf`), and sending
  * that token back removes it only while the work is still exactly that.
  */
+/** The key of a worktree removal, so the Editor can tell one is under way (usePendingRemoval). */
+const removeWorktreeKey = ['editor', 'removeWorktree'] as const;
+
+/**
+ * The worktree whose removal is waiting on the hub, if any. A writable root's removal restarts
+ * VS Code first (about 2 s), and the Editor says so while it does (ui-standards "Editor").
+ */
+export const usePendingRemovalId = (): number | null =>
+  useMutationState({
+    filters: { mutationKey: removeWorktreeKey, status: 'pending' },
+    select: (mutation) => (mutation.state.variables as { worktreeId: number }).worktreeId,
+  }).at(-1) ?? null;
+
 export const useRemoveWorktree = (): UseMutationResult<
   WorktreeView,
   ApiError,
@@ -201,6 +214,7 @@ export const useRemoveWorktree = (): UseMutationResult<
   const request = useRequest();
   const client = useQueryClient();
   return useMutation({
+    mutationKey: removeWorktreeKey,
     mutationFn: async ({ worktreeId, lossToken }) =>
       request(
         'DELETE',

@@ -11,7 +11,12 @@ import type { EditorRoot } from '@shared/validation/Editor';
 import type { Project } from '../library/api/types';
 import { CentreNote } from '../projects/CentreNote';
 import { shortPlace } from '../projects/ProjectRail';
-import { useCreateOwnerWorktree, useEditorView, useStopEditor } from './api/queries';
+import {
+  useCreateOwnerWorktree,
+  useEditorView,
+  usePendingRemovalId,
+  useStopEditor,
+} from './api/queries';
 import { ChannelStrips } from './components/ChannelStrips';
 import { ChatDock } from './components/ChatDock';
 import { RemoveDialog } from './components/EditorDialogs';
@@ -82,6 +87,7 @@ const OpenEditor = ({
   const [asking, setAsking] = useState<Asking>(null);
   const [worktreesOpen, setWorktreesOpen] = useState(false);
   const wide = useMediaQuery(WIDE_QUERY);
+  const removingId = usePendingRemovalId();
   const lanes = useMemo(() => assignLanes(rows), [rows]);
   const own = useMemo(() => rows.filter((row) => row.mine), [rows]);
   const roots = useMemo(
@@ -179,6 +185,7 @@ const OpenEditor = ({
             view={view.data}
             failure={view.error}
             restarts={restarts}
+            removing={rows.find((row) => row.worktree.id === removingId)}
             onRetry={() => inBackground(view.refetch())}
           />
         </div>

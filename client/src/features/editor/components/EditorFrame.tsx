@@ -92,6 +92,21 @@ const restartSubject = (
     : (lanes.get(row.worktree.id)?.monogram ?? 'the worktree');
 };
 
+const RESTART_WORDS =
+  'About 2 s. Your tabs, cursors and unsaved changes come back; terminals were closed. The strips and the chat keep working.';
+
+/**
+ * The restarting note for a removal: taking a writable root out of VS Code restarts it before the
+ * folder is deleted, so no save can land after the check for unsaved work.
+ */
+const RemovalNote = ({ branch }: { readonly branch: string }): ReactElement => (
+  <CentreNote
+    mark={<Spinner size={14} label="Restarting" />}
+    title={`Restarting VS Code to remove ${branch}`}
+    description={RESTART_WORDS}
+  />
+);
+
 /**
  * The note that replaces VS Code while it restarts for an unlock, lock or attach: a spinner and what
  * comes back, then after 30 s without an answer that it did not, with the files safe on disk and a
@@ -122,7 +137,7 @@ const RestartNote = ({
     <CentreNote
       mark={<Spinner size={14} label="Restarting" />}
       title={restartTitle(restart.kind, subject)}
-      description="About 2 s. Your tabs, cursors and unsaved changes come back; terminals were closed. The strips and the chat keep working."
+      description={RESTART_WORDS}
     />
   );
 
@@ -134,6 +149,7 @@ export const EditorFrame = ({
   view,
   failure,
   restarts,
+  removing,
   onRetry,
 }: {
   readonly project: Project;
@@ -142,6 +158,8 @@ export const EditorFrame = ({
   readonly view: EditorView | undefined;
   readonly failure: unknown;
   readonly restarts: EditorRestarts;
+  /** The worktree whose removal is waiting on the hub; VS Code restarting meanwhile is for it. */
+  readonly removing: WorktreeRow | undefined;
   readonly onRetry: () => void;
 }): ReactElement => {
   if (restarts.current !== undefined) {
@@ -153,6 +171,9 @@ export const EditorFrame = ({
         onStartAgain={() => restarts.startAgain(onRetry)}
       />
     );
+  }
+  if (removing !== undefined && view?.state === 'starting') {
+    return <RemovalNote branch={removing.worktree.branch} />;
   }
   if (view === undefined && failure !== null) {
     return (

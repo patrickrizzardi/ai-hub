@@ -334,8 +334,9 @@ export const RemoveDialog = ({
         )}
       </div>
       <p className="m-0 text-ui leading-[1.45] text-prose">
-        The folder and its local branch go too. It leaves VS Code at once, with no restart. This
-        cannot be undone.
+        The folder and its local branch go too. If VS Code is open it restarts first (about 2 s;
+        open terminals close), so no save can land after the check for unsaved work. This cannot be
+        undone.
       </p>
       {moved || remove.isError ? (
         <span role="alert" className="flex gap-2 text-label leading-[1.4] text-crit">

@@ -126,7 +126,7 @@ export const StripControl = ({
   if (tall) {
     return (
       <>
-        <Chip tone={unlocked ? 'ok' : 'muted'}>{unlocked ? 'editable' : 'read-only'}</Chip>
+        <Chip tone={unlocked ? 'warn' : 'muted'}>{unlocked ? 'editable' : 'read-only'}</Chip>
         <Button
           variant="secondary"
           size="sm"
@@ -160,18 +160,26 @@ export const StripControl = ({
   );
 };
 
+// the frames' chip: a 1px edge on every tone; amber for an agent's root unlocked by you, green for yours
+const chipTones = {
+  ok: 'border-ok-edge bg-ok-soft text-ok',
+  warn: 'border-warn-edge bg-warn-wash text-warn',
+  muted: 'border-line-strong text-placeholder',
+} as const;
+
 /** The state chip beside a tall strip's button. */
 const Chip = ({
   tone,
   children,
 }: {
-  readonly tone: 'ok' | 'muted';
+  readonly tone: 'ok' | 'warn' | 'muted';
   readonly children: string;
 }): ReactElement => (
   <span
     className={cx(
       'inline-flex flex-none items-center rounded-chip px-1.5 py-[3px] text-micro leading-none font-medium whitespace-nowrap',
-      tone === 'ok' ? 'border border-ok-edge bg-ok-soft text-ok' : 'text-placeholder',
+      'border',
+      chipTones[tone],
     )}
   >
     {children}
