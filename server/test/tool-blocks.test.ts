@@ -19,6 +19,8 @@ const SHARED_FOLDER_TEXT = "A session with no worktree works in the project's sh
 const SHELL_TEXT = "Your shell's git can only read";
 const REF_TEXT = 'ref is a commit sha (7 to 40 hex digits';
 const NAME_TEXT = 'A branch or tag name you give is refused unless';
+const PATHS_TEXT = "A path you give is relative to the repository's top folder";
+const CUT_OFF_TEXT = 'An answer past 60,000 characters is cut off';
 
 describe('the text hub tools share, sent once per block and only for tools the run holds', () => {
   // Medium tier. Bug caught: the git text sent to an agent with no git or GitHub tool (context
@@ -58,6 +60,16 @@ describe('the text hub tools share, sent once per block and only for tools the r
       absent: [PROJECT_TEXT, LOCAL_TEXT, GITHUB_TEXT, SHELL_TEXT],
     },
     {
+      held: hub('git_diff'),
+      present: [LOCAL_TEXT, GITHUB_TEXT, PATHS_TEXT, CUT_OFF_TEXT],
+      absent: [SHELL_TEXT, GITHUB_ONLY_TEXT, APPROVAL_TEXT, REF_TEXT, SHARED_FOLDER_TEXT],
+    },
+    {
+      held: hub('git_merge'),
+      present: [LOCAL_TEXT, SHARED_FOLDER_TEXT, SHELL_TEXT, APPROVAL_TEXT],
+      absent: [GITHUB_TEXT, GITHUB_ONLY_TEXT, PATHS_TEXT, REF_TEXT],
+    },
+    {
       held: hub('git_push'),
       present: [LOCAL_TEXT, GITHUB_TEXT, GITHUB_ONLY_TEXT, APPROVAL_TEXT],
       absent: [BASE_CHOICE_TEXT, SHARED_FOLDER_TEXT],
@@ -95,6 +107,8 @@ describe('the text hub tools share, sent once per block and only for tools the r
       SHELL_TEXT,
       REF_TEXT,
       NAME_TEXT,
+      PATHS_TEXT,
+      CUT_OFF_TEXT,
       GITHUB_TEXT,
       GITHUB_ONLY_TEXT,
       BASE_CHOICE_TEXT,
