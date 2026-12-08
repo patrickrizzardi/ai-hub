@@ -1,11 +1,6 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import {
-  NOTE_ARCHIVE_REASON_MAX,
-  NOTE_READ_WHEN_MAX,
-  NOTE_READ_WHEN_PREFIX,
-  NOTE_TITLE_MAX,
-} from '../../../../shared/validation/Note';
+import { NOTE_ARCHIVE_REASON_MAX } from '../../../../shared/validation/Note';
 import { TEXT_EDIT_CALL_MAX } from '../../../../shared/validation/TextEdit';
 import { escapePromptText, neutralizePromptTags } from '../../notes/promptText';
 import { failure, toolText } from './contract';
@@ -14,7 +9,6 @@ import {
   appliesToAnswers,
   howLongTrueAnswers,
   neededByAnswers,
-  NOTE_BODY_TOKENS_MAX,
   whoElseActsAnswers,
 } from './noteAnswers';
 import type { NoteDetail, NoteShown, NoteWritten } from './noteOps';
@@ -33,207 +27,97 @@ import type { NoteDetail, NoteShown, NoteWritten } from './noteOps';
  * runbooks, and name no hub rule or role.
  */
 
-const NOTE_MODEL = `A note is something you write down to know again later, kept by the hub. It belongs to you (its owner agent); only you can change or archive it. Four choices decide where it goes:
-- **Scope.** A note belongs to one project (this session's current project) or to none (a global note, seen in every project). A note of one project never reaches a session in another. Use one project for what is true of that project alone (its commands, layout, decisions); global for what holds in every project (your own working habits, facts about the owner's setup).
-- **Who sees it.** Only you (private), the agents that hold a role you hold (role-shared), or every agent of the owner. Keep a note private when only you would act on it; share it with your role when agents doing the same job would; with every agent only when all of them would.
-- **How it reaches you.** An always-on note puts its title and readWhen into every session's prompt, up front, and counts against an always-on token budget; a relevance note stays out of the prompt, and its full text is sent when a model judges, from its title and readWhen alone, that it applies. An always-on note is for what must never be missed; everything else is relevance.
-- **Expiry.** A note that is true only until something happens (a freeze, a migration, a deadline) is short-lived and takes an expiry; a lasting note has none. An expired note is gone from every session at that moment and is archived soon after.`;
+export const CREATE_NOTE_DESCRIPTION = `Save a new note of your own; answers with the note as saved. Notes are for agents: what people need goes in the project's own files. It cannot write a note for another agent.`;
 
-const STYLE = `Write the body as the next reader needs it: answer first, then only what that reader cannot look up; compressed (short sentences, no filler); structured markdown (a heading or list where it helps scanning, code in fences). State facts that stay true, not a diary of what you did. Keep what does not belong in a note out of it: secrets and credentials, what the project's files or git history already say, and anything only people need.`;
+export const UPDATE_NOTE_DESCRIPTION = `Change one of your own notes, from the version you read. Replaces only the fields you give and keeps the rest; answers with the note as saved. A call that gives no field to change is refused. If the note changed since your version, the update is refused naming both versions: read the note again and redo the edit. The changed note gets every check a new note gets; for an always-on note only the growth over its current header counts toward the budget. It cannot archive a note or change its owner.`;
 
-const TOKEN_COST = `Every write answers with the note's token cost: the header tokens (its title and readWhen, what an always-on note costs every session) and the content tokens (the whole note, what reading it costs).`;
+export const DELETE_NOTE_DESCRIPTION = `Archive one of your own notes: it reaches no session from then on and its text is kept. Nothing is deleted: the owner can restore an archived note, and read_archived_notes reads yours. The hub records the reason with you as the archiver, and the owner reads both beside the note. Answers with the note's id and token cost, as stored.`;
 
-export const CREATE_NOTE_DESCRIPTION = `Write a note for yourself and, if you choose, for other agents. Saves the note and answers with its id, where it applies, who sees it, how it reaches readers, and its token cost. Notes are for agents; what people need goes in the project's own files.
+export const READ_NOTE_DESCRIPTION = `Read one note whole, with its body.`;
 
-${NOTE_MODEL}
+export const LIST_NOTES_DESCRIPTION = `List the notes you can see, one line each, with no body. A line also shows whether you own the note and its token costs (header and content) when measured.`;
 
-You do not pick scope, share or trigger directly: you answer these questions and the hub maps them.
-1. neededBy: who needs it? "people" is refused (put it in the project's own files, such as a README or the docs); "agents" goes on.
-2. howLongTrue: "lasting", or "short-lived", which needs expiresAt (an ISO time in the future).
-3. appliesTo: "this-project" (this session's current project; refused when the session has none) or "any-project" (a global note).
-4. whoElseActs: who else would act on it? "only-me" is private; "agents-sharing-my-role" shares it with agents that hold one of your roles; "every-agent" shares it with every agent. If you hold exactly one role, "agents-sharing-my-role" uses it. If you hold several, name one in role. If you hold none, it is refused.
-5. readWhen: one line of up to ${NOTE_READ_WHEN_MAX} characters that starts with "${NOTE_READ_WHEN_PREFIX}" and names the situation that calls for the note (such as "${NOTE_READ_WHEN_PREFIX} deploying the API"), not what it says. A reader decides from the title and readWhen alone whether to open the note.
-6. mustNeverBeMissed: true makes it an always-on note, false a relevance note.
-
-Limits, each refused by name, with nothing saved: title up to ${NOTE_TITLE_MAX} characters; readWhen as above; body up to ${NOTE_BODY_TOKENS_MAX} tokens, counted by the hub (when counting is unavailable the call fails and says so; try again later); a title that nearly duplicates one of the notes you can see (the same words ignoring case, punctuation and spacing, or at least 80% of the same words) is refused naming that note, so update it instead (update_note); an always-on note that would take your always-on notes over their token budget is refused with the ways out (make it a relevance note, narrow it, update or archive an always-on note, or ask the owner to raise the budget); a budget of 0 means no limit.
-
-${STYLE}
-
-${TOKEN_COST} The call counts tokens, so it can take several seconds. It cannot write a note for another agent, and it cannot change a note later (update_note does).`;
-
-export const UPDATE_NOTE_DESCRIPTION = `Change one of your own notes, from the version you read. Replaces only the fields you give and keeps the rest; answers with the note as saved and its token cost. A note you did not write is refused, even one shared with you. A note you cannot see (another project's, archived or expired) answers that there is no such note.
-
-The version is the one read_note or list_notes showed. If the note changed since, the update is refused naming both versions; read the note again and redo the edit. A successful update counts as confirming the note's text is still true (lastConfirmedAt becomes now); read_note does the same.
-
-Fields (leave one out to keep it): title (up to ${NOTE_TITLE_MAX} characters), readWhen (up to ${NOTE_READ_WHEN_MAX} characters, starting "${NOTE_READ_WHEN_PREFIX}"), body (up to ${NOTE_BODY_TOKENS_MAX} tokens) or edits (see below), mustNeverBeMissed (true always-on, false relevance), expiresAt (an ISO time in the future sets the expiry, null clears it so the note lasts), appliesTo ("this-project" moves it to this session's current project, "any-project" makes it global), whoElseActs ("only-me", "agents-sharing-my-role" with role as in create_note, "every-agent"). To change part of the body, send "edits" with the version instead of the whole body, which is much cheaper: each edit is an exact-text replacement, "oldText" (matched literally, character for character, never as a pattern) replaced by "newText" (an empty string deletes it). Prefer "edits" for a small change and "body" for a rewrite. Give ${TEXT_EDIT_CALL_MAX} edits at most, at least one, applied in order, each to the result of the one before, starting from the body at the version you sent. Unless an edit sets replaceAll to true, its oldText must occur exactly once (add surrounding text to make it unique); with replaceAll true it replaces every occurrence and must occur at least once. An edit that matches nowhere, or more than once without replaceAll, refuses the whole call, naming the edit's position (from 0) and how many times oldText matched, and the note stays as it was. "edits" and "body" in one call are refused; title, readWhen and the other fields go with either. The note after the edits gets every check a new body gets, below. The same limits as create_note apply to what the note becomes, each refused by name with nothing saved: the token limit, a title that nearly duplicates another note you can see (the note itself is not counted), and, for an always-on note, the always-on budget (only the growth over the note's current header is counted).
-
-${NOTE_MODEL}
-
-${STYLE}
-
-${TOKEN_COST} It counts tokens, so it can take several seconds. It cannot archive a note or change its owner.`;
-
-export const DELETE_NOTE_DESCRIPTION =
-  "Archive one of your own notes: it reaches no session from then on, and its text is kept. Nothing is ever deleted: the owner can restore an archived note, and you can read your archived notes only if the owner attached read_archived_notes to you. A note you did not write is refused. A note you cannot see (another project's, archived or expired) answers that there is no such note. Use it when a note is out of date or wrong. `reason` is required, 1 to 500 characters: why you archive it. The hub records it with you as the archiver, and the owner reads both beside the note. Answers at once with the note's id and token cost (its header and content tokens, as measured).";
-
-export const READ_NOTE_DESCRIPTION =
-  "Read one note whole: its title, readWhen, scope, who sees it, trigger, expiry, version, who last edited it (you, another agent, the owner, or unknown for a note written before the hub recorded it) and body. Reads only the notes you can see: your own, those shared with you (by a role you hold, or with every agent), global ones and this session's project's; a note outside that answers that there is no such note, the same as one that does not exist. Reading counts as confirming the note's text is still true (lastConfirmedAt becomes now), so read it when you rely on it, and update_note it when it is wrong. Changes nothing else. Answers at once.";
-
-export const LIST_NOTES_DESCRIPTION =
-  "List the notes you can see: your own, those shared with you (by a role you hold, or with every agent), global ones and this session's project's. Not archived or expired ones. Each line gives the note's id, title, readWhen, scope (global or a project), who sees it, trigger (always-on or relevance), expiry, version, who last edited it, whether you own it (only the owner can update_note or delete_note it) and its token costs when measured. The body is not listed. Takes no input. Answers at once.";
-
-export const READ_ARCHIVED_NOTES_DESCRIPTION =
-  "Read your own archived notes: the ones you wrote that were archived, by delete_note, by the owner or by expiry, in this session's project and the global ones. Only the owner attaches this tool; without it a call is refused. With no noteId it lists them (id, title, readWhen, scope, expiry, version, who last edited it, and who archived it, when and why: you, the owner or the hub's expiry pass, with the reason when one was recorded); with a noteId it reads that note whole, with the same. A note that is not yours, not archived, or in another project answers that there is no such note. It changes nothing, restores nothing (the owner restores notes) and does not confirm the note; to bring a note back, write a new one (create_note). Answers at once.";
+export const READ_ARCHIVED_NOTES_DESCRIPTION = `Read your own archived notes of this session's project and the global ones, archived by delete_note, by the owner or by expiry. Each also shows who archived it, when and why: you, the owner or the hub's expiry pass, with the reason when one was recorded. A note that is not yours, not archived, or in another project answers that there is no such note. It changes nothing, restores nothing (the owner restores notes; to bring one back, write a new one) and does not confirm the note.`;
 
 const noteId = z.number().int().positive();
 
 const createInput = {
-  title: z
-    .string()
-    .describe(
-      `The note's title: what it is about, 1 to ${NOTE_TITLE_MAX} characters, one line. It is what readers scan, so make it specific; a title that nearly duplicates a note you can see is refused`,
-    ),
-  body: z
-    .string()
-    .describe(
-      `The text of the note, markdown, up to ${NOTE_BODY_TOKENS_MAX} tokens: answer first, compressed, structured`,
-    ),
-  readWhen: z
-    .string()
-    .describe(
-      `One line, up to ${NOTE_READ_WHEN_MAX} characters, starting "${NOTE_READ_WHEN_PREFIX}": the situation that calls for this note, such as "${NOTE_READ_WHEN_PREFIX} deploying the API"`,
-    ),
+  title: z.string(),
+  body: z.string().describe('Markdown'),
+  readWhen: z.string(),
   neededBy: z
     .enum(neededByAnswers)
-    .describe('Who needs it: "agents" goes on; "people" is refused, nothing is saved'),
-  howLongTrue: z
-    .enum(howLongTrueAnswers)
-    .describe('"lasting" (no expiry) or "short-lived" (needs expiresAt)'),
+    .describe('"people" is refused with nothing saved; "agents" goes on'),
+  howLongTrue: z.enum(howLongTrueAnswers).describe('"short-lived" needs expiresAt'),
   expiresAt: z
     .string()
     .optional()
     .describe(
-      'Only for short-lived: when the note stops being true, an ISO time in the future such as 2026-11-02T09:00:00Z. Left out for a lasting note; given with "lasting" it is refused',
+      'When a short-lived note stops being true: an ISO time in the future, such as 2026-11-02T09:00:00Z. Refused with "lasting" or a time already past',
     ),
-  appliesTo: z
-    .enum(appliesToAnswers)
-    .describe(
-      '"this-project": only sessions in this session\'s current project see it (refused when the session has no project). "any-project": a global note, seen in every project',
-    ),
-  whoElseActs: z
-    .enum(whoElseActsAnswers)
-    .describe(
-      '"only-me": private to you. "agents-sharing-my-role": agents that hold a role you hold (see role). "every-agent": every agent of the owner',
-    ),
-  role: z
-    .string()
-    .optional()
-    .describe(
-      'Only for "agents-sharing-my-role": the name of one of your roles. Left out, your only role is used; needed when you hold several; given with any other whoElseActs it is refused',
-    ),
-  mustNeverBeMissed: z
-    .boolean()
-    .describe(
-      "true: always-on (title and readWhen in every session's prompt, counted against the always-on budget). false: relevance (read when a model judges it applies)",
-    ),
+  appliesTo: z.enum(appliesToAnswers),
+  whoElseActs: z.enum(whoElseActsAnswers),
+  role: z.string().optional(),
+  mustNeverBeMissed: z.boolean(),
 };
 
 const updateInput = {
   noteId: noteId.describe('The note to change, from list_notes or read_note; it must be yours'),
-  version: z
-    .number()
-    .int()
-    .positive()
-    .describe('The version you read; an update on an older version is refused'),
-  title: z
-    .string()
-    .optional()
-    .describe(`New title, 1 to ${NOTE_TITLE_MAX} characters; left out keeps it`),
-  readWhen: z
-    .string()
-    .optional()
-    .describe(
-      `New readWhen, up to ${NOTE_READ_WHEN_MAX} characters, starting "${NOTE_READ_WHEN_PREFIX}"; left out keeps it`,
-    ),
+  version: z.number().int().positive().describe('The version you read; an older one is refused'),
+  title: z.string().optional(),
+  readWhen: z.string().optional(),
   body: z
     .string()
     .optional()
-    .describe(
-      `New body, replaces the whole body, up to ${NOTE_BODY_TOKENS_MAX} tokens; left out keeps it. Use it to rewrite the note; for a small change use edits. Not allowed together with edits`,
-    ),
+    .describe('Replaces the whole body; for a small change use edits. Refused with edits'),
   edits: z
     .array(
       z.object({
-        oldText: z
-          .string()
-          .min(1)
-          .describe(
-            'The text to replace, matched exactly (no pattern, no whitespace changes). Must occur exactly once in the body unless replaceAll is true',
-          ),
-        newText: z
-          .string()
-          .describe('The text to put in its place; an empty string deletes the match'),
+        oldText: z.string().min(1).describe('Matched literally, character for character'),
+        newText: z.string().describe('An empty string deletes the match'),
         replaceAll: z
           .boolean()
           .optional()
-          .describe(
-            'true replaces every occurrence of oldText (at least one needed); false or left out needs exactly one occurrence',
-          ),
+          .describe('true replaces every occurrence; left out, oldText must occur exactly once'),
       }),
     )
     .min(1)
     .max(TEXT_EDIT_CALL_MAX)
     .optional()
     .describe(
-      `Exact-text replacements of part of the body, 1 to ${TEXT_EDIT_CALL_MAX}, applied in order, each to the result of the one before, starting from the body at the version you sent. Left out: no edits. Not allowed together with body`,
+      'Exact-text replacements of part of the body, applied in order, each to the result of the one before, starting from the body at the version you sent. An edit that matches nowhere, or more than once without replaceAll, refuses the whole call, naming its position (from 0) and the match count; the note stays as it was',
     ),
   expiresAt: z
     .string()
     .nullable()
     .optional()
     .describe(
-      'An ISO time in the future sets the expiry; null clears it so the note lasts; left out keeps it',
+      'An ISO time in the future sets the expiry (a time already past is refused); null clears it so the note lasts',
     ),
-  appliesTo: z
-    .enum(appliesToAnswers)
-    .optional()
-    .describe(
-      '"this-project" moves the note to this session\'s current project, "any-project" makes it global; left out keeps it',
-    ),
-  whoElseActs: z
-    .enum(whoElseActsAnswers)
-    .optional()
-    .describe('Who sees it, as in create_note; left out keeps it and its roles'),
-  role: z
-    .string()
-    .optional()
-    .describe(
-      'With "agents-sharing-my-role": the name of one of your roles, needed when you hold several; with any other whoElseActs, refused',
-    ),
-  mustNeverBeMissed: z
-    .boolean()
-    .optional()
-    .describe('true makes it always-on, false relevance; left out keeps it'),
+  appliesTo: z.enum(appliesToAnswers).optional(),
+  whoElseActs: z.enum(whoElseActsAnswers).optional(),
+  role: z.string().optional(),
+  mustNeverBeMissed: z.boolean().optional(),
 };
 
-const idInput = { noteId: noteId.describe('The note, from list_notes') };
+const idInput = { noteId: noteId.describe('From list_notes') };
 
 const deleteInput = {
-  noteId: noteId.describe('The note to archive, from list_notes; it must be yours'),
+  noteId: noteId.describe('From list_notes; it must be yours'),
   reason: z
     .string()
     .trim()
     .min(1)
     .max(NOTE_ARCHIVE_REASON_MAX)
-    .describe(
-      `Why you archive it, 1 to ${NOTE_ARCHIVE_REASON_MAX} characters. Required. The owner reads it beside the archived note`,
-    ),
+    .describe('Why you archive it; the owner reads it beside the archived note'),
 };
 
 const archivedInput = {
   noteId: noteId
     .optional()
-    .describe('An archived note of yours to read whole. Left out, lists them'),
+    .describe(
+      "From this tool's list. Left out, lists your archived notes; given, reads that one whole",
+    ),
 };
 
 const whoSees = (note: NoteShown): string => {
