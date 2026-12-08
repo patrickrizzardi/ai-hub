@@ -4,7 +4,7 @@ import { projectWorkspaceDir, projectWorkspaceFile } from './paths';
 
 /*
  * The project's workspace file (docs/editor.md): a VS Code `.code-workspace` naming every attached
- * root, at one path for the project (paths.ts projectWorkspaceFile), the same at every launch. That
+ * root (and, for the read-only ones, the VS Code setting that shows their files read-only), at one path for the project (paths.ts projectWorkspaceFile), the same at every launch. That
  * path is the workspace's identity to VS Code: its tabs, scroll positions and unsaved buffers are
  * kept in the browser under it, and survive a restart of the editor only if the path does too.
  *
@@ -18,17 +18,30 @@ import { projectWorkspaceDir, projectWorkspaceFile } from './paths';
 const READ_ONLY_SUFFIX = ' (read-only)';
 
 // The workspace file's text: the roots in the order given, each named after its branch.
-export const renderWorkspace = (roots: ReadonlyArray<BoundRoot>): string =>
-  `${JSON.stringify(
+export const renderWorkspace = (roots: ReadonlyArray<BoundRoot>): string => {
+  const readOnly = roots.filter((root) => root.access === 'ro');
+  return `${JSON.stringify(
     {
       folders: roots.map((root) => ({
         path: root.path,
         name: root.access === 'ro' ? `${root.branch}${READ_ONLY_SUFFIX}` : root.branch,
       })),
+      // UX only, the kernel's read-only bind is the boundary: VS Code shows a read-only root's
+      // files as read-only up front instead of failing on save. An absolute glob is matched as it is.
+      ...(readOnly.length === 0
+        ? {}
+        : {
+            settings: {
+              'files.readonlyInclude': Object.fromEntries(
+                readOnly.map((root) => [`${root.path}/**`, true]),
+              ),
+            },
+          }),
     },
     null,
     2,
   )}\n`;
+};
 
 // Writes the project's workspace file for `roots`, making its folder when it is not there yet.
 export const writeWorkspace = async (
