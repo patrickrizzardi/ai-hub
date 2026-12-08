@@ -1,5 +1,4 @@
 import type { Decision } from '../../../shared/validation/Board';
-import { LESSONS_PER_PLAN } from '../../../shared/validation/Lesson';
 import type { SshUntil } from '../../../shared/validation/SshAccess';
 import { escapePromptText } from '../notes/promptText';
 import { PROMPT_TAGS } from '../claude/promptTags';
@@ -409,7 +408,7 @@ export const aarWakeMessage = (
   hubBlock(
     `Every card of plan #${plan.id} "${escapePromptText(plan.title)}", which your planning session made, is now done or cancelled, so its after action review begins. This message is from the hub, not from the user.`,
     ...packWithQuestions.split('\n'),
-    `After submit_aar, record_lesson records lessons, each tied to a cause or sustain item you quoted; a plan's lessons past ${LESSONS_PER_PLAN} are stored as parked.`,
+    'After submit_aar, record_lesson records lessons from the review.',
   );
 
 // A run whose planning sessions held their commit on a plan, when the owner moves that plan into
