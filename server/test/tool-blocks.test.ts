@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { hubTools } from '../../shared/validation/Claude';
 import { launchBlocks } from '../modules/claude/platformPrompt';
 import { hubToolsToMeasure } from '../modules/claude/tools';
+import { gitBlock } from '../modules/claude/toolGroups/gitBlock';
 import { OWNER_READS } from '../../shared/ownerText';
 
 const hub = (...names: Array<string>): Array<string> => names.map((name) => `mcp__hub__${name}`);
@@ -90,5 +91,21 @@ describe('the text hub tools share, sent once per block and only for tools the r
     // the owner-markdown pointer sits in the field that takes the text, not again in its tool's
     // description
     expect(tools.filter(({ description }) => description.includes(OWNER_READS))).toEqual([]);
+  });
+
+  // Medium tier. Bug caught: a section naming a tool that was renamed or never existed, so the
+  // sentence it moved out of that tool's description reaches no agent and nothing fails.
+  test('every tool a section names is a real hub tool', () => {
+    const unmatched = gitBlock.sections.flatMap(({ tools }) =>
+      tools.filter(
+        (pattern) =>
+          !hubTools.some((name) =>
+            pattern.endsWith('*')
+              ? name.startsWith(`mcp__hub__${pattern.slice(0, -1)}`)
+              : name === `mcp__hub__${pattern}`,
+          ),
+      ),
+    );
+    expect(unmatched).toEqual([]);
   });
 });
