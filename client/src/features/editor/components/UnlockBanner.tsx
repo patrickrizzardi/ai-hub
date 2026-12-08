@@ -4,8 +4,10 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { useNow } from '@/lib/clock';
+import type { EditorRoot } from '@shared/validation/Editor';
 import type { PresenceEntry } from '@shared/validation/LiveWork';
 
+import type { LiveWorkFeed } from '../api/liveWork';
 import type { Lane } from '../logic/lanes';
 import { lastWrite, presenceNow } from '../logic/liveWork';
 import type { WorktreeRow } from '../logic/worktrees';
@@ -80,3 +82,38 @@ export const UnlockBanner = ({
     </div>
   );
 };
+
+/** One banner per agent worktree the owner has unlocked (attached and read-write in VS Code). O(n) in the worktrees. */
+export const UnlockBanners = ({
+  rows,
+  lanes,
+  roots,
+  feed,
+  onLock,
+}: {
+  readonly rows: ReadonlyArray<WorktreeRow>;
+  readonly lanes: ReadonlyMap<number, Lane>;
+  readonly roots: ReadonlyMap<number, EditorRoot>;
+  readonly feed: LiveWorkFeed;
+  readonly onLock: (worktreeId: number) => void;
+}): ReactElement => (
+  <>
+    {rows.map((row) => {
+      const root = roots.get(row.worktree.id);
+      const lane = lanes.get(row.worktree.id);
+      return row.mine ||
+        root?.attached !== true ||
+        root.access !== 'rw' ||
+        lane === undefined ? null : (
+        <UnlockBanner
+          key={row.worktree.id}
+          row={row}
+          lane={lane}
+          presence={feed.data?.presence ?? []}
+          paused={feed.status !== 'live'}
+          onLock={() => onLock(row.worktree.id)}
+        />
+      );
+    })}
+  </>
+);

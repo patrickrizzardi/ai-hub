@@ -149,9 +149,9 @@ export const lastWrite = (
   worktreeId: number,
   now: number,
 ): { readonly secondsAgo: number; readonly path: string } | null => {
-  const newest = entries
+  const [newest] = entries
     .filter((entry) => entry.worktreeId === worktreeId && entry.kind === 'editing')
-    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   return newest === undefined
     ? null
     : {

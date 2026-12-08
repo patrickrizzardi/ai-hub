@@ -216,6 +216,189 @@ interface StripProps {
   readonly onWorktrees: () => void;
 }
 
+/** The strip's write meter for the feed's state. */
+const StripMeter = ({
+  feed,
+  lane,
+  live,
+}: {
+  readonly feed: LiveWorkFeed;
+  readonly lane: Lane;
+  readonly live: WorktreeLive | undefined;
+}): ReactElement => (
+  <WriteMeter
+    mode={meterMode(feed)}
+    tone={lane.tone}
+    writesPerMinute={live?.writesPerMinute ?? noWrites}
+  />
+);
+
+interface BodyProps {
+  readonly row: WorktreeRow;
+  readonly lane: Lane;
+  readonly name: string;
+  readonly feed: LiveWorkFeed;
+  readonly live: WorktreeLive | undefined;
+  readonly tally: { readonly files: number; readonly sameLines: number };
+  readonly meter: ReactElement | null;
+  readonly control: ReactElement;
+  /** Set on an unattached strip: its file link opens the Attach card. */
+  readonly onOpenFile: (() => void) | undefined;
+}
+
+/** The 104px strip of the 2560 layout: badge, name, state, meter, branch, counts and the agent's file. */
+const TallBody = ({
+  row,
+  lane,
+  name,
+  feed,
+  live,
+  tally,
+  meter,
+  control,
+  onOpenFile,
+}: BodyProps): ReactElement => (
+  <>
+    <div className="flex items-center gap-2.5">
+      <LaneBadge lane={lane} size="lg" />
+      <span className="grid min-w-0 flex-1 gap-1">
+        <b className="truncate text-ui leading-tight font-semibold text-fg">{name}</b>
+        <StripStatus row={row} pulse={feed.status === 'live'} />
+      </span>
+      {meter}
+    </div>
+    <div className="flex min-w-0 items-center gap-2">
+      <span
+        className="min-w-0 flex-1 truncate font-mono text-meta text-placeholder"
+        title={row.worktree.branch}
+      >
+        {row.worktree.branch}
+      </span>
+      <CollisionFlag {...tally} />
+      <Counts live={live} feed={feed} />
+    </div>
+    <div className="flex min-w-0 items-center gap-2">
+      <div className="min-w-0 flex-1">
+        <NowLine row={row} live={live} feed={feed} onOpenFile={onOpenFile} />
+      </div>
+      {control}
+    </div>
+  </>
+);
+
+interface CompactBodyProps extends BodyProps {
+  readonly showName: boolean;
+  readonly unattached: boolean;
+  readonly presenceKind: 'editing' | 'reading' | undefined;
+}
+
+/** The one-row strip of the 1080 layout. A narrow strip drops its agent's name: badge and tooltip carry it. */
+const CompactBody = ({
+  row,
+  lane,
+  name,
+  feed,
+  tally,
+  meter,
+  control,
+  showName,
+  unattached,
+  presenceKind,
+}: CompactBodyProps): ReactElement => (
+  <>
+    <LaneBadge lane={lane} />
+    <StripStatus row={row} pulse={feed.status === 'live'} className="*:last:sr-only" />
+    <b
+      className={cx(
+        'min-w-0 truncate text-small leading-tight font-medium text-fg',
+        row.mine && 'font-mono',
+        !showName && 'sr-only',
+        showName && !row.mine && !unattached && '@max-[239px]:sr-only',
+      )}
+    >
+      {row.mine ? row.worktree.branch : name}
+    </b>
+    <span className="min-w-0 flex-1" />
+    {presenceKind === undefined ? null : <PresenceGlyph kind={presenceKind} />}
+    <CollisionFlag {...tally} className="@max-[259px]:sr-only" />
+    {meter}
+    {control}
+  </>
+);
+
+interface StripPopoverProps {
+  readonly row: WorktreeRow;
+  readonly lane: Lane;
+  readonly access: ReturnType<typeof stripAccess>;
+  readonly feed: LiveWorkFeed;
+  readonly live: WorktreeLive | undefined;
+  readonly popover: Popover;
+  readonly onPopover: (next: Popover) => void;
+  readonly onRestart: StripProps['onRestart'];
+  readonly children: ReactElement;
+}
+
+/** Wraps a strip in the popover its control opens: the restart confirm, the Attach card, or none. */
+const StripPopover = ({
+  row,
+  lane,
+  access,
+  feed,
+  live,
+  popover,
+  onPopover,
+  onRestart,
+  children,
+}: StripPopoverProps): ReactElement => {
+  const now = useNow();
+  if (access === 'locked' || access === 'unlocked') {
+    const kind = access === 'locked' ? 'unlock' : 'lock';
+    return (
+      <RestartConfirm
+        kind={kind}
+        row={row}
+        lastWrite={feed.data === null ? null : lastWrite(feed.data.presence, row.worktree.id, now)}
+        open={popover === 'confirm'}
+        onOpenChange={(open) => onPopover(open ? 'confirm' : null)}
+        onConfirm={() => onRestart(kind, row.worktree.id)}
+      >
+        {children}
+      </RestartConfirm>
+    );
+  }
+  if (access === 'unattached') {
+    return (
+      <AttachCard
+        row={row}
+        lane={lane}
+        live={live}
+        presence={feed.data?.presence ?? []}
+        open={popover === 'attach'}
+        onOpenChange={(open) => onPopover(open ? 'attach' : null)}
+        onAttach={() => onRestart('attach', row.worktree.id)}
+      >
+        {children}
+      </AttachCard>
+    );
+  }
+  return children;
+};
+
+const hatch =
+  'bg-[repeating-linear-gradient(135deg,transparent_0_6px,rgb(255_255_255/0.035)_6px_7px)]';
+
+const stripName = (row: WorktreeRow): string => (row.mine ? 'You' : (row.who ?? 'Agent'));
+
+/** ✎ or ◎ for the strip while the feed is live; none while it is paused, since it would claim a stale file. */
+const livePresenceKind = (
+  feed: LiveWorkFeed,
+  worktreeId: number,
+  now: number,
+): 'editing' | 'reading' | undefined =>
+  feed.data === null || feed.status === 'paused'
+    ? undefined
+    : presenceNow(feed.data.presence, worktreeId, now)?.kind;
+
 /** One worktree's strip with its control and the popover the control opens. */
 const Strip = ({
   row,
@@ -231,21 +414,12 @@ const Strip = ({
 }: StripProps): ReactElement => {
   const [popover, setPopover] = useState<Popover>(null);
   const now = useNow();
-  const mode = meterMode(feed);
   const live = liveRowOf(feed.data, row.worktree.id);
-  const tally = collisionTally(feed.data?.collisions ?? [], row.worktree.id);
   const access = stripAccess(row, root);
   const unattached = access === 'unattached';
   const busy = busyKind(restarts, row.worktree.id, root?.attached ?? true);
-  const name = row.mine ? 'You' : (row.who ?? 'Agent');
-  const showName = tall || !compact || row.mine || unattached;
-  const presence =
-    feed.data === null || feed.status === 'paused'
-      ? undefined
-      : presenceNow(feed.data.presence, row.worktree.id, now);
-  const meter = (
-    <WriteMeter mode={mode} tone={lane.tone} writesPerMinute={live?.writesPerMinute ?? noWrites} />
-  );
+  const name = stripName(row);
+  const presenceKind = livePresenceKind(feed, row.worktree.id, now);
   const press = (): void => {
     if (access === 'yours') {
       onWorktrees();
@@ -253,123 +427,71 @@ const Strip = ({
       setPopover(unattached ? 'attach' : 'confirm');
     }
   };
-  const control =
-    busy === null ? (
-      <StripControl
-        row={row}
-        access={access}
-        tall={tall}
-        expanded={popover !== null}
-        onPress={press}
-      />
-    ) : (
-      <BusyWords kind={busy} />
-    );
-  const strip = (
-    <li
-      aria-label={`${name}, ${lane.monogram}`}
-      title={tall ? undefined : `${name} · ${row.worktree.branch}`}
-      // a click anywhere on an unattached strip opens its Attach card (the button is the keyboard's way in)
-      onClick={unattached && busy === null ? () => setPopover('attach') : undefined}
-      style={{ flexGrow: stripGrow(row, unattached, compact) }}
-      className={cx(
-        '@container min-w-[180px] flex-[1_1_0%] border-t-[3px] border-l border-l-line-solid first:border-l-0',
-        laneClasses[lane.tone].top,
-        picked && 'bg-hover',
-        (unattached || busy === 'attach') &&
-          'bg-[repeating-linear-gradient(135deg,transparent_0_6px,rgb(255_255_255/0.035)_6px_7px)]',
-        unattached && 'min-w-[260px]',
-        tall
-          ? 'grid h-[104px] content-between gap-1.5 px-3 pt-2.5 pb-2.5'
-          : 'flex h-10 items-center gap-2 pr-2 pl-2.5',
-      )}
-    >
-      {tall ? (
-        <>
-          <div className="flex items-center gap-2.5">
-            <LaneBadge lane={lane} size="lg" />
-            <span className="grid min-w-0 flex-1 gap-1">
-              <b className="truncate text-ui leading-tight font-semibold text-fg">{name}</b>
-              <StripStatus row={row} pulse={feed.status === 'live'} />
-            </span>
-            {busy === null ? meter : null}
-          </div>
-          <div className="flex min-w-0 items-center gap-2">
-            <span
-              className="min-w-0 flex-1 truncate font-mono text-meta text-placeholder"
-              title={row.worktree.branch}
-            >
-              {row.worktree.branch}
-            </span>
-            <CollisionFlag {...tally} />
-            <Counts live={live} feed={feed} />
-          </div>
-          <div className="flex min-w-0 items-center gap-2">
-            <div className="min-w-0 flex-1">
-              <NowLine
-                row={row}
-                live={live}
-                feed={feed}
-                onOpenFile={unattached && busy === null ? () => setPopover('attach') : undefined}
-              />
-            </div>
-            {control}
-          </div>
-        </>
+  const openAttach: (() => void) | undefined =
+    unattached && busy === null ? () => setPopover('attach') : undefined;
+  const bodyProps: BodyProps = {
+    row,
+    lane,
+    name,
+    feed,
+    live,
+    tally: collisionTally(feed.data?.collisions ?? [], row.worktree.id),
+    meter: busy === null ? <StripMeter feed={feed} lane={lane} live={live} /> : null,
+    control:
+      busy === null ? (
+        <StripControl
+          row={row}
+          access={access}
+          tall={tall}
+          expanded={popover !== null}
+          onPress={press}
+        />
       ) : (
-        <>
-          <LaneBadge lane={lane} />
-          <StripStatus row={row} pulse={feed.status === 'live'} className="*:last:sr-only" />
-          {/* a narrow strip drops its agent's name, as seven strips do: the badge and the tooltip carry it */}
-          <b
-            className={cx(
-              'min-w-0 truncate text-small leading-tight font-medium text-fg',
-              row.mine && 'font-mono',
-              !showName && 'sr-only',
-              showName && !row.mine && !unattached && '@max-[239px]:sr-only',
-            )}
-          >
-            {row.mine ? row.worktree.branch : name}
-          </b>
-          <span className="min-w-0 flex-1" />
-          {presence === undefined ? null : <PresenceGlyph kind={presence.kind} />}
-          <CollisionFlag {...tally} className="@max-[259px]:sr-only" />
-          {busy === null ? meter : null}
-          {control}
-        </>
-      )}
-    </li>
+        <BusyWords kind={busy} />
+      ),
+    onOpenFile: openAttach,
+  };
+  return (
+    <StripPopover
+      row={row}
+      lane={lane}
+      access={access}
+      feed={feed}
+      live={live}
+      popover={popover}
+      onPopover={setPopover}
+      onRestart={onRestart}
+    >
+      <li
+        aria-label={`${name}, ${lane.monogram}`}
+        title={tall ? undefined : `${name} · ${row.worktree.branch}`}
+        // a click anywhere on an unattached strip opens its Attach card (the button is the keyboard's way in)
+        onClick={openAttach}
+        style={{ flexGrow: stripGrow(row, unattached, compact) }}
+        className={cx(
+          '@container min-w-[180px] flex-[1_1_0%] border-t-[3px] border-l border-l-line-solid first:border-l-0',
+          laneClasses[lane.tone].top,
+          picked && 'bg-hover',
+          (unattached || busy === 'attach') && hatch,
+          unattached && 'min-w-[260px]',
+          tall
+            ? 'grid h-[104px] content-between gap-1.5 px-3 pt-2.5 pb-2.5'
+            : 'flex h-10 items-center gap-2 pr-2 pl-2.5',
+        )}
+      >
+        {tall ? (
+          <TallBody {...bodyProps} />
+        ) : (
+          <CompactBody
+            {...bodyProps}
+            showName={!compact || row.mine || unattached}
+            unattached={unattached}
+            presenceKind={presenceKind}
+          />
+        )}
+      </li>
+    </StripPopover>
   );
-  if (access === 'locked' || access === 'unlocked') {
-    return (
-      <RestartConfirm
-        kind={access === 'locked' ? 'unlock' : 'lock'}
-        row={row}
-        lastWrite={feed.data === null ? null : lastWrite(feed.data.presence, row.worktree.id, now)}
-        open={popover === 'confirm'}
-        onOpenChange={(open) => setPopover(open ? 'confirm' : null)}
-        onConfirm={() => onRestart(access === 'locked' ? 'unlock' : 'lock', row.worktree.id)}
-      >
-        {strip}
-      </RestartConfirm>
-    );
-  }
-  if (unattached) {
-    return (
-      <AttachCard
-        row={row}
-        lane={lane}
-        live={live}
-        presence={feed.data?.presence ?? []}
-        open={popover === 'attach'}
-        onOpenChange={(open) => setPopover(open ? 'attach' : null)}
-        onAttach={() => onRestart('attach', row.worktree.id)}
-      >
-        {strip}
-      </AttachCard>
-    );
-  }
-  return strip;
 };
 
 interface ChannelStripsProps {
