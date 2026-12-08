@@ -112,26 +112,37 @@ const lockPullRequest = async (
 
 const replaceOlderProofs = async (
   transaction: Transaction,
-  key: { userId: number; projectId: number | null; prNumber: number | undefined },
+  key: {
+    userId: number;
+    projectId: number | null;
+    prNumber: number | undefined;
+    prHeadSha: string | undefined;
+  },
 ): Promise<{ artifactIds: Array<string>; mediaIds: Array<string> }> => {
-  if (key.prNumber === undefined || key.projectId === null) {
+  if (key.prNumber === undefined || key.projectId === null || key.prHeadSha === undefined) {
     return { artifactIds: [], mediaIds: [] };
   }
-  const pullRequest = { userId: key.userId, projectId: key.projectId, prNumber: key.prNumber };
+  const pullRequest = {
+    userId: key.userId,
+    projectId: key.projectId,
+    prNumber: key.prNumber,
+    prHeadSha: key.prHeadSha,
+  };
   await lockPullRequest(transaction, pullRequest);
-  return deleteArtifactsOfPullRequest(transaction, pullRequest);
+  return deleteArtifactsOfOtherHeads(transaction, pullRequest);
 };
 
-const deleteArtifactsOfPullRequest = async (
+const deleteArtifactsOfOtherHeads = async (
   transaction: Transaction,
-  key: { userId: number; projectId: number; prNumber: number },
+  key: { userId: number; projectId: number; prNumber: number; prHeadSha: string },
 ): Promise<{ artifactIds: Array<string>; mediaIds: Array<string> }> => {
   const old = await sequelize.query<{ artifactId: string }>(
     `SELECT p."artifactId" FROM "artifactProofs" p
        JOIN "artifacts" a ON a."id" = p."artifactId"
       WHERE a."userId" = $1 AND a."projectId" = $2 AND p."prNumber" = $3
+        AND p."prHeadSha" IS DISTINCT FROM $4
       FOR UPDATE OF p`,
-    { bind: [key.userId, key.projectId, key.prNumber], type: QueryTypes.SELECT, transaction },
+    { bind: [key.userId, key.projectId, key.prNumber, key.prHeadSha], type: QueryTypes.SELECT, transaction },
   );
   const artifactIds = old.map((row) => row.artifactId);
   if (artifactIds.length === 0) return { artifactIds, mediaIds: [] };
@@ -173,7 +184,7 @@ export const recordProof = async (
     for (const frame of frames) tempPaths.push(await writeTempFile(frame.data));
 
     const committed = await sequelize.transaction(async (transaction) => {
-      const replaced = await replaceOlderProofs(transaction, { userId, projectId, prNumber });
+      const replaced = await replaceOlderProofs(transaction, { userId, projectId, prNumber, prHeadSha });
       const written = await insertArtifact(
         { userId, sessionId, agentId: null },
         {
