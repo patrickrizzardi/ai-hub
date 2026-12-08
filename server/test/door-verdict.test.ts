@@ -1,0 +1,266 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { sequelize } from '../database/models';
+import { startFakeGithub, git } from './fakeGithub';
+import type { FakeGithub } from './fakeGithub';
+import { commitToBranch, startHarness } from './harness';
+import type { Harness } from './harness';
+
+/*
+ * The dry-run door verdict (modules/doorVerdict/) through its HTTP endpoints, against a real
+ * database, a real hub repository holding the feature map, and a fake GitHub REST API. High tier for
+ * the key (a verdict is per head SHA: a new push never inherits an old head's proof); Medium for the
+ * flow.
+ */
+
+const OWNER = 'octo';
+const SLUG = `${OWNER}/shop`;
+const MAP = JSON.stringify([
+  { id: 'cart', title: 'Cart', routes: ['/cart'], paths: ['client/src/cart/**'] },
+]);
+
+let h: Harness;
+let api: FakeGithub;
+const world = { user: 0, stranger: 0, project: 0, repoDir: '', session: '' };
+
+beforeAll(async () => {
+  api = startFakeGithub();
+  h = await startHarness({ githubApi: api.url });
+  world.user = await h.newUser();
+  world.stranger = await h.newUser();
+  await h.newGitToken(world.user);
+  await h.fixtureRepo(OWNER, 'shop');
+  const made = await h.newHubProject(world.user, 'Shop');
+  world.project = made.id;
+  const { default: Project } = await import('../database/models/Project');
+  await Project.update({ githubUrl: `https://github.com/${SLUG}` }, { where: { id: made.id } });
+  const { repoPath } = await import('../modules/worktrees/paths');
+  world.repoDir = repoPath(made.id);
+  const account = await h.newAccount(world.user);
+  const { default: Session } = await import('../database/models/Session');
+  world.session = crypto.randomUUID();
+  await Session.create({
+    id: world.session,
+    accountId: account,
+    userId: world.user,
+    agentId: null,
+    projectId: made.id,
+  });
+});
+
+afterAll(async () => {
+  await h.stop();
+  await api.stop();
+});
+
+const commit = async (files: Record<string, string>): Promise<string> => {
+  await commitToBranch(world.repoDir, 'main', files);
+  return git(world.repoDir, ['rev-parse', 'refs/heads/main']);
+};
+
+interface PullShape {
+  number: number;
+  sha: string;
+  labels?: Array<string>;
+  files: Array<{ filename: string; status?: string; previous_filename?: string }>;
+  ci?: 'green' | 'red';
+}
+
+// GitHub's answers for one pull request at one head.
+const routePull = (pull: PullShape): void => {
+  api.route('GET', `/repos/${SLUG}/pulls/${pull.number}`, {
+    body: {
+      number: pull.number,
+      state: 'open',
+      head: { ref: 'feature', sha: pull.sha },
+      base: { ref: 'main' },
+      labels: (pull.labels ?? []).map((name) => ({ name })),
+      changed_files: pull.files.length,
+    },
+  });
+  api.route('GET', `/repos/${SLUG}/pulls/${pull.number}/files`, {
+    body: pull.files.map((file) => ({ status: 'modified', ...file })),
+  });
+  api.route('GET', `/repos/${SLUG}/commits/${pull.sha}/check-runs`, {
+    body: {
+      check_runs: [
+        {
+          id: 1,
+          name: 'ci',
+          app: { slug: 'github-actions' },
+          status: 'completed',
+          conclusion: pull.ci === 'red' ? 'failure' : 'success',
+        },
+      ],
+    },
+  });
+  api.route('GET', `/repos/${SLUG}/commits/${pull.sha}/status`, { body: { statuses: [] } });
+  api.route('GET', `/repos/${SLUG}/actions/runs`, { body: { workflow_runs: [] } });
+};
+
+const verdictOf = async (number: number) =>
+  h.api(world.user, 'GET', `/api/v1/projects/${world.project}/pulls/${number}/door-verdict`);
+
+const insertDrive = async (fields: {
+  number: number;
+  sha: string;
+  routes: Array<string>;
+  status?: string;
+}): Promise<void> => {
+  const finished = (fields.status ?? 'finished') !== 'open';
+  await sequelize.query(
+    `INSERT INTO "browserDrives" ("userId", "sessionId", "projectId", "prNumber", "prHeadSha", "status", "endedAt", "routes")
+     VALUES ($1, $2, $3, $4, $5, $6, ${finished ? 'now()' : 'NULL'}, $7::jsonb)`,
+    {
+      bind: [
+        world.user,
+        world.session,
+        world.project,
+        fields.number,
+        fields.sha,
+        fields.status ?? 'finished',
+        JSON.stringify(fields.routes.map((route) => ({ route, at: new Date().toISOString() }))),
+      ],
+    },
+  );
+};
+
+describe('the door verdict of a pull request', () => {
+  // Exit lines 2 and 3. Bug caught (High): proof carried from one head to the next, a drive that is
+  // not finished or not of this pull request counted, a later push overwriting the earlier head's
+  // stored verdict.
+  test('is keyed by head SHA: a new push needs its own drive, and the old head keeps its verdict', async () => {
+    const first = await commit({ 'feature-map.json': MAP, 'client/src/cart/Cart.vue': 'v1' });
+    routePull({ number: 41, sha: first, files: [{ filename: 'client/src/cart/Cart.vue' }] });
+
+    const undriven = await verdictOf(41);
+    expect(undriven.status).toBe(200);
+    expect(undriven.json).toMatchObject({ headSha: first, verdict: 'noProof', drives: [] });
+    expect(undriven.json.reasons[0]).toMatchObject({
+      kind: 'undrivenEntry',
+      subjects: ['cart', 'client/src/cart/Cart.vue'],
+    });
+
+    await insertDrive({ number: 41, sha: first, routes: ['/cart?tab=1'], status: 'open' });
+    await insertDrive({ number: 42, sha: first, routes: ['/cart'] });
+    expect((await verdictOf(41)).json.verdict).toBe('noProof');
+
+    await insertDrive({ number: 41, sha: first, routes: ['/', '/cart?tab=1'] });
+    const proven = await verdictOf(41);
+    expect(proven.json).toMatchObject({ headSha: first, verdict: 'wouldAutoMerge', reasons: [] });
+    expect(proven.json.drives).toHaveLength(1);
+
+    const second = await commit({ 'client/src/cart/Cart.vue': 'v2' });
+    routePull({ number: 41, sha: second, files: [{ filename: 'client/src/cart/Cart.vue' }] });
+    const pushed = await verdictOf(41);
+    expect(pushed.json).toMatchObject({ headSha: second, verdict: 'noProof' });
+
+    const history = await h.api(
+      world.user,
+      'GET',
+      `/api/v1/projects/${world.project}/pulls/41/door-verdicts`,
+    );
+    expect(
+      history.json
+        .map((row: { headSha: string; verdict: string }) => [row.headSha, row.verdict])
+        .toSorted(),
+    ).toEqual(
+      [
+        [first, 'wouldAutoMerge'],
+        [second, 'noProof'],
+      ].toSorted(),
+    );
+  });
+
+  // Exit line 2: red CI is noProof even with every entry driven.
+  test('red CI is noProof naming the failed check', async () => {
+    const sha = await commit({ 'client/src/cart/Cart.vue': 'v3' });
+    routePull({ number: 43, sha, files: [{ filename: 'client/src/cart/Cart.vue' }], ci: 'red' });
+    await insertDrive({ number: 43, sha, routes: ['/cart'] });
+    const answer = await verdictOf(43);
+    expect(answer.json.verdict).toBe('noProof');
+    expect(answer.json.reasons[0].text).toBe('CI is red: ci');
+  });
+
+  // Exit line 1: a door by path and by label is needsChief whatever else is true.
+  test('a migration path, and a label alone, are needsChief', async () => {
+    const sha = await commit({ 'client/src/cart/Cart.vue': 'v4' });
+    routePull({
+      number: 44,
+      sha,
+      files: [
+        { filename: 'client/src/cart/Cart.vue' },
+        { filename: 'server/database/migrations/200-x.ts' },
+      ],
+    });
+    await insertDrive({ number: 44, sha, routes: ['/cart'] });
+    const byPath = await verdictOf(44);
+    expect(byPath.json.verdict).toBe('needsChief');
+    expect(byPath.json.reasons[0].text).toContain('server/database/migrations/200-x.ts');
+
+    routePull({
+      number: 45,
+      sha,
+      labels: ['Money'],
+      files: [{ filename: 'client/src/cart/Cart.vue' }],
+    });
+    expect((await verdictOf(45)).json.verdict).toBe('needsChief');
+  });
+
+  // Exit line 2's missing map. Bug caught (High): a repository with no feature map read as a pass.
+  test('a head with no feature-map.json is noProof naming the map', async () => {
+    const { default: Project } = await import('../database/models/Project');
+    const other = await h.newHubProject(world.user, 'No map');
+    await Project.update({ githubUrl: `https://github.com/${SLUG}` }, { where: { id: other.id } });
+    const { repoPath } = await import('../modules/worktrees/paths');
+    await commitToBranch(repoPath(other.id), 'main', { 'client/src/cart/Cart.vue': 'x' });
+    const sha = await git(repoPath(other.id), ['rev-parse', 'refs/heads/main']);
+    routePull({ number: 46, sha, files: [{ filename: 'client/src/cart/Cart.vue' }] });
+    const answer = await h.api(
+      world.user,
+      'GET',
+      `/api/v1/projects/${other.id}/pulls/46/door-verdict`,
+    );
+    expect(answer.json.verdict).toBe('noProof');
+    expect(answer.json.reasons[0]).toMatchObject({ kind: 'map', subjects: ['feature-map.json'] });
+  });
+
+  // Bug caught: a verdict stored for a head the pull request has already left.
+  test('refuses and stores nothing when the head moves while it is read', async () => {
+    const sha = await commit({ 'client/src/cart/Cart.vue': 'v5' });
+    const moved = await commit({ 'client/src/cart/Cart.vue': 'v6' });
+    routePull({ number: 47, sha, files: [{ filename: 'client/src/cart/Cart.vue' }] });
+    let reads = 0;
+    api.route('GET', `/repos/${SLUG}/pulls/47`, () => {
+      reads += 1;
+      return {
+        body: {
+          number: 47,
+          state: 'open',
+          head: { ref: 'feature', sha: reads === 1 ? sha : moved },
+          base: { ref: 'main' },
+          labels: [],
+          changed_files: 1,
+        },
+      };
+    });
+    expect((await verdictOf(47)).status).toBe(409);
+    const stored = await h.api(
+      world.user,
+      'GET',
+      `/api/v1/projects/${world.project}/pulls/47/door-verdicts`,
+    );
+    expect(stored.json).toEqual([]);
+  });
+
+  // Bug caught (High): one user reading or making verdicts through another's project.
+  test("another user's project answers 404 on both endpoints", async () => {
+    for (const path of ['door-verdict', 'door-verdicts']) {
+      const answer = await h.api(
+        world.stranger,
+        'GET',
+        `/api/v1/projects/${world.project}/pulls/41/${path}`,
+      );
+      expect(answer.status).toBe(404);
+    }
+  });
+});
