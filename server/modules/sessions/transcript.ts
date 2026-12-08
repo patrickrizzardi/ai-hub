@@ -346,10 +346,12 @@ export const userWords = (texts: Array<unknown>): Words => {
  * or a resume started carries the messages before it as blocks of one row, and the row records one
  * sender for all of them, the last one's (sessions/turns.ts). A message anyone sends is one block, so
  * a row of more than one block, the interrupt's note aside, merged several, and who wrote each block
- * but the last is not on record.
+ * but the last is not on record. A file's text block (claude/turnInput.ts isAttachmentBlock) is part
+ * of the one message it rides in, not another one.
  */
 export const mergedRow = (texts: Array<unknown>): boolean =>
-  withoutInterruptNote(strings(texts)).texts.length > 1;
+  withoutInterruptNote(strings(texts).filter((block) => !isAttachmentBlock(block))).texts.length >
+  1;
 
 /*
  * What someone typed in a user message, judged the one way for a stored row and for the copy the hub
