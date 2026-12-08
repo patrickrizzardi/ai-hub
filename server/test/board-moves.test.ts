@@ -259,18 +259,28 @@ describe('the owner’s decision on a card waiting on Patrick', () => {
     to: TaskStatus;
     decision?: 'approved' | 'rejected';
     reason?: string;
+    says: string;
   };
   test.each<[string, Attempt]>([
-    ['no decision on the release', { to: 'inProgress' }],
-    ['a rejection with no note', { to: 'inProgress', decision: 'rejected' }],
-    ['a rejection with a blank note', { to: 'inProgress', decision: 'rejected', reason: '  ' }],
-    ['a decision on a move to cancelled', { to: 'cancelled', decision: 'approved' }],
-  ])('%s is refused', async (_name, attempt) => {
+    [
+      'no decision on the release',
+      { to: 'inProgress', says: 'waiting on the owner needs a decision' },
+    ],
+    ['a rejection with no note', { to: 'inProgress', decision: 'rejected', says: 'needs a note' }],
+    [
+      'a rejection with a blank note',
+      { to: 'inProgress', decision: 'rejected', reason: '  ', says: 'needs a note' },
+    ],
+    [
+      'a decision on a move to cancelled',
+      { to: 'cancelled', decision: 'approved', says: 'waiting on the owner, and only on its move' },
+    ],
+  ])('%s is refused', async (_name, { says, ...attempt }) => {
     const user = await h.newUser();
     const task = await waiting(user);
     await expect(board.moveTask(user, owner, task.id, attempt)).rejects.toMatchObject({
       kind: 'invalid',
-      message: expect.stringContaining('on the owner'),
+      message: expect.stringContaining(says),
     });
   });
 
