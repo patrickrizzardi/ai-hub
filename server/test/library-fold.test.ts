@@ -265,6 +265,68 @@ const dispatchedBy = async (child: Writer, parent: Writer): Promise<void> => {
 const replacedTold = async (writer: Writer, changeId: number): Promise<string> =>
   toldOf(writer.sessionId, `Your change ${changeId} to the library was replaced by change`);
 
+describe('an agent reads a waiting change before it writes', () => {
+  // Bug caught (Chief, 2026-12-08): the Library Fixer, sent to check pending drafts it did not
+  // write, could not read them and wrote probe changes that replaced them. Tier: High
+  // (authorization: who sees a pending change; data integrity: reading never writes).
+  test('any agent with the tool reads a pending change by number and by item, and a decided one only if it wrote to it', async () => {
+    const w = await world();
+    const rule = await createdId(w.user, 'rules', ruleBody());
+    const id = submitted(
+      await w.alice.call('write_rule', { ruleId: rule, reason: 'draft', content: 'Alice text' }),
+    ).id;
+    const byNumber = textOf(await w.bob.call('read_library_change', { changeId: id }));
+    expect(byNumber).toContain('"content": "Alice text"');
+    expect(byNumber).toContain('Reason: draft');
+    const byItem = textOf(await w.bob.call('read_library_change', { kind: 'rule', itemId: rule }));
+    expect(byItem).toContain(`Change ${id}: rule update`);
+    expect(byItem).toContain('"content": "Alice text"');
+    // reading wrote nothing: still Alice's one card
+    expect(await pendingIds(w.user)).toEqual([id]);
+    expect(
+      (await detailOf(w.user, id)).authors.map((entry: { agentName: string }) => entry.agentName),
+    ).toEqual(['Alice']);
+
+    const neither = await w.bob.call('read_library_change', {});
+    expect([neither.isError, textOf(neither)]).toEqual([
+      true,
+      expect.stringContaining('Give either changeId, or both kind and itemId'),
+    ]);
+
+    await w.alice.call('withdraw_library_change', { changeId: id });
+    const decided = await w.bob.call('read_library_change', { changeId: id });
+    expect([decided.isError, textOf(decided)]).toEqual([
+      true,
+      expect.stringContaining(`Change ${id} was proposed by another agent`),
+    ]);
+    expect(textOf(await w.alice.call('read_library_change', { changeId: id }))).toContain(
+      'Status: withdrawn',
+    );
+    expect(textOf(await w.bob.call('read_library_change', { kind: 'rule', itemId: rule }))).toBe(
+      `No change is waiting for rule ${rule}.`,
+    );
+  });
+});
+
+describe('an agent reads a waiting change before it writes: update and delete', () => {
+  // Bug caught (Chief, 2026-12-08): see above. The tool text promises an update and a delete of one
+  // item are separate changes and a by-item read shows both. Tier: High (data integrity).
+  test('reading an item by kind and id shows its waiting update and its waiting delete', async () => {
+    const w = await world();
+    const rule = await createdId(w.user, 'rules', ruleBody());
+    const update = submitted(
+      await w.alice.call('write_rule', { ruleId: rule, reason: 'draft', content: 'Alice text' }),
+    ).id;
+    const removal = submitted(
+      await w.alice.call('delete_rule', { ruleId: rule, reason: 'gone' }),
+    ).id;
+    expect(removal).not.toBe(update);
+    const both = textOf(await w.bob.call('read_library_change', { kind: 'rule', itemId: rule }));
+    expect(both).toContain(`Change ${update}: rule update`);
+    expect(both).toContain(`Change ${removal}: rule delete`);
+  });
+});
+
 describe('a revision from the same job replaces; another job folds in', () => {
   const REVISED = withLine(FIVE_TEXT, 0, 'ONE');
   // Bug caught (Chief, 2026-12-01): the Library Fixer, dispatched by the same lead as the Rule Author,
@@ -283,10 +345,18 @@ describe('a revision from the same job replaces; another job folds in', () => {
         description: 'By the author',
       }),
     ).id;
-    const fixer = submitted(
-      await w.bob.call('write_rule', { ruleId: rule, reason: 'fixer', content: REVISED }),
-    );
+    const fixerAnswer = await w.bob.call('write_rule', {
+      ruleId: rule,
+      reason: 'fixer',
+      content: REVISED,
+    });
+    const fixer = submitted(fixerAnswer);
     expect(fixer).toMatchObject({ merged: false, replaced: author });
+    // Bug caught (Chief, 2026-12-08): the overwrite of the author's draft was answered without
+    // saying whose text was dropped. Tier: High (data integrity: another agent's pending text).
+    expect(textOf(fixerAnswer)).toContain(
+      `It replaced change ${author}, which was still waiting and was written by Alice, not you`,
+    );
     expect(await pendingIds(w.user)).toEqual([fixer.id]);
     const card = await detailOf(w.user, fixer.id);
     // exactly the fixer's text: the line the fixer left out, and the author's other field, are gone
@@ -695,14 +765,15 @@ describe('one card per item, whoever writes to it', () => {
         description: 'Dropped',
       }),
     ).id;
-    const again = submitted(
-      await w.alice.call('write_rule', {
-        ruleId: rule,
-        reason: 'better',
-        content: withLine(FIVE_TEXT, 0, 'Second try'),
-      }),
-    );
+    const againAnswer = await w.alice.call('write_rule', {
+      ruleId: rule,
+      reason: 'better',
+      content: withLine(FIVE_TEXT, 0, 'Second try'),
+    });
+    const again = submitted(againAnswer);
     expect(again).toMatchObject({ merged: false, replaced: first });
+    // replacing one's own change names no other author
+    expect(textOf(againAnswer)).not.toContain('not you');
     expect(await pendingIds(w.user)).toEqual([again.id]);
     const detail = await detailOf(w.user, again.id);
     expect([detail.proposed.content, detail.proposed.description]).toEqual([

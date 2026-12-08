@@ -31,13 +31,10 @@ export {
   entriesOf,
 } from './changeRead';
 export type { EntryRow } from './changeRead';
-export {
-  CardReturnedError,
-  MAX_PENDING_PER_AGENT,
-  proposeChange,
-  proposeDelete,
-} from './changePropose';
-export type { Proposed, Proposer } from './changePropose';
+export { MAX_PENDING_PER_AGENT, proposeChange, proposeDelete } from './changePropose';
+export type { Proposer } from './changePropose';
+export { CardReturnedError } from './changeFiled';
+export type { Proposed } from './changeFiled';
 
 const STAYS_PENDING = 'It stays pending: reject it, and the agent can propose again.';
 

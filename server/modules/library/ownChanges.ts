@@ -4,6 +4,8 @@ import { sequelize } from '../../database/models';
 import LibraryChange from '../../database/models/LibraryChange';
 import { LibraryChangeQuerySchema } from '../../../shared/validation/LibraryChange';
 import type {
+  ChangeTarget,
+  ItemChangeKind,
   LibraryChangeDetail,
   LibraryChangeEntry,
   LibraryChangeKind,
@@ -27,8 +29,12 @@ import { LibraryError } from './errors';
  * write and delete tools filed, so every kind but a git action, an SSH access request and a toolchain
  * request, which have tools of their own. "Its own" is a request the agent wrote to (it is one of the
  * card's authors, whichever session wrote), so a card folded from several agents is each one's;
- * another agent's request, or another user's, is never shown. Reads and decisions go through
- * changes.ts, so a request looks the same here as in the owner's Inbox.
+ * another agent's request, or another user's, is never shown by the list or the withdrawal. One read
+ * is wider: a request still pending can be read by any agent holding read_library_change, whoever
+ * wrote it, by its number or by the item it changes, so an agent revising or checking a waiting
+ * change sees its exact text before it writes (a write over it would replace it); a decided one is
+ * read by its authors only. Reads and decisions go through changes.ts, so a request looks the same
+ * here as in the owner's Inbox.
  *
  * Withdrawing sets the status the owner's switches already use for a request taken back
  * (withdrawn, decidedAt now, a note saying who), so the Inbox lists it as decided and Withdrawn,
@@ -92,6 +98,7 @@ const assertOwn = async (
   { userId, agentId }: OwnCaller,
   row: Pick<LibraryChange, 'userId' | 'kind'> | null,
   id: number,
+  otherAgents = 'You can see and withdraw only your own.',
 ): Promise<Array<{ agentId: number | null }>> => {
   if (row === null || row.userId !== userId) {
     throw new LibraryError(`No such change ${id}`, 'notFound');
@@ -103,24 +110,71 @@ const assertOwn = async (
   }
   const authors = (await authorsOf(userId, [id])).get(id) ?? [];
   if (!authors.some((author) => author.agentId === agentId)) {
-    throw conflict(
-      `Change ${id} was proposed by another agent. You can see and withdraw only your own.`,
-    );
+    throw conflict(`Change ${id} was proposed by another agent. ${otherAgents}`);
   }
   return authors;
 };
 
-// One of the agent's own requests whole, with the proposed fields.
-export const findOwnChange = async (
+// Refuses unless the request exists, is a library change, and is pending or one the agent wrote to.
+const assertReadable = async (
   caller: OwnCaller,
+  row: Pick<LibraryChange, 'userId' | 'kind' | 'status'> | null,
   id: number,
-): Promise<LibraryChangeDetail> => {
+): Promise<void> => {
+  if (
+    row !== null &&
+    row.userId === caller.userId &&
+    isOwnKind(row.kind) &&
+    row.status === 'pending'
+  ) {
+    return;
+  }
   await assertOwn(
     caller,
-    await LibraryChange.findOne({ where: { id, userId: caller.userId } }),
+    row,
     id,
+    "You can read another agent's change only while it is pending; this one is decided.",
   );
-  return findChange(caller.userId, id);
+};
+
+// O(pending requests for the item), one query: the item's pending requests, oldest first (an update
+// and a delete of one item are separate requests).
+const pendingIdsOfItem = async (
+  userId: number,
+  kind: ItemChangeKind,
+  itemId: number,
+): Promise<Array<number>> =>
+  (
+    await sequelize.query<{ id: number }>(
+      `SELECT "id" FROM "libraryChanges"
+       WHERE "userId" = :userId AND "kind" = :kind AND "targetId" = :itemId
+         AND "status" = 'pending' AND NOT "inChat"
+       ORDER BY "id"`,
+      { replacements: { userId, kind, itemId }, type: QueryTypes.SELECT },
+    )
+  ).map(({ id }) => id);
+
+/*
+ * The requests an agent asked to read, whole, with the proposed fields: by number, one pending
+ * request of any agent or a decided one the agent wrote to; by item, every request now pending for
+ * it (empty when none, which the caller reports). Never writes.
+ */
+export const findReadableChanges = async (
+  caller: OwnCaller,
+  target: ChangeTarget,
+): Promise<Array<LibraryChangeDetail>> => {
+  const { userId } = caller;
+  if ('kind' in target) {
+    const ids = await pendingIdsOfItem(userId, target.kind, target.itemId);
+    return Promise.all(ids.map(async (id) => findChange(userId, id)));
+  }
+  const { changeId } = target;
+  await assertReadable(
+    caller,
+    await LibraryChange.findOne({ where: { id: changeId, userId } }),
+    changeId,
+  );
+  return [await findChange(userId, changeId)];
 };
 
 // Withdraws one of the agent's own pending requests; a decided one is refused, naming how.

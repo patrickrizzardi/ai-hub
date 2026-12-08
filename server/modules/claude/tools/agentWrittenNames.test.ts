@@ -136,7 +136,7 @@ const ops = {
     },
   ],
   listLibraryChanges: async () => ({ entries: [change], more: false }),
-  readLibraryChange: async () => change,
+  readLibraryChange: async () => [change],
   resume: async () => ({
     sessionId: 's1',
     state: 'resumed',
