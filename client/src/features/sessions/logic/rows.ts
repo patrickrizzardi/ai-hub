@@ -1,3 +1,4 @@
+import type { SessionFile } from '@shared/validation/SessionFile';
 import type { SessionImage } from '@shared/validation/SessionImage';
 
 import { assertNever } from '@/lib/assertNever';
@@ -89,6 +90,10 @@ type Narration = Exclude<Part, { kind: 'final' | 'tool' | 'dispatch' | 'images' 
 const sameImages = (a: ReadonlyArray<SessionImage>, b: ReadonlyArray<SessionImage>): boolean =>
   a.length === b.length && a.every((image, position) => image.id === b[position]?.id);
 
+/** The same files, in the same order: a file never changes once stored. */
+const sameFiles = (a: ReadonlyArray<SessionFile>, b: ReadonlyArray<SessionFile>): boolean =>
+  a.length === b.length && a.every((file, position) => file.id === b[position]?.id);
+
 /** Rows of words: the same kind, saying the same thing. */
 const sameWords = (a: Narration, b: Part): boolean => {
   switch (a.kind) {
@@ -160,6 +165,7 @@ export const sameRow = (a: Row, b: Row): boolean => {
     return (
       a.entry.text === b.entry.text &&
       sameImages(a.entry.images, b.entry.images) &&
+      sameFiles(a.entry.files, b.entry.files) &&
       a.entry.who === b.entry.who &&
       a.entry.whoTip === b.entry.whoTip &&
       a.entry.undelivered === b.entry.undelivered &&
@@ -199,7 +205,10 @@ export const estimateRow = (row: Row, compact: boolean): number => {
   }
   if (row.kind === 'user') {
     const images = row.entry.images.length === 0 || compact ? 0 : setHeight(row.entry.images) + 10;
-    return gap + (compact ? 28 : 60 + images + 22 * linesOf(row.entry.text, 70));
+    // a file row is 50 px and 4 px apart, with the bubble's 10 px gap above the list
+    const { length: fileCount } = row.entry.files;
+    const files = fileCount === 0 || compact ? 0 : 54 * fileCount - 4 + 10;
+    return gap + (compact ? 28 : 60 + images + files + 22 * linesOf(row.entry.text, 70));
   }
   const { part } = row;
   switch (part.kind) {

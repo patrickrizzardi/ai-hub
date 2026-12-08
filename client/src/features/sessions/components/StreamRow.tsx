@@ -41,7 +41,8 @@ import type { ToolCall } from '../logic/tools';
 import { isOpen, isReplyTool, openTool, replySections, toolCalls, toolWords } from '../logic/tools';
 import type { Part } from '../logic/transcript';
 import { isFromOwner } from '../logic/transcript';
-import { AgentImages, ImageSet } from './ImageSet';
+import { MessageAttachments } from './MessageAttachments';
+import { AgentImages } from './ImageSet';
 
 /** The stream's record of which rows are open; see `OpenRows`. */
 export const OpenRowsContext = createContext<OpenRows | null>(null);
@@ -415,16 +416,24 @@ const bodyOf = (props: StreamRowProps): ReactElement => {
         whoTip={entry.whoTip}
         undelivered={entry.undelivered}
         fill={compact}
-        {...(entry.images.length === 0
+        {...(entry.images.length + entry.files.length === 0
           ? {}
-          : { attachments: <ImageSet images={entry.images} align="end" /> })}
+          : {
+              attachments: <MessageAttachments images={entry.images} files={entry.files} />,
+            })}
       />
       <ArtifactLinkCards text={entry.text} align="end" />
     </>
   );
+  const attached = entry.images.length + entry.files.length;
+  // the word for what a message of attachments alone carries: images alone read as they always did
+  const attachedNoun = ((): string => {
+    if (entry.files.length === 0) return 'image';
+    return entry.images.length === 0 ? 'file' : 'attachment';
+  })();
   const preview =
-    entry.text.trim() === '' && entry.images.length > 0
-      ? `${entry.images.length} ${entry.images.length === 1 ? 'image' : 'images'}`
+    entry.text.trim() === '' && attached > 0
+      ? `${attached} ${attached === 1 ? attachedNoun : `${attachedNoun}s`}`
       : entry.text;
   // Another agent's or the hub's message folds in every view; only the owner's own words stay open.
   return compact || !isFromOwner(entry) ? (

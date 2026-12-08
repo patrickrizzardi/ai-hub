@@ -3,8 +3,13 @@ import type { ReactElement } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { cx } from '@/lib/cx';
 
-import { formatBytes, percentOf } from '../logic/upload';
+import { formatBytes, isImageType, percentOf } from '../logic/upload';
 import type { ShownAttachment } from '../useAttachments';
+import { TypeTile } from './TypeTile';
+
+/** The one line under a tray holding a file the hub does not take, so it is not in every chip. */
+const attachableNote =
+  'You can attach images, PDFs, text and code files, and Word, Excel and PowerPoint files.';
 
 /** What a chip says under its name: its size and how far it has got, or why it stopped. */
 const Status = ({
@@ -64,8 +69,10 @@ const Status = ({
 };
 
 /**
- * The images waiting to go with a message, as chips above its text: a thumbnail, the name, and
- * a bar while it uploads; a file the hub will not take says why in red. Each has a remove button.
+ * What waits to go with a message, as chips above its text, in the order attached: an image has its
+ * thumbnail, any other file its type tile, then the name and a bar while it uploads. A file the hub
+ * will not take says why in red, and while one is there one line lists what can be attached. Each
+ * chip has a remove button.
  */
 export const AttachmentChips = ({
   attachments,
@@ -76,60 +83,75 @@ export const AttachmentChips = ({
   readonly onRemove: (key: string) => void;
   readonly onRetry: (key: string) => void;
 }): ReactElement => (
-  <ul
-    aria-label="Images to send"
-    // on a phone the chips stack full width: the tray holds two and a half and scrolls the rest, so
-    // eight of them never push Send off the screen
-    className="m-0 flex list-none flex-wrap gap-2 px-3 pt-2.5 pb-0 @max-[620px]:max-h-[148px] @max-[620px]:overflow-y-auto @max-[620px]:pb-1"
-  >
-    {attachments.map((attachment) => {
-      const wrong = attachment.phase.kind === 'refused' || attachment.phase.kind === 'failed';
-      return (
-        <li
-          key={attachment.key}
-          className={cx(
-            'relative grid w-[210px] max-w-full grid-cols-[44px_minmax(0,1fr)] items-center gap-x-[9px] gap-y-0.5 rounded-control py-1.5 pr-7 pl-1.5 ring-1 ring-inset @max-[620px]:w-full',
-            wrong ? 'bg-crit-soft ring-crit-edge' : 'bg-surface-2 ring-line',
-          )}
-        >
-          {attachment.preview === null || attachment.phase.kind === 'refused' ? (
-            <span
-              aria-hidden="true"
-              className="row-span-2 grid size-11 place-items-center rounded-chip bg-surface-3 text-faint"
-            >
-              <Icon name="image" size={18} />
-            </span>
-          ) : (
-            <img
-              src={attachment.preview}
-              alt=""
-              className="row-span-2 block size-11 rounded-chip object-cover"
-            />
-          )}
-          <span
-            title={attachment.name}
-            className="self-end truncate text-small leading-[1.2] font-medium"
-          >
-            {attachment.name}
-          </span>
-          <span
+  <>
+    <ul
+      aria-label="Files to send"
+      // on a phone the chips stack full width: the tray holds two and a half and scrolls the rest, so
+      // eight of them never push Send off the screen
+      className="m-0 flex list-none flex-wrap gap-2 px-3 pt-2.5 pb-0 @max-[620px]/pane:max-h-[148px] @max-[620px]/pane:overflow-y-auto @max-[620px]/pane:pb-1"
+    >
+      {attachments.map((attachment) => {
+        const { phase } = attachment;
+        const wrong = phase.kind === 'refused' || phase.kind === 'failed';
+        const thumbnail =
+          attachment.preview !== null && phase.kind !== 'refused' && isImageType(attachment.mime)
+            ? attachment.preview
+            : null;
+        return (
+          <li
+            key={attachment.key}
             className={cx(
-              'grid gap-1 self-start font-mono text-micro leading-[1.2]',
-              wrong ? 'text-crit' : 'text-faint',
+              'relative grid w-[210px] max-w-full grid-cols-[44px_minmax(0,1fr)] items-center gap-x-[9px] gap-y-0.5 rounded-control py-1.5 pr-7 pl-1.5 ring-1 ring-inset @max-[620px]/pane:w-full',
+              wrong ? 'bg-crit-soft ring-crit-edge' : 'bg-surface-2 ring-line',
             )}
           >
-            <Status attachment={attachment} onRetry={() => onRetry(attachment.key)} />
-          </span>
-          <button
-            type="button"
-            aria-label={`Remove ${attachment.name}`}
-            onClick={() => onRemove(attachment.key)}
-            className="absolute top-1 right-1 grid size-[22px] place-items-center rounded-chip border-0 bg-transparent p-0 text-dim hover:bg-hover hover:text-fg"
-          >
-            <Icon name="close" size={14} />
-          </button>
-        </li>
-      );
-    })}
-  </ul>
+            {thumbnail === null ? (
+              <TypeTile
+                name={attachment.name}
+                size="chip"
+                dim={phase.kind === 'refused'}
+                className="row-span-2"
+              />
+            ) : (
+              <img
+                src={thumbnail}
+                alt=""
+                className="row-span-2 block size-11 rounded-chip object-cover"
+              />
+            )}
+            <span
+              title={attachment.name}
+              className="self-end truncate text-small leading-[1.2] font-medium"
+            >
+              {attachment.name}
+            </span>
+            <span
+              className={cx(
+                'grid gap-1 self-start font-mono text-micro leading-[1.2]',
+                wrong ? 'text-crit' : 'text-dim',
+              )}
+            >
+              <Status attachment={attachment} onRetry={() => onRetry(attachment.key)} />
+            </span>
+            <button
+              type="button"
+              aria-label={`Remove ${attachment.name}`}
+              onClick={() => onRemove(attachment.key)}
+              className="absolute top-1 right-1 grid size-[22px] place-items-center rounded-chip border-0 bg-transparent p-0 text-dim hover:bg-hover hover:text-fg"
+            >
+              <Icon name="close" size={14} />
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+    {attachments.some(
+      (attachment) => attachment.phase.kind === 'refused' && attachment.phase.unsupported === true,
+    ) ? (
+      <p className="m-0 flex items-baseline gap-1.5 px-3 pt-2 text-small leading-[1.4] text-dim">
+        <Icon name="info" size={13} className="relative top-0.5 flex-none" />
+        <span>{attachableNote}</span>
+      </p>
+    ) : null}
+  </>
 );

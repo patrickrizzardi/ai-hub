@@ -7,6 +7,7 @@ import {
   TranscriptQuerySchema,
 } from '../../../shared/validation/Transcript';
 import type { Sender, Transcript } from '../../../shared/validation/Transcript';
+import type { SessionFile } from '../../../shared/validation/SessionFile';
 import type { SessionImage } from '../../../shared/validation/SessionImage';
 import {
   outputMaxFor,
@@ -17,6 +18,7 @@ import {
 import { withoutLibraryNote } from '../claude/context/libraryNote';
 import { withoutNotes } from '../claude/context/relevanceNotes';
 import { withoutRules } from '../claude/context/relevanceRules';
+import { isAttachmentBlock } from '../claude/turnInput';
 import { PROMPT_TAGS } from '../claude/promptTags';
 import {
   ASK_USER_TOOL,
@@ -28,6 +30,8 @@ import {
   durationBetween,
   toolLabel,
 } from '../claude/toolEvents';
+import { FILE_COLUMNS, toFile } from '../files/store';
+import type { FileRow } from '../files/store';
 import { IMAGE_COLUMNS, toImage } from '../images/store';
 import type { ImageRow } from '../images/store';
 import type { Redactor } from '../secrets/redact';
@@ -90,6 +94,7 @@ import { BLOCKS_CTE, labelInput, ORDERED_BLOCKS_PATH, storedCte } from './transc
  * renumbers every session (adding thinking did), which the client survives by checking the last
  * entry it holds against the server's (Transcript.ts).
  *
+ * Files (files/, migration 151) ride on their message the same way, in `files`, from their own table.
  * Images (images/, migration 88) are read from their own table, never from the payload. A user
  * message carries `images`, those whose messageId is the uuid the hub stamped on it (a user
  * entry's own uuid, a queued command's source_uuid; images/send.ts), in their position: one query
@@ -197,10 +202,13 @@ WITH ${storedCte()}, "entries" AS (
   WHERE EXISTS (
     SELECT 1 FROM jsonb_array_elements("texts") AS "t"
     WHERE jsonb_typeof("t") = 'string' AND trim("t" #>> '{}') <> ''
-  ) OR ("role" = 'user' AND "messageUuid" ~ '${UUID_PATTERN}' AND EXISTS (
+  ) OR ("role" = 'user' AND "messageUuid" ~ '${UUID_PATTERN}' AND (EXISTS (
     SELECT 1 FROM "sessionImages" AS "i"
     WHERE "i"."sessionId" = $1 AND "i"."messageId" = "messageUuid"::uuid
-  ))
+  ) OR EXISTS (
+    SELECT 1 FROM "sessionFiles" AS "f"
+    WHERE "f"."sessionId" = $1 AND "f"."messageId" = "messageUuid"::uuid
+  )))
   UNION ALL
   SELECT "id", "ord", 0, 'toolUse', NULL, NULL, NULL, "timestamp", NULL, NULL, NULL, "toolId", "name", "input",
     "cwd", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
@@ -269,6 +277,8 @@ interface Row {
 interface PageImages {
   byMessage: Map<string, Array<SessionImage>>;
   byId: Map<string, SessionImage>;
+  // a user message's files by its uuid, in their order
+  filesByMessage: Map<string, Array<SessionFile>>;
 }
 
 // The string elements of a text list: a block that is not text has none.
@@ -302,7 +312,8 @@ export const hubBlock = (text: string): boolean =>
 // message is one block, its text without the wrapping. The live messageDelivered reads a message
 // the same way (dispatch.ts).
 export const userWords = (texts: Array<unknown>): Words => {
-  const blocks = strings(texts);
+  // a file's text block is not words (claude/turnInput.ts isAttachmentBlock)
+  const blocks = strings(texts).filter((block) => !isAttachmentBlock(block));
   const [only] = blocks;
   if (blocks.length === 1 && only !== undefined) {
     const hub = withoutHubMessage(only);
@@ -335,10 +346,12 @@ export const userWords = (texts: Array<unknown>): Words => {
  * or a resume started carries the messages before it as blocks of one row, and the row records one
  * sender for all of them, the last one's (sessions/turns.ts). A message anyone sends is one block, so
  * a row of more than one block, the interrupt's note aside, merged several, and who wrote each block
- * but the last is not on record.
+ * but the last is not on record. A file's text block (claude/turnInput.ts isAttachmentBlock) is part
+ * of the one message it rides in, not another one.
  */
 export const mergedRow = (texts: Array<unknown>): boolean =>
-  withoutInterruptNote(strings(texts)).texts.length > 1;
+  withoutInterruptNote(strings(texts).filter((block) => !isAttachmentBlock(block))).texts.length >
+  1;
 
 /*
  * What someone typed in a user message, judged the one way for a stored row and for the copy the hub
@@ -403,6 +416,8 @@ const messageOf = (row: Row, index: number, images: PageImages): Entry | null =>
   }
   const { typed: _typed, ...words } = userWords(row.texts);
   const carried = row.messageUuid === null ? undefined : images.byMessage.get(row.messageUuid);
+  const carriedFiles =
+    row.messageUuid === null ? undefined : images.filesByMessage.get(row.messageUuid);
   return {
     type: 'message',
     index,
@@ -410,6 +425,7 @@ const messageOf = (row: Row, index: number, images: PageImages): Entry | null =>
     ...(row.messageUuid === null ? {} : { id: row.messageUuid }),
     ...words,
     ...(carried === undefined ? {} : { images: carried }),
+    ...(carriedFiles === undefined ? {} : { files: carriedFiles }),
     timestamp,
     midTurn,
     from: senderOf(
@@ -483,7 +499,7 @@ const pageImages = async (sessionId: string, rows: Array<Row>): Promise<PageImag
   const imageIds = rows.flatMap((row) =>
     row.kind === 'image' && UUID.test(row.imageId ?? '') ? [row.imageId ?? ''] : [],
   );
-  const found: PageImages = { byMessage: new Map(), byId: new Map() };
+  const found: PageImages = { byMessage: new Map(), byId: new Map(), filesByMessage: new Map() };
   if (messageIds.length === 0 && imageIds.length === 0) return found;
   const stored = await sequelize.query<ImageRow>(
     `SELECT ${IMAGE_COLUMNS} FROM "sessionImages"
@@ -499,6 +515,20 @@ const pageImages = async (sessionId: string, rows: Array<Row>): Promise<PageImag
       list.push(image);
       found.byMessage.set(image.messageId, list);
     }
+  }
+  if (messageIds.length === 0) return found;
+  const storedFiles = await sequelize.query<FileRow>(
+    `SELECT ${FILE_COLUMNS} FROM "sessionFiles"
+     WHERE "sessionId" = $1 AND "messageId" = ANY($2::uuid[])
+     ORDER BY "position", "createdAt", "id"`,
+    { bind: [sessionId, messageIds], type: QueryTypes.SELECT },
+  );
+  for (const row of storedFiles) {
+    const file = toFile(row);
+    if (file.messageId === null) continue;
+    const list = found.filesByMessage.get(file.messageId) ?? [];
+    list.push(file);
+    found.filesByMessage.set(file.messageId, list);
   }
   return found;
 };

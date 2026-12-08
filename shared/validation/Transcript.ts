@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 import { queryNumber } from './queryNumber';
+import { SessionFileSchema } from './SessionFile';
 import { SessionImageSchema } from './SessionImage';
 import { ToolResultSchema, ToolUseSchema } from './ToolEvent';
 
@@ -92,6 +93,9 @@ export const TranscriptMessageSchema = v.object({
   // on a user message only: the images it carried, in the order they were attached. A message of
   // images alone has `text` ''. Absent when it carried none.
   images: v.optional(v.array(SessionImageSchema)),
+  // on a user message only: the files it carried (SessionFile.ts), in the order they were attached.
+  // A message of files alone has `text` ''. Absent when it carried none.
+  files: v.optional(v.array(SessionFileSchema)),
 });
 
 export const TranscriptToolUseSchema = v.object({ ...ToolUseSchema.entries, index: v.number() });

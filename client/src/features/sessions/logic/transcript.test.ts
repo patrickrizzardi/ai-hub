@@ -6,6 +6,7 @@ import type { SessionTreeEntry, TranscriptMessage } from '../api/types';
 import type { SessionEvent } from '../api/types';
 import type { LiveAction, LiveSession } from './live';
 import { emptyLive, liveReducer } from './live';
+import { sessionFile } from '../testRoutes';
 import type { Entry } from './transcript';
 import { assembleTranscript } from './transcript';
 
@@ -642,4 +643,34 @@ test('only the text a running turn is still writing is marked for the caret', ()
   expect(written(typing, true)).toEqual([true]);
   expect(written({ ...typing, activity: 'thinking' }, true)).toEqual([false]);
   expect(written({ ...typing, open: false, activity: null }, false)).toEqual([]);
+});
+
+// Bug: a file attached to a message this page did not send (one shown live from the socket, its file
+// announced by `fileAdded`) shows under its message only after a reload, since the live message
+// carries no files; or a file shows under another message. Tier: Medium (assembly of live items with
+// the session's files).
+test('a live message takes the session files whose messageId is its id, and its own files win', () => {
+  const attached = sessionFile('88888888-8888-4888-8888-0000000000a1', { messageId: 'm-hub' });
+  const own = sessionFile('88888888-8888-4888-8888-0000000000a2', { messageId: 'm-mine' });
+  const elsewhere = sessionFile('88888888-8888-4888-8888-0000000000a3', { messageId: 'm-other' });
+  const live: LiveSession = {
+    ...emptyLive,
+    items: [
+      { kind: 'user', key: 'u', turn: 0, text: 'see attached', at: 0, id: 'm-hub' },
+      { kind: 'user', key: 'v', turn: 0, text: 'mine', at: 0, id: 'm-mine', files: [attached] },
+      { kind: 'user', key: 'w', turn: 0, text: 'no files', at: 0, id: 'm-none' },
+    ],
+  };
+  const entries = assembleTranscript({
+    messages: [],
+    live,
+    children: [],
+    questions: [],
+    active: true,
+    senderName,
+    sessionFiles: [attached, own, elsewhere],
+  });
+  expect(
+    entries.map((entry) => (entry.kind === 'user' ? entry.files.map(({ id }) => id) : null)),
+  ).toEqual([[attached.id], [attached.id], []]);
 });

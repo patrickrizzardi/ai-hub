@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 
-import type { SessionImage } from '@shared/validation/SessionImage';
-
 import type { SessionTreeEntry } from './api/types';
 import type { StartInput } from './api/useSessionSocket';
 import { useSessionSocket } from './api/useSessionSocket';
 import type { QueuedItem } from './logic/live';
 import type { LiveStore } from './logic/liveStore';
+import type { Sendable } from './logic/upload';
+
+/** No images and no files: what a send with no attachments carries. */
+const nothing: Sendable = { images: [], files: [] };
 
 const idleStart: StartState = { pending: false, problem: null };
 
@@ -33,14 +35,14 @@ export interface SessionActions {
   /** Whether the agent is working: a turn is open, or its row says a run is. */
   readonly busy: (sessionId: string) => boolean;
   /**
-   * Sends `text` with `images` (finished uploads) attached; false when the socket was down, so the
-   * caller keeps the draft and its images. With `marksFrom` the hub appends the unsent marks of every
+   * Sends `text` with `attached` (finished image and file uploads) attached; false when the socket
+   * was down, so the caller keeps the draft and its attachments. With `marksFrom` the hub appends the unsent marks of every
    * frame of that artifact, grouped by frame label, to the message.
    */
   readonly send: (
     sessionId: string,
     text: string,
-    images: ReadonlyArray<SessionImage> | undefined,
+    attached: Sendable | undefined,
     marksFrom?: MarkSource,
   ) => boolean;
   /**
@@ -60,15 +62,15 @@ export interface SessionActions {
    */
   readonly startSession: (input: StartInput, onStarted: (sessionId: string) => void) => void;
   /**
-   * Images refused sends gave back to a session, waiting for its box; empty when none wait. Read
-   * them with `takeReturned`, which hands them over once.
+   * Images and files refused sends gave back to a session, waiting for its box; empty when none
+   * wait. Read them with `takeReturned`, which hands them over once.
    */
-  readonly returned: (sessionId: string) => ReadonlyArray<SessionImage>;
+  readonly returned: (sessionId: string) => Sendable;
   /**
-   * Hands over the images waiting for a session's box and forgets them, so a box that mounts again
+   * Hands over the uploads waiting for a session's box and forgets them, so a box that mounts again
    * never gets them twice.
    */
-  readonly takeReturned: (sessionId: string) => ReadonlyArray<SessionImage>;
+  readonly takeReturned: (sessionId: string) => Sendable;
 }
 
 interface SessionActionsInput {
@@ -110,9 +112,9 @@ export const useSessionActions = ({
     start !== null && start.owner === draftId
       ? { pending: start.pending, problem: start.problem }
       : idleStart;
-  // images refused sends gave back, by session, until a box takes them; the page's owner holds them
+  // uploads refused sends gave back, by session, until a box takes them; the page's owner holds them
   // so a box mounting again cannot replay them, and the tick re-renders the box that should
-  const returned = useRef<Readonly<Record<string, ReadonlyArray<SessionImage>>>>({});
+  const returned = useRef<Readonly<Record<string, Sendable>>>({});
   const [, setReturnedTick] = useState(0);
   const socket = useSessionSocket({
     store,
@@ -120,10 +122,14 @@ export const useSessionActions = ({
     onAnswered,
     onRefused: (message, send) => {
       setProblem(message);
-      if (send !== null && send.images.length > 0) {
+      if (send !== null && send.images.length + send.files.length > 0) {
+        const held = returned.current[send.sessionId] ?? nothing;
         returned.current = {
           ...returned.current,
-          [send.sessionId]: [...(returned.current[send.sessionId] ?? []), ...send.images],
+          [send.sessionId]: {
+            images: [...held.images, ...send.images],
+            files: [...held.files, ...send.files],
+          },
         };
         setReturnedTick((tick) => tick + 1);
       }
@@ -139,22 +145,24 @@ export const useSessionActions = ({
 
   return {
     problem,
-    returned: (sessionId) => returned.current[sessionId] ?? [],
+    returned: (sessionId) => returned.current[sessionId] ?? nothing,
     takeReturned: (sessionId) => {
-      const images = returned.current[sessionId] ?? [];
+      const back = returned.current[sessionId] ?? nothing;
       returned.current = Object.fromEntries(
         Object.entries(returned.current).filter(([id]) => id !== sessionId),
       );
-      return images;
+      return back;
     },
     busy,
     starting,
-    send: (sessionId, text, sentImages, marksFrom) => {
-      const images = sentImages ?? [];
+    send: (sessionId, text, attached, marksFrom) => {
+      const { images, files } = attached ?? nothing;
       const waiting = busy(sessionId) || held(sessionId);
       const imageIds = images.map((image) => image.id);
+      const fileIds = files.map((file) => file.id);
       const frame = {
         ...(imageIds.length === 0 ? {} : { imageIds }),
+        ...(fileIds.length === 0 ? {} : { fileIds }),
         ...marksFrom,
       };
       if (!socket.send({ type: 'send', sessionId, text, ...frame })) {
@@ -167,6 +175,7 @@ export const useSessionActions = ({
         sessionId,
         text,
         ...(images.length === 0 ? {} : { images }),
+        ...(files.length === 0 ? {} : { files }),
         busy: waiting,
         at: Date.now(),
         order: store.nextOrder(),

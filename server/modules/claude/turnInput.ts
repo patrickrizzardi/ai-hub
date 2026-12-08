@@ -1,5 +1,6 @@
 import type { UUID } from 'node:crypto';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { FileKind } from '../../../shared/validation/SessionFile';
 import type { ImageMime } from '../../../shared/validation/SessionImage';
 
 /*
@@ -20,10 +21,18 @@ import type { ImageMime } from '../../../shared/validation/SessionImage';
  * has no text block (the API refuses an empty one). The image's hub id stays here: the CLI gets the
  * block alone. The CLI shrinks and re-encodes an image the model gets itself (its long side to about
  * 2000 px, anything over about 500 KB to a JPEG), so the original goes as it was uploaded.
+ *
+ * A message's files (files/send.ts) go after its images and before its text: a PDF as the API's
+ * base64 `document` block with its name as the title, every other file as a text block
+ * `<attachment name="…" kind="…">` around the text the hub made of it (files/sniff.ts), with any
+ * `</attachment` in that text written `&lt;/attachment` so the file cannot close its block. The CLI
+ * does not touch these blocks, unlike images (measured against a fake API: a document block, a
+ * text-source document and a text block reached the request byte for byte). Every later request of
+ * the session carries them again, as the session's history, so a PDF costs its tokens each turn.
  */
 
 // An image a message carries: its bytes as base64 and their type, and the hub's id for it, with
-// the ids its message has been claimed and linked under, oldest first (images/send.ts linkImages).
+// the ids its message has been claimed and linked under, oldest first (images/send.ts linkAttachments).
 export interface PromptImage {
   imageId: string;
   mime: ImageMime;
@@ -31,10 +40,33 @@ export interface PromptImage {
   links: Array<string>;
 }
 
-// A message with images: its text, maybe empty, and its images in the order they were attached.
+// A file a message carries: its hub id and the ids its message has been claimed and linked under
+// (files/send.ts), its name and kind, and its content as the model gets it: a PDF's bytes as base64,
+// any other kind's text.
+export interface PromptFile {
+  fileId: string;
+  name: string;
+  kind: FileKind;
+  data: string;
+  links: Array<string>;
+}
+
+// The images and files a message carries, in the order they were attached.
+export interface Attached {
+  images: Array<PromptImage>;
+  files: Array<PromptFile>;
+}
+
+// Whether there is anything attached.
+export const isAttached = ({ images, files }: Attached): boolean =>
+  images.length + files.length > 0;
+
+// A message with attachments: its text, maybe empty, its images in the order they were attached, and
+// its files likewise (absent for none).
 export interface ImageMessage {
   text: string;
   images: Array<PromptImage>;
+  files?: Array<PromptFile>;
 }
 
 // One message as a turn takes it.
@@ -57,6 +89,12 @@ export const imagesOf = (prompt: TurnPrompt): Array<PromptImage> =>
     ? []
     : prompt.flatMap((message) => (typeof message === 'string' ? [] : message.images));
 
+// The files a prompt carries, in order.
+export const filesOf = (prompt: TurnPrompt): Array<PromptFile> =>
+  typeof prompt === 'string'
+    ? []
+    : prompt.flatMap((message) => (typeof message === 'string' ? [] : (message.files ?? [])));
+
 export interface TurnInput {
   iterable: AsyncIterable<SDKUserMessage>;
   push: (content: TurnPrompt, priority?: 'next', uuid?: UUID) => string;
@@ -65,6 +103,38 @@ export interface TurnInput {
 
 type Blocks = Exclude<SDKUserMessage['message']['content'], string>;
 
+const attributeOf = (value: string): string =>
+  value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
+
+const ATTACHMENT_OPEN = '<attachment name="';
+const ATTACHMENT_CLOSE = '\n</attachment>';
+
+// A file's text with every closing tag of its block made harmless, so the file cannot end its block
+// early and have its own words read as the owner's message after it. Only that tag is touched: code
+// and markup keep their `<`. O(n) time and memory in the text's length.
+const contentOf = (text: string): string => text.replaceAll(/<\/(attachment)/gi, '&lt;/$1');
+
+// Whether a stored text block is a file's text as fileBlocks wrote it, not words someone typed:
+// the transcript leaves it out of a message's text (the file rides on the message in `files`).
+export const isAttachmentBlock = (text: string): boolean =>
+  text.startsWith(ATTACHMENT_OPEN) && text.endsWith(ATTACHMENT_CLOSE);
+
+const fileBlocks = (files: ReadonlyArray<PromptFile>): Blocks => [
+  ...files
+    .filter(({ kind }) => kind === 'pdf')
+    .map(({ name, data }) => ({
+      type: 'document' as const,
+      source: { type: 'base64' as const, media_type: 'application/pdf' as const, data },
+      title: name,
+    })),
+  ...files
+    .filter(({ kind }) => kind !== 'pdf')
+    .map(({ name, kind, data }) => ({
+      type: 'text' as const,
+      text: `${ATTACHMENT_OPEN}${attributeOf(name)}" kind="${kind}">\n${contentOf(data)}${ATTACHMENT_CLOSE}`,
+    })),
+];
+
 const blocksOf = (message: Message): Blocks => {
   if (typeof message === 'string') return [{ type: 'text', text: message }];
   return [
@@ -72,6 +142,7 @@ const blocksOf = (message: Message): Blocks => {
       type: 'image' as const,
       source: { type: 'base64' as const, media_type: mime, data },
     })),
+    ...fileBlocks(message.files ?? []),
     ...(message.text === '' ? [] : [{ type: 'text' as const, text: message.text }]),
   ];
 };

@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { MemoryRouter } from 'react-router';
 
 import type { ArtifactRow } from '../artifacts/api/types';
+import type { SessionFile } from '@shared/validation/SessionFile';
 import type { SessionImage } from '@shared/validation/SessionImage';
 import type { SessionQuestionView } from '@shared/validation/SessionQuestion';
 
@@ -23,7 +24,7 @@ import type {
 import { SessionsPage } from './SessionsPage';
 import { imageRoutes, questionRoute, rootId, stamp } from './testRoutes';
 
-export { rootId, sessionImage } from './testRoutes';
+export { rootId, sessionFile, sessionImage } from './testRoutes';
 
 /*
  * A small in-memory hub for the Sessions page's flow tests. Like the Library's, the network is
@@ -206,7 +207,9 @@ const fakeSocket = (started: Map<string, SessionTreeEntry>): FakeSocket => {
       socket.sent.push(frame);
       // like the hub: a send into a session with text is acknowledged, later and to this socket
       // only; an interrupt with no text has no message of its own and gets no ack
-      const images = Array.isArray(frame['imageIds']) ? frame['imageIds'].length : 0;
+      const images =
+        (Array.isArray(frame['imageIds']) ? frame['imageIds'].length : 0) +
+        (Array.isArray(frame['fileIds']) ? frame['fileIds'].length : 0);
       if (
         frame['type'] === 'send' &&
         typeof frame['text'] === 'string' &&
@@ -296,6 +299,7 @@ export const fakeSessionsServer = (
     refuseHandover = false,
     pageLimit = pageCap,
     images = {},
+    files = {},
     artifacts = {},
     questions = {},
     others = [],
@@ -307,6 +311,8 @@ export const fakeSessionsServer = (
     readonly topLevelAnswersEvery?: boolean;
     /** Each session's images, as GET /sessions/:id/images lists them. */
     readonly images?: Record<string, Array<SessionImage>>;
+    /** Each session's files, as GET /sessions/:id/files lists them. */
+    readonly files?: Record<string, Array<SessionFile>>;
     /** Each session's tree's artifacts, as GET /sessions/:id/artifacts lists them. */
     readonly artifacts?: Record<string, Array<ArtifactRow>>;
     /** Each session's questions, as GET /sessions/:id/questions lists them; an answer updates them. */
@@ -318,7 +324,7 @@ export const fakeSessionsServer = (
   } = {},
 ): SessionsServer => {
   const library = fakeServer();
-  const imageRoute = imageRoutes(images);
+  const imageRoute = imageRoutes(images, files);
   const started = new Map<string, SessionTreeEntry>();
   const socket = fakeSocket(started);
   const requests: SessionsServer['requests'] = [];

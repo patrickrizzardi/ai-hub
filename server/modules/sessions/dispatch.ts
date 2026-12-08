@@ -2,9 +2,9 @@ import Session from '../../database/models/Session';
 import type { SessionMode } from '../../../shared/validation/Session';
 import { startTurn } from '../claude/execute';
 import type { HubToolName } from '../../../shared/validation/Claude';
-import type { SessionImage } from '../../../shared/validation/SessionImage';
-import type { Message, PromptImage } from '../claude/turnInput';
-import { handOverWithImages } from '../images/send';
+import { isAttached } from '../claude/turnInput';
+import type { Attached, Message } from '../claude/turnInput';
+import { attachmentEvents, handOverWithAttachments } from '../images/send';
 import { toDelivered } from '../claude/context/libraryNote';
 import { loadRelevanceNotes, loadRelevanceRules } from '../claude/context/loadContext';
 import { hubToolsFor } from '../claude/tools';
@@ -122,9 +122,9 @@ export { setFollowDispatched } from './followDispatched';
  * nothing to carry it is a stop alone (turnInterrupted, no turn after it), and with no turn running
  * it does nothing. This is how a client that already sent its message mid-turn stops the step.
  *
- * A message to a continued session may carry images uploaded to it (imageIds), and then may have no
- * text; they are claimed once every check has passed (images/send.ts) and travel beside its text
- * through every path a text takes (claude/turnInput.ts). The picker is not asked about no text.
+ * A message to a continued session may carry images and files uploaded to it (imageIds, fileIds), and
+ * then may have no text; they are claimed once every check has passed (images/send.ts) and travel
+ * beside its text through every path a text takes (claude/turnInput.ts). No text, no picker.
  *
  * onSent(sessionId, id) is told, once per message with text or images, the id the message has in its turn,
  * after the session exists and the message has been handed over: the id send() gave it when it went
@@ -184,9 +184,10 @@ export { setFollowDispatched } from './followDispatched';
 export type { Runner } from './turnStarter';
 
 // Either a new session of this agent in this project (null: no project, see the header), or a
-// session the user already has, with the ids of the images the message carries (see the header).
+// session the user already has, with the ids of its images and files (see the header).
 export type DispatchTarget =
-  { sessionId: string; imageIds?: Array<string> } | { agentId: number; projectId: number | null };
+  | { sessionId: string; imageIds?: Array<string>; fileIds?: Array<string> }
+  | { agentId: number; projectId: number | null };
 
 // What onSent is told (see the header).
 export type Sent = (sent: { sessionId: string; id: string }) => void;
@@ -237,8 +238,8 @@ interface Handover {
   agentId: number;
   sessionId: string;
   text: string;
-  // the images the message carries (images/send.ts claimImages); empty for most messages
-  images: Array<PromptImage>;
+  // the images and files the message carries (images/send.ts); none for most, and for a new session
+  attached: Attached;
   skipRelevance: boolean;
   interrupt: boolean;
   emit: Emit;
@@ -286,7 +287,7 @@ const handOver = async (
     agentId,
     sessionId,
     text,
-    images,
+    attached,
     skipRelevance,
     interrupt,
     emit,
@@ -302,8 +303,8 @@ const handOver = async (
   },
   picker: RulePicker,
 ): Promise<void> => {
-  // an interrupt with no text or images has no message to send (see the header)
-  const textless = text === '' && images.length === 0;
+  // an interrupt with no text, images or files has no message to send (see the header)
+  const textless = text === '' && attached.images.length + attached.files.length === 0;
   // The next turn's options are built before the cancel, so a failure there stops nothing; then the
   // cancel goes out ahead of the pick.
   const next = interrupt && runningTurn(sessionId) !== undefined ? await prepare() : null;
@@ -328,7 +329,7 @@ const handOver = async (
     { sessionId, library: textless ? null : library },
     picked.text,
     async (body) => {
-      const message: Message = images.length === 0 ? body : { text: body, images };
+      const message: Message = isAttached(attached) ? { text: body, ...attached } : body;
       return stopped !== null && next !== null
         ? startInterrupted(stopped, {
             sessionId,
@@ -539,7 +540,7 @@ const startSession = async (
         agentId: agent.id,
         sessionId: id,
         text,
-        images: [],
+        attached: { images: [], files: [] },
         skipRelevance,
         interrupt,
         emit,
@@ -570,7 +571,8 @@ const continueSession = async (
     fromSessionId,
     attach,
     imageIds = [],
-  }: DispatchInput & { sessionId: string; imageIds?: Array<string> },
+    fileIds = [],
+  }: DispatchInput & { sessionId: string; imageIds?: Array<string>; fileIds?: Array<string> },
   runner: Runner,
   picker: RulePicker,
 ): Promise<string> =>
@@ -629,20 +631,17 @@ const continueSession = async (
     const ready = runningTurn(session.id) === undefined ? await prepare() : null;
     // taken last, so a check above that refuses the send leaves them where they were
     const told = reportTo(session.id, onSent);
-    const added = (image: SessionImage): void => {
-      emit({ type: 'imageAdded', sessionId: session.id, image });
-    };
-    await handOverWithImages(
-      { userId, sessionId: session.id, imageIds },
-      added,
-      async (images, stamp) =>
+    await handOverWithAttachments(
+      { userId, sessionId: session.id, imageIds, fileIds },
+      attachmentEvents(emit, session.id),
+      async (claimed, stamp) =>
         handOver(
           {
             userId,
             agentId,
             sessionId: session.id,
             text,
-            images,
+            attached: claimed,
             skipRelevance,
             interrupt,
             emit,

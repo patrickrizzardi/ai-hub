@@ -7,7 +7,7 @@ import { ArtifactError } from '../../modules/artifacts/errors';
 import { withArtifactMarks } from '../../modules/artifacts/send';
 import { TurnError } from '../../modules/claude/runError';
 import { ImageError } from '../../modules/images/errors';
-import { freedImagesOf } from '../../modules/images/send';
+import { freedAttachmentsOf } from '../../modules/images/send';
 import { LibraryError } from '../../modules/library/errors';
 import { cancelTurn } from '../../modules/sessions/cancelTurn';
 import { dispatch } from '../../modules/sessions/dispatch';
@@ -87,11 +87,14 @@ const publicMessage = (error: unknown): string => {
 };
 
 const fail = (ws: WsSocket, error: unknown): void => {
-  const freedImageIds = freedImagesOf(error);
+  const freed = freedAttachmentsOf(error);
   reply(ws, {
     type: 'error',
     message: publicMessage(error),
-    ...(freedImageIds === undefined ? {} : { freedImageIds: [...freedImageIds] }),
+    ...(freed === undefined || freed.images.length === 0
+      ? {}
+      : { freedImageIds: [...freed.images] }),
+    ...(freed === undefined || freed.files.length === 0 ? {} : { freedFileIds: [...freed.files] }),
   });
 };
 
@@ -218,8 +221,8 @@ const handle = async (app: YinzerFlow, ws: WsSocket, message: ClientMessage): Pr
       const attach = (sessionId: string): ((event: SessionEvent) => void) =>
         follow(app, ws, sessionId);
       // the schema lets text be missing only on an interrupt, which has no message of its own, and
-      // empty on a message of images alone
-      const { skipRelevance = false, interrupt = false, imageIds = [] } = message;
+      // empty on a message of images or files alone
+      const { skipRelevance = false, interrupt = false, imageIds = [], fileIds = [] } = message;
       const marked = await withMarksOf(userId, message);
       const { text } = marked;
       // the sender alone is told the message was accepted: the session's events go to the channel
@@ -233,6 +236,7 @@ const handle = async (app: YinzerFlow, ws: WsSocket, message: ClientMessage): Pr
             sessionId: message.sessionId,
             text,
             imageIds,
+            fileIds,
             skipRelevance,
             interrupt,
             revive: true,
@@ -243,10 +247,10 @@ const handle = async (app: YinzerFlow, ws: WsSocket, message: ClientMessage): Pr
           await marked.giveBack();
           throw error;
         }
-      } else if (imageIds.length > 0) {
+      } else if (imageIds.length > 0 || fileIds.length > 0) {
         reply(ws, {
           type: 'error',
-          message: 'Images go with a message to a session that has started',
+          message: 'Images and files go with a message to a session that has started',
         });
       } else if (text === '') {
         reply(ws, { type: 'error', message: 'A new session needs a message' });
