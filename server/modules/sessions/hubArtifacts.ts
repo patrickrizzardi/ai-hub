@@ -1,4 +1,5 @@
 import { isHubFrameKind } from '../../../shared/validation/Artifact';
+import type { ArtifactFrameView } from '../../../shared/validation/Artifact';
 import { redactError } from '../../database/rehearsal-guards';
 import Agent from '../../database/models/Agent';
 import Project from '../../database/models/Project';
@@ -73,6 +74,18 @@ const idOf = (reference: string): string => {
   return id;
 };
 
+const repoFrameText = ({ repo, content }: ArtifactFrameView): string => {
+  if (repo === null) return content;
+  const where = `project ${repo.projectName ?? repo.projectId ?? 'deleted'}, ${repo.path}, ${repo.ref === null ? "the project's default branch" : `ref ${repo.ref}`}`;
+  if (repo.problem !== null) return `(repo frame: ${where}. Not shown: ${repo.problem})`;
+  return `(repo frame: ${where}, shown at commit ${repo.sha ?? ''}; the file is read when the frame is read)\n${content}`;
+};
+
+const frameText = (frame: ArtifactFrameView): string =>
+  isHubFrameKind(frame.kind)
+    ? `(a ${frame.kind} the hub recorded; the owner views it in the hub at the artifact link)`
+    : repoFrameText(frame);
+
 const writtenOf = (written: ModuleWritten): ArtifactWritten => ({
   id: written.artifact.id,
   version: written.version,
@@ -132,9 +145,7 @@ export const artifactOps = (caller: Caller): ArtifactOps => ({
           label: frame.label,
           kind: frame.kind,
           width: frame.width,
-          content: isHubFrameKind(frame.kind)
-            ? `(a ${frame.kind} the hub recorded; the owner views it in the hub at the artifact link)`
-            : frame.content,
+          content: frameText(frame),
         })),
         marksText: formatMarks(detail, detail.marks, frameNames),
         markCount: detail.marks.length,

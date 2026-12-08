@@ -11,6 +11,7 @@ const kindChips = {
   markdown: { icon: 'markdown', words: 'Markdown' },
   video: { icon: 'play', words: 'Video' },
   screenshot: { icon: 'image', words: 'Screenshot' },
+  repo: { icon: 'file', words: 'Repo file' },
 } as const;
 
 /** A frame kind in words, with its icon (never colour alone). */
