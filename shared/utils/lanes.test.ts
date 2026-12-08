@@ -1,10 +1,12 @@
 import { expect, test } from 'bun:test';
 
-import { assignLanes, monogramCandidates } from './lanes';
-import type { WorktreeRow } from './worktrees';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
-const row = (id: number, who: string | null, mine = false): WorktreeRow =>
-  ({ worktree: { id }, who, mine }) as WorktreeRow;
+import { assignLanes, LANE_COLOURS, monogramCandidates } from './lanes';
+import type { LaneSubject } from './lanes';
+
+const row = (id: number, who: string | null, mine = false): LaneSubject => ({ id, who, mine });
 
 // High tier (a formatter). Catches: two worktrees showing the same monogram, which is how the owner
 // tells which worktree a save lands in, and a name that yields no letters crashing the strip.
@@ -41,4 +43,13 @@ test('more agents than colours wrap around, and a repeated monogram falls back t
   const lanes = assignLanes(rows);
   expect(lanes.get(1)?.tone).toBe(lanes.get(6)?.tone);
   expect(lanes.get(7)?.monogram).toBe('TF');
+});
+
+// Medium tier. Catches: VS Code's badges (which take LANE_COLOURS) showing a different colour from
+// the client's strip for the same lane, since the stylesheet cannot import the constants.
+test("LANE_COLOURS equal the client stylesheet's lane colours", () => {
+  const css = readFileSync(join(import.meta.dir, '../../client/src/styles/index.css'), 'utf8');
+  for (const [tone, colour] of Object.entries(LANE_COLOURS)) {
+    expect(css).toContain(`--color-lane-${tone}: ${colour};`);
+  }
 });
