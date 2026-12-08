@@ -211,3 +211,19 @@ test('a session that ends under the open app lands on sign-in, from a page read 
   await screen.findByRole('heading', { name: 'Sign in to the hub' });
   expect(screen.queryByText(/Library page/)).toBeNull();
 });
+
+// Bug: the hub rate-limiting /auth/me (429) was shown as "Cannot reach the hub", though the hub is up and only throttling. Tier: Medium (the sign-in gate's unreachable state).
+test('a rate-limited /auth/me says the hub is busy, not that it cannot be reached, and Try again recovers', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = fakeAuthServer([grace], grace.email);
+  server.throttle('/auth/me');
+  const { app } = renderAuthApp(server.transport, '/hub');
+  render(app);
+
+  await screen.findByText('The hub is busy');
+  expect(screen.queryByText('Cannot reach the hub')).toBeNull();
+
+  server.stopThrottling('/auth/me');
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
+  await screen.findByText('Hub page');
+});
