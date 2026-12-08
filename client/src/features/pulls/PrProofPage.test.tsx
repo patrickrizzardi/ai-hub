@@ -242,3 +242,20 @@ test('an address that names no pull request says so', async () => {
   render(<Harness transport={hub.transport} address="/projects/7/pulls/abc" />);
   expect(await screen.findByText('This address names no pull request')).toBeDefined();
 });
+
+// Bug: a missing feature map reads as "nothing touched", so a PR with no way to be driven looks harmless.
+test('a missing feature map shows the hub’s reason where the touched paths would be', async () => {
+  const hub = fakeHub([
+    verdictOf({
+      verdict: 'noProof',
+      reasons: [{ kind: 'map', text: 'The repository has no feature-map.json', subjects: [] }],
+      touchedEntries: [],
+      drives: [],
+    }),
+  ]);
+  render(<Harness transport={hub.transport} />);
+
+  const coverage = await screen.findByRole('region', { name: 'Coverage' });
+  expect(within(coverage).getByText('The repository has no feature-map.json')).toBeDefined();
+  expect(within(coverage).queryByText('No feature-map path is touched by this PR.')).toBeNull();
+});

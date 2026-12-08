@@ -134,14 +134,20 @@ interface CoverageProps {
   readonly entries: ReadonlyArray<TouchedEntry>;
   readonly drives: ReadonlyArray<TaggedDrive>;
   readonly coverage: CoverageSummary;
+  readonly mapReason: string | null;
 }
 
-export const CoverageGrid = ({ entries, drives, coverage }: CoverageProps): ReactElement => (
+export const CoverageGrid = ({
+  entries,
+  drives,
+  coverage,
+  mapReason,
+}: CoverageProps): ReactElement => (
   <section aria-label="Coverage" className="border-t border-line-solid">
     <RailTitle title="Coverage" count={`${coverage.driven} of ${coverage.touched}`} />
     {entries.length === 0 ? (
       <p className="m-0 px-3.5 py-3 text-label text-dim">
-        No feature-map path is touched by this PR.
+        {mapReason ?? 'No feature-map path is touched by this PR.'}
       </p>
     ) : (
       <table className="w-full border-collapse text-label">

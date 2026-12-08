@@ -11,7 +11,7 @@ import type { ArtifactDetail, ArtifactFrame } from '../../artifacts/api/types';
 import type { ApiError } from '../../library/api/http';
 import type { ProofDrive } from '../logic/proofModel';
 
-const noRecordingWords = (status: TaggedDrive['drive']['status']): string => {
+const noRecordingWords = (status: ProofDrive['status']): string => {
   if (status === 'abandoned') {
     return 'The hub stopped while this drive’s browser was open, so no video or screenshots were stored. The routes it reached before then are listed. An abandoned drive proves no path.';
   }

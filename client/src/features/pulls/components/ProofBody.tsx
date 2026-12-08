@@ -117,7 +117,12 @@ export const ProofBody = ({
               headLabel={shortSha(view.headSha)}
             />
           )}
-          <CoverageGrid entries={view.entries} drives={view.drives} coverage={view.coverage} />
+          <CoverageGrid
+            entries={view.entries}
+            drives={view.drives}
+            coverage={view.coverage}
+            mapReason={view.mapReason}
+          />
           <CiPanel summary={view.ciSummary} ci={view.ci} />
         </aside>
       </div>
