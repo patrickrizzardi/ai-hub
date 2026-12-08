@@ -34,7 +34,7 @@ const RULE_MIRROR =
   "The hub also writes a project rule to the project's repository as a file in .claude/rules/, through a pull request it opens (a request to merge it into the base branch for a project with no GitHub repository, which waits for the owner when the project's merge switch is on), and imports rules found in that folder. Never edit .claude/rules yourself: change the rule here.";
 
 export const WRITE_AGENT_DESCRIPTION =
-  "Propose a new agent, or a change to one, for the owner's approval. A new agent needs name, definition, defaultModel and defaultEffort. An agent cannot add, edit or delete an MCP server or its key, only attach the owner's (mcpServerIds).";
+  "Propose a new agent, or a change to one, for the owner's approval. A new agent needs name, definition, defaultModel and defaultEffort. read_agent shows its current tools and lists. An agent cannot add, edit or delete an MCP server or its key, only attach the owner's.";
 
 export const WRITE_RULE_DESCRIPTION = `Propose a new rule, or a change to one, for the owner's approval. A new rule needs name, description, content and trigger, and a GLOB rule needs globs. ${RULE_MIRROR}`;
 
@@ -69,11 +69,12 @@ const onPending = z
     'The waiting change a clash refusal named, to write on top of it; leave out otherwise. Refused when that change is not waiting for this item',
   );
 
-const ids = (what: string): z.ZodOptional<z.ZodArray<z.ZodNumber>> =>
+// An agent's list of ids; `what` completes "Every ... the agent has after the change".
+const ids = (what: string, extra = ''): z.ZodOptional<z.ZodArray<z.ZodNumber>> =>
   z
     .array(z.number().int().positive())
     .optional()
-    .describe(`Every ${what} the agent has after the change (read_agent shows them now)`);
+    .describe(`Every ${what} the agent has after the change${extra}`);
 
 // A library item's name: one line, unique where `unique` says.
 const nameOf = (unique: string): z.ZodOptional<z.ZodString> =>
@@ -125,22 +126,29 @@ const agentInput = {
     .array(z.string())
     .optional()
     .describe(
-      "Every tool the agent has after the change, by name (read_agent shows them now). Dispatch, consult and ask tools come from org lines, not from this list. The ssh tools cannot be named: the owner grants them as SSH access on the agent's Tools tab, and a list naming one is refused",
+      "Every tool the agent has after the change, by name; an unknown or retired name is refused. Dispatch, consult and ask tools come from org lines, not from this list. The ssh tools cannot be named: the owner grants them as SSH access on the agent's Tools tab, and a list naming one is refused",
     ),
   roleIds: agentRoles,
-  ruleIds: ids('rule id attached by hand (read_rule lists them), never a project rule'),
-  runbookIds: ids('runbook id attached by hand (read_runbook lists them), never a project runbook'),
+  ruleIds: ids('rule id attached by hand', ' (read_rule lists them); never a project rule'),
+  runbookIds: ids(
+    'runbook id attached by hand',
+    ' (read_runbook lists them); never a project runbook',
+  ),
   projectIds: ids(
-    "project id attached by hand, so the agent may be started in it (list_projects lists them); projects linked through its org group come on top, are the owner's to set, and are neither shown nor changed here",
+    'project id attached by hand, which lets the agent be started in it',
+    " (list_projects lists them); projects its org group links are the owner's to set and are neither shown nor changed here",
   ),
   mcpServerIds: ids(
-    "remote MCP server id, one of the owner's (read_tools lists them with their mcpServerId); the agent gets that server's tools as mcp__<name>__<tool>, the hub connecting for it so the server's key never reaches the agent",
+    "id of an MCP server of the owner's",
+    '; read_tools lists them with their mcpServerId. The agent gets its tools as mcp__<name>__<tool>',
   ),
   excludedRuleIds: ids(
-    'rule id it must not get although a role brings it in, never one in ruleIds nor a project rule',
+    'rule id it must not get although a role brings it in',
+    '; never one in ruleIds nor a project rule',
   ),
   excludedRunbookIds: ids(
-    'runbook id it must not get although a role brings it in, never one in runbookIds nor a project runbook',
+    'runbook id it must not get although a role brings it in',
+    '; never one in runbookIds nor a project runbook',
   ),
   defaultWatch: z
     .enum(watchKinds)
@@ -167,7 +175,7 @@ const ruleInput = {
     .enum(Object.values(triggerBy))
     .optional()
     .describe(
-      'When the rule reaches an agent: ALWAYS, on files matching globs (GLOB), or RELEVANCE',
+      'ALWAYS puts the rule in the prompt from the start; GLOB delivers it when the agent reads, edits or writes a file matching globs (not through Bash); RELEVANCE delivers it, once per session, with a message a model judges it applies to',
     ),
   globs: z
     .array(z.string())

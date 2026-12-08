@@ -21,7 +21,9 @@ const FILING_TEXT = 'It files a request for the owner and changes nothing now';
 const WAITING_TEXT = 'When the item already has a change waiting';
 const CLASH_TEXT = 'A merge clashes when the same field';
 const FIELDS_TEXT = 'A field left out keeps the item';
-const ROLES_TEXT = 'Keep roles narrow';
+const NEW_ITEM_TEXT = 'A new item is matched by its name';
+const ROLES_TEXT = 'An agent gets every rule and runbook that shares a role';
+const DECISION_TEXT = 'the decision reaches you as a hub message';
 const RULES_TEXT = 'A global rule or runbook with no role';
 const DELETE_TEXT = 'An approved delete is permanent';
 const CHANGES_TEXT = 'It covers only the requests the write and delete tools file';
@@ -75,28 +77,52 @@ describe('the text hub tools share, sent once per block and only for tools the r
     { held: ['Read', ...hub('read_task', 'recon')], present: [], absent: [FILING_TEXT] },
     {
       held: hub('write_org'),
-      present: [FILING_TEXT, WAITING_TEXT],
-      absent: [CLASH_TEXT, FIELDS_TEXT, ROLES_TEXT, RULES_TEXT, DELETE_TEXT, CHANGES_TEXT],
+      present: [FILING_TEXT, DECISION_TEXT, WAITING_TEXT],
+      absent: [
+        CLASH_TEXT,
+        FIELDS_TEXT,
+        NEW_ITEM_TEXT,
+        ROLES_TEXT,
+        RULES_TEXT,
+        DELETE_TEXT,
+        CHANGES_TEXT,
+      ],
     },
     {
       held: hub('write_project'),
       present: [FILING_TEXT, WAITING_TEXT, CLASH_TEXT],
-      absent: [FIELDS_TEXT, ROLES_TEXT, RULES_TEXT, DELETE_TEXT, CHANGES_TEXT],
+      absent: [FIELDS_TEXT, NEW_ITEM_TEXT, ROLES_TEXT, RULES_TEXT, DELETE_TEXT, CHANGES_TEXT],
     },
     {
       held: hub('write_role'),
-      present: [FILING_TEXT, WAITING_TEXT, CLASH_TEXT, FIELDS_TEXT, ROLES_TEXT],
-      absent: [RULES_TEXT, DELETE_TEXT, CHANGES_TEXT],
+      present: [FILING_TEXT, WAITING_TEXT, CLASH_TEXT, NEW_ITEM_TEXT, ROLES_TEXT],
+      absent: [FIELDS_TEXT, RULES_TEXT, DELETE_TEXT, CHANGES_TEXT],
     },
     {
       held: hub('write_rule'),
-      present: [FILING_TEXT, WAITING_TEXT, CLASH_TEXT, FIELDS_TEXT, ROLES_TEXT, RULES_TEXT],
+      present: [
+        FILING_TEXT,
+        WAITING_TEXT,
+        CLASH_TEXT,
+        FIELDS_TEXT,
+        NEW_ITEM_TEXT,
+        ROLES_TEXT,
+        RULES_TEXT,
+      ],
       absent: [DELETE_TEXT, CHANGES_TEXT],
     },
     {
       held: hub('delete_role'),
-      present: [FILING_TEXT, DELETE_TEXT],
-      absent: [WAITING_TEXT, CLASH_TEXT, FIELDS_TEXT, ROLES_TEXT, RULES_TEXT, CHANGES_TEXT],
+      present: [FILING_TEXT, DECISION_TEXT, DELETE_TEXT],
+      absent: [
+        WAITING_TEXT,
+        CLASH_TEXT,
+        FIELDS_TEXT,
+        NEW_ITEM_TEXT,
+        ROLES_TEXT,
+        RULES_TEXT,
+        CHANGES_TEXT,
+      ],
     },
     {
       held: hub('list_library_changes'),
@@ -133,6 +159,7 @@ describe('the text hub tools share, sent once per block and only for tools the r
       WAITING_TEXT,
       CLASH_TEXT,
       FIELDS_TEXT,
+      NEW_ITEM_TEXT,
       ROLES_TEXT,
       RULES_TEXT,
       DELETE_TEXT,
