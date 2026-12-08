@@ -22,7 +22,7 @@ import type { ImageRow } from './store';
  * upload alike, gives null, which the caller answers the same way for all of them.
  *
  * The copy waits unsent (messageId null) until the hub message that carries it takes it
- * (send.ts claimImages): a forward whose message is never handed over is deleted by
+ * (send.ts claimAttachments): a forward whose message is never handed over is deleted by
  * discardUnsentForward, or after a day by the sweep (store.ts sweepAbandoned).
  */
 

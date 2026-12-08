@@ -33,7 +33,7 @@ import type { TurnServices } from './turnAccess';
 import type { ProjectSettings } from './settings';
 import { createTurnControl } from './turnControl';
 import type { TurnControl } from './turnControl';
-import { pushStamper } from '../images/send';
+import { attachmentEvents, pushStamper } from '../images/send';
 import { createTurnInput, promptOf } from './turnInput';
 import type { Message, TurnInput, TurnPrompt } from './turnInput';
 import { createContextTracker, contextEvent, contextWindowOfModel } from './contextTracker';
@@ -526,9 +526,7 @@ export const startTurn = (
   const system = composeSystemPrompt(options.systemPrompt, context);
   // what the SDK receives: the composed text replaces the agent's raw prompt
   const sdkOptions = { ...agentOptions, systemPrompt: system.text };
-  const stamped = pushStamper(session.id, (image) => {
-    emit({ type: 'imageAdded', image });
-  });
+  const stamped = pushStamper(session.id, attachmentEvents(emit, session.id));
   const openingId = stamped(input.push(prompt, undefined, givenOpeningId), prompt);
   // the nudges go in like a send(), but are the hub's: never reported, never carried on
   const hubSent = new Map<string, HubNudge>();

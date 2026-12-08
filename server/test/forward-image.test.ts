@@ -56,8 +56,13 @@ const stubRunner: typeof startTurn = (prompt, session, options, { emit, openingI
   const run: Run = { sessionId: session.id, prompt: text, options, taken: [], finished: false };
   runs.push(run);
   const input = createTurnInput();
-  const stamped = pushStamper(session.id, (image) => {
-    emit({ type: 'imageAdded', image, sessionId: session.id });
+  const stamped = pushStamper(session.id, {
+    image: (image) => {
+      emit({ type: 'imageAdded', image, sessionId: session.id });
+    },
+    file: (file) => {
+      emit({ type: 'fileAdded', file, sessionId: session.id });
+    },
   });
   const stored = (async () => {
     const { sessionStore } = await import('../modules/claude/sessionStore');

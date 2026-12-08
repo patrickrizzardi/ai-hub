@@ -1,8 +1,12 @@
 import * as v from 'valibot';
+import { FILE_MAX_BYTES, SessionFileSchema } from './SessionFile';
 
 /*
  * Images in a session's chat: the ones the user attaches to a message, and the ones an agent shares
- * with the share_image tool. Every route is under /api/v1, needs the session owner's sign-in, and
+ * with the share_image tool. The user's PDFs, text files and Office documents are files, not images:
+ * SessionFile.ts holds their contract, and they go up through the upload routes below too (an
+ * announced type that is not an image type makes a file upload, and its answers carry `file`
+ * where an image's carry `image`). Every route is under /api/v1, needs the session owner's sign-in, and
  * answers 404 for an image, an upload or a session that is not the caller's.
  *
  * Only PNG, JPEG, GIF and WebP are taken, never SVG, at most IMAGE_MAX_BYTES each and
@@ -94,8 +98,10 @@ export const SessionImageSchema = v.object({
 
 export const CreateUploadSchema = v.object({
   name: v.pipe(v.string(), v.trim(), v.nonEmpty(), v.maxLength(255)),
-  mime: ImageMimeSchema,
-  bytes: v.pipe(v.number(), v.safeInteger(), v.minValue(1), v.maxValue(IMAGE_MAX_BYTES)),
+  // An image type for an image; anything else (or '') is a file's hint (SessionFile.ts).
+  mime: v.pipe(v.string(), v.maxLength(127)),
+  // up to the largest file; the cap of the kind the name and type make is checked on top of this
+  bytes: v.pipe(v.number(), v.safeInteger(), v.minValue(1), v.maxValue(FILE_MAX_BYTES)),
 });
 
 export const UploadSchema = v.object({
@@ -108,6 +114,7 @@ export const UploadAnswerSchema = v.object({ upload: UploadSchema });
 export const ChunkAnswerSchema = v.union([
   UploadAnswerSchema,
   v.object({ image: SessionImageSchema }),
+  v.object({ file: SessionFileSchema }),
 ]);
 export const SessionImageListSchema = v.object({ images: v.array(SessionImageSchema) });
 

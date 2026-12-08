@@ -3,6 +3,7 @@ import { ControlsScopeSchema } from './AgentControls';
 import type { ControlsPreview } from './AgentControls';
 import type { RowUpdatedMessage } from './RowUpdated';
 import type { SessionEvent } from './SessionEvent';
+import { ATTACHMENTS_PER_MESSAGE } from './SessionFile';
 import { IMAGES_PER_MESSAGE } from './SessionImage';
 
 const SessionIdSchema = v.pipe(v.string(), v.uuid());
@@ -30,6 +31,13 @@ const SendEntries = {
       v.array(SessionIdSchema),
       v.maxLength(IMAGES_PER_MESSAGE),
       v.checkItems((id, index, ids) => ids.indexOf(id) === index, 'An image can be attached once'),
+    ),
+  ),
+  fileIds: v.optional(
+    v.pipe(
+      v.array(SessionIdSchema),
+      v.maxLength(ATTACHMENTS_PER_MESSAGE),
+      v.checkItems((id, index, ids) => ids.indexOf(id) === index, 'A file can be attached once'),
     ),
   ),
 };
@@ -69,18 +77,21 @@ const SendSchema = v.variant('interrupt', [
  *            client shows as queued), behind the same note, and sends no message of its own, so
  *            nothing is delivered twice. It needs a sessionId, and it starts a new turn only when
  *            it has something to carry; stopping a step with nothing queued is a stop, with no
- *            note sent and no `sent` reply. Any other send without text or images is refused.
+ *            note sent and no `sent` reply. Any other send without text, images or files is refused.
  *            `imageIds` attaches images to the message, at most IMAGES_PER_MESSAGE, each once:
  *            finished uploads of this session not yet sent with a message (SessionImage.ts).
  *            With images, `text` may be empty, and the message is the images alone. A send naming
  *            an image that is not such an upload is refused whole.
+ *            `fileIds` attaches files the same way (SessionFile.ts): finished file uploads of this
+ *            session not yet sent, each once; images and files together are at most
+ *            ATTACHMENTS_PER_MESSAGE. A message may be files alone, with `text` empty.
  *            `artifactId` (an artifact's uuid, Artifact.ts; needs a sessionId) attaches every unsent
  *            mark of that artifact to the message: the hub appends them to the text the agent
  *            reads as structured text (modules/artifacts/format.ts) and marks them sent to this
  *            session, in one transaction; a message that is refused gives them back. An artifact
  *            that is not the user's, or no unsent marks, change nothing: no marks, no error for
  *            the second; the first is an `error`. The marks are listed grouped by frame label.
- *            Each accepted send with text or images is answered with one `sent` message (below), to
+ *            Each accepted send with text, images or files is answered with one `sent` message (below), to
  *            this connection only.
  * cancel     stops the session's running turn; nothing happens when none is running
  * pause      pauses the session with the owner's hold (AgentControls.ts; only the owner releases it,
@@ -139,8 +150,15 @@ export const ClientMessageSchema = v.pipe(
       message.type !== 'send' ||
       message.interrupt === true ||
       message.text !== '' ||
-      (message.imageIds?.length ?? 0) > 0,
+      (message.imageIds?.length ?? 0) > 0 ||
+      (message.fileIds?.length ?? 0) > 0,
     'A message cannot be empty',
+  ),
+  v.check(
+    (message) =>
+      message.type !== 'send' ||
+      (message.imageIds?.length ?? 0) + (message.fileIds?.length ?? 0) <= ATTACHMENTS_PER_MESSAGE,
+    `A message carries at most ${ATTACHMENTS_PER_MESSAGE} attachments, images and files together`,
   ),
 );
 
@@ -207,7 +225,7 @@ export type SentMessage = v.InferOutput<typeof SentMessageSchema>;
  * What the server sends: the session events of every session the connection follows (each carries
  * its sessionId), plus
  *
- * sent        the hub accepted a send with text or images (SentMessage below); sent to the connection that
+ * sent        the hub accepted a send with text, images or files (SentMessage below); sent to the connection that
  *             sent it, never to the others following the session
  * subscribed  the connection now follows the sessions in `sessionIds`: those of a subscribe that are
  *             the user's, each once, in the order the subscribe named them
@@ -218,7 +236,8 @@ export type SentMessage = v.InferOutput<typeof SentMessageSchema>;
  *             gave back because the message was never handed over: those images, unsent and free
  *             to go with another message. Absent when the send took no images, or when it failed
  *             after its message was handed over (its images went with it) or before they were
- *             taken; a client puts back only the images named here.
+ *             taken; a client puts back only the images named here. `freedFileIds` is the same
+ *             for files.
  * rowUpdated  a library row (agent, rule, runbook, role), a project or a session changed on the
  *             server after the response that saved it, carrying the fresh row (RowUpdated.ts; a
  *             session's is its tree entry, state and costs included). Sent to every connection of
@@ -236,4 +255,4 @@ export type ServerMessage =
   | { type: 'subscribed'; sessionIds: Array<string> }
   | { type: 'pong' }
   | { type: 'controlsPreview'; preview: ControlsPreview }
-  | { type: 'error'; message: string; freedImageIds?: Array<string> };
+  | { type: 'error'; message: string; freedImageIds?: Array<string>; freedFileIds?: Array<string> };

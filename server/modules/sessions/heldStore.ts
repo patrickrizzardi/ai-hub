@@ -2,7 +2,14 @@ import type { UUID } from 'node:crypto';
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import type { ImageMime } from '../../../shared/validation/SessionImage';
-import type { ImageMessage, Message, PromptImage, TurnPrompt } from '../claude/turnInput';
+import type {
+  ImageMessage,
+  Message,
+  PromptFile,
+  PromptImage,
+  TurnPrompt,
+} from '../claude/turnInput';
+import type { FileKind } from '../../../shared/validation/SessionFile';
 import type { Held } from './holdState';
 
 /*
@@ -23,7 +30,8 @@ import type { Held } from './holdState';
  * A message is stored as turns.ts holds it: the blocks of its final text, with the rules block, the
  * library note and the hub's wrapper already in it, so nothing is worked out again. An image's bytes
  * stay in sessionImages, where its send claimed them; the row keeps the image's id and the message
- * ids it is linked under, and the bytes are read back with the message (decode).
+ * ids it is linked under, and the bytes are read back with the message (decode). A file is held the
+ * same way, its content staying in sessionFiles.
  *
  * A message is lost only if the process dies between holding it in memory and its insert, a window
  * of milliseconds that no ack can close, since the sender is told the id the moment it is held.
@@ -33,6 +41,8 @@ import type { Held } from './holdState';
 interface StoredBlock {
   text: string;
   images: Array<{ imageId: string; links: Array<string> }>;
+  // absent in rows stored before files existed (migration 151)
+  files?: Array<{ fileId: string; links: Array<string> }>;
 }
 
 type StoredPart = string | StoredBlock;
@@ -56,6 +66,7 @@ const encodeMessage = (message: Message): StoredPart =>
     : {
         text: message.text,
         images: message.images.map(({ imageId, links }) => ({ imageId, links })),
+        files: (message.files ?? []).map(({ fileId, links }) => ({ fileId, links })),
       };
 
 const blocksOf = (entry: Held): Array<Message> => {
@@ -233,39 +244,59 @@ export const flushHeldOnSignals = (): void => {
   }
 };
 
-// Reads the bytes of the images the stored blocks name, for one session's rows.
-const imagesOf = async (
-  sessionId: string,
-  rows: Array<HeldRow>,
-): Promise<Map<string, { mime: ImageMime; data: string }>> => {
-  const imageIds = rows.flatMap(({ blocks }) =>
-    blocks.flatMap((block) =>
-      typeof block === 'string' ? [] : block.images.map(({ imageId }) => imageId),
-    ),
+// What a stored block's attachments read back as, by id: an image's type and base64 bytes, a file's
+// name, kind and content as the prompt carries it (a PDF's base64, any other kind's text).
+interface Attachments {
+  images: Map<string, { mime: ImageMime; data: string }>;
+  files: Map<string, { name: string; kind: FileKind; data: string }>;
+}
+
+// Reads the images and files the stored blocks name, for one session's rows.
+const attachmentsOf = async (sessionId: string, rows: Array<HeldRow>): Promise<Attachments> => {
+  const blocks = rows.flatMap((row) =>
+    row.blocks.flatMap((block) => (typeof block === 'string' ? [] : [block])),
   );
-  if (imageIds.length === 0) return new Map();
-  const found = await sequelize.query<{ id: string; mime: ImageMime; data: Buffer }>(
-    `SELECT "id", "mime", "data" FROM "sessionImages"
-     WHERE "sessionId" = $1 AND "id" = ANY($2::uuid[])`,
-    { bind: [sessionId, imageIds], type: QueryTypes.SELECT },
-  );
-  return new Map(
-    found.map((row) => [
-      row.id,
-      { mime: row.mime, data: Buffer.from(row.data).toString('base64') },
-    ]),
-  );
+  const imageIds = blocks.flatMap((block) => block.images.map(({ imageId }) => imageId));
+  const fileIds = blocks.flatMap((block) => (block.files ?? []).map(({ fileId }) => fileId));
+  const found: Attachments = { images: new Map(), files: new Map() };
+  if (imageIds.length > 0) {
+    const images = await sequelize.query<{ id: string; mime: ImageMime; data: Buffer }>(
+      `SELECT "id", "mime", "data" FROM "sessionImages"
+       WHERE "sessionId" = $1 AND "id" = ANY($2::uuid[])`,
+      { bind: [sessionId, imageIds], type: QueryTypes.SELECT },
+    );
+    for (const row of images) {
+      found.images.set(row.id, { mime: row.mime, data: Buffer.from(row.data).toString('base64') });
+    }
+  }
+  if (fileIds.length > 0) {
+    const files = await sequelize.query<{
+      id: string;
+      name: string;
+      kind: FileKind;
+      data: Buffer;
+      text: string | null;
+    }>(
+      `SELECT "id", "name", "kind", "data", "text" FROM "sessionFiles"
+       WHERE "sessionId" = $1 AND "id" = ANY($2::uuid[])`,
+      { bind: [sessionId, fileIds], type: QueryTypes.SELECT },
+    );
+    for (const row of files) {
+      found.files.set(row.id, {
+        name: row.name,
+        kind: row.kind,
+        data: row.kind === 'pdf' ? Buffer.from(row.data).toString('base64') : (row.text ?? ''),
+      });
+    }
+  }
+  return found;
 };
 
-const decodeBlock = (
-  block: StoredPart,
-  sessionId: string,
-  images: Map<string, { mime: ImageMime; data: string }>,
-): Message => {
+const decodeBlock = (block: StoredPart, sessionId: string, attachments: Attachments): Message => {
   if (typeof block === 'string') return block;
   const carried: Array<PromptImage> = [];
   for (const { imageId, links } of block.images) {
-    const bytes = images.get(imageId);
+    const bytes = attachments.images.get(imageId);
     if (bytes === undefined) {
       // the message still goes; naming the image is all a reader of the log needs
       console.error(`Image ${imageId} of a held message of session ${sessionId} is gone; dropped`);
@@ -273,7 +304,16 @@ const decodeBlock = (
       carried.push({ imageId, links, ...bytes });
     }
   }
-  const message: ImageMessage = { text: block.text, images: carried };
+  const carriedFiles: Array<PromptFile> = [];
+  for (const { fileId, links } of block.files ?? []) {
+    const content = attachments.files.get(fileId);
+    if (content === undefined) {
+      console.error(`File ${fileId} of a held message of session ${sessionId} is gone; dropped`);
+    } else {
+      carriedFiles.push({ fileId, links, ...content });
+    }
+  }
+  const message: ImageMessage = { text: block.text, images: carried, files: carriedFiles };
   return message;
 };
 
@@ -292,7 +332,7 @@ export interface StoredSession {
 /*
  * Every stored message, grouped by session, the sessions in the order each was first held (so Resume
  * all hands over in that order, turns.ts) and each session's messages in the order they were held. Read once at
- * start (heldRestore.ts). O(rows) time and memory, plus one query per session holding images.
+ * start (heldRestore.ts). O(rows) time and memory, plus one query per session holding images or files.
  */
 export const loadStoredHeld = async (): Promise<Array<StoredSession>> => {
   const rows = await sequelize.query<HeldRow>(
@@ -308,14 +348,14 @@ export const loadStoredHeld = async (): Promise<Array<StoredSession>> => {
   }
   const loaded: Array<StoredSession> = [];
   for (const [sessionId, own] of bySession) {
-    const images = await imagesOf(sessionId, own);
+    const attachments = await attachmentsOf(sessionId, own);
     const [first] = own;
     if (first === undefined) continue;
     loaded.push({
       sessionId,
       userId: Number(first.userId),
       entries: own.map((row) => {
-        const blocks = row.blocks.map((block) => decodeBlock(block, sessionId, images));
+        const blocks = row.blocks.map((block) => decodeBlock(block, sessionId, attachments));
         const base = { from: row.fromSessionId, startsFirstTurn: row.startsFirstTurn };
         const [text] = blocks;
         const entry: Held =
