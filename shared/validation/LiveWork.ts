@@ -64,7 +64,8 @@ export type ChangedFileStatus = (typeof changedFileStatuses)[number];
  * pure insertion has no base lines, so its range is the single line it is inserted after
  * ([n, n]; [0, 0] at the top of the file). A file added in the worktree has none ([]); a deleted
  * file is one range over the whole base file. A binary file has additions and deletions 0 and no
- * ranges.
+ * ranges. An untracked file is `added`, its additions its line count, 0 when it is binary or over
+ * 256 KiB.
  */
 export const ChangedFileSchema = v.object({
   path: v.string(),
@@ -104,9 +105,9 @@ export const collisionOverlaps = ['sameLines', 'differentLines'] as const;
 
 /*
  * A path changed in two or more worktrees of the project. `sameLines` when any two of those
- * worktrees' baseRanges for the path intersect (both touch the same base lines), else
- * `differentLines`. A file added in two worktrees has no base lines, so it is `differentLines`.
- * Sorted by path.
+ * worktrees' baseRanges for the path intersect, or when either of the two added the path (an
+ * add/add conflict) or changed it as a binary file (git cannot merge one); else `differentLines`.
+ * Sorted by path, worktreeIds ascending.
  */
 export const CollisionSchema = v.object({
   path: v.string(),
@@ -141,11 +142,15 @@ export const CollisionsMessageSchema = v.object({
 
 export type CollisionsMessage = v.InferOutput<typeof CollisionsMessageSchema>;
 
-export const WorktreeLiveRowUpdatedSchema = v.object({
+// A rowUpdated message by shape (type 'rowUpdated', kind 'worktreeLive'), but sent to a project's
+// watchers only and so not part of RowUpdated.ts's union, which is the owner's channel's.
+export const WorktreeLiveMessageSchema = v.object({
   type: v.literal('rowUpdated'),
   kind: v.literal('worktreeLive'),
   row: WorktreeLiveSchema,
 });
+
+export type WorktreeLiveMessage = v.InferOutput<typeof WorktreeLiveMessageSchema>;
 
 // Websocket, server to client: the answer to liveWatch
 export const LiveWatchingMessageSchema = v.object({
