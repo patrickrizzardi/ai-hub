@@ -64,13 +64,13 @@ const editInput = {
     .nullable()
     .optional()
     .describe(
-      "The parent plan: one of the owner's plans other than this one or one whose parents lead back to it; null clears it",
+      "The parent plan: one of the owner's plans, not this one and not one whose own parents lead back to it; null clears it",
     ),
   supersedesPlanId: id
     .nullable()
     .optional()
     .describe(
-      "The plan this one supersedes: one of the owner's plans other than this one or one whose superseded chain leads back to it; null clears it",
+      "The plan this one supersedes: one of the owner's plans, not this one and not one whose own superseded chain leads back to it; null clears it",
     ),
   paragraphs: z
     .object({
