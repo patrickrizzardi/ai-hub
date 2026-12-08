@@ -724,7 +724,22 @@ describe('consult_agent attachmentIds', () => {
         expect(textOf(answer), what).toContain(names);
       }
     }
-    expect(await countsOf(chain.user)).toEqual(before);
+    // valid ids, but no consult line to the agent, and a session that is no consultant of Root's
+    const sent = await ownerSends(chain, 'ca2s');
+    const sentCounts = await countsOf(chain.user);
+    for (const target of [
+      { agentId: chain.agents.outsider },
+      { sessionId: chain.lead.sessionId },
+    ]) {
+      const answer = await toolsOf(chain.root)('consult_agent', {
+        ...target,
+        text: 'never sent',
+        attachmentIds: [sent.pdf],
+      });
+      expect(answer.isError).toBe(true);
+    }
+    expect(await countsOf(chain.user)).toEqual(sentCounts);
+    expect(await countsOf(chain.user)).toMatchObject({ sessions: before.sessions });
     expect(runs.filter((run) => run.sessionId === consultantId)).toHaveLength(consultantRuns);
     expect(runs.some((run) => run.prompt.includes('never sent'))).toBe(false);
   });
@@ -842,5 +857,70 @@ describe('ask_agent and answer_agent attachmentIds', () => {
     const answered = await toolsOf(chain.lead)('answer_agent', { questionId, text: 'plain' });
     expect(answered.isError).toBeUndefined();
     expect(textOf(await asked)).toBe('plain');
+  });
+
+  // High tier (data integrity: the owner's files must reach whoever answers). Bug caught: the
+  // answerer handed off while a question with attachments is open, and the successor, which is
+  // given the question again (handOff.ts), reads its text without them.
+  test('a question that carried attachments reaches the answerer’s successor with them', async () => {
+    const { chain, askerPdf } = await relayed('aa4');
+    const leadBefore = chain.lead.taken.length;
+    const asked = asking(chain, [askerPdf]);
+    const questionId = questionIdIn(await withIds(chain.lead, leadBefore));
+    const { handOffSession } = await import('../modules/sessions/handOff');
+    const successor = await handOffSession(chain.user, chain.lead.sessionId, {
+      state: 'a question is open',
+      remaining: 'answer it',
+      traps: 'none',
+    });
+    // the successor's first run may end before the question reaches it, which then starts another
+    const questionRun = await until(() =>
+      runs.find(
+        (run) =>
+          run.sessionId === successor.id &&
+          run.taken.some((message) =>
+            textBlocksOf(message).some((text) => text.includes(`questionId ${questionId}`)),
+          ),
+      ),
+    );
+    const put = questionRun.taken.find((message) =>
+      textBlocksOf(message).some((text) => text.includes(`questionId ${questionId}`)),
+    );
+    if (put === undefined) throw new Error('the successor took no question');
+    expect(idsOf(put)).toHaveLength(1);
+    expect(blocksOf(put).map((block) => block.type)).toContain('document');
+    const answered = await toolsOf(questionRun)('answer_agent', { questionId, text: 'done' });
+    expect(answered.isError).toBeUndefined();
+    expect(textOf(await asked)).toBe('done');
+  });
+
+  // High tier (authorization, data integrity). Bug caught: ask_agent copying the attachments before
+  // it noticed a question is already open, leaving copies in the dispatcher's session; answer_agent
+  // copying for a question that is gone (withdrawn or never asked of the caller).
+  test('a second question while one is open, and an answer to a question that is gone, copy and send nothing', async () => {
+    const { chain, askerPdf } = await relayed('aa5');
+    const leadBefore = chain.lead.taken.length;
+    const asked = asking(chain, [askerPdf]);
+    const question = await withIds(chain.lead, leadBefore);
+    const questionId = questionIdIn(question);
+    const [leadPdf = ''] = idsOf(question) ?? [];
+    const before = await countsOf(chain.user);
+    const leadTaken = chain.lead.taken.length;
+
+    const second = await asking(chain, [askerPdf]);
+    expect(second.isError).toBe(true);
+    expect(textOf(second)).toContain('you already have a question open');
+    const gone = await toolsOf(chain.lead)('answer_agent', {
+      questionId: crypto.randomUUID(),
+      text: 'nobody asked',
+      attachmentIds: [leadPdf],
+    });
+    expect(gone.isError).toBe(true);
+    expect(textOf(gone)).toContain('no open question');
+    expect(await countsOf(chain.user)).toEqual(before);
+    expect(chain.lead.taken).toHaveLength(leadTaken);
+
+    await toolsOf(chain.lead)('answer_agent', { questionId, text: 'ok' });
+    expect(textOf(await asked)).toBe('ok');
   });
 });
