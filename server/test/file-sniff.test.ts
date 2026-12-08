@@ -91,9 +91,7 @@ describe('PDFs', () => {
   // Bug caught: the page cap off by one, which fails the API on every later turn.
   test('may have 100 pages and no more', async () => {
     expect((await inspectFile('a.pdf', pdfBytes(100))).pages).toBe(100);
-    expect(await refusal('a.pdf', pdfBytes(101))).toBe(
-      'This PDF has 101 pages: at most 100 can be attached.',
-    );
+    expect(await refusal('a.pdf', pdfBytes(101))).toBe('101 pages. The limit is 100.');
   });
 
   // Bug caught: other bytes under a .pdf name accepted and sent as a document block.
@@ -241,6 +239,6 @@ describe('Office files', () => {
   // Bug caught: converted text over the cap truncated or stored (the table cell would break the DB).
   test('whose text is over 256 KiB are refused, never cut', async () => {
     const message = await refusal('a.docx', docxBytes('word '.repeat(60_000)));
-    expect(message).toContain('at most 256 KB can be attached');
+    expect(message).toBe('Too much text. The limit is 256 KB.');
   });
 });

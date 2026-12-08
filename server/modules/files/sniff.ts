@@ -88,7 +88,7 @@ const inspectPdf = async (bytes: Uint8Array): Promise<InspectedFile> => {
   const pages = document.numPages;
   await document.loadingTask.destroy();
   if (pages > PDF_MAX_PAGES) {
-    throw refuse(`This PDF has ${pages} pages: at most ${PDF_MAX_PAGES} can be attached.`);
+    throw refuse(`${pages} pages. The limit is ${PDF_MAX_PAGES}.`);
   }
   return { kind: 'pdf', mime: FILE_MIMES.pdf, pages, text: null };
 };
@@ -157,9 +157,7 @@ const inspectOffice = async (
   }
   const size = Buffer.byteLength(text);
   if (size > TEXT_MAX_BYTES) {
-    throw refuse(
-      `This ${requested} has ${Math.round(size / 1024)} KB of text: at most ${TEXT_MAX_BYTES / 1024} KB can be attached.`,
-    );
+    throw refuse(`Too much text. The limit is ${TEXT_MAX_BYTES / 1024} KB.`);
   }
   return { kind: requested, mime: FILE_MIMES[requested], pages: null, text };
 };
