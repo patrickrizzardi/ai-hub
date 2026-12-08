@@ -78,7 +78,10 @@ import { holdForRemoval, liveWorktreeOf, publishWorktree } from './store';
  * opens on a held one), writes the reason (removalReason, the row still live), removes the folder,
  * git's metadata and the local branch (git/repoGit.ts dropWorktree, each step a no-op once done),
  * and marks the row with that final status. The project's editor, if one is open, is not stopped:
- * it drops the root from its workspace live (editor/editors.ts worktreeRemoved). A crash in
+ * a read-only root drops from its workspace live (editor/editors.ts worktreeRemoved), and a
+ * read-write one (the owner's, or an agent's unlocked) is first taken out by a restart of the
+ * editor without it (detachRoot), after which the worktree is judged once more, so a file saved
+ * while the first judgement ran refuses the removal like any unsaved work. A crash in
  * between leaves a live row with its reason set, which the reconcile pass finishes only through
  * this same removal, so only if nothing would be lost by then.
  */
@@ -606,6 +609,12 @@ export const removeWorktree = async (
     }
     const release = holdForRemoval(row.id);
     try {
+      // A read-write root is taken out of the project's editor first (a restart without it, its old
+      // process gone), so nothing the editor holds can save into the folder after the second look
+      // below and before the delete; what it saved while the first look ran is seen by the second.
+      if (await editors().detachRoot(row.projectId, row.id)) {
+        refuseLossNotAllowed(row, await assessLoss(row, limits.safe), fresh, limits);
+      }
       const final = row.removalReason ?? reason;
       if (row.removalReason === null) await row.update({ removalReason: final });
       await repoGit.dropWorktree(repoPath(row.projectId), row.path, row.branch);

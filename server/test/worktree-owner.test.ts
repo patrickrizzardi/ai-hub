@@ -181,9 +181,9 @@ test('removing a worktree of the owner’s asks before losing its work', async (
     'ready',
   ]);
   expect([removed.status, removed.json.status]).toEqual([200, 'removed']);
-  // the project's editor runs on, with the removed worktree gone from its roots
+  // the owner's worktree was a read-write root: the editor restarted without it, and runs on
   const after = (await h.api(userId, 'GET', route)).json;
-  expect(after.state).toBe('ready');
+  expect(['starting', 'ready']).toContain(after.state);
   expect(after.roots.map((root: { worktreeId: number }) => root.worktreeId)).not.toContain(made.id);
   expect(existsSync(made.path)).toBe(false);
   expect(await git(repoDir, ['branch', '--list', made.branch])).toBe('');

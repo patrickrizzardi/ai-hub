@@ -273,6 +273,59 @@ test('a removed worktree that was never attached leaves the view and touches no 
   ]);
 });
 
+// bug caught (data loss): a removal of a read-write root while the editor still holds it, so a save
+// lands between the removal's loss check and its delete. The editor must be restarted without the
+// root, and the old process gone, before detachRoot answers.
+test.each<[string, number, (rigged: Rig) => Promise<void>]>([
+  ['the owner worktree', ownerRoot.worktreeId, async () => Promise.resolve()],
+  [
+    'an unlocked agent worktree',
+    agentRoot.worktreeId,
+    async (r) => {
+      await r.editors.unlock(OWNER_USER, PROJECT, agentRoot.worktreeId);
+      await settle();
+    },
+  ],
+])('removing %s restarts the editor without that root first', async (_, worktreeId, prepare) => {
+  const subject = await opened();
+  await prepare(subject);
+  const running = subject.launches.at(-1);
+  const detached = await subject.editors.detachRoot(PROJECT, worktreeId);
+  // the old process is already gone when it answers
+  expect(detached).toBe(true);
+  expect(subject.stops).toContain(running?.launchId ?? '');
+  await settle();
+  const last = subject.launches.at(-1);
+  expect(last?.launchId).not.toBe(running?.launchId);
+  expect(last?.roots.map((root) => root.worktreeId)).not.toContain(worktreeId);
+  const view = subject.editors.statusOf(OWNER_USER, PROJECT);
+  expect(view.state).toBe('ready');
+  expect(view.roots.find((root) => root.worktreeId === worktreeId)?.attached).toBe(false);
+});
+
+// bug caught: a read-only root restarting the editor for its removal (it cannot be saved into, so
+// it drops live), or the removal's own restart taking the editor down for good when it is the last
+// root, or a refused removal leaving the root unattachable
+test('a read-only root, the last root, and a refused removal', async () => {
+  const subject = await opened();
+  expect(await subject.editors.detachRoot(PROJECT, agentRoot.worktreeId)).toBe(false);
+  expect(await subject.editors.detachRoot(PROJECT + 1, ownerRoot.worktreeId)).toBe(false);
+  expect(subject.launches).toHaveLength(1);
+
+  // the removal was refused after the restart: the root is live again and an attach binds it
+  await subject.editors.detachRoot(PROJECT, ownerRoot.worktreeId);
+  await settle();
+  await subject.editors.attach(OWNER_USER, PROJECT);
+  await settle();
+  expect(accessByWorktree(subject.launches.at(-1)?.roots ?? [])).toEqual({ 1: 'rw', 2: 'ro' });
+
+  // the only root: nothing to restart with, the editor stops
+  subject.live.splice(1, 1);
+  await subject.editors.worktreeRemoved(PROJECT, agentRoot.worktreeId);
+  expect(await subject.editors.detachRoot(PROJECT, ownerRoot.worktreeId)).toBe(true);
+  expect(subject.pushed.at(-1)?.state).toBe('stopped');
+});
+
 // bug caught: a project's delete leaving its editor (and its binds) running
 test('stopProject stops the editor and tells its owner', async () => {
   const { editors, stops, launches, pushed } = await opened();
@@ -308,6 +361,10 @@ test('the roots become --ro-bind and --bind arguments, and the workspace names t
   expect(mounts).toContain('--ro-bind /w/late');
   expect(mounts).toContain('--bind /w/owner');
   expect(mounts).not.toContain('--bind /w/agent');
+  expect(JSON.parse(renderWorkspace(roots)).settings).toEqual({
+    'files.readonlyInclude': { '/w/agent/**': true, '/w/late/**': true },
+  });
+  expect(JSON.parse(renderWorkspace([{ ...ownerRoot, access: 'rw' }])).settings).toBeUndefined();
   expect(JSON.parse(renderWorkspace(roots)).folders).toEqual([
     { path: '/w/agent', name: 'agent-a (read-only)' },
     { path: '/w/owner', name: 'main' },
