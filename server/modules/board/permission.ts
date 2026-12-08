@@ -160,14 +160,14 @@ export const assertMoveAllowed = async (
     return refusal(
       write,
       task,
-      `${label} waits on Patrick; only the owner moves it out of blocked`,
+      `${label} waits on the owner; only the owner moves it out of blocked`,
     );
   }
   if (sentBackAfterLimit(task, to)) {
     return refusal(
       write,
       task,
-      `${label} failed verification ${task.failedVerifications} times, so it is not sent back to the worker: fix it yourself if you know how and move it to done, otherwise escalate it (move_task with escalate). Don't experiment or trial-and-error your way to a fix`,
+      `${label} failed verification ${task.failedVerifications} times, so it is not sent back to the worker: move it to done, or escalate it (move_task with escalate)`,
     );
   }
   if (task.assignedAgentId === agentId) {

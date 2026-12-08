@@ -304,6 +304,30 @@ describe('the board tools', () => {
     expect(textOf(await w.lead('read_task', { id }))).toContain('a decision, kept in the notes');
   });
 
+  // Medium tier. Bug caught: move_task's blockedBy "owner" stored under the wrong name or not at
+  // all (the card then waits on the lead, not the owner), or the tools still printing the stored
+  // name "patrick" for a card that waits on the owner.
+  test('blockedBy "owner" blocks the card on the owner, and every tool says owner', async () => {
+    const id = await takeCard();
+    await w.worker('accept_task', { id });
+    const blocked = await w.worker('move_task', {
+      id,
+      to: 'blocked',
+      reason: 'Order the quiet case fan, $34',
+      blockedBy: 'owner',
+    });
+    expect(textOf(blocked)).toContain('now blocked');
+    const { default: Task } = await import('../database/models/Task');
+    expect((await Task.findByPk(id))?.blockedBy).toBe('patrick');
+    const read = textOf(await w.lead('read_task', { id }));
+    expect(read).toContain('blocked on owner: Order the quiet case fan, $34');
+    expect(textOf(await w.lead('read_board', {}))).toContain('blocked on owner');
+    const refused = await w.lead('move_task', { id, to: 'queued' });
+    expect(refused.isError).toBe(true);
+    expect(textOf(refused)).toContain('waits on the owner');
+    for (const text of [read, textOf(refused)]) expect(text.toLowerCase()).not.toContain('patrick');
+  });
+
   // Bug caught: a notes edit that overwrites a newer one without sending the current text back.
   test('a worker edit against a stale version is refused with the owner current notes', async () => {
     const { user, worker } = w;

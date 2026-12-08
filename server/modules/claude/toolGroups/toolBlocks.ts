@@ -8,11 +8,13 @@
  * is one section, sent once whichever of its tools the run holds.
  *
  * The text of each tool group is its own module (gitBlock.ts, sshBlock.ts, agentsBlock.ts, libraryBlock.ts,
- * noteBlock.ts, artifactBlock.ts, fileBlock.ts); a new group is a module and a line in TOOL_BLOCKS below.
+ * noteBlock.ts, artifactBlock.ts, fileBlock.ts,
+ * boardBlock.ts); a new group is a module and a line in TOOL_BLOCKS below.
  */
 import { agentsBlock } from './agentsBlock';
 import { artifactBlock } from './artifactBlock';
 import { fileBlock } from './fileBlock';
+import { boardBlock } from './boardBlock';
 import { gitBlock } from './gitBlock';
 import { sshBlock } from './sshBlock';
 import { libraryBlock } from './libraryBlock';
@@ -43,7 +45,8 @@ export type ToolBlockId =
   | 'libraryTools'
   | 'noteTools'
   | 'artifactTools'
-  | 'fileTools';
+  | 'fileTools'
+  | 'boardTools';
 
 const TOOL_BLOCKS: ReadonlyArray<ToolBlock> = [
   gitBlock,
@@ -53,6 +56,7 @@ const TOOL_BLOCKS: ReadonlyArray<ToolBlock> = [
   noteBlock,
   artifactBlock,
   fileBlock,
+  boardBlock,
 ];
 
 const matches = (pattern: string, name: string): boolean =>

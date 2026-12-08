@@ -1,5 +1,6 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
+import { MAX_FILE_TRIGGERS } from '../../board/triggers';
 import { escapePromptText } from '../../notes/promptText';
 import { cardHeader } from './boardText';
 import { failure, toolText } from './contract';
@@ -15,94 +16,114 @@ import { OWNER_READS } from '../../../../shared/ownerText';
  * attachedHubTools).
  */
 
-export const UPDATE_TASK_DESCRIPTION = `Edit a task board card you may change (your own, one you lead, one you created, or a status you hold a grant on; every card when the owner made you a board admin): title, notes, exitTest, links, dependsOn, assignedAgentId, projectId, planId, trigger, and its checklist; a field left out stays as it is. trigger, on a parked card only (null clears it): text; cardDone with the taskId of a card you see; date with at, an ISO time (a past time fires at once); or fileChange with path, a path, folder or glob in the project of the card, firing when a commit touching it lands on the main branch of that project workspace (the hub does not fetch). Fields other than notes apply to the card as it is now. Editing notes needs version, the one read_task showed; if the card changed since, nothing is saved and you get the current title, version and notes to merge from. Checklist: a step is a piece of work to do, which you tick as soon as it is done; the owner watches the ticks to see work progress, and moving your card from inProgress to needsReview or done is refused while a step is unticked (tick it, or skip it with a reason in move_task skippedSteps). Decisions, logs and findings are not steps: put them in the card notes. addSteps appends steps, tickSteps sets done on steps by stepId, orderSteps lists stepIds to put first in that order. Changing planId is refused for a card whose plan, or a plan above it, awaits the approval of the owner or was rejected by them: only the owner moves a card off such a plan, and a card put onto one is held with it. An agent the owner made board admin may assign any card to any agent (or unassign it) and edit any card, its dependencies included; only the owner sets that, and it gives no move power. When the assignee of an inProgress card changes, the card goes back to queued in the same write (its history records it, and the sessions watching the card are woken as for any move, and the session that held it is always sent one message saying it lost the card, watching it or not, so it stops work and does not move it): the new assignee starts it with accept_task; a card in any other status keeps its status.`;
+export const UPDATE_TASK_DESCRIPTION = `Edits a task board card you may change and answers with it as saved: the fields you name, its trigger and its checklist; a field left out stays as it is. You may change your own card, one you lead or created, or one in a status you hold a grant on. Editing notes needs the version read_task showed: a card changed since saves nothing and answers with its current title, version and notes to merge from. Other fields apply to the card as it is now.`;
 
-export const CREATE_TASK_DESCRIPTION = `Add a card to the task board backlog and answer with it. Only title is required. Lead sequence: create the card assigned to the worker, move it to queued, watch it (or rely on the default watch), then dispatch the worker naming the card number. A backlog card cannot be accepted. You can read and edit a card you created. You may assign the card only to an agent you lead (one your delegate lines reach), or leave it unassigned; an agent the owner made board admin may assign it to any agent. It does not write a plan: planId here only puts the card under a plan that exists (read_board lists them); a card put under a plan that awaits the approval of the owner, or that they rejected, cannot be started until they approve it.`;
+export const CREATE_TASK_DESCRIPTION = `Adds a card to the task board backlog and answers with it. A backlog card cannot be accepted: move_task queues it first, and only the agent it is assigned to accepts it. It writes no plan: planId puts the card under a plan that exists.`;
 
 const id = z.number().int().positive();
 
-const TITLE = '1 to 300 characters';
-const LINKS = 'Contract and schema paths or urls, up to 100, each 1 to 2000 characters';
-const PROJECT = "One of the owner's projects (list_projects lists them)";
+const TITLE_MAX = 300;
+const NOTES_MAX = 200_000;
+const LINKS_MAX = 100;
+const SHORT_TEXT_MAX = 2000;
+const DEPENDS_ON_MAX = 200;
 
-// Who a card may be assigned to (board/permission.ts assertMayAssign): the agents the caller leads,
-// meaning those its delegate lines reach (view_org shows them). The owner may assign anyone, and so
-// may an agent the owner made a board admin.
-const ASSIGN_RULE_NEW =
-  'The agent that does the card. Only an agent you lead may be set, meaning one your delegate lines reach (view_org shows them); any other agent is refused, unless the owner made you a board admin, which may set any agent. Leave it out to create the card unassigned.';
-const ASSIGN_RULE =
-  'The agent that does the card. Only an agent you lead may be set, meaning one your delegate lines reach (view_org shows them). To change or clear an assignee already set you must lead that current assignee too, and any other change is refused, unless the owner made you a board admin, which may assign any card to any agent. Changing the assignee of an inProgress card puts it back in queued for the new assignee to accept. Null unassigns. Leave it out to keep the current assignee.';
+const CARD_ID = 'The card number, as read_board lists it';
+const PROJECT = "One of the owner's projects (list_projects lists them)";
+const LINKS = 'Contract and schema paths or urls';
+const SHORT_TEXT = z.string().min(1).max(SHORT_TEXT_MAX);
+
+const ASSIGNEE_NEW =
+  'The agent that does the card: only an agent you lead (view_org shows them). Left out: unassigned';
+const ASSIGNEE =
+  'Only an agent you lead (view_org shows them), and to change or clear an assignee already set you must lead that assignee too. Null unassigns. On an inProgress card a change puts it back in queued: the new assignee starts it with accept_task, and the session that held it is told it lost the card';
+
+const trigger = z
+  .discriminatedUnion('kind', [
+    z.object({ kind: z.literal('text'), text: SHORT_TEXT.describe('For a person to judge') }),
+    z.object({
+      kind: z.literal('cardDone'),
+      taskId: id.describe(
+        'A card you can see, as read_board lists them, other than this one; the trigger fires when it reaches done',
+      ),
+      text: SHORT_TEXT.optional(),
+    }),
+    z.object({
+      kind: z.literal('date'),
+      at: z.string().describe('An ISO time with its zone, such as 2026-11-02T09:00:00Z'),
+      text: SHORT_TEXT.optional(),
+    }),
+    z.object({
+      kind: z.literal('fileChange'),
+      path: z
+        .string()
+        .min(1)
+        .max(1000)
+        .describe(
+          "Relative to the repository root; a folder or a glob. Fires when a commit touching it lands on the main branch of the card's project workspace (the hub does not fetch)",
+        ),
+      text: SHORT_TEXT.optional(),
+    }),
+  ])
+  .nullable()
+  .optional()
+  .describe(
+    `When a parked card returns to backlog; only a parked card has one; null clears it; one already met when set fires at once. A fileChange trigger needs the card in a project whose workspace is ready, and a project holds at most ${MAX_FILE_TRIGGERS} waiting ones; a card with an unfired fileChange trigger refuses a projectId change unless the same call sets or clears the trigger`,
+  );
 
 const updateInput = {
-  id: id.describe('The card number'),
-  version: z
-    .number()
-    .int()
-    .positive()
-    .optional()
-    .describe('The version you last read; required when you change notes'),
-  title: z.string().optional().describe(TITLE),
-  notes: z
+  id: id.describe(CARD_ID),
+  version: z.number().int().positive().optional().describe('From read_task; ignored without notes'),
+  title: z.string().min(1).max(TITLE_MAX).optional(),
+  notes: z.string().max(NOTES_MAX).optional().describe(`The notes, whole. ${OWNER_READS}`),
+  exitTest: z
     .string()
-    .optional()
-    .describe(`The notes, whole, up to 200,000 characters. Needs version. ${OWNER_READS}`),
-  exitTest: z.string().nullable().optional().describe('What proves the card done; null clears it'),
-  links: z.array(z.string()).optional().describe(`${LINKS}; replaces the list`),
-  dependsOn: z
-    .array(id)
-    .optional()
-    .describe(
-      "Card numbers this card waits on, up to 200, each one you can see; replaces the list. Only the card's lead, or its creator while it is unassigned, or a board admin, may change it, and no chain may lead back to the card",
-    ),
-  assignedAgentId: id.nullable().optional().describe(ASSIGN_RULE),
-  projectId: id.nullable().optional().describe(`${PROJECT}; null clears it`),
-  planId: id.nullable().optional().describe('A plan id; null clears it'),
-  trigger: z
-    .discriminatedUnion('kind', [
-      z.object({ kind: z.literal('text'), text: z.string() }),
-      z.object({ kind: z.literal('cardDone'), taskId: id, text: z.string().optional() }),
-      z.object({
-        kind: z.literal('date'),
-        at: z.string().describe('An ISO time with its zone, such as 2026-11-02T09:00:00Z'),
-        text: z.string().optional(),
-      }),
-      z.object({
-        kind: z.literal('fileChange'),
-        path: z.string().describe('Relative to the repository root; a folder or a glob'),
-        text: z.string().optional(),
-      }),
-    ])
+    .max(NOTES_MAX)
     .nullable()
     .optional()
-    .describe('When a parked card returns to backlog; null clears it'),
-  addSteps: z
-    .array(z.string())
+    .describe('What proves the card done; null clears it'),
+  links: z.array(SHORT_TEXT).max(LINKS_MAX).optional().describe(`${LINKS}; replaces the list`),
+  dependsOn: z
+    .array(id)
+    .max(DEPENDS_ON_MAX)
     .optional()
     .describe(
-      'Checklist steps to append, each 1 to 2000 characters and each an action to do and tick when done. Decisions, logs and findings go in notes, not here',
+      "Cards this card waits on, each one you can see, as read_board lists them; replaces the list. Only the card's lead, or its creator while it is unassigned, may change it; a chain leading back to the card is refused",
     ),
+  assignedAgentId: id.nullable().optional().describe(ASSIGNEE),
+  projectId: id.nullable().optional().describe(`${PROJECT}; null clears it`),
+  planId: id.nullable().optional().describe('A plan id, as read_board lists them; null clears it'),
+  trigger,
+  addSteps: z.array(SHORT_TEXT).optional().describe('Checklist steps to append'),
   tickSteps: z
-    .array(z.object({ stepId: id, done: z.boolean() }))
-    .optional()
-    .describe('Steps to tick or untick'),
+    .array(
+      z.object({
+        stepId: id.describe('From read_task, or from the answer to addSteps'),
+        done: z.boolean().describe('false unticks'),
+      }),
+    )
+    .optional(),
   orderSteps: z
     .array(id)
     .optional()
-    .describe('stepIds to put first, in this order; the other steps follow'),
+    .describe(
+      'stepIds, as read_task shows them, to put first in this order; the other steps follow',
+    ),
 };
 
 const createInput = {
-  title: z.string().describe(TITLE),
-  notes: z.string().optional().describe(`Up to 200,000 characters. ${OWNER_READS}`),
-  exitTest: z.string().optional().describe('What proves the card done'),
-  links: z.array(z.string()).optional().describe(LINKS),
+  title: z.string().min(1).max(TITLE_MAX),
+  notes: z.string().max(NOTES_MAX).optional().describe(OWNER_READS),
+  exitTest: z.string().max(NOTES_MAX).optional().describe('What proves the card done'),
+  links: z.array(SHORT_TEXT).max(LINKS_MAX).optional().describe(LINKS),
   dependsOn: z
     .array(id)
+    .max(DEPENDS_ON_MAX)
     .optional()
-    .describe('Card numbers this card waits on, up to 200, each one you can see'),
-  assignedAgentId: id.optional().describe(ASSIGN_RULE_NEW),
+    .describe('Cards this card waits on, each one you can see, as read_board lists them'),
+  assignedAgentId: id.optional().describe(ASSIGNEE_NEW),
   projectId: id.optional().describe(PROJECT),
-  planId: id.optional().describe('A plan id'),
+  planId: id.optional().describe('An existing plan, as read_board lists them'),
 };
 
 export const updateTaskTool = (ops: HubOps): ReturnType<typeof tool<typeof updateInput>> =>

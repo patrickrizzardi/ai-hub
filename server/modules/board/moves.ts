@@ -172,13 +172,13 @@ const checkedNote = (
   const releasing = answering && to === 'inProgress';
   if (releasing && decision === undefined) {
     throw new BoardError(
-      'A card waiting on Patrick needs a decision: approved or rejected',
+      'A card waiting on the owner needs a decision: approved or rejected',
       'invalid',
     );
   }
   if (!releasing && decision !== undefined) {
     throw new BoardError(
-      'A decision answers a card waiting on Patrick, and only on its move to inProgress',
+      'A decision answers a card waiting on the owner, and only on its move to inProgress',
       'invalid',
     );
   }
