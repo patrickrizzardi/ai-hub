@@ -220,7 +220,7 @@ const queuedCard = async (planId: number, title: string): Promise<number> => {
     assignedAgentId: w.workerId,
     status: 'queued',
   });
-  await TaskTodo.create({ taskId: id, userId: w.user, text: 'step' });
+  await TaskTodo.create({ taskId: id, userId: w.user, text: 'step', done: true });
   return id;
 };
 

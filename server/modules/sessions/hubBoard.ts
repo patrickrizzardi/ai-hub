@@ -227,12 +227,13 @@ export const boardOps = (
       }),
     taskMove: async ({ id, ...request }) =>
       guarded(caller, 'mcp__hub__move_task', async () => {
-        const { to, reason, blockedBy, noSteps, claims } = request;
+        const { to, reason, blockedBy, noSteps, skippedSteps, claims } = request;
         return moveTask(userId, actor, id, {
           to,
           reason: reason ?? undefined,
           blockedBy: blockedBy ?? undefined,
           noSteps: noSteps ?? undefined,
+          skippedSteps: skippedSteps ?? undefined,
           claims: claims === undefined ? undefined : v.parse(ClaimsSchema, claims),
         });
       }),

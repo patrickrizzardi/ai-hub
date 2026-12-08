@@ -413,6 +413,27 @@ export const endOfTaskMessage = (cards: ReadonlyArray<{ id: number; title: strin
     'Set its status now with move_task: needsReview when the work is ready for review, done when it is finished, or blocked with a reason when you cannot go on. If your run ends again with the card still inProgress, the hub moves it to blocked for your lead.',
   );
 
+/*
+ * The reminder to tick steps (sessions/openStepsNudge.ts), sent into a running run when its session
+ * lands work (git_commit, artifact_create, artifact_update) while a card it holds has unticked steps.
+ * It asks, and stops nothing.
+ */
+export const openStepsMessage = (
+  cards: ReadonlyArray<{
+    id: number;
+    title: string;
+    steps: ReadonlyArray<{ stepId: number; text: string }>;
+  }>,
+): string =>
+  hubBlock(
+    'You just landed work, and a card you hold still has unticked steps. The owner watches the ticks to see work happen. This message is from the hub, not from the user.',
+    ...cards.flatMap((card) => [
+      `Card #${card.id} "${escapePromptText(card.title)}", open steps:`,
+      ...card.steps.map((step) => `- stepId ${step.stepId}: ${escapePromptText(step.text)}`),
+    ]),
+    'Tick each step you have finished with update_task tickSteps. Steps still to do stay open; nothing is stopped.',
+  );
+
 // The fixed text every wake-up carries, without the report; what the context breakdown counts.
 export const WAKE_UP_FIXED_TEXT = hubBlock(WAKE_UP_INTRO, WAKE_UP_GUIDANCE);
 

@@ -226,7 +226,7 @@ const queuedCard = async (title: string, planId?: number): Promise<number> => {
     ...(planId === undefined ? {} : { planId }),
   });
   const { default: TaskTodo } = await import('../database/models/TaskTodo');
-  await TaskTodo.create({ taskId: id, userId: w.user, text: 'step' });
+  await TaskTodo.create({ taskId: id, userId: w.user, text: 'step', done: true });
   return id;
 };
 
