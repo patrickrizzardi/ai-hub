@@ -28,11 +28,23 @@ import { storeAgentImage } from './store';
  * symlink, and the path the open descriptor really names (/proc/self/fd) is checked again, so a link
  * swapped in between the check and the open reaches nothing outside. Anything else is refused with
  * a sentence for the agent. At most 10 MB, and only an image decode.ts reads whole.
+ *
+ * readConfined is the confined read itself, with the cap and the noun of its refusals as a
+ * parameter, so share_file (files/share.ts) reads a file exactly as share_image reads an image.
  */
 
-const outside = (path: string): ImageError =>
+// What a read is for: the noun its refusals use and the most bytes it takes. share_image reads an
+// image (IMAGE_MAX_BYTES), share_file a file (FILE_MAX_BYTES, files/share.ts).
+export interface ConfinedRead {
+  noun: 'image' | 'file';
+  maxBytes: number;
+}
+
+const IMAGE_READ: ConfinedRead = { noun: 'image', maxBytes: IMAGE_MAX_BYTES };
+
+const outside = (path: string, { noun }: ConfinedRead): ImageError =>
   new ImageError(
-    `${JSON.stringify(path)} is not inside your working directory, your /tmp, your HOME folder or your tool-results folder. Save the image in one of them and give its path.`,
+    `${JSON.stringify(path)} is not inside your working directory, your /tmp, your HOME folder or your tool-results folder. Save the ${noun} in one of them and give its path.`,
     'invalid',
   );
 
@@ -98,33 +110,38 @@ const targetOf = (cwd: string, scratch: RunScratch | undefined, path: string): T
 };
 
 // The file's bytes and its path as the agent knows it, once confined to the folder it names.
-const readConfined = async (
+// O(size) time and memory, at most `read.maxBytes`.
+export const readConfined = async (
   cwd: string,
   scratch: RunScratch | undefined,
   path: string,
+  read: ConfinedRead,
 ): Promise<{ data: Buffer; shownPath: string }> => {
-  if (path.trim() === '' || path.includes('\0')) throw outside(path);
+  if (path.trim() === '' || path.includes('\0')) throw outside(path, read);
   const target = targetOf(cwd, scratch, path);
   const root = await realpath(target.folder).catch(() => {
     throw new ImageError(`No file at ${JSON.stringify(path)}.`, 'invalid');
   });
   if (target.anchor !== undefined && !inside(await realpath(target.anchor), root)) {
-    throw outside(path);
+    throw outside(path, read);
   }
   const real = await realpath(target.path).catch(() => {
     throw new ImageError(`No file at ${JSON.stringify(path)}.`, 'invalid');
   });
-  if (!inside(root, real)) throw outside(path);
+  if (!inside(root, real)) throw outside(path, read);
   // oxlint-disable-next-line no-bitwise -- open's flags are a bit set
   const flags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
   const handle = await open(real, flags);
   try {
     const opened = await readlink(`/proc/self/fd/${handle.fd}`);
-    if (!inside(root, opened)) throw outside(path);
+    if (!inside(root, opened)) throw outside(path, read);
     const stats = await handle.stat();
-    if (!stats.isFile()) throw outside(path);
-    if (stats.size > IMAGE_MAX_BYTES) {
-      throw new ImageError('An image can be at most 10 MB.', 'invalid');
+    if (!stats.isFile()) throw outside(path, read);
+    if (stats.size > read.maxBytes) {
+      throw new ImageError(
+        `${read.noun === 'image' ? 'An image' : 'A file'} can be at most ${read.maxBytes / 1024 / 1024} MB.`,
+        'invalid',
+      );
     }
     const data = Buffer.alloc(stats.size);
     const { bytesRead } = await handle.read(data, 0, stats.size, 0);
@@ -146,7 +163,7 @@ export const shareImage = async (input: {
   scratch?: RunScratch | undefined;
   path: string;
 }): Promise<SessionImage> => {
-  const { data, shownPath } = await readConfined(input.cwd, input.scratch, input.path);
+  const { data, shownPath } = await readConfined(input.cwd, input.scratch, input.path, IMAGE_READ);
   const { mime, width, height } = await inspectImage(data);
   return storeAgentImage({
     sessionId: input.sessionId,

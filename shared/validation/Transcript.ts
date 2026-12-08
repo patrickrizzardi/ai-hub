@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 import { queryNumber } from './queryNumber';
+import { SessionFileSchema } from './SessionFile';
 import { SessionImageSchema } from './SessionImage';
 import { ToolResultSchema, ToolUseSchema } from './ToolEvent';
 
@@ -16,6 +17,10 @@ import { ToolResultSchema, ToolUseSchema } from './ToolEvent';
  *  - image       one image the agent shared (share_image), right after the toolResult of the call
  *                that shared it, so it sits under that call in its turn. A user's images are not
  *                entries of their own: they ride on their message (`images`).
+ *  - file        one file the agent shared (share_file), placed as an image entry is: right after the
+ *                toolResult of the call that shared it. Its `file` has source `agent` and no
+ *                messageId. A user's files are not entries of their own: they ride on their
+ *                message (`files`).
  * Notices, the turn's time, tokens and cost, and the CLI's own bookkeeping entries are left out:
  * those reach a client live only.
  *
@@ -92,6 +97,9 @@ export const TranscriptMessageSchema = v.object({
   // on a user message only: the images it carried, in the order they were attached. A message of
   // images alone has `text` ''. Absent when it carried none.
   images: v.optional(v.array(SessionImageSchema)),
+  // on a user message only: the files it carried (SessionFile.ts), in the order they were attached.
+  // A message of files alone has `text` ''. Absent when it carried none.
+  files: v.optional(v.array(SessionFileSchema)),
 });
 
 export const TranscriptToolUseSchema = v.object({ ...ToolUseSchema.entries, index: v.number() });
@@ -114,12 +122,19 @@ export const TranscriptImageSchema = v.object({
   image: SessionImageSchema,
 });
 
+export const TranscriptFileSchema = v.object({
+  type: v.literal('file'),
+  index: v.number(),
+  file: SessionFileSchema,
+});
+
 export const TranscriptEntrySchema = v.variant('type', [
   TranscriptMessageSchema,
   TranscriptToolUseSchema,
   TranscriptToolResultSchema,
   TranscriptThinkingSchema,
   TranscriptImageSchema,
+  TranscriptFileSchema,
 ]);
 
 export const TranscriptSchema = v.object({
@@ -133,5 +148,6 @@ export type TranscriptToolUse = v.InferOutput<typeof TranscriptToolUseSchema>;
 export type TranscriptToolResult = v.InferOutput<typeof TranscriptToolResultSchema>;
 export type TranscriptThinking = v.InferOutput<typeof TranscriptThinkingSchema>;
 export type TranscriptImage = v.InferOutput<typeof TranscriptImageSchema>;
+export type TranscriptFile = v.InferOutput<typeof TranscriptFileSchema>;
 export type TranscriptEntry = v.InferOutput<typeof TranscriptEntrySchema>;
 export type Transcript = v.InferOutput<typeof TranscriptSchema>;

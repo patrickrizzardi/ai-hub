@@ -32,6 +32,7 @@ import type { OrgLineKind } from '../../../../shared/validation/Org';
 import type { RuleAttributes } from '../../../../shared/validation/Rule';
 import type { RunErrorKind, RunOutcome } from '../../../../shared/validation/Run';
 import type { SessionPause } from '../../../../shared/validation/Session';
+import type { SessionFile } from '../../../../shared/validation/SessionFile';
 import type { SessionImage } from '../../../../shared/validation/SessionImage';
 import type { TurnTokens } from '../usage';
 import type { CreatedHeld, PauseOutcome, ResumeOutcome } from './pauseOutcome';
@@ -72,6 +73,14 @@ export interface ForwardedImage {
   imageId: string;
 }
 
+// What forward_file did: as ForwardedImage, for a file.
+export interface ForwardedFile {
+  to: ForwardTarget;
+  sessionId: string;
+  agentName: string;
+  fileId: string;
+}
+
 export class HubToolError extends Error {
   override readonly name = 'HubToolError';
 }
@@ -92,12 +101,24 @@ export type DispatchRequest =
       taskId?: number;
       // what the replaced session left, required with replacesSessionId (sessions/replacementHandoff.ts)
       handoff?: Handoff;
+      // ids of attachments of the caller's own session to pass on with the first message
+      // (images/pass.ts)
+      attachmentIds?: Array<string>;
     }
-  | { sessionId: string; text: string; interrupt: boolean; approve: boolean };
+  | {
+      sessionId: string;
+      text: string;
+      interrupt: boolean;
+      approve: boolean;
+      // as above, with the message to the session
+      attachmentIds?: Array<string>;
+    };
 
 // A question for a new consultant of a definition, or a follow-up to one the caller asked before.
+// Either may pass images and files of the caller's own session on with the question (images/pass.ts).
 export type ConsultRequest =
-  { agentId: number; text: string } | { sessionId: string; text: string };
+  | { agentId: number; text: string; attachmentIds?: Array<string> }
+  | { sessionId: string; text: string; attachmentIds?: Array<string> };
 
 /*
  * How a session's work ended, measured by the hub over everything it did since its last report:
@@ -434,10 +455,15 @@ export interface HubOps
   // hold (sessions/pause.ts)
   pause: (sessionId: string) => Promise<PauseOutcome>;
   resume: (sessionId: string) => Promise<ResumeOutcome>;
-  // asks the session that dispatched the caller, and answers once it is answered or the cap runs out
-  ask: (text: string, signal: AbortSignal | undefined) => Promise<AskOutcome>;
-  // answers a question asked of the caller
-  answer: (questionId: string, text: string) => Promise<void>;
+  // asks the session that dispatched the caller, and answers once it is answered or the cap runs out;
+  // attachmentIds are images and files of the caller's own session to pass on with the question
+  ask: (
+    text: string,
+    signal: AbortSignal | undefined,
+    attachmentIds?: Array<string>,
+  ) => Promise<AskOutcome>;
+  // answers a question asked of the caller, passing images and files of its own session on with the answer
+  answer: (questionId: string, text: string, attachmentIds?: Array<string>) => Promise<void>;
   // the questions asked of the caller and not yet answered
   questions: () => Promise<Array<AskedQuestion>>;
   // the caller's user's whole org chart, read only
@@ -465,10 +491,17 @@ export interface HubOps
   // copies an image file inside the caller's own working directory into its session's chat and
   // answers the stored image (sessions/hubImages.ts)
   shareImage: (path: string) => Promise<SessionImage>;
+  // copies a file (pdf, text, docx, xlsx or pptx) inside the caller's own working directory, sandbox
+  // /tmp or HOME or tool-results folder into its session's chat as a file of source `agent` and
+  // answers the stored file (sessions/hubImages.ts, files/share.ts)
+  shareFile: (path: string) => Promise<SessionFile>;
   // copies an image of the caller's own session to the session that dispatched it, or to the owner's
   // main chat at the top of its chain, as a hub message, and answers where it went
   // (sessions/hubForward.ts)
   forwardImage: (imageId: string, to: ForwardTarget) => Promise<ForwardedImage>;
+  // copies a file of the caller's own session into the session that dispatched it or the owner's
+  // main chat and sends it with a hub message (sessions/hubForward.ts, images/pass.ts)
+  forwardFile: (fileId: string, to: ForwardTarget) => Promise<ForwardedFile>;
   // hands the caller's own session's work to a fresh successor, answers its session id, and ends the
   // caller's step; a refusal (a conflict of handOff.ts) is a HubToolError (sessions/hubHandOff.ts)
   handOff: (handoff: Handoff) => Promise<{ sessionId: string }>;
@@ -585,6 +618,7 @@ export type OpsMadeElsewhere =
   | 'libraryMcpServers'
   | 'changeProject'
   | 'shareImage'
+  | 'shareFile'
   | 'handOff'
   | 'askOwner'
   | 'boardRead'

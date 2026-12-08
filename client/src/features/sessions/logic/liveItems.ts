@@ -1,3 +1,4 @@
+import type { SessionFile } from '@shared/validation/SessionFile';
 import type { SessionImage } from '@shared/validation/SessionImage';
 
 import type { Sender } from '../api/types';
@@ -22,6 +23,8 @@ export type LiveItem =
       text: string;
       /** The images the message carries; absent for one with none. */
       images?: ReadonlyArray<SessionImage>;
+      /** The files (PDFs, text, Office documents) it carries; absent for one with none. */
+      files?: ReadonlyArray<SessionFile>;
       at: number;
       /** The id the server gave the message in its `sent` ack; absent until the ack arrives. */
       id?: string;
@@ -66,6 +69,8 @@ export type LiveItem =
   | { kind: 'tool'; key: string; turn: number; call: ToolCall }
   /** An image the agent shared, under the call that shared it; the transcript holds it once stored. */
   | { kind: 'image'; key: string; turn: number; image: SessionImage }
+  /** A file the agent shared, under the call that shared it; the transcript holds it once stored. */
+  | { kind: 'file'; key: string; turn: number; file: SessionFile }
   /** What a finished turn took, for the foot of its final answer; the transcript does not hold it. */
   | {
       kind: 'stats';
@@ -83,6 +88,7 @@ export interface QueuedItem {
   readonly key: string;
   readonly text: string;
   readonly images?: ReadonlyArray<SessionImage>;
+  readonly files?: ReadonlyArray<SessionFile>;
   readonly at: number;
   /**
    * The id the server gave the message in its `sent` ack, which the `messageDelivered` that hands

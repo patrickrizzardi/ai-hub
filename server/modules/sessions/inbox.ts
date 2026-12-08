@@ -1,4 +1,5 @@
 import type { AgentReport } from '../claude/tools/contract';
+import type { AttachmentIds } from '../images/pass';
 
 /*
  * How the hub reaches a session from outside the run that addressed it: a question to the agent
@@ -15,11 +16,12 @@ import type { AgentReport } from '../claude/tools/contract';
  * (reportToWaits); a wait listens for it beside its report (awaitTakeBack).
  */
 
-// `imageIds`: images of the session waiting for this message (images/forward.ts), absent for none
+// `attachments`: images and files of the session waiting for this message (images/pass.ts), absent
+// for none
 type Inbox = (
   text: string,
   fromSessionId: string | null,
-  imageIds?: Array<string>,
+  attachments?: AttachmentIds,
 ) => Promise<void>;
 
 const inboxes = new Map<string, Inbox>();

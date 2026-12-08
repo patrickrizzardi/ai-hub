@@ -1,3 +1,4 @@
+import type { SessionFile } from '@shared/validation/SessionFile';
 import type { SessionImage } from '@shared/validation/SessionImage';
 import type { SessionQuestionView } from '@shared/validation/SessionQuestion';
 
@@ -7,6 +8,7 @@ import type { Sender, SessionTreeEntry, TranscriptEntry } from '../api/types';
 import type { CutState, LiveSession } from './live';
 import type { ToolCall } from './tools';
 import type { Block } from './storedCopies';
+import { joinedSet } from './joinedSet';
 import { storedCopyCount, storedCopyCountFromStart } from './storedCopies';
 import { dispatchTool, isOpen, mergedToolCalls, questionTool } from './tools';
 
@@ -52,6 +54,8 @@ export type Part =
   | { kind: 'notice'; key: string; tone: 'warn' | 'info'; text: string }
   /** Images the agent shared, one after another in its turn, drawn as one set. */
   | { kind: 'images'; key: string; images: ReadonlyArray<SessionImage> }
+  /** Files the agent shared, one after another in its turn, drawn as one list. */
+  | { kind: 'files'; key: string; files: ReadonlyArray<SessionFile> }
   /** A question the agent asked you: the form while it is open, one line once it is not. */
   | { kind: 'question'; key: string; question: SessionQuestionView };
 
@@ -62,6 +66,8 @@ export type Entry =
       text: string;
       /** The images it carries, above its words; empty for a message with none. */
       images: ReadonlyArray<SessionImage>;
+      /** The files it carries, in a list between its images and its words; empty for none. */
+      files: ReadonlyArray<SessionFile>;
       who: string;
       whoTip: string;
       undelivered: boolean;
@@ -93,6 +99,7 @@ interface Atom {
         kind: 'user';
         text: string;
         images: ReadonlyArray<SessionImage>;
+        files: ReadonlyArray<SessionFile>;
         who: string;
         whoTip: string;
         undelivered: boolean;
@@ -101,6 +108,7 @@ interface Atom {
       }
     | { kind: 'say'; text: string; cut: CutState | null }
     | { kind: 'image'; image: SessionImage }
+    | { kind: 'file'; file: SessionFile }
     | { kind: 'question'; question: SessionQuestionView }
     | { kind: 'tool'; call: ToolCall }
     | { kind: 'stats'; durationMs: number; tokens: number; finalText: string }
@@ -125,6 +133,11 @@ interface AssembleInput {
    * messageId is its id.
    */
   readonly forwards?: ReadonlyArray<SessionImage>;
+  /**
+   * The session's files its messages carried. A message the live view shows that this page did not
+   * send (so it holds no files of its own) takes the ones whose messageId is its id.
+   */
+  readonly sessionFiles?: ReadonlyArray<SessionFile>;
 }
 
 const youTip = 'You sent this message.';
@@ -173,6 +186,15 @@ const storedAtom = (
   if (entry.type === 'toolResult') {
     return null;
   }
+  if (entry.type === 'file') {
+    const shared = Date.parse(entry.file.createdAt);
+    return {
+      key: `m${entry.index}`,
+      index: entry.index,
+      ms: Number.isNaN(shared) ? null : shared,
+      body: { kind: 'file', file: entry.file },
+    };
+  }
   if (entry.type === 'image') {
     const shared = Date.parse(entry.image.createdAt);
     return {
@@ -201,6 +223,7 @@ const storedAtom = (
       kind: 'user',
       text: entry.text,
       images: entry.images ?? [],
+      files: entry.files ?? [],
       ...senderOf(entry, senderName),
       undelivered: false,
       midTurn: entry.midTurn,
@@ -212,6 +235,7 @@ const liveAtoms = (
   live: LiveSession,
   senderName: (sessionId: string) => string,
   forwards: ReadonlyArray<SessionImage>,
+  sessionFiles: ReadonlyArray<SessionFile>,
 ): Array<Atom> =>
   live.items.flatMap((item): Array<Atom> => {
     const base = { key: item.key, ms: null };
@@ -230,6 +254,11 @@ const liveAtoms = (
                 (item.id === undefined
                   ? []
                   : forwards.filter((image) => image.messageId === item.id)),
+              files:
+                item.files ??
+                (item.id === undefined
+                  ? []
+                  : sessionFiles.filter((file) => file.messageId === item.id)),
               ...senderOf({ from: item.from, interrupted: false }, senderName),
               undelivered: item.undelivered === true,
             },
@@ -262,6 +291,8 @@ const liveAtoms = (
         return [{ ...base, ms: item.call.startedAt, body: { kind: 'tool', call: item.call } }];
       case 'image':
         return [{ ...base, body: { kind: 'image', image: item.image } }];
+      case 'file':
+        return [{ ...base, body: { kind: 'file', file: item.file } }];
       case 'stats':
         return [
           {
@@ -553,6 +584,8 @@ const partOf = (atom: Atom, linked: Set<string>): Part | null => {
       return { kind: 'notice', key, tone: body.tone, text: body.text };
     case 'image':
       return { kind: 'images', key, images: [body.image] };
+    case 'file':
+      return { kind: 'files', key, files: [body.file] };
     case 'question':
       return { kind: 'question', key, question: body.question };
     case 'tool': {
@@ -631,12 +664,13 @@ export const assembleTranscript = ({
   active,
   senderName,
   forwards = [],
+  sessionFiles = [],
 }: AssembleInput): Array<Entry> => {
   // each call is shown once, merged from what the transcript and the live stream both know
   const calls = mergedToolCalls(messages, live);
   const held = new Set(messages.flatMap((entry) => (entry.type === 'toolUse' ? [entry.id] : [])));
   const stored = messages.flatMap((message) => storedAtom(message, calls, senderName) ?? []);
-  const fresh = liveAtoms(live, senderName, forwards).flatMap((atom): Array<Atom> => {
+  const fresh = liveAtoms(live, senderName, forwards, sessionFiles).flatMap((atom): Array<Atom> => {
     if (atom.body.kind !== 'tool') {
       return [atom];
     }
@@ -668,6 +702,7 @@ export const assembleTranscript = ({
         key: atom.key,
         text: atom.body.text,
         images: atom.body.images,
+        files: atom.body.files,
         who: atom.body.who,
         whoTip: atom.body.whoTip,
         undelivered: atom.body.undelivered,
@@ -688,10 +723,9 @@ export const assembleTranscript = ({
     }
     const last = entries.at(-1);
     const lastPart = last?.kind === 'agent' ? last.parts.at(-1) : undefined;
-    if (last?.kind === 'agent' && lastPart?.kind === 'images' && part.kind === 'images') {
-      // images shared one after another are one set
-      const set: Part = { ...lastPart, images: [...lastPart.images, ...part.images] };
-      entries[entries.length - 1] = { ...last, parts: [...last.parts.slice(0, -1), set] };
+    const joined = lastPart === undefined ? null : joinedSet(lastPart, part);
+    if (last?.kind === 'agent' && joined !== null) {
+      entries[entries.length - 1] = { ...last, parts: [...last.parts.slice(0, -1), joined] };
     } else if (last?.kind === 'agent') {
       entries[entries.length - 1] = { ...last, parts: [...last.parts, part] };
     } else {

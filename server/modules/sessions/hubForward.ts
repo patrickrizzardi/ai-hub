@@ -1,12 +1,20 @@
 import Session from '../../database/models/Session';
 import { HubToolError } from '../claude/tools/contract';
-import type { ForwardedImage, ForwardTarget, HubCaller, HubOps } from '../claude/tools/contract';
+import type {
+  ForwardedFile,
+  ForwardedImage,
+  ForwardTarget,
+  HubCaller,
+  HubOps,
+} from '../claude/tools/contract';
 import { discardUnsentForward, copyImageForForward } from '../images/forward';
+import { copyAttachments, discardUnsentCopies } from '../images/pass';
+import type { AttachmentIds } from '../images/pass';
 import { findAgent } from '../library/agents';
 import { LibraryError } from '../library/errors';
 import { refuseHandedOff } from './handedOff';
 import { stillGranted } from './hubGrant';
-import { forwardedImageMessage } from './hubMessage';
+import { forwardedFileMessage, forwardedImageMessage } from './hubMessage';
 import { messageFlow } from './reports';
 
 /*
@@ -23,6 +31,10 @@ import { messageFlow } from './reports';
  *    the first one the owner handed over (`handedOver`), which the owner started and which the
  *    owner's own list shows. The caller being that session is refused: it is the owner's chat.
  * The target is read from the rows at the call; it is never named by the model.
+ *
+ * forward_file is the same for a file (images/pass.ts copies it; any file a message carried in the
+ * caller's own session may go, the owner's own uploads included, as dispatch_agent's attachmentIds
+ * may pass them down).
  *
  * The image must be in the caller's own session (images/forward.ts: the one statement that copies
  * it decides). A refusal for an image that is not there is one sentence for every cause, so
@@ -42,11 +54,14 @@ export type ForwardSend = (
   to: string,
   text: string,
   fromSessionId: string,
-  imageIds: Array<string>,
+  attachments: AttachmentIds,
 ) => Promise<void>;
 
 const NOT_IN_SESSION =
   'That image is not in your session. Forward an image you shared with share_image or one forwarded to you, by its imageId.';
+
+const FILE_NOT_IN_SESSION =
+  'That file is not in your session. Forward a file a message carried to you, by its fileId from the <attachments> block of that message, or a file you shared with share_file, by its fileId.';
 
 const refuse = (message: string): HubToolError => new HubToolError(message);
 
@@ -109,25 +124,43 @@ const targetOf = async (caller: HubCaller, own: Session, to: ForwardTarget): Pro
   return liveTarget(caller.userId, chatId);
 };
 
+// Everything a forward needs once the caller's own row and the target are known.
+interface Route {
+  own: Session;
+  target: Session;
+  sender: { name: string };
+  receiver: { name: string };
+}
+
+// Where a forward from the caller goes, and the two agents' names, or a refusal that says why not.
+const routeOf = async (
+  caller: HubCaller & { agentId: number },
+  to: ForwardTarget,
+): Promise<Route> => {
+  const { userId, sessionId, agentId } = caller;
+  const own = await Session.findOne({ where: { id: sessionId, userId } });
+  if (own === null) throw refuse('Your session no longer exists.');
+  const { session: target, agentId: targetAgentId } = await targetOf(caller, own, to);
+  // a session is not its own parent and the top of its own chain is refused above, so this guards
+  // a chain that loops back to the caller
+  if (target.id === sessionId) {
+    throw refuse('That is your own session; there is nothing to forward.');
+  }
+  const [sender, receiver] = await Promise.all([
+    findAgent(userId, agentId),
+    findAgent(userId, targetAgentId),
+  ]);
+  return { own, target, sender, receiver };
+};
+
 export const forwardOps = (
   caller: HubCaller & { agentId: number },
   send: ForwardSend,
-): Pick<HubOps, 'forwardImage'> => ({
+): Pick<HubOps, 'forwardImage' | 'forwardFile'> => ({
   forwardImage: async (imageId, to): Promise<ForwardedImage> => {
     await stillGranted(caller, 'mcp__hub__forward_image');
-    const { userId, sessionId, agentId } = caller;
-    const own = await Session.findOne({ where: { id: sessionId, userId } });
-    if (own === null) throw refuse('Your session no longer exists.');
-    const { session: target, agentId: targetAgentId } = await targetOf(caller, own, to);
-    // a session is not its own parent and the top of its own chain is refused above, so this guards
-    // a chain that loops back to the caller
-    if (target.id === sessionId) {
-      throw refuse('That is your own session; there is nothing to forward.');
-    }
-    const [sender, receiver] = await Promise.all([
-      findAgent(userId, agentId),
-      findAgent(userId, targetAgentId),
-    ]);
+    const { userId, sessionId } = caller;
+    const { target, sender, receiver } = await routeOf(caller, to);
     const copy = await copyImageForForward({
       userId,
       fromSessionId: sessionId,
@@ -138,7 +171,7 @@ export const forwardOps = (
     if (copy === null) throw refuse(NOT_IN_SESSION);
     try {
       const text = forwardedImageMessage({ name: sender.name, sessionId }, copy.id);
-      await send(target.id, text, sessionId, [copy.id]);
+      await send(target.id, text, sessionId, { imageIds: [copy.id], fileIds: [] });
     } catch (error) {
       await discardUnsentForward(userId, copy.id);
       if (error instanceof LibraryError) throw refuse(error.message);
@@ -146,5 +179,34 @@ export const forwardOps = (
     }
     messageFlow(userId, sessionId, target.id, 'delegate');
     return { to, sessionId: target.id, agentName: receiver.name, imageId: copy.id };
+  },
+  forwardFile: async (fileId, to): Promise<ForwardedFile> => {
+    await stillGranted(caller, 'mcp__hub__forward_file');
+    const { userId, sessionId } = caller;
+    const { target, sender, receiver } = await routeOf(caller, to);
+    const copies = await copyAttachments({
+      userId,
+      fromSessionId: sessionId,
+      toSessionId: target.id,
+      senderAgentName: sender.name,
+      ids: [fileId],
+      kinds: 'files',
+    }).catch((error: unknown) => {
+      // one sentence for every cause (see the header)
+      if (error instanceof LibraryError) throw refuse(FILE_NOT_IN_SESSION);
+      throw error;
+    });
+    const [copyId] = copies.fileIds;
+    if (copyId === undefined) throw refuse(FILE_NOT_IN_SESSION);
+    try {
+      const text = forwardedFileMessage({ name: sender.name, sessionId }, copyId);
+      await send(target.id, text, sessionId, copies);
+    } catch (error) {
+      await discardUnsentCopies(userId, target.id, copies);
+      if (error instanceof LibraryError) throw refuse(error.message);
+      throw error;
+    }
+    messageFlow(userId, sessionId, target.id, 'delegate');
+    return { to, sessionId: target.id, agentName: receiver.name, fileId: copyId };
   },
 });

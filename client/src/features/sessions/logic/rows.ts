@@ -1,3 +1,4 @@
+import type { SessionFile } from '@shared/validation/SessionFile';
 import type { SessionImage } from '@shared/validation/SessionImage';
 
 import { assertNever } from '@/lib/assertNever';
@@ -83,11 +84,18 @@ const sameCall = (a: ToolCall, b: ToolCall): boolean => {
 const sameCallOrNone = (a: ToolCall | undefined, b: ToolCall | undefined): boolean =>
   a === undefined || b === undefined ? a === b : sameCall(a, b);
 
-type Narration = Exclude<Part, { kind: 'final' | 'tool' | 'dispatch' | 'images' | 'question' }>;
+type Narration = Exclude<
+  Part,
+  { kind: 'final' | 'tool' | 'dispatch' | 'images' | 'files' | 'question' }
+>;
 
 /** The same images, in the same order: an image never changes once stored. */
 const sameImages = (a: ReadonlyArray<SessionImage>, b: ReadonlyArray<SessionImage>): boolean =>
   a.length === b.length && a.every((image, position) => image.id === b[position]?.id);
+
+/** The same files, in the same order: a file never changes once stored. */
+const sameFiles = (a: ReadonlyArray<SessionFile>, b: ReadonlyArray<SessionFile>): boolean =>
+  a.length === b.length && a.every((file, position) => file.id === b[position]?.id);
 
 /** Rows of words: the same kind, saying the same thing. */
 const sameWords = (a: Narration, b: Part): boolean => {
@@ -132,6 +140,8 @@ const samePart = (a: Part, b: Part): boolean => {
       return b.kind === 'dispatch' && a.childId === b.childId && sameCallOrNone(a.call, b.call);
     case 'images':
       return b.kind === 'images' && sameImages(a.images, b.images);
+    case 'files':
+      return b.kind === 'files' && sameFiles(a.files, b.files);
     case 'question':
       return sameQuestion(a, b);
     case 'interim':
@@ -160,6 +170,7 @@ export const sameRow = (a: Row, b: Row): boolean => {
     return (
       a.entry.text === b.entry.text &&
       sameImages(a.entry.images, b.entry.images) &&
+      sameFiles(a.entry.files, b.entry.files) &&
       a.entry.who === b.entry.who &&
       a.entry.whoTip === b.entry.whoTip &&
       a.entry.undelivered === b.entry.undelivered &&
@@ -187,6 +198,19 @@ export const gapAbove = (lead: Lead, compact: boolean): number => {
   return lead === 'entry' ? 14 : 6;
 };
 
+/** What one of your messages takes: its images, its file rows and its words. */
+const estimateUser = (entry: Extract<Entry, { kind: 'user' }>, compact: boolean): number => {
+  const images = entry.images.length === 0 || compact ? 0 : setHeight(entry.images) + 10;
+  // a file row is 50 px and 4 px apart, with the bubble's 10 px gap above the list
+  const { length: fileCount } = entry.files;
+  const files = fileCount === 0 || compact ? 0 : 54 * fileCount - 4 + 10;
+  return compact ? 28 : 60 + images + files + 22 * linesOf(entry.text, 70);
+};
+
+/** What the agent's shared images (the set and its caption) or files (50 px rows, 4 px apart) take. */
+const estimateShared = (part: Extract<Part, { kind: 'images' | 'files' }>): number =>
+  part.kind === 'images' ? setHeight(part.images) + 22 : 54 * part.files.length - 4;
+
 /**
  * What a row is likely to take before it has been drawn and measured: close enough that the
  * scrollbar and the blocks standing in for rows are about right, and replaced by the measured
@@ -198,8 +222,7 @@ export const estimateRow = (row: Row, compact: boolean): number => {
     return gap + 16;
   }
   if (row.kind === 'user') {
-    const images = row.entry.images.length === 0 || compact ? 0 : setHeight(row.entry.images) + 10;
-    return gap + (compact ? 28 : 60 + images + 22 * linesOf(row.entry.text, 70));
+    return gap + estimateUser(row.entry, compact);
   }
   const { part } = row;
   switch (part.kind) {
@@ -218,8 +241,8 @@ export const estimateRow = (row: Row, compact: boolean): number => {
     case 'thinking':
       return gap + 48;
     case 'images':
-      // the set and the caption under it
-      return gap + setHeight(part.images) + 22;
+    case 'files':
+      return gap + estimateShared(part);
     case 'question':
       // the form: its head, question, a row per option and Other, and its foot; or the one line
       return (

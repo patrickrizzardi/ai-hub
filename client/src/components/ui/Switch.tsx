@@ -31,6 +31,41 @@ interface SwitchProps {
 }
 
 /**
+ * The 28 × 16 track and knob, drawn only: a Switch row and the Scheduler's row switch share it. The
+ * off track carries a 1px control-edge ring, since its fill alone is 1.00:1 on a selected row. A
+ * parent with the `group/switch` class stretches the knob 12 → 16px while it is pressed.
+ */
+export const SwitchTrack = ({
+  checked,
+  locked = false,
+  className,
+}: {
+  readonly checked: CheckState;
+  readonly locked?: boolean;
+  readonly className?: string;
+}): ReactElement => (
+  <span
+    aria-hidden="true"
+    className={cx(
+      'relative h-4 w-7 flex-none rounded-[9px] transition-colors motion-reduce:transition-none',
+      checked === true && (locked ? 'bg-acc-edge' : 'bg-acc'),
+      checked === false && 'bg-hover ring-1 ring-control-edge ring-inset',
+      checked === 'indeterminate' && 'bg-acc-edge',
+      className,
+    )}
+  >
+    <span
+      className={cx(
+        'absolute top-0.5 size-3 rounded-round transition-[left,width] duration-150 group-active/switch:w-4 motion-reduce:transition-none',
+        checked === true && 'left-[14px] bg-fg group-active/switch:left-2.5',
+        checked === false && 'left-0.5 bg-dim',
+        checked === 'indeterminate' && 'left-2 bg-fg',
+      )}
+    />
+  </span>
+);
+
+/**
  * A setting that is on or off, as one row: the switch, its label, and a figure. The whole row is
  * the control (role switch), so it is one tab stop and Space flips it.
  */
@@ -64,24 +99,7 @@ export const Switch = ({
         : 'hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40',
     )}
   >
-    <span
-      aria-hidden="true"
-      className={cx(
-        'relative row-span-2 h-4 w-7 rounded-[9px] transition-colors',
-        checked === true && (locked ? 'bg-acc-edge' : 'bg-acc'),
-        checked === false && 'bg-hover',
-        checked === 'indeterminate' && 'bg-acc-edge',
-      )}
-    >
-      <span
-        className={cx(
-          'absolute top-0.5 size-3 rounded-round transition-[left]',
-          checked === true && 'left-[14px] bg-fg',
-          checked === false && 'left-0.5 bg-dim',
-          checked === 'indeterminate' && 'left-2 bg-fg',
-        )}
-      />
-    </span>
+    <SwitchTrack checked={checked} locked={locked} className="row-span-2" />
     <b className="text-row leading-[1.3] font-medium">
       {label}
       {locked ? <span className="sr-only">, locked on</span> : null}

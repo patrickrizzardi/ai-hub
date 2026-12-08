@@ -180,7 +180,7 @@ test('an upload that keeps breaking stops with where it got to, and Retry carrie
   });
   expect(events.at(-1)).toEqual({
     type: 'broke',
-    message: 'Stopped at 49%. Retry picks up from there.',
+    message: 'Upload stopped at 49%.',
   });
   hub.down.value = false;
   const retried = await run(hub, file, uploadId);

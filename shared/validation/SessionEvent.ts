@@ -1,3 +1,4 @@
+import type { SessionFile } from './SessionFile';
 import type { SessionImage } from './SessionImage';
 import type { ToolResult, ToolTyping, ToolUse } from './ToolEvent';
 import type { Sender } from './Transcript';
@@ -115,6 +116,14 @@ import type { Sender } from './Transcript';
  *                   GET /api/v1/sessions/:id/images, by id, so one already held is replaced. Sent
  *                   whether or not a turn is running; an agent's image is sent when its share_image
  *                   call stores it, before that call's toolResult
+ * fileAdded         a file joined the session (SessionFile.ts): a message that carried the user's files
+ *                   was accepted, one event per file with its messageId set. A client adds it to the
+ *                   session's file list from GET /api/v1/sessions/:id/files, by id, so one already
+ *                   held is replaced. Sent whether or not a turn is running. A file the agent
+ *                   shared (source `agent`, messageId null) is sent too, when its share_file call
+ *                   stores it, before that call's toolResult: it is in no message and not in
+ *                   the files list, so a client shows it by the transcript's `file` entry
+ *                   (Transcript.ts) and does not add it to a message.
  * error             the turn failed before or without a result and nothing was persisted for it;
  *                   `message` is safe to show a user
  *
@@ -167,6 +176,7 @@ export type SessionEventBody =
   | { type: 'nudge'; kind: 'run' | 'context'; text: string }
   | { type: 'turnInterrupted' }
   | { type: 'imageAdded'; image: SessionImage }
+  | { type: 'fileAdded'; file: SessionFile }
   | { type: 'error'; message: string };
 
 export type SessionEvent = SessionEventBody & { sessionId: string };

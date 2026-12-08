@@ -2,7 +2,6 @@ import type { DragEvent, ReactElement } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { SessionImage } from '@shared/validation/SessionImage';
-import { IMAGE_MIMES } from '@shared/validation/SessionImage';
 
 import { Badge } from '@/components/ui/Badge';
 import { Composer } from '@/components/ui/Composer';
@@ -15,7 +14,8 @@ import type { LiveStore } from '../logic/liveStore';
 import { useLiveSession } from '../logic/liveStore';
 import { contextLabel, contextOf } from '../logic/present';
 import { openTool, toolCalls, toolWords } from '../logic/tools';
-import { readyImages, sendHold } from '../logic/upload';
+import { attachAccept } from '../logic/fileTypes';
+import { readyToSend, sendHold } from '../logic/upload';
 import { useHandingOffSince } from '../handOffState';
 import { useAttachments } from '../useAttachments';
 import type { SessionActions } from '../useSessionActions';
@@ -75,8 +75,9 @@ const carriesFiles = (event: DragEvent): boolean => [...event.dataTransfer.types
 
 /**
  * The middle: the session's title and what it is, its chat, and the box to message its agent.
- * Images can be attached by the paperclip, by pasting into the box, or by dropping them anywhere
- * on the conversation; every image of the session opens in one viewer.
+ * Images and files (PDFs, text and code, Word, Excel, PowerPoint) can be attached by the paperclip,
+ * by pasting into the box, or by dropping them anywhere on the conversation; every image of the
+ * session opens in one viewer.
  */
 export const Conversation = ({
   session,
@@ -106,17 +107,19 @@ export const Conversation = ({
   const attachments = useAttachments();
   const box = attachments.of(session.id);
   const hold = sendHold(box);
+  const sendable = readyToSend(box);
+  const hasSendable = sendable.images.length + sendable.files.length > 0;
   const blockedReason = handingOff ? HAND_OFF_HOLD_NOTE : hold;
   const [overflow, setOverflow] = useState<string | null>(null);
   const attach = (files: ReadonlyArray<File>): void =>
     setOverflow(attachments.add(session.id, files));
 
-  // images a refused send gave back go into this session's box, once: taking them forgets them
+  // uploads a refused send gave back go into this session's box, once: taking them forgets them
   const waiting = actions.returned(session.id);
   const { takeReturned } = actions;
   const { restore } = attachments;
   useEffect(() => {
-    if (waiting.length > 0) {
+    if (waiting.images.length + waiting.files.length > 0) {
       restore(session.id, takeReturned(session.id));
     }
   }, [waiting, session.id, takeReturned, restore]);
@@ -132,7 +135,7 @@ export const Conversation = ({
     jumpRef.current?.(image);
   }, []);
 
-  // the whole column takes a drop; the box shows where the images will go
+  // the whole column takes a drop; the box shows where the files will go
   const [dragged, setDragged] = useState<number | null>(null);
   const depth = useRef(0);
   const dropHandlers = {
@@ -169,8 +172,8 @@ export const Conversation = ({
   if (dragged !== null) {
     dropping =
       dragged > 0
-        ? `Drop ${dragged} ${dragged === 1 ? 'image' : 'images'} to attach`
-        : 'Drop images to attach';
+        ? `Drop to attach ${dragged} ${dragged === 1 ? 'file' : 'files'}`
+        : 'Drop to attach files';
   }
 
   return (
@@ -242,13 +245,13 @@ export const Conversation = ({
               if (blockedReason !== null) {
                 return;
               }
-              if (actions.send(session.id, draft, readyImages(box))) {
+              if (actions.send(session.id, draft, sendable)) {
                 attachments.take(session.id);
                 setOverflow(null);
                 setDrafts({ ...drafts, [session.id]: '' });
               }
             }}
-            attach={{ onFiles: attach, accept: IMAGE_MIMES.join(',') }}
+            attach={{ onFiles: attach, accept: attachAccept }}
             attachments={
               box.length === 0 ? null : (
                 <AttachmentChips
@@ -258,7 +261,7 @@ export const Conversation = ({
                 />
               )
             }
-            hasAttachments={readyImages(box).length > 0}
+            hasAttachments={hasSendable}
             {...(blockedReason === null ? {} : { blockedReason })}
             {...(box.some(
               (attachment) =>
@@ -267,7 +270,7 @@ export const Conversation = ({
               ? { sendLabel: 'Uploading…' }
               : {})}
             dropping={dropping}
-            dropDetail="PNG, JPG, GIF or WebP, up to 10 MB each"
+            dropDetail="Images, PDFs, text and code, Word, Excel, PowerPoint"
             chips={
               <>
                 <Badge tone="accent">{name}</Badge>

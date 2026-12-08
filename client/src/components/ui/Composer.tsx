@@ -44,16 +44,16 @@ interface ComposerProps {
    */
   readonly blockedReason?: string | null;
   /**
-   * Takes images: a paperclip before the chips opens the file picker, and images pasted into the
-   * box come here too. `accept` is the types the picker offers.
+   * Takes images and files: a paperclip before the chips opens the file picker, and files pasted
+   * into the box come here too. `accept` is the types the picker offers.
    */
   readonly attach?: {
     readonly onFiles: (files: ReadonlyArray<File>) => void;
     readonly accept: string;
   };
-  /** What waits to go with the message, drawn inside the box above the text (the image chips). */
+  /** What waits to go with the message, drawn inside the box above the text (the attachment chips). */
   readonly attachments?: ReactNode;
-  /** Something besides text will go, so an empty box can still be sent (images alone). */
+  /** Something besides text will go, so an empty box can still be sent (images or files alone). */
   readonly hasAttachments?: boolean;
   /**
    * Files are being dragged over the conversation: the box becomes the drop target, saying this
@@ -98,8 +98,10 @@ const AttachButton = ({
         variant="ghost"
         size="sm"
         iconOnly
-        aria-label="Attach images"
-        title="Attach images"
+        aria-label="Attach files"
+        title="Attach files"
+        // 40 px touch target when the conversation pane is phone-width, as the mockup draws it
+        className="@max-[620px]/pane:size-10"
         onClick={() => picker.current?.click()}
       >
         <Icon name="clip" size={16} />
@@ -118,7 +120,7 @@ const DropTarget = ({
 }): ReactElement => (
   <div className="pointer-events-none absolute inset-0 z-[2] grid place-content-center place-items-center gap-1 rounded-control border-[1.5px] border-dashed border-acc bg-drop p-2 text-center">
     <b className="flex items-center gap-2 text-[13.5px] font-semibold text-acc">
-      <Icon name="image" size={16} />
+      <Icon name="clip" size={16} />
       {title}
     </b>
     {detail === undefined ? null : <span className="text-small text-dim">{detail}</span>}
@@ -128,11 +130,11 @@ const DropTarget = ({
 /** The keys that send, and what else the box takes. */
 const KeyHint = ({
   variant,
-  images,
+  takesFiles,
   verb,
 }: {
   readonly variant: 'page' | 'pane' | 'panel';
-  readonly images: boolean;
+  readonly takesFiles: boolean;
   readonly verb: string;
 }): ReactElement => (
   <span
@@ -145,8 +147,8 @@ const KeyHint = ({
       variant === 'page' && '@max-[700px]:hidden',
     )}
   >
-    {images ? (
-      'Paste or drop images ·'
+    {takesFiles ? (
+      'Paste or drop files ·'
     ) : (
       <>
         <Kbd>Enter</Kbd> new line ·
@@ -156,6 +158,11 @@ const KeyHint = ({
   </span>
 );
 
+// the approved mockup draws Send held or empty as a grey fill with a dim label, not the accent at
+// 40% (dim on surface-3 is 5.09:1); the `!` beats the button's own disabled opacity and hover
+const DISABLED_SEND_LOOK =
+  'disabled:bg-surface-3! disabled:text-dim! disabled:opacity-100! disabled:hover:bg-surface-3! aria-disabled:bg-surface-3! aria-disabled:text-dim! aria-disabled:opacity-100! aria-disabled:hover:bg-surface-3!';
+
 /** Send: plainly disabled while there is nothing to send, or held with its reason as the tip. */
 const SendButton = ({
   size,
@@ -163,6 +170,7 @@ const SendButton = ({
   blocked,
   gated,
   tip,
+  touchTall,
   onSend,
 }: {
   readonly size: 'sm' | 'md';
@@ -171,6 +179,8 @@ const SendButton = ({
   /** The caller gates it: blocked keeps it focusable (aria-disabled) so the tip can say why. */
   readonly gated: boolean;
   readonly tip: string | undefined;
+  /** Grows to a 40 px touch target when the conversation pane is phone-width. */
+  readonly touchTall: boolean;
   readonly onSend: () => void;
 }): ReactElement => {
   const button = (
@@ -182,7 +192,11 @@ const SendButton = ({
           onSend();
         }
       }}
-      {...(gated && blocked ? { 'aria-disabled': true, className: 'opacity-40' } : {})}
+      {...(gated && blocked ? { 'aria-disabled': true } : {})}
+      className={cx(
+        blocked && DISABLED_SEND_LOOK,
+        touchTall && '@max-[620px]/pane:h-10 @max-[620px]/pane:px-3.5',
+      )}
     >
       {label}
     </Button>
@@ -276,7 +290,7 @@ export const Composer = ({
           {pane ? buttons : null}
         </div>
         <div className="flex flex-none items-center gap-1.5">
-          <KeyHint variant={variant} images={attach !== undefined} verb={hintVerb} />
+          <KeyHint variant={variant} takesFiles={attach !== undefined} verb={hintVerb} />
           {pane ? null : buttons}
           <SendButton
             size={size}
@@ -284,6 +298,7 @@ export const Composer = ({
             blocked={blocked}
             gated={gated}
             tip={typeof blockedReason === 'string' ? blockedReason : sendTip}
+            touchTall={variant === 'page'}
             onSend={onSend}
           />
         </div>

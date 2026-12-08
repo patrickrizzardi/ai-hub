@@ -1,32 +1,39 @@
-import type { SessionImage } from '@shared/validation/SessionImage';
+import type { FileKind, SessionFile } from '@shared/validation/SessionFile';
 import {
-  IMAGE_MAX_BYTES,
-  IMAGE_MIMES,
-  IMAGES_PER_MESSAGE,
-  UPLOAD_CHUNK_BYTES,
-} from '@shared/validation/SessionImage';
+  ATTACHMENTS_PER_MESSAGE,
+  FILE_MAX_BYTES_OF_KIND,
+  kindOfFileName,
+} from '@shared/validation/SessionFile';
+import type { SessionImage } from '@shared/validation/SessionImage';
+import { IMAGE_MAX_BYTES, IMAGE_MIMES, UPLOAD_CHUNK_BYTES } from '@shared/validation/SessionImage';
 
 import { assertNever } from '@/lib/assertNever';
 
+import { extensionOf } from './fileTypes';
+
 /*
- * An image the user is attaching to a message, from the moment it is picked to the moment the
- * message carries it. Pure: the uploader (api/uploads.ts) does the requests and feeds each answer
- * in here, and the composer draws what comes out.
+ * An image or file the user is attaching to a message, from the moment it is picked to the moment
+ * the message carries it. Images and files go up by the same routes and through the same states.
+ * Pure: the uploader (api/uploads.ts) does the requests and feeds each answer in here, and the
+ * composer draws what comes out.
  *
- *   queued ──started──▶ uploading(received) ──finished──▶ done(image)
+ *   queued ──started──▶ uploading(received) ──finished──▶ done(image | file)
  *      │  └─broke─▶ failed  │   ▲      │
  *      │               chunk / synced (409: the server's received)
  *      │                   │          └──broke──▶ failed(retryable) ──retry──▶ uploading
- *      └──────────── refused(reason) ◀── the server said no (type, size, bytes not an image)
+ *      └──────────── refused(reason) ◀── the server said no (type, size, bytes not what the name says)
  *
  * A file the browser hands over that is not a type the hub takes, or is over the size limit, is
  * refused before anything is sent.
  */
 
+/** What a finished upload became: an image, or a file (a PDF, text or Office document). */
+export type Finished = { readonly image: SessionImage } | { readonly file: SessionFile };
+
 export type UploadPhase =
   | { readonly kind: 'queued' }
   | { readonly kind: 'uploading'; readonly uploadId: string | null; readonly received: number }
-  | { readonly kind: 'done'; readonly image: SessionImage }
+  | ({ readonly kind: 'done' } & Finished)
   /** The connection broke: Retry resumes from what the server holds of `uploadId`. */
   | {
       readonly kind: 'failed';
@@ -34,7 +41,12 @@ export type UploadPhase =
       readonly received: number;
       readonly message: string;
     }
-  | { readonly kind: 'refused'; readonly reason: string };
+  | {
+      readonly kind: 'refused';
+      readonly reason: string;
+      /** The hub takes no file of this name: the box lists what it does take, once, under the chips. */
+      readonly unsupported?: true;
+    };
 
 export interface Attachment {
   /** Unique within the page, for the chip's key and every action on it. */
@@ -50,7 +62,7 @@ export type UploadEvent =
   | { readonly type: 'chunk'; readonly received: number }
   /** The server's offset differed from the one sent (409): carry on from where it is. */
   | { readonly type: 'synced'; readonly received: number }
-  | { readonly type: 'finished'; readonly image: SessionImage }
+  | ({ readonly type: 'finished' } & Finished)
   | { readonly type: 'broke'; readonly message: string }
   | { readonly type: 'refused'; readonly reason: string }
   | { readonly type: 'retry' };
@@ -66,9 +78,12 @@ export const uploadStep = (phase: UploadPhase, event: UploadEvent): UploadPhase 
     case 'synced':
       return phase.kind === 'uploading' ? { ...phase, received: event.received } : phase;
     case 'finished':
-      return phase.kind === 'uploading' || phase.kind === 'queued'
+      if (phase.kind !== 'uploading' && phase.kind !== 'queued') {
+        return phase;
+      }
+      return 'image' in event
         ? { kind: 'done', image: event.image }
-        : phase;
+        : { kind: 'done', file: event.file };
     case 'broke':
       if (phase.kind === 'queued') {
         return { kind: 'failed', uploadId: null, received: 0, message: event.message };
@@ -106,7 +121,10 @@ export const formatBytes = (bytes: number): string =>
     ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
     : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 
-const taken: ReadonlySet<string> = new Set(IMAGE_MIMES);
+const takenImageTypes: ReadonlySet<string> = new Set(IMAGE_MIMES);
+
+/** Whether a type, as the browser announces it, is one of the image types the hub takes. */
+export const isImageType = (mime: string): boolean => takenImageTypes.has(mime);
 
 /** What the browser says about a picked file: all a refusal reads. */
 export interface FileFacts {
@@ -115,25 +133,39 @@ export interface FileFacts {
   readonly size: number;
 }
 
-/** What the format is called in a refusal: the type's subtype, else the file's extension. */
-const formatName = (name: string, mime: string): string | null => {
-  const subtype = /^image\/([a-z0-9.+-]+)$/i.exec(mime)?.[1];
-  const extension = /\.([a-z0-9]{1,8})$/i.exec(name)?.[1];
-  const word = (subtype ?? extension)?.replace(/^x-/, '').replace(/\+xml$/, '');
-  return word === undefined ? null : word.toUpperCase();
+/**
+ * What the hub will take a picked file as: an image by its announced type (as the hub reads it),
+ * else a file by its name's extension; null for a name that is neither.
+ */
+export const attachmentKindOf = (file: FileFacts): 'image' | FileKind | null =>
+  isImageType(file.type) ? 'image' : kindOfFileName(file.name);
+
+/** The format in a refusal: the extension in capitals, or "This file" for a name with none. */
+const formatName = (name: string): string => {
+  const extension = extensionOf(name);
+  return extension === null ? 'This file' : extension.toUpperCase();
 };
+
+/** The most a kind of attachment may be, in bytes, and the words for that limit. */
+const limitOf = (kind: 'image' | FileKind): number =>
+  kind === 'image' ? IMAGE_MAX_BYTES : FILE_MAX_BYTES_OF_KIND[kind];
+
+const limitWords = (bytes: number): string =>
+  bytes >= 1024 * 1024 ? `${bytes / (1024 * 1024)} MB` : `${bytes / 1024} KB`;
 
 /**
  * Why the hub would refuse a file before any of it is sent, in a sentence to show on its chip;
- * null when it can go.
+ * null when it can go. A PDF's page count and an Office file's converted text are only known once
+ * the bytes are there: the hub refuses those with its own sentence.
  */
 export const refusalOf = (file: FileFacts): string | null => {
-  if (!taken.has(file.type)) {
-    const format = formatName(file.name, file.type);
-    return `${format ?? 'This file'} can’t be shown. Use PNG, JPG, GIF or WebP.`;
+  const kind = attachmentKindOf(file);
+  if (kind === null) {
+    return `${formatName(file.name)} can’t be attached.`;
   }
-  if (file.size > IMAGE_MAX_BYTES) {
-    return `${formatBytes(file.size)}. The limit is ${IMAGE_MAX_BYTES / (1024 * 1024)} MB.`;
+  const limit = limitOf(kind);
+  if (file.size > limit) {
+    return `${formatBytes(file.size)}. The limit is ${limitWords(limit)}.`;
   }
   if (file.size === 0) {
     return 'This file is empty.';
@@ -146,7 +178,7 @@ const counted = (attachments: ReadonlyArray<Attachment>): number =>
   attachments.filter((attachment) => attachment.phase.kind !== 'refused').length;
 
 /**
- * How many of `incoming` more files fit beside `attachments`, refused files not counting: the
+ * How many of `incoming` more attachments fit beside `attachments`, refused files not counting: the
  * rest are turned away with `overflowNotice`. A refused file still takes a chip, so its reason
  * shows, and never counts toward the limit.
  */
@@ -154,7 +186,7 @@ export const admit = <Picked extends FileFacts>(
   attachments: ReadonlyArray<Attachment>,
   incoming: ReadonlyArray<Picked>,
 ): { readonly admitted: ReadonlyArray<Picked>; readonly turnedAway: number } => {
-  let room = IMAGES_PER_MESSAGE - counted(attachments);
+  let room = ATTACHMENTS_PER_MESSAGE - counted(attachments);
   const admitted: Array<Picked> = [];
   let turnedAway = 0;
   for (const file of incoming) {
@@ -170,10 +202,10 @@ export const admit = <Picked extends FileFacts>(
   return { admitted, turnedAway };
 };
 
-export const overflowNotice = `${IMAGES_PER_MESSAGE} images per message. Send these, then add more.`;
+export const overflowNotice = `${ATTACHMENTS_PER_MESSAGE} attachments per message. Send these, then add more.`;
 
 /**
- * Why the message cannot go yet, for the Send button's tooltip; null when it can. Every image
+ * Why the message cannot go yet, for the Send button's tooltip; null when it can. Every attachment
  * still uploading or broken holds it back; a refused one is left behind and does not.
  */
 export const sendHold = (attachments: ReadonlyArray<Attachment>): string | null => {
@@ -190,11 +222,29 @@ export const sendHold = (attachments: ReadonlyArray<Attachment>): string | null 
   return null;
 };
 
-/** The images that go with the message: every finished upload, in the order they were attached. */
+/** The images that go with the message: every finished image upload, in the order attached. */
 export const readyImages = (attachments: ReadonlyArray<Attachment>): Array<SessionImage> =>
   attachments.flatMap((attachment) =>
-    attachment.phase.kind === 'done' ? [attachment.phase.image] : [],
+    attachment.phase.kind === 'done' && 'image' in attachment.phase ? [attachment.phase.image] : [],
   );
+
+/** The files that go with the message: every finished file upload, in the order attached. */
+export const readyFiles = (attachments: ReadonlyArray<Attachment>): Array<SessionFile> =>
+  attachments.flatMap((attachment) =>
+    attachment.phase.kind === 'done' && 'file' in attachment.phase ? [attachment.phase.file] : [],
+  );
+
+/** The images and files a message carries: what a send hands over and a refused send gives back. */
+export interface Sendable {
+  readonly images: ReadonlyArray<SessionImage>;
+  readonly files: ReadonlyArray<SessionFile>;
+}
+
+/** Everything in the box that is ready to go with a message. */
+export const readyToSend = (attachments: ReadonlyArray<Attachment>): Sendable => ({
+  images: readyImages(attachments),
+  files: readyFiles(attachments),
+});
 
 /** How far an attachment has got, 0 to 100, for its bar. */
 export const percentOf = (attachment: Attachment): number => {

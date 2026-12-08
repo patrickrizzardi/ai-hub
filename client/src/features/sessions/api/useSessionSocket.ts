@@ -11,6 +11,7 @@ import {
 } from '@shared/validation/Socket';
 import * as v from 'valibot';
 
+import type { SessionFile } from '@shared/validation/SessionFile';
 import type { SessionImage } from '@shared/validation/SessionImage';
 
 import { applyRowUpdated } from '../../library/api/cache';
@@ -19,6 +20,7 @@ import { readRowUpdated } from '../../library/api/rowUpdated';
 import { oldestAwaiting } from '../logic/live';
 import type { LiveStore } from '../logic/liveStore';
 import { sessionKeys, swapSession } from './cache';
+import { addFile } from './files';
 import { addImage } from './images';
 import { swapQuestion } from './questions';
 import type { FlowMessage, SessionEvent, Transcript } from './types';
@@ -40,6 +42,7 @@ const eventTypes: ReadonlySet<string> = new Set([
   'toolTyping',
   'nudge',
   'imageAdded',
+  'fileAdded',
   'error',
 ]);
 
@@ -47,7 +50,12 @@ type Frame =
   | { kind: 'event'; event: SessionEvent }
   | { kind: 'flow'; message: FlowMessage }
   | { kind: 'sent'; sessionId: string; id: string }
-  | { kind: 'refused'; message: string; freed: ReadonlyArray<string> }
+  | {
+      kind: 'refused';
+      message: string;
+      freedImages: ReadonlyArray<string>;
+      freedFiles: ReadonlyArray<string>;
+    }
   | { kind: 'other'; data: unknown };
 
 const parseJson = (text: string): unknown => {
@@ -88,29 +96,34 @@ const readFrame = (data: unknown): Frame => {
   }
   // an `error` frame has no sessionId: the server refused a message the client sent
   if (type === 'error' && typeof (parsed as { message?: unknown }).message === 'string') {
-    const { freedImageIds } = parsed as { freedImageIds?: unknown };
+    const { freedImageIds, freedFileIds } = parsed as {
+      freedImageIds?: unknown;
+      freedFileIds?: unknown;
+    };
+    const idsOf = (ids: unknown): ReadonlyArray<string> =>
+      Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
     return {
       kind: 'refused',
       message: (parsed as { message: string }).message,
-      // only images the hub says it gave back are free to send again (Socket.ts)
-      freed: Array.isArray(freedImageIds)
-        ? freedImageIds.filter((id): id is string => typeof id === 'string')
-        : [],
+      // only uploads the hub says it gave back are free to send again (Socket.ts)
+      freedImages: idsOf(freedImageIds),
+      freedFiles: idsOf(freedFileIds),
     };
   }
   return { kind: 'other', data };
 };
 
-/** The send a refusal belongs to: its session, and those of its images the hub gave back. */
+/** The send a refusal belongs to: its session, and those of its images and files the hub gave back. */
 export interface RefusedSend {
   readonly sessionId: string;
   readonly images: ReadonlyArray<SessionImage>;
+  readonly files: ReadonlyArray<SessionFile>;
 }
 
 /** The send the next refusal belongs to: the oldest awaiting a reply, in any session. */
 const refusedSendOf = (
   store: LiveStore | undefined,
-  freed: ReadonlyArray<string>,
+  freed: { readonly images: ReadonlyArray<string>; readonly files: ReadonlyArray<string> },
 ): RefusedSend | null => {
   const state = store?.get();
   const oldest = state === undefined ? null : oldestAwaiting(state);
@@ -122,7 +135,12 @@ const refusedSendOf = (
   const queued = held.queued.find((item) => item.key === key);
   const shown = held.items.find((item) => item.kind === 'user' && item.key === key);
   const images = queued?.images ?? (shown?.kind === 'user' ? shown.images : undefined) ?? [];
-  return { sessionId: oldest.id, images: images.filter((image) => freed.includes(image.id)) };
+  const files = queued?.files ?? (shown?.kind === 'user' ? shown.files : undefined) ?? [];
+  return {
+    sessionId: oldest.id,
+    images: images.filter((image) => freed.images.includes(image.id)),
+    files: files.filter((file) => freed.files.includes(file.id)),
+  };
 };
 
 /** What a send that starts a session needs: who runs it, where, and its first message. */
@@ -160,7 +178,8 @@ interface SessionSocketOptions {
   readonly follow: ReadonlyArray<string>;
   /**
    * The server refused a message the page sent; `message` is written to be shown. `send` names the
-   * session of the refused send and the images the hub gave back, which are free to send again.
+   * session of the refused send and the images and files the hub gave back, which are free to send
+   * again.
    */
   readonly onRefused?: ((message: string, send: RefusedSend | null) => void) | undefined;
   /** The hub answered a send, accepted or refused (the artifact viewer reads its marks again). */
@@ -173,7 +192,8 @@ interface SessionSocketOptions {
  * Keeps the Sessions page live over the user's socket. A rowUpdated session row is swapped into
  * the list and tree caches with no refetch, and a question into its session's questions (library
  * rows go to the Library's cache); a session
- * event is folded into the live store, and an image it announces joins its session's images; a turn's end re-reads the transcript so the words it
+ * event is folded into the live store, and an image or file it announces joins its session's images
+ * or files; a turn's end re-reads the transcript so the words it
  * wrote come from the server, then settles the live copy. Every open after a gap drops the live
  * state, re-reads over GET and re-subscribes, since events sent while away are not replayed.
  */
@@ -219,7 +239,10 @@ export const useSessionSocket = ({
         start.onStarted(frame.sessionId, frame.id);
       }
     } else if (start === null) {
-      const send = refusedSendOf(store, frame.freed);
+      const send = refusedSendOf(store, {
+        images: frame.freedImages,
+        files: frame.freedFiles,
+      });
       store?.dispatch({ type: 'refused', message: frame.message, at: Date.now() });
       onRefused?.(frame.message, send);
     } else {
@@ -235,6 +258,9 @@ export const useSessionSocket = ({
           const { event } = frame;
           if (event.type === 'imageAdded') {
             addImage(client, event.image);
+          }
+          if (event.type === 'fileAdded') {
+            addFile(client, event.file);
           }
           if (store === undefined) {
             return;

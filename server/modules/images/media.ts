@@ -1,6 +1,8 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { UPLOAD_CHUNK_BYTES } from '../../../shared/validation/SessionImage';
+import { readFile } from '../files/store';
+import type { FileDownload } from '../files/store';
 import { signedInBy } from '../../transport/hooks/auth';
 import { isAllowedOrigin, readAllowedOrigins } from '../../transport/ws/options';
 import { ImageError } from './errors';
@@ -16,15 +18,22 @@ import { putChunk, readImage } from './store';
  * and the browser's cache all work as for any route of the app.
  *
  *   PUT /api/v1/media/uploads/:uploadId/chunk?offset=N   the chunk's bytes as the body, at most
- *       UPLOAD_CHUNK_BYTES -> { upload } while bytes are missing, { image } for the chunk that
- *       completes it; 409 { upload } when `offset` is not where the upload is (store.ts putChunk)
+ *       UPLOAD_CHUNK_BYTES -> { upload } while bytes are missing, { image } or { file } for the chunk
+ *       that completes it; 409 { upload } when `offset` is not where the upload is (store.ts putChunk)
  *   GET /api/v1/media/images/:imageId                     the image's bytes
+ *   GET /api/v1/media/files/:fileId                       the file's original bytes (see below)
  *
  * Every request, before anything else: the hub_session cookie must hold a live sign-in, checked by
  * the same function requireUser uses (transport/hooks/auth.ts signedInBy), else 401; nothing is
  * renewed here, the app's own requests do that. A PUT that sends an Origin must send one of the
  * hub client's (WS_ALLOWED_ORIGINS), else 403, as every write to the app (transport/hooks/origin.ts).
  * An upload or image that is not the caller's is 404, the same as one that does not exist.
+ *
+ * A file goes out as shared/validation/SessionFile.ts says: a PDF inline as application/pdf, a text
+ * file inline as text/plain whatever its extension (so .html and .svg show as source and never run),
+ * an Office file as an attachment under its own type; always with the file's name in
+ * Content-Disposition, nosniff, a sandbox Content-Security-Policy (not on a PDF, which Chrome's viewer
+ * refuses to show under it) and the images' cache header.
  *
  * A PUT's body is read only up to UPLOAD_CHUNK_BYTES: a Content-Length over it, or a body that runs
  * past it, is 413 and the connection is closed. An image goes out with the type found in its bytes
@@ -42,6 +51,7 @@ import { putChunk, readImage } from './store';
 const PREFIX = '/api/v1/media/';
 const CHUNK_ROUTE = /^uploads\/([^/]+)\/chunk$/;
 const IMAGE_ROUTE = /^images\/([^/]+)$/;
+const FILE_ROUTE = /^files\/([^/]+)$/;
 
 export const PUTS_PER_MINUTE = 400;
 export const GETS_PER_MINUTE = 1200;
@@ -164,6 +174,7 @@ const putChunkRoute = async (
   }
   const outcome = await putChunk(userId, uploadId, Number(offsetText), read.data);
   if (outcome.kind === 'image') answer(response, 200, { image: outcome.image });
+  else if (outcome.kind === 'file') answer(response, 200, { file: outcome.file });
   else answer(response, outcome.kind === 'behind' ? 409 : 200, { upload: outcome.upload });
 };
 
@@ -186,6 +197,70 @@ const getImageRoute = async (
   response.end(image.data);
 };
 
+// How a file is served: the type and whether a browser may show it. A text file is always
+// text/plain, never the type its name suggests, so markup in it is shown, not run.
+const FILE_SECURITY_HEADERS = {
+  ...SECURITY_HEADERS,
+  'content-security-policy': 'sandbox',
+} as const;
+
+// A PDF carries no Content-Security-Policy: Chrome's PDF viewer shows nothing for a PDF served
+// with `sandbox`. Its viewer runs the document outside the hub's origin, so it gets no access to the
+// hub's cookies or API.
+const PDF_SECURITY_HEADERS = {
+  'x-content-type-options': SECURITY_HEADERS['x-content-type-options'],
+  'cross-origin-resource-policy': SECURITY_HEADERS['cross-origin-resource-policy'],
+} as const;
+
+const contentDispositionOf = (disposition: 'inline' | 'attachment', name: string): string =>
+  `${disposition}; filename*=UTF-8''${encodeURIComponent(name).replaceAll(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)}`;
+
+const fileHeaders = (file: FileDownload): Record<string, string | number> => {
+  const inline = file.kind === 'pdf' || file.kind === 'text';
+  return {
+    ...(file.kind === 'pdf' ? PDF_SECURITY_HEADERS : FILE_SECURITY_HEADERS),
+    'content-type': file.kind === 'text' ? 'text/plain; charset=utf-8' : file.mime,
+    'content-length': file.data.length,
+    'content-disposition': contentDispositionOf(inline ? 'inline' : 'attachment', file.name),
+    'cache-control': 'private, max-age=31536000, immutable',
+  };
+};
+
+const getFileRoute = async (
+  response: ServerResponse,
+  userId: number,
+  fileId: string,
+): Promise<void> => {
+  const file = await readFile(userId, fileId);
+  if (file === null) {
+    answer(response, 404, { error: 'No such file' });
+    return;
+  }
+  response.writeHead(200, fileHeaders(file));
+  response.end(file.data);
+};
+
+interface Route {
+  kind: 'chunk' | 'image' | 'file';
+  id: string;
+}
+
+// Which route a request is: a chunk PUT, or an image or file GET; null for anything else.
+const routeOf = (method: string | undefined, pathname: string): Route | null => {
+  if (!pathname.startsWith(PREFIX)) return null;
+  const rest = pathname.slice(PREFIX.length);
+  const candidates: ReadonlyArray<[Route['kind'], RegExp, string]> = [
+    ['chunk', CHUNK_ROUTE, 'PUT'],
+    ['image', IMAGE_ROUTE, 'GET'],
+    ['file', FILE_ROUTE, 'GET'],
+  ];
+  for (const [kind, pattern, wanted] of candidates) {
+    const found = pattern.exec(rest);
+    if (found !== null && method === wanted) return { kind, id: found[1] ?? '' };
+  }
+  return null;
+};
+
 export const createMediaListener = ({
   clientOrigins,
   perMinute = { puts: PUTS_PER_MINUTE, gets: GETS_PER_MINUTE },
@@ -194,13 +269,8 @@ export const createMediaListener = ({
   const gets = createLimiter(perMinute.gets);
   const handle = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
     const url = new URL(request.url ?? '/', 'http://media');
-    const rest = url.pathname.startsWith(PREFIX) ? url.pathname.slice(PREFIX.length) : null;
-    const chunk = rest === null ? null : CHUNK_ROUTE.exec(rest);
-    const image = rest === null ? null : IMAGE_ROUTE.exec(rest);
-    if (
-      (chunk === null || request.method !== 'PUT') &&
-      (image === null || request.method !== 'GET')
-    ) {
+    const route = routeOf(request.method, url.pathname);
+    if (route === null) {
       answer(response, 404, { error: 'Not found' });
       return;
     }
@@ -210,7 +280,7 @@ export const createMediaListener = ({
       return;
     }
     const { userId } = signedIn.session;
-    if (chunk !== null) {
+    if (route.kind === 'chunk') {
       if (!isAllowedOrigin(request.headers.origin, clientOrigins)) {
         answer(response, 403, { error: 'Not allowed from this origin' });
         return;
@@ -219,14 +289,15 @@ export const createMediaListener = ({
         answer(response, 429, { error: 'Too many requests' });
         return;
       }
-      await putChunkRoute({ request, response }, userId, chunk[1] ?? '', url.searchParams);
+      await putChunkRoute({ request, response }, userId, route.id, url.searchParams);
       return;
     }
     if (!gets(userId)) {
       answer(response, 429, { error: 'Too many requests' });
       return;
     }
-    await getImageRoute(response, userId, image?.[1] ?? '');
+    if (route.kind === 'file') await getFileRoute(response, userId, route.id);
+    else await getImageRoute(response, userId, route.id);
   };
   return createServer((request, response) => {
     handle(request, response).catch((error: unknown) => {

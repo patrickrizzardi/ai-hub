@@ -17,7 +17,7 @@ const ids = (): { asker: string; other: string; answerer: string } => ({
 });
 
 const ask = (askerId: string, answererId: string, text = 'which file?') =>
-  openQuestion({ askerId, askerName: 'Worker', answererId, text });
+  openQuestion({ askerId, askerName: 'Worker', answererId, text, attachmentIds: [] });
 
 // Whether the promise has settled once the microtasks queued so far have run.
 const settled = async (promise: Promise<unknown>): Promise<boolean> => {

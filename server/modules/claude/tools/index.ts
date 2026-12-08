@@ -12,7 +12,9 @@ import { answerAgentTool, askAgentTool } from './askAgent';
 import { askUserQuestionTool } from './askUserQuestion';
 import { changeProjectTool } from './changeProject';
 import { handOffTool } from './handOff';
+import { forwardFileTool } from './forwardFile';
 import { forwardImageTool } from './forwardImage';
+import { shareFileTool } from './shareFile';
 import { shareImageTool } from './shareImage';
 import { consultAgentTool } from './consultAgent';
 import {
@@ -176,7 +178,9 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__ask_user_question: (ops, limits) => asMember(askUserQuestionTool(ops, limits.waitMs)),
   mcp__hub__change_project: (ops) => asMember(changeProjectTool(ops)),
   mcp__hub__hand_off: (ops) => asMember(handOffTool(ops)),
+  mcp__hub__share_file: (ops) => asMember(shareFileTool(ops)),
   mcp__hub__share_image: (ops) => asMember(shareImageTool(ops)),
+  mcp__hub__forward_file: (ops) => asMember(forwardFileTool(ops)),
   mcp__hub__forward_image: (ops) => asMember(forwardImageTool(ops)),
   mcp__hub__consult_agent: (ops) => asMember(consultAgentTool(ops)),
   mcp__hub__create_note: (ops) => asMember(createNoteTool(ops)),
@@ -349,10 +353,12 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       libraryMcpServers: notForUse,
       changeProject: notForUse,
       shareImage: notForUse,
+      shareFile: notForUse,
       artifactCreate: notForUse,
       artifactUpdate: notForUse,
       artifactRead: notForUse,
       forwardImage: notForUse,
+      forwardFile: notForUse,
       handOff: notForUse,
       proposeLibraryChange: notForUse,
       proposeLibraryDelete: notForUse,

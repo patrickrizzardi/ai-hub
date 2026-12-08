@@ -135,7 +135,7 @@ const NowLine = ({
     const seen = lastPresence(feed.data.presence, row.worktree.id);
     if (seen !== undefined) {
       return (
-        <span className="min-w-0 truncate text-small text-dim" title={seen.path}>
+        <span className="block min-w-0 truncate text-small text-dim" title={seen.path}>
           {seen.kind === 'editing' ? 'Editing' : 'Reading'} {seen.path.split('/').at(-1)}
         </span>
       );
@@ -148,7 +148,7 @@ const NowLine = ({
       <span className="flex min-w-0 items-center gap-1.5">
         <PresenceChip kind={presence.kind} secondsAgo={secondsSince(presence.at, now)} />
         {onOpenFile === undefined ? (
-          <span className="min-w-0 truncate text-small text-fg" title={presence.path}>
+          <span className="block min-w-0 truncate text-small text-fg" title={presence.path}>
             {presence.path.split('/').at(-1)}
           </span>
         ) : (
@@ -176,7 +176,7 @@ const NowLine = ({
       ? `${plural(files, 'file')} changed`
       : `${plural(files, 'file')} changed so far`;
   }
-  return <span className="min-w-0 truncate text-meta text-faint">{text}</span>;
+  return <span className="block min-w-0 truncate text-meta text-faint">{text}</span>;
 };
 
 /** Seven or more strips at 1080: agent strips drop the name, since the badge and a tooltip carry it. */
@@ -198,7 +198,7 @@ const stripGrow = (
   return compact && row.mine ? 1.8 : 1;
 };
 
-/** The narrowest a strip gets before the row scrolls: tall strips share the width and clip what does not fit. */
+/** The narrowest a strip gets before the row wraps: wide enough that its own lines and controls never touch. */
 const stripMinWidth = ({
   unattached,
   compact,
@@ -209,7 +209,7 @@ const stripMinWidth = ({
   tall: boolean;
 }): string => {
   if (tall) {
-    return 'min-w-[160px]';
+    return 'min-w-[280px]';
   }
   if (unattached) {
     return 'min-w-[330px]';
@@ -287,7 +287,9 @@ const TallBody = ({
     <div className="flex items-center gap-2.5">
       <LaneBadge lane={lane} size="lg" />
       <span className="grid min-w-0 flex-1 gap-1">
-        <b className="truncate text-ui leading-tight font-semibold text-fg">{name}</b>
+        <b className="truncate text-ui leading-tight font-semibold text-fg" title={name}>
+          {name}
+        </b>
         <StripStatus row={row} pulse={feed.status === 'live'} />
       </span>
       {meter}
@@ -533,7 +535,13 @@ interface ChannelStripsProps {
   readonly onWorktrees: () => void;
 }
 
-/** The row of channel strips, one per worktree. O(n) per render in the worktrees. */
+/**
+ * The channel strips, one per worktree, yours first. They wrap onto more rows rather than scroll
+ * sideways (a strip never gets narrower than its design needs), and the block grows to three rows at
+ * most (3 × 104px tall strips + the 1px rule = 313px; 3 × 40px rows + 1px = 121px) and scrolls
+ * vertically inside itself past that, so the dock and VS Code keep the rest of the height.
+ * O(n) per render in the worktrees.
+ */
 export const ChannelStrips = ({
   rows,
   lanes,
@@ -549,7 +557,10 @@ export const ChannelStrips = ({
     aria-label="Worktrees"
     // the Editor's rail tab keeps clear below the strips: it looks for this attribute
     data-rail-limit=""
-    className="m-0 flex flex-none list-none overflow-x-auto border-b border-line-solid bg-rail p-0"
+    className={cx(
+      'm-0 flex flex-none list-none flex-wrap content-start overflow-x-hidden overflow-y-auto overscroll-contain border-b border-line-solid bg-rail p-0',
+      tall ? 'max-h-[313px]' : 'max-h-[121px]',
+    )}
   >
     {rows.map((row) => {
       const lane = lanes.get(row.worktree.id);

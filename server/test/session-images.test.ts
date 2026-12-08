@@ -82,8 +82,13 @@ const prompts: Array<TurnPrompt> = [];
 const stubRunner: typeof startTurn = (prompt, session, _options, { emit, openingId }) => {
   prompts.push(prompt);
   const input = createTurnInput();
-  const stamped = pushStamper(session.id, (image) => {
-    emit({ type: 'imageAdded', image, sessionId: session.id });
+  const stamped = pushStamper(session.id, {
+    image: (image) => {
+      emit({ type: 'imageAdded', image, sessionId: session.id });
+    },
+    file: (file) => {
+      emit({ type: 'fileAdded', file, sessionId: session.id });
+    },
   });
   stamped(input.push(prompt, undefined, openingId), prompt);
   const sent: Array<{ id: string; text: Message }> = [];
@@ -704,7 +709,7 @@ describe('a message with images, carried', () => {
   // handing it over giving them back while the agent has them.
   test('gives the images back when the send fails before its hand-over, and only then', async () => {
     const { user, sessionId } = await setUp();
-    const { handOverWithImages } = await import('../modules/images/send');
+    const { handOverWithAttachments } = await import('../modules/images/send');
     const { sequelize } = await import('../database/models');
     const image = (await upload(user, sessionId, noisePng(8))).json.image?.id ?? '';
     const messageOf = async (): Promise<string | null> => {
@@ -714,19 +719,20 @@ describe('a message with images, carried', () => {
       );
       return row?.messageId ?? null;
     };
-    const failing = handOverWithImages(
-      { userId: user, sessionId, imageIds: [image] },
-      () => {},
+    const noEvents = { image: () => {}, file: () => {} };
+    const failing = handOverWithAttachments(
+      { userId: user, sessionId, imageIds: [image], fileIds: [] },
+      noEvents,
       async () => Promise.reject(new Error('the hand-over failed')),
     );
     expect(failing).rejects.toThrow('the hand-over failed');
     await failing.catch(() => undefined);
     expect(await messageOf()).toBeNull();
     const told = crypto.randomUUID();
-    const late = handOverWithImages(
-      { userId: user, sessionId, imageIds: [image] },
-      () => {},
-      async (_images, tell) => {
+    const late = handOverWithAttachments(
+      { userId: user, sessionId, imageIds: [image], fileIds: [] },
+      noEvents,
+      async (_claimed, tell) => {
         tell(told);
         return Promise.reject(new Error('failed after'));
       },
@@ -1115,13 +1121,13 @@ describe('the share_image tool', () => {
     const agentId = await h.newAgent(user, { name: 'Shooter', tools: [] });
     const sessionId = await newSession(user, accountId, agentId);
     const { makeScratch } = await import('../modules/projects/workspace');
-    const { imageOps } = await import('../modules/sessions/hubImages');
+    const { shareOps } = await import('../modules/sessions/hubImages');
     const { shareImageTool } = await import('../modules/claude/tools/shareImage');
     const folder = makeScratch(sessionId);
     await writeFile(join(folder, 'shot.png'), noisePng(10));
     const added: Array<string> = [];
-    const ops = imageOps({ userId: user, sessionId, agentId }, (image) => {
-      added.push(image.id);
+    const ops = shareOps({ userId: user, sessionId, agentId }, (event) => {
+      if (event.type === 'imageAdded') added.push(event.image.id);
     });
     const definition = shareImageTool(ops as never);
     const call = async (

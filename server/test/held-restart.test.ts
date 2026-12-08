@@ -162,6 +162,83 @@ const storedPaused = async (sessionId: string): Promise<boolean> =>
   (await Session.findByPk(sessionId, { attributes: ['paused'] }))?.paused === true;
 
 describe('held messages across a restart', () => {
+  // Bug caught: a file attached to a held message lost, a PDF not read back as its base64 bytes or
+  // another kind not as its text (the model would get the wrong content after a restart), or its
+  // links dropped.
+  test('a held message keeps its files, a PDF as bytes and the rest as text', async () => {
+    const sessionId = await newSession();
+    const pdfId = crypto.randomUUID();
+    const csvId = crypto.randomUUID();
+    const pdfBytes = Buffer.from('%PDF-1.4 stand-in');
+    const csvText = 'code,word\n7431,pelican\n';
+    const insert = `INSERT INTO "sessionFiles"
+         ("id", "sessionId", "userId", "name", "kind", "mime", "bytes", "pages", "text", "data")
+       VALUES (:id, :sessionId, :userId, :name, :kind, :mime, :size, :pages, :text, :data)`;
+    await sequelize.query(insert, {
+      replacements: {
+        id: pdfId,
+        sessionId,
+        userId,
+        name: 'a.pdf',
+        kind: 'pdf',
+        mime: 'application/pdf',
+        size: pdfBytes.length,
+        pages: 1,
+        text: null,
+        data: pdfBytes,
+      },
+    });
+    await sequelize.query(insert, {
+      replacements: {
+        id: csvId,
+        sessionId,
+        userId,
+        name: 'b.csv',
+        kind: 'text',
+        mime: 'text/plain',
+        size: csvText.length,
+        pages: null,
+        text: csvText,
+        data: Buffer.from(csvText),
+      },
+    });
+    await pauseModule.pauseSession(userId, sessionId, { by: 'owner' });
+    const sender = await newSession();
+    expect(holdState.holding.get(sessionId)).toBeDefined();
+    const start = recorder().start;
+    turns.deliver(
+      { sessionId, userId, agentId: 1, from: sender },
+      {
+        text: 'read these',
+        images: [],
+        files: [
+          { fileId: csvId, name: 'b.csv', kind: 'text', data: 'x', links: ['claim'] },
+          { fileId: pdfId, name: 'a.pdf', kind: 'pdf', data: 'x', links: ['claim'] },
+        ],
+      },
+      start,
+      true,
+    );
+    const run = recorder();
+    await restart(new Map([[sessionId, run]]));
+    await pauseModule.resumeSession(userId, sessionId, 'owner');
+    const [blocks] = run.prompts as Array<Array<unknown>>;
+    expect(blocks?.[0]).toEqual({
+      text: 'read these',
+      images: [],
+      files: [
+        { fileId: csvId, name: 'b.csv', kind: 'text', data: csvText, links: ['claim'] },
+        {
+          fileId: pdfId,
+          name: 'a.pdf',
+          kind: 'pdf',
+          data: pdfBytes.toString('base64'),
+          links: ['claim'],
+        },
+      ],
+    });
+  });
+
   // Bug caught (#850, Chief: "after the restart when i hit resume all they all didnt resume"): a
   // restart dropped every held message, so Resume all freed sessions with nothing to start a run
   // with. Pause all with a session cut at its tool call (its carry-on message held), one the owner

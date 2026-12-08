@@ -7,6 +7,7 @@ import {
   TranscriptQuerySchema,
 } from '../../../shared/validation/Transcript';
 import type { Sender, Transcript } from '../../../shared/validation/Transcript';
+import type { SessionFile } from '../../../shared/validation/SessionFile';
 import type { SessionImage } from '../../../shared/validation/SessionImage';
 import {
   outputMaxFor,
@@ -17,17 +18,22 @@ import {
 import { withoutLibraryNote } from '../claude/context/libraryNote';
 import { withoutNotes } from '../claude/context/relevanceNotes';
 import { withoutRules } from '../claude/context/relevanceRules';
+import { isAttachmentBlock } from '../claude/turnInput';
 import { PROMPT_TAGS } from '../claude/promptTags';
 import {
   ASK_USER_TOOL,
   CHILD_SESSION_META,
   DISPATCH_TOOL,
   QUESTION_META,
+  SHARE_FILE_TOOL,
   SHARE_IMAGE_TOOL,
+  SHARED_FILE_META,
   SHARED_IMAGE_META,
   durationBetween,
   toolLabel,
 } from '../claude/toolEvents';
+import { FILE_COLUMNS, toFile } from '../files/store';
+import type { FileRow } from '../files/store';
 import { IMAGE_COLUMNS, toImage } from '../images/store';
 import type { ImageRow } from '../images/store';
 import type { Redactor } from '../secrets/redact';
@@ -90,6 +96,7 @@ import { BLOCKS_CTE, labelInput, ORDERED_BLOCKS_PATH, storedCte } from './transc
  * renumbers every session (adding thinking did), which the client survives by checking the last
  * entry it holds against the server's (Transcript.ts).
  *
+ * Files (files/, migration 151) ride on their message the same way, in `files`, from their own table.
  * Images (images/, migration 88) are read from their own table, never from the payload. A user
  * message carries `images`, those whose messageId is the uuid the hub stamped on it (a user
  * entry's own uuid, a queued command's source_uuid; images/send.ts), in their position: one query
@@ -98,8 +105,9 @@ import { BLOCKS_CTE, labelInput, ORDERED_BLOCKS_PATH, storedCte } from './transc
  * cannot be deleted once sent, so the count never moves. A queued command's prompt is a list of
  * blocks when it carried images, and its text blocks are its words. An image an agent shared is an
  * `image` entry right after the result of its share_image call, found by the id that result's
- * `_meta` carries (SHARED_IMAGE_META), sorted after the result within its row (`sub`). Both kinds
- * exist only in sessions that used images, so no older session is renumbered.
+ * `_meta` carries (SHARED_IMAGE_META), sorted after the result within its row (`sub`). A file an
+ * agent shared is a `file` entry in the same place, found by SHARED_FILE_META. These kinds
+ * exist only in sessions that used images or share_file, so no older session is renumbered.
  *
  * A user's text is cut off at the library note (withoutLibraryNote) and the rules block (withoutRules)
  * the hub appended for the agent, and the hub's interrupt note in front of it is left out
@@ -184,6 +192,7 @@ WITH ${storedCte()}, "entries" AS (
     COALESCE("output", '') AS "output",
     "meta"->>'${CHILD_SESSION_META}' AS "childSessionId",
     "meta"->>'${SHARED_IMAGE_META}' AS "imageId",
+    "meta"->>'${SHARED_FILE_META}' AS "fileId",
     "meta"->>'${QUESTION_META}' AS "questionId"
   FROM "blocks"
   WHERE "type" = 'user' AND "kind" = 'tool_result'
@@ -192,18 +201,21 @@ WITH ${storedCte()}, "entries" AS (
     "fromSessionId", "origin", "isCompactSummary", NULL::text AS "toolId", NULL::text AS "name", NULL::jsonb AS "input",
     NULL::text AS "cwd", NULL::boolean AS "isError", NULL::text AS "output",
     NULL::text AS "childSessionId", NULL::text AS "useTimestamp", NULL::text AS "useName",
-    "messageUuid", NULL::text AS "imageId", NULL::text AS "questionId"
+    "messageUuid", NULL::text AS "imageId", NULL::text AS "questionId", NULL::text AS "fileId"
   FROM "entries"
   WHERE EXISTS (
     SELECT 1 FROM jsonb_array_elements("texts") AS "t"
     WHERE jsonb_typeof("t") = 'string' AND trim("t" #>> '{}') <> ''
-  ) OR ("role" = 'user' AND "messageUuid" ~ '${UUID_PATTERN}' AND EXISTS (
+  ) OR ("role" = 'user' AND "messageUuid" ~ '${UUID_PATTERN}' AND (EXISTS (
     SELECT 1 FROM "sessionImages" AS "i"
     WHERE "i"."sessionId" = $1 AND "i"."messageId" = "messageUuid"::uuid
-  ))
+  ) OR EXISTS (
+    SELECT 1 FROM "sessionFiles" AS "f"
+    WHERE "f"."sessionId" = $1 AND "f"."messageId" = "messageUuid"::uuid
+  )))
   UNION ALL
   SELECT "id", "ord", 0, 'toolUse', NULL, NULL, NULL, "timestamp", NULL, NULL, NULL, "toolId", "name", "input",
-    "cwd", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+    "cwd", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
   FROM "uses"
   UNION ALL
   SELECT "results"."id", "results"."ord", 0, 'toolResult', NULL, NULL, NULL, "results"."timestamp",
@@ -211,17 +223,23 @@ WITH ${storedCte()}, "entries" AS (
     left("results"."output", CASE WHEN "firstUses"."name" IN (${replyToolList})
       THEN ${REPLY_OUTPUT_MAX} ELSE ${TOOL_OUTPUT_MAX} END + $4::int + 1),
     "results"."childSessionId", "firstUses"."timestamp", "firstUses"."name", NULL, NULL,
-    "results"."questionId"
+    "results"."questionId", NULL
   FROM "results" LEFT JOIN "firstUses" ON "firstUses"."toolId" = "results"."toolId"
   UNION ALL
   SELECT "results"."id", "results"."ord", 1, 'image', NULL, NULL, NULL, "results"."timestamp",
     NULL, NULL, NULL, "results"."toolId", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-    "results"."imageId", NULL
+    "results"."imageId", NULL, NULL
   FROM "results" JOIN "firstUses" ON "firstUses"."toolId" = "results"."toolId"
   WHERE "results"."imageId" IS NOT NULL AND "firstUses"."name" = '${SHARE_IMAGE_TOOL}'
   UNION ALL
+  SELECT "results"."id", "results"."ord", 1, 'file', NULL, NULL, NULL, "results"."timestamp",
+    NULL, NULL, NULL, "results"."toolId", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+    NULL, NULL, "results"."fileId"
+  FROM "results" JOIN "firstUses" ON "firstUses"."toolId" = "results"."toolId"
+  WHERE "results"."fileId" IS NOT NULL AND "firstUses"."name" = '${SHARE_FILE_TOOL}'
+  UNION ALL
   SELECT "id", "ord", 0, 'thinking', NULL, NULL, jsonb_build_array("thinking"), "timestamp",
-    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
   FROM "blocks"
   WHERE "type" = 'assistant' AND "kind" = 'thinking'
     AND trim(COALESCE("thinking", '')) <> ''
@@ -238,7 +256,7 @@ ORDER BY "page"."index"`;
 interface Row {
   total: number;
   index: number | null;
-  kind: 'message' | 'toolUse' | 'toolResult' | 'thinking' | 'image' | null;
+  kind: 'message' | 'toolUse' | 'toolResult' | 'thinking' | 'image' | 'file' | null;
   role: 'user' | 'assistant' | null;
   midTurn: boolean | null;
   texts: Array<unknown> | null;
@@ -263,12 +281,18 @@ interface Row {
   imageId: string | null;
   // a question tool result's question: the id ask_user_question put in its _meta
   questionId: string | null;
+  // a file entry's file: the id share_file put in its result's _meta
+  fileId: string | null;
 }
 
 // A page's images: a user message's by its uuid, in their order, and an agent's by id.
 interface PageImages {
   byMessage: Map<string, Array<SessionImage>>;
   byId: Map<string, SessionImage>;
+  // a user message's files by its uuid, in their order
+  filesByMessage: Map<string, Array<SessionFile>>;
+  // the files an agent shared, by id
+  sharedFilesById: Map<string, SessionFile>;
 }
 
 // The string elements of a text list: a block that is not text has none.
@@ -302,7 +326,8 @@ export const hubBlock = (text: string): boolean =>
 // message is one block, its text without the wrapping. The live messageDelivered reads a message
 // the same way (dispatch.ts).
 export const userWords = (texts: Array<unknown>): Words => {
-  const blocks = strings(texts);
+  // a file's text block is not words (claude/turnInput.ts isAttachmentBlock)
+  const blocks = strings(texts).filter((block) => !isAttachmentBlock(block));
   const [only] = blocks;
   if (blocks.length === 1 && only !== undefined) {
     const hub = withoutHubMessage(only);
@@ -335,10 +360,12 @@ export const userWords = (texts: Array<unknown>): Words => {
  * or a resume started carries the messages before it as blocks of one row, and the row records one
  * sender for all of them, the last one's (sessions/turns.ts). A message anyone sends is one block, so
  * a row of more than one block, the interrupt's note aside, merged several, and who wrote each block
- * but the last is not on record.
+ * but the last is not on record. A file's text block (claude/turnInput.ts isAttachmentBlock) is part
+ * of the one message it rides in, not another one.
  */
 export const mergedRow = (texts: Array<unknown>): boolean =>
-  withoutInterruptNote(strings(texts)).texts.length > 1;
+  withoutInterruptNote(strings(texts).filter((block) => !isAttachmentBlock(block))).texts.length >
+  1;
 
 /*
  * What someone typed in a user message, judged the one way for a stored row and for the copy the hub
@@ -403,6 +430,8 @@ const messageOf = (row: Row, index: number, images: PageImages): Entry | null =>
   }
   const { typed: _typed, ...words } = userWords(row.texts);
   const carried = row.messageUuid === null ? undefined : images.byMessage.get(row.messageUuid);
+  const carriedFiles =
+    row.messageUuid === null ? undefined : images.filesByMessage.get(row.messageUuid);
   return {
     type: 'message',
     index,
@@ -410,6 +439,7 @@ const messageOf = (row: Row, index: number, images: PageImages): Entry | null =>
     ...(row.messageUuid === null ? {} : { id: row.messageUuid }),
     ...words,
     ...(carried === undefined ? {} : { images: carried }),
+    ...(carriedFiles === undefined ? {} : { files: carriedFiles }),
     timestamp,
     midTurn,
     from: senderOf(
@@ -463,9 +493,16 @@ const imageOf = (row: Row, index: number, images: PageImages): Entry | null => {
   return image === undefined ? null : { type: 'image', index, image };
 };
 
+// A file an agent shared, under the result of the call that shared it.
+const fileOf = (row: Row, index: number, images: PageImages): Entry | null => {
+  const file = row.fileId === null ? undefined : images.sharedFilesById.get(row.fileId);
+  return file === undefined ? null : { type: 'file', index, file };
+};
+
 const entryOf = (row: Row, index: number, redactor: Redactor, images: PageImages): Entry | null => {
   if (row.kind === 'message') return messageOf(row, index, images);
   if (row.kind === 'image') return imageOf(row, index, images);
+  if (row.kind === 'file') return fileOf(row, index, images);
   if (row.kind === 'thinking') return thinkingOf(row, index);
   return toolOf(row, index, redactor);
 };
@@ -483,8 +520,16 @@ const pageImages = async (sessionId: string, rows: Array<Row>): Promise<PageImag
   const imageIds = rows.flatMap((row) =>
     row.kind === 'image' && UUID.test(row.imageId ?? '') ? [row.imageId ?? ''] : [],
   );
-  const found: PageImages = { byMessage: new Map(), byId: new Map() };
-  if (messageIds.length === 0 && imageIds.length === 0) return found;
+  const sharedFileIds = rows.flatMap((row) =>
+    row.kind === 'file' && UUID.test(row.fileId ?? '') ? [row.fileId ?? ''] : [],
+  );
+  const found: PageImages = {
+    byMessage: new Map(),
+    byId: new Map(),
+    filesByMessage: new Map(),
+    sharedFilesById: new Map(),
+  };
+  if (messageIds.length === 0 && imageIds.length === 0 && sharedFileIds.length === 0) return found;
   const stored = await sequelize.query<ImageRow>(
     `SELECT ${IMAGE_COLUMNS} FROM "sessionImages"
      WHERE "sessionId" = $1 AND ("messageId" = ANY($2::uuid[]) OR "id" = ANY($3::uuid[]))
@@ -499,6 +544,25 @@ const pageImages = async (sessionId: string, rows: Array<Row>): Promise<PageImag
       list.push(image);
       found.byMessage.set(image.messageId, list);
     }
+  }
+  if (messageIds.length === 0 && sharedFileIds.length === 0) return found;
+  const storedFiles = await sequelize.query<FileRow>(
+    `SELECT ${FILE_COLUMNS} FROM "sessionFiles"
+     WHERE "sessionId" = $1
+       AND ("messageId" = ANY($2::uuid[]) OR ("source" = 'agent' AND "id" = ANY($3::uuid[])))
+     ORDER BY "position", "createdAt", "id"`,
+    { bind: [sessionId, messageIds, sharedFileIds], type: QueryTypes.SELECT },
+  );
+  for (const row of storedFiles) {
+    const file = toFile(row);
+    if (file.source === 'agent') {
+      found.sharedFilesById.set(file.id, file);
+      continue;
+    }
+    if (file.messageId === null) continue;
+    const list = found.filesByMessage.get(file.messageId) ?? [];
+    list.push(file);
+    found.filesByMessage.set(file.messageId, list);
   }
   return found;
 };

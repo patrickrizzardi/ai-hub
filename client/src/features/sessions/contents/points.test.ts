@@ -55,6 +55,7 @@ const userRow = (key: string, who: string, text: string, sentAt?: number): Row =
     key,
     text,
     images: [],
+    files: [],
     who,
     whoTip: '',
     undelivered: false,

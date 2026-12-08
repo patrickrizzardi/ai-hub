@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type { SessionImage } from '@shared/validation/SessionImage';
-
 import { inBackground } from '@/lib/background';
 
 import { useTransport } from '../library/api/http';
 import { discard, imageUrl, runUpload } from './api/uploads';
-import type { Attachment, UploadEvent } from './logic/upload';
-import { admit, overflowNotice, readyImages, refusalOf, uploadStep } from './logic/upload';
+import type { Attachment, Sendable, UploadEvent, UploadPhase } from './logic/upload';
+import {
+  admit,
+  attachmentKindOf,
+  isImageType,
+  overflowNotice,
+  readyToSend,
+  refusalOf,
+  uploadStep,
+} from './logic/upload';
 
 /** An attachment as the composer draws it: its upload's state and a thumbnail of the picked file. */
 export interface ShownAttachment extends Attachment {
@@ -24,20 +30,24 @@ export interface Attachments {
   readonly remove: (sessionId: string, key: string) => void;
   /** Resumes a broken upload from what the server holds. */
   readonly retry: (sessionId: string, key: string) => void;
-  /** Empties a session's box as its message goes, handing back the images it carries. */
-  readonly take: (sessionId: string) => ReadonlyArray<SessionImage>;
-  /** Puts finished images back in a session's box, ahead of what it holds: a refused send's. */
-  readonly restore: (sessionId: string, images: ReadonlyArray<SessionImage>) => void;
+  /** Empties a session's box as its message goes, handing back the images and files it carries. */
+  readonly take: (sessionId: string) => Sendable;
+  /** Puts finished uploads back in a session's box, ahead of what it holds: a refused send's. */
+  readonly restore: (sessionId: string, back: Sendable) => void;
 }
 
 interface Held {
-  /** The picked file; null for an image handed back by a refused send, which is already up. */
+  /** The picked file; null for an upload handed back by a refused send, which is already up. */
   readonly file: File | null;
   readonly preview: string | null;
   controller: AbortController | null;
 }
 
+/** A thumbnail's source for a picked image; a file that is not an image has none (it gets a tile). */
 const previewOf = (file: File): string | null => {
+  if (!isImageType(file.type)) {
+    return null;
+  }
   try {
     return URL.createObjectURL(file);
   } catch {
@@ -56,8 +66,8 @@ const revoke = (url: string | null): void => {
 };
 
 /**
- * The images waiting in each session's message box, each uploading on its own as soon as it is
- * attached. A box keeps its images while another session is open, as its text draft is kept.
+ * The images and files waiting in each session's message box, each uploading on its own as soon as
+ * it is attached. A box keeps them while another session is open, as its text draft is kept.
  */
 export const useAttachments = (): Attachments => {
   const transport = useTransport();
@@ -143,12 +153,17 @@ export const useAttachments = (): Attachments => {
         const key = `attachment-${counter.current}`;
         held.current.set(key, { file, preview: previewOf(file), controller: null });
         const reason = refusalOf(file);
+        const unsupported = attachmentKindOf(file) === null;
+        const phase: UploadPhase =
+          reason === null
+            ? { kind: 'queued' }
+            : { kind: 'refused', reason, ...(unsupported ? { unsupported: true as const } : {}) };
         return {
           key,
           name: file.name === '' ? 'pasted-image.png' : file.name,
           bytes: file.size,
           mime: file.type,
-          phase: reason === null ? { kind: 'queued' } : { kind: 'refused', reason },
+          phase,
         };
       });
       const next = [...(latest.current[sessionId] ?? []), ...fresh];
@@ -169,7 +184,12 @@ export const useAttachments = (): Attachments => {
       held.current.delete(key);
       const phase = attachment?.phase;
       if (phase?.kind === 'done') {
-        inBackground(discard(transport, { imageId: phase.image.id }));
+        inBackground(
+          discard(
+            transport,
+            'image' in phase ? { imageId: phase.image.id } : { fileId: phase.file.id },
+          ),
+        );
       } else if (
         (phase?.kind === 'uploading' || phase?.kind === 'failed') &&
         phase.uploadId !== null
@@ -200,21 +220,37 @@ export const useAttachments = (): Attachments => {
       }
       latest.current = { ...latest.current, [sessionId]: [] };
       setBoxes(latest.current);
-      return readyImages(box);
+      return readyToSend(box);
     },
-    restore: (sessionId, images) => {
-      const back = images.map((image): Attachment => {
+    restore: (sessionId, { images, files }) => {
+      const handedBack = (
+        attachment: Omit<Attachment, 'key'>,
+        preview: string | null,
+      ): Attachment => {
         counter.current += 1;
         const key = `attachment-${counter.current}`;
-        held.current.set(key, { file: null, preview: imageUrl(image.id), controller: null });
-        return {
-          key,
-          name: image.name,
-          bytes: image.bytes,
-          mime: image.mime,
-          phase: { kind: 'done', image },
-        };
-      });
+        held.current.set(key, { file: null, preview, controller: null });
+        return { key, ...attachment };
+      };
+      const back = [
+        ...images.map((image) =>
+          handedBack(
+            {
+              name: image.name,
+              bytes: image.bytes,
+              mime: image.mime,
+              phase: { kind: 'done', image },
+            },
+            imageUrl(image.id),
+          ),
+        ),
+        ...files.map((file) =>
+          handedBack(
+            { name: file.name, bytes: file.bytes, mime: file.mime, phase: { kind: 'done', file } },
+            null,
+          ),
+        ),
+      ];
       latest.current = {
         ...latest.current,
         [sessionId]: [...back, ...(latest.current[sessionId] ?? [])],
