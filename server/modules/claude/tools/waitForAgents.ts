@@ -17,14 +17,14 @@ import type { HubOps, WaitEntry } from './contract';
 
 export const waitForAgentsDescription = (waitMs: number): string =>
   [
-    'Wait for agents you dispatched or consulted to finish their current work, then take each one\'s report. until "all" (the default) answers when every one has finished, "any" as soon as one has. With no sessionIds it waits on every agent you dispatched or consulted that is running (until still applies); with none running it answers at once and says so. Your own session or one above you is refused: it waits on you.',
+    'Wait for agents you dispatched or consulted to finish their current work, then take each one\'s report. until "all" (the default) answers when every one has finished, "any" as soon as one has. With none running to wait on it answers at once and says so. Your own session or one above you is refused: it waits on you. A session that was handed off is refused, naming its successor.',
     `A wait lasts at most ${Math.round(waitMs / 60_000)} minutes. An agent still working then is listed as still running and keeps working: wait again, or carry on and its result reaches you as a <hub-message> when it ends.`,
     'A hub restart ends your wait along with its run. An agent you waited on whose run the restart cut starts again by itself, unless it is held, and its result then reaches you once, as a <hub-message>.',
     'An agent that got a follow-up as its run ended runs again before it settles: its closing reply then holds each run\'s reply, labelled "Reply 1 of 2:" and so on, and the outcome, failure and context note are those of its last run.',
     'Each result is given once: an agent whose result already reached you in a <hub-message> is listed as idle, and a result the hub failed to send you is given by your next wait on that agent.',
-    'A session below the agents you dispatched is only observed: its result is shown to you and still delivered to the agent that dispatched it, and its idle line says so. With no sessionIds only agents you dispatched or consulted yourself are waited on.',
+    'A session below the agents you dispatched is only observed: its result is shown to you and still delivered to the agent that dispatched it, and its idle line says so.',
     "The wait also ends as soon as nothing it waits on can still report: every one is paused or stopped (by the owner, a lead or Pause all), killed, or idle with its result already given. It answers at once when that is so as it starts. This is a normal answer, not an error: the results it has, each paused or stopped agent marked with who holds it (the owner or a lead), and a last line saying nothing you wait on is running. A held agent's result reaches you as a <hub-message> when it is resumed and finishes, so do not wait on it again now. An agent you waited on that ran its own wait_for_agents ends that wait the same way, so a chain of leads never waits on agents that cannot report.",
-    'A wait returns early with every question your agents asked you (ask_agent), and at once while one is open: after answering with answer_agent, wait again.',
+    'An open question ends the wait early, and a wait begun while one is open answers at once: answer it, then wait again.',
   ].join('\n\n');
 
 const inputSchema = {
@@ -34,7 +34,7 @@ const inputSchema = {
     .max(50)
     .optional()
     .describe(
-      'From dispatch_agent or consult_agent, or from further down your tree; leave out to wait on every agent you dispatched or consulted that is running',
+      'From dispatch_agent or consult_agent; leave out to wait on every agent you dispatched or consulted that is running (until still applies)',
     ),
   until: z.enum(['all', 'any']).optional(),
 };

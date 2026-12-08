@@ -22,7 +22,8 @@ const REACH_TEXT = 'It acts on an agent you dispatched or consulted while your o
 const ENDED_RUNS_TEXT = 'A run it ends does not report to the agent above it';
 const HELD_AGENT_TEXT = 'A held agent takes no new message';
 const HELD_BELOW_TEXT = 'Its answer lists the agent and each agent below it that this call held';
-const HOLD_ENDS_WAIT_TEXT = 'ends any wait_for_agents or wait_for_checks that agent is in at once';
+const HOLD_ENDS_WAIT_TEXT =
+  'ends any wait_for_agents or wait_for_checks that held agent is in at once';
 
 describe('the text hub tools share, sent once per block and only for tools the run holds', () => {
   // Medium tier. Bug caught: the git text sent to an agent with no git or GitHub tool (context

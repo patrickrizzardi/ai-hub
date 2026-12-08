@@ -11,7 +11,7 @@ import { belowPausedText } from './pauseAgent';
  */
 
 export const STOP_AGENT_DESCRIPTION =
-  "Interrupt an agent now and hold it, with every agent below it. Each one's running step is interrupted, and text the agent was still writing is lost. Unlike kill_agent, nothing is dropped: what the agent had not read yet, and anything sent to it afterwards, waits in order, and on resume_agent the agent is told it was stopped mid-step and to check the state before it carries on. The call waits until each interrupted run has ended.";
+  "Interrupt an agent now and hold it, with every agent below it. Each one's running step is interrupted, and text the agent was still writing is lost. Unlike kill_agent, nothing is dropped: what the agent had not read yet waits too, and on resume_agent the agent is told it was stopped mid-step and to check the state before it carries on. The call waits until each interrupted run has ended.";
 
 const inputSchema = {
   sessionId: z.string().describe('From dispatch_agent or consult_agent'),

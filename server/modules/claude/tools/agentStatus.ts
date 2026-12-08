@@ -12,7 +12,7 @@ import type { HubOps, StatusEntry } from './contract';
  */
 
 export const AGENT_STATUS_DESCRIPTION =
-  'Look at agents you dispatched or consulted, without waiting or taking their results (read-only). For each session: running (and for how long) or idle, whether its back brief waits on your approval, whether a result owed to you could not be sent (your next wait_for_agents gives it), whether it is paused, its context size when known, and its last activity. With no sessionIds it lists every agent you dispatched or consulted whose org line still stands.';
+  'Look at agents you dispatched or consulted, without waiting or taking their results (read-only). For each session: running (and for how long) or idle, whether its back brief waits on your approval, whether a result owed to you could not be sent (your next wait_for_agents gives it), whether it is paused, its context size when known, and its last activity.';
 
 const inputSchema = {
   sessionIds: z
@@ -20,7 +20,7 @@ const inputSchema = {
     .max(50)
     .optional()
     .describe(
-      'From dispatch_agent or consult_agent, or from further down your tree; leave out for every agent you dispatched or consulted; an empty list shows none',
+      'From dispatch_agent or consult_agent; leave out for every agent you dispatched or consulted whose org line still stands; an empty list shows none',
     ),
 };
 
