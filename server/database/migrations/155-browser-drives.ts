@@ -12,7 +12,7 @@ import { sequelize } from '../models';
  *  - routes: the pages the browser visited, in order, as [{route, at}], captured from the browser's
  *    own navigation events, never reported by the agent.
  *  - artifactId: the proof artifact the recording was stored as; cleared when that artifact is
- *    deleted (storing a newer proof of the same pull request deletes the older one).
+ *    deleted (storing a proof for a new head SHA of a pull request deletes the proofs of its other heads).
  */
 
 const run = async (transaction: Transaction, sql: string): Promise<void> => {
