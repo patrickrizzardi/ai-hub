@@ -15,6 +15,7 @@ import type {
   TouchedEntry,
 } from '../logic/proofModel';
 import { provesPaths } from '../logic/proofModel';
+import { ciLook } from './ciLook';
 import { DriveStatusChip, TagChip } from './DriveStatusChip';
 
 const RailTitle = ({
@@ -133,21 +134,11 @@ interface CoverageProps {
   readonly entries: ReadonlyArray<TouchedEntry>;
   readonly drives: ReadonlyArray<TaggedDrive>;
   readonly coverage: CoverageSummary;
-  readonly mapNote: string | null;
 }
 
-export const CoverageGrid = ({
-  entries,
-  drives,
-  coverage,
-  mapNote,
-}: CoverageProps): ReactElement => (
+export const CoverageGrid = ({ entries, drives, coverage }: CoverageProps): ReactElement => (
   <section aria-label="Coverage" className="border-t border-line-solid">
-    <RailTitle
-      title="Coverage"
-      count={`${coverage.driven} of ${coverage.touched}`}
-      {...(mapNote === null ? {} : { aside: mapNote })}
-    />
+    <RailTitle title="Coverage" count={`${coverage.driven} of ${coverage.touched}`} />
     {entries.length === 0 ? (
       <p className="m-0 px-3.5 py-3 text-label text-dim">
         No feature-map path is touched by this PR.
@@ -249,6 +240,14 @@ const verdictWord: Record<CiFacts['checks'][number]['verdict'], string> = {
   skipped: 'skipped',
 };
 
+const ciCount = (summary: CiSummary): string | undefined => {
+  if (summary.state === 'none') {
+    return undefined;
+  }
+  const words = `${summary.done} of ${summary.total}`;
+  return summary.state === 'passed' ? words : `${words} done`;
+};
+
 export const CiPanel = ({
   summary,
   ci,
@@ -259,41 +258,13 @@ export const CiPanel = ({
   const [shown, setShown] = useState(false);
   const checks = ci?.checks ?? [];
   const open = summary.state === 'passed' ? shown : true;
-  const title =
-    summary.state === 'passed'
-      ? 'CI passed'
-      : summary.state === 'failed'
-        ? 'CI failed'
-        : summary.state === 'running'
-          ? 'CI running'
-          : 'No CI result';
-  const count =
-    summary.state === 'none'
-      ? undefined
-      : summary.state === 'passed'
-        ? `${summary.done} of ${summary.total}`
-        : `${summary.done} of ${summary.total} done`;
+  const look = ciLook[summary.state];
+  const count = ciCount(summary);
   return (
     <section aria-label="CI" className="border-t border-line-solid">
       <div className="flex items-center gap-2 px-3.5 py-2.5">
-        <Icon
-          name={
-            summary.state === 'failed'
-              ? 'crossCircle'
-              : summary.state === 'passed'
-                ? 'checkCircle'
-                : 'clock'
-          }
-          size={14}
-          className={
-            summary.state === 'passed'
-              ? 'text-ok'
-              : summary.state === 'failed'
-                ? 'text-crit'
-                : 'text-dim'
-          }
-        />
-        <h2 className="m-0 text-ui font-semibold">{title}</h2>
+        <Icon name={look.icon} size={14} className={look.tone} />
+        <h2 className="m-0 text-ui font-semibold">{look.title}</h2>
         {count === undefined ? null : (
           <span className="rounded-chip bg-surface-3 px-1.5 py-0.5 font-mono text-micro font-medium text-dim">
             {count}

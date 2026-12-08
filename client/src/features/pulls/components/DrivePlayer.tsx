@@ -2,13 +2,11 @@ import type { ReactElement } from 'react';
 import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 
-import { Button } from '@/components/ui/Button';
-import { Icon } from '@/components/ui/Icon';
-import { Spinner } from '@/components/ui/Spinner';
 
 import { useArtifact } from '../../artifacts/api/queries';
-import { ProofMedia } from '../../artifacts/components/ProofMedia';
 import { formatClock, shortSha } from '../../artifacts/logic/proofFrames';
+import { ShotChips } from './ShotChips';
+import { DriveStage } from './DriveStage';
 import { DriveStatusChip, TagChip } from './DriveStatusChip';
 import { RouteLine } from './RouteLine';
 import type { TaggedDrive } from '../logic/proofModel';
@@ -27,19 +25,6 @@ const stampText = (iso: string): string => {
     hour12: false,
   });
   return `${day} ${time}`;
-};
-
-const noRecordingWords = (status: TaggedDrive['drive']['status']): string => {
-  if (status === 'abandoned') {
-    return 'The hub stopped while this drive’s browser was open, so no video or screenshots were stored. The routes it reached before then are listed. An abandoned drive proves no path.';
-  }
-  if (status === 'failed') {
-    return 'Recording could not be stored. A failed drive proves no path.';
-  }
-  if (status === 'open') {
-    return 'The drive is still running. Its video appears when the agent ends it.';
-  }
-  return 'The recording of this drive was removed.';
 };
 
 interface DrivePlayerProps {
@@ -61,6 +46,12 @@ export const DrivePlayer = ({ entry, agentName, headSha }: DrivePlayerProps): Re
   const video = artifact.data?.frames.find((frame) => frame.kind === 'video');
   const shots = artifact.data?.frames.filter((frame) => frame.kind === 'screenshot') ?? [];
 
+  const proof = artifact.data?.proof;
+  const recordedWords =
+    proof === undefined || proof === null
+      ? `Started ${stampText(drive.startedAt)}`
+      : `Recorded ${stampText(proof.recordedAt)}`;
+
   const seek = (seconds: number): void => {
     const player = videoRef.current;
     if (player === null) {
@@ -68,69 +59,6 @@ export const DrivePlayer = ({ entry, agentName, headSha }: DrivePlayerProps): Re
     }
     player.currentTime = seconds;
   };
-
-  let stage: ReactElement;
-  if (drive.artifactId === null) {
-    stage = (
-      <div
-        role="status"
-        className="m-auto grid max-w-[420px] justify-items-center gap-2 p-6 text-center"
-      >
-        <span className="flex items-center gap-2 text-ui font-medium text-fg">
-          <Icon name="warn" size={15} className="text-warn" />
-          No recording
-        </span>
-        <span className="text-label leading-normal text-dim">{noRecordingWords(drive.status)}</span>
-      </div>
-    );
-  } else if (artifact.isPending) {
-    stage = (
-      <div role="status" className="m-auto flex items-center gap-2 text-ui text-dim">
-        <Spinner size={13} label="Loading the recording" />
-        Loading the recording…
-      </div>
-    );
-  } else if (artifact.isError) {
-    stage = (
-      <div
-        role="status"
-        className="m-auto grid max-w-[360px] justify-items-center gap-2 p-6 text-center"
-      >
-        <span className="flex items-center gap-2 text-ui font-medium text-fg">
-          <Icon name="crossCircle" size={15} className="text-crit" />
-          The recording didn’t load
-        </span>
-        <span className="text-label leading-normal text-dim">
-          {artifact.error.message} The drive and its routes are still here.
-        </span>
-        <Button variant="secondary" size="sm" onClick={() => void artifact.refetch()}>
-          <Icon name="retry" size={13} />
-          Try again
-        </Button>
-      </div>
-    );
-  } else if (video === undefined) {
-    stage = (
-      <div role="status" className="m-auto grid max-w-[360px] gap-2 p-6 text-center">
-        <span className="text-ui font-medium text-fg">No video was stored</span>
-        <span className="text-label leading-normal text-dim">
-          Only this drive’s screenshots were kept. They are listed under the route line.
-        </span>
-      </div>
-    );
-  } else {
-    stage = (
-      <ProofMedia
-        kind="video"
-        mediaId={video.content}
-        label={`Drive ${tag}`}
-        videoRef={videoRef}
-        onVideoMetadata={setDuration}
-        onTime={setCurrent}
-        mediaClassName="size-full object-contain"
-      />
-    );
-  }
 
   return (
     <div className="mx-auto grid w-full max-w-[820px] gap-1">
@@ -155,14 +83,19 @@ export const DrivePlayer = ({ entry, agentName, headSha }: DrivePlayerProps): Re
         </span>
       </div>
       <div className="relative flex aspect-video w-full overflow-hidden rounded-control bg-black ring-1 ring-line-strong">
-        {stage}
+        <DriveStage
+          drive={drive}
+          tag={tag}
+          artifact={artifact}
+          video={video}
+          videoRef={videoRef}
+          onDuration={setDuration}
+          onTime={setCurrent}
+        />
       </div>
       <div className="flex flex-wrap items-center gap-x-1.5 text-small text-dim">
         <span className="font-mono text-meta">
-          {artifact.data?.proof == null
-            ? `Started ${stampText(drive.startedAt)}`
-            : `Recorded ${stampText(artifact.data.proof.recordedAt)}`}{' '}
-          · head {shortSha(headSha)} ·
+          {recordedWords} · head {shortSha(headSha)} ·
         </span>
         {drive.artifactId === null ? null : (
           <Link
@@ -185,21 +118,7 @@ export const DrivePlayer = ({ entry, agentName, headSha }: DrivePlayerProps): Re
           seekable={video !== undefined && duration !== null}
           onSeek={seek}
         />
-        {shots.length === 0 ? null : (
-          <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            <span className="text-meta font-semibold tracking-[0.02em] text-dim">Screenshots</span>
-            {shots.map((shot, index) => (
-              <Link
-                key={shot.id}
-                to={`/artifacts/${drive.artifactId ?? ''}`}
-                className="inline-flex items-center gap-1 rounded-chip bg-surface-2 px-[5px] py-[3px] font-mono text-small text-fg ring-1 ring-line ring-inset hover:bg-hover"
-                title={shot.label}
-              >
-                <Icon name="image" size={11} />S{index + 1}
-              </Link>
-            ))}
-          </div>
-        )}
+        <ShotChips shots={shots} artifactId={drive.artifactId} />
       </div>
     </div>
   );

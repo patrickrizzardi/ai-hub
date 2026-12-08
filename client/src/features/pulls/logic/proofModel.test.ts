@@ -63,11 +63,13 @@ describe('ciSummaryOf', () => {
     expect(ciSummaryOf({ checks: [], running: 0 }).state).toBe('none');
   });
   it('is passed only when no check is pending and no run is unfinished', () => {
-    expect(ciSummaryOf({ checks: [check('a', 'pass'), check('b', 'skipped')], running: 0 }).state).toBe(
-      'passed',
-    );
+    expect(
+      ciSummaryOf({ checks: [check('a', 'pass'), check('b', 'skipped')], running: 0 }).state,
+    ).toBe('passed');
     expect(ciSummaryOf({ checks: [check('a', 'pass')], running: 1 }).state).toBe('running');
-    expect(ciSummaryOf({ checks: [check('a', 'pass'), check('b', 'pending')], running: 0 })).toMatchObject({
+    expect(
+      ciSummaryOf({ checks: [check('a', 'pass'), check('b', 'pending')], running: 0 }),
+    ).toMatchObject({
       state: 'running',
       done: 1,
       total: 2,

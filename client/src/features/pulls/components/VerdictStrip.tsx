@@ -5,6 +5,7 @@ import { Icon } from '@/components/ui/Icon';
 import { cx } from '@/lib/cx';
 
 import type { CiSummary, CoverageSummary, VerdictKind } from '../logic/proofModel';
+import { ciLook } from './ciLook';
 
 const looks: Record<
   VerdictKind,
@@ -63,8 +64,7 @@ export const VerdictStrip = ({
   olderHeadSha,
 }: VerdictStripProps): ReactElement => {
   const look = looks[verdict];
-  const ciTone =
-    ci.state === 'passed' ? 'text-ok' : ci.state === 'failed' ? 'text-crit' : 'text-dim';
+  const ciAppearance = ciLook[ci.state];
   const covered = coverage.touched > 0 && coverage.undriven.length === 0;
   const verdictBox = olderHeadSha === null ? look.box : 'bg-transparent border-line-strong';
   return (
@@ -101,13 +101,7 @@ export const VerdictStrip = ({
       </ul>
       <Divider />
       <span className="flex items-center gap-1.5 text-ui whitespace-nowrap">
-        <Icon
-          name={
-            ci.state === 'failed' ? 'crossCircle' : ci.state === 'passed' ? 'checkCircle' : 'clock'
-          }
-          size={14}
-          className={ciTone}
-        />
+        <Icon name={ciAppearance.icon} size={14} className={ciAppearance.tone} />
         {ciWords(ci).text}
         {ciWords(ci).count === null ? null : (
           <span className="font-mono text-dim">{ciWords(ci).count}</span>
