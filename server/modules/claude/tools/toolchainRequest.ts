@@ -16,11 +16,11 @@ import type { HubOps } from './contract';
 
 const CATALOG = namesOf(registry.list().map(({ name }) => name));
 
-export const TOOLCHAIN_REQUEST_DESCRIPTION = `Asks the owner to attach a toolchain the image lacks to this session's project, at one version. Nothing is attached until the owner approves. It files one request, which waits in the owner's Inbox, and answers at once with "submitted as request N": you do not wait, so keep working without the toolchain. The decision reaches you later as a message from the hub. If approved, the toolchain is mounted from your next step, not the one that asked. If rejected, nothing changes, and the message carries the owner's note when they wrote one.
+export const TOOLCHAIN_REQUEST_DESCRIPTION = `Asks the owner to attach a toolchain the image lacks to this session's project, at one version. Nothing is attached until the owner approves. It files one request, which waits in the owner's Inbox, and answers at once with "submitted as request N": you do not wait. The decision reaches you later as a message from the hub. If approved, the toolchain is mounted from your next step, not the one that asked. If rejected, nothing changes, and the message carries the owner's note when they wrote one.
 
-The project is always the session's own, read on every call. The toolchain must be one of the catalog the owner switched on in Settings › Toolchains, at a version on its allowed list, written as that list gives it. Refused, with nothing asked, when: the owner switched off asking for your agent (a request still waiting is then withdrawn and you are told by a hub message); the session has no project; the toolchain is not in the catalog or is switched off; the version is not on its allowed list; the project has that version attached already; the reason is empty or too long; or you already have 25 changes of any kind waiting for the owner's decision. A refusal for a toolchain or version names what is available. A new request replaces your earlier waiting one.
+Refused, with nothing asked, when: the owner switched off asking for your agent; the session has no project; the toolchain is not in the catalog or is switched off; the version is not on its allowed list; the project has that version attached already; or you already have 25 changes of any kind waiting for the owner's decision. A refusal for a toolchain or version names what is available. A new request replaces your earlier waiting one.
 
-It cannot attach, detach or install a toolchain, add a version or switch a toolchain on or off: only the owner does.`;
+It cannot add a version or switch a toolchain on: only the owner does.`;
 
 const inputShape = {
   toolchain: z

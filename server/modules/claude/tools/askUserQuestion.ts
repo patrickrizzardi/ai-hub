@@ -43,7 +43,7 @@ const inputSchema = {
     .max(QUESTION_OPTIONS_MAX)
     .optional()
     .describe(
-      'Choice and multi only. Inline markdown such as bold or code works in an option, block markdown does not. Left out for open; an open question with options is refused',
+      'Required for choice and multi, left out for open. Inline markdown such as bold or code works in an option, block markdown does not',
     ),
 };
 
