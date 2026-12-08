@@ -1,19 +1,24 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { SDKUserMessage, SessionStoreEntry } from '@anthropic-ai/claude-agent-sdk';
+import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import * as v from 'valibot';
 import { SessionImageListSchema } from '../../shared/validation/SessionImage';
 import type { SessionImage } from '../../shared/validation/SessionImage';
 import { TranscriptSchema } from '../../shared/validation/Transcript';
-import type { RunOptions, startTurn } from '../modules/claude/execute';
-import type { HubToolDefinition } from '../modules/claude/tools';
-import type { ToolText } from '../modules/claude/tools/contract';
-import { createTurnInput, promptOf, textOf as messageText } from '../modules/claude/turnInput';
-import type { Message, TurnPrompt } from '../modules/claude/turnInput';
-import { pushStamper } from '../modules/images/send';
 import { startHarness, TEST_ORIGIN } from './harness';
 import type { Harness, SocketClient } from './harness';
+import {
+  dispatched,
+  release,
+  runs,
+  settleRuns,
+  stubRunner,
+  textOf,
+  toolsOf,
+  until,
+} from './turnStub';
+import type { Run } from './turnStub';
 
 /*
  * forward_image (card #517) through the real hub: the app, the database, dispatch, the hub tools
@@ -31,115 +36,6 @@ import type { Harness, SocketClient } from './harness';
  * transcript, turn input, live event) loses the image for the receiver.
  */
 
-interface Run {
-  sessionId: string;
-  prompt: string;
-  options: RunOptions;
-  // every message the turn input handed the CLI stand-in, the opening one first
-  taken: Array<SDKUserMessage>;
-  finished: boolean;
-}
-
-const runs: Array<Run> = [];
-
-// A turn whose newest text starts with `GATE <name>` stays open until release(name).
-const gates = new Map<string, () => void>();
-const release = (name: string): void => {
-  gates.get(name)?.();
-};
-
-const newestText = (prompt: TurnPrompt): string =>
-  typeof prompt === 'string' ? prompt : messageText(prompt.at(-1) ?? '');
-
-const stubRunner: typeof startTurn = (prompt, session, options, { emit, openingId }) => {
-  const text = newestText(prompt);
-  const run: Run = { sessionId: session.id, prompt: text, options, taken: [], finished: false };
-  runs.push(run);
-  const input = createTurnInput();
-  const stamped = pushStamper(session.id, {
-    image: (image) => {
-      emit({ type: 'imageAdded', image, sessionId: session.id });
-    },
-    file: (file) => {
-      emit({ type: 'fileAdded', file, sessionId: session.id });
-    },
-  });
-  const stored = (async () => {
-    const { sessionStore } = await import('../modules/claude/sessionStore');
-    for await (const message of input.iterable) {
-      run.taken.push(message);
-      const entry = {
-        type: 'user',
-        uuid: message.uuid,
-        timestamp: new Date().toISOString(),
-        message: { role: 'user', content: message.message.content },
-      } as unknown as SessionStoreEntry;
-      await sessionStore.append({ projectKey: 'p', sessionId: session.id }, [entry]);
-    }
-  })();
-  const first = stamped(input.push(prompt, undefined, openingId), prompt);
-  emit({ type: 'messageDelivered', id: first, sessionId: session.id });
-  const ended = Promise.withResolvers<boolean>();
-  const gate = /^GATE (\S+)/.exec(text)?.[1];
-  if (gate === undefined) ended.resolve(false);
-  else gates.set(gate, () => ended.resolve(false));
-  const done = (async () => {
-    await Bun.sleep(5);
-    const cancelled = await ended.promise;
-    input.close();
-    await stored;
-    run.finished = true;
-    emit({
-      type: 'turnEnd',
-      resultUuid: crypto.randomUUID(),
-      isError: false,
-      cancelled,
-      terminalReason: null,
-      undelivered: [],
-      durationMs: 0,
-      inputTokens: 0,
-      outputTokens: 0,
-      sessionId: session.id,
-    });
-    return {
-      blocks: [],
-      resultUuid: crypto.randomUUID(),
-      isError: false,
-      failure: null,
-      cancelled,
-      terminalReason: null,
-      turnUsd: 0,
-      totalUsd: 0,
-      tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      durationMs: 0,
-      stalled: false,
-      contextUsed: 10,
-      contextMax: 200_000,
-      undelivered: [],
-      systemPrompt: [],
-      contextNudgeTokens: 0,
-      contextNudged: false,
-    };
-  })();
-  return {
-    send: (message: Message, given) => {
-      if (run.finished) return null;
-      const pushed = promptOf(message);
-      const id = stamped(input.push(pushed, 'next', given), pushed);
-      // reported once the caller has noted its words under this id, as the CLI reports it after
-      // reading the message, not inside send() (sessions/noting.ts takes the words by this id)
-      void Bun.sleep(5).then(() => {
-        emit({ type: 'messageDelivered', id, sessionId: session.id });
-      });
-      return id;
-    },
-    cancel: () => {
-      ended.resolve(true);
-    },
-    done,
-  };
-};
-
 let h: Harness;
 let mediaUrl: string;
 let closeMedia: () => Promise<void>;
@@ -153,17 +49,6 @@ beforeAll(async () => {
   closeMedia = media.close;
 });
 
-// Ends every open turn and waits for the wake-ups their ends cause, so a test leaves no run behind
-// to reach the database after the harness closed it.
-const settleRuns = async (): Promise<void> => {
-  for (let known = -1; known !== runs.length;) {
-    known = runs.length;
-    for (const open of gates.values()) open();
-    await until(() => (runs.every((run) => run.finished) ? true : undefined));
-    await Bun.sleep(20);
-  }
-};
-
 afterAll(async () => {
   await closeMedia();
   await h.stop();
@@ -174,33 +59,6 @@ afterEach(async () => {
   const open = sockets.splice(0);
   await Promise.all(open.map(async (socket) => socket.close()));
 });
-
-// Polls the stub's own state, never a timer standing in for it.
-const until = async <T>(find: () => T | undefined): Promise<T> => {
-  for (;;) {
-    const found = find();
-    if (found !== undefined) return found;
-    await Bun.sleep(2);
-  }
-};
-
-const toolsOf =
-  (run: Run) =>
-  async (tool: string, input: Record<string, unknown>): Promise<ToolText> => {
-    const definition = (run.options.hubTools?.tools ?? []).find(
-      (candidate: HubToolDefinition) => candidate.name === tool,
-    );
-    if (definition === undefined) throw new Error(`the run has no ${tool}`);
-    return (await definition.handler(input, { signal: new AbortController().signal })) as ToolText;
-  };
-
-const textOf = (result: ToolText): string => result.content.map((part) => part.text).join('\n');
-
-const dispatched = (result: ToolText): string => {
-  const match = /^sessionId: (\S+)$/.exec(textOf(result));
-  if (match?.[1] === undefined) throw new Error(`not dispatched: ${textOf(result)}`);
-  return match[1];
-};
 
 // A real 1x1 PNG: share_image decodes what it stores.
 const ONE_PIXEL_PNG = Buffer.from(
@@ -447,6 +305,8 @@ describe('what the receiving agent and a watching client are given', () => {
       const message = await until(() =>
         turn.taken.find((taken) => wordsOf(taken).includes(`image ${sent.copyId}`)),
       );
+      // image first, then the hub's ids block (claude/turnInput.ts idBlock), then the message's words
+      const idsBlock = `<attachments>\nimage id="${sent.copyId}"\n</attachments>`;
       expect(message.message.content).toEqual([
         {
           type: 'image',
@@ -456,7 +316,8 @@ describe('what the receiving agent and a watching client are given', () => {
             data: shared.bytes.toString('base64'),
           },
         },
-        { type: 'text', text: wordsOf(message) },
+        { type: 'text', text: idsBlock },
+        { type: 'text', text: wordsOf(message).slice(idsBlock.length) },
       ]);
       expect(idle ? turn.taken : turn.taken.slice(1)).toContain(message);
     },
