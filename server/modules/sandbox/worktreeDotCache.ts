@@ -1,5 +1,5 @@
 import { cp, copyFile, lstat, mkdir, readdir, readFile, rename, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { removeTree } from './removeTree';
 
 const JSON_START = new Set(['{', '[']);
@@ -33,13 +33,31 @@ const writesIn = async (dir: string): Promise<SeededWrites> => {
   return new Map(names.map((name, position) => [name, writes[position] ?? 0]));
 };
 
+const STAGING_NAME = /^\..+\.(tmp|old)$/;
+const SEED_ATTEMPTS = 3;
+
+const isPublishStaging = (sharedDir: string, source: string): boolean =>
+  dirname(source) === sharedDir && STAGING_NAME.test(basename(source));
+
 export const seedDotCache = async (
   sharedDir: string,
   privateDir: string,
 ): Promise<SeededWrites> => {
-  await mkdir(privateDir, { recursive: true, mode: 0o700 });
-  await cp(sharedDir, privateDir, { recursive: true, preserveTimestamps: true });
-  return writesIn(privateDir);
+  for (let attempt = 1; ; attempt += 1) {
+    await rm(privateDir, { recursive: true, force: true });
+    await mkdir(privateDir, { recursive: true, mode: 0o700 });
+    try {
+      await cp(sharedDir, privateDir, {
+        recursive: true,
+        preserveTimestamps: true,
+        filter: (source) => !isPublishStaging(sharedDir, source),
+      });
+      return await writesIn(privateDir);
+    } catch (error) {
+      const vanishedMidCopy = (error as NodeJS.ErrnoException).code === 'ENOENT';
+      if (!vanishedMidCopy || attempt === SEED_ATTEMPTS) throw error;
+    }
+  }
 };
 
 const publishFile = async (source: string, target: string, folder: string): Promise<void> => {
