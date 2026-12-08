@@ -379,12 +379,15 @@ const repointed = async (
   },
 ): Promise<RepoLink> => {
   if (frame.kind !== repoFrameKind || frame.repoLink === null) {
-    throw invalidField(`${path}.repo`, 'Only a repo frame has a repo link to change');
+    throw invalidField(
+      `${path}.repo`,
+      `Frame ${frame.id} (${JSON.stringify(frame.label)}) is not a repo frame, so it has no repo link to change`,
+    );
   }
   if (entry.content !== undefined || entry.edits !== undefined) {
     throw invalidField(
       `${path}.${entry.content === undefined ? 'edits' : 'content'}`,
-      'A repo frame has no content of its own: it shows the file, so change its repo link instead',
+      `Frame ${frame.id} (${JSON.stringify(frame.label)}) is a repo frame with no content of its own: it shows the file, so change its repo link instead`,
     );
   }
   if (entry.repo === undefined) return frame.repoLink;
