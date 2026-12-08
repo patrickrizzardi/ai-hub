@@ -4880,7 +4880,9 @@ describe("the hub tools in an agent's context breakdown", () => {
       'tools',
       'hubTools',
       'cli',
-      // the hub's blocks: mid-turn messages, writing for the owner, the tool map
+      // the hub's blocks: mid-turn messages, writing for the owner, the agent tools' shared text,
+      // the tool map
+      'hub',
       'hub',
       'hub',
       'hub',
@@ -6168,11 +6170,18 @@ describe('handing a session off to a successor', () => {
   // still running; every process ends with its run, so the jobs were lost and rerun from zero.
   // Medium tier. Bug caught (audit of 87 hand-offs): successors lacking the brief and the owner's
   // words, given 8-char ids artifact_read refuses, and unaware of approvals waiting on the owner.
-  test('the nudge and hand_off ask for full ids, what waits on others, and say the brief and conversation are carried', async () => {
+  test('the nudge and the handoff text ask for full ids, what waits on others, and say the brief and conversation are carried', async () => {
     const { CONTEXT_NUDGE_TEXT, HAND_OFF_NOW_TEXT } =
       await import('../modules/sessions/hubMessage');
     const { HAND_OFF_DESCRIPTION } = await import('../modules/claude/tools/handOff');
-    for (const text of [CONTEXT_NUDGE_TEXT, HAND_OFF_DESCRIPTION]) {
+    const { agentsBlock } = await import('../modules/claude/toolGroups/agentsBlock');
+    // the fields' contents are said once, in the agents block both hand_off and a replacing
+    // dispatch_agent are keyed to
+    const handoffText = agentsBlock.sections
+      .filter(({ tools }) => tools.includes('hand_off') && tools.includes('dispatch_agent'))
+      .map(({ text }) => text)
+      .join('\n');
+    for (const text of [CONTEXT_NUDGE_TEXT, handoffText]) {
       expect(text).toContain('never a shortened prefix');
       expect(text).toContain('waiting on someone else');
       expect(text).toContain('what proves it done');
@@ -6186,8 +6195,8 @@ describe('handing a session off to a successor', () => {
     expect(HAND_OFF_DESCRIPTION).toContain(
       'the brief your dispatcher gave you when it started you',
     );
-    expect(HAND_OFF_DESCRIPTION).toContain(
-      'the conversation of your session (and of the sessions before it in your chain), word for word',
+    expect(handoffText).toContain(
+      "the replaced session's conversation (and that of the sessions before it in its chain), word for word",
     );
     expect(HAND_OFF_DESCRIPTION).not.toContain('not your conversation');
   });
@@ -6201,10 +6210,7 @@ describe('handing a session off to a successor', () => {
     expect(CONTEXT_NUDGE_TEXT).toContain('Every process you started ends with this run');
     expect(CONTEXT_NUDGE_TEXT).toContain('each job you ran with its result');
     expect(HAND_OFF_DESCRIPTION).toContain('only at a safe point');
-    expect(HAND_OFF_DESCRIPTION).toContain('not an order to hand off at once');
-    expect(HAND_OFF_DESCRIPTION).toContain(
-      'What does not move: the processes you started and your /tmp and HOME',
-    );
+    expect(HAND_OFF_DESCRIPTION).toContain('It does not move: the processes you started');
     expect(HAND_OFF_NOW_TEXT).toContain('name it in remaining');
   });
 });

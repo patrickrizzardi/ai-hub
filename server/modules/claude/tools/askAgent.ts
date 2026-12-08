@@ -1,7 +1,7 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { durationText } from './agentReportText';
-import { attachmentIdsField, passingAttachmentsText } from './attachmentIds';
+import { attachmentIdsField } from './attachmentIds';
 import { failure, signalOf, toolText } from './contract';
 import type { AskOutcome, HubOps } from './contract';
 
@@ -17,19 +17,11 @@ import type { AskOutcome, HubOps } from './contract';
  */
 
 export const askAgentDescription = (waitMs: number): string =>
-  [
-    'Ask the agent that dispatched you a question, when you cannot go on well without its decision or information you cannot find yourself. Only that agent can be asked, and only while its delegate line to you stands; with no agent above you, decide yourself. The call waits for its answer and returns the answer as its text.',
-    `It waits at most ${durationText(waitMs)}. With no answer by then the question is withdrawn and the call says so: carry on with your best judgement and say in your closing reply what you assumed. One question at a time.`,
-    `${passingAttachmentsText('the agent that dispatched you', 'no question is opened, nothing is sent and nothing is copied')} The agent gets them in a message marked <hub-message> that goes with the question, even when it is in wait_for_agents and reads the question there.`,
-  ].join('\n\n');
+  `Asks the agent that dispatched you a question and waits for its answer, returned as the tool's text. Only that agent can be asked, and only while its delegate line to you stands; with no agent above you the call is refused, and so is a second question while one is open. It waits at most ${durationText(waitMs)}; with no answer by then the question is withdrawn and the call says so. Attachments go in a <hub-message> with the question, even when the agent is in wait_for_agents and reads the question there.`;
 
 const askSchema = {
-  text: z
-    .string()
-    .min(1)
-    .max(100_000)
-    .describe('The question, with what the other agent needs to answer it'),
-  attachmentIds: attachmentIdsField('with the question'),
+  text: z.string().min(1).max(100_000).describe('The question'),
+  attachmentIds: attachmentIdsField(),
 };
 
 const unansweredText = (outcome: Extract<AskOutcome, { state: 'unanswered' }>): string =>
@@ -57,12 +49,17 @@ export const askAgentTool = (
     },
   );
 
-export const ANSWER_AGENT_DESCRIPTION = `Answer a question an agent you dispatched asked you. You get the question, with its questionId, from wait_for_agents, agent_status or a message marked <hub-message>. The agent is blocked until you answer, and carries on with your answer as soon as you give it. A question its agent stopped waiting for (its wait ran out or its run ended) is withdrawn, and answering it is refused.\n\n${passingAttachmentsText('the agent that asked', 'the question stays open, nothing is sent and nothing is copied')} The agent gets them in a message marked <hub-message> that arrives right after your answer.`;
+export const ANSWER_AGENT_DESCRIPTION =
+  'Answers a question an agent you dispatched asked you with ask_agent. The asker is blocked until you answer and carries on at once. A question whose asker stopped waiting (its wait ran out or its run ended) is withdrawn, and answering it is refused. Attachments reach the asker in a <hub-message> right after the answer.';
 
 const answerSchema = {
-  questionId: z.string().describe('The questionId of the question you are answering'),
+  questionId: z
+    .string()
+    .describe(
+      'The questionId of the question, from wait_for_agents, agent_status or a <hub-message>',
+    ),
   text: z.string().min(1).max(100_000).describe('Your answer'),
-  attachmentIds: attachmentIdsField('with the answer'),
+  attachmentIds: attachmentIdsField(),
 };
 
 export const answerAgentTool = (ops: HubOps): ReturnType<typeof tool<typeof answerSchema>> =>

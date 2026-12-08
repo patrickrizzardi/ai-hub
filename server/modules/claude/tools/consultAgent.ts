@@ -1,6 +1,6 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { attachmentIdsField, passingAttachmentsText } from './attachmentIds';
+import { attachmentIdsField } from './attachmentIds';
 import { failure, toolText } from './contract';
 import { createdHeldText } from './pauseAgent';
 import type { ConsultRequest, HubOps } from './contract';
@@ -20,19 +20,27 @@ import type { ConsultRequest, HubOps } from './contract';
  */
 
 export const CONSULT_AGENT_DESCRIPTION = [
-  "Ask a question of an agent your seat has a consult line with (your session's org notes list them with their agentIds). It runs as a read-only consultant in your project when that agent is attached to it (by hand, or through the org group its seat is in). When it is not attached, or you have no project, it runs with no project files at all, in an empty scratch folder that is removed when it finishes. Either way it has Read, Grep and Glob and nothing else, so it changes no files, runs no commands and starts no agents. The call answers at once with the consultant's session id, and is refused when the hub's limit on running agents or the agent's own cap is reached. Its answer reaches you like a dispatched agent's result: get it with wait_for_agents, or carry on and the hub sends it to you in a message marked <hub-message> when the consultant finishes. While you are held (pause_agent or stop_agent, or the owner's Pause, Stop, Pause all or Stop all), a new consultant is created held: it does not answer until every hold on it is released, and the call's answer says which holds hold it and what releases each (resume_agent for a lead's hold, the owner's Resume, or Resume all).",
-  "New question: give agentId and text. Follow-up: give the consultant's sessionId and text instead; it remembers what you asked it before. The text must hold everything the consultant needs to answer: it never sees your conversation. A consultant with no project files has only your text, so put in it the file contents, facts and context the question depends on; if it still lacks something it tells you what, and you answer by sending a follow-up to its sessionId with the missing detail.",
-  `${passingAttachmentsText('the consultant', 'no consultant is started, nothing is sent and nothing is copied')} It works for a new question and for a follow-up by sessionId, and is how a consultant with no project files gets a file or image to read: it has Read, Grep and Glob only, so it reads the attachment as the blocks of its turn, not as a file it could open.`,
+  "Asks an agent your seat has a consult line with (your session's org notes list them with their agentIds) a question, as a read-only consultant. It runs in your project when that agent is attached to it (by hand, or through the org group its seat is in); otherwise, or when you have no project, in an empty scratch folder removed when it finishes, with no project files. Either way it has Read, Grep and Glob only: it changes no files, runs no commands and starts no agents.",
+  "New question: agentId and text. Follow-up: sessionId of a consultant you asked (any other session: 'No such session') and text instead; it remembers what you asked it before. A consultant that lacks something tells you what: answer with a follow-up.",
 ].join('\n\n');
 
 const inputSchema = {
-  agentId: z.number().int().positive().optional().describe('The agent to consult (new question)'),
+  agentId: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe(
+      'The agent to consult, from your org notes (new question); one your seat has no consult line with is refused, naming those you may consult',
+    ),
   sessionId: z
     .string()
     .optional()
-    .describe('A consultant you asked before, for a follow-up (instead of agentId)'),
+    .describe(
+      'The sessionId this tool answered when you asked that consultant, for a follow-up (instead of agentId)',
+    ),
   text: z.string().min(1).max(100_000).describe('The question'),
-  attachmentIds: attachmentIdsField('with the question'),
+  attachmentIds: attachmentIdsField(),
 };
 
 type Input = { [K in keyof typeof inputSchema]: z.infer<(typeof inputSchema)[K]> };
