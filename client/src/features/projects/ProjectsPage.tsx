@@ -415,7 +415,7 @@ const ProjectWorkspace = ({
         <TabsContent
           value="editor"
           {...(editing || editorSeen === project.id ? { forceMount: true } : {})}
-          className={`flex flex-col bg-region ${kept} max-[1040px]:h-[max(600px,100dvh)] max-[1040px]:flex-none`}
+          className={`flex flex-col bg-region ${kept} max-[1040px]:h-[max(600px,100dvh)] max-[1040px]:flex-none max-[760px]:h-auto`}
         >
           <ProjectEditor
             key={project.id}

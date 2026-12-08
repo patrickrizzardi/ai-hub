@@ -219,7 +219,7 @@ export const ProjectHeader = ({
           </span>
         )}
         <StatusPill project={project} activity={activity} fresh={fresh} />
-        <div key="sections" className="ml-3.5 flex h-full min-w-0">
+        <div key="sections" className="ml-3.5 flex h-full flex-none">
           {sections}
         </div>
         <span key="spacer" className="flex-1" />

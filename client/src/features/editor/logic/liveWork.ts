@@ -74,6 +74,18 @@ export const presenceNow = (
   return newest('editing') ?? newest('reading');
 };
 
+/**
+ * The last file a worktree's agent was seen in, whatever its age: what a strip names while the
+ * feed is paused, when nothing says whether the agent is still there.
+ */
+export const lastPresence = (
+  entries: ReadonlyArray<PresenceEntry>,
+  worktreeId: number,
+): PresenceEntry | undefined =>
+  entries
+    .filter((entry) => entry.worktreeId === worktreeId)
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
+
 export interface LineCounts {
   readonly additions: number;
   readonly deletions: number;

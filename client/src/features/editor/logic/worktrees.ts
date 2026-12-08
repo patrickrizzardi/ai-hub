@@ -46,6 +46,10 @@ const stateOf = (
   if (session === undefined) {
     return { doing: 'its session is gone', dot: null, running: false, live: false, state: null };
   }
+  // blocked on a question to the owner: it needs you, whatever else the run is in
+  if (session.askingOwner) {
+    return { doing: 'waiting for you', dot: 'wait', running: false, live: true, state: 'need' };
+  }
   if (session.state === 'running') {
     return { doing: 'working now', dot: 'run', running: true, live: true, state: 'run' };
   }

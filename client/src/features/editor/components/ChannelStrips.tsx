@@ -8,7 +8,13 @@ import type { LiveWorkSnapshot, WorktreeLive } from '@shared/validation/LiveWork
 import type { LiveWorkFeed } from '../api/liveWork';
 import { clockTime, secondsSince } from '../logic/clock';
 import type { Lane } from '../logic/lanes';
-import { collisionTally, lineCounts, noChanges, presenceNow } from '../logic/liveWork';
+import {
+  collisionTally,
+  lastPresence,
+  lineCounts,
+  noChanges,
+  presenceNow,
+} from '../logic/liveWork';
 import type { WorktreeRow } from '../logic/worktrees';
 import { plural } from '../logic/worktrees';
 import { LaneBadge, laneClasses } from './LaneBadge';
@@ -104,6 +110,18 @@ const NowLine = ({
   readonly feed: LiveWorkFeed;
 }): ReactElement => {
   const now = useNow();
+  const frozen = feed.status === 'paused';
+  if (frozen && feed.data !== null) {
+    // no ✎ / ◎ chip while the feed is down: it would claim the agent is in the file now
+    const seen = lastPresence(feed.data.presence, row.worktree.id);
+    if (seen !== undefined) {
+      return (
+        <span className="min-w-0 truncate text-small text-dim" title={seen.path}>
+          {seen.kind === 'editing' ? 'Editing' : 'Reading'} {seen.path.split('/').at(-1)}
+        </span>
+      );
+    }
+  }
   const presence =
     feed.data === null ? undefined : presenceNow(feed.data.presence, row.worktree.id, now);
   if (presence !== undefined) {

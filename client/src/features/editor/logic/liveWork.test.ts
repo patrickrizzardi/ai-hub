@@ -6,6 +6,7 @@ import {
   activePresence,
   addPresence,
   collisionTally,
+  lastPresence,
   meterHeights,
   presenceNow,
   swapWorktreeLive,
@@ -71,4 +72,17 @@ test('a worktree counts the files it shares and, of those, the ones on the same 
 test('meter bars are a 2px tick for no writes, 2px more per file, and never taller than 18px', () => {
   expect(meterHeights([0, 1, 2, 3, 8, 50, 0, 0, 0, 4])).toEqual([2, 4, 6, 8, 18, 18, 2, 2, 2, 10]);
   expect(meterHeights([1, 1])).toHaveLength(10);
+});
+
+// High tier (what a strip names while the feed is down). Catches: a paused strip still reading the
+// agent as in a file after its hold ran out, or dropping the file it was last seen in.
+test('the last presence is the newest entry of that worktree whatever its age, or nothing', () => {
+  const entries = [
+    entry('reading', 'old.ts', 600),
+    entry('editing', 'newer.ts', 300),
+    { ...entry('editing', 'other.ts', 1), worktreeId: 9 },
+  ];
+
+  expect(lastPresence(entries, 4)?.path).toBe('newer.ts');
+  expect(lastPresence(entries, 7)).toBeUndefined();
 });

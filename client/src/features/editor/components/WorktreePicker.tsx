@@ -179,7 +179,10 @@ export const WorktreePicker = ({
   );
 
   return (
-    <div ref={picker} className="relative max-[760px]:order-1 max-[760px]:basis-full">
+    <div
+      ref={picker}
+      className="relative max-w-[320px] min-w-0 shrink-[4] max-[760px]:order-1 max-[760px]:basis-full"
+    >
       {expanded ? (
         trigger
       ) : (
