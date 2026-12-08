@@ -15,12 +15,13 @@ import { publishRowUpdated } from './rowUpdated';
 
 /*
  * The new request, or the card the proposal was folded into (foldedInto, with the names of every
- * agent that wrote to it), and the earlier request of the same agent's it replaced, if any (only a
- * kind that is not folded replaces).
+ * agent that wrote to it), and the earlier request of the same job's it replaced, if any, with the
+ * names of the agents other than the proposer whose text on it was replaced (replacedAuthors).
  */
 export interface Proposed {
   entry: LibraryChangeEntry;
   replaced: Array<number>;
+  replacedAuthors: Array<string>;
   foldedInto: number | null;
   authors: Array<string>;
 }
@@ -46,6 +47,8 @@ export type Filed =
       foldedInto: number | null;
       // a request replaced by a revision: its authors are told after the commit
       told?: CardReplacedNotice;
+      // the agents other than the proposer whose text on the replaced request is gone
+      replacedAuthors?: Array<string>;
     }
   | { returned: number; text: string };
 
@@ -62,5 +65,11 @@ export const publishFiled = async (userId: number, filed: Filed): Promise<Propos
   // read after the commit: the authors it names include the one this proposal just added
   const named = filed.foldedInto ?? (filed.told === undefined ? null : filed.id);
   const authors = named === null ? [] : await authorNames(userId, named);
-  return { entry, replaced: filed.replaced, foldedInto: filed.foldedInto, authors };
+  return {
+    entry,
+    replaced: filed.replaced,
+    replacedAuthors: filed.replacedAuthors ?? [],
+    foldedInto: filed.foldedInto,
+    authors,
+  };
 };

@@ -7,7 +7,7 @@ import { HubToolError } from '../claude/tools/contract';
 import type { LibraryChangeOps } from '../claude/tools/libraryChangeOps';
 import type { HubCaller } from '../claude/tools/contract';
 import { proposeChange, proposeDelete } from '../library/changes';
-import { findOwnChange, findOwnChanges, withdrawOwnChange } from '../library/ownChanges';
+import { findOwnChanges, findReadableChanges, withdrawOwnChange } from '../library/ownChanges';
 import { LibraryError } from '../library/errors';
 import { issuesText } from '../validation/issueText';
 import { stillGranted } from './hubGrant';
@@ -16,7 +16,7 @@ import { stillGranted } from './hubGrant';
  * The hub operations behind write_agent, write_rule, write_runbook, write_role and write_project
  * (claude/tools/writeLibrary.ts), write_org (writeOrg.ts), and behind delete_agent, delete_rule, delete_runbook and
  * delete_role (deleteLibrary.ts, library/changes.ts proposeDelete), and behind list_library_changes,
- * read_library_change and withdraw_library_change (claude/tools/libraryChanges.ts; library/ownChanges.ts: only the caller's own requests),
+ * read_library_change and withdraw_library_change (claude/tools/libraryChanges.ts; library/ownChanges.ts: the list and the withdrawal take only the caller's own requests, the read also any pending one),
  * bound to the calling session's user, agent and session, which become the request's owner and
  * proposer. It records the change for the owner's approval through the library module
  * (library/changes.ts proposeChange) and never applies it; a proposal for an item that already has a
@@ -61,8 +61,17 @@ export const libraryWriteOps = (caller: HubCaller & { agentId: number }): Librar
   proposeLibraryChange: async (proposal) => {
     await stillGranted(caller, TOOL[proposal.kind]);
     try {
-      const { entry, replaced, foldedInto, authors } = await proposeChange(caller, proposal);
-      return { changeId: entry.id, replacedChangeId: replaced.at(-1) ?? null, foldedInto, authors };
+      const { entry, replaced, replacedAuthors, foldedInto, authors } = await proposeChange(
+        caller,
+        proposal,
+      );
+      return {
+        changeId: entry.id,
+        replacedChangeId: replaced.at(-1) ?? null,
+        replacedAuthors,
+        foldedInto,
+        authors,
+      };
     } catch (error) {
       throw asToolError(error);
     }
@@ -70,8 +79,17 @@ export const libraryWriteOps = (caller: HubCaller & { agentId: number }): Librar
   proposeLibraryDelete: async (proposal) => {
     await stillGranted(caller, DELETE_TOOL[proposal.kind]);
     try {
-      const { entry, replaced, foldedInto, authors } = await proposeDelete(caller, proposal);
-      return { changeId: entry.id, replacedChangeId: replaced.at(-1) ?? null, foldedInto, authors };
+      const { entry, replaced, replacedAuthors, foldedInto, authors } = await proposeDelete(
+        caller,
+        proposal,
+      );
+      return {
+        changeId: entry.id,
+        replacedChangeId: replaced.at(-1) ?? null,
+        replacedAuthors,
+        foldedInto,
+        authors,
+      };
     } catch (error) {
       throw asToolError(error);
     }
@@ -84,10 +102,10 @@ export const libraryWriteOps = (caller: HubCaller & { agentId: number }): Librar
       throw asToolError(error);
     }
   },
-  readLibraryChange: async (changeId) => {
+  readLibraryChange: async (target) => {
     await stillGranted(caller, 'mcp__hub__read_library_change');
     try {
-      return await findOwnChange(caller, changeId);
+      return await findReadableChanges(caller, target);
     } catch (error) {
       throw asToolError(error);
     }

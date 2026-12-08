@@ -13,6 +13,7 @@ import type {
 } from '../../../shared/validation/LibraryChange';
 import {
   addAuthor,
+  agentNamesOf,
   authorNames,
   clearAsked,
   countPendingAuthored,
@@ -549,9 +550,17 @@ const replaceCard = async ({
     if (sessionId === null || sessionId === proposer.sessionId) continue;
     told.set(sessionId, keptSessions.has(sessionId) || told.get(sessionId) === true);
   }
+  // the other agents of the replaced request's same-job authors: their text on it is gone
+  const goneFrom = new Set<number>();
+  authors.forEach(({ agentId }, position) => {
+    if (sameJob.has(position) && agentId !== null && agentId !== proposer.agentId) {
+      goneFrom.add(agentId);
+    }
+  });
   return {
     id: row.id,
     replaced,
+    replacedAuthors: await agentNamesOf(userId, [...goneFrom], transaction),
     foldedInto: null,
     told: {
       replacedId: card.id,

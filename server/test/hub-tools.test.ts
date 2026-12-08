@@ -2929,7 +2929,7 @@ describe('library changes wait for the owner', () => {
   // request another agent filed, a withdrawal leaving the request approvable in the owner's Inbox,
   // a decided request being withdrawn after the fact, and the owner's Undo reviving a withdrawn
   // Library change.
-  test('an agent lists, reads and withdraws its own change, which the owner can then no longer approve, and no other agent can', async () => {
+  test('an agent lists, reads and withdraws its own change, which the owner can then no longer approve, and no other agent can withdraw it', async () => {
     const w = await setUp();
     const mine = await writer(w, 'Mine');
     const other = await writer(w, 'Other');
@@ -2948,14 +2948,15 @@ describe('library changes wait for the owner', () => {
     expect(read).toContain('Reason: clearer');
     expect(read).toContain('"content": "Write plainly."');
 
-    // another agent's request, and one that is missing: refused, each with its own reason
-    for (const tool of ['read_library_change', 'withdraw_library_change']) {
-      const refused = await other.call(tool, { changeId: id });
-      expect([refused.isError, textOf(refused)]).toEqual([
-        true,
-        expect.stringContaining(`Change ${id} was proposed by another agent`),
-      ]);
-    }
+    // another agent's pending request can be read, never withdrawn; a missing one is refused
+    expect(textOf(await other.call('read_library_change', { changeId: id }))).toContain(
+      '"content": "Write plainly."',
+    );
+    const refused = await other.call('withdraw_library_change', { changeId: id });
+    expect([refused.isError, textOf(refused)]).toEqual([
+      true,
+      expect.stringContaining(`Change ${id} was proposed by another agent`),
+    ]);
     const missing = await mine.call('withdraw_library_change', { changeId: id + 1000 });
     expect([missing.isError, textOf(missing)]).toEqual([
       true,
