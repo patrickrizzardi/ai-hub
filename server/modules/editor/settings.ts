@@ -15,8 +15,9 @@ import EditorSettings from '../../database/models/EditorSettings';
  * What the server does read is its machine settings, `<user-data-dir>/Machine/settings.json`, which
  * the workbench shows as the Settings editor's Remote tab and applies over the User tab. So the hub
  * writes that file before the server starts (seedSettings): HUB_DEFAULTS with the user's row over
- * them. A setting the file defines is changed in that file: the colour theme picker, for one,
- * writes to the Remote settings when they hold the theme, which they always do here.
+ * them, and HUB_ENFORCED over both. A setting the file defines is changed in that file: the colour
+ * theme picker, for one, writes to the Remote settings when they hold the theme, which they always
+ * do here.
  *
  * Reading back. The file sits in a folder the sandbox writes, and what the row holds is written
  * into the user's editors of every other project, so nothing that can run code may pass through
@@ -47,6 +48,23 @@ export const HUB_DEFAULTS: Settings = {
   // openvscode-server 1.109.5; docs/editor.md)
   'chat.disableAIFeatures': true,
 };
+
+/*
+ * Written over the user's settings at every launch and never read back (not on ALLOWED, and kept
+ * out of the snapshot). Workspace trust is off (launch.ts), so without this a folder-open task in
+ * any root's .vscode/tasks.json, an agent's read-only worktree included, runs as soon as the editor
+ * opens, with write access to the owner's worktrees and the project's extensions folder.
+ */
+export const HUB_ENFORCED: Settings = {
+  'task.allowAutomaticTasks': 'off',
+};
+
+// What the settings file is seeded with: the defaults, the user's row over them, HUB_ENFORCED last.
+export const seededSettings = (stored: Settings): Settings => ({
+  ...HUB_DEFAULTS,
+  ...stored,
+  ...HUB_ENFORCED,
+});
 
 // The settings that may be read back from a sandbox and written into the user's other editors.
 const ALLOWED: ReadonlySet<string> = new Set([
@@ -234,7 +252,7 @@ export const seedSettings = async (userId: number, scratch: string): Promise<Set
   });
   let snapshot: Settings = { ...HUB_DEFAULTS, ...stored };
   const file = settingsFile(scratch);
-  await writeFile(file, `${JSON.stringify(snapshot, null, 2)}\n`, { mode: 0o600 });
+  await writeFile(file, `${JSON.stringify(seededSettings(stored), null, 2)}\n`, { mode: 0o600 });
 
   let running: Promise<void> | null = null;
   let timer: ReturnType<typeof setInterval> | null = null;

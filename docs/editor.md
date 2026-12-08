@@ -76,7 +76,9 @@ settings live:
 
 - **At launch**, before the sandbox starts, the hub writes the file: the hub's defaults
   (`HUB_DEFAULTS`: the Dark Modern colour theme, and `chat.disableAIFeatures` on, which hides the
-  Chat panel, its title-bar button and Copilot's status item) with the user's row over them.
+  Chat panel, its title-bar button and Copilot's status item) with the user's row over them, and
+  `task.allowAutomaticTasks` off over both, so no root's folder-open task runs by itself while
+  workspace trust is off. That one is never read back.
 - **The colour theme picker** writes to the Remote settings when they hold the theme, which they
   always do, so a theme picked in the editor is saved. A setting changed on the Settings editor's
   User tab stays in that browser, for that project only, and is not saved; change it on the Remote

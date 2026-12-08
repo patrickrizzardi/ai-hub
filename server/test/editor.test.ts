@@ -289,7 +289,7 @@ const settingsFileWith = async (name: string): Promise<string> => {
 // removed one handled wrongly on the way to the row.
 test("an editor starts with the user's settings and saves its changes when it stops", async () => {
   const { default: EditorSettings } = await import('../database/models/EditorSettings');
-  const { HUB_DEFAULTS } = await import('../modules/editor/settings');
+  const { HUB_DEFAULTS, HUB_ENFORCED } = await import('../modules/editor/settings');
   await EditorSettings.create({ userId, settings: { 'editor.fontSize': 16, 'editor.tabSize': 2 } });
   expect((await h.api(userId, 'POST', route())).status).toBe(202);
   await untilReady();
@@ -299,6 +299,7 @@ test("an editor starts with the user's settings and saves its changes when it st
     ...HUB_DEFAULTS,
     'editor.fontSize': 16,
     'editor.tabSize': 2,
+    ...HUB_ENFORCED,
   });
   await writeFile(
     file,
