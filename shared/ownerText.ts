@@ -5,8 +5,9 @@
  * waits for approval, the question of an ask_user_question card (its options and the owner's answer
  * too, inline), and what a planning session writes for the owner's read-back, approach pick and
  * draft. The four properties are the owner's own: concise with nothing lost, worded for clarity,
- * ordered for readability, structured for readability. Shared by the descriptions of the tools that
- * write those fields and by the questions a planning session asks its planner.
+ * ordered for readability, structured for readability. The system prompt's writing block gives an
+ * agent all of it once; the tools that write those fields and the questions a planning session asks
+ * its planner point to it with OWNER_READS.
  */
 
 // Patrick's four properties, in his words, each with a gloss that can be checked. The one place
@@ -33,16 +34,11 @@ export const OWNER_KIT =
 export const OWNER_NOT =
   'No underline and no raw HTML. An image in the markdown is not loaded: show one with share_image, which puts it in the session chat, not inside this text.';
 
-// The four by name, as they open a sentence.
-const FOUR_NAMES = OWNER_PROPERTIES.map(([name]) => name.toLowerCase()).join(', ');
-
-// For a tool's description: how the text is shown, then the same four properties with their
-// glosses that the system prompt's writing block gives every agent (what each part of the kit is
-// for is left to that block).
-export const OWNER_MARKDOWN = `Write for the owner, who reads it rendered as markdown (headings, bold, italics, lists, tables, blockquotes, code blocks, links). ${OWNER_NOT} ${OWNER_PROPERTIES.map(([name, gloss]) => `${name}: ${gloss}.`).join(' ')}`;
-
-// For a field's `describe`: the same four by name, in one sentence.
-export const OWNER_MARKDOWN_FIELD = `Markdown the owner reads rendered (no underline; show an image with share_image, not here): ${FOUR_NAMES}; the answer, decision or ask first, short paragraphs, lists for parallel facts, code blocks for commands and paths`;
+// What a tool's description or field says in place of the properties above, since every agent's
+// prompt already carries them (platformPrompt.ts writingForTheOwner). The same text at every place
+// that takes owner-facing markdown.
+export const OWNER_READS =
+  'Read by the owner as rendered markdown; write it as the writing-for-the-owner part of your prompt says';
 
 // Where a plan is written (its paragraphs and body): the shape the owner scans.
 export const PLAN_SHAPE =
@@ -51,8 +47,3 @@ export const PLAN_SHAPE =
 // For text that asks the owner to decide.
 export const OWNER_ASK =
   'For an ask or approval request, state what is being decided first, then list the options with the recommended one first.';
-
-// What a tool's description or field says in place of the properties above, since every agent's
-// prompt already carries them (platformPrompt.ts writingForTheOwner).
-export const OWNER_READS =
-  'Read by the owner as rendered markdown; write it as the writing-for-the-owner part of your prompt says';

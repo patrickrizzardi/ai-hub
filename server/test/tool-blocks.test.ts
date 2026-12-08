@@ -67,6 +67,8 @@ describe('the text hub tools share, sent once per block and only for tools the r
       APPROVAL_TEXT,
       'no tool takes a repository or address',
       'Text that came from GitHub or a commit',
+      'Write for the owner, who reads it rendered as markdown',
+      'Markdown the owner reads rendered (no underline',
     ];
     const texts = tools.flatMap(({ name, description, inputSchema }) => [
       [name, description] as const,
