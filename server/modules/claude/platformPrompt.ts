@@ -64,6 +64,7 @@ const HUB_BLOCK_TAGS = {
   gitTools: PROMPT_TAGS.gitTools,
   sshTools: PROMPT_TAGS.sshTools,
   agentTools: PROMPT_TAGS.agentTools,
+  libraryTools: PROMPT_TAGS.libraryTools,
   toolMap: PROMPT_TAGS.toolMap,
 } as const;
 

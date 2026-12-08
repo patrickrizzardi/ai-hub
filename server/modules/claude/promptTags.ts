@@ -16,6 +16,7 @@ export const PROMPT_TAGS = {
   gitTools: 'git-tools', // hub block, toolGroups/gitBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS
   sshTools: 'ssh-tools', // hub block, toolGroups/sshBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS
   agentTools: 'agent-tools', // hub block, toolGroups/agentsBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS
+  libraryTools: 'library-tools', // hub block, toolGroups/libraryBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS
   toolMap: 'tool-map', // hub block, toolGroups/toolMap.ts, platformPrompt.ts HUB_BLOCK_TAGS
   runbooks: 'runbooks', // context/runbookIndex.ts
   alwaysRules: 'always-rules', // context/alwaysRules.ts

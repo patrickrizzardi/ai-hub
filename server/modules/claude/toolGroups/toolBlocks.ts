@@ -7,12 +7,13 @@
  * sections is. A list may name tools of any picker category, so a paragraph shared across groups
  * is one section, sent once whichever of its tools the run holds.
  *
- * The text of each tool group is its own module (gitBlock.ts, sshBlock.ts, agentsBlock.ts); a new group is a module and a line
- * in TOOL_BLOCKS below.
+ * The text of each tool group is its own module (gitBlock.ts, sshBlock.ts, agentsBlock.ts, libraryBlock.ts); a new group is a
+ * module and a line in TOOL_BLOCKS below.
  */
 import { agentsBlock } from './agentsBlock';
 import { gitBlock } from './gitBlock';
 import { sshBlock } from './sshBlock';
+import { libraryBlock } from './libraryBlock';
 
 // The CLI's prefix on every hub tool's name; a section names tools without it.
 export const HUB_TOOL_PREFIX = 'mcp__hub__';
@@ -32,9 +33,9 @@ export interface ToolBlock {
 }
 
 // The ids of the blocks below; platformPrompt.ts gives each its tag.
-export type ToolBlockId = 'gitTools' | 'sshTools' | 'agentTools';
+export type ToolBlockId = 'gitTools' | 'sshTools' | 'agentTools' | 'libraryTools';
 
-const TOOL_BLOCKS: ReadonlyArray<ToolBlock> = [gitBlock, sshBlock, agentsBlock];
+const TOOL_BLOCKS: ReadonlyArray<ToolBlock> = [gitBlock, sshBlock, agentsBlock, libraryBlock];
 
 const matches = (pattern: string, name: string): boolean =>
   pattern.endsWith('*') ? name.startsWith(pattern.slice(0, -1)) : name === pattern;
