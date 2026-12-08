@@ -101,11 +101,11 @@ export const evictProjectCache = async (
   if (pending !== undefined) return pending;
   const last = lastScanMs.get(dir);
   if (last !== undefined && settled.now - last < settled.scanIntervalMs) return [];
+  lastScanMs.set(dir, settled.now);
   const run = (async (): Promise<Array<string>> => {
     const units = await scanUnits(dir);
     const evicted = unitsToEvict(units, settled);
     for (const unit of evicted) await removeTree(unit.path);
-    lastScanMs.set(dir, settled.now);
     if (evicted.length > 0) {
       console.error(
         `Project ${projectId}'s cache was over its cap: evicted ${evicted.map(({ path }) => path).join(', ')}`,

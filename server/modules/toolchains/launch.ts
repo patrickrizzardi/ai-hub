@@ -9,6 +9,7 @@ import {
   projectCachePath,
   projectCachesPath,
   projectGeneralCachePath,
+  projectLaunchesPath,
   toolchainsRoot,
 } from './paths';
 import { installEnded, publishToolchain } from './settings';
@@ -419,4 +420,5 @@ export const removeProjectCaches = async (projectId: number): Promise<void> => {
   const root = toolchainsRoot();
   await removeTree(projectCachesPath(root, projectId));
   await removeTree(projectGeneralCachePath(root, projectId));
+  await removeTree(projectLaunchesPath(root, projectId));
 };

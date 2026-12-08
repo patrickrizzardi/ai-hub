@@ -27,6 +27,14 @@ const sweepStaleLaunches = async (launchesDir: string): Promise<void> => {
   }
 };
 
+const keepingHouse = async (what: string, work: () => Promise<unknown>): Promise<void> => {
+  try {
+    await work();
+  } catch (error) {
+    console.error(`${what} failed; the launch goes on`, error);
+  }
+};
+
 export interface ProjectCacheLayout {
   binds: Array<{ path: string; readOnly: boolean; at?: string }>;
   env: Record<string, string>;
@@ -46,8 +54,12 @@ export const prepareProjectCache = async ({
   const launchesDir = projectLaunchesPath(toolchainsRoot(), projectId);
   const dotCacheDir = join(launchesDir, crypto.randomUUID());
   await mkdir(sharedDotCache, { recursive: true, mode: 0o700 });
-  await sweepStaleLaunches(launchesDir);
-  await evictProjectCache(projectId, dir);
+  await keepingHouse(`Sweeping project ${projectId}'s stale launch folders`, async () =>
+    sweepStaleLaunches(launchesDir),
+  );
+  await keepingHouse(`Trimming project ${projectId}'s cache`, async () =>
+    evictProjectCache(projectId, dir),
+  );
   liveLaunchDirs.add(dotCacheDir);
   let seeded: SeededWrites = new Map();
   try {
