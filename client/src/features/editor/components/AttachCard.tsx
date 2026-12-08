@@ -11,6 +11,7 @@ import { activePresence } from '../logic/liveWork';
 import type { WorktreeRow } from '../logic/worktrees';
 import { LaneBadge } from './LaneBadge';
 import { statusWords, StripStatus } from './StripStatus';
+import { PopoverCaret } from './PopoverCaret';
 
 /** A changed file's presence mark: "◎ reading · 4s" while inside its hold, else nothing. */
 const PresenceMark = ({
@@ -74,7 +75,7 @@ export const AttachCard = ({
       <RadixPopover.Portal>
         <RadixPopover.Content
           align="end"
-          sideOffset={4}
+          sideOffset={6}
           collisionPadding={12}
           aria-labelledby={titleId}
           onOpenAutoFocus={(event) => {
@@ -83,8 +84,9 @@ export const AttachCard = ({
               .querySelector<HTMLElement>('[data-cancel]')
               ?.focus();
           }}
-          className="z-30 grid w-[440px] max-w-[calc(100vw-24px)] gap-3 rounded-control bg-surface-2 p-4 text-left shadow-[0_12px_32px_rgb(0_0_0/0.55)] ring-1 ring-line-strong"
+          className="relative z-30 grid w-[440px] max-w-[calc(100vw-24px)] gap-3 rounded-control bg-surface-2 p-4 text-left shadow-[0_12px_32px_rgb(0_0_0/0.55)] ring-1 ring-line-strong"
         >
+          <PopoverCaret fromRight={15} />
           <div className="flex items-center gap-2">
             <LaneBadge lane={lane} />
             <b id={titleId} className="text-ui leading-[1.4] font-semibold">
@@ -117,7 +119,7 @@ export const AttachCard = ({
                         type="button"
                         title={`Attach and open ${file.path}`}
                         onClick={attach}
-                        className="min-w-0 cursor-pointer truncate bg-transparent p-0 text-left font-mono text-small text-fg underline underline-offset-[3px] hover:text-acc focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-acc"
+                        className="min-w-0 cursor-pointer truncate bg-transparent px-0 py-0.5 text-left font-mono text-small text-fg underline underline-offset-[3px] hover:text-acc focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-acc"
                       >
                         {file.path}
                       </button>

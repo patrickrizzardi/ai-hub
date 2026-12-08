@@ -184,12 +184,37 @@ const COMPACT_FROM = 7;
 
 type Popover = 'confirm' | 'attach' | null;
 
-/** The 3px lane edge and the strip's flex weight: an unattached strip is wide, yours widens when crowded. */
-const stripGrow = (row: WorktreeRow, unattached: boolean, compact: boolean): number => {
+/** The strip's flex weight: 1 at 2560; at 1080 an unattached strip is wide and yours widens when crowded. */
+const stripGrow = (
+  row: WorktreeRow,
+  { unattached, compact, tall }: { unattached: boolean; compact: boolean; tall: boolean },
+): number => {
+  if (tall) {
+    return 1;
+  }
   if (unattached) {
     return 2.6;
   }
   return compact && row.mine ? 1.8 : 1;
+};
+
+/** The narrowest a strip gets before the row scrolls: tall strips share the width and clip what does not fit. */
+const stripMinWidth = ({
+  unattached,
+  compact,
+  tall,
+}: {
+  unattached: boolean;
+  compact: boolean;
+  tall: boolean;
+}): string => {
+  if (tall) {
+    return 'min-w-[160px]';
+  }
+  if (unattached) {
+    return 'min-w-[330px]';
+  }
+  return compact ? 'min-w-[172px]' : 'min-w-[180px]';
 };
 
 /** ✎ or ◎ and nothing else: the strip's presence mark at 1080, coloured as the chip is. */
@@ -278,7 +303,7 @@ const TallBody = ({
       <Counts live={live} feed={feed} />
     </div>
     <div className="flex min-w-0 items-center gap-2">
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 overflow-hidden">
         <NowLine row={row} live={live} feed={feed} onOpenFile={onOpenFile} />
       </div>
       {control}
@@ -465,14 +490,13 @@ const Strip = ({
         title={tall ? undefined : `${name} · ${row.worktree.branch}`}
         // a click anywhere on an unattached strip opens its Attach card (the button is the keyboard's way in)
         onClick={openAttach}
-        style={{ flexGrow: stripGrow(row, unattached, compact) }}
+        style={{ flexGrow: stripGrow(row, { unattached, compact, tall }) }}
         className={cx(
           '@container flex-[1_1_0%] border-t-[3px] border-l border-l-line-solid first:border-l-0',
           laneClasses[lane.tone].top,
           picked && 'bg-hover',
           (unattached || busy === 'attach') && hatch,
-          compact ? 'min-w-[172px]' : 'min-w-[180px]',
-          unattached && 'min-w-[330px]',
+          stripMinWidth({ unattached, compact, tall }),
           tall
             ? 'grid h-[104px] content-between gap-1.5 px-3 pt-2.5 pb-2.5'
             : 'flex h-10 items-center gap-2 pr-2 pl-2.5',

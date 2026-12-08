@@ -4,6 +4,7 @@ import type { ReactElement, ReactNode } from 'react';
 import { Button } from '@/components/ui/Button';
 
 import type { WorktreeRow } from '../logic/worktrees';
+import { PopoverCaret } from './PopoverCaret';
 
 /**
  * What the owner last saw an agent write in its worktree: how long ago and which file; the Unlock
@@ -90,7 +91,7 @@ export const RestartConfirm = ({
       <RadixPopover.Portal>
         <RadixPopover.Content
           align="end"
-          sideOffset={8}
+          sideOffset={6}
           collisionPadding={12}
           aria-labelledby={titleId}
           onOpenAutoFocus={(event) => {
@@ -99,8 +100,9 @@ export const RestartConfirm = ({
               .querySelector<HTMLElement>('[data-cancel]')
               ?.focus();
           }}
-          className="z-30 grid w-[440px] max-w-[calc(100vw-24px)] gap-3 rounded-control bg-surface-2 p-4 text-left shadow-[0_12px_32px_rgb(0_0_0/0.55)] ring-1 ring-line-strong"
+          className="relative z-30 grid w-[440px] max-w-[calc(100vw-24px)] gap-3 rounded-control bg-surface-2 p-4 text-left shadow-[0_12px_32px_rgb(0_0_0/0.55)] ring-1 ring-line-strong"
         >
+          <PopoverCaret fromRight={15} />
           <h4 id={titleId} className="m-0 text-[15px] leading-[1.35] font-semibold">
             {kind === 'unlock'
               ? `Unlock ${who === 'this agent' ? who : `${who}’s`} worktree?`

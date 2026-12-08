@@ -13,6 +13,7 @@ import { usePublishStatus, useWorktreeChanges } from '../api/queries';
 import { createFailureText } from '../logic/createFailure';
 import type { WorktreeRow } from '../logic/worktrees';
 import { plural } from '../logic/worktrees';
+import { PopoverCaret } from './PopoverCaret';
 
 /** Making a worktree of the owner's: the base it starts from (null: the default branch). */
 export type CreateOwn = UseMutationResult<WorktreeView, ApiError, string | null>;
@@ -36,8 +37,8 @@ const RowCounts = ({ row }: { readonly row: WorktreeRow }): ReactElement => {
 
 const radioDot = (picked: boolean): string =>
   cx(
-    'mt-[3px] size-3.5 flex-none rounded-round border-[1.5px] border-control-edge',
-    picked && 'border-[4px] border-acc',
+    'mt-[3px] size-3.5 flex-none rounded-round',
+    picked ? 'border-[4px] border-acc' : 'border-[1.5px] border-control-edge',
   );
 
 /**
@@ -97,8 +98,9 @@ export const YourWorktrees = ({
           sideOffset={8}
           collisionPadding={12}
           aria-labelledby="your-worktrees-title"
-          className="z-30 grid max-h-[calc(100dvh-100px)] w-[500px] max-w-[calc(100vw-24px)] gap-3 overflow-auto rounded-control bg-surface-2 p-4 text-left shadow-[0_12px_32px_rgb(0_0_0/0.55)] ring-1 ring-line-strong"
+          className="relative z-30 grid max-h-[calc(100dvh-100px)] w-[500px] max-w-[calc(100vw-24px)] gap-3 overflow-auto rounded-control bg-surface-2 p-4 text-left shadow-[0_12px_32px_rgb(0_0_0/0.55)] ring-1 ring-line-strong"
         >
+          <PopoverCaret fromRight={8} />
           <div className="flex items-baseline gap-3">
             <h4 id="your-worktrees-title" className="m-0 text-[15px] leading-[1.35] font-semibold">
               Your worktrees
