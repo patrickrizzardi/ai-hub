@@ -49,8 +49,8 @@ const PageBar = ({
 export const PrProofPage = (): ReactElement => {
   const params = useParams();
   const [search] = useSearchParams();
-  const projectId = positive(params.projectId);
-  const prNumber = positive(params.number);
+  const projectId = positive(params['projectId']);
+  const prNumber = positive(params['number']);
   const projects = useProjects();
   const agents = useAgents();
   const sessions = useAllSessions();

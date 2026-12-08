@@ -10,7 +10,7 @@ import { formatClock, shortSha } from '../logic/proofFrames';
 
 const dateTimeText = (iso: string): string => {
   const at = new Date(iso);
-  const day = at.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  const day = at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   const time = at.toLocaleTimeString([], {
     hour: '2-digit',
     minute: '2-digit',

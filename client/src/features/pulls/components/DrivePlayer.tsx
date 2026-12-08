@@ -19,7 +19,7 @@ const clockText = (iso: string): string =>
 
 const stampText = (iso: string): string => {
   const at = new Date(iso);
-  const day = at.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  const day = at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
   const time = at.toLocaleTimeString([], {
     hour: '2-digit',
     minute: '2-digit',
