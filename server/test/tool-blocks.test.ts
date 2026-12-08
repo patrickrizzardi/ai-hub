@@ -4,6 +4,7 @@ import { hubTools } from '../../shared/validation/Claude';
 import { launchBlocks } from '../modules/claude/platformPrompt';
 import { hubToolsToMeasure } from '../modules/claude/tools';
 import { gitBlock } from '../modules/claude/toolGroups/gitBlock';
+import { sshBlock } from '../modules/claude/toolGroups/sshBlock';
 import { OWNER_READS } from '../../shared/ownerText';
 
 const hub = (...names: Array<string>): Array<string> => names.map((name) => `mcp__hub__${name}`);
@@ -21,6 +22,10 @@ const REF_TEXT = 'ref is a commit sha (7 to 40 hex digits';
 const NAME_TEXT = 'A branch or tag name you give is refused unless';
 const PATHS_TEXT = "A path you give is relative to the repository's top folder";
 const CUT_OFF_TEXT = 'An answer past 60,000 characters is cut off';
+// Text of the SSH sections, by a phrase only that section has.
+const LEVELS_TEXT = 'It is about SSH access';
+const SERVER_TEXT = "It runs on one of the owner's own servers";
+const STREAMS_TEXT = 'Each stream is cut at 64 KiB';
 
 describe('the text hub tools share, sent once per block and only for tools the run holds', () => {
   // Medium tier. Bug caught: the git text sent to an agent with no git or GitHub tool (context
@@ -95,6 +100,41 @@ describe('the text hub tools share, sent once per block and only for tools the r
     expect(text === '' || text.startsWith('<git-tools>\n')).toBe(true);
   });
 
+  // Medium tier. Bug caught: the SSH text sent to an agent with no ssh tool, sent more than once,
+  // or the server paragraph (refusals, the log, the output cut) sent to an agent that holds only
+  // ssh_access_request, which connects to no server and returns no output.
+  test.each([
+    {
+      held: ['Read', 'Bash', ...hub('read_task', 'git_status')],
+      present: [],
+      absent: [LEVELS_TEXT, SERVER_TEXT, STREAMS_TEXT],
+    },
+    {
+      held: hub('ssh_access_request'),
+      present: [LEVELS_TEXT],
+      absent: [SERVER_TEXT, STREAMS_TEXT],
+    },
+    {
+      held: hub('ssh_fetch'),
+      present: [LEVELS_TEXT, SERVER_TEXT],
+      absent: [STREAMS_TEXT],
+    },
+    {
+      held: hub('ssh_probe'),
+      present: [LEVELS_TEXT, SERVER_TEXT, STREAMS_TEXT],
+      absent: [],
+    },
+  ])('$held gets the SSH sections it holds a tool of', ({ held, present, absent }) => {
+    const blocks = launchBlocks({ toolchains: null, tools: held }).filter(
+      (part) => part.source === 'hub' && part.id === 'sshTools',
+    );
+    expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
+    const text = blocks[0]?.text ?? '';
+    for (const sentence of present) expect(text).toContain(sentence);
+    for (const sentence of absent) expect(text).not.toContain(sentence);
+    expect(text === '' || text.startsWith('<ssh-tools>\n')).toBe(true);
+  });
+
   // Medium tier. Bug caught: a tool's own text and the shared block both carrying a moved
   // sentence (the same words paid for twice), or the owner-markdown paragraph left in a tool or
   // field description after the system prompt's writing block gave it to every agent.
@@ -113,6 +153,9 @@ describe('the text hub tools share, sent once per block and only for tools the r
       GITHUB_ONLY_TEXT,
       BASE_CHOICE_TEXT,
       APPROVAL_TEXT,
+      LEVELS_TEXT,
+      SERVER_TEXT,
+      STREAMS_TEXT,
       'no tool takes a repository or address',
       'Text that came from GitHub or a commit',
       'Write for the owner, who reads it rendered as markdown',
@@ -142,7 +185,7 @@ describe('the text hub tools share, sent once per block and only for tools the r
   // Medium tier. Bug caught: a section naming a tool that was renamed or never existed, so the
   // sentence it moved out of that tool's description reaches no agent and nothing fails.
   test('every tool a section names is a real hub tool', () => {
-    const unmatched = gitBlock.sections.flatMap(({ tools }) =>
+    const unmatched = [...gitBlock.sections, ...sshBlock.sections].flatMap(({ tools }) =>
       tools.filter(
         (pattern) =>
           !hubTools.some((name) =>
