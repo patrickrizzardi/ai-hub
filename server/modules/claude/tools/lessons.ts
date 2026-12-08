@@ -24,7 +24,7 @@ export const MARK_LESSON_APPLIED_DESCRIPTION =
   'Mark an approved lesson applied, after you changed what its change target names and checked its end state. Only the session the owner sent the lesson to, or one that took over from it by hand_off, may call it; any other caller is refused, and so is a lesson never sent. An applied lesson answers as applied already and changes nothing; a lesson that is neither approved nor applied is refused naming its status.';
 
 const id = z.number().int().positive();
-const text = z.string().min(1).max(4000);
+const text = z.string().trim().min(1).max(4000);
 
 const recordInput = {
   class: text.describe(
@@ -55,6 +55,7 @@ const reviewInput = {
   status: z.enum(['approved', 'archived']).optional().describe('Required with lessonId'),
   reason: z
     .string()
+    .trim()
     .min(1)
     .max(2000)
     .optional()
