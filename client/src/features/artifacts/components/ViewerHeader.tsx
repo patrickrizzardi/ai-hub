@@ -87,9 +87,32 @@ export const ViewerHeader = ({
       ) : null}
     </span>
     <span className="flex-1" />
-    <span className="text-small whitespace-nowrap text-dim max-sm:hidden">
-      Made by {agent} · updated {whenText(artifact.updatedAt)}
-    </span>
+    {artifact.proof === null ? (
+      <span className="text-small whitespace-nowrap text-dim max-sm:hidden">
+        Made by {agent} · updated {whenText(artifact.updatedAt)}
+      </span>
+    ) : (
+      <>
+        <span
+          title="The hub recorded this. No agent tool can create, edit or remove this frame."
+          className="inline-flex items-center gap-[5px] rounded-chip bg-ok-soft px-[7px] py-1 text-small whitespace-nowrap text-ok ring-1 ring-ok-edge ring-inset"
+        >
+          <Icon name="shield" size={12} />
+          <span className="max-sm:sr-only">Recorded by the hub</span>
+        </span>
+        <span className="text-small whitespace-nowrap text-dim max-sm:hidden">
+          {whenText(artifact.proof.recordedAt)}
+        </span>
+        {artifact.proof.prNumber !== null && artifact.projectId !== null ? (
+          <Link
+            to={`/projects/${artifact.projectId}/pulls/${artifact.proof.prNumber}`}
+            className="text-small whitespace-nowrap text-acc underline decoration-acc-dash underline-offset-[3px]"
+          >
+            Open PR proof ›
+          </Link>
+        ) : null}
+      </>
+    )}
     {artifact.kinds.includes('html') ? (
       <span
         title="Runs in a sandboxed frame: its scripts cannot read the hub’s cookies or call its API."

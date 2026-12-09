@@ -15,6 +15,7 @@ import { McpServersPage } from '@/features/mcpServers/McpServersPage';
 import { NotesPage } from '@/features/notes/NotesPage';
 import { OrgPage } from '@/features/org/OrgPage';
 import { ProjectsPage } from '@/features/projects/ProjectsPage';
+import { PrProofPage } from '@/features/pulls/PrProofPage';
 import { SchedulerPage } from '@/features/scheduler/SchedulerPage';
 import { SecretsPage } from '@/features/secrets/SecretsPage';
 import { ServicesPage } from '@/features/services/ServicesPage';
@@ -51,6 +52,7 @@ export const router = createBrowserRouter(
       { path: 'projects', element: <ProjectsPage /> },
       { path: 'projects/:projectId', element: <ProjectsPage /> },
       // a project's Library and Credentials sections; Overview is the project's own address
+      { path: 'projects/:projectId/pulls/:number', element: <PrProofPage /> },
       { path: 'projects/:projectId/:section', element: <ProjectsPage /> },
       { path: 'usage', element: <UsagePage /> },
       {

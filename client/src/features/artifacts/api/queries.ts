@@ -46,11 +46,12 @@ export const useSessionArtifacts = (
 };
 
 /** One artifact at its latest version, with its frames, versions and marks (GET /artifacts/:id). */
-export const useArtifact = (id: string): UseQueryResult<ArtifactDetail, ApiError> => {
+export const useArtifact = (id: string | null): UseQueryResult<ArtifactDetail, ApiError> => {
   const request = useRequest();
   return useQuery({
-    queryKey: artifactKeys.detail(id),
-    queryFn: async () => request<ArtifactDetail>('GET', `/artifacts/${id}`),
+    queryKey: artifactKeys.detail(id ?? ''),
+    enabled: id !== null,
+    queryFn: async () => request<ArtifactDetail>('GET', `/artifacts/${id ?? ''}`),
     // a missing artifact answers 404 for good: asking again changes nothing
     retry: (count, error) => error.status !== 404 && count < 2,
   });

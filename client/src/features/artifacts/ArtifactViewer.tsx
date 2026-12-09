@@ -23,6 +23,7 @@ import { SideStage, TabsStage } from './components/ViewerStage';
 import type { MarkTool } from './logic/marks';
 import { splitLabels } from './logic/versions';
 import { useLiveCue } from './useLiveCue';
+import { useProofFacts } from './useProofFacts';
 import { useSessionChat } from './useSessionChat';
 import { useToolKeys } from './useToolKeys';
 
@@ -70,6 +71,8 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
   const chat = useSessionChat(artifact.createdBySessionId, () =>
     inBackground(client.invalidateQueries({ queryKey: artifactKeys.detail(artifact.id) })),
   );
+
+  const proofFacts = useProofFacts(artifact, names);
 
   const onDrafting = useCallback((frameId: string, discard: (() => void) | null): void => {
     if (discard === null) {
@@ -201,6 +204,11 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
             total={marks.length}
             unsent={unsent}
             disabled={activeFrame === undefined}
+            offReason={
+              activeFrame?.kind === 'video'
+                ? 'Marks go on screenshots and pages. Pause on a step and open its screenshot to mark it.'
+                : null
+            }
           />
           {activeFrame === undefined ? null : (
             <>
@@ -227,6 +235,7 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
                 <TabsStage
                   shared={shared}
                   frame={activeFrame}
+                  proofFacts={proofFacts}
                   panel={
                     frames.length < 2
                       ? null
