@@ -1150,10 +1150,36 @@ describe('which hub tools an agent is served', () => {
       return { w, manager, child, moverRun, betaDir };
     };
 
+    // Calls change_project with the move's own zero-delay timer held, and returns what the call
+    // answered with the timer's handlers, so a test decides what happens before the move fires.
+    const callHoldingMove = async (
+      run: Run,
+      projectId: number,
+    ): Promise<{ answer: ToolText; moves: Array<() => void> }> => {
+      const realSetTimeout = globalThis.setTimeout;
+      const moves: Array<() => void> = [];
+      const holding = spyOn(globalThis, 'setTimeout').mockImplementation(((
+        handler: () => void,
+        ms?: number,
+      ) => {
+        if (ms === 0 && (new Error().stack ?? '').includes('moveSoon')) {
+          moves.push(handler);
+          return 0;
+        }
+        return realSetTimeout(handler, ms);
+      }) as unknown as typeof setTimeout);
+      try {
+        const answer = await toolsOf(run)('change_project', { projectId });
+        return { answer, moves };
+      } finally {
+        holding.mockRestore();
+      }
+    };
+
     // Medium tier. Bug caught: a session that moved itself sitting idle until someone sends another
     // message (card #1162); the restarted run lost to its dispatcher or reported to it twice; a call
     // that moved nothing (a list, the project it is in, a refusal) still restarting the session.
-    test('a session that moves itself carries on in the new folder once, and its dispatcher hears the real result once', async () => {
+    test('Medium: a session that moved itself sits idle, or restarts twice or loses its dispatcher, instead of carrying on once in the new folder', async () => {
       const { w, manager, child, moverRun, betaDir } = await dispatchedMover('mv1');
       const call = toolsOf(moverRun);
       await call('change_project', {});
@@ -1181,21 +1207,28 @@ describe('which hub tools an agent is served', () => {
       release('mv1-m');
     });
 
-    // High tier (a stop or pause is the owner's or a lead's word). Bug caught: a session the owner
-    // stopped or paused woken by its own move, running again against the hold.
-    test.each(['stop', 'pause'] as const)(
-      'a %sd session that moves itself is not woken',
+    // High tier (a stop or pause is the owner's or a lead's word). Bug caught: a session whose step
+    // was ended (by the owner's stop or pause, whose hold must stand, or by a cancel that holds
+    // nothing, such as a hand-off) woken by its own move, running again where it was told to stop.
+    test.each(['stop', 'pause', 'cancel'] as const)(
+      'High: a session whose step ended by a %s is not woken by its own move',
       async (verb) => {
         const { w, child, moverRun } = await dispatchedMover(`mv2${verb}`);
-        const { pauseSession } = await import('../modules/sessions/pause');
-        const { interruptAndHold } = await import('../modules/sessions/holdInterrupt');
-        await pauseSession(w.user, child, { by: 'owner' }, { stopped: verb === 'stop' });
-        await interruptAndHold(child, verb, 'owner');
-        expect(moverRun.cancelled).toBe(true);
         const before = runs.filter((run) => run.sessionId === child).length;
-        expect(textOf(await toolsOf(moverRun)('change_project', { projectId: w.beta }))).toContain(
-          'the project beta',
-        );
+        const { answer, moves } = await callHoldingMove(moverRun, w.beta);
+        expect(textOf(answer)).toContain('the project beta');
+        expect(moves).toHaveLength(1);
+        if (verb === 'cancel') {
+          const { stopTurn } = await import('../modules/sessions/turns');
+          await stopTurn(child);
+        } else {
+          const { pauseSession } = await import('../modules/sessions/pause');
+          const { interruptAndHold } = await import('../modules/sessions/holdInterrupt');
+          await pauseSession(w.user, child, { by: 'owner' }, { stopped: verb === 'stop' });
+          await interruptAndHold(child, verb, 'owner');
+        }
+        expect(moverRun.cancelled).toBe(true);
+        for (const move of moves) move();
         await h.api(w.user, 'GET', '/api/v1/health');
         await Bun.sleep(20);
         expect(runs.filter((run) => run.sessionId === child)).toHaveLength(before);
@@ -1205,7 +1238,7 @@ describe('which hub tools an agent is served', () => {
     // Medium tier. Bug caught: the run a mid-run move restarts built its hub tools (and so its inbox)
     // with the hub's own attach instead of the session's, so a later wake of the moved session (a
     // report from its own child) started a run owed to nobody and its dispatcher never heard of it.
-    test('a session moved mid-run still reports to its dispatcher after a later wake', async () => {
+    test('Medium: a session moved mid-run loses its dispatcher on a later wake', async () => {
       const { w, manager, child, moverRun } = await dispatchedMover('mv4');
       await toolsOf(moverRun)('change_project', { projectId: w.beta });
       const carriedOn = await until(() =>
@@ -1223,26 +1256,10 @@ describe('which hub tools an agent is served', () => {
     // Medium tier. Bug caught: a run that ended on its own after calling change_project settled and
     // handed its report up, so the run the move then started settled with nobody to report to and
     // the dispatcher never heard the real result.
-    test('a move after the run ended on its own still reports the next run to the dispatcher', async () => {
+    test('Medium: a move after the run ended on its own starts a run owed to nobody', async () => {
       const { w, manager, child, moverRun } = await dispatchedMover('mv3');
       // the move's own zero-delay timer is held until the test lets it go, after the run has ended
-      const realSetTimeout = globalThis.setTimeout;
-      const held: Array<() => void> = [];
-      const holding = spyOn(globalThis, 'setTimeout').mockImplementation(((
-        handler: () => void,
-        ms?: number,
-      ) => {
-        if (ms === 0 && (new Error().stack ?? '').includes('moveSoon')) {
-          held.push(handler);
-          return 0;
-        }
-        return realSetTimeout(handler, ms);
-      }) as unknown as typeof setTimeout);
-      try {
-        await toolsOf(moverRun)('change_project', { projectId: w.beta });
-      } finally {
-        holding.mockRestore();
-      }
+      const { moves: held } = await callHoldingMove(moverRun, w.beta);
       expect(held).toHaveLength(1);
       release('mv3-c');
       await until(() => (moverRun.finished ? true : undefined));
