@@ -48,7 +48,7 @@ const fieldUnits = (
       node,
     });
   for (const [key, child] of Object.entries(node)) {
-    if (key === 'description') continue;
+    if (key === 'description' && typeof child === 'string') continue;
     if (Array.isArray(child))
       child.forEach((item, index) => fieldUnits(item, `${path}.${key}${index}`, tool, found));
     else fieldUnits(child, key === 'properties' ? path : `${path}.${key}`, tool, found);
