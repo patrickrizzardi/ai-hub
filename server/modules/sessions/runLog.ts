@@ -166,10 +166,14 @@ export interface ClosedRun extends RunStart {
   lastReply: string;
 }
 
+const closesRunning = new Set<Promise<void>>();
+
+export const runClosesInFlight = (): Array<Promise<void>> => [...closesRunning];
+
 // Told once a run's row has been closed, with when the run started. The one listener captures the
 // run's tool calls (usageStats/toolCapture.ts startToolCallCapture). A listener that throws is
 // logged and never touches the run.
-type RunClosedListener = (run: ClosedRun) => void;
+type RunClosedListener = (run: ClosedRun) => void | Promise<void>;
 
 const closedListeners = new Set<RunClosedListener>();
 
@@ -179,11 +183,14 @@ export const onRunClosed = (listener: RunClosedListener): void => {
 
 const runClosed = (run: ClosedRun): void => {
   for (const listener of closedListeners) {
-    try {
-      listener(run);
-    } catch (error) {
-      console.error('A run-closed listener failed', error);
-    }
+    const listening: Promise<void> = (async () => {
+      try {
+        await listener(run);
+      } catch (error) {
+        console.error('A run-closed listener failed', error);
+      }
+    })().finally(() => closesRunning.delete(listening));
+    closesRunning.add(listening);
   }
 };
 
@@ -227,12 +234,6 @@ const logged =
   (error: unknown): void => {
     console.error(`Session ${sessionId}: ${what} run ${runId} failed`, error);
   };
-
-const closesRunning = new Set<Promise<void>>();
-
-export const settleRunCloses = async (): Promise<void> => {
-  while (closesRunning.size > 0) await Promise.allSettled([...closesRunning]);
-};
 
 export const openRun = (start: RunStart): RunRecord => {
   let failed = false;

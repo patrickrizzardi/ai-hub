@@ -133,7 +133,9 @@ export interface TurnEnded {
 }
 
 type EndListener = (ended: TurnEnded) => void;
-type SettleListener = (sessionId: string, busyMs: number) => void;
+type SettleListener = (sessionId: string, busyMs: number) => void | Promise<void>;
+
+const settling = new Set<Promise<void>>();
 
 const endListeners = new Set<EndListener>();
 const settleListeners = new Set<SettleListener>();
@@ -267,6 +269,11 @@ export const runningStarter = (
   return { start, owner: { sessionId, userId, agentId } };
 };
 
+export const turnsInFlight = (): Array<Promise<unknown>> => [
+  ...[...running.values()].map(async ({ turn }) => turn.done),
+  ...settling,
+];
+
 export const isBusy = (sessionId: string): boolean =>
   running.has(sessionId) || holds.has(sessionId);
 
@@ -285,7 +292,12 @@ const settleIfIdle = (sessionId: string): void => {
   const since = busySince.get(sessionId);
   busySince.delete(sessionId);
   const busyMs = since === undefined ? 0 : Date.now() - since;
-  for (const listener of settleListeners) listener(sessionId, busyMs);
+  for (const listener of settleListeners) {
+    const listening: Promise<void> = (async () => {
+      await listener(sessionId, busyMs);
+    })().finally(() => settling.delete(listening));
+    settling.add(listening);
+  }
   // after the listeners, so a report they handed to a wait is already its own (waitStalled.ts)
   sessionChanged(sessionId);
 };

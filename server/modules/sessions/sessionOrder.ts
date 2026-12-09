@@ -3,6 +3,8 @@ import { holdSession } from './turns';
 // Each session's messages, one after another in the order they arrived, keyed by user and session.
 const queues = new Map<string, Promise<void>>();
 
+export const deliveriesInFlight = (): Array<Promise<void>> => [...queues.values()];
+
 /*
  * Runs `work` once every earlier message of the session has been handed over, so a slow pick for
  * one message cannot let the next overtake it. Called before the first await of a dispatch, so
