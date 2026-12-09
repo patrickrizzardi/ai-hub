@@ -150,7 +150,7 @@ type Failure = 'refused' | 'unreachable' | 'timeout' | 'gone';
 /*
  * Opens the upstream for `client` (open may resolve a name first), then hands it on connected;
  * a refusal, a failure or CONNECT_TIMEOUT_MS first reports that instead. The deadline covers name
- * resolution too. A client that goes away first cancels it, so no upstream outlives its client.
+ * resolution too. A client that goes away first cancels it, so no upstream is left connecting for it.
  */
 const connectFor = (
   client: Socket,
@@ -203,8 +203,7 @@ const connectFor = (
     );
 };
 
-// Counts a socket in its connection until it closes, so close() and the cap reach it.
-type Hold = (socket: Socket) => void;
+type CountInConnection = (socket: Socket) => void;
 
 interface ProxyDeps {
   resolve: Resolve;
@@ -221,7 +220,11 @@ const openChecked =
   };
 
 // Serves one connection to proxy.sock, from its first byte to the end of the tunnel.
-const serveProxy = (client: Socket, deps: ProxyDeps, hold: Hold): void => {
+const serveProxy = (
+  client: Socket,
+  deps: ProxyDeps,
+  countInConnection: CountInConnection,
+): void => {
   let head = Buffer.alloc(0);
   const headTimer = setTimeout(() => {
     client.off('data', onData);
@@ -271,7 +274,7 @@ const serveProxy = (client: Socket, deps: ProxyDeps, hold: Hold): void => {
       (upstream) => {
         if (request.kind === 'connect') client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
         if (first.length > 0) upstream.write(first);
-        hold(upstream);
+        countInConnection(upstream);
         joinSockets(client, upstream, IDLE_TIMEOUT_MS);
         client.resume();
       },
@@ -291,13 +294,18 @@ const serveProxy = (client: Socket, deps: ProxyDeps, hold: Hold): void => {
 };
 
 // Serves one connection to a service's socket: a raw pipe to its target, dialled by name.
-const servePipe = (client: Socket, route: ServiceRoute, dial: Dial, hold: Hold): void => {
+const servePipe = (
+  client: Socket,
+  route: ServiceRoute,
+  dial: Dial,
+  countInConnection: CountInConnection,
+): void => {
   client.pause();
   connectFor(
     client,
     () => dial(route.target.host, route.target.port),
     (upstream) => {
-      hold(upstream);
+      countInConnection(upstream);
       joinSockets(client, upstream, null);
       client.resume();
     },
@@ -342,7 +350,10 @@ export const openEgress = (
   let closed = false;
   const deps: ProxyDeps = { resolve, dial, local: localAddresses() };
   const tracked =
-    (serve: (client: Socket, hold: Hold) => void, onFull: (client: Socket) => void) =>
+    (
+      serve: (client: Socket, countInConnection: CountInConnection) => void,
+      onFull: (client: Socket) => void,
+    ) =>
     (client: Socket): void => {
       client.on('error', () => undefined);
       if (open.size >= MAX_CONNECTIONS) {
@@ -351,21 +362,21 @@ export const openEgress = (
       }
       const connection = new Set<Socket>();
       open.add(connection);
-      const hold: Hold = (socket) => {
+      const countInConnection: CountInConnection = (socket) => {
         connection.add(socket);
         socket.once('close', () => {
           connection.delete(socket);
           if (connection.size === 0) open.delete(connection);
         });
       };
-      hold(client);
-      serve(client, hold);
+      countInConnection(client);
+      serve(client, countInConnection);
     };
   const servers = [
     createServer(
       tracked(
-        (client, hold) => {
-          serveProxy(client, deps, hold);
+        (client, countInConnection) => {
+          serveProxy(client, deps, countInConnection);
         },
         (client) => {
           answer(client, 503, `This launch already has ${MAX_CONNECTIONS} connections open`);
@@ -375,8 +386,8 @@ export const openEgress = (
     ...services.map((route) =>
       createServer(
         tracked(
-          (client, hold) => {
-            servePipe(client, route, dial, hold);
+          (client, countInConnection) => {
+            servePipe(client, route, dial, countInConnection);
           },
           (client) => {
             client.destroy();

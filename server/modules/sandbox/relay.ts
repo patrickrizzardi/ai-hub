@@ -6,8 +6,9 @@ import { constants } from 'node:os';
 
 /*
  * The in-sandbox half of an agent's network (sandbox/egress.ts is the hub's half), and the first
- * process an egress sandbox starts (sandbox/bwrap.ts). It is run, and the hub imports only joinSockets from it. Only this
- * file is bound into the sandbox, so it imports nothing but Node's built-ins.
+ * process an egress sandbox starts (sandbox/bwrap.ts). It is run, and the hub imports only
+ * joinSockets from it. Only this file is bound into the sandbox, so it imports nothing but Node's
+ * built-ins.
  *
  *   bun relay.ts <cwd> [--reach=<socket>] <proxyPort>=<socket> [<port>=<socket> ...] -- <command> [args ...]
  *
