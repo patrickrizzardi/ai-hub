@@ -139,6 +139,7 @@ export const ChecklistTray = ({ sessionId }: { readonly sessionId: string }): Re
           <ul
             className={cx(
               'm-0 -mx-1.5 list-none overflow-hidden p-0',
+              expanded ? 'min-h-20' : 'shrink-0',
               expanded &&
                 `${EXPANDED_MAX_HEIGHT} [scrollbar-width:thin] [scrollbar-color:var(--color-surface-3)_transparent] overflow-y-auto overscroll-contain hover:[scrollbar-color:var(--color-faint)_transparent] [&::-webkit-scrollbar]:h-0 [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-thumb]:rounded-[4px] [&::-webkit-scrollbar-thumb]:bg-surface-3 hover:[&::-webkit-scrollbar-thumb]:bg-faint [&::-webkit-scrollbar-track]:bg-transparent`,
             )}
@@ -152,7 +153,7 @@ export const ChecklistTray = ({ sessionId }: { readonly sessionId: string }): Re
               type="button"
               aria-expanded={expanded}
               onClick={() => setExpanded(!expanded)}
-              className="mt-0.5 -ml-0.5 inline-flex min-h-6 cursor-pointer items-center gap-1 border-0 bg-transparent px-0.5 text-label font-normal text-dim underline decoration-line-strong underline-offset-[3px] hover:text-fg"
+              className="mt-0.5 -ml-0.5 inline-flex min-h-6 flex-none cursor-pointer items-center gap-1 border-0 bg-transparent px-0.5 text-label font-normal text-dim underline decoration-line-strong underline-offset-[3px] hover:text-fg"
             >
               {expanded ? `Show ${COLLAPSED_ROWS} ▴` : `Show all ${view.listed} ▾`}
             </button>
@@ -165,9 +166,9 @@ export const ChecklistTray = ({ sessionId }: { readonly sessionId: string }): Re
   return (
     <section
       aria-label="Checklist"
-      className="relative mx-auto w-full max-w-[760px] flex-none px-4 pb-1 before:pointer-events-none before:absolute before:inset-x-0 before:-top-6 before:h-6 before:bg-gradient-to-b before:from-transparent before:to-region"
+      className="relative mx-auto flex min-h-0 w-full max-w-[760px] flex-col px-4 pb-1 before:pointer-events-none before:absolute before:inset-x-0 before:-top-6 before:h-6 before:bg-gradient-to-b before:from-transparent before:to-region"
     >
-      <div className="flex h-7 items-center gap-2 text-label font-medium text-dim">
+      <div className="flex h-7 flex-none items-center gap-2 text-label font-medium text-dim">
         <button
           type="button"
           aria-expanded={open}
