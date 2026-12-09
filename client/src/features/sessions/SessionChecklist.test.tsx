@@ -106,6 +106,9 @@ test('Medium: a card’s box flips when it moves, a ticked step refreshes its li
   expect(
     (await screen.findAllByText(/Frontend Engineer · #2 · Working \d+[mh]/)).length,
   ).toBeGreaterThan(0);
+  expect(
+    (await screen.findAllByText('Building the fold toggle · last changed 42 min ago')).length,
+  ).toBeGreaterThan(0);
 
   held.items = held.items.map((item) => (item.id === 3 ? { ...item, status: 'done' } : item));
   await server.socket.push(taskFrame(3, 'done'));

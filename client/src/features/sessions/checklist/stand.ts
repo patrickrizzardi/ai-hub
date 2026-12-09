@@ -53,6 +53,13 @@ export const hoverText = (item: ChecklistItem, now: Date): string => {
   return parts.join(' · ');
 };
 
+export const lineHoverText = (item: ChecklistItem, now: Date): string | null => {
+  if (item.line === null) return null;
+  const text = lineTextOf(item, item.line.text);
+  if (text === null) return null;
+  return `${text} · last changed ${agoText(minutesSince(item.line.changedAt, now))}`;
+};
+
 export const STATUS_WORD: Record<ChecklistItem['status'], string> = {
   backlog: 'Backlog',
   queued: 'Queued',
