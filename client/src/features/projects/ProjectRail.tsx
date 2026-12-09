@@ -15,6 +15,7 @@ import type { RunState } from '@/features/org/running/sessionTrees';
 import { cx } from '@/lib/cx';
 import type { SortState } from '@/lib/sort';
 
+import { PinnedAllPulls } from '../pulls/list/PinnedAllPulls';
 import { projectPlace } from '../library/agent/ProjectsTab';
 import type { Project } from '../library/api/types';
 import { useAccounts } from '../secrets/api/queries';
@@ -268,6 +269,12 @@ interface ProjectRailProps {
   readonly onRemove: (project: Project) => void;
   /** Where a project's row goes: its Overview, or the section open now. */
   readonly hrefOf: (projectId: number) => string;
+  /** The pinned All pull requests entry above the projects. */
+  readonly allPulls: {
+    readonly selected: boolean;
+    readonly openCount: number | null;
+    readonly loading: boolean;
+  };
 }
 
 /** The rail's list: its rows, or why there are none. */
@@ -346,6 +353,7 @@ export const ProjectRail = ({
   onNew,
   onRemove,
   hrefOf,
+  allPulls,
 }: ProjectRailProps): ReactElement => {
   const all = projects ?? [];
   const count = (chip: RailChip): number =>
@@ -403,6 +411,7 @@ export const ProjectRail = ({
         />
       </div>
       <div className="min-h-0 flex-1 overflow-auto border-t border-line">
+        <PinnedAllPulls {...allPulls} />
         <RailList
           projects={projects}
           failure={failure}

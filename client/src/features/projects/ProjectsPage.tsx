@@ -19,6 +19,10 @@ import { describeFailure } from '@/lib/failure';
 
 import { useProjectArtifacts } from '../artifacts/api/queries';
 import { ProjectArtifacts } from '../artifacts/ProjectArtifacts';
+import { useAllPulls } from '../pulls/api/useAllPulls';
+import { railPullsOf } from '../pulls/logic/allPullsModel';
+import { ALL_PULLS_ROUTE_WORD } from '../pulls/list/PinnedAllPulls';
+import { AllPullsPage } from '../pulls/list/AllPullsPage';
 import { ProjectEditor } from '../editor/ProjectEditor';
 import { useEditorWorktrees } from '../editor/useEditorWorktrees';
 import { DeleteDialog } from '../library/components/DeleteDialog';
@@ -512,7 +516,8 @@ export const ProjectsPage = (): ReactElement => {
   // the page's one running state: the rail's activity, the Overview's dock and the card panel's link.
   // Only the Overview shows what a working session is doing now, so only it follows their streams
   // (the Sessions tab opens its own socket for the session it shows).
-  const selectedId = routeId === undefined ? null : Number(routeId);
+  const onAllPulls = routeId === ALL_PULLS_ROUTE_WORD;
+  const selectedId = routeId === undefined || onAllPulls ? null : Number(routeId);
   const running = useRunning({
     followProject: sectionOf(sectionWord) === 'overview' ? selectedId : null,
   });
@@ -528,6 +533,7 @@ export const ProjectsPage = (): ReactElement => {
   const activityOf = (id: number): ProjectActivity => activity.get(id) ?? quietProject;
 
   const list = projects.data;
+  const allPulls = useAllPulls(list);
   const selected = list?.find((project) => project.id === selectedId) ?? null;
   // the Editor wants the page's whole width: its rail hides behind a tab and starts hidden
   const rail = useEditorRail(sectionOf(sectionWord) === 'editor' && selected !== null);
@@ -567,6 +573,24 @@ export const ProjectsPage = (): ReactElement => {
         }
       : null;
 
+  const centre = (): ReactElement =>
+    selected === null ? (
+      <NoProject projects={choosing ? undefined : list} onNew={() => setCreating(true)} />
+    ) : (
+      <ProjectWorkspace
+        project={selected}
+        section={section ?? 'overview'}
+        activity={activityOf(selected.id)}
+        running={running}
+        fresh={fresh.has(selected.id)}
+        editorPick={editorPicks.get(selected.id)}
+        onEditorPick={(worktreeId) =>
+          setEditorPicks(new Map([...editorPicks, [selected.id, worktreeId]]))
+        }
+        onRemove={() => setRemoving(selected)}
+      />
+    );
+
   return (
     <>
       <Regions columns={rail.columns} className={rail.className}>
@@ -583,24 +607,10 @@ export const ProjectsPage = (): ReactElement => {
             onRemove={setRemoving}
             // switching project keeps the section in view
             hrefOf={(id) => sectionPath(id, section ?? 'overview')}
+            allPulls={railPullsOf(allPulls.loads, onAllPulls)}
           />
         </div>
-        {selected === null ? (
-          <NoProject projects={choosing ? undefined : list} onNew={() => setCreating(true)} />
-        ) : (
-          <ProjectWorkspace
-            project={selected}
-            section={section ?? 'overview'}
-            activity={activityOf(selected.id)}
-            running={running}
-            fresh={fresh.has(selected.id)}
-            editorPick={editorPicks.get(selected.id)}
-            onEditorPick={(worktreeId) =>
-              setEditorPicks(new Map([...editorPicks, [selected.id, worktreeId]]))
-            }
-            onRemove={() => setRemoving(selected)}
-          />
-        )}
+        {onAllPulls ? <AllPullsPage all={allPulls} /> : centre()}
         <RailToggle rail={rail} needYou={projectsNeedingYou(list ?? [], activityOf)} />
       </Regions>
       <NewProjectDialog open={creating} onOpenChange={setCreating} onCreated={onCreated} />

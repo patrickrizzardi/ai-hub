@@ -8,14 +8,15 @@ import type { GitApprovalKey } from '@shared/validation/Project';
 import { gitApprovalKeys } from '@shared/validation/Project';
 import type { WorktreeView } from '@shared/validation/Worktree';
 
+import { ProjectPullList } from '../pulls/list/ProjectPullList';
 import { useKeptWorktrees, useSaveGitApprovals } from '../library/api/queries';
 import type { Project } from '../library/api/types';
 
 /*
- * A project's Git section: which of its agents' git actions wait for the owner in the Inbox, one
- * switch per action, each saved the moment it is flipped (PUT /projects/:id/git-approvals, the
- * answered row swapped in everywhere); and the worktrees the hub kept because they hold work that
- * is not kept anywhere else.
+ * A project's Git section: its pull requests; which of its agents' git actions wait for the owner
+ * in the Inbox, one switch per action, each saved the moment it is flipped (PUT
+ * /projects/:id/git-approvals, the answered row swapped in everywhere); and the worktrees the hub
+ * kept because they hold work that is not kept anywhere else.
  */
 
 const switchText: Record<GitApprovalKey, { label: string; description: string }> = {
@@ -142,6 +143,7 @@ const KeptWorktrees = ({ project }: { readonly project: Project }): ReactElement
 export const ProjectGit = ({ project }: { readonly project: Project }): ReactElement => (
   <div data-focus-landing tabIndex={-1} className="min-h-0 flex-1 overflow-auto outline-none">
     <div className="mx-auto flex w-full max-w-[900px] flex-col gap-7 px-7 pt-6 pb-14 max-sm:px-4 max-sm:pt-4 max-sm:pb-10">
+      <ProjectPullList project={project} />
       <section aria-labelledby="g-approvals" className="flex flex-col gap-3.5">
         <ZoneHeader
           id="g-approvals"
