@@ -20,6 +20,7 @@ import { OrgChartViewSchema } from './Org';
 import { PauseAllStateSchema } from './PauseAll';
 import { PlanLimitsSchema } from './PlanLimits';
 import { ProjectSchema } from './Project';
+import { PullVerdictPushSchema } from './PullList';
 import { RoleSchema } from './Role';
 import { RuleViewSchema } from './Rule';
 import { RunbookViewSchema } from './Runbook';
@@ -261,6 +262,13 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
   // the database backup's settings or the status of its run changed (Backup.ts BackupView, the row
   // GET /api/v1/backup answers with), to the hub admin only
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('backup'), row: BackupViewSchema }),
+  // the door verdict stored for a pull request's head, by a request for it or by the hub's sweep
+  // (PullList.ts PullVerdictPush), to the project's owner: the pull list swaps it into its row
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('pullVerdict'),
+    row: PullVerdictPushSchema,
+  }),
 ]);
 
 export type RowUpdatedMessage = v.InferOutput<typeof RowUpdatedMessageSchema>;

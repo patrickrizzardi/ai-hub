@@ -1,0 +1,41 @@
+import type { ListedPull } from '../pullList/githubPulls';
+import type { StoredVerdictState } from './store';
+
+/*
+ * Whether the stored verdict of an open pull request still says what GitHub would now, decided from
+ * what the sweep's one list call already holds, so a current pull request costs no more requests.
+ * A verdict is stale when:
+ *  - none is stored for the pull request's current head;
+ *  - the labels it read differ from the pull request's now (a label can be a door);
+ *  - CI had not settled when it was read: a workflow run was still going, or, within
+ *    CI_REGISTERING_WINDOW_MS of the read, no check had registered yet (a push's checks appear a
+ *    few seconds after it; an older read with none is a repository without CI, left alone);
+ *  - it carries no CI reading (a row stored before verdicts recorded one).
+ */
+
+export const CI_REGISTERING_WINDOW_MS = 15 * 60_000;
+
+const sameLabels = (stored: ReadonlyArray<string>, listed: ReadonlyArray<string>): boolean => {
+  const storedSorted = stored.toSorted();
+  const listedSorted = listed.toSorted();
+  return (
+    storedSorted.length === listedSorted.length &&
+    storedSorted.every((label, index) => label === listedSorted[index])
+  );
+};
+
+export const verdictIsStale = (
+  pull: Pick<ListedPull, 'headSha' | 'labels'>,
+  stored: ReadonlyArray<StoredVerdictState>,
+  now: Date,
+): boolean => {
+  const current = stored.find((row) => row.headSha === pull.headSha);
+  if (current === undefined) return true;
+  if (!sameLabels(current.labels, pull.labels)) return true;
+  if (current.ci === null) return true;
+  if (current.ci.running > 0) return true;
+  return (
+    current.ci.checks.length === 0 &&
+    now.getTime() - current.computedAt.getTime() < CI_REGISTERING_WINDOW_MS
+  );
+};
