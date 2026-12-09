@@ -148,7 +148,14 @@ describe('the text hub tools share, sent once per block and only for tools the r
     // pr_read takes a number or acts on the worktree branch's pull request, never a branch name
     {
       held: hub('pr_read'),
-      present: [GITHUB_TEXT, GITHUB_ONLY_TEXT, OWN_REPO_TEXT, BASE_CHOICE_TEXT, FENCED_TEXT],
+      present: [
+        GITHUB_TEXT,
+        GITHUB_ONLY_TEXT,
+        OWN_REPO_TEXT,
+        BASE_CHOICE_TEXT,
+        FENCED_TEXT,
+        CUT_OFF_TEXT,
+      ],
       absent: [
         PROJECT_TEXT,
         LOCAL_TEXT,
@@ -164,22 +171,45 @@ describe('the text hub tools share, sent once per block and only for tools the r
     {
       held: hub('pr_merge'),
       present: [OWN_REPO_TEXT, LOCAL_TEXT, SHARED_FOLDER_TEXT, BASE_CHOICE_TEXT, APPROVAL_TEXT],
-      absent: [PROJECT_TEXT, NAMED_BRANCH_TEXT, NAME_TEXT, SCRUBBED_TEXT],
+      absent: [PROJECT_TEXT, NAMED_BRANCH_TEXT, NAME_TEXT, SCRUBBED_TEXT, CUT_OFF_TEXT],
     },
     {
       held: hub('pr_checks'),
-      present: [NAMED_BRANCH_TEXT, NAME_TEXT, BASE_CHOICE_TEXT, OWN_REPO_TEXT, FENCED_TEXT],
+      present: [
+        NAMED_BRANCH_TEXT,
+        NAME_TEXT,
+        BASE_CHOICE_TEXT,
+        OWN_REPO_TEXT,
+        FENCED_TEXT,
+        CUT_OFF_TEXT,
+      ],
+      absent: [LOCAL_TEXT, SCRUBBED_TEXT, APPROVAL_TEXT],
+    },
+    // the tools whose answer can be long are told of the cut-off, and only those
+    {
+      held: hub('pr_list'),
+      present: [OWN_REPO_TEXT, FENCED_TEXT, CUT_OFF_TEXT],
+      absent: [LOCAL_TEXT, NAMED_BRANCH_TEXT, SCRUBBED_TEXT, APPROVAL_TEXT],
+    },
+    {
+      held: hub('wait_for_checks'),
+      present: [NAMED_BRANCH_TEXT, OWN_REPO_TEXT, FENCED_TEXT, CUT_OFF_TEXT],
+      absent: [LOCAL_TEXT, SCRUBBED_TEXT, APPROVAL_TEXT],
+    },
+    {
+      held: hub('ci_logs'),
+      present: [NAMED_BRANCH_TEXT, OWN_REPO_TEXT, FENCED_TEXT, CUT_OFF_TEXT],
       absent: [LOCAL_TEXT, SCRUBBED_TEXT, APPROVAL_TEXT],
     },
     {
       held: hub('pr_comment'),
       present: [OWN_REPO_TEXT, BASE_CHOICE_TEXT, SCRUBBED_TEXT, FENCED_TEXT],
-      absent: [NAMED_BRANCH_TEXT, NAME_TEXT, APPROVAL_TEXT],
+      absent: [NAMED_BRANCH_TEXT, NAME_TEXT, APPROVAL_TEXT, CUT_OFF_TEXT],
     },
     {
       held: hub('pr_create'),
       present: [NAME_TEXT, SCRUBBED_TEXT, APPROVAL_TEXT, OWN_REPO_TEXT],
-      absent: [NAMED_BRANCH_TEXT, BASE_CHOICE_TEXT, LOCAL_TEXT],
+      absent: [NAMED_BRANCH_TEXT, BASE_CHOICE_TEXT, LOCAL_TEXT, CUT_OFF_TEXT],
     },
     // pr_diff reads any pull request by number: paths and the cut-off apply, a branch does not
     {
@@ -190,16 +220,16 @@ describe('the text hub tools share, sent once per block and only for tools the r
     {
       held: hub('ci_runs'),
       present: [OWN_REPO_TEXT, NAME_TEXT, FENCED_TEXT],
-      absent: [NAMED_BRANCH_TEXT, BASE_CHOICE_TEXT, SCRUBBED_TEXT, APPROVAL_TEXT],
+      absent: [NAMED_BRANCH_TEXT, BASE_CHOICE_TEXT, SCRUBBED_TEXT, APPROVAL_TEXT, CUT_OFF_TEXT],
     },
     {
       held: hub('issue_create'),
       present: [GITHUB_TEXT, APPROVAL_TEXT, SCRUBBED_TEXT, FENCED_TEXT],
-      absent: [LOCAL_TEXT, BASE_CHOICE_TEXT, NAME_TEXT],
+      absent: [LOCAL_TEXT, BASE_CHOICE_TEXT, NAME_TEXT, CUT_OFF_TEXT],
     },
     {
       held: hub('issue_read'),
-      present: [OWN_REPO_TEXT, FENCED_TEXT],
+      present: [OWN_REPO_TEXT, FENCED_TEXT, CUT_OFF_TEXT],
       absent: [SCRUBBED_TEXT, APPROVAL_TEXT, BASE_CHOICE_TEXT],
     },
   ])('$held gets the sections it holds a tool of', ({ held, present, absent }) => {

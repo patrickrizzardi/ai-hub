@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, spyOn, test } from 'bun:test';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { z } from 'zod';
 import type { HubToolName } from '../../shared/validation/Claude';
 import type { startTurn } from '../modules/claude/execute';
+import { hubToolsToMeasure } from '../modules/claude/tools';
 import type { HubOps, ToolText } from '../modules/claude/tools/contract';
 import type { HubToolLimits } from '../modules/claude/tools/settings';
 import { createGithubApi, GithubError } from '../modules/github/client';
@@ -886,6 +888,25 @@ describe('workflow_dispatch', () => {
   };
   const dispatchesOf = (): Array<{ method: string; path: string; body: unknown }> =>
     api.requests.filter((request) => request.path.endsWith('/dispatches'));
+
+  // Bug caught (card #1689): the field text says at most 25 inputs; the cap is a refine the agent's
+  // schema listing does not show, so dropping it would leave the text promising a limit no call meets.
+  // Tier: Medium.
+  test('refuses more than 25 inputs and takes exactly 25', () => {
+    const { tools } = hubToolsToMeasure(['mcp__hub__workflow_dispatch'], {
+      toolTimeoutMs: 600_000,
+      waitMs: 597_000,
+    });
+    const schema = z.object(tools[0]?.inputSchema as z.ZodRawShape);
+    const withInputs = (count: number) => ({
+      workflow: 'deploy.yml',
+      branch: 'main',
+      reason: 'cap',
+      inputs: Object.fromEntries(Array.from({ length: count }, (_, at) => [`input${at}`, 'v'])),
+    });
+    expect(schema.safeParse(withInputs(25)).success).toBe(true);
+    expect(schema.safeParse(withInputs(26)).success).toBe(false);
+  });
 
   // Bug caught (card #1561): a workflow run, which can be a production deploy, started without the
   // owner's say while the project's switch asks for it; a dispatch whose run is never read back; or
