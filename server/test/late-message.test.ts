@@ -521,6 +521,73 @@ describe('a hub message sent into a turn in its last moments', () => {
     expect(again).toMatchObject({ state: 'idle' });
   });
 
+  // High tier (data a lead is owed). Bug caught (Card #1688): a report sent to the session's parent
+  // because no dispatcher was bound was marked given when its send failed, so the lead's wait said
+  // it had already reached it. A rejected send to the parent leaves the report owed to the lead's
+  // next wait, which takes it once.
+  test('a report whose send to the parent failed stays fetchable by the lead', async () => {
+    const worker = await seat();
+    const lead = await seat();
+    const { receiverDispatcher } = await import('../modules/sessions/handover');
+    const { setParentDispatcher, hasOwedReport } = await import('../modules/sessions/reports');
+    const { runWait } = await import('../modules/sessions/waitRun');
+    const { deliver } = await import('../modules/sessions/turns');
+    const noSuchLead = receiverDispatcher(userId, crypto.randomUUID());
+    await expect(
+      noSuchLead.wake({
+        sessionId: worker.sessionId,
+        ended: 'finished',
+        error: null,
+        errorKind: null,
+        interruptions: 0,
+        reply: 'done',
+        runMs: 0,
+        tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        backBrief: false,
+        context: null,
+      }),
+    ).rejects.toThrow();
+    let failures = 0;
+    setParentDispatcher(async (sessionId) =>
+      sessionId === worker.sessionId
+        ? {
+            to: lead.sessionId,
+            wake: async (): Promise<void> => {
+              failures += 1;
+              throw new Error('the lead could not be reached');
+            },
+          }
+        : null,
+    );
+    scripts.push(async function* (prompt) {
+      const first = await prompt.next();
+      yield init;
+      yield lifecycle(first.value.uuid ?? '', 'started');
+      yield* answer('REPORT-P the parent task is done');
+      yield result();
+    });
+    deliver(owned(worker.sessionId), 'task P please', worker.start, false);
+    await until(() => failures > 0);
+    await until(() => hasOwedReport(worker.sessionId));
+    const waitOnWorker = async () =>
+      runWait(
+        { userId, sessionId: lead.sessionId },
+        {
+          ids: [worker.sessionId],
+          observed: new Set(),
+          until: 'all',
+          signal: undefined,
+          waitMs: 1000,
+        },
+      );
+    const [entry] = await waitOnWorker();
+    expect(entry).toMatchObject({ sessionId: worker.sessionId, state: 'finished' });
+    expect(JSON.stringify(entry)).toContain('REPORT-P the parent task is done');
+    const [again] = await waitOnWorker();
+    expect(again).toMatchObject({ state: 'idle' });
+    setParentDispatcher(async () => null);
+  });
+
   // Medium tier. Bug caught: an owed report outlived the settle that superseded it. The lead's wait
   // took the newer report, and its next wait on the idle worker was given the older one again.
   test('an owed report is dropped when a later settle gives its report to a wait', async () => {

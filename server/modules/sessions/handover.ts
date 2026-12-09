@@ -14,7 +14,7 @@ import { handoverMessage, wakeUpMessage } from './hubMessage';
 import { sendHubMessage } from './dispatch';
 import { reportToWaits } from './inbox';
 import { questionsFor, withdrawQuestion } from './questions';
-import { reportTo } from './reports';
+import { liveEndOf, reportTo, setParentDispatcher } from './reports';
 import type { Dispatcher } from './reports';
 import { runActivity } from './runState';
 import {
@@ -105,9 +105,24 @@ const toReceiver = (
 
 export const receiverDispatcher = (userId: number, receiverId: string): Dispatcher => ({
   to: receiverId,
-  wake: (report) => {
-    toReceiver(userId, receiverId, wakeUpMessage(report), report.sessionId);
+  wake: async (report) => {
+    try {
+      await sendHubMessage(userId, receiverId, wakeUpMessage(report), report.sessionId);
+    } catch (error) {
+      console.error(`Sending a hub message to session ${receiverId} failed`, error);
+      throw error;
+    }
   },
+});
+
+setParentDispatcher(async (sessionId) => {
+  const session = await Session.findByPk(sessionId, {
+    attributes: ['userId', 'parentSessionId', 'retired'],
+  });
+  if (session === null || session.retired) return null;
+  const { userId, parentSessionId } = session;
+  if (userId === null || parentSessionId === null) return null;
+  return receiverDispatcher(userId, liveEndOf(parentSessionId));
 });
 
 // Delivers nothing: set in place of the receiver once the session is taken back, so a report still
