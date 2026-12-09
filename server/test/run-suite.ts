@@ -1,4 +1,6 @@
 import { applyConnectionEnv } from './connection-env';
+import { sampleContention } from './contentionProbe';
+import { budgetWarning, idleWallSeconds } from './suiteBudget';
 import { SUITE_TEST_TIMEOUT_MS, SUITE_WORKERS } from './suiteSettings';
 import { dropRun, newRunId } from './template-database';
 
@@ -20,6 +22,8 @@ const runId = newRunId();
 // gives every file its own process, which two files that import the harness need, where a bare
 // `bun test <file> <file>` shares one module registry and the second file fails to start
 const filters = Bun.argv.slice(2);
+const startedAt = performance.now();
+const contention = sampleContention();
 const suite = Bun.spawn(
   [
     'bun',
@@ -38,6 +42,18 @@ const suite = Bun.spawn(
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => suite.kill(signal));
 
 const exitCode = await suite.exited;
+const wallSeconds = (performance.now() - startedAt) / 1000;
+const contentionSamples = contention.stop();
 const dropped = await dropRun(runId);
 console.log(`Dropped the ${dropped} scratch databases of run ${runId}`);
+
+const idleSeconds = idleWallSeconds(contentionSamples);
+const usage = suite.resourceUsage();
+if (usage === undefined) throw new Error('The suite process reported no CPU usage');
+const cpuSeconds = Number(usage.cpuTime.total) / 1_000_000;
+console.log(
+  `Suite time: ${wallSeconds.toFixed(0)} s wall as run, ${cpuSeconds.toFixed(0)} s CPU, about ${idleSeconds.toFixed(0)} s on an idle box (an estimate: the wall time with each second divided by the load other work put on the box)`,
+);
+const overBudget = filters.length > 0 ? undefined : budgetWarning(idleSeconds);
+if (overBudget !== undefined) console.warn(overBudget);
 process.exit(exitCode);
