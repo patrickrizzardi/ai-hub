@@ -275,49 +275,80 @@ test('a video frame plays from the hub’s media route and says when its PR head
   );
 });
 
-// Bug: the probe that tells a deleted recording from a broken one answered 404 but left its body
-// unread, so the browser kept that request open for good and the page never went network-idle.
-test('a recording the hub no longer has says so and leaves no request open', async () => {
-  const hub = fakeHub(
-    detailOf(
-      [
-        {
-          id: frameId(0),
-          label: 'Drive of the streak page',
-          kind: 'video',
-          content: 'media-gone',
-          repo: null,
-          width: 1280,
-          position: 0,
-        },
-      ],
-      { kinds: ['video'] },
-    ),
+const videoDetail = (mediaId: string): Detail =>
+  detailOf(
+    [
+      {
+        id: frameId(0),
+        label: 'Drive of the streak page',
+        kind: 'video',
+        content: mediaId,
+        repo: null,
+        width: 1280,
+        position: 0,
+      },
+    ],
+    { kinds: ['video'] },
   );
-  let bodyReleased = false;
-  const realFetch = globalThis.fetch;
-  const goneAnswer = async (): Promise<Response> => {
-    await Promise.resolve();
-    return new Response(
-      new ReadableStream({
-        start: (controller): void => {
-          controller.enqueue(new TextEncoder().encode('{"error":"gone"}'));
-        },
-        cancel: (): void => {
-          bodyReleased = true;
-        },
-      }),
-      { status: 404 },
-    );
-  };
-  globalThis.fetch = Object.assign(goneAnswer, { preconnect: realFetch.preconnect });
-  try {
-    render(<Harness transport={hub.transport} />);
-    fireEvent.error(await screen.findByLabelText('Drive of the streak page'));
 
-    expect(await screen.findByText('This video no longer exists')).toBeDefined();
-    await waitFor(() => expect(bodyReleased).toBe(true));
+const withMediaProbeAnswer = async (
+  answer: (init: RequestInit | undefined) => Response,
+  run: () => Promise<void>,
+): Promise<void> => {
+  const realFetch = globalThis.fetch;
+  const probeAnswer = async (_input: unknown, init?: RequestInit): Promise<Response> => {
+    await Promise.resolve();
+    return answer(init);
+  };
+  globalThis.fetch = Object.assign(probeAnswer, { preconnect: realFetch.preconnect });
+  try {
+    await run();
   } finally {
     globalThis.fetch = realFetch;
   }
+};
+
+// Bug: the probe that tells a deleted recording from a broken one answered 404 but left its body
+// unread, so the browser kept that request open for good and the page never went network-idle.
+test('a recording the hub no longer has says so and leaves no request open', async () => {
+  const hub = fakeHub(videoDetail('media-gone'));
+  let bodyReleased = false;
+  await withMediaProbeAnswer(
+    () =>
+      new Response(
+        new ReadableStream({
+          start: (controller): void => {
+            controller.enqueue(new TextEncoder().encode('{"error":"gone"}'));
+          },
+          cancel: (): void => {
+            bodyReleased = true;
+          },
+        }),
+        { status: 404 },
+      ),
+    async () => {
+      render(<Harness transport={hub.transport} />);
+      fireEvent.error(await screen.findByLabelText('Drive of the streak page'));
+
+      expect(await screen.findByText('This video no longer exists')).toBeDefined();
+      await waitFor(() => expect(bodyReleased).toBe(true));
+    },
+  );
+});
+
+// Bug: the probe used HEAD, which the media listener never answers (always 404), so a recording
+// that exists but failed to play was reported as deleted by retention.
+test('a recording that exists but fails to play is not reported as deleted', async () => {
+  const hub = fakeHub(videoDetail('media-here'));
+  await withMediaProbeAnswer(
+    (init) => new Response(null, { status: init?.method === 'HEAD' ? 404 : 206 }),
+    async () => {
+      render(<Harness transport={hub.transport} />);
+      fireEvent.error(await screen.findByLabelText('Drive of the streak page'));
+
+      expect(await screen.findByText('The video didn’t load')).toBeDefined();
+      expect(await screen.findByText(/The hub answered 206 for media media-here/)).toBeDefined();
+      expect(screen.queryByText('This video no longer exists')).toBeNull();
+    },
+  );
 });
