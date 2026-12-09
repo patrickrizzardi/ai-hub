@@ -246,6 +246,7 @@ const elsewhereKinds = [
   'scheduledJob',
   'scheduledJobRemoved',
   'scheduledRun',
+  'checklistLine',
   // the pull lists' verdicts: the app shell's own socket keeps them (features/pulls/api/usePullVerdictSocket.ts)
   'pullVerdict',
 ] as const;

@@ -23,6 +23,7 @@ const stringTimeKinds = new Set([
   'session',
   'libraryChange',
   'task',
+  'checklistLine',
   'taskTodo',
   'taskTodoRemoved',
   'boardPlan',

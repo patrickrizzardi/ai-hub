@@ -15,6 +15,7 @@ import { editSession } from '../../modules/sessions/sessionEdit';
 import { pinSessionAccount } from '../../modules/sessions/sessionAccount';
 import { findSessionRequests } from '../../modules/sessions/requests';
 import { findSessionContext } from '../../modules/sessions/sessionContext';
+import { findChecklist } from '../../modules/sessions/checklist/checklist';
 import { findSessionRuns } from '../../modules/sessions/runs';
 import { findTranscript } from '../../modules/sessions/transcript';
 import type { ContextBreakdown } from '../../../shared/validation/ContextBreakdown';
@@ -23,6 +24,7 @@ import type {
   SessionTreeEntry,
   SessionView,
 } from '../../../shared/validation/Session';
+import type { SessionChecklist } from '../../../shared/validation/SessionChecklist';
 import type { SessionRequests } from '../../../shared/validation/SessionRequest';
 import type { SessionRuns } from '../../../shared/validation/Run';
 import type { Transcript } from '../../../shared/validation/Transcript';
@@ -34,6 +36,7 @@ import type { AuthedContext } from '../hooks/auth';
 // its state and its last run's outcome (shared/validation/Session.ts). /sessions?topLevel=true
 // lists only the sessions the user started (no dispatched session, no verifier session), /sessions/:id/children the ones a session dispatched,
 // and /sessions/:id/tree the session with everything below it and what each part cost.
+// /sessions/:id/checklist lists the cards the session handed down (modules/sessions/checklist/),
 // /sessions/:id/runs lists the session's runs and how each ended (modules/sessions/runs.ts), and
 // /sessions/:id/requests its API requests with their prompt-cache numbers
 // (modules/sessions/requests.ts), and /sessions/:id/context-breakdown what the session was sent
@@ -72,6 +75,10 @@ export const registerSessionRoutes = (api: RouteGroup): void => {
 
   api.get('/sessions/:id/tree', async (ctx: AuthedContext): Promise<Array<SessionTreeEntry>> =>
     findTree(ctx.state.userId, ctx.request.params?.['id'] ?? ''),
+  );
+
+  api.get('/sessions/:id/checklist', async (ctx: AuthedContext): Promise<SessionChecklist> =>
+    findChecklist(ctx.state.userId, ctx.request.params?.['id'] ?? ''),
   );
 
   api.get('/sessions/:id/messages', async (ctx: AuthedContext): Promise<Transcript> =>

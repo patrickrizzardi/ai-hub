@@ -2,6 +2,7 @@ import type { SessionEvent } from '../../../shared/validation/SessionEvent';
 import { noteMessageDelivered } from './questions';
 import { noteActivity } from './reports';
 import { senderOf, userWords } from './transcript';
+import { noteTodoWriteEvent } from './checklist/linePush';
 import { noteToolResult, noteToolUse } from './toolCalls';
 import { takeWords } from './turns';
 
@@ -40,5 +41,6 @@ export const noting =
     } else if (event.type === 'toolResult') {
       noteToolResult(event.sessionId, event.id);
     }
+    noteTodoWriteEvent(event);
     emit(event);
   };
