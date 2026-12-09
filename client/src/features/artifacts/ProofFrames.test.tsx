@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
 import type { ReactElement } from 'react';
@@ -273,4 +273,50 @@ test('a video frame plays from the hub’s media route and says when its PR head
   expect(screen.getByRole('link', { name: /Open PR proof/ }).getAttribute('href')).toBe(
     '/projects/7/pulls/42',
   );
+});
+
+// Bug: the probe that tells a deleted recording from a broken one answered 404 but left its body
+// unread, so the browser kept that request open for good and the page never went network-idle.
+test('a recording the hub no longer has says so and leaves no request open', async () => {
+  const hub = fakeHub(
+    detailOf(
+      [
+        {
+          id: frameId(0),
+          label: 'Drive of the streak page',
+          kind: 'video',
+          content: 'media-gone',
+          repo: null,
+          width: 1280,
+          position: 0,
+        },
+      ],
+      { kinds: ['video'] },
+    ),
+  );
+  let bodyReleased = false;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (): Promise<Response> => {
+    await Promise.resolve();
+    return new Response(
+      new ReadableStream({
+        start: (controller): void => {
+          controller.enqueue(new TextEncoder().encode('{"error":"gone"}'));
+        },
+        cancel: (): void => {
+          bodyReleased = true;
+        },
+      }),
+      { status: 404 },
+    );
+  }) as typeof fetch;
+  try {
+    render(<Harness transport={hub.transport} />);
+    fireEvent.error(await screen.findByLabelText('Drive of the streak page'));
+
+    expect(await screen.findByText('This video no longer exists')).toBeDefined();
+    await waitFor(() => expect(bodyReleased).toBe(true));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

@@ -17,6 +17,7 @@ export const useMediaProbe = (url: string, enabled: boolean): UseQueryResult<Med
         credentials: 'same-origin',
         headers: { range: 'bytes=0-0' },
       });
+      await answer.body?.cancel();
       return { status: answer.status };
     },
   });
