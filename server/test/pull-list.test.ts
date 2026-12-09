@@ -3,6 +3,7 @@ import { QueryTypes } from 'sequelize';
 import * as v from 'valibot';
 import { sequelize } from '../database/models';
 import { saveVerdict } from '../modules/doorVerdict/store';
+import { rulesSyncBody } from '../modules/rulesSync/syncPullRequest';
 import { ProjectPullsSchema } from '../../shared/validation/PullList';
 import type { ProjectPulls } from '../../shared/validation/PullList';
 import { startFakeGithub } from './fakeGithub';
@@ -125,9 +126,7 @@ const insertDrive = async (number: number, sha: string, status: string): Promise
 };
 
 describe('the pull request list of a project', () => {
-  // Bug caught (Medium): a state mixed up (merged read as closed), a verdict or drive count of
-  // another head or pull request, a verdict computed or GitHub read per pull request on a list read.
-  test('lists open, draft, merged and closed pulls with the stored verdict and the finished drives of any head', async () => {
+  test('Medium: merged read as closed, or a verdict or drive count of another head or pull, or a GitHub read per pull: lists every state with the stored verdict and finished drives', async () => {
     routeList([
       { number: 1, sha: SHA('1'), updated: '2026-12-09T12:00:00Z' },
       { number: 2, draft: true, sha: SHA('2') },
@@ -201,20 +200,8 @@ describe('the pull request list of a project', () => {
     });
   });
 
-  // Bug caught (Medium): a verdict chip on a rule sync (the door check over-matches the rules
-  // folder), a fork's branch with the hub's branch name read as the hub's own, an unreadable body
-  // dropping the row.
-  test('flags a rules-sync pull with its rule names and files URL, and no verdict', async () => {
-    const syncBody = [
-      '## Summary',
-      '',
-      'Syncs project rules from the hub into this repository. Changed files:',
-      '',
-      '- `.claude/rules/testing.md`',
-      '- `.claude/rules/git/commits.md`',
-      '',
-      '## Testing',
-    ].join('\n');
+  test("Medium: a verdict chip on a rules sync, a fork with the hub branch name read as the hub's own, or an unreadable body dropping the row: flags a rules-sync pull with its rule names and files URL", async () => {
+    const syncBody = rulesSyncBody(['.claude/rules/testing.md', '.claude/rules/git/commits.md']);
     routeList([
       { number: 10, ref: 'hub/rules-sync-1796000000000', sha: SHA('d'), body: syncBody },
       { number: 11, ref: 'hub/rules-sync-1796000000001', sha: SHA('e'), body: 'edited by hand' },
@@ -241,9 +228,7 @@ describe('the pull request list of a project', () => {
     expect(rowOf(view, 13)?.ruleSync).toBeNull();
   });
 
-  // Bug caught (High): more than the capped pages read (a project with thousands of pulls costing
-  // dozens of GitHub calls per page load), or the cut not reported.
-  test('reads at most three pages and says the list was cut', async () => {
+  test('Medium: more than three pages read per project (a GitHub call per page load), or the cut not reported: reads three pages and says truncated', async () => {
     const page = (number: number, next: number | null) => ({
       body: [pullAnswer({ number })],
       headers:
@@ -262,9 +247,7 @@ describe('the pull request list of a project', () => {
     expect(api.requests.length - requestsBefore).toBe(3);
   });
 
-  // Bug caught (High): one project's GitHub failure failing the whole page, or an answer that is
-  // not a value (a 5xx for the client's fan-out over 13 projects).
-  test("answers 200 with the project marked failed and GitHub's words when GitHub fails", async () => {
+  test("Medium: one project's GitHub failure failing the whole page: answers 200 with the project failed and GitHub's words", async () => {
     api.route('GET', LIST_PATH, { status: 502, body: { message: 'Bad Gateway' } });
 
     const answer = await readPulls();
@@ -279,7 +262,7 @@ describe('the pull request list of a project', () => {
     });
   });
 
-  test('a project with no GitHub repository answers noGithub without reading GitHub', async () => {
+  test('Medium: a GitHub read or an error for a project with no repository: answers noGithub', async () => {
     const local = await newGithubProject('Local only', null);
     const requestsBefore = api.requests.length;
 
@@ -296,8 +279,7 @@ describe('the pull request list of a project', () => {
     expect(api.requests.length).toBe(requestsBefore);
   });
 
-  // Bug caught (High): another user reading a project's pull requests, verdicts and drives.
-  test('is not readable by another user, and a missing project is the same 404', async () => {
+  test("High: another user reading a project's pulls, verdicts and drives: 404, the same as a missing project", async () => {
     routeList([{ number: 1 }]);
     expect((await readPulls(world.project, world.stranger)).status).toBe(404);
     expect((await readPulls(world.project + 100_000)).status).toBe(404);
