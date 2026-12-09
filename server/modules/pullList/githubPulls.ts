@@ -1,0 +1,67 @@
+import { githubApi } from '../github/client';
+
+export const LIST_PAGE_SIZE = 100;
+export const LIST_MAX_PAGES = 3;
+
+interface ListedPullAnswer {
+  number: number;
+  state?: string;
+  draft?: boolean;
+  title?: string;
+  body?: string | null;
+  html_url?: string;
+  updated_at?: string;
+  merged_at?: string | null;
+  closed_at?: string | null;
+  head?: { sha?: string; ref?: string; repo?: { full_name?: string } | null };
+}
+
+export interface ListedPull {
+  number: number;
+  state: 'open' | 'merged' | 'closed';
+  draft: boolean;
+  title: string;
+  body: string;
+  htmlUrl: string;
+  updatedAt: string;
+  endedAt: string | null;
+  headSha: string;
+  headRef: string;
+  headRepoSlug: string | null;
+}
+
+const stateOf = (answer: ListedPullAnswer): ListedPull['state'] => {
+  if (answer.state !== 'closed') return 'open';
+  return (answer.merged_at ?? null) === null ? 'closed' : 'merged';
+};
+
+const listedPullOf = (answer: ListedPullAnswer): ListedPull => {
+  const mergedAt = answer.merged_at ?? null;
+  const state = stateOf(answer);
+  return {
+    number: answer.number,
+    state,
+    draft: answer.draft === true,
+    title: answer.title ?? '',
+    body: answer.body ?? '',
+    htmlUrl: answer.html_url ?? '',
+    updatedAt: answer.updated_at ?? '',
+    endedAt: state === 'open' ? null : (mergedAt ?? answer.closed_at ?? null),
+    headSha: answer.head?.sha ?? '',
+    headRef: answer.head?.ref ?? '',
+    headRepoSlug: answer.head?.repo?.full_name ?? null,
+  };
+};
+
+export const listPulls = async (
+  token: string,
+  slug: string,
+): Promise<{ pulls: Array<ListedPull>; truncated: boolean }> => {
+  const page = await githubApi.list<ListedPullAnswer>(
+    token,
+    `/repos/${slug}/pulls?state=all&sort=updated&direction=desc&per_page=${LIST_PAGE_SIZE}`,
+    undefined,
+    LIST_MAX_PAGES,
+  );
+  return { pulls: page.items.map(listedPullOf), truncated: page.more };
+};

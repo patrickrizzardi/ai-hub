@@ -1,0 +1,83 @@
+import type { ProjectPulls, PullRow, PullVerdict } from '../../../shared/validation/PullList';
+import { GithubError } from '../github/client';
+import { findProject } from '../projects/projects';
+import { isRulesSyncHead, pathsListedIn, ruleNameOf } from '../rulesSync/syncPullRequest';
+import { WorktreeError } from '../worktrees/errors';
+import { gitTokenOf, repoProjectFrom } from '../worktrees/project';
+import { listPulls } from './githubPulls';
+import type { ListedPull } from './githubPulls';
+import { finishedDriveCounts, verdictsByPull } from './store';
+import type { StoredVerdictSummary } from './store';
+
+const verdictOf = (
+  stored: ReadonlyArray<StoredVerdictSummary> | undefined,
+  headSha: string,
+): PullVerdict | null => {
+  const [newest] = stored ?? [];
+  if (newest === undefined) return null;
+  const current = stored?.find((row) => row.headSha === headSha);
+  const chosen = current ?? newest;
+  return {
+    kind: chosen.verdict,
+    headSha: chosen.headSha,
+    computedAt: chosen.computedAt.toISOString(),
+    onOlderHead: current === undefined,
+  };
+};
+
+const ruleSyncOf = (pull: ListedPull, slug: string): PullRow['ruleSync'] => {
+  if (!isRulesSyncHead({ ref: pull.headRef, repoSlug: pull.headRepoSlug }, slug)) return null;
+  const paths = pathsListedIn(pull.body);
+  return {
+    rules: paths.length === 0 ? null : paths.map(ruleNameOf),
+    filesUrl: `https://github.com/${slug}/pull/${pull.number}/files`,
+  };
+};
+
+const failureOf = (error: unknown): string => {
+  if (error instanceof GithubError || error instanceof WorktreeError) return error.message;
+  throw error;
+};
+
+export const projectPulls = async (userId: number, projectId: number): Promise<ProjectPulls> => {
+  const project = repoProjectFrom(await findProject(userId, projectId));
+  const base = { projectId: project.id, name: project.name };
+  if (project.github === null) {
+    return { ...base, slug: null, state: 'noGithub', error: null, truncated: false, pulls: [] };
+  }
+  const { slug } = project.github;
+  try {
+    const { pulls, truncated } = await listPulls(await gitTokenOf(userId), slug);
+    const numbers = pulls.map((pull) => pull.number);
+    const [verdicts, drives] = await Promise.all([
+      verdictsByPull(userId, project.id, numbers),
+      finishedDriveCounts(userId, project.id, numbers),
+    ]);
+    const rows = pulls.map((pull): PullRow => {
+      const ruleSync = ruleSyncOf(pull, slug);
+      return {
+        number: pull.number,
+        title: pull.title,
+        state: pull.state,
+        draft: pull.draft,
+        updatedAt: pull.updatedAt,
+        endedAt: pull.endedAt,
+        headSha: pull.headSha,
+        htmlUrl: pull.htmlUrl,
+        verdict: ruleSync === null ? verdictOf(verdicts.get(pull.number), pull.headSha) : null,
+        driveCount: drives.get(pull.number) ?? 0,
+        ruleSync,
+      };
+    });
+    return { ...base, slug, state: 'ok', error: null, truncated, pulls: rows };
+  } catch (error) {
+    return {
+      ...base,
+      slug,
+      state: 'failed',
+      error: failureOf(error),
+      truncated: false,
+      pulls: [],
+    };
+  }
+};
