@@ -5,7 +5,7 @@ import { ScheduleSchema } from '../../shared/validation/Scheduler';
 import { startHarness } from './harness';
 import type { Harness, SocketClient } from './harness';
 import {
-  callerOf,
+  callerFrom,
   holdRuns,
   runOptionsOf,
   SCHEDULER_TOOLS,
@@ -58,7 +58,7 @@ beforeAll(async () => {
   await h.newLine(user, bossSeat, await h.newSeat(user, scoutId));
   await h.newSeat(user, outsiderId);
   bossOptions = await runOptionsOf(h, user, bossId, project);
-  boss = await callerOf(h, user, bossId, project);
+  boss = callerFrom(bossOptions);
 });
 
 afterAll(async () => {

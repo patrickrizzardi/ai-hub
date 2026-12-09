@@ -85,7 +85,8 @@ export const stubRunner: typeof startTurn = (prompt, session, options, { emit })
 
 export type Call = (tool: string, input: Record<string, unknown>) => Promise<string>;
 
-const toolsOf =
+// A caller of the hub tools a run was given.
+export const callerFrom =
   (options: RunOptions): Call =>
   async (tool, input) => {
     const definition = (options.hubTools?.tools ?? []).find(
@@ -130,4 +131,4 @@ export const callerOf = async (
   userId: number,
   agentId: number,
   projectId: number,
-): Promise<Call> => toolsOf(await runOptionsOf(h, userId, agentId, projectId));
+): Promise<Call> => callerFrom(await runOptionsOf(h, userId, agentId, projectId));

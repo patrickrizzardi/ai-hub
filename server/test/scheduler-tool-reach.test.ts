@@ -43,7 +43,17 @@ let project = 0;
 let workerOnlyProject = 0;
 let strangerAgent = 0;
 const agents = {} as Record<AgentName, number>;
-const callers = {} as Record<AgentName, Call>;
+const callerRuns = new Map<AgentName, Promise<Call>>();
+
+// A caller of the tools of a run of the agent, started the first time a test asks for it.
+const callAs = async (name: AgentName, ...args: Parameters<Call>): Promise<string> => {
+  let caller = callerRuns.get(name);
+  if (caller === undefined) {
+    caller = callerOf(h, user, agents[name], project);
+    callerRuns.set(name, caller);
+  }
+  return (await caller)(...args);
+};
 
 const REFUSED_REACH = 'not you or an agent your delegate lines reach';
 
@@ -58,35 +68,41 @@ beforeAll(async () => {
   await Promise.all([h.newAccount(user), h.newAccount(stranger)]);
   project = await h.newProject(user, 'Shop');
   workerOnlyProject = await h.newProject(user, 'Worker only');
-  for (const name of AGENT_NAMES) {
-    agents[name] = await h.newAgent(user, {
-      name,
-      tools: ['Read', ...SCHEDULER_TOOLS],
-      projectIds: name === 'Worker' ? [project, workerOnlyProject] : [project],
-    });
-  }
   const strangerProject = await h.newProject(stranger, 'Theirs');
-  strangerAgent = await h.newAgent(stranger, { name: 'Theirs', projectIds: [strangerProject] });
+  const [strangerAgentId, ...ids] = await Promise.all([
+    h.newAgent(stranger, { name: 'Theirs', projectIds: [strangerProject] }),
+    ...AGENT_NAMES.map(async (name) =>
+      h.newAgent(user, {
+        name,
+        tools: ['Read', ...SCHEDULER_TOOLS],
+        projectIds: name === 'Worker' ? [project, workerOnlyProject] : [project],
+      }),
+    ),
+  ]);
+  strangerAgent = strangerAgentId;
+  AGENT_NAMES.forEach((name, index) => {
+    agents[name] = ids[index] ?? 0;
+  });
 
   const seats = {} as Record<AgentName, number>;
-  for (const name of AGENT_NAMES) {
-    if (name !== 'Loner') seats[name] = await h.newSeat(user, agents[name]);
-  }
+  await Promise.all(
+    AGENT_NAMES.filter((name) => name !== 'Loner').map(async (name) => {
+      seats[name] = await h.newSeat(user, agents[name]);
+    }),
+  );
   const line = async (from: AgentName, to: AgentName, kind?: 'consult'): Promise<void> => {
     await h.newLine(user, seats[from], seats[to], kind);
   };
-  await line('Lead', 'Mid');
-  await line('Lead', 'Sibling');
-  await line('Mid', 'Worker');
-  await line('Worker', 'Deep');
-  await line('Mid', 'Consulted', 'consult');
-  await line('Ping', 'Pong');
-  await line('Pong', 'Ping');
-  await line('Ping', 'Pang');
-
-  for (const name of ['Lead', 'Mid', 'Loner', 'Ping', 'Pong', 'Deep', 'Pang'] as const) {
-    callers[name] = await callerOf(h, user, agents[name], project);
-  }
+  await Promise.all([
+    line('Lead', 'Mid'),
+    line('Lead', 'Sibling'),
+    line('Mid', 'Worker'),
+    line('Worker', 'Deep'),
+    line('Mid', 'Consulted', 'consult'),
+    line('Ping', 'Pong'),
+    line('Pong', 'Ping'),
+    line('Ping', 'Pang'),
+  ]);
 });
 
 afterAll(async () => {
@@ -179,7 +195,7 @@ const attempt = async (
   operation: Operation,
   row: Row,
 ): Promise<{ text: string; settled: () => Promise<void>; refused: () => Promise<void> }> => {
-  const call = callers[row.caller];
+  const call = async (...args: Parameters<Call>): Promise<string> => callAs(row.caller, ...args);
   if (operation === 'create') {
     const name = `Created ${crypto.randomUUID().slice(0, 8)}`;
     const text = await call('create_scheduled_job', {
@@ -279,7 +295,7 @@ describe('changing the agent of a job checks both ends', () => {
   // Bug: only the job's current agent checked, so a job could be handed to an agent out of reach.
   test('a job in reach cannot be handed to an agent out of reach', async () => {
     const job = await jobOf('Worker');
-    const text = await callers.Mid('update_scheduled_job', {
+    const text = await callAs('Mid', 'update_scheduled_job', {
       jobId: job.id,
       agentId: agents.Sibling,
     });
@@ -291,7 +307,7 @@ describe('changing the agent of a job checks both ends', () => {
   // Bug: only the new agent checked, so a job out of reach could be pulled in.
   test('a job out of reach cannot be pulled to an agent in reach', async () => {
     const job = await jobOf('Sibling');
-    const text = await callers.Mid('update_scheduled_job', {
+    const text = await callAs('Mid', 'update_scheduled_job', {
       jobId: job.id,
       agentId: agents.Worker,
     });
@@ -301,7 +317,10 @@ describe('changing the agent of a job checks both ends', () => {
 
   test('a job moves between two agents in reach', async () => {
     const job = await jobOf('Worker');
-    const text = await callers.Mid('update_scheduled_job', { jobId: job.id, agentId: agents.Deep });
+    const text = await callAs('Mid', 'update_scheduled_job', {
+      jobId: job.id,
+      agentId: agents.Deep,
+    });
     expect(text.startsWith('Saved.')).toBe(true);
     expect((await stored(job.id)).agentId).toBe(agents.Deep);
   });
@@ -310,7 +329,10 @@ describe('changing the agent of a job checks both ends', () => {
   // pointing at a project its new agent cannot use.
   test('an agent-only change to an agent without the job’s project is refused', async () => {
     const job = await jobOf('Worker', { projectId: workerOnlyProject });
-    const text = await callers.Mid('update_scheduled_job', { jobId: job.id, agentId: agents.Deep });
+    const text = await callAs('Mid', 'update_scheduled_job', {
+      jobId: job.id,
+      agentId: agents.Deep,
+    });
     expect(text).toContain('projectId: That project is not attached to the agent');
     expect(await stored(job.id)).toMatchObject({
       agentId: agents.Worker,
@@ -320,7 +342,7 @@ describe('changing the agent of a job checks both ends', () => {
 
   // Bug: a create for another user's agent reaching the store.
   test('a job cannot be created for another user’s agent, whose name stays unsaid', async () => {
-    const text = await callers.Mid('create_scheduled_job', {
+    const text = await callAs('Mid', 'create_scheduled_job', {
       name: 'Theirs',
       agentId: strangerAgent,
       projectId: null,
@@ -351,7 +373,7 @@ describe('another user’s jobs', () => {
       schedule: { kind: 'daily', time: '09:00' },
       timeZone: 'Europe/London',
     });
-    const text = await callers.Lead(tool, { jobId: theirs.json.id, ...fields });
+    const text = await callAs('Lead', tool, { jobId: theirs.json.id, ...fields });
     expect(text).toContain('No such scheduled job');
     expect(text).not.toContain(REFUSED_REACH);
     expect(
