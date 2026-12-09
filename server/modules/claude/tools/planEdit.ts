@@ -70,7 +70,7 @@ const editInput = {
     .nullable()
     .optional()
     .describe(
-      "The plan this one supersedes: one of the owner's plans, not this one and not one whose own superseded chain leads back to it; null clears it",
+      'The plan this one supersedes, under the same limits (its superseded chain must not lead back here); null clears it',
     ),
   paragraphs: z
     .object({

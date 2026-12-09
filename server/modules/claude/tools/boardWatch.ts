@@ -17,7 +17,7 @@ export const UNWATCH_DESCRIPTION =
 
 const watchInput = {
   kind: z.enum(['task', 'plan']),
-  id: z.number().int().positive().describe('The card number or plan id, as read_board lists them'),
+  id: z.number().int().positive(),
 };
 
 const named = ({ kind, id }: { kind: 'task' | 'plan'; id: number }): string =>

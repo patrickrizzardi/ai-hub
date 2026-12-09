@@ -11,7 +11,7 @@ const VERIFIERS = `An agent's finishing move of a card that has verifier lenses,
 
 export const boardBlock: ToolBlock = {
   id: 'boardTools',
-  version: 2,
+  version: 3,
   sections: [
     {
       tools: [
@@ -27,6 +27,10 @@ export const boardBlock: ToolBlock = {
       text: SIGHT,
     },
     { tools: ['create_task', 'update_task'], text: CARD_WRITES },
+    {
+      tools: ['watch', 'unwatch'],
+      text: `kind says whether id is a card number or a plan id, as read_board lists them.`,
+    },
     { tools: ['move_task', 'accept_task'], text: ADMIN_MOVES },
     {
       tools: [

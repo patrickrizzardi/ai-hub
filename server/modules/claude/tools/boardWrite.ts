@@ -7,7 +7,7 @@ import { failure, toolText } from './contract';
 import type { HubOps } from './contract';
 import { OWNER_READS } from '../../../../shared/ownerText';
 
-export const UPDATE_TASK_DESCRIPTION = `Edits a task board card you may change and answers with it as saved: the fields you name, its trigger and its checklist; a field left out stays as it is. You may change your own card, one you lead or created, or one in a status you hold a grant on. Editing notes needs the version read_task showed: a card changed since saves nothing and answers with its current title, version and notes to merge from. Other fields apply to the card as it is now. A project holds at most ${MAX_FILE_TRIGGERS} waiting fileChange triggers.`;
+export const UPDATE_TASK_DESCRIPTION = `Edits a task board card you may change and answers with it as saved: the fields you name, its trigger and its checklist; a field left out stays as it is. You may change your own card, one you lead or created, or one whose status you hold a grant on. Editing notes needs the version read_task showed: a card changed since saves nothing and answers with its current title, version and notes to merge from. Other fields apply to the card as it is now. A project holds at most ${MAX_FILE_TRIGGERS} waiting fileChange triggers.`;
 
 export const CREATE_TASK_DESCRIPTION = `Adds a card to the task board backlog and answers with it. A backlog card cannot be accepted: move_task queues it first, and only the agent it is assigned to accepts it. It writes no plan: planId puts the card under a plan that exists.`;
 
@@ -34,7 +34,7 @@ const trigger = z
     z.object({
       kind: z.literal('cardDone'),
       taskId: id.describe(
-        'A card you can see, as read_board lists them, other than this one; the trigger fires when it reaches done',
+        'A card other than this one, as read_board lists them; the trigger fires when it reaches done',
       ),
       text: SHORT_TEXT.optional(),
     }),

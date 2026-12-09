@@ -17,7 +17,7 @@ import type { AskOutcome, HubOps } from './contract';
  */
 
 export const askAgentDescription = (waitMs: number): string =>
-  `Asks the agent that dispatched you a question and waits for its answer, returned as the tool's text. Only that agent can be asked, and only while its delegate line to you stands; with no agent above you the call is refused, and so is a second question while one is open. It waits at most ${durationText(waitMs)}; with no answer by then the question is withdrawn and the call says so. Attachments go in a <hub-message> with the question, even when the agent is in wait_for_agents and reads the question there.`;
+  `Asks the agent that dispatched you a question and waits for its answer, returned as the tool's text. Only that agent can be asked, and only while its delegate line to you stands; with no agent above you the call is refused, and so is a second question while one is open. It waits at most ${durationText(waitMs)}; the question is then withdrawn and the call says so. Attachments go in a <hub-message> with the question, even when the agent is in wait_for_agents and reads the question there.`;
 
 const askSchema = {
   text: z.string().min(1).max(100_000).describe('The question'),

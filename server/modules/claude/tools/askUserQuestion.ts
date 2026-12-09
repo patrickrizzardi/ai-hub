@@ -32,7 +32,7 @@ export const askUserQuestionDescription = (waitMs: number): string =>
     `Asks the owner a question in this session's chat and waits for the answer; it changes nothing else. The question shows as a card under your last message, and the owner's answer is the call's text. Refused in a session another agent dispatched, consulted or holds, in a verifier session, and while another question of yours is open.`,
     `Kinds: choice (the owner picks one option), multi (one or more), open (the owner types the answer; no options). Choice and multi take ${QUESTION_OPTIONS_MIN} to ${QUESTION_OPTIONS_MAX} options, each one line and unique ignoring case. The hub adds "${OTHER_OPTION}" after them with a box for the owner's own words (in multi, tickable beside your options), so an option named ${OTHER_OPTION}, in any case, is refused.`,
     `The answer lists each picked option by number and words; the owner's typed words come last. An open answer is the owner's words.`,
-    `Waits at most ${durationText(waitMs)}. With no answer by then, or when your run ends during the wait, the question closes, can no longer be answered, and the call says so. It cannot show images (share_image does).`,
+    `Waits at most ${durationText(waitMs)}. When your run ends during the wait, or the time is up, the question closes, can no longer be answered, and the call says so. It cannot show images (share_image does).`,
   ].join('\n\n');
 
 const inputSchema = {

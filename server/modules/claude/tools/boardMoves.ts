@@ -24,9 +24,9 @@ const afterAccept = (reports: boolean): string =>
     'break the card into steps with update_task addSteps, tick each with update_task tickSteps as it is done, and end with move_task to needsReview, done or blocked (with a reason).',
   ].join(' ');
 
-export const MOVE_TASK_DESCRIPTION = `Moves a task board card to another status and answers with the card. You may move your own card out of inProgress to needsReview, blocked or done (done only from inProgress, needsReview or inReview; cancelled drops work), and a card you blocked yourself back to inProgress; a lead may move the cards of the agents it leads; a status you hold a grant on may be moved out of. A queued card is never started here, and a move to the status the card already has is refused.
+export const MOVE_TASK_DESCRIPTION = `Moves a task board card to another status and answers with the card. You may move your own card out of inProgress to needsReview, blocked or done (done only from inProgress, needsReview or inReview; cancelled drops work), and a card you blocked yourself back to inProgress; a lead may move the cards of the agents it leads; a card whose status you hold a grant on may be moved out of it. A queued card is never started here, and a move to the status the card already has is refused.
 
-Blocked: a move to blocked needs a reason and a blockedBy. "lead" (default) waits on a lead agent. "owner" asks the owner to approve or reject, so the reason must be a proposal Approve alone completes: "Order the quiet case fan, $34", not "which fan?". State what is being decided first, then list the options with the recommended one first. You are woken with the answer. A card blocked on the owner leaves blocked only by the owner.
+Blocked: a move to blocked needs a reason and a blockedBy. "lead" (default) waits on a lead agent. "owner" asks the owner to approve or reject. You are woken with the answer. A card blocked on the owner leaves blocked only by the owner.
 
 Finishing: a card with done criteria (an exit test, shown by accept_task and read_task) needs claims to move from inProgress to needsReview or done; on a spike they are your findings. You are not woken for a verifier round.
 
