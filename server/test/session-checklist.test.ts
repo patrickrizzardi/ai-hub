@@ -163,6 +163,7 @@ beforeAll(async () => {
     taskId: number,
     actorSessionId: string,
     actorAgentId: number,
+    at: Date = new Date(),
   ): Promise<void> => {
     await TaskEvent.create({
       taskId,
@@ -172,6 +173,7 @@ beforeAll(async () => {
       actorSessionId,
       actorAgentId,
       blockedBy: 'lead',
+      at,
     });
   };
   world.blockedOnLead = await card('Blocked on the lead', {
@@ -206,7 +208,7 @@ beforeAll(async () => {
     sentForTaskId: world.reBlocked,
     agentId: worker.id,
   });
-  await blockedBy(world.reBlocked, firstBlocker, worker.id);
+  await blockedBy(world.reBlocked, firstBlocker, worker.id, new Date(Date.now() + 3_600_000));
   await TaskEvent.create({
     taskId: world.reBlocked,
     userId: world.user,
@@ -279,6 +281,15 @@ describe('GET /sessions/:id/checklist', () => {
     });
     expect(line(world.withReason)).toMatchObject({ text: 'Approve the merge', progress: null });
     expect(line(world.sentToChild)).toBeNull();
+  });
+
+  test('Medium: a blocked card names the lead of the worker that blocked it, never the lead’s own lead, and the latest block by id wins', async () => {
+    const response = await h.api(
+      world.user,
+      'GET',
+      `/api/v1/sessions/${world.successor}/checklist`,
+    );
+    const { items } = v.parse(SessionChecklistSchema, response.json);
     const blockedOn = (id: number) => items.find((item) => item.id === id)?.blockedOnName;
     expect(blockedOn(world.blockedOnLead)).toBe('Director of Engineering');
     expect(blockedOn(world.withReason)).toBeNull();
