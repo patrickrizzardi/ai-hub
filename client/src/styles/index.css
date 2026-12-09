@@ -209,6 +209,8 @@
   --animate-step-flash: step-flash 1s ease;
   --animate-saved: saved-fade 1.8s ease forwards;
   --animate-spinner: spinner 0.8s linear infinite;
+  /* the session checklist's box for a card being worked: its dashed edge marches round the box */
+  --animate-march: march 0.9s linear infinite;
   /* the backup banner appearing, or changing face when a run ends */
   --animate-banner-in: banner-in 150ms ease-out;
   /* the backup banner leaving, on Dismiss or when a finished one clears itself */
@@ -319,6 +321,12 @@
   @keyframes caret {
     50% {
       opacity: 0;
+    }
+  }
+
+  @keyframes march {
+    to {
+      stroke-dashoffset: -5;
     }
   }
 

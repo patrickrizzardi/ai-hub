@@ -23,6 +23,7 @@ import { AttachmentChips } from './AttachmentChips';
 import { ContentsMenu } from '../contents/ContentsMenu';
 import { ContentsOutline } from '../contents/ContentsOutline';
 import type { ContentsModel } from '../contents/useContentsModel';
+import { ChecklistTray } from '../checklist/ChecklistTray';
 import { ContinuedIn, HAND_OFF_HOLD_NOTE, HandedOffNotice } from './HandOffControl';
 import { ImagesButton } from './ImagesButton';
 import { ImageViewerProvider } from './ImageViewer';
@@ -231,6 +232,7 @@ export const Conversation = ({
             </div>
           ),
         )}
+        <ChecklistTray key={session.id} sessionId={session.id} />
         {session.replacedBySessionId === null ? (
           <Composer
             label={`Message ${name}`}
