@@ -12,27 +12,24 @@ import type {
   ScheduledJobInput,
   ScheduledJobUpdate,
   ScheduledJobView,
-  ScheduledRunDetail,
 } from '../../../shared/validation/Scheduler';
 import { agentMayUseProject } from '../projects/agentAccess';
-import { pausedAll } from '../sessions/allHold';
-import { SchedulerError, invalidField, noSuchJob } from './errors';
+import { invalidField, noSuchJob } from './errors';
 import { viewsOfJobs } from './jobViews';
-import { pushJob, pushRun } from './push';
-import { findRunDetails } from './runViews';
-import { namesOfJob, refreshRunNames } from './snapshot';
-import { startRun } from './start';
+import { pushJob } from './push';
+import { refreshRunNames } from './snapshot';
 
 /*
- * The owner's scheduled jobs: create, read, update, delete, Run now. Every function takes the
- * owner's userId and filters on it, so another user's job is a notFound; the agent and project must
- * be the owner's with the project attached to the agent, as a dispatch needs. The input is
- * validated by shared/validation/Scheduler.ts before it gets here. nextRunAt is worked out from now
- * whenever the schedule, the time zone or the on/off switch changes, so a job switched on again
- * never fires for the time it was off; an edit of the name, brief, agent or project leaves it.
+ * The owner's scheduled jobs: create, read, update, delete (Run now is runNow.ts). Every function
+ * takes the owner's userId and filters on it, so another user's job is a notFound; the agent and
+ * project must be the owner's with the project attached to the agent, as a dispatch needs. The
+ * input is validated by shared/validation/Scheduler.ts before it gets here. nextRunAt is worked
+ * out from now whenever the schedule, the time zone or the on/off switch changes, so a job
+ * switched on again never fires for the time it was off; an edit of the name, brief, agent or
+ * project leaves it.
  */
 
-const ownedJob = async (
+export const ownedJob = async (
   userId: number,
   id: number,
   transaction?: Transaction,
@@ -193,51 +190,6 @@ export const deleteJob = async (userId: number, id: number): Promise<void> => {
     });
     await job.destroy({ transaction });
   });
-};
-
-const RUN_NOW_PAUSED_MESSAGE =
-  'Pause all is on, so nothing starts. Resume all first, then Run now.';
-
-/*
- * Run now: a run due now, whatever the job's schedule, and also when the job is off. Refused (409)
- * while a run of the job is going or waiting, while Pause all is on (nothing starts then), and
- * when no place under the running-agents limit is free right now: the owner asked for it at this moment, so it does not queue. The schedule is
- * not moved. The session is started before the answer, which is the run as it stands.
- */
-export const runNow = async (userId: number, id: number): Promise<ScheduledRunDetail> => {
-  const now = new Date();
-  const run = await sequelize.transaction(async (transaction) => {
-    const job = await ownedJob(userId, id, transaction);
-    if (pausedAll(userId)) throw new SchedulerError(RUN_NOW_PAUSED_MESSAGE, 'conflict');
-    const unsettled = await ScheduledRun.count({
-      where: { jobId: job.id, status: 'ran', settledAt: { [Op.is]: null } },
-      transaction,
-    });
-    if (unsettled > 0) {
-      throw new SchedulerError('A run of this job is still going', 'conflict');
-    }
-    return ScheduledRun.create(
-      {
-        jobId: job.id,
-        userId,
-        ...(await namesOfJob(job, transaction)),
-        dueAt: now,
-        manual: true,
-        status: 'ran',
-      },
-      { transaction },
-    );
-  });
-  const result = await startRun(run.id, now);
-  if (result.kind === 'waiting') {
-    await ScheduledRun.destroy({ where: { id: run.id, userId } });
-    throw new SchedulerError(result.reason, 'conflict');
-  }
-  await pushJob(userId, id);
-  await pushRun(userId, run.id);
-  const [detail] = await findRunDetails(userId, { ids: [run.id] });
-  if (detail === undefined) throw new SchedulerError('The run could not be started', 'conflict');
-  return detail;
 };
 
 // The next PREVIEW_TIMES due times of a schedule from now, for the picker's "Next run" line.
