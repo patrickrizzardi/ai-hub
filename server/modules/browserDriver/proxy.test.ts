@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { startDriveProxy } from './proxy';
 import type { DriveProxy } from './proxy';
 import type { DialApp } from './reach';
+import { BIG_BODY_BYTES, readSlowly, serveBigBody } from '../sandbox/slowReader';
 
 const proxies: Array<DriveProxy> = [];
 const servers: Array<Server> = [];
@@ -120,5 +121,14 @@ describe('startDriveProxy', () => {
     rmSync(directory, { recursive: true, force: true });
     expect(proxy.port).toBeNull();
     expect(answer).toBe('app saw GET');
+  });
+
+  test('High: cuts off the tail of a large app response when the app closes while the browser reads slowly', async () => {
+    const appPort = await serveBigBody(servers);
+    const proxy = await startLoopback(async () => dialDirect(appPort));
+    proxies.push(proxy);
+    const client = createConnection({ host: '127.0.0.1', port: proxy.port ?? 0 });
+    client.write('GET http://localhost:3000/big.js HTTP/1.1\r\nHost: x\r\n\r\n');
+    expect(await readSlowly(client)).toBe(BIG_BODY_BYTES);
   });
 });

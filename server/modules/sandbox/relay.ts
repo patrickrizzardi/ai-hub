@@ -6,7 +6,7 @@ import { constants } from 'node:os';
 
 /*
  * The in-sandbox half of an agent's network (sandbox/egress.ts is the hub's half), and the first
- * process an egress sandbox starts (sandbox/bwrap.ts). It is run, never imported, and only this
+ * process an egress sandbox starts (sandbox/bwrap.ts). It is run, and the hub imports only joinSockets from it. Only this
  * file is bound into the sandbox, so it imports nothing but Node's built-ins.
  *
  *   bun relay.ts <cwd> [--reach=<socket>] <proxyPort>=<socket> [<port>=<socket> ...] -- <command> [args ...]
@@ -93,6 +93,33 @@ const connectRetrying = (
   attempt();
 };
 
+export const joinSockets = (a: Socket, b: Socket, idleMs: number | null): void => {
+  for (const [from, to] of [
+    [a, b],
+    [b, a],
+  ] as const) {
+    let endedCleanly = false;
+    from.once('end', () => {
+      endedCleanly = true;
+    });
+    from.on('error', () => to.destroy());
+    from.once('close', () => {
+      if (!endedCleanly || to.writableFinished || to.destroyed) {
+        to.destroy();
+        return;
+      }
+      to.once('finish', () => to.destroy());
+    });
+    if (idleMs !== null) {
+      from.setTimeout(idleMs, () => {
+        from.destroy();
+      });
+    }
+  }
+  a.pipe(b);
+  b.pipe(a);
+};
+
 const relay = async ({ port, socket }: Listener): Promise<void> =>
   new Promise((ready, failed) => {
     const server = createServer((client) => {
@@ -101,10 +128,7 @@ const relay = async ({ port, socket }: Listener): Promise<void> =>
       connectRetrying(
         socket,
         (out) => {
-          out.on('error', () => client.destroy());
-          out.on('close', () => client.destroy());
-          client.on('close', () => out.destroy());
-          client.pipe(out).pipe(client);
+          joinSockets(client, out, null);
           client.resume();
         },
         () => {
@@ -141,12 +165,9 @@ const serveReach = async (socket: string): Promise<void> =>
           hub.end('refused\n');
         });
         app.once('connect', () => {
-          app.on('error', () => hub.destroy());
-          hub.on('close', () => app.destroy());
-          app.on('close', () => hub.destroy());
           hub.write('ok\n');
           if (rest.length > 0) app.write(rest);
-          hub.pipe(app).pipe(hub);
+          joinSockets(hub, app, null);
           hub.resume();
         });
       };

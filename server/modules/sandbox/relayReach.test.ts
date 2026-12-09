@@ -3,11 +3,12 @@ import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { createConnection } from 'node:net';
-import type { Socket } from 'node:net';
+import type { Server, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { REACH_SOCKET_INSIDE, REACH_SOCKET_NAME, sandboxArgs } from './bwrap';
 import { RELAY_SCRIPT } from './egress';
+import { BIG_BODY_BYTES, connectTo, readSlowly, serveBigBody } from './slowReader';
 
 const directories: Array<string> = [];
 const relays: Array<ChildProcess> = [];
@@ -90,6 +91,17 @@ describe('the relay with --reach', () => {
       socket.write('GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n');
     });
     expect(body).toContain('app answered');
+  });
+
+  test('High: cuts off the tail of a large app response when the app closes while the hub reads slowly', async () => {
+    const servers: Array<Server> = [];
+    const bigPort = await serveBigBody(servers);
+    const { reach } = await startRelay(true);
+    const hub = await connectTo({ path: reach });
+    hub.write(`${bigPort}\n`);
+    const received = await readSlowly(hub);
+    for (const server of servers) server.close();
+    expect(received).toBe(BIG_BODY_BYTES + 'ok\n'.length);
   });
 
   test('Medium: answers refused for a closed port and for a line that is no port, and keeps serving', async () => {

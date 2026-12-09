@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import type { EgressNetwork } from './bwrap';
 import { canonicalAddress, chooseDestination, hostRefusal, portRefusal } from './policy';
 import { HEAD_MAX_BYTES, parseProxyRequest } from './proxyRequest';
+import { joinSockets } from './relay';
 
 /*
  * The hub-side half of a sandboxed agent's network (claude/confine.ts). The agent runs in a
@@ -143,24 +144,6 @@ export const answer = (client: Socket, status: number, text: string): void => {
   );
 };
 
-// Pipes two connected sockets both ways; either side's close or error takes the other down.
-export const splice = (a: Socket, b: Socket, idleMs: number | null): void => {
-  for (const [from, to] of [
-    [a, b],
-    [b, a],
-  ] as const) {
-    from.on('error', () => to.destroy());
-    from.on('close', () => to.destroy());
-    if (idleMs !== null) {
-      from.setTimeout(idleMs, () => {
-        from.destroy();
-      });
-    }
-  }
-  a.pipe(b);
-  b.pipe(a);
-};
-
 // gone: the client closed before the upstream connected, so there is no one to answer
 type Failure = 'refused' | 'unreachable' | 'timeout' | 'gone';
 
@@ -285,7 +268,7 @@ const serveProxy = (client: Socket, deps: ProxyDeps): void => {
       (upstream) => {
         if (request.kind === 'connect') client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
         if (first.length > 0) upstream.write(first);
-        splice(client, upstream, IDLE_TIMEOUT_MS);
+        joinSockets(client, upstream, IDLE_TIMEOUT_MS);
         client.resume();
       },
       (failure, detail) => {
@@ -310,7 +293,7 @@ const servePipe = (client: Socket, route: ServiceRoute, dial: Dial): void => {
     client,
     () => dial(route.target.host, route.target.port),
     (upstream) => {
-      splice(client, upstream, null);
+      joinSockets(client, upstream, null);
       client.resume();
     },
     () => {
