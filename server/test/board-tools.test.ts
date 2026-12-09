@@ -920,11 +920,7 @@ describe('the retired create_plan tool', () => {
   });
 });
 
-describe('dispatch_agent taskId', () => {
-  // High tier (authorization). Bug caught: a worker dispatched for a card its lead made finding
-  // "Card not found"; taskId granting a card the dispatcher cannot see (another owner's included),
-  // or more than that one card; a new agent started with no card, a replacement included; a
-  // continued session needing one.
+describe('High authz: dispatch_agent taskId (a worker finding "Card not found" for the card sent for; taskId granting a card the dispatcher cannot see, or more than that one)', () => {
   const made = async (title: string): Promise<number> =>
     Number(
       /#(\d+)/.exec(textOf(await w.lead('create_task', { title, projectId: w.project })))?.[1],
@@ -962,7 +958,7 @@ describe('dispatch_agent taskId', () => {
     expect(await Session.count({ where: { userId: w.user } })).toBe(before);
   });
 
-  test('a new agent with no taskId is refused naming the fix, and nothing starts', async () => {
+  test('High authz: a new agent started with no card is refused naming create_task and the throwaway and catch-all dodges, and no session starts', async () => {
     const { default: Session } = await import('../database/models/Session');
     const before = await Session.count({ where: { userId: w.user } });
     const refused = await dispatchWorker({ noCard: true }, 'no card');
@@ -974,7 +970,7 @@ describe('dispatch_agent taskId', () => {
     expect(await Session.count({ where: { userId: w.user } })).toBe(before);
   });
 
-  test('a replacement with no taskId is refused the same way, before anything else is checked', async () => {
+  test('High authz: a replacement started with no card is refused for the card, not for its other fields', async () => {
     const refused = await dispatchWorker(
       {
         noCard: true,
@@ -987,7 +983,7 @@ describe('dispatch_agent taskId', () => {
     expect(textOf(refused)).toContain('a new agent needs a card');
   });
 
-  test('a new agent with a card starts, and a continued session needs none', async () => {
+  test('High authz: the card gate over-reaching: a new agent with a card still starts, and a continued session needs none', async () => {
     const card = await made('Started and continued');
     const started = await dispatchWorker({ taskId: card }, 'with a card');
     expect(started.isError).toBeUndefined();
