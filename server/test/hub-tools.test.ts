@@ -1265,6 +1265,30 @@ describe('which hub tools an agent is served', () => {
       release('mv4-m');
     });
 
+    // Medium tier. Bug caught (card #1926): the hub moving a dispatched worker mid-work on its own
+    // (changeDecisions.ts tellGit after a merge or a worktree removal: moveSession with the default
+    // hub attach, no session attach) losing the worker's link to its lead, so the report of the run it
+    // restarts, or of a later wake, reaches no one, or reaches the lead twice.
+    test('Medium: a session the hub moves mid-work reports to its lead exactly once, then again on a later wake', async () => {
+      const { w, manager, child, moverRun } = await dispatchedMover('mv5');
+      const { moveSession, sendHubMessage } = await import('../modules/sessions/dispatch');
+      moveSession(w.user, child, 'Your worktree was removed; you work in the shared folder now.');
+      const carriedOn = await until(() =>
+        runs.find((run) => run.sessionId === child && run !== moverRun),
+      );
+      expect(moverRun.cancelled).toBe(true);
+      await until(() => (carriedOn.finished ? true : undefined));
+      const [report] = await until(() => (manager.sent.length > 0 ? manager.sent : undefined));
+      expect(report).toContain(`Session ${child}: finished`);
+      await h.api(w.user, 'GET', '/api/v1/health');
+      await Bun.sleep(20);
+      expect(manager.sent).toHaveLength(1);
+      await sendHubMessage(w.user, child, 'a child of yours reported', null);
+      const [, later] = await until(() => (manager.sent.length > 1 ? manager.sent : undefined));
+      expect(later).toContain(`Session ${child}: finished.`);
+      release('mv5-m');
+    });
+
     // Medium tier. Bug caught: a run that ended on its own after calling change_project settled and
     // handed its report up, so the run the move then started settled with nobody to report to and
     // the dispatcher never heard the real result.
