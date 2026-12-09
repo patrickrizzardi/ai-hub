@@ -63,7 +63,7 @@ export const ProofBody = ({
       {choice.older ? (
         <div
           role="status"
-          className="flex items-start gap-2.5 border-b border-warn-hair bg-warn-wash px-5 py-2.5 text-ui max-sm:px-3.5"
+          className="flex items-start gap-2.5 border-b border-warn-hair bg-warn-wash px-5 py-2.5 text-ui leading-normal max-sm:px-3.5"
         >
           <Icon name="warn" size={15} className="mt-px flex-none text-warn" />
           <span>
