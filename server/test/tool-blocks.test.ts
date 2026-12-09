@@ -56,6 +56,8 @@ const FIELDS_TEXT = 'A field left out keeps the item';
 const NEW_ITEM_TEXT = 'A new item is matched by its name';
 const ROLES_TEXT = 'An agent gets every rule and runbook that shares a role';
 const DECISION_TEXT = 'reaches you later as a hub message';
+const REQUEST_CAP_TEXT = 'at most 25 requests waiting for the owner';
+const SWITCHES_TEXT = "the owner's switch for its action";
 const ONE_AT_A_TIME_TEXT = 'you have one at a time';
 const HANDED_OFF_TEXT = 'refused naming the successor';
 const RULES_TEXT = 'A global rule or runbook with no role';
@@ -132,7 +134,7 @@ describe('the text hub tools share, sent once per block and only for tools the r
     // an attach needs no worktree and always waits for the owner, so it gets the approval text only
     {
       held: hub('git_attach_github'),
-      present: [APPROVAL_TEXT],
+      present: [APPROVAL_TEXT, SWITCHES_TEXT],
       absent: [PROJECT_TEXT, LOCAL_TEXT, GITHUB_TEXT, SHELL_TEXT],
     },
     {
@@ -427,7 +429,12 @@ describe('the text hub tools share, sent once per block and only for tools the r
     { held: hub('delete_runbook'), present: [DECISION_TEXT], absent: [ONE_AT_A_TIME_TEXT] },
     { held: hub('list_library_changes'), present: [], absent: [DECISION_TEXT] },
     { held: hub('withdraw_library_change', 'read_rule'), present: [], absent: [DECISION_TEXT] },
-    { held: hub('git_push', 'pr_create'), present: [], absent: [DECISION_TEXT] },
+    {
+      held: hub('git_push', 'pr_create'),
+      present: [REQUEST_CAP_TEXT],
+      absent: [DECISION_TEXT, ONE_AT_A_TIME_TEXT],
+    },
+    { held: hub('git_commit', 'pr_read'), present: [], absent: [REQUEST_CAP_TEXT] },
     {
       held: hub(
         'ssh_access_request',

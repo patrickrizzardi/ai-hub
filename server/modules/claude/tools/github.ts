@@ -2,7 +2,7 @@ import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { signalOf } from './contract';
 import type { HubOps } from './contract';
-import { gatedLead, reasonField, runGitTool } from './git';
+import { reasonField, runGitTool } from './git';
 import { OWNER_READS } from '../../../../shared/ownerText';
 import { RUNS_SHOWN_DEFAULT, WORKFLOW_NAME } from './gitOps';
 
@@ -21,7 +21,7 @@ import { RUNS_SHOWN_DEFAULT, WORKFLOW_NAME } from './gitOps';
  * for the run, as wait_for_agents's is.
  */
 
-export const PR_CREATE_DESCRIPTION = `Open a pull request from a branch into a base branch, with your title and body. The head branch must be on GitHub (git_push, from the worktree that holds it), your own worktree's at its latest commit, and still at that commit when the request runs. When the branch already has an open pull request into that base, it is shown and nothing is opened (change it with pr_update); a pull request into another base opens beside it. ${gatedLead('Opening it', 'opening pull requests', false)}`;
+export const PR_CREATE_DESCRIPTION = `Open a pull request from a branch into a base branch, with your title and body. The head branch must be on GitHub (git_push, from the worktree that holds it), your own worktree's at its latest commit, and still at that commit when the request runs. When the branch already has an open pull request into that base, it is shown and nothing is opened (change it with pr_update); a pull request into another base opens beside it.`;
 
 export const PR_READ_DESCRIPTION = `Read a pull request: its state, whether GitHub can merge it, its head commit, its body, every review (author, verdict, summary) and the last 20 conversation comments with the comment count. Up to 2,000 reviews and 2,000 comments are read (a comment count past that says "more than"); comments on lines of code inside a review are not read. Read-only. Its checks are in pr_checks.`;
 
@@ -29,7 +29,7 @@ export const PR_COMMENT_DESCRIPTION = `Add a comment to a pull request. It needs
 
 export const PR_UPDATE_DESCRIPTION = `Change a pull request's title or body, close or reopen it with state, or take a draft out of draft with readyForReview. Only what you give changes; a call that gives none is refused. It needs no approval, and answers with the pull request as it is then. It cannot change a merged pull request or the base branch (open a new pull request into the other base with pr_create), and it cannot merge (pr_merge does).`;
 
-export const PR_MERGE_DESCRIPTION = `Merge the pull request of your own worktree's branch into its base on GitHub, never another one. A closed pull request is refused, and one merged already is answered as merged. A method the repository does not allow is refused, naming those it does. GitHub refuses a merge its checks or reviews block, and says why. A pull request that moves on to a new commit after you ask is not merged. The branch on GitHub is deleted afterwards only while it is still at the merged commit. While another pull request is open from the same branch (into another base), the branch on GitHub, your worktree and its local branch are all kept, because deleting the branch would close that pull request; the answer says so. Otherwise your worktree and its local branch are removed once everything in the worktree is in the pull request and your session has no run going (a merge done in your own step, or approved while you run, waits for the run to end); a worktree with other work is kept and marked as needing the owner's attention. ${gatedLead('A merge', 'merges into the base branch', true)}`;
+export const PR_MERGE_DESCRIPTION = `Merge the pull request of your own worktree's branch into its base on GitHub, never another one. A closed pull request is refused, and one merged already is answered as merged. A method the repository does not allow is refused, naming those it does. GitHub refuses a merge its checks or reviews block, and says why. A pull request that moves on to a new commit after you ask is not merged. The branch on GitHub is deleted afterwards only while it is still at the merged commit. While another pull request is open from the same branch (into another base), the branch on GitHub, your worktree and its local branch are all kept, because deleting the branch would close that pull request; the answer says so. Otherwise your worktree and its local branch are removed once everything in the worktree is in the pull request and your session has no run going (a merge done in your own step, or approved while you run, waits for the run to end); a worktree with other work is kept and marked as needing the owner's attention.`;
 
 export const ISSUE_READ_DESCRIPTION = `Read an issue: title, state, author, labels, body, and the last 20 comments with the comment count (read up to 2,000; a count past that says "more than"). A pull request's number reads that pull request the same way. Read-only.`;
 
@@ -37,7 +37,7 @@ export const ISSUE_LIST_DESCRIPTION = `List issues, newest first, with number, s
 
 export const ISSUE_COMMENT_DESCRIPTION = `Add a comment to an issue. It needs no approval, and answers with the comment's address. It cannot edit or delete a comment, or close an issue.`;
 
-export const ISSUE_CREATE_DESCRIPTION = `Open an issue with your title, body and labels. ${gatedLead('Opening it', 'opening issues', false)}`;
+export const ISSUE_CREATE_DESCRIPTION = `Open an issue with your title, body and labels.`;
 
 export const PR_CHECKS_DESCRIPTION = `Show the CI of a pull request at its head commit: every GitHub Actions job, other check run and commit status (the latest per context), up to 2,000 of each, as pass, fail, pending or skipped, with an Actions job's jobId for ci_logs and the number of workflow runs on that commit not yet finished. Read-only.`;
 
@@ -49,7 +49,7 @@ export const PR_DIFF_DESCRIPTION = `Show the changed files and diff of a pull re
 
 export const CI_RUNS_DESCRIPTION = `List the newest GitHub Actions workflow runs on a branch, a pull request's branch or not (the default branch's deploys and scheduled runs, say), newest first: id, workflow name, event, status or conclusion, commit, start time and address, and under each run its jobs with status or conclusion and jobId. It needs no pull request and no worktree. Each run costs one more GitHub request for its jobs. Read-only. It cannot read a job's log (ci_logs reads those of a pull request's runs) or rerun anything.`;
 
-export const WORKFLOW_DISPATCH_DESCRIPTION = `Start a GitHub Actions workflow that declares the workflow_dispatch trigger, on a branch, with optional inputs. The branch must exist on GitHub, or the call is refused at once; GitHub refuses a workflow with no workflow_dispatch trigger on that branch, with its reason. GitHub answers a dispatch with no run id, so after the run starts the hub reads GitHub back and names the newest run of that workflow on that branch since the dispatch, saying plainly that another run started at the same moment would look the same, or that none had registered yet; follow it with ci_runs. ${gatedLead('Starting it', 'starting workflow runs', true)}`;
+export const WORKFLOW_DISPATCH_DESCRIPTION = `Start a GitHub Actions workflow that declares the workflow_dispatch trigger, on a branch, with optional inputs. The branch must exist on GitHub, or the call is refused at once; GitHub refuses a workflow with no workflow_dispatch trigger on that branch, with its reason. GitHub answers a dispatch with no run id, so after the run starts the hub reads GitHub back and names the newest run of that workflow on that branch since the dispatch, saying plainly that another run started at the same moment would look the same, or that none had registered yet; follow it with ci_runs.`;
 
 export const waitForChecksDescription = (waitMs: number): string =>
   `Wait until every check of a pull request has finished, then show them as pr_checks does. The hub looks every 15 seconds (every 60 while the owner's token has fewer than 300 GitHub requests left this hour), so one call replaces polling. It answers that every check finished only once no check or workflow run on the head commit is pending, two looks in a row saw the same finished checks, and 30 seconds have passed since the hub last recorded a change to your worktree (a push among them; for a branch you hold no worktree on, since the wait began), so a late-registering job is not missed; when no check has registered by then, it says none did. A wait lasts at most ${Math.round(waitMs / 60_000)} minutes: checks still running or not started by then are shown as they are, and you can wait again. A pause or stop on your session (the owner's, a lead's, or Pause all), or a stop of your step, ends it early with the checks as they are; a wait begun while a pause or stop stands answers at once with one look, so wait again once you are resumed. Read-only.`;
