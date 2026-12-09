@@ -7,6 +7,7 @@ import { MemoryRouter } from 'react-router';
 import type { ArtifactRow } from '../artifacts/api/types';
 import type { SessionFile } from '@shared/validation/SessionFile';
 import type { SessionImage } from '@shared/validation/SessionImage';
+import type { SessionChecklist } from '@shared/validation/SessionChecklist';
 import type { SessionQuestionView } from '@shared/validation/SessionQuestion';
 
 import { TooltipProvider } from '@/components/ui/Tooltip';
@@ -310,6 +311,7 @@ export const fakeSessionsServer = (
     images = {},
     files = {},
     artifacts = {},
+    checklists = {},
     questions = {},
     others = [],
     topLevelAnswersEvery = false,
@@ -324,6 +326,8 @@ export const fakeSessionsServer = (
     readonly files?: Record<string, Array<SessionFile>>;
     /** Each session's tree's artifacts, as GET /sessions/:id/artifacts lists them. */
     readonly artifacts?: Record<string, Array<ArtifactRow>>;
+    /** Each session's checklist, as GET /sessions/:id/checklist answers it; a session with none has no cards. */
+    readonly checklists?: Record<string, SessionChecklist>;
     /** Each session's questions, as GET /sessions/:id/questions lists them; an answer updates them. */
     readonly questions?: Record<string, Array<SessionQuestionView>>;
     /** Set to make the hub refuse every hand-over with 409 and `refusedHandoverMessage`. */
@@ -511,6 +515,11 @@ export const fakeSessionsServer = (
     if (artifactList?.[1] !== undefined) {
       requests.push({ method, path });
       return json(artifacts[artifactList[1]] ?? []);
+    }
+    const checklist = /^\/sessions\/([^/]+)\/checklist$/.exec(path);
+    if (checklist?.[1] !== undefined) {
+      requests.push({ method, path });
+      return json(checklists[checklist[1]] ?? { items: [] });
     }
     const control = /^\/agent-controls\/([^/]+)\/(pause|stop|kill|resume)$/.exec(path);
     if (control !== null && method === 'POST') {
