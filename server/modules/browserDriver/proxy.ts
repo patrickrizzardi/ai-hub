@@ -1,7 +1,8 @@
 import { createServer } from 'node:net';
 import type { Server, Socket } from 'node:net';
 import { HEAD_MAX_BYTES, parseProxyRequest } from '../sandbox/proxyRequest';
-import { answer, splice } from '../sandbox/egress';
+import { answer } from '../sandbox/egress';
+import { joinSockets } from '../sandbox/relay';
 import type { DialApp } from './reach';
 import { PROXY_HEAD_TIMEOUT_MS } from './limits';
 
@@ -67,7 +68,7 @@ export const startDriveProxy = async (dial: DialApp, listen: ProxyListen): Promi
             client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
           }
           if (first.length > 0) upstream.write(first);
-          splice(client, upstream, null);
+          joinSockets(client, upstream, null);
           client.resume();
         },
         (error: unknown) => {

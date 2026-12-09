@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import type { EgressNetwork } from './bwrap';
 import { canonicalAddress, chooseDestination, hostRefusal, portRefusal } from './policy';
 import { HEAD_MAX_BYTES, parseProxyRequest } from './proxyRequest';
+import { joinSockets } from './relay';
 
 /*
  * The hub-side half of a sandboxed agent's network (claude/confine.ts). The agent runs in a
@@ -143,31 +144,13 @@ export const answer = (client: Socket, status: number, text: string): void => {
   );
 };
 
-// Pipes two connected sockets both ways; either side's close or error takes the other down.
-export const splice = (a: Socket, b: Socket, idleMs: number | null): void => {
-  for (const [from, to] of [
-    [a, b],
-    [b, a],
-  ] as const) {
-    from.on('error', () => to.destroy());
-    from.on('close', () => to.destroy());
-    if (idleMs !== null) {
-      from.setTimeout(idleMs, () => {
-        from.destroy();
-      });
-    }
-  }
-  a.pipe(b);
-  b.pipe(a);
-};
-
 // gone: the client closed before the upstream connected, so there is no one to answer
 type Failure = 'refused' | 'unreachable' | 'timeout' | 'gone';
 
 /*
  * Opens the upstream for `client` (open may resolve a name first), then hands it on connected;
  * a refusal, a failure or CONNECT_TIMEOUT_MS first reports that instead. The deadline covers name
- * resolution too. A client that goes away first cancels it, so no upstream outlives its client.
+ * resolution too. A client that goes away first cancels it, so no upstream is left connecting for it.
  */
 const connectFor = (
   client: Socket,
@@ -220,6 +203,8 @@ const connectFor = (
     );
 };
 
+type CountInConnection = (socket: Socket) => void;
+
 interface ProxyDeps {
   resolve: Resolve;
   dial: Dial;
@@ -235,7 +220,11 @@ const openChecked =
   };
 
 // Serves one connection to proxy.sock, from its first byte to the end of the tunnel.
-const serveProxy = (client: Socket, deps: ProxyDeps): void => {
+const serveProxy = (
+  client: Socket,
+  deps: ProxyDeps,
+  countInConnection: CountInConnection,
+): void => {
   let head = Buffer.alloc(0);
   const headTimer = setTimeout(() => {
     client.off('data', onData);
@@ -285,7 +274,8 @@ const serveProxy = (client: Socket, deps: ProxyDeps): void => {
       (upstream) => {
         if (request.kind === 'connect') client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
         if (first.length > 0) upstream.write(first);
-        splice(client, upstream, IDLE_TIMEOUT_MS);
+        countInConnection(upstream);
+        joinSockets(client, upstream, IDLE_TIMEOUT_MS);
         client.resume();
       },
       (failure, detail) => {
@@ -304,13 +294,19 @@ const serveProxy = (client: Socket, deps: ProxyDeps): void => {
 };
 
 // Serves one connection to a service's socket: a raw pipe to its target, dialled by name.
-const servePipe = (client: Socket, route: ServiceRoute, dial: Dial): void => {
+const servePipe = (
+  client: Socket,
+  route: ServiceRoute,
+  dial: Dial,
+  countInConnection: CountInConnection,
+): void => {
   client.pause();
   connectFor(
     client,
     () => dial(route.target.host, route.target.port),
     (upstream) => {
-      splice(client, upstream, null);
+      countInConnection(upstream);
+      joinSockets(client, upstream, null);
       client.resume();
     },
     () => {
@@ -350,26 +346,37 @@ export const openEgress = (
   if (paths.some((path) => Buffer.byteLength(path) > SOCKET_PATH_MAX)) {
     throw new Error(`The egress directory ${dir} is too long a path for a unix socket`);
   }
-  const open = new Set<Socket>();
+  const open = new Set<Set<Socket>>();
   let closed = false;
   const deps: ProxyDeps = { resolve, dial, local: localAddresses() };
   const tracked =
-    (serve: (client: Socket) => void, onFull: (client: Socket) => void) =>
+    (
+      serve: (client: Socket, countInConnection: CountInConnection) => void,
+      onFull: (client: Socket) => void,
+    ) =>
     (client: Socket): void => {
       client.on('error', () => undefined);
       if (open.size >= MAX_CONNECTIONS) {
         onFull(client);
         return;
       }
-      open.add(client);
-      client.once('close', () => open.delete(client));
-      serve(client);
+      const connection = new Set<Socket>();
+      open.add(connection);
+      const countInConnection: CountInConnection = (socket) => {
+        connection.add(socket);
+        socket.once('close', () => {
+          connection.delete(socket);
+          if (connection.size === 0) open.delete(connection);
+        });
+      };
+      countInConnection(client);
+      serve(client, countInConnection);
     };
   const servers = [
     createServer(
       tracked(
-        (client) => {
-          serveProxy(client, deps);
+        (client, countInConnection) => {
+          serveProxy(client, deps, countInConnection);
         },
         (client) => {
           answer(client, 503, `This launch already has ${MAX_CONNECTIONS} connections open`);
@@ -379,8 +386,8 @@ export const openEgress = (
     ...services.map((route) =>
       createServer(
         tracked(
-          (client) => {
-            servePipe(client, route, dial);
+          (client, countInConnection) => {
+            servePipe(client, route, dial, countInConnection);
           },
           (client) => {
             client.destroy();
@@ -410,7 +417,7 @@ export const openEgress = (
       if (closed) return;
       closed = true;
       for (const server of servers) server.close();
-      for (const client of open) client.destroy();
+      for (const connection of open) for (const socket of connection) socket.destroy();
       for (const path of paths) rmSync(path, { force: true });
     },
   };

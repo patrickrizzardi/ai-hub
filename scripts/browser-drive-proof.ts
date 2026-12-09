@@ -39,6 +39,10 @@ const FIRST_COLOUR = [10, 61, 145];
 const SECOND_COLOUR = [255, 85, 0];
 const COLOUR_TOLERANCE = 45;
 const KIT_WAIT_ROUNDS = 40;
+const BIG_MODULE_COUNT = 6;
+const BIG_MODULE_BYTES = 8_000_000;
+const MODULES_HEADING = 'Modules and socket ready';
+const EVIDENCE_WAIT_MS = 20_000;
 const TOOLS = [
   'mcp__hub__browser_start_drive',
   'mcp__hub__browser_navigate',
@@ -68,11 +72,27 @@ const page = (colour, heading, body) => new Response(
   '<h1>' + heading + '</h1>' + body + '</body></html>',
   { headers: { 'content-type': 'text/html' } },
 );
+const bigNames = Array.from({ length: ${BIG_MODULE_COUNT} }, (_, index) => '/big-' + index + '.js');
+const bigModule = 'export const filler = "' + 'x'.repeat(${BIG_MODULE_BYTES}) + '";\\n';
+const appModule = bigNames.map((name) => "import '" + name + "';").join('\\n') + \`
+const heading = document.createElement('h1');
+heading.textContent = 'Modules ran';
+document.body.append(heading);
+const socket = new WebSocket('ws://localhost:${APP_PORT}/socket');
+socket.addEventListener('message', () => { heading.textContent = '${MODULES_HEADING}'; });
+\`;
 Bun.serve({
   hostname: '127.0.0.1',
   port: ${APP_PORT},
-  fetch: (request) => {
+  websocket: { open: (client) => client.send('hello'), message: () => undefined },
+  fetch: (request, server) => {
     const path = new URL(request.url).pathname;
+    if (path === '/socket') return server.upgrade(request) ? undefined : new Response('no', { status: 400 });
+    if (path === '/modules') {
+      return new Response('<!doctype html><html lang="en"><head><title>Modules</title></head><body style="margin:0;background:#111;color:white;font:32px sans-serif"><script type="module" src="/app.js"></script></body></html>', { headers: { 'content-type': 'text/html' } });
+    }
+    if (path === '/app.js') return new Response(appModule, { headers: { 'content-type': 'text/javascript' } });
+    if (bigNames.includes(path)) return new Response(bigModule, { headers: { 'content-type': 'text/javascript' } });
     if (path === '/') {
       return page('rgb(${FIRST_COLOUR.join(',')})', 'First page',
         '<p><a style="color:white" href="/second">Go to the second page</a></p>');
@@ -338,6 +358,13 @@ const runDrive = async (rows: Rows, agentId: number): Promise<string> => {
   await step('mcp__hub__browser_type', { role: 'textbox', name: 'Your name', text: 'Ada' });
   const shot = await step('mcp__hub__browser_screenshot', { label: 'Second page' });
   expectThat(shot.images === 1, 'the screenshot is returned as an image', '');
+  await step('mcp__hub__browser_navigate', { url: `http://localhost:${APP_PORT}/modules` });
+  const modules = await step('mcp__hub__browser_snapshot');
+  expectThat(
+    modules.text.includes(`heading "${MODULES_HEADING}"`),
+    'the drive loads module scripts and a websocket of the app',
+    modules.text.slice(0, 300),
+  );
   const ended = await step('mcp__hub__browser_end_drive');
   const artifactId = /proof artifact ([0-9a-f-]{36})/.exec(ended.text)?.[1];
   if (artifactId === undefined) return fail(`The end of the drive gave no artifact: ${ended.text}`);
@@ -395,6 +422,51 @@ const sampleAt = (time: number): string => `(async () => {
   context.drawImage(element, 0, 0, 1280, 720);
   return Array.from(context.getImageData(1200, 700, 1, 1).data).slice(0, 3);
 })()`;
+
+const moduleEvidence = async (
+  environment: BrowserEnvironment,
+  sessionId: string,
+): Promise<{ loaded: boolean; lines: Array<string> }> => {
+  const scratch = runScratchOf(sessionId);
+  if (scratch === undefined) return fail('The session has no live sandbox run');
+  const folder = join(Bun.env['BROWSER_PROOF_OUT'] ?? '/tmp/browser-drive-proof-out', 'modules');
+  mkdirSync(folder, { recursive: true });
+  const launched = await environment.launchBrowser({
+    folder,
+    dial: async (port) => dialReach(join(scratch.tmp, REACH_SOCKET_NAME), port),
+  });
+  const forwarder = await startCdpForwarder(launched.dialCdp);
+  const browser = await connectWhenReady(environment.chromium, forwarder.url, launched.exited);
+  const lines: Array<string> = [];
+  try {
+    const page = await (
+      await browser.newContext({ viewport: { width: 1280, height: 720 }, serviceWorkers: 'block' })
+    ).newPage();
+    page.on('console', (message) => lines.push(`console ${message.type()}: ${message.text()}`));
+    page.on('pageerror', (error) => lines.push(`page error: ${error.message}`));
+    page.on('requestfailed', (request) =>
+      lines.push(`request failed: ${request.url()} ${request.failure()?.errorText ?? ''}`),
+    );
+    page.on('response', (response) =>
+      lines.push(`response ${response.status()}: ${response.url()}`),
+    );
+    await page
+      .goto(`http://localhost:${APP_PORT}/modules`, { timeout: EVIDENCE_WAIT_MS })
+      .catch((error: unknown) => {
+        lines.push(`navigation: ${error instanceof Error ? error.message : String(error)}`);
+      });
+    const loaded = await page
+      .getByRole('heading', { name: MODULES_HEADING })
+      .waitFor({ timeout: EVIDENCE_WAIT_MS })
+      .then(() => true)
+      .catch(() => false);
+    return { loaded, lines };
+  } finally {
+    await browser.close().catch(() => undefined);
+    await forwarder.close();
+    await launched.close();
+  }
+};
 
 const dialLocal = async (port: number): Promise<Socket> =>
   new Promise((resolve, reject) => {
@@ -491,7 +563,7 @@ const checkRecord = async (
   );
   const routes = (drive?.routes ?? []).map((entry) => entry.route);
   expectThat(
-    JSON.stringify(routes) === JSON.stringify(['/', '/second']),
+    JSON.stringify(routes) === JSON.stringify(['/', '/second', '/modules']),
     "the routes are the browser's own, in order",
     routes.join(' -> '),
   );
@@ -537,6 +609,12 @@ const main = async (): Promise<void> => {
   try {
     await waitForApp(rows.sessionId, sandbox);
     expectThat(true, "the app answers through the relay's reach socket", `port ${APP_PORT}`);
+    const evidence = await moduleEvidence(environment, rows.sessionId);
+    expectThat(
+      evidence.loaded,
+      'module scripts and a websocket load through the proxy and the reach socket',
+      evidence.lines.join('\n'),
+    );
     const artifactId = await runDrive(rows, agent?.agentId ?? 0);
     const video = await checkRecord(rows, artifactId, 0);
     console.log('\nSecond drive, a second confined browser in the same hub process');

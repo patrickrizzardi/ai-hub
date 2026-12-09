@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { createConnection, createServer } from 'node:net';
 import type { Server, Socket } from 'node:net';
+import { Duplex } from 'node:stream';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MAX_CONNECTIONS, openEgress } from './egress';
@@ -275,6 +276,98 @@ describe("the egress's bounds and lifetime", () => {
       expect(late).toBe('ENOENT');
     } finally {
       service.close();
+    }
+  });
+
+  test('High: an upstream still flushing after its client closed outlives close', async () => {
+    const service = createServer({ pauseOnConnect: true }, (socket) => {
+      socket.on('error', () => undefined);
+    });
+    await new Promise<void>((ready) => service.listen(0, '127.0.0.1', ready));
+    const address = service.address();
+    const port = typeof address === 'object' && address !== null ? address.port : 0;
+    const upstreams: Array<Socket> = [];
+    const egress = openEgress(
+      mkdtempSync(join(dir, 'flushing-')),
+      [{ sandboxPort: 15432, target: { host: '127.0.0.1', port } }],
+      {
+        resolve,
+        dial: (host, dialPort) => {
+          const socket = createConnection({ host, port: dialPort });
+          upstreams.push(socket);
+          return socket;
+        },
+      },
+    );
+    await egress.ready;
+    const pipe = createConnection({ path: egress.network.services[0]?.socket ?? '' });
+    pipe.on('error', () => undefined);
+    const queuedUpstream = (): number => upstreams[0]?.writableLength ?? 0;
+    const upstreamStalled = async (): Promise<boolean> => {
+      if (queuedUpstream() === 0) return false;
+      await Bun.sleep(50);
+      return queuedUpstream() > 0;
+    };
+    try {
+      while (!(await upstreamStalled())) {
+        pipe.write(Buffer.alloc(16 * 1024));
+        await Bun.sleep(1);
+      }
+      await new Promise<void>((done) => {
+        pipe.once('close', () => done());
+        pipe.end();
+      });
+      egress.close();
+      expect(upstreams.map((socket) => socket.destroyed)).toEqual([true]);
+    } finally {
+      for (const socket of [pipe, ...upstreams]) socket.destroy();
+      service.close();
+    }
+  });
+
+  test('High: cuts off the queued tail of a large service response when the service closes before the sandbox has read it', async () => {
+    const queuedBytes = 16 * 1024 * 1024;
+    let sent = false;
+    const service = new Duplex({
+      allowHalfOpen: false,
+      read() {
+        if (sent) return;
+        sent = true;
+        this.push(Buffer.alloc(queuedBytes));
+        this.push(null);
+      },
+      write: (_chunk, _encoding, done) => done(),
+    });
+    const serviceClosed = new Promise<void>((done) => service.once('close', () => done()));
+    const egress = openEgress(
+      mkdtempSync(join(dir, 'queued-tail-')),
+      [{ sandboxPort: 15432, target: { host: '127.0.0.1', port: 1 } }],
+      {
+        resolve,
+        dial: () => {
+          setImmediate(() => service.emit('connect'));
+          return service as unknown as Socket;
+        },
+      },
+    );
+    await egress.ready;
+    const pipe = createConnection({ path: egress.network.services[0]?.socket ?? '' });
+    pipe.pause();
+    pipe.on('error', () => undefined);
+    try {
+      await serviceClosed;
+      const received = await new Promise<number>((done) => {
+        let bytes = 0;
+        pipe.on('data', (chunk: Buffer) => {
+          bytes += chunk.length;
+        });
+        pipe.on('close', () => done(bytes));
+        pipe.resume();
+      });
+      expect(received).toBe(queuedBytes);
+    } finally {
+      pipe.destroy();
+      egress.close();
     }
   });
 });

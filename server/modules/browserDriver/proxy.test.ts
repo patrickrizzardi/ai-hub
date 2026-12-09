@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { createConnection, createServer } from 'node:net';
 import type { Server, Socket } from 'node:net';
+import { Duplex } from 'node:stream';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -120,5 +121,37 @@ describe('startDriveProxy', () => {
     rmSync(directory, { recursive: true, force: true });
     expect(proxy.port).toBeNull();
     expect(answer).toBe('app saw GET');
+  });
+
+  test('High: cuts off the queued tail of a large app response when the app closes before the browser has read it', async () => {
+    const queuedBytes = 16 * 1024 * 1024;
+    let sent = false;
+    const app = new Duplex({
+      allowHalfOpen: false,
+      read() {
+        if (sent) return;
+        sent = true;
+        this.push(Buffer.alloc(queuedBytes));
+        this.push(null);
+      },
+      write: (_chunk, _encoding, done) => done(),
+    });
+    const appClosed = new Promise<void>((resolve) => app.once('close', () => resolve()));
+    const proxy = await startLoopback(async () => app as unknown as Socket);
+    proxies.push(proxy);
+    const client = createConnection({ host: '127.0.0.1', port: proxy.port ?? 0 });
+    client.pause();
+    client.on('error', () => undefined);
+    client.write('GET http://localhost:3000/big.js HTTP/1.1\r\nHost: x\r\n\r\n');
+    await appClosed;
+    const received = await new Promise<number>((resolve) => {
+      let bytes = 0;
+      client.on('data', (chunk: Buffer) => {
+        bytes += chunk.length;
+      });
+      client.on('close', () => resolve(bytes));
+      client.resume();
+    });
+    expect(received).toBe(queuedBytes);
   });
 });
