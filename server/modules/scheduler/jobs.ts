@@ -16,7 +16,7 @@ import type {
 import { agentMayUseProject } from '../projects/agentAccess';
 import { invalidField, noSuchJob } from './errors';
 import { viewsOfJobs } from './jobViews';
-import { pushJob } from './push';
+import { pushJob, pushJobRemoved } from './push';
 import { refreshRunNames } from './snapshot';
 
 /*
@@ -199,6 +199,7 @@ export const deleteJob = async (userId: number, id: number, guard?: JobGuard): P
     });
     await job.destroy({ transaction });
   });
+  pushJobRemoved(userId, id);
 };
 
 // The next PREVIEW_TIMES due times of a schedule from now, for the picker's "Next run" line.

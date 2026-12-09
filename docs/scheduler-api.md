@@ -98,8 +98,10 @@ The brief also carries the start time of the job's previous run.
 A job or run that changes after a response reaches the owner's socket as
 `{ type: 'rowUpdated', kind: 'scheduledJob', row: ScheduledJobView }` and
 `{ type: 'rowUpdated', kind: 'scheduledRun', row: ScheduledRunDetail }`: a run started, settled or
-marked read, a run skipped or missed, the next run moved. The client reloads over GET on page load
-and after every reconnect.
+marked read, a run skipped or missed, the next run moved. A job created by an agent's tool reaches
+the socket as `scheduledJob`, and any delete (route or tool) as
+`{ type: 'rowUpdated', kind: 'scheduledJobRemoved', row: { id } }`, which the client drops from its
+list. The client reloads over GET on page load and after every reconnect.
 
 ## Agent tools
 
