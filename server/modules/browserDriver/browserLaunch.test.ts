@@ -3,7 +3,7 @@ import type { Browser, BrowserType } from 'playwright-core';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { RELAY_SCRIPT } from '../sandbox/egress';
 import { dialReach } from './reach';
 import {
@@ -51,13 +51,19 @@ describe('confinedBrowserArgv', () => {
     expect(argv.some((argument) => argument.startsWith('--remote-allow-origins'))).toBe(false);
   });
 
-  test('High: binds only the kit, its fonts, the sockets and its own scratch, no hub path', () => {
+  test('High: binds only the kit, its fonts, the sockets and its own scratch, and of the hub only the relay script, wherever the hub lives', () => {
     const bound = argv.flatMap((argument, index) =>
       argument === '--ro-bind' || argument === '--bind' ? [argv[index + 1] ?? ''] : [],
     );
-    expect(
-      bound.filter((path) => path.startsWith('/app') || path.startsWith('/workspaces')),
-    ).toEqual([]);
+    const hubRoot = resolve(import.meta.dir, '..', '..', '..');
+    const hubPaths = bound.filter(
+      (path) =>
+        path === hubRoot ||
+        path.startsWith(`${hubRoot}${sep}`) ||
+        path.startsWith('/app') ||
+        path.startsWith('/workspaces'),
+    );
+    expect(hubPaths.filter((path) => path !== RELAY_SCRIPT)).toEqual([]);
     expect(bound).toContain('/toolchains/playwright/1.65.0/browsers/chromium_headless_shell-1254');
     expect(bound).toContain('/toolchains/playwright/1.65.0/fonts');
   });
