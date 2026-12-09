@@ -20,24 +20,14 @@ import {
   VIEWPORT,
 } from './limits';
 import type { BrowserEnvironment } from './kit';
-import { startDriveProxy } from './proxy';
-import type { DriveProxy } from './proxy';
+import { startCdpForwarder } from './cdpForwarder';
+import { connectWhenReady } from './connectWhenReady';
+import type { CdpForwarder } from './cdpForwarder';
+import type { LaunchedBrowser } from './browserLaunch';
 import type { DialApp } from './reach';
 import { driveOk, driveRefused, messageOf } from './result';
 import type { DriveResult } from './result';
 import type { DriveRole } from './roles';
-
-/*
- * One drive: one headless Chromium with one tab, launched by the hub in its own process tree behind
- * a proxy that reaches only the session's sandbox loopback (proxy.ts, reach.ts), recording its own
- * video. The agent's calls (navigate, snapshot, click, type, screenshot) run one at a time. Nothing
- * the agent says is the record: the routes come from the browser's own navigation events, the video
- * from the browser's recorder, the screenshots from the hub's own capture, and finalise stores them
- * through the proof recorder (artifacts/proof/record.ts) and closes the row in the drive log, from
- * whatever ended the drive (the agent's end call, an idle or length limit, the run's end, a browser
- * crash, the hub stopping). A drive keeps no state of the agent's run, so finalising never needs the
- * sandbox.
- */
 
 export interface DriveOwner {
   userId: number;
@@ -81,7 +71,8 @@ interface DriveParts {
   browser: Browser;
   context: BrowserContext;
   page: Page;
-  proxy: DriveProxy;
+  launched: LaunchedBrowser;
+  forwarder: CdpForwarder;
   folder: string;
 }
 
@@ -153,23 +144,14 @@ export class Drive {
   static async open(parameters: OpenParameters): Promise<DriveResult<Drive>> {
     const folder = join(parameters.scratchRoot, parameters.driveId);
     const { environment } = parameters;
-    let proxy: DriveProxy | null = null;
+    let launched: LaunchedBrowser | null = null;
+    let forwarder: CdpForwarder | null = null;
     let browser: Browser | null = null;
     try {
       await mkdir(join(folder, 'video'), { recursive: true });
-      await mkdir(join(folder, 'home'), { recursive: true });
-      proxy = await startDriveProxy(parameters.dial);
-      browser = await environment.chromium.launch({
-        proxy: { server: `http://127.0.0.1:${proxy.port}` },
-        args: ['--force-webrtc-ip-handling-policy=disable_non_proxied_udp'],
-        chromiumSandbox: environment.chromiumSandbox,
-        env: {
-          FONTCONFIG_FILE: environment.fontconfigFile,
-          HOME: join(folder, 'home'),
-          TMPDIR: join(folder, 'home'),
-          PATH: '/usr/bin:/bin',
-        },
-      });
+      launched = await environment.launchBrowser({ folder, dial: parameters.dial });
+      forwarder = await startCdpForwarder(launched.dialCdp);
+      browser = await connectWhenReady(environment.chromium, forwarder.url, launched.exited);
       const context = await browser.newContext({
         viewport: VIEWPORT,
         recordVideo: { dir: join(folder, 'video'), size: VIEWPORT },
@@ -179,17 +161,18 @@ export class Drive {
       const page = await context.newPage();
       page.setDefaultTimeout(ACTION_TIMEOUT_MS);
       page.setDefaultNavigationTimeout(NAVIGATION_TIMEOUT_MS);
-      const drive = new Drive(parameters, { browser, context, page, proxy, folder });
+      const drive = new Drive(parameters, { browser, context, page, launched, forwarder, folder });
       drive.watch();
       return driveOk(drive);
     } catch (error) {
+      const diagnosis = launched?.diagnose();
       await browser?.close().catch(() => undefined);
-      await proxy?.close().catch(() => undefined);
+      await forwarder?.close().catch(() => undefined);
+      await launched?.close().catch(() => undefined);
       await rm(folder, { recursive: true, force: true });
-      const sandbox = environment.chromiumSandbox
-        ? " (Chromium's own sandbox is on and may not be able to start in this hub's container)"
-        : '';
-      return driveRefused(`The browser could not be started${sandbox}: ${messageOf(error)}`);
+      return driveRefused(
+        `The browser could not be started: ${messageOf(error)}${diagnosis === undefined ? '' : `\n${diagnosis}`}`,
+      );
     }
   }
 
@@ -212,6 +195,12 @@ export class Drive {
     browser.on('disconnected', () => {
       if (this.ending === null) this.parameters.onGone('browserCrashed');
     });
+    this.parts.launched.exited.then(
+      () => {
+        if (this.ending === null) this.parameters.onGone('browserCrashed');
+      },
+      () => undefined,
+    );
   }
 
   setPullRequest(pullRequest: PullRequestOfDrive): void {
@@ -234,7 +223,6 @@ export class Drive {
     return this.ending !== null;
   }
 
-  // Runs one call at a time; a call after the drive began ending is refused.
   private async exclusive<Value>(work: () => Promise<Value>): Promise<DriveResult<Value>> {
     const turn = this.actions.then(async () => {
       if (this.ending !== null) return driveRefused('This drive has ended');
@@ -352,7 +340,6 @@ export class Drive {
     });
   }
 
-  // Ends the drive once, whoever asks first; later callers get the same outcome.
   async end(reason: string): Promise<DriveOutcome> {
     this.ending ??= this.finalise(reason);
     return this.ending;
@@ -367,7 +354,8 @@ export class Drive {
     }
     await this.parts.context.close().catch(() => undefined);
     await this.parts.browser.close().catch(() => undefined);
-    await this.parts.proxy.close().catch(() => undefined);
+    await this.parts.forwarder.close().catch(() => undefined);
+    await this.parts.launched.close().catch(() => undefined);
     await this.routeWrites;
     const video = await this.readVideo(videoPath);
     const frames: RecordProofInput['frames'] = [

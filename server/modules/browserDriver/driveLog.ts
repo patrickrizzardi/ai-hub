@@ -1,11 +1,6 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 
-/*
- * The drive log: one "browserDrives" row per drive (migration 155), written only here and only by
- * the hub. routes are appended as the browser navigates, in order, never given by the agent.
- */
-
 export interface DriveRoute {
   route: string;
   at: string;
@@ -81,7 +76,6 @@ export const finishDrive = async (
   );
 };
 
-// At boot: a drive still open belongs to a hub process that is gone, with its browser.
 export const abandonOpenDrives = async (): Promise<number> => {
   const [, meta] = (await sequelize.query(
     `UPDATE "browserDrives"

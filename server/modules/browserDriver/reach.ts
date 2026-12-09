@@ -5,16 +5,6 @@ import { REACH_SOCKET_NAME } from '../sandbox/bwrap';
 import { runScratchOf } from '../claude/runScratch';
 import { REACH_ANSWER_TIMEOUT_MS } from './limits';
 
-/*
- * How the hub's browser gets to an app an agent booted on its sandbox's own loopback. The sandbox's
- * relay (sandbox/relay.ts --reach) listens on a unix socket in the run's scratch /tmp, which the hub
- * sees as <scratch.tmp>/.hub-reach.sock. dialReach sends it one line with a port and reads one line
- * back: "ok" and the connection is a pipe to 127.0.0.1:<port> inside the sandbox, anything else is a
- * refusal. Only a session with a live run has a socket, so a drive of a session whose run ended
- * cannot reach anything.
- */
-
-// Connects to a port of the app, however the hub gets there.
 export type DialApp = (port: number) => Promise<Socket>;
 
 const NO_RUN = 'This session has no live sandbox run, so there is no app of its own to reach';
@@ -61,7 +51,6 @@ export const dialReach = async (socketPath: string, port: number): Promise<Socke
     });
   });
 
-// The dial for one session: a function that refuses at call time when the session has no live run.
 export const reachOfSession =
   (sessionId: string): DialApp =>
   async (port) => {
@@ -74,7 +63,6 @@ let reachFor: (sessionId: string) => DialApp = reachOfSession;
 
 export const dialOfSession = (sessionId: string): DialApp => reachFor(sessionId);
 
-// For a test: how every session's drive reaches its app, such as a direct dial to 127.0.0.1.
 export const useReachForTests = (next: (sessionId: string) => DialApp): void => {
   reachFor = next;
 };

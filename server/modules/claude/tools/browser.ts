@@ -15,18 +15,6 @@ import type { DriveOutcome } from '../../browserDriver/drive';
 import { failure, toolText } from './contract';
 import type { HubOps } from './contract';
 
-/*
- * The seven browser tools: an agent drives an app it booted in its own sandbox through a headless
- * browser the hub runs (server/modules/browserDriver/, over sessions/hubBrowser.ts). The hub, not
- * the agent, records the video and the screenshots, logs the drive and stores the recording as a
- * proof artifact, so none of it can be left out, cut or made up by the agent. Each is granted by
- * attaching it to the agent (shared/validation/Claude.ts attachedHubTools), and every call checks
- * the grant again.
- *
- * The descriptions are everything the calling agent knows about these tools
- * (.claude/rules/tool-descriptions.md).
- */
-
 const minutesOf = (milliseconds: number): number => milliseconds / 60_000;
 
 const DRIVE_LIMITS = `A drive ends when the agent calls browser_end_drive, after ${minutesOf(IDLE_END_MS)} minutes without a browser call, ${minutesOf(MAX_DRIVE_MS)} minutes after it began, when the session's run ends or when the browser crashes; the hub then stores the recording, so the agent has nothing to stop or save`;
@@ -34,7 +22,7 @@ const DRIVE_LIMITS = `A drive ends when the agent calls browser_end_drive, after
 const OPENS_DRIVE =
   "It opens the session's drive first when there is none, so no start call is needed";
 
-export const BROWSER_START_DRIVE_DESCRIPTION = `Open this session's browser drive, or on the drive already open set the pull request it records. A drive is one headless browser tab, with a 1280 by 720 window, that the hub runs and records as video, and every page it visits is logged by the hub. It reaches only the app in this sandbox, on localhost, 127.0.0.1 or [::1] at the app's own port, so boot the app in the sandbox first. ${DRIVE_LIMITS}, as a proof artifact whose id browser_end_drive gives, and a newer proof of the same pull request replaces an older one. The hub allows ${MAX_DRIVES_HUB_WIDE} drives at once across all sessions and one per session. The pull request is optional and belongs to the session's project; once a drive has one, it cannot be changed. Refused: a pull request number for a session with no project, a second pull request on a drive that has one, no free drive, the browser kit still downloading on the hub's first use (retry shortly) and a browser that cannot start.`;
+export const BROWSER_START_DRIVE_DESCRIPTION = `Open this session's browser drive, or on the drive already open set the pull request it records. A drive is one headless browser tab, with a 1280 by 720 window, that the hub runs and records as video, and every page it visits is logged by the hub. It reaches only the app in this sandbox, on localhost, 127.0.0.1 or [::1] at the app's own port, so boot the app in the sandbox first. ${DRIVE_LIMITS}, as a proof artifact whose id browser_end_drive gives, and a proof for a new head SHA of the same pull request replaces the proofs of its older heads, while drives on the same head all stay. The hub allows ${MAX_DRIVES_HUB_WIDE} drives at once across all sessions and one per session. The pull request is optional and belongs to the session's project; once a drive has one, it cannot be changed. Refused: a pull request number for a session with no project, a second pull request on a drive that has one, no free drive, the browser kit still downloading on the hub's first use (retry shortly) and a browser that cannot start.`;
 
 export const BROWSER_NAVIGATE_DESCRIPTION = `Open a URL in the drive's tab and answer with the page's route once it settles (the address stays the same for 300 ms after loading, so a redirect is followed). ${OPENS_DRIVE}. Only http and https URLs on localhost, 127.0.0.1 or [::1] are opened, at the app's port in this sandbox; any other host, file or data URL is refused. A page that does not load within ${NAVIGATION_TIMEOUT_MS / 1000} seconds is refused. A new tab a page opens is closed at once, since a drive has one tab.`;
 

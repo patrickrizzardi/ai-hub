@@ -5,14 +5,6 @@ import type { DriverFixture } from './browserDriverFixture';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 
-/*
- * The seven browser tools (claude/tools/browser.ts, sessions/hubBrowser.ts) called through the
- * handlers a run is served, bound to a real session and agent in a real database, over the same
- * fixture as browser-driver.test.ts (real Chromium, the hub's proxy, a small app on 127.0.0.1).
- * Medium tier: the calling surface of a flow whose record is what a verdict reads; the drive's own
- * behaviour is in browser-driver.test.ts.
- */
-
 const BROWSER_TOOLS = [
   'mcp__hub__browser_start_drive',
   'mcp__hub__browser_navigate',
@@ -100,11 +92,8 @@ afterAll(async () => {
 });
 
 describe('the browser tools of an agent that holds them', () => {
-  // Exit line 1 to 3 through the tools: the agent drives, the hub records and logs.
-  // Bug caught: a tool that answers without the browser's real result (a made-up route, no image),
-  // or an end that gives no artifact id, or a drive log without the routes the browser visited.
   test.skipIf(!realBrowser)(
-    'drive the app, return the screenshot and end with the artifact',
+    'Medium: drive the app, return the screenshot and end with the artifact and the routes the browser visited',
     async () => {
       const agent = await callerOf([...BROWSER_TOOLS]);
       const started = await agent.call('mcp__hub__browser_start_drive', {
@@ -156,8 +145,7 @@ describe('the browser tools of an agent that holds them', () => {
     },
   );
 
-  // Bug caught: an end with no drive answering with an error, or opening a drive to end it.
-  test('say that no drive is open when ending a drive that was never started', async () => {
+  test('Medium: say that no drive is open when ending a drive that was never started, and open none', async () => {
     const agent = await callerOf([...BROWSER_TOOLS]);
     const ended = await agent.call('mcp__hub__browser_end_drive');
     expect(ended).toMatchObject({
@@ -170,8 +158,7 @@ describe('the browser tools of an agent that holds them', () => {
 });
 
 describe('the browser tools of an agent that lost them', () => {
-  // Bug caught: a tool a run was served before the owner unticked it still driving a browser.
-  test('refuse every tool and open no drive', async () => {
+  test('High: refuse every tool of an agent whose grant was unticked after its run was served, and open no drive', async () => {
     const agent = await callerOf([]);
     for (const tool of BROWSER_TOOLS) {
       const answer = await agent.call(tool, {

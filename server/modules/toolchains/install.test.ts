@@ -877,11 +877,7 @@ test('Playwright installs as one tree: core, browser where Playwright looks, fon
   expect(stagingEntries()).toEqual([]);
 });
 
-// Bug caught (High): a hub whose Playwright kit was installed before it carried ffmpeg keeping a
-// kit without the encoder, so every browser-driver recording on it would fail until someone
-// removed the install by hand. The install request every launch makes must add the ffmpeg
-// archive in place and leave the browser it already had.
-test('a Playwright kit installed before ffmpeg is completed with it', async () => {
+test('High: a Playwright kit installed before ffmpeg is completed with it, so no recording fails on an old install', async () => {
   const definition = servePlaywright();
   const withoutFfmpeg: ToolchainDefinition = {
     ...definition,

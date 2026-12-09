@@ -6,9 +6,7 @@
  * its resume folder (images/share.ts).
  *
  * A leaf module: process memory, like the runs it follows. A session runs one agent process at a
- * time (sessions/turns.ts), so one entry per session. onRunScratchEnd lets the browser driver
- * (browserDriver/drives.ts) finalise a session's drive when its run's scratch is forgotten, which
- * runs before the scratch's folder is dropped.
+ * time (sessions/turns.ts), so one entry per session.
  */
 
 export interface RunScratch {
@@ -24,7 +22,6 @@ export interface RunScratch {
 const scratches = new Map<string, RunScratch>();
 const endListeners = new Set<(sessionId: string) => void>();
 
-// Calls `listener` with the session's id each time a run's scratch is forgotten.
 export const onRunScratchEnd = (listener: (sessionId: string) => void): void => {
   endListeners.add(listener);
 };
