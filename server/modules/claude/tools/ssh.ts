@@ -20,7 +20,7 @@ import { serverField, timeoutField } from './sshFields';
 const KIB = 1024;
 
 const describeTool = (): string =>
-  `Run one command on one of the owner's servers over SSH. It changes whatever the command changes on that server, and nothing on the hub. The command goes to the SSH user's login shell as one line (pipes, redirects and && work), with no terminal and empty standard input, so a command that waits for input ends.
+  `Run one command over SSH. It changes whatever the command changes on that server, and nothing on the hub. The command goes to the SSH user's login shell as one line (pipes, redirects and && work), with no terminal and empty standard input, so a command that waits for input ends.
 
 With detached true the command is started on the server so that it keeps running after this call returns and after a hub restart, and the call answers at once with a job id, no output and no exit code. It has no time limit and no input; each stream is kept up to ${SSH_STREAM_MAX_BYTES / KIB} KiB, past which it is ended the next time it writes. When it ends, the hub reads its exit code and output from the server and sends them to you as a hub message naming the job id, even when this run or your access has ended meanwhile; the message waits while the owner's SSH switch is off or the server cannot be reached. The server needs sh, base64 and head, and the job keeps its files in the SSH user's home under .cache/chief-hub-jobs until the hub has read them. You cannot stop, list or read a detached job: you can only wait for the message.`;
 
@@ -29,7 +29,7 @@ const inputShape = (maxCallSeconds: number): Record<string, z.ZodType> => ({
   command: z.string().min(1).max(SSH_MAX_COMMAND_CHARACTERS).describe('The command line to run'),
   timeoutSeconds: timeoutField(
     maxCallSeconds,
-    ' With detached true it limits only the connecting and the start, never the command.',
+    'With detached true it limits only the connecting and the start, never the command.',
   ),
   detached: z
     .boolean()

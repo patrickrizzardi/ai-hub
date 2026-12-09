@@ -8,10 +8,4 @@ import { ATTACHMENTS_PER_MESSAGE } from '../../../../shared/validation/SessionFi
  * (toolGroups/agentsBlock.ts); what is checked is images/pass.ts's, the same for every route.
  */
 export const attachmentIdsField = (): z.ZodOptional<z.ZodArray<z.ZodString>> =>
-  z
-    .array(z.string().min(1).max(100))
-    .max(ATTACHMENTS_PER_MESSAGE)
-    .optional()
-    .describe(
-      'Ids from the <attachments> block of the message that brought each to you, or from the answer of share_image or share_file. Left out or empty: nothing is passed',
-    );
+  z.array(z.string().min(1).max(100)).max(ATTACHMENTS_PER_MESSAGE).optional();

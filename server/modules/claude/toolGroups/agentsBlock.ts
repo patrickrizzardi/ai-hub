@@ -1,7 +1,7 @@
 import { HANDOFF_FIELD_MAX } from '../../sessions/replacementHandoff';
 import type { ToolBlock } from './toolBlocks';
 
-const ATTACHMENTS = `attachmentIds sends images and files of your own session with the message. The hub copies each into the receiver's session and delivers it in that turn as if the owner had attached it: an image as an image, a PDF as a document, any other file as text, never as a file on disk. A message without an <attachments> block gives no ids, so an attachment that arrived in an older message must be sent to you again. An id from any other source (a waiting upload, another session's or user's, one that does not exist, a malformed one) refuses the whole call, naming the id, and leaves everything as it was. The receiver's copies are its own and outlive your session; each shows in its <attachments> block with an id it can pass on.`;
+const ATTACHMENTS = `attachmentIds sends images and files of your own session with the message; left out or empty, nothing is passed. Each id comes from the <attachments> block of the message that brought it to you, or from the answer of share_image or share_file. The hub copies each into the receiver's session and delivers it in that turn as if the owner had attached it: an image as an image, a PDF as a document, any other file as text, never as a file on disk. A message without an <attachments> block gives no ids, so an attachment that arrived in an older message must be sent to you again. An id from any other source (a waiting upload, another session's or user's, one that does not exist, a malformed one) refuses the whole call, naming the id, and leaves everything as it was. The receiver's copies are its own and outlive your session; each shows in its <attachments> block with an id it can pass on.`;
 
 const WHOLE_TEXT = `The receiver never sees your conversation: your text and attachments are all it gets, so put in them everything it needs, such as the facts, file contents and decisions the work depends on.`;
 
@@ -31,7 +31,7 @@ const HOLD_ENDS_WAIT = `A pause or stop on an agent, from a lead, the owner or P
 
 export const agentsBlock: ToolBlock = {
   id: 'agentTools',
-  version: 4,
+  version: 5,
   sections: [
     {
       tools: ['dispatch_agent', 'consult_agent', 'ask_agent', 'answer_agent'],

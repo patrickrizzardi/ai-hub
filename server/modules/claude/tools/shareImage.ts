@@ -13,7 +13,7 @@ import type { HubOps } from './contract';
  */
 
 export const SHARE_IMAGE_DESCRIPTION =
-  "Show the owner an image you made, such as a screenshot, in this session's chat, right under this call, and get an id you can pass on. It must be a PNG, JPEG, GIF or WebP file (never SVG) of at most 10 MB and 50 megapixels that decodes whole. Answers with the image's id and its width × height in pixels.";
+  "Show the owner an image you made, such as a screenshot. It must be a PNG, JPEG, GIF or WebP file (never SVG) of at most 10 MB and 50 megapixels that decodes whole. Answers with the image's id and its width × height in pixels.";
 
 const inputSchema = {
   path: z.string().min(1).max(4096).describe('Where you saved it'),

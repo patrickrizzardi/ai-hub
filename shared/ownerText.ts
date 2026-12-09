@@ -37,8 +37,7 @@ export const OWNER_NOT =
 // What a tool's description or field says in place of the properties above, since every agent's
 // prompt already carries them (platformPrompt.ts writingForTheOwner). The same text at every place
 // that takes owner-facing markdown.
-export const OWNER_READS =
-  'Read by the owner as rendered markdown; write it as the writing-for-the-owner part of your prompt says';
+export const OWNER_READS = "Owner-facing markdown: see your prompt's writing-for-the-owner part";
 
 // Where a plan is written (its paragraphs and body): the shape the owner scans.
 export const PLAN_SHAPE =

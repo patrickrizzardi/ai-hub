@@ -163,12 +163,12 @@ export const HUB_TOOLS = {
   mcp__hub__forward_file: {
     category: 'hub',
     useFor: 'use for passing a file you were given up the chain',
-    lookAlikes: [{ notFor: 'showing your own in chat', instead: ['share_file'] }],
+    lookAlikes: [{ notFor: 'your own file in chat', instead: ['share_file'] }],
   },
   mcp__hub__forward_image: {
     category: 'hub',
     useFor: 'use for passing an image you were given up the chain',
-    lookAlikes: [{ notFor: 'showing your own in chat', instead: ['share_image'] }],
+    lookAlikes: [{ notFor: 'your own image in chat', instead: ['share_image'] }],
   },
   mcp__hub__hand_off: {
     category: 'hub',

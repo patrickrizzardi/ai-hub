@@ -11,16 +11,14 @@ import { escapePromptText } from '../../notes/promptText';
  * for share_image.
  */
 
-export const FORWARD_FILE_DESCRIPTION = `Pass a file (a PDF, a text file or a Word, Excel or PowerPoint document) up the chain, so the target can read it without opening your own session. Only a file in your own session can be forwarded: one a message carried to you (the owner's upload included) or one you shared. Anything else, an upload still waiting in the owner's composer, a file of another session, an image (use forward_image) or an id that does not exist, is refused with "not in your session", with no other detail. The target gets the file as it would one the owner attached: a PDF as a document, any other file as text.`;
+export const FORWARD_FILE_DESCRIPTION = `Pass a file (a PDF, a text file or a Word, Excel or PowerPoint document) up the chain, so the target can read it without opening your own session. Only a file in your own session can be forwarded: one a message carried to you (the owner's upload included) or one you shared. An upload still waiting in the owner's composer, or an image (use forward_image), is not one. The target gets the file as it would one the owner attached.`;
 
 const inputSchema = {
   fileId: z
     .string()
     .min(1)
     .max(100)
-    .describe(
-      'The id of a file in your own session: the `file id="…"` in the <attachments> block of the message that brought it, the file id in the hub message that forwarded it to you, or the answer of share_file. A message without that block gives no id: ask for the file to be sent again',
-    ),
+    .describe('The `file id="…"` in the <attachments> block of the message that brought it'),
   to: z.enum(['dispatcher', 'owner']),
 };
 
