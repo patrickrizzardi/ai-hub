@@ -15,9 +15,11 @@ export const MIGRATIONS_DIR = join(import.meta.dir, 'migrations');
  * the record through this map (migration-utils.ts adoptRenamedMigrations rewrites it), so a renamed
  * migration is not run a second time and is not reported as a file the checkout lacks.
  * 133-backup-settings clashed with 133-auto-name-sessions, which has the older claim to 133.
+ * 153-session-owner-reply clashed with 153-proof-media, which has the older claim to 153.
  */
 export const RENAMED_MIGRATIONS: Readonly<Record<string, string>> = {
   '133-backup-settings': '137-backup-settings',
+  '153-session-owner-reply': '157-session-owner-reply',
 };
 
 export const currentMigrationName = (recordedName: string): string =>
