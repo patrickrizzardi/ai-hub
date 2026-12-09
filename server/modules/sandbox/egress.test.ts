@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { createConnection, createServer } from 'node:net';
 import type { Server, Socket } from 'node:net';
+import { Duplex } from 'node:stream';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MAX_CONNECTIONS, openEgress } from './egress';
@@ -321,6 +322,52 @@ describe("the egress's bounds and lifetime", () => {
     } finally {
       for (const socket of [pipe, ...upstreams]) socket.destroy();
       service.close();
+    }
+  });
+
+  test('High: cuts off the queued tail of a large service response when the service closes before the sandbox has read it', async () => {
+    const queuedBytes = 16 * 1024 * 1024;
+    let sent = false;
+    const service = new Duplex({
+      allowHalfOpen: false,
+      read() {
+        if (sent) return;
+        sent = true;
+        this.push(Buffer.alloc(queuedBytes));
+        this.push(null);
+      },
+      write: (_chunk, _encoding, done) => done(),
+    });
+    const serviceClosed = new Promise<void>((done) => service.once('close', () => done()));
+    const egress = openEgress(
+      mkdtempSync(join(dir, 'queued-tail-')),
+      [{ sandboxPort: 15432, target: { host: '127.0.0.1', port: 1 } }],
+      {
+        resolve,
+        dial: () => {
+          setImmediate(() => service.emit('connect'));
+          return service as unknown as Socket;
+        },
+      },
+    );
+    await egress.ready;
+    const pipe = createConnection({ path: egress.network.services[0]?.socket ?? '' });
+    pipe.pause();
+    pipe.on('error', () => undefined);
+    try {
+      await serviceClosed;
+      const received = await new Promise<number>((done) => {
+        let bytes = 0;
+        pipe.on('data', (chunk: Buffer) => {
+          bytes += chunk.length;
+        });
+        pipe.on('close', () => done(bytes));
+        pipe.resume();
+      });
+      expect(received).toBe(queuedBytes);
+    } finally {
+      pipe.destroy();
+      egress.close();
     }
   });
 });
