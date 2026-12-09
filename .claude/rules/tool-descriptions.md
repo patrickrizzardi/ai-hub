@@ -1,6 +1,12 @@
 ---
 name: Hub Tool Text Protocol
 description: "How to write and grade all text the hub ships to agents: tool descriptions, field texts, group and pattern blocks, the tool map."
+paths:
+  - server/modules/claude/tools/**
+  - server/modules/claude/toolGroups/**
+  - server/modules/library/toolCatalogData/**
+  - server/modules/library/toolCatalog.ts
+  - server/modules/claude/platformPrompt.ts
 ---
 
 ## Scope
