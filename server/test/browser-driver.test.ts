@@ -261,7 +261,7 @@ describe('a drive the agent never ends', () => {
   const MINUTE = 60_000;
 
   const withRecordedDrive = async (
-    check: (owner: DriveOwner, closed: Array<string>) => Promise<void>,
+    check: (owner: DriverOwner, closed: Array<string>) => Promise<void>,
   ): Promise<void> => {
     const kit = await import('../modules/browserDriver/kit');
     await endEveryOpenDrive();
