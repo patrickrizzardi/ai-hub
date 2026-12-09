@@ -32,7 +32,9 @@ export const RepoProblemStage = ({ artifactId, repo }: RepoProblemStageProps): R
             </div>
           </>
         )}
-        {note === null ? null : <div className="mt-2.5 text-ui leading-normal text-dim">{note}</div>}
+        {note === null ? null : (
+          <div className="mt-2.5 text-ui leading-normal text-dim">{note}</div>
+        )}
         {repo?.problem === READ_FAILED_PROBLEM ? (
           <div className="mt-3">
             <Button

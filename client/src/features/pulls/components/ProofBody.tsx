@@ -80,8 +80,8 @@ export const ProofBody = ({
             </b>{' '}
             The verdict, coverage and drives below are for{' '}
             <span className="font-mono">{shortSha(view.headSha)}</span>, the older head. They are
-            replaced when a drive on <span className="font-mono">{shortSha(choice.newestHeadSha)}</span>{' '}
-            finishes.{' '}
+            replaced when a drive on{' '}
+            <span className="font-mono">{shortSha(choice.newestHeadSha)}</span> finishes.{' '}
             <Link
               to={`/projects/${projectId}/pulls/${prNumber}`}
               className="text-acc underline decoration-acc-dash underline-offset-[3px]"
