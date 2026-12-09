@@ -11,6 +11,7 @@ import {
   confinedBrowserArgv,
   diagnosisText,
   isConfinedLauncher,
+  waitForExit,
 } from './browserLaunch';
 import { describeInside, listeningPorts } from './browserInside';
 import type { LaunchBrowser } from './browserLaunch';
@@ -170,5 +171,14 @@ describe('the relay of the browser launch', () => {
       void app.stop(true);
       rmSync(directory, { recursive: true, force: true });
     }
+  });
+});
+
+describe('closing a browser whose process never started', () => {
+  test('High: a drive start hung forever when bwrap could not be spawned, because no exit event follows a failed spawn', async () => {
+    const child = spawn('/nonexistent/bwrap', [], { stdio: BROWSER_STDIO });
+    child.once('error', () => undefined);
+    await waitForExit(child, 100);
+    expect(child.pid).toBeUndefined();
   });
 });

@@ -180,8 +180,8 @@ export const diagnosisText = (snapshot: BrowserSnapshot): string => {
   ].join('\n');
 };
 
-const waitForExit = async (child: ChildProcess, graceMs: number): Promise<void> => {
-  if (child.exitCode !== null || child.signalCode !== null) return;
+export const waitForExit = async (child: ChildProcess, graceMs: number): Promise<void> => {
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
   const gone = new Promise<void>((resolve) => {
     child.once('exit', () => resolve());
   });
