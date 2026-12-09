@@ -215,6 +215,8 @@ test('an older head is marked and links to the newest', async () => {
 
   const notice = await screen.findByRole('status');
   expect(within(notice).getByText(/A newer head is stored: 9f3c2a1/)).toBeDefined();
+  expect(notice.textContent).toContain('replaced when a drive on 9f3c2a1 finishes');
+  expect(screen.getByText('new push')).toBeDefined();
   expect(
     within(notice).getByRole('link', { name: 'Show the newest head' }).getAttribute('href'),
   ).toBe('/projects/7/pulls/42');

@@ -40,9 +40,17 @@ export const ProofBody = ({
     <div className="flex h-full min-h-0 flex-col overflow-y-auto bg-region">
       <PageBar projectId={projectId} projectName={projectName}>
         <h1 className="m-0 min-w-0 truncate text-heading font-semibold">{title}</h1>
-        <span className="text-label text-dim">head</span>
-        <span className="rounded-chip bg-surface-2 px-1.5 py-0.5 font-mono text-small text-fg ring-1 ring-line ring-inset">
-          {shortSha(view.headSha)}
+        <span className="inline-flex items-center gap-2.5 whitespace-nowrap">
+          <span className="text-label text-dim">head</span>
+          <span className="rounded-chip bg-surface-2 px-1.5 py-0.5 font-mono text-small text-fg ring-1 ring-line ring-inset">
+            {shortSha(choice.older ? choice.newestHeadSha : view.headSha)}
+          </span>
+          {choice.older ? (
+            <span className="inline-flex items-center gap-1 rounded-chip bg-warn-soft px-[7px] py-[3px] text-small text-warn ring-1 ring-warn-edge ring-inset">
+              <Icon name="warn" size={11} />
+              new push
+            </span>
+          ) : null}
         </span>
         <span className="text-small whitespace-nowrap text-dim">
           verdict computed {timeText(view.computedAt)}
@@ -71,7 +79,9 @@ export const ProofBody = ({
               A newer head is stored: {shortSha(choice.newestHeadSha)}.
             </b>{' '}
             The verdict, coverage and drives below are for{' '}
-            <span className="font-mono">{shortSha(view.headSha)}</span>, the older head.{' '}
+            <span className="font-mono">{shortSha(view.headSha)}</span>, the older head. They are
+            replaced when a drive on <span className="font-mono">{shortSha(choice.newestHeadSha)}</span>{' '}
+            finishes.{' '}
             <Link
               to={`/projects/${projectId}/pulls/${prNumber}`}
               className="text-acc underline decoration-acc-dash underline-offset-[3px]"
