@@ -45,6 +45,7 @@ const stringTimeKinds = new Set([
   'scheduledJob',
   'scheduledJobRemoved',
   'scheduledRun',
+  'pullVerdict',
 ]);
 
 /**

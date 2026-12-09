@@ -15,6 +15,12 @@ import * as v from 'valibot';
  * GET /api/v1/projects/:id/pulls/:prNumber/door-verdicts  DoorVerdictView[], every stored
  *   head of the pull request, newest computed first. Reads only what is stored.
  *
+ * Nobody has to ask: the hub's sweep (modules/doorVerdict/sweep.ts) lists the open pull requests of
+ * every project on GitHub at start and every 2 minutes, and computes the verdict of each whose head
+ * has none, whose labels changed since it was stored, or whose CI had not settled. Every verdict
+ * stored, however it was asked for, is pushed to the project's owner as a `pullVerdict` rowUpdated
+ * (PullList.ts PullVerdictPush).
+ *
  * Verdicts:
  *   needsChief      a changed file or a label is a one-way door (doors.ts), or the changed files
  *                   could not be read whole

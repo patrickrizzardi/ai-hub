@@ -1,5 +1,6 @@
 import { closeInterruptedBackup, startBackupScheduler } from './modules/backup/scheduler';
 import { startTriggerSweep } from './modules/board/triggers';
+import { startVerdictSweep } from './modules/doorVerdict/sweep';
 import { startScheduleSweep } from './modules/scheduler/sweep';
 import { stopEditorsOnSignals, sweepEditorScratch } from './modules/editor/editors';
 import { startEditorProxy } from './modules/editor/proxy';
@@ -196,6 +197,9 @@ startServicesReconcile();
 // what each session, project and service container uses of the machine: a reading every 5 s for the
 // Usage page's Machine tab, and a history row per series per minute (modules/resourceUsage/sampler.ts)
 startResourceSampler();
+// the door verdict of every open pull request on GitHub kept current with nobody opening it, at
+// start and every 2 minutes (modules/doorVerdict/sweep.ts)
+startVerdictSweep();
 // every project's shared folder, the hub's read-only checkout of its default branch, fetched and
 // moved to that branch's tip, in the background (modules/worktrees/shared.ts)
 refreshAllShared().catch((error: unknown) => {

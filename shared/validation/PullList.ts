@@ -14,6 +14,20 @@ export const PullVerdictSchema = v.object({
 
 export type PullVerdict = v.InferOutput<typeof PullVerdictSchema>;
 
+/*
+ * `rowUpdated` kind `pullVerdict` (RowUpdated.ts): the verdict the hub just stored for a pull
+ * request's head, pushed to the project's owner whether a person asked for it or the hub's sweep
+ * made it (modules/doorVerdict/sweep.ts). `onOlderHead` is false: the row is for the head it names,
+ * and the client sets it by comparing that head with the one its list holds.
+ */
+export const PullVerdictPushSchema = v.object({
+  projectId: v.number(),
+  prNumber: v.number(),
+  verdict: PullVerdictSchema,
+});
+
+export type PullVerdictPush = v.InferOutput<typeof PullVerdictPushSchema>;
+
 export const RuleSyncSchema = v.object({
   rules: v.nullable(v.array(v.string())),
   filesUrl: v.string(),
