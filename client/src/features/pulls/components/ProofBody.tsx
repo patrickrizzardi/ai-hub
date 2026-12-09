@@ -61,7 +61,7 @@ export const ProofBody = ({
             href={`${githubUrl}/pull/${prNumber}`}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-control px-2.5 py-1.5 text-label whitespace-nowrap text-dim no-underline hover:bg-surface-2 hover:text-fg"
+            className="inline-flex items-center gap-1.5 rounded-control px-2.5 py-1.5 text-label whitespace-nowrap text-dim no-underline hover:bg-surface-2 hover:text-fg max-sm:min-h-11"
           >
             Open on GitHub
             <Icon name="external" size={12} />

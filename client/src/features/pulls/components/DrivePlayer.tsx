@@ -67,7 +67,7 @@ export const DrivePlayer = ({ entry, agentName, headSha }: DrivePlayerProps): Re
         {drive.sessionId === null ? null : (
           <Link
             to={`/sessions?id=${drive.sessionId}`}
-            className="font-mono text-small text-acc underline decoration-acc-dash underline-offset-[3px]"
+            className="inline-flex items-center font-mono text-small text-acc underline decoration-acc-dash underline-offset-[3px] max-sm:min-h-11"
           >
             {drive.sessionId.slice(0, 8)}…
           </Link>
@@ -100,7 +100,7 @@ export const DrivePlayer = ({ entry, agentName, headSha }: DrivePlayerProps): Re
         {drive.artifactId === null ? null : (
           <Link
             to={`/artifacts/${drive.artifactId}`}
-            className="text-label text-acc underline decoration-acc-dash underline-offset-[3px]"
+            className="inline-flex items-center text-label text-acc underline decoration-acc-dash underline-offset-[3px] max-sm:min-h-11"
           >
             Open in viewer
           </Link>

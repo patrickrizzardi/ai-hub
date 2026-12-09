@@ -281,7 +281,7 @@ export const CiPanel = ({
             type="button"
             aria-expanded={shown}
             onClick={() => setShown((held) => !held)}
-            className="ml-auto inline-flex min-h-6 cursor-pointer items-center gap-1 rounded-control px-2 text-label text-dim hover:bg-surface-2 hover:text-fg"
+            className="ml-auto inline-flex min-h-6 cursor-pointer items-center gap-1 rounded-control px-2 text-label text-dim hover:bg-surface-2 hover:text-fg max-sm:min-h-11"
           >
             {shown ? 'Hide checks' : 'Show checks'}
             <Icon name="down" size={11} />

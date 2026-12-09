@@ -18,7 +18,7 @@ export const ShotChips = ({ shots, artifactId }: ShotChipsProps): ReactElement |
         <Link
           key={shot.id}
           to={`/artifacts/${artifactId ?? ''}`}
-          className="inline-flex items-center gap-1 rounded-chip bg-surface-2 px-[5px] py-[3px] font-mono text-small text-fg ring-1 ring-line ring-inset hover:bg-hover"
+          className="inline-flex items-center gap-1 rounded-chip bg-surface-2 px-[5px] py-[3px] font-mono text-small text-fg ring-1 ring-line ring-inset hover:bg-hover max-sm:min-h-11 max-sm:min-w-11 max-sm:justify-center"
           title={shot.label}
         >
           <Icon name="image" size={11} />S{index + 1}

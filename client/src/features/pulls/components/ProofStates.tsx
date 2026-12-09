@@ -18,7 +18,7 @@ export const PageBar = ({
   <div className="flex min-h-14 flex-none flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-line-solid bg-rail py-2 pr-5 pl-3 max-sm:pr-3">
     <Link
       to={projectId === null ? '/projects' : `/projects/${projectId}/git`}
-      className="inline-flex items-center gap-1 rounded-control px-2 py-1.5 text-ui whitespace-nowrap text-dim no-underline hover:bg-surface-2 hover:text-fg"
+      className="inline-flex items-center gap-1 rounded-control px-2 py-1.5 text-ui whitespace-nowrap text-dim no-underline hover:bg-surface-2 hover:text-fg max-sm:min-h-11"
     >
       <Icon name="left" size={14} />
       {projectName === null ? 'Projects' : `${projectName} · Git`}
