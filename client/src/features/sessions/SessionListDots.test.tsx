@@ -55,7 +55,7 @@ test('a paused row and a stopped row each name their own state; a killed one sta
   expect(dotOf(/Wire session sockets/)).toBe('running');
 });
 
-test('a session waiting on Chief or with a running agent glows and is not Idle; a finished one is Idle', async () => {
+test('Medium: a session waiting on Chief or with a running agent glows and is not Idle; a finished one is Idle', async () => {
   const askedId = '00000000-0000-4000-8000-0000000000c1';
   const repliedId = '00000000-0000-4000-8000-0000000000c2';
   const unreadId = '00000000-0000-4000-8000-0000000000c3';

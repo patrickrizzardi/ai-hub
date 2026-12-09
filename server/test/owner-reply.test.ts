@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { startTurn } from '../modules/claude/execute';
 import { sequelize } from '../database/models';
 import Session from '../database/models/Session';
+import { readOwnerReply } from '../modules/sessions/ownerReply';
 import { OwnerReplyFailure, parseVerdict } from '../modules/sessions/ownerReplyModel';
 import type {
   OwnerReplyAnswer,
@@ -9,6 +10,7 @@ import type {
   OwnerReplyVerdict,
 } from '../modules/sessions/ownerReplyModel';
 import { openRun } from '../modules/sessions/runLog';
+import type { ClosedRun } from '../modules/sessions/runLog';
 import { markWaiting } from '../modules/sessions/runState';
 import type { TurnEnded } from '../modules/sessions/turns';
 import { startHarness } from './harness';
@@ -199,11 +201,36 @@ const callRows = async (sessionId: string): Promise<Array<CallRow>> => {
   return rows as Array<CallRow>;
 };
 
-const settle = async (): Promise<void> => {
-  await Bun.sleep(100);
+const closedRunOf = (
+  owner: Owner,
+  sessionId: string,
+  lastReply: string,
+  outcome: ClosedRun['outcome'] = 'finished',
+): ClosedRun => ({
+  runId: crypto.randomUUID(),
+  sessionId,
+  userId: owner.user,
+  startedAt: new Date(),
+  outcome,
+  lastReply,
+});
+
+const heldClassifier = (verdict: OwnerReplyAnswer['verdict']) => {
+  const called = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  classifyWith = async () => {
+    called.resolve();
+    await release.promise;
+    return answering(verdict);
+  };
+  return { called: called.promise, release: () => release.resolve() };
 };
 
-describe('a session whose last reply waits on the owner is active', () => {
+const eventually = async (reached: () => Promise<boolean>): Promise<void> => {
+  while (!(await reached())) await Bun.sleep(5);
+};
+
+describe('Medium: a session whose last reply waits on the owner is active', () => {
   test('waiting is stored, pushed and read over GET; done leaves the session idle', async () => {
     const owner = await setUpOwner();
     const sessionId = await makeSession(owner);
@@ -236,14 +263,13 @@ describe('a session whose last reply waits on the owner is active', () => {
     classifyWith = async () => Promise.resolve(answering('done'));
     next.close(turnEnded(owner, sessionId, 'Fixed with A. Tests pass.'));
     await pushedRow(owner, sessionId, (row) => row.state === 'idle');
-    await settle();
+    await eventually(async () => (await ownerReplyOf(sessionId)) === 'done');
     expect(await dotFields(owner, sessionId)).toEqual({
       state: 'idle',
       ownerWait: null,
       agentsRunning: 0,
       active: false,
     });
-    expect(await ownerReplyOf(sessionId)).toBe('done');
     await owner.socket.close();
   });
 
@@ -281,36 +307,31 @@ describe('a session whose last reply waits on the owner is active', () => {
     const cleared = await pushedRow(owner, sessionId, (row) => row.ownerWait === null);
     expect(cleared.active).toBe(true);
     await owner.socket.next((m) => m.type === 'turnEnd');
-    await settle();
+    await eventually(async () => (await ownerReplyOf(sessionId)) === 'done');
     expect(await dotFields(owner, sessionId)).toMatchObject({ ownerWait: null, active: false });
     await owner.socket.close();
   });
 
   test('a verdict that lands after the owner’s message to a paused session is dropped', async () => {
     const owner = await setUpOwner();
-    const release = Promise.withResolvers<void>();
-    classifyWith = async () => {
-      await release.promise;
-      return answering('waiting');
-    };
-    runnerReply = 'Should I go ahead?';
-    const before = classified.length;
-    owner.socket.send({ type: 'send', agentId: owner.agentId, text: 'Start' });
-    const ended = await owner.socket.next((m) => m.type === 'turnEnd');
-    const sessionId = ended.sessionId as string;
-    while (classified.length === before) await Bun.sleep(5);
-
+    const sessionId = await makeSession(owner);
     owner.socket.send({ type: 'pause', sessionId });
     await pushedRow(
       owner,
       sessionId,
       (row) => (row as DotRow & { pause: string }).pause === 'paused',
     );
+    const reading = heldClassifier('waiting');
+    const finishedReading = readOwnerReply(
+      closedRunOf(owner, sessionId, 'Should I go ahead?'),
+      seamModel,
+    );
+    await reading.called;
+
     owner.socket.send({ type: 'send', sessionId, text: 'Yes, go ahead' });
     await owner.socket.next((m) => m.type === 'sent' && m.sessionId === sessionId);
-    await settle();
-    release.resolve();
-    await settle();
+    reading.release();
+    await finishedReading;
 
     expect(await ownerReplyOf(sessionId)).toBeNull();
     expect(await dotFields(owner, sessionId)).toEqual({
@@ -358,19 +379,13 @@ describe('a session whose last reply waits on the owner is active', () => {
   test('a verdict that lands after a newer run opened is dropped', async () => {
     const owner = await setUpOwner();
     const sessionId = await makeSession(owner);
-    const release = Promise.withResolvers<void>();
-    classifyWith = async () => {
-      await release.promise;
-      return answering('waiting');
-    };
-    const before = classified.length;
-    run(owner, sessionId).close(turnEnded(owner, sessionId, 'Which one?'));
-    while (classified.length === before) await Bun.sleep(5);
+    const reading = heldClassifier('waiting');
+    const finishedReading = readOwnerReply(closedRunOf(owner, sessionId, 'Which one?'), seamModel);
+    await reading.called;
     const newer = run(owner, sessionId);
     await pushedRow(owner, sessionId, (row) => row.state === 'running');
-    await settle();
-    release.resolve();
-    await settle();
+    reading.release();
+    await finishedReading;
     expect(await ownerReplyOf(sessionId)).toBeNull();
     classifyWith = async () => Promise.resolve(answering('done'));
     newer.close(turnEnded(owner, sessionId, 'Done.'));
@@ -384,12 +399,16 @@ describe('a session whose last reply waits on the owner is active', () => {
     const worker = await makeSession(owner, lead, projectId);
     const calls = classified.length;
     classifyWith = async () => Promise.resolve(answering('waiting'));
-    run(owner, worker).close(turnEnded(owner, worker, 'Which one?'));
-    run(owner, lead).close(turnEnded(owner, lead, 'Which one?', { cancelled: true }));
-    run(owner, lead).close(turnEnded(owner, lead, ''));
-    await settle();
+    await readOwnerReply(closedRunOf(owner, worker, 'Which one?'), seamModel);
+    for (const outcome of ['failed', 'stopped', 'interrupted', 'stalled'] as const) {
+      await readOwnerReply(closedRunOf(owner, lead, 'Which one?', outcome), seamModel);
+    }
+    await readOwnerReply(closedRunOf(owner, lead, ''), seamModel);
     expect(classified.length).toBe(calls);
     expect([await ownerReplyOf(worker), await ownerReplyOf(lead)]).toEqual([null, null]);
+    await readOwnerReply(closedRunOf(owner, lead, 'Which one?'), seamModel);
+    expect(classified.length).toBe(calls + 1);
+    expect(await ownerReplyOf(lead)).toBe('waiting');
     await owner.socket.close();
   });
 
@@ -399,7 +418,6 @@ describe('a session whose last reply waits on the owner is active', () => {
     const calls = classified.length;
     const open = run(owner, sessionId);
     const resume = markWaiting(sessionId, 'owner');
-    await settle();
     expect(await dotFields(owner, sessionId)).toEqual({
       state: 'waiting',
       ownerWait: 'question',
@@ -413,7 +431,7 @@ describe('a session whose last reply waits on the owner is active', () => {
   });
 });
 
-describe('a session with a running agent anywhere below it is active', () => {
+describe('Medium: a session with a running agent anywhere below it is active', () => {
   test('agentsRunning and active follow a grandchild, pushed up the chain', async () => {
     const owner = await setUpOwner();
     const top = await makeSession(owner);
@@ -469,7 +487,7 @@ describe('a session with a running agent anywhere below it is active', () => {
     const strangers = await makeSession(other);
     const here = run(owner, elsewhere);
     const there = run(other, strangers);
-    await settle();
+    await pushedRow(owner, elsewhere, (row) => row.state === 'running');
     expect(await dotFields(owner, top)).toMatchObject({ agentsRunning: 0, active: false });
     here.close(turnEnded(owner, elsewhere, '', { cancelled: true }));
     there.close(turnEnded(other, strangers, '', { cancelled: true }));
@@ -478,7 +496,7 @@ describe('a session with a running agent anywhere below it is active', () => {
   });
 });
 
-describe('parseVerdict reads only the two verdicts', () => {
+describe('High: parseVerdict reads only the two verdicts, anything else is no verdict', () => {
   test.each<[string, OwnerReplyVerdict | null]>([
     ['{"verdict":"waiting"}', 'waiting'],
     ['{"verdict":"done"}', 'done'],
@@ -490,6 +508,11 @@ describe('parseVerdict reads only the two verdicts', () => {
     ['waiting', null],
     ['{"rules":[]}', null],
     ['', null],
+    ['{"verdict":"waiting"', null],
+    ['{"verdict":null}', null],
+    ['null', null],
+    ['[{"verdict":"done"}]', null],
+    ['{"verdict":"done"} then {"verdict":"waiting"}', null],
   ])('%j reads %j', (answer, expected) => {
     expect(parseVerdict(answer)).toBe(expected);
   });

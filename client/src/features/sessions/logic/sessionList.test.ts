@@ -117,7 +117,7 @@ const rowsOf = (sessions: ReadonlyArray<SessionView>): Array<SessionRow> =>
     rowOf(one, { agent: 'agent', project: 'project', handedTo: null, dispatchedBy: null }),
   );
 
-test('a session waiting on Chief or with a running agent below it is under Live and not under Idle', () => {
+test('Medium: a session waiting on Chief or with a running agent below it is under Live and not under Idle', () => {
   const rows = rowsOf([
     session('asked', { ownerWait: 'question', active: true }),
     session('replied', { ownerWait: 'reply', active: true }),

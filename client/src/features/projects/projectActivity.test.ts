@@ -29,7 +29,7 @@ const running = (id: string, state: RunningSession['state'], over: Partial<Sessi
     } as RunningSession,
   ] as const;
 
-test('a project counts active sessions and those waiting on Chief; a finished one is idle', () => {
+test('Medium: a project counts active sessions and those waiting on Chief; a finished one is idle', () => {
   const byProject = activityByProject(
     new Map([
       running('waiting', 'idle', { ownerWait: 'reply', active: true }),
