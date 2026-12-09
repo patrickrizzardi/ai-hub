@@ -512,10 +512,10 @@ describe('live dialog socket', () => {
 });
 
 describe('preview of reports owed', () => {
-  const pendingReportsOf = async (w: World, sessionId: string): Promise<number | undefined> => {
+  const previewEntryOf = async (w: World, sessionId: string) => {
     const { controlsPreview } = await import('../modules/sessions/controlsPreview');
     const preview = await controlsPreview(w.user, { kind: 'all' });
-    return preview.sessions.find((entry) => entry.sessionId === sessionId)?.pendingReports;
+    return preview.sessions.find((entry) => entry.sessionId === sessionId);
   };
 
   test('Medium: preview undercounted owed reports (stored-parent fallback ignored), owner-typed run owes none', async () => {
@@ -531,7 +531,10 @@ describe('preview of reports owed', () => {
     await sendHubMessage(w.user, workerId, 'TOOL ow-w2', null);
     const second = await until(() => runsOf(workerId)[1], 'hub-message run');
     await toolCallsOpen([workerId]);
-    expect(await pendingReportsOf(w, workerId)).toBe(1);
+    expect(await previewEntryOf(w, workerId)).toMatchObject({
+      state: 'running',
+      pendingReports: 1,
+    });
     release('ow-w2');
     await until(() => (second.toolResults.length > 0 ? true : undefined), 'second tool result');
     finish('ow-w2');
@@ -546,7 +549,10 @@ describe('preview of reports owed', () => {
     });
     await until(() => runsOf(workerId)[2], 'owner-typed run');
     await toolCallsOpen([workerId]);
-    expect(await pendingReportsOf(w, workerId)).toBe(0);
+    expect(await previewEntryOf(w, workerId)).toMatchObject({
+      state: 'running',
+      pendingReports: 0,
+    });
     finish('ow-w3');
     finish('ow-lead');
   });
