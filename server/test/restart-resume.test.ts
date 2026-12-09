@@ -14,6 +14,8 @@ import type { Harness } from './harness';
  * the lead must hear back once). Run with the compose stack up: see harness.ts.
  */
 
+const GATED_MARK = 'keep this run open';
+
 interface Run {
   sessionId: string;
   prompt: string;
@@ -31,7 +33,8 @@ const stubRunner: typeof startTurn = (prompt, session, _options, { emit }) => {
   const run: Run = { sessionId: session.id, prompt: text, finished: false };
   runs.push(run);
   const ended = Promise.withResolvers<boolean>();
-  if (gated.has(session.id)) gates.set(session.id, () => ended.resolve(false));
+  if (gated.has(session.id) || text.includes(GATED_MARK))
+    gates.set(session.id, () => ended.resolve(false));
   else ended.resolve(false);
   const done = (async () => {
     await Bun.sleep(5);
@@ -81,6 +84,7 @@ let pauseAllModule: typeof import('../modules/sessions/pauseAll');
 let pauseModule: typeof import('../modules/sessions/pause');
 let restartResume: typeof import('../modules/sessions/restartResume');
 let turns: typeof import('../modules/sessions/turns');
+let updateHubSettings: typeof import('../modules/settings/hubSettings').updateHubSettings;
 
 beforeAll(async () => {
   h = await startHarness({ runner: stubRunner });
@@ -96,6 +100,7 @@ beforeAll(async () => {
   pauseModule = await import('../modules/sessions/pause');
   restartResume = await import('../modules/sessions/restartResume');
   turns = await import('../modules/sessions/turns');
+  ({ updateHubSettings } = await import('../modules/settings/hubSettings'));
 });
 
 afterAll(async () => {
@@ -103,11 +108,11 @@ afterAll(async () => {
   await h.stop();
 });
 
-afterEach(() => {
-  delete Bun.env['HUB_MAX_RUNNING_SESSIONS'];
+afterEach(async () => {
   for (const open of gates.values()) open();
   gates.clear();
   gated.clear();
+  await updateHubSettings({ maxRunningSessions: null });
 });
 
 const until = async <T>(find: () => T | undefined | Promise<T | undefined>): Promise<T> => {
@@ -152,6 +157,16 @@ const endedSession = async (w: World, text: string, parent?: string): Promise<st
   });
   // the run's close, the settle and its report have gone through
   await Bun.sleep(30);
+  return sessionId;
+};
+
+const workerWhoseLeadIsSetAfterItsFirstRun = async (
+  w: World,
+  text: string,
+  lead: string,
+): Promise<string> => {
+  const sessionId = await endedSession(w, text);
+  await Session.update({ parentSessionId: lead }, { where: { id: sessionId }, silent: true });
   return sessionId;
 };
 
@@ -241,8 +256,8 @@ describe('sessions whose run a restart cut', () => {
   test('each restarted worker reports to its lead once, whether it had reported before or not', async () => {
     const w = await setUp();
     const lead = await endedSession(w, 'lead');
-    const owing = await endedSession(w, 'work for the lead', lead);
-    const reported = await endedSession(w, 'older work', lead);
+    const owing = await workerWhoseLeadIsSetAfterItsFirstRun(w, 'work for the lead', lead);
+    const reported = await workerWhoseLeadIsSetAfterItsFirstRun(w, 'older work', lead);
     // the lead's message is the newest thing in the worker that owes: no run ended since
     await parentSent(owing, lead);
     // and the other worker's message came before its run, which ended and reported
@@ -282,7 +297,7 @@ describe('sessions whose run a restart cut', () => {
     const w = await setUp();
     const lead = await endedSession(w, 'lead');
     const successor = await endedSession(w, 'successor');
-    const owing = await endedSession(w, 'work for the lead', lead);
+    const owing = await workerWhoseLeadIsSetAfterItsFirstRun(w, 'work for the lead', lead);
     await parentSent(owing, lead);
     await Session.update(
       { retired: true, replacedBySessionId: successor },
@@ -318,7 +333,7 @@ describe('sessions whose run a restart cut', () => {
       gated.add(sessionId);
       await leaveRunOpen(w.user, sessionId);
     }
-    Bun.env['HUB_MAX_RUNNING_SESSIONS'] = '3';
+    await updateHubSettings({ maxRunningSessions: 3 });
     const before = new Map(sessions.map((id) => [id, runsOf(id).length]));
     const startedNow = (): Array<string> =>
       sessions.filter((id) => runsOf(id).length > before.get(id)!);
@@ -355,7 +370,7 @@ describe('sessions whose run a restart cut', () => {
       gated.add(sessionId);
       await leaveRunOpen(w.user, sessionId);
     }
-    Bun.env['HUB_MAX_RUNNING_SESSIONS'] = '1';
+    await updateHubSettings({ maxRunningSessions: 1 });
     const before = new Map([first, second].map((id) => [id, runsOf(id).length]));
     const added = (id: string): Array<Run> => runsOf(id).slice(before.get(id));
 
@@ -376,5 +391,42 @@ describe('sessions whose run a restart cut', () => {
     await Bun.sleep(50);
     expect(added(waitingId)).toHaveLength(1);
     expect(added(waitingId)[0]?.prompt).toContain(RESTART_NOTE);
+  });
+
+  test('High: lost report to the lead, a worker Pause all ended at its tool call carries on after a restart and Resume all, and reports once', async () => {
+    const toolCalls = await import('../modules/sessions/toolCalls');
+    const w = await setUp();
+    const lead = await endedSession(w, 'lead');
+    const worker = await dispatchModule.dispatch({
+      userId: w.user,
+      agentId: w.agent,
+      projectId: w.project,
+      text: `work for the lead, ${GATED_MARK}`,
+      skipRelevance: true,
+      attach: dispatchModule.hubAttachOf,
+      parentSessionId: lead,
+      fromSessionId: lead,
+    });
+    await until(() => (runsOf(worker).length > 0 ? true : undefined));
+    toolCalls.noteToolUse(worker, {
+      id: 'call-1',
+      name: 'Bash',
+      label: 'sleep',
+      startedAt: new Date().toISOString(),
+    });
+    await pauseAllModule.pauseAll(w.user);
+    toolCalls.noteToolResult(worker, 'call-1');
+    await until(() => (turns.heldCount(worker) === 1 ? true : undefined));
+    const leadRunsBefore = runsOf(lead).length;
+
+    await restart(w.user);
+    await pauseAllModule.resumeAll(w.user);
+    await until(() => (runsOf(worker).length === 2 ? true : undefined));
+    await Bun.sleep(300);
+
+    const wakeUps = runsOf(lead).slice(leadRunsBefore);
+    expect(wakeUps).toHaveLength(1);
+    expect(wakeUps[0]?.prompt).toContain(`Session ${worker}: finished`);
+    expect(runsOf(worker)).toHaveLength(2);
   });
 });
