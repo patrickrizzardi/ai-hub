@@ -21,6 +21,8 @@ const world = {
   withOwnSteps: 0,
   withReason: 0,
   blockedOnLead: 0,
+  blockedByTheLead: 0,
+  reBlocked: 0,
 };
 
 beforeAll(async () => {
@@ -138,23 +140,81 @@ beforeAll(async () => {
     defaultModel: 'haiku',
     defaultEffort: 'low',
   });
-  await Session.update({ agentId: lead.id }, { where: { id: world.successor } });
+  const grandLead = await Agent.create({
+    userId: world.user,
+    name: 'Chief of Staff',
+    definition: 'grand lead',
+    defaultModel: 'haiku',
+    defaultEffort: 'low',
+  });
+  const worker = await Agent.create({
+    userId: world.user,
+    name: 'Frontend Engineer',
+    definition: 'worker',
+    defaultModel: 'haiku',
+    defaultEffort: 'low',
+  });
+  const grandLeadSession = await session({ agentId: grandLead.id });
+  await Session.update(
+    { agentId: lead.id, parentSessionId: grandLeadSession },
+    { where: { id: world.successor } },
+  );
+  const blockedBy = async (
+    taskId: number,
+    actorSessionId: string,
+    actorAgentId: number,
+  ): Promise<void> => {
+    await TaskEvent.create({
+      taskId,
+      userId: world.user,
+      toStatus: 'blocked',
+      actorKind: 'agent',
+      actorSessionId,
+      actorAgentId,
+      blockedBy: 'lead',
+    });
+  };
   world.blockedOnLead = await card('Blocked on the lead', {
     status: 'blocked',
     blockedBy: 'lead',
     blockedReason: 'Tray height at 400 px',
+    assignedAgentId: worker.id,
   });
   const blockingChild = await session({
     parentSessionId: world.successor,
     sentForTaskId: world.blockedOnLead,
+    agentId: worker.id,
   });
+  await blockedBy(world.blockedOnLead, blockingChild, worker.id);
+  world.blockedByTheLead = await card('Blocked by its lead', {
+    status: 'blocked',
+    blockedBy: 'lead',
+    blockedReason: 'Needs a decision',
+    assignedAgentId: worker.id,
+  });
+  await session({ parentSessionId: world.successor, sentForTaskId: world.blockedByTheLead });
+  await blockedBy(world.blockedByTheLead, world.successor, lead.id);
+  world.reBlocked = await card('Blocked, unblocked, blocked again', {
+    status: 'blocked',
+    blockedBy: 'lead',
+    blockedReason: 'Again',
+    assignedAgentId: worker.id,
+  });
+  const firstBlocker = await session({ parentSessionId: grandLeadSession, agentId: worker.id });
+  const secondBlocker = await session({
+    parentSessionId: world.successor,
+    sentForTaskId: world.reBlocked,
+    agentId: worker.id,
+  });
+  await blockedBy(world.reBlocked, firstBlocker, worker.id);
   await TaskEvent.create({
-    taskId: world.blockedOnLead,
+    taskId: world.reBlocked,
     userId: world.user,
-    toStatus: 'blocked',
+    fromStatus: 'blocked',
+    toStatus: 'inProgress',
     actorKind: 'agent',
-    actorSessionId: blockingChild,
   });
+  await blockedBy(world.reBlocked, secondBlocker, worker.id);
 });
 
 afterAll(async () => {
@@ -171,6 +231,8 @@ describe('GET /sessions/:id/checklist', () => {
       world.withOwnSteps,
       world.withReason,
       world.blockedOnLead,
+      world.blockedByTheLead,
+      world.reBlocked,
     ].sort((a, b) => a - b);
     for (const session of [world.successor, world.predecessor]) {
       const response = await h.api(world.user, 'GET', `/api/v1/sessions/${session}/checklist`);
@@ -220,5 +282,7 @@ describe('GET /sessions/:id/checklist', () => {
     const blockedOn = (id: number) => items.find((item) => item.id === id)?.blockedOnName;
     expect(blockedOn(world.blockedOnLead)).toBe('Director of Engineering');
     expect(blockedOn(world.withReason)).toBeNull();
+    expect(blockedOn(world.blockedByTheLead)).toBeNull();
+    expect(blockedOn(world.reBlocked)).toBe('Director of Engineering');
   });
 });
