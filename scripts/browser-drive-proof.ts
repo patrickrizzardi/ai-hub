@@ -17,6 +17,7 @@ import { endAllDrives } from '../server/modules/browserDriver/drives';
 import { readDrivesOfSession } from '../server/modules/browserDriver/driveLog';
 import { isConfinedLauncher } from '../server/modules/browserDriver/browserLaunch';
 import { startCdpForwarder } from '../server/modules/browserDriver/cdpForwarder';
+import { connectWhenReady } from '../server/modules/browserDriver/connectWhenReady';
 import { dialReach } from '../server/modules/browserDriver/reach';
 import { browserEnvironment } from '../server/modules/browserDriver/kit';
 import type { BrowserEnvironment } from '../server/modules/browserDriver/kit';
@@ -89,8 +90,10 @@ import { opsMadeElsewhere } from '../server/modules/sessions/hubOpsElsewhere';
  *  3. an agent's seven browser tools run a drive through the reach socket and the drive's proxy:
  *     start with a pull request and head SHA, navigate, snapshot, click by accessible name, type,
  *     screenshot, end;
- *  4. it prints the drive's row, the artifact id and the video's size and duration, and writes one
- *     decoded video frame to a PNG.
+ *  4. the same drive runs a second time in the same hub process, on the same pull request and head:
+ *     both drives' rows, artifacts and videos must stand;
+ *  5. it prints the drive's row, the artifact ids and the video's size and duration, and writes one
+ *     decoded video frame to a PNG, read in a third confined browser.
  * Any failure ends with exit code 1 and the cause; a launch that cannot start Chromium's sandbox is
  * one.
  */
@@ -497,13 +500,15 @@ const writeFrame = async (
     dial: async (port) => dialLocal(port),
   });
   const forwarder = await startCdpForwarder(launched.dialCdp);
-  const browser = await environment.chromium
-    .connectOverCDP(forwarder.url, { timeout: 30_000 })
-    .catch((error: unknown) => {
-      throw new Error(
-        `The frame reader's browser did not answer: ${error instanceof Error ? error.message : String(error)}\n${launched.diagnose()}`,
-      );
-    });
+  const browser = await connectWhenReady(
+    environment.chromium,
+    forwarder.url,
+    launched.exited,
+  ).catch((error: unknown) => {
+    throw new Error(
+      `The frame reader's browser did not answer: ${error instanceof Error ? error.message : String(error)}\n${launched.diagnose()}`,
+    );
+  });
   try {
     const page = await (
       await browser.newContext({ viewport: { width: 1280, height: 720 } })
@@ -535,8 +540,12 @@ const writeFrame = async (
   }
 };
 
-const checkRecord = async (rows: Rows, artifactId: string): Promise<MediaRow> => {
-  const [drive] = await readDrivesOfSession(rows.sessionId);
+const checkRecord = async (
+  rows: Rows,
+  artifactId: string,
+  driveIndex: number,
+): Promise<MediaRow> => {
+  const drive = (await readDrivesOfSession(rows.sessionId))[driveIndex];
   console.log('\nDrive row:', JSON.stringify(drive, null, 2));
   expectThat(
     drive?.status === 'finished' && drive.endReason === 'ended',
@@ -599,13 +608,30 @@ const main = async (): Promise<void> => {
     await waitForApp(rows.sessionId, sandbox);
     expectThat(true, "the app answers through the relay's reach socket", `port ${APP_PORT}`);
     const artifactId = await runDrive(rows, agent?.agentId ?? 0);
-    const video = await checkRecord(rows, artifactId);
+    const video = await checkRecord(rows, artifactId, 0);
+    console.log('\nSecond drive, a second confined browser in the same hub process');
+    const secondArtifactId = await runDrive(rows, agent?.agentId ?? 0);
+    const secondVideo = await checkRecord(rows, secondArtifactId, 1);
+    expectThat(
+      artifactId !== secondArtifactId && secondVideo.id !== video.id,
+      'two drives on one pull request and head made two artifacts',
+      `${artifactId}, ${secondArtifactId}`,
+    );
+    const survivors = await sequelize.query<{ artifactId: string }>(
+      `SELECT DISTINCT "artifactId" FROM "artifactProofMedia" WHERE "artifactId" IN ($1, $2) AND "kind" = 'video'`,
+      { bind: [artifactId, secondArtifactId], type: QueryTypes.SELECT },
+    );
+    expectThat(
+      survivors.length === 2,
+      "the first drive's video is still stored after the second drive",
+      `${survivors.length} of 2`,
+    );
     const videoFile = join(outDirectory, 'video.webm');
     await Bun.write(videoFile, Bun.file(mediaPath(video.id)));
     const framePath = join(outDirectory, 'frame.png');
     await writeFrame(environment, videoFile, framePath);
     console.log(
-      `\nartifact ${artifactId}\nvideo ${videoFile}: ${video.bytes} bytes, duration ${durationOf(videoFile)}\nframe ${framePath}`,
+      `\nartifacts ${artifactId}, ${secondArtifactId}\nvideo ${videoFile}: ${video.bytes} bytes, duration ${durationOf(videoFile)}\nframe ${framePath}`,
     );
   } finally {
     await endAllDrives('proofEnded').catch(() => undefined);

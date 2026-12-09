@@ -11,7 +11,6 @@ import type { RecordProofInput } from '../artifacts/proof/record';
 import { appendRoute, finishDrive } from './driveLog';
 import {
   ACTION_TIMEOUT_MS,
-  BROWSER_START_MS,
   MAX_SCREENSHOT_BYTES_PER_DRIVE,
   MAX_SCREENSHOTS_PER_DRIVE,
   NAVIGATION_TIMEOUT_MS,
@@ -22,6 +21,7 @@ import {
 } from './limits';
 import type { BrowserEnvironment } from './kit';
 import { startCdpForwarder } from './cdpForwarder';
+import { connectWhenReady } from './connectWhenReady';
 import type { CdpForwarder } from './cdpForwarder';
 import type { LaunchedBrowser } from './browserLaunch';
 import type { DialApp } from './reach';
@@ -98,36 +98,6 @@ interface OpenParameters {
   onGone: (reason: string) => void;
 }
 
-// Connects to the DevTools protocol of a browser that was just started, trying again until it
-// answers or its process ends, for at most BROWSER_START_MS.
-const connectWhenReady = async (
-  environment: BrowserEnvironment,
-  url: string,
-  exited: Promise<string>,
-): Promise<Browser> => {
-  const ended = { reason: null as string | null };
-  exited.then(
-    (reason) => {
-      ended.reason = reason;
-    },
-    () => undefined,
-  );
-  const deadline = Date.now() + BROWSER_START_MS;
-  let lastError = 'it never answered';
-  while (Date.now() < deadline) {
-    if (ended.reason !== null) throw new Error(ended.reason);
-    try {
-      return await environment.chromium.connectOverCDP(url, { timeout: SETTLE_MAX_MS });
-    } catch (error) {
-      lastError = messageOf(error);
-      await sleep(200);
-    }
-  }
-  throw new Error(
-    `The browser did not answer within ${BROWSER_START_MS / 1000} seconds: ${lastError}`,
-  );
-};
-
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const VIDEO_LABEL = 'Video of the drive';
 
@@ -193,7 +163,7 @@ export class Drive {
       await mkdir(join(folder, 'video'), { recursive: true });
       launched = await environment.launchBrowser({ folder, dial: parameters.dial });
       forwarder = await startCdpForwarder(launched.dialCdp);
-      browser = await connectWhenReady(environment, forwarder.url, launched.exited);
+      browser = await connectWhenReady(environment.chromium, forwarder.url, launched.exited);
       const context = await browser.newContext({
         viewport: VIEWPORT,
         recordVideo: { dir: join(folder, 'video'), size: VIEWPORT },
