@@ -7,7 +7,8 @@ import type { StoredVerdictState } from './store';
  * A verdict is stale when:
  *  - none is stored for the pull request's current head;
  *  - the labels it read differ from the pull request's now (a label can be a door);
- *  - CI had not settled when it was read: a workflow run was still going, or, within
+ *  - CI had not settled when it was read: a workflow run was still going, a check was pending (a
+ *    check app or commit status has no workflow run), or, within
  *    CI_REGISTERING_WINDOW_MS of the read, no check had registered yet (a push's checks appear a
  *    few seconds after it; an older read with none is a repository without CI, left alone);
  *  - it carries no CI reading (a row stored before verdicts recorded one).
@@ -34,6 +35,7 @@ export const verdictIsStale = (
   if (!sameLabels(current.labels, pull.labels)) return true;
   if (current.ci === null) return true;
   if (current.ci.running > 0) return true;
+  if (current.ci.checks.some((check) => check.verdict === 'pending')) return true;
   return (
     current.ci.checks.length === 0 &&
     now.getTime() - current.computedAt.getTime() < CI_REGISTERING_WINDOW_MS

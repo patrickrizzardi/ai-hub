@@ -62,6 +62,7 @@ interface Pull {
   sha: string;
   labels?: Array<string>;
   checks?: number;
+  pendingChecks?: number;
   unfinishedRuns?: number;
   headRef?: string;
 }
@@ -89,8 +90,9 @@ const routePull = (pull: Pull): void => {
         id: index + 1,
         name: `ci ${index + 1}`,
         app: { slug: 'github-actions' },
-        status: 'completed',
-        conclusion: 'success',
+        ...(index < (pull.pendingChecks ?? 0)
+          ? { status: 'in_progress', conclusion: null }
+          : { status: 'completed', conclusion: 'success' }),
       })),
     },
   });
@@ -204,6 +206,22 @@ describe('the verdict sweep', () => {
     const settled = pullReads(65);
     await sweepVerdicts();
     expect(pullReads(65)).toBe(settled);
+  });
+
+  // Bug caught: a check still pending (a check app has no workflow run) leaves its verdict "CI has
+  // not finished" for good once the check completes.
+  test('Medium: a verdict taken with a pending check is read again until the check completes', async () => {
+    const sha = await commit('v5');
+    open({ number: 70, sha, pendingChecks: 1 });
+    await sweepVerdicts();
+    const afterFirst = pullReads(70);
+    await sweepVerdicts();
+    expect(pullReads(70)).toBeGreaterThan(afterFirst);
+    open({ number: 70, sha });
+    await sweepVerdicts();
+    const settled = pullReads(70);
+    await sweepVerdicts();
+    expect(pullReads(70)).toBe(settled);
   });
 
   // Bug caught: a head read before its checks registered stays checkless for good, or a repository
