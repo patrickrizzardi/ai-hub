@@ -12,6 +12,7 @@ import {
 import { attachProjectGithub } from '../../modules/projects/attach';
 import type { AuthedContext } from '../hooks/auth';
 import { idParam } from './params';
+import { registerDoorVerdictRoutes } from './doorVerdicts';
 import { registerLiveWorkRoutes } from './liveWork';
 
 /*
@@ -30,6 +31,7 @@ import { registerLiveWorkRoutes } from './liveWork';
  */
 export const registerProjectRoutes = (api: RouteGroup): void => {
   registerLiveWorkRoutes(api);
+  registerDoorVerdictRoutes(api);
 
   api.get('/projects', async (ctx: AuthedContext) =>
     (await findAllProjects(ctx.state.userId)).map((project) => project.get({ plain: true })),

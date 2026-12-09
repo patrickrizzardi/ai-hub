@@ -1,0 +1,139 @@
+import { QueryTypes } from 'sequelize';
+import { sequelize } from '../../database/models';
+import type {
+  CiSummary,
+  DoorReason,
+  DoorVerdictKind,
+  DoorVerdictView,
+  DriveProof,
+  TouchedEntry,
+} from '../../../shared/validation/DoorVerdict';
+
+/*
+ * The stored verdicts ("prDoorVerdicts", migration 156), one row per (project, pull request, head
+ * SHA). saveVerdict replaces the row of the head it is given and touches no other head's.
+ */
+
+export interface VerdictInputs {
+  prTitle: string | null;
+  prState: string;
+  changedFileCount: number;
+  // at most the first CHANGED_FILES_KEPT paths
+  changedFiles: Array<string>;
+  labels: Array<string>;
+  ci: CiSummary | null;
+  touchedEntries: Array<TouchedEntry>;
+  featureMap: { state: 'ok' | 'missing' | 'unreadable'; entryIds: Array<string> };
+  drives: Array<DriveProof>;
+}
+
+export const CHANGED_FILES_KEPT = 500;
+
+export interface VerdictToSave {
+  userId: number;
+  projectId: number;
+  prNumber: number;
+  headSha: string;
+  verdict: DoorVerdictKind;
+  reasons: Array<DoorReason>;
+  inputs: VerdictInputs;
+}
+
+interface VerdictRow {
+  projectId: string;
+  prNumber: number;
+  headSha: string;
+  verdict: DoorVerdictKind;
+  reasons: Array<DoorReason>;
+  inputs: VerdictInputs;
+  computedAt: Date;
+}
+
+const viewOf = (row: VerdictRow): DoorVerdictView => ({
+  projectId: Number(row.projectId),
+  prNumber: row.prNumber,
+  headSha: row.headSha,
+  verdict: row.verdict,
+  prTitle: row.inputs.prTitle,
+  reasons: row.reasons,
+  ci: row.inputs.ci,
+  touchedEntries: row.inputs.touchedEntries,
+  drives: row.inputs.drives,
+  computedAt: row.computedAt.toISOString(),
+});
+
+export const saveVerdict = async (save: VerdictToSave): Promise<DoorVerdictView> => {
+  const rows = await sequelize.query<VerdictRow>(
+    `INSERT INTO "prDoorVerdicts"
+       ("userId", "projectId", "prNumber", "headSha", "verdict", "reasons", "inputs")
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb)
+     ON CONFLICT ("projectId", "prNumber", "headSha") DO UPDATE
+       SET "verdict" = EXCLUDED."verdict", "reasons" = EXCLUDED."reasons",
+           "inputs" = EXCLUDED."inputs", "computedAt" = now()
+     RETURNING *`,
+    {
+      bind: [
+        save.userId,
+        save.projectId,
+        save.prNumber,
+        save.headSha,
+        save.verdict,
+        JSON.stringify(save.reasons),
+        JSON.stringify(save.inputs),
+      ],
+      type: QueryTypes.SELECT,
+    },
+  );
+  const [row] = rows;
+  if (row === undefined) throw new Error('The verdict store did not return the saved verdict');
+  return viewOf(row);
+};
+
+export const storedVerdicts = async (
+  userId: number,
+  projectId: number,
+  prNumber: number,
+): Promise<Array<DoorVerdictView>> =>
+  (
+    await sequelize.query<VerdictRow>(
+      `SELECT * FROM "prDoorVerdicts"
+        WHERE "userId" = $1 AND "projectId" = $2 AND "prNumber" = $3
+        ORDER BY "computedAt" DESC`,
+      { bind: [userId, projectId, prNumber], type: QueryTypes.SELECT },
+    )
+  ).map(viewOf);
+
+// The drives of a pull request at a head commit that have ended, oldest first (a drive may have
+// logged a shortened SHA). An open drive is still running and is not listed.
+export const drivesAt = async (
+  userId: number,
+  projectId: number,
+  prNumber: number,
+  headSha: string,
+): Promise<Array<DriveProof>> => {
+  const rows = await sequelize.query<{
+    id: string;
+    status: DriveProof['status'];
+    sessionId: string | null;
+    startedAt: Date;
+    endedAt: Date;
+    artifactId: string | null;
+    routes: DriveProof['routes'];
+  }>(
+    `SELECT "id", "status", "sessionId", "startedAt", "endedAt", "artifactId", "routes"
+       FROM "browserDrives"
+      WHERE "userId" = $1 AND "projectId" = $2 AND "prNumber" = $3 AND "status" <> 'open'
+        AND "prHeadSha" IS NOT NULL AND starts_with($4, "prHeadSha")
+      ORDER BY "startedAt"`,
+    { bind: [userId, projectId, prNumber, headSha], type: QueryTypes.SELECT },
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    status: row.status,
+    sessionId: row.sessionId,
+    startedAt: row.startedAt.toISOString(),
+    endedAt: row.endedAt.toISOString(),
+    artifactId: row.artifactId,
+    routes: row.routes.map(({ route, at }) => ({ route, at })),
+  }));
+};
