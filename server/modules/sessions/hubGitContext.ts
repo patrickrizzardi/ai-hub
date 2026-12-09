@@ -24,9 +24,9 @@ import type { PullPick } from '../worktrees/pull';
 import type { GitProject, RepoProject } from '../worktrees/project';
 import { liveWorktreeOf, publishWorktree } from '../worktrees/store';
 import { stillGranted } from './hubGrant';
-import { worktreeMoveMessage } from './hubMessage';
+import { moveSoonOf } from './moveSoon';
+import type { MoveSession } from './moveSoon';
 import { ownedSession } from './sessions';
-import { runningTurn } from './turns';
 import { isAbsolute, normalize, sep } from 'node:path';
 
 /*
@@ -189,39 +189,12 @@ const RUNS_AT_ONCE: Record<GitChangeFields['action'], string> = {
   workflowDispatch: 'starts of workflow runs',
 };
 
-// Moves the calling session to where it now works (dispatch.ts moveSession, bound to it).
-export type MoveSession = (text: string) => void;
-
 export const gitContext = (
   caller: HubCaller & { agentId: number },
   moveSession: MoveSession,
 ): GitContext => {
   const { userId, sessionId, agentId } = caller;
-  /*
-   * The move starts on a zero-delay timer, so the handler has returned and its answer is on its way
-   * to the agent; nothing waits for the answer to arrive. What gives it time is the interrupt's own
-   * preparation (dispatch.ts builds the next turn's options before it cancels the run). It follows
-   * the run that called the tool: while that run goes on, it is interrupted and restarted where the
-   * session now works; once it has ended on its own, a message starts the next run there; if it was
-   * stopped (cancelled), nothing restarts the session, and its next message starts in the new
-   * folder anyway. With no run going when the tool is called, nothing moves.
-   */
-  const moveSoon = (text: string): void => {
-    const calling = runningTurn(sessionId);
-    if (calling === undefined) return;
-    setTimeout(() => {
-      if (runningTurn(sessionId) === calling) {
-        moveSession(worktreeMoveMessage(text));
-        return;
-      }
-      calling.done.then(
-        (result) => {
-          if (!result.cancelled) moveSession(worktreeMoveMessage(text));
-        },
-        () => undefined,
-      );
-    }, 0);
-  };
+  const moveSoon = moveSoonOf(sessionId, moveSession);
 
   const scrubOut = async (text: string): Promise<string> => (await loadRedactor(userId)).text(text);
 

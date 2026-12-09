@@ -120,7 +120,7 @@ export const HUB_TOOLS = {
     category: 'hub',
     label: 'Hub Change Project',
     description:
-      "Moves this agent's own session to another project attached to it (by hand or through its org group), or to no project, from its next message",
+      "Moves this agent's own session to another project attached to it (by hand or through its org group), or to no project, and the hub restarts its step there",
     useFor: 'use for moving your own session to another project',
     lookAlikes: [{ notFor: 'listing projects', instead: ['list_projects'] }],
   },
