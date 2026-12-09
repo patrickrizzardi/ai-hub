@@ -11,15 +11,6 @@ import { dialOfSession } from './reach';
 import { driveOk, driveRefused, messageOf } from './result';
 import type { DriveResult } from './result';
 
-/*
- * Every open drive of the hub, one at most per session and MAX_DRIVES_HUB_WIDE in all, and what
- * ends each: the agent's end call, no call for IDLE_END_MS, MAX_DRIVE_MS since it began, the end of
- * the session's run (claude/runScratch.ts tells), the browser's crash, the hub stopping. Whatever
- * ends it, the drive finalises itself (drive.ts) and the entry goes. A drive ended by anything but
- * the agent's own call leaves a one-time note that the agent's next call is given, so it learns what
- * became of its drive and where the recording is.
- */
-
 const SCRATCH_ROOT = join(tmpdir(), 'browser-drives');
 
 interface Entry {
@@ -30,9 +21,7 @@ interface Entry {
 
 export interface DriveStarted {
   drive: Drive;
-  // true when this call opened the drive; false when it was already open
   opened: boolean;
-  // what became of the session's earlier drive, once
   note: string | null;
 }
 
@@ -59,7 +48,6 @@ const forget = (sessionId: string, entry: Entry): void => {
   if (live.get(sessionId) === entry) live.delete(sessionId);
 };
 
-// Ends the session's drive, if any; `own` is true when the agent asked for it.
 export const endSessionDrive = async (
   sessionId: string,
   reason: string,
@@ -135,10 +123,6 @@ const checkPullRequest = (
   return driveOk({ prNumber: given.prNumber ?? null, prHeadSha: given.prHeadSha ?? null });
 };
 
-/*
- * The session's open drive, opened first when it has none. A pull request given opens the drive
- * with it, or sets it on a drive open without one; a drive that has one refuses another.
- */
 export const driveOfSession = async (
   owner: DriveOwner,
   given: PullRequestGiven = {},
@@ -199,14 +183,12 @@ export const endAllDrives = async (reason: string): Promise<void> => {
 
 export const openDriveCount = (): number => live.size;
 
-// Ends a session's drive when the session's run ends.
 export const followRunEnds = (): void => {
   onRunScratchEnd((sessionId) => {
     endLater(sessionId, 'runEnded');
   });
 };
 
-// At boot: marks the drives a stopped hub left open, clears their scratch, and follows the runs.
 export const startBrowserDriver = async (): Promise<void> => {
   const abandoned = await abandonOpenDrives();
   if (abandoned > 0) console.warn(`Marked ${abandoned} browser drive(s) the last hub left open`);

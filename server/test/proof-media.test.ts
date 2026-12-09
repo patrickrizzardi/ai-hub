@@ -319,8 +319,6 @@ describe('retention', () => {
     );
   });
 
-  // High tier (data integrity). Bug caught: a second drive on the same PR head erasing the first
-  // drive's video and screenshots, so the proof page and the verdict see only the last drive.
   test('High: drives on one PR head all survive, and a drive on a new head removes only the old head’s', async () => {
     const firstDrive = await record({ prNumber: 150, prHeadSha: SHA });
     const secondDrive = await record({ prNumber: 150, prHeadSha: SHA });

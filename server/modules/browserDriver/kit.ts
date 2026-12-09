@@ -8,21 +8,6 @@ import { KIT_WAIT_MS } from './limits';
 import { driveOk, driveRefused, messageOf } from './result';
 import type { DriveResult } from './result';
 
-/*
- * The Playwright kit the hub's browser driver launches (toolchains/definitions/playwright.ts): the
- * hub installs it itself, once, through the toolchains installer, so a project needs no toolchain
- * attached for its agents to drive a browser. The kit holds playwright-core, the headless Chromium
- * and Playwright's own ffmpeg, which records the video. The install is started on the first drive
- * and its promise kept; a drive that finds it still downloading waits for it up to KIT_WAIT_MS and
- * then refuses with a message to retry, the download going on.
- *
- * The browser runs in its own bubblewrap (browserLaunch.ts), and playwright-core only connects to it
- * over the DevTools protocol, so `chromium` here is the connecting half. The launcher is the
- * confined one in production; a test hands in its own environment (useBrowserEnvironmentForTests)
- * with a launcher that runs the browser in the test's own process tree, because the test's host has
- * no namespaces to give it.
- */
-
 export interface BrowserEnvironment {
   chromium: BrowserType<Browser>;
   launchBrowser: LaunchBrowser;
@@ -51,8 +36,6 @@ const newestVersion = (): string => {
   return newest;
 };
 
-// What the installed kit gives a drive: the connecting half of playwright-core and the confined
-// launcher over the kit's headless shell.
 export const environmentOfKit = (
   installPath: string,
   revision: string,
@@ -107,7 +90,6 @@ export const browserEnvironment = async (): Promise<DriveResult<BrowserEnvironme
   }
 };
 
-// For a test: the browser environment every drive uses, instead of the installed kit.
 export const useBrowserEnvironmentForTests = (next: BrowserEnvironment | null): void => {
   injected = next;
 };

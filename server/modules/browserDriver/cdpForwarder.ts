@@ -1,14 +1,6 @@
 import { createServer } from 'node:net';
 import type { Server, Socket } from 'node:net';
 
-/*
- * The hub's own door to a browser's DevTools protocol, one per drive: a listener on 127.0.0.1:<random
- * port> that pipes each connection to whatever the launch's dial gives (browserLaunch.ts), which for
- * a confined browser is the sandbox's reach socket. Playwright's connectOverCDP takes only an http or
- * ws address, so this is the address it gets. Only processes in the hub's own network can reach it,
- * and it goes with the drive.
- */
-
 export interface CdpForwarder {
   url: string;
   close: () => Promise<void>;

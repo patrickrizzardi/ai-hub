@@ -29,18 +29,6 @@ import { driveOk, driveRefused, messageOf } from './result';
 import type { DriveResult } from './result';
 import type { DriveRole } from './roles';
 
-/*
- * One drive: one headless Chromium with one tab, started by the hub inside its own bubblewrap
- * (browserLaunch.ts) behind a proxy that reaches only the session's sandbox loopback (proxy.ts,
- * reach.ts), and driven over the DevTools protocol, recording its own video. The agent's calls (navigate, snapshot, click, type, screenshot) run one at a time. Nothing
- * the agent says is the record: the routes come from the browser's own navigation events, the video
- * from the browser's recorder, the screenshots from the hub's own capture, and finalise stores them
- * through the proof recorder (artifacts/proof/record.ts) and closes the row in the drive log, from
- * whatever ended the drive (the agent's end call, an idle or length limit, the run's end, a browser
- * crash, the hub stopping). A drive keeps no state of the agent's run, so finalising never needs the
- * sandbox.
- */
-
 export interface DriveOwner {
   userId: number;
   sessionId: string;
@@ -235,7 +223,6 @@ export class Drive {
     return this.ending !== null;
   }
 
-  // Runs one call at a time; a call after the drive began ending is refused.
   private async exclusive<Value>(work: () => Promise<Value>): Promise<DriveResult<Value>> {
     const turn = this.actions.then(async () => {
       if (this.ending !== null) return driveRefused('This drive has ended');
@@ -353,7 +340,6 @@ export class Drive {
     });
   }
 
-  // Ends the drive once, whoever asks first; later callers get the same outcome.
   async end(reason: string): Promise<DriveOutcome> {
     this.ending ??= this.finalise(reason);
     return this.ending;

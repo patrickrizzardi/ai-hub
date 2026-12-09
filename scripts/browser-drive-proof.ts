@@ -32,72 +32,6 @@ import { opsMadeElsewhere } from '../server/modules/sessions/hubOpsElsewhere';
 
 // cspell:words bwrap Chromium chromium webm patrickrizzardi
 
-/*
- * The proof of the browser driver (server/modules/browserDriver/) through a real sandbox, not part
- * of `bun run test`: nothing in CI runs real bwrap, and a hub sandbox cannot (bwrap cannot nest). It
- * runs in a container of the hub's own image, in a stack of its own, so the running hub is never
- * touched. On the host, from a separate checkout of this branch (the live stack's image `ai-hub` and
- * its compose project `ai-hub` are never touched: the proof's image is built by `docker build` under
- * its own tag, and every volume, network and container is named after the compose project):
- *
- *   git clone --branch feat/1723-browser-driver git@github.com:patrickrizzardi/ai-hub.git ~/browser-proof
- *   cd ~/browser-proof
- *   ss -ltn | grep -E ':(13200|13300|15173|15432)\b' || echo "ports free"
- *   docker image inspect ai-hub --format '{{.Id}}' | tee /tmp/ai-hub-image-before
- *   docker build -t browserproof-hub .
- *   cat > .env <<EOF
- *   COMPOSE_PROJECT_NAME=browserproof
- *   POSTGRES_PASSWORD=$(openssl rand -hex 16)
- *   DRAGONFLY_PASSWORD=$(openssl rand -hex 16)
- *   SECRETS_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d =)
- *   HUB_HOST_PORT=13200
- *   EDITOR_HOST_PORT=13300
- *   CLIENT_HOST_PORT=15173
- *   POSTGRES_HOST_PORT=15432
- *   CLOUDFLARE_API_TOKEN_FILE=/dev/null
- *   EOF
- *   printf 'services:\n  server:\n    image: browserproof-hub\n' > proof.override.yml
- *   COMPOSE="docker compose -p browserproof -f compose.yml -f proof.override.yml"
- *   $COMPOSE config | grep -E 'name: browserproof|published|image:'   # all browserproof, ports above, no `image: ai-hub`
- *   $COMPOSE up -d --no-build --pull never postgres dragonfly
- *   $COMPOSE run -d --no-deps --no-build --name browserproof-server server sleep infinity
- *   docker exec browserproof-server bun install --frozen-lockfile
- *   docker exec browserproof-server bun run migrate
- *   docker exec browserproof-server bun scripts/browser-drive-proof.ts; echo "proof exit code: $?"
- *   docker cp browserproof-server:/tmp/browser-drive-proof-out ./browser-drive-proof-out   # video.webm and frame.png
- *
- * The first run installs the Playwright kit (about 135 MB, from cdn.playwright.dev) through the hub's
- * own toolchain installer into this stack's TOOLCHAINS_ROOT volume. Clean-up, always:
- *
- *   docker exec browserproof-server rm -rf /app/node_modules /app/client/node_modules /app/server/node_modules
- *   docker rm -f browserproof-server
- *   $COMPOSE down -v --remove-orphans
- *   docker rmi browserproof-hub
- *   cd ~ && rm -rf ~/browser-proof
- *   docker ps -a --filter name=browserproof; docker volume ls --filter name=browserproof; docker network ls --filter name=browserproof   # all empty
- *   [ "$(docker image inspect ai-hub --format '{{.Id}}')" = "$(cat /tmp/ai-hub-image-before)" ] && echo "image untouched"
- *
- *
- * It uses the production paths and no test seam (no useReachForTests, no useBrowserEnvironmentForTests):
- *  1. the app, a two-page static server, is started by confinedSpawn (claude/confine.ts) inside
- *     bubblewrap on the sandbox's own loopback, with the relay's --reach socket;
- *  2. the Playwright kit comes from the hub's toolchain installer into this stack's TOOLCHAINS_ROOT,
- *     and the browser is the kit's headless shell started by the confined launcher: in its own
- *     bubblewrap, with --no-sandbox written only after the `--` that ends bubblewrap's arguments (a
- *     host that refuses Chromium its own sandbox, as the Dell's AppArmor does, is why). While the
- *     drive runs, the script reads /proc and fails unless the browser's command line starts with
- *     bwrap, --no-sandbox is after the `--`, and every process with --no-sandbox is inside it;
- *  3. an agent's seven browser tools run a drive through the reach socket and the drive's proxy:
- *     start with a pull request and head SHA, navigate, snapshot, click by accessible name, type,
- *     screenshot, end;
- *  4. the same drive runs a second time in the same hub process, on the same pull request and head:
- *     both drives' rows, artifacts and videos must stand;
- *  5. it prints the drive's row, the artifact ids and the video's size and duration, and writes one
- *     decoded video frame to a PNG, read in a third confined browser.
- * Any failure ends with exit code 1 and the cause; a launch that cannot start Chromium's sandbox is
- * one.
- */
-
 const APP_PORT = 4173;
 const HEAD_SHA = '0123456789abcdef0123456789abcdef01234567';
 const PULL_REQUEST = 1723;
@@ -210,7 +144,6 @@ interface Sandbox {
   stop: () => void;
 }
 
-// The app, started the way an agent's process is: through confinedSpawn, in the session's scratch.
 const startSandbox = (sessionId: string): Sandbox => {
   const cwd = makeScratch(sessionId);
   const appFile = join(cwd, 'app.ts');
@@ -327,7 +260,6 @@ const liveProcesses = (): Array<LiveProcess> =>
 
 const BROWSER_PROGRAM = 'chrome-headless-shell';
 
-// Reads the running browser's own command line: what the hub started, not what the code says.
 const checkBrowserCommandLine = (): void => {
   const all = liveProcesses();
   const roots = all.filter(
@@ -473,8 +405,6 @@ const dialLocal = async (port: number): Promise<Socket> =>
 
 const FRAME_FRACTIONS = [0.15, 0.3, 0.45, 0.6, 0.75, 0.9];
 
-// Decodes the video in the kit's own Chromium (Playwright's ffmpeg has no image encoder), samples a
-// pixel of the page's background at several points and keeps the frame that shows the second page.
 const writeFrame = async (
   environment: BrowserEnvironment,
   video: string,

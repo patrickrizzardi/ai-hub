@@ -5,24 +5,11 @@ import { answer, splice } from '../sandbox/egress';
 import type { DialApp } from './reach';
 import { PROXY_HEAD_TIMEOUT_MS } from './limits';
 
-/*
- * The proxy a drive's browser is launched with, one per drive, on a unix socket the browser's relay
- * reaches from inside its own sandbox (browserLaunch.ts), or on 127.0.0.1 in the hub's network for
- * a browser a test runs outside a sandbox. The browser's every request goes through it, and it
- * connects each one to the session's
- * sandbox loopback through the drive's dial (reach.ts), never anywhere else: only the names of
- * the local machine (127.0.0.1, localhost, ::1) are allowed, whatever port, and the port is the
- * one dialled inside the sandbox. So the browser can open the agent's app and nothing the hub's
- * own network holds. Plain http requests and CONNECT are served, as the egress proxy serves them
- * (sandbox/egress.ts, which this reuses for the answer and the pipe).
- */
-
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
 
 export type ProxyListen = { kind: 'socket'; path: string } | { kind: 'loopback' };
 
 export interface DriveProxy {
-  // the port on 127.0.0.1 of a loopback proxy; null for a proxy on a socket
   port: number | null;
   close: () => Promise<void>;
 }

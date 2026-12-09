@@ -159,8 +159,6 @@ resumeCutSessions().then(
 // stopped when the hub is told to stop
 await startEditorProxy();
 stopEditorsOnSignals();
-// and the browser drives the last hub process left open are marked abandoned, their scratch cleared,
-// and each drive ended when its session's run ends or the hub stops (modules/browserDriver/drives.ts)
 await startBrowserDriver();
 // and every server connection (ssh-agent, master) ended with it (modules/hostAccess/serverConnector.ts)
 closeServerConnectionsOnSignals();

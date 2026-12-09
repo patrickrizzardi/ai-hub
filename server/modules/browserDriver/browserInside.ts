@@ -1,13 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
 
-/*
- * What the hub can see of a confined browser from outside, for the cause of a drive that cannot
- * start: which processes the browser's bubblewrap holds and which TCP ports listen in its own
- * network namespace. The hub reads /proc of its own child's descendants; nothing is sent into the
- * sandbox. Every read can fail (the process is gone, /proc is hidden), and a failure is reported as
- * what it is, never as "nothing listens".
- */
-
 const LISTEN_STATE = '0A';
 const MAX_PROCESSES_SHOWN = 20;
 
@@ -18,7 +10,6 @@ export interface InsideProcess {
   state: string;
 }
 
-// The TCP ports in the listening state of a /proc/net/tcp or /proc/net/tcp6 table.
 export const listeningPorts = (table: string): Array<number> =>
   table
     .split('\n')
@@ -77,9 +68,6 @@ export interface InsideReport {
   listening: string;
 }
 
-// Describes what runs under a bubblewrap child and what listens in its network namespace, from the
-// first descendant whose /proc/<pid>/net can be read (the bubblewrap process itself is still in the
-// hub's namespace).
 export const describeInside = (bubblewrapPid: number, devtoolsPort: number): InsideReport => {
   const listed = ((): Array<InsideProcess> | string => {
     try {

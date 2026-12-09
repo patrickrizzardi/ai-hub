@@ -20,13 +20,6 @@ import { constants } from 'node:os';
  * SIGINT and SIGHUP are passed on, and it exits with the command's code (128 plus the signal's
  * number when a signal ended it).
  *
- * With --reach=<socket> it also listens on that unix socket, the other way round: the hub (the
- * browser driver, browserDriver/) connects to it from outside, sends one line holding a port, and
- * this process connects to 127.0.0.1:<port> inside the sandbox and answers "ok" or "refused" on one
- * line, after which the two are piped together. That is how the hub reaches an app the agent
- * booted on the sandbox's own loopback. It only ever dials the sandbox's own loopback, so it gives
- * the sandbox nothing it does not already have; without the flag nothing listens.
- *
  * A socket that is not there yet (ENOENT) or not listening yet (ECONNREFUSED) is retried for
  * RETRY_FOR_MS, so the order in which the hub listens and this starts never matters. The relay
  * holds no privilege and no policy: whatever it does, the agent reaches only the hub's sockets.
@@ -123,7 +116,6 @@ const relay = async ({ port, socket }: Listener): Promise<void> =>
     server.listen({ host: '127.0.0.1', port }, ready);
   });
 
-// Serves the hub's connections to the sandbox's own loopback ports on a unix socket.
 const serveReach = async (socket: string): Promise<void> =>
   new Promise((ready, failed) => {
     rmSync(socket, { force: true });

@@ -22,49 +22,21 @@ import type { DialApp } from './reach';
 
 // cspell:words bwrap webrtc
 
-/*
- * How the hub starts a drive's browser. In production it runs inside bubblewrap, with the recipe an
- * agent's process gets (sandbox/bwrap.ts): a user, PID, mount and network namespace of its own with
- * no capability, a read-only root, the kit's browser and fonts read-only, a scratch home and /tmp,
- * and an environment that is a short allowlist. It has no hub secret and no route to the hub's
- * network: the one way out is the relay's loopback port, which reaches the drive's proxy
- * (proxy.ts) on a unix socket, and the proxy dials only the session's sandbox. Chromium's own
- * sandbox needs a user namespace that a host's AppArmor may refuse a program with no AppArmor profile, so it
- * runs with `--no-sandbox` inside this bubblewrap and nowhere else: the argv builder below is the
- * only place that flag is written, and it is after the `--` that ends bubblewrap's own arguments.
- * The hub reaches the browser's DevTools port through the relay's reach socket (sandbox/relay.ts
- * --reach), the same way it reaches the agent's app. The browser is the hub's child, started with
- * --die-with-parent, so it ends with the hub; a launch that cannot start refuses with its cause.
- *
- * A launcher is the part a test replaces (kit.ts useBrowserEnvironmentForTests): there is no other
- * way to choose one, and nothing in the environment, a setting or a fallback picks a launcher that
- * runs the browser outside a sandbox.
- */
-
 export interface KitBrowser {
-  // the headless shell's program, and the folder of its install, bound read-only at its own path
   executable: string;
   installFolder: string;
   fontconfigFile: string;
 }
 
 export interface LaunchRequest {
-  // the drive's folder in the hub's scratch, where the launch keeps what it needs
   folder: string;
-  // how the drive's proxy reaches the app: the session's reach dial
   dial: DialApp;
 }
 
 export interface LaunchedBrowser {
-  // a connection to the browser's DevTools protocol, however the launch gets there
   dialCdp: () => Promise<Socket>;
-  // settles with a reason when the browser's process ends
   exited: Promise<string>;
-  // what the launch can say about a browser that is not answering: how its process ended or that it
-  // still runs, what runs and listens inside, how the DevTools dials went, its last output; may be
-  // called at any time and never throws
   diagnose: () => string;
-  // stops the browser and everything the launch started, and waits for it to be gone
   close: () => Promise<void>;
 }
 
@@ -74,11 +46,6 @@ const HOME_INSIDE = '/home/browser';
 const OUTPUT_LINES_KEPT = 50;
 const OUTPUT_CHARS_KEPT = 8000;
 
-// The flags every Chromium of a drive gets: the DevTools port on the browser's own loopback and
-// every request, loopback names included, sent to the proxy (the bypass list `<-loopback>` removes
-// Chromium's default of connecting to loopback addresses directly, so a page's request to
-// 127.0.0.1:9222 goes to the drive's proxy, which dials the agent's sandbox, and never to the
-// browser's own DevTools port).
 export const chromiumFlags = (proxyPort: number, cdpPort: number): Array<string> => [
   '--headless',
   '--disable-gpu',
@@ -96,14 +63,12 @@ export const chromiumFlags = (proxyPort: number, cdpPort: number): Array<string>
 
 export interface ConfinedLaunch {
   kit: KitBrowser;
-  // the drive's folders, as the hub sees them
   scratch: string;
   socketsDirectory: string;
   emptyDirectory: string;
   proxySocket: string;
 }
 
-// The whole argument list of the confined browser, bubblewrap's first, then the browser's after `--`.
 export const confinedBrowserArgv = (launch: ConfinedLaunch): Array<string> => {
   const { kit, scratch, socketsDirectory, emptyDirectory, proxySocket } = launch;
   const sandbox = sandboxArgs({
@@ -133,11 +98,6 @@ export const confinedBrowserArgv = (launch: ConfinedLaunch): Array<string> => {
   ];
 };
 
-// The last lines of what a stream wrote, as a function that reads them.
-// The relay closes descriptor 3 once it has handed it on (the agent's token, relay.ts). The launch
-// must give it a real one, as an agent's launch does: with 'ignore' there is no descriptor 3, the
-// relay's own socket takes that number, and closing it ends the relay's listeners, so the proxy and
-// the DevTools reach socket accept connections and never answer.
 export const BROWSER_STDIO: Array<'ignore' | 'pipe'> = ['ignore', 'pipe', 'pipe', 'pipe'];
 
 const tailOf = (stream: NodeJS.ReadableStream | null): (() => string) => {
@@ -163,7 +123,6 @@ export interface BrowserSnapshot {
   output: string;
 }
 
-// The text a failed launch gives as its cause: the facts, with none of them guessed.
 export const diagnosisText = (snapshot: BrowserSnapshot): string => {
   const { pid, ended, dials, inside, output } = snapshot;
   const dialText =
@@ -283,8 +242,6 @@ export const launchConfinedBrowser =
 
 const confined = new WeakSet<LaunchBrowser>();
 
-// The launcher the installed kit gives a drive; isConfinedLauncher is how a test tells it from one
-// it injected.
 export const confinedLauncher = (kit: KitBrowser): LaunchBrowser => {
   const launcher = launchConfinedBrowser(kit);
   confined.add(launcher);

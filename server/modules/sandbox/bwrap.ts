@@ -90,13 +90,9 @@ export interface SandboxSpec {
   binds: ReadonlyArray<{ path: string; readOnly: boolean; at?: string }>;
   // the program to start; its arguments follow the returned list
   command: string;
-  // the unix socket, as the sandbox sees it, on which the relay lets the hub reach the sandbox's
-  // own loopback ports (relay.ts --reach); none when left out
   reachSocket?: string;
 }
 
-// where an agent's sandbox serves the hub's reach connections, as the sandbox sees it (/tmp is the
-// launch's scratch tmp, so the hub finds the file there: browserDriver/reach.ts)
 export const REACH_SOCKET_NAME = '.hub-reach.sock';
 export const REACH_SOCKET_INSIDE = `/tmp/${REACH_SOCKET_NAME}`;
 

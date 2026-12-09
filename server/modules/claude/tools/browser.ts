@@ -15,18 +15,6 @@ import type { DriveOutcome } from '../../browserDriver/drive';
 import { failure, toolText } from './contract';
 import type { HubOps } from './contract';
 
-/*
- * The seven browser tools: an agent drives an app it booted in its own sandbox through a headless
- * browser the hub runs (server/modules/browserDriver/, over sessions/hubBrowser.ts). The hub, not
- * the agent, records the video and the screenshots, logs the drive and stores the recording as a
- * proof artifact, so none of it can be left out, cut or made up by the agent. Each is granted by
- * attaching it to the agent (shared/validation/Claude.ts attachedHubTools), and every call checks
- * the grant again.
- *
- * The descriptions are everything the calling agent knows about these tools
- * (.claude/rules/tool-descriptions.md).
- */
-
 const minutesOf = (milliseconds: number): number => milliseconds / 60_000;
 
 const DRIVE_LIMITS = `A drive ends when the agent calls browser_end_drive, after ${minutesOf(IDLE_END_MS)} minutes without a browser call, ${minutesOf(MAX_DRIVE_MS)} minutes after it began, when the session's run ends or when the browser crashes; the hub then stores the recording, so the agent has nothing to stop or save`;

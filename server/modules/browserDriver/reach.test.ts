@@ -6,11 +6,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { dialReach } from './reach';
 
-/*
- * dialReach (reach.ts) against a socket that answers as the sandbox's relay does (sandbox/relay.ts,
- * proven in sandbox/relayReach.test.ts). Medium tier: the hub's way into an agent's sandbox.
- */
-
 const directories: Array<string> = [];
 const servers: Array<Server> = [];
 
@@ -34,8 +29,7 @@ const relayStandIn = async (answer: string): Promise<string> => {
 };
 
 describe('dialReach', () => {
-  // Bug caught: the port line not sent, or bytes sent after "ok" in the same chunk lost.
-  test('sends the port and hands back the connection after ok', async () => {
+  test('Medium: sends the port and hands back the connection after ok, with bytes that followed it', async () => {
     const path = await relayStandIn('ok\n');
     const socket = await dialReach(path, 3456);
     const received = await new Promise<string>((resolve) => {
@@ -46,14 +40,12 @@ describe('dialReach', () => {
     socket.destroy();
   });
 
-  // Bug caught: a refusal taken for a connection, so the browser waits on a dead pipe.
-  test('rejects naming the port when the relay refuses', async () => {
+  test('Medium: rejects naming the port when the relay refuses, not handing back a dead pipe', async () => {
     const path = await relayStandIn('refused\n');
     await expect(dialReach(path, 3456)).rejects.toThrow('Nothing listens on port 3456');
   });
 
-  // Bug caught: a missing socket (no live run) hanging rather than rejecting with a cause.
-  test('rejects when the socket is not there', async () => {
+  test('Medium: rejects when the socket is not there (no live run) instead of hanging', async () => {
     await expect(dialReach('/nonexistent/reach.sock', 1)).rejects.toThrow('could not be reached');
   });
 });

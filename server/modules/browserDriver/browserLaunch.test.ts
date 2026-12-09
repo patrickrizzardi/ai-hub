@@ -18,13 +18,6 @@ import type { LaunchBrowser } from './browserLaunch';
 import { BROWSER_CDP_PORT, BROWSER_PROXY_PORT } from './limits';
 import { environmentOfKit } from './kit';
 
-/*
- * How a drive's browser is started (browserLaunch.ts, kit.ts), High tier: this decides whether a
- * browser that runs without Chromium's own sandbox is ever outside a bubblewrap, and whether a page
- * can reach the browser's own DevTools port. The real launch is proven by
- * scripts/browser-drive-proof.ts on a host with real bubblewrap; these are the parts that need none.
- */
-
 const argv = confinedBrowserArgv({
   kit: {
     executable:
@@ -40,9 +33,7 @@ const argv = confinedBrowserArgv({
 const firstSeparator = argv.indexOf('--');
 
 describe('confinedBrowserArgv', () => {
-  // Bug caught: the flag that turns off Chromium's own sandbox written where the hub itself would
-  // run it, or more than once, or in a launch with no namespaces of its own.
-  test('writes --no-sandbox once, after the -- that ends bubblewrap, in a launch with no shared network', () => {
+  test('High: writes --no-sandbox once, after the -- that ends bubblewrap, in a launch with no shared network', () => {
     expect(firstSeparator).toBeGreaterThan(0);
     expect(argv.filter((argument) => argument === '--no-sandbox')).toHaveLength(1);
     expect(argv.indexOf('--no-sandbox')).toBeGreaterThan(firstSeparator);
@@ -51,9 +42,7 @@ describe('confinedBrowserArgv', () => {
     expect(argv).not.toContain('--share-net');
   });
 
-  // Bug caught: Chromium connecting to loopback addresses directly, so a page's request to
-  // 127.0.0.1:9222 reaches the browser's own DevTools port instead of the drive's proxy.
-  test('sends loopback to the proxy and lets no page script open a DevTools socket', () => {
+  test('High: sends loopback to the proxy so a page cannot reach the DevTools port, and allows no DevTools origin', () => {
     const browserFlags = argv.slice(firstSeparator + 1);
     expect(browserFlags).toContain('--proxy-bypass-list=<-loopback>');
     expect(browserFlags).toContain(`--proxy-server=http://127.0.0.1:${BROWSER_PROXY_PORT}`);
@@ -62,8 +51,7 @@ describe('confinedBrowserArgv', () => {
     expect(argv.some((argument) => argument.startsWith('--remote-allow-origins'))).toBe(false);
   });
 
-  // Bug caught: a hub path (its tree, its secrets, its sockets) bound into the browser's sandbox.
-  test('binds only the kit, its fonts, the sockets and its own scratch', () => {
+  test('High: binds only the kit, its fonts, the sockets and its own scratch, no hub path', () => {
     const bound = argv.flatMap((argument, index) =>
       argument === '--ro-bind' || argument === '--bind' ? [argv[index + 1] ?? ''] : [],
     );
@@ -76,9 +64,7 @@ describe('confinedBrowserArgv', () => {
 });
 
 describe('the installed kit environment', () => {
-  // Bug caught: a production environment whose launcher is not the confined one, so a drive's
-  // browser ran in the hub's own process tree.
-  test('launches the browser through the confined launcher, never one a test injects', () => {
+  test('High: launches the browser through the confined launcher, never one a test injects', () => {
     const environment = environmentOfKit(
       '/toolchains/playwright/1.65.0',
       '1254',
@@ -93,10 +79,7 @@ describe('the installed kit environment', () => {
 });
 
 describe('the cause a browser that does not answer gives', () => {
-  // Bug caught: a launch that fails with only "socket hang up", so nobody can tell a browser that
-  // died from one that runs and listens on no DevTools port (the Dell's first run of the confined
-  // launch). The listening ports come from the table the kernel writes for the namespace.
-  test('reads the listening ports of a network table and says whether the DevTools port is among them', () => {
+  test('Low: reads the listening ports of a network table, so a launch that fails can say whether the DevTools port is among them', () => {
     const table = [
       '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid',
       '   0: 0100007F:2406 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000',
@@ -117,7 +100,7 @@ describe('the cause a browser that does not answer gives', () => {
     }
   });
 
-  test('puts how the sandbox ended, the dials and the last output in one text', () => {
+  test('Low: puts how the sandbox ended, the dials and the last output in the failure text, not only "socket hang up"', () => {
     const text = diagnosisText({
       pid: 77,
       ended: 'ended with exit code 1',
@@ -140,10 +123,7 @@ describe('the cause a browser that does not answer gives', () => {
 });
 
 describe('the relay of the browser launch', () => {
-  // Bug caught: the browser's relay started with no descriptor 3, so its own socket took that number
-  // and its closing of "the token" ended its listeners: the DevTools reach socket accepted the hub
-  // and never answered, and every drive failed with "socket hang up" (the Dell's confined launch).
-  test('answers the hub through the reach socket when started the way the launch starts it', async () => {
+  test("High: the relay started with the launch's stdio answers the hub through the reach socket (descriptor 3 must be a real one)", async () => {
     const directory = mkdtempSync(join(tmpdir(), 'browser-stdio-'));
     const reach = join(directory, 'reach.sock');
     const app = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('app') });

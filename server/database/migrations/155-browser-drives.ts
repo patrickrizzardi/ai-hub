@@ -1,20 +1,6 @@
 import type { Transaction } from 'sequelize';
 import { sequelize } from '../models';
 
-/*
- * The browser driver's log (server/modules/browserDriver/): one row per drive, written by the hub.
- *  - sessionId: the session whose agent drove; cleared when the session is deleted. projectId and
- *    the pull request's number and head SHA are what the agent gave when it started the drive, all
- *    optional.
- *  - status: open while the browser is up, finished when the hub finalised the recording,
- *    abandoned when the hub stopped while it was open (the boot marks it), failed when finalising
- *    could not store a recording.
- *  - routes: the pages the browser visited, in order, as [{route, at}], captured from the browser's
- *    own navigation events, never reported by the agent.
- *  - artifactId: the proof artifact the recording was stored as; cleared when that artifact is
- *    deleted (storing a proof for a new head SHA of a pull request deletes the proofs of its other heads).
- */
-
 const run = async (transaction: Transaction, sql: string): Promise<void> => {
   await sequelize.query(sql, { transaction });
 };

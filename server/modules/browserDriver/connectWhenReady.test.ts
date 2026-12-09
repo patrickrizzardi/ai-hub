@@ -15,10 +15,7 @@ const browserAfter = (failures: number): { chromium: BrowserType; attempts: () =
 };
 
 describe('connectWhenReady', () => {
-  // Bug caught: a second confined browser that was refused because its first DevTools attempt came
-  // while bubblewrap was still setting up (no reach socket yet): the proof script's frame reader
-  // tried once and failed, and any caller that tries once would fail every drive the same way.
-  test('keeps trying while a browser that was just started makes its DevTools socket', async () => {
+  test('High: keeps trying while a browser that was just started makes its DevTools socket', async () => {
     const { chromium, attempts } = browserAfter(3);
     const browser = await connectWhenReady(
       chromium,
@@ -29,8 +26,7 @@ describe('connectWhenReady', () => {
     expect(attempts()).toBe(4);
   });
 
-  // Bug caught: a browser whose process has ended being waited for until the deadline.
-  test('stops with the reason as soon as the browser process has ended', async () => {
+  test('Medium: stops with the reason as soon as the browser process has ended, not at the deadline', async () => {
     const { chromium } = browserAfter(Number.POSITIVE_INFINITY);
     await expect(
       connectWhenReady(
@@ -41,8 +37,7 @@ describe('connectWhenReady', () => {
     ).rejects.toThrow("The browser's process ended with exit code 1");
   });
 
-  // Bug caught: an endless wait for a browser that never answers.
-  test('gives up with the last failure at the deadline', async () => {
+  test('Medium: gives up with the last failure at the deadline instead of waiting for ever', async () => {
     const { chromium } = browserAfter(Number.POSITIVE_INFINITY);
     await expect(
       connectWhenReady(chromium, 'http://127.0.0.1:1', new Promise(() => undefined), 500),

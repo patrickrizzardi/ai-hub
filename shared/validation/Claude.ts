@@ -57,10 +57,8 @@ export const claudeTools = [
  * pr_merge, pr_list, pr_diff, issue_read, issue_list, issue_comment, issue_create, pr_checks, ci_logs,
  * ci_runs, wait_for_checks, ci_rerun_failed, workflow_dispatch; server/modules/worktrees/), and see and start the databases and
  * caches their project attaches (services_status, services_start; server/modules/services/
- * projectTools.ts), and drive an app they booted in their sandbox through a browser the hub runs and
- * records (browser_start_drive, browser_navigate, browser_snapshot, browser_click, browser_type,
- * browser_screenshot, browser_end_drive; server/modules/browserDriver/), and read a project's code
- * at one commit and get citations pinned to it (recon; server/modules/recon/), and keep notes for themselves and other agents (create_note, update_note,
+ * projectTools.ts), and read a project's code at one commit and get citations pinned to it (recon;
+ * server/modules/recon/), and keep notes for themselves and other agents (create_note, update_note,
  * delete_note, read_note, list_notes, which every agent has, and read_archived_notes, which is
  * attached; server/modules/sessions/hubNotes.ts over server/modules/notes/). Each
  * has one grant path (hubToolGrantPath; server/modules/org/reach.ts grantedHubTools): the ones in
