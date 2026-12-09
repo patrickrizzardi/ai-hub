@@ -177,6 +177,8 @@ const transcriptOf = async (user: number, sessionId: string) => {
   return v.parse(TranscriptSchema, answer.json).messages;
 };
 
+const LIVENESS_LIMIT_MS = 30_000;
+
 // The transcript's user messages of a session that carry exactly `carries` images and files, once the
 // stub has stored them and every link has landed: a message's images and its files are linked by two
 // statements, so a read between them finds the images with no files yet.
@@ -186,7 +188,8 @@ const attachedIn = async (
   wanted: number,
   carries: { images: number; files: number },
 ) => {
-  for (let tries = 0; tries < 400; tries += 1) {
+  const startedAt = performance.now();
+  for (;;) {
     const found = (await transcriptOf(user, sessionId)).flatMap((entry) =>
       entry.type === 'message' &&
       (entry.images?.length ?? 0) === carries.images &&
@@ -195,9 +198,13 @@ const attachedIn = async (
         : [],
     );
     if (found.length >= wanted) return found;
+    if (performance.now() - startedAt > LIVENESS_LIMIT_MS) {
+      throw new Error(
+        `the transcript never showed ${wanted} message(s) carrying ${carries.images} image(s) and ${carries.files} file(s) in ${LIVENESS_LIMIT_MS} ms`,
+      );
+    }
     await Bun.sleep(5);
   }
-  throw new Error('the transcript never showed the attachments');
 };
 
 // The transcript's messages carrying the file, once the stub has stored the one it took: the stub
