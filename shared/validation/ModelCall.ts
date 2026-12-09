@@ -11,6 +11,7 @@ export const modelCallPurpose = {
   RELEVANCE: 'relevance',
   RELEVANCE_NOTES: 'relevance-notes',
   SESSION_TITLE: 'session-title',
+  OWNER_REPLY: 'owner-reply',
 } as const;
 
 export const modelCallOutcome = ['ok', 'timeout', 'error'] as const;

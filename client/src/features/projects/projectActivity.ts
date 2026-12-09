@@ -4,15 +4,9 @@ import type { RunningSession } from '@/features/org/running/useRunning';
 /** How a project reads in the rail's filter: something wants you, something works, or neither. */
 export type ProjectState = 'need' | 'run' | 'idle';
 
-/**
- * What a project's sessions are doing, counted over the sessions the Running view holds (every
- * tree with a session working, or one that ran in the last half hour; useRunning.ts).
- */
 export interface ProjectActivity {
   readonly state: ProjectState;
-  /** Sessions with a run open: working now, or waiting on an agent they dispatched. */
   readonly working: number;
-  /** Your own sessions waiting for your answer, failed or stalled (`needsOwner`). */
   readonly attention: number;
   /** Every session of the project the Running view holds, finished ones included. */
   readonly sessions: number;
@@ -28,9 +22,6 @@ export const quietProject: ProjectActivity = {
   leadSince: null,
 };
 
-const isWorking = (session: RunningSession): boolean =>
-  session.state === 'run' || session.state === 'wait';
-
 /** Each project's activity, by project id; a project with no session held reads `quietProject`. */
 export const activityByProject = (
   sessions: ReadonlyMap<string, RunningSession>,
@@ -43,10 +34,12 @@ export const activityByProject = (
   }
   const out = new Map<number, ProjectActivity>();
   for (const [projectId, held] of byProject) {
-    const working = held.filter(isWorking).length;
-    const attention = held.filter(needsOwner).length;
+    const working = held.filter((session) => session.session.active).length;
+    const attention = held.filter(
+      (session) => session.session.ownerWait !== null || needsOwner(session),
+    ).length;
     const [leadSince = null] = held
-      .filter((session) => session.lead && isWorking(session))
+      .filter((session) => session.lead && session.session.active)
       .flatMap((session) => (session.session.lastRunAt === null ? [] : [session.session.lastRunAt]))
       .sort();
     let state: ProjectState = 'idle';
