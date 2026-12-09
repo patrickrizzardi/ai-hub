@@ -10,6 +10,8 @@ import type { Project } from '../../library/api/types';
 export const PULL_LIST_STALE_MS = 60_000;
 
 export const pullListKeys = {
+  // every project's list, and every pull request's stored verdicts (queries.ts doorVerdictKeys)
+  all: ['library', 'pulls'] as const,
   ofProject: (projectId: number) => ['library', 'pulls', projectId, 'list'] as const,
 };
 
