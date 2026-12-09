@@ -27,6 +27,7 @@ import { changedFieldsOf, conflict, specs } from './changeKinds';
 import { publishFiled } from './changeFiled';
 import type { Filed, Proposed } from './changeFiled';
 import { LibraryError } from './errors';
+import { withEditsApplied } from './itemEdits';
 import { sameJobAuthors } from './sameJob';
 
 /*
@@ -570,46 +571,80 @@ const replaceCard = async ({
   };
 };
 
+// Refuses an onPending that does not name the item's pending change.
+const assertOnPending = (proposal: LibraryChangeProposal, card: LibraryChange | null): void => {
+  if (proposal.onPending !== undefined && proposal.onPending !== card?.id) {
+    throw conflict(
+      `Change ${proposal.onPending} is not waiting for the owner for this ${proposal.kind}, so there is nothing to write on top of. Leave out onPending.`,
+    );
+  }
+};
+
+// The item's pending card, or null for a kind that is not folded.
+const cardOf = async (
+  userId: number,
+  item: {
+    kind: LibraryChangeKind;
+    operation: LibraryChangeOperation;
+    targetId: number | null;
+    name: string | null;
+  },
+  transaction: Transaction,
+): Promise<LibraryChange | null> =>
+  isFoldable(item.kind) ? pendingCardOf(userId, item, transaction) : null;
+
+// The proposal with its edits resolved into the whole text; onPending is judged first, as for any write.
+const withEdits = (
+  asked: LibraryChangeProposal,
+  base: LibraryChangeFields | null,
+  card: LibraryChange | null,
+): LibraryChangeProposal => {
+  if (asked.textEdits !== undefined) assertOnPending(asked, card);
+  return withEditsApplied(asked, base, card);
+};
+
 export const proposeChange = async (
   proposer: Proposer,
-  proposal: LibraryChangeProposal,
+  asked: LibraryChangeProposal,
 ): Promise<Proposed> => {
   const { userId } = proposer;
-  const reason = v.parse(LibraryChangeReasonSchema, proposal.reason);
-  const spec = specs[proposal.kind];
+  const reason = v.parse(LibraryChangeReasonSchema, asked.reason);
+  const spec = specs[asked.kind];
   // the org chart is the user's one chart, so its id is the user's
-  const targetId = proposal.kind === 'org' ? userId : proposal.targetId;
+  const targetId = asked.kind === 'org' ? userId : asked.targetId;
   const operation: LibraryChangeOperation = targetId === null ? 'create' : 'update';
-  const foldable = isFoldable(proposal.kind);
+  const foldable = isFoldable(asked.kind);
   const filed = await sequelize.transaction(async (transaction): Promise<Filed> => {
     if (!agentAfterCard(proposer, foldable)) await holdProposer(proposer, transaction);
     if (foldable) {
-      await lockItem({ userId, kind: proposal.kind, operation, targetId }, transaction);
+      await lockItem({ userId, kind: asked.kind, operation, targetId }, transaction);
     }
     const base =
       targetId === null ? null : await spec.current(userId, targetId, transaction, false);
     if (targetId !== null && base === null) {
-      throw new LibraryError(`No such ${proposal.kind}: ${targetId}`, 'notFound');
+      throw new LibraryError(`No such ${asked.kind}: ${targetId}`, 'notFound');
     }
+    // an update's card is found by its item, so edits can start from it before the fields are merged
+    const early =
+      targetId === null
+        ? undefined
+        : await cardOf(userId, { kind: asked.kind, operation, targetId, name: null }, transaction);
+    const proposal = withEdits(asked, base, early ?? null);
     const context = { userId, transaction };
     // an org request is judged over the card's edits when there is one, so it is read after
     let fresh: LibraryChangeFields | null =
       proposal.kind === 'org'
         ? null
         : spec.validate(operation, await spec.merge(base, proposal.fields, context));
-    const card = foldable
-      ? await pendingCardOf(
-          userId,
-          { kind: proposal.kind, operation, targetId, name: fresh?.name ?? null },
-          transaction,
-        )
-      : null;
+    const card =
+      early ??
+      (await cardOf(
+        userId,
+        { kind: proposal.kind, operation, targetId, name: fresh?.name ?? null },
+        transaction,
+      ));
     if (agentAfterCard(proposer, foldable)) await holdProposer(proposer, transaction);
-    if (proposal.onPending !== undefined && proposal.onPending !== card?.id) {
-      throw conflict(
-        `Change ${proposal.onPending} is not waiting for the owner for this ${proposal.kind}, so there is nothing to write on top of. Leave out onPending.`,
-      );
-    }
+    assertOnPending(proposal, card);
     if (card !== null) {
       // Naming the card in onPending asks to write on top of it, which is a fold; so does a card sent
       // back to its authors: it stays one card they redo, not a new one every time.

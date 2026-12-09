@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
+import { textVersion } from '../modules/library/itemText';
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -1359,7 +1360,7 @@ describe('which hub tools an agent is served', () => {
         'Runbooks it gets:',
         `- Deploy (runbookId ${deploy.id})`,
         '',
-        'Definition:',
+        `Definition (Version ${textVersion('You are Reader.')}; write_agent edits take it):`,
         '',
         'You are Reader.',
       ].join('\n'),
@@ -1381,7 +1382,7 @@ describe('which hub tools an agent is served', () => {
         `- Reader (agentId ${reader.id})`,
         `- Roled (agentId ${roled.id})`,
         '',
-        'Content:',
+        `Content (Version ${textVersion(alpha.content)}; write_rule edits take it):`,
         '',
         alpha.content,
       ].join('\n'),
@@ -1395,7 +1396,7 @@ describe('which hub tools an agent is served', () => {
         'Agents that get it:',
         `- Reader (agentId ${reader.id})`,
         '',
-        'Content:',
+        `Content (Version ${textVersion(deploy.content)}; write_runbook edits take it):`,
         '',
         deploy.content,
       ].join('\n'),

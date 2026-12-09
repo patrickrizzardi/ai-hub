@@ -8,6 +8,7 @@ import { RuleTriggerSchema } from './Rule';
 import { objectMessage } from './Secret';
 import { LevelSchema, SshUntilSchema, sshAccessKinds } from './SshAccess';
 import type { SshAccessLevel, SshUntil } from './SshAccess';
+import type { TextEdit } from './TextEdit';
 
 /*
  * A library change request (libraryChanges, migrations 50, 51, 53, 56 and 57; server/modules/library/
@@ -655,6 +656,15 @@ export type LibraryChangeProposal = {
   // the pending change the agent has read and writes on top of (its clashing fields are replaced by
   // the ones given); only the pending card of the same item is accepted
   onPending?: number | undefined;
+  // exact-text edits of the item's long text (an agent's definition, a rule's or runbook's content)
+  // instead of the whole text; `version` is the hash of the text they were written against
+  // (library/itemEdits.ts). Resolved into the whole text before anything else reads the proposal.
+  textEdits?:
+    | {
+        version: string;
+        edits: ReadonlyArray<Omit<TextEdit, 'replaceAll'> & { replaceAll?: boolean | undefined }>;
+      }
+    | undefined;
 } & (
   | { kind: 'agent'; fields: Given<AgentChangeFields> }
   | {

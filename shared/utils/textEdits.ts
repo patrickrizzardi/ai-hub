@@ -45,3 +45,12 @@ export const applyTextEdits = (text: string, edits: ReadonlyArray<TextEdit>): Te
   }
   return { ok: true, value: current };
 };
+
+/*
+ * The sentence every tool that applies edits uses for a refusal: how many times oldText matched,
+ * and what to do about it. `where` names the text searched, with its leading space (" in the body").
+ */
+export const textEditRefusalText = ({ matches }: TextEditRefusal, where = ''): string =>
+  matches === 0
+    ? `oldText matched 0 times${where} (it is matched exactly, character for character, after the edits before it)`
+    : `oldText matched ${matches} times, not once; add surrounding text to make it unique, or set replaceAll`;
