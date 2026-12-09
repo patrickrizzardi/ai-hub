@@ -4,6 +4,9 @@ import { join } from 'node:path';
 import type { RunOptions, startTurn } from '../modules/claude/execute';
 import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
+import { BANK } from '../../shared/planning/brainstorm';
+import type { PlanSessionView } from '../../shared/validation/PlanSession';
+import { bankLines } from '../modules/claude/tools/planBankText';
 import { INTERRUPT_NOTE_BLOCK } from '../modules/sessions/interruptNote';
 import { repoPath } from '../modules/worktrees/paths';
 import { commitToBranch, startHarness } from './harness';
@@ -448,6 +451,27 @@ describe('routing a small job', () => {
   });
 });
 
+describe('the owner question bank in plan_status', () => {
+  // Bug caught: bank questions shown nowhere, so a planner answers QI1 and the rest by key blind
+  // (they are optional, so the current question never lists them).
+  test('lists each unanswered bank question by key and text, one line each, while the session is open', async () => {
+    const session = await start(planner, { brainstorm: true });
+    const status = await planner('plan_status', { planSessionId: session.id });
+    const bankLinesShown = status.split('\n').filter((line) => /^Q[IGDPR]\d+ /.test(line));
+    expect(bankLinesShown).toHaveLength(BANK.length);
+    expect(bankLinesShown).toContain('QI1 What are the goals we hope to achieve today?');
+    expect(bankLinesShown).toContain(`QR5 ${BANK.at(-1)?.ask ?? ''}`);
+  });
+
+  test('leaves out an answered bank question and every one once the session is not open', () => {
+    const answers = [{ questionKey: 'QI1' }] as PlanSessionView['answers'];
+    const open = bankLines({ status: 'open', answers });
+    expect(open).toHaveLength(BANK.length);
+    expect(open.some((line) => line.startsWith('QI1 '))).toBe(false);
+    expect(bankLines({ status: 'committed', answers: [] })).toEqual([]);
+  });
+});
+
 describe('the checks that read outside the answer', () => {
   // High tier. Bug caught: a quote accepted from the hub's own message or another agent's, so an
   // agent's words pass as the owner's intent (a task's notification stored with no origin, and a
@@ -886,7 +910,7 @@ describe('a rapid operational plan', () => {
     expect(o2).toContain(`- ${parkedEntry}`);
     expect(o2).not.toContain('Lighting');
     expect(o2).not.toContain('retry writes');
-    expect(o2).not.toContain('other project');
+    expect(o2).not.toContain('Planning engine: other project');
     await session.answer('O2', { marks: [{ entry: parkedEntry, mark: 'fired' }] });
     await session.answer('O3', {
       items: [

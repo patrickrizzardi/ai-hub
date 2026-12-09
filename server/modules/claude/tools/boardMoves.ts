@@ -11,10 +11,6 @@ import { OWNER_READS } from '../../../../shared/ownerText';
 
 export const ACCEPT_TASK_DESCRIPTION = `Starts a queued card assigned to you: it moves to inProgress and your session holds it. The answer is your grounding: the card (title, notes, done criteria, links), the intent of its plan word for word with that of any parent plan it carries, which cited paths changed since the card was filed (citations are trusted: re-read only those listed as changed), and for a spike its prediction, time box and fallback. When the citations cannot be checked (no filing commit or project, no readable checkout, git failed) the answer says so in one line and the accept stands. Refused when the card is not assigned to you, not queued, or already accepted. Set the card's status with move_task before your task ends: a card still inProgress after your task ends twice is blocked on your lead.`;
 
-// Added to every refused accept: the worker must not do work the board did not hand it.
-const STOP_AFTER_REFUSAL =
-  "Stop: don't do this card's work. Report this refusal to whoever dispatched you.";
-
 // Added to a successful accept: the worker's next steps on the board. The report_understanding step
 // is named only to an agent that holds the tool.
 const afterAccept = (reports: boolean): string =>
@@ -133,7 +129,7 @@ export const acceptTaskTool = (
       const { task, grounding } = await ops.taskAccept(id);
       return toolText(`${movedText(task, 'accepted')}\n\n${grounding}\n\n${afterAccept(reports)}`);
     } catch (error) {
-      return failure('Accept refused', error, STOP_AFTER_REFUSAL);
+      return failure('Accept refused', error);
     }
   });
 

@@ -51,7 +51,7 @@ const unansweredText = (
   outcome: Extract<OwnerAskOutcome, { state: 'expired' | 'ended' }>,
 ): string =>
   outcome.state === 'expired'
-    ? `No answer: the owner did not answer within ${durationText(outcome.waitedMs)}. The question is closed and can no longer be answered. Carry on with your best judgement and say in your closing reply what you assumed, or ask again.`
+    ? `No answer: the owner did not answer within ${durationText(outcome.waitedMs)}. The question is closed and can no longer be answered. The question can be asked again.`
     : `No answer: your run ended after ${durationText(outcome.waitedMs)}, before the owner answered. The question is closed and can no longer be answered.`;
 
 const resultOf = (outcome: OwnerAskOutcome): ToolText => ({

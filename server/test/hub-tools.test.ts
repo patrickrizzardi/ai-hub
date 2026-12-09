@@ -6305,8 +6305,12 @@ describe('forwarding an image to the dispatcher or the owner', () => {
     expect(new Set([fromParent, fromGrandparent, missing, notAnId]).size).toBe(1);
 
     // no dispatcher: the owner started the manager's session, which is the owner's chat
-    expect(await forward(manager, managerImage, 'dispatcher')).toContain('No agent dispatched you');
-    expect(await forward(manager, managerImage, 'owner')).toContain("You are the owner's chat");
+    const noDispatcher = await forward(manager, managerImage, 'dispatcher');
+    expect(noDispatcher).toContain('No agent dispatched you');
+    expect(noDispatcher).toContain('sees its images in this chat');
+    const ownerChat = await forward(manager, managerImage, 'owner');
+    expect(ownerChat).toContain("You are the owner's chat");
+    expect(ownerChat).toContain('sees its images here');
     for (const sessionId of [manager.sessionId, leadRun.sessionId, askerRun.sessionId]) {
       expect(await copiesIn(sessionId)).toEqual([]);
     }

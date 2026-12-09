@@ -220,7 +220,6 @@ describe('the board tools', () => {
     expect(accepted).toContain('update_task addSteps');
     const again = textOf(await w.worker('accept_task', { id }));
     expect(again).toContain('already accepted');
-    expect(again).toContain("don't do this card's work");
   });
 
   // Bug caught: an agent write that never reaches the owner's open board.
