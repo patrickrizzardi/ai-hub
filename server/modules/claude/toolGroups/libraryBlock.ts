@@ -37,6 +37,10 @@ const CLASH = `A merge clashes when the same field, or the same lines of a text,
 
 const FIELDS = `A field left out keeps the item's value (for a new item, its default); a list given replaces the whole list and an empty one clears it. So give only the fields you change, and every entry of a list you change.`;
 
+const EDIT_CONTRACT = `edits change part of a text instead of replacing it whole, and are refused together with the whole text. oldText is matched literally, character for character, and replaced by newText (empty deletes it); replaceAll true replaces every occurrence, otherwise oldText must occur exactly once. Edits apply in order, each to the result of the one before. One that matches nowhere, or more than once without replaceAll, refuses the whole call, naming its position (from 0) and the match count, and changes nothing.`;
+
+const EDITS = `edits take an agent's definition, or a rule's or runbook's content, with its Version, and start from the text at that Version; the owner still sees the whole resulting text. The Version comes from read_agent, read_rule or read_runbook, or, with onPending, from read_library_change, whose edits then start from that change's proposed text. A text that changed since that Version refuses the call, naming both versions: read it again.`;
+
 const NEW_ITEM = `A new item is matched by its name: two agents proposing the same new name write to one card, or the later replaces the earlier when they are the same job. A new item's id comes in the approval message.`;
 
 const ROLES = `An agent gets every rule and runbook that shares a role with it, so a role reaches every agent holding it. read_role shows who holds a role and what it carries.`;
@@ -51,12 +55,14 @@ const CHANGE_REQUESTS = `It covers only the requests the write and delete tools 
 
 export const libraryBlock: ToolBlock = {
   id: 'libraryTools',
-  version: 6,
+  version: 7,
   sections: [
     { tools: [...WRITE_TOOLS, ...DELETE_TOOLS], text: FILING },
     { tools: WRITE_TOOLS, text: WAITING_CHANGE },
     { tools: WRITE_ITEM_TOOLS, text: CLASH },
     { tools: WRITE_LIST_TOOLS, text: FIELDS },
+    { tools: [...WRITE_LIST_TOOLS, 'update_note'], text: EDIT_CONTRACT },
+    { tools: WRITE_LIST_TOOLS, text: EDITS },
     { tools: WRITE_NEW_ITEM_TOOLS, text: NEW_ITEM },
     { tools: WRITE_NEW_ITEM_TOOLS, text: ROLES },
     { tools: ['write_rule', 'write_runbook'], text: RULES_AND_RUNBOOKS },

@@ -13,6 +13,7 @@ import type {
 import { HubToolError, failure, toolText } from './contract';
 import type { HubOps, ToolText } from './contract';
 import { escapePromptText } from '../../notes/promptText';
+import { textVersionOf } from '../../library/itemText';
 
 /*
  * list_library_changes, read_library_change and withdraw_library_change: the Library change
@@ -95,6 +96,18 @@ const sharedOf = ({ authors, clash }: LibraryChangeEntry): string => {
 const lineOf = (entry: LibraryChangeEntry): string =>
   `- change ${entry.id}: ${whatOf(entry)}; ${statusOf(entry)}; filed ${entry.createdAt}.${sharedOf(entry)}${noteOf(entry)}`;
 
+// The version of the text this change proposes, which a write's edits with onPending start from.
+const versionLines = ({
+  kind,
+  operation,
+  status,
+  proposed,
+}: LibraryChangeDetail): Array<string> => {
+  const version =
+    operation === 'delete' || status !== 'pending' ? null : textVersionOf(kind, proposed);
+  return version === null ? [] : [`Version of the proposed text: ${version}`];
+};
+
 const detailText = (change: LibraryChangeDetail): string =>
   [
     `Change ${change.id}: ${whatOf(change)}`,
@@ -121,6 +134,7 @@ const detailText = (change: LibraryChangeDetail): string =>
       ? []
       : [`Owner's note: ${change.decisionNote}`]),
     ...(change.applyError === null ? [] : [`Apply error: ${change.applyError}`]),
+    ...versionLines(change),
     change.operation === 'delete'
       ? `The item as it was when you proposed deleting it:\n${JSON.stringify(change.proposed, null, 2)}`
       : `Proposed fields:\n${JSON.stringify(change.proposed, null, 2)}`,

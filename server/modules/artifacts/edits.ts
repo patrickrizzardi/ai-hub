@@ -1,5 +1,5 @@
 import type { TextEdit } from '../../../shared/validation/TextEdit';
-import { applyTextEdits } from '../../../shared/utils/textEdits';
+import { applyTextEdits, textEditRefusalText } from '../../../shared/utils/textEdits';
 import { ArtifactContentSchema } from '../../../shared/validation/Artifact';
 import { fail, invalidField, parseInput, succeed } from './errors';
 import type { ArtifactResult } from './errors';
@@ -24,14 +24,11 @@ export const applyFrameEdits = (
 ): ArtifactResult<string> => {
   const edited = applyTextEdits(content, edits);
   if (!edited.ok) {
-    const { index, matches } = edited.refusal;
-    const editPath = `${path}.${index}.oldText`;
+    const { index } = edited.refusal;
     return fail(
       invalidField(
-        editPath,
-        matches === 0
-          ? `Frame ${frameId}, edit ${index}: oldText matched 0 times (it is matched exactly, character for character, after the edits before it)`
-          : `Frame ${frameId}, edit ${index}: oldText matched ${matches} times, not once; add surrounding text to make it unique, or set replaceAll`,
+        `${path}.${index}.oldText`,
+        `Frame ${frameId}, edit ${index}: ${textEditRefusalText(edited.refusal)}`,
       ),
     );
   }

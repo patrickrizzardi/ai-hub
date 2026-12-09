@@ -16,3 +16,10 @@ export const TextEditSchema = v.strictObject({
 });
 
 export type TextEdit = v.InferOutput<typeof TextEditSchema>;
+
+// A call's edits: at least one, at most TEXT_EDIT_CALL_MAX.
+export const TextEditListSchema = v.pipe(
+  v.array(TextEditSchema),
+  v.minLength(1, 'Give at least one edit'),
+  v.maxLength(TEXT_EDIT_CALL_MAX, `At most ${TEXT_EDIT_CALL_MAX} edits per call`),
+);
