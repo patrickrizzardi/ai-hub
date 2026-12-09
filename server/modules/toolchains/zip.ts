@@ -72,6 +72,7 @@ export interface UnzipOptions {
   // the most the entries may add up to, and how long the unpack may run
   capBytes: number;
   ms: number;
+  deadline?: AbortSignal;
 }
 
 const refused = (options: UnzipOptions, why: string): ToolchainsError =>
@@ -299,7 +300,7 @@ const COLLISIONS = new Set(['EEXIST', 'ENOTDIR', 'EISDIR']);
  */
 export const unzip = async (options: UnzipOptions): Promise<void> => {
   const entries = await entriesOf(options);
-  const signal = AbortSignal.timeout(options.ms);
+  const signal = options.deadline ?? AbortSignal.timeout(options.ms);
   const handle = await open(options.file, 'r');
   try {
     for (const entry of entries) {

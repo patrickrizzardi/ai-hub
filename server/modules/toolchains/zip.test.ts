@@ -136,7 +136,12 @@ describe('a zip the reader refuses', () => {
       {},
       'is not a path inside the install',
     ],
-    ['an unpack that runs past its time', () => one('abc'), { ms: 0 }, 'took longer than 0 s'],
+    [
+      'an unpack that runs past its time',
+      () => one('abc'),
+      { ms: 0, deadline: AbortSignal.abort() },
+      'took longer than 0 s',
+    ],
   ])('%s', async (_name, bytes, change, says) => {
     const error = await unzip(options(bytes(), change)).then(
       () => null,
