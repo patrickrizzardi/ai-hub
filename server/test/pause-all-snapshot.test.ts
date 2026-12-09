@@ -74,26 +74,35 @@ const runningSession = async (): Promise<string> => {
   return id;
 };
 
-// Holds the first read of which sessions are retired or stopped (the await inside findPauseAll)
-// until `release` is called, and says when that read has begun.
-const gateFirstStandingRead = (): { reached: Promise<void>; release: () => void } => {
+// Holds the first query that contains `sqlPart` until `release` is called, says when that query has
+// begun, and `restore` puts the real query back whatever happened to the test.
+const gateFirstQuery = (
+  sqlPart: string,
+): { reached: Promise<void>; release: () => void; restore: () => void } => {
   const reached = Promise.withResolvers<void>();
   const released = Promise.withResolvers<void>();
   const original = sequelizeInstance.query.bind(sequelizeInstance);
   let gated = false;
   const patched = (async (...args: Parameters<typeof original>) => {
     const [sql] = args;
-    if (!gated && typeof sql === 'string' && sql.includes('"holdStopped" FROM "sessions"')) {
+    if (!gated && typeof sql === 'string' && sql.includes(sqlPart)) {
       gated = true;
       reached.resolve();
       await released.promise;
-      sequelizeInstance.query = original;
     }
     return original(...args);
   }) as typeof sequelizeInstance.query;
   sequelizeInstance.query = patched;
-  return { reached: reached.promise, release: () => released.resolve() };
+  return {
+    reached: reached.promise,
+    release: () => released.resolve(),
+    restore: () => {
+      Reflect.deleteProperty(sequelizeInstance, 'query');
+    },
+  };
 };
+
+const gateFirstStandingRead = () => gateFirstQuery('"holdStopped" FROM "sessions"');
 
 describe('the Pause all state the bar shows', () => {
   // High: a state that mixes before and after a Resume all (allPaused true with toStop 0 and no
@@ -102,17 +111,22 @@ describe('the Pause all state the bar shows', () => {
     await runningSession();
     await pauseAllModule.pauseAll(userId);
     const gate = gateFirstStandingRead();
-    const reading = pauseAllModule.findPauseAll(userId);
-    await gate.reached;
-    await pauseAllModule.resumeAll(userId);
-    gate.release();
-    const state = await reading;
-    if (state.allPaused) {
-      expect(state.toStop).toBeGreaterThan(0);
-      expect(state.pausedAt).not.toBeNull();
-      expect(state.kind).not.toBeNull();
-    } else {
-      expect(state).toMatchObject({ toStop: 0, pausedAt: null, kind: null });
+    try {
+      const reading = pauseAllModule.findPauseAll(userId);
+      await gate.reached;
+      await pauseAllModule.resumeAll(userId);
+      gate.release();
+      const state = await reading;
+      if (state.allPaused) {
+        expect(state.toStop).toBeGreaterThan(0);
+        expect(state.pausedAt).not.toBeNull();
+        expect(state.kind).not.toBeNull();
+      } else {
+        expect(state).toMatchObject({ toStop: 0, pausedAt: null, kind: null });
+      }
+    } finally {
+      gate.release();
+      gate.restore();
     }
   });
 
@@ -129,14 +143,39 @@ describe('the Pause all state the bar shows', () => {
     const covered = await runningSession();
     await pauseAllModule.pauseAll(userId);
     const gate = gateFirstStandingRead();
-    // a message held for the covered session changes the counts, which schedules a push
-    turns.deliver({ sessionId: covered, userId, agentId: 1 }, 'held', startsHoldingTurn, true);
-    await gate.reached;
-    await pauseAllModule.resumeAll(userId);
-    gate.release();
-    await Bun.sleep(100);
-    setRowUpdatePublisher(() => undefined);
-    expect(pushed.length).toBeGreaterThan(0);
-    expect(pushed.at(-1)?.allPaused).toBe(false);
+    try {
+      // a message held for the covered session changes the counts, which schedules a push
+      turns.deliver({ sessionId: covered, userId, agentId: 1 }, 'held', startsHoldingTurn, true);
+      await gate.reached;
+      await pauseAllModule.resumeAll(userId);
+      gate.release();
+      await Bun.sleep(100);
+      expect(pushed.length).toBeGreaterThan(0);
+      expect(pushed.at(-1)?.allPaused).toBe(false);
+    } finally {
+      gate.release();
+      gate.restore();
+      setRowUpdatePublisher(() => undefined);
+    }
+  });
+
+  // High: a read while Pause all's write of the hold's start time is still under way showing the
+  // pause with no time (allPaused true and pausedAt null, which PauseAllState says never happens).
+  test('a state read while Pause all stores its start time has the start time', async () => {
+    await runningSession();
+    const gate = gateFirstQuery('UPDATE "users" SET "allPausedAt"');
+    let pausing: Promise<PauseAllState> | undefined;
+    try {
+      pausing = pauseAllModule.pauseAll(userId);
+      await gate.reached;
+      const during = await pauseAllModule.findPauseAll(userId);
+      expect(during.allPaused).toBe(true);
+      expect(during.pausedAt).not.toBeNull();
+    } finally {
+      gate.release();
+      gate.restore();
+      await pausing;
+      await pauseAllModule.resumeAll(userId);
+    }
   });
 });
