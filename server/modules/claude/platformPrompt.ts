@@ -73,6 +73,7 @@ const HUB_BLOCK_TAGS = {
   planningTools: PROMPT_TAGS.planningTools,
   lessonTools: PROMPT_TAGS.lessonTools,
   ownerDecisionTools: PROMPT_TAGS.ownerDecisionTools,
+  schedulerTools: PROMPT_TAGS.schedulerTools,
   toolMap: PROMPT_TAGS.toolMap,
 } as const;
 

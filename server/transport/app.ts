@@ -12,6 +12,8 @@ import { watchSshAccessEnds } from '../modules/sessions/sshAccessBoardEnds';
 import { setFollowDispatched, setHubAttach } from '../modules/sessions/dispatch';
 import { handOffSession } from '../modules/sessions/handOff';
 import { setHandOffSession } from '../modules/sessions/hubHandOff';
+import { setRunScheduledJobNow } from '../modules/sessions/hubScheduler';
+import { runNow } from '../modules/scheduler/runNow';
 import { watchOwnerReplies } from '../modules/sessions/ownerReply';
 import { watchSessions } from '../modules/sessions/sessions';
 import { trustedProxy } from './clientAddress';
@@ -172,6 +174,7 @@ export const createApp = async (options: AppOptions = {}): Promise<YinzerFlow> =
   setFollowDispatched(followDispatched);
   // a session an agent hands off with hand_off (see sessions/hubHandOff.ts for why it is set here)
   setHandOffSession(handOffSession);
+  setRunScheduledJobNow(runNow);
   // an agent going live or idle is pushed the same way
   watchLiveAgents();
   // and a session whose run opens or closes

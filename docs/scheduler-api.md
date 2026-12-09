@@ -100,3 +100,32 @@ A job or run that changes after a response reaches the owner's socket as
 `{ type: 'rowUpdated', kind: 'scheduledRun', row: ScheduledRunDetail }`: a run started, settled or
 marked read, a run skipped or missed, the next run moved. The client reloads over GET on page load
 and after every reconnect.
+
+## Agent tools
+
+Agents manage the same jobs through nine hub tools, each one attached to an agent on its Tools tab
+(off until ticked). They call the store the routes call (`modules/scheduler`) and parse their input
+with the schemas of `shared/validation/Scheduler.ts`, so the fields, limits and refusals above
+apply as they are; a refusal reaches the agent as text naming the field. The tool layer is
+`server/modules/claude/tools/scheduler.ts`, the operations `server/modules/sessions/hubScheduler.ts`.
+
+| Tool                    | Route it matches                   | Input                                                                                                          |
+| ----------------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `list_scheduled_jobs`   | `GET /scheduled-jobs`              | none                                                                                                           |
+| `read_scheduled_job`    | `GET /scheduled-jobs/:id`          | `jobId`                                                                                                        |
+| `create_scheduled_job`  | `POST /scheduled-jobs`             | `name`, `agentId`, `projectId` (or null), `brief`, `schedule`, `timeZone`, `enabled`?                          |
+| `update_scheduled_job`  | `PATCH /scheduled-jobs/:id`        | `jobId` and any of the create fields; `schedule` and `timeZone` together; `enabled` switches the job on or off |
+| `delete_scheduled_job`  | `DELETE /scheduled-jobs/:id`       | `jobId`; answers the job as it was                                                                             |
+| `run_scheduled_job_now` | `POST /scheduled-jobs/:id/run-now` | `jobId`                                                                                                        |
+| `preview_schedule`      | `POST /scheduled-jobs/preview`     | `schedule`, `timeZone`                                                                                         |
+| `read_scheduled_runs`   | `GET /scheduled-runs`              | `jobId`, `status`, `outcome`, `since`, `before`, `limit`, all optional                                         |
+| `read_scheduled_run`    | `GET /scheduled-runs/:id`          | `runId`                                                                                                        |
+
+**Who may write.** The reads cover every job and run of the owner. A create, update, delete or Run
+now is allowed only when the job's agent is the caller or an agent its delegate lines reach at any
+depth (`delegateClosure`, `modules/org/reach.ts`), checked on the job's agent before and after the
+change, so a job cannot be handed to an agent outside that reach. Consult lines and lines pointing up
+grant nothing. The check on an existing job runs inside the store's row lock (the `guard` argument
+of `updateJob`, `deleteJob` and `runNow`; the routes pass none). The project must be attached to the
+job's agent, as for the routes. Another user's job or run answers "No such scheduled job" or "No
+such scheduled run".

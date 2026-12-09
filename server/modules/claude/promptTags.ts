@@ -25,6 +25,7 @@ export const PROMPT_TAGS = {
   planningTools: 'planning-tools', // hub block, toolGroups/planningBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS
   lessonTools: 'lesson-tools', // hub block, toolGroups/lessonBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS
   ownerDecisionTools: 'owner-decision-tools', // hub block, toolGroups/ownerDecisionBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS
+  schedulerTools: 'scheduler-tools', // hub block, toolGroups/schedulerBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS
   toolMap: 'tool-map', // hub block, toolGroups/toolMap.ts, platformPrompt.ts HUB_BLOCK_TAGS
   runbooks: 'runbooks', // context/runbookIndex.ts
   alwaysRules: 'always-rules', // context/alwaysRules.ts

@@ -18,6 +18,7 @@ import type { AgentBoard, AgentTaskDetail, BoardFilter } from '../../board/agent
 import type { AarOps } from './aarOps';
 import type { PlanEditOps } from './planEditOps';
 import type { PlanReadOps } from './planReadOps';
+import type { SchedulerOps } from './schedulerOps';
 import type { ReconOps } from './reconOps';
 import type { SshOps } from './sshOps';
 import type { ToolchainOps } from './toolchainOps';
@@ -426,6 +427,7 @@ export interface HubOps
     AarOps,
     PlanEditOps,
     PlanReadOps,
+    SchedulerOps,
     ReconOps,
     OwnerQuestionOps,
     NoteOps,
@@ -649,6 +651,7 @@ export type OpsMadeElsewhere =
   | 'planReviseParent'
   | 'planList'
   | keyof PlanEditOps
+  | keyof SchedulerOps
   | 'taskWatch'
   | 'taskUnwatch'
   | 'watchHeld'

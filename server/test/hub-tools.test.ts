@@ -810,6 +810,16 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__worktree_create',
       'mcp__hub__worktree_remove',
       'mcp__hub__worktree_status',
+      // the scheduled-job tools, attach-granted too
+      'mcp__hub__create_scheduled_job',
+      'mcp__hub__delete_scheduled_job',
+      'mcp__hub__list_scheduled_jobs',
+      'mcp__hub__preview_schedule',
+      'mcp__hub__read_scheduled_job',
+      'mcp__hub__read_scheduled_run',
+      'mcp__hub__read_scheduled_runs',
+      'mcp__hub__run_scheduled_job_now',
+      'mcp__hub__update_scheduled_job',
       // the Services tools, attach-granted too
       'mcp__hub__services_start',
       'mcp__hub__services_status',

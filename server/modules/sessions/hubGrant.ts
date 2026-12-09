@@ -46,6 +46,10 @@ const BOARD_WRITE_TOOLS: ReadonlyArray<AttachedTool> = [
   'mcp__hub__plan_revise_parent',
   'mcp__hub__edit_plan',
   'mcp__hub__archive_plan',
+  'mcp__hub__create_scheduled_job',
+  'mcp__hub__update_scheduled_job',
+  'mcp__hub__delete_scheduled_job',
+  'mcp__hub__run_scheduled_job_now',
 ];
 
 // The git and GitHub tools that change something (sessions/hubGit.ts); the others only read.
