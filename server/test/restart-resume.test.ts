@@ -14,6 +14,8 @@ import type { Harness } from './harness';
  * the lead must hear back once). Run with the compose stack up: see harness.ts.
  */
 
+const GATED_MARK = 'keep this run open';
+
 interface Run {
   sessionId: string;
   prompt: string;
@@ -31,7 +33,7 @@ const stubRunner: typeof startTurn = (prompt, session, _options, { emit }) => {
   const run: Run = { sessionId: session.id, prompt: text, finished: false };
   runs.push(run);
   const ended = Promise.withResolvers<boolean>();
-  if (gated.has(session.id)) gates.set(session.id, () => ended.resolve(false));
+  if (gated.has(session.id) || text.includes(GATED_MARK)) gates.set(session.id, () => ended.resolve(false));
   else ended.resolve(false);
   const done = (async () => {
     await Bun.sleep(5);
@@ -337,5 +339,46 @@ describe('sessions whose run a restart cut', () => {
     await Bun.sleep(50);
     expect(added(waitingId)).toHaveLength(1);
     expect(added(waitingId)[0]?.prompt).toContain(RESTART_NOTE);
+  });
+
+  // Bug caught (card #1937, Chief 2026-12-09: Pause all, restart, Resume all): a worker whose run
+  // Pause all had already ended at its tool call is not one the restart cut, so its lead was not
+  // restored as its dispatcher (restoreCutDispatchers reads only the cut runs) and the report of
+  // the run that follows its Resume reached nobody. It must carry on once and report to its lead once.
+  test('a worker Pause all ended at its tool call carries on after a restart and Resume all, and reports once', async () => {
+    const toolCalls = await import('../modules/sessions/toolCalls');
+    const w = await setUp();
+    const lead = await endedSession(w, 'lead');
+    const worker = await dispatchModule.dispatch({
+      userId: w.user,
+      agentId: w.agent,
+      projectId: w.project,
+      text: `work for the lead, ${GATED_MARK}`,
+      skipRelevance: true,
+      attach: dispatchModule.hubAttachOf,
+      parentSessionId: lead,
+      fromSessionId: lead,
+    });
+    await until(() => (runsOf(worker).length > 0 ? true : undefined));
+    toolCalls.noteToolUse(worker, {
+      id: 'call-1',
+      name: 'Bash',
+      label: 'sleep',
+      startedAt: new Date().toISOString(),
+    });
+    await pauseAllModule.pauseAll(w.user);
+    toolCalls.noteToolResult(worker, 'call-1');
+    await until(() => (turns.heldCount(worker) === 1 ? true : undefined));
+    const leadRunsBefore = runsOf(lead).length;
+
+    await restart(w.user);
+    await pauseAllModule.resumeAll(w.user);
+    await until(() => (runsOf(worker).length === 2 ? true : undefined));
+    await Bun.sleep(300);
+
+    const wakeUps = runsOf(lead).slice(leadRunsBefore);
+    expect(wakeUps).toHaveLength(1);
+    expect(wakeUps[0]?.prompt).toContain(`Session ${worker}: finished.`);
+    expect(runsOf(worker)).toHaveLength(2);
   });
 });
