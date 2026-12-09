@@ -1,4 +1,6 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, jest, test } from 'bun:test';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 import { HEAD_SHA, realBrowser, startDriverFixture } from './browserDriverFixture';
@@ -182,6 +184,36 @@ describe('a drive that cannot start', () => {
   });
 });
 
+const fakeBrowser = (videoPath: string | null) => {
+  const page = {
+    setDefaultTimeout: () => undefined,
+    setDefaultNavigationTimeout: () => undefined,
+    on: () => undefined,
+    video: () => (videoPath === null ? null : { path: async () => videoPath }),
+  };
+  const context = {
+    on: () => undefined,
+    newPage: async () => page,
+    close: async () => undefined,
+  };
+  return {
+    on: () => undefined,
+    newContext: async () => context,
+    close: async () => undefined,
+  };
+};
+
+const fakeLaunchedBrowser = (closed: Array<string>) => ({
+  dialCdp: async () => {
+    throw new Error('not dialled');
+  },
+  exited: new Promise<string>(() => undefined),
+  diagnose: () => '',
+  close: async () => {
+    closed.push('closed');
+  },
+});
+
 describe('a drive whose run ends while its browser starts', () => {
   test('High: finalises the drive that opens after the run ended', async () => {
     const kit = await import('../modules/browserDriver/kit');
@@ -191,37 +223,12 @@ describe('a drive whose run ends while its browser starts', () => {
     const launch = Promise.withResolvers<void>();
     const launching = Promise.withResolvers<void>();
     const closed: Array<string> = [];
-    const page = {
-      setDefaultTimeout: () => undefined,
-      setDefaultNavigationTimeout: () => undefined,
-      on: () => undefined,
-      video: () => null,
-    };
-    const context = {
-      on: () => undefined,
-      newPage: async () => page,
-      close: async () => undefined,
-    };
-    const browser = {
-      on: () => undefined,
-      newContext: async () => context,
-      close: async () => undefined,
-    };
     kit.useBrowserEnvironmentForTests({
-      chromium: { connectOverCDP: async () => browser } as never,
+      chromium: { connectOverCDP: async () => fakeBrowser(null) } as never,
       launchBrowser: async () => {
         launching.resolve();
         await launch.promise;
-        return {
-          dialCdp: async () => {
-            throw new Error('not dialled');
-          },
-          exited: new Promise<string>(() => undefined),
-          diagnose: () => '',
-          close: async () => {
-            closed.push('closed');
-          },
-        };
+        return fakeLaunchedBrowser(closed);
       },
     });
     const next = await newOwner();
@@ -240,6 +247,84 @@ describe('a drive whose run ends while its browser starts', () => {
     expect(closed).toEqual(['closed']);
     expect(openDriveCount()).toBe(0);
     kit.useBrowserEnvironmentForTests(null);
+  });
+});
+
+describe('a drive the agent never ends', () => {
+  const MINUTE = 60_000;
+
+  const withRecordedDrive = async (
+    check: (owner: DriveOwner, closed: Array<string>) => Promise<void>,
+  ): Promise<void> => {
+    const kit = await import('../modules/browserDriver/kit');
+    const video = join(tmpdir(), `browser-driver-timer-${crypto.randomUUID()}.webm`);
+    await Bun.write(video, new Uint8Array([0x1a, 0x45, 0xdf, 0xa3]));
+    const closed: Array<string> = [];
+    kit.useBrowserEnvironmentForTests({
+      chromium: { connectOverCDP: async () => fakeBrowser(video) } as never,
+      launchBrowser: async () => fakeLaunchedBrowser(closed),
+    });
+    try {
+      await check(await newOwner(), closed);
+    } finally {
+      jest.useRealTimers();
+      kit.useBrowserEnvironmentForTests(null);
+    }
+  };
+
+  const endedRow = async (sessionId: string) => {
+    const { readDrivesOfSession } = await import('../modules/browserDriver/driveLog');
+    let row = (await readDrivesOfSession(sessionId))[0];
+    for (let waited = 0; row?.status === 'open' && waited < 20; waited += 1) {
+      await Bun.sleep(100);
+      row = (await readDrivesOfSession(sessionId))[0];
+    }
+    return row;
+  };
+
+  test('High: ends a drive after 10 idle minutes, and every call restarts the idle clock', async () => {
+    await withRecordedDrive(async (next, closed) => {
+      const { driveOfSession, openDriveCount } = await import('../modules/browserDriver/drives');
+      const { IDLE_END_MS } = await import('../modules/browserDriver/limits');
+      jest.useFakeTimers();
+      expect((await driveOfSession(next)).ok).toBe(true);
+      jest.advanceTimersByTime(IDLE_END_MS - MINUTE);
+      expect((await driveOfSession(next)).ok).toBe(true);
+      jest.advanceTimersByTime(IDLE_END_MS - MINUTE);
+      expect(openDriveCount()).toBe(1);
+      jest.advanceTimersByTime(2 * MINUTE);
+      expect(openDriveCount()).toBe(0);
+      jest.useRealTimers();
+      expect(await endedRow(next.sessionId)).toMatchObject({
+        status: 'finished',
+        endReason: 'idle',
+      });
+      expect(closed).toEqual(['closed']);
+    });
+  });
+
+  test('High: ends a drive at 30 minutes however busy the agent keeps it', async () => {
+    await withRecordedDrive(async (next, closed) => {
+      const { driveOfSession, openDriveCount } = await import('../modules/browserDriver/drives');
+      const { IDLE_END_MS, MAX_DRIVE_MS } = await import('../modules/browserDriver/limits');
+      jest.useFakeTimers();
+      expect((await driveOfSession(next)).ok).toBe(true);
+      const step = IDLE_END_MS - MINUTE;
+      let elapsed = 0;
+      for (; elapsed + step < MAX_DRIVE_MS; elapsed += step) {
+        jest.advanceTimersByTime(step);
+        expect((await driveOfSession(next)).ok).toBe(true);
+        expect(openDriveCount()).toBe(1);
+      }
+      jest.advanceTimersByTime(MAX_DRIVE_MS - elapsed);
+      expect(openDriveCount()).toBe(0);
+      jest.useRealTimers();
+      expect(await endedRow(next.sessionId)).toMatchObject({
+        status: 'finished',
+        endReason: 'maxDuration',
+      });
+      expect(closed).toEqual(['closed']);
+    });
   });
 });
 
