@@ -73,9 +73,7 @@ import { standInForSignIn } from './signInStandIn';
  * (modules/relevance/haikuPicker.ts, a model call) is that one instead, so a test decides what it
  * picks, how long it takes and whether it fails, and spends nothing. What the hub does with a pick
  * (the timeout, the record, the appended text, the usage row) stays the real code. `titleModel` does
- * the same for the Haiku call that names a session (sessionTitleModel.ts), and `ownerReplyModel`
- * for the one that reads a finished run's last reply (ownerReplyModel.ts), which is always replaced
- * (by one that answers done) so no test starts a model by finishing a run (modelSeams.ts).
+ * the same for the Haiku call that names a session (sessionTitleModel.ts).
  *
  * The token seam: the measureTokens the token counts are taken with (modules/claude/tokenMeter.ts)
  * is always replaced. The real one boots a CLI process per measurement and asks Anthropic's
@@ -361,7 +359,7 @@ export interface HarnessOptions {
   // replaces the relevance picker
   picker?: RulePicker;
   titleModel?: SessionTitleModel; // replaces the session namer's Haiku call
-  ownerReplyModel?: OwnerReplyModel; // replaces the Haiku call that reads a last reply
+  ownerReplyModel?: OwnerReplyModel;
   // the address of a fake GitHub API the token Test and the git tools call instead of api.github.com
   githubApi?: string;
   // the address of a local git server (http) the worktree git fetches from and pushes to instead of

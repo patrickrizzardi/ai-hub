@@ -25,8 +25,6 @@ export interface SessionRow {
 }
 
 // A retired session shows under Retired and under no other filter, All included.
-// Live is the server's `active` flag (a run open, an agent under it running, or the owner awaited);
-// Idle is its complement, so nothing that glows ever shows as idle.
 // Failed goes by the session's own state, as before.
 const chipMatches: Record<SessionChip, (row: SessionRow) => boolean> = {
   all: ({ session }) => !session.retired,
@@ -57,11 +55,6 @@ export const filterRows = (
 const recency = (session: SessionView): number =>
   Date.parse(session.lastRunAt ?? session.updatedAt);
 
-/**
- * How much a session wants a look, high first: 2 while a run is open (`run`, or `wait` on agents
- * it dispatched) or an agent below it is running (`agentsRunning`), 1 when it needs you (`ownerWait`,
- * or `ATTENTION`), else 0. A session with a parent is dispatched, as the Running view reads it.
- */
 const runningTier = ({ session }: SessionRow): 0 | 1 | 2 => {
   const state = runState(session, session.parentSessionId !== null);
   if (state === 'run' || state === 'wait' || session.agentsRunning > 0) {

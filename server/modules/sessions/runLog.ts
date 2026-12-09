@@ -138,9 +138,6 @@ type RunOpeningListener = (run: RunStart) => Promise<void>;
 
 const openingListeners = new Set<RunOpeningListener>();
 
-// Awaited once a run's row is written and before its open is announced (onRunChange), so what a
-// listener writes is already true in the view that announcement pushes. A listener that rejects is
-// logged and never touches the run.
 export const onRunOpening = (listener: RunOpeningListener): void => {
   openingListeners.add(listener);
 };
@@ -163,7 +160,6 @@ export interface RunStart {
   userId: number;
 }
 
-// What a run-closed listener is told: the run, when it started, how it ended and its last reply.
 export interface ClosedRun extends RunStart {
   startedAt: Date;
   outcome: RunOutcome;
@@ -209,7 +205,6 @@ const unclosed = new Map<string, Set<UnclosedRun>>();
 // Whether a run of the session is open here: begun, and its close not yet landed or failed.
 export const hasUnclosedRun = (sessionId: string): boolean => unclosed.has(sessionId);
 
-// The sessions with a run open here, in no order.
 export const unclosedSessionIds = (): Array<string> => [...unclosed.keys()];
 
 // Whether one of the session's unclosed runs has no row, its open having failed: nothing on record

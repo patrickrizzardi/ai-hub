@@ -176,7 +176,6 @@ export const createApp = async (options: AppOptions = {}): Promise<YinzerFlow> =
   watchLiveAgents();
   // and a session whose run opens or closes
   watchSessions();
-  // and a session's last reply is read for a question to the owner as its run closes
   watchOwnerReplies();
   // and the task board's watches and its end-of-task gate
   watchTaskBoard();

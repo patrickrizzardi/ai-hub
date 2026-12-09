@@ -55,9 +55,6 @@ test('a paused row and a stopped row each name their own state; a killed one sta
   expect(dotOf(/Wire session sockets/)).toBe('running');
 });
 
-// Bug: a session waiting on Chief, or idle with an agent running below it, shows a still grey dot and
-// reads Idle, though it is not idle. The dot and the Live and Idle filters read the server's `active`.
-// Tier: Medium (the list is where the owner sees which sessions want attention).
 test('a session waiting on Chief or with a running agent glows and is not Idle; a finished one is Idle', async () => {
   const askedId = '00000000-0000-4000-8000-0000000000c1';
   const repliedId = '00000000-0000-4000-8000-0000000000c2';

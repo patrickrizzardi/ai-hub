@@ -14,15 +14,6 @@ import type { TurnEnded } from '../modules/sessions/turns';
 import { startHarness } from './harness';
 import type { Harness, SocketClient } from './harness';
 
-/*
- * What lights a session's dot when its work is not really idle (shared/validation/Session.ts
- * ownerWait, agentsRunning, active), through the real app, websocket and database. Runs are opened
- * and closed through the run log the turns use (runLog.ts openRun), so no agent runs; the Haiku call
- * that reads a last reply is replaced at its seam, and what the hub does with the answer is the
- * real code. Medium tier: the flows a client reads. The verdict parser reads untrusted model output
- * (High tier), tested as a table.
- */
-
 let h: Harness;
 
 let classifyWith: OwnerReplyModel['classify'] = async () =>
@@ -179,7 +170,6 @@ const dotFields = async (owner: Owner, sessionId: string): Promise<DotRow> => {
   return { state, ownerWait, agentsRunning, active };
 };
 
-// A push of the session whose row satisfies `match`.
 const pushedRow = async (
   owner: Owner,
   sessionId: string,
@@ -213,10 +203,6 @@ const settle = async (): Promise<void> => {
   await Bun.sleep(100);
 };
 
-// Bug caught: a session that ended by asking Chief a question reading as idle, so its dot goes dark
-// and the question sits unseen. High tier (the ask): the finished run's last reply read as waiting
-// reports ownerWait reply and active over GET and in the pushed row, and a finished reply that
-// needs nothing reads idle.
 describe('a session whose last reply waits on the owner is active', () => {
   test('waiting is stored, pushed and read over GET; done leaves the session idle', async () => {
     const owner = await setUpOwner();
@@ -261,9 +247,6 @@ describe('a session whose last reply waits on the owner is active', () => {
     await owner.socket.close();
   });
 
-  // Bug caught: a session Chief set aside (retired) while it waited on him still glowing and
-  // counting as "needs you" in its project, with nothing but a new message to clear it. Medium
-  // tier: a retired session reads ownerWait null and idle; bringing it back shows the wait again.
   test('a retired session no longer waits on the owner', async () => {
     const owner = await setUpOwner();
     const sessionId = await makeSession(owner);
@@ -282,10 +265,6 @@ describe('a session whose last reply waits on the owner is active', () => {
     await owner.socket.close();
   });
 
-  // Bug caught: the closing reply of a real turn never reaching the read, or a verdict outliving
-  // Chief's answer so the dot keeps glowing after he replied. Medium tier (the user flow): a
-  // session the owner starts over the socket ends asking, reads waiting, and Chief's next message
-  // clears it.
   test('a session started over the socket reads waiting, and the owner’s next message clears it', async () => {
     const owner = await setUpOwner();
     classifyWith = async () => Promise.resolve(answering('waiting'));
@@ -307,10 +286,6 @@ describe('a session whose last reply waits on the owner is active', () => {
     await owner.socket.close();
   });
 
-  // Bug caught: a verdict that lands after Chief's message cleared it, on a paused session that
-  // holds the message and so opens no run to clear it again, leaving the dot glowing amber with
-  // nothing waiting on him. High tier (data integrity): the verdict of a run is dropped when the
-  // owner's message came after that run closed.
   test('a verdict that lands after the owner’s message to a paused session is dropped', async () => {
     const owner = await setUpOwner();
     const release = Promise.withResolvers<void>();
@@ -347,9 +322,6 @@ describe('a session whose last reply waits on the owner is active', () => {
     await owner.socket.close();
   });
 
-  // Bug caught: a failed read taken for done, which hides a question for good. High tier (Fail
-  // Fast): a failed, timed-out or unparseable read stores unknown, which counts as active and is
-  // recorded as an error.
   test.each([
     ['the call fails', 'error', async () => Promise.reject(new Error('cli down'))],
     [
@@ -383,9 +355,6 @@ describe('a session whose last reply waits on the owner is active', () => {
     await owner.socket.close();
   });
 
-  // Bug caught: a verdict from a run that has since been followed by another landing over the new
-  // run's state, so a session that is working again shows a stale question. High tier (data
-  // integrity): a verdict that arrives after a newer run opened is dropped.
   test('a verdict that lands after a newer run opened is dropped', async () => {
     const owner = await setUpOwner();
     const sessionId = await makeSession(owner);
@@ -408,9 +377,6 @@ describe('a session whose last reply waits on the owner is active', () => {
     await owner.socket.close();
   });
 
-  // Bug caught: a model call (usage on the owner's subscription) for a run nobody reads the reply
-  // of: a worker's reply goes to its lead, and a stopped or empty run asks nothing. Medium tier:
-  // only a finished run of a session the list shows as a row, with a reply, makes the call.
   test('no call is made for a worker, a stopped run or an empty reply', async () => {
     const owner = await setUpOwner();
     const projectId = await h.newProject(owner.user, 'Project');
@@ -427,8 +393,6 @@ describe('a session whose last reply waits on the owner is active', () => {
     await owner.socket.close();
   });
 
-  // Bug caught: an open question to Chief costing a model call, or not lighting the session. Medium
-  // tier: while a run is blocked on ask_user_question the session reads question, with no call.
   test('an open question reads question with no model call', async () => {
     const owner = await setUpOwner();
     const sessionId = await makeSession(owner);
@@ -449,10 +413,6 @@ describe('a session whose last reply waits on the owner is active', () => {
   });
 });
 
-// Bug caught: a session that waits on agents below it reading idle, and its row not being pushed
-// when they start or stop, so the dot and its project never light. High tier (the ask, at depth):
-// agentsRunning counts the running sessions anywhere below, active follows it, and the rows above a
-// session are pushed when its run opens and closes.
 describe('a session with a running agent anywhere below it is active', () => {
   test('agentsRunning and active follow a grandchild, pushed up the chain', async () => {
     const owner = await setUpOwner();
@@ -501,8 +461,6 @@ describe('a session with a running agent anywhere below it is active', () => {
     await owner.socket.close();
   });
 
-  // Bug caught: another user's running session lighting a stranger's session, or counting across
-  // two trees. High tier (authorization boundary): the count reads only the session's own tree.
   test('a running session in another tree or another user is not counted', async () => {
     const owner = await setUpOwner();
     const other = await setUpOwner();

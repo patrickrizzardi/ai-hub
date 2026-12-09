@@ -4,15 +4,9 @@ import type { RunningSession } from '@/features/org/running/useRunning';
 /** How a project reads in the rail's filter: something wants you, something works, or neither. */
 export type ProjectState = 'need' | 'run' | 'idle';
 
-/**
- * What a project's sessions are doing, counted over the sessions the Running view holds (every
- * tree with an active session, or one that ran in the last half hour; useRunning.ts).
- */
 export interface ProjectActivity {
   readonly state: ProjectState;
-  /** Sessions the hub reports `active`: a run open, an agent below them running, or Chief awaited. */
   readonly working: number;
-  /** Sessions waiting on Chief (`ownerWait`), plus your own failed or stalled ones (`needsOwner`). */
   readonly attention: number;
   /** Every session of the project the Running view holds, finished ones included. */
   readonly sessions: number;

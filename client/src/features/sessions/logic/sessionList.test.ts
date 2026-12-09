@@ -117,9 +117,6 @@ const rowsOf = (sessions: ReadonlyArray<SessionView>): Array<SessionRow> =>
     rowOf(one, { agent: 'agent', project: 'project', handedTo: null, dispatchedBy: null }),
   );
 
-// Bug: an idle session whose agents are running, or that waits on Chief, shows under Idle as well as
-// Live, or under Idle alone. The tabs read the server's `active`, as the dot does. Tier: Low (pure
-// list rule, named by Chief).
 test('a session waiting on Chief or with a running agent below it is under Live and not under Idle', () => {
   const rows = rowsOf([
     session('asked', { ownerWait: 'question', active: true }),

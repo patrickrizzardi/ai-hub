@@ -2,13 +2,6 @@ import { expect } from 'bun:test';
 import { newAccount, newSession, newUser } from '../seeds';
 import type { Step } from '../step';
 
-/*
- * Migration 153 (sessions gains ownerReply, the verdict on whether the last reply waits on the
- * owner), over a session from before it. High tier (migration; data integrity): a session from
- * before keeps its row and reads no verdict; the check refuses any value but the three; the down
- * leaves the session in place.
- */
-
 const fixture = { session: '' };
 
 const step: Step = {
@@ -18,9 +11,6 @@ const step: Step = {
     fixture.session = await newSession(db, { accountId: account, userId: owner });
   },
 
-  // Bug caught: an existing session that reads a verdict it never earned (a default of `done`
-  // would hide every old question), and a value outside waiting, done and unknown that the
-  // column accepts.
   afterUp: async (db) => {
     expect(
       await db.rows(`SELECT "ownerReply" FROM "sessions" WHERE "id" = $1`, [fixture.session]),

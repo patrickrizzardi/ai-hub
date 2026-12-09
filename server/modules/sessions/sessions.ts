@@ -82,9 +82,6 @@ WITH RECURSIVE "up" ("runner", "id", "parentSessionId") AS (
 SELECT "id", count(DISTINCT "runner")::int AS "running" FROM "up" WHERE "id" <> "runner"
 GROUP BY "id"`;
 
-// For each session with a session below it that has a run open, how many such sessions are below
-// it; a session with none is absent. `running` is read from memory by the caller before any await,
-// so the count is as old as the states beside it (runState.ts).
 const runningBelow = async (
   userId: number,
   running: Array<string>,
@@ -561,8 +558,6 @@ const pushCostChange = async (sessionId: string): Promise<void> => {
   for (const { id, userId } of rows) publishSessionUpdated(userId, id);
 };
 
-// Pushes every session above this one, not the session itself: a run of it opening or closing moves
-// the agentsRunning and active of each.
 const publishSessionsAbove = (userId: number, sessionId: string): void => {
   if (!hasListener(userId)) return;
   sequelize

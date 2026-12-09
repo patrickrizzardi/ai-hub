@@ -29,9 +29,6 @@ const running = (id: string, state: RunningSession['state'], over: Partial<Sessi
     } as RunningSession,
   ] as const;
 
-// Bug: a project whose session waits on Chief, or whose idle lead has a running agent below it,
-// reads idle in the Projects list while its session dot glows. The project reads the same
-// `active` and `ownerWait` fields as the session. Tier: Medium (what the rail tells the owner).
 test('a project counts active sessions and those waiting on Chief; a finished one is idle', () => {
   const byProject = activityByProject(
     new Map([
