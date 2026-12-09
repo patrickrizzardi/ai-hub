@@ -61,14 +61,15 @@ export interface GithubApi {
   // the parsed JSON answer of a 2xx, or null for an empty one (204)
   request: <T>(token: string, method: Method, path: string, body?: unknown) => Promise<T>;
   /*
-   * Every item of a GET list, following GitHub's Link header to the end (at most MAX_PAGES pages;
-   * `more` says when that cut it short). `itemsOf` picks the list out of a page whose answer is an
+   * Every item of a GET list, following GitHub's Link header to the end (at most `maxPages`
+   * pages, MAX_PAGES when left out; `more` says when that cut it short). `itemsOf` picks the list out of a page whose answer is an
    * object (check runs, statuses, workflow runs); left out, the answer is the list.
    */
   list: <T>(
     token: string,
     path: string,
     itemsOf?: (answer: unknown) => Array<T>,
+    maxPages?: number,
   ) => Promise<Page<T>>;
   // a job's log as text, the last `cap` bytes of it when it is longer
   jobLog: (token: string, slug: string, jobId: number, cap: number) => Promise<string>;
@@ -277,11 +278,12 @@ export const createGithubApi = (
     path: string,
     itemsOf: (answer: unknown) => Array<T> = (answer) =>
       Array.isArray(answer) ? (answer as Array<T>) : [],
+    maxPages: number = MAX_PAGES,
   ): Promise<Page<T>> => {
     const items: Array<T> = [];
     let url: string | null = `${apiBase}${path}`;
     let remaining: number | null = null;
-    for (let page = 0; url !== null && page < MAX_PAGES; page += 1) {
+    for (let page = 0; url !== null && page < Math.min(maxPages, MAX_PAGES); page += 1) {
       // a next link is GitHub's own address for the same list; no other is followed
       if (!url.startsWith(apiBase)) break;
       const response = await reach(path, url, { headers: headersOf(token), redirect: 'error' });
