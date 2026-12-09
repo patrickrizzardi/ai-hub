@@ -34,6 +34,7 @@
     "dont", // Chief's verbatim quote on the Editor rail tab (docs/design/ui-standards.md), kept as he wrote it
     "acked", // a send the hub answered with its `sent` ack (sessions socket)
     "acks",
+    "undriven", // a path no recorded drive visited (docs/design/ui-standards.md, the review page's coverage grid)
     "stdc", // libstdc++ and lib32stdc++6, the C++ runtime packages the Dockerfile installs
     "nids", // the note ids ("n12") the relevance picker answers with (relevance/haikuPicker.ts)
     "unimportable", // a repository rule file the hub cannot take in (rulesSync conflict kind)
