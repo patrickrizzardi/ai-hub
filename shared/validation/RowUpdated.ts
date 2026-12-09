@@ -20,6 +20,7 @@ import { OrgChartViewSchema } from './Org';
 import { PauseAllStateSchema } from './PauseAll';
 import { PlanLimitsSchema } from './PlanLimits';
 import { ProjectSchema } from './Project';
+import { PullVerdictPushSchema } from './PullList';
 import { RoleSchema } from './Role';
 import { RuleViewSchema } from './Rule';
 import { RunbookViewSchema } from './Runbook';
@@ -34,7 +35,11 @@ import {
 } from './Services';
 import { SshAccessViewSchema } from './SshAccess';
 import { SessionTreeEntrySchema } from './Session';
-import { ScheduledJobViewSchema, ScheduledRunDetailSchema } from './Scheduler';
+import {
+  ScheduledJobRemovedSchema,
+  ScheduledJobViewSchema,
+  ScheduledRunDetailSchema,
+} from './Scheduler';
 import { SessionQuestionViewSchema } from './SessionQuestion';
 import { ProjectToolchainsViewSchema, ToolchainViewSchema } from './Toolchains';
 import { WorktreeViewSchema } from './Worktree';
@@ -69,6 +74,12 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
     type: v.literal('rowUpdated'),
     kind: v.literal('scheduledJob'),
     row: ScheduledJobViewSchema,
+  }),
+  // a scheduled job deleted: its id, for the client to drop (its runs stay in History)
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('scheduledJobRemoved'),
+    row: ScheduledJobRemovedSchema,
   }),
   // a scheduled run that settled (it joined the Inbox when its inboxState is 'open') or was marked
   // read, ScheduledRunDetail as GET /api/v1/scheduled-runs/:id answers
@@ -261,6 +272,13 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
   // the database backup's settings or the status of its run changed (Backup.ts BackupView, the row
   // GET /api/v1/backup answers with), to the hub admin only
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('backup'), row: BackupViewSchema }),
+  // the door verdict stored for a pull request's head, by a request for it or by the hub's sweep
+  // (PullList.ts PullVerdictPush), to the project's owner: the pull list swaps it into its row
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('pullVerdict'),
+    row: PullVerdictPushSchema,
+  }),
 ]);
 
 export type RowUpdatedMessage = v.InferOutput<typeof RowUpdatedMessageSchema>;

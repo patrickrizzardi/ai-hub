@@ -10,6 +10,7 @@ import { noteBlock } from './noteBlock';
 import { planningBlock } from './planningBlock';
 import { lessonBlock } from './lessonBlock';
 import { ownerDecisionBlock } from './ownerDecisionBlock';
+import { schedulerBlock } from './schedulerBlock';
 
 export const HUB_TOOL_PREFIX = 'mcp__hub__';
 
@@ -36,7 +37,8 @@ export type ToolBlockId =
   | 'boardTools'
   | 'planningTools'
   | 'lessonTools'
-  | 'ownerDecisionTools';
+  | 'ownerDecisionTools'
+  | 'schedulerTools';
 
 export const TOOL_BLOCKS: ReadonlyArray<ToolBlock> = [
   gitBlock,
@@ -51,6 +53,7 @@ export const TOOL_BLOCKS: ReadonlyArray<ToolBlock> = [
   planningBlock,
   lessonBlock,
   ownerDecisionBlock,
+  schedulerBlock,
 ];
 
 const matches = (pattern: string, name: string): boolean =>

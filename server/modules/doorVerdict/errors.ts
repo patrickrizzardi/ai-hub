@@ -1,3 +1,5 @@
+import type { GithubErrorKind } from '../github/client';
+
 /*
  * A refusal of the door verdict whose message is safe to show the owner. `kind` is what the
  * transport maps to a status (transport/errors.ts): 'notFound' (404) a project that is not the
@@ -9,9 +11,17 @@ export type DoorVerdictErrorKind = 'notFound' | 'conflict' | 'unavailable';
 
 export class DoorVerdictError extends Error {
   readonly kind: DoorVerdictErrorKind;
+  // what GitHub's refusal was, when the error is one ('rateLimited' and 'auth' stop a sweep for the
+  // token's owner); null for every other error
+  readonly githubKind: GithubErrorKind | null;
 
-  constructor(message: string, kind: DoorVerdictErrorKind) {
+  constructor(
+    message: string,
+    kind: DoorVerdictErrorKind,
+    githubKind: GithubErrorKind | null = null,
+  ) {
     super(message);
     this.kind = kind;
+    this.githubKind = githubKind;
   }
 }

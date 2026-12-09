@@ -1,4 +1,6 @@
+import { withDispatchCard } from './dispatchCard';
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
+import { textVersion } from '../modules/library/itemText';
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -350,7 +352,7 @@ const toolsOf =
       (candidate: HubToolDefinition) => candidate.name === tool,
     );
     if (definition === undefined) throw new Error(`the run has no ${tool}`);
-    return (await definition.handler(input, { signal })) as ToolText;
+    return (await definition.handler(await withDispatchCard(tool, input), { signal })) as ToolText;
   };
 
 const textOf = (result: ToolText): string => result.content.map((part) => part.text).join('\n');
@@ -810,6 +812,16 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__worktree_create',
       'mcp__hub__worktree_remove',
       'mcp__hub__worktree_status',
+      // the scheduled-job tools, attach-granted too
+      'mcp__hub__create_scheduled_job',
+      'mcp__hub__delete_scheduled_job',
+      'mcp__hub__list_scheduled_jobs',
+      'mcp__hub__preview_schedule',
+      'mcp__hub__read_scheduled_job',
+      'mcp__hub__read_scheduled_run',
+      'mcp__hub__read_scheduled_runs',
+      'mcp__hub__run_scheduled_job_now',
+      'mcp__hub__update_scheduled_job',
       // the Services tools, attach-granted too
       'mcp__hub__services_start',
       'mcp__hub__services_status',
@@ -1497,7 +1509,7 @@ describe('which hub tools an agent is served', () => {
         'Runbooks it gets:',
         `- Deploy (runbookId ${deploy.id})`,
         '',
-        'Definition:',
+        `Definition (Version ${textVersion('You are Reader.')}; write_agent edits take it):`,
         '',
         'You are Reader.',
       ].join('\n'),
@@ -1519,7 +1531,7 @@ describe('which hub tools an agent is served', () => {
         `- Reader (agentId ${reader.id})`,
         `- Roled (agentId ${roled.id})`,
         '',
-        'Content:',
+        `Content (Version ${textVersion(alpha.content)}; write_rule edits take it):`,
         '',
         alpha.content,
       ].join('\n'),
@@ -1533,7 +1545,7 @@ describe('which hub tools an agent is served', () => {
         'Agents that get it:',
         `- Reader (agentId ${reader.id})`,
         '',
-        'Content:',
+        `Content (Version ${textVersion(deploy.content)}; write_runbook edits take it):`,
         '',
         deploy.content,
       ].join('\n'),
@@ -5995,7 +6007,7 @@ describe('handing a session off to a successor', () => {
     const owned = async (table: string, column: string): Promise<Array<string>> =>
       (
         await sequelize.query(
-          `SELECT "${column}" AS "owner" FROM "${table}" WHERE "userId" = :user`,
+          `SELECT "${column}" AS "owner" FROM "${table}" WHERE "userId" = :user AND "${column}" IS NOT NULL`,
           {
             replacements: { user: w.user },
             type: 'SELECT',

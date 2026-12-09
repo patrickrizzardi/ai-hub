@@ -240,6 +240,9 @@ export const ScheduledJobViewSchema = v.object({
 });
 export type ScheduledJobView = v.InferOutput<typeof ScheduledJobViewSchema>;
 
+export const ScheduledJobRemovedSchema = v.object({ id: v.number() });
+export type ScheduledJobRemoved = v.InferOutput<typeof ScheduledJobRemovedSchema>;
+
 const RunViewFields = {
   id: v.number(),
   // null once the job is deleted: the run stays in History with the names the job last had

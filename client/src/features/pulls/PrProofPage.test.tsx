@@ -8,6 +8,7 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import type { Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
 import type { DoorVerdict } from './api/queries';
+import { pullListKeys } from './api/pullListQueries';
 import { PrProofPage } from './PrProofPage';
 
 /*
@@ -81,7 +82,21 @@ interface Hub {
   readonly computes: () => number;
 }
 
-const fakeHub = (stored: Array<DoorVerdict>, computed: DoorVerdict | null = null): Hub => {
+const listOf = (headSha: string): unknown => ({
+  projectId: 7,
+  name: 'orchard',
+  slug: 'acme/orchard',
+  state: 'ok',
+  error: null,
+  truncated: false,
+  pulls: [{ number: 42, headSha }],
+});
+
+const fakeHub = (
+  stored: Array<DoorVerdict>,
+  computed: DoorVerdict | null = null,
+  listedHeadSha: string | null = null,
+): Hub => {
   let computeCalls = 0;
   const json = (body: unknown, status = 200): Response =>
     new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -92,6 +107,9 @@ const fakeHub = (stored: Array<DoorVerdict>, computed: DoorVerdict | null = null
       fetch: async (input) => {
         await Promise.resolve();
         const path = input.replace(/^\/api\/v1/, '');
+        if (path === '/projects/7/pulls' && listedHeadSha !== null) {
+          return json(listOf(listedHeadSha));
+        }
         if (path === '/projects/7/pulls/42/door-verdicts') {
           return json(stored);
         }
@@ -143,20 +161,19 @@ afterAll(() => {
 
 afterEach(cleanup);
 
+const newClient = (): QueryClient =>
+  new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+
 const Harness = ({
   transport,
   address = '/projects/7/pulls/42',
+  client = newClient(),
 }: {
   readonly transport: Transport;
   readonly address?: string;
+  readonly client?: QueryClient;
 }): ReactElement => (
-  <QueryClientProvider
-    client={
-      new QueryClient({
-        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-      })
-    }
-  >
+  <QueryClientProvider client={client}>
     <TransportProvider transport={transport}>
       <MemoryRouter initialEntries={[address]}>
         <Routes>
@@ -240,6 +257,41 @@ test('with no stored verdict the page computes one once, and a failed compute ca
   render(<Harness transport={working.transport} />);
   expect(await screen.findByText('Would auto-merge')).toBeDefined();
   expect(working.computes()).toBe(1);
+});
+
+// The pull list the user came from holds the PR's current head.
+const listHolding = (headSha: string): QueryClient => {
+  const client = newClient();
+  client.setQueryData(pullListKeys.ofProject(7), listOf(headSha));
+  return client;
+};
+
+// Bug: opening a PR whose stored verdict is for a head it has since left shows the old head's
+// verdict as the PR's, or recomputes one that is already current.
+test('opening a PR whose newest stored verdict is for an older head computes the current one, and a current one is left alone, even opened by its own address with no list cached', async () => {
+  const stale = fakeHub(
+    [verdictOf({ headSha: OLDER_HEAD, verdict: 'noProof' })],
+    verdictOf({ verdict: 'wouldAutoMerge', reasons: [] }),
+  );
+  render(<Harness transport={stale.transport} client={listHolding(NEWEST_HEAD)} />);
+  expect(await screen.findByText('Would auto-merge')).toBeDefined();
+  expect(stale.computes()).toBe(1);
+  cleanup();
+
+  const current = fakeHub([verdictOf({})]);
+  render(<Harness transport={current.transport} client={listHolding(NEWEST_HEAD)} />);
+  expect(await screen.findByText('Needs Chief')).toBeDefined();
+  expect(current.computes()).toBe(0);
+  cleanup();
+
+  const direct = fakeHub(
+    [verdictOf({ headSha: OLDER_HEAD, verdict: 'noProof' })],
+    verdictOf({ verdict: 'wouldAutoMerge', reasons: [] }),
+    NEWEST_HEAD,
+  );
+  render(<Harness transport={direct.transport} />);
+  expect(await screen.findByText('Would auto-merge')).toBeDefined();
+  expect(direct.computes()).toBe(1);
 });
 
 test('an address that names no pull request says so', async () => {

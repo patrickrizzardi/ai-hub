@@ -7,7 +7,7 @@ import {
   NoteInputSchema,
   NoteUpdateSchema,
 } from '../../../shared/validation/Note';
-import { applyTextEdits } from '../../../shared/utils/textEdits';
+import { applyTextEdits, textEditRefusalText } from '../../../shared/utils/textEdits';
 import type {
   NoteAttributes,
   NoteEditor,
@@ -513,11 +513,9 @@ const bodyOfUpdate = (current: NoteView, input: Parameters<NoteOps['noteUpdate']
   const edits = orRefuse(parseInput(NoteEditListSchema, input.edits));
   const edited = applyTextEdits(current.body, edits);
   if (edited.ok) return edited.value;
-  const { index, matches } = edited.refusal;
+  const { index } = edited.refusal;
   throw new HubToolError(
-    matches === 0
-      ? `edits.${index}.oldText: oldText matched 0 times in the body (it is matched exactly, character for character, after the edits before it). Nothing was saved.`
-      : `edits.${index}.oldText: oldText matched ${matches} times, not once; add surrounding text to make it unique, or set replaceAll. Nothing was saved.`,
+    `edits.${index}.oldText: ${textEditRefusalText(edited.refusal, ' in the body')}. Nothing was saved.`,
   );
 };
 

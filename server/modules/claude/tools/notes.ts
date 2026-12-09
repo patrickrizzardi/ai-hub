@@ -1,10 +1,10 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { NOTE_ARCHIVE_REASON_MAX } from '../../../../shared/validation/Note';
-import { TEXT_EDIT_CALL_MAX } from '../../../../shared/validation/TextEdit';
 import { escapePromptText, neutralizePromptTags } from '../../notes/promptText';
 import { failure, toolText } from './contract';
 import type { HubOps, ToolText } from './contract';
+import { textEditsInput } from './textEditsInput';
 import {
   appliesToAnswers,
   howLongTrueAnswers,
@@ -74,23 +74,10 @@ const updateInput = {
     .string()
     .optional()
     .describe('Replaces the whole body; for a small change use edits. Refused with edits'),
-  edits: z
-    .array(
-      z.object({
-        oldText: z.string().min(1).describe('Matched literally, character for character'),
-        newText: z.string().describe('An empty string deletes the match'),
-        replaceAll: z
-          .boolean()
-          .optional()
-          .describe('true replaces every occurrence; left out, oldText must occur exactly once'),
-      }),
-    )
-    .min(1)
-    .max(TEXT_EDIT_CALL_MAX)
-    .optional()
-    .describe(
-      'Exact-text replacements of part of the body, applied in order, each to the result of the one before, starting from the body at the version you sent. An edit that matches nowhere, or more than once without replaceAll, refuses the whole call, naming its position (from 0) and the match count; the note stays as it was',
-    ),
+  edits: textEditsInput({
+    ofText: 'the body',
+    startsFrom: 'the body at the version you sent',
+  }),
   expiresAt: z
     .string()
     .nullable()

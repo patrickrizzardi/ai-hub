@@ -5,7 +5,7 @@ import { findRunDetails } from './runViews';
 
 /*
  * Tells the owner's open clients a job or a run changed after the response that changed it
- * (rowUpdated kinds scheduledJob and scheduledRun). Never throws: the change is stored already, and
+ * (rowUpdated kinds scheduledJob, scheduledJobRemoved and scheduledRun). Never throws: the change is stored already, and
  * a client that misses the push reloads over GET.
  */
 
@@ -22,6 +22,18 @@ export const pushJob = async (userId: number, jobId: number | null): Promise<voi
     }
   } catch (error) {
     console.error(`Pushing scheduled job ${jobId} failed`, error);
+  }
+};
+
+export const pushJobRemoved = (userId: number, jobId: number): void => {
+  try {
+    publishRowUpdated(userId, {
+      type: 'rowUpdated',
+      kind: 'scheduledJobRemoved',
+      row: { id: jobId },
+    });
+  } catch (error) {
+    console.error(`Pushing scheduled job ${jobId} removal failed`, error);
   }
 };
 

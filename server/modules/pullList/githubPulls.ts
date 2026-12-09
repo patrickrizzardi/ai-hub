@@ -13,6 +13,7 @@ interface ListedPullAnswer {
   updated_at?: string;
   merged_at?: string | null;
   closed_at?: string | null;
+  labels?: Array<{ name?: string }>;
   head?: { sha?: string; ref?: string; repo?: { full_name?: string } | null };
 }
 
@@ -28,6 +29,7 @@ export interface ListedPull {
   headSha: string;
   headRef: string;
   headRepoSlug: string | null;
+  labels: Array<string>;
 }
 
 const stateOf = (answer: ListedPullAnswer): ListedPull['state'] => {
@@ -50,6 +52,9 @@ const listedPullOf = (answer: ListedPullAnswer): ListedPull => {
     headSha: answer.head?.sha ?? '',
     headRef: answer.head?.ref ?? '',
     headRepoSlug: answer.head?.repo?.full_name ?? null,
+    labels: (answer.labels ?? []).flatMap((label) =>
+      label.name === undefined ? [] : [label.name],
+    ),
   };
 };
 
@@ -60,6 +65,21 @@ export const listPulls = async (
   const page = await githubApi.list<ListedPullAnswer>(
     token,
     `/repos/${slug}/pulls?state=all&sort=updated&direction=desc&per_page=${LIST_PAGE_SIZE}`,
+    undefined,
+    LIST_MAX_PAGES,
+  );
+  return { pulls: page.items.map(listedPullOf), truncated: page.more };
+};
+
+// The open pull requests only, the most recently updated first: what the verdict sweep reads, one
+// request per 100.
+export const listOpenPulls = async (
+  token: string,
+  slug: string,
+): Promise<{ pulls: Array<ListedPull>; truncated: boolean }> => {
+  const page = await githubApi.list<ListedPullAnswer>(
+    token,
+    `/repos/${slug}/pulls?state=open&sort=updated&direction=desc&per_page=${LIST_PAGE_SIZE}`,
     undefined,
     LIST_MAX_PAGES,
   );

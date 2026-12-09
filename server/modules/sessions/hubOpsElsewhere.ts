@@ -15,6 +15,7 @@ import { noteToolOps } from './hubNotes';
 import { ownerQuestionOps } from './ownerQuestions';
 import { orgOps } from './hubOrg';
 import { planOps } from './hubPlan';
+import { schedulerOps } from './hubScheduler';
 import { shareOps } from './hubImages';
 import { projectOps } from './hubProject';
 import { reconOps } from './hubRecon';
@@ -47,6 +48,7 @@ export const opsMadeElsewhere = (
       ...libraryWriteOps(caller),
       ...boardOps(caller),
       ...planOps(caller, limits),
+      ...schedulerOps(caller),
       ...projectOps(caller, move),
       ...shareOps(caller, added),
       ...artifactOps(caller),

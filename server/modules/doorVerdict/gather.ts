@@ -46,7 +46,11 @@ const refused = (error: unknown): DoorVerdictError => {
     );
   }
   if (error instanceof GithubError) {
-    return new DoorVerdictError(`GitHub could not be read: ${error.message}`, 'unavailable');
+    return new DoorVerdictError(
+      `GitHub could not be read: ${error.message}`,
+      'unavailable',
+      error.kind,
+    );
   }
   throw error;
 };
