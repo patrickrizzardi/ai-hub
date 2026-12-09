@@ -15,10 +15,6 @@ import type { Font } from './fonts';
  *    through Playwright's own download address, in
  *    `browsers/chromium_headless_shell-<revision>/chrome-headless-shell-linux64/`, which is the
  *    layout Playwright looks for under PLAYWRIGHT_BROWSERS_PATH;
- *  - Playwright's own ffmpeg build (a static ffmpeg of 2.2 MiB, LGPL), from the same address, in
- *    `browsers/ffmpeg-<revision>/ffmpeg-linux`, which is where Playwright looks for the encoder
- *    that records a page's video (it never reads ffmpeg from PATH), so the hub's browser driver
- *    (browserDriver/) records with no other toolchain attached;
  *  - Liberation and DejaVu Sans fonts, in `fonts/`, with the `fonts.conf` that points Chromium at
  *    them (FONTCONFIG_FILE). The image has no fonts at all, and with none Chromium draws generic
  *    families as blanks;
@@ -51,8 +47,6 @@ export interface Release {
   // the zip's sha256 and length, as computed from the download
   shellSha256: string;
   shellBytes: number;
-  // the ffmpeg build this core pins (its browsers.json: `ffmpeg`'s `revision`), and its zip's
-  // sha256 and length, as computed from the download
   ffmpegRevision: string;
   ffmpegSha256: string;
   ffmpegBytes: number;
@@ -113,10 +107,6 @@ const releaseOf = (releases: Readonly<Record<string, Release>>, version: string)
 
 const ffmpegFileOf = (revision: string): string => `browsers/ffmpeg-${revision}/ffmpeg-linux`;
 
-// An install made before the kit carried ffmpeg is completed at its next install request. The
-// definition's `requires` is one list for every version, so it names the file only while every row
-// pins the same revision; with two, a version would lack the other's file and be "completed" with
-// nothing to add at every launch.
 const ffmpegFilesRequired = (releases: Readonly<Record<string, Release>>): Array<string> => {
   const revisions = new Set(Object.values(releases).map(({ ffmpegRevision }) => ffmpegRevision));
   return revisions.size === 1 ? [...revisions].map(ffmpegFileOf) : [];

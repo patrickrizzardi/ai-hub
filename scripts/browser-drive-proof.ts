@@ -1,6 +1,8 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createConnection } from 'node:net';
+import type { Socket } from 'node:net';
 import type { ChildProcess } from 'node:child_process';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import * as v from 'valibot';
 import { AgentToolsSchema } from '../shared/validation/Agent';
 import { sequelize } from '../server/database/models';
@@ -13,6 +15,9 @@ import { QueryTypes } from 'sequelize';
 import { mediaPath } from '../server/modules/artifacts/proof/paths';
 import { endAllDrives } from '../server/modules/browserDriver/drives';
 import { readDrivesOfSession } from '../server/modules/browserDriver/driveLog';
+import { isConfinedLauncher } from '../server/modules/browserDriver/browserLaunch';
+import { startCdpForwarder } from '../server/modules/browserDriver/cdpForwarder';
+import { connectWhenReady } from '../server/modules/browserDriver/connectWhenReady';
 import { dialReach } from '../server/modules/browserDriver/reach';
 import { browserEnvironment } from '../server/modules/browserDriver/kit';
 import type { BrowserEnvironment } from '../server/modules/browserDriver/kit';
@@ -26,66 +31,6 @@ import { insertSecret } from '../server/modules/secrets/store';
 import { opsMadeElsewhere } from '../server/modules/sessions/hubOpsElsewhere';
 
 // cspell:words bwrap Chromium chromium webm patrickrizzardi
-
-/*
- * The proof of the browser driver (server/modules/browserDriver/) through a real sandbox, not part
- * of `bun run test`: nothing in CI runs real bwrap, and a hub sandbox cannot (bwrap cannot nest). It
- * runs in a container of the hub's own image, in a stack of its own, so the running hub is never
- * touched. On the host, from a separate checkout of this branch (the live stack's image `ai-hub` and
- * its compose project `ai-hub` are never touched: the proof's image is built by `docker build` under
- * its own tag, and every volume, network and container is named after the compose project):
- *
- *   git clone --branch feat/1723-browser-driver git@github.com:patrickrizzardi/ai-hub.git ~/browser-proof
- *   cd ~/browser-proof
- *   ss -ltn | grep -E ':(13200|13300|15173|15432)\b' || echo "ports free"
- *   docker image inspect ai-hub --format '{{.Id}}' | tee /tmp/ai-hub-image-before
- *   docker build -t browserproof-hub .
- *   cat > .env <<EOF
- *   COMPOSE_PROJECT_NAME=browserproof
- *   POSTGRES_PASSWORD=$(openssl rand -hex 16)
- *   DRAGONFLY_PASSWORD=$(openssl rand -hex 16)
- *   SECRETS_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d =)
- *   HUB_HOST_PORT=13200
- *   EDITOR_HOST_PORT=13300
- *   CLIENT_HOST_PORT=15173
- *   POSTGRES_HOST_PORT=15432
- *   CLOUDFLARE_API_TOKEN_FILE=/dev/null
- *   EOF
- *   printf 'services:\n  server:\n    image: browserproof-hub\n' > proof.override.yml
- *   COMPOSE="docker compose -p browserproof -f compose.yml -f proof.override.yml"
- *   $COMPOSE config | grep -E 'name: browserproof|published|image:'   # all browserproof, ports above, no `image: ai-hub`
- *   $COMPOSE up -d --no-build --pull never postgres dragonfly
- *   $COMPOSE run -d --no-deps --no-build --name browserproof-server server sleep infinity
- *   docker exec browserproof-server bun install --frozen-lockfile
- *   docker exec browserproof-server bun run migrate
- *   docker exec browserproof-server bun scripts/browser-drive-proof.ts; echo "proof exit code: $?"
- *   docker cp browserproof-server:/tmp/browser-drive-proof-out ./browser-drive-proof-out   # video.webm and frame.png
- *
- * The first run installs the Playwright kit (about 135 MB, from cdn.playwright.dev) through the hub's
- * own toolchain installer into this stack's TOOLCHAINS_ROOT volume. Clean-up, always:
- *
- *   docker exec browserproof-server rm -rf /app/node_modules /app/client/node_modules /app/server/node_modules
- *   docker rm -f browserproof-server
- *   $COMPOSE down -v --remove-orphans
- *   docker rmi browserproof-hub
- *   cd ~ && rm -rf ~/browser-proof
- *   docker ps -a --filter name=browserproof; docker volume ls --filter name=browserproof; docker network ls --filter name=browserproof   # all empty
- *   [ "$(docker image inspect ai-hub --format '{{.Id}}')" = "$(cat /tmp/ai-hub-image-before)" ] && echo "image untouched"
- *
- *
- * It uses the production paths and no test seam (no useReachForTests, no useBrowserEnvironmentForTests):
- *  1. the app, a two-page static server, is started by confinedSpawn (claude/confine.ts) inside
- *     bubblewrap on the sandbox's own loopback, with the relay's --reach socket;
- *  2. the Playwright kit comes from the hub's toolchain installer into this stack's TOOLCHAINS_ROOT,
- *     and Chromium launches with its own sandbox on (chromiumSandbox true);
- *  3. an agent's seven browser tools run a drive through the reach socket and the drive's proxy:
- *     start with a pull request and head SHA, navigate, snapshot, click by accessible name, type,
- *     screenshot, end;
- *  4. it prints the drive's row, the artifact id and the video's size and duration, and writes one
- *     decoded video frame to a PNG.
- * Any failure ends with exit code 1 and the cause; a launch that cannot start Chromium's sandbox is
- * one.
- */
 
 const APP_PORT = 4173;
 const HEAD_SHA = '0123456789abcdef0123456789abcdef01234567';
@@ -199,7 +144,6 @@ interface Sandbox {
   stop: () => void;
 }
 
-// The app, started the way an agent's process is: through confinedSpawn, in the session's scratch.
 const startSandbox = (sessionId: string): Sandbox => {
   const cwd = makeScratch(sessionId);
   const appFile = join(cwd, 'app.ts');
@@ -292,6 +236,77 @@ const callerOf = (
   };
 };
 
+interface LiveProcess {
+  pid: number;
+  parentPid: number;
+  argv: Array<string>;
+}
+
+const liveProcesses = (): Array<LiveProcess> =>
+  readdirSync('/proc')
+    .filter((name) => /^\d+$/.test(name))
+    .flatMap((name) => {
+      try {
+        const argv = readFileSync(`/proc/${name}/cmdline`, 'utf8')
+          .split('\0')
+          .filter((argument) => argument !== '');
+        const stat = readFileSync(`/proc/${name}/stat`, 'utf8');
+        const parentPid = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]);
+        return [{ pid: Number(name), parentPid, argv }];
+      } catch {
+        return [];
+      }
+    });
+
+const BROWSER_PROGRAM = 'chrome-headless-shell';
+
+const checkBrowserCommandLine = (): void => {
+  const all = liveProcesses();
+  const roots = all.filter(
+    (entry) =>
+      basename(entry.argv[0] ?? '') === 'bwrap' &&
+      entry.argv.some((argument) => basename(argument) === BROWSER_PROGRAM),
+  );
+  expectThat(
+    roots.length > 0,
+    "the browser's command line starts with bwrap",
+    `${roots.length} processes`,
+  );
+  const [root] = roots;
+  const argv = root?.argv ?? [];
+  const separator = argv.indexOf('--');
+  const noSandbox = argv.indexOf('--no-sandbox');
+  expectThat(
+    separator > 0 &&
+      noSandbox > separator &&
+      argv.filter((argument) => argument === '--no-sandbox').length === 1,
+    'the browser gets --no-sandbox once, only after the -- that ends bwrap',
+    `-- at ${separator}, --no-sandbox at ${noSandbox}`,
+  );
+  expectThat(
+    argv.includes('--unshare-all') &&
+      !argv.includes('--share-net') &&
+      argv.includes('--proxy-bypass-list=<-loopback>') &&
+      !argv.some((argument) => argument.startsWith('--remote-allow-origins')),
+    'the browser has its own namespaces, sends loopback to the proxy and opens no DevTools origin',
+    '',
+  );
+  const rootPids = new Set(roots.map((entry) => entry.pid));
+  const byPid = new Map(all.map((entry) => [entry.pid, entry]));
+  const outside = all.filter((entry) => {
+    if (!entry.argv.includes('--no-sandbox') || rootPids.has(entry.pid)) return false;
+    for (let pid = entry.parentPid; pid > 1; pid = byPid.get(pid)?.parentPid ?? 0) {
+      if (rootPids.has(pid)) return false;
+    }
+    return true;
+  });
+  expectThat(
+    outside.length === 0,
+    "every process run with --no-sandbox is inside the browser's bwrap",
+    outside.map((entry) => `${entry.pid}: ${entry.argv.slice(0, 3).join(' ')}`).join('; '),
+  );
+};
+
 const runDrive = async (rows: Rows, agentId: number): Promise<string> => {
   const call = callerOf(rows, agentId);
   const step = async (tool: BrowserTool, input?: Record<string, unknown>): Promise<Answer> => {
@@ -304,6 +319,7 @@ const runDrive = async (rows: Rows, agentId: number): Promise<string> => {
   };
   await step('mcp__hub__browser_start_drive', { prNumber: PULL_REQUEST, headSha: HEAD_SHA });
   await step('mcp__hub__browser_navigate', { url: `http://localhost:${APP_PORT}/` });
+  checkBrowserCommandLine();
   const snapshot = await step('mcp__hub__browser_snapshot');
   expectThat(
     snapshot.text.includes('link "Go to the second page"'),
@@ -380,10 +396,15 @@ const sampleAt = (time: number): string => `(async () => {
   return Array.from(context.getImageData(1200, 700, 1, 1).data).slice(0, 3);
 })()`;
 
+const dialLocal = async (port: number): Promise<Socket> =>
+  new Promise((resolve, reject) => {
+    const socket = createConnection({ host: '127.0.0.1', port });
+    socket.once('connect', () => resolve(socket));
+    socket.once('error', reject);
+  });
+
 const FRAME_FRACTIONS = [0.15, 0.3, 0.45, 0.6, 0.75, 0.9];
 
-// Decodes the video in the kit's own Chromium (Playwright's ffmpeg has no image encoder), samples a
-// pixel of the page's background at several points and keeps the frame that shows the second page.
 const writeFrame = async (
   environment: BrowserEnvironment,
   video: string,
@@ -402,13 +423,26 @@ const writeFrame = async (
             },
           ),
   });
-  const home = mkdtempSync('/tmp/browser-proof-reader-');
-  const browser = await environment.chromium.launch({
-    chromiumSandbox: environment.chromiumSandbox,
-    env: { FONTCONFIG_FILE: environment.fontconfigFile, HOME: home, PATH: '/usr/bin:/bin' },
+  const folder = join(Bun.env['BROWSER_PROOF_OUT'] ?? '/tmp/browser-drive-proof-out', 'reader');
+  mkdirSync(folder, { recursive: true });
+  const launched = await environment.launchBrowser({
+    folder,
+    dial: async (port) => dialLocal(port),
+  });
+  const forwarder = await startCdpForwarder(launched.dialCdp);
+  const browser = await connectWhenReady(
+    environment.chromium,
+    forwarder.url,
+    launched.exited,
+  ).catch((error: unknown) => {
+    throw new Error(
+      `The frame reader's browser did not answer: ${error instanceof Error ? error.message : String(error)}\n${launched.diagnose()}`,
+    );
   });
   try {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    const page = await (
+      await browser.newContext({ viewport: { width: 1280, height: 720 } })
+    ).newPage();
     await page.goto(`http://127.0.0.1:${server.port}/`);
     const duration = (await page.evaluate(LOAD_VIDEO)) as number;
     const seen: Array<string> = [];
@@ -430,13 +464,18 @@ const writeFrame = async (
     return seen.join(', ');
   } finally {
     await browser.close().catch(() => undefined);
+    await forwarder.close();
+    await launched.close();
     await server.stop(true);
-    rmSync(home, { recursive: true, force: true });
   }
 };
 
-const checkRecord = async (rows: Rows, artifactId: string): Promise<MediaRow> => {
-  const [drive] = await readDrivesOfSession(rows.sessionId);
+const checkRecord = async (
+  rows: Rows,
+  artifactId: string,
+  driveIndex: number,
+): Promise<MediaRow> => {
+  const drive = (await readDrivesOfSession(rows.sessionId))[driveIndex];
   console.log('\nDrive row:', JSON.stringify(drive, null, 2));
   expectThat(
     drive?.status === 'finished' && drive.endReason === 'ended',
@@ -485,8 +524,8 @@ const main = async (): Promise<void> => {
   }
   if (environment === null) return fail('The browser kit did not install');
   expectThat(
-    environment.chromiumSandbox,
-    "the production launch has Chromium's own sandbox on",
+    isConfinedLauncher(environment.launchBrowser),
+    "the kit's launcher is the confined (bubblewrap) launcher",
     '',
   );
   const rows = await makeRows();
@@ -499,13 +538,30 @@ const main = async (): Promise<void> => {
     await waitForApp(rows.sessionId, sandbox);
     expectThat(true, "the app answers through the relay's reach socket", `port ${APP_PORT}`);
     const artifactId = await runDrive(rows, agent?.agentId ?? 0);
-    const video = await checkRecord(rows, artifactId);
+    const video = await checkRecord(rows, artifactId, 0);
+    console.log('\nSecond drive, a second confined browser in the same hub process');
+    const secondArtifactId = await runDrive(rows, agent?.agentId ?? 0);
+    const secondVideo = await checkRecord(rows, secondArtifactId, 1);
+    expectThat(
+      artifactId !== secondArtifactId && secondVideo.id !== video.id,
+      'two drives on one pull request and head made two artifacts',
+      `${artifactId}, ${secondArtifactId}`,
+    );
+    const survivors = await sequelize.query<{ artifactId: string }>(
+      `SELECT DISTINCT "artifactId" FROM "artifactProofMedia" WHERE "artifactId" IN ($1, $2) AND "kind" = 'video'`,
+      { bind: [artifactId, secondArtifactId], type: QueryTypes.SELECT },
+    );
+    expectThat(
+      survivors.length === 2,
+      "the first drive's video is still stored after the second drive",
+      `${survivors.length} of 2`,
+    );
     const videoFile = join(outDirectory, 'video.webm');
     await Bun.write(videoFile, Bun.file(mediaPath(video.id)));
     const framePath = join(outDirectory, 'frame.png');
     await writeFrame(environment, videoFile, framePath);
     console.log(
-      `\nartifact ${artifactId}\nvideo ${videoFile}: ${video.bytes} bytes, duration ${durationOf(videoFile)}\nframe ${framePath}`,
+      `\nartifacts ${artifactId}, ${secondArtifactId}\nvideo ${videoFile}: ${video.bytes} bytes, duration ${durationOf(videoFile)}\nframe ${framePath}`,
     );
   } finally {
     await endAllDrives('proofEnded').catch(() => undefined);
@@ -520,7 +576,16 @@ try {
   console.log('\nPROOF PASSED');
   process.exitCode = 0;
 } catch (error) {
-  console.error(`\nPROOF FAILED: ${error instanceof Error ? error.message : String(error)}`);
+  const cause = error instanceof Error ? error.message : String(error);
+  console.error(`\nPROOF FAILED: ${cause}`);
+  try {
+    const outDirectory = Bun.env['BROWSER_PROOF_OUT'] ?? '/tmp/browser-drive-proof-out';
+    mkdirSync(outDirectory, { recursive: true });
+    writeFileSync(join(outDirectory, 'failure.txt'), `${cause}\n`);
+    console.error(`The cause is also in ${join(outDirectory, 'failure.txt')}`);
+  } catch (writeError) {
+    console.error(`The cause could not be written to the out directory: ${String(writeError)}`);
+  }
   process.exitCode = 1;
 } finally {
   await sequelize.close().catch(() => undefined);

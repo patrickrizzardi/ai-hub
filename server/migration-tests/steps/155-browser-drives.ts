@@ -47,9 +47,6 @@ const step: Step = {
     );
   },
 
-  // Medium: a log that accepts a status outside the four, an open drive with an end time (or a
-  // closed one without), a malformed SHA or routes that are not a list, or that keeps pointing at a
-  // proof artifact (or a session) that was deleted.
   afterUp: async (db: Db) => {
     await db.probe(async (q) => {
       expect(await insertDrive(q, { prNumber: 4, prHeadSha: 'abc1234' })).toBeNull();
@@ -86,7 +83,6 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a down that leaves the table behind.
   afterDown: async (db: Db) => {
     expect(
       await db.count(

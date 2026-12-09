@@ -9,12 +9,6 @@ import { join } from 'node:path';
 import { REACH_SOCKET_INSIDE, REACH_SOCKET_NAME, sandboxArgs } from './bwrap';
 import { RELAY_SCRIPT } from './egress';
 
-/*
- * The relay's reach listener (relay.ts --reach), run as the plain Bun process it is, without
- * bubblewrap: what it does is plain sockets, and the sandbox around it is proven by
- * server/test/sandbox-egress.test.ts. Medium tier (the hub's way into an agent's sandbox loopback).
- */
-
 const directories: Array<string> = [];
 const relays: Array<ChildProcess> = [];
 let app: ReturnType<typeof Bun.serve>;
@@ -54,7 +48,6 @@ const startRelay = async (withReach: boolean): Promise<{ directory: string; reac
       '-e',
       'setTimeout(() => {}, 60000)',
     ],
-    // descriptor 3 is the token's in production, which the relay closes
     { stdio: ['ignore', 'ignore', 'pipe', 'pipe'] },
   );
   relays.push(relay);
@@ -82,9 +75,7 @@ const converse = (reach: string, send: string): Promise<{ answer: string; socket
   });
 
 describe('the relay with --reach', () => {
-  // Bug caught: the hub's connection piped to the wrong port, or not at all, so the browser
-  // driver could not read an app the agent booted on the sandbox's loopback.
-  test('pipes the hub to the loopback port it names, after an ok line', async () => {
+  test('Medium: pipes the hub to the loopback port it names, after an ok line', async () => {
     const { reach } = await startRelay(true);
     const { answer, socket } = await converse(reach, `${app.port}\n`);
     expect(answer).toBe('ok\n');
@@ -101,9 +92,7 @@ describe('the relay with --reach', () => {
     expect(body).toContain('app answered');
   });
 
-  // Bug caught: a closed port answering ok (the driver would then wait on a dead pipe), or the
-  // relay dying on a malformed line and taking the sandbox's egress with it.
-  test('answers refused for a closed port and for a line that is no port, and keeps serving', async () => {
+  test('Medium: answers refused for a closed port and for a line that is no port, and keeps serving', async () => {
     const { reach } = await startRelay(true);
     const closedPort = freePort();
     for (const line of [`${closedPort}\n`, 'abc\n', '0\n', '70000\n', '123456789012\n']) {
@@ -112,9 +101,7 @@ describe('the relay with --reach', () => {
     expect((await converse(reach, `${app.port}\n`)).answer).toBe('ok\n');
   });
 
-  // Bug caught: the flag making the relay listen when the caller did not ask, so a launch that
-  // never opted in would expose a socket.
-  test('without the flag nothing listens', async () => {
+  test('High: without the flag nothing listens, so a launch that never opted in exposes no socket', async () => {
     const { directory } = await startRelay(false);
     expect(existsSync(join(directory, REACH_SOCKET_NAME))).toBe(false);
   });
@@ -136,8 +123,7 @@ describe('the sandbox recipe', () => {
     command: '/usr/bin/true',
   };
 
-  // Bug caught: the reach socket missing from the agent's launch, so no drive could reach its app.
-  test('names the reach socket for the relay only when asked', () => {
+  test('Medium: names the reach socket for the relay only when asked', () => {
     expect(sandboxArgs(spec)).not.toContain(`--reach=${REACH_SOCKET_INSIDE}`);
     expect(sandboxArgs({ ...spec, reachSocket: REACH_SOCKET_INSIDE })).toContain(
       `--reach=${REACH_SOCKET_INSIDE}`,

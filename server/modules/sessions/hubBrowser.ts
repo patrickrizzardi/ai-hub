@@ -10,13 +10,6 @@ import type { HubCaller, HubOps } from '../claude/tools/contract';
 import { stillGranted } from './hubGrant';
 import { ownedSession } from './sessions';
 
-/*
- * The hub operations behind the browser tools (claude/tools/browser.ts), bound to the calling
- * session and its user. The drive is the session's own, found by the session id, and the project is
- * the session's row now (so a change_project is followed). Each call checks the grant again
- * (hubGrant.ts stillGranted), so unticking a tool on the agent refuses its next call.
- */
-
 const unwrap = <Value>(result: DriveResult<Value>): Value => {
   if (!result.ok) throw new HubToolError(result.message);
   return result.value;
@@ -30,7 +23,6 @@ export const browserOps = (caller: HubCaller & { agentId: number }): Pick<HubOps
     return { userId, sessionId, projectId: session.noProject ? null : session.projectId };
   };
 
-  // the drive for one tool's call: the grant checked, the drive opened if there is none
   const driveFor = async (
     toolName: (typeof attachedHubTools)[number],
     given: PullRequestGiven = {},

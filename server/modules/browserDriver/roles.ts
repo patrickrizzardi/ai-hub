@@ -1,10 +1,5 @@
 import type { Page } from 'playwright-core';
 
-/*
- * The accessible roles an agent can click or type into by name: the interactive ones. A role is
- * Playwright's own role name, so `Page['getByRole']` takes each as it is.
- */
-
 export const DRIVE_ROLES = [
   'button',
   'link',

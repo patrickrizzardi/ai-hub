@@ -319,6 +319,29 @@ describe('retention', () => {
     );
   });
 
+  test('High: drives on one PR head all survive, and a drive on a new head removes only the old head’s', async () => {
+    const firstDrive = await record({ prNumber: 150, prHeadSha: SHA });
+    const secondDrive = await record({ prNumber: 150, prHeadSha: SHA });
+    expect(secondDrive.replacedArtifactIds).toEqual([]);
+    const unknownHead = await record({ prNumber: 150 });
+    expect(unknownHead.replacedArtifactIds).toEqual([]);
+    let alive = await survivors();
+    for (const kept of [firstDrive, secondDrive, unknownHead]) {
+      expect(alive.has(kept.artifact.id)).toBe(true);
+    }
+
+    const newHead = await record({ prNumber: 150, prHeadSha: 'e'.repeat(40) });
+    expect([...newHead.replacedArtifactIds].sort()).toEqual(
+      [firstDrive, secondDrive, unknownHead].map((gone) => gone.artifact.id).sort(),
+    );
+    alive = await survivors();
+    expect(alive.has(newHead.artifact.id)).toBe(true);
+    const files = await mediaFiles();
+    for (const gone of [...firstDrive.media, ...secondDrive.media]) {
+      expect(files).not.toContain(gone.id);
+    }
+  });
+
   // High tier (data integrity). Bug caught: a proof deleted while its PR is still open or closed
   // under 30 days, a closed PR's proof that never goes, a recording with no PR that stays forever,
   // GitHub read once per proof or again after the close is known, and files left on disk.
