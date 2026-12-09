@@ -1,12 +1,12 @@
 import type { HubCaller, HubOps } from '../claude/tools/contract';
 import type { HubToolLimits } from '../claude/tools/settings';
 import { gitContext } from './hubGitContext';
-import type { MoveSession } from './hubGitContext';
+import type { MoveSession } from './moveSoon';
 import { githubOps } from './hubGitHub';
 import { localGitOps } from './hubGitLocal';
 import { readGitOps } from './hubGitRead';
 
-export type { MoveSession } from './hubGitContext';
+export type { MoveSession } from './moveSoon';
 export { gitOutcome } from './hubGitContext';
 
 /*
