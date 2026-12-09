@@ -93,6 +93,29 @@ export const delegateReach = async (userId: number, agentId: number): Promise<De
   return { seated: rows.length > 0, targets: targetsOf(rows) };
 };
 
+/*
+ * The agent and every agent its delegate lines reach at any depth: the lines out of its seat, then
+ * the lines out of those seats, and so on. UNION drops a seat already reached, so a loop in the
+ * chart ends the walk. Only delegate lines count: a consult line, or a line pointing up to a
+ * leader, adds nothing. An agent with no seat reaches only itself.
+ */
+export const delegateClosure = async (userId: number, agentId: number): Promise<Set<number>> => {
+  const rows = await sequelize.query<{ agentId: number }>(
+    `WITH RECURSIVE "down"("seatId") AS (
+       SELECT "s"."id" FROM "orgSeats" AS "s"
+       WHERE "s"."agentId" = :agentId AND "s"."userId" = :userId
+       UNION
+       SELECT "l"."toSeatId"
+       FROM "down"
+       JOIN "orgLines" AS "l" ON "l"."fromSeatId" = "down"."seatId" AND "l"."kind" = 'delegate'
+     )
+     SELECT DISTINCT "seat"."agentId" FROM "down"
+     JOIN "orgSeats" AS "seat" ON "seat"."id" = "down"."seatId" AND "seat"."userId" = :userId`,
+    { replacements: { userId, agentId }, type: QueryTypes.SELECT },
+  );
+  return new Set([agentId, ...rows.map((row) => row.agentId)]);
+};
+
 // The seats with a delegate line to the caller's seat: the agents that may dispatch it, and so the
 // ones it may ask (ask_agent), when one of them dispatched it.
 export const delegatorReach = async (userId: number, agentId: number): Promise<DelegateReach> => {

@@ -9,6 +9,7 @@ import { LIBRARY_TOOLS } from './toolCatalogData/library';
 import { NOTE_TOOLS } from './toolCatalogData/notes';
 import { OTHER_TOOLS } from './toolCatalogData/other';
 import { PLANNING_TOOLS } from './toolCatalogData/planning';
+import { SCHEDULER_TOOLS } from './toolCatalogData/scheduler';
 import type {
   BuiltinName,
   Category,
@@ -52,6 +53,7 @@ const LABELS: Record<Category, string> = {
   git: 'Git',
   services: 'Services',
   browser: 'Browser',
+  scheduler: 'Scheduled jobs',
 };
 
 const BUILTIN: Record<BuiltinName, PickerEntry> = BUILTIN_TOOLS;
@@ -60,6 +62,7 @@ const CUSTOM: Record<Exclude<HubToolName, UnpickedName>, PickerEntry> &
   Record<UnpickedName, MapEntry> = {
   ...BOARD_TOOLS,
   ...PLANNING_TOOLS,
+  ...SCHEDULER_TOOLS,
   ...HUB_TOOLS,
   ...LIBRARY_TOOLS,
   ...NOTE_TOOLS,

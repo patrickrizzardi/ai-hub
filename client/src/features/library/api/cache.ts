@@ -244,7 +244,10 @@ const elsewhereKinds = [
   'backup',
   // the Scheduler's jobs and runs: the Inbox socket keeps them (features/scheduler/api/cache.ts)
   'scheduledJob',
+  'scheduledJobRemoved',
   'scheduledRun',
+  // the pull lists' verdicts: the app shell's own socket keeps them (features/pulls/api/usePullVerdictSocket.ts)
+  'pullVerdict',
 ] as const;
 
 type ElsewhereKind = (typeof elsewhereKinds)[number];

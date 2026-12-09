@@ -12,27 +12,30 @@ import type {
   ScheduledJobInput,
   ScheduledJobUpdate,
   ScheduledJobView,
-  ScheduledRunDetail,
 } from '../../../shared/validation/Scheduler';
 import { agentMayUseProject } from '../projects/agentAccess';
-import { pausedAll } from '../sessions/allHold';
-import { SchedulerError, invalidField, noSuchJob } from './errors';
+import { invalidField, noSuchJob } from './errors';
 import { viewsOfJobs } from './jobViews';
-import { pushJob, pushRun } from './push';
-import { findRunDetails } from './runViews';
-import { namesOfJob, refreshRunNames } from './snapshot';
-import { startRun } from './start';
+import { pushJob, pushJobRemoved } from './push';
+import { refreshRunNames } from './snapshot';
 
 /*
- * The owner's scheduled jobs: create, read, update, delete, Run now. Every function takes the
- * owner's userId and filters on it, so another user's job is a notFound; the agent and project must
- * be the owner's with the project attached to the agent, as a dispatch needs. The input is
- * validated by shared/validation/Scheduler.ts before it gets here. nextRunAt is worked out from now
- * whenever the schedule, the time zone or the on/off switch changes, so a job switched on again
- * never fires for the time it was off; an edit of the name, brief, agent or project leaves it.
+ * The owner's scheduled jobs: create, read, update, delete (Run now is runNow.ts). Every function
+ * takes the owner's userId and filters on it, so another user's job is a notFound; the agent and
+ * project must be the owner's with the project attached to the agent, as a dispatch needs. The
+ * input is validated by shared/validation/Scheduler.ts before it gets here. nextRunAt is worked
+ * out from now whenever the schedule, the time zone or the on/off switch changes, so a job
+ * switched on again never fires for the time it was off; an edit of the name, brief, agent or
+ * project leaves it. A create is pushed to the owner's open clients like an update (push.ts), so a
+ * job an agent made shows at once. An update or delete may take a guard (and Run now, runNow.ts):
+ * the hub tools pass one, the routes do not. It is called under the job's row lock with the agent
+ * the job has and the agent it will have, and what it throws refuses the change, so a check made
+ * on the job cannot go stale before the write.
  */
 
-const ownedJob = async (
+export type JobGuard = (agents: { before: number; after: number }) => Promise<void>;
+
+export const ownedJob = async (
   userId: number,
   id: number,
   transaction?: Transaction,
@@ -127,6 +130,7 @@ export const createJob = async (
     timeZone: input.timeZone,
     nextRunAt,
   });
+  await pushJob(userId, job.id);
   return findJob(userId, job.id);
 };
 
@@ -134,7 +138,7 @@ export const updateJob = async (
   userId: number,
   id: number,
   update: ScheduledJobUpdate,
-  now: Date = new Date(),
+  { now = new Date(), guard }: { now?: Date; guard?: JobGuard } = {},
 ): Promise<ScheduledJobView> => {
   await sequelize.transaction(async (transaction) => {
     const job = await ownedJob(userId, id, transaction);
@@ -145,6 +149,7 @@ export const updateJob = async (
       timeZone: update.timeZone ?? job.timeZone,
       enabled: update.enabled ?? ((await firedOnceJob(job, update, transaction)) || job.enabled),
     };
+    await guard?.({ before: job.agentId, after: merged.agentId });
     if (update.agentId !== undefined || update.projectId !== undefined) {
       await checkAgentAndProject(userId, merged.agentId, merged.projectId);
     }
@@ -177,9 +182,10 @@ export const updateJob = async (
  * anything, so it is removed with the job, and a run already going or settled stays and finishes.
  * The job's row is locked first, so a sweep firing it is either done before or sees it gone.
  */
-export const deleteJob = async (userId: number, id: number): Promise<void> => {
+export const deleteJob = async (userId: number, id: number, guard?: JobGuard): Promise<void> => {
   await sequelize.transaction(async (transaction) => {
     const job = await ownedJob(userId, id, transaction);
+    await guard?.({ before: job.agentId, after: job.agentId });
     await refreshRunNames(job, transaction);
     await ScheduledRun.destroy({
       where: {
@@ -193,51 +199,7 @@ export const deleteJob = async (userId: number, id: number): Promise<void> => {
     });
     await job.destroy({ transaction });
   });
-};
-
-const RUN_NOW_PAUSED_MESSAGE =
-  'Pause all is on, so nothing starts. Resume all first, then Run now.';
-
-/*
- * Run now: a run due now, whatever the job's schedule, and also when the job is off. Refused (409)
- * while a run of the job is going or waiting, while Pause all is on (nothing starts then), and
- * when no place under the running-agents limit is free right now: the owner asked for it at this moment, so it does not queue. The schedule is
- * not moved. The session is started before the answer, which is the run as it stands.
- */
-export const runNow = async (userId: number, id: number): Promise<ScheduledRunDetail> => {
-  const now = new Date();
-  const run = await sequelize.transaction(async (transaction) => {
-    const job = await ownedJob(userId, id, transaction);
-    if (pausedAll(userId)) throw new SchedulerError(RUN_NOW_PAUSED_MESSAGE, 'conflict');
-    const unsettled = await ScheduledRun.count({
-      where: { jobId: job.id, status: 'ran', settledAt: { [Op.is]: null } },
-      transaction,
-    });
-    if (unsettled > 0) {
-      throw new SchedulerError('A run of this job is still going', 'conflict');
-    }
-    return ScheduledRun.create(
-      {
-        jobId: job.id,
-        userId,
-        ...(await namesOfJob(job, transaction)),
-        dueAt: now,
-        manual: true,
-        status: 'ran',
-      },
-      { transaction },
-    );
-  });
-  const result = await startRun(run.id, now);
-  if (result.kind === 'waiting') {
-    await ScheduledRun.destroy({ where: { id: run.id, userId } });
-    throw new SchedulerError(result.reason, 'conflict');
-  }
-  await pushJob(userId, id);
-  await pushRun(userId, run.id);
-  const [detail] = await findRunDetails(userId, { ids: [run.id] });
-  if (detail === undefined) throw new SchedulerError('The run could not be started', 'conflict');
-  return detail;
+  pushJobRemoved(userId, id);
 };
 
 // The next PREVIEW_TIMES due times of a schedule from now, for the picker's "Next run" line.

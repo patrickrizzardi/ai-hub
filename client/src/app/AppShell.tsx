@@ -15,6 +15,7 @@ import { useBackupSocket } from '../features/backup/api/useBackupSocket';
 import { BackupBanner } from '../features/backup/banner/BackupBanner';
 import { useBackupBanner } from '../features/backup/banner/useBackupBanner';
 import { useMcpServersSocket } from '../features/mcpServers/api/useMcpServersSocket';
+import { usePullVerdictSocket } from '../features/pulls/api/usePullVerdictSocket';
 import { useToolchainsSocket } from '../features/toolchains/api/useToolchainsSocket';
 import { PlanMeters, usePlanLimitsSocket } from './planLimits';
 import { TopBar } from './TopBar';
@@ -32,6 +33,7 @@ export const AppShell = (): ReactElement => {
   useSecretsSocket();
   useServicesSocket();
   useToolchainsSocket();
+  usePullVerdictSocket();
   useHostAccessSocket();
   useMcpServersSocket();
   usePauseAllSocket();
