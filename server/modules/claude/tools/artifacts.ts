@@ -40,13 +40,7 @@ const frameIdField = z
   .max(100)
   .describe("A frame's id, from artifact_create, artifact_update or artifact_read");
 
-const labelField = z
-  .string()
-  .min(1)
-  .max(FRAME_LABEL_MAX)
-  .describe(
-    'Shown on its tab, such as "A: top-bar button"; a prefix shared by every frame up to " — " is shown once',
-  );
+const labelField = z.string().min(1).max(FRAME_LABEL_MAX).describe('Shown on its tab');
 
 const contentField = z.string().min(1).max(ARTIFACT_CONTENT_MAX_BYTES);
 

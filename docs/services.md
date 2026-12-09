@@ -450,8 +450,13 @@ the agent's Tools tab, under the catalog's Services group, as the git tools are
 (`attachedHubTools`), and each call checks the grant again. Starting an attached service is not
 destructive, so neither tool has an owner approval path. Their descriptions follow
 `.claude/rules/tool-descriptions.md`; the services tools carry no steering text in the platform
-prompt (the git tools' shared text is the `git-tools` block, `toolGroups/gitBlock.ts`): the
-descriptions are all the agent is told.
+prompt: the descriptions are all the agent is told. Text that several hub tools share lives in the
+tool blocks (`server/modules/claude/toolGroups/`, one module per block, each section keyed by the
+tools it is true of): `git-tools` (`gitBlock.ts`), `ssh-tools` (`sshBlock.ts`), `agent-tools`
+(`agentsBlock.ts`), `library-tools` (`libraryBlock.ts`), `lesson-tools` (`lessonBlock.ts`),
+`owner-decision-tools` (`ownerDecisionBlock.ts`), `note-tools` (`noteBlock.ts`), `artifact-tools`
+(`artifactBlock.ts`), `file-tools` (`fileBlock.ts`), `board-tools` (`boardBlock.ts`) and
+`planning-tools` (`planningBlock.ts`); the per-agent `tool-map` block is built by `toolMap.ts`.
 
 - `services_status` (read only, answers at once, asks no container): for each attachment, the
   service's catalog name, label and version; its instance's state as the hub last recorded it

@@ -132,7 +132,7 @@ describe('the tool map a run is sent', () => {
 
   // Medium tier. Bug caught: the map sent to a run with no hub tool (a consult session, whose tools
   // are not offered), missing for a run that holds only the read tools a verifier is served, or
-  // not grouped under the picker's category labels with the header that says what "not" means.
+  // not grouped under the picker's category labels with the header that says what "not" means and what its absence means.
   test('the block comes only with a hub tool, grouped, with its header', () => {
     expect(toolMapBlockFor(['Read', 'Bash'])).toEqual([]);
     const verifier = launchBlocks({
@@ -142,7 +142,7 @@ describe('the tool map a run is sent', () => {
     expect(verifier).toHaveLength(1);
     const text = verifier[0]?.text ?? '';
     expect(text.startsWith('<tool-map>\nOne line per tool you hold, grouped.')).toBe(true);
-    expect(text).toContain('only when another tool could be mistaken for it');
+    expect(text).toContain('needs no such choice, or had no room to name one');
     expect(text).toContain('\n\nTask board\n- read_task:');
     expect(text).toContain('\n\nGit\n- ci_logs:');
     expect(text.endsWith('</tool-map>')).toBe(true);

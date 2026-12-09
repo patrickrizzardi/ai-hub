@@ -1,6 +1,5 @@
 import type { MapEntry, PickerEntry } from './types';
 
-// The org tools (dispatching, asking, waiting), the owner question and sharing.
 export const HUB_TOOLS = {
   mcp__hub__dispatch_agent: {
     category: 'hub',
@@ -27,10 +26,11 @@ export const HUB_TOOLS = {
     category: 'hub',
     label: 'Org Wait',
     description: 'Waits for dispatched agents to finish and returns their results',
-    useFor: 'use for blocking until dispatched agents report',
+    useFor: 'use for blocking until agents report',
     lookAlikes: [
       { notFor: 'a quick look', instead: ['agent_status'] },
       { notFor: 'CI checks', instead: ['wait_for_checks'] },
+      { notFor: 'card changes', instead: ['watch'] },
     ],
   },
   mcp__hub__agent_status: {

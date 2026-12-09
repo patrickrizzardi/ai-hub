@@ -8,44 +8,22 @@ import { failure, toolText } from './contract';
 import type { HubOps, ToolText } from './contract';
 import type { ProposeOutcome } from './libraryChangeOps';
 
-/*
- * write_agent, write_rule, write_runbook and write_role: propose a new agent, rule, runbook or role
- * of the caller's user's, or a change to one (for a role, a new name: a role has nothing else; the
- * delete tools are deleteLibrary.ts). A rule or runbook may be given a project (projectId), which
- * toolGroups/libraryBlock.ts explains as library/projectItems.ts enforces it; the text the write and
- * delete tools share (filing, merging, roles) is that block's. write_project proposes one thing only, a new one-line
- * description for an existing project: no new project, no new name, nothing about where it lives
- * or what account it runs on, since those decide what code an agent runs and stay the owner's.
- * None of them changes the library. Each call records a change request
- * for the owner (sessions/hubLibraryWrite.ts, library/changes.ts) and returns at once with its
- * number; the owner approves or rejects it from the Inbox, the hub applies an approved one, and the
- * proposing session is sent a hub message with the decision (sessions/changeDecisions.ts). A field
- * left out keeps the item's value; a list given replaces the whole list. A proposal for an item that
- * already has a pending change replaces it when it is from the same job as one of its authors (a
- * revision), else is merged into that card, and the reply names it and its authors; a clash is
- * refused (onPending writes on top of the card). The proposal is checked
- * as the item's own save checks it, so a refusal comes back as this call's error and the owner never
- * sees it. Granted by attaching each to the agent (shared/validation/Claude.ts attachedHubTools).
- */
-
-// What a rule's or runbook's mirror into the project's repository is (rulesSync/), told to write_rule
-// only; its wording is pinned by rules-sync-tool-text.test.ts.
 const RULE_MIRROR =
-  "The hub also writes a project rule to the project's repository as a file in .claude/rules/, through a pull request it opens (a request to merge it into the base branch for a project with no GitHub repository, which waits for the owner when the project's merge switch is on), and imports rules found in that folder. Never edit .claude/rules yourself: change the rule here.";
+  "The hub also writes a project rule to the project's repository as a file in .claude/rules/, through a pull request it opens (a request to merge it into the base branch for a project with no GitHub repository, which waits for the owner when the project's merge switch is on), and imports rules found in that folder.";
 
 export const WRITE_AGENT_DESCRIPTION =
-  "Propose a new agent, or a change to one, for the owner's approval. A new agent needs name, definition, defaultModel and defaultEffort. read_agent shows its current tools and lists. An agent cannot add, edit or delete an MCP server or its key, only attach the owner's.";
+  "Sets or changes an agent's name, description, definition, model, effort, tools, roles, rules, runbooks, projects, MCP servers, default watch and board scope. A new agent needs name, definition, defaultModel and defaultEffort. read_agent shows its current tools and lists. An agent cannot add, edit or delete an MCP server or its key, only attach the owner's.";
 
-export const WRITE_RULE_DESCRIPTION = `Propose a new rule, or a change to one, for the owner's approval. A new rule needs name, description, content and trigger, and a GLOB rule needs globs. ${RULE_MIRROR}`;
+export const WRITE_RULE_DESCRIPTION = `Sets or changes a rule's name, description, trigger, globs, content, roles and project. A new rule needs name, description, content and trigger, and a GLOB rule needs globs. ${RULE_MIRROR}`;
 
 export const WRITE_ROLE_DESCRIPTION =
-  "Propose a new role, or a new name for one, for the owner's approval. A role has only a name: who holds it and what it carries are set with roleIds on write_agent, write_rule and write_runbook, once its id is known.";
+  "Sets a role's name, or creates the role. A role has only a name: who holds it and what it carries are set with roleIds on write_agent, write_rule and write_runbook, once its id is known.";
 
 export const WRITE_RUNBOOK_DESCRIPTION =
-  "Propose a new runbook, or a change to one, for the owner's approval. A new runbook needs name, description and content.";
+  "Sets or changes a runbook's name, description, content, roles and project. A new runbook needs name, description and content.";
 
 export const WRITE_PROJECT_DESCRIPTION =
-  "Propose a new one-line description for one of the owner's projects, for the owner's approval. Nothing else about a project can be proposed: creating, renaming or deleting one, and where it lives, are the owner's.";
+  "Sets the one-line description of one of the owner's projects. It is the only thing about a project that can be proposed: creating, renaming or deleting a project, and where it lives, are the owner's.";
 
 const targetId = (what: string, lister: string): z.ZodOptional<z.ZodNumber> =>
   z

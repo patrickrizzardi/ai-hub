@@ -1,10 +1,3 @@
-/*
- * The note tools' shared text (tool picker category notes: create_note, update_note, delete_note,
- * read_note, list_notes, read_archived_notes and propose_notes_cleanup), said once here and not in
- * each tool's description (tools/notes.ts, tools/notesCleanup.ts). Every section's `tools` list
- * says which tools its sentences are true of, and keys the section (toolBlocks.ts). A tool keeps
- * the limits that are its own.
- */
 import {
   NOTE_READ_WHEN_MAX,
   NOTE_READ_WHEN_PREFIX,
@@ -13,8 +6,6 @@ import {
 import { NOTE_BODY_TOKENS_MAX } from '../tools/noteAnswers';
 import type { ToolBlock } from './toolBlocks';
 
-// The paragraphs read "Each of <tools>: ..." in the prompt, so each begins as a sentence about one tool.
-// "Owner" is the human owner everywhere in the note tools' text; the agent that wrote a note is its author.
 const NOTE_MODEL = `It handles notes: knowledge an agent writes down to know again later, kept by the hub. A note belongs to the agent that wrote it, its author. A note has four properties:
 - Scope: one project, or none (a global note, seen in every project).
 - Audience: private (only its author), role-shared (agents holding a role its author holds) or every agent.
@@ -45,7 +36,6 @@ export const noteBlock: ToolBlock = {
   id: 'noteTools',
   version: 1,
   sections: [
-    // what a note is, for every tool that writes, reads or proposes one
     {
       tools: [
         'create_note',
@@ -58,27 +48,19 @@ export const noteBlock: ToolBlock = {
       ],
       text: NOTE_MODEL,
     },
-    // the tools bounded by the agent's audience
     {
       tools: ['read_note', 'list_notes', 'update_note', 'delete_note', 'propose_notes_cleanup'],
       text: VISIBLE,
     },
-    // those of them that take a note's id or ids
     {
       tools: ['read_note', 'update_note', 'delete_note', 'propose_notes_cleanup'],
       text: NO_SUCH_NOTE,
     },
-    // the tools that change or archive one note
     { tools: ['update_note', 'delete_note'], text: OWN_ONLY },
-    // the tools that write a note, refused where only a proposal may
     { tools: ['create_note', 'update_note', 'delete_note'], text: CLEANUP_SESSION },
-    // the tools that take a note's text and answers
     { tools: ['create_note', 'update_note', 'propose_notes_cleanup'], text: WRITING },
-    // the tools that write a note under the budget
     { tools: ['create_note', 'update_note'], text: COUNTED },
-    // the tools that confirm a note
     { tools: ['read_note', 'update_note'], text: CONFIRMS },
-    // the tools that show a note's properties
     { tools: ['read_note', 'list_notes', 'read_archived_notes'], text: SHOWN },
   ],
 };

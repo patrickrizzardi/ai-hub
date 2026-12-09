@@ -7,7 +7,8 @@ import { agentsBlock } from '../modules/claude/toolGroups/agentsBlock';
 import { artifactBlock } from '../modules/claude/toolGroups/artifactBlock';
 import { fileBlock } from '../modules/claude/toolGroups/fileBlock';
 import { boardBlock } from '../modules/claude/toolGroups/boardBlock';
-import { agentControlBlock } from '../modules/claude/toolGroups/agentControlBlock';
+import { lessonBlock } from '../modules/claude/toolGroups/lessonBlock';
+import { ownerDecisionBlock } from '../modules/claude/toolGroups/ownerDecisionBlock';
 import { gitBlock } from '../modules/claude/toolGroups/gitBlock';
 import { sshBlock } from '../modules/claude/toolGroups/sshBlock';
 import { libraryBlock } from '../modules/claude/toolGroups/libraryBlock';
@@ -48,15 +49,18 @@ const CONTEXT_TEXT = 'the hub asks the session to hand its work off';
 const HANDOFF_TEXT = 'A handoff is state, remaining and traps';
 
 // The library sections, by a phrase only that section has.
-const FILING_TEXT = 'It files a request for the owner and changes nothing now';
+const FILING_TEXT = 'It changes nothing now; the answer is';
 const WAITING_TEXT = 'When the item already has a change waiting';
 const CLASH_TEXT = 'A merge clashes when the same field';
 const FIELDS_TEXT = 'A field left out keeps the item';
 const NEW_ITEM_TEXT = 'A new item is matched by its name';
 const ROLES_TEXT = 'An agent gets every rule and runbook that shares a role';
-const DECISION_TEXT = 'the decision reaches you as a hub message';
+const DECISION_TEXT = 'reaches you later as a hub message';
+const ONE_AT_A_TIME_TEXT = 'you have one at a time';
+const HANDED_OFF_TEXT = 'refused naming the successor';
 const RULES_TEXT = 'A global rule or runbook with no role';
 const DELETE_TEXT = 'An approved delete is permanent';
+const READ_ONLY_TEXT = 'Without an id it lists every one of the owner';
 const CHANGES_TEXT = 'It covers only the requests the write and delete tools file';
 
 // Text of each note section, by a phrase only that section has.
@@ -86,6 +90,7 @@ const PLAN_LEADER_TEXT = "Only the plan's leader";
 
 const BELOW_SIGHT_TEXT = 'It may be given the sessionId of any agent below the ones you dispatched';
 const REPORT_SHAPE_TEXT = "Its answer gives the agent's report";
+const REPORT_HUB_NOTE_TEXT = 'followed by a hub note when the agent';
 const REACH_TEXT = 'It acts on an agent you dispatched or consulted while your org line';
 const ENDED_RUNS_TEXT = 'A run it ends does not report to the agent above it';
 const HELD_AGENT_TEXT = 'A held agent takes no new message';
@@ -284,33 +289,40 @@ describe('the text hub tools share, sent once per block and only for tools the r
   // attachments paragraph to one that only hands off.
   test.each([
     {
-      held: ['Read', ...hub('read_task', 'agent_status', 'wait_for_agents')],
+      held: ['Read', ...hub('read_task')],
       present: [],
       absent: [ATTACHMENTS_TEXT, HANDOFF_TEXT],
     },
     {
       held: hub('ask_agent'),
       present: [ATTACHMENTS_TEXT, WHOLE_TEXT],
-      absent: [NEW_AGENT_RUN_TEXT, CONTEXT_TEXT, HANDOFF_TEXT],
+      absent: [NEW_AGENT_RUN_TEXT, CONTEXT_TEXT, HANDED_OFF_TEXT, HANDOFF_TEXT],
     },
     {
       held: hub('answer_agent'),
       present: [ATTACHMENTS_TEXT, WHOLE_TEXT],
-      absent: [NEW_AGENT_RUN_TEXT, CONTEXT_TEXT, HANDOFF_TEXT],
+      absent: [NEW_AGENT_RUN_TEXT, CONTEXT_TEXT, HANDED_OFF_TEXT, HANDOFF_TEXT],
     },
     {
       held: hub('consult_agent'),
       present: [ATTACHMENTS_TEXT, WHOLE_TEXT, NEW_AGENT_RUN_TEXT],
-      absent: [CONTEXT_TEXT, HANDOFF_TEXT],
+      absent: [CONTEXT_TEXT, HANDED_OFF_TEXT, HANDOFF_TEXT],
     },
     {
       held: hub('hand_off'),
-      present: [CONTEXT_TEXT, HANDOFF_TEXT],
+      present: [CONTEXT_TEXT, HANDED_OFF_TEXT, HANDOFF_TEXT],
       absent: [ATTACHMENTS_TEXT, WHOLE_TEXT, NEW_AGENT_RUN_TEXT],
     },
     {
       held: hub('dispatch_agent'),
-      present: [ATTACHMENTS_TEXT, WHOLE_TEXT, NEW_AGENT_RUN_TEXT, CONTEXT_TEXT, HANDOFF_TEXT],
+      present: [
+        ATTACHMENTS_TEXT,
+        WHOLE_TEXT,
+        NEW_AGENT_RUN_TEXT,
+        CONTEXT_TEXT,
+        HANDED_OFF_TEXT,
+        HANDOFF_TEXT,
+      ],
       absent: [],
     },
   ])('$held gets the agents sections it holds a tool of', ({ held, present, absent }) => {
@@ -332,7 +344,7 @@ describe('the text hub tools share, sent once per block and only for tools the r
     { held: ['Read', ...hub('read_task', 'recon')], present: [], absent: [FILING_TEXT] },
     {
       held: hub('write_org'),
-      present: [FILING_TEXT, DECISION_TEXT, WAITING_TEXT],
+      present: [FILING_TEXT, WAITING_TEXT],
       absent: [
         CLASH_TEXT,
         FIELDS_TEXT,
@@ -368,7 +380,7 @@ describe('the text hub tools share, sent once per block and only for tools the r
     },
     {
       held: hub('delete_role'),
-      present: [FILING_TEXT, DECISION_TEXT, DELETE_TEXT],
+      present: [FILING_TEXT, DELETE_TEXT],
       absent: [
         WAITING_TEXT,
         CLASH_TEXT,
@@ -382,8 +394,15 @@ describe('the text hub tools share, sent once per block and only for tools the r
     {
       held: hub('list_library_changes'),
       present: [CHANGES_TEXT],
-      absent: [FILING_TEXT, WAITING_TEXT, DELETE_TEXT],
+      absent: [FILING_TEXT, WAITING_TEXT, DELETE_TEXT, READ_ONLY_TEXT],
     },
+    {
+      held: hub('read_rule'),
+      present: [READ_ONLY_TEXT],
+      absent: [FILING_TEXT, WAITING_TEXT, DELETE_TEXT, CHANGES_TEXT],
+    },
+    { held: hub('read_tools'), present: [], absent: [READ_ONLY_TEXT] },
+    { held: hub('mark_lesson_applied', 'record_lesson'), present: [], absent: [READ_ONLY_TEXT] },
   ])('$held gets the library sections it holds a tool of', ({ held, present, absent }) => {
     const blocks = launchBlocks({ toolchains: null, tools: held }).filter(
       (part) => part.source === 'hub' && part.id === 'libraryTools',
@@ -393,6 +412,42 @@ describe('the text hub tools share, sent once per block and only for tools the r
     for (const sentence of present) expect(text).toContain(sentence);
     for (const sentence of absent) expect(text).not.toContain(sentence);
     expect(text === '' || text.startsWith('<library-tools>\n')).toBe(true);
+  });
+
+  // Medium tier. Bug caught: the owner-decision paragraph (Inbox, hub message, 25 waiting) missing
+  // for a tool that files a request for the owner, sent to one that files none, or the
+  // one-at-a-time replacement sent to the library tools, where a second write merges or revises.
+  test.each([
+    { held: ['Read', ...hub('read_task', 'git_commit')], present: [], absent: [DECISION_TEXT] },
+    { held: hub('ssh_access_request'), present: [DECISION_TEXT, ONE_AT_A_TIME_TEXT], absent: [] },
+    { held: hub('toolchain_request'), present: [DECISION_TEXT, ONE_AT_A_TIME_TEXT], absent: [] },
+    { held: hub('write_rule'), present: [DECISION_TEXT], absent: [ONE_AT_A_TIME_TEXT] },
+    { held: hub('delete_agent'), present: [DECISION_TEXT], absent: [ONE_AT_A_TIME_TEXT] },
+    { held: hub('write_org'), present: [DECISION_TEXT], absent: [ONE_AT_A_TIME_TEXT] },
+    { held: hub('delete_runbook'), present: [DECISION_TEXT], absent: [ONE_AT_A_TIME_TEXT] },
+    { held: hub('list_library_changes'), present: [], absent: [DECISION_TEXT] },
+    { held: hub('withdraw_library_change', 'read_rule'), present: [], absent: [DECISION_TEXT] },
+    { held: hub('git_push', 'pr_create'), present: [], absent: [DECISION_TEXT] },
+    {
+      held: hub(
+        'ssh_access_request',
+        'toolchain_request',
+        'write_agent',
+        'delete_role',
+        'write_org',
+      ),
+      present: [DECISION_TEXT, ONE_AT_A_TIME_TEXT],
+      absent: [],
+    },
+  ])('$held gets the owner-decision sections it holds a tool of', ({ held, present, absent }) => {
+    const blocks = launchBlocks({ toolchains: null, tools: held }).filter(
+      (part) => part.source === 'hub' && part.id === 'ownerDecisionTools',
+    );
+    expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
+    const text = blocks[0]?.text ?? '';
+    for (const sentence of present) expect(text.split(sentence)).toHaveLength(2);
+    for (const sentence of absent) expect(text).not.toContain(sentence);
+    expect(text === '' || text.startsWith('<owner-decision-tools>\n')).toBe(true);
   });
 
   // Medium tier. Bug caught: the note text sent to an agent with no note tool, or a section that is
@@ -502,49 +557,76 @@ describe('the text hub tools share, sent once per block and only for tools the r
   // report shape to a hold tool, the below-tree sight to a tool that may not look below).
   test.each([
     {
-      held: ['Read', ...hub('read_task', 'dispatch_agent')],
+      held: ['Read', ...hub('read_task')],
       present: [],
       absent: [BELOW_SIGHT_TEXT, REACH_TEXT, HELD_AGENT_TEXT],
     },
     {
       held: hub('agent_status'),
       present: [BELOW_SIGHT_TEXT],
-      absent: [REPORT_SHAPE_TEXT, REACH_TEXT, HELD_AGENT_TEXT, HOLD_ENDS_WAIT_TEXT],
+      absent: [
+        REPORT_SHAPE_TEXT,
+        REACH_TEXT,
+        HELD_AGENT_TEXT,
+        HOLD_ENDS_WAIT_TEXT,
+        HANDED_OFF_TEXT,
+        CONTEXT_TEXT,
+      ],
     },
     {
       held: hub('wait_for_agents'),
-      present: [BELOW_SIGHT_TEXT, REPORT_SHAPE_TEXT, HOLD_ENDS_WAIT_TEXT],
-      absent: [REACH_TEXT, ENDED_RUNS_TEXT, HELD_AGENT_TEXT, HELD_BELOW_TEXT],
+      present: [
+        BELOW_SIGHT_TEXT,
+        REPORT_SHAPE_TEXT,
+        REPORT_HUB_NOTE_TEXT,
+        HOLD_ENDS_WAIT_TEXT,
+        HANDED_OFF_TEXT,
+      ],
+      absent: [CONTEXT_TEXT, REACH_TEXT, ENDED_RUNS_TEXT, HELD_AGENT_TEXT, HELD_BELOW_TEXT],
     },
     {
       held: hub('kill_agent'),
-      present: [REACH_TEXT, REPORT_SHAPE_TEXT, ENDED_RUNS_TEXT],
-      absent: [BELOW_SIGHT_TEXT, HELD_AGENT_TEXT, HELD_BELOW_TEXT, HOLD_ENDS_WAIT_TEXT],
+      present: [REACH_TEXT, REPORT_SHAPE_TEXT, REPORT_HUB_NOTE_TEXT, ENDED_RUNS_TEXT],
+      absent: [
+        CONTEXT_TEXT,
+        BELOW_SIGHT_TEXT,
+        HELD_AGENT_TEXT,
+        HELD_BELOW_TEXT,
+        HOLD_ENDS_WAIT_TEXT,
+        HANDED_OFF_TEXT,
+      ],
     },
     {
       held: hub('stop_agent'),
       present: [REACH_TEXT, ENDED_RUNS_TEXT, HELD_AGENT_TEXT, HELD_BELOW_TEXT, HOLD_ENDS_WAIT_TEXT],
-      absent: [BELOW_SIGHT_TEXT, REPORT_SHAPE_TEXT],
+      absent: [BELOW_SIGHT_TEXT, REPORT_SHAPE_TEXT, HANDED_OFF_TEXT, CONTEXT_TEXT],
     },
     {
       held: hub('pause_agent'),
       present: [REACH_TEXT, HELD_AGENT_TEXT, HELD_BELOW_TEXT, HOLD_ENDS_WAIT_TEXT],
-      absent: [ENDED_RUNS_TEXT, REPORT_SHAPE_TEXT, BELOW_SIGHT_TEXT],
+      absent: [ENDED_RUNS_TEXT, REPORT_SHAPE_TEXT, BELOW_SIGHT_TEXT, HANDED_OFF_TEXT, CONTEXT_TEXT],
     },
     {
       held: hub('resume_agent'),
       present: [REACH_TEXT, HELD_AGENT_TEXT],
-      absent: [HELD_BELOW_TEXT, ENDED_RUNS_TEXT, REPORT_SHAPE_TEXT, HOLD_ENDS_WAIT_TEXT],
+      absent: [
+        HELD_BELOW_TEXT,
+        ENDED_RUNS_TEXT,
+        REPORT_SHAPE_TEXT,
+        HOLD_ENDS_WAIT_TEXT,
+        HANDED_OFF_TEXT,
+        CONTEXT_TEXT,
+      ],
     },
   ])('$held gets the agent-control sections it holds a tool of', ({ held, present, absent }) => {
     const blocks = launchBlocks({ toolchains: null, tools: held }).filter(
-      (part) => part.source === 'hub' && part.id === 'agentControl',
+      (part) => part.source === 'hub' && part.id === 'agentTools',
     );
     expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
     const text = blocks[0]?.text ?? '';
     for (const sentence of present) expect(text).toContain(sentence);
     for (const sentence of absent) expect(text).not.toContain(sentence);
-    expect(text === '' || text.startsWith('<agent-control>\n')).toBe(true);
+    expect(text === '' || text.startsWith('<agent-tools>\n')).toBe(true);
   });
 
   // Medium tier. Bug caught: a tool's own text and the shared block both carrying a moved
@@ -590,8 +672,7 @@ describe('the text hub tools share, sent once per block and only for tools the r
       NEW_AGENT_RUN_TEXT,
       CONTEXT_TEXT,
       HANDOFF_TEXT,
-      'Only an attachment a message carried into your session',
-      'a waiting upload, another session',
+      'An id from any other source',
       MODEL_TEXT,
       VISIBLE_TEXT,
       NO_SUCH_TEXT,
@@ -611,6 +692,8 @@ describe('the text hub tools share, sent once per block and only for tools the r
       'Markdown the owner reads rendered (no underline',
       FILING_TEXT,
       DECISION_TEXT,
+      ONE_AT_A_TIME_TEXT,
+      READ_ONLY_TEXT,
       WAITING_TEXT,
       CLASH_TEXT,
       FIELDS_TEXT,
@@ -654,7 +737,8 @@ describe('the text hub tools share, sent once per block and only for tools the r
       ...fileBlock.sections,
       ...boardBlock.sections,
       ...planningBlock.sections,
-      ...agentControlBlock.sections,
+      ...lessonBlock.sections,
+      ...ownerDecisionBlock.sections,
     ].flatMap(({ tools }) =>
       tools.filter(
         (pattern) =>
