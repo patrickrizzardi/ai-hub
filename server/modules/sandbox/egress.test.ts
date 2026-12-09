@@ -277,4 +277,50 @@ describe("the egress's bounds and lifetime", () => {
       service.close();
     }
   });
+
+  test('High: an upstream still flushing after its client closed outlives close', async () => {
+    const service = createServer({ pauseOnConnect: true }, (socket) => {
+      socket.on('error', () => undefined);
+    });
+    await new Promise<void>((ready) => service.listen(0, '127.0.0.1', ready));
+    const address = service.address();
+    const port = typeof address === 'object' && address !== null ? address.port : 0;
+    const upstreams: Array<Socket> = [];
+    const egress = openEgress(
+      mkdtempSync(join(dir, 'flushing-')),
+      [{ sandboxPort: 15432, target: { host: '127.0.0.1', port } }],
+      {
+        resolve,
+        dial: (host, dialPort) => {
+          const socket = createConnection({ host, port: dialPort });
+          upstreams.push(socket);
+          return socket;
+        },
+      },
+    );
+    await egress.ready;
+    const pipe = createConnection({ path: egress.network.services[0]?.socket ?? '' });
+    pipe.on('error', () => undefined);
+    const queuedUpstream = (): number => upstreams[0]?.writableLength ?? 0;
+    const upstreamStalled = async (): Promise<boolean> => {
+      if (queuedUpstream() === 0) return false;
+      await Bun.sleep(50);
+      return queuedUpstream() > 0;
+    };
+    try {
+      while (!(await upstreamStalled())) {
+        pipe.write(Buffer.alloc(16 * 1024));
+        await Bun.sleep(1);
+      }
+      await new Promise<void>((done) => {
+        pipe.once('close', () => done());
+        pipe.end();
+      });
+      egress.close();
+      expect(upstreams.map((socket) => socket.destroyed)).toEqual([true]);
+    } finally {
+      for (const socket of [pipe, ...upstreams]) socket.destroy();
+      service.close();
+    }
+  });
 });
