@@ -67,7 +67,7 @@ const waitingToolOf = (session: Session, activity: RunActivity): string | null =
 
 const ownerWaitOf = (session: Session, activity: RunActivity): OwnerWait | null => {
   if (activity.askingOwner) return 'question';
-  if (activity.state !== 'idle') return null;
+  if (activity.state !== 'idle' || session.retired) return null;
   if (session.ownerReply === 'waiting') return 'reply';
   return session.ownerReply === 'unknown' ? 'unknown' : null;
 };

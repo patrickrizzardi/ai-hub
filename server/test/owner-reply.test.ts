@@ -261,6 +261,27 @@ describe('a session whose last reply waits on the owner is active', () => {
     await owner.socket.close();
   });
 
+  // Bug caught: a session Chief set aside (retired) while it waited on him still glowing and
+  // counting as "needs you" in its project, with nothing but a new message to clear it. Medium
+  // tier: a retired session reads ownerWait null and idle; bringing it back shows the wait again.
+  test('a retired session no longer waits on the owner', async () => {
+    const owner = await setUpOwner();
+    const sessionId = await makeSession(owner);
+    classifyWith = async () => Promise.resolve(answering('waiting'));
+    run(owner, sessionId).close(turnEnded(owner, sessionId, 'Which do you want, A or B?'));
+    await pushedRow(owner, sessionId, (row) => row.ownerWait === 'reply');
+    await Session.update({ retired: true }, { where: { id: sessionId } });
+    expect(await dotFields(owner, sessionId)).toEqual({
+      state: 'idle',
+      ownerWait: null,
+      agentsRunning: 0,
+      active: false,
+    });
+    await Session.update({ retired: false }, { where: { id: sessionId } });
+    expect((await dotFields(owner, sessionId)).ownerWait).toBe('reply');
+    await owner.socket.close();
+  });
+
   // Bug caught: the closing reply of a real turn never reaching the read, or a verdict outliving
   // Chief's answer so the dot keeps glowing after he replied. Medium tier (the user flow): a
   // session the owner starts over the socket ends asking, reads waiting, and Chief's next message
