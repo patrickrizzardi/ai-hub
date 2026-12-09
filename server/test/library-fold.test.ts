@@ -1409,6 +1409,38 @@ describe('a write changes part of a long text with edits', () => {
     expect(stored.json.content).toBe(withLine(FIVE_TEXT, 2, 'THREE'));
   });
 
+  // Bug caught: write_agent's edits start from a field other than the definition (or are dropped),
+  // so an edited agent definition files the wrong text; and a version given with no edits is
+  // accepted and ignored.
+  test('write_agent edits the definition, and a version without edits is refused', async () => {
+    const w = await world();
+    const target = await h.newAgent(w.user, { name: 'Editable', tools: ['Read'] });
+    const definition = 'You are Editable.';
+    const filed = submitted(
+      await w.alice.call('write_agent', {
+        agentId: target,
+        reason: 'rename the role',
+        version: textVersion(definition),
+        edits: [{ oldText: 'Editable', newText: 'Exact' }],
+      }),
+    );
+    const card = await detailOf(w.user, filed.id);
+    expect(card.proposed.definition).toBe('You are Exact.');
+    expect(card.base.definition).toBe(definition);
+    expect(card.changedFields).toEqual(['definition']);
+
+    const versionOnly = await w.bob.call('write_agent', {
+      agentId: target,
+      reason: 'r',
+      onPending: filed.id,
+      version: textVersion(definition),
+    });
+    expect([versionOnly.isError, textOf(versionOnly)]).toEqual([
+      true,
+      expect.stringContaining('Give edits and version together'),
+    ]);
+  });
+
   // Bug caught: edits applied to text the agent never read (a version check that passes after the
   // owner changed the text), and the call half-filed when refused.
   test('a refused call files nothing: a stale version, a missing version, edits on a create', async () => {
