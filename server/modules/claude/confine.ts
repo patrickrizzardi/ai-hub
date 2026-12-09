@@ -310,6 +310,7 @@ export const confinedSpawn =
           home,
           scratch,
           binds,
+          reachSocket: REACH_SOCKET_INSIDE,
           insideProject: cacheMounts.insideProject,
         }),
         ...args,
