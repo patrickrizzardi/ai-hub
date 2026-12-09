@@ -142,7 +142,7 @@ test('the owner reads the list, creates a note, edits through a conflict, and ar
   }
   await editThroughConflict(user, server, client);
   await archiveAndRestore(user);
-}, 10_000);
+});
 
 // Medium tier. Catches: a failed background re-read of the list (the hub briefly down when the
 // window regains focus) closing the open edit form, so the owner loses what they typed, and
@@ -174,4 +174,4 @@ test('a failed re-read keeps the list and the open edit draft, and says it could
   await screen.findByRole('row', { name: 'Router lazy-loads pages' });
   expect(screen.queryByText(/Couldn’t refresh notes/)).toBeNull();
   expect(inputValue('Title')).toBe('Vite proxy strips /api (draft)');
-}, 10_000);
+});
