@@ -1566,9 +1566,11 @@ describe('round two', () => {
     expect([made.error, made.text.includes('clashes with the branch clash')]).toEqual([true, true]);
   });
 
-  // Bug caught: an empty or NUL-holding commit message reaching git, and a held secret value in a
-  // message written into history that goes to GitHub. Tier: High (the secret).
-  test('commit messages: empty and NUL refused, secret values taken out', async () => {
+  // Bug caught: an empty or NUL-holding commit message reaching git, a held secret value in a
+  // message written into history that goes to GitHub, and a refused trailer that does not tell the
+  // caller the key and value limits (the schema's total bound does not show them). Tier: High (the
+  // secret).
+  test('commit messages: empty, NUL and bad trailers refused, secret values taken out', async () => {
     const { session, path } = await committed('agent/msg', 'ask');
     await writeFile(join(path, 'more.ts'), 'export const more = 1;\n');
     expect(
@@ -1577,6 +1579,16 @@ describe('round two', () => {
     expect(
       (await session.call('mcp__hub__git_commit', { message: 'a\0b', paths: ['more.ts'] })).text,
     ).toContain('NUL');
+    for (const trailer of [`Key: ${'v'.repeat(501)}`, `K${'a'.repeat(60)}: v`]) {
+      const refused = await session.call('mcp__hub__git_commit', {
+        message: 'm',
+        paths: ['more.ts'],
+        trailers: [trailer],
+      });
+      expect(refused.error).toBe(true);
+      expect(refused.text).toContain('up to 59 letters, digits or dashes');
+      expect(refused.text).toContain('a value of 1 to 500 characters');
+    }
     await session.call('mcp__hub__git_commit', {
       message: `token ${TEST_GITHUB_TOKEN}`,
       paths: ['more.ts'],

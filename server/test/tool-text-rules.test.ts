@@ -565,12 +565,25 @@ describe('each check fails on a planted violation and passes on a clean text', (
     ['item 14 shape', NAMES, 'Ask a Library Reviewer.'],
     ['item 14 owner', NAMES, 'Chief reads it in the Inbox.'],
     ['item 14 owner with a hyphen', NAMES, 'A Chief-approved copy.'],
+    ['item 14 second owner word', NAMES, 'Patrick approves it.'],
     ['item 7 range', SCHEMA_RESTATED, 'One line, 1 to 120 characters'],
     ['item 7 up to', SCHEMA_RESTATED, 'Why you propose this, up to 2000 characters'],
     ['item 7 required', SCHEMA_RESTATED, 'The card number. Required.'],
     ['item 7 default', SCHEMA_RESTATED, 'How many; defaults to 5'],
+    ['item 7 between', SCHEMA_RESTATED, 'A number between 1 and 50'],
+    ['item 7 is optional', SCHEMA_RESTATED, 'The base branch; it is optional'],
+    // the words the required exception once let through: only with, for, when, if, unless and only follow a real condition
+    ['item 7 required to', SCHEMA_RESTATED, 'The lesson. Required to archive it.'],
+    ['item 7 required in', SCHEMA_RESTATED, 'The id. Required in a plan.'],
+    ['item 7 required on', SCHEMA_RESTATED, 'The id. Required on every call.'],
+    ['item 7 required once', SCHEMA_RESTATED, 'The id. Required once.'],
+    ['item 7 required until', SCHEMA_RESTATED, 'The id. Required until approved.'],
+    ['item 7 required by', SCHEMA_RESTATED, 'The id. Required by the server.'],
   ] as Array<[string, PatternCheck, string]>)('%s is flagged', (_name, check, text) => {
-    expect(findPatterns(check, [planted('field', text)]).length).toBeGreaterThan(0);
+    const found = findPatterns(check, [planted('field', text)]);
+    expect(found.length).toBeGreaterThan(0);
+    expect(check.dodge).not.toBe('');
+    expect(messageOf(found[0] as Finding)).toContain(`Also not a fix: ${check.dodge}`);
   });
 
   // Medium tier. Bug caught: a check so broad it flags the clean present-tense wordings the
@@ -579,6 +592,7 @@ describe('each check fails on a planted violation and passes on a clean text', (
     [HISTORY, 'Its agent no longer exists; a file listed as only renamed has no patch.'],
     [FILLER, 'A note that is not yours answers that there is no such note.'],
     [FILLER, 'An ALWAYS rule is in the prompt from the start.'],
+    [FILLER, 'An ALWAYS puts the note in the prompt from the start.'],
     [HOLDER, 'Shared with agents holding a role you hold.'],
     [NAMES, 'Files are kept under .cache/chief-hub-jobs until read.'],
     [
@@ -595,6 +609,7 @@ describe('each check fails on a planted violation and passes on a clean text', (
       enum: ['open', 'closed', 'all'],
     });
     expect(enumListings([listing])).toHaveLength(1);
+    expect(messageOf(enumListings([listing])[0] as Finding)).toContain('Also not a fix: ');
     const meaningful = planted('field', '"closed" closes it without merging, "open" reopens it', {
       enum: ['open', 'closed'],
     });
@@ -620,6 +635,13 @@ describe('each check fails on a planted violation and passes on a clean text', (
       { ...planted('field', 'A plan id as read_board lists it'), tools: ['two'] },
     ];
     expect(repeatedPhrases(different)).toEqual([]);
+    const [finding] = repeatFindings(across);
+    const message = messageOf(finding as Finding);
+    expect(message).toContain(phrase.replace(',', ''));
+    expect(message).toContain('planted_tool, field "planted"; planted_tool, field "planted"');
+    expect(message).toContain('Also not a fix: changing a few words');
+    expect(() => expectNone(repeatFindings(across))).toThrow('item 8');
+    expect(() => expectNone(repeatFindings(different))).not.toThrow();
   });
 
   // Medium tier. Bug caught: a failure message that lacks what the agent needs to fix the cause: the
