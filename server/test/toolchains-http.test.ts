@@ -395,7 +395,14 @@ describe('installs', () => {
       open = resolve;
     });
     serveNode('26.12.0', { gate });
-    serveNode('26.11.0', { sums: `${'f'.repeat(64)}  node-v26.11.0-linux-x64.tar.gz\n` });
+    let openFailing = (): void => undefined;
+    const failingGate = new Promise<void>((resolve) => {
+      openFailing = resolve;
+    });
+    serveNode('26.11.0', {
+      sums: `${'f'.repeat(64)}  node-v26.11.0-linux-x64.tar.gz\n`,
+      gate: failingGate,
+    });
     for (const version of ['26.12.0', '26.11.0']) {
       await h.api(owner, 'POST', '/api/v1/toolchains/node/versions', { version });
     }
@@ -425,6 +432,8 @@ describe('installs', () => {
     expect([total.json.toolchains[0].diskBytes, total.json.diskBytes]).toEqual([size, size]);
 
     const failing = await h.api(owner, 'POST', '/api/v1/toolchains/node/versions/26.11.0/install');
+    expect(versionOf(failing.json, '26.11.0')?.['state']).toBe('installing');
+    openFailing();
     const failed = await watcher.next(
       toolchainPush('node', (row) => versionOf(row, '26.11.0')?.['state'] === 'failed'),
     );
