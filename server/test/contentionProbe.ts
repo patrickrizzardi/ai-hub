@@ -3,7 +3,7 @@ import { CONTENTION_PROBE_INTERVAL_MS } from './suiteBudget';
 
 const PROBE_ITERATIONS = 3_000_000;
 
-const measureSlowdown = (): number => {
+const measureSlowdown = (): number | undefined => {
   const cpuBefore = process.cpuUsage();
   const wallBefore = performance.now();
   let sum = 0;
@@ -11,7 +11,8 @@ const measureSlowdown = (): number => {
   const wallMs = performance.now() - wallBefore;
   const cpu = process.cpuUsage(cpuBefore);
   const cpuMs = (cpu.user + cpu.system) / 1000;
-  return sum < 0 || cpuMs <= 0 ? 1 : Math.max(1, wallMs / cpuMs);
+  if (sum < 0 || !(cpuMs > 0)) return undefined;
+  return Math.max(1, wallMs / cpuMs);
 };
 
 export const sampleContention = (): { stop: () => ReadonlyArray<ContentionSample> } => {
@@ -25,7 +26,7 @@ export const sampleContention = (): { stop: () => ReadonlyArray<ContentionSample
   return {
     stop: () => {
       clearInterval(timer);
-      samples.push({ elapsedMs: performance.now() - lastSampleAt, slowdown: 1 });
+      samples.push({ elapsedMs: performance.now() - lastSampleAt, slowdown: undefined });
       return samples;
     },
   };

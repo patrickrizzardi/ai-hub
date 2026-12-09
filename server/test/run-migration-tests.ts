@@ -9,4 +9,7 @@ const chain = Bun.spawn(
   ],
   { stdin: 'inherit', stdout: 'inherit', stderr: 'inherit' },
 );
+const forwardSignal = (signal: NodeJS.Signals): void => chain.kill(signal);
+process.on('SIGINT', forwardSignal);
+process.on('SIGTERM', forwardSignal);
 process.exit(await chain.exited);
