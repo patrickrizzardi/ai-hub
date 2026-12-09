@@ -298,7 +298,7 @@ describe('what goes wrong at the start of a turn', () => {
   test('a project secret that will not open refuses the turn by name', async () => {
     const { default: Secret } = await import('../database/models/Secret');
     const { default: Session } = await import('../database/models/Session');
-    const { createSecret } = await import('../modules/secrets/store');
+    const { createSecret, deleteSecret } = await import('../modules/secrets/store');
     const { default: Project } = await import('../database/models/Project');
     const broken = await h.newProject(world.user, 'Broken');
     const secret = await createSecret(world.user, {
@@ -326,6 +326,7 @@ describe('what goes wrong at the start of a turn', () => {
       ).done.catch(() => undefined);
     } finally {
       error.mockRestore();
+      await deleteSecret(world.user, secret.id);
     }
     expect(events.filter((event) => event.type === 'error')).toEqual([
       {
