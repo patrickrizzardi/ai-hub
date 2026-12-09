@@ -9,6 +9,7 @@ import { loadRedaction, withLaunchValues } from '../secrets/userRedactor';
 import { ServicesError } from '../services/errors';
 import { serviceRuntime } from '../services/services';
 import { ServiceStartError } from '../services/startError';
+import type { ProjectCacheLaunch } from '../sandbox/projectCache';
 import { NO_TOOLCHAINS } from '../toolchains/launch';
 import type { LaunchToolchains } from '../toolchains/launch';
 import { accountForTurn } from '../sessions/account';
@@ -34,6 +35,7 @@ export interface TurnAccess {
   routes: ReadonlyArray<ServiceRoute>;
   redactor: Redactor;
   toolchains: LaunchToolchains;
+  projectCache: ProjectCacheLaunch | null;
 }
 
 /*
@@ -164,12 +166,14 @@ export const accessOf = (
     hub,
     redactor,
     toolchains = NO_TOOLCHAINS,
+    projectCache = null,
   }: {
     secrets: Record<string, string>;
     services: TurnServices;
     hub: Record<string, string | undefined>;
     redactor: Redactor;
     toolchains?: LaunchToolchains;
+    projectCache?: ProjectCacheLaunch | null;
   },
 ): TurnAccess => {
   const both = Object.keys(services.env).filter((name) => Object.hasOwn(secrets, name));
@@ -184,6 +188,7 @@ export const accessOf = (
     routes: services.routes,
     redactor,
     toolchains,
+    projectCache,
   };
 };
 

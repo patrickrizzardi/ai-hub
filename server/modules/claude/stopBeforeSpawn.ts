@@ -1,4 +1,6 @@
 import type { Redactor, RedactionEntry } from '../secrets/redact';
+import { prepareProjectCache } from '../sandbox/projectCache';
+import type { ProjectCacheLaunch } from '../sandbox/projectCache';
 import { NO_TOOLCHAINS, prepareLaunchToolchains } from '../toolchains/launch';
 import type { LaunchToolchains } from '../toolchains/launch';
 import type { SessionEventBody } from '../../../shared/validation/SessionEvent';
@@ -24,7 +26,10 @@ import type { TurnControl } from './turnControl';
  * carries them into the next turn, sessions/startInterrupted.ts).
  */
 
-type Project = Awaited<ReturnType<typeof turnProject>> & { toolchains: LaunchToolchains };
+type Project = Awaited<ReturnType<typeof turnProject>> & {
+  toolchains: LaunchToolchains;
+  projectCache: ProjectCacheLaunch | null;
+};
 
 /*
  * The project's secrets, services and toolchains for the turn, or null when the turn's Stop came
@@ -39,18 +44,22 @@ export const projectOrStopped = async (
   signal: AbortSignal,
 ): Promise<Project | null> => {
   let project: Awaited<ReturnType<typeof turnProject>> | null = null;
+  let toolchains: LaunchToolchains = NO_TOOLCHAINS;
+  let projectCache: ProjectCacheLaunch | null = null;
   try {
     project = await turnProject({ ...ids, signal }, user);
     // a Stop during the services' start holds and installs nothing
-    const toolchains = signal.aborted
-      ? NO_TOOLCHAINS
-      : await prepareLaunchToolchains({ ...ids, signal });
-    if (!signal.aborted) return { ...project, toolchains };
+    toolchains = signal.aborted ? NO_TOOLCHAINS : await prepareLaunchToolchains({ ...ids, signal });
+    projectCache = signal.aborted ? null : await prepareProjectCache(ids);
+    if (!signal.aborted) return { ...project, toolchains, projectCache };
     project.services.release();
     toolchains.release();
+    await projectCache?.release();
     return null;
   } catch (error) {
     project?.services.release();
+    toolchains.release();
+    await projectCache?.release();
     if (signal.aborted) return null;
     throw error;
   }

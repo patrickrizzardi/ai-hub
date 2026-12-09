@@ -17,6 +17,9 @@ import {
   systemArgs,
 } from '../sandbox/bwrap';
 import { checkServiceRoutes, openEgress } from '../sandbox/egress';
+import { projectCacheMounts } from '../sandbox/projectCache';
+import type { ProjectCacheLaunch } from '../sandbox/projectCache';
+import { sandboxCwdOf } from '../sandbox/worktreeMount';
 import type { Egress, ServiceRoute } from '../sandbox/egress';
 import { isRepoPath, isWorktreePath } from '../worktrees/paths';
 import { forgetRunPid, noteRunPid } from '../resourceUsage/runPids';
@@ -181,6 +184,7 @@ export interface Confinement {
   gitDir?: string;
   services?: ReadonlyArray<ServiceRoute>;
   toolchains?: LaunchToolchains;
+  projectCache?: ProjectCacheLaunch | null;
   // the session the agent runs for: its scratch is noted for the run's life (runScratch.ts)
   sessionId?: string;
 }
@@ -231,6 +235,7 @@ export const confinedSpawn =
       gitDir,
       services = [],
       toolchains = NO_TOOLCHAINS,
+      projectCache = null,
       sessionId,
     }: Confinement,
   ): ((options: SpawnOptions) => SpawnedProcess) =>
@@ -249,6 +254,8 @@ export const confinedSpawn =
     }
     checkServiceRoutes(services);
     const layout = launchLayout(toolchains, home);
+    const cwdAt = sandboxCwdOf(cwd);
+    const cacheMounts = projectCacheMounts(projectCache, { cwd, cwdAt, readOnly });
 
     const scratch = newScratch('agent-');
     const idleBin = prepareLaunchHome(layout, home, scratch);
@@ -256,9 +263,16 @@ export const confinedSpawn =
     // toolchains' variables after the given ones, and hub-run and hub-wait, then the toolchains'
     // folders, first on PATH
     const { [TOKEN_ENV]: _dropped, PATH: givenPath, ...rest } = env;
-    const path = pathWith([idleBin, ...layout.path], givenPath);
+    const pathAfterGiven = [givenPath, ...cacheMounts.path].filter(
+      (dir) => dir !== undefined && dir !== '',
+    );
+    const path = pathWith(
+      [idleBin, ...layout.path],
+      pathAfterGiven.length === 0 ? undefined : pathAfterGiven.join(':'),
+    );
     const childEnv = {
       ...rest,
+      ...cacheMounts.env,
       ...layout.env,
       ...(path === undefined ? {} : { PATH: path }),
       [TOKEN_FD_ENV]: String(TOKEN_FD),
@@ -281,6 +295,7 @@ export const confinedSpawn =
       ...(gitDir === undefined ? [] : [{ path: gitDir, readOnly: true }]),
       // the installs read-only, and a writable launch's project caches
       ...layout.binds,
+      ...cacheMounts.binds,
     ];
     // by its absolute path: childEnv's PATH holds agent-writable folders (bwrap.ts bwrapBinary)
     const child = spawn(
@@ -288,13 +303,14 @@ export const confinedSpawn =
       [
         ...sandboxArgs({
           cwd,
+          cwdAt,
           readOnly,
           network: egress.network,
           command,
           home,
           scratch,
           binds,
-          reachSocket: REACH_SOCKET_INSIDE,
+          insideProject: cacheMounts.insideProject,
         }),
         ...args,
       ],
@@ -305,6 +321,7 @@ export const confinedSpawn =
         stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
       },
     );
+    projectCache?.attach(child);
     const tokenPipe = child.stdio[TOKEN_FD];
     if (tokenPipe instanceof Writable) {
       // a process that dies before reading closes the pipe; that failure is the exit's to report,

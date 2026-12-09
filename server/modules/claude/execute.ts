@@ -26,6 +26,7 @@ import { cliEnv } from './settings';
 import { accessOf, NO_SERVICES, redactingStore, turnAccount, turnRedaction } from './turnAccess';
 import { NO_TOOLCHAINS } from '../toolchains/launch';
 import type { LaunchToolchains } from '../toolchains/launch';
+import type { ProjectCacheLaunch } from '../sandbox/projectCache';
 import { projectOrStopped, stoppedBeforeSpawn } from './stopBeforeSpawn';
 import { connectTurnServers } from '../mcp/turnServers';
 import type { RemoteMcpRef, TurnMcpServers } from '../mcp/turnServers';
@@ -573,6 +574,7 @@ export const startTurn = (
   // finally below
   let services: TurnServices = NO_SERVICES;
   let toolchains: LaunchToolchains = NO_TOOLCHAINS;
+  let projectCache: ProjectCacheLaunch | null = null;
   // the remote MCP servers connected for this turn, closed in the finally below
   let remoteServers: TurnMcpServers | null = null;
   const run = async (): Promise<TurnResult> => {
@@ -603,7 +605,7 @@ export const startTurn = (
       const project = await projectOrStopped(ids, loaded, control.signal);
       const unspent = { control, pending, opening: { id: openingId, prompt, carried } };
       if (project === null) return stoppedBeforeSpawn(emit, { max, system, limits }, unspent);
-      ({ services, toolchains, redactor } = project);
+      ({ services, toolchains, projectCache, redactor } = project);
       // the agent's remote MCP servers, connected from here (a failed one is told to the agent below)
       remoteServers = await connectTurnServers(remoteMcp, abort.signal);
       // the toolchains' block, laid out for the HOME the agent gets (cliEnv, as confine.ts reads it)
@@ -717,7 +719,7 @@ export const startTurn = (
       // release throws)
       services.release();
       toolchains.release();
-      await remoteServers?.close();
+      await Promise.all([projectCache?.release(), remoteServers?.close()]);
       // the run's end is reported once the next run can read that its context nudge went
       await marking;
     }

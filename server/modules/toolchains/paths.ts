@@ -28,6 +28,8 @@ export const PIN_FILE = '.install.json';
 
 export const CACHE_DIR = '.cache';
 
+export const PROJECT_CACHE_DIR = '.project-cache';
+
 // Read on every call, so a test or a second stack can point it elsewhere. Refuses the filesystem
 // root.
 export const toolchainsRoot = (): string => {
@@ -62,3 +64,16 @@ export const projectCachesPath = (root: string, projectId: number): string => {
 
 export const projectCachePath = (root: string, projectId: number, name: string): string =>
   join(projectCachesPath(root, projectId), segment(name, 'name'));
+
+export const projectGeneralCachePath = (root: string, projectId: number): string => {
+  if (!Number.isSafeInteger(projectId) || projectId <= 0) {
+    throw new Error(`A project id cannot be "${projectId}" in a path`);
+  }
+  return join(root, PROJECT_CACHE_DIR, String(projectId));
+};
+
+export const projectLaunchesPath = (root: string, projectId: number): string =>
+  `${projectGeneralCachePath(root, projectId)}.launches`;
+
+export const projectDotCachePath = (root: string, projectId: number): string =>
+  `${projectGeneralCachePath(root, projectId)}.dot-cache`;

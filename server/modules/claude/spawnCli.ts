@@ -4,6 +4,7 @@ import { confinedSpawn } from './confine';
 import type { RunOptions, SessionRef } from './execute';
 import { defaultSettings } from './settings';
 import type { ProjectSettings } from './settings';
+import { sandboxCwdOf } from '../sandbox/worktreeMount';
 import { hubServer } from './tools';
 import type { TurnAccess } from './turnAccess';
 
@@ -31,6 +32,7 @@ export const spawnCli = async (
       ...settings,
       env: access.env,
       ...options,
+      cwd: sandboxCwdOf(options.cwd),
       ...(hubTools === undefined || hubTools.tools.length === 0
         ? {}
         : { mcpServers: { ...options.mcpServers, ...hubServer(hubTools) } }),
@@ -52,6 +54,7 @@ export const spawnCli = async (
         redactor: access.redactor,
         services: access.routes,
         toolchains: access.toolchains,
+        projectCache: access.projectCache,
         sessionId: session.id,
         ...(gitDir === undefined ? {} : { gitDir }),
       }),

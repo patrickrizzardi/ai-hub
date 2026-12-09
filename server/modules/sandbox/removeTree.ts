@@ -73,3 +73,14 @@ export const removeTree = async (path: string): Promise<void> => {
   }
   await rm(path, { recursive: true, force: true });
 };
+
+export const removeTreeIn = async (parent: string, name: string): Promise<boolean> => {
+  const folder = await folderAt(parent);
+  if (folder === null) return false;
+  try {
+    await removeTree(`/proc/self/fd/${folder.fd}/${name}`);
+    return true;
+  } finally {
+    await folder.close();
+  }
+};

@@ -5,7 +5,14 @@ import { removeTree } from '../sandbox/removeTree';
 import { mayLaunchSet } from './definition';
 import type { ToolchainDefinition } from './definition';
 import type { Hold } from './state';
-import { projectCachePath, projectCachesPath, toolchainsRoot } from './paths';
+import {
+  projectCachePath,
+  projectCachesPath,
+  projectDotCachePath,
+  projectGeneralCachePath,
+  projectLaunchesPath,
+  toolchainsRoot,
+} from './paths';
 import { installEnded, publishToolchain } from './settings';
 import { toolchains } from './toolchains';
 import type { Toolchains } from './toolchains';
@@ -410,5 +417,10 @@ export const makeLaunchHome = (layout: LaunchLayout, home: string, scratchHome: 
  * would ever read them again, and the settings page's disk total does not count them. Read-only
  * folders an agent left there (a Go module cache) included; a project with none is no error.
  */
-export const removeProjectCaches = async (projectId: number): Promise<void> =>
-  removeTree(projectCachesPath(toolchainsRoot(), projectId));
+export const removeProjectCaches = async (projectId: number): Promise<void> => {
+  const root = toolchainsRoot();
+  await removeTree(projectCachesPath(root, projectId));
+  await removeTree(projectGeneralCachePath(root, projectId));
+  await removeTree(projectLaunchesPath(root, projectId));
+  await removeTree(projectDotCachePath(root, projectId));
+};

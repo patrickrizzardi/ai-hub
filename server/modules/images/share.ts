@@ -4,6 +4,7 @@ import { basename, isAbsolute, join, relative, sep } from 'node:path';
 import { IMAGE_MAX_BYTES } from '../../../shared/validation/SessionImage';
 import type { SessionImage } from '../../../shared/validation/SessionImage';
 import type { RunScratch } from '../claude/runScratch';
+import { hubPathOf } from '../sandbox/worktreeMount';
 import { inspectImage } from './decode';
 import { ImageError } from './errors';
 import { storeAgentImage } from './store';
@@ -87,7 +88,8 @@ const toolResultsTarget = (resumeDir: string, path: string): Target | undefined 
 
 // The working directory is looked at first: inside the sandbox it is mounted over /tmp and HOME
 // at its own path, so a path in it means it even where it lies under one of them.
-const targetOf = (cwd: string, scratch: RunScratch | undefined, path: string): Target => {
+const targetOf = (cwd: string, scratch: RunScratch | undefined, given: string): Target => {
+  const path = hubPathOf(cwd, given);
   if (!isAbsolute(path) || under(cwd, path)) {
     return { folder: cwd, path: isAbsolute(path) ? path : join(cwd, path), shown: '' };
   }

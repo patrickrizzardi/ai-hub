@@ -12,8 +12,9 @@ import { removeTree } from './removeTree';
  * after them and gets no way out at all.
  *
  * Inside, the process sees:
- *  - its project directory, at the same path as outside: read-write, or read-only when asked, so
- *    a write into it then fails in the kernel;
+ *  - its project directory, at the same path as outside (a worktree at /work/repo instead,
+ *    worktreeMount.ts): read-write, or read-only when asked, so a write into it then fails in the
+ *    kernel;
  *  - /usr (with the /bin, /lib, /lib64, /sbin links) and /etc read-only: the image's own programs
  *    (bun, a Bun-backed node, git, curl, gcc, the shells) and TLS certificates;
  *  - the extra paths its caller binds at their own path (the agent's CLI binary, read-only, the
@@ -79,6 +80,7 @@ export interface SandboxSpec {
   cwd: string;
   // true mounts the project directory read-only
   readOnly: boolean;
+  cwdAt?: string;
   // a network namespace of its own with loopback only, plus the sockets out
   network: EgressNetwork;
   // HOME as the process sees it
@@ -88,6 +90,7 @@ export interface SandboxSpec {
   // further paths bound in, after HOME and before the project: at their own path, or at `at` when
   // given (which must already exist inside the sandbox, as a folder in a read-only bind does)
   binds: ReadonlyArray<{ path: string; readOnly: boolean; at?: string }>;
+  insideProject?: ReadonlyArray<{ path: string; readOnly: boolean; at: string }>;
   // the program to start; its arguments follow the returned list
   command: string;
   reachSocket?: string;
@@ -169,10 +172,12 @@ export const systemArgs = (): Array<string> => [
 export const sandboxArgs = ({
   cwd,
   readOnly,
+  cwdAt = cwd,
   network,
   home,
   scratch,
   binds,
+  insideProject = [],
   command,
   reachSocket,
 }: SandboxSpec): Array<string> => [
@@ -189,14 +194,17 @@ export const sandboxArgs = ({
     at ?? path,
   ]),
   ...egressBinds(network),
-  readOnly ? '--ro-bind' : '--bind',
-  cwd,
-  cwd,
+  ...[...new Set([cwdAt, cwd])].flatMap((at) => [readOnly ? '--ro-bind' : '--bind', cwd, at]),
+  ...insideProject.flatMap(({ path, readOnly: bindReadOnly, at }) => [
+    bindReadOnly ? '--ro-bind' : '--bind',
+    path,
+    at,
+  ]),
   // the sandbox's own root (where the mount points above live) read-only, so a write anywhere
   // else fails instead of landing in a throwaway directory the process then believes was written
   '--remount-ro',
   '/',
-  ...relayStart(network, cwd, command, reachSocket),
+  ...relayStart(network, cwdAt, command, reachSocket),
 ];
 
 // A fresh scratch directory under `parent` (the hub's temp dir unless given; an editor's go in a
