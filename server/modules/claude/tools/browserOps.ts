@@ -1,0 +1,45 @@
+import type { DriveOutcome } from '../../browserDriver/drive';
+import type { DriveRole } from '../../browserDriver/roles';
+
+export interface BrowserRole {
+  role: DriveRole;
+  name: string;
+}
+
+export interface DriveOpened {
+  opened: boolean;
+  prNumber: number | null;
+  prHeadSha: string | null;
+  note: string | null;
+}
+
+export interface PageAt {
+  route: string;
+  note: string | null;
+}
+
+export interface ScreenshotAnswer {
+  number: number;
+  route: string;
+  bytes: number;
+  png: string | null;
+  note: string | null;
+}
+
+export interface BrowserOps {
+  browser: {
+    startDrive: (input: {
+      prNumber?: number | undefined;
+      headSha?: string | undefined;
+    }) => Promise<DriveOpened>;
+    navigate: (input: { url: string }) => Promise<PageAt>;
+    snapshot: () => Promise<{ text: string; note: string | null }>;
+    click: (input: BrowserRole) => Promise<PageAt>;
+    type: (input: BrowserRole & { text: string; submit: boolean }) => Promise<PageAt>;
+    screenshot: (input: {
+      label?: string | undefined;
+      fullPage: boolean;
+    }) => Promise<ScreenshotAnswer>;
+    endDrive: () => Promise<DriveOutcome | null>;
+  };
+}

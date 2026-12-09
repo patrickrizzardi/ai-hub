@@ -6,6 +6,7 @@ import { hubToolsToMeasure } from '../modules/claude/tools';
 import { agentsBlock } from '../modules/claude/toolGroups/agentsBlock';
 import { artifactBlock } from '../modules/claude/toolGroups/artifactBlock';
 import { fileBlock } from '../modules/claude/toolGroups/fileBlock';
+import { browserBlock } from '../modules/claude/toolGroups/browserBlock';
 import { boardBlock } from '../modules/claude/toolGroups/boardBlock';
 import { lessonBlock } from '../modules/claude/toolGroups/lessonBlock';
 import { ownerDecisionBlock } from '../modules/claude/toolGroups/ownerDecisionBlock';
@@ -993,5 +994,45 @@ describe('the board tools share their text once, sent only for the tools a run h
           .map((sentence) => `${name}: ${sentence}`);
       });
     expect(repeats).toEqual([]);
+  });
+});
+
+const DRIVE_TEXT = 'A drive is one headless browser tab';
+const OPENS_DRIVE_TEXT = "It opens the session's drive first when there is none";
+const ELEMENT_TEXT = 'The element is given by role and name';
+
+describe('the browser tools share their text once, sent only for the tools a run holds', () => {
+  // Medium tier. Bug caught: the element-by-name paragraph sent to a run that can only start or end
+  // a drive, or the opens-a-drive paragraph sent for browser_start_drive and browser_end_drive,
+  // whose own text says the opposite (end never opens a drive).
+  test.each([
+    { held: hub('git_status'), present: [], absent: [DRIVE_TEXT] },
+    {
+      held: hub('browser_start_drive'),
+      present: [DRIVE_TEXT],
+      absent: [OPENS_DRIVE_TEXT, ELEMENT_TEXT],
+    },
+    {
+      held: hub('browser_end_drive'),
+      present: [DRIVE_TEXT],
+      absent: [OPENS_DRIVE_TEXT, ELEMENT_TEXT],
+    },
+    {
+      held: hub('browser_snapshot'),
+      present: [DRIVE_TEXT, OPENS_DRIVE_TEXT],
+      absent: [ELEMENT_TEXT],
+    },
+    {
+      held: hub('browser_click'),
+      present: [DRIVE_TEXT, OPENS_DRIVE_TEXT, ELEMENT_TEXT],
+      absent: [],
+    },
+  ])('holding $held', ({ held, present, absent }) => {
+    const body = launchBlocks({ toolchains: null, tools: held })
+      .filter((part) => part.source === 'hub' && part.id === browserBlock.id)
+      .map((part) => part.text)
+      .join('\n');
+    for (const text of present) expect(body).toContain(text);
+    for (const text of absent) expect(body).not.toContain(text);
   });
 });

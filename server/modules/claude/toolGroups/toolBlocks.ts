@@ -1,5 +1,6 @@
 import { agentsBlock } from './agentsBlock';
 import { artifactBlock } from './artifactBlock';
+import { browserBlock } from './browserBlock';
 import { fileBlock } from './fileBlock';
 import { boardBlock } from './boardBlock';
 import { gitBlock } from './gitBlock';
@@ -30,6 +31,7 @@ export type ToolBlockId =
   | 'libraryTools'
   | 'noteTools'
   | 'artifactTools'
+  | 'browserTools'
   | 'fileTools'
   | 'boardTools'
   | 'planningTools'
@@ -43,6 +45,7 @@ export const TOOL_BLOCKS: ReadonlyArray<ToolBlock> = [
   libraryBlock,
   noteBlock,
   artifactBlock,
+  browserBlock,
   fileBlock,
   boardBlock,
   planningBlock,

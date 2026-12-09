@@ -5,6 +5,7 @@ import {
   ARTIFACT_FRAME_CALL_MAX,
   ARTIFACT_TITLE_MAX,
   FRAME_LABEL_MAX,
+  REPO_REF_MAX,
   artifactKinds,
 } from '../../../../shared/validation/Artifact';
 import { TEXT_EDIT_CALL_MAX } from '../../../../shared/validation/TextEdit';
@@ -26,7 +27,7 @@ export const ARTIFACT_CREATE_DESCRIPTION = `Make an artifact (a mockup, page, do
 
 export const ARTIFACT_UPDATE_DESCRIPTION = `Change an artifact: its frames and title, in one all-or-nothing call: a refused entry changes nothing and the refusal names it. Changes apply in this order: remove, update, add. A call that adds, updates or removes makes exactly one new version and keeps the earlier ones, so the owner's marks stay pinned to the version and frame they were drawn on; a title alone makes no version; a call with nothing to change is refused. add puts new frames after the existing ones. update changes a frame's label and content, once per frame per call; a frame's kind cannot change, so remove the frame and add one. To change part of a frame send edits, much cheaper than resending the page: they apply in order, starting from the frame's content at the latest version. An edit that cannot apply refuses the whole call, naming the frame id, the edit's position (from 0) and how many times oldText matched; so does a result that is empty or over 2 MB. remove drops a frame from the new version on (older versions keep it); removing the last frame is refused unless the same call adds one; updating or removing a video or screenshot frame, which the hub records, is refused. Answers with the version, its link and each frame's id and label. The owner's open viewer reloads at once. It cannot change the project, delete an artifact or a version, or answer or delete marks.`;
 
-export const ARTIFACT_READ_DESCRIPTION = `Read-only: an artifact at one version: its frames, with the owner's marks on them. Answers with its title, project, creator, latest version, and every frame at the version asked with its id, label, kind, width (the page width the side-by-side view draws it at) and content (up to 2 MB per frame; a video or screenshot frame, which the hub records, shows a one-line note instead), then the marks grouped by frame label, each with its shape and place in its frame's own pixels, the version it was drawn on, the element under it (selector and text snippet) and the owner's comment. Use it when the owner gives you an artifact link or id, or says they marked something up. It does not mark anything as sent, and marks the owner attached to a chat message reach you with that message anyway, in the same format. A version the artifact does not have is refused, naming the versions it has.`;
+export const ARTIFACT_READ_DESCRIPTION = `Read-only: an artifact at one version: its frames, with the owner's marks on them. Answers with its title, project, creator, latest version, and every frame at the version asked with its id, label, kind, width (the page width the side-by-side view draws it at) and content (up to 2 MB per frame; a video or screenshot frame, which the hub records, shows a one-line note instead; a repo frame shows its file as read now, headed by its project, path, ref and commit, or the reason the file cannot be shown), then the marks grouped by frame label, each with its shape and place in its frame's own pixels, the version it was drawn on, the element under it (selector and text snippet) and the owner's comment. Use it when the owner gives you an artifact link or id, or says they marked something up. It does not mark anything as sent, and marks the owner attached to a chat message reach you with that message anyway, in the same format. A version the artifact does not have is refused, naming the versions it has.`;
 
 const artifactField = z
   .string()
@@ -61,6 +62,26 @@ const editField = z.object({
 
 const kindField = z.enum(artifactKinds);
 
+const repoLinkFields = {
+  projectId: z.number().int().positive().describe("One of the owner's projects (list_projects)"),
+  path: z.string().min(1).max(1000),
+  ref: z.string().min(1).max(REPO_REF_MAX).nullable(),
+};
+
+const repoField = z
+  .object({ ...repoLinkFields, ref: repoLinkFields.ref.optional() })
+  .describe('Only for kind "repo"');
+
+const repoPatchField = z
+  .object({
+    projectId: repoLinkFields.projectId.optional(),
+    path: repoLinkFields.path.optional(),
+    ref: repoLinkFields.ref.optional(),
+  })
+  .describe(
+    'Repoints a repo frame: each left out keeps its value. Not allowed with content or edits',
+  );
+
 const titleField = z.string().min(1).max(ARTIFACT_TITLE_MAX);
 
 const createSchema = {
@@ -79,7 +100,8 @@ const createSchema = {
       z.object({
         label: labelField,
         kind: kindField,
-        content: contentField,
+        content: contentField.optional(),
+        repo: repoField.optional(),
       }),
     )
     .min(1)
@@ -95,7 +117,8 @@ const updateSchema = {
       z.object({
         label: labelField,
         kind: kindField,
-        content: contentField,
+        content: contentField.optional(),
+        repo: repoField.optional(),
       }),
     )
     .max(ARTIFACT_FRAME_CALL_MAX)
@@ -111,6 +134,7 @@ const updateSchema = {
           .describe(
             'The new whole content, for a rewrite; left out keeps it. Not allowed together with edits',
           ),
+        repo: repoPatchField.optional(),
         edits: z
           .array(editField)
           .min(1)

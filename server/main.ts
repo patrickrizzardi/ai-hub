@@ -11,6 +11,7 @@ import { startMediaListener } from './modules/images/media';
 import { checkSelfAddressesConfig } from './modules/hostAccess/addressPolicy';
 import { startImageSweep } from './modules/images/store';
 import { startCountWorker } from './modules/library/countWorker';
+import { startBrowserDriver } from './modules/browserDriver/drives';
 import { startProofCleanup } from './modules/artifacts/proof/cleanup';
 import { startNoteExpirySweep } from './modules/notes/expiry';
 import { failInterruptedClones } from './modules/projects/projects';
@@ -158,6 +159,7 @@ resumeCutSessions().then(
 // stopped when the hub is told to stop
 await startEditorProxy();
 stopEditorsOnSignals();
+await startBrowserDriver();
 // and every server connection (ssh-agent, master) ended with it (modules/hostAccess/serverConnector.ts)
 closeServerConnectionsOnSignals();
 // and the results of the detached ssh runs the last hub process started, sent to their sessions as

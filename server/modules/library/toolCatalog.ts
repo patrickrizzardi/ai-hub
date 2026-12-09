@@ -51,6 +51,7 @@ const LABELS: Record<Category, string> = {
   planning: 'Planning',
   git: 'Git',
   services: 'Services',
+  browser: 'Browser',
 };
 
 const BUILTIN: Record<BuiltinName, PickerEntry> = BUILTIN_TOOLS;

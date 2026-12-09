@@ -19,6 +19,7 @@ export const PROMPT_TAGS = {
   libraryTools: 'library-tools', // hub block, toolGroups/libraryBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS
   noteTools: 'note-tools', // hub block, toolGroups/noteBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS
   artifactTools: 'artifact-tools', // hub block, toolGroups/artifactBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS
+  browserTools: 'browser-tools', // hub block, toolGroups/browserBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS
   fileTools: 'file-tools', // hub block, toolGroups/fileBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS
   boardTools: 'board-tools', // hub block, toolGroups/boardBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS
   planningTools: 'planning-tools', // hub block, toolGroups/planningBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS

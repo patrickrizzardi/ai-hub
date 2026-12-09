@@ -6,6 +6,7 @@ import { ArtifactError } from '../modules/artifacts/errors';
 import { AuthError } from '../modules/auth/errors';
 import { BackupError } from '../modules/backup/errors';
 import { BoardError } from '../modules/board/errors';
+import { DoorVerdictError } from '../modules/doorVerdict/errors';
 import { EditorError } from '../modules/editor/errors';
 import { HostAccessError } from '../modules/hostAccess/errors';
 import { ServersError } from '../modules/hostAccess/serversErrors';
@@ -25,7 +26,7 @@ import { ToolchainsError } from '../modules/toolchains/errors';
 /*
  * What a failed request answers with, registered through the library's onError (app.ts). A handler
  * just throws; this decides the status and the body. Only messages written to be shown (ValiError
- * issues, AuthError, BackupError, LibraryError, NoteError, BoardError, GitError, SecretsError, ServicesError, ToolchainsError, RuleSyncError, ServersError, EditorError, ImageError, HostAccessError, ArtifactError, QuestionError, SchedulerError, McpConnectError) reach the client: anything else is logged by onError and
+ * issues, AuthError, BackupError, LibraryError, NoteError, BoardError, GitError, SecretsError, ServicesError, ToolchainsError, RuleSyncError, ServersError, EditorError, ImageError, DoorVerdictError, HostAccessError, ArtifactError, QuestionError, SchedulerError, McpConnectError) reach the client: anything else is logged by onError and
  * answered with a fixed text, so a stack trace, a SQL error or a file path never leaves the server.
  */
 
@@ -147,6 +148,12 @@ const schedulerStatus: Record<SchedulerError['kind'], InternalHttpStatusCode> = 
   conflict: httpStatusCode.conflict,
 };
 
+const doorVerdictStatus: Record<DoorVerdictError['kind'], InternalHttpStatusCode> = {
+  notFound: httpStatusCode.notFound,
+  conflict: httpStatusCode.conflict,
+  unavailable: httpStatusCode.badGateway,
+};
+
 const questionStatus: Record<QuestionError['kind'], InternalHttpStatusCode> = {
   invalid: httpStatusCode.badRequest,
   notFound: httpStatusCode.notFound,
@@ -252,6 +259,9 @@ const laterModulesResponse = (error: unknown): ErrorResponse => {
   if (error instanceof ImageError) {
     return { status: imageStatus[error.kind], body: { error: error.message } };
   }
+  if (error instanceof DoorVerdictError) {
+    return { status: doorVerdictStatus[error.kind], body: { error: error.message } };
+  }
   if (error instanceof BackupError) return backupResponse(error);
   if (error instanceof HostAccessError) return hostAccessResponse(error);
   if (error instanceof ArtifactError) return artifactResponse(error);
@@ -351,6 +361,7 @@ export const isExpectedError = (error: unknown): boolean =>
   error instanceof ServersError ||
   error instanceof EditorError ||
   error instanceof ImageError ||
+  error instanceof DoorVerdictError ||
   error instanceof HostAccessError ||
   error instanceof ArtifactError ||
   error instanceof QuestionError ||

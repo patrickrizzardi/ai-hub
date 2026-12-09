@@ -90,7 +90,11 @@ export interface SandboxSpec {
   binds: ReadonlyArray<{ path: string; readOnly: boolean; at?: string }>;
   // the program to start; its arguments follow the returned list
   command: string;
+  reachSocket?: string;
 }
+
+export const REACH_SOCKET_NAME = '.hub-reach.sock';
+export const REACH_SOCKET_INSIDE = `/tmp/${REACH_SOCKET_NAME}`;
 
 /*
  * What starts first: Bun running the relay, which then starts `command` in `cwd`. The
@@ -99,7 +103,12 @@ export interface SandboxSpec {
  * .env would reach the agent's environment (an ANTHROPIC_BASE_URL in it would send the account's
  * token elsewhere) and its bunfig's preload would run before the relay.
  */
-const relayStart = (network: EgressNetwork, cwd: string, command: string): Array<string> => [
+const relayStart = (
+  network: EgressNetwork,
+  cwd: string,
+  command: string,
+  reachSocket: string | undefined,
+): Array<string> => [
   '--chdir',
   network.dir,
   '--',
@@ -108,6 +117,7 @@ const relayStart = (network: EgressNetwork, cwd: string, command: string): Array
   '--config=/dev/null',
   network.relay,
   cwd,
+  ...(reachSocket === undefined ? [] : [`--reach=${reachSocket}`]),
   ...[network.proxy, ...network.services].map(({ port, socket }) => `${port}=${socket}`),
   '--',
   command,
@@ -164,6 +174,7 @@ export const sandboxArgs = ({
   scratch,
   binds,
   command,
+  reachSocket,
 }: SandboxSpec): Array<string> => [
   ...systemArgs(),
   '--bind',
@@ -185,7 +196,7 @@ export const sandboxArgs = ({
   // else fails instead of landing in a throwaway directory the process then believes was written
   '--remount-ro',
   '/',
-  ...relayStart(network, cwd, command),
+  ...relayStart(network, cwd, command, reachSocket),
 ];
 
 // A fresh scratch directory under `parent` (the hub's temp dir unless given; an editor's go in a
