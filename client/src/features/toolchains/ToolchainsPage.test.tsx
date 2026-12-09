@@ -191,7 +191,7 @@ const renderPage = (): ToolchainsServer => {
 // so first, or (c) never shows an install the hub finished or failed after the answer (the push),
 // or shows a failure with no reason.
 // Tier: Medium (the Settings page's flow, with its pushed install states). One test with the
-// refusals below would pass the suite's 2.5 s limit when the suite runs in parallel.
+// refusals below would be slow when the suite runs in parallel.
 test('Settings › Toolchains: switch on, add a version (refused, saved, saved unchecked), and see an install end by push', async () => {
   const user = userEvent.setup({ delay: null });
   const server = renderPage();
