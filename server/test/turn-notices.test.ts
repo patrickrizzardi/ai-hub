@@ -1,4 +1,7 @@
 import { afterAll, beforeAll, describe, expect, jest, mock, spyOn, test } from 'bun:test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import * as sdk from '@anthropic-ai/claude-agent-sdk';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { RunOptions, startTurn, Turn } from '../modules/claude/execute';
@@ -1375,6 +1378,7 @@ describe("a turn's services", () => {
   const MARK_PASSWORD = '[secret: DB_PASSWORD]';
   let fake: FakeDaemon;
   let restoreEnv = (): void => undefined;
+  let toolchainsRoot = '';
   let shop = 0;
   let holders: () => Array<string> = () => [];
   let instanceId = 0;
@@ -1393,7 +1397,8 @@ describe("a turn's services", () => {
 
   beforeAll(async () => {
     fake = await startFakeDaemon();
-    restoreEnv = setEnv({ SERVICES_SOCKET: fake.socket });
+    toolchainsRoot = await mkdtemp(join(tmpdir(), 'turn-notices-toolchains-'));
+    restoreEnv = setEnv({ SERVICES_SOCKET: fake.socket, TOOLCHAINS_ROOT: toolchainsRoot });
     const services = await import('../modules/services/services');
     services.useServiceCatalog(createFakeServers().registry, { clock, pollMs: POLL_MS });
     const { updateServiceSettings } = await import('../modules/services/settings');
@@ -1417,6 +1422,7 @@ describe("a turn's services", () => {
     serviceInstances().close();
     await fake.stop();
     restoreEnv();
+    await rm(toolchainsRoot, { recursive: true, force: true });
   });
 
   const shopSession = async (): Promise<string> => {
