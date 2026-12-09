@@ -346,17 +346,19 @@ describe('watching', () => {
     }
   });
 
-  // Medium tier. Bug caught: the worker's mid-task settle waking the dispatcher, or the gate not
-  // asking the worker what became of its card.
-  test('a worker settling mid-task is asked by the gate and its lead is told nothing', async () => {
+  // Medium tier. Bug caught: the worker's mid-task settle reporting to nobody because it holds a
+  // card (card #1688), or the gate not asking the worker what became of its card.
+  test('a worker settling mid-task is asked by the gate and its lead gets the report', async () => {
     const { card, lead, workerId } = await workerHolding('wb', 'Settle mid-task');
     holdNext(workerId, 'wb-ask');
     release('wb-w');
     const ask = await until(() => runsOf(workerId)[1]);
     expect(ask.prompt).toContain(`card #${card}`);
     await settled(workerId, 1);
+    const [report] = await until(() => (lead.sent.length > 0 ? lead.sent : undefined));
     await h.api(w.user, 'GET', '/api/v1/health');
-    expect(lead.sent).toHaveLength(0);
+    expect(lead.sent).toHaveLength(1);
+    expect(report).toContain(`Session ${workerId}: finished.`);
   });
 
   // Medium tier. Bug caught: a status change not reaching the watcher or missing the card,
@@ -371,17 +373,19 @@ describe('watching', () => {
     );
   });
 
-  // Medium tier. Bug caught: the dispatcher woken twice for one finished card, by the watch and
-  // again by the settle report of the run that moved it, or the first settle after the card left
-  // inProgress not reporting at all.
-  test('the run that moved the card ends and no report wakes the lead again', async () => {
+  // Medium tier. Bug caught (card #1688): a watch wake-up for the card's move standing in for the
+  // report of the run that moved it, so the lead heard how the card went and never how the run
+  // ended (a report marked given without being delivered).
+  test('the run that moved the card ends and the lead gets its report after the watch line', async () => {
     const held = await workerHolding('wd', 'Build it');
     await finish(held);
     await until(() => (held.lead.sent.length > 0 ? true : undefined));
     release('wd-w');
     await settled(held.workerId, 1);
+    await until(() => (held.lead.sent.length > 1 ? true : undefined));
     await h.api(w.user, 'GET', '/api/v1/health');
-    expect(held.lead.sent).toHaveLength(1);
+    expect(held.lead.sent).toHaveLength(2);
+    expect(held.lead.sent[1]).toContain(`Session ${held.workerId}: finished.`);
     expect(runsOf(held.workerId)).toHaveLength(1);
   });
 
@@ -675,41 +679,6 @@ describe('the settle report of a watched card', () => {
     expect(report).toContain('stopped');
     expect((await Task.findByPk(card))?.status).toBe('inProgress');
     release('stop-l');
-  });
-});
-
-describe('the end-of-task gate failing', () => {
-  // Medium tier. Bug caught: a worker whose normal run ended holding a card is spared its report
-  // for the block that would wake the lead; when the gate's ask fails (here the session's project
-  // was deleted, so the hub message is refused) no block comes and the lead hears nothing.
-  test('a failed ask sends the spared report to the dispatcher', async () => {
-    const doomed = (await h.api(w.user, 'POST', '/api/v1/projects', { name: 'doomed' })).json
-      .id as number;
-    const worker = (await h.api(w.user, 'GET', `/api/v1/agents/${w.workerId}`)).json;
-    const put = await h.api(w.user, 'PUT', `/api/v1/agents/${w.workerId}`, {
-      ...worker,
-      projectIds: [w.project, doomed],
-    });
-    expect(put.status).toBe(200);
-    const card = await queuedCard('Ask fails');
-    const lead = await startOwn(w.leadId, 'GATE ask-l lead');
-    const workerSession = /^sessionId: (\S+)$/.exec(
-      await toolsOf(lead)('dispatch_agent', {
-        agentId: w.workerId,
-        projectId: doomed,
-        text: 'GATE ask-w build it',
-      }),
-    )?.[1];
-    if (workerSession === undefined) throw new Error('not dispatched');
-    const run = await until(() => runsOf(workerSession)[0]);
-    await acceptWatched(lead, toolsOf(run), card);
-    expect((await h.api(w.user, 'DELETE', `/api/v1/projects/${doomed}`)).status).toBe(204);
-    release('ask-w');
-    const [report] = await until(() => (lead.sent.length > 0 ? lead.sent : undefined));
-    expect(report).toContain(workerSession);
-    expect(report).not.toContain('moved from');
-    expect((await Task.findByPk(card))?.status).toBe('inProgress');
-    release('ask-l');
   });
 });
 

@@ -3742,6 +3742,121 @@ describe('a replacement dispatch taking over the worktree of the session it repl
     );
     for (const gate of ['hf-normal', 'hf-normal-new']) release(gate);
   });
+
+  const reportsOf = (lead: Run, sessionId: string): number =>
+    lead.sent.filter((text) => text.includes(`Session ${sessionId}`)).length;
+
+  // The owner types to the session after it reported (its next runs are built over the owner's own
+  // connection, which binds no dispatcher), then the hub wakes it on its own (a message with no
+  // sender); answers how many reports its lead was sent for the hub's run.
+  const reportsOfHubRunAfterOwnerChat = async (
+    user: number,
+    lead: Run,
+    sessionId: string,
+  ): Promise<number> => {
+    const { isBusy } = await import('../modules/sessions/turns');
+    const { sendHubMessage } = await import('../modules/sessions/dispatch');
+    await until(() => (reportsOf(lead, sessionId) === 1 ? true : undefined));
+    const socket = await ownerSocket(user);
+    const before = runs.filter((run) => run.sessionId === sessionId).length;
+    socket.send({ type: 'send', sessionId, text: 'a word from the owner' });
+    await until(() =>
+      runs.filter((run) => run.sessionId === sessionId).length > before ? true : undefined,
+    );
+    await until(() => (isBusy(sessionId) ? undefined : true));
+    await sendHubMessage(user, sessionId, 'a child of yours reported', null);
+    await until(() => (reportsOf(lead, sessionId) > 1 ? true : undefined));
+    await h.api(user, 'GET', '/api/v1/health');
+    return reportsOf(lead, sessionId) - 1;
+  };
+
+  // High tier (state machine: who is owed a report). Bug caught (Card #1688, cases 1, 2 and 4): a
+  // dispatched worker the owner had typed to, then started by the hub (a carry-on after a pause, a
+  // gate's ask, a wake-up), finished with no dispatcher bound, so its report went nowhere and the
+  // lead's wait said it had already reached it.
+  test('a dispatched worker run the hub started after the owner chatted reports to its lead', async () => {
+    const w = await setUp();
+    const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE rl-m');
+    const child = dispatched(
+      await toolsOf(manager)('dispatch_agent', {
+        agentId: w.worker,
+        projectId: w.alpha,
+        text: 'GATE rl-w',
+      }),
+    );
+    await until(() => runs.find((run) => run.sessionId === child));
+    release('rl-w');
+    expect(await reportsOfHubRunAfterOwnerChat(w.user, manager, child)).toBe(1);
+    release('rl-m');
+  });
+
+  // High tier (state machine: who is owed a report). Bug caught (Card #1688, case 2): the same loss
+  // for a session dispatched with replacesSessionId, whose lead is the session that dispatched it.
+  test('a replacement run the hub started after the owner chatted reports to its lead', async () => {
+    const world = await handoffWorld('rl-rep');
+    const { coder, gamma, call } = world;
+    const old = await idleCoderWithWorktree(world, 'rl-rep-old');
+    const fresh = dispatched(
+      await call('dispatch_agent', {
+        agentId: coder,
+        projectId: gamma,
+        text: 'GATE rl-rep-new',
+        replacesSessionId: old,
+        handoff,
+      }),
+    );
+    await until(() => runs.find((run) => run.sessionId === fresh));
+    release('rl-rep-new');
+    const lead = runs.find((run) => run.prompt === 'GATE rl-rep');
+    if (lead === undefined) throw new Error('the lead never ran');
+    expect(await reportsOfHubRunAfterOwnerChat(world.w.user, lead, fresh)).toBe(1);
+    release('rl-rep');
+  });
+
+  // High tier (state machine: who is owed a report). Bug caught (Card #1688, cases 1 and 5): a
+  // hand-off successor of a session whose own report was given already was bound to no dispatcher
+  // (only a binding the old session still held is copied), so its closing report went nowhere.
+  test('the successor of a session that had reported still reports to the lead that dispatched it', async () => {
+    const world = await handoffWorld('rl-ho');
+    const old = await idleCoderWithWorktree(world, 'rl-ho-old');
+    const lead = runs.find((run) => run.prompt === 'GATE rl-ho');
+    if (lead === undefined) throw new Error('the lead never ran');
+    await until(() => (reportsOf(lead, old) === 1 ? true : undefined));
+    const { handOffSession } = await import('../modules/sessions/handOff');
+    const successor = await handOffSession(world.w.user, old, handoff);
+    await until(() => (reportsOf(lead, successor.id) > 0 ? true : undefined));
+    await h.api(world.w.user, 'GET', '/api/v1/health');
+    expect(reportsOf(lead, successor.id)).toBe(1);
+    release('rl-ho');
+  });
+
+  // Medium tier. Bug caught (Card #1688 design): the owner chatting directly with a worker its lead
+  // dispatched, the fallback to the parent waking the lead for a run that is the owner's own.
+  test('the owner chatting with a dispatched worker wakes no lead', async () => {
+    const w = await setUp();
+    const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE rc-m');
+    const child = dispatched(
+      await toolsOf(manager)('dispatch_agent', {
+        agentId: w.worker,
+        projectId: w.alpha,
+        text: 'GATE rc-w',
+      }),
+    );
+    await until(() => runs.find((run) => run.sessionId === child));
+    release('rc-w');
+    await until(() => (reportsOf(manager, child) === 1 ? true : undefined));
+    const socket = await ownerSocket(w.user);
+    const before = runs.filter((run) => run.sessionId === child).length;
+    socket.send({ type: 'send', sessionId: child, text: 'a word from the owner' });
+    await until(() =>
+      runs.filter((run) => run.sessionId === child).length > before ? true : undefined,
+    );
+    const { isBusy } = await import('../modules/sessions/turns');
+    await until(() => (isBusy(child) ? undefined : true));
+    await h.api(w.user, 'GET', '/api/v1/health');
+    expect(reportsOf(manager, child)).toBe(1);
+    release('rc-m');
+  });
 });
 
 describe('getting the results back', () => {

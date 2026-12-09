@@ -7,6 +7,7 @@ import { seatCapsOf } from '../org/reach';
 import { coveredByAllHold } from './allHold';
 import { sendHubMessage } from './dispatch';
 import { receiverDispatcher } from './handover';
+import { liveEndStored } from './handedOff';
 import { flushed } from './heldStore';
 import { restartCarryOn } from './holdInterrupt';
 import { isHeld } from './holdRules';
@@ -103,9 +104,11 @@ export const restoreCutDispatchers = async (): Promise<number> => {
     replacements: { sessionIds },
     type: QueryTypes.SELECT,
   });
-  for (const { id, userId, parentSessionId } of owing) {
-    reportTo(id, receiverDispatcher(Number(userId), parentSessionId));
-  }
+  await Promise.all(
+    owing.map(async ({ id, userId, parentSessionId }) => {
+      reportTo(id, receiverDispatcher(Number(userId), await liveEndStored(parentSessionId)));
+    }),
+  );
   return owing.length;
 };
 
