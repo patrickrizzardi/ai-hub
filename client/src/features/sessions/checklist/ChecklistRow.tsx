@@ -7,7 +7,14 @@ import { Tooltip } from '@/components/ui/Tooltip';
 import { cx } from '@/lib/cx';
 
 import { StatusBox } from './StatusBox';
-import { hoverText, lineTextOf, lineViewOf, STATUS_WORD, waitsOnOwner } from './stand';
+import {
+  hoverText,
+  lineHoverText,
+  lineTextOf,
+  lineViewOf,
+  STATUS_WORD,
+  waitsOnOwner,
+} from './stand';
 
 const titleTone: Record<ChecklistItem['status'], string> = {
   backlog: 'text-prose',
@@ -19,6 +26,24 @@ const titleTone: Record<ChecklistItem['status'], string> = {
   done: 'text-dim line-through',
   parked: 'text-dim',
   cancelled: 'text-dim',
+};
+
+const RowTip = ({
+  item,
+  now,
+}: {
+  readonly item: ChecklistItem;
+  readonly now: Date;
+}): ReactElement => {
+  const standing = lineHoverText(item, now);
+  return (
+    <>
+      <span className="block">{hoverText(item, now)}</span>
+      {standing === null ? null : (
+        <span className="mt-1 block [overflow-wrap:anywhere] text-prose">{standing}</span>
+      )}
+    </>
+  );
 };
 
 const ScreenReaderOnly = ({ children }: { readonly children: string }): ReactElement => (
@@ -39,11 +64,11 @@ const StandingLine = ({
   return (
     <span
       className={cx(
-        'col-start-2 flex min-w-0 flex-wrap gap-x-1.5 text-label leading-[17px] [overflow-wrap:anywhere]',
+        'col-start-2 flex min-w-0 gap-x-1.5 text-label leading-[17px] whitespace-nowrap',
         toOwner ? 'text-warn' : 'text-dim',
       )}
     >
-      <span className="min-w-0">{text}</span>
+      <span className="min-w-0 truncate">{text}</span>
       {toOwner ? (
         <Link
           to="/inbox"
@@ -71,7 +96,7 @@ export const ChecklistRow = ({
   readonly item: ChecklistItem;
   readonly now: Date;
 }): ReactElement => (
-  <Tooltip content={hoverText(item, now)} side="top" align="start">
+  <Tooltip content={<RowTip item={item} now={now} />} side="top" align="start">
     <li
       tabIndex={0}
       className="grid grid-cols-[15px_minmax(0,1fr)] gap-x-2.5 rounded-control px-1.5 py-1 hover:bg-hover focus-visible:-outline-offset-2"
