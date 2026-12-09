@@ -169,9 +169,18 @@ export const readOwnerReply = async (
   }
 };
 
+const readsRunning = new Set<Promise<void>>();
+
+export const settleOwnerReplyReads = async (): Promise<void> => {
+  while (readsRunning.size > 0) await Promise.allSettled([...readsRunning]);
+};
+
 export const watchOwnerReplies = (): void => {
   onRunClosed((run) => {
-    readOwnerReply(run).catch(() => undefined);
+    const reading: Promise<void> = readOwnerReply(run)
+      .catch(() => undefined)
+      .finally(() => readsRunning.delete(reading));
+    readsRunning.add(reading);
   });
   onRunOpening(async ({ sessionId }) => {
     await clearOwnerReply(sessionId);

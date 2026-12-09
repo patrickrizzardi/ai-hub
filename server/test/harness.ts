@@ -712,6 +712,10 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
     upgradeStatus(wsUrl, socketHeaders(userId, socketOptions));
 
   const stop: Harness['stop'] = async () => {
+    const { settleOwnerReplyReads } = await import('../modules/sessions/ownerReply');
+    const { settleRunCloses } = await import('../modules/sessions/runLog');
+    await settleRunCloses();
+    await settleOwnerReplyReads();
     await app.close();
     await sequelize.close();
     await rm(scratch, { recursive: true, force: true });

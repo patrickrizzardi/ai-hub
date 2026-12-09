@@ -228,6 +228,12 @@ const logged =
     console.error(`Session ${sessionId}: ${what} run ${runId} failed`, error);
   };
 
+const closesRunning = new Set<Promise<void>>();
+
+export const settleRunCloses = async (): Promise<void> => {
+  while (closesRunning.size > 0) await Promise.allSettled([...closesRunning]);
+};
+
 export const openRun = (start: RunStart): RunRecord => {
   let failed = false;
   const startedAt = new Date();
@@ -276,10 +282,13 @@ export const openRun = (start: RunStart): RunRecord => {
     close: (ended) => {
       const endedAt = new Date();
       const { outcome, error, errorKind, reply } = endingOf(ended);
-      finish(
+      const finishing: Promise<void> = finish(
         { endedAt, outcome, error, errorKind, ...bounded(reply) },
         { outcome, lastReply: repliesOf(ended).at(-1) ?? '' },
-      ).catch(logged(start, 'closing'));
+      )
+        .catch(logged(start, 'closing'))
+        .finally(() => closesRunning.delete(finishing));
+      closesRunning.add(finishing);
     },
   };
 };
