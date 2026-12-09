@@ -33,6 +33,24 @@ const withTask = (item: ChecklistItem, task: TaskView): ChecklistItem => ({
   blockedBy: task.blockedBy,
 });
 
+const REFETCH_COALESCE_MS = 300;
+
+const pendingRefetches = new WeakMap<QueryClient, Map<string, ReturnType<typeof setTimeout>>>();
+
+const refetchSoon = (client: QueryClient, queryKey: ReadonlyArray<unknown>): void => {
+  const pending = pendingRefetches.get(client) ?? new Map<string, ReturnType<typeof setTimeout>>();
+  pendingRefetches.set(client, pending);
+  const keyText = JSON.stringify(queryKey);
+  if (pending.has(keyText)) return;
+  pending.set(
+    keyText,
+    setTimeout(() => {
+      pending.delete(keyText);
+      inBackground(client.invalidateQueries({ queryKey }));
+    }, REFETCH_COALESCE_MS),
+  );
+};
+
 const checklistQueries = (client: QueryClient): ReadonlyArray<ReadonlyArray<unknown>> =>
   client
     .getQueryCache()
@@ -44,7 +62,7 @@ export const applyChecklistTask = (client: QueryClient, task: TaskView): void =>
     const held = client.getQueryData<SessionChecklist>(queryKey);
     const item = held?.items.find((candidate) => candidate.id === task.id);
     if (held === undefined || item === undefined) {
-      inBackground(client.invalidateQueries({ queryKey }));
+      refetchSoon(client, queryKey);
       continue;
     }
     const changed = withTask(item, task);
@@ -52,7 +70,7 @@ export const applyChecklistTask = (client: QueryClient, task: TaskView): void =>
       items: held.items.map((candidate) => (candidate.id === task.id ? changed : candidate)),
     });
     if (item.status !== task.status || item.blockedBy !== task.blockedBy) {
-      inBackground(client.invalidateQueries({ queryKey }));
+      refetchSoon(client, queryKey);
     }
   }
 };
@@ -61,7 +79,7 @@ export const applyChecklistStep = (client: QueryClient, taskId: number): void =>
   for (const queryKey of checklistQueries(client)) {
     const held = client.getQueryData<SessionChecklist>(queryKey);
     if (held?.items.some((item) => item.id === taskId) === true) {
-      inBackground(client.invalidateQueries({ queryKey }));
+      refetchSoon(client, queryKey);
     }
   }
 };
