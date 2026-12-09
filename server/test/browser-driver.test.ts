@@ -201,6 +201,69 @@ describe('a drive that cannot start', () => {
   });
 });
 
+describe('a drive whose run ends while its browser starts', () => {
+  // Bug caught: a run ending or a browser crashing before the drive was in the open drives, which
+  // left the drive, its browser and its row open until the idle limit.
+  test('High: finalises the drive that opens after the run ended', async () => {
+    const kit = await import('../modules/browserDriver/kit');
+    const { driveOfSession, endSessionDrive, openDriveCount } =
+      await import('../modules/browserDriver/drives');
+    const { readDrivesOfSession } = await import('../modules/browserDriver/driveLog');
+    const launch = Promise.withResolvers<void>();
+    const launching = Promise.withResolvers<void>();
+    const closed: Array<string> = [];
+    const page = {
+      setDefaultTimeout: () => undefined,
+      setDefaultNavigationTimeout: () => undefined,
+      on: () => undefined,
+      video: () => null,
+    };
+    const context = {
+      on: () => undefined,
+      newPage: async () => page,
+      close: async () => undefined,
+    };
+    const browser = {
+      on: () => undefined,
+      newContext: async () => context,
+      close: async () => undefined,
+    };
+    kit.useBrowserEnvironmentForTests({
+      chromium: { connectOverCDP: async () => browser } as never,
+      launchBrowser: async () => {
+        launching.resolve();
+        await launch.promise;
+        return {
+          dialCdp: async () => {
+            throw new Error('not dialled');
+          },
+          exited: new Promise<string>(() => undefined),
+          diagnose: () => '',
+          close: async () => {
+            closed.push('closed');
+          },
+        };
+      },
+    });
+    const next = await newOwner();
+    const starting = driveOfSession(next);
+    await launching.promise;
+    expect(await endSessionDrive(next.sessionId, 'runEnded')).toBeNull();
+    launch.resolve();
+    const started = await starting;
+    expect(started.ok).toBe(true);
+    let row = (await readDrivesOfSession(next.sessionId))[0];
+    for (let waited = 0; row?.status === 'open' && waited < 20; waited += 1) {
+      await Bun.sleep(100);
+      row = (await readDrivesOfSession(next.sessionId))[0];
+    }
+    expect(row).toMatchObject({ status: 'failed', endReason: 'nothingRecorded' });
+    expect(closed).toEqual(['closed']);
+    expect(openDriveCount()).toBe(0);
+    kit.useBrowserEnvironmentForTests(null);
+  });
+});
+
 describe('the drive log at boot', () => {
   // Bug caught: a drive left open by a hub that stopped staying open forever.
   test('marks the drives a stopped hub left open as abandoned', async () => {

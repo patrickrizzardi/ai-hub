@@ -44,6 +44,7 @@ export interface PullRequestGiven {
 const live = new Map<string, Entry>();
 const starting = new Map<string, Promise<DriveResult<Entry>>>();
 const endedNotes = new Map<string, string>();
+const endedWhileStarting = new Map<string, string>();
 
 const describeEnd = (reason: string, outcome: DriveOutcome): string =>
   `Your earlier drive ended (${reason}). ${
@@ -65,7 +66,10 @@ export const endSessionDrive = async (
   own = false,
 ): Promise<DriveOutcome | null> => {
   const entry = live.get(sessionId);
-  if (entry === undefined) return null;
+  if (entry === undefined) {
+    if (!own && starting.has(sessionId)) endedWhileStarting.set(sessionId, reason);
+    return null;
+  }
   forget(sessionId, entry);
   const outcome = await entry.drive.end(reason);
   if (!own) endedNotes.set(sessionId, describeEnd(reason, outcome));
@@ -175,8 +179,11 @@ export const driveOfSession = async (
   );
   starting.set(sessionId, opening);
   const entry = await opening.finally(() => starting.delete(sessionId));
+  const endedEarly = endedWhileStarting.get(sessionId);
+  endedWhileStarting.delete(sessionId);
   if (!entry.ok) return entry;
   live.set(sessionId, entry.value);
+  if (endedEarly !== undefined) endLater(sessionId, endedEarly);
   return driveOk({ drive: entry.value.drive, opened: true, note });
 };
 
