@@ -28,7 +28,7 @@ This covers all text the hub ships to agents: tool descriptions, each field's `d
 
 ## Grading checklist
 
-The Adherence Fixer grades each batch of tools against this list after the worker finishes. Every item is pass/fail, judged from the tool's description, field texts, group block and map line; items 15 and 16 also need the code (cite file:line). Report each failure by item number and tool.
+The Adherence Fixer grades each batch of tools against this list after the worker finishes. Every item is pass/fail, judged from the tool's description, field texts, group block and map line; items 9 and 10 also need the code (cite file:line). Report each failure by item number and tool. `server/test/tool-text-rules.test.ts` and `server/test/tool-map.test.ts` check the mechanical rules; this list holds only what they can't judge.
 
 **What and when**
 1. The first sentence says what the tool does and what it changes, or that it is read-only.
@@ -40,32 +40,24 @@ The Adherence Fixer grades each batch of tools against this list after the worke
 
 5. Each id field says which tool gives the id.
 6. Each field says what left out, null and empty do, where they differ.
-7. No field restates its schema: type, enum values, size or count limits, required, default.
 
 **Trimming**
 
-8. Nothing repeats the tool's group or pattern block, the hub-wide blocks, or the map line. Inside the tool, the description and its fields never repeat each other.
-9. No history.
-10. No filler or emphasis.
-11. Nothing says who holds the tool.
-12. Deletion test: removing any one sentence would let a call be refused or go wrong, or let the agent pick the wrong tool.
+7. Deletion test: removing any one sentence would let a call be refused or go wrong, or let the agent pick the wrong tool.
 
 **Tool vs rule**
 
-13. No org policy.
-14. No Library item or owner's name.
-15. Every stated limit is enforced by the code.
-16. Every code limit a caller can hit is stated.
+8. No org policy.
+9. Every stated limit is enforced by the code.
+10. Every code limit a caller can hit is stated.
 
 **Blocks, per batch**
 
-17. Every block sentence applies to every keyed tool.
-18. No block holds a limit that only one tool's code enforces.
+11. Every block sentence applies to every keyed tool.
+12. No block holds a limit that only one tool's code enforces.
 
 **Map line**
 
-19. One line, beginning "use for", at most 20 words.
-20. "not Y (use Z)" only for a look-alike declared next to the tool in code.
-21. The map line is not repeated in the description and doesn't contradict it.
+13. The map line is not repeated in the description and doesn't contradict it.
 
-**Batch level:** no sentence appears in two tools outside a block; look-alike pairs agree both ways; no tool's text contradicts another's (for example, one tool saying only the owner writes plans while another lets the plan's leader edit them).
+**Batch level:** no tool's text contradicts another's (for example, one tool saying only the owner writes plans while another lets the plan's leader edit them).
