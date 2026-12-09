@@ -20,6 +20,11 @@ export interface RunScratch {
 }
 
 const scratches = new Map<string, RunScratch>();
+const endListeners = new Set<(sessionId: string) => void>();
+
+export const onRunScratchEnd = (listener: (sessionId: string) => void): void => {
+  endListeners.add(listener);
+};
 
 export const noteRunScratch = (sessionId: string, scratch: RunScratch): void => {
   scratches.set(sessionId, scratch);
@@ -27,7 +32,9 @@ export const noteRunScratch = (sessionId: string, scratch: RunScratch): void => 
 
 // Forgets the session's scratch, unless a later process of the session noted its own.
 export const forgetRunScratch = (sessionId: string, scratch: RunScratch): void => {
-  if (scratches.get(sessionId) === scratch) scratches.delete(sessionId);
+  if (scratches.get(sessionId) !== scratch) return;
+  scratches.delete(sessionId);
+  for (const listener of endListeners) listener(sessionId);
 };
 
 export const runScratchOf = (sessionId: string): RunScratch | undefined => scratches.get(sessionId);

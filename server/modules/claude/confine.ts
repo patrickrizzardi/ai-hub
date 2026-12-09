@@ -8,7 +8,14 @@ import { baseEnv, configEnv, run } from '../git/git';
 import type { GitResult } from '../git/git';
 import { HARDENED } from '../git/repoGitRun';
 import { isScratchPath, isWorkspacePath } from '../projects/workspace';
-import { bwrapBinary, dropScratch, newScratch, sandboxArgs, systemArgs } from '../sandbox/bwrap';
+import {
+  bwrapBinary,
+  dropScratch,
+  newScratch,
+  REACH_SOCKET_INSIDE,
+  sandboxArgs,
+  systemArgs,
+} from '../sandbox/bwrap';
 import { checkServiceRoutes, openEgress } from '../sandbox/egress';
 import type { Egress, ServiceRoute } from '../sandbox/egress';
 import { isRepoPath, isWorktreePath } from '../worktrees/paths';
@@ -279,7 +286,16 @@ export const confinedSpawn =
     const child = spawn(
       bwrapBinary(),
       [
-        ...sandboxArgs({ cwd, readOnly, network: egress.network, command, home, scratch, binds }),
+        ...sandboxArgs({
+          cwd,
+          readOnly,
+          network: egress.network,
+          command,
+          home,
+          scratch,
+          binds,
+          reachSocket: REACH_SOCKET_INSIDE,
+        }),
         ...args,
       ],
       {

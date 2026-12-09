@@ -29,6 +29,58 @@ export const OTHER_TOOLS = {
     useFor: 'use for starting stopped or failed services',
     lookAlikes: [{ notFor: 'a look', instead: ['services_status'] }],
   },
+  mcp__hub__browser_start_drive: {
+    category: 'browser',
+    label: 'Browser Start Drive',
+    description:
+      "Opens the session's browser drive, or sets its pull request, so the hub records the app the agent booted in its sandbox",
+    useFor: 'use for starting a recorded browser drive for a pull request',
+    lookAlikes: [{ notFor: 'opening a page', instead: ['browser_navigate'] }],
+  },
+  mcp__hub__browser_navigate: {
+    category: 'browser',
+    label: 'Browser Navigate',
+    description:
+      "Opens a URL of the app in the sandbox in the drive's browser and waits for it to settle",
+    useFor: "use for opening a page of the sandbox's app in the recorded browser",
+    lookAlikes: [{ notFor: 'recording a pull request', instead: ['browser_start_drive'] }],
+  },
+  mcp__hub__browser_snapshot: {
+    category: 'browser',
+    label: 'Browser Snapshot',
+    description: "Reads the drive's page as an accessibility tree: roles and accessible names",
+    useFor: "use for reading the recorded browser's page as text",
+    lookAlikes: [{ notFor: 'how the page looks', instead: ['browser_screenshot'] }],
+  },
+  mcp__hub__browser_click: {
+    category: 'browser',
+    label: 'Browser Click',
+    description: 'Clicks the one element with a given role and accessible name in the drive',
+    useFor: 'use for clicking an element of the recorded browser by its accessible name',
+    lookAlikes: [{ notFor: 'typing text', instead: ['browser_type'] }],
+  },
+  mcp__hub__browser_type: {
+    category: 'browser',
+    label: 'Browser Type',
+    description: 'Fills the one field with a given role and accessible name in the drive',
+    useFor: 'use for typing into a field of the recorded browser by its accessible name',
+    lookAlikes: [{ notFor: 'clicking', instead: ['browser_click'] }],
+  },
+  mcp__hub__browser_screenshot: {
+    category: 'browser',
+    label: 'Browser Screenshot',
+    description: "Takes a screenshot of the drive's page, kept in the hub's recording of the drive",
+    useFor: "use for a screenshot of the recorded browser's page",
+    lookAlikes: [{ notFor: "reading the page's text", instead: ['browser_snapshot'] }],
+  },
+  mcp__hub__browser_end_drive: {
+    category: 'browser',
+    label: 'Browser End Drive',
+    description:
+      'Ends the browser drive and has the hub store its video and screenshots as a proof artifact',
+    useFor: "use for ending the session's browser drive and storing its recording",
+    lookAlikes: [],
+  },
   mcp__hub__toolchain_request: {
     category: 'services',
     useFor: 'use for asking for a toolchain the image lacks',

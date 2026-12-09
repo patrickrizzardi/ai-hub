@@ -135,7 +135,7 @@ const STATUS_TEXT: Record<number, string> = {
   504: 'Gateway Timeout',
 };
 
-const answer = (client: Socket, status: number, text: string): void => {
+export const answer = (client: Socket, status: number, text: string): void => {
   const body = `${text}\n`;
   client.end(
     `HTTP/1.1 ${status} ${STATUS_TEXT[status] ?? ''}\r\nContent-Type: text/plain; charset=utf-8\r\n` +
@@ -144,7 +144,7 @@ const answer = (client: Socket, status: number, text: string): void => {
 };
 
 // Pipes two connected sockets both ways; either side's close or error takes the other down.
-const splice = (a: Socket, b: Socket, idleMs: number | null): void => {
+export const splice = (a: Socket, b: Socket, idleMs: number | null): void => {
   for (const [from, to] of [
     [a, b],
     [b, a],

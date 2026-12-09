@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { closeSync } from 'node:fs';
+import { closeSync, rmSync } from 'node:fs';
 import { createConnection, createServer } from 'node:net';
 import type { Socket } from 'node:net';
 import { constants } from 'node:os';
@@ -9,7 +9,7 @@ import { constants } from 'node:os';
  * process an egress sandbox starts (sandbox/bwrap.ts). It is run, never imported, and only this
  * file is bound into the sandbox, so it imports nothing but Node's built-ins.
  *
- *   bun relay.ts <cwd> <proxyPort>=<socket> [<port>=<socket> ...] -- <command> [args ...]
+ *   bun relay.ts <cwd> [--reach=<socket>] <proxyPort>=<socket> [<port>=<socket> ...] -- <command> [args ...]
  *
  * It listens on 127.0.0.1:<port> for each pair, the first being the HTTP proxy, and pipes every
  * connection to the pair's unix socket. Once all listen, it starts the command in cwd with the
@@ -25,10 +25,13 @@ import { constants } from 'node:os';
  * holds no privilege and no policy: whatever it does, the agent reaches only the hub's sockets.
  */
 
+const REACH_FLAG = '--reach=';
 const RETRY_EVERY_MS = 10;
 const RETRY_FOR_MS = 2000;
 const TOKEN_FD = 3;
 const LOOPBACK = 'localhost,127.0.0.1,::1';
+const REACH_LINE_MAX_BYTES = 8;
+const REACH_LINE_TIMEOUT_MS = 5000;
 
 interface Listener {
   port: number;
@@ -37,9 +40,18 @@ interface Listener {
 
 const parseArgs = (
   argv: ReadonlyArray<string>,
-): { cwd: string; listeners: Array<Listener>; command: string; args: Array<string> } => {
+): {
+  cwd: string;
+  reach: string | null;
+  listeners: Array<Listener>;
+  command: string;
+  args: Array<string>;
+} => {
   const split = argv.indexOf('--');
-  const [cwd = '', ...pairs] = split < 0 ? [] : argv.slice(0, split);
+  const [cwd = '', ...given] = split < 0 ? [] : argv.slice(0, split);
+  const reach =
+    given.find((argument) => argument.startsWith(REACH_FLAG))?.slice(REACH_FLAG.length) ?? null;
+  const pairs = given.filter((argument) => !argument.startsWith(REACH_FLAG));
   const [command = '', ...args] = split < 0 ? [] : argv.slice(split + 1);
   const listeners = pairs.map((pair) => {
     const at = pair.indexOf('=');
@@ -49,13 +61,14 @@ const parseArgs = (
     cwd === '' ||
     command === '' ||
     listeners.length === 0 ||
+    reach === '' ||
     listeners.some(({ port, socket }) => !Number.isInteger(port) || socket === '')
   ) {
     throw new Error(
-      'usage: relay.ts <cwd> <proxyPort>=<socket> [<port>=<socket> ...] -- <command> [args ...]',
+      'usage: relay.ts <cwd> [--reach=<socket>] <proxyPort>=<socket> [<port>=<socket> ...] -- <command> [args ...]',
     );
   }
-  return { cwd, listeners, command, args };
+  return { cwd, reach, listeners, command, args };
 };
 
 // Connects to the unix socket, retrying while it is missing or not yet listening.
@@ -103,9 +116,50 @@ const relay = async ({ port, socket }: Listener): Promise<void> =>
     server.listen({ host: '127.0.0.1', port }, ready);
   });
 
+const serveReach = async (socket: string): Promise<void> =>
+  new Promise((ready, failed) => {
+    rmSync(socket, { force: true });
+    const server = createServer((hub) => {
+      hub.on('error', () => undefined);
+      let line = '';
+      const timer = setTimeout(() => hub.destroy(), REACH_LINE_TIMEOUT_MS);
+      const onData = (chunk: Buffer): void => {
+        line += chunk.toString('latin1');
+        const end = line.indexOf('\n');
+        if (end < 0 && line.length <= REACH_LINE_MAX_BYTES) return;
+        hub.off('data', onData);
+        hub.pause();
+        clearTimeout(timer);
+        const port = Number(line.slice(0, end));
+        const rest = Buffer.from(line.slice(end + 1), 'latin1');
+        if (end < 0 || !Number.isInteger(port) || port < 1 || port > 65535) {
+          hub.end('refused\n');
+          return;
+        }
+        const app = createConnection({ host: '127.0.0.1', port });
+        app.once('error', () => {
+          hub.end('refused\n');
+        });
+        app.once('connect', () => {
+          app.on('error', () => hub.destroy());
+          hub.on('close', () => app.destroy());
+          app.on('close', () => hub.destroy());
+          hub.write('ok\n');
+          if (rest.length > 0) app.write(rest);
+          hub.pipe(app).pipe(hub);
+          hub.resume();
+        });
+      };
+      hub.on('data', onData);
+      hub.on('close', () => clearTimeout(timer));
+    });
+    server.once('error', failed);
+    server.listen({ path: socket }, ready);
+  });
+
 const run = async (): Promise<void> => {
-  const { cwd, listeners, command, args } = parseArgs(process.argv.slice(2));
-  await Promise.all(listeners.map(relay));
+  const { cwd, reach, listeners, command, args } = parseArgs(process.argv.slice(2));
+  await Promise.all([...listeners.map(relay), ...(reach === null ? [] : [serveReach(reach)])]);
   const proxy = `http://127.0.0.1:${listeners[0]?.port ?? 0}`;
   const child = spawn(command, args, {
     cwd,

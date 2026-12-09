@@ -23,6 +23,8 @@
   "language": "en,en-GB",
   // words - list of words to be always considered correct
   "words": [
+    "webrtc", // Chromium's own flag the browser driver passes (browserDriver/drive.ts)
+    "undriven", // a feature-map path no browser drive covered (docs/design/ui-standards.md, the proof view)
     "fflate", // the zip library the Office converters and the file kind check use (files/sniff.ts, convert.ts)
     "unpdf", // the PDF reader that counts a PDF's pages and finds a password (files/sniff.ts)
     "rels", // the relationship parts of an Office file (.rels; files/convert.ts)
