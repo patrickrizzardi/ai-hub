@@ -37,7 +37,7 @@ const NOW = new Date(2026, 11, 9, 16, 0);
 const at = (day: number, hour: number, minute = 0): string =>
   new Date(2026, 11, day, hour, minute).toISOString();
 
-test('open pull requests are ordered by newest update, merged by newest merge, closed by newest close', () => {
+test('High: a merged pull request listed by its last update instead of its merge, or an open one by an old update: open by newest update, merged by newest merge, closed by newest close', () => {
   const rows = [
     listed(pullRow({ number: 1, updatedAt: at(9, 9) })),
     listed(pullRow({ number: 2, updatedAt: at(9, 11) })),
@@ -50,12 +50,12 @@ test('open pull requests are ordered by newest update, merged by newest merge, c
   expect(inTab(rows, 'closed').map(({ pull }) => pull.number)).toEqual([5]);
 });
 
-test('a merged pull request with no end time is ordered by its update, never dropped', () => {
+test('High: a merged pull request with no end time dropped from the list or sorted as NaN: it is ordered by its update', () => {
   const rows = [listed(pullRow({ number: 6, state: 'merged', updatedAt: at(5, 9) }))];
   expect(inTab(rows, 'merged')).toHaveLength(1);
 });
 
-test('tab counts keep a draft in Open and count each state once', () => {
+test('High: a draft counted outside Open, or a pull counted in two tabs: tab counts keep a draft in Open and count each state once', () => {
   const counts = tabCounts([
     listed(pullRow({ number: 1, draft: true })),
     listed(pullRow({ number: 2, state: 'merged' })),
@@ -65,7 +65,7 @@ test('tab counts keep a draft in Open and count each state once', () => {
   expect(counts).toEqual({ open: 1, merged: 1, closed: 2 });
 });
 
-test('the time text names today by clock, yesterday, and older days by date, per state', () => {
+test('High: yesterday or an older day shown as a clock time, or the wrong verb for the state: the time text names today by clock, yesterday, and older days by date, per state', () => {
   expect(whenText(pullRow({ number: 1, updatedAt: at(9, 14, 52) }), NOW).text).toBe(
     'updated 14:52',
   );
@@ -89,7 +89,7 @@ test('the time text names today by clock, yesterday, and older days by date, per
   ).toBe('closed 2 Dec');
 });
 
-test('an open pull request whose verdict is for an older head reads "new push" and is flagged', () => {
+test('High: a verdict of an older head read as current on an open pull request: it reads "new push" and is flagged', () => {
   const when = whenText(
     pullRow({
       number: 7,
@@ -106,7 +106,7 @@ test('an open pull request whose verdict is for an older head reads "new push" a
   expect(when).toEqual({ text: 'new push 2 Dec', newPush: true });
 });
 
-test('a merged pull request never reads "new push", whatever its verdict says', () => {
+test('High: a merged pull request flagged "new push" from a stale verdict: it never reads "new push"', () => {
   const when = whenText(
     pullRow({
       number: 8,
@@ -125,7 +125,7 @@ test('a merged pull request never reads "new push", whatever its verdict says', 
   expect(when.newPush).toBe(false);
 });
 
-test('search finds a pull request by title, number, project name and rule name', () => {
+test('High: a pull request unfindable by number, project name or rule name, or an empty search hiding rows: search finds by title, number, project name and rule name', () => {
   const agentPull = listed(pullRow({ number: 214, title: 'Streak freeze' }), 'Thrively');
   const syncPull = listed(
     pullRow({
@@ -144,7 +144,7 @@ test('search finds a pull request by title, number, project name and rule name',
   expect(matchesPullSearch(syncPull, '')).toBe(true);
 });
 
-test('paging shows ten at a time, clamps a page past the end and counts the rows shown', () => {
+test('High: an off-by-one page, a page past the end shown empty, or a wrong "rows shown" range: paging shows ten at a time, clamps and counts the rows shown', () => {
   const rows = Array.from({ length: 23 }, (_, index) => listed(pullRow({ number: index + 1 })));
   const first = pageOf(rows, 1);
   expect(first.rows).toHaveLength(PULLS_PER_PAGE);
