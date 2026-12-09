@@ -293,9 +293,9 @@ const settleIfIdle = (sessionId: string): void => {
   busySince.delete(sessionId);
   const busyMs = since === undefined ? 0 : Date.now() - since;
   for (const listener of settleListeners) {
-    const listening: Promise<void> = (async () => {
-      await listener(sessionId, busyMs);
-    })().finally(() => settling.delete(listening));
+    const listening: Promise<void> = (async () => listener(sessionId, busyMs))()
+      .catch((error: unknown) => console.error('A settle listener failed', error))
+      .finally(() => settling.delete(listening));
     settling.add(listening);
   }
   // after the listeners, so a report they handed to a wait is already its own (waitStalled.ts)
