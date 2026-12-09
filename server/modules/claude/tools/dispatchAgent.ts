@@ -35,7 +35,7 @@ import { handoffFieldSchemas } from './handOff';
 
 export const DISPATCH_AGENT_DESCRIPTION = [
   'Starts one of your agents on a task, or sends a message to an agent you started.',
-  "New agent: agentId and text, with projectId for one of the agent's projects (list_agents shows the agents you may dispatch, their projects and caps). With no projectId the agent has no project: it works in a scratch folder of its own, emptied after every run, so nothing it writes persists, no other agent sees it, and it has no project files to read.",
+  "New agent: agentId, text and taskId (the card it is sent for; a new agent without one is refused, so file the card with create_task or pick an existing one first), with projectId for one of the agent's projects (list_agents shows the agents you may dispatch, their projects and caps). With no projectId the agent has no project: it works in a scratch folder of its own, emptied after every run, so nothing it writes persists, no other agent sees it, and it has no project files to read.",
   "Continue: sessionId and text instead. Only a session you started, while your seat still has a delegate line to its agent (any other: 'No such session'). It keeps its memory of earlier work and runs in the project it is in now (change_project may have moved it). With the hub's refuse-at-context-limit setting on, a worker's session past the context limit refuses the message and says what to do; a lead's continues.",
   "Where a new agent in a project works: without worktree, in the project's shared folder, which is read-only; it must make a git worktree of its own (worktree_create) before it changes a file. With worktree, the hub first makes a worktree for it, with worktree_create's refusals, and the agent starts inside it, able to write; the call answers once it is made, and is refused with no agent started when it cannot be. You get no access to the agent's worktree. Agents that hand each other files must share a branch (push and pick it up) or work in the same project: no-project agents never see each other's files.",
   "Replacing a worktree: replacesSessionId with agentId, projectId, text and handoff. The new agent takes over that session's worktree: the same folder and branch, uncommitted changes included, with every untracked and ignored file kept, such as a Rust target/ or node_modules/. The old session loses it at once (its next message runs in the read-only shared folder). Your text comes first in the new agent's first message. Refused, with no agent started, when the session is not one you started, is in another project than projectId, has a run going (wait for it or stop it first), has no worktree, or its worktree is being removed or gone.",
@@ -109,7 +109,7 @@ const inputSchema = {
     .positive()
     .optional()
     .describe(
-      "Only for a new agent: the number of the board card you send it for (read_board lists them). A new agent is not the card's assignee and cannot see the card unless you give it here; it can then read_task that card, and only that card (not its dependencies, siblings or plan), and is not assigned it or able to change it. Refused with 'Card not found', and no agent is started, for a card you do not see. Left out: it sees only what its own agent sees on the board. Not with sessionId: a continued session keeps the card it was sent for",
+      "Required for a new agent (refused without it, and no agent is started), including a replacement; not with sessionId, where a continued session keeps the card it was sent for. The number of the board card you send it for (read_board lists them, create_task files one). The new agent is not the card's assignee; it can read_task that card, and only that card (not its dependencies, siblings or plan), and cannot change it. Refused with 'Card not found', and no agent is started, for a card you do not see",
     ),
   handoff: z
     .strictObject(handoffFieldSchemas)
@@ -126,6 +126,9 @@ const inputSchema = {
 };
 
 type Input = { [K in keyof typeof inputSchema]: z.infer<(typeof inputSchema)[K]> };
+
+const NEW_AGENT_NEEDS_CARD =
+  "a new agent needs a card: pass taskId. File one with create_task, or pick an existing card from read_board that is this agent's work. A throwaway card made only to satisfy this, or one catch-all card reused for unrelated work, doesn't count: the card is the agent's task, so make it say what the agent is to do.";
 
 const HANDOFF_ONLY_WITH_REPLACEMENT =
   'handoff is only for a replacement (with replacesSessionId): a normal dispatch takes none, so put what the agent needs in text.';
@@ -204,6 +207,7 @@ const requestOf = ({
   if (agentId === undefined) {
     return 'a new agent needs an agentId; to continue one, give its sessionId.';
   }
+  if (taskId === undefined) return NEW_AGENT_NEEDS_CARD;
   if (interrupt) return 'interrupt needs the sessionId of a running agent.';
   if (approve) return 'approve needs the sessionId of the agent whose back brief you approve.';
   if (worktree !== undefined && projectId === undefined) {
@@ -217,7 +221,7 @@ const requestOf = ({
     text,
     ...(worktree === undefined ? {} : { worktree }),
     ...replacement,
-    ...(taskId === undefined ? {} : { taskId }),
+    taskId,
     ...passed,
   };
 };

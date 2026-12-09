@@ -1,3 +1,4 @@
+import { withDispatchCard } from './dispatchCard';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 import type { RunOptions, startTurn, TurnPrompt } from '../modules/claude/execute';
 import type { HubToolDefinition } from '../modules/claude/tools';
@@ -127,7 +128,7 @@ const toolsOf =
       (candidate: HubToolDefinition) => candidate.name === tool,
     );
     if (definition === undefined) throw new Error(`the run has no ${tool}`);
-    const result = (await definition.handler(input, {
+    const result = (await definition.handler(await withDispatchCard(tool, input), {
       signal: new AbortController().signal,
     })) as ToolText;
     return result.content.map((part) => part.text).join('\n');

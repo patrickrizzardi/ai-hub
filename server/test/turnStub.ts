@@ -6,6 +6,7 @@ import { createTurnInput, promptOf, textOf as messageText } from '../modules/cla
 import type { Message, TurnPrompt } from '../modules/claude/turnInput';
 import { pushStamper } from '../modules/images/send';
 import type { Harness } from './harness';
+import { withDispatchCard } from './dispatchCard';
 
 type TurnResult = Awaited<ReturnType<typeof startTurn>['done']>;
 
@@ -156,7 +157,9 @@ export const toolsOf =
       (candidate: HubToolDefinition) => candidate.name === tool,
     );
     if (definition === undefined) throw new Error(`the run has no ${tool}`);
-    return (await definition.handler(input, { signal: new AbortController().signal })) as ToolText;
+    return (await definition.handler(await withDispatchCard(tool, input), {
+      signal: new AbortController().signal,
+    })) as ToolText;
   };
 
 export const textOf = (result: ToolText): string =>
