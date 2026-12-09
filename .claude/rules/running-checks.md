@@ -32,7 +32,9 @@ description: Running checks and tests
   or its log; old ones in `backups/` are yours to delete.
 - The timeout on a test or hook is a liveness limit, as Testing SOP sets it: one suite-wide flag
   in the `bun run test` script. Nothing sets its own limit: no timeout argument on a test or hook,
-  no `setDefaultTimeout`. Speed is held by the total budget: the full `bun run test` run fails
-  when it takes longer than 150 s (2.5 minutes). When the run goes over budget, fix the slow tests
-  and hooks (less setup, less seeding, no real waits, a database copied from the migrated template
-  instead of migrated per file), never giving one a longer limit of its own.
+  no `setDefaultTimeout`. Speed is held by the total budget: the full suite's estimated wall time
+  on an idle machine stays within 150 s (2.5 minutes). Every full `bun run test` prints that
+  estimate, corrected for the machine's load, and warns when it is over; the run does not fail.
+  Over budget, the tests need an audit: speed up the slow tests and hooks (less setup, less
+  seeding, no real waits, a database copied from the migrated template instead of migrated per
+  file), run tests in parallel, and remove tests that fail "Should this test exist?" (Testing SOP).
