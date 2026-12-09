@@ -1202,6 +1202,24 @@ describe('which hub tools an agent is served', () => {
       },
     );
 
+    // Medium tier. Bug caught: the run a mid-run move restarts built its hub tools (and so its inbox)
+    // with the hub's own attach instead of the session's, so a later wake of the moved session (a
+    // report from its own child) started a run owed to nobody and its dispatcher never heard of it.
+    test('a session moved mid-run still reports to its dispatcher after a later wake', async () => {
+      const { w, manager, child, moverRun } = await dispatchedMover('mv4');
+      await toolsOf(moverRun)('change_project', { projectId: w.beta });
+      const carriedOn = await until(() =>
+        runs.find((run) => run.sessionId === child && run !== moverRun),
+      );
+      await until(() => (carriedOn.finished ? true : undefined));
+      await until(() => (manager.sent.length > 0 ? manager.sent : undefined));
+      const { sendHubMessage } = await import('../modules/sessions/dispatch');
+      await sendHubMessage(w.user, child, 'a child of yours reported', null);
+      const [, later] = await until(() => (manager.sent.length > 1 ? manager.sent : undefined));
+      expect(later).toContain(`Session ${child}: finished.`);
+      release('mv4-m');
+    });
+
     // Medium tier. Bug caught: a run that ended on its own after calling change_project settled and
     // handed its report up, so the run the move then started settled with nobody to report to and
     // the dispatcher never heard the real result.
