@@ -177,12 +177,20 @@ const transcriptOf = async (user: number, sessionId: string) => {
   return v.parse(TranscriptSchema, answer.json).messages;
 };
 
-// The transcript's user messages of a session that carry attachments, once the stub has stored them.
-const attachedIn = async (user: number, sessionId: string, wanted: number) => {
+// The transcript's user messages of a session that carry exactly `carries` images and files, once the
+// stub has stored them and every link has landed: a message's images and its files are linked by two
+// statements, so a read between them finds the images with no files yet.
+const attachedIn = async (
+  user: number,
+  sessionId: string,
+  wanted: number,
+  carries: { images: number; files: number },
+) => {
   for (let tries = 0; tries < 400; tries += 1) {
     const found = (await transcriptOf(user, sessionId)).flatMap((entry) =>
       entry.type === 'message' &&
-      ((entry.images?.length ?? 0) > 0 || (entry.files?.length ?? 0) > 0)
+      (entry.images?.length ?? 0) === carries.images &&
+      (entry.files?.length ?? 0) === carries.files
         ? [entry]
         : [],
     );
@@ -443,7 +451,7 @@ describe('what the dispatched agent is given', () => {
     expect(String(wordsBlock?.['text'])).toContain('GATE da3-new look at these');
 
     // the target's chat: the chips on its first message, the ids block not among its words
-    const [message] = await attachedIn(chain.user, targetId, 1);
+    const [message] = await attachedIn(chain.user, targetId, 1, { images: 1, files: 2 });
     expect(message?.images?.map(({ id }) => id)).toEqual([copyImage]);
     expect(message?.files?.map(({ id, name }) => [id, name])).toEqual([
       [copyPdf, 'brief.pdf'],
@@ -485,7 +493,7 @@ describe('what the dispatched agent is given', () => {
       'text',
       'text',
     ]);
-    const [chip] = await attachedIn(chain.user, chain.lead.sessionId, 1);
+    const [chip] = await attachedIn(chain.user, chain.lead.sessionId, 1, { images: 0, files: 2 });
     expect(chip?.files?.map(({ id }) => id)).toEqual(copies);
   });
 
@@ -679,7 +687,7 @@ describe('consult_agent attachmentIds', () => {
     );
     expect(onDisk).toHaveLength(3);
     expect(onDisk.every(({ path }) => path === null)).toBe(true);
-    const [chips] = await attachedIn(chain.user, consultantId, 1);
+    const [chips] = await attachedIn(chain.user, consultantId, 1, { images: 1, files: 2 });
     expect(chips?.images).toHaveLength(1);
     expect(chips?.files).toHaveLength(2);
 
