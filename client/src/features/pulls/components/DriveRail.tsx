@@ -50,7 +50,7 @@ const DriveRow = ({
   readonly onSelect: () => void;
 }): ReactElement => {
   const { drive, tag } = entry;
-  const artifact = useArtifact(drive.artifactId ?? '');
+  const artifact = useArtifact(drive.artifactId);
   const firstShot = artifact.data?.frames.find((frame) => frame.kind === 'screenshot');
   const shots = artifact.data?.frames.filter((frame) => frame.kind === 'screenshot').length ?? 0;
   const seconds =

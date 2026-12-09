@@ -110,6 +110,9 @@ const fakeHub = (stored: Array<DoorVerdict>, computed: DoorVerdict | null = null
             proof: null,
           });
         }
+        if (path === '/artifacts/') {
+          return json({ artifacts: [] });
+        }
         if (path === '/projects') {
           return json([{ id: 7, name: 'thrively', githubUrl: 'https://github.com/acme/thrively' }]);
         }

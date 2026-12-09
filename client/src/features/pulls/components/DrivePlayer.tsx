@@ -34,7 +34,7 @@ interface DrivePlayerProps {
 
 export const DrivePlayer = ({ entry, agentName, headSha }: DrivePlayerProps): ReactElement => {
   const { drive, tag } = entry;
-  const artifact = useArtifact(drive.artifactId ?? '');
+  const artifact = useArtifact(drive.artifactId);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [duration, setDuration] = useState<number | null>(null);
   const [current, setCurrent] = useState(0);
