@@ -64,6 +64,7 @@ interface PullShape {
   labels?: Array<string>;
   files: Array<{ filename: string; status?: string; previous_filename?: string }>;
   ci?: 'green' | 'red';
+  unfinishedRuns?: number;
   title?: string;
 }
 
@@ -97,7 +98,14 @@ const routePull = (pull: PullShape): void => {
     },
   });
   api.route('GET', `/repos/${SLUG}/commits/${pull.sha}/status`, { body: { statuses: [] } });
-  api.route('GET', `/repos/${SLUG}/actions/runs`, { body: { workflow_runs: [] } });
+  api.route('GET', `/repos/${SLUG}/actions/runs`, {
+    body: {
+      workflow_runs: Array.from({ length: pull.unfinishedRuns ?? 0 }, (_, index) => ({
+        id: index + 1,
+        status: 'in_progress',
+      })),
+    },
+  });
 };
 
 const verdictOf = async (number: number) =>
@@ -254,13 +262,20 @@ describe('the door verdict of a pull request', () => {
   });
 
   // Exit line 2: red CI is noProof even with every entry driven.
-  test('red CI is noProof naming the failed check', async () => {
+  test('red CI is noProof naming the failed check, and the view counts unfinished runs', async () => {
     const sha = await commit({ 'client/src/cart/Cart.vue': 'v3' });
-    routePull({ number: 43, sha, files: [{ filename: 'client/src/cart/Cart.vue' }], ci: 'red' });
+    routePull({
+      number: 43,
+      sha,
+      files: [{ filename: 'client/src/cart/Cart.vue' }],
+      ci: 'red',
+      unfinishedRuns: 2,
+    });
     await insertDrive({ number: 43, sha, routes: ['/cart'] });
     const answer = await verdictOf(43);
     expect(answer.json.verdict).toBe('noProof');
     expect(answer.json.reasons[0].text).toBe('CI is red: ci');
+    expect(answer.json.ci).toEqual({ checks: [{ name: 'ci', verdict: 'fail' }], running: 2 });
   });
 
   // Exit line 1: a door by path and by label is needsChief whatever else is true.
