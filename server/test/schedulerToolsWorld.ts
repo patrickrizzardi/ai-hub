@@ -4,12 +4,6 @@ import type { ToolText } from '../modules/claude/tools/contract';
 import { textOf } from '../modules/claude/turnInput';
 import type { Harness } from './harness';
 
-/*
- * What the scheduled-job tool tests share (scheduler-tools.test.ts, scheduler-tool-reach.test.ts):
- * an agent runner stub that records each run it was given, a hold that keeps those runs going, and
- * a caller that calls a hub tool through the handler its own run was given.
- */
-
 export const SCHEDULER_TOOLS = [
   'mcp__hub__list_scheduled_jobs',
   'mcp__hub__read_scheduled_job',
@@ -29,10 +23,8 @@ export interface Started {
 }
 
 export const started: Array<Started> = [];
-// runs of the stub wait for this before they end
 let gate: Promise<undefined> = Promise.resolve(undefined);
 
-// Keeps every run the stub starts from now on going, until the returned function is called.
 export const holdRuns = (): (() => undefined) => {
   const held = Promise.withResolvers<undefined>();
   gate = held.promise;
@@ -85,7 +77,6 @@ export const stubRunner: typeof startTurn = (prompt, session, options, { emit })
 
 export type Call = (tool: string, input: Record<string, unknown>) => Promise<string>;
 
-// A caller of the hub tools a run was given.
 export const callerFrom =
   (options: RunOptions): Call =>
   async (tool, input) => {
@@ -108,8 +99,6 @@ const waitForRun = async (prompt: string): Promise<Started> => {
   throw new Error('waited for the stub in vain');
 };
 
-// Starts a run of the agent from the owner's chat in the project, and answers what the runner was
-// given for it.
 export const runOptionsOf = async (
   h: Harness,
   userId: number,
@@ -125,7 +114,6 @@ export const runOptionsOf = async (
   return run.options;
 };
 
-// A caller of the hub tools a run of the agent was given.
 export const callerOf = async (
   h: Harness,
   userId: number,

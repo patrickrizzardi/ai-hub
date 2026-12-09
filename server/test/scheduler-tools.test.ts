@@ -14,14 +14,6 @@ import {
 } from './schedulerToolsWorld';
 import type { Call } from './schedulerToolsWorld';
 
-/*
- * The scheduled-job tools as an agent calls them (claude/tools/scheduler.ts over
- * sessions/hubScheduler.ts and modules/scheduler): the real app, database, dispatch and sweep, the
- * agent runner stubbed, each tool called through the handler a run was given. Medium tier: one
- * integration test per contract, read back through the owner's routes. Who may write which job is
- * scheduler-tool-reach.test.ts.
- */
-
 // oxlint-disable-next-line typescript/no-explicit-any -- tests assert on whatever shape came back
 type Json = any;
 
@@ -83,14 +75,12 @@ const idOf = (text: string): number => {
   return Number(found);
 };
 
-// A job made through the tool, and its id.
 const made = async (fields: Record<string, unknown> = {}): Promise<number> => {
   const text = await boss('create_scheduled_job', createInput(fields));
   expect(text.startsWith('Created.')).toBe(true);
   return idOf(text);
 };
 
-// A job the owner made for an agent the caller does not reach.
 const outsiderJob = async (): Promise<Json> => {
   const created = await h.api(user, 'POST', '/api/v1/scheduled-jobs', {
     ...createInput({ agentId: outsiderId }),
@@ -122,9 +112,7 @@ const openedSocket = async (): Promise<SocketClient> => {
 };
 
 describe('create_scheduled_job', () => {
-  // Bug: a job saved but never pushed, so an open Scheduler page misses it until reload; or any
-  // field not reaching the stored row.
-  test('saves the job as given and shows it live in the owner’s Scheduler', async () => {
+  test('Medium: a job saved but never pushed, or a field not reaching the row: saves the job as given and shows it live in the owner’s Scheduler', async () => {
     const socket = await openedSocket();
     const input = createInput();
     const text = await boss('create_scheduled_job', input);
@@ -144,7 +132,7 @@ describe('create_scheduled_job', () => {
     await socket.close();
   });
 
-  test('a job created off has no next run, and a bad schedule is refused naming the field', async () => {
+  test('Medium: a job created off has no next run, and a bad schedule is refused naming the field and saves nothing', async () => {
     const off = await made({ enabled: false });
     expect((await stored(off)).nextRunAt).toBeNull();
     const name = `Never ${crypto.randomUUID().slice(0, 8)}`;
@@ -160,9 +148,7 @@ describe('create_scheduled_job', () => {
 });
 
 describe('update_scheduled_job', () => {
-  // Bug: a field dropped on the way to the store, a change of name moving the next run, or a
-  // change reaching the store but not the owner's page.
-  test('changes the name, brief, agent and project, and leaves the next run alone', async () => {
+  test('Medium: a field dropped on the way to the store, or a rename moving the next run: changes the name, brief, agent and project, and shows live', async () => {
     const id = await made({ agentId: bossId });
     const before = (await stored(id)).nextRunAt;
     const socket = await openedSocket();
@@ -190,8 +176,7 @@ describe('update_scheduled_job', () => {
     await socket.close();
   });
 
-  // Bug: a new schedule or time zone saved but the next run left on the old time.
-  test('a new schedule and time zone move the next run', async () => {
+  test('Medium: a new schedule and time zone saved with the next run left on the old time', async () => {
     const id = await made();
     const at = new Date(Date.now() + minutes(60 * 72)).toISOString();
     const text = await boss('update_scheduled_job', {
@@ -207,8 +192,7 @@ describe('update_scheduled_job', () => {
     });
   });
 
-  // Bug: a disabled job keeping a next run (it would still fire), or a re-enabled one with none.
-  test('enabled false clears the next run and true works it out again', async () => {
+  test('Medium: a disabled job keeping a next run, or a re-enabled one with none', async () => {
     const id = await made();
     await boss('update_scheduled_job', { jobId: id, enabled: false });
     expect(await stored(id)).toMatchObject({ enabled: false, nextRunAt: null });
@@ -218,8 +202,7 @@ describe('update_scheduled_job', () => {
     expect(on.nextRunAt).not.toBeNull();
   });
 
-  // Bug: a once job that has fired staying off after a new time, as through the owner's route.
-  test('a new time on a once job that has fired turns it back on', async () => {
+  test('Medium: a once job that has fired staying off after a new time, as through the owner’s route', async () => {
     const id = await made({
       schedule: { kind: 'once', at: new Date(Date.now() + minutes(10)).toISOString() },
     });
@@ -236,8 +219,7 @@ describe('update_scheduled_job', () => {
 });
 
 describe('delete_scheduled_job', () => {
-  // Bug: the job still on an open Scheduler page after the tool deleted it, or its runs lost with it.
-  test('removes the job, keeps its runs, and tells the owner’s page', async () => {
+  test('Medium: the job still on an open Scheduler page after the delete, or its runs lost: removes the job, keeps its runs, and tells the page', async () => {
     const id = await made({ enabled: false });
     const run = await boss('run_scheduled_job_now', { jobId: id });
     expect(run.startsWith('Started.')).toBe(true);
@@ -257,8 +239,7 @@ describe('delete_scheduled_job', () => {
 });
 
 describe('preview_schedule', () => {
-  // Bug: the tool working out times by its own rules, not the store's.
-  test('answers the times the owner’s preview route does', async () => {
+  test('Medium: the tool working out times by its own rules, not the store’s', async () => {
     const body = { schedule: SCHEDULE, timeZone: 'Asia/Tokyo' };
     const route = (await h.api(user, 'POST', '/api/v1/scheduled-jobs/preview', body)).json;
     const text = await boss('preview_schedule', body);
@@ -268,8 +249,7 @@ describe('preview_schedule', () => {
 });
 
 describe('run_scheduled_job_now', () => {
-  // Bug: Run now not starting a session of the job's agent with its brief, or moving the schedule.
-  test('starts the job’s run at once, also when it is off', async () => {
+  test('Medium: Run now not starting a session of the agent with the brief, or moving the schedule: starts at once, also when the job is off', async () => {
     const brief = `Check the docs ${crypto.randomUUID()}`;
     const id = await made({ brief, enabled: false });
     const before = started.length;
@@ -280,8 +260,7 @@ describe('run_scheduled_job_now', () => {
     expect((await stored(id)).nextRunAt).toBeNull();
   });
 
-  // Bug: a refusal swallowed or thrown past the tool, leaving the agent without the reason.
-  test('the reasons it is refused reach the agent as text', async () => {
+  test('Medium: a refusal swallowed or thrown past the tool: the reasons Run now is refused reach the agent as text', async () => {
     const limited = await h.newAgent(user, {
       name: 'Limited',
       tools: ['Read'],
@@ -313,8 +292,7 @@ describe('run_scheduled_job_now', () => {
 });
 
 describe('the reads', () => {
-  // Bug: the reads cut to the caller's reach, hiding the jobs of agents it does not lead.
-  test('list and read cover a job of an agent the caller does not reach', async () => {
+  test('Medium: the reads cut to the caller’s reach: list and read cover a job of an agent the caller does not reach', async () => {
     const theirs = await outsiderJob();
     const list = await boss('list_scheduled_jobs', {});
     expect(list).toContain(`#${theirs.id} "${theirs.name}"`);
@@ -326,8 +304,7 @@ describe('the reads', () => {
     );
   });
 
-  // Bug: the filters not reaching the store, or the report and assumptions missing from a run read.
-  test('the history is filtered and a run is read whole', async () => {
+  test('Medium: filters not reaching the store, or the report and assumptions missing from a run read', async () => {
     const id = await made({ enabled: false });
     const { default: ScheduledRun } = await import('../database/models/ScheduledRun');
     const settledRun = async (outcome: string, reply: string): Promise<number> =>
@@ -377,18 +354,15 @@ describe('the schedule kinds', () => {
     cron: { kind: 'cron', expression: '0 9 * * 1' },
   };
 
-  // Bug: the tool's input schema and the owner's validation drifting apart, so a kind the routes
-  // take is refused by the tool before it reaches the store (or the reverse).
-  test.each(Object.entries(EXAMPLES))(
-    '%s passes the tool’s input and the owner’s validation',
-    (_kind, example) => {
-      const preview = bossOptions.hubTools?.tools.find((tool) => tool.name === 'preview_schedule');
-      if (preview === undefined) throw new Error('the run has no preview_schedule');
-      const toolInput = z
-        .object(preview.inputSchema)
-        .safeParse({ schedule: example, timeZone: 'UTC' });
-      expect(toolInput.success).toBe(true);
+  test('Medium: the tool’s input schema drifting from the owner’s, so every kind the owner’s validation takes passes the tool’s input too', () => {
+    const preview = bossOptions.hubTools?.tools.find((tool) => tool.name === 'preview_schedule');
+    if (preview === undefined) throw new Error('the run has no preview_schedule');
+    const toolInput = z.object(preview.inputSchema);
+    const ownerKinds = ScheduleSchema.options.map((option) => option.entries.kind.literal);
+    expect(Object.keys(EXAMPLES).toSorted()).toEqual(ownerKinds.toSorted());
+    for (const example of Object.values(EXAMPLES)) {
       expect(v.safeParse(ScheduleSchema, example).success).toBe(true);
-    },
-  );
+      expect(toolInput.safeParse({ schedule: example, timeZone: 'UTC' }).success).toBe(true);
+    }
+  });
 });

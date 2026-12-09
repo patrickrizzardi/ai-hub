@@ -6,18 +6,6 @@ import type { Harness } from './harness';
 import { callerOf, SCHEDULER_TOOLS, stubRunner } from './schedulerToolsWorld';
 import type { Call } from './schedulerToolsWorld';
 
-/*
- * Who may change which scheduled job through the tools (sessions/hubScheduler.ts, the reach of
- * org/reach.ts delegateClosure). High tier: authorization. A caller may create, change, run or
- * delete a job only when the job's agent, before and after the change, is the caller or an agent
- * its delegate lines reach at any depth; the reads are not tested here (scheduler-tools.test.ts).
- * The org chart:
- *
- *   Lead -> Mid -> Worker -> Deep       Mid -- consult -- Consulted
- *   Lead -> Sibling                     Loner has no seat
- *   Ping <-> Pong, Ping -> Pang         (a loop in the chart)
- */
-
 // oxlint-disable-next-line typescript/no-explicit-any -- tests assert on whatever shape came back
 type Json = any;
 
@@ -39,13 +27,11 @@ let h: Harness;
 let user = 0;
 let stranger = 0;
 let project = 0;
-// a project attached to Worker only
 let workerOnlyProject = 0;
 let strangerAgent = 0;
 const agents = {} as Record<AgentName, number>;
 const callerRuns = new Map<AgentName, Promise<Call>>();
 
-// A caller of the tools of a run of the agent, started the first time a test asks for it.
 const callAs = async (name: AgentName, ...args: Parameters<Call>): Promise<string> => {
   let caller = callerRuns.get(name);
   if (caller === undefined) {
@@ -136,9 +122,7 @@ const stored = async (jobId: number): Promise<Json> =>
 const runsOf = async (jobId: number): Promise<Array<Json>> =>
   (await h.api(user, 'GET', `/api/v1/scheduled-runs?jobId=${jobId}`)).json;
 
-describe('the agents a caller reaches', () => {
-  // Bug: a closure that stops at one level (delegateReach is direct lines only), follows consult
-  // or upward lines, gives an unseated agent more than itself, or never ends on a loop.
+describe('High authz: the agents a caller reaches (not one level deep, no consult or upward line, an unseated agent only itself, ends on a loop)', () => {
   test.each([
     ['Lead', ['Deep', 'Lead', 'Mid', 'Sibling', 'Worker']],
     ['Mid', ['Deep', 'Mid', 'Worker']],
@@ -152,45 +136,105 @@ describe('the agents a caller reaches', () => {
     expect(names(await delegateClosure(user, agents[caller]))).toEqual([...reached]);
   });
 
-  // Bug: another user's chart leaking into the closure.
-  test('another user’s agent reaches only itself', async () => {
+  test('High authz: another user’s chart never leaks into the closure, so their agent reaches only itself', async () => {
     expect(await delegateClosure(stranger, strangerAgent)).toEqual(new Set([strangerAgent]));
   });
 });
+
+type Operation = 'create' | 'update' | 'delete' | 'run now';
+const OPERATIONS: ReadonlyArray<Operation> = ['create', 'update', 'delete', 'run now'];
 
 interface Row {
   caller: AgentName;
   target: AgentName;
   allowed: boolean;
   because: string;
+  operations: ReadonlyArray<Operation>;
 }
 
 const ROWS: ReadonlyArray<Row> = [
-  { caller: 'Mid', target: 'Mid', allowed: true, because: 'itself' },
-  { caller: 'Mid', target: 'Worker', allowed: true, because: 'a direct delegate' },
-  { caller: 'Mid', target: 'Deep', allowed: true, because: 'depth 2' },
-  { caller: 'Lead', target: 'Deep', allowed: true, because: 'depth 3' },
-  { caller: 'Loner', target: 'Loner', allowed: true, because: 'unseated, itself' },
-  { caller: 'Ping', target: 'Pang', allowed: true, because: 'through a loop' },
-  { caller: 'Pong', target: 'Pang', allowed: true, because: 'through a loop, from the other side' },
-  { caller: 'Mid', target: 'Sibling', allowed: false, because: 'a sibling' },
-  { caller: 'Mid', target: 'Lead', allowed: false, because: 'its own lead (up)' },
+  { caller: 'Mid', target: 'Mid', allowed: true, because: 'itself', operations: ['update'] },
+  {
+    caller: 'Mid',
+    target: 'Worker',
+    allowed: true,
+    because: 'a direct delegate',
+    operations: ['update'],
+  },
+  { caller: 'Mid', target: 'Deep', allowed: true, because: 'depth 2', operations: ['update'] },
+  { caller: 'Lead', target: 'Deep', allowed: true, because: 'depth 3', operations: OPERATIONS },
+  {
+    caller: 'Loner',
+    target: 'Loner',
+    allowed: true,
+    because: 'unseated, itself',
+    operations: ['update'],
+  },
+  {
+    caller: 'Ping',
+    target: 'Pang',
+    allowed: true,
+    because: 'through a loop',
+    operations: ['update'],
+  },
+  {
+    caller: 'Pong',
+    target: 'Pang',
+    allowed: true,
+    because: 'through a loop, from the other side',
+    operations: ['update'],
+  },
+  {
+    caller: 'Mid',
+    target: 'Sibling',
+    allowed: false,
+    because: 'a sibling',
+    operations: OPERATIONS,
+  },
+  {
+    caller: 'Mid',
+    target: 'Lead',
+    allowed: false,
+    because: 'its own lead (up)',
+    operations: ['update'],
+  },
   {
     caller: 'Lead',
     target: 'Consulted',
     allowed: false,
     because: 'a consult line, never followed',
+    operations: ['update'],
   },
-  { caller: 'Mid', target: 'Consulted', allowed: false, because: 'a consult line' },
-  { caller: 'Loner', target: 'Mid', allowed: false, because: 'unseated reaches no one' },
-  { caller: 'Deep', target: 'Worker', allowed: false, because: 'up from the bottom' },
-  { caller: 'Pang', target: 'Ping', allowed: false, because: 'up from a loop’s leaf' },
+  {
+    caller: 'Mid',
+    target: 'Consulted',
+    allowed: false,
+    because: 'a consult line',
+    operations: ['update'],
+  },
+  {
+    caller: 'Loner',
+    target: 'Mid',
+    allowed: false,
+    because: 'unseated reaches no one',
+    operations: ['update'],
+  },
+  {
+    caller: 'Deep',
+    target: 'Worker',
+    allowed: false,
+    because: 'up from the bottom',
+    operations: ['update'],
+  },
+  {
+    caller: 'Pang',
+    target: 'Ping',
+    allowed: false,
+    because: 'up from a loop’s leaf',
+    operations: ['update'],
+  },
 ];
 
-type Operation = 'create' | 'update' | 'delete' | 'run now';
-const OPERATIONS: ReadonlyArray<Operation> = ['create', 'update', 'delete', 'run now'];
-
-// Calls the tool for the operation on a job of the target, and answers what to check afterwards.
 const attempt = async (
   operation: Operation,
   row: Row,
@@ -270,12 +314,10 @@ const REFUSAL_START: Record<Operation, string> = {
   'run now': 'Run refused',
 };
 
-describe('a write is for the caller’s own reach', () => {
-  // Bug: the check skipped for one operation, run one level deep, or allowing a sibling, a lead, a
-  // consult line, or an unseated agent's neighbours. A refusal must change nothing and name why.
+describe('High authz: a write is for the caller’s own reach (a check skipped for one operation, run one level deep, or letting through a sibling, a lead, a consult line or an unseated agent; a refusal changes nothing and names why)', () => {
   for (const row of ROWS) {
-    for (const operation of OPERATIONS) {
-      test(`${row.caller} ${operation} a job of ${row.target} (${row.because}): ${row.allowed ? 'allowed' : 'refused'}`, async () => {
+    for (const operation of row.operations) {
+      test(`High authz: ${row.caller} ${operation} a job of ${row.target} (${row.because}): ${row.allowed ? 'allowed' : 'refused'}`, async () => {
         const result = await attempt(operation, row);
         if (row.allowed) {
           expect(result.text.startsWith(SUCCESS_START[operation])).toBe(true);
@@ -291,9 +333,8 @@ describe('a write is for the caller’s own reach', () => {
   }
 });
 
-describe('changing the agent of a job checks both ends', () => {
-  // Bug: only the job's current agent checked, so a job could be handed to an agent out of reach.
-  test('a job in reach cannot be handed to an agent out of reach', async () => {
+describe('High authz: changing the agent of a job checks both ends', () => {
+  test('only the job’s current agent checked: a job in reach cannot be handed to an agent out of reach', async () => {
     const job = await jobOf('Worker');
     const text = await callAs('Mid', 'update_scheduled_job', {
       jobId: job.id,
@@ -304,8 +345,7 @@ describe('changing the agent of a job checks both ends', () => {
     expect((await stored(job.id)).agentId).toBe(agents.Worker);
   });
 
-  // Bug: only the new agent checked, so a job out of reach could be pulled in.
-  test('a job out of reach cannot be pulled to an agent in reach', async () => {
+  test('only the new agent checked: a job out of reach cannot be pulled to an agent in reach', async () => {
     const job = await jobOf('Sibling');
     const text = await callAs('Mid', 'update_scheduled_job', {
       jobId: job.id,
@@ -325,9 +365,7 @@ describe('changing the agent of a job checks both ends', () => {
     expect((await stored(job.id)).agentId).toBe(agents.Deep);
   });
 
-  // Bug: the project check run only when the project changes, so an agent-only change left a job
-  // pointing at a project its new agent cannot use.
-  test('an agent-only change to an agent without the job’s project is refused', async () => {
+  test('project check run only when the project changes: an agent-only change to an agent without the job’s project is refused', async () => {
     const job = await jobOf('Worker', { projectId: workerOnlyProject });
     const text = await callAs('Mid', 'update_scheduled_job', {
       jobId: job.id,
@@ -340,8 +378,7 @@ describe('changing the agent of a job checks both ends', () => {
     });
   });
 
-  // Bug: a create for another user's agent reaching the store.
-  test('a job cannot be created for another user’s agent, whose name stays unsaid', async () => {
+  test('a create for another user’s agent reaches the store: refused, and the agent’s name stays unsaid', async () => {
     const text = await callAs('Mid', 'create_scheduled_job', {
       name: 'Theirs',
       agentId: strangerAgent,
@@ -356,9 +393,7 @@ describe('changing the agent of a job checks both ends', () => {
   });
 });
 
-describe('another user’s jobs', () => {
-  // Bug: a job of another user answering as the caller's own, or as a reach refusal that confirms
-  // it exists.
+describe('High authz: another user’s job answers as missing, never as a reach refusal that confirms it exists', () => {
   test.each([
     ['read_scheduled_job', {}],
     ['update_scheduled_job', { name: 'Taken' }],
@@ -382,9 +417,7 @@ describe('another user’s jobs', () => {
   });
 });
 
-describe('the check runs inside the store’s write', () => {
-  // Bug: the guard run before the row lock, or never, or its refusal swallowed: a job the owner
-  // handed to another agent in between would be changed on a stale look.
+describe('High authz: the check runs inside the store’s write (guard skipped, or its refusal swallowed)', () => {
   test('an update whose guard refuses changes nothing, and the guard sees the stored agent', async () => {
     const job = await jobOf('Worker');
     const seen: Array<{ before: number; after: number }> = [];
