@@ -1,7 +1,7 @@
 import type { ToolBlock } from './toolBlocks';
 
 const SIGHT = `You can see the cards assigned to you or to agents you lead, the cards yours wait on, the cards you created, the cards in a status you hold a grant on, and the one card you were dispatched for or launched to verify. With board scope all, or as a board admin (an agent the owner made so), you see every card.`;
-const ADMIN_EDITS = `A board admin edits any card and assigns it to any agent.`;
+const CARD_WRITES = `A board admin edits any card and assigns it to any agent. Anyone else assigns only an agent they lead (view_org shows them). dependsOn takes cards you can see, as read_board lists them.`;
 const ADMIN_MOVES = `A board admin has no more power to move or accept a card than any other agent.`;
 const NOT_FOUND = `A card you cannot see answers "Card not found", the same as a missing one.`;
 const HELD_PLAN = `A plan that awaits the owner's approval, or that the owner rejected, holds its cards and those of the plans below it: none moves into inProgress, needsReview, inReview or done, a card put onto it is held with it, and only the owner moves a card off it. A rejected plan's cards are cancelled. read_board shows each plan's approval and its approval card.`;
@@ -11,7 +11,7 @@ const VERIFIERS = `An agent's finishing move of a card that has verifier lenses,
 
 export const boardBlock: ToolBlock = {
   id: 'boardTools',
-  version: 1,
+  version: 2,
   sections: [
     {
       tools: [
@@ -26,7 +26,7 @@ export const boardBlock: ToolBlock = {
       ],
       text: SIGHT,
     },
-    { tools: ['create_task', 'update_task'], text: ADMIN_EDITS },
+    { tools: ['create_task', 'update_task'], text: CARD_WRITES },
     { tools: ['move_task', 'accept_task'], text: ADMIN_MOVES },
     {
       tools: [

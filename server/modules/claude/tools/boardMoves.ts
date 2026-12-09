@@ -7,20 +7,7 @@ import { escapePromptText } from '../../notes/promptText';
 import { storedBlockedBy, toolBlockedBy } from './boardText';
 import { failure, toolText } from './contract';
 import type { HubOps } from './contract';
-import { OWNER_ASK, OWNER_READS } from '../../../../shared/ownerText';
-
-/*
- * accept_task, move_task, report_understanding and submit_verdict: an agent's work on a task board
- * card. Whether a
- * move is allowed is the board's (board/permission.ts), read on every call; a refusal says why and
- * shows the card as it is. accept_task answers with the worker's grounding (board/execution.ts
- * groundingOf); a finishing move_task carries the claims (board/moves.ts checkedClaims);
- * report_understanding logs the worker's restatement and unclear points (board/execution.ts
- * recordUnderstanding); move_task with escalate hands a card up the chain (board/verify.ts
- * escalateTask); submit_verdict is a verifier session's verdict (board/verify.ts submitVerdict).
- * The first three are granted by attaching each to the agent (shared/validation/Claude.ts
- * attachedHubTools); submit_verdict by the agent's verifierLens (org/reach.ts grantedHubTools).
- */
+import { OWNER_READS } from '../../../../shared/ownerText';
 
 export const ACCEPT_TASK_DESCRIPTION = `Starts a queued card assigned to you: it moves to inProgress and your session holds it. The answer is your grounding: the card (title, notes, done criteria, links), the intent of its plan word for word with that of any parent plan it carries, which cited paths changed since the card was filed (citations are trusted: re-read only those listed as changed), and for a spike its prediction, time box and fallback. When the citations cannot be checked (no filing commit or project, no readable checkout, git failed) the answer says so in one line and the accept stands. Refused when the card is not assigned to you, not queued, or already accepted. Set the card's status with move_task before your task ends: a card still inProgress after your task ends twice is blocked on your lead.`;
 
@@ -43,7 +30,7 @@ const afterAccept = (reports: boolean): string =>
 
 export const MOVE_TASK_DESCRIPTION = `Moves a task board card to another status and answers with the card. You may move your own card out of inProgress to needsReview, blocked or done (done only from inProgress, needsReview or inReview; cancelled drops work), and a card you blocked yourself back to inProgress; a lead may move the cards of the agents it leads; a status you hold a grant on may be moved out of. A queued card is never started here, and a move to the status the card already has is refused.
 
-Blocked: a move to blocked needs a reason and a blockedBy. "lead" (default) waits on a lead agent. "owner" asks the owner to approve or reject, so the reason must be a proposal Approve alone completes: "Order the quiet case fan, $34", not "which fan?"; you are woken with the answer. A card blocked on the owner leaves blocked only by the owner.
+Blocked: a move to blocked needs a reason and a blockedBy. "lead" (default) waits on a lead agent. "owner" asks the owner to approve or reject, so the reason must be a proposal Approve alone completes: "Order the quiet case fan, $34", not "which fan?". State what is being decided first, then list the options with the recommended one first. You are woken with the answer. A card blocked on the owner leaves blocked only by the owner.
 
 Finishing: a card with done criteria (an exit test, shown by accept_task and read_task) needs claims to move from inProgress to needsReview or done; on a spike they are your findings. You are not woken for a verifier round.
 
@@ -81,7 +68,7 @@ const moveInput = {
     .min(1)
     .optional()
     .describe(
-      `Required for blocked; the card history's note on any other move. For a card blocked on the owner: ${OWNER_ASK} ${OWNER_READS}`,
+      `Required for blocked; the card history's note on any other move. For a card blocked on the owner: ${OWNER_READS}`,
     ),
   blockedBy: z
     .enum(toolBlockedBy)

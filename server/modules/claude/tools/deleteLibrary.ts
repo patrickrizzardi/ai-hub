@@ -5,29 +5,17 @@ import { failure, toolText } from './contract';
 import type { HubOps, ToolText } from './contract';
 import { submittedText } from './writeLibrary';
 
-/*
- * delete_agent, delete_rule, delete_runbook and delete_role: propose deleting one of the caller's
- * user's agents, rules, runbooks or roles. None of them deletes anything. Each call records a delete
- * request for the owner (sessions/hubLibraryWrite.ts, library/changes.ts proposeDelete) and returns
- * at once with its number; the owner sees what the delete takes away in the Inbox before approving,
- * the hub deletes the item through its own delete on approval, and the proposing session is sent a
- * hub message with the decision (sessions/changeDecisions.ts). The text they share is
- * toolGroups/libraryBlock.ts's. Separate from the write tools, so the
- * owner can let an agent edit the library without letting it propose deletes. Granted by attaching
- * each to the agent (shared/validation/Claude.ts attachedHubTools).
- */
-
 export const DELETE_AGENT_DESCRIPTION =
-  "Propose deleting one of the owner's agents. The agent's roles, attachments and exclusions go with it; the rules and runbooks it got stay in the library, and the sessions it ran keep their history. A session of it still running is not stopped.";
+  'Deleting an agent removes its roles, attachments and exclusions; the rules and runbooks it got stay in the library, and the sessions it ran keep their history. A session of it still running is not stopped.';
 
 export const DELETE_RULE_DESCRIPTION =
-  "Propose deleting one of the owner's rules. Every agent that gets the rule, by a role or by hand, loses it.";
+  'Deleting a rule takes it from every agent that gets it, by a role or by hand.';
 
 export const DELETE_RUNBOOK_DESCRIPTION =
-  "Propose deleting one of the owner's runbooks. Every agent that gets the runbook, by a role or by hand, loses it.";
+  'Deleting a runbook takes it from every agent that gets it, by a role or by hand.';
 
 export const DELETE_ROLE_DESCRIPTION =
-  "Propose deleting one of the owner's roles. The role leaves every agent, rule and runbook that has it: an agent loses each rule and runbook it got only through that role, and keeps what it has by hand or through another role. The agents, rules and runbooks themselves stay.";
+  'Deleting a role takes it off every agent, rule and runbook that has it: an agent loses each rule and runbook it got only through that role, and keeps what it has by hand or through another role. The agents, rules and runbooks themselves stay.';
 
 const reason = z
   .string()

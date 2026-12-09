@@ -7,15 +7,6 @@ import { failure, toolText } from './contract';
 import type { HubOps } from './contract';
 import { OWNER_READS } from '../../../../shared/ownerText';
 
-/*
- * update_task and create_task: an agent's edits to the task board. update_task works
- * on the latest row, except that an edit of the notes carries the version the agent last read, so
- * neither it nor the owner overwrites the other's notes unseen (board/tasks.ts updateTaskAsAgent).
- * create_task always makes a backlog card; a plan is written only through the planning tools
- * (planning.ts). Granted by attaching each to the agent (shared/validation/Claude.ts
- * attachedHubTools).
- */
-
 export const UPDATE_TASK_DESCRIPTION = `Edits a task board card you may change and answers with it as saved: the fields you name, its trigger and its checklist; a field left out stays as it is. You may change your own card, one you lead or created, or one in a status you hold a grant on. Editing notes needs the version read_task showed: a card changed since saves nothing and answers with its current title, version and notes to merge from. Other fields apply to the card as it is now.`;
 
 export const CREATE_TASK_DESCRIPTION = `Adds a card to the task board backlog and answers with it. A backlog card cannot be accepted: move_task queues it first, and only the agent it is assigned to accepts it. It writes no plan: planId puts the card under a plan that exists.`;
@@ -33,10 +24,9 @@ const PROJECT = "One of the owner's projects (list_projects lists them)";
 const LINKS = 'Contract and schema paths or urls';
 const SHORT_TEXT = z.string().min(1).max(SHORT_TEXT_MAX);
 
-const ASSIGNEE_NEW =
-  'The agent that does the card: only an agent you lead (view_org shows them). Left out: unassigned';
+const ASSIGNEE_NEW = 'The agent that does the card. Left out: unassigned';
 const ASSIGNEE =
-  'Only an agent you lead (view_org shows them), and to change or clear an assignee already set you must lead that assignee too. Null unassigns. On an inProgress card a change puts it back in queued: the new assignee starts it with accept_task, and the session that held it is told it lost the card';
+  'To change or clear an assignee already set you must lead that assignee too. Null unassigns. On an inProgress card a change puts it back in queued: the new assignee starts it with accept_task, and the session that held it is told it lost the card';
 
 const trigger = z
   .discriminatedUnion('kind', [
@@ -88,7 +78,7 @@ const updateInput = {
     .max(DEPENDS_ON_MAX)
     .optional()
     .describe(
-      "Cards this card waits on, each one you can see, as read_board lists them; replaces the list. Only the card's lead, or its creator while it is unassigned, may change it; a chain leading back to the card is refused",
+      "Cards this card waits on; replaces the list. Only the card's lead, or its creator while it is unassigned, may change it; a chain leading back to the card is refused",
     ),
   assignedAgentId: id.nullable().optional().describe(ASSIGNEE),
   projectId: id.nullable().optional().describe(`${PROJECT}; null clears it`),
@@ -116,11 +106,7 @@ const createInput = {
   notes: z.string().max(NOTES_MAX).optional().describe(OWNER_READS),
   exitTest: z.string().max(NOTES_MAX).optional().describe('What proves the card done'),
   links: z.array(SHORT_TEXT).max(LINKS_MAX).optional().describe(LINKS),
-  dependsOn: z
-    .array(id)
-    .max(DEPENDS_ON_MAX)
-    .optional()
-    .describe('Cards this card waits on, each one you can see, as read_board lists them'),
+  dependsOn: z.array(id).max(DEPENDS_ON_MAX).optional().describe('Cards this card waits on'),
   assignedAgentId: id.optional().describe(ASSIGNEE_NEW),
   projectId: id.optional().describe(PROJECT),
   planId: id.optional().describe('An existing plan, as read_board lists them'),

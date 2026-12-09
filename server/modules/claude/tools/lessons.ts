@@ -5,15 +5,6 @@ import type { LessonView } from '../../../../shared/validation/Lesson';
 import { failure, toolText } from './contract';
 import type { HubOps } from './contract';
 
-/*
- * record_lesson, review_lesson and mark_lesson_applied: an agent's lessons from a plan's after
- * action review (board/lessons.ts). record_lesson writes one lesson as the caller's agent;
- * review_lesson lets a lead approve or archive the lessons its reports wrote, and lists them when no
- * lesson is named; mark_lesson_applied lets the agent the owner sent an approved lesson to mark it
- * applied.
- * Granted by attaching each to the agent (shared/validation/Claude.ts attachedHubTools).
- */
-
 export const RECORD_LESSON_DESCRIPTION =
   "Record one lesson from a plan's after action review: a class of problem, not one instance, with its cause, a change target and an end state that shows the change was made. The answer says whether it was stored as pending or parked.";
 
@@ -45,7 +36,9 @@ const recordInput = {
   instanceSessionId: z
     .string()
     .optional()
-    .describe("The session it came from, by id; one of the owner's sessions"),
+    .describe(
+      "The session it came from, as dispatch_agent, consult_agent or wait_for_agents gave its id; one of the owner's sessions",
+    ),
 };
 
 const reviewInput = {
