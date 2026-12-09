@@ -13,7 +13,7 @@ const rowGrid = {
   plain:
     "grid-cols-[52px_minmax(0,1fr)_116px_152px_74px_14px] [grid-template-areas:'num_ttl_when_chip_drv_go'] @max-[560px]:grid-cols-[auto_minmax(0,1fr)_auto_14px] @max-[560px]:[grid-template-areas:'num_chip_chip_go'_'ttl_ttl_ttl_go'_'when_when_drv_go']",
   withProject:
-    "grid-cols-[104px_46px_minmax(0,1fr)_112px_150px_68px_14px] [grid-template-areas:'proj_num_ttl_when_chip_drv_go'] @max-[560px]:grid-cols-[auto_auto_minmax(0,1fr)_14px] @max-[560px]:[grid-template-areas:'proj_num_chip_go'_'ttl_ttl_ttl_go'_'when_when_drv_go']",
+    "grid-cols-[104px_46px_minmax(0,1fr)_112px_150px_68px_14px] [grid-template-areas:'proj_num_ttl_when_chip_drv_go'] @max-[560px]:grid-cols-[minmax(0,auto)_auto_1fr_14px] @max-[560px]:[grid-template-areas:'proj_num_chip_go'_'ttl_ttl_ttl_go'_'when_when_drv_go'] @max-[320px]:[grid-template-areas:'proj_num_num_go'_'chip_chip_chip_go'_'ttl_ttl_ttl_go'_'when_when_drv_go']",
 };
 
 const rowClass = (withProject: boolean): string =>
