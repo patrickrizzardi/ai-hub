@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'no
 import { chmod, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
+import { IDLE_BIN_FOLDER } from '../modules/bashIdle/launch';
 import type { RunOptions, startTurn } from '../modules/claude/execute';
 import type { ToolchainDefinition } from '../modules/toolchains/definition';
 import { createGoDefinition } from '../modules/toolchains/definitions/go';
@@ -441,29 +442,32 @@ describe("a writable launch of a project's toolchains", () => {
   // Bug caught: an install bound read-write (an agent rewriting `node` for every later session),
   // or not bound at all; another version (20.0.0, installed, picked by no project here), another
   // project's cache, the staging folder or the volume's root reaching the sandbox; a version whose
-  // install failed (Python) mounted half-made or put on PATH anyway; the project's own cache not
-  // writable; and the hub starting bwrap by the launch's PATH, whose cache bin folders an agent
-  // writes, so a `bwrap` planted there runs unconfined, as the hub (found in review).
+  // install failed (Python) mounted half-made or put on PATH anyway (the image's own /usr python3
+  // is not it); the project's own cache not writable; and the hub starting bwrap by the launch's
+  // PATH, whose cache bin folders an agent writes, so a `bwrap` planted there runs unconfined, as
+  // the hub (found in review).
   test('sees only its picked installs, read-only, and its own cache, writable', () => {
     expect(existsSync(PLANTED_RAN)).toBe(false);
     expect(seen.out.get('write-install')).toContain('Read-only file system');
     expect(seen.out.get('root')?.trim().split(' ')).toEqual(['.cache', 'go', 'node', 'planting']);
     expect(seen.out.get('node-versions')?.trim().split(' ')).toEqual(['22.1.0', '26.13.0']);
     expect(seen.out.get('caches')?.trim()).toBe(String(world.shop));
-    expect(seen.out.get('python')?.trim()).toBe('none');
+    expect(seen.out.get('python')?.startsWith(`${root}/`)).toBe(false);
     expect(seen.out.get('write-cache')?.trim()).toBe('ok');
     expect(existsSync(join(root, '.cache', String(world.shop), 'node', 'marker'))).toBe(true);
   });
 
   // Bug caught: the image's Bun-backed node (or the oldest version picked) answering for plain
-  // `node`; the installs after the hub's PATH; a cache's bin folder (agent-written, kept across
-  // sessions) ahead of a verified install; the versioned names missing, pointing at the wrong
-  // version, or made for a toolchain with one version picked (Go).
+  // `node`; the installs after the hub's PATH (only hub-run and hub-wait's folder ahead of them); a
+  // cache's bin folder (agent-written, kept across sessions) ahead of a verified install; the
+  // versioned names missing, pointing at the wrong version, or made for a toolchain with one
+  // version picked (Go).
   test('puts the installs first on PATH, newest first, with versioned names where two versions are picked', () => {
     const cache = join(root, '.cache', String(world.shop));
     const names = join(hubHome, '.toolchains', 'bin');
     const path = seen.env.get('PATH')?.split(':') ?? [];
-    expect(path.slice(0, 7)).toEqual([
+    expect(path.slice(0, 8)).toEqual([
+      join(hubHome, IDLE_BIN_FOLDER),
       join(root, 'node/26.13.0/bin'),
       join(root, 'node/22.1.0/bin'),
       join(root, 'go', GO_VERSION, 'bin'),
@@ -472,7 +476,7 @@ describe("a writable launch of a project's toolchains", () => {
       join(cache, 'node/npm-global/bin'),
       join(cache, 'go/gopath/bin'),
     ]);
-    expect(path.slice(7).join(':')).toBe(hubPath);
+    expect(path.slice(8).join(':')).toBe(hubPath);
     expect([
       seen.out.get('node'),
       seen.out.get('node-26'),
@@ -837,8 +841,8 @@ describe("a launch's wait for an install", () => {
 
 describe('a launch with no toolchains', () => {
   // Bug caught: a launch whose project picks nothing (here a session with no project) given a
-  // toolchains block, a changed PATH or a HOME/.toolchains folder: every launch before this feature
-  // must start as it did.
+  // toolchains block, a PATH changed beyond hub-run and hub-wait's folder or a HOME/.toolchains
+  // folder: every launch before this feature must start as it did.
   test('starts as it did before toolchains', async () => {
     const { makeScratch } = await import('../modules/projects/workspace');
     const session = await newSession(null);
@@ -849,7 +853,10 @@ describe('a launch with no toolchains', () => {
       [SAVE, line('home', 'ls -A "$HOME/.toolchains" 2>&1')].join('\n'),
     );
     const { env, prompt, out } = await probed(cwd);
-    expect([prompt.includes('<toolchains>'), env.get('PATH')]).toEqual([false, hubPath]);
+    expect([prompt.includes('<toolchains>'), env.get('PATH')]).toEqual([
+      false,
+      `${join(hubHome, IDLE_BIN_FOLDER)}:${hubPath}`,
+    ]);
     expect(out.get('home')).toContain('No such file or directory');
   });
 });
