@@ -33,10 +33,13 @@ export const PinnedAllPulls = ({
     >
       <Icon name="branch" size={14} className="text-dim" />
       <span className="min-w-0 flex-1 truncate">All pull requests</span>
-      {loading ? <Spinner size={10} label="Reading pull requests" /> : null}
       {openCount === null ? null : (
-        <span className="font-mono text-micro font-normal text-dim">{openCount} open</span>
+        <span className="font-mono text-micro font-normal text-dim">
+          {openCount}
+          {loading ? '' : ' open'}
+        </span>
       )}
+      {loading ? <Spinner size={10} label="Reading pull requests" /> : null}
     </Link>
   </div>
 );
