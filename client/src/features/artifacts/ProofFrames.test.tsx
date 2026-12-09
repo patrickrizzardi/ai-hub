@@ -23,7 +23,7 @@ import { ArtifactViewerPage } from './ArtifactViewerPage';
 
 const ARTIFACT_ID = '0b0f1d6e-3333-4a11-8a11-000000000001';
 const SHA = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
-const NEWER_SHA = 'ffeeddccbbaa99887766554433221100aabbccdd';
+const NEWER_SHA = 'ffeedd0cbbaa99887766554433221100aabbccdd';
 const BOX = { width: 900, height: 600 };
 
 type Detail = Wire<ArtifactDetailView>;
@@ -48,7 +48,7 @@ const repoFrame = (
 
 const resolved = (path: string): NonNullable<Frame['repo']> => ({
   projectId: 7,
-  projectName: 'thrively',
+  projectName: 'orchard',
   path,
   ref: null,
   sha: SHA,
@@ -59,7 +59,7 @@ const detailOf = (frames: Array<Frame>, overrides: Partial<Detail> = {}): Detail
   id: ARTIFACT_ID,
   userId: 1,
   projectId: 7,
-  title: 'Thrively feature map',
+  title: 'Orchard feature map',
   createdBySessionId: null,
   createdByAgentId: null,
   latestVersion: 1,
@@ -187,7 +187,7 @@ test('a repo frame renders by extension and a problem shows the hub’s words wi
   const strip = (): HTMLElement => screen.getByLabelText('Repo link');
 
   expect(await screen.findByRole('heading', { name: 'Streak rules' })).toBeDefined();
-  expect(within(strip()).getByText('thrively')).toBeDefined();
+  expect(within(strip()).getByText('orchard')).toBeDefined();
   expect(within(strip()).getByText('docs/feature-map.md')).toBeDefined();
   expect(within(strip()).getByText('default branch')).toBeDefined();
   expect(within(strip()).getByText('a1b2c3d')).toBeDefined();
@@ -269,7 +269,7 @@ test('a video frame plays from the hub’s media route and says when its PR head
   expect(video.getAttribute('src')).toBe('/api/v1/media/proof/media-1');
   const details = screen.getByLabelText('Recording details');
   expect(within(details).getByText('a1b2c3d')).toBeDefined();
-  expect(await within(details).findByText(/older head · PR is now at ffeeddc/)).toBeDefined();
+  expect(await within(details).findByText(/older head · PR is now at ffeedd0/)).toBeDefined();
   expect(screen.getByRole('link', { name: /Open PR proof/ }).getAttribute('href')).toBe(
     '/projects/7/pulls/42',
   );

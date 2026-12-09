@@ -114,7 +114,7 @@ const fakeHub = (stored: Array<DoorVerdict>, computed: DoorVerdict | null = null
           return json({ artifacts: [] });
         }
         if (path === '/projects') {
-          return json([{ id: 7, name: 'thrively', githubUrl: 'https://github.com/acme/thrively' }]);
+          return json([{ id: 7, name: 'orchard', githubUrl: 'https://github.com/acme/orchard' }]);
         }
         if (['/agents', '/sessions'].includes(path)) {
           return json([]);
