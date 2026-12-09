@@ -62,6 +62,20 @@ const tabFromTo = async (
   expect(document.activeElement).toBe(target);
 };
 
+const expectTooltipText = async (text: string | RegExp): Promise<void> => {
+  expect((await screen.findAllByText(text)).length).toBeGreaterThan(0);
+};
+
+const tabToTooltip = async (
+  user: ReturnType<typeof userEvent.setup>,
+  from: HTMLElement,
+  target: HTMLElement,
+  text: string,
+): Promise<void> => {
+  await tabFromTo(user, from, target);
+  await expectTooltipText(text);
+};
+
 const taskFrame = (id: number, status: 'done'): unknown => ({
   type: 'rowUpdated',
   kind: 'task',
@@ -103,12 +117,14 @@ test('Medium: a card’s box flips when it moves, a ticked step refreshes its li
 
   const workingRow = rowOf('Build the tray');
   await tabFromTo(user, within(tray).getByRole('switch', { name: 'Hide done' }), workingRow);
-  expect(
-    (await screen.findAllByText(/Frontend Engineer · #2 · Working \d+[mh]/)).length,
-  ).toBeGreaterThan(0);
-  expect(
-    (await screen.findAllByText('Building the fold toggle · last changed 42 min ago')).length,
-  ).toBeGreaterThan(0);
+  await expectTooltipText(/Frontend Engineer · #2 · Working \d+[mh]/);
+  await expectTooltipText('Building the fold toggle · last changed 42 min ago');
+  await tabToTooltip(
+    user,
+    workingRow,
+    rowOf('Merge the pull request'),
+    'Waiting on you: approve the merge · last changed 5 min ago',
+  );
 
   held.items = held.items.map((item) => (item.id === 3 ? { ...item, status: 'done' } : item));
   await server.socket.push(taskFrame(3, 'done'));
