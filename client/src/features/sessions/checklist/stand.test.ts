@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { checklistItem } from './fixtures';
-import { lineViewOf, STALE_AT_MINUTES } from './stand';
+import { hoverText, lineViewOf, STALE_AT_MINUTES } from './stand';
 
 const now = new Date('2026-12-09T12:00:00.000Z');
 const minutesAgo = (minutes: number): string =>
@@ -29,5 +29,21 @@ describe('lineViewOf', () => {
     const item = checklistItem(1, { status: 'blocked' });
     const ages = [0, 5, 59].map((minutes) => lineViewOf(item, line(minutesAgo(minutes)), now).age);
     expect(ages).toEqual(['· just now', '· 5 min ago', '· 59 min ago']);
+  });
+});
+
+describe('hoverText', () => {
+  test('Low: the hover names agent, card and status, and a working card its time in the mockup short form', () => {
+    const working = checklistItem(1812, {
+      status: 'inProgress',
+      assignedAgentName: 'Frontend Engineer',
+      statusChangedAt: minutesAgo(14),
+    });
+    expect(hoverText(working, now)).toBe('Frontend Engineer · #1812 · Working 14m');
+    const longRunning = { ...working, statusChangedAt: minutesAgo(135) };
+    expect(hoverText(longRunning, now)).toBe('Frontend Engineer · #1812 · Working 2h');
+    expect(hoverText(checklistItem(7, { status: 'queued' }), now)).toBe(
+      'No agent yet · #7 · Queued',
+    );
   });
 });

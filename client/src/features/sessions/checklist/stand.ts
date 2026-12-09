@@ -13,6 +13,9 @@ export const minutesSince = (isoTime: string, now: Date): number =>
 const spanText = (minutes: number): string =>
   minutes < MINUTES_PER_HOUR ? `${minutes} min` : `${Math.floor(minutes / MINUTES_PER_HOUR)} h`;
 
+const compactSpanText = (minutes: number): string =>
+  minutes < MINUTES_PER_HOUR ? `${minutes}m` : `${Math.floor(minutes / MINUTES_PER_HOUR)}h`;
+
 export const agoText = (minutes: number): string =>
   minutes < 1 ? 'just now' : `${spanText(minutes)} ago`;
 
@@ -43,7 +46,9 @@ export const hoverText = (item: ChecklistItem, now: Date): string => {
     item.assignedAgentName ?? 'No agent yet',
     `#${item.id}`,
     STATUS_WORD[item.status] +
-      (item.status === 'inProgress' ? ` ${spanText(minutesSince(item.statusChangedAt, now))}` : ''),
+      (item.status === 'inProgress'
+        ? ` ${compactSpanText(minutesSince(item.statusChangedAt, now))}`
+        : ''),
   ];
   return parts.join(' · ');
 };
