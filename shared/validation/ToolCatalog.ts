@@ -22,6 +22,7 @@ export const toolCategory = [
   'planning',
   'git',
   'services',
+  'browser',
 ] as const;
 
 export const ToolSchema = v.object({

@@ -1,14 +1,18 @@
 import type { ReactElement } from 'react';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 
 import { cx } from '@/lib/cx';
 import { useElementSize } from '@/lib/useElementSize';
 
 import type { ArtifactDetail, ArtifactFrame } from '../api/types';
 import { COLUMN_MIN_WIDTH, fitScale } from '../logic/versions';
+import type { HeadStanding } from '../logic/proofFrames';
 import { FramePane } from './FramePane';
 import type { Reveal } from './FramePane';
+import { ProofMetaStrip } from './ProofMetaStrip';
+import { RepoSourceStrip } from './RepoSourceStrip';
 import { UnsentCount, VersionName } from './VersionRow';
+import { VideoPane } from './VideoPane';
 
 /** What both views pass to every pane. */
 export interface PaneProps {
@@ -25,52 +29,104 @@ export interface PaneProps {
   readonly onMarkSelect: (frameId: string, markId: number) => void;
 }
 
+const olderVersionOf = (artifact: ArtifactDetail): number | null =>
+  artifact.version < artifact.latestVersion ? artifact.version : null;
+
+interface MediaReading {
+  readonly onDuration: (seconds: number) => void;
+  readonly onImageSize: (size: { width: number; height: number }) => void;
+}
+
+interface PanePlace {
+  readonly box: { readonly width: number; readonly height: number };
+  readonly scale: number;
+}
+
 const paneOf = (
   shared: PaneProps,
   frame: ArtifactFrame,
-  box: { readonly width: number; readonly height: number },
-  scale: number,
-): ReactElement => (
-  <FramePane
-    key={frame.id}
-    artifact={shared.artifact}
-    frame={frame}
-    marks={shared.artifact.marks.filter((mark) => mark.frameId === frame.id)}
-    box={box}
-    scale={scale}
-    tool={shared.tool}
-    earlier={shared.earlier}
-    selectedMarkId={shared.selectedMark?.frameId === frame.id ? shared.selectedMark.markId : null}
-    reveal={shared.reveal}
-    locked={shared.locked}
-    narrow={shared.narrow}
-    onDrafting={shared.onDrafting}
-    onLockedPointer={shared.onLockedPointer}
-    onMarkSaved={shared.onMarkSaved}
-    onMarkSelect={shared.onMarkSelect}
-  />
-);
+  { box, scale }: PanePlace,
+  reading?: MediaReading,
+): ReactElement =>
+  frame.kind === 'video' ? (
+    <VideoPane
+      key={frame.id}
+      frame={frame}
+      {...(reading === undefined ? {} : { onDuration: reading.onDuration })}
+    />
+  ) : (
+    <FramePane
+      key={frame.id}
+      artifact={shared.artifact}
+      frame={frame}
+      marks={shared.artifact.marks.filter((mark) => mark.frameId === frame.id)}
+      box={box}
+      scale={scale}
+      tool={shared.tool}
+      earlier={shared.earlier}
+      selectedMarkId={shared.selectedMark?.frameId === frame.id ? shared.selectedMark.markId : null}
+      reveal={shared.reveal}
+      locked={shared.locked}
+      narrow={shared.narrow}
+      onDrafting={shared.onDrafting}
+      onLockedPointer={shared.onLockedPointer}
+      onMarkSaved={shared.onMarkSaved}
+      onMarkSelect={shared.onMarkSelect}
+      {...(reading === undefined ? {} : { onImageSize: reading.onImageSize })}
+    />
+  );
 
 interface TabsStageProps {
   readonly shared: PaneProps;
   readonly frame: ArtifactFrame;
   /** Present when the artifact has tabs: the tab panel's id and the tab that labels it. */
   readonly panel: { readonly id: string; readonly labelledBy: string } | null;
+  readonly proofFacts: ProofFacts;
+}
+
+export interface ProofFacts {
+  readonly agentName: string | null;
+  readonly standing: HeadStanding;
+  readonly newestHeadSha: string | null;
 }
 
 /** Tabs: the selected version fills the viewer at the viewer's width and scrolls inside. */
-export const TabsStage = ({ shared, frame, panel }: TabsStageProps): ReactElement => {
+export const TabsStage = ({ shared, frame, panel, proofFacts }: TabsStageProps): ReactElement => {
   const area = useRef<HTMLDivElement>(null);
   const box = useElementSize(area);
+  const [duration, setDuration] = useState<number | null>(null);
+  const [imageSize, setImageSize] = useState<{ width: number; height: number } | null>(null);
+  const { proof } = shared.artifact;
+  const media = frame.kind === 'video' || frame.kind === 'screenshot';
   return (
     <div
-      ref={area}
       {...(panel === null
         ? {}
         : { role: 'tabpanel', id: panel.id, 'aria-labelledby': panel.labelledBy })}
-      className="relative min-h-0 flex-1 bg-bg"
+      className="flex min-h-0 flex-1 flex-col"
     >
-      {paneOf(shared, frame, box, 1)}
+      {frame.repo === null ? null : (
+        <RepoSourceStrip repo={frame.repo} olderVersion={olderVersionOf(shared.artifact)} />
+      )}
+      <div ref={area} className="relative min-h-0 flex-1 bg-bg">
+        {paneOf(
+          shared,
+          frame,
+          { box, scale: 1 },
+          { onDuration: setDuration, onImageSize: setImageSize },
+        )}
+      </div>
+      {media && proof !== null ? (
+        <ProofMetaStrip
+          frame={frame}
+          proof={proof}
+          agentName={proofFacts.agentName}
+          durationSeconds={frame.kind === 'video' ? duration : null}
+          imageSize={frame.kind === 'screenshot' ? imageSize : null}
+          standing={proofFacts.standing}
+          newestHeadSha={proofFacts.newestHeadSha}
+        />
+      ) : null}
     </div>
   );
 };
@@ -123,6 +179,9 @@ const Column = ({
           </span>
         )}
       </button>
+      {frame.repo === null ? null : (
+        <RepoSourceStrip repo={frame.repo} olderVersion={olderVersionOf(shared.artifact)} />
+      )}
       <div
         ref={body}
         className={cx(
@@ -130,7 +189,7 @@ const Column = ({
           active ? 'border-acc-edge' : 'border-line-strong',
         )}
       >
-        {scale === null ? null : paneOf(shared, frame, box, scale)}
+        {scale === null ? null : paneOf(shared, frame, { box, scale })}
       </div>
     </section>
   );

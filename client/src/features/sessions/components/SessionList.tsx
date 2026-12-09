@@ -34,7 +34,7 @@ const chips: ReadonlyArray<{ value: SessionChip; label: string; tip?: string }> 
   {
     value: 'live',
     label: 'Live',
-    tip: 'A run is open: the agent is working, or an agent under it is.',
+    tip: 'A run is open, an agent under it is running, or it waits on you.',
   },
   {
     value: 'failed',
@@ -44,7 +44,7 @@ const chips: ReadonlyArray<{ value: SessionChip; label: string; tip?: string }> 
   {
     value: 'idle',
     label: 'Idle',
-    tip: 'No run is open, and no agent under it is.',
+    tip: 'No run is open, no agent under it is running, and it waits on nothing.',
   },
   {
     value: 'retired',
@@ -58,12 +58,9 @@ const chips: ReadonlyArray<{ value: SessionChip; label: string; tip?: string }> 
  * agent, running, failed, idle. A hold (`pause` paused) reads from `hold.stopped`: a Stop is a pause
  * that interrupted the step first. A killed session carries no hold, so it stays idle.
  */
-const dotFor = (
-  session: SessionView,
-  live: boolean,
-): { status: DotStatus; label: string; pulse: boolean } => {
+const dotFor = (session: SessionView): { status: DotStatus; label: string; pulse: boolean } => {
   const status = agentStatus(session);
-  if (status === 'waiting') {
+  if (status === 'waiting' || session.ownerWait !== null) {
     return { status: 'warn', label: 'waiting for an answer', pulse: true };
   }
   if (session.pause === 'paused') {
@@ -78,7 +75,7 @@ const dotFor = (
     return { status: 'ok', label: 'running', pulse: true };
   }
   // idle itself, with an agent below it running: it waits on them, as the Live filter counts it
-  if (live) {
+  if (session.agentsRunning > 0) {
     return { status: 'wait', label: 'agents under it are running', pulse: true };
   }
   if (session.replacedBySessionId !== null) {
@@ -176,10 +173,10 @@ const Rows = ({
   return (
     <ListBox aria-label="Sessions">
       {drafting ? <DraftRow /> : null}
-      {shown.map(({ session, agent, project, context, handedTo, dispatchedBy, live }) => {
+      {shown.map(({ session, agent, project, context, handedTo, dispatchedBy }) => {
         const relation = relationTag(handedTo, dispatchedBy);
         const fill = liveContext?.id === session.id ? liveContext.context : context;
-        const dot = dotFor(session, live);
+        const dot = dotFor(session);
         return (
           <ListItem
             key={session.id}

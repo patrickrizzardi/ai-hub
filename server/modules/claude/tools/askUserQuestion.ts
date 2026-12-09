@@ -13,7 +13,7 @@ import { durationText } from './agentReportText';
 import { failure, signalOf, toolText } from './contract';
 import type { HubOps, ToolText } from './contract';
 import type { OwnerAskOutcome } from './ownerQuestionOps';
-import { OWNER_ASK, OWNER_READS } from '../../../../shared/ownerText';
+import { OWNER_READS } from '../../../../shared/ownerText';
 
 /*
  * ask_user_question: an agent the owner talks to directly asks the owner a question in its own
@@ -29,31 +29,21 @@ import { OWNER_ASK, OWNER_READS } from '../../../../shared/ownerText';
 
 export const askUserQuestionDescription = (waitMs: number): string =>
   [
-    `Ask the owner a question in this session's chat and wait for the answer, when you cannot go on well without their decision. The question shows in the chat as a card under what you just wrote; the owner answers there and the call returns their answer as its text. Only for an agent the owner talks to directly: in a session another agent dispatched, consulted or holds, or a verifier session, it is refused. It is also refused once the owner has unticked it on your Tools tab. One question at a time: a second call while one is open is refused. Options must be unique ignoring case, one line each, and not empty. ${OWNER_ASK} An option is one line, where inline markdown such as bold or code works and block markdown does not.`,
-    `Three kinds. choice: the owner picks exactly one option. multi: the owner picks one or more. open: no options; the owner types the answer. A choice or multi question takes ${QUESTION_OPTIONS_MIN} to ${QUESTION_OPTIONS_MAX} options. The hub always adds "${OTHER_OPTION}" after them, with a box for the owner's own words, so never offer ${OTHER_OPTION} yourself (an option named ${OTHER_OPTION}, in any case, is refused) and never more than ${QUESTION_OPTIONS_MAX}. In multi, the owner may tick ${OTHER_OPTION} beside your options.`,
-    `The answer names each option picked by its number and its words, one per line ("- option 2 of 3: ..."). When the owner chose ${OTHER_OPTION}, a line "- ${OTHER_OPTION}: ..." says so, and their words follow at the very end, after the line "The owner’s words for ${OTHER_OPTION}:". An open question's answer is "The owner answered:" and their words.`,
-    `It waits at most ${durationText(waitMs)}. With no answer by then the question closes, the owner can no longer answer it, and the call says so: carry on with your best judgement and say in your closing reply what you assumed, or ask again. If your run ends while it waits (you are stopped or interrupted), the question closes the same way. It cannot show images (share_image does) or ask another agent (ask_agent, consult_agent).`,
+    `Asks the owner a question in this session's chat and waits for the answer; it changes nothing else. The question shows as a card under your last message, and the owner's answer is the call's text. Refused in a session another agent dispatched, consulted or holds, in a verifier session, and while another question of yours is open.`,
+    `Kinds: choice (the owner picks one option), multi (one or more), open (the owner types the answer; no options). Choice and multi take ${QUESTION_OPTIONS_MIN} to ${QUESTION_OPTIONS_MAX} options, each one line and unique ignoring case. The hub adds "${OTHER_OPTION}" after them with a box for the owner's own words (in multi, tickable beside your options), so an option named ${OTHER_OPTION}, in any case, is refused.`,
+    `The answer lists each picked option by number and words; the owner's typed words come last. An open answer is the owner's words.`,
+    `Waits at most ${durationText(waitMs)}. When your run ends during the wait, or the time is up, the question closes, can no longer be answered, and the call says so. It cannot show images (share_image does).`,
   ].join('\n\n');
 
 const inputSchema = {
-  kind: z
-    .enum(questionKinds)
-    .describe(
-      'choice: the owner picks exactly one option. multi: one or more. open: the owner types the answer, and options are left out',
-    ),
-  question: z
-    .string()
-    .min(1)
-    .max(QUESTION_TEXT_MAX)
-    .describe(
-      `The question, 1 to ${QUESTION_TEXT_MAX} characters, with what the owner needs to answer it. ${OWNER_READS}`,
-    ),
+  kind: z.enum(questionKinds),
+  question: z.string().min(1).max(QUESTION_TEXT_MAX).describe(OWNER_READS),
   options: z
     .array(z.string().min(1).max(QUESTION_OPTION_MAX))
     .max(QUESTION_OPTIONS_MAX)
     .optional()
     .describe(
-      `For choice and multi: ${QUESTION_OPTIONS_MIN} to ${QUESTION_OPTIONS_MAX} options, each one line of 1 to ${QUESTION_OPTION_MAX} characters, unique ignoring case. Each is a clear phrase naming the choice with nothing lost, structured as one line where inline markdown such as bold or code works, and ordered as shown with the recommended one first. Never "${OTHER_OPTION}": the hub adds it. Leave it out for open`,
+      'Required for choice and multi, left out for open. Inline markdown such as bold or code works in an option, block markdown does not',
     ),
 };
 
@@ -61,7 +51,7 @@ const unansweredText = (
   outcome: Extract<OwnerAskOutcome, { state: 'expired' | 'ended' }>,
 ): string =>
   outcome.state === 'expired'
-    ? `No answer: the owner did not answer within ${durationText(outcome.waitedMs)}. The question is closed and can no longer be answered. Carry on with your best judgement and say in your closing reply what you assumed, or ask again.`
+    ? `No answer: the owner did not answer within ${durationText(outcome.waitedMs)}. The question is closed and can no longer be answered. The question can be asked again.`
     : `No answer: your run ended after ${durationText(outcome.waitedMs)}, before the owner answered. The question is closed and can no longer be answered.`;
 
 const resultOf = (outcome: OwnerAskOutcome): ToolText => ({

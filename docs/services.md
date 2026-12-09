@@ -450,8 +450,13 @@ the agent's Tools tab, under the catalog's Services group, as the git tools are
 (`attachedHubTools`), and each call checks the grant again. Starting an attached service is not
 destructive, so neither tool has an owner approval path. Their descriptions follow
 `.claude/rules/tool-descriptions.md`; the services tools carry no steering text in the platform
-prompt (the git tools' shared text is the `git-tools` block, `toolGroups/gitBlock.ts`): the
-descriptions are all the agent is told.
+prompt: the descriptions are all the agent is told. Text that several hub tools share lives in the
+tool blocks (`server/modules/claude/toolGroups/`, one module per block, each section keyed by the
+tools it is true of): `git-tools` (`gitBlock.ts`), `ssh-tools` (`sshBlock.ts`), `agent-tools`
+(`agentsBlock.ts`), `library-tools` (`libraryBlock.ts`), `lesson-tools` (`lessonBlock.ts`),
+`owner-decision-tools` (`ownerDecisionBlock.ts`), `note-tools` (`noteBlock.ts`), `artifact-tools`
+(`artifactBlock.ts`), `file-tools` (`fileBlock.ts`), `board-tools` (`boardBlock.ts`) and
+`planning-tools` (`planningBlock.ts`); the per-agent `tool-map` block is built by `toolMap.ts`.
 
 - `services_status` (read only, answers at once, asks no container): for each attachment, the
   service's catalog name, label and version; its instance's state as the hub last recorded it
@@ -526,3 +531,301 @@ descriptions are all the agent is told.
   The descriptions say so and name where the owner does each: Settings › Services (start, stop or
   wipe an instance, switch a service off, the allowed versions) and the project's Credentials tab
   (attach or detach, add databases and variables).
+
+## Proof of a pull request
+
+The sections below cover what lets Chief review a pull request from its proof instead of its diff:
+an agent drives the real app in a recorded browser, the hub stores the recording as a proof
+artifact, and a dry-run verdict says whether the pull request would merge itself or needs Chief.
+Nothing here merges anything. The pieces share this file's sandbox, hub-tool and volume machinery,
+so they are written up beside it.
+
+| Piece              | Where it lives                                                                     | What an operator sets up                                                                       |
+| ------------------ | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Browser driver     | `server/modules/browserDriver/`, tools in `server/modules/claude/tools/browser.ts` | Attach the browser tools to an agent; the hub downloads the Playwright kit itself on first use |
+| Proof frames       | `server/modules/artifacts/proof/`, tables from migration 153                       | The `proof_data` volume, mounted at `/proof-data`                                              |
+| Repo-linked frames | `server/modules/artifacts/repoFrames.ts`, columns from migration 154               | Nothing                                                                                        |
+| Door verdict       | `server/modules/doorVerdict/`, table from migration 156                            | The owner's GitHub token; a `feature-map.json` in each project's repository                    |
+| Proof page         | `client/src/features/pulls/`, route `/projects/:projectId/pulls/:number`           | Nothing                                                                                        |
+
+## The browser driver
+
+The browser driver gives an agent a headless Chromium to drive the app it booted in its own sandbox,
+and records the drive as video and screenshots. The hub runs the browser; the agent only calls
+tools. A drive is one tab in a 1280 by 720 window.
+
+### The tools
+
+Seven hub tools in the catalog's Browser group, granted by attaching them on the agent's Tools tab
+like the services tools (`attachedHubTools`, `shared/validation/Claude.ts`); each call checks the
+grant again (`sessions/hubBrowser.ts`). Their descriptions in `claude/tools/browser.ts` are all the
+agent is told.
+
+| Tool                  | What it does                                                                                                                |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `browser_start_drive` | Opens the session's drive, or sets the pull request on the drive already open. Takes optional `prNumber` and `headSha`      |
+| `browser_navigate`    | Opens an `http` or `https` URL on `localhost`, `127.0.0.1` or `[::1]`, waits for the page to settle, answers with its route |
+| `browser_snapshot`    | Reads the page as its accessibility tree (read only). Text over 40,000 characters is cut with a marker                      |
+| `browser_click`       | Clicks the one element with the given role and exactly the given accessible name                                            |
+| `browser_type`        | Replaces the text of the one field with that role and name, optionally presses Enter                                        |
+| `browser_screenshot`  | Takes a PNG and keeps it in the recording, numbered in order                                                                |
+| `browser_end_drive`   | Ends the drive, stores the recording and answers with the proof artifact's id, the routes visited and the screenshot count  |
+
+Every tool except `browser_end_drive` opens the session's drive when none is open, so no start call
+is needed; `browser_end_drive` never opens one and answers "no drive is open" (not an error) when
+there is none. `browser_click` and `browser_type` are refused, with the number found, when no
+element or more than one has that role and name. A role is one of 23 (`browserDriver/roles.ts`:
+`button`, `link`, `textbox`, `checkbox`, `heading`, `dialog` and so on). A new tab a page opens is
+closed at once, service workers are blocked and downloads are refused.
+
+### Limits
+
+All are constants in `browserDriver/limits.ts`; none is an environment variable.
+
+| Limit                                   | Value                                                                                            |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Drives at once, hub-wide                | 4; one per session                                                                               |
+| A drive ends after no browser call for  | 10 minutes                                                                                       |
+| A drive ends this long after it began   | 30 minutes                                                                                       |
+| Screenshots per drive                   | 40, each at most 10 MB, 80 MB in all                                                             |
+| Screenshot returned to the agent inline | at most 2 MiB; a larger one is stored and not returned                                           |
+| Video stored                            | at most 50 MB; over that only the screenshots are kept                                           |
+| A page load / a click or type           | 20 seconds / 10 seconds                                                                          |
+| Settling after an action                | the route unchanged for 300 ms, at most 10 seconds, then up to 2 seconds for the network to idle |
+| Browser start                           | 20 seconds to answer on DevTools                                                                 |
+| First-use kit download                  | a call waits 60 seconds, then is refused with "try again in a minute"                            |
+
+A drive ends on `browser_end_drive`, the idle or 30-minute limit, the end of the session's run
+(`runEnded`), a browser crash, or the hub stopping (SIGINT or SIGTERM end every drive,
+`hubStopping`). The hub then stores the recording; the agent has nothing to stop or save. The next
+browser call of that session (other than `browser_end_drive`) is told in a note that its earlier drive ended and what became of its
+recording. A pull request is optional and belongs to the session's project; once a drive has one it
+cannot be changed, and a session with no project is refused one.
+
+### Where the browser runs and what it can reach
+
+The browser is Chromium headless shell from the Playwright toolchain kit (`docs/toolchains.md`,
+"Playwright"), with the kit's own ffmpeg for video. On the first drive the hub installs the newest
+version in `RELEASES` (`toolchains/definitions/playwright.ts`) through the toolchain installer,
+about 135 MB once, whatever any project has picked; a failed or still-running download refuses the
+call with a message and the next call tries again. The image carries the shared libraries the
+browser needs (Dockerfile).
+
+The browser runs in a bubblewrap sandbox of its own, built from the same `sandboxArgs` as an
+agent's (`browserLaunch.ts`): every namespace unshared, no interface but loopback, all capabilities
+dropped, the root read-only, an empty working directory, a fresh home and `/tmp` per drive that are
+deleted when the drive ends, the kit's browser and fonts bound read-only, and only `PATH`, `HOME`,
+`TMPDIR` and `FONTCONFIG_FILE` in its environment. Chromium runs with `--no-sandbox` (its own
+sandbox cannot start inside this one) and with WebRTC limited to proxied traffic.
+
+Its only way out is a proxy in the hub (`browserDriver/proxy.ts`) over a unix socket bound into the
+sandbox, and that proxy is not the agent's egress proxy: it accepts a request only for `localhost`,
+`127.0.0.1` or `[::1]` and answers 403 for any other host, so the browser reaches the internet
+nowhere. For an allowed host it asks the hub to dial the port inside the agent's sandbox through the
+agent's reach socket (`/tmp/.hub-reach.sock`, served by the relay in `sandbox/relay.ts`, which the
+agent's launch starts with `--reach`); the relay connects to `127.0.0.1:<port>` in the agent's
+own network and nothing else. So a drive sees the app the agent started in its sandbox, and only
+while that session's run is live: with no live run the proxy answers 502 "no live sandbox run".
+`browser_navigate` checks the URL too, before the browser sees it.
+
+The hub drives the browser over DevTools (port 9222 inside the browser's sandbox), reached by dialling
+the browser sandbox's reach socket through a loopback forwarder in the hub
+(`cdpForwarder.ts`). When the browser fails to start, the refusal carries a diagnosis: the sandbox's
+state, its processes and listening ports, the DevTools dials tried and the browser's last output.
+
+### What is stored
+
+Each drive has a row in `browserDrives` (migration 155): session, project, pull request and head
+SHA, status, end reason, the routes visited with their times, and the proof artifact. Status is
+`open`, `finished`, `failed` (the browser could not start, nothing was stored, or the video was lost
+or too large) or `abandoned` (the hub restarted while it was open; set at the next start, which also
+clears the drives' scratch folder under the hub's temp directory). A route is logged when the main
+frame navigates to an `http` or `https` page, as path, query and hash; a repeat of the last route is
+not logged. No retention pass touches these rows. The door verdict reads them (below).
+
+The recording is stored as a proof artifact (next section): one video frame, "Video of the drive",
+then the screenshots as "1. label", "2. label", in order. With a pull request it is titled
+`Proof: PR #<n>`, otherwise `Browser drive`. A drive that recorded neither video nor screenshot
+stores nothing and says so.
+
+## Proof artifacts and their frames
+
+A proof artifact is an ordinary artifact whose frames are of kind `video` or `screenshot`. Only the
+hub writes them (`recordProof`, from the drive's end): no agent tool or route can create, change or
+remove one, and `artifact_update` refuses a video or screenshot frame. A frame's `content` is the id
+of its media file.
+
+| Frame kind   | Types accepted                          | Largest |
+| ------------ | --------------------------------------- | ------- |
+| `video`      | `video/mp4`, `video/webm`               | 50 MB   |
+| `screenshot` | `image/png`, `image/jpeg`, `image/webp` | 10 MB   |
+
+An artifact holds at most 50 frames and a frame cannot be empty. The artifact's detail carries a
+`proof` object (session, time recorded, pull request number, head SHA, and when the pull request
+closed); it is null for an artifact an agent made. The tables are `artifactProofs` and
+`artifactProofMedia` (migration 153).
+
+### The `proof_data` volume
+
+The files live outside the database, in the `proof_data` volume mounted at `/proof-data` in the
+`server` service (`compose.yml`; the Dockerfile creates the folder owned by `bun`). `PROOF_DATA_ROOT`
+moves it; it must be an absolute path other than `/`. Files go in `media/<media id>`; a file is
+written to `tmp/` first and moved into place after the database commit, and a failed move deletes
+the artifact again. The volume is not in any agent's sandbox. Back it up with the rest of the
+volumes if proofs matter; losing it leaves artifact rows whose media answers 404, which the viewer
+shows as "no longer exists".
+
+Media is served by the media listener (port 3201, not published; Caddy and the client's dev server
+forward `/api/v1/media`) at `GET /api/v1/media/proof/:mediaId`: signed-in owner only (another
+user's file is a 404), Range requests supported, `nosniff` and a sandboxing content-security-policy,
+cached privately for a year since a file never changes.
+
+### Retention
+
+- **Newer head replaces older.** A proof recorded for a pull request at one head SHA deletes the
+  same user's earlier proofs of that pull request at other heads, rows and files, in the same
+  transaction. Proofs at the same head all stay. A proof needs a project, a pull request number and
+  a head SHA to replace anything.
+- **After the pull request closes.** An hourly pass (`startProofCleanup`, first run at start) asks
+  GitHub with the owner's token which of the proofs' pull requests are closed, records the close
+  time, and deletes each proof 30 days after it (`PROOF_RETENTION_DAYS`). A pull request GitHub
+  cannot be asked about (no token, an error) is skipped and logged, and tried again next hour.
+- **No pull request.** A proof with no pull request or project is deleted 30 days after it was
+  recorded.
+- **Stray files.** The same pass removes any file in `media/` that no row names, and any file in
+  `tmp/` older than an hour. So deleting an artifact leaves its files until the next pass.
+
+## Repo-linked frames
+
+A repo frame (`kind: "repo"`) shows one file of a project's repository, read when the frame is
+opened rather than copied into the artifact. Agents make one with `artifact_create` or
+`artifact_update` giving `repo`: `projectId`, `path` from the repository root, and an optional
+`ref`, and no content. The link is stored in `artifactFrameRevisions` (`repoProjectId`, `repoPath`,
+`repoRef`; migration 154).
+
+- A `ref` is a branch, tag or commit SHA (at most 200 characters). Left out, the frame follows the
+  project's default branch, so a new commit shows with no change to the artifact. The hub reads only
+  what its own repository holds: a GitHub project's branches are as of the hub's last fetch.
+- The file must be a regular UTF-8 text file of at most 2 MB: a folder, submodule, symlink (not
+  followed), binary or oversize file is not shown. Nothing is written when the frame is made unless
+  the file reads, so a path or ref that names nothing is refused then.
+- Later, when the file moves or goes, the owner sees a note with the path, ref and (where the ref
+  resolved) the commit, in place of the file. The same applies when the project has no readable
+  repository on the hub's layout, or has been deleted: the link's project id is cleared (the key is
+  `ON DELETE SET NULL`) and the frame stays so its marks are kept.
+- Every version of the artifact shows the file as read now, not as it was when that version was
+  made. `artifact_update` can repoint a repo frame (each of `projectId`, `path`, `ref` left out
+  keeps its value; `ref: null` returns to the default branch) and cannot give it content or edits.
+- The viewer renders by the path's extension: Markdown for `.md` and `.markdown`, a page for `.html`
+  and `.htm`, plain text for the rest, under a strip naming project, path, ref and commit.
+
+## The door verdict
+
+The door verdict is the hub's dry-run answer to "would this pull request merge itself?". It is
+computed per pull request per head commit, stored, and shown on the proof page. **It merges nothing,
+anywhere**: it reads GitHub with GET only and the hub's repository read-only
+(`doorVerdict/noMerge.test.ts` holds the module to that).
+
+### The three verdicts
+
+| Verdict          | Meaning                                                                                                                                        |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `needsChief`     | A changed file or a label is a one-way door, or the list of changed files could not be read whole. Decided first: nothing else can override it |
+| `wouldAutoMerge` | CI is green and every changed file is in a feature-map entry whose routes a finished drive of this head visited                                |
+| `noProof`        | Everything else. The reasons name what is missing                                                                                              |
+
+CI is green when at least one check passed, none failed or is pending, and no workflow run on the
+head is unfinished. Each reason has a kind (`door`, `diff`, `ci`, `map`, `undrivenEntry`,
+`unmappedFile`), text and the files, labels or entry ids it is about.
+
+**One-way doors** are defined only in `doorVerdict/doors.ts`: `migrations`, `money`, `auth`,
+`permissions`, `infra`, `deletions` and `explicit`. A door matches by path glob, by whole word of
+the path (split at non-alphanumerics and camelCase, plurals ignored, so `payments/` matches
+`payment` and `authors.md` does not match `auth`), or by a pull request label compared whole and
+case-insensitively; the labels `one-way-door` and `needs-chief` always open the `explicit` door. A
+rename counts by both its old and new path. A removed file counts as a deletion only when it is on a
+door path or is data (seed, fixture, backup, dump, or a `.sql`, `.csv`, `.db` and similar file), or
+the pull request carries the `deletion` or `breaking-change` label. Read the file for the full
+lists; this paragraph is the shape.
+
+### `feature-map.json`
+
+The feature map says which source files belong to which user-facing feature and which app routes
+show it. It is `feature-map.json` at the root of the project's repository, read at the pull
+request's head commit from the hub's repository (the hub fetches once when the commit is not there
+yet). It is either a list of entries or `{ "entries": [...] }`:
+
+```json
+{
+  "entries": [
+    {
+      "id": "streaks",
+      "title": "Daily streaks",
+      "routes": ["/streaks", "/streaks/:day"],
+      "paths": ["src/features/streaks/**", "server/streaks/*.ts"]
+    }
+  ]
+}
+```
+
+- `id`: non-empty, unique in the file. `title`: text.
+- `paths`: globs of source files, Bun glob syntax, case-sensitive, relative to the repository root.
+  An entry is _touched_ when a changed file (or a rename's old path) matches one.
+- `routes`: app route patterns, each starting with `/`. A `:param` segment matches any one
+  non-empty segment. The query, hash and a trailing slash are ignored on both sides. An entry is
+  _driven_ when a finished drive visited a matching route.
+- Every changed file must match some entry's `paths`; every touched entry must be driven. A file in
+  no entry is an `unmappedFile` reason and a touched entry no drive reached is an `undrivenEntry`
+  reason.
+- A missing map, an unparsable one (not JSON, wrong shape, a duplicate id) or one the hub cannot read
+  (the commit is not in the hub's repository, over the read cap) gives `noProof` with a `map` reason
+  naming the problem. This repository has no `feature-map.json`, so its own pull requests can only
+  be `needsChief` or `noProof`.
+
+Which drives count: those of the same user and project with the pull request number and whose
+recorded head SHA is a prefix of the head commit, ended and with status `finished`. `failed` and
+`abandoned` drives are listed with the verdict and never count. So a drive that proves a head must
+have been started with `browser_start_drive` giving `prNumber` and `headSha`, the head as `pr_read`
+shows it.
+
+### Routes
+
+Both are `GET`, signed in, for the owner's own project only; a project that is not the owner's, has
+no GitHub repository, or a pull request GitHub does not have answers 404.
+
+| Route                                                | Answer                                                                     |
+| ---------------------------------------------------- | -------------------------------------------------------------------------- |
+| `/api/v1/projects/:id/pulls/:prNumber/door-verdict`  | Computes the verdict for the head GitHub has now, stores it and answers it |
+| `/api/v1/projects/:id/pulls/:prNumber/door-verdicts` | Every stored head, newest computed first; reads the database only          |
+
+Computing reads, with the owner's GitHub token, the pull request, its changed files and labels, and
+CI; and from the hub's repository the feature map. It reads the pull request again at the end:
+if the head moved meanwhile it answers 409 and stores nothing. A GitHub or token failure answers 502. Asking again for the same head recomputes and replaces that head's row (CI and drives change
+under one commit); a new push is a new row and leaves older heads as they were. The row is in
+`prDoorVerdicts` (migration 156, one row per project, pull request and head SHA; it keeps the first
+500 changed paths) and is deleted only with its project or user. The answer (`DoorVerdictView`,
+`shared/validation/DoorVerdict.ts`) also carries what was read: the title, the CI checks, every
+touched entry with its changed-file count and the drives that visited it, and the drives.
+
+### The dry run
+
+`scripts/door-dry-run.ts` computes verdicts for a user's recent pull requests and prints a markdown
+table of project, pull request, state, head, verdict and reason, plus counts:
+
+```
+bun scripts/door-dry-run.ts --user <userId> [--project <id> …] [--per-project 10] [--pr <projectId>/<number> …]
+```
+
+It uses the database the server environment names, so run it where the server runs. It writes only
+verdict rows and refuses any GitHub request but GET; it ends by printing the request counts per
+method (`merges: 0`). Not run for this document.
+
+### The proof page
+
+`/projects/:projectId/pulls/:number` in the client shows the stored verdict for a pull request: the
+verdict and reasons, the touched feature-map entries and which drives visited them, the CI checks,
+and a player for each drive's video and screenshots, with the routes visited. `?head=<sha prefix>`
+shows an older stored head; otherwise the newest is shown, and the page says when it is not the
+newest. The page asks the hub to compute a verdict only when none is stored for the pull request,
+so to refresh a stored one call the `door-verdict` route. Layout decisions are in
+`docs/design/ui-standards.md`.

@@ -141,7 +141,7 @@ export const talksToOwnerDirectly = async ({ userId, sessionId }: HubCaller): Pr
 const mayAskOwner = async (caller: HubCaller): Promise<void> => {
   if (!(await talksToOwnerDirectly(caller))) {
     throw new HubToolError(
-      'only an agent the owner talks to directly can ask the owner, and another agent started or holds your session. Ask the agent that dispatched you with ask_agent if you have it, or decide for yourself and say in your closing reply what you assumed.',
+      'only an agent the owner talks to directly can ask the owner, and another agent started or holds your session. ask_agent reaches the agent that dispatched you.',
     );
   }
 };

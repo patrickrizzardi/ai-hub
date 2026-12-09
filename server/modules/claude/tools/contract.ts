@@ -23,6 +23,7 @@ import type { SshOps } from './sshOps';
 import type { ToolchainOps } from './toolchainOps';
 import type { ExecutionOps } from './executionOps';
 import type { ArtifactOps } from './artifactOps';
+import type { BrowserOps } from './browserOps';
 import type { LibraryChangeOps } from './libraryChangeOps';
 import type { NoteCleanupOps, NoteOps } from './noteOps';
 import type { OwnerQuestionOps } from './ownerQuestionOps';
@@ -430,6 +431,7 @@ export interface HubOps
     NoteOps,
     NoteCleanupOps,
     ArtifactOps,
+    BrowserOps,
     LibraryChangeOps {
   // starts the run and answers once the message is handed over, with the session it went to
   dispatch: (request: DispatchRequest) => Promise<{ sessionId: string; held: CreatedHeld | null }>;
@@ -659,6 +661,7 @@ export type OpsMadeElsewhere =
   | 'toolchainRequest'
   | keyof NoteOps
   | keyof ArtifactOps
+  | keyof BrowserOps
   | keyof LibraryChangeOps
   | keyof NoteCleanupOps;
 
@@ -695,10 +698,8 @@ export const endSentence = (text: string): string => {
 };
 
 // A thrown error as the agent reads it.
-// `after` is a line the refusal ends with, such as what the agent does next.
-export const failure = (prefix: string, error: unknown, after?: string): ToolText => {
-  const tail = after === undefined ? '' : `\n${after}`;
-  if (error instanceof HubToolError) return toolText(`${prefix}: ${error.message}${tail}`, true);
+export const failure = (prefix: string, error: unknown): ToolText => {
+  if (error instanceof HubToolError) return toolText(`${prefix}: ${error.message}`, true);
   console.error(`${prefix}: unexpected error`, error);
-  return toolText(`${prefix}: the hub could not do this. Try again later.${tail}`, true);
+  return toolText(`${prefix}: the hub could not do this. Try again later.`, true);
 };

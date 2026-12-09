@@ -1,4 +1,4 @@
-import type { ArtifactKind } from '../../../../shared/validation/Artifact';
+import type { ArtifactKind, FrameKind } from '../../../../shared/validation/Artifact';
 
 /*
  * The ops behind the artifact tools (artifacts.ts; sessions/hubArtifacts.ts), part of HubOps
@@ -8,11 +8,19 @@ import type { ArtifactKind } from '../../../../shared/validation/Artifact';
  * marks. A refusal is a HubToolError the agent reads.
  */
 
-// A frame to make.
+// A repo-linked frame's file: a ref left out or null follows the project's default branch.
+export interface RepoLinkRequest {
+  projectId: number;
+  path: string;
+  ref?: string | null | undefined;
+}
+
+// A frame to make: html and markdown frames give content, a repo frame gives repo.
 export interface NewFrameRequest {
   label: string;
   kind: ArtifactKind;
-  content: string;
+  content?: string | undefined;
+  repo?: RepoLinkRequest | undefined;
 }
 
 // `projectId` on a create is undefined for "the caller's session's project", null for no project, or a project id.
@@ -32,6 +40,13 @@ export interface ArtifactUpdateRequest {
         frame: string;
         label?: string | undefined;
         content?: string | undefined;
+        repo?:
+          | {
+              projectId?: number | undefined;
+              path?: string | undefined;
+              ref?: string | null | undefined;
+            }
+          | undefined;
         edits?:
           | ReadonlyArray<{ oldText: string; newText: string; replaceAll?: boolean | undefined }>
           | undefined;
@@ -68,7 +83,7 @@ export interface ArtifactReadAnswer {
   frames: Array<{
     id: string;
     label: string;
-    kind: ArtifactKind;
+    kind: FrameKind;
     // the page width the side-by-side view draws the frame at
     width: number;
     content: string;

@@ -384,7 +384,7 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
         const bad = trailers.find((trailer) => !TRAILER.test(trailer));
         if (bad !== undefined) {
           throw new HubToolError(
-            `The trailer ${JSON.stringify(bad)} is not "Key: value" on one line (a key of letters, digits and dashes).`,
+            `The trailer ${JSON.stringify(bad)} is not "Key: value" on one line: a key of a letter then up to 59 letters, digits or dashes, then ": " and a value of 1 to 500 characters.`,
           );
         }
         const by = await identity();

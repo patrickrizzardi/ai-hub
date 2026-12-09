@@ -4,13 +4,21 @@ import { Icon } from '@/components/ui/Icon';
 import { cx } from '@/lib/cx';
 
 import { useAgents, useProjects } from '../../library/api/queries';
-import type { ArtifactKind } from '@shared/validation/Artifact';
+import type { FrameKind } from '@shared/validation/Artifact';
 
-/** HTML or Markdown, with its icon (never colour alone). */
-export const KindChip = ({ kind }: { readonly kind: ArtifactKind }): ReactElement => (
+const kindChips = {
+  html: { icon: 'html', words: 'HTML' },
+  markdown: { icon: 'markdown', words: 'Markdown' },
+  video: { icon: 'play', words: 'Video' },
+  screenshot: { icon: 'image', words: 'Screenshot' },
+  repo: { icon: 'repo', words: 'Repo' },
+} as const;
+
+/** A frame kind in words, with its icon (never colour alone). */
+export const KindChip = ({ kind }: { readonly kind: FrameKind }): ReactElement => (
   <span className="inline-flex items-center gap-[5px] rounded-chip bg-surface-2 px-[7px] py-1 text-small leading-none font-medium whitespace-nowrap text-dim ring-1 ring-line ring-inset">
-    <Icon name={kind === 'html' ? 'html' : 'markdown'} size={12} />
-    {kind === 'html' ? 'HTML' : 'Markdown'}
+    <Icon name={kindChips[kind].icon} size={12} />
+    {kindChips[kind].words}
   </span>
 );
 

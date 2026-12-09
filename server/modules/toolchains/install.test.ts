@@ -744,8 +744,17 @@ const servePlaywright = ({
   shell?: Uint8Array;
   // what the registry lists: left out, the tarball's real one; null, none
   integrity?: string | null;
-  release?: Partial<{ shellSha256: string; shellBytes: number }>;
+  release?: Partial<{
+    shellSha256: string;
+    shellBytes: number;
+    ffmpegSha256: string;
+    ffmpegBytes: number;
+  }>;
 } = {}): ToolchainDefinition => {
+  const ffmpeg = zipball([
+    ['ffmpeg-linux', { text: '#!ffmpeg', mode: 0o755 }],
+    ['COPYING.LGPLv2.1', 'lgpl'],
+  ]);
   const core = tarball('package', {
     'cli.js': '#!/usr/bin/env node',
     'index.mjs': 'export {}',
@@ -772,6 +781,7 @@ const servePlaywright = ({
     redirectTo(`${mirror.origin}/cft/shell.zip`),
   );
   mirror.routes.set('/cft/shell.zip', () => new Response(shell));
+  vendor.routes.set('/builds/ffmpeg/1013/ffmpeg-linux.zip', () => new Response(ffmpeg));
   vendor.routes.set('/fonts/liberation.tgz', redirectTo(`${mirror.origin}/fonts/liberation.tgz`));
   mirror.routes.set('/fonts/liberation.tgz', () => new Response(liberation));
   vendor.routes.set('/fonts/dejavu.zip', redirectTo(`${mirror.origin}/fonts/dejavu.zip`));
@@ -791,6 +801,9 @@ const servePlaywright = ({
         revision: '1254',
         shellSha256: sha256Of(shell),
         shellBytes: shell.length,
+        ffmpegRevision: '1013',
+        ffmpegSha256: sha256Of(ffmpeg),
+        ffmpegBytes: ffmpeg.length,
         ...release,
       },
     },
@@ -833,6 +846,7 @@ test('Playwright installs as one tree: core, browser where Playwright looks, fon
     'core/index.mjs',
     `${browser}/chrome-headless-shell`,
     `${browser}/icudtl.dat`,
+    'browsers/ffmpeg-1013/ffmpeg-linux',
     'fonts/liberation/LiberationSans-Regular.ttf',
     'fonts/dejavu/DejaVuSans.ttf',
     'fonts/fonts.conf',
@@ -844,7 +858,11 @@ test('Playwright installs as one tree: core, browser where Playwright looks, fon
     expect(existsSync(at(path))).toBe(false);
   }
   // executable, and read-only like the rest of the tree
-  for (const path of ['bin/playwright', `${browser}/chrome-headless-shell`]) {
+  for (const path of [
+    'bin/playwright',
+    `${browser}/chrome-headless-shell`,
+    'browsers/ffmpeg-1013/ffmpeg-linux',
+  ]) {
     expect(lstatSync(at(path)).mode & 0o777).toBe(0o555);
   }
   expect(readFileSync(at('bin/playwright'), 'utf8')).toContain('core/cli.js');
@@ -853,9 +871,29 @@ test('Playwright installs as one tree: core, browser where Playwright looks, fon
     'sha256',
     'sha256',
     'sha256',
+    'sha256',
   ]);
   expect(installed.pin.archives[0]?.digest).toMatch(/^[0-9a-f]{128}$/);
   expect(stagingEntries()).toEqual([]);
+});
+
+test('High: a Playwright kit installed before ffmpeg is completed with it, so no recording fails on an old install', async () => {
+  const definition = servePlaywright();
+  const withoutFfmpeg: ToolchainDefinition = {
+    ...definition,
+    release: async (version, get) =>
+      (await definition.release(version, get)).filter(({ into }) => !into.includes('ffmpeg')),
+  };
+  const before = await createInstaller({ root }).install(withoutFfmpeg, '1.65.0');
+  expect(existsSync(join(before.path, 'browsers/ffmpeg-1013/ffmpeg-linux'))).toBe(false);
+
+  const after = await createInstaller({ root }).install(definition, '1.65.0');
+
+  expect(existsSync(join(after.path, 'browsers/ffmpeg-1013/ffmpeg-linux'))).toBe(true);
+  expect(
+    existsSync(join(after.path, `browsers/chromium_headless_shell-1254/${SHELL_TOP}/icudtl.dat`)),
+  ).toBe(true);
+  expect(after.pin.archives).toHaveLength(5);
 });
 
 // Bug caught (High): a pin written before sha512 existed (`sha256` where the new one has
@@ -930,6 +968,13 @@ describe('a Playwright release that cannot be verified', () => {
       '1.65.0',
       'lists',
       'unverifiable',
+    ],
+    [
+      "a pinned ffmpeg sha256 that is not the zip's",
+      () => servePlaywright({ release: { ffmpegSha256: 'f'.repeat(64) } }),
+      '1.65.0',
+      'does not match',
+      'checksumMismatch',
     ],
     [
       'a version the definition holds no pin for',

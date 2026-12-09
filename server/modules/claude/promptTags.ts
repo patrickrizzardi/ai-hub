@@ -14,6 +14,17 @@ export const PROMPT_TAGS = {
   shellWaiting: 'shell-waiting', // hub block, platformPrompt.ts HUB_BLOCK_TAGS
   mcpServers: 'mcp-servers', // hub block, platformPrompt.ts HUB_BLOCK_TAGS
   gitTools: 'git-tools', // hub block, toolGroups/gitBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS
+  sshTools: 'ssh-tools', // hub block, toolGroups/sshBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS
+  agentTools: 'agent-tools', // hub block, toolGroups/agentsBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS
+  libraryTools: 'library-tools', // hub block, toolGroups/libraryBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS
+  noteTools: 'note-tools', // hub block, toolGroups/noteBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS
+  artifactTools: 'artifact-tools', // hub block, toolGroups/artifactBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS
+  browserTools: 'browser-tools', // hub block, toolGroups/browserBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS
+  fileTools: 'file-tools', // hub block, toolGroups/fileBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS
+  boardTools: 'board-tools', // hub block, toolGroups/boardBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS
+  planningTools: 'planning-tools', // hub block, toolGroups/planningBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS
+  lessonTools: 'lesson-tools', // hub block, toolGroups/lessonBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS
+  ownerDecisionTools: 'owner-decision-tools', // hub block, toolGroups/ownerDecisionBlock.ts, platformPrompt.ts HUB_BLOCK_TAGS
   toolMap: 'tool-map', // hub block, toolGroups/toolMap.ts, platformPrompt.ts HUB_BLOCK_TAGS
   runbooks: 'runbooks', // context/runbookIndex.ts
   alwaysRules: 'always-rules', // context/alwaysRules.ts

@@ -1,44 +1,41 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
+import { NOTE_MAX_LENGTH } from '../../../../shared/validation/LibraryChange';
 import type { LibraryDeletableKind } from '../../../../shared/validation/LibraryChange';
 import { failure, toolText } from './contract';
 import type { HubOps, ToolText } from './contract';
 import { submittedText } from './writeLibrary';
 
-/*
- * delete_agent, delete_rule, delete_runbook and delete_role: propose deleting one of the caller's
- * user's agents, rules, runbooks or roles. None of them deletes anything. Each call records a delete
- * request for the owner (sessions/hubLibraryWrite.ts, library/changes.ts proposeDelete) and returns
- * at once with its number; the owner sees what the delete takes away in the Inbox before approving,
- * the hub deletes the item through its own delete on approval, and the proposing session is sent a
- * hub message with the decision (sessions/changeDecisions.ts). Separate from the write tools, so the
- * owner can let an agent edit the library without letting it propose deletes. Granted by attaching
- * each to the agent (shared/validation/Claude.ts attachedHubTools).
- */
+export const DELETE_AGENT_DESCRIPTION =
+  "Deletes one of the owner's agents. It removes its roles, attachments and exclusions; the rules and runbooks it got stay in the library, and the sessions it ran keep their history. A session of it still running is not stopped.";
 
-const APPROVAL =
-  'Nothing is deleted now: the call files the delete for the owner, who sees what it takes away, and returns at once ("Submitted as change N for the owner\'s approval"); the decision reaches you later as a hub message. An approved delete is permanent. When a delete of the same item is already waiting, from you or another agent, yours is added to that one card (the answer says so and names the agents who wrote to it); a waiting change to the item stays a separate card. Refused at once for an id that is not the owner\'s, or with 25 of your changes already waiting. If the item changes before the owner decides, the delete still applies; if it is gone, the delete cannot apply and the owner can only dismiss it.';
+export const DELETE_RULE_DESCRIPTION =
+  "Deletes one of the owner's rules, taking it from every agent that gets it.";
 
-export const DELETE_AGENT_DESCRIPTION = `Propose deleting one of the owner's agents (give its agentId; read_agent shows the agents and their ids). ${APPROVAL} The agent's roles, attachments and exclusions go with it; the rules and runbooks it got stay in the library, and the sessions it ran keep their history. A session of it still running is not stopped.`;
+export const DELETE_RUNBOOK_DESCRIPTION =
+  "Deletes one of the owner's runbooks, taking it from every agent that gets it.";
 
-export const DELETE_RULE_DESCRIPTION = `Propose deleting one of the owner's rules (give its ruleId; read_rule shows the rules, their ids and the agents that get them). ${APPROVAL} Every agent that gets the rule, by a role or by hand, loses it, and a running session of it is told so with the next message it is sent.`;
+export const DELETE_ROLE_DESCRIPTION =
+  "Deletes one of the owner's roles, taking it off every agent, rule and runbook that has it: an agent loses each rule and runbook it got only through that role, and keeps what it has by hand or through another role. The agents, rules and runbooks themselves stay.";
 
-export const DELETE_RUNBOOK_DESCRIPTION = `Propose deleting one of the owner's runbooks (give its runbookId; read_runbook shows the runbooks, their ids and the agents that get them). ${APPROVAL} Every agent that gets the runbook, by a role or by hand, loses it, and a running session of it is told so with the next message it is sent.`;
+const reason = z.string().min(1).max(NOTE_MAX_LENGTH);
 
-export const DELETE_ROLE_DESCRIPTION = `Propose deleting one of the owner's roles (give its roleId; read_role shows the roles, who holds each and what it carries). ${APPROVAL} The role leaves every agent, rule and runbook that has it: an agent loses each rule and runbook it got only through that role, and keeps what it has by hand or through another role. The agents, rules and runbooks themselves stay.`;
+const idOf = (what: string, lister: string): z.ZodNumber =>
+  z.number().int().positive().describe(`The ${what} to delete (${lister})`);
 
-const reason = z
-  .string()
-  .min(1)
-  .describe('Why the item should go, up to 2000 characters; the owner reads it beside the delete');
-
-const idOf = (what: string): z.ZodNumber =>
-  z.number().int().positive().describe(`The ${what} to delete`);
-
-const agentInput = { agentId: idOf('agent'), reason };
-const ruleInput = { ruleId: idOf('rule'), reason };
-const runbookInput = { runbookId: idOf('runbook'), reason };
-const roleInput = { roleId: idOf('role'), reason };
+const agentInput = { agentId: idOf('agent', 'read_agent lists them'), reason };
+const ruleInput = {
+  ruleId: idOf('rule', 'read_rule lists them with the agents that get them'),
+  reason,
+};
+const runbookInput = {
+  runbookId: idOf('runbook', 'read_runbook lists them with the agents that get them'),
+  reason,
+};
+const roleInput = {
+  roleId: idOf('role', 'read_role lists them with who holds each and what it carries'),
+  reason,
+};
 
 const submit = async (
   ops: HubOps,

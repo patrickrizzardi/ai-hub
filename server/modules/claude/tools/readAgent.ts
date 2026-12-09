@@ -16,15 +16,10 @@ import { escapePromptText } from '../../notes/promptText';
  */
 
 export const READ_AGENT_DESCRIPTION =
-  "Read the agents in the owner's library. With no agentId it lists every agent: its agentId, name and one-line description. With an agentId it shows that agent whole: its description, its definition (its own system prompt) word for word, its model and effort, the rules and runbooks it gets, the hub tools it has, and every list and setting write_agent replaces as it is now (tools, roles, projects attached by hand, remote MCP servers, rules and runbooks attached by hand, excluded rules and runbooks, defaultWatch, and boardScope, its board read access), each with its ids, the further projects it may use through the org group its seat is in (write_agent does not change them: the owner links projects to a group), and its board edit access (boardGrants: the task board statuses whose cards it may move out of, or none), which only the owner sets and write_agent cannot change. Read-only: it changes nothing; write_agent proposes changes and delete_agent a delete.";
+  "Read the owner's agents. Shown whole: the definition (its system prompt) word for word, model, effort, the rules and runbooks it gets, the hub tools it has, every list and setting write_agent replaces as stored (tools, roles, projects, remote MCP servers, hand-attached and excluded rules and runbooks, defaultWatch, boardScope), and what write_agent cannot change: projects through its org group, and boardGrants (the board statuses whose cards it may move out of).";
 
 const inputSchema = {
-  agentId: z
-    .number()
-    .int()
-    .positive()
-    .optional()
-    .describe('An agent to show whole; leave out for the list of agents'),
+  agentId: z.number().int().positive().optional().describe("An agentId from this tool's list"),
 };
 
 const listText = (agents: Array<LibraryListEntry>): string =>

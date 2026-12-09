@@ -12,10 +12,12 @@ import type {
   measureTokens,
 } from '../modules/claude/tokenMeter';
 import type { RulePicker } from '../modules/relevance/picker';
+import type { OwnerReplyModel } from '../modules/sessions/ownerReplyModel';
 import type { SessionTitleModel } from '../modules/sessions/sessionTitleModel';
 import type { GitApprovalKey } from '../../shared/validation/Project';
 import { isScratchName } from './template-database';
 import { seedAgentLibrary, seedRole, seedRule, seedRunbook } from './seeds';
+import { replaceModelSeams } from './modelSeams';
 import { standInForSignIn } from './signInStandIn';
 
 /*
@@ -357,6 +359,7 @@ export interface HarnessOptions {
   // replaces the relevance picker
   picker?: RulePicker;
   titleModel?: SessionTitleModel; // replaces the session namer's Haiku call
+  ownerReplyModel?: OwnerReplyModel;
   // the address of a fake GitHub API the token Test and the git tools call instead of api.github.com
   githubApi?: string;
   // the address of a local git server (http) the worktree git fetches from and pushes to instead of
@@ -378,7 +381,7 @@ export const freePort = async (): Promise<number> => {
   return port;
 };
 
-const runGit = async (cwd: string, args: Array<string>): Promise<void> => {
+export const runGit = async (cwd: string, args: Array<string>): Promise<void> => {
   const child = Bun.spawn(['git', ...args], {
     cwd,
     env: {
@@ -481,13 +484,6 @@ export const startScratchDatabase = async (): Promise<ScratchDatabase> => {
   };
 };
 
-// One export of a module of the hub replaced by the caller's own (none: left as it is).
-const replaceExport = async (path: string, name: string, replacement: unknown): Promise<void> => {
-  if (replacement === undefined) return;
-  const real = (await import(path)) as Record<string, unknown>;
-  await mock.module(path, () => ({ ...real, [name]: replacement }));
-};
-
 // The agent and picker seams the caller asked for, and the token and git seams always (see the header).
 const replaceSeams = async (options: HarnessOptions, fixtureRoot: string): Promise<void> => {
   await closeImageRegistries();
@@ -497,9 +493,7 @@ const replaceSeams = async (options: HarnessOptions, fixtureRoot: string): Promi
     await mock.module('../modules/claude/execute', () => ({ ...realExecute, startTurn: runner }));
   }
 
-  await replaceExport('../modules/relevance/haikuPicker', 'haikuPicker', options.picker);
-  const titleModule = '../modules/sessions/sessionTitleModel';
-  await replaceExport(titleModule, 'haikuTitleModel', options.titleModel);
+  await replaceModelSeams(options);
 
   // always replaced: saving an agent or rule starts the real meter in the background, and each of
   // its measurements boots a CLI process, which costs a second of CPU and reaches no network here

@@ -8,7 +8,14 @@ import { baseEnv, configEnv, run } from '../git/git';
 import type { GitResult } from '../git/git';
 import { HARDENED } from '../git/repoGitRun';
 import { isScratchPath, isWorkspacePath } from '../projects/workspace';
-import { bwrapBinary, dropScratch, newScratch, sandboxArgs, systemArgs } from '../sandbox/bwrap';
+import {
+  bwrapBinary,
+  dropScratch,
+  newScratch,
+  REACH_SOCKET_INSIDE,
+  sandboxArgs,
+  systemArgs,
+} from '../sandbox/bwrap';
 import { checkServiceRoutes, openEgress } from '../sandbox/egress';
 import { projectCacheMounts } from '../sandbox/projectCache';
 import type { ProjectCacheLaunch } from '../sandbox/projectCache';

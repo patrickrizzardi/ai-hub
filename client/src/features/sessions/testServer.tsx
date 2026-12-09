@@ -53,43 +53,52 @@ export const receiverEntry = (): SessionTreeEntry =>
     subtreeCostMicros: 0,
   });
 
+const activeOf = (row: Pick<SessionTreeEntry, 'state' | 'agentsRunning' | 'ownerWait'>): boolean =>
+  row.state !== 'idle' || row.agentsRunning > 0 || row.ownerWait !== null;
+
 export const sessionEntry = (
   id: string,
   over: Partial<SessionTreeEntry> = {},
-): SessionTreeEntry => ({
-  id,
-  agentId: 3,
-  projectId: 1,
-  title: 'Wire session sockets to the composer',
-  parentSessionId: null,
-  contextTokens: 124_000,
-  contextWindow: 200_000,
-  mode: 'work',
-  createdAt: stamp,
-  updatedAt: stamp,
-  state: 'running',
-  lastOutcome: null,
-  lastRunAt: stamp,
-  runCount: 1,
-  asking: false,
-  askingOwner: false,
-  openToolName: null,
-  pause: 'none',
-  hold: null,
-  handedTo: null,
-  dispatched: false,
-  verifiesTaskId: null,
-  retired: false,
-  replacedBySessionId: null,
-  noProject: false,
-  pinnedAccountId: null,
-  accountId: 1,
-  accountName: 'Claude',
-  accountSource: 'default',
-  ownCostMicros: 420_000,
-  subtreeCostMicros: 1_420_000,
-  ...over,
-});
+): SessionTreeEntry => {
+  const row: SessionTreeEntry = {
+    id,
+    agentId: 3,
+    projectId: 1,
+    title: 'Wire session sockets to the composer',
+    parentSessionId: null,
+    contextTokens: 124_000,
+    contextWindow: 200_000,
+    mode: 'work',
+    createdAt: stamp,
+    updatedAt: stamp,
+    state: 'running',
+    lastOutcome: null,
+    lastRunAt: stamp,
+    runCount: 1,
+    asking: false,
+    askingOwner: false,
+    ownerWait: null,
+    agentsRunning: 0,
+    active: true,
+    openToolName: null,
+    pause: 'none',
+    hold: null,
+    handedTo: null,
+    dispatched: false,
+    verifiesTaskId: null,
+    retired: false,
+    replacedBySessionId: null,
+    noProject: false,
+    pinnedAccountId: null,
+    accountId: 1,
+    accountName: 'Claude',
+    accountSource: 'default',
+    ownCostMicros: 420_000,
+    subtreeCostMicros: 1_420_000,
+    ...over,
+  };
+  return { ...row, active: over.active ?? activeOf(row) };
+};
 
 /** The agent the root dispatched: recon, running, a child of the root. */
 export const childEntry = (over: Partial<SessionTreeEntry> = {}): SessionTreeEntry =>

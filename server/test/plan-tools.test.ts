@@ -4,6 +4,9 @@ import { join } from 'node:path';
 import type { RunOptions, startTurn } from '../modules/claude/execute';
 import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
+import { BANK } from '../../shared/planning/brainstorm';
+import type { PlanSessionView } from '../../shared/validation/PlanSession';
+import { bankLines } from '../modules/claude/tools/planBankText';
 import { INTERRUPT_NOTE_BLOCK } from '../modules/sessions/interruptNote';
 import { repoPath } from '../modules/worktrees/paths';
 import { commitToBranch, startHarness } from './harness';
@@ -448,6 +451,27 @@ describe('routing a small job', () => {
   });
 });
 
+describe('the owner question bank in plan_status', () => {
+  // Bug caught: bank questions shown nowhere, so a planner answers QI1 and the rest by key blind
+  // (they are optional, so the current question never lists them).
+  test('lists each unanswered bank question by key and text, one line each, while the session is open', async () => {
+    const session = await start(planner, { brainstorm: true });
+    const status = await planner('plan_status', { planSessionId: session.id });
+    const bankLinesShown = status.split('\n').filter((line) => /^Q[IGDPR]\d+ /.test(line));
+    expect(bankLinesShown).toHaveLength(BANK.length);
+    expect(bankLinesShown).toContain('QI1 What are the goals we hope to achieve today?');
+    expect(bankLinesShown).toContain(`QR5 ${BANK.at(-1)?.ask ?? ''}`);
+  });
+
+  test('leaves out an answered bank question and every one once the session is not open', () => {
+    const answers = [{ questionKey: 'QI1' }] as PlanSessionView['answers'];
+    const open = bankLines({ status: 'open', answers });
+    expect(open).toHaveLength(BANK.length);
+    expect(open.some((line) => line.startsWith('QI1 '))).toBe(false);
+    expect(bankLines({ status: 'committed', answers: [] })).toEqual([]);
+  });
+});
+
 describe('the checks that read outside the answer', () => {
   // High tier. Bug caught: a quote accepted from the hub's own message or another agent's, so an
   // agent's words pass as the owner's intent (a task's notification stored with no origin, and a
@@ -886,7 +910,7 @@ describe('a rapid operational plan', () => {
     expect(o2).toContain(`- ${parkedEntry}`);
     expect(o2).not.toContain('Lighting');
     expect(o2).not.toContain('retry writes');
-    expect(o2).not.toContain('other project');
+    expect(o2).not.toContain('Planning engine: other project');
     await session.answer('O2', { marks: [{ entry: parkedEntry, mark: 'fired' }] });
     await session.answer('O3', {
       items: [
@@ -2358,6 +2382,33 @@ describe('the owner review of the whole draft', () => {
     expect(back).toMatch(/- O14 reopened .*Reopened because O8 was reopened/);
     expect(back).toContain('Current question O8');
     expect((await Task.findByPk(cardId))?.status).toBe('done');
+  });
+
+  // Medium tier. Bug caught: the owner sent a rapid draft whose commit would be refused (here a
+  // card with no done criterion), which plan_answer's text tells the planner cannot happen.
+  test('is refused, with no card for the owner, while the draft fails the commit checks', async () => {
+    const session = await seedRapid(THROUGH('O13'), {
+      O10: { checks: [{ card: 'C1', checks: [] }] },
+    });
+    const refused = await session.answer('O14', { ready: true });
+    expect(refused).toContain(
+      'the draft cannot commit as it stands, so it does not go to the owner',
+    );
+    expect(refused).toContain('Card C1 has no done criterion');
+    expect(refused).toContain('Revisit O10 with plan_revisit');
+    expect(refused).not.toContain('blocked on the owner (O14)');
+  });
+
+  // Medium tier. Bug caught: a reply that names the current question without its ask and answer
+  // shape, which plan_answer's text relies on instead of describing each question.
+  test('shows the current question with its ask and answer shape in the reply', async () => {
+    const { questionOf } = await import('../../shared/planning/sequences');
+    const review = questionOf('O14');
+    if (review === undefined) throw new Error('O14 is not a question');
+    const session = await seedRapid(THROUGH('O12'));
+    const reply = await session.answer('O13', SEEDED['O13'] as object);
+    expect(reply).toContain(`Current question O14 (${review.title}): ${review.ask}`);
+    expect(reply).toContain(`Answer shape: ${review.shape}`);
   });
 });
 

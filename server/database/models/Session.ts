@@ -4,6 +4,7 @@ import type { HubToolName } from '../../../shared/validation/Claude';
 import type { LineContextBlock } from '../../../shared/validation/ContextBreakdown';
 import type {
   LibraryItem,
+  OwnerReply,
   SessionAttributes,
   SessionCreationAttributes,
   SessionMode,
@@ -41,6 +42,7 @@ export default class Session
   declare readonly replacesSessionId: string | null;
   declare readonly originalBrief: string | null;
   declare readonly contextNudgedAt: Date | null;
+  declare readonly ownerReply: OwnerReply | null;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
 }
@@ -212,6 +214,10 @@ Session.init(
     // 61, claude/execute.ts); null until it has. The nudge is sent at most once per session.
     contextNudgedAt: {
       type: DataTypes.DATE,
+      allowNull: true,
+    },
+    ownerReply: {
+      type: DataTypes.TEXT,
       allowNull: true,
     },
     createdAt: {

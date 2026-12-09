@@ -62,6 +62,17 @@ const HUB_BLOCK_TAGS = {
   shellWaiting: PROMPT_TAGS.shellWaiting,
   mcpServers: PROMPT_TAGS.mcpServers,
   gitTools: PROMPT_TAGS.gitTools,
+  sshTools: PROMPT_TAGS.sshTools,
+  agentTools: PROMPT_TAGS.agentTools,
+  libraryTools: PROMPT_TAGS.libraryTools,
+  noteTools: PROMPT_TAGS.noteTools,
+  artifactTools: PROMPT_TAGS.artifactTools,
+  browserTools: PROMPT_TAGS.browserTools,
+  fileTools: PROMPT_TAGS.fileTools,
+  boardTools: PROMPT_TAGS.boardTools,
+  planningTools: PROMPT_TAGS.planningTools,
+  lessonTools: PROMPT_TAGS.lessonTools,
+  ownerDecisionTools: PROMPT_TAGS.ownerDecisionTools,
   toolMap: PROMPT_TAGS.toolMap,
 } as const;
 

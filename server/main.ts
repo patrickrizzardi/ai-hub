@@ -11,6 +11,8 @@ import { startMediaListener } from './modules/images/media';
 import { checkSelfAddressesConfig } from './modules/hostAccess/addressPolicy';
 import { startImageSweep } from './modules/images/store';
 import { startCountWorker } from './modules/library/countWorker';
+import { startBrowserDriver } from './modules/browserDriver/drives';
+import { startProofCleanup } from './modules/artifacts/proof/cleanup';
 import { startNoteExpirySweep } from './modules/notes/expiry';
 import { failInterruptedClones } from './modules/projects/projects';
 import { sweepScratch } from './modules/projects/workspace';
@@ -157,6 +159,7 @@ resumeCutSessions().then(
 // stopped when the hub is told to stop
 await startEditorProxy();
 stopEditorsOnSignals();
+await startBrowserDriver();
 // and every server connection (ssh-agent, master) ended with it (modules/hostAccess/serverConnector.ts)
 closeServerConnectionsOnSignals();
 // and the results of the detached ssh runs the last hub process started, sent to their sessions as
@@ -171,6 +174,10 @@ startImageSweep();
 startCountWorker();
 // notes past their expiry date archived, at start and every ten minutes (modules/notes/expiry.ts)
 startNoteExpirySweep();
+// proof recordings (video and screenshot frames): a PR's proof deleted 30 days after the PR closed,
+// a proof with no PR 30 days after it was recorded, stray files swept, hourly
+// (modules/artifacts/proof/cleanup.ts)
+startProofCleanup();
 // the daily database backup to the S3-compatible bucket, in production only, a tick every minute
 // (modules/backup/scheduler.ts, docs/backup.md)
 startBackupScheduler();

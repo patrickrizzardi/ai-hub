@@ -134,16 +134,42 @@ const runChanged = ({ userId, sessionId }: RunStart): void => {
   }
 };
 
+type RunOpeningListener = (run: RunStart) => Promise<void>;
+
+const openingListeners = new Set<RunOpeningListener>();
+
+export const onRunOpening = (listener: RunOpeningListener): void => {
+  openingListeners.add(listener);
+};
+
+const runOpening = async (run: RunStart): Promise<void> => {
+  await Promise.all(
+    [...openingListeners].map(async (listener) => {
+      try {
+        await listener(run);
+      } catch (error) {
+        console.error('A run-opening listener failed', error);
+      }
+    }),
+  );
+};
+
 export interface RunStart {
   runId: string;
   sessionId: string;
   userId: number;
 }
 
+export interface ClosedRun extends RunStart {
+  startedAt: Date;
+  outcome: RunOutcome;
+  lastReply: string;
+}
+
 // Told once a run's row has been closed, with when the run started. The one listener captures the
 // run's tool calls (usageStats/toolCapture.ts startToolCallCapture). A listener that throws is
 // logged and never touches the run.
-type RunClosedListener = (run: RunStart & { startedAt: Date }) => void;
+type RunClosedListener = (run: ClosedRun) => void;
 
 const closedListeners = new Set<RunClosedListener>();
 
@@ -151,7 +177,7 @@ export const onRunClosed = (listener: RunClosedListener): void => {
   closedListeners.add(listener);
 };
 
-const runClosed = (run: RunStart & { startedAt: Date }): void => {
+const runClosed = (run: ClosedRun): void => {
   for (const listener of closedListeners) {
     try {
       listener(run);
@@ -179,6 +205,8 @@ const unclosed = new Map<string, Set<UnclosedRun>>();
 // Whether a run of the session is open here: begun, and its close not yet landed or failed.
 export const hasUnclosedRun = (sessionId: string): boolean => unclosed.has(sessionId);
 
+export const unclosedSessionIds = (): Array<string> => [...unclosed.keys()];
+
 // Whether one of the session's unclosed runs has no row, its open having failed: nothing on record
 // can say such a run has ended.
 export const hasUnrecordedRun = (sessionId: string): boolean =>
@@ -204,7 +232,8 @@ export const openRun = (start: RunStart): RunRecord => {
   let failed = false;
   const startedAt = new Date();
   const opened = Run.create({ ...start, startedAt }).then(
-    () => {
+    async () => {
+      await runOpening(start);
       runChanged(start);
       return true;
     },
@@ -222,7 +251,10 @@ export const openRun = (start: RunStart): RunRecord => {
     runs.delete(run);
     if (runs.size === 0 && unclosed.get(start.sessionId) === runs) unclosed.delete(start.sessionId);
   };
-  const finish = async (change: Record<string, unknown>): Promise<void> => {
+  const finish = async (
+    change: Record<string, unknown>,
+    ending: Pick<ClosedRun, 'outcome' | 'lastReply'>,
+  ): Promise<void> => {
     let landed = false;
     try {
       if (await opened) {
@@ -237,16 +269,17 @@ export const openRun = (start: RunStart): RunRecord => {
     closed();
     if (landed) {
       runChanged(start);
-      runClosed({ ...start, startedAt });
+      runClosed({ ...start, startedAt, ...ending });
     }
   };
   return {
     close: (ended) => {
       const endedAt = new Date();
       const { outcome, error, errorKind, reply } = endingOf(ended);
-      finish({ endedAt, outcome, error, errorKind, ...bounded(reply) }).catch(
-        logged(start, 'closing'),
-      );
+      finish(
+        { endedAt, outcome, error, errorKind, ...bounded(reply) },
+        { outcome, lastReply: repliesOf(ended).at(-1) ?? '' },
+      ).catch(logged(start, 'closing'));
     },
   };
 };
@@ -280,6 +313,8 @@ export const reconcileRuns = async (): Promise<number> => {
       sessionId: run.sessionId,
       userId: Number(run.userId),
       startedAt: run.startedAt,
+      outcome: 'failed',
+      lastReply: '',
     });
   }
   return closed;

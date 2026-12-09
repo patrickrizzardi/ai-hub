@@ -10,7 +10,13 @@ import { useArtifactNames } from '../../artifacts/components/Atoms';
 import { updatedText } from '../../artifacts/logic/list';
 import { HeaderCountButton } from './HeaderCountButton';
 
-const kindWords = { html: 'HTML', markdown: 'Markdown' } as const;
+const kindWords = {
+  html: 'HTML',
+  markdown: 'Markdown',
+  video: 'Video',
+  screenshot: 'Screenshot',
+  repo: 'Repo file',
+} as const;
 
 /**
  * The header's way to every artifact the session and the agents below it made, as Images is to its

@@ -130,7 +130,7 @@ export const pathTo = (
 };
 
 const isActive = (session: SessionView, cutoff: number): boolean =>
-  session.state !== 'idle' ||
+  session.active ||
   session.asking ||
   (session.lastRunAt !== null && Date.parse(session.lastRunAt) >= cutoff);
 

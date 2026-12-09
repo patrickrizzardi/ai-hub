@@ -160,6 +160,7 @@ that picks it gets the whole kit, as one install of one version, never a part of
   core/                                     playwright-core (the CLI cli.js, and the library)
   browsers/chromium_headless_shell-<rev>/
     chrome-headless-shell-linux64/          the browser, in the layout Playwright looks for
+  browsers/ffmpeg-<rev>/ffmpeg-linux        Playwright's own ffmpeg, which records page video
   fonts/liberation/  fonts/dejavu/          Liberation 2.1.5 and DejaVu Sans 2.37
   fonts/fonts.conf                          what FONTCONFIG_FILE points at
   bin/playwright                            the launcher
@@ -179,6 +180,12 @@ refused (`versionNotFound`).
   the sha256 and length of the zip as computed from the download: integrity on the first download,
   as the Dockerfile's OpenVSCode server is. The `chromium` and `revision` fields come from the
   core's `browsers.json` (`chromium-headless-shell`'s `browserVersion` and `revision`).
+- **ffmpeg** is the build Playwright pins (`ffmpeg`'s `revision` in the core's `browsers.json`), a
+  2.2 MiB static LGPL binary from `cdn.playwright.dev/builds/ffmpeg/<revision>/ffmpeg-linux.zip`.
+  Playwright never reads ffmpeg from PATH, so the hub's browser driver can record video only with
+  this one in the kit. The row pins its sha256 and length like the browser's. A kit installed before
+  it is completed at its next install request (`requires`, which names the file only while every
+  row pins one revision).
 - **The fonts** are Liberation Sans, Serif and Mono and DejaVu Sans, from their projects' GitHub
   releases, with a sha256 and length pinned in `FONTS` (`definitions/fonts.ts`, shared with
   Inkscape). The image has no fonts of its own, and with none Chromium draws generic families as
@@ -202,7 +209,7 @@ the agent's own shell in the same sandbox, and no more.
 **Adding a version.** Download the new core's tarball and read `browsers.json` in it for
 `chromium-headless-shell`'s `browserVersion` and `revision`. Download
 `https://cdn.playwright.dev/builds/cft/<browserVersion>/linux64/chrome-headless-shell-linux64.zip`
-and take its sha256 and length. Add a row to `RELEASES`. Check that the zip's top folder is still
+and take its sha256 and length; do the same for `https://cdn.playwright.dev/builds/ffmpeg/<revision>/ffmpeg-linux.zip` (`ffmpeg`'s `revision` in `browsers.json`). Add a row to `RELEASES`. Check that the zip's top folder is still
 `chrome-headless-shell-linux64`, that `ldd` on `chrome-headless-shell` reports no library the image
 lacks (if it does, the Dockerfile's apt layer gets the package), and install it through the hub once.
 

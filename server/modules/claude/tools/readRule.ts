@@ -14,15 +14,10 @@ import { escapePromptText } from '../../notes/promptText';
  */
 
 export const READ_RULE_DESCRIPTION =
-  "Read the rules in the owner's library. With no ruleId it lists every rule: its ruleId, name, one-line description, when it applies (always, on files matching globs, or when relevant) and the project it belongs to, if any. With a ruleId it shows that rule whole: its description, its trigger, its project if it has one (it then reaches every session in that project by itself and no other), its roles, its text word for word, and the agents that get it (for a project rule, the agents attached to its project). Use it to see what a rule tells an agent and whom it reaches. Read-only: it changes nothing; write_rule proposes changes and delete_rule a delete.";
+  "Read the owner's rules. The list shows each rule's trigger (always, on files matching globs, or when relevant) and project.";
 
 const inputSchema = {
-  ruleId: z
-    .number()
-    .int()
-    .positive()
-    .optional()
-    .describe('A rule to show whole; leave out for the list of rules'),
+  ruleId: z.number().int().positive().optional().describe("A ruleId from this tool's list"),
 };
 
 const triggerText = (trigger: LibraryRuleListEntry['trigger']): string =>

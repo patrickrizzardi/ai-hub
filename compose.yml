@@ -41,6 +41,9 @@ services:
       # what the Editor keeps between launches: each project's VS Code extensions, one folder per
       # project, bound into that project's editors only (server/modules/editor/paths.ts)
       - editor_data:/editor-data
+      # the video and screenshot files of proof artifacts, written only by the hub and deleted by
+      # its retention pass (server/modules/artifacts/proof/), so they cannot fill the disk unbounded
+      - proof_data:/proof-data
       # the services daemon's API socket (services-host below; server/modules/services/daemon.ts).
       # Never bound into an agent's sandbox: whoever holds it controls every project's services
       - services_sock:/services-sock
@@ -366,6 +369,7 @@ volumes:
   worktrees_data:
   toolchains_data:
   editor_data:
+  proof_data:
   services_sock:
   services_data:
   caddy_data:

@@ -47,6 +47,9 @@ export interface Release {
   // the zip's sha256 and length, as computed from the download
   shellSha256: string;
   shellBytes: number;
+  ffmpegRevision: string;
+  ffmpegSha256: string;
+  ffmpegBytes: number;
 }
 
 export const RELEASES: Readonly<Record<string, Release>> = {
@@ -55,6 +58,9 @@ export const RELEASES: Readonly<Record<string, Release>> = {
     revision: '1254',
     shellSha256: '18352d22cb0cdf520cbff2ad8c41391f0e02a72886cb53b0fde4bdfc4bd075d6',
     shellBytes: 131_998_580,
+    ffmpegRevision: '1013',
+    ffmpegSha256: 'ee986434d158f74fb5d9c5ff1092026ceedb63f324fe90b5be89460926b7b679',
+    ffmpegBytes: 2_302_701,
   },
 };
 
@@ -97,6 +103,13 @@ const releaseOf = (releases: Readonly<Record<string, Release>>, version: string)
     );
   }
   return row;
+};
+
+const ffmpegFileOf = (revision: string): string => `browsers/ffmpeg-${revision}/ffmpeg-linux`;
+
+const ffmpegFilesRequired = (releases: Readonly<Record<string, Release>>): Array<string> => {
+  const revisions = new Set(Object.values(releases).map(({ ffmpegRevision }) => ffmpegRevision));
+  return revisions.size === 1 ? [...revisions].map(ffmpegFileOf) : [];
 };
 
 export const createPlaywrightDefinition = ({
@@ -155,9 +168,20 @@ export const createPlaywrightDefinition = ({
         into: `browsers/chromium_headless_shell-${row.revision}`,
         drop: [],
       },
+      {
+        url: `${hosts.cdn}/builds/ffmpeg/${row.ffmpegRevision}/ffmpeg-linux.zip`,
+        checksum: sha256(row.ffmpegSha256),
+        bytes: row.ffmpegBytes,
+        kind: 'zip',
+        strip: 0,
+        member: null,
+        into: `browsers/ffmpeg-${row.ffmpegRevision}`,
+        drop: [],
+      },
       ...fontArchives(hosts, fonts),
     ];
   },
+  requires: ffmpegFilesRequired(releases),
   files: (): ReadonlyArray<InstallFile> => [
     { path: 'bin/playwright', content: LAUNCHER, executable: true },
     { path: 'fonts/fonts.conf', content: fontsConf(''), executable: false },

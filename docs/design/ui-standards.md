@@ -247,6 +247,29 @@ Locked decisions for the hub's interface. A line lands here only after Patrick a
 - The server card's badge names the connection: "OAuth connected" (ok), "OAuth not connected" (neutral), "OAuth expired" (warn), "OAuth failed" (crit).
 - Phone width: footer buttons, the Connection row's actions (full width), Copy, "+ Add parameter" and the Advanced toggle are 44px tall; parameter inputs are 40px with a 36×40 remove button; the callback URL truncates and Copy copies it whole.
 
+## Proof frames
+
+- Approved design: hub artifact `d07e399c-aa2e-4f3f-9889-94c3b66fdc3f`, version 7, frame "1 · Viewer: video and screenshot frames" (`e4523e8c-d2d1-4ab6-9961-230eaa22eb9a`) and its Notes frame (`6f940cc5-cbe9-4bb2-b2b2-fee514b6603c`). Proof frames are video and screenshot frames the hub records for a PR; they open in the artifact viewer.
+- Header chip: a proof artifact's header carries a "Recorded by the hub" chip with a shield icon. Its tooltip says no agent tool can create, edit or remove the frame. "Open PR proof ›" sits beside it when the frame has a PR number.
+- Marks are off on video frames: the pen tools show disabled, with the reason beside them (a moving frame has no fixed spot to pin a mark to). Screenshot frames take marks like any page. A video never autoplays.
+- Head chip: the meta strip under the stage compares the frame's PR head with the PR's head now: "current head" (`ok`, check icon) or "older head · PR is now at b71e0d4" (`warn`, warning icon). Icon and words are always there.
+
+## PR proof view
+
+- Approved design: Chief picked option B, "Screening room": hub artifact `d07e399c-aa2e-4f3f-9889-94c3b66fdc3f`, version 7, frame "B · PR proof: Screening room" (`62492755-67cf-4fe3-997d-d32f70792f41`), with the Notes frame (`6f940cc5-cbe9-4bb2-b2b2-fee514b6603c`). The States frame (`6cc6a5c2-cbb8-4de4-b4c0-c5dda3568aba`) draws the states in option A's parts; B shows the same content in its strip, player and rail.
+- Route: `/projects/:projectId/pulls/:number`, a full-width page. It opens from the project's Git tab and from a proof frame's "Open PR proof ›".
+- Nothing on the page merges: there is no merge button, and the verdict strip ends with "Dry run. This page merges nothing; Chief merges on GitHub."
+- Layout, one drive at a time:
+  - Header row: back to the project's Git tab, PR number and title, branch → base, head SHA, pushed time, Open on GitHub.
+  - Verdict strip, one line: verdict with its cause line (the door path pattern and the file that matched, or the label and who set it) | CI | coverage ("4 of 4 paths driven") | the dry-run line.
+  - Player (820px) playing the selected drive, with its agent, session, time span and status chip above it and a meta line under it (recorded at, head, Open in viewer).
+  - Route line under the player: each route the drive visited is a numbered station on the video's time axis, passed stations filled, with screenshot flags (S1, S2…) where each was taken. A station or flag is a button that seeks the video.
+  - Rail (400px): Drives as a playlist (thumbnail, D-number, agent, session, duration, routes and shots counts, status chip; the selected drive has the raised fill and a cyan left edge), Coverage as a grid of touched paths × drives (path name, path id and changed-file count, never file names; each tick named "visited by D1"), the undriven paths with a reason each, then CI.
+  - Phone: strip, player, the route line as a vertical list, then the rail. Targets 44px.
+- Verdicts: each has its own colour, icon and word, never colour alone. Would auto-merge: `ok`, check. Needs Chief: `warn`, door. No proof: `crit`, cross. The verdict title is 22px, the page's only display-size text.
+- CI: a passed CI collapses to one line ("CI passed 7 of 7" with Show checks ▾). Running or failed lists the checks by name; a failed check has a `crit` cross and a Log link. While CI runs, the verdict adds "Holds only if CI passes: N checks still running."
+- Older head (a push after the verdict): the header shows the new head with an amber "new push 14:52" chip; an amber banner says everything below is for the older head and is replaced when a drive on the new head finishes; the verdict drops its colour fill for a grey edge and reads "for older head 9f3c2a1"; the drives stay watchable.
+
 ## Still open
 
 - Per-turn plan share: a turn in a session shows tokens and dollars only. The SDK reports no plan share per turn; the Usage page's shares of the week are estimates from each account's newest weekly plan-limit report, so a per-turn "% of weekly" would be that same estimate, which no session view shows.

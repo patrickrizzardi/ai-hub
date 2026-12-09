@@ -1,9 +1,10 @@
 import * as v from 'valibot';
+import { TriggerPathSchema } from './Board';
 import { IdSchema } from './IdList';
 import { TEXT_EDIT_CALL_MAX, TextEditSchema } from './TextEdit';
 
 /*
- * Artifacts (migrations 121 and 123; server/modules/artifacts/): one artifact is a set of
+ * Artifacts (migrations 121, 123 and 153; server/modules/artifacts/): one artifact is a set of
  * labelled frames an agent made, each frame an HTML or markdown page (the viewer calls them
  * versions and shows them as tabs or side by side). The artifact keeps every
  * version it has had and the marks the owner drew on its frames. A frame's content lives in
@@ -37,13 +38,38 @@ import { TEXT_EDIT_CALL_MAX, TextEditSchema } from './TextEdit';
  * chat message that carries `artifactId` (Socket.ts) takes the artifact's unsent marks, listed
  * grouped by frame label.
  *
+ * Proof artifacts (migration 153, modules/artifacts/proof/): a frame of kind `video` or `screenshot`
+ * is written only by the hub's recordProof, never by an agent tool or a route; its `content` is the
+ * id of its media file, served by GET /api/v1/media/proof/:mediaId on the media listener (owner
+ * only, Range supported). The detail's `proof` carries the session, the time recorded and the PR
+ * head SHA; it is null for an artifact an agent made. Only the latest proof per PR is kept, and a
+ * proof is deleted PROOF_RETENTION_DAYS after its PR closed, or after it was recorded when it has no PR.
+ *
  * Coordinates of a mark are in pixels of its frame's own document (the iframe's page, not the hub
  * window), so a mark lands on the same spot whatever the viewer's size. A mark stays pinned to
  * `version`, the version it was drawn on, and to `frameId`.
  */
 
-export const artifactKinds = ['html', 'markdown'] as const;
+export const textFrameKinds = ['html', 'markdown'] as const;
+export type TextFrameKind = (typeof textFrameKinds)[number];
+
+export const repoFrameKind = 'repo';
+
+export const artifactKinds = [...textFrameKinds, repoFrameKind] as const;
 export type ArtifactKind = (typeof artifactKinds)[number];
+
+export const hubFrameKinds = ['video', 'screenshot'] as const;
+export type HubFrameKind = (typeof hubFrameKinds)[number];
+
+export const frameKinds = [...artifactKinds, ...hubFrameKinds] as const;
+export type FrameKind = (typeof frameKinds)[number];
+
+export const isHubFrameKind = (kind: FrameKind): kind is HubFrameKind =>
+  (hubFrameKinds as ReadonlyArray<FrameKind>).includes(kind);
+
+export const PROOF_VIDEO_MAX_BYTES = 50 * 1024 * 1024;
+export const PROOF_SCREENSHOT_MAX_BYTES = 10 * 1024 * 1024;
+export const PROOF_RETENTION_DAYS = 30;
 
 export const markShapeTypes = ['circle', 'arrow', 'freehand', 'pin'] as const;
 export type MarkShapeType = (typeof markShapeTypes)[number];
@@ -63,6 +89,8 @@ export const MARK_SELECTOR_MAX = 1000;
 export const MARK_SNIPPET_MAX = 200;
 
 export const ArtifactKindSchema = v.picklist(artifactKinds);
+export const TextFrameKindSchema = v.picklist(textFrameKinds);
+export const FrameKindSchema = v.picklist(frameKinds);
 
 export const ArtifactTitleSchema = v.pipe(
   v.string(),
@@ -97,14 +125,43 @@ export const ArtifactFrameLabelSchema = v.pipe(
   v.maxLength(FRAME_LABEL_MAX, `A label can be at most ${FRAME_LABEL_MAX} characters`),
 );
 
+export const REPO_REF_MAX = 200;
+
+// What an agent gives for a repo-linked frame: the file of a project's repository, at a branch, tag or
+// sha; a ref left out follows the project's default branch.
+export const RepoLinkInputSchema = v.strictObject({
+  projectId: IdSchema,
+  path: TriggerPathSchema,
+  ref: v.optional(
+    v.nullable(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(REPO_REF_MAX))),
+  ),
+});
+
+export type RepoLinkInput = v.InferOutput<typeof RepoLinkInputSchema>;
+
+// A repo frame as of the read: the link as stored and what it resolved to now. `sha` is null when
+// the ref named no commit, and `problem` says why the file is not shown; `content` is then ''.
+export const ArtifactFrameRepoSchema = v.object({
+  projectId: v.nullable(v.number()),
+  projectName: v.nullable(v.string()),
+  path: v.string(),
+  ref: v.nullable(v.string()),
+  sha: v.nullable(v.string()),
+  problem: v.nullable(v.string()),
+});
+
+export type ArtifactFrameRepoView = v.InferOutput<typeof ArtifactFrameRepoSchema>;
+
 // A frame as of one version of its artifact: that version's label, kind and content, and the page
 // width the side-by-side view draws it at (FRAME_WIDTH_DEFAULT; only frames migration 123 took
 // from a board have another).
 export const ArtifactFrameSchema = v.object({
   id: v.pipe(v.string(), v.uuid()),
   label: v.string(),
-  kind: ArtifactKindSchema,
+  kind: FrameKindSchema,
   content: v.string(),
+  // the repo link of a repo frame, null for any other
+  repo: v.nullable(ArtifactFrameRepoSchema),
   width: v.number(),
   // the frame's tab order, from 0
   position: v.number(),
@@ -124,7 +181,7 @@ export const ArtifactSchema = v.object({
   latestVersion: v.number(),
   // the frames present at latestVersion, and their distinct kinds (for a list icon), sorted
   frameCount: v.number(),
-  kinds: v.array(ArtifactKindSchema),
+  kinds: v.array(FrameKindSchema),
   // an archived artifact is hidden from the list and still readable by id; migration 123 archives
   // the artifacts that sat on a board
   archivedAt: v.nullable(v.date()),
@@ -194,6 +251,16 @@ export const ArtifactVersionEntrySchema = v.object({
 
 export type ArtifactVersionEntry = v.InferOutput<typeof ArtifactVersionEntrySchema>;
 
+export const ArtifactProofSchema = v.object({
+  sessionId: v.nullable(v.string()),
+  recordedAt: v.date(),
+  prNumber: v.nullable(v.number()),
+  prHeadSha: v.nullable(v.string()),
+  prClosedAt: v.nullable(v.date()),
+});
+
+export type ArtifactProofView = v.InferOutput<typeof ArtifactProofSchema>;
+
 export const ArtifactDetailSchema = v.object({
   ...ArtifactSchema.entries,
   // the version `frames` are as of
@@ -202,6 +269,7 @@ export const ArtifactDetailSchema = v.object({
   frames: v.array(ArtifactFrameSchema),
   versions: v.array(ArtifactVersionEntrySchema),
   marks: v.array(ArtifactMarkSchema),
+  proof: v.nullable(ArtifactProofSchema),
 });
 
 export type ArtifactDetailView = v.InferOutput<typeof ArtifactDetailSchema>;

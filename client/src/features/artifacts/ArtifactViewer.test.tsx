@@ -36,6 +36,7 @@ const frame = (id: string, label: string, position: number): Detail['frames'][nu
   label,
   kind: 'html',
   content: `<h1>${label}</h1>`,
+  repo: null,
   width: PAGE_WIDTH,
   position,
 });
@@ -54,6 +55,7 @@ const startDetail = (): Detail => ({
   createdAt: '2026-11-24T01:00:00.000Z',
   updatedAt: '2026-11-24T01:00:00.000Z',
   version: 1,
+  proof: null,
   frames: [
     frame(FRAME_A, 'Pause all — A: Top-bar button', 0),
     frame(FRAME_B, 'Pause all — B: Tinted top bar', 1),

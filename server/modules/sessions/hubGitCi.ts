@@ -99,14 +99,14 @@ export const statusVerdict = (state: string | undefined): CheckVerdict => {
   return 'fail';
 };
 
-interface Snapshot {
+export interface Snapshot {
   checks: Array<CheckEntry>;
   // workflow runs on the head commit not finished yet
   running: number;
   remaining: number | null;
 }
 
-const snapshotOf = async (token: string, slug: string, sha: string): Promise<Snapshot> => {
+export const snapshotOf = async (token: string, slug: string, sha: string): Promise<Snapshot> => {
   const runs = await githubApi.list<CheckRun>(
     token,
     `/repos/${slug}/commits/${sha}/check-runs?per_page=100`,
@@ -193,7 +193,7 @@ const finishedKey = ({ checks }: Snapshot): string =>
     .toSorted()
     .join('|');
 
-const isPending = (snapshot: Snapshot): boolean =>
+export const isPending = (snapshot: Snapshot): boolean =>
   snapshot.running > 0 || snapshot.checks.some((check) => check.verdict === 'pending');
 
 type CiOps = 'checks' | 'ciLogs' | 'waitForChecks' | 'ciRerunFailed';

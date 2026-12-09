@@ -36,6 +36,12 @@ export const SessionModeSchema = v.picklist(sessionModes);
 
 export type SessionMode = v.InferOutput<typeof SessionModeSchema>;
 
+export const ownerReplies = ['waiting', 'done', 'unknown'] as const;
+
+export const OwnerReplySchema = v.picklist(ownerReplies);
+
+export type OwnerReply = v.InferOutput<typeof OwnerReplySchema>;
+
 export const SessionSchema = v.object({
   id: v.pipe(v.string(), v.uuid()),
   // The Claude account the session's latest turn ran on. Each turn works its account out afresh
@@ -125,6 +131,7 @@ export const SessionSchema = v.object({
   // 61, server/modules/claude/execute.ts); null until it has. The nudge goes at most once per
   // session. Never sent to a client (SessionViewSchema below leaves it out).
   contextNudgedAt: v.nullable(v.date()),
+  ownerReply: v.nullable(OwnerReplySchema),
   createdAt: v.date(),
   updatedAt: v.date(),
 });
@@ -159,6 +166,7 @@ export type SessionCreationAttributes = Optional<
   | 'replacesSessionId'
   | 'originalBrief'
   | 'contextNudgedAt'
+  | 'ownerReply'
   | 'createdAt'
   | 'updatedAt'
 >;
@@ -262,6 +270,10 @@ export const SessionPauseSchema = v.picklist(sessionPauses);
 
 export type SessionPause = v.InferOutput<typeof SessionPauseSchema>;
 
+export const ownerWaits = ['question', 'reply', 'unknown'] as const;
+
+export type OwnerWait = (typeof ownerWaits)[number];
+
 const count = v.pipe(v.number(), v.integer(), v.minValue(0));
 
 // Why a session runs on the account it does (SessionViewSchema's accountSource).
@@ -288,6 +300,7 @@ export const SessionViewSchema = v.object({
     'replacesSessionId',
     'originalBrief',
     'contextNudgedAt',
+    'ownerReply',
     'createdAt',
     'updatedAt',
   ]).entries,
@@ -305,6 +318,9 @@ export const SessionViewSchema = v.object({
   runCount: count,
   asking: v.boolean(),
   askingOwner: v.boolean(),
+  ownerWait: v.nullable(v.picklist(ownerWaits)),
+  agentsRunning: count,
+  active: v.boolean(),
   accountId: v.nullable(v.number()),
   accountName: v.nullable(v.string()),
   accountSource: v.picklist(accountSources),

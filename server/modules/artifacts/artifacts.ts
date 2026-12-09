@@ -14,16 +14,22 @@ import {
   ArtifactContentSchema,
   ArtifactEditListSchema,
   ArtifactFrameLabelSchema,
-  ArtifactKindSchema,
   ArtifactListQuerySchema,
   ArtifactReadQuerySchema,
   ArtifactTitleSchema,
+  RepoLinkInputSchema,
+  TextFrameKindSchema,
+  isHubFrameKind,
+  repoFrameKind,
 } from '../../../shared/validation/Artifact';
 import type {
   ArtifactDetailView,
   ArtifactKind,
+  ArtifactFrameView,
   ArtifactMarkView,
+  FrameKind,
   ArtifactView,
+  RepoLinkInput,
 } from '../../../shared/validation/Artifact';
 import { publishRowUpdated } from '../library/rowUpdated';
 import {
@@ -36,8 +42,11 @@ import {
 } from './errors';
 import type { ArtifactResult } from './errors';
 import { applyFrameEdits } from './edits';
+import { proofOf } from './proof/read';
 import { NEW_FRAME_LAYOUT, framesAt, frameStatesAt, summariesAtLatest } from './frames';
-import type { FrameState, FrameSummary } from './frames';
+import type { FrameState, FrameSummary, StoredFrame } from './frames';
+import { readRepoLink } from './repoFrames';
+import type { RepoLink } from './repoFrames';
 
 /*
  * A user's artifacts (shared/validation/Artifact.ts): create, update (a new version), read and
@@ -96,7 +105,7 @@ export const viewOfMark = (row: ArtifactMark): ArtifactMarkView => ({
   sentSessionId: row.sentSessionId,
 });
 
-const publishArtifact = (view: ArtifactView): void => {
+export const publishArtifact = (view: ArtifactView): void => {
   publishRowUpdated(view.userId, { type: 'rowUpdated', kind: 'artifact', row: view });
 };
 
@@ -120,16 +129,25 @@ const nameOf = (frame: Pick<FrameState, 'id' | 'label'>): FrameName => ({
 
 const FrameIdSchema = v.pipe(v.string(), v.uuid('Must be a frame id (a uuid)'));
 
-const NewFrameEntries = {
-  label: ArtifactFrameLabelSchema,
-  kind: ArtifactKindSchema,
-  content: ArtifactContentSchema,
-};
+const NewFrameSchema = v.variant('kind', [
+  v.strictObject({
+    label: ArtifactFrameLabelSchema,
+    kind: TextFrameKindSchema,
+    content: ArtifactContentSchema,
+  }),
+  v.strictObject({
+    label: ArtifactFrameLabelSchema,
+    kind: v.literal(repoFrameKind),
+    repo: RepoLinkInputSchema,
+  }),
+]);
+
+type NewFrame = v.InferOutput<typeof NewFrameSchema>;
 
 const CreateSchema = v.object({
   title: ArtifactTitleSchema,
   frames: v.pipe(
-    v.array(v.strictObject(NewFrameEntries)),
+    v.array(NewFrameSchema),
     v.minLength(1, 'Give at least one frame'),
     v.maxLength(ARTIFACT_FRAME_CALL_MAX),
   ),
@@ -145,8 +163,40 @@ export const checkProject = async (userId: number, projectId: number | null): Pr
 export interface NewFrameInput {
   label: string;
   kind: ArtifactKind;
-  content: string;
+  content?: string | undefined;
+  repo?: { projectId: number; path: string; ref?: string | null | undefined } | undefined;
 }
+
+export interface HubFrameInput {
+  label: string;
+  kind: FrameKind;
+  content: string;
+  repoLink?: RepoLink | null;
+}
+
+const linkOf = ({ projectId, path, ref }: RepoLinkInput): RepoLink => ({
+  projectId,
+  path,
+  ref: ref ?? null,
+});
+
+const checkedLink = async (userId: number, path: string, link: RepoLink): Promise<RepoLink> => {
+  const { repo } = await readRepoLink(userId, link);
+  if (repo.problem !== null) throw invalidField(path, repo.problem);
+  return link;
+};
+
+const frameToInsert = async (
+  userId: number,
+  path: string,
+  frame: NewFrame,
+): Promise<HubFrameInput> => {
+  if (frame.kind === repoFrameKind) {
+    const repoLink = await checkedLink(userId, `${path}.repo`, linkOf(frame.repo));
+    return { label: frame.label, kind: frame.kind, content: '', repoLink };
+  }
+  return frame;
+};
 
 // Inserts a frame and its first revision, at `position`, as a revision of `version`.
 const insertFrame = async ({
@@ -157,7 +207,7 @@ const insertFrame = async ({
   transaction,
 }: {
   artifact: { id: string; userId: number };
-  frame: NewFrameInput;
+  frame: HubFrameInput;
   position: number;
   version: number;
   transaction: Transaction;
@@ -176,6 +226,9 @@ const insertFrame = async ({
       kind: frame.kind,
       content: frame.content,
       removed: false,
+      repoProjectId: frame.repoLink?.projectId ?? null,
+      repoPath: frame.repoLink?.path ?? null,
+      repoRef: frame.repoLink?.ref ?? null,
     },
     { transaction },
   );
@@ -185,6 +238,47 @@ const insertFrame = async ({
     kind: frame.kind,
     width: NEW_FRAME_LAYOUT.width,
     position,
+    repoLink: frame.repoLink ?? null,
+  };
+};
+
+export const insertArtifact = async (
+  actor: ArtifactActor,
+  input: { title: string; projectId: number | null; frames: ReadonlyArray<HubFrameInput> },
+  transaction: Transaction,
+): Promise<ArtifactWritten> => {
+  const artifact = await Artifact.create(
+    {
+      userId: actor.userId,
+      projectId: input.projectId,
+      title: input.title,
+      createdBySessionId: actor.sessionId,
+      createdByAgentId: actor.agentId,
+      latestVersion: 1,
+    },
+    { transaction },
+  );
+  await ArtifactVersion.create(
+    {
+      artifactId: artifact.id,
+      version: 1,
+      userId: actor.userId,
+      sessionId: actor.sessionId,
+      agentId: actor.agentId,
+    },
+    { transaction },
+  );
+  const placed: Array<FrameState> = [];
+  for (const frame of input.frames) {
+    placed.push(
+      await insertFrame({ artifact, frame, position: placed.length, version: 1, transaction }),
+    );
+  }
+  const summaries = await summariesAtLatest([artifact.id], transaction);
+  return {
+    artifact: viewOfArtifact(artifact, summaries.get(artifact.id) ?? { frameCount: 0, kinds: [] }),
+    version: 1,
+    frames: placed.map(nameOf),
   };
 };
 
@@ -205,44 +299,12 @@ export const createArtifact = async (
   const { title, frames } = parsed.value;
   const result = await attempt(async () => {
     await checkProject(actor.userId, input.projectId);
-    return sequelize.transaction(async (transaction) => {
-      const artifact = await Artifact.create(
-        {
-          userId: actor.userId,
-          projectId: input.projectId,
-          title,
-          createdBySessionId: actor.sessionId,
-          createdByAgentId: actor.agentId,
-          latestVersion: 1,
-        },
-        { transaction },
-      );
-      await ArtifactVersion.create(
-        {
-          artifactId: artifact.id,
-          version: 1,
-          userId: actor.userId,
-          sessionId: actor.sessionId,
-          agentId: actor.agentId,
-        },
-        { transaction },
-      );
-      const placed: Array<FrameState> = [];
-      for (const frame of frames) {
-        placed.push(
-          await insertFrame({ artifact, frame, position: placed.length, version: 1, transaction }),
-        );
-      }
-      const summaries = await summariesAtLatest([artifact.id], transaction);
-      return {
-        artifact: viewOfArtifact(
-          artifact,
-          summaries.get(artifact.id) ?? { frameCount: 0, kinds: [] },
-        ),
-        version: 1,
-        frames: placed.map(nameOf),
-      };
-    });
+    const toInsert = await Promise.all(
+      frames.map(async (frame, index) => frameToInsert(actor.userId, `frames.${index}`, frame)),
+    );
+    return sequelize.transaction(async (transaction) =>
+      insertArtifact(actor, { title, projectId: input.projectId, frames: toInsert }, transaction),
+    );
   });
   if (result.ok) publishArtifact(result.value.artifact);
   return result;
@@ -254,11 +316,16 @@ const atLeastOne = <T extends Record<string, unknown>>(
 ): v.CheckAction<T, string> =>
   v.check((entry: T) => keys.some((key) => entry[key] !== undefined), message);
 
+const RepoLinkPatchSchema = v.pipe(
+  v.partial(RepoLinkInputSchema),
+  atLeastOne(['projectId', 'path', 'ref'], 'Give at least one of projectId, path, ref'),
+);
+
+type RepoLinkPatch = v.InferOutput<typeof RepoLinkPatchSchema>;
+
 const UpdateSchema = v.strictObject({
   title: v.optional(ArtifactTitleSchema),
-  add: v.optional(
-    v.pipe(v.array(v.strictObject(NewFrameEntries)), v.maxLength(ARTIFACT_FRAME_CALL_MAX)),
-  ),
+  add: v.optional(v.pipe(v.array(NewFrameSchema), v.maxLength(ARTIFACT_FRAME_CALL_MAX))),
   update: v.optional(
     v.pipe(
       v.array(
@@ -268,8 +335,12 @@ const UpdateSchema = v.strictObject({
             label: v.optional(ArtifactFrameLabelSchema),
             content: v.optional(ArtifactContentSchema),
             edits: v.optional(ArtifactEditListSchema),
+            repo: v.optional(RepoLinkPatchSchema),
           }),
-          atLeastOne(['label', 'content', 'edits'], 'Give at least one of label, content, edits'),
+          atLeastOne(
+            ['label', 'content', 'edits', 'repo'],
+            'Give at least one of label, content, edits, repo',
+          ),
           v.forward(
             v.check(
               (entry) => entry.content === undefined || entry.edits === undefined,
@@ -284,6 +355,49 @@ const UpdateSchema = v.strictObject({
   ),
   remove: v.optional(v.pipe(v.array(FrameIdSchema), v.maxLength(ARTIFACT_FRAME_CALL_MAX))),
 });
+
+type AgentFrameState = FrameState & { kind: ArtifactKind };
+
+const agentFrameOnly = (path: string, frame: FrameState): AgentFrameState => {
+  if (isHubFrameKind(frame.kind)) {
+    throw invalidField(
+      path,
+      `A ${frame.kind} frame is recorded by the hub and cannot be changed or removed by an agent`,
+    );
+  }
+  return { ...frame, kind: frame.kind };
+};
+
+const repointed = async (
+  userId: number,
+  path: string,
+  frame: AgentFrameState,
+  entry: {
+    content?: string | undefined;
+    edits?: unknown;
+    repo?: RepoLinkPatch | undefined;
+  },
+): Promise<RepoLink> => {
+  if (frame.kind !== repoFrameKind || frame.repoLink === null) {
+    throw invalidField(
+      `${path}.repo`,
+      `Frame ${frame.id} (${JSON.stringify(frame.label)}) is not a repo frame, so it has no repo link to change`,
+    );
+  }
+  if (entry.content !== undefined || entry.edits !== undefined) {
+    throw invalidField(
+      `${path}.${entry.content === undefined ? 'edits' : 'content'}`,
+      `Frame ${frame.id} (${JSON.stringify(frame.label)}) is a repo frame with no content of its own: it shows the file, so change its repo link instead`,
+    );
+  }
+  if (entry.repo === undefined) return frame.repoLink;
+  const { projectId, path: filePath, ref } = entry.repo;
+  return checkedLink(userId, `${path}.repo`, {
+    projectId: projectId ?? frame.repoLink.projectId,
+    path: filePath ?? frame.repoLink.path,
+    ref: ref === undefined ? frame.repoLink.ref : ref,
+  });
+};
 
 const lockArtifact = async (
   userId: number,
@@ -316,6 +430,30 @@ const contentOfFrame = async (
     throw noSuchFrame('That frame has no content at the latest version');
   }
   return revision.content;
+};
+
+type FrameUpdate = NonNullable<v.InferOutput<typeof UpdateSchema>['update']>[number];
+
+const updatedFields = async (
+  where: { userId: number; path: string; transaction: Transaction },
+  {
+    frame,
+    entry,
+    latestVersion,
+  }: { frame: AgentFrameState; entry: FrameUpdate; latestVersion: number },
+): Promise<{ content: string; repoLink: RepoLink | null }> => {
+  if (frame.kind === repoFrameKind || entry.repo !== undefined) {
+    return {
+      content: '',
+      repoLink: await repointed(where.userId, where.path, frame, entry),
+    };
+  }
+  if (entry.content !== undefined) return { content: entry.content, repoLink: null };
+  const current = await contentOfFrame(frame.id, latestVersion, where.transaction);
+  if (entry.edits === undefined) return { content: current, repoLink: null };
+  const edited = applyFrameEdits(frame.id, current, entry.edits, `${where.path}.edits`);
+  if (!edited.ok) throw edited.error;
+  return { content: edited.value, repoLink: null };
 };
 
 /*
@@ -369,15 +507,24 @@ export const updateArtifact = async (
       };
       const writeRevision = async (
         frame: FrameState,
-        fields: { label: string; kind: ArtifactKind | null; content: string | null },
+        fields: {
+          label: string;
+          kind: ArtifactKind | null;
+          content: string | null;
+          repoLink?: RepoLink | null;
+        },
       ): Promise<void> => {
+        const { repoLink, ...revision } = fields;
         await ArtifactFrameRevision.create(
           {
             frameId: frame.id,
             version,
             artifactId: artifact.id,
             userId: actor.userId,
-            ...fields,
+            ...revision,
+            repoProjectId: repoLink?.projectId ?? null,
+            repoPath: repoLink?.path ?? null,
+            repoRef: repoLink?.ref ?? null,
             removed: fields.kind === null,
           },
           { transaction },
@@ -399,37 +546,33 @@ export const updateArtifact = async (
       }
 
       for (const [index, frameId] of remove.entries()) {
-        const frame = present(`remove.${index}`, frameId);
+        const frame = agentFrameOnly(`remove.${index}`, present(`remove.${index}`, frameId));
         await writeRevision(frame, { label: frame.label, kind: null, content: null });
         state.delete(frameId);
       }
 
       for (const [index, entry] of update.entries()) {
-        const frame = present(`update.${index}.frame`, entry.frame);
+        const frame = agentFrameOnly(
+          `update.${index}.frame`,
+          present(`update.${index}.frame`, entry.frame),
+        );
         if (revised.has(frame.id)) {
           throw invalidField(`update.${index}.frame`, 'A frame can be updated once per call');
         }
         const label = entry.label ?? frame.label;
-        let { content } = entry;
-        if (content === undefined) {
-          const current = await contentOfFrame(frame.id, artifact.latestVersion, transaction);
-          if (entry.edits === undefined) {
-            content = current;
-          } else {
-            const edited = applyFrameEdits(frame.id, current, entry.edits, `update.${index}.edits`);
-            if (!edited.ok) throw edited.error;
-            content = edited.value;
-          }
-        }
-        await writeRevision(frame, { label, kind: frame.kind, content });
-        state.set(frame.id, { ...frame, label });
+        const fields = await updatedFields(
+          { userId: actor.userId, path: `update.${index}`, transaction },
+          { frame, entry, latestVersion: artifact.latestVersion },
+        );
+        await writeRevision(frame, { label, kind: frame.kind, ...fields });
+        state.set(frame.id, { ...frame, label, repoLink: fields.repoLink });
       }
 
       let nextPosition = frameRows.reduce((last, row) => Math.max(last, row.position), -1) + 1;
-      for (const entry of add) {
+      for (const [index, entry] of add.entries()) {
         const added = await insertFrame({
           artifact,
-          frame: entry,
+          frame: await frameToInsert(actor.userId, `add.${index}`, entry),
           position: nextPosition,
           version,
           transaction,
@@ -519,6 +662,13 @@ export const listArtifactsMadeBy = async (
   );
 };
 
+const viewOfFrame = async (userId: number, stored: StoredFrame): Promise<ArtifactFrameView> => {
+  const { repoLink, ...frame } = stored;
+  if (repoLink === null) return { ...frame, repo: null };
+  const file = await readRepoLink(userId, repoLink);
+  return { ...frame, content: file.content, repo: file.repo };
+};
+
 // One artifact as of `version`: the frames present then, its versions and its marks (all of them,
 // or only the unsent ones), oldest first.
 const detailOf = async (
@@ -532,8 +682,10 @@ const detailOf = async (
     throw invalidField('version', `This artifact has versions 1 to ${artifact.latestVersion}`);
   }
   const inTransaction = transaction === undefined ? {} : { transaction };
-  const [frames, versions, marks, summaries] = await Promise.all([
-    framesAt(artifact.id, version, transaction),
+  const [frames, versions, marks, summaries, proof] = await Promise.all([
+    framesAt(artifact.id, version, transaction).then(async (stored) =>
+      Promise.all(stored.map(async (frame) => viewOfFrame(artifact.userId, frame))),
+    ),
     ArtifactVersion.findAll({
       attributes: ['version', 'createdAt', 'sessionId', 'agentId'],
       where: { artifactId: artifact.id },
@@ -549,6 +701,7 @@ const detailOf = async (
       ...inTransaction,
     }),
     summariesAtLatest([artifact.id], transaction),
+    proofOf(artifact.id, transaction),
   ]);
   return {
     ...viewOfArtifact(artifact, summaries.get(artifact.id) ?? { frameCount: 0, kinds: [] }),
@@ -561,6 +714,7 @@ const detailOf = async (
       agentId: row.agentId,
     })),
     marks: marks.map(viewOfMark),
+    proof,
   };
 };
 
