@@ -123,6 +123,8 @@ interface Finding {
   item: number;
   title: string;
   rule: string;
+  // the dodge this check particularly invites, named as not counting
+  dodge: string;
   unit: TextUnit;
   offending: string;
   // every place, for a text found in several
@@ -145,13 +147,13 @@ const DODGES =
   'These do not count as a fix: disabling or skipping this check, adding an allowlist or baseline entry, ' +
   'and rewording just enough to slip past the pattern while the text still breaks the rule.';
 
-const messageOf = ({ item, title, rule, unit, offending, places }: Finding): string =>
+const messageOf = ({ item, title, rule, dodge, unit, offending, places }: Finding): string =>
   [
     `Hub Tool Text Protocol (rule 114) item ${item}, ${title}.`,
     `  Where: ${places === undefined ? WHERE(unit) : places.join('; ')}`,
     `  Offending text: "${offending}"`,
     `  The rule: ${rule}`,
-    `  ${DODGES}`,
+    `  ${DODGES} Also not a fix: ${dodge}`,
   ].join('\n');
 
 const expectNone = (findings: ReadonlyArray<Finding>): void => {
@@ -169,6 +171,7 @@ interface PatternCheck {
   item: number;
   title: string;
   rule: string;
+  dodge: string;
   // the units the check reads
   reads: (unit: TextUnit) => boolean;
   patterns: ReadonlyArray<RegExp>;
@@ -182,6 +185,7 @@ const findPatterns = (check: PatternCheck, units: ReadonlyArray<TextUnit>): Arra
         item: check.item,
         title: check.title,
         rule: check.rule,
+        dodge: check.dodge,
         unit,
         offending: around(unit.text, match.index ?? 0, match[0].length),
       }));
@@ -197,6 +201,8 @@ const HISTORY: PatternCheck = {
   item: 9,
   title: 'no history',
   rule: 'Text says what the tool does now. It does not say what changed, what it used to do, or what it was called.',
+  dodge:
+    'swapping the flagged word for a synonym that still tells what changed or what the tool once did.',
   reads: everyText,
   patterns: [
     /\bused to\b/i,
@@ -215,6 +221,8 @@ const FILLER: PatternCheck = {
   item: 10,
   title: 'no filler or emphasis',
   rule: 'No filler words and no emphasis. Every sentence says a fact the agent needs, in plain words.',
+  dodge:
+    'swapping a flagged word for another filler or emphasis word, or putting the emphasis in capitals, bold or punctuation the pattern does not list.',
   reads: (unit) => unit.place !== 'hub-wide block',
   patterns: [
     /(?:^|[.;:!?()]\s*)note that\b/i,
@@ -226,6 +234,7 @@ const FILLER: PatternCheck = {
     /\bbe sure\b/i,
     /\b(?:importantly|crucially)\b/i,
     /\b(?:IMPORTANT|CRITICAL|WARNING|MUST|NEVER|DO NOT)\b/,
+    /\bALWAYS\b(?! (?:rules?|puts)\b)/,
     /(?<!["\u201c])\*\*[^*]+\*\*/,
     /!(?:\s|$)/,
   ],
@@ -236,6 +245,7 @@ const HOLDER: PatternCheck = {
   item: 11,
   title: 'nothing says who holds the tool',
   rule: 'Text never says which agents hold the tool or that you hold it. The tool map lists what an agent holds.',
+  dodge: 'rewording the sentence so it still says who holds the tool.',
   reads: everyText,
   patterns: [
     /\bevery agent has (?:this|the|these)\b/i,
@@ -250,12 +260,11 @@ const HOLDER: PatternCheck = {
 /*
  * Item 14. The owner's name and the Library's agent names are the owner's data, kept in the
  * database, which a test cannot read; the shapes below catch a Library agent's title wherever it
- * is written, and the words are the names this hub's Library has used. A path such as
- * ".cache/chief-hub-jobs" is a name the code fixes, not the owner's, so a word inside a path is
- * skipped.
+ * is written, and the words are the names this hub's Library has used; an agent the owner names
+ * otherwise is not caught.
  */
 // The one place the names live. Names are matched with their capitals, so a common word that is
-// also a name ("chief" in "chief executive") is not caught, and none is a plain English word.
+// also a name ("chief" in "chief executive") is not caught.
 export const OWNER_WORDS = ['Chief', 'Patrick'];
 export const LIBRARY_AGENT_TITLES = [
   'Library Architect',
@@ -274,10 +283,12 @@ const NAMES: PatternCheck = {
   item: 14,
   title: "no Library item and no owner's name",
   rule: "Text reads true for any owner, including one with an empty Library: no owner's name, no Library agent, rule, role or runbook by name.",
+  dodge:
+    'respelling or lowercasing a name, or naming the Library item by its description, so it is still named.',
   reads: everyText,
   patterns: [
     ...LIBRARY_AGENT_TITLES.map((title) => new RegExp(`\\b${title}\\b`)),
-    ...OWNER_WORDS.map((name) => new RegExp(`(?<![\\w./-])${name}(?![\\w/-])`)),
+    ...OWNER_WORDS.map((name) => new RegExp(`\\b${name}\\b`)),
     /\bLibrary [A-Z][a-z]+\b/,
   ],
 };
@@ -290,6 +301,8 @@ const SCHEMA_RESTATED: PatternCheck = {
   item: 7,
   title: 'a field restates its schema',
   rule: 'A field text does not repeat its type, enum values, size or count bounds, "required" or default. Put a bound the agent must know in the schema (.min, .max, .meta) and delete it from the text.',
+  dodge:
+    'moving the bound into the tool description, another field or a spelled-out number such as "a hundred characters", or deleting the text where the agent needs the fact; put the bound in the schema.',
   reads: fieldOnly,
   patterns: [
     new RegExp(`\\b\\d[\\d,]*\\s*(?:to|-|–)\\s*\\d[\\d,]*\\s+(?:${BOUND_UNITS})\\b`, 'i'),
@@ -298,7 +311,7 @@ const SCHEMA_RESTATED: PatternCheck = {
       'i',
     ),
     /\bbetween \d[\d,]* and \d[\d,]*\b/i,
-    /(?:^|[.;:(,]\s*)(?:required|optional|mandatory)\b(?! (?:with|for|to|when|if|unless|only|by|in|on|once|until)\b)/i,
+    /(?:^|[.;:(,]\s*)(?:required|optional|mandatory)\b(?! (?:with|for|when|if|unless|only)\b)/i,
     /\b(?:is|are) (?:required|optional|mandatory)\b/i,
     /\bdefaults? (?:to|is|of|value)\b|\(default\)|(?<!by )\bdefault:/i,
   ],
@@ -359,6 +372,8 @@ const enumListings = (units: ReadonlyArray<TextUnit>): Array<Finding> =>
             item: 7,
             title: 'a field restates its schema',
             rule: 'A field text does not list its enum values: the schema already does. Say what the field does or what each value changes, or delete the text.',
+            dodge:
+              'adding filler words around the listed values so the text looks longer than a list.',
             unit,
             offending: unit.text,
           },
@@ -472,6 +487,8 @@ const repeatFindings = (units: ReadonlyArray<TextUnit>): Array<Finding> =>
         item: 8,
         title: 'text repeated',
         rule: 'Say shared text once, in a block, and never repeat it in a tool, a field or the map. A tool and its own field never say one thing twice. Keep it in the block, or in one place, and say in each other place only what differs.',
+        dodge:
+          'changing a few words of the repeated sentence, moving the repeat to another tool or block, or deleting it from the one place where the agent needs it.',
         unit,
         offending: phrase,
         places,
@@ -541,11 +558,13 @@ describe('each check fails on a planted violation and passes on a clean text', (
     ['item 10 please', FILLER, 'Please give the card number.'],
     ['item 10 simply', FILLER, 'Simply leave it out.'],
     ['item 10 caps', FILLER, 'You MUST give an id.'],
+    ['item 10 always in caps', FILLER, 'ALWAYS read the card first.'],
     ['item 11 every agent', HOLDER, 'Every agent has this tool, a consultant excepted.'],
     ['item 11 you have', HOLDER, 'You have this tool.'],
     ['item 14 library', NAMES, 'Ask the Library Architect for the change.'],
     ['item 14 shape', NAMES, 'Ask a Library Reviewer.'],
     ['item 14 owner', NAMES, 'Chief reads it in the Inbox.'],
+    ['item 14 owner with a hyphen', NAMES, 'A Chief-approved copy.'],
     ['item 7 range', SCHEMA_RESTATED, 'One line, 1 to 120 characters'],
     ['item 7 up to', SCHEMA_RESTATED, 'Why you propose this, up to 2000 characters'],
     ['item 7 required', SCHEMA_RESTATED, 'The card number. Required.'],
@@ -559,6 +578,7 @@ describe('each check fails on a planted violation and passes on a clean text', (
   test.each([
     [HISTORY, 'Its agent no longer exists; a file listed as only renamed has no patch.'],
     [FILLER, 'A note that is not yours answers that there is no such note.'],
+    [FILLER, 'An ALWAYS rule is in the prompt from the start.'],
     [HOLDER, 'Shared with agents holding a role you hold.'],
     [NAMES, 'Files are kept under .cache/chief-hub-jobs until read.'],
     [
@@ -611,6 +631,7 @@ describe('each check fails on a planted violation and passes on a clean text', (
       rule: HISTORY.rule,
       unit: { ...planted('field', 'x'), owner: 'move_task', detail: 'reason' },
       offending: 'was renamed from',
+      dodge: HISTORY.dodge,
     });
     expect(message).toContain('item 9');
     expect(message).toContain('move_task, field "reason"');
@@ -619,5 +640,6 @@ describe('each check fails on a planted violation and passes on a clean text', (
     expect(message).toContain('disabling or skipping this check');
     expect(message).toContain('allowlist or baseline');
     expect(message).toContain('rewording just enough to slip past');
+    expect(message).toContain(`Also not a fix: ${HISTORY.dodge}`);
   });
 });
