@@ -14,7 +14,7 @@ import { escapePromptText } from '../../notes/promptText';
  */
 
 export const READ_RULE_DESCRIPTION =
-  "Read the owner's rules. The list shows each rule's trigger (always, on files matching globs, or when relevant) and project; shown whole, a rule gives its text word for word, its roles and the agents that get it.";
+  "Read the owner's rules. The list shows each rule's trigger (always, on files matching globs, or when relevant) and project.";
 
 const inputSchema = {
   ruleId: z.number().int().positive().optional().describe("A ruleId from this tool's list"),

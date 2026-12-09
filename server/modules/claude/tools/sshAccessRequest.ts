@@ -53,7 +53,7 @@ const inputShape = {
     .string()
     .min(1)
     .max(NOTE_MAX_LENGTH)
-    .describe('Why you need SSH access and what you will do with it, for the owner to decide on'),
+    .describe('Why you need SSH access and what you will do with it'),
 };
 
 export const sshAccessRequestTool = (

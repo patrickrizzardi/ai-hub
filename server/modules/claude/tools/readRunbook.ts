@@ -15,7 +15,7 @@ import { escapePromptText } from '../../notes/promptText';
  */
 
 export const READ_RUNBOOK_DESCRIPTION =
-  "Read the owner's runbooks. The list shows each runbook's one-line description and project; shown whole, a runbook gives its text word for word, its roles and the agents that get it.";
+  "Read the owner's runbooks. The list shows each runbook's one-line description and project.";
 
 const inputSchema = {
   runbookId: z.number().int().positive().optional().describe("A runbookId from this tool's list"),

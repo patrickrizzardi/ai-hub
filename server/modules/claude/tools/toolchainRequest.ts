@@ -29,9 +29,7 @@ const inputShape = {
     .string()
     .min(1)
     .max(NOTE_MAX_LENGTH)
-    .describe(
-      'Why the project needs this toolchain and what you will do with it, for the owner to decide',
-    ),
+    .describe('Why the project needs this toolchain and what you will do with it'),
 };
 
 export const toolchainRequestTool = (ops: HubOps): ReturnType<typeof tool<typeof inputShape>> =>

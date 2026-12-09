@@ -68,11 +68,7 @@ const edit = z.discriminatedUnion('op', [
 ]);
 
 const orgInput = {
-  reason: z
-    .string()
-    .min(1)
-    .max(NOTE_MAX_LENGTH)
-    .describe('Why you propose these changes; the owner reads it beside them'),
+  reason: z.string().min(1).max(NOTE_MAX_LENGTH),
   edits: z.array(edit).min(1).max(ORG_EDITS_MAX).describe('The edits, in the order they apply'),
 };
 

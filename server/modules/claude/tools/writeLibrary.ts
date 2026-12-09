@@ -38,27 +38,13 @@ const targetId = (what: string, lister: string): z.ZodOptional<z.ZodNumber> =>
     .optional()
     .describe(`The ${what} to change (${lister} lists them); leave out to propose a new one`);
 
-const reason = z
-  .string()
-  .min(1)
-  .max(NOTE_MAX_LENGTH)
-  .describe('Why you propose this; the owner reads it beside the change');
+const reason = z.string().min(1).max(NOTE_MAX_LENGTH);
 
-const onPending = z
-  .number()
-  .int()
-  .positive()
-  .optional()
-  .describe(
-    'The waiting change a clash refusal named, to write on top of it; leave out otherwise. Refused when that change is not waiting for this item',
-  );
+const onPending = z.number().int().positive().optional();
 
-// An agent's list of ids; `what` completes "Every ... the agent has after the change".
-const ids = (what: string, extra = ''): z.ZodOptional<z.ZodArray<z.ZodNumber>> =>
-  z
-    .array(z.number().int().positive())
-    .optional()
-    .describe(`Every ${what} the agent has after the change${extra}`);
+// An agent's list of ids.
+const ids = (what: string): z.ZodOptional<z.ZodArray<z.ZodNumber>> =>
+  z.array(z.number().int().positive()).optional().describe(what);
 
 // A library item's name: one line, unique where `unique` says.
 const nameOf = (unique: string): z.ZodOptional<z.ZodString> =>
@@ -73,17 +59,8 @@ const itemRoles = (what: string): z.ZodOptional<z.ZodArray<z.ZodNumber>> =>
       `Every id of the owner's roles the ${what} has after the change (read_role lists them)`,
     );
 
-// The project a rule or runbook belongs to.
-const itemProject = (what: string): z.ZodOptional<z.ZodNullable<z.ZodNumber>> =>
-  z
-    .number()
-    .int()
-    .positive()
-    .nullable()
-    .optional()
-    .describe(
-      `The id of the owner's project the ${what} belongs to (list_projects lists them); null makes it global; leave out to keep its project (a new ${what} is global)`,
-    );
+// The project a rule or runbook belongs to; toolGroups/libraryBlock.ts says what it does.
+const itemProject = z.number().int().positive().nullable().optional();
 
 // An agent's roles: it gets every rule and runbook they carry.
 const agentRoles = z
@@ -115,27 +92,18 @@ const agentInput = {
       "Every tool the agent has after the change, by name; an unknown or retired name is refused. Dispatch, consult and ask tools come from org lines, not from this list. The ssh tools cannot be named: the owner grants them as SSH access on the agent's Tools tab, and a list naming one is refused",
     ),
   roleIds: agentRoles,
-  ruleIds: ids('rule id attached by hand', ' (read_rule lists them); never a project rule'),
-  runbookIds: ids(
-    'runbook id attached by hand',
-    ' (read_runbook lists them); never a project runbook',
-  ),
+  ruleIds: ids('Rules attached by hand (read_rule lists them); never a project rule'),
+  runbookIds: ids('Runbooks attached by hand (read_runbook lists them); never a project runbook'),
   projectIds: ids(
-    'project id attached by hand, which lets the agent be started in it',
-    " (list_projects lists them); projects its org group links are the owner's to set and are neither shown nor changed here",
+    "Projects attached by hand, which lets the agent be started in them (list_projects lists them); projects its org group links are the owner's to set and are neither shown nor changed here",
   ),
   mcpServerIds: ids(
-    "id of an MCP server of the owner's",
-    '; read_tools lists them with their mcpServerId. The agent gets its tools as mcp__<name>__<tool>',
+    "The owner's MCP servers; read_tools lists them with their mcpServerId. The agent gets its tools as mcp__<name>__<tool>",
   ),
   excludedRuleIds: ids(
-    'rule id it must not get although a role brings it in',
-    '; never one in ruleIds nor a project rule',
+    'Rules it must not get although a role brings them in; never one already in ruleIds',
   ),
-  excludedRunbookIds: ids(
-    'runbook id it must not get although a role brings it in',
-    '; never one in runbookIds nor a project runbook',
-  ),
+  excludedRunbookIds: ids('Runbooks it must not get, under the same limits as excludedRuleIds'),
   defaultWatch: z
     .enum(watchKinds)
     .optional()
@@ -171,7 +139,7 @@ const ruleInput = {
     .describe("A GLOB rule's file patterns; only a GLOB rule has globs"),
   content: z.string().optional().describe("The rule's text, whole; not empty"),
   roleIds: itemRoles('rule'),
-  projectId: itemProject('rule'),
+  projectId: itemProject,
 };
 
 const runbookInput = {
@@ -187,7 +155,7 @@ const runbookInput = {
     .describe('What the runbook is for, on one line'),
   content: z.string().optional().describe("The runbook's text, whole; not empty"),
   roleIds: itemRoles('runbook'),
-  projectId: itemProject('runbook'),
+  projectId: itemProject,
 };
 
 const roleInput = {
