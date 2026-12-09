@@ -18,8 +18,7 @@ import { fetchedOpenssh } from './fetchedOpenssh';
  *
  * The programs come from HUB_SSH_BIN_DIR, else PATH. The connector reads only HUB_SSH_BIN_DIR, so
  * when it does not hold ssh, ssh-agent and ssh-add, this points it at a folder of links to the ones
- * found on PATH. When either place lacks a program (an agent sandbox), all of them come from
- * fetchedOpenssh.ts instead.
+ * found on PATH.
  */
 
 const SERVER_PROGRAMS = ['ssh', 'ssh-agent', 'ssh-add', 'ssh-keyscan', 'scp'] as const;

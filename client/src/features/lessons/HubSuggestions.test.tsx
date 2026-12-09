@@ -58,8 +58,6 @@ const arrive = async (server: LessonsServer): Promise<void> => {
   }
 };
 
-// The receipts: the status regions with something in them. The app shell keeps an empty status
-// region of its own (the Kill toast's), which is not one.
 const receiptsOnScreen = (): Array<HTMLElement> =>
   screen.queryAllByRole('status').filter((region) => region.textContent !== '');
 
