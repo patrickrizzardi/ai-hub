@@ -296,7 +296,7 @@ test('a recording the hub no longer has says so and leaves no request open', asy
   );
   let bodyReleased = false;
   const realFetch = globalThis.fetch;
-  globalThis.fetch = (async (): Promise<Response> => {
+  const goneAnswer = async (): Promise<Response> => {
     await Promise.resolve();
     return new Response(
       new ReadableStream({
@@ -309,7 +309,8 @@ test('a recording the hub no longer has says so and leaves no request open', asy
       }),
       { status: 404 },
     );
-  }) as typeof fetch;
+  };
+  globalThis.fetch = Object.assign(goneAnswer, { preconnect: realFetch.preconnect });
   try {
     render(<Harness transport={hub.transport} />);
     fireEvent.error(await screen.findByLabelText('Drive of the streak page'));
