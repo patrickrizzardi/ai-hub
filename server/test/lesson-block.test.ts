@@ -9,7 +9,7 @@ const hub = (...names: Array<string>): Array<string> => names.map((name) => `mcp
 
 const LIFECYCLE_TEXT = 'A lesson is stored as pending';
 const LEADER_TEXT = 'The hub sends the plan';
-const WHERE_TEXT = 'A one-off slip is neither';
+const WHERE_TEXT = "A change to the hub's own code is a suggest_hub_change";
 
 describe('the text the lesson, review and suggestion tools share', () => {
   // Medium tier. Bug caught: a shared paragraph sent to an agent whose tools it is not true of

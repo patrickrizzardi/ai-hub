@@ -38,7 +38,3 @@ export const OWNER_NOT =
 // prompt already carries them (platformPrompt.ts writingForTheOwner). The same text at every place
 // that takes owner-facing markdown.
 export const OWNER_READS = "Owner-facing markdown: see your prompt's writing-for-the-owner part";
-
-// Where a plan is written (its paragraphs and body): the shape the owner scans.
-export const PLAN_SHAPE =
-  'Shape a plan for the owner: the decision or verdict first; a heading per section (a paragraph sits under its section heading already, so it needs none of its own); steps as a numbered list; exit criteria as a bullet list; risks as a table with the risk, how likely, and what you do about it.';

@@ -19,7 +19,7 @@ const text = z.string().trim().min(1).max(4000);
 
 const recordInput = {
   class: text.describe(
-    'The class of problem, worded so it fits other runs, such as "parallel agents with no shared schema diverge and cost fix rounds"',
+    'The class of problem, such as "parallel agents with no shared schema diverge and cost fix rounds"',
   ),
   cause: text.describe('Why it happened, quoting the step of the run that shows it'),
   appliesWhen: text.describe('When the lesson applies, so it is not used where it does not fit'),
@@ -52,7 +52,7 @@ const reviewInput = {
     .min(1)
     .max(2000)
     .optional()
-    .describe('Why; required to archive, and kept on the lesson'),
+    .describe('Why, kept on the lesson; archiving needs it'),
 };
 
 const markAppliedInput = {

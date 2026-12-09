@@ -9,7 +9,7 @@ import { failure, toolText } from './contract';
 import type { HubOps } from './contract';
 import { OWNER_READS } from '../../../../shared/ownerText';
 
-export const ACCEPT_TASK_DESCRIPTION = `Starts a queued card assigned to you: it moves to inProgress and your session holds it. The answer is your grounding: the card (title, notes, done criteria, links), the intent of its plan word for word with that of any parent plan it carries, which cited paths changed since the card was filed (citations are trusted: re-read only those listed as changed), and for a spike its prediction, time box and fallback. When the citations cannot be checked (no filing commit or project, no readable checkout, git failed) the answer says so in one line and the accept stands. Refused when the card is not assigned to you, not queued, or already accepted. Set the card's status with move_task before your task ends: a card still inProgress after your task ends twice is blocked on your lead.`;
+export const ACCEPT_TASK_DESCRIPTION = `Starts a queued card assigned to you: it moves to inProgress and your session holds it. The answer is your grounding: the card (title, notes, done criteria, links), the intent of its plan word for word with that of any parent plan it carries, which cited paths changed since the card was filed (those listed changed; the rest did not), and for a spike its prediction, time box and fallback. When the citations cannot be checked (no filing commit or project, no readable checkout, git failed) the answer says so in one line and the accept stands. Refused when the card is not assigned to you, not queued, or already accepted. Set the card's status with move_task before your task ends: a card still inProgress after your task ends twice is blocked on your lead.`;
 
 // Added to a successful accept: the worker's next steps on the board. The report_understanding step
 // is named only to an agent that holds the tool.
@@ -33,7 +33,7 @@ Finishing: a card with done criteria (an exit test, shown by accept_task and rea
 For a lead: a card blocked on you after verification can be sent back to the worker (move it to queued, or to inProgress and message the worker) or moved to done. After ${VERIFY_FAIL_LIMIT} failed verifications it cannot be sent back (blocked to queued or inProgress is refused): move it to done, or escalate it.`;
 
 export const REPORT_UNDERSTANDING_DESCRIPTION =
-  "Logs your one-line restatement of the card you just accepted and the points you could not settle in the card's history, where its leader reads them, and messages the session that dispatched you when points are unclear (a session the owner started has no dispatcher, and the history line is all there is). Call it right after accept_task. It returns at once: any answer reaches you later as a message. Refused when the card is not assigned to you or is not inProgress. It changes no status or field.";
+  "Logs your one-line restatement of the card you just accepted and the points you could not settle in the card's history, where its leader reads them, and messages the session that dispatched you when points are unclear (a session the owner started has no dispatcher, and the history line is all there is). It returns at once: any answer reaches you later as a message. Refused when the card is not assigned to you or is not inProgress. It changes no status or field.";
 
 const acceptInput = {
   id: z.number().int().positive().describe('The card number, as read_board lists it'),

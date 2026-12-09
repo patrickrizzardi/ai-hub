@@ -13,7 +13,7 @@ import type { HubOps } from './contract';
  * the agent (shared/validation/Claude.ts attachedHubTools).
  */
 
-export const SUGGEST_HUB_CHANGE_DESCRIPTION = `Tell the owner about a change the hub's own code needs, on the server or in the UI: a missing tool or feature, a bug, or a wrong tool description. It stores one suggestion as open and changes nothing else; you cannot read, edit or withdraw it afterwards. The owner reads it on the Lessons page's Hub suggestions tab and may make a card from it, archive it or leave it; you are not told which. You may hold at most ${HUB_SUGGESTION_OPEN_CAP} open suggestions: the next is refused until the owner has archived or filed some. An agent-setup change with no plan to record a lesson against goes in your report to your dispatcher.`;
+export const SUGGEST_HUB_CHANGE_DESCRIPTION = `Tell the owner about a change the hub's own code needs, on the server or in the UI: a missing tool or feature, a bug, or a wrong tool description. It stores one suggestion as open and changes nothing else; you cannot read, edit or withdraw it afterwards. The owner reads it on the Lessons page's Hub suggestions tab and may make a card from it, archive it or leave it; you are not told which. You may hold at most ${HUB_SUGGESTION_OPEN_CAP} open suggestions: the next is refused until the owner has archived or filed some.`;
 
 const suggestInput = {
   kind: z

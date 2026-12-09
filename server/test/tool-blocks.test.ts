@@ -847,7 +847,7 @@ const ADMIN_EDITS_TEXT = 'A board admin edits any card';
 const ADMIN_MOVES_TEXT = 'A board admin has no more power to move or accept';
 const NOT_FOUND_TEXT = 'A card you cannot see answers "Card not found"';
 const HELD_PLAN_TEXT = "A plan that awaits the owner's approval";
-const STEPS_TEXT = 'A step is a piece of work to do';
+const STEPS_TEXT = 'is refused while a step is unticked';
 const GATE_TEXT = 'below the dependency gate';
 const VERIFIERS_TEXT = 'starts one verifier session per matching verifier';
 
