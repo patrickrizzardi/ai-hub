@@ -14,7 +14,8 @@ import { handoverMessage, wakeUpMessage } from './hubMessage';
 import { sendHubMessage } from './dispatch';
 import { reportToWaits } from './inbox';
 import { questionsFor, withdrawQuestion } from './questions';
-import { liveEndOf, reportTo, setParentDispatcher } from './reports';
+import { reportTo, setParentDispatcher } from './reports';
+import { liveEndStored } from './handedOff';
 import type { Dispatcher } from './reports';
 import { runActivity } from './runState';
 import {
@@ -115,15 +116,20 @@ export const receiverDispatcher = (userId: number, receiverId: string): Dispatch
   },
 });
 
-setParentDispatcher(async (sessionId) => {
+// The receiver of the report of a session no dispatcher is bound to: the live end of its parent's
+// hand-offs, read from the stored rows so it holds after a restart; null when it has no parent or is
+// retired (the owner sees its run live).
+export const parentReceiverOf = async (sessionId: string): Promise<Dispatcher | null> => {
   const session = await Session.findByPk(sessionId, {
     attributes: ['userId', 'parentSessionId', 'retired'],
   });
   if (session === null || session.retired) return null;
   const { userId, parentSessionId } = session;
   if (userId === null || parentSessionId === null) return null;
-  return receiverDispatcher(userId, liveEndOf(parentSessionId));
-});
+  return receiverDispatcher(userId, await liveEndStored(parentSessionId));
+};
+
+setParentDispatcher(parentReceiverOf);
 
 // Delivers nothing: set in place of the receiver once the session is taken back, so a report still
 // owed to it is dropped (reports.ts keeps one dispatcher per session).

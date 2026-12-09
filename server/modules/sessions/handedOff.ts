@@ -13,3 +13,17 @@ export const refuseHandedOff = async (sessionId: string): Promise<void> => {
     throw new HubToolError(`session ${sessionId} was handed off to ${successor}`);
   }
 };
+
+// The session a hand-off chain from this one ends at, read from the stored column so it holds after
+// a restart (reports.ts liveEndOf is process memory); itself when it was never handed off.
+export const liveEndStored = async (sessionId: string): Promise<string> => {
+  const seen = new Set<string>([sessionId]);
+  let live = sessionId;
+  for (;;) {
+    const row = await Session.findByPk(live, { attributes: ['replacedBySessionId'] });
+    const next = row?.replacedBySessionId ?? null;
+    if (next === null || seen.has(next)) return live;
+    seen.add(next);
+    live = next;
+  }
+};

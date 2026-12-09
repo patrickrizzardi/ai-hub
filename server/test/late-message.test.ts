@@ -588,6 +588,34 @@ describe('a hub message sent into a turn in its last moments', () => {
     setParentDispatcher(async () => null);
   });
 
+  // High tier (data a lead is owed). Bug caught (Card #1688, lead handed off): which session a
+  // report owed to a handed-off lead goes to was read from process memory (reports.ts liveEndOf),
+  // which a restart empties, so the report of a worker no dispatcher was bound to went to the
+  // retired lead. The stored hand-off (replacedBySessionId) names the successor, however many
+  // hand-offs the lead went through.
+  test('a report with no dispatcher bound goes to the live end of a handed-off lead', async () => {
+    const { default: Session } = await import('../database/models/Session');
+    const { parentReceiverOf } = await import('../modules/sessions/handover');
+    const lead = await seat();
+    const successor = await seat();
+    const last = await seat();
+    await Session.update(
+      { retired: true, replacedBySessionId: successor.sessionId },
+      { where: { id: lead.sessionId } },
+    );
+    await Session.update(
+      { retired: true, replacedBySessionId: last.sessionId },
+      { where: { id: successor.sessionId } },
+    );
+    const { id: workerId } = await Session.create({
+      id: crypto.randomUUID(),
+      accountId,
+      userId,
+      parentSessionId: lead.sessionId,
+    });
+    expect((await parentReceiverOf(workerId))?.to).toBe(last.sessionId);
+  });
+
   // Medium tier. Bug caught: an owed report outlived the settle that superseded it. The lead's wait
   // took the newer report, and its next wait on the idle worker was given the older one again.
   test('an owed report is dropped when a later settle gives its report to a wait', async () => {
