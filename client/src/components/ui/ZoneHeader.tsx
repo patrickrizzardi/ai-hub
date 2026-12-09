@@ -23,6 +23,8 @@ interface ZoneHeaderProps {
   readonly badge?: string;
   /** Buttons at the right, such as Import .env and Add secret. */
   readonly actions?: ReactNode;
+  /** On a phone the actions take their own line under the text, as wide as the line. */
+  readonly actionsFullOnPhone?: boolean;
 }
 
 /**
@@ -37,6 +39,7 @@ export const ZoneHeader = ({
   icon,
   badge,
   actions,
+  actionsFullOnPhone = false,
 }: ZoneHeaderProps): ReactElement => (
   <div className="flex flex-wrap items-start gap-3 border-b border-line-solid pb-3">
     <span
@@ -66,7 +69,14 @@ export const ZoneHeader = ({
       <p className="m-0 max-w-[680px] text-ui leading-normal text-dim">{description}</p>
     </div>
     {actions === undefined ? null : (
-      <div className="flex flex-none flex-wrap items-center gap-2">{actions}</div>
+      <div
+        className={cx(
+          'flex flex-none flex-wrap items-center gap-2',
+          actionsFullOnPhone && 'max-sm:w-full',
+        )}
+      >
+        {actions}
+      </div>
     )}
   </div>
 );

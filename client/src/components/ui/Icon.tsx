@@ -4,6 +4,7 @@ import { cx } from '@/lib/cx';
 
 /** Line icons drawn on a 24px grid, the paths taken from the mockup's icon set. */
 const paths = {
+  hubRing: <circle cx="12" cy="12" r="6.5" strokeWidth="3.2" />,
   hub: (
     <>
       <circle cx="12" cy="12" r="3" />
