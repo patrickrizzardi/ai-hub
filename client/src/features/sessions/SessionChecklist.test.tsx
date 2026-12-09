@@ -1,6 +1,6 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
 
 import type { SessionChecklist } from '@shared/validation/SessionChecklist';
 
@@ -8,7 +8,10 @@ import { makeTask, makeTodo } from '../board/fixtures';
 import { checklistItem } from './checklist/fixtures';
 import { fakeSessionsServer, rootId, SessionsHarness } from './testServer';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  jest.useRealTimers();
+});
 beforeEach(() => window.localStorage.clear());
 
 const minutesAgo = (minutes: number): string =>
@@ -87,10 +90,11 @@ test('Medium: a card’s box flips when it moves, a ticked step refreshes its li
   );
 
   const workingRow = rowOf('Build the tray');
-  await waitFor(() => {
-    workingRow.focus();
-    expect(document.activeElement).toBe(workingRow);
-  });
+  within(tray).getByRole('switch', { name: 'Hide done' }).focus();
+  for (let stops = 0; stops < 6 && document.activeElement !== workingRow; stops += 1) {
+    await user.tab();
+  }
+  expect(document.activeElement).toBe(workingRow);
   expect(
     (await screen.findAllByText(/Frontend Engineer · #2 · Working \d+[mh]/)).length,
   ).toBeGreaterThan(0);
@@ -126,4 +130,38 @@ test('Medium: a card’s box flips when it moves, a ticked step refreshes its li
   await user.click(within(tray).getByRole('switch', { name: 'Hide done' }));
   expect(within(tray).queryByText(/Design the panel/)).toBeNull();
   expect(within(tray).getByRole('button', { name: /Checklist 2 of 7/ })).toBeTruthy();
+});
+
+test('Medium: a burst of ticked steps refetches the checklist once, after the burst, not once per tick', async () => {
+  const server = fakeSessionsServer({}, { checklists: { [rootId]: cards() } });
+  render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
+  await server.socket.open();
+  await screen.findByRole('region', { name: 'Checklist' });
+  const checklistReads = (): number =>
+    server.requests.filter((request) => request.path === `/sessions/${rootId}/checklist`).length;
+  expect(checklistReads()).toBe(1);
+
+  jest.useFakeTimers();
+  await act(async () => {
+    for (let tick = 0; tick < 20; tick += 1) {
+      server.socket.onmessage?.({
+        data: JSON.stringify({
+          type: 'rowUpdated',
+          kind: 'taskTodo',
+          row: makeTodo(100 + tick, 2, { done: true }),
+        }),
+      } as MessageEvent);
+    }
+  });
+  await act(async () => {
+    jest.advanceTimersByTime(250);
+  });
+  expect(checklistReads()).toBe(1);
+  await act(async () => {
+    jest.advanceTimersByTime(100);
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+  });
+  expect(checklistReads()).toBe(2);
 });
