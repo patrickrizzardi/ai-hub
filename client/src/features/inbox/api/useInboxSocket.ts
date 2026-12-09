@@ -8,7 +8,7 @@ import { libraryKeys } from '../../library/api/cache';
 import { applyLesson, lessonsKeys, onBoardPush } from '../../lessons/api/cache';
 import { applyCleanup, cleanupKeys } from '../../notes/api/cleanups';
 import { orgKeys } from '../../org/api/cache';
-import { applyJob, applyRun, refreshScheduler } from '../../scheduler/api/cache';
+import { applyJob, applyRun, dropJob, refreshScheduler } from '../../scheduler/api/cache';
 import { applyPushedEntry, inboxKeys } from './cache';
 import { applyPushedTask } from './waitingCache';
 
@@ -42,6 +42,9 @@ export const useInboxSocket = (): void => {
       }
       if (message?.kind === 'scheduledJob') {
         applyJob(client, message.row);
+      }
+      if (message?.kind === 'scheduledJobRemoved') {
+        dropJob(client, message.row.id);
       }
       if (message?.kind === 'scheduledRun') {
         applyRun(client, message.row);

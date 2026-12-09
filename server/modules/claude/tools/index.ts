@@ -47,6 +47,17 @@ import {
   planStatusTool,
 } from './planning';
 import { archivePlanTool, editPlanTool, readCancelledPlansTool } from './planEdit';
+import {
+  createScheduledJobTool,
+  deleteScheduledJobTool,
+  listScheduledJobsTool,
+  previewScheduleTool,
+  readScheduledJobTool,
+  readScheduledRunTool,
+  readScheduledRunsTool,
+  runScheduledJobNowTool,
+  updateScheduledJobTool,
+} from './scheduler';
 import { gitOpNames, HubToolError } from './contract';
 import type { GitOps, HubOps } from './contract';
 import { dispatchAgentTool } from './dispatchAgent';
@@ -209,6 +220,15 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__update_note: (ops) => asMember(updateNoteTool(ops)),
   mcp__hub__dispatch_agent: (ops) => asMember(dispatchAgentTool(ops)),
   mcp__hub__edit_plan: (ops) => asMember(editPlanTool(ops)),
+  mcp__hub__create_scheduled_job: (ops) => asMember(createScheduledJobTool(ops)),
+  mcp__hub__delete_scheduled_job: (ops) => asMember(deleteScheduledJobTool(ops)),
+  mcp__hub__list_scheduled_jobs: (ops) => asMember(listScheduledJobsTool(ops)),
+  mcp__hub__preview_schedule: (ops) => asMember(previewScheduleTool(ops)),
+  mcp__hub__read_scheduled_job: (ops) => asMember(readScheduledJobTool(ops)),
+  mcp__hub__read_scheduled_run: (ops) => asMember(readScheduledRunTool(ops)),
+  mcp__hub__read_scheduled_runs: (ops) => asMember(readScheduledRunsTool(ops)),
+  mcp__hub__run_scheduled_job_now: (ops) => asMember(runScheduledJobNowTool(ops)),
+  mcp__hub__update_scheduled_job: (ops) => asMember(updateScheduledJobTool(ops)),
   mcp__hub__kill_agent: (ops) => asMember(killAgentTool(ops)),
   mcp__hub__list_agents: (ops) => asMember(listAgentsTool(ops)),
   mcp__hub__list_projects: (ops) => asMember(listProjectsTool(ops)),
@@ -410,6 +430,15 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       planEdit: notForUse,
       planArchive: notForUse,
       plansCancelled: notForUse,
+      schedulerJobs: notForUse,
+      schedulerJob: notForUse,
+      schedulerCreate: notForUse,
+      schedulerUpdate: notForUse,
+      schedulerDelete: notForUse,
+      schedulerRunNow: notForUse,
+      schedulerPreview: notForUse,
+      schedulerRuns: notForUse,
+      schedulerRun: notForUse,
       taskWatch: notForUse,
       taskUnwatch: notForUse,
       watchHeld: notForUse,

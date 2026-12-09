@@ -29,9 +29,9 @@ import {
   findJob,
   findJobs,
   previewSchedule,
-  runNow,
   updateJob,
 } from '../../modules/scheduler/jobs';
+import { runNow } from '../../modules/scheduler/runNow';
 import type { AuthedContext } from '../hooks/auth';
 import { idParam } from './params';
 

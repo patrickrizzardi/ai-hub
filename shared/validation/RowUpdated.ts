@@ -34,7 +34,11 @@ import {
 } from './Services';
 import { SshAccessViewSchema } from './SshAccess';
 import { SessionTreeEntrySchema } from './Session';
-import { ScheduledJobViewSchema, ScheduledRunDetailSchema } from './Scheduler';
+import {
+  ScheduledJobRemovedSchema,
+  ScheduledJobViewSchema,
+  ScheduledRunDetailSchema,
+} from './Scheduler';
 import { SessionQuestionViewSchema } from './SessionQuestion';
 import { ProjectToolchainsViewSchema, ToolchainViewSchema } from './Toolchains';
 import { WorktreeViewSchema } from './Worktree';
@@ -69,6 +73,12 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
     type: v.literal('rowUpdated'),
     kind: v.literal('scheduledJob'),
     row: ScheduledJobViewSchema,
+  }),
+  // a scheduled job deleted: its id, for the client to drop (its runs stay in History)
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('scheduledJobRemoved'),
+    row: ScheduledJobRemovedSchema,
   }),
   // a scheduled run that settled (it joined the Inbox when its inboxState is 'open') or was marked
   // read, ScheduledRunDetail as GET /api/v1/scheduled-runs/:id answers

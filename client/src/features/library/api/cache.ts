@@ -244,6 +244,7 @@ const elsewhereKinds = [
   'backup',
   // the Scheduler's jobs and runs: the Inbox socket keeps them (features/scheduler/api/cache.ts)
   'scheduledJob',
+  'scheduledJobRemoved',
   'scheduledRun',
 ] as const;
 

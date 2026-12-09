@@ -151,7 +151,7 @@ export const planPageText = (plan: BoardPlanPageView): string =>
   ].join('\n');
 
 // Only the fields the agent sent: a field left out is not one set to undefined.
-const sentFields = (input: Record<string, unknown>): Record<string, unknown> =>
+export const sentFields = (input: Record<string, unknown>): Record<string, unknown> =>
   Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined));
 
 export const editPlanTool = (ops: HubOps): ReturnType<typeof tool<typeof editInput>> =>
