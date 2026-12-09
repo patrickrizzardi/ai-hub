@@ -25,17 +25,17 @@ export const PR_CREATE_DESCRIPTION = `Open a pull request from a branch into a b
 
 export const PR_READ_DESCRIPTION = `Read a pull request: its state, whether GitHub can merge it, its head commit, its body, every review (author, verdict, summary) and the last 20 conversation comments with the comment count. Up to 2,000 reviews and 2,000 comments are read (a comment count past that says "more than"); comments on lines of code inside a review are not read. Read-only. Its checks are in pr_checks.`;
 
-export const PR_COMMENT_DESCRIPTION = `Add a comment to a pull request. It needs no approval, and answers with the comment's address. It cannot edit or delete a comment.`;
+export const PR_COMMENT_DESCRIPTION = `Add a comment to a pull request.`;
 
 export const PR_UPDATE_DESCRIPTION = `Change a pull request's title or body, close or reopen it with state, or take a draft out of draft with readyForReview. Only what you give changes; a call that gives none is refused. It needs no approval, and answers with the pull request as it is then. It cannot change a merged pull request or the base branch (open a new pull request into the other base with pr_create), and it cannot merge (pr_merge does).`;
 
-export const PR_MERGE_DESCRIPTION = `Merge the pull request of your own worktree's branch into its base on GitHub, never another one. A closed pull request is refused, and one merged already is answered as merged. A method the repository does not allow is refused, naming those it does. GitHub refuses a merge its checks or reviews block, and says why. A pull request that moves on to a new commit after you ask is not merged. The branch on GitHub is deleted afterwards only while it is still at the merged commit. While another pull request is open from the same branch (into another base), the branch on GitHub, your worktree and its local branch are all kept, because deleting the branch would close that pull request; the answer says so. Otherwise your worktree and its local branch are removed once everything in the worktree is in the pull request and your session has no run going (a merge done in your own step, or approved while you run, waits for the run to end); a worktree with other work is kept and marked as needing the owner's attention.`;
+export const PR_MERGE_DESCRIPTION = `Merge the pull request of your own worktree's branch into its base on GitHub, never another one. A closed pull request is refused, and one merged already is answered as merged. A method the repository does not allow is refused, naming those it does. GitHub refuses a merge its checks or reviews block, and says why. A pull request that moves on to a new commit after you ask is not merged. The branch on GitHub is deleted afterwards only while it is still at the merged commit. While another pull request is open from the same branch (into another base), nothing is deleted (the branch on GitHub, your worktree and its local branch all stay), because deleting the branch would close that pull request; the answer says so.`;
 
 export const ISSUE_READ_DESCRIPTION = `Read an issue: title, state, author, labels, body, and the last 20 comments with the comment count (read up to 2,000; a count past that says "more than"). A pull request's number reads that pull request the same way. Read-only.`;
 
 export const ISSUE_LIST_DESCRIPTION = `List issues, newest first, with number, state, title, labels and comment count. GitHub lists pull requests among issues; they are left out, and the hub reads up to 1,000 entries to fill your limit, so the list can be shorter than limit when pull requests crowd it. Read-only. Read one whole with issue_read.`;
 
-export const ISSUE_COMMENT_DESCRIPTION = `Add a comment to an issue. It needs no approval, and answers with the comment's address. It cannot edit or delete a comment, or close an issue.`;
+export const ISSUE_COMMENT_DESCRIPTION = `Add a comment to an issue. It cannot close an issue.`;
 
 export const ISSUE_CREATE_DESCRIPTION = `Open an issue with your title, body and labels.`;
 
@@ -61,28 +61,16 @@ const number = z.number().int().positive();
 const branchField = (whose: string, left: string): z.ZodOptional<z.ZodString> =>
   z.string().min(1).max(200).optional().describe(`${whose}; ${left}`);
 
-const baseChoice = {
-  base: z
-    .string()
-    .min(1)
-    .max(200)
-    .optional()
-    .describe(
-      'The branch the pull request merges into, to pick among several open from the branch; left out, the only open one',
-    ),
-};
+const baseChoice = { base: z.string().min(1).max(200).optional() };
 
 const ownBranchOrNamed = {
-  branch: branchField(
-    'The branch whose pull request to act on',
-    "left out, your own worktree's branch",
-  ),
+  branch: z.string().min(1).max(200).optional(),
   ...baseChoice,
 };
 
 const prCreate = {
   title: z.string().min(1).max(256).describe('The title'),
-  body: z.string().max(60_000).describe(`The body; may be empty. ${OWNER_READS}`),
+  body: z.string().max(60_000).describe(`The pull request's body. ${OWNER_READS}`),
   base: z
     .string()
     .min(1)
@@ -100,11 +88,7 @@ const prCreate = {
 };
 
 const prNumber = {
-  number: number
-    .optional()
-    .describe(
-      "The pull request's number; left out, your own worktree branch's pull request (refused when you have no worktree, or its branch has no pull request). Not together with base",
-    ),
+  number: number.optional().describe("The pull request's number"),
   ...baseChoice,
 };
 
@@ -160,7 +144,7 @@ const issueComment = {
 
 const issueCreate = {
   title: z.string().min(1).max(256).describe('The title'),
-  body: z.string().max(60_000).describe(`The body; may be empty. ${OWNER_READS}`),
+  body: z.string().max(60_000).describe(`The issue's body. ${OWNER_READS}`),
   labels: z
     .array(z.string().min(1).max(100))
     .max(20)
