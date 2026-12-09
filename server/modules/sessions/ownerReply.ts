@@ -109,7 +109,15 @@ WHERE "id" = $2 AND "userId" = $3
 
 const CLEAR_SQL = `UPDATE "sessions" SET "ownerReply" = NULL WHERE "id" = $1 AND "ownerReply" IS NOT NULL`;
 
+interface ReadInFlight {
+  answered: boolean;
+}
+
+const readsInFlight = new Map<string, ReadInFlight>();
+
 export const clearOwnerReply = async (sessionId: string): Promise<boolean> => {
+  const reading = readsInFlight.get(sessionId);
+  if (reading !== undefined) reading.answered = true;
   const [, cleared] = await sequelize.query(CLEAR_SQL, {
     bind: [sessionId],
     type: QueryTypes.UPDATE,
@@ -117,16 +125,20 @@ export const clearOwnerReply = async (sessionId: string): Promise<boolean> => {
   return cleared > 0;
 };
 
+const isSuperseded = (sessionId: string, reading: ReadInFlight): boolean =>
+  hasUnclosedRun(sessionId) || reading.answered;
+
 const storeVerdict = async (
   { userId, sessionId, startedAt }: ClosedRun,
   verdict: OwnerReply,
+  reading: ReadInFlight,
 ): Promise<boolean> => {
-  if (hasUnclosedRun(sessionId)) return false;
+  if (isSuperseded(sessionId, reading)) return false;
   const [, stored] = await sequelize.query(STORE_SQL, {
     bind: [verdict, sessionId, userId, startedAt],
     type: QueryTypes.UPDATE,
   });
-  if (stored > 0 && hasUnclosedRun(sessionId)) {
+  if (stored > 0 && isSuperseded(sessionId, reading)) {
     await clearOwnerReply(sessionId);
     return false;
   }
@@ -137,6 +149,8 @@ export const readOwnerReply = async (
   run: ClosedRun,
   ownerReplyModel: OwnerReplyModel = haikuOwnerReplyModel,
 ): Promise<void> => {
+  const reading: ReadInFlight = { answered: false };
+  readsInFlight.set(run.sessionId, reading);
   try {
     if (run.outcome !== 'finished' || run.lastReply.trim() === '') return;
     if (!(await isListedSession(run.userId, run.sessionId))) return;
@@ -146,10 +160,12 @@ export const readOwnerReply = async (
     } catch (error) {
       console.error(`Recording the reply check of session ${run.sessionId} failed`, error);
     }
-    const stored = await storeVerdict(run, result.verdict);
+    const stored = await storeVerdict(run, result.verdict, reading);
     if (stored && result.verdict !== 'done') publishSessionUpdated(run.userId, run.sessionId);
   } catch (error) {
     console.error(`Reading the last reply of session ${run.sessionId} failed`, error);
+  } finally {
+    if (readsInFlight.get(run.sessionId) === reading) readsInFlight.delete(run.sessionId);
   }
 };
 

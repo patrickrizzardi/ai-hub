@@ -307,6 +307,46 @@ describe('a session whose last reply waits on the owner is active', () => {
     await owner.socket.close();
   });
 
+  // Bug caught: a verdict that lands after Chief's message cleared it, on a paused session that
+  // holds the message and so opens no run to clear it again, leaving the dot glowing amber with
+  // nothing waiting on him. High tier (data integrity): the verdict of a run is dropped when the
+  // owner's message came after that run closed.
+  test('a verdict that lands after the owner’s message to a paused session is dropped', async () => {
+    const owner = await setUpOwner();
+    const release = Promise.withResolvers<void>();
+    classifyWith = async () => {
+      await release.promise;
+      return answering('waiting');
+    };
+    runnerReply = 'Should I go ahead?';
+    const before = classified.length;
+    owner.socket.send({ type: 'send', agentId: owner.agentId, text: 'Start' });
+    const ended = await owner.socket.next((m) => m.type === 'turnEnd');
+    const sessionId = ended.sessionId as string;
+    while (classified.length === before) await Bun.sleep(5);
+
+    owner.socket.send({ type: 'pause', sessionId });
+    await pushedRow(
+      owner,
+      sessionId,
+      (row) => (row as DotRow & { pause: string }).pause === 'paused',
+    );
+    owner.socket.send({ type: 'send', sessionId, text: 'Yes, go ahead' });
+    await owner.socket.next((m) => m.type === 'sent' && m.sessionId === sessionId);
+    await settle();
+    release.resolve();
+    await settle();
+
+    expect(await ownerReplyOf(sessionId)).toBeNull();
+    expect(await dotFields(owner, sessionId)).toEqual({
+      state: 'idle',
+      ownerWait: null,
+      agentsRunning: 0,
+      active: false,
+    });
+    await owner.socket.close();
+  });
+
   // Bug caught: a failed read taken for done, which hides a question for good. High tier (Fail
   // Fast): a failed, timed-out or unparseable read stores unknown, which counts as active and is
   // recorded as an error.
@@ -359,6 +399,7 @@ describe('a session whose last reply waits on the owner is active', () => {
     while (classified.length === before) await Bun.sleep(5);
     const newer = run(owner, sessionId);
     await pushedRow(owner, sessionId, (row) => row.state === 'running');
+    await settle();
     release.resolve();
     await settle();
     expect(await ownerReplyOf(sessionId)).toBeNull();
