@@ -13,7 +13,10 @@ export const useMediaProbe = (url: string, enabled: boolean): UseQueryResult<Med
     staleTime: 0,
     gcTime: 0,
     queryFn: async (): Promise<MediaProbe> => {
-      const answer = await fetch(url, { method: 'HEAD', credentials: 'same-origin' });
+      const answer = await fetch(url, {
+        credentials: 'same-origin',
+        headers: { range: 'bytes=0-0' },
+      });
       return { status: answer.status };
     },
   });
