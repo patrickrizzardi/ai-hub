@@ -6,10 +6,11 @@ import { escapePromptText } from '../../notes/promptText';
 
 /*
  * change_project: moves the calling session, and only it, to another project attached to its agent,
- * or to no project (a scratch folder), for its next message (sessions/hubProject.ts). The turn that
- * calls it keeps the folder it started in: a run is confined to one folder chosen when it starts
- * (claude/confine.ts), and the session row it moves is read again at the start of every turn
- * (sessions/dispatch.ts). Granted by attaching it to the agent (shared/validation/Claude.ts
+ * or to no project (a scratch folder), and the hub restarts its step there (sessions/hubProject.ts,
+ * sessions/moveSoon.ts). The turn that calls it keeps the folder it started in: a run is confined to
+ * one folder chosen when it starts (claude/confine.ts), and the session row it moves is read again at
+ * the start of every turn (sessions/dispatch.ts), so the restart is what puts the work in the new
+ * folder. Granted by attaching it to the agent (shared/validation/Claude.ts
  * attachedHubTools), so only the agents the owner ticks it on can move; every other agent stays in
  * the project it started in. The answer arrives at once.
  *
@@ -20,7 +21,7 @@ import { escapePromptText } from '../../notes/promptText';
  */
 
 export const CHANGE_PROJECT_DESCRIPTION =
-  "Move this session to another project, or to no project, from your next message on. The run you are in keeps the folder it started in: finish there and end your turn, and your next message starts in the new folder. A project's shared folder is read-only: to change files there, create a worktree (worktree_create) after the move. No project is an empty scratch folder that is emptied after every run, so nothing written there persists. It moves only your own session, and only to a project attached to you (by hand or through your org group) and ready; any other project is refused, with the ones you can move to listed. Only the owner attaches projects. Moving to the project you are in changes nothing and says so. While the session has a git worktree it cannot move: remove it first (worktree_remove).";
+  "Move this session to another project, or to no project. The hub then stops this step and starts your next one in the new folder, with a message saying so; nothing you do in this step reaches the new folder, so end it now. A project's shared folder is read-only: to change files there, create a worktree (worktree_create) after the move. No project is an empty scratch folder that is emptied after every run, so nothing written there persists. It moves only your own session, and only to a project attached to you (by hand or through your org group) and ready; any other project is refused, with the ones you can move to listed. Only the owner attaches projects. Moving to the project you are in changes nothing and says so. While the session has a git worktree it cannot move: remove it first (worktree_remove).";
 
 const inputSchema = {
   projectId: z
@@ -60,7 +61,7 @@ const outcomeText = (outcome: ProjectMove): string => {
   const where = whereText(outcome.project);
   if (outcome.state === 'unchanged') return `You are already in ${where}; nothing changed.`;
   const folder = outcome.project === null ? 'the empty scratch folder' : "the project's folder";
-  return `Your session now belongs to ${where}. This run keeps working in the folder it started in: finish what you are doing here and end your turn. Your next message starts in ${folder}.`;
+  return `Your session now belongs to ${where}. The hub now stops this step and starts your next one in ${folder}, with a message saying so; nothing you do in this step reaches it, so end it now.`;
 };
 
 export const changeProjectTool = (ops: HubOps): ReturnType<typeof tool<typeof inputSchema>> =>

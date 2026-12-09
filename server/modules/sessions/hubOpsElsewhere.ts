@@ -47,7 +47,7 @@ export const opsMadeElsewhere = (
       ...libraryWriteOps(caller),
       ...boardOps(caller),
       ...planOps(caller, limits),
-      ...projectOps(caller),
+      ...projectOps(caller, move),
       ...shareOps(caller, added),
       ...artifactOps(caller),
       ...handOffOps(caller),
