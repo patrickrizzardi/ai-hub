@@ -2,11 +2,7 @@ import type { QueryClient, UseQueryResult } from '@tanstack/react-query';
 import { useQuery } from '@tanstack/react-query';
 
 import type { TaskView } from '@shared/validation/Board';
-import type {
-  ChecklistItem,
-  ChecklistLinePush,
-  SessionChecklist,
-} from '@shared/validation/SessionChecklist';
+import type { ChecklistItem, SessionChecklist } from '@shared/validation/SessionChecklist';
 
 import { inBackground } from '@/lib/background';
 
@@ -61,14 +57,11 @@ export const applyChecklistTask = (client: QueryClient, task: TaskView): void =>
   }
 };
 
-export const applyChecklistLine = (client: QueryClient, push: ChecklistLinePush): void => {
+export const applyChecklistStep = (client: QueryClient, taskId: number): void => {
   for (const queryKey of checklistQueries(client)) {
     const held = client.getQueryData<SessionChecklist>(queryKey);
-    if (held === undefined) continue;
-    client.setQueryData<SessionChecklist>(queryKey, {
-      items: held.items.map((item) =>
-        item.id === push.taskId ? { ...item, line: push.line } : item,
-      ),
-    });
+    if (held?.items.some((item) => item.id === taskId) === true) {
+      inBackground(client.invalidateQueries({ queryKey }));
+    }
   }
 };

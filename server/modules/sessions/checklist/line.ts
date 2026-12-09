@@ -3,7 +3,8 @@ import TaskEvent from '../../../database/models/TaskEvent';
 import TaskTodo from '../../../database/models/TaskTodo';
 import type { TaskView } from '../../../../shared/validation/Board';
 import type { ChecklistLine } from '../../../../shared/validation/SessionChecklist';
-import { ALL_STEPS_DONE_TEXT, todoWriteLines } from './todoWrite';
+
+const ALL_STEPS_DONE_TEXT = 'All steps done';
 
 const latest = (times: ReadonlyArray<string>): string =>
   times.reduce((newest, time) => (time > newest ? time : newest));
@@ -93,10 +94,7 @@ export const linesOfTasks = async (
   }
   const working = tasks.filter((task) => task.status === 'inProgress');
   if (working.length === 0) return lines;
-  const [fromSessions, fromChecklists, fromHistory] = await Promise.all([
-    todoWriteLines(
-      working.flatMap((task) => (task.acceptedSessionId === null ? [] : [task.acceptedSessionId])),
-    ),
+  const [fromChecklists, fromHistory] = await Promise.all([
     checklistLines(
       userId,
       working.map((task) => task.id),
@@ -107,10 +105,7 @@ export const linesOfTasks = async (
     ),
   ]);
   for (const task of working) {
-    const line =
-      (task.acceptedSessionId === null ? undefined : fromSessions.get(task.acceptedSessionId)) ??
-      fromChecklists.get(task.id) ??
-      fromHistory.get(task.id);
+    const line = fromChecklists.get(task.id) ?? fromHistory.get(task.id);
     if (line !== undefined) lines.set(task.id, line);
   }
   return lines;

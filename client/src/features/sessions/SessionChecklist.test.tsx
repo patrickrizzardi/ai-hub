@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 
 import type { SessionChecklist } from '@shared/validation/SessionChecklist';
 
-import { makeTask } from '../board/fixtures';
+import { makeTask, makeTodo } from '../board/fixtures';
 import { checklistItem } from './checklist/fixtures';
 import { fakeSessionsServer, rootId, SessionsHarness } from './testServer';
 
@@ -35,7 +35,13 @@ const cards = (): SessionChecklist => ({
       blockedBy: 'patrick',
       line: { text: 'approve the merge', progress: null, changedAt: minutesAgo(5) },
     }),
-    checklistItem(5, { title: 'Phone layout', status: 'backlog' }),
+    checklistItem(5, {
+      title: 'Phone layout',
+      status: 'blocked',
+      blockedBy: 'lead',
+      blockedOnName: 'Director of Engineering',
+      line: { text: 'tray height at 400 px', progress: null, changedAt: minutesAgo(18) },
+    }),
     checklistItem(6, { title: 'Docs entry', status: 'backlog' }),
     checklistItem(7, { title: 'Verifier lens', status: 'backlog' }),
   ],
@@ -47,7 +53,7 @@ const taskFrame = (id: number, status: 'done'): unknown => ({
   row: makeTask(id, { title: 'Run the full suite', status, dependsOn: [2] }),
 });
 
-test('Medium: a card’s box flips when it moves, its line follows the hub, a stale line says so, an owner block says it waits on you', async () => {
+test('Medium: a card’s box flips when it moves, a ticked step refreshes its line, a stale line says so, an owner block says it waits on you', async () => {
   const user = userEvent.setup();
   const held = cards();
   const server = fakeSessionsServer({}, { checklists: { [rootId]: held } });
@@ -76,23 +82,31 @@ test('Medium: a card’s box flips when it moves, its line follows the hub, a st
   expect(owner.textContent).toContain('Waits on you: Merge the pull request');
   expect(owner.textContent).toContain('Waiting on you: approve the merge');
   expect(within(owner).getByRole('link', { name: 'Open in Inbox ›' })).toBeTruthy();
+  expect(rowOf('Phone layout').textContent).toContain(
+    'Waiting on Director of Engineering: tray height at 400 px',
+  );
 
   held.items = held.items.map((item) => (item.id === 3 ? { ...item, status: 'done' } : item));
   await server.socket.push(taskFrame(3, 'done'));
   await waitFor(() => expect(rowOf('Run the full suite').textContent).toContain('Done: '));
   expect(within(tray).getByRole('button', { name: /Checklist 2 of 7/ })).toBeTruthy();
 
+  held.items = held.items.map((item) =>
+    item.id === 2
+      ? {
+          ...item,
+          line: {
+            text: 'Running the tests',
+            progress: { done: 5, total: 7 },
+            changedAt: minutesAgo(0),
+          },
+        }
+      : item,
+  );
   await server.socket.push({
     type: 'rowUpdated',
-    kind: 'checklistLine',
-    row: {
-      taskId: 2,
-      line: {
-        text: 'Running the tests',
-        progress: { done: 5, total: 7 },
-        changedAt: minutesAgo(0),
-      },
-    },
+    kind: 'taskTodo',
+    row: makeTodo(9, 2, { done: true }),
   });
   await within(tray).findByText('Running the tests');
   expect(within(tray).queryByText('Building the fold toggle')).toBeNull();

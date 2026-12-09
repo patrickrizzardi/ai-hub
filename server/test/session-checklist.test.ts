@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import * as v from 'valibot';
 import { SessionChecklistSchema } from '../../shared/validation/SessionChecklist';
-import { lineOfTodoWriteEntry } from '../modules/sessions/checklist/todoWrite';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 
@@ -21,21 +20,8 @@ const world = {
   filedByStranger: 0,
   withOwnSteps: 0,
   withReason: 0,
+  blockedOnLead: 0,
 };
-
-const todoWriteEntry = (
-  todos: Array<{
-    content: string;
-    status: 'pending' | 'in_progress' | 'completed';
-    activeForm: string;
-  }>,
-) => ({
-  type: 'assistant',
-  message: {
-    role: 'assistant',
-    content: [{ type: 'tool_use', id: 'toolu_1', name: 'TodoWrite', input: { todos } }],
-  },
-});
 
 beforeAll(async () => {
   h = await startHarness();
@@ -43,7 +29,7 @@ beforeAll(async () => {
   const { default: Task } = await import('../database/models/Task');
   const { default: TaskEvent } = await import('../database/models/TaskEvent');
   const { default: TaskTodo } = await import('../database/models/TaskTodo');
-  const { default: SessionMessage } = await import('../database/models/SessionMessage');
+  const { default: Agent } = await import('../database/models/Agent');
   world.user = await h.newUser();
   world.otherUser = await h.newUser();
   const accountId = await h.newAccount(world.user);
@@ -97,32 +83,41 @@ beforeAll(async () => {
     status: 'inProgress',
     acceptedSessionId: workingChild,
   });
-  await SessionMessage.create({
-    sessionId: workingChild,
-    subpath: '',
-    uuid: crypto.randomUUID(),
-    type: 'assistant',
-    payload: todoWriteEntry([
-      { content: 'Read the card', status: 'completed', activeForm: 'Reading the card' },
-      { content: 'Build the tray', status: 'in_progress', activeForm: 'Building the tray' },
-      { content: 'Run the tests', status: 'pending', activeForm: 'Running the tests' },
-    ]),
-  });
-
-  world.withOwnSteps = await card('Working, no TodoWrite', {
-    status: 'inProgress',
-    acceptedSessionId: sentChild,
-  });
   await TaskTodo.bulkCreate([
-    { taskId: world.withOwnSteps, userId: world.user, text: 'First step', done: true, position: 0 },
     {
-      taskId: world.withOwnSteps,
+      taskId: world.acceptedByChild,
       userId: world.user,
-      text: 'Second step',
+      text: 'Read the card',
+      done: true,
+      position: 0,
+    },
+    {
+      taskId: world.acceptedByChild,
+      userId: world.user,
+      text: 'Build the tray',
       done: false,
       position: 1,
     },
+    {
+      taskId: world.acceptedByChild,
+      userId: world.user,
+      text: 'Run the tests',
+      done: false,
+      position: 2,
+    },
   ]);
+
+  world.withOwnSteps = await card('Working, no steps', {
+    status: 'inProgress',
+    acceptedSessionId: sentChild,
+  });
+  await TaskEvent.create({
+    taskId: world.withOwnSteps,
+    userId: world.user,
+    toStatus: 'inProgress',
+    actorKind: 'agent',
+    note: 'Starting with the endpoint',
+  });
   world.withReason = await card('Blocked on the owner', {
     status: 'blocked',
     blockedBy: 'patrick',
@@ -136,6 +131,30 @@ beforeAll(async () => {
     actorSessionId: sentChild,
   });
   await Session.update({ sentForTaskId: world.withReason }, { where: { id: workingChild } });
+  const lead = await Agent.create({
+    userId: world.user,
+    name: 'Director of Engineering',
+    definition: 'lead',
+    defaultModel: 'haiku',
+    defaultEffort: 'low',
+  });
+  await Session.update({ agentId: lead.id }, { where: { id: world.successor } });
+  world.blockedOnLead = await card('Blocked on the lead', {
+    status: 'blocked',
+    blockedBy: 'lead',
+    blockedReason: 'Tray height at 400 px',
+  });
+  const blockingChild = await session({
+    parentSessionId: world.successor,
+    sentForTaskId: world.blockedOnLead,
+  });
+  await TaskEvent.create({
+    taskId: world.blockedOnLead,
+    userId: world.user,
+    toStatus: 'blocked',
+    actorKind: 'agent',
+    actorSessionId: blockingChild,
+  });
 });
 
 afterAll(async () => {
@@ -151,6 +170,7 @@ describe('GET /sessions/:id/checklist', () => {
       world.filedAndSentToChild,
       world.withOwnSteps,
       world.withReason,
+      world.blockedOnLead,
     ].sort((a, b) => a - b);
     for (const session of [world.successor, world.predecessor]) {
       const response = await h.api(world.user, 'GET', `/api/v1/sessions/${session}/checklist`);
@@ -179,7 +199,7 @@ describe('GET /sessions/:id/checklist', () => {
     expect(missing.status).toBe(404);
   });
 
-  test('Medium: a working card stands on its session’s TodoWrite list, else its own steps; a blocked one on its reason', async () => {
+  test('Medium: a working card stands on its own steps, else its latest note; a blocked one on its reason', async () => {
     const response = await h.api(
       world.user,
       'GET',
@@ -188,55 +208,17 @@ describe('GET /sessions/:id/checklist', () => {
     const { items } = v.parse(SessionChecklistSchema, response.json);
     const line = (id: number) => items.find((item) => item.id === id)?.line;
     expect(line(world.acceptedByChild)).toMatchObject({
-      text: 'Building the tray',
+      text: 'Build the tray',
       progress: { done: 1, total: 3 },
     });
     expect(line(world.withOwnSteps)).toMatchObject({
-      text: 'Second step',
-      progress: { done: 1, total: 2 },
+      text: 'Starting with the endpoint',
+      progress: null,
     });
     expect(line(world.withReason)).toMatchObject({ text: 'Approve the merge', progress: null });
     expect(line(world.sentToChild)).toBeNull();
-  });
-});
-
-describe('lineOfTodoWriteEntry', () => {
-  const now = new Date('2026-12-09T12:00:00Z');
-
-  test('High: the newest call in an entry wins, an empty or malformed list is no line', () => {
-    const twoCalls = {
-      type: 'assistant',
-      message: {
-        content: [
-          {
-            type: 'tool_use',
-            name: 'TodoWrite',
-            input: { todos: [{ content: 'Old', status: 'pending', activeForm: 'Olding' }] },
-          },
-          {
-            type: 'tool_use',
-            name: 'TodoWrite',
-            input: { todos: [{ content: 'New', status: 'pending', activeForm: 'Newing' }] },
-          },
-        ],
-      },
-    };
-    expect(lineOfTodoWriteEntry(twoCalls, now)?.text).toBe('New');
-    expect(lineOfTodoWriteEntry(todoWriteEntry([]), now)).toBeNull();
-    expect(
-      lineOfTodoWriteEntry(
-        {
-          type: 'assistant',
-          message: { content: [{ type: 'tool_use', name: 'TodoWrite', input: { todos: 'nope' } }] },
-        },
-        now,
-      ),
-    ).toBeNull();
-    expect(
-      lineOfTodoWriteEntry(
-        { type: 'assistant', message: { content: [{ type: 'text', text: 'hi' }] } },
-        now,
-      ),
-    ).toBeNull();
+    const blockedOn = (id: number) => items.find((item) => item.id === id)?.blockedOnName;
+    expect(blockedOn(world.blockedOnLead)).toBe('Director of Engineering');
+    expect(blockedOn(world.withReason)).toBeNull();
   });
 });

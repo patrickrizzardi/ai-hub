@@ -8,6 +8,7 @@ export const checklistItem = (id: number, over: Partial<ChecklistItem> = {}): Ch
   dependsOn: [],
   assignedAgentName: null,
   blockedBy: null,
+  blockedOnName: null,
   line: null,
   ...over,
 });

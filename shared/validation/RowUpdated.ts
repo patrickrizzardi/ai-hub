@@ -9,7 +9,6 @@ import {
   TaskTodoViewSchema,
   TaskViewSchema,
 } from './Board';
-import { ChecklistLinePushSchema } from './SessionChecklist';
 import { EditorViewSchema } from './Editor';
 import { HostCommandOutputChunkSchema, HostCommandViewSchema } from './HostCommand';
 import { HubSuggestionViewSchema } from './HubSuggestion';
@@ -126,11 +125,6 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
   // changed, including a card a move changed as a side effect: a parked card whose trigger fired,
   // a dependent card flagged
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('task'), row: TaskViewSchema }),
-  v.object({
-    type: v.literal('rowUpdated'),
-    kind: v.literal('checklistLine'),
-    row: ChecklistLinePushSchema,
-  }),
   // a todo on a card, added or changed (TaskTodoView)
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('taskTodo'), row: TaskTodoViewSchema }),
   // a todo deleted: the ids of the todo and its card, for the client to drop

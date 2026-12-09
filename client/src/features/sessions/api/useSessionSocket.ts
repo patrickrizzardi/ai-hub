@@ -19,7 +19,7 @@ import { applyRowUpdated } from '../../library/api/cache';
 import { useReconnectingSocket } from '../../library/api/useReconnectingSocket';
 import type { RowUpdated } from '../../library/api/types';
 import { readRowUpdated } from '../../library/api/rowUpdated';
-import { applyChecklistLine, applyChecklistTask } from '../checklist/api';
+import { applyChecklistStep, applyChecklistTask } from '../checklist/api';
 import { oldestAwaiting } from '../logic/live';
 import type { LiveStore } from '../logic/liveStore';
 import { sessionKeys, swapSession } from './cache';
@@ -194,13 +194,13 @@ interface SessionSocketOptions {
 const applyPushedRow = (client: QueryClient, row: RowUpdated): void => {
   if (row.kind === 'task') {
     applyChecklistTask(client, row.row);
+  } else if (row.kind === 'taskTodo' || row.kind === 'taskTodoRemoved') {
+    applyChecklistStep(client, row.row.taskId);
   }
   if (row.kind === 'session') {
     swapSession(client, row.row);
   } else if (row.kind === 'question') {
     swapQuestion(client, row.row);
-  } else if (row.kind === 'checklistLine') {
-    applyChecklistLine(client, row.row);
   } else {
     inBackground(applyRowUpdated(client, row));
   }

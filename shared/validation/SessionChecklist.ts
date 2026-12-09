@@ -17,6 +17,7 @@ export const ChecklistItemSchema = v.object({
   dependsOn: v.array(v.number()),
   assignedAgentName: v.nullable(v.string()),
   blockedBy: v.nullable(v.picklist(blockedByValues)),
+  blockedOnName: v.nullable(v.string()),
   line: v.nullable(ChecklistLineSchema),
 });
 
@@ -25,10 +26,3 @@ export type ChecklistItem = v.InferOutput<typeof ChecklistItemSchema>;
 export const SessionChecklistSchema = v.object({ items: v.array(ChecklistItemSchema) });
 
 export type SessionChecklist = v.InferOutput<typeof SessionChecklistSchema>;
-
-export const ChecklistLinePushSchema = v.object({
-  taskId: v.number(),
-  line: v.nullable(ChecklistLineSchema),
-});
-
-export type ChecklistLinePush = v.InferOutput<typeof ChecklistLinePushSchema>;

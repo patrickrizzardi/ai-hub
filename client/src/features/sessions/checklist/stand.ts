@@ -65,6 +65,8 @@ export const waitsOnOwner = (item: Pick<ChecklistItem, 'status' | 'blockedBy'>):
 
 export const lineTextOf = (item: ChecklistItem, text: string | null): string | null => {
   if (item.status !== 'blocked') return text;
-  const waitsOn = waitsOnOwner(item) ? 'Waiting on you' : 'Waiting on lead';
+  const waitsOn = waitsOnOwner(item)
+    ? 'Waiting on you'
+    : `Waiting on ${item.blockedOnName ?? 'lead'}`;
   return text === null ? waitsOn : `${waitsOn}: ${text}`;
 };

@@ -8,10 +8,15 @@ import type {
 } from '../../../../shared/validation/SessionChecklist';
 import { viewsOfTasks } from '../../board/views';
 import { ownedSession } from '../sessions';
+import { blockedOnNames } from './blockedOn';
 import { cardIdsHandedDown } from './cards';
 import { linesOfTasks } from './line';
 
-export const itemOfTask = (task: TaskView, line: ChecklistLine | null): ChecklistItem => ({
+export const itemOfTask = (
+  task: TaskView,
+  line: ChecklistLine | null,
+  blockedOnName: string | null,
+): ChecklistItem => ({
   id: task.id,
   title: task.title,
   status: task.status,
@@ -19,6 +24,7 @@ export const itemOfTask = (task: TaskView, line: ChecklistLine | null): Checklis
   dependsOn: task.dependsOn,
   assignedAgentName: task.assignedAgent === null ? null : task.assignedAgent.name,
   blockedBy: task.blockedBy,
+  blockedOnName,
   line,
 });
 
@@ -34,6 +40,18 @@ export const findChecklist = async (
     order: [['id', 'ASC']],
   });
   const views = await viewsOfTasks(userId, tasks);
-  const lines = await linesOfTasks(userId, views);
-  return { items: views.map((view) => itemOfTask(view, lines.get(view.id) ?? null)) };
+  const [lines, leads] = await Promise.all([
+    linesOfTasks(userId, views),
+    blockedOnNames(
+      userId,
+      views
+        .filter((view) => view.status === 'blocked' && view.blockedBy === 'lead')
+        .map((view) => view.id),
+    ),
+  ]);
+  return {
+    items: views.map((view) =>
+      itemOfTask(view, lines.get(view.id) ?? null, leads.get(view.id) ?? null),
+    ),
+  };
 };
