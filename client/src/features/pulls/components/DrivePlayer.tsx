@@ -94,7 +94,8 @@ export const DrivePlayer = ({ entry, agentName, headSha }: DrivePlayerProps): Re
       </div>
       <div className="flex flex-wrap items-center gap-x-1.5 text-small text-dim">
         <span className="font-mono text-meta">
-          {recordedWords} · head {shortSha(headSha)} ·
+          {recordedWords} · head {shortSha(headSha)}
+          {drive.artifactId === null ? '' : ' ·'}
         </span>
         {drive.artifactId === null ? null : (
           <Link
