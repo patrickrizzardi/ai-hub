@@ -459,10 +459,10 @@ describe("a writable launch of a project's toolchains", () => {
   });
 
   // Bug caught: the image's Bun-backed node (or the oldest version picked) answering for plain
-  // `node`; the installs after the hub's PATH (only hub-run and hub-wait's folder ahead of them, the
-  // project cache's bin folder last); a cache's bin folder (agent-written, kept across sessions) ahead of a verified install; the
-  // versioned names missing, pointing at the wrong version, or made for a toolchain with one
-  // version picked (Go).
+  // `node`; the installs after the hub's PATH (only hub-run and hub-wait's folder ahead of them,
+  // the project cache's bin folder last); a cache's bin folder (agent-written, kept across
+  // sessions) ahead of a verified install; the versioned names missing, pointing at the wrong
+  // version, or made for a toolchain with one version picked (Go).
   test('puts the installs first on PATH, newest first, with versioned names where two versions are picked', () => {
     const cache = join(root, '.cache', String(world.shop));
     const names = join(hubHome, '.toolchains', 'bin');
