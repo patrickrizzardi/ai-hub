@@ -4,14 +4,14 @@ import { sequelize } from '../../database/models';
 import Session from '../../database/models/Session';
 import TaskVerification from '../../database/models/TaskVerification';
 import { SessionsQuerySchema } from '../../../shared/validation/Session';
-import type { SessionTreeEntry, SessionView } from '../../../shared/validation/Session';
+import type { OwnerWait, SessionTreeEntry, SessionView } from '../../../shared/validation/Session';
 import { LibraryError } from '../library/errors';
 import { hasListener, publishRowUpdated } from '../library/rowUpdated';
 import { onUsageRecorded } from '../claude/usage';
 import { effectiveAccounts } from './account';
 import type { EffectiveAccount } from './account';
 import { isAsking } from './questions';
-import { onRunChange } from './runLog';
+import { onRunChange, unclosedSessionIds } from './runLog';
 import { holdOf, markWaiting, pauseOf, runActivity } from './runState';
 import { currentToolCall, onToolCallsChange } from './toolCalls';
 import { isPaused, runningStarter } from './turns';
@@ -65,12 +65,44 @@ const waitingToolOf = (session: Session, activity: RunActivity): string | null =
   return name.startsWith(HUB_TOOL_PREFIX) ? name.slice(HUB_TOOL_PREFIX.length) : name;
 };
 
-const toView = (
+const ownerWaitOf = (session: Session, activity: RunActivity): OwnerWait | null => {
+  if (activity.askingOwner) return 'question';
+  if (activity.state !== 'idle') return null;
+  if (session.ownerReply === 'waiting') return 'reply';
+  return session.ownerReply === 'unknown' ? 'unknown' : null;
+};
+
+const RUNNING_BELOW_SQL = `
+WITH RECURSIVE "up" ("runner", "id", "parentSessionId") AS (
+  SELECT "id", "id", "parentSessionId" FROM "sessions" WHERE "userId" = $1 AND "id" = ANY($2::uuid[])
+  UNION
+  SELECT "up"."runner", "s"."id", "s"."parentSessionId" FROM "sessions" AS "s"
+  JOIN "up" ON "s"."id" = "up"."parentSessionId" AND "s"."userId" = $1
+)
+SELECT "id", count(DISTINCT "runner")::int AS "running" FROM "up" WHERE "id" <> "runner"
+GROUP BY "id"`;
+
+// For each session with a session below it that has a run open, how many such sessions are below
+// it; a session with none is absent. `running` is read from memory by the caller before any await,
+// so the count is as old as the states beside it (runState.ts).
+const runningBelow = async (
+  userId: number,
+  running: Array<string>,
+): Promise<Map<string, number>> => {
+  if (running.length === 0) return new Map();
+  const rows = await sequelize.query<{ id: string; running: number }>(RUNNING_BELOW_SQL, {
+    bind: [userId, running],
+    type: QueryTypes.SELECT,
+  });
+  return new Map(rows.map((row) => [row.id, row.running]));
+};
+
+const baseView = (
   session: Session,
   activity: RunActivity,
   account: EffectiveAccount | undefined,
   verifiesTaskId: number | undefined,
-): SessionView => ({
+): Omit<SessionView, 'ownerWait' | 'agentsRunning' | 'active'> => ({
   id: session.id,
   title: session.title,
   agentId: session.agentId,
@@ -106,23 +138,44 @@ const toView = (
   accountSource: account?.source ?? 'default',
 });
 
+interface ViewReads {
+  account: EffectiveAccount | undefined;
+  verifiesTaskId: number | undefined;
+  agentsRunning: number;
+}
+
+const toView = (
+  session: Session,
+  activity: RunActivity,
+  { account, verifiesTaskId, agentsRunning }: ViewReads,
+): SessionView => {
+  const ownerWait = ownerWaitOf(session, activity);
+  return {
+    ...baseView(session, activity, account, verifiesTaskId),
+    ownerWait,
+    agentsRunning,
+    active: activity.state !== 'idle' || agentsRunning > 0 || ownerWait !== null,
+  };
+};
+
 // The sessions of one answer are one user's: every read here is scoped to the caller.
 const viewsOf = async (sessions: Array<Session>): Promise<Array<SessionView>> => {
   const ids = sessions.map((session) => session.id);
   const userId = sessions[0]?.userId ?? null;
-  const [activity, accounts, verifications] = await Promise.all([
+  const running = unclosedSessionIds();
+  const [activity, accounts, verifications, below] = await Promise.all([
     runActivity(ids),
     userId === null ? new Map<string, EffectiveAccount>() : effectiveAccounts(userId, ids),
     TaskVerification.findAll({ attributes: ['sessionId', 'taskId'], where: { sessionId: ids } }),
+    userId === null ? new Map<string, number>() : runningBelow(userId, running),
   ]);
   const verifies = new Map(verifications.map((row) => [row.sessionId, row.taskId]));
   return sessions.map((session) =>
-    toView(
-      session,
-      activity.get(session.id) ?? NO_ACTIVITY,
-      accounts.get(session.id),
-      verifies.get(session.id),
-    ),
+    toView(session, activity.get(session.id) ?? NO_ACTIVITY, {
+      account: accounts.get(session.id),
+      verifiesTaskId: verifies.get(session.id),
+      agentsRunning: below.get(session.id) ?? 0,
+    }),
   );
 };
 
@@ -508,6 +561,23 @@ const pushCostChange = async (sessionId: string): Promise<void> => {
   for (const { id, userId } of rows) publishSessionUpdated(userId, id);
 };
 
+// Pushes every session above this one, not the session itself: a run of it opening or closing moves
+// the agentsRunning and active of each.
+const publishSessionsAbove = (userId: number, sessionId: string): void => {
+  if (!hasListener(userId)) return;
+  sequelize
+    .query<{ id: string; userId: number }>(ANCESTRY_SQL, {
+      replacements: { sessionId },
+      type: QueryTypes.SELECT,
+    })
+    .then((rows) => {
+      for (const { id } of rows) if (id !== sessionId) publishSessionUpdated(userId, id);
+    })
+    .catch((error: unknown) => {
+      console.error(`Pushing the sessions above ${sessionId} failed`, error);
+    });
+};
+
 // Pushes the session and every session above it (pushCostChange): after a usage row of it, and
 // after it is handed over or taken back (handover.ts), which moves its costs to another line.
 export const publishSessionAndAbove = (sessionId: string): void => {
@@ -519,7 +589,10 @@ export const publishSessionAndAbove = (sessionId: string): void => {
 // Pushes a session's tree entry when a run of it opens or closes, and the entries of it and every
 // session above it when a usage row of it is written; the app wires it once at start.
 export const watchSessions = (): void => {
-  onRunChange(publishSessionUpdated);
+  onRunChange((userId, sessionId) => {
+    publishSessionUpdated(userId, sessionId);
+    publishSessionsAbove(userId, sessionId);
+  });
   // a pausing session's view names the call it waits on, so it changes with the call
   onToolCallsChange((sessionId) => {
     const owner = runningStarter(sessionId)?.owner;

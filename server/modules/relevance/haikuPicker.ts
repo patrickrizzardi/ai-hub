@@ -132,7 +132,7 @@ const NoteAnswerSchema = v.object({ notes: v.array(v.unknown()) });
 
 // The JSON object in an answer: the whole text, or the span from its first { to its last } when
 // the model wrapped it in a code fence or a sentence.
-const jsonIn = (answer: string): unknown => {
+export const jsonIn = (answer: string): unknown => {
   const text = answer.trim();
   try {
     return JSON.parse(text);

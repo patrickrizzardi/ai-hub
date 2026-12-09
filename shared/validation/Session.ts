@@ -36,6 +36,12 @@ export const SessionModeSchema = v.picklist(sessionModes);
 
 export type SessionMode = v.InferOutput<typeof SessionModeSchema>;
 
+export const ownerReplies = ['waiting', 'done', 'unknown'] as const;
+
+export const OwnerReplySchema = v.picklist(ownerReplies);
+
+export type OwnerReply = v.InferOutput<typeof OwnerReplySchema>;
+
 export const SessionSchema = v.object({
   id: v.pipe(v.string(), v.uuid()),
   // The Claude account the session's latest turn ran on. Each turn works its account out afresh
@@ -125,6 +131,11 @@ export const SessionSchema = v.object({
   // 61, server/modules/claude/execute.ts); null until it has. The nudge goes at most once per
   // session. Never sent to a client (SessionViewSchema below leaves it out).
   contextNudgedAt: v.nullable(v.date()),
+  // What a Haiku read of the session's last reply made of it (migration 153,
+  // server/modules/sessions/ownerReply.ts); null until read, and again once a new run or the
+  // owner's next message begins. Never sent to a client as it is: a view carries `ownerWait`
+  // (SessionViewSchema below).
+  ownerReply: v.nullable(OwnerReplySchema),
   createdAt: v.date(),
   updatedAt: v.date(),
 });
@@ -159,6 +170,7 @@ export type SessionCreationAttributes = Optional<
   | 'replacesSessionId'
   | 'originalBrief'
   | 'contextNudgedAt'
+  | 'ownerReply'
   | 'createdAt'
   | 'updatedAt'
 >;
@@ -193,6 +205,30 @@ export type SessionCreationAttributes = Optional<
  *                 (ask_user_question, SessionQuestion.ts); state is then waiting. Read with state,
  *                 so the two never disagree within one row; false after a hub restart, which closes
  *                 every open question as ended
+ *  - ownerWait   whether the session waits on the owner, which is separate from `state`: a session
+ *                 can wait on the owner after its run has ended, which `state` (idle) cannot say
+ *                 question  an ask_user_question is open (askingOwner; the run is blocked on it)
+ *                 reply     the run ended and a Haiku read of its last reply alone, made once as the
+ *                           run closed, took it for asking the owner something (migration 153,
+ *                           ownerReply). Read only for sessions the owner's list shows as a row
+ *                           (shared/utils/sessionList.ts), and only after a run that finished
+ *                 unknown   that read failed (timeout, no result, an answer that was not one of the
+ *                           two verdicts). Never taken for "done": the session counts as waiting
+ *                           and the failure is logged and recorded as a modelCalls row
+ *                 null      no wait on the owner: nothing read yet, the read said done, or a new run
+ *                           or the owner's next message cleared it
+ *  - agentsRunning how many sessions below this one, through parentSessionId at any depth, have a run
+ *                 open (state running or waiting) right now; 0 for none. Not counting the session
+ *                 itself, so it says how many agents the session waits on, whatever its own state
+ *  - active      the one flag for "the work is not really idle": state is not idle, or
+ *                 agentsRunning is above 0, or ownerWait is not null. A client that shows the two
+ *                 reasons apart reads ownerWait and agentsRunning; one that only needs a glow, a
+ *                 Live filter or a project's running count reads `active`. A retired or paused
+ *                 session is still reported as it is: showing it held or set aside is the client's
+ *                 call. Every change that moves a session's active, ownerWait or agentsRunning
+ *                 (a run opening or closing for it or any session below it, a verdict landing or
+ *                 clearing) pushes the fresh row of the session and of every session above it as a
+ *                 rowUpdated message of kind session
  *  - pause       none     the session is not paused
  *                 pausing  it was paused while a run of it is open (state running or waiting): that
  *                          run carries on to its closing reply, its tool calls and any
@@ -262,6 +298,10 @@ export const SessionPauseSchema = v.picklist(sessionPauses);
 
 export type SessionPause = v.InferOutput<typeof SessionPauseSchema>;
 
+export const ownerWaits = ['question', 'reply', 'unknown'] as const;
+
+export type OwnerWait = (typeof ownerWaits)[number];
+
 const count = v.pipe(v.number(), v.integer(), v.minValue(0));
 
 // Why a session runs on the account it does (SessionViewSchema's accountSource).
@@ -288,6 +328,7 @@ export const SessionViewSchema = v.object({
     'replacesSessionId',
     'originalBrief',
     'contextNudgedAt',
+    'ownerReply',
     'createdAt',
     'updatedAt',
   ]).entries,
@@ -305,6 +346,9 @@ export const SessionViewSchema = v.object({
   runCount: count,
   asking: v.boolean(),
   askingOwner: v.boolean(),
+  ownerWait: v.nullable(v.picklist(ownerWaits)),
+  agentsRunning: count,
+  active: v.boolean(),
   accountId: v.nullable(v.number()),
   accountName: v.nullable(v.string()),
   accountSource: v.picklist(accountSources),
