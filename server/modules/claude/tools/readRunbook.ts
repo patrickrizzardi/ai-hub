@@ -4,6 +4,7 @@ import { failure, toolText } from './contract';
 import { projectLines, projectTag, rolesLine } from './libraryText';
 import type { HubOps, LibraryItemListEntry, LibraryRunbookEntry } from './contract';
 import { escapePromptText } from '../../notes/promptText';
+import { textVersion } from '../../library/itemText';
 
 /*
  * read_runbook: the caller's user's runbooks, read only. With no runbookId it lists every runbook
@@ -48,7 +49,7 @@ const runbookText = (runbook: LibraryRunbookEntry): string =>
       ? ['- none']
       : runbook.agents.map(({ name, id }) => `- ${escapePromptText(name)} (agentId ${id})`)),
     '',
-    'Content:',
+    `Content (Version ${textVersion(runbook.content)}; write_runbook edits take it):`,
     '',
     runbook.content,
   ].join('\n');

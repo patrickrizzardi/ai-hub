@@ -77,7 +77,6 @@ const updateInput = {
   edits: textEditsInput({
     ofText: 'the body',
     startsFrom: 'the body at the version you sent',
-    staysAs: 'the note stays as it was',
   }),
   expiresAt: z
     .string()

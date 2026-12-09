@@ -4,6 +4,7 @@ import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
 import { textOf as messageText } from '../modules/claude/turnInput';
 import { sequelize } from '../database/models';
+import { textVersion } from '../modules/library/itemText';
 import { sameJobAuthors } from '../modules/library/sameJob';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
@@ -1375,5 +1376,125 @@ describe('the org chart', () => {
     ]);
     const approved = await decide(w.user, card, 'approve');
     expect([approved.status, approved.json.status]).toEqual([200, 'approved']);
+  });
+});
+
+describe('a write changes part of a long text with edits', () => {
+  // Bug caught: edits filed as edits (or as a diff) so the owner's card does not show the whole
+  // resulting runbook, or an approval that writes something other than the text the owner read.
+  test('the card holds the whole resulting text, and approving writes exactly it', async () => {
+    const w = await world();
+    const runbook = await createdId(w.user, 'runbooks', {
+      name: 'Ship',
+      description: 'How to ship',
+      content: FIVE_TEXT,
+      roleIds: [],
+    });
+    const filed = submitted(
+      await w.alice.call('write_runbook', {
+        runbookId: runbook,
+        reason: 'fix line three',
+        version: textVersion(FIVE_TEXT),
+        edits: [{ oldText: 'three', newText: 'THREE' }],
+      }),
+    );
+    const card = await detailOf(w.user, filed.id);
+    expect(card.proposed.content).toBe(withLine(FIVE_TEXT, 2, 'THREE'));
+    expect(card.base.content).toBe(FIVE_TEXT);
+    expect(card.changedFields).toEqual(['content']);
+
+    const approved = await decide(w.user, filed.id, 'approve');
+    expect(approved.status).toBe(200);
+    const stored = await h.api(w.user, 'GET', `/api/v1/runbooks/${runbook}`);
+    expect(stored.json.content).toBe(withLine(FIVE_TEXT, 2, 'THREE'));
+  });
+
+  // Bug caught: edits applied to text the agent never read (a version check that passes after the
+  // owner changed the text), and the call half-filed when refused.
+  test('a refused call files nothing: a stale version, a missing version, edits on a create', async () => {
+    const w = await world();
+    const rule = await createdId(w.user, 'rules', ruleBody());
+    const oldVersion = textVersion(FIVE_TEXT);
+    const changedByOwner = withLine(FIVE_TEXT, 4, 'FIVE by the owner');
+    const saved = await h.api(w.user, 'PUT', `/api/v1/rules/${rule}`, {
+      ...ruleBody(),
+      content: changedByOwner,
+    });
+    expect(saved.status).toBe(200);
+
+    const stale = await w.alice.call('write_rule', {
+      ruleId: rule,
+      reason: 'r',
+      version: oldVersion,
+      edits: [{ oldText: 'one', newText: 'ONE' }],
+    });
+    expect([stale.isError, textOf(stale)]).toEqual([
+      true,
+      expect.stringContaining(
+        `your edits are of version ${oldVersion}, and it is now version ${textVersion(changedByOwner)}`,
+      ),
+    ]);
+    const unversioned = await w.alice.call('write_rule', {
+      ruleId: rule,
+      reason: 'r',
+      edits: [{ oldText: 'one', newText: 'ONE' }],
+    });
+    expect([unversioned.isError, textOf(unversioned)]).toEqual([
+      true,
+      expect.stringContaining('Give edits and version together'),
+    ]);
+    const created = await w.alice.call('write_rule', {
+      name: 'New',
+      description: 'd',
+      content: 'c',
+      trigger: 'ALWAYS',
+      reason: 'r',
+      version: oldVersion,
+      edits: [{ oldText: 'c', newText: 'd' }],
+    });
+    expect([created.isError, textOf(created)]).toEqual([
+      true,
+      expect.stringContaining('There is no rule to edit yet'),
+    ]);
+    expect(await pendingIds(w.user)).toEqual([]);
+  });
+
+  // Bug caught: onPending edits applied to the item's stored text instead of the waiting card's, so
+  // the second agent's edit silently drops the first agent's lines from the card.
+  test('with onPending the edits start from the waiting card’s text and keep its lines', async () => {
+    const w = await world();
+    const rule = await createdId(w.user, 'rules', ruleBody());
+    const card = submitted(
+      await w.alice.call('write_rule', {
+        ruleId: rule,
+        reason: 'a',
+        content: withLine(FIVE_TEXT, 0, 'ONE by Alice'),
+      }),
+    ).id;
+    const cardText = withLine(FIVE_TEXT, 0, 'ONE by Alice');
+
+    const onItem = await w.bob.call('write_rule', {
+      ruleId: rule,
+      reason: 'b',
+      onPending: card,
+      version: textVersion(FIVE_TEXT),
+      edits: [{ oldText: 'five', newText: 'FIVE by Bob' }],
+    });
+    expect([onItem.isError, textOf(onItem)]).toEqual([
+      true,
+      expect.stringContaining(`change ${card} changed since you read it`),
+    ]);
+
+    const onCard = await w.bob.call('write_rule', {
+      ruleId: rule,
+      reason: 'b, on top of a',
+      onPending: card,
+      version: textVersion(cardText),
+      edits: [{ oldText: 'five', newText: 'FIVE by Bob' }],
+    });
+    expect(submitted(onCard)).toEqual({ id: card, merged: true });
+    expect((await detailOf(w.user, card)).proposed.content).toBe(
+      withLine(cardText, 4, 'FIVE by Bob'),
+    );
   });
 });

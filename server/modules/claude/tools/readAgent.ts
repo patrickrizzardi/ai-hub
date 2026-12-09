@@ -4,6 +4,7 @@ import { failure, toolText } from './contract';
 import { rolesLine } from './libraryText';
 import type { HubOps, LibraryAgentEntry, LibraryListEntry, LibraryRef } from './contract';
 import { escapePromptText } from '../../notes/promptText';
+import { textVersion } from '../../library/itemText';
 
 /*
  * read_agent: the caller's user's agents, read only, for an agent that wants to know what another
@@ -72,7 +73,7 @@ const agentText = (agent: LibraryAgentEntry): string =>
     'Runbooks it gets:',
     ...refsText(agent.runbooks, 'runbookId'),
     '',
-    'Definition:',
+    `Definition (Version ${textVersion(agent.definition)}; write_agent edits take it):`,
     '',
     agent.definition,
   ].join('\n');

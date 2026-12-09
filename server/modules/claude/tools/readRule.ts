@@ -4,6 +4,7 @@ import { failure, toolText } from './contract';
 import { projectLines, projectTag, rolesLine } from './libraryText';
 import type { HubOps, LibraryRuleEntry, LibraryRuleListEntry } from './contract';
 import { escapePromptText } from '../../notes/promptText';
+import { textVersion } from '../../library/itemText';
 
 /*
  * read_rule: the caller's user's rules, read only. With no ruleId it lists every rule of the
@@ -54,7 +55,7 @@ const ruleText = (rule: LibraryRuleEntry): string =>
       ? ['- none']
       : rule.agents.map(({ name, id }) => `- ${escapePromptText(name)} (agentId ${id})`)),
     '',
-    'Content:',
+    `Content (Version ${textVersion(rule.content)}; write_rule edits take it):`,
     '',
     rule.content,
   ].join('\n');

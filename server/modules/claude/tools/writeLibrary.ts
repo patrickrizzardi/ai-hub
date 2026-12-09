@@ -9,23 +9,24 @@ import {
   LIBRARY_DESCRIPTION_MAX,
   LIBRARY_NAME_MAX,
 } from '../../../../shared/validation/LibraryItem';
-import { failure, toolText } from './contract';
+import { HubToolError, failure, toolText } from './contract';
 import type { HubOps, ToolText } from './contract';
 import type { ProposeOutcome } from './libraryChangeOps';
+import { textEditsInput } from './textEditsInput';
 
 const RULE_MIRROR =
   "The hub also writes a project rule to the project's repository as a file in .claude/rules/, through a pull request it opens (a request to merge it into the base branch for a project with no GitHub repository, which waits for the owner when the project's merge switch is on), and imports rules found in that folder.";
 
 export const WRITE_AGENT_DESCRIPTION =
-  "Sets or changes an agent's name, description, definition, model, effort, tools, roles, rules, runbooks, projects, MCP servers, default watch and board scope. A new agent needs name, definition, defaultModel and defaultEffort. read_agent shows its current tools and lists. An agent cannot add, edit or delete an MCP server or its key, only attach the owner's.";
+  "Sets or changes an agent's name, description, definition (whole, or in part with edits), model, effort, tools, roles, rules, runbooks, projects, MCP servers, default watch and board scope. A new agent needs name, definition, defaultModel and defaultEffort. read_agent shows its current tools and lists. An agent cannot add, edit or delete an MCP server or its key, only attach the owner's.";
 
-export const WRITE_RULE_DESCRIPTION = `Sets or changes a rule's name, description, trigger, globs, content, roles and project. A new rule needs name, description, content and trigger, and a GLOB rule needs globs. ${RULE_MIRROR}`;
+export const WRITE_RULE_DESCRIPTION = `Sets or changes a rule's name, description, trigger, globs, content (whole, or in part with edits), roles and project. A new rule needs name, description, content and trigger, and a GLOB rule needs globs. ${RULE_MIRROR}`;
 
 export const WRITE_ROLE_DESCRIPTION =
   "Sets a role's name, or creates the role. A role has only a name: who holds it and what it carries are set with roleIds on write_agent, write_rule and write_runbook, once its id is known.";
 
 export const WRITE_RUNBOOK_DESCRIPTION =
-  "Sets or changes a runbook's name, description, content, roles and project. A new runbook needs name, description and content.";
+  "Sets or changes a runbook's name, description, content (whole, or in part with edits), roles and project. A new runbook needs name, description and content.";
 
 export const WRITE_PROJECT_DESCRIPTION =
   "Sets the one-line description of one of the owner's projects. It is the only thing about a project that can be proposed: creating, renaming or deleting a project, and where it lives, are the owner's.";
@@ -39,6 +40,23 @@ const targetId = (what: string, lister: string): z.ZodOptional<z.ZodNumber> =>
     .describe(`The ${what} to change (${lister} lists them); leave out to propose a new one`);
 
 const reason = z.string().min(1).max(NOTE_MAX_LENGTH);
+
+// The edits of an item's long text: the version of the text they were written against goes with them.
+const editsOf = (
+  what: string,
+  reader: string,
+): { edits: ReturnType<typeof textEditsInput>; version: z.ZodOptional<z.ZodString> } => ({
+  edits: textEditsInput({
+    ofText: `the ${what}`,
+  }),
+  version: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      `Required with edits: the ${what}'s Version from ${reader}. A different one is refused`,
+    ),
+});
 
 const onPending = z.number().int().positive().optional();
 
@@ -83,6 +101,7 @@ const agentInput = {
     .optional()
     .describe('What the agent is for, on one line; null clears it'),
   definition: z.string().optional().describe("The agent's system prompt, whole; may be empty"),
+  ...editsOf('definition', 'read_agent, or read_library_change with onPending'),
   defaultModel: z.enum(claudeModel).optional(),
   defaultEffort: z.enum(claudeEffort).optional(),
   tools: z
@@ -138,6 +157,7 @@ const ruleInput = {
     .optional()
     .describe("A GLOB rule's file patterns; only a GLOB rule has globs"),
   content: z.string().optional().describe("The rule's text, whole; not empty"),
+  ...editsOf('content', 'read_rule, or read_library_change with onPending'),
   roleIds: itemRoles('rule'),
   projectId: itemProject,
 };
@@ -154,6 +174,7 @@ const runbookInput = {
     .optional()
     .describe('What the runbook is for, on one line'),
   content: z.string().optional().describe("The runbook's text, whole; not empty"),
+  ...editsOf('content', 'read_runbook, or read_library_change with onPending'),
   roleIds: itemRoles('runbook'),
   projectId: itemProject,
 };
@@ -210,6 +231,27 @@ export const submittedText = ({
   return `Submitted as change ${changeId} for the owner's approval. ${outcome} You will get a message with the decision.`;
 };
 
+// The proposal's edits, or the refusal when edits and version are not given together.
+const textEditsOf = (
+  edits:
+    | ReadonlyArray<{ oldText: string; newText: string; replaceAll?: boolean | undefined }>
+    | undefined,
+  version: string | undefined,
+): { textEdits: LibraryToolProposal['textEdits'] } | { refusal: ToolText } => {
+  if (edits === undefined && version === undefined) return { textEdits: undefined };
+  if (edits === undefined || version === undefined) {
+    return {
+      refusal: failure(
+        'Proposal refused',
+        new HubToolError(
+          'Give edits and version together: the version is the text the edits start from.',
+        ),
+      ),
+    };
+  }
+  return { textEdits: { version, edits } };
+};
+
 // Files the proposal and answers with its number, or the refusal; write_org's too (writeOrg.ts).
 export const submitChange = async (
   ops: HubOps,
@@ -227,14 +269,18 @@ export const writeAgentTool = (ops: HubOps): ReturnType<typeof tool<typeof agent
     'write_agent',
     WRITE_AGENT_DESCRIPTION,
     agentInput,
-    async ({ agentId, reason: why, onPending: pending, ...fields }) =>
-      submitChange(ops, {
+    async ({ agentId, reason: why, onPending: pending, edits, version, ...fields }) => {
+      const given = textEditsOf(edits, version);
+      if ('refusal' in given) return given.refusal;
+      return submitChange(ops, {
         kind: 'agent',
         targetId: agentId ?? null,
         reason: why,
         onPending: pending,
+        textEdits: given.textEdits,
         fields,
-      }),
+      });
+    },
   );
 
 export const writeRuleTool = (ops: HubOps): ReturnType<typeof tool<typeof ruleInput>> =>
@@ -242,14 +288,18 @@ export const writeRuleTool = (ops: HubOps): ReturnType<typeof tool<typeof ruleIn
     'write_rule',
     WRITE_RULE_DESCRIPTION,
     ruleInput,
-    async ({ ruleId, reason: why, onPending: pending, ...fields }) =>
-      submitChange(ops, {
+    async ({ ruleId, reason: why, onPending: pending, edits, version, ...fields }) => {
+      const given = textEditsOf(edits, version);
+      if ('refusal' in given) return given.refusal;
+      return submitChange(ops, {
         kind: 'rule',
         targetId: ruleId ?? null,
         reason: why,
         onPending: pending,
+        textEdits: given.textEdits,
         fields,
-      }),
+      });
+    },
   );
 
 export const writeRunbookTool = (ops: HubOps): ReturnType<typeof tool<typeof runbookInput>> =>
@@ -257,14 +307,18 @@ export const writeRunbookTool = (ops: HubOps): ReturnType<typeof tool<typeof run
     'write_runbook',
     WRITE_RUNBOOK_DESCRIPTION,
     runbookInput,
-    async ({ runbookId, reason: why, onPending: pending, ...fields }) =>
-      submitChange(ops, {
+    async ({ runbookId, reason: why, onPending: pending, edits, version, ...fields }) => {
+      const given = textEditsOf(edits, version);
+      if ('refusal' in given) return given.refusal;
+      return submitChange(ops, {
         kind: 'runbook',
         targetId: runbookId ?? null,
         reason: why,
         onPending: pending,
+        textEdits: given.textEdits,
         fields,
-      }),
+      });
+    },
   );
 
 export const writeRoleTool = (ops: HubOps): ReturnType<typeof tool<typeof roleInput>> =>
