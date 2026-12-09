@@ -363,9 +363,14 @@ describe('a hub message sent into a turn in its last moments', () => {
     const { reportText } = await import('../modules/claude/tools/agentReportText');
     const { deliver } = await import('../modules/sessions/turns');
     const reported: Array<string> = [];
+    let firstReport = (): void => undefined;
+    const reportedOnce = new Promise<void>((resolve) => {
+      firstReport = resolve;
+    });
     reportTo(worker.sessionId, {
       wake: (report) => {
         reported.push(reportText(report));
+        firstReport();
       },
     });
     scripts.push(
@@ -392,7 +397,7 @@ describe('a hub message sent into a turn in its last moments', () => {
       },
     );
     deliver(owned(worker.sessionId), 'task A please', worker.start, false);
-    await until(() => reported.length > 0);
+    await reportedOnce;
     expect(worker.turns).toHaveLength(2);
     expect(reported).toHaveLength(1);
     expect(reported[0]).toContain('REPORT-B task B is done');
