@@ -15,9 +15,8 @@ import { busyFor, heldSessionIds, runningSessionIds, runningTurn, unreadCount } 
 /*
  * The live data of the Stop and Kill dialogs (shared/validation/AgentControls.ts ControlsPreview):
  * for a target set, every session that runs, is held, or has something unread, with what it is
- * doing now. Read from process memory (turns, tool calls, holds) and one query for the rows (plus one
- * parent read per running session with no dispatcher, reports.ts reportReceiverOf), so a push costs
- * a few milliseconds; nothing is stored. The set is the user's sessions, or one session
+ * doing now. Read from process memory (turns, tool calls, holds) and one query for the rows, so a
+ * push costs a few milliseconds; nothing is stored. The set is the user's sessions, or one session
  * and the ones below it (sessions.ts sessionsAtAndBelow), the retired ones left out.
  */
 
@@ -68,7 +67,6 @@ const sessionOf = async (
         : { id: call.id, name: call.name, label: call.label, startedAt: call.startedAt },
     runStartedAt: turnRuns && busy !== null ? new Date(now - busy).toISOString() : null,
     unreadMessages: unreadCount(row.id),
-    // a run that settles reports to whoever the delivery path would send it to; a stopped one sends nothing
     pendingReports: owesReport ? 1 : 0,
     hold: holdOfSession(row, ownerWide),
   };
