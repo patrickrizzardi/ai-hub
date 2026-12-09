@@ -29,7 +29,7 @@ const CHANGE_TOOLS = [
   'withdraw_library_change',
 ] as const;
 
-const FILING = `It files a request for the owner and changes nothing now; the answer is "Submitted as change N for the owner's approval". Refused at once: an id that is not the owner's. An approved change to an agent's definition, an ALWAYS rule, a runbook's one-line description or the org chart's lines reaches a running session with the next message it is sent; nothing else is sent to it. A change sent back to its authors to be written again can be written to only by them.`;
+const FILING = `It changes nothing now; the answer is "Submitted as change N for the owner's approval". Refused at once: an id that is not the owner's. An approved change to an agent's definition, an ALWAYS rule, a runbook's one-line description or the org chart's lines reaches a running session with the next message it is sent; nothing else is sent to it. A change sent back to its authors to be written again can be written to only by them.`;
 
 const WAITING_CHANGE = `When the item already has a change waiting, it depends on who wrote it. From your own job (you, an earlier call of yours, an agent you dispatched or that dispatched you, an agent dispatched by the same agent session as you, or a session that took over from yours), yours is a revision: it replaces that change, the answer says which one and names the other agents whose text on it is gone, and they are told by a hub message. A revision is built from what you give alone, over the item as it is now: whatever the replaced change set that you do not give is gone, so give all you want. What unrelated agents added to the waiting change stays on a revision; a revision that does not merge with their edits is refused, and the waiting change goes back to its authors to be written again. From an unrelated agent, yours is merged into that card (the answer says so and names the agents who wrote to it) and your reason is added beside theirs; it never undoes what the card already asks for. A change that changes nothing is refused. If the item changes before the owner decides, the change is reapplied onto it and applies when that is clean; when it is not, the hub sends it back to you in a message to write again, and your write lands on the same change. Before you write to an item that has a change waiting, read it with read_library_change (by kind and itemId; a waiting org chart change only by its changeId): yours replaces or merges into it.`;
 
@@ -51,7 +51,7 @@ const CHANGE_REQUESTS = `It covers only the requests the write and delete tools 
 
 export const libraryBlock: ToolBlock = {
   id: 'libraryTools',
-  version: 2,
+  version: 3,
   sections: [
     { tools: [...WRITE_TOOLS, ...DELETE_TOOLS], text: FILING },
     { tools: WRITE_TOOLS, text: WAITING_CHANGE },

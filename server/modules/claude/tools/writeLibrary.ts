@@ -12,17 +12,18 @@ const RULE_MIRROR =
   "The hub also writes a project rule to the project's repository as a file in .claude/rules/, through a pull request it opens (a request to merge it into the base branch for a project with no GitHub repository, which waits for the owner when the project's merge switch is on), and imports rules found in that folder.";
 
 export const WRITE_AGENT_DESCRIPTION =
-  "A new agent needs name, definition, defaultModel and defaultEffort. read_agent shows its current tools and lists. An agent cannot add, edit or delete an MCP server or its key, only attach the owner's.";
+  "Sets or changes an agent's name, description, definition, model, effort, tools, roles, rules, runbooks, projects, MCP servers, default watch and board scope. A new agent needs name, definition, defaultModel and defaultEffort. read_agent shows its current tools and lists. An agent cannot add, edit or delete an MCP server or its key, only attach the owner's.";
 
-export const WRITE_RULE_DESCRIPTION = `A new rule needs name, description, content and trigger, and a GLOB rule needs globs. ${RULE_MIRROR}`;
+export const WRITE_RULE_DESCRIPTION = `Sets or changes a rule's name, description, trigger, globs, content, roles and project. A new rule needs name, description, content and trigger, and a GLOB rule needs globs. ${RULE_MIRROR}`;
 
 export const WRITE_ROLE_DESCRIPTION =
-  'A role has only a name: who holds it and what it carries are set with roleIds on write_agent, write_rule and write_runbook, once its id is known.';
+  "Sets a role's name, or creates the role. A role has only a name: who holds it and what it carries are set with roleIds on write_agent, write_rule and write_runbook, once its id is known.";
 
-export const WRITE_RUNBOOK_DESCRIPTION = 'A new runbook needs name, description and content.';
+export const WRITE_RUNBOOK_DESCRIPTION =
+  "Sets or changes a runbook's name, description, content, roles and project. A new runbook needs name, description and content.";
 
 export const WRITE_PROJECT_DESCRIPTION =
-  "Only a project's one-line description can be proposed; creating, renaming or deleting a project, and where it lives, are the owner's.";
+  "Sets the one-line description of one of the owner's projects. It is the only thing about a project that can be proposed: creating, renaming or deleting a project, and where it lives, are the owner's.";
 
 const targetId = (what: string, lister: string): z.ZodOptional<z.ZodNumber> =>
   z

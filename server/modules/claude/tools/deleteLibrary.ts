@@ -6,16 +6,16 @@ import type { HubOps, ToolText } from './contract';
 import { submittedText } from './writeLibrary';
 
 export const DELETE_AGENT_DESCRIPTION =
-  'Deleting an agent removes its roles, attachments and exclusions; the rules and runbooks it got stay in the library, and the sessions it ran keep their history. A session of it still running is not stopped.';
+  "Deletes one of the owner's agents. It removes its roles, attachments and exclusions; the rules and runbooks it got stay in the library, and the sessions it ran keep their history. A session of it still running is not stopped.";
 
 export const DELETE_RULE_DESCRIPTION =
-  'Deleting a rule takes it from every agent that gets it, by a role or by hand.';
+  "Deletes one of the owner's rules, taking it from every agent that gets it, by a role or by hand.";
 
 export const DELETE_RUNBOOK_DESCRIPTION =
-  'Deleting a runbook takes it from every agent that gets it, by a role or by hand.';
+  "Deletes one of the owner's runbooks, taking it from every agent that gets it, by a role or by hand.";
 
 export const DELETE_ROLE_DESCRIPTION =
-  'Deleting a role takes it off every agent, rule and runbook that has it: an agent loses each rule and runbook it got only through that role, and keeps what it has by hand or through another role. The agents, rules and runbooks themselves stay.';
+  "Deletes one of the owner's roles, taking it off every agent, rule and runbook that has it: an agent loses each rule and runbook it got only through that role, and keeps what it has by hand or through another role. The agents, rules and runbooks themselves stay.";
 
 const reason = z
   .string()
