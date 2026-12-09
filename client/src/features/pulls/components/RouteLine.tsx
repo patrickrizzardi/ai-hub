@@ -48,6 +48,11 @@ export const RouteLine = ({
           }}
           className="absolute top-11 left-[20px] h-1 rounded-[2px] bg-acc"
         />
+        <div
+          aria-hidden="true"
+          style={{ left: leftOf(fractionOf(currentSeconds, durationSeconds)) }}
+          className="absolute top-[30px] h-8 w-0.5 -translate-x-1/2 bg-fg"
+        />
         <ol className="m-0 list-none p-0">
           {stations.map((station, index) => {
             const isReached = reached(station, currentSeconds);
@@ -84,11 +89,6 @@ export const RouteLine = ({
             );
           })}
         </ol>
-        <div
-          aria-hidden="true"
-          style={{ left: leftOf(fractionOf(currentSeconds, durationSeconds)) }}
-          className="absolute top-[30px] h-8 w-0.5 -translate-x-1/2 bg-fg"
-        />
       </div>
     </div>
     <ol className="m-0 mt-1.5 hidden list-none gap-1 p-0 max-sm:grid">
