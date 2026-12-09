@@ -7,7 +7,7 @@ import type { AgentReport } from '../claude/tools/contract';
 import type { TurnTokens } from '../claude/usage';
 import { publishFlow } from '../library/rowUpdated';
 import { endingOf, joinReplies, repliesOf } from './runLog';
-import { heldCount, isBusy, isPaused, onSettled, onTurnEnd } from './turns';
+import { heldCount, isPaused, onSettled, onTurnEnd } from './turns';
 import { onHeldDropped } from './heldDropped';
 import type { TurnEnded } from './turns';
 
@@ -25,33 +25,27 @@ import type { TurnEnded } from './turns';
  *  1. every wait_for_agents or kill_agent call waiting on the session (awaitReport) takes it;
  *  2. otherwise the session's dispatcher, the one that sent it its latest message through the
  *     dispatch tool (reportTo), gets it as a hub message (sessions/hubMessage.ts), which the
- *     dispatcher's ops deliver, unless the session holds a task board card (accepted by it and
- *     still inProgress, board/watches.ts heldCards): the dispatcher watches that card and is woken
- *     by its status changes instead (boardWake.ts), and stays the session's dispatcher, so the
- *     first settle after the card has left inProgress reports to it as before;
- *  3. otherwise, for a session no agent dispatched, it is dropped: the user watches it live.
- * A wait that took it clears the dispatcher, so it is never also sent as a hub message.
+ *     dispatcher's ops deliver;
+ *  3. otherwise the session's parent (the session that dispatched it, stored with it, which follows
+ *     a hand-off), gets it the same way, so a run no dispatch message started (a carry-on after a
+ *     pause, the hub's own hand-off message, a wake-up, an end-of-task ask) still reports to the
+ *     lead that owns the session; the lookup is set by handover.ts (setParentDispatcher). A session
+ *     the owner's own message started the run of reports to nobody new (noteOwnerMessage): the
+ *     owner sees that run live, and it is no part of the lead's work; a dispatcher the session
+ *     already had is still sent it. A session with no parent, or a retired one, drops it: the user
+ *     watches it live.
+ * A wait that took it clears the dispatcher, so it is never also sent as a hub message. A kill
+ * reports to nobody.
  * A wait on a session below the caller's own delegates (observeReport) only observes: it is shown
  * the report as the settle hands it on, and takes nothing, so the session's own dispatcher is
  * still owed it exactly as if nobody had waited.
  *
- * A dispatcher is also not sent the report when a watch already woke it, during the runs since the
- * session last settled, for a status change of a card the session held (noteWatchWake, from
- * boardWake.ts): it has heard how the card went, so the report would be a second wake-up for the
- * same news. The report is spent as if sent, and the dispatcher cleared. Waits take it regardless.
- * Both sparings (the held card's and the watch's) apply only to a run that finished and was not a
- * stop, an interrupt or a pause, and the watch's only when the wake-up was confirmed sent (its send
- * resolved) into the very session the report would go to (the Dispatcher's `to`, which is not the
- * session's parent after a hand-over). A failed run, a stopped worker holding a card and a paused
- * one report as before.
+ * A session holding a task board card reports as any other: its dispatcher, a watcher of the card,
+ * is woken by the card's status changes as well (boardWake.ts) and hears of each report too.
  *
  * Every settle that made a report also tells the onSettledHolding listeners which cards the session
  * holds as it settles, none included (boardWake.ts's end-of-task gate), whoever took the report,
  * and how it settled: stopped (its last run cancelled or interrupted), paused, or normal.
- * The cards are read after the settle, so the dispatcher is the one the session had when it settled
- * and is cleared only if no new message replaced it meanwhile; when the read fails the dispatcher
- * is sent the report, so a report is never lost to the board. A report spared for a held card is
- * handed to the listeners too, and the gate sends it after all when its ask or its block fails.
  *
  * A report handed to a wait, a stop or the dispatcher is one flow (shared/validation/Socket.ts)
  * from the session up to the session that dispatched it, the only session that can address it
@@ -109,6 +103,8 @@ const dispatchers = new Map<string, Dispatcher>();
 // The sessions handed off to a successor (handOff.ts), each with it: a report of one of them, made
 // when its last run settles after the hand-off, says so in place of its reply.
 const handedOff = new Map<string, string>();
+
+const ownerMessaged = new Set<string>();
 
 // The sessions whose latest run started in brief mode.
 const briefing = new Set<string>();
@@ -203,43 +199,12 @@ const flowOf = (report: AgentReport): void => {
 
 export type SettledHow = 'normal' | 'stopped' | 'paused';
 
-// `spared` is set when the settle's report is held back because the session holds a card: calling
-// it sends that report to the dispatcher after all (once), for a listener whose wait for the card to
-// move on failed.
-type HoldingListener = (
-  sessionId: string,
-  cards: ReadonlyArray<Task>,
-  how: SettledHow,
-  spared: (() => void) | null,
-) => void;
+type HoldingListener = (sessionId: string, cards: ReadonlyArray<Task>, how: SettledHow) => void;
 
 const holdingListeners = new Set<HoldingListener>();
 
 export const onSettledHolding = (listener: HoldingListener): void => {
   holdingListeners.add(listener);
-};
-
-// Per session, the sessions each watch wake-up for a card it held was confirmed sent to (the send
-// resolved), noted at the commit of the change during its runs and settled by the next settle.
-type Woken = ReadonlySet<string>;
-
-const watchWakes = new Map<string, Array<Promise<Woken>>>();
-
-export const noteWatchWake = (heldBy: string, woken: Promise<Woken>): void => {
-  // a change made while the session is idle (the gate's own block) is no part of a run's report
-  if (!isBusy(heldBy)) return;
-  watchWakes.set(heldBy, [...(watchWakes.get(heldBy) ?? []), woken]);
-};
-
-// Whether a watch wake-up since the last settle was confirmed sent into this dispatcher's session.
-const wokenByWatch = async (
-  wakes: ReadonlyArray<Promise<Woken>>,
-  dispatcher: Dispatcher | undefined,
-): Promise<boolean> => {
-  const to = dispatcher?.to;
-  if (to === undefined) return false;
-  const woken = await Promise.all(wakes.map(async (wake) => wake.catch(() => new Set<string>())));
-  return woken.some((sessions) => sessions.has(to));
 };
 
 // Shows the report to every observer of the session, which keep nothing from it.
@@ -301,52 +266,46 @@ const wakeDispatcher = (report: AgentReport, dispatcher: Dispatcher | undefined)
   );
 };
 
-// The report spent without a wake-up: the dispatcher heard through its watch.
-const spend = (report: AgentReport, dispatcher: Dispatcher | undefined): void => {
-  if (dispatcher !== undefined && dispatchers.get(report.sessionId) === dispatcher) {
-    dispatchers.delete(report.sessionId);
-  }
-};
-
 interface Settling {
   dispatcher: Dispatcher | undefined;
+  toParent: boolean;
   how: SettledHow;
-  wakes: ReadonlyArray<Promise<Woken>>;
 }
 
-// Past the waits: the cards the session holds, and the watch wake-ups since its last settle, decide
-// whether its dispatcher is sent the report.
-const handOn = async (report: AgentReport, { dispatcher, how, wakes }: Settling): Promise<void> => {
+let findParentDispatcher: (sessionId: string) => Promise<Dispatcher | null> = async () =>
+  Promise.resolve(null);
+
+export const setParentDispatcher = (
+  find: (sessionId: string) => Promise<Dispatcher | null>,
+): void => {
+  findParentDispatcher = find;
+};
+
+const parentDispatcherOf = async (sessionId: string): Promise<Dispatcher | undefined> =>
+  (await findParentDispatcher(sessionId).catch((error: unknown) => {
+    console.error(`Reading the parent of session ${sessionId} to report to it failed`, error);
+    return null;
+  })) ?? undefined;
+
+const handOn = async (
+  report: AgentReport,
+  { dispatcher, toParent, how }: Settling,
+): Promise<void> => {
   const held = await heldCards(report.sessionId).catch((error: unknown) => {
     console.error(`Reading the cards session ${report.sessionId} holds failed`, error);
     return null;
   });
-  if (held === null) {
-    wakeDispatcher(report, dispatcher);
-    return;
-  }
-  // Sparing needs a run that finished on its own. A failed run, a stop, an interrupt or a pause
-  // reports, so a card held by a dead session never sits unheard.
-  const sparable = how === 'normal' && report.ended === 'finished';
-  let restored = false;
-  const spared =
-    sparable && held.length > 0
-      ? (): void => {
-          if (restored) return;
-          restored = true;
-          wakeDispatcher(report, dispatcher);
-        }
-      : null;
-  for (const listener of holdingListeners) {
-    try {
-      listener(report.sessionId, held, how, spared);
-    } catch (error) {
-      console.error(`A settle listener failed for session ${report.sessionId}`, error);
+  if (held !== null) {
+    for (const listener of holdingListeners) {
+      try {
+        listener(report.sessionId, held, how);
+      } catch (error) {
+        console.error(`A settle listener failed for session ${report.sessionId}`, error);
+      }
     }
   }
-  if (spared !== null) return;
-  if (sparable && (await wokenByWatch(wakes, dispatcher))) spend(report, dispatcher);
-  else wakeDispatcher(report, dispatcher);
+  const owedTo = dispatcher ?? (toParent ? await parentDispatcherOf(report.sessionId) : undefined);
+  wakeDispatcher(report, owedTo);
 };
 
 const howSettled = (report: AgentReport): SettledHow => {
@@ -354,7 +313,7 @@ const howSettled = (report: AgentReport): SettledHow => {
   return isPaused(report.sessionId) ? 'paused' : 'normal';
 };
 
-const hand = (given: AgentReport): void => {
+const hand = (given: AgentReport, ownerTyped: boolean): void => {
   const successor = handedOff.get(given.sessionId);
   const report =
     successor === undefined ? given : { ...given, reply: `handed off to ${successor}` };
@@ -363,14 +322,12 @@ const hand = (given: AgentReport): void => {
   owed.delete(report.sessionId);
   // the dispatcher as the session settled; a wait that takes the report clears it
   const dispatcher = dispatchers.get(report.sessionId);
-  const wakes = watchWakes.get(report.sessionId) ?? [];
-  watchWakes.delete(report.sessionId);
   showToObservers(report);
   const waited = handToWaiters(report);
   handOn(report, {
     dispatcher: waited ? undefined : dispatcher,
+    toParent: !waited && !ownerTyped,
     how: howSettled(report),
-    wakes,
   }).catch((error: unknown) => {
     console.error(`Handing on the report of session ${report.sessionId} failed`, error);
   });
@@ -395,8 +352,8 @@ onSettled((sessionId, busyMs) => {
   lastActive.delete(sessionId);
   const report = done === undefined ? null : reportOf(sessionId, done, busyMs);
   briefing.delete(sessionId);
-  if (report === null) watchWakes.delete(sessionId);
-  else hand(report);
+  const ownerTyped = ownerMessaged.delete(sessionId);
+  if (report !== null) hand(report, ownerTyped);
 });
 
 // A kill dropped what the idle session held, so the run a hold cut short is never continued: its work
@@ -406,12 +363,16 @@ onHeldDropped((sessionId) => {
   work.delete(sessionId);
   lastActive.delete(sessionId);
   briefing.delete(sessionId);
-  watchWakes.delete(sessionId);
+  ownerMessaged.delete(sessionId);
 });
 
 // The session's latest message came from this dispatcher; its next report is owed to it.
 export const reportTo = (sessionId: string, dispatcher: Dispatcher): void => {
   dispatchers.set(sessionId, dispatcher);
+};
+
+export const noteOwnerMessage = (sessionId: string): void => {
+  ownerMessaged.add(sessionId);
 };
 
 // The dispatcher the session's next report is owed to; undefined when it has none.

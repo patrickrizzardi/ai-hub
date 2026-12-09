@@ -24,7 +24,7 @@ import {
 } from './hubMessage';
 import type { BoardWakeLine } from './hubMessage';
 import { watchCardAnswers } from './planChat';
-import { noteWatchWake, onSettledHolding } from './reports';
+import { onSettledHolding } from './reports';
 import type { SettledHow } from './reports';
 import { watchVerifiers } from './verifiers';
 
@@ -42,9 +42,9 @@ import { watchVerifiers } from './verifiers';
  * watching a card it changed, through the card or its plan (board/watches.ts), and whose agent sees
  * the card then, gets one message for the write, a line per change: a status change from any actor
  * (the owner, an agent, the hub), or a card flagged by a dependency's drop. The session that made
- * the change is not woken by it. When the session that held a changed card is busy, the sessions
- * those wake-ups were confirmed sent to (the send resolved) are noted for its next settle
- * (reports.ts noteWatchWake), which spares the report only to a dispatcher among them.
+ * the change is not woken by it. A watcher that is also the dispatcher of the session holding the
+ * card is sent that session's report as well (reports.ts): the wake-up says how the card went, the
+ * report says how the run ended, and neither stands in for the other.
  *
  * A plan finishing: when the owner moves a plan itself into done or cancelled (board/plans.ts
  * onPlanFinished), every session watching that plan gets one message saying so. A run whose planning
@@ -59,9 +59,8 @@ import { watchVerifiers } from './verifiers';
  * nothing forgets the session's asks. A stop beats the gate, and so does a pause: a settle whose last
  * run was stopped (the owner's cancel, kill_agent, an interrupt that ended it) or of a paused session
  * asks nothing and blocks nothing, and forgets the session's asks, so the gate starts over at the
- * next normal settle. A settle that ran nothing is no settle here either. When the ask or the block
- * fails, the settle's report, spared until then, goes to the dispatcher after all (reports.ts), so it
- * is not lost with the failure.
+ * next normal settle. A settle that ran nothing is no settle here either. The settle's report goes
+ * to the dispatcher whatever the gate does (reports.ts).
  *
  * Which cards were asked about is process memory, keyed by session, each card with the time it
  * last changed status: a card that left inProgress and came back is a new tenure and asked afresh.
@@ -90,20 +89,7 @@ const failed =
     console.error(what, error);
   };
 
-const gate = (
-  sessionId: string,
-  cards: ReadonlyArray<Task>,
-  how: SettledHow,
-  spared: (() => void) | null,
-): void => {
-  // A gate step that failed leaves the dispatcher unreached by the block that would have reached its
-  // watch, so the report spared for the held card goes to it instead.
-  const lost =
-    (what: string) =>
-    (error: unknown): void => {
-      failed(what)(error);
-      spared?.();
-    };
+const gate = (sessionId: string, cards: ReadonlyArray<Task>, how: SettledHow): void => {
   if (how !== 'normal') {
     asked.delete(sessionId);
     return;
@@ -115,13 +101,13 @@ const gate = (
   else asked.set(sessionId, new Map(toAsk.map((card) => [card.id, tenure(card)])));
   for (const card of toBlock) {
     blockUnfinished(card.userId, card.id, sessionId).catch(
-      lost(`Blocking card ${card.id} that session ${sessionId} left unfinished failed`),
+      failed(`Blocking card ${card.id} that session ${sessionId} left unfinished failed`),
     );
   }
   const [first] = toAsk;
   if (first === undefined) return;
   sendHubMessage(first.userId, sessionId, endOfTaskMessage(toAsk), null).catch(
-    lost(`Asking session ${sessionId} to set its card's status failed`),
+    failed(`Asking session ${sessionId} to set its card's status failed`),
   );
 };
 
@@ -170,12 +156,7 @@ const agentNames = async (
   return new Map(agents.map((agent) => [agent.id, escapePromptText(agent.name)]));
 };
 
-// Wakes the watchers; answers the cards each session was sent, by session, once those sends have
-// resolved. A send that failed leaves its session out: it was not confirmed woken.
-const wake = async (
-  userId: number,
-  changes: ReadonlyArray<BoardChange>,
-): Promise<Map<string, Set<number>>> => {
+const wake = async (userId: number, changes: ReadonlyArray<BoardChange>): Promise<void> => {
   const byCard = await watchersOf(userId, changes);
   const all = [...byCard.values()].flat();
   const answers = changes.flatMap((change) =>
@@ -187,7 +168,7 @@ const wake = async (
       ? [{ change, sessionId: change.heldBy, reassignedTo: change.reassignedTo }]
       : [],
   );
-  if (all.length === 0 && answers.length === 0 && reassigns.length === 0) return new Map();
+  if (all.length === 0 && answers.length === 0 && reassigns.length === 0) return;
   const [sights, names] = await Promise.all([sightsOf(userId, all), agentNames(userId, changes)]);
   const lines = new Map<string, Array<BoardWakeLine>>();
   for (const change of changes) {
@@ -208,7 +189,6 @@ const wake = async (
     ...[...lines].map(([sessionId, own]) => ({
       sessionId,
       text: boardWakeMessage(own),
-      cards: own.map((line) => line.id),
     })),
     ...reassigns
       .filter(
@@ -226,7 +206,6 @@ const wake = async (
               : (names.get(reassignedTo.agentId) ?? `agent #${reassignedTo.agentId}`),
           by: byText(change, names),
         }),
-        cards: [change.taskId],
       })),
     ...answers.map(({ change, sessionId, handedBack, decision, note }) => ({
       sessionId,
@@ -239,55 +218,15 @@ const wake = async (
         note,
         handedBack,
       }),
-      cards: [change.taskId],
     })),
   ];
-  const sent = await Promise.all(
-    sending.map(async ({ sessionId, text, cards }) => {
-      try {
-        await sendHubMessage(userId, sessionId, text, null);
-        return [sessionId, new Set(cards)] as const;
-      } catch (error) {
-        failed(`Waking session ${sessionId} with a board change failed`)(error);
-        return null;
-      }
-    }),
+  await Promise.all(
+    sending.map(async ({ sessionId, text }) =>
+      sendHubMessage(userId, sessionId, text, null).catch(
+        failed(`Waking session ${sessionId} with a board change failed`),
+      ),
+    ),
   );
-  const woken = new Map<string, Set<number>>();
-  for (const [sessionId, cards] of sent.filter((entry) => entry !== null)) {
-    woken.set(sessionId, new Set([...(woken.get(sessionId) ?? []), ...cards]));
-  }
-  return woken;
-};
-
-// The sessions a wake-up for any of these cards was confirmed sent to.
-const wokenFor = async (
-  cards: ReadonlyArray<number>,
-  woken: Promise<Map<string, Set<number>>>,
-): Promise<Set<string>> =>
-  new Set(
-    [...(await woken)]
-      .filter(([, sent]) => cards.some((id) => sent.has(id)))
-      .map(([sessionId]) => sessionId),
-  );
-
-const noteHolders = (
-  changes: ReadonlyArray<BoardChange>,
-  woken: Promise<Map<string, Set<number>>>,
-): void => {
-  const held = new Map<string, Array<number>>();
-  for (const change of changes) {
-    if (change.kind !== 'moved' || change.heldBy === null) continue;
-    held.set(change.heldBy, [...(held.get(change.heldBy) ?? []), change.taskId]);
-  }
-  // A failed wake counts as no wake: the report then goes out, and the rejection never escapes
-  // unhandled (noteWatchWake may drop the promise when the holder is idle).
-  for (const [heldBy, cards] of held) {
-    noteWatchWake(
-      heldBy,
-      wokenFor(cards, woken).catch(() => new Set<string>()),
-    );
-  }
 };
 
 const wakePlanWatchers = async (userId: number, plan: FinishedPlan): Promise<void> => {
@@ -343,9 +282,7 @@ export const watchTaskBoard = (): void => {
   if (watching) return;
   watching = true;
   onBoardChanges((userId, changes) => {
-    const woken = wake(userId, changes);
-    woken.catch(failed(`Waking the watchers of user ${userId} failed`));
-    noteHolders(changes, woken);
+    wake(userId, changes).catch(failed(`Waking the watchers of user ${userId} failed`));
     wakeLeaders(userId, changes).catch(
       failed(`Starting the after action review for user ${userId} failed`),
     );

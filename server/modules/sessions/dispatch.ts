@@ -44,6 +44,7 @@ import { followDispatched } from './followDispatched';
 import { flushed } from './heldStore';
 import { setStarterProvider } from './heldRestore';
 import { restoredStarterWith } from './restoredStarter';
+import { noteOwnerMessage } from './reports';
 import { holdDeliveries, runningTurn } from './turns';
 import type { StartTurn } from './turns';
 import { handOver, reportTo } from './messageHandOver';
@@ -539,6 +540,7 @@ const continueSession = async (
       passed,
       toSessionId: session.id,
     });
+    if (revive) noteOwnerMessage(session.id);
     await discardingOnFailure({ userId, sessionId: session.id, copies }, async () =>
       handOverWithAttachments(
         {

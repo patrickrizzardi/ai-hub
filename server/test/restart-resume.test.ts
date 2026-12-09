@@ -235,9 +235,10 @@ describe('sessions whose run a restart cut', () => {
   // Bug caught (card #856): a restarted worker's report was lost, since who is owed it lives in
   // process memory (reports.ts) and the restart emptied it, so the lead that dispatched the worker
   // never heard back. The lead's idle session gets exactly one wake-up with the worker's report
-  // when the restarted run finishes; a worker whose earlier work was already reported (a run ended
-  // after its dispatcher's message) reports to nobody, as before the restart.
-  test('the restarted worker reports to its lead once, and one already reported does not', async () => {
+  // when the restarted run finishes, whether or not the worker's earlier work was reported already:
+  // a run the hub restarts is no run of the owner's, so every report is owed to the lead (card
+  // #1688, which dropped "a worker already reported reports to nobody" for hub-started runs).
+  test('each restarted worker reports to its lead once, whether it had reported before or not', async () => {
     const w = await setUp();
     const lead = await endedSession(w, 'lead');
     const owing = await endedSession(w, 'work for the lead', lead);
@@ -258,12 +259,50 @@ describe('sessions whose run a restart cut', () => {
 
     await restart(w.user);
 
-    const wakeUp = await until(() => runsOf(lead).slice(leadRunsBefore).at(0));
-    expect(wakeUp.prompt).toContain(`Session ${owing}: finished.`);
+    const wakeUps = (): Array<string> =>
+      runsOf(lead)
+        .slice(leadRunsBefore)
+        .map((run) => run.prompt);
+    await until(() => (wakeUps().length > 1 ? true : undefined));
     await Bun.sleep(100);
-    const afterwards = runsOf(lead).slice(leadRunsBefore);
-    expect(afterwards).toHaveLength(1);
-    expect(afterwards[0]?.prompt).not.toContain(`Session ${reported}`);
+    const prompts = wakeUps();
+    expect(prompts).toHaveLength(2);
+    for (const worker of [owing, reported]) {
+      expect(
+        prompts.filter((prompt) => prompt.includes(`Session ${worker}: finished.`)),
+      ).toHaveLength(1);
+    }
+  });
+
+  // High tier (data a lead is owed). Bug caught (card #1688, lead handed off): the restart restored
+  // the dispatcher of a cut worker to its raw parent, and the hand-off chain that carries a report
+  // on to the lead's successor lives in process memory, which the restart emptied, so a report owed
+  // to a handed-off lead went to the retired lead. The stored hand-off names the successor.
+  test('a restarted worker of a handed-off lead reports to the lead’s successor', async () => {
+    const w = await setUp();
+    const lead = await endedSession(w, 'lead');
+    const successor = await endedSession(w, 'successor');
+    const owing = await endedSession(w, 'work for the lead', lead);
+    await parentSent(owing, lead);
+    await Session.update(
+      { retired: true, replacedBySessionId: successor },
+      { where: { id: lead }, silent: true },
+    );
+    await leaveRunOpen(w.user, owing);
+    const successorRunsBefore = runsOf(successor).length;
+    const leadRunsBefore = runsOf(lead).length;
+
+    await restart(w.user);
+
+    const wakeUps = (): Array<string> =>
+      runsOf(successor)
+        .slice(successorRunsBefore)
+        .map((run) => run.prompt);
+    await until(() => (wakeUps().length > 0 ? true : undefined));
+    await Bun.sleep(100);
+    expect(wakeUps()).toHaveLength(1);
+    expect(wakeUps()[0]).toContain(`Session ${owing}: finished.`);
+    expect(runsOf(lead)).toHaveLength(leadRunsBefore);
   });
 
   // Bug caught (card #856): a cut session that found no place under the running limit was logged
