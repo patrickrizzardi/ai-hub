@@ -72,7 +72,10 @@ export const ChecklistRow = ({
   readonly now: Date;
 }): ReactElement => (
   <Tooltip content={hoverText(item, now)} side="top" align="start">
-    <li className="grid grid-cols-[15px_minmax(0,1fr)] gap-x-2.5 rounded-control px-1.5 py-1 hover:bg-hover">
+    <li
+      tabIndex={0}
+      className="grid grid-cols-[15px_minmax(0,1fr)] gap-x-2.5 rounded-control px-1.5 py-1 hover:bg-hover focus-visible:-outline-offset-2"
+    >
       <StatusBox status={item.status} />
       <span
         className={cx('text-row leading-[19px] [overflow-wrap:anywhere]', titleTone[item.status])}

@@ -86,6 +86,15 @@ test('Medium: a card’s box flips when it moves, a ticked step refreshes its li
     'Waiting on Director of Engineering: tray height at 400 px',
   );
 
+  const workingRow = rowOf('Build the tray');
+  await waitFor(() => {
+    workingRow.focus();
+    expect(document.activeElement).toBe(workingRow);
+  });
+  expect(
+    (await screen.findAllByText(/Frontend Engineer · #2 · Working \d+[mh]/)).length,
+  ).toBeGreaterThan(0);
+
   held.items = held.items.map((item) => (item.id === 3 ? { ...item, status: 'done' } : item));
   await server.socket.push(taskFrame(3, 'done'));
   await waitFor(() => expect(rowOf('Run the full suite').textContent).toContain('Done: '));
