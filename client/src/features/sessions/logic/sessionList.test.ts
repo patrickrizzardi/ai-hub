@@ -2,7 +2,8 @@ import { expect, test } from 'bun:test';
 
 import { sortedBy } from '../../library/logic/libraryLists';
 import type { SessionView } from '../api/types';
-import { chipCount, filterRows, liveSessionIds, rowOf, sessionColumns } from './sessionList';
+import type { SessionRow } from './sessionList';
+import { chipCount, filterRows, rowOf, sessionColumns } from './sessionList';
 
 const stamp = (minute: number): string =>
   `2026-11-01T12:${String(minute).padStart(2, '0')}:00.000Z`;
@@ -51,7 +52,6 @@ const order = (sessions: ReadonlyArray<SessionView>, direction: 'asc' | 'desc'):
         project: 'project',
         handedTo: null,
         dispatchedBy: null,
-        live: false,
       }),
     ),
     sessionColumns,
@@ -73,6 +73,8 @@ const mixed = [
   session('running-new', { state: 'running', lastRunAt: stamp(11) }),
   session('waiting', { state: 'waiting', lastRunAt: stamp(6) }),
   session('failed-new', { lastOutcome: 'failed', lastRunAt: stamp(12) }),
+  session('replied', { ownerWait: 'reply', active: true, lastRunAt: stamp(7) }),
+  session('idle-parent', { agentsRunning: 1, active: true, lastRunAt: stamp(8) }),
 ];
 
 // Bug: the default order puts an idle session that ran a minute ago above one that is working or
@@ -81,10 +83,12 @@ const mixed = [
 test('the Running sort lists open runs, then sessions needing you, then the rest, ties newest first', () => {
   expect(order(mixed, 'desc')).toEqual([
     'running-new',
+    'idle-parent',
     'waiting',
     'asking-dispatched',
     'running-old',
     'failed-new',
+    'replied',
     'asking-yours',
     'failed-old',
     'idle-new',
@@ -97,86 +101,42 @@ test('the reversed Running sort reverses the tiers and keeps ties newest first',
     'idle-new',
     'idle-old',
     'failed-new',
+    'replied',
     'asking-yours',
     'failed-old',
     'running-new',
+    'idle-parent',
     'waiting',
     'asking-dispatched',
     'running-old',
   ]);
 });
 
-// Bug: an idle session whose agents are running (Chief of Staff while its children work) shows a
-// still dot and drops out of the Live filter and count. Tier: Low (pure list rule, named by Chief).
-const liveCases: ReadonlyArray<{
-  readonly name: string;
-  readonly sessions: ReadonlyArray<SessionView>;
-  readonly live: ReadonlyArray<string>;
-}> = [
-  {
-    name: 'idle with a running child',
-    sessions: [session('top', {}), session('child', { parentSessionId: 'top', state: 'running' })],
-    live: ['top', 'child'],
-  },
-  {
-    name: 'idle with a running grandchild',
-    sessions: [
-      session('top', {}),
-      session('child', { parentSessionId: 'top' }),
-      session('grandchild', { parentSessionId: 'child', state: 'waiting' }),
-    ],
-    live: ['top', 'child', 'grandchild'],
-  },
-  {
-    name: 'idle with only idle descendants',
-    sessions: [session('top', {}), session('child', { parentSessionId: 'top' })],
-    live: [],
-  },
-  {
-    name: 'running itself, its idle parent live and a sibling not',
-    sessions: [
-      session('top', {}),
-      session('child', { parentSessionId: 'top', state: 'running' }),
-      session('sibling', { parentSessionId: 'top' }),
-    ],
-    live: ['top', 'child'],
-  },
-  {
-    name: 'a parent loop, with and without a running member',
-    sessions: [
-      session('a', { parentSessionId: 'b' }),
-      session('b', { parentSessionId: 'a' }),
-      session('c', { parentSessionId: 'd' }),
-      session('d', { parentSessionId: 'c', state: 'running' }),
-    ],
-    live: ['c', 'd'],
-  },
-];
-
-for (const { name, sessions, live } of liveCases) {
-  test(`live sessions: ${name}`, () => {
-    expect([...liveSessionIds(sessions)].sort()).toEqual([...live].sort());
-  });
-}
-
-// Bug: an idle session with a running child is counted under Idle as well as Live, so it shows
-// under both filters. Tier: Low (named by Chief with the liveness rule above).
-test('an idle session with a running child is under Live and not under Idle', () => {
-  const sessions = [
-    session('top', {}),
-    session('child', { parentSessionId: 'top', state: 'running' }),
-  ];
-  const live = liveSessionIds(sessions);
-  const rows = sessions.map((one) =>
-    rowOf(one, {
-      agent: 'agent',
-      project: 'project',
-      handedTo: null,
-      dispatchedBy: null,
-      live: live.has(one.id),
-    }),
+const rowsOf = (sessions: ReadonlyArray<SessionView>): Array<SessionRow> =>
+  sessions.map((one) =>
+    rowOf(one, { agent: 'agent', project: 'project', handedTo: null, dispatchedBy: null }),
   );
-  expect(filterRows(rows, '', 'live').map((row) => row.session.id)).toEqual(['top', 'child']);
-  expect(filterRows(rows, '', 'idle')).toEqual([]);
-  expect(chipCount(rows, 'idle')).toBe(0);
+
+// Bug: an idle session whose agents are running, or that waits on Chief, shows under Idle as well as
+// Live, or under Idle alone. The tabs read the server's `active`, as the dot does. Tier: Low (pure
+// list rule, named by Chief).
+test('a session waiting on Chief or with a running agent below it is under Live and not under Idle', () => {
+  const rows = rowsOf([
+    session('asked', { ownerWait: 'question', active: true }),
+    session('replied', { ownerWait: 'reply', active: true }),
+    session('unread', { ownerWait: 'unknown', active: true }),
+    session('parent', { agentsRunning: 1, active: true }),
+    session('child', { parentSessionId: 'parent', state: 'running', active: true }),
+    session('finished', {}),
+  ]);
+  expect(filterRows(rows, '', 'live').map((row) => row.session.id)).toEqual([
+    'asked',
+    'replied',
+    'unread',
+    'parent',
+    'child',
+  ]);
+  expect(filterRows(rows, '', 'idle').map((row) => row.session.id)).toEqual(['finished']);
+  expect(chipCount(rows, 'idle')).toBe(1);
+  expect(chipCount(rows, 'live')).toBe(5);
 });

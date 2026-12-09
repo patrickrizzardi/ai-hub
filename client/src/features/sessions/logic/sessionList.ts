@@ -22,45 +22,20 @@ export interface SessionRow {
    * (`handedTo` says that instead).
    */
   readonly dispatchedBy: string | null;
-  /** Whether the session runs itself or any agent below it does (`liveSessionIds`). */
-  readonly live: boolean;
 }
 
-/**
- * The ids of the sessions that are live: not idle themselves, or with a live session below them
- * through `parentSessionId`, at any depth. The one rule the Live chip and the row's pulsing dot
- * both read. Each live session marks its chain of dispatchers; a visited set ends the walk on a
- * parent loop. O(n * depth) time, O(n) memory.
- */
-export const liveSessionIds = (sessions: ReadonlyArray<SessionView>): Set<string> => {
-  const byId = new Map(sessions.map((session) => [session.id, session]));
-  const live = new Set<string>();
-  for (const session of sessions) {
-    if (session.state === 'idle') {
-      continue;
-    }
-    const visited = new Set<string>();
-    let current: SessionView | undefined = session;
-    while (current !== undefined && !visited.has(current.id)) {
-      visited.add(current.id);
-      live.add(current.id);
-      current = current.parentSessionId === null ? undefined : byId.get(current.parentSessionId);
-    }
-  }
-  return live;
-};
-
 // A retired session shows under Retired and under no other filter, All included.
-// Idle is the complement of Live: a session with a live agent under it never shows as idle.
+// Live is the server's `active` flag (a run open, an agent under it running, or the owner awaited);
+// Idle is its complement, so nothing that glows ever shows as idle.
 // Failed goes by the session's own state, as before.
 const chipMatches: Record<SessionChip, (row: SessionRow) => boolean> = {
   all: ({ session }) => !session.retired,
-  live: ({ session, live }) => !session.retired && live,
+  live: ({ session }) => !session.retired && session.active,
   failed: ({ session }) =>
     !session.retired &&
     session.state === 'idle' &&
     (session.lastOutcome === 'failed' || session.lastOutcome === 'stalled'),
-  idle: ({ session, live }) => !session.retired && !live,
+  idle: ({ session }) => !session.retired && !session.active,
   retired: ({ session }) => session.retired,
 };
 
@@ -84,18 +59,15 @@ const recency = (session: SessionView): number =>
 
 /**
  * How much a session wants a look, high first: 2 while a run is open (`run`, or `wait` on agents
- * it dispatched) or an agent below it is live (`liveSessionIds`), 1 when it needs you (`ATTENTION`), else 0. A session with a parent is
- * dispatched, as the Running view reads it.
+ * it dispatched) or an agent below it is running (`agentsRunning`), 1 when it needs you (`ownerWait`,
+ * or `ATTENTION`), else 0. A session with a parent is dispatched, as the Running view reads it.
  */
-const runningTier = ({ session, live }: SessionRow): 0 | 1 | 2 => {
-  if (live) {
-    return 2;
-  }
+const runningTier = ({ session }: SessionRow): 0 | 1 | 2 => {
   const state = runState(session, session.parentSessionId !== null);
-  if (state === 'run' || state === 'wait') {
+  if (state === 'run' || state === 'wait' || session.agentsRunning > 0) {
     return 2;
   }
-  return ATTENTION.has(state) ? 1 : 0;
+  return session.ownerWait !== null || ATTENTION.has(state) ? 1 : 0;
 };
 
 const newestFirst = (left: SessionRow, right: SessionRow): number =>
@@ -124,5 +96,5 @@ export const defaultSessionSort: SortState = { key: 'running', direction: 'desc'
 
 export const rowOf = (
   session: SessionView,
-  names: Pick<SessionRow, 'agent' | 'project' | 'handedTo' | 'dispatchedBy' | 'live'>,
+  names: Pick<SessionRow, 'agent' | 'project' | 'handedTo' | 'dispatchedBy'>,
 ): SessionRow => ({ session, ...names, context: contextOf(session) });

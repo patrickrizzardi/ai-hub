@@ -29,7 +29,12 @@ test('a session whose dispatched agent is running shows the live dot and sorts a
   await server.socket.push({
     type: 'rowUpdated',
     kind: 'session',
-    row: sessionEntry(rootId, { state: 'idle', lastOutcome: 'finished' }),
+    row: sessionEntry(rootId, {
+      state: 'idle',
+      lastOutcome: 'finished',
+      agentsRunning: 1,
+      active: true,
+    }),
   });
 
   const rootRow = within(list).getByRole('option', { name: /Wire session sockets/ });
