@@ -26,8 +26,14 @@ import { refreshRunNames } from './snapshot';
  * input is validated by shared/validation/Scheduler.ts before it gets here. nextRunAt is worked
  * out from now whenever the schedule, the time zone or the on/off switch changes, so a job
  * switched on again never fires for the time it was off; an edit of the name, brief, agent or
- * project leaves it.
+ * project leaves it. A create is pushed to the owner's open clients like an update (push.ts), so a
+ * job an agent made shows at once. An update or delete may take a guard (and Run now, runNow.ts):
+ * the hub tools pass one, the routes do not. It is called under the job's row lock with the agent
+ * the job has and the agent it will have, and what it throws refuses the change, so a check made
+ * on the job cannot go stale before the write.
  */
+
+export type JobGuard = (agents: { before: number; after: number }) => Promise<void>;
 
 export const ownedJob = async (
   userId: number,
@@ -124,6 +130,7 @@ export const createJob = async (
     timeZone: input.timeZone,
     nextRunAt,
   });
+  await pushJob(userId, job.id);
   return findJob(userId, job.id);
 };
 
@@ -131,7 +138,7 @@ export const updateJob = async (
   userId: number,
   id: number,
   update: ScheduledJobUpdate,
-  now: Date = new Date(),
+  { now = new Date(), guard }: { now?: Date; guard?: JobGuard } = {},
 ): Promise<ScheduledJobView> => {
   await sequelize.transaction(async (transaction) => {
     const job = await ownedJob(userId, id, transaction);
@@ -142,6 +149,7 @@ export const updateJob = async (
       timeZone: update.timeZone ?? job.timeZone,
       enabled: update.enabled ?? ((await firedOnceJob(job, update, transaction)) || job.enabled),
     };
+    await guard?.({ before: job.agentId, after: merged.agentId });
     if (update.agentId !== undefined || update.projectId !== undefined) {
       await checkAgentAndProject(userId, merged.agentId, merged.projectId);
     }
@@ -174,9 +182,10 @@ export const updateJob = async (
  * anything, so it is removed with the job, and a run already going or settled stays and finishes.
  * The job's row is locked first, so a sweep firing it is either done before or sees it gone.
  */
-export const deleteJob = async (userId: number, id: number): Promise<void> => {
+export const deleteJob = async (userId: number, id: number, guard?: JobGuard): Promise<void> => {
   await sequelize.transaction(async (transaction) => {
     const job = await ownedJob(userId, id, transaction);
+    await guard?.({ before: job.agentId, after: job.agentId });
     await refreshRunNames(job, transaction);
     await ScheduledRun.destroy({
       where: {

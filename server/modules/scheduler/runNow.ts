@@ -5,6 +5,7 @@ import type { ScheduledRunDetail } from '../../../shared/validation/Scheduler';
 import { pausedAll } from '../sessions/allHold';
 import { SchedulerError } from './errors';
 import { ownedJob } from './jobs';
+import type { JobGuard } from './jobs';
 import { pushJob, pushRun } from './push';
 import { findRunDetails } from './runViews';
 import { namesOfJob } from './snapshot';
@@ -24,10 +25,15 @@ const RUN_NOW_PAUSED_MESSAGE =
  * when no place under the running-agents limit is free right now: the owner asked for it at this moment, so it does not queue. The schedule is
  * not moved. The session is started before the answer, which is the run as it stands.
  */
-export const runNow = async (userId: number, id: number): Promise<ScheduledRunDetail> => {
+export const runNow = async (
+  userId: number,
+  id: number,
+  guard?: JobGuard,
+): Promise<ScheduledRunDetail> => {
   const now = new Date();
   const run = await sequelize.transaction(async (transaction) => {
     const job = await ownedJob(userId, id, transaction);
+    await guard?.({ before: job.agentId, after: job.agentId });
     if (pausedAll(userId)) throw new SchedulerError(RUN_NOW_PAUSED_MESSAGE, 'conflict');
     const unsettled = await ScheduledRun.count({
       where: { jobId: job.id, status: 'ran', settledAt: { [Op.is]: null } },
