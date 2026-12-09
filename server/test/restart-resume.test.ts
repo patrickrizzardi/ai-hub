@@ -274,6 +274,37 @@ describe('sessions whose run a restart cut', () => {
     }
   });
 
+  // High tier (data a lead is owed). Bug caught (card #1688, lead handed off): the restart restored
+  // the dispatcher of a cut worker to its raw parent, and the hand-off chain that carries a report
+  // on to the lead's successor lives in process memory, which the restart emptied, so a report owed
+  // to a handed-off lead went to the retired lead. The stored hand-off names the successor.
+  test('a restarted worker of a handed-off lead reports to the lead’s successor', async () => {
+    const w = await setUp();
+    const lead = await endedSession(w, 'lead');
+    const successor = await endedSession(w, 'successor');
+    const owing = await endedSession(w, 'work for the lead', lead);
+    await parentSent(owing, lead);
+    await Session.update(
+      { retired: true, replacedBySessionId: successor },
+      { where: { id: lead }, silent: true },
+    );
+    await leaveRunOpen(w.user, owing);
+    const successorRunsBefore = runsOf(successor).length;
+    const leadRunsBefore = runsOf(lead).length;
+
+    await restart(w.user);
+
+    const wakeUps = (): Array<string> =>
+      runsOf(successor)
+        .slice(successorRunsBefore)
+        .map((run) => run.prompt);
+    await until(() => (wakeUps().length > 0 ? true : undefined));
+    await Bun.sleep(100);
+    expect(wakeUps()).toHaveLength(1);
+    expect(wakeUps()[0]).toContain(`Session ${owing}: finished.`);
+    expect(runsOf(lead)).toHaveLength(leadRunsBefore);
+  });
+
   // Bug caught (card #856): a cut session that found no place under the running limit was logged
   // and left idle for good ("they all didn't resume"); started all at once they could also pass the
   // limit. With the limit at 3 and five cut sessions whose runs stay open, three start at once, the

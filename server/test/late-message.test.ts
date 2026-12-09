@@ -528,7 +528,7 @@ describe('a hub message sent into a turn in its last moments', () => {
   test('a report whose send to the parent failed stays fetchable by the lead', async () => {
     const worker = await seat();
     const lead = await seat();
-    const { receiverDispatcher } = await import('../modules/sessions/handover');
+    const { receiverDispatcher, parentReceiverOf } = await import('../modules/sessions/handover');
     const { setParentDispatcher, hasOwedReport } = await import('../modules/sessions/reports');
     const { runWait } = await import('../modules/sessions/waitRun');
     const { deliver } = await import('../modules/sessions/turns');
@@ -547,45 +547,48 @@ describe('a hub message sent into a turn in its last moments', () => {
         context: null,
       }),
     ).rejects.toThrow();
-    let failures = 0;
-    setParentDispatcher(async (sessionId) =>
-      sessionId === worker.sessionId
-        ? {
-            to: lead.sessionId,
-            wake: async (): Promise<void> => {
-              failures += 1;
-              throw new Error('the lead could not be reached');
-            },
-          }
-        : null,
-    );
-    scripts.push(async function* (prompt) {
-      const first = await prompt.next();
-      yield init;
-      yield lifecycle(first.value.uuid ?? '', 'started');
-      yield* answer('REPORT-P the parent task is done');
-      yield result();
-    });
-    deliver(owned(worker.sessionId), 'task P please', worker.start, false);
-    await until(() => failures > 0);
-    await until(() => hasOwedReport(worker.sessionId));
-    const waitOnWorker = async () =>
-      runWait(
-        { userId, sessionId: lead.sessionId },
-        {
-          ids: [worker.sessionId],
-          observed: new Set(),
-          until: 'all',
-          signal: undefined,
-          waitMs: 1000,
-        },
+    try {
+      let failures = 0;
+      setParentDispatcher(async (sessionId) =>
+        sessionId === worker.sessionId
+          ? {
+              to: lead.sessionId,
+              wake: async (): Promise<void> => {
+                failures += 1;
+                throw new Error('the lead could not be reached');
+              },
+            }
+          : null,
       );
-    const [entry] = await waitOnWorker();
-    expect(entry).toMatchObject({ sessionId: worker.sessionId, state: 'finished' });
-    expect(JSON.stringify(entry)).toContain('REPORT-P the parent task is done');
-    const [again] = await waitOnWorker();
-    expect(again).toMatchObject({ state: 'idle' });
-    setParentDispatcher(async () => null);
+      scripts.push(async function* (prompt) {
+        const first = await prompt.next();
+        yield init;
+        yield lifecycle(first.value.uuid ?? '', 'started');
+        yield* answer('REPORT-P the parent task is done');
+        yield result();
+      });
+      deliver(owned(worker.sessionId), 'task P please', worker.start, false);
+      await until(() => failures > 0);
+      await until(() => hasOwedReport(worker.sessionId));
+      const waitOnWorker = async () =>
+        runWait(
+          { userId, sessionId: lead.sessionId },
+          {
+            ids: [worker.sessionId],
+            observed: new Set(),
+            until: 'all',
+            signal: undefined,
+            waitMs: 1000,
+          },
+        );
+      const [entry] = await waitOnWorker();
+      expect(entry).toMatchObject({ sessionId: worker.sessionId, state: 'finished' });
+      expect(JSON.stringify(entry)).toContain('REPORT-P the parent task is done');
+      const [again] = await waitOnWorker();
+      expect(again).toMatchObject({ state: 'idle' });
+    } finally {
+      setParentDispatcher(parentReceiverOf);
+    }
   });
 
   // High tier (data a lead is owed). Bug caught (Card #1688, lead handed off): which session a
