@@ -15,7 +15,7 @@
     "type-check": "cd server; tsc --noEmit -p tsconfig.json",
     "lint": "oxlint . --config .oxlintrc.json --fix",
     "test": "bun server/test/run-suite.ts",
-    "test:migrations": "bun test ./server/migration-tests/chain.migration.ts --timeout=2500",
+    "test:migrations": "bun server/test/run-migration-tests.ts",
     "migrate:rehearse": "bash scripts/migrate-rehearse.sh",
     "eval:relevance": "bun scripts/relevance-picker-eval.ts",
     "usage:recompute": "bun scripts/recompute-usage.ts",

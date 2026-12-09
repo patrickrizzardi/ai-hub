@@ -1,4 +1,5 @@
 import { applyConnectionEnv } from './connection-env';
+import { SUITE_TEST_TIMEOUT_MS, SUITE_WORKERS } from './suiteSettings';
 import { dropRun, newRunId } from './template-database';
 
 /*
@@ -20,7 +21,13 @@ const runId = newRunId();
 // `bun test <file> <file>` shares one module registry and the second file fails to start
 const filters = Bun.argv.slice(2);
 const suite = Bun.spawn(
-  ['bun', 'test', ...(filters.length > 0 ? filters : ['.']), '--parallel=8', '--timeout=2500'],
+  [
+    'bun',
+    'test',
+    ...(filters.length > 0 ? filters : ['.']),
+    `--parallel=${SUITE_WORKERS}`,
+    `--timeout=${SUITE_TEST_TIMEOUT_MS}`,
+  ],
   {
     env: { ...Bun.env, HUB_TEST_RUN_ID: runId },
     stdin: 'inherit',
