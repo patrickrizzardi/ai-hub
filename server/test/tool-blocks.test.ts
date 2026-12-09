@@ -90,6 +90,7 @@ const PLAN_LEADER_TEXT = "Only the plan's leader";
 
 const BELOW_SIGHT_TEXT = 'It may be given the sessionId of any agent below the ones you dispatched';
 const REPORT_SHAPE_TEXT = "Its answer gives the agent's report";
+const REPORT_HUB_NOTE_TEXT = 'followed by a hub note when the agent';
 const REACH_TEXT = 'It acts on an agent you dispatched or consulted while your org line';
 const ENDED_RUNS_TEXT = 'A run it ends does not report to the agent above it';
 const HELD_AGENT_TEXT = 'A held agent takes no new message';
@@ -265,17 +266,17 @@ describe('the text hub tools share, sent once per block and only for tools the r
     {
       held: hub('ask_agent'),
       present: [ATTACHMENTS_TEXT, WHOLE_TEXT],
-      absent: [NEW_AGENT_RUN_TEXT, CONTEXT_TEXT, HANDOFF_TEXT],
+      absent: [NEW_AGENT_RUN_TEXT, CONTEXT_TEXT, HANDED_OFF_TEXT, HANDOFF_TEXT],
     },
     {
       held: hub('answer_agent'),
       present: [ATTACHMENTS_TEXT, WHOLE_TEXT],
-      absent: [NEW_AGENT_RUN_TEXT, CONTEXT_TEXT, HANDOFF_TEXT],
+      absent: [NEW_AGENT_RUN_TEXT, CONTEXT_TEXT, HANDED_OFF_TEXT, HANDOFF_TEXT],
     },
     {
       held: hub('consult_agent'),
       present: [ATTACHMENTS_TEXT, WHOLE_TEXT, NEW_AGENT_RUN_TEXT],
-      absent: [CONTEXT_TEXT, HANDOFF_TEXT],
+      absent: [CONTEXT_TEXT, HANDED_OFF_TEXT, HANDOFF_TEXT],
     },
     {
       held: hub('hand_off'),
@@ -370,6 +371,8 @@ describe('the text hub tools share, sent once per block and only for tools the r
       present: [READ_ONLY_TEXT],
       absent: [FILING_TEXT, WAITING_TEXT, DELETE_TEXT, CHANGES_TEXT],
     },
+    { held: hub('read_tools'), present: [], absent: [READ_ONLY_TEXT] },
+    { held: hub('mark_lesson_applied', 'record_lesson'), present: [], absent: [READ_ONLY_TEXT] },
   ])('$held gets the library sections it holds a tool of', ({ held, present, absent }) => {
     const blocks = launchBlocks({ toolchains: null, tools: held }).filter(
       (part) => part.source === 'hub' && part.id === 'libraryTools',
@@ -390,14 +393,29 @@ describe('the text hub tools share, sent once per block and only for tools the r
     { held: hub('toolchain_request'), present: [DECISION_TEXT, ONE_AT_A_TIME_TEXT], absent: [] },
     { held: hub('write_rule'), present: [DECISION_TEXT], absent: [ONE_AT_A_TIME_TEXT] },
     { held: hub('delete_agent'), present: [DECISION_TEXT], absent: [ONE_AT_A_TIME_TEXT] },
+    { held: hub('write_org'), present: [DECISION_TEXT], absent: [ONE_AT_A_TIME_TEXT] },
+    { held: hub('delete_runbook'), present: [DECISION_TEXT], absent: [ONE_AT_A_TIME_TEXT] },
     { held: hub('list_library_changes'), present: [], absent: [DECISION_TEXT] },
+    { held: hub('withdraw_library_change', 'read_rule'), present: [], absent: [DECISION_TEXT] },
+    { held: hub('git_push', 'pr_create'), present: [], absent: [DECISION_TEXT] },
+    {
+      held: hub(
+        'ssh_access_request',
+        'toolchain_request',
+        'write_agent',
+        'delete_role',
+        'write_org',
+      ),
+      present: [DECISION_TEXT, ONE_AT_A_TIME_TEXT],
+      absent: [],
+    },
   ])('$held gets the owner-decision sections it holds a tool of', ({ held, present, absent }) => {
     const blocks = launchBlocks({ toolchains: null, tools: held }).filter(
       (part) => part.source === 'hub' && part.id === 'ownerDecisionTools',
     );
     expect(blocks).toHaveLength(present.length === 0 ? 0 : 1);
     const text = blocks[0]?.text ?? '';
-    for (const sentence of present) expect(text).toContain(sentence);
+    for (const sentence of present) expect(text.split(sentence)).toHaveLength(2);
     for (const sentence of absent) expect(text).not.toContain(sentence);
     expect(text === '' || text.startsWith('<owner-decision-tools>\n')).toBe(true);
   });
@@ -516,16 +534,29 @@ describe('the text hub tools share, sent once per block and only for tools the r
     {
       held: hub('agent_status'),
       present: [BELOW_SIGHT_TEXT],
-      absent: [REPORT_SHAPE_TEXT, REACH_TEXT, HELD_AGENT_TEXT, HOLD_ENDS_WAIT_TEXT],
+      absent: [
+        REPORT_SHAPE_TEXT,
+        REACH_TEXT,
+        HELD_AGENT_TEXT,
+        HOLD_ENDS_WAIT_TEXT,
+        HANDED_OFF_TEXT,
+        CONTEXT_TEXT,
+      ],
     },
     {
       held: hub('wait_for_agents'),
-      present: [BELOW_SIGHT_TEXT, REPORT_SHAPE_TEXT, HOLD_ENDS_WAIT_TEXT, HANDED_OFF_TEXT],
+      present: [
+        BELOW_SIGHT_TEXT,
+        REPORT_SHAPE_TEXT,
+        REPORT_HUB_NOTE_TEXT,
+        HOLD_ENDS_WAIT_TEXT,
+        HANDED_OFF_TEXT,
+      ],
       absent: [CONTEXT_TEXT, REACH_TEXT, ENDED_RUNS_TEXT, HELD_AGENT_TEXT, HELD_BELOW_TEXT],
     },
     {
       held: hub('kill_agent'),
-      present: [REACH_TEXT, REPORT_SHAPE_TEXT, ENDED_RUNS_TEXT],
+      present: [REACH_TEXT, REPORT_SHAPE_TEXT, REPORT_HUB_NOTE_TEXT, ENDED_RUNS_TEXT],
       absent: [
         CONTEXT_TEXT,
         BELOW_SIGHT_TEXT,
@@ -538,17 +569,24 @@ describe('the text hub tools share, sent once per block and only for tools the r
     {
       held: hub('stop_agent'),
       present: [REACH_TEXT, ENDED_RUNS_TEXT, HELD_AGENT_TEXT, HELD_BELOW_TEXT, HOLD_ENDS_WAIT_TEXT],
-      absent: [BELOW_SIGHT_TEXT, REPORT_SHAPE_TEXT],
+      absent: [BELOW_SIGHT_TEXT, REPORT_SHAPE_TEXT, HANDED_OFF_TEXT, CONTEXT_TEXT],
     },
     {
       held: hub('pause_agent'),
       present: [REACH_TEXT, HELD_AGENT_TEXT, HELD_BELOW_TEXT, HOLD_ENDS_WAIT_TEXT],
-      absent: [ENDED_RUNS_TEXT, REPORT_SHAPE_TEXT, BELOW_SIGHT_TEXT],
+      absent: [ENDED_RUNS_TEXT, REPORT_SHAPE_TEXT, BELOW_SIGHT_TEXT, HANDED_OFF_TEXT, CONTEXT_TEXT],
     },
     {
       held: hub('resume_agent'),
       present: [REACH_TEXT, HELD_AGENT_TEXT],
-      absent: [HELD_BELOW_TEXT, ENDED_RUNS_TEXT, REPORT_SHAPE_TEXT, HOLD_ENDS_WAIT_TEXT],
+      absent: [
+        HELD_BELOW_TEXT,
+        ENDED_RUNS_TEXT,
+        REPORT_SHAPE_TEXT,
+        HOLD_ENDS_WAIT_TEXT,
+        HANDED_OFF_TEXT,
+        CONTEXT_TEXT,
+      ],
     },
   ])('$held gets the agent-control sections it holds a tool of', ({ held, present, absent }) => {
     const blocks = launchBlocks({ toolchains: null, tools: held }).filter(
