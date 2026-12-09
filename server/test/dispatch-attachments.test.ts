@@ -192,6 +192,18 @@ const attachedIn = async (user: number, sessionId: string, wanted: number) => {
   throw new Error('the transcript never showed the attachments');
 };
 
+// The transcript's messages carrying the file, once the stub has stored the one it took: the stub
+// lists a message as taken before it stores it, so a read made at that moment can find none.
+const storedCarrying = async (user: number, sessionId: string, fileId: string | undefined) => {
+  for (;;) {
+    const carried = (await transcriptOf(user, sessionId)).flatMap((entry) =>
+      entry.type === 'message' && entry.files?.some(({ id }) => id === fileId) ? [entry] : [],
+    );
+    if (carried.length > 0) return carried;
+    await Bun.sleep(5);
+  }
+};
+
 // Root's dispatch_agent for a new Lead session in the chain's project.
 const dispatchNew = async (
   chain: Chain,
@@ -398,8 +410,7 @@ describe('what the dispatched agent is given', () => {
       await dispatchNew(chain, 'GATE da3-new look at these', [sent.image, sent.pdf, sent.notes]),
     );
     const target = await until(() => runs.find((run) => run.sessionId === targetId));
-    const [opening] = target.taken;
-    if (opening === undefined) throw new Error('the new agent took no message');
+    const opening = await until(() => target.taken[0]);
     const copies = idsOf(opening) ?? [];
     expect(copies).toHaveLength(3);
     const [copyImage = '', copyPdf = '', copyNotes = ''] = copies;
@@ -486,7 +497,7 @@ describe('what the dispatched agent is given', () => {
     const sent = await ownerSends(chain, 'da5');
     const targetId = dispatched(await dispatchNew(chain, 'GATE da5-new', [sent.image, sent.notes]));
     const target = await until(() => runs.find((run) => run.sessionId === targetId));
-    const [copyImage, copyNotes] = idsOf(target.taken[0] ?? ({} as Taken)) ?? [];
+    const [copyImage, copyNotes] = idsOf(await until(() => target.taken[0])) ?? [];
     // Root's run ends before its session goes, as a sender's does in forward-image.test.ts: a run
     // whose session is deleted under it fails its next store write and never ends
     release('da5-r');
@@ -568,10 +579,7 @@ describe('forward_file up the chain', () => {
       expect(textBlocksOf(message).join('\n')).toContain(
         `The agent Asker (session ${asker.sessionId}) forwarded you a file (file ${copyId})`,
       );
-      const messages = await transcriptOf(user, target.sessionId);
-      const carried = messages.flatMap((entry) =>
-        entry.type === 'message' && entry.files?.some(({ id }) => id === copyId) ? [entry] : [],
-      );
+      const carried = await storedCarrying(user, target.sessionId, copyId);
       expect(carried).toHaveLength(1);
       expect(carried[0]).toMatchObject({
         fromHub: true,
@@ -642,8 +650,7 @@ describe('consult_agent attachmentIds', () => {
       }),
     );
     const consultant = await until(() => runs.find((run) => run.sessionId === consultantId));
-    const [opening] = consultant.taken;
-    if (opening === undefined) throw new Error('the consultant took no message');
+    const opening = await until(() => consultant.taken[0]);
     const copies = idsOf(opening) ?? [];
     expect(copies).toHaveLength(3);
     for (const id of copies) expect([sent.image, sent.pdf, sent.notes]).not.toContain(id);
@@ -682,8 +689,7 @@ describe('consult_agent attachmentIds', () => {
     const resumed = await until(() =>
       runs.find((run) => run.sessionId === consultantId && run !== consultant),
     );
-    const [second] = resumed.taken;
-    if (second === undefined) throw new Error('the follow-up took no message');
+    const second = await until(() => resumed.taken[0]);
     expect(idsOf(second)).toHaveLength(1);
     expect(blocksOf(second).map((block) => block.type)).toEqual(['document', 'text', 'text']);
   });
@@ -793,9 +799,7 @@ describe('ask_agent and answer_agent attachmentIds', () => {
       `The agent Lead (session ${chain.lead.sessionId}) sent images or files with its answer`,
     );
     const [copyId] = idsOf(reply) ?? [];
-    const carried = (await transcriptOf(chain.user, chain.asker.sessionId)).flatMap((entry) =>
-      entry.type === 'message' && entry.files?.some(({ id }) => id === copyId) ? [entry] : [],
-    );
+    const carried = await storedCarrying(chain.user, chain.asker.sessionId, copyId);
     expect(carried).toHaveLength(1);
   });
 
