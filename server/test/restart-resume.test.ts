@@ -160,10 +160,11 @@ const endedSession = async (w: World, text: string, parent?: string): Promise<st
   return sessionId;
 };
 
-// A worker of `lead` whose first run has ended and reported to nobody: the lead is made its parent
-// afterwards, so the first run's report cannot wake the lead into a run that the restart then cuts
-// or that a test then counts (under load that race made the tests count a third wake-up).
-const workerOf = async (w: World, text: string, lead: string): Promise<string> => {
+const workerWhoseLeadIsSetAfterItsFirstRun = async (
+  w: World,
+  text: string,
+  lead: string,
+): Promise<string> => {
   const sessionId = await endedSession(w, text);
   await Session.update({ parentSessionId: lead }, { where: { id: sessionId }, silent: true });
   return sessionId;
@@ -255,8 +256,8 @@ describe('sessions whose run a restart cut', () => {
   test('each restarted worker reports to its lead once, whether it had reported before or not', async () => {
     const w = await setUp();
     const lead = await endedSession(w, 'lead');
-    const owing = await workerOf(w, 'work for the lead', lead);
-    const reported = await workerOf(w, 'older work', lead);
+    const owing = await workerWhoseLeadIsSetAfterItsFirstRun(w, 'work for the lead', lead);
+    const reported = await workerWhoseLeadIsSetAfterItsFirstRun(w, 'older work', lead);
     // the lead's message is the newest thing in the worker that owes: no run ended since
     await parentSent(owing, lead);
     // and the other worker's message came before its run, which ended and reported
@@ -296,7 +297,7 @@ describe('sessions whose run a restart cut', () => {
     const w = await setUp();
     const lead = await endedSession(w, 'lead');
     const successor = await endedSession(w, 'successor');
-    const owing = await workerOf(w, 'work for the lead', lead);
+    const owing = await workerWhoseLeadIsSetAfterItsFirstRun(w, 'work for the lead', lead);
     await parentSent(owing, lead);
     await Session.update(
       { retired: true, replacedBySessionId: successor },
@@ -392,11 +393,7 @@ describe('sessions whose run a restart cut', () => {
     expect(added(waitingId)[0]?.prompt).toContain(RESTART_NOTE);
   });
 
-  // Bug caught (card #1937, Chief 2026-12-09: Pause all, restart, Resume all): a worker whose run
-  // Pause all had already ended at its tool call is not one the restart cut, so its lead was not
-  // restored as its dispatcher (restoreCutDispatchers reads only the cut runs) and the report of
-  // the run that follows its Resume reached nobody. It must carry on once and report to its lead once.
-  test('a worker Pause all ended at its tool call carries on after a restart and Resume all, and reports once', async () => {
+  test('High: lost report to the lead, a worker Pause all ended at its tool call carries on after a restart and Resume all, and reports once', async () => {
     const toolCalls = await import('../modules/sessions/toolCalls');
     const w = await setUp();
     const lead = await endedSession(w, 'lead');
