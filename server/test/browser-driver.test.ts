@@ -108,6 +108,7 @@ describe('a drive of the app', () => {
       expect(row).toMatchObject({ status: 'finished', endReason: 'runEnded', prNumber: null });
       expect(row?.artifactId).not.toBeNull();
       expect(row?.routes.map((entry) => entry.route)).toEqual(['/start', '/landed']);
+      await started.value.drive.end('awaitTheFinalise');
       const second = await driveOfSession(next);
       expect(second.ok && second.value.note).toContain('Your earlier drive ended (runEnded)');
     },
@@ -184,6 +185,11 @@ describe('a drive that cannot start', () => {
   });
 });
 
+const endEveryOpenDrive = async (): Promise<void> => {
+  const { endAllDrives } = await import('../modules/browserDriver/drives');
+  await endAllDrives('testSetup');
+};
+
 const fakeBrowser = (videoPath: string | null) => {
   const page = {
     setDefaultTimeout: () => undefined,
@@ -220,6 +226,7 @@ describe('a drive whose run ends while its browser starts', () => {
     const { driveOfSession, endSessionDrive, openDriveCount } =
       await import('../modules/browserDriver/drives');
     const { readDrivesOfSession } = await import('../modules/browserDriver/driveLog');
+    await endEveryOpenDrive();
     const launch = Promise.withResolvers<void>();
     const launching = Promise.withResolvers<void>();
     const closed: Array<string> = [];
@@ -257,6 +264,7 @@ describe('a drive the agent never ends', () => {
     check: (owner: DriveOwner, closed: Array<string>) => Promise<void>,
   ): Promise<void> => {
     const kit = await import('../modules/browserDriver/kit');
+    await endEveryOpenDrive();
     const video = join(tmpdir(), `browser-driver-timer-${crypto.randomUUID()}.webm`);
     await Bun.write(video, new Uint8Array([0x1a, 0x45, 0xdf, 0xa3]));
     const closed: Array<string> = [];
