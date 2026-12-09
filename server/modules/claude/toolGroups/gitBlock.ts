@@ -27,7 +27,7 @@ const GATED = `A call that needs the owner's approval returns at once with "Subm
 
 export const gitBlock: ToolBlock = {
   id: 'gitTools',
-  version: 3,
+  version: 4,
   sections: [
     // which repository a local tool acts on
     {
@@ -101,7 +101,18 @@ export const gitBlock: ToolBlock = {
     },
     // a tool whose answer can be long
     {
-      tools: ['git_diff', 'git_log', 'git_show', 'pr_diff'],
+      tools: [
+        'git_diff',
+        'git_log',
+        'git_show',
+        'pr_diff',
+        'pr_read',
+        'pr_list',
+        'pr_checks',
+        'wait_for_checks',
+        'ci_logs',
+        'issue_read',
+      ],
       text: CUT_OFF,
     },
     // a tool that works only on a project with a GitHub repository
