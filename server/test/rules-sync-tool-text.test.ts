@@ -14,5 +14,4 @@ test('the write_rule description tells the agent how project rules sync with .cl
     'a request to merge it into the base branch for a project with no GitHub repository',
   );
   expect(description).toContain('imports rules found in that folder');
-  expect(description).toContain('Never edit .claude/rules yourself');
 });

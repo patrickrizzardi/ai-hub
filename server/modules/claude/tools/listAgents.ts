@@ -12,7 +12,7 @@ import { escapePromptText } from '../../notes/promptText';
  */
 
 export const LIST_AGENTS_DESCRIPTION =
-  'List the agents you may dispatch with dispatch_agent: for each, its agentId, its name, a one-line description of what the agent is for, the projects you can start it in (projectId and name; a project counts as attached to an agent when it is attached to it by hand or linked to the org group its seat is in), and any project attached to it that is not ready yet (still being cloned, failed, or its folder gone), which dispatch_agent refuses. An agent with no project listed can still be started with no projectId. Takes no input; call it before dispatching to get the agentId and projectId to pass.';
+  "List the agents you may dispatch with dispatch_agent (read-only): each one's agentId, name and what it is for, the projects you can start it in (projectId and name), any project attached to it that is not ready yet (still cloning, failed or its folder gone), which dispatch_agent refuses, whether it sends a back brief for your approval first, and its limit on runs at once. An agent with no project listed starts with no projectId.";
 
 const projectsText = (projects: DispatchTargetEntry['projects']): string =>
   projects

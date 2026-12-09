@@ -15,15 +15,10 @@ import { escapePromptText } from '../../notes/promptText';
  */
 
 export const READ_ROLE_DESCRIPTION =
-  "Read the roles in the owner's library. A role groups agents, rules and runbooks that belong together: every agent holding a role gets every rule and runbook the role carries, automatically, unless that agent excludes one. With no roleId it lists every role: its roleId, its name, how many agents hold it and how many rules and runbooks it carries. With a roleId it names the agents that hold it and the rules and runbooks it carries. Check a role here before you propose putting an agent, a rule or a runbook on it, so you know who it would reach. Read-only: it changes nothing; write_role proposes a new role or name and delete_role a delete.";
+  "Read the owner's roles. A role groups agents with rules and runbooks: every agent holding it gets all it carries unless that agent excludes one. The list shows each role's counts of agents, rules and runbooks; shown whole, a role names its holders and what it carries.";
 
 const inputSchema = {
-  roleId: z
-    .number()
-    .int()
-    .positive()
-    .optional()
-    .describe('A role to show whole; leave out for the list of roles'),
+  roleId: z.number().int().positive().optional().describe("A roleId from this tool's list"),
 };
 
 const counted = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;

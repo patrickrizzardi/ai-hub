@@ -12,17 +12,11 @@ import { escapePromptText } from '../../notes/promptText';
  * interrupts now and kill_agent ends the work.
  */
 
-export const PAUSE_AGENT_DESCRIPTION = [
-  "Pause an agent you dispatched or consulted, and every agent below it at any depth (the agents it dispatched, the ones those dispatched, and so on), the way kill_agent reaches them. A tool call an agent is running is not interrupted: when it finishes, the agent's run ends there and it is held, with every tool call it made answered, so nothing is lost. An agent running no tool call is held after its next one, or when its run ends on its own, whichever comes first. A held agent takes no new message until it is resumed: anything sent to it meanwhile, your own messages and the hub's included, waits in order, through a hub restart too, and starts one run when it is resumed. A hub restart cuts the runs going at that moment: an agent that is not held starts again by itself with a note saying so, while a held agent stays held until it is resumed, and its resume then starts one run. Resuming it also tells the agent it was paused and to carry on from where it stopped. A paused agent runs nothing, so a wait_for_agents on it ends at once when it is the last thing the wait is on (every agent it waits on is paused, stopped, killed or idle), with a line saying nothing is running; its result reaches the waiting lead as a hub message after it is resumed and finishes. If the agent you pause is itself inside wait_for_agents or wait_for_checks, the pause ends that wait at once with a normal answer (what it had so far, and a line saying it ended early because the agent was paused), so the pause does not wait for the limit; the same holds for an agent paused while it is in such a wait by the owner's pause or Pause all.",
-  'The answer lists the agent and each agent below it that this call held, as pausing (its tool call or run is still finishing) or paused. An agent below that carries your hold already is left as it was and not listed: it stays held on its own, and resuming the agent you paused does not resume it. A hold the owner set on an agent is never released by you, and an agent the owner holds is held after your pause as well as before.',
-  'An agent dispatched or consulted by a held agent, while that agent finishes, is created held too and starts when the hold on its dispatcher is released.',
-  'Resume with resume_agent on the agent you paused: it also resumes the agents below it that this pause held.',
-].join('\n\n');
+export const PAUSE_AGENT_DESCRIPTION =
+  "Hold an agent, with every agent below it, once the tool call it is running has finished. That call is not interrupted: when it ends, the agent's run ends there with every tool call answered, so nothing is lost; an agent running no tool call is held after its next one, or when its run ends on its own, whichever comes first. Resuming it tells the agent it was paused and to carry on from where it stopped. The answer marks each agent held as pausing (its tool call or run is still finishing) or paused.";
 
-export const RESUME_AGENT_DESCRIPTION = [
-  'Resume an agent held with pause_agent or stop_agent, by you or by any agent above it, and the agents below it that its hold held (those the call listed, and any created held under it since). The messages that waited for each start one run, in the order they were sent, or go into its current run when it is still finishing the run it was in. An agent held on its own, before or apart from this hold (a lead above you or you held it directly), stays held until resumed with resume_agent on its own id. Resuming an agent that is not held changes nothing to it, but still resumes the agents below it that its own earlier hold held. You can release only agent holds: an agent the owner holds stays held, with its messages waiting, and the answer says so; it starts only when the owner releases it.',
-  'The answer lists each agent below that it resumed, with how many messages waited and whether they started a run. A run takes a place under the hub limit on running agents and the seat cap like a dispatch; an agent below with no place free stays held, is listed as having no place, and resuming again tries it again.',
-].join('\n\n');
+export const RESUME_AGENT_DESCRIPTION =
+  'Release the hold that pause_agent or stop_agent put on an agent, and on the agents below it that this hold held (those the call listed, and any created held under it since). An agent still finishing a run takes the waiting messages into it. An agent held on its own, apart from this hold, stays held until resume_agent is called on its own id. Resuming an agent that is not held changes nothing for it but still resumes the agents below it that its earlier hold held. The answer says when an owner hold stands. The answer lists each agent below that it resumed, how many messages waited and whether they started a run. A run takes a place under the hub limit on running agents and the seat cap, as a dispatch does: with none free for the agent itself the call is refused; an agent below with none free stays held, is listed as having no place, and resuming again tries it again.';
 
 // Added to the answer of a dispatch or consult that created its session held, because the caller is
 // held (sessions/pause.ts heldByPausedParent, allHold.ts). Says what releases each hold, since the
@@ -43,7 +37,7 @@ export const createdHeldText = ({ owner, ownerWide, agent }: CreatedHeld): strin
 };
 
 const inputSchema = {
-  sessionId: z.string().describe('The session'),
+  sessionId: z.string().describe('From dispatch_agent or consult_agent'),
 };
 
 export const belowPausedText = (below: PauseOutcome['below']): string =>

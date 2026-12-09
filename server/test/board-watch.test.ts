@@ -492,7 +492,7 @@ describe('answering a wait', () => {
     const { lead, worker, workerId } = await leadAndWorker(`${gate}-l`, `${gate}-w`);
     const call = toolsOf(worker);
     await call('accept_task', { id });
-    await call('move_task', { id, to: 'blocked', reason: 'which key?', blockedBy: 'patrick' });
+    await call('move_task', { id, to: 'blocked', reason: 'which key?', blockedBy: 'owner' });
     if (watched) await call('watch', { kind: 'task', id });
     return { id, lead, worker, workerId };
   };
@@ -522,7 +522,8 @@ describe('answering a wait', () => {
     await h.api(w.user, 'GET', '/api/v1/health');
     expect(worker.sent).toHaveLength(1);
     expect(worker.sent[0]).toContain(`#${id} Watched ask`);
-    expect(worker.sent[0]).toContain(`Patrick approved #${id} Watched ask.`);
+    expect(worker.sent[0]).toContain(`The owner approved #${id} Watched ask.`);
+    expect(worker.sent[0]).not.toContain('Patrick');
     expect(worker.sent[0]).toContain('The card is now inProgress');
   });
 
@@ -531,7 +532,8 @@ describe('answering a wait', () => {
     const { id, worker } = await waiting('ansb', 'Plain ask', false);
     await answer(id, 'rejected', 'use the prod key');
     await until(() => (worker.sent.length > 0 ? true : undefined));
-    expect(worker.sent[0]).toContain(`Patrick rejected #${id} Plain ask: use the prod key.`);
+    expect(worker.sent[0]).toContain(`The owner rejected #${id} Plain ask: use the prod key.`);
+    expect(worker.sent[0]).not.toContain('Patrick');
     expect(worker.sent[0]).toContain('You hold it again.');
   });
 

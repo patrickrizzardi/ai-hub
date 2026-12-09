@@ -1,6 +1,5 @@
 import type { MapEntry, PickerEntry } from './types';
 
-// The task board tools: cards, lessons, reviews and verdicts.
 export const BOARD_TOOLS = {
   mcp__hub__read_board: {
     category: 'board',
@@ -29,6 +28,7 @@ export const BOARD_TOOLS = {
     lookAlikes: [
       { notFor: 'the list', instead: ['read_board'] },
       { notFor: 'a planning session', instead: ['plan_status'] },
+      { notFor: 'its review', instead: ['read_aar_pack'] },
     ],
   },
   mcp__hub__accept_task: {
@@ -83,7 +83,7 @@ export const BOARD_TOOLS = {
     description:
       "Reads a plan's after action review pack and questions, to learn why some plans execute better than others; for the plan's leader or a lead of it",
     useFor: "use for a plan's after-action review pack and questions",
-    lookAlikes: [],
+    lookAlikes: [{ notFor: 'the plan', instead: ['read_plan'] }],
   },
   mcp__hub__submit_aar: {
     category: 'board',
@@ -129,7 +129,7 @@ export const BOARD_TOOLS = {
     label: 'Board Watch',
     description: 'Watches a card or a plan, waking the agent on each status change',
     useFor: 'use for waking on card or plan status changes',
-    lookAlikes: [],
+    lookAlikes: [{ notFor: 'agent results', instead: ['wait_for_agents'] }],
   },
   mcp__hub__unwatch: {
     category: 'board',

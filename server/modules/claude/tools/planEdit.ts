@@ -3,7 +3,6 @@ import { z } from 'zod';
 import {
   intentSources,
   measureKinds,
-  opordParagraphs,
   planLevels,
   planRigors,
   planStyles,
@@ -13,7 +12,7 @@ import { AGENT_PLAN_CAPS, CANCELLED_MARK, cancelNoteOf } from '../../board/agent
 import { escapePromptText, neutralizePromptTags } from '../../notes/promptText';
 import { failure, toolText } from './contract';
 import type { HubOps } from './contract';
-import { OWNER_READS, PLAN_SHAPE } from '../../../../shared/ownerText';
+import { OWNER_READS } from '../../../../shared/ownerText';
 
 /*
  * edit_plan, archive_plan and read_cancelled_plans: an agent changing a plan it leads, cancelling
@@ -22,15 +21,11 @@ import { OWNER_READS, PLAN_SHAPE } from '../../../../shared/ownerText';
  * attachedHubTools).
  */
 
-const PARAGRAPH_KEYS = opordParagraphs.map(([key]) => key).join(', ');
+const EDIT_PLAN_DESCRIPTION = `Change a plan: its title, project, level, style and styleFields, rigor, parent plan, the plan it supersedes, its OPORD paragraphs (or its hand-written body), its measures and its own verifier list: everything but the intent and the status. The intent is the owner's words, so no agent changes, adds or drops it, and intentSource and intentMessageId cannot be sent; when the intent is wrong, cancel the plan with archive_plan and plan the work again with plan_start. The status moves with archive_plan (cancel) or by the owner; cards move with move_task and are written with create_task and update_task. Send only the fields you change, at least one, and version: if the plan changed since you read it, nothing is written and the refusal shows the current plan whole, its version and paragraphs, to merge your change into and send again. While a plan has paragraphs its body is rendered from them and body is refused. A paragraph sits under its section heading already. Answers at once with the plan as saved, its new version and paragraphs; the owner's open board shows the change.`;
 
-const WHO = `Only the plan's leader (the agent whose planning session made the plan) or an agent that leads its leader may call it; a plan no planning session made has no leader, and only the owner changes it. A plan still being planned (its planning session open or waiting on the owner) is refused until that session commits or is abandoned. Another user's plan, or a missing one, answers "Plan <id> not found".`;
+const ARCHIVE_PLAN_DESCRIPTION = `Archive a plan by cancelling it: its status becomes cancelled, so it drops out of read_board's plan list and the owner's plan lists (read_cancelled_plans lists cancelled plans, and read_board with the plan's planId still shows it). The hub appends a line "${CANCELLED_MARK} by agent <your name> #<your id>: <reason>" to the plan's command and signal paragraph, or to its body when the plan has no paragraphs, so the owner reads it on the plan. Refused while any card on the plan is open (any status but done and cancelled): the refusal names those cards, and you cancel or finish each with move_task first. Refused for a plan cancelled already; a done plan can be cancelled. Only the owner moves a cancelled plan back. Answers at once with the plan as saved and its new version; the sessions watching the plan are woken. It changes no card and deletes nothing.`;
 
-const EDIT_PLAN_DESCRIPTION = `Change a plan: its title, project, level, style and styleFields, rigor, parent plan, the plan it supersedes, its OPORD paragraphs (or its hand-written body), its measures and its own verifier list. Everything but the intent and the status. The intent paragraph is the owner's words, so no agent changes, adds or drops it, and intentSource and intentMessageId cannot be sent: when the intent is wrong, cancel the plan with archive_plan and plan the work again with plan_start. The status is moved by archive_plan (cancel) and by the owner, not here; cards move with move_task. ${WHO} Name the plan by planId (read_board lists plans with their ids and versions) and send version, the plan's version as you last read it: if the plan changed since, nothing is written and the refusal shows the current plan whole, its version and its paragraphs, to merge your change into and send again. Send only the fields you change: a field left out keeps its value, and at least one is needed. paragraphs replaces every paragraph at once (${PARAGRAPH_KEYS}): send each paragraph you keep, and the intent exactly as the plan holds it, character for character, copied from the paragraphs this tool's reply or refusal shows; an intent that differs, or one left out while the plan has one, is refused, and a plan with no intent paragraph takes none. While a plan has paragraphs its body is rendered from them and body is refused. ${PLAN_SHAPE} Answers at once with the plan as saved, with its new version and paragraphs; the owner's open board shows the change. It does not cancel the plan (archive_plan), move cards (move_task) or write cards (create_task, update_task).`;
-
-const ARCHIVE_PLAN_DESCRIPTION = `Archive a plan by cancelling it: its status becomes cancelled, the board's word for a plan nobody will carry out. A cancelled plan drops out of read_board's plan list and out of the owner's plan lists; read_cancelled_plans lists cancelled plans, and read_board with the plan's planId still shows it. reason (required, 1 to ${AGENT_PLAN_CAPS.reason} characters) says why: the hub appends a line "${CANCELLED_MARK} by agent <your name> #<your id>: <reason>" to the plan's command and signal paragraph, or to its body when the plan has no paragraphs, so the owner reads it on the plan. ${WHO} Refused while any card on the plan is open (any status but done and cancelled): the refusal names those cards, and you cancel or finish each with move_task first. Refused for a plan that is cancelled already. A done plan can be cancelled, to archive it. An agent cannot undo it: only the owner moves a cancelled plan back. Answers at once with the plan as saved and its new version; the sessions watching the plan are woken with the news. It changes no card, deletes nothing and edits nothing else (edit_plan edits).`;
-
-const READ_CANCELLED_PLANS_DESCRIPTION = `List the owner's cancelled plans, the ones read_board leaves out of its plan list: newest first, up to ${AGENT_PLAN_CAPS.listed} (the reply says how many more matched; filter by project to narrow), each with its id, title, project, level, style, parent plan, version and the reason it was cancelled when archive_plan recorded one (a plan the owner or an abandoned planning session cancelled has none recorded). Filter by projectId; leave it out for every project. It lists every cancelled plan of the owner in the filter, as read_board lists plans: which cards you can see does not hide a plan. Read-only: it changes nothing.`;
+const READ_CANCELLED_PLANS_DESCRIPTION = `List the owner's cancelled plans, which read_board leaves out of its plan list; read-only. Newest first, up to ${AGENT_PLAN_CAPS.listed} (the reply says how many more matched), each with its id, title, project, level, style, parent plan, version and the reason archive_plan recorded (none for a plan the owner or an abandoned planning session cancelled). It lists every cancelled plan of the owner in the filter: which cards you can see does not hide a plan.`;
 
 const id = z.number().int().positive();
 
@@ -42,37 +37,27 @@ const styleNames = Object.keys(planStyles) as [
 const paragraphText = z.string().max(50_000);
 
 const editInput = {
-  planId: id.describe('The plan, by its id (read_board lists them)'),
-  version: id.describe(
-    "The plan's version as you last read it (read_board, or this tool's reply); a stale one is refused with the current plan",
-  ),
-  title: z.string().min(1).max(300).optional().describe('The new title, 1 to 300 characters'),
+  planId: id.describe('The plan to change (read_board lists plans with their ids and versions)'),
+  version: id.describe("The plan's version as you last read it (read_board, or this tool's reply)"),
+  title: z.string().min(1).max(300).optional().describe('The new title'),
   projectId: id
     .optional()
     .describe(
       "One of the owner's projects (list_projects); every plan belongs to one, so it cannot be cleared",
     ),
-  body: z
-    .string()
-    .max(200_000)
-    .optional()
-    .describe(
-      `The body, up to 200000 characters, only for a plan with no paragraphs (refused while it has them). ${OWNER_READS}; ${PLAN_SHAPE}`,
-    ),
+  body: z.string().max(200_000).optional().describe(`The hand-written body. ${OWNER_READS}`),
   level: z.enum(planLevels).nullable().optional().describe('The level; null clears it'),
   style: z
     .enum(styleNames)
     .nullable()
     .optional()
-    .describe(
-      'The style; null clears it. Changing the style without sending styleFields clears the styleFields',
-    ),
+    .describe('The style; null clears it. Changing it without styleFields clears the styleFields'),
   styleFields: z
     .record(z.string(), z.unknown())
     .nullable()
     .optional()
     .describe(
-      "The style's own record, checked against that style's schema (only the strategic and experiment styles take one); sent with style in the same call. null clears it",
+      "The style's own record, checked against that style's schema (only the strategic and experiment styles take one); send it with style in the same call; null clears it",
     ),
   rigor: z.enum(planRigors).optional().describe('The rigor'),
   parentPlanId: id
@@ -85,7 +70,7 @@ const editInput = {
     .nullable()
     .optional()
     .describe(
-      "The plan this one supersedes: one of the owner's plans, not this one and not one whose own superseded chain leads back to it; null clears it",
+      'The plan this one supersedes, under the same limits (its superseded chain must not lead back here); null clears it',
     ),
   paragraphs: z
     .object({
@@ -93,7 +78,9 @@ const editInput = {
       mission: paragraphText.optional(),
       intent: paragraphText
         .optional()
-        .describe("The plan's intent exactly as it stands; left out only when the plan has none"),
+        .describe(
+          "The plan's intent character for character as the plan holds it, copied from the paragraphs this tool's reply or refusal shows; a changed intent, or one left out while the plan has one, is refused. Leave it out when the plan has none",
+        ),
       execution: paragraphText.optional(),
       support: paragraphText.optional(),
       commandSignal: paragraphText.optional(),
@@ -101,7 +88,7 @@ const editInput = {
     .nullable()
     .optional()
     .describe(
-      `Every paragraph the plan keeps, each up to 50000 characters; it replaces all of them, and a paragraph left out is dropped (except the intent, which must come back unchanged). The body is rendered from them. Each paragraph: ${OWNER_READS}; ${PLAN_SHAPE} null turns the paragraphs off and keeps the last rendered body as a hand-written one; refused when the plan has an intent paragraph`,
+      `Every paragraph the plan keeps: it replaces all of them, and a paragraph left out is dropped (except the intent, which must come back unchanged). Each paragraph: ${OWNER_READS}. null turns the paragraphs off and keeps the last rendered body as a hand-written one; refused when the plan has an intent paragraph`,
     ),
   measures: z
     .array(
@@ -113,7 +100,7 @@ const editInput = {
     .max(50)
     .optional()
     .describe(
-      'The measures of effectiveness and performance, up to 50, each 1 to 2000 characters; replaces the whole list, and [] clears it',
+      'The measures of effectiveness and performance; replaces the whole list, and [] clears it',
     ),
   verifierAgentIds: z
     .array(id)
@@ -121,23 +108,23 @@ const editInput = {
     .nullable()
     .optional()
     .describe(
-      "The plan's own allowed verifier agents, up to 50 distinct ids of the owner's agents (view_org shows them); replaces the whole list. [] allows none, null goes back to the org's list",
+      "The plan's own allowed verifier agents, distinct ids of the owner's agents (view_org shows them); replaces the whole list. [] allows none, null goes back to the org's list",
     ),
 };
 
 const archiveInput = {
-  planId: id.describe('The plan to cancel, by its id (read_board lists them)'),
+  planId: id.describe('The plan to cancel (read_board lists plans with their ids)'),
   reason: z
     .string()
     .min(1)
     .max(AGENT_PLAN_CAPS.reason)
-    .describe(
-      `Why the plan is cancelled, 1 to ${AGENT_PLAN_CAPS.reason} characters; written on the plan`,
-    ),
+    .describe('Why the plan is cancelled; written on the plan'),
 };
 
 const cancelledInput = {
-  projectId: id.optional().describe('Only plans of this project; leave out for every project'),
+  projectId: id
+    .optional()
+    .describe('Only plans of this project (list_projects); leave out for every project'),
 };
 
 const verifiersText = (ids: ReadonlyArray<number> | null): string => {

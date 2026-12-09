@@ -1,6 +1,5 @@
 import type { MapEntry, PickerEntry } from './types';
 
-// The org tools (dispatching, asking, waiting), the owner question and sharing.
 export const HUB_TOOLS = {
   mcp__hub__dispatch_agent: {
     category: 'hub',
@@ -27,10 +26,11 @@ export const HUB_TOOLS = {
     category: 'hub',
     label: 'Org Wait',
     description: 'Waits for dispatched agents to finish and returns their results',
-    useFor: 'use for blocking until dispatched agents report',
+    useFor: 'use for blocking until agents report',
     lookAlikes: [
       { notFor: 'a quick look', instead: ['agent_status'] },
       { notFor: 'CI checks', instead: ['wait_for_checks'] },
+      { notFor: 'card changes', instead: ['watch'] },
     ],
   },
   mcp__hub__agent_status: {
@@ -46,7 +46,10 @@ export const HUB_TOOLS = {
     description:
       'Kills a dispatched agent and every agent below it: their runs and unread messages are dropped, no report goes up',
     useFor: "use for dropping a dispatched agent's work for good",
-    lookAlikes: [{ notFor: 'interrupting and keeping messages', instead: ['stop_agent'] }],
+    lookAlikes: [
+      { notFor: 'interrupting and keeping messages', instead: ['stop_agent'] },
+      { notFor: 'pausing', instead: ['pause_agent'] },
+    ],
   },
   mcp__hub__stop_agent: {
     category: 'hub',
@@ -64,8 +67,11 @@ export const HUB_TOOLS = {
     label: 'Org Pause',
     description:
       'Holds a dispatched agent and every agent below it once their running tool call finishes, losing nothing',
-    useFor: 'use for holding a dispatched agent after its running call finishes',
-    lookAlikes: [{ notFor: 'interrupting now', instead: ['stop_agent'] }],
+    useFor: 'use for holding an agent once its running call finishes',
+    lookAlikes: [
+      { notFor: 'interrupting now', instead: ['stop_agent'] },
+      { notFor: 'dropping its work', instead: ['kill_agent'] },
+    ],
   },
   mcp__hub__resume_agent: {
     category: 'hub',
@@ -128,7 +134,7 @@ export const HUB_TOOLS = {
   },
   mcp__hub__artifact_read: {
     category: 'hub',
-    useFor: "use for reading an artifact and the owner's marks on it",
+    useFor: "use for the owner's marks and comments on an artifact",
     lookAlikes: [],
   },
   mcp__hub__artifact_update: {
@@ -157,12 +163,12 @@ export const HUB_TOOLS = {
   mcp__hub__forward_file: {
     category: 'hub',
     useFor: 'use for passing a file you were given up the chain',
-    lookAlikes: [{ notFor: 'showing your own in chat', instead: ['share_file'] }],
+    lookAlikes: [{ notFor: 'your own file in chat', instead: ['share_file'] }],
   },
   mcp__hub__forward_image: {
     category: 'hub',
     useFor: 'use for passing an image you were given up the chain',
-    lookAlikes: [{ notFor: 'showing your own in chat', instead: ['share_image'] }],
+    lookAlikes: [{ notFor: 'your own image in chat', instead: ['share_image'] }],
   },
   mcp__hub__hand_off: {
     category: 'hub',

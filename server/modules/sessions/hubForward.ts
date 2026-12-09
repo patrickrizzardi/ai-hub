@@ -87,41 +87,48 @@ const ownerChatOf = async (userId: number, session: Session): Promise<string> =>
   return top.id;
 };
 
-// The session an image goes to and its agent's id, once it is known to exist and to be able to run.
+// The session a forward goes to and its agent's id, once it is known to exist and to be able to run.
 interface Target {
   session: Session;
   agentId: number;
 }
 
-const liveTarget = async (userId: number, sessionId: string): Promise<Target> => {
+type Noun = 'image' | 'file';
+
+const liveTarget = async (userId: number, sessionId: string, noun: Noun): Promise<Target> => {
   const target = await Session.findOne({ where: { id: sessionId, userId } });
   if (target === null) throw refuse(`Session ${sessionId} no longer exists.`);
   await refuseHandedOff(sessionId);
   if (target.agentId === null) {
     throw refuse(
-      `The agent of session ${sessionId} no longer exists, so it cannot be sent an image.`,
+      `The agent of session ${sessionId} no longer exists, so it cannot be sent a ${noun}.`,
     );
   }
   return { session: target, agentId: target.agentId };
 };
 
-// Where the image goes, or a refusal that says why not.
-const targetOf = async (caller: HubCaller, own: Session, to: ForwardTarget): Promise<Target> => {
+// Where the forward goes, or a refusal that says why not.
+const targetOf = async (
+  caller: HubCaller,
+  own: Session,
+  to: ForwardTarget,
+  noun: Noun,
+): Promise<Target> => {
   if (to === 'dispatcher') {
     if (own.parentSessionId === null) {
       throw refuse(
-        'No agent dispatched you, so you have no dispatcher to forward to. The owner started this session and sees its images in this chat.',
+        `No agent dispatched you, so you have no dispatcher to forward to. The owner started this session and sees its ${noun}s in this chat.`,
       );
     }
-    return liveTarget(caller.userId, own.parentSessionId);
+    return liveTarget(caller.userId, own.parentSessionId, noun);
   }
   const chatId = await ownerChatOf(caller.userId, own);
   if (chatId === own.id) {
     throw refuse(
-      "You are the owner's chat: the owner started this session or it was handed to an agent, and sees its images here. Nothing to forward.",
+      `You are the owner's chat: the owner started this session or it was handed to an agent, and sees its ${noun}s here. Nothing to forward.`,
     );
   }
-  return liveTarget(caller.userId, chatId);
+  return liveTarget(caller.userId, chatId, noun);
 };
 
 // Everything a forward needs once the caller's own row and the target are known.
@@ -136,11 +143,12 @@ interface Route {
 const routeOf = async (
   caller: HubCaller & { agentId: number },
   to: ForwardTarget,
+  noun: Noun,
 ): Promise<Route> => {
   const { userId, sessionId, agentId } = caller;
   const own = await Session.findOne({ where: { id: sessionId, userId } });
   if (own === null) throw refuse('Your session no longer exists.');
-  const { session: target, agentId: targetAgentId } = await targetOf(caller, own, to);
+  const { session: target, agentId: targetAgentId } = await targetOf(caller, own, to, noun);
   // a session is not its own parent and the top of its own chain is refused above, so this guards
   // a chain that loops back to the caller
   if (target.id === sessionId) {
@@ -160,7 +168,7 @@ export const forwardOps = (
   forwardImage: async (imageId, to): Promise<ForwardedImage> => {
     await stillGranted(caller, 'mcp__hub__forward_image');
     const { userId, sessionId } = caller;
-    const { target, sender, receiver } = await routeOf(caller, to);
+    const { target, sender, receiver } = await routeOf(caller, to, 'image');
     const copy = await copyImageForForward({
       userId,
       fromSessionId: sessionId,
@@ -183,7 +191,7 @@ export const forwardOps = (
   forwardFile: async (fileId, to): Promise<ForwardedFile> => {
     await stillGranted(caller, 'mcp__hub__forward_file');
     const { userId, sessionId } = caller;
-    const { target, sender, receiver } = await routeOf(caller, to);
+    const { target, sender, receiver } = await routeOf(caller, to, 'file');
     const copies = await copyAttachments({
       userId,
       fromSessionId: sessionId,

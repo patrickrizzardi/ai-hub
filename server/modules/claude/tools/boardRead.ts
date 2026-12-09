@@ -20,24 +20,31 @@ import type { HubOps } from './contract';
  */
 
 export const READ_BOARD_DESCRIPTION =
-  'List the task board cards you can see, with their status, agent, plan, dependencies and version, and what each status shown means. You see the cards assigned to you or to agents you lead, the cards yours wait on, the cards you created and the cards in a status you hold a grant on; with boardScope all, or when the owner made you a board admin, every card. Each plan is listed with its id, status and version and, for a plan a planning session committed, whether the owner approved it (a planning commit writes the plan approved, since the owner approved the whole draft before it ran): a plan awaiting approval, which only a plan held before that change can be, (with its approval card) starts none of its cards, or those of any plan below it, until the owner approves; a rejected plan is cancelled with its cards. Plans are listed whichever cards you see, in the project filter; cancelled plans are left out and only counted (read_cancelled_plans lists them), except that with planId the plan is listed whatever its status. Filter by projectId (or "none" for cards with no project), planId or status. Without a status filter, done and cancelled cards are only counted. Read-only: it changes nothing.';
+  'Read-only list of the task board cards you can see with status, agent, plan, dependencies and version, the plans, and what each status shown means. Without a status filter, done and cancelled cards are only counted. Plans are listed whichever cards you see, by the project filter; cancelled plans are only counted, except that with planId that plan is listed whatever its status.';
 
 export const READ_TASK_DESCRIPTION =
-  'Read one task board card whole: its fields, the cards it waits on with their statuses, its checklist with stepIds, the claims a worker finished it with (on a spike, its findings beside its prediction), its notes and its history. A card you cannot see (read_board says which; a board admin sees every card) answers Card not found. A verifier session sees the one card it was launched to verify, with its claims and history, and no other. Use the version it shows when you edit the notes with update_task. Read-only: it changes nothing.';
+  'Read-only: one task board card whole: its fields, the cards it waits on with their statuses, its checklist with stepIds, the claims a worker finished it with (on a spike, its findings beside its prediction), its notes and its history.';
 
-export const READ_PLAN_DESCRIPTION = `Read one plan whole, as the owner's Plan page shows it: its title, status (one of ${taskStatuses.join(', ')}), project, level, style, rigor, parent plan and superseded plan, version, the intent and the planner's reading of it, its measures, the style's own fields, its full body, and its after action review when one was submitted. You may read a plan only when it is in a project attached to you (the owner attaches projects to you on your agent page, or links them to the org group your seat is in); a plan in another project, a plan that does not exist and a plan that is not the owner's all answer Plan not found, so the answer never says which. read_board lists the plans with their ids. Read-only: it changes nothing and cannot edit a plan; plans are written by the owner, and an agent starts one with plan_start.`;
+export const READ_PLAN_DESCRIPTION = `Read-only: one plan whole, as the owner's Plan page shows it: its fields, intent, measures and full body, and its after action review once submitted. edit_plan changes a plan. Only a plan in a project attached to you (by hand or through its org group) can be read; any other plan, or none, answers "Plan not found".`;
 
 const boardInput = {
   projectId: z
     .union([z.number().int().positive(), z.literal('none')])
     .optional()
-    .describe('Only cards of this project; "none" for cards with no project'),
-  planId: z.number().int().positive().optional().describe('Only cards of this plan'),
+    .describe(
+      'Only this project\'s cards and plans, as list_projects lists them; "none" for those with no project',
+    ),
+  planId: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe('Only the cards of this plan, as listed under Plans'),
   status: z.enum(taskStatuses).optional().describe('Only cards in this status'),
 };
 
 const taskInput = {
-  id: z.number().int().positive().describe('The card number'),
+  id: z.number().int().positive().describe('The card number, as read_board lists it'),
 };
 
 // A plan's approval, when the owner has a say in it: held plans start no card.
@@ -50,11 +57,7 @@ const approvalText = (plan: BoardPlanView): string => {
 };
 
 const planInput = {
-  id: z
-    .number()
-    .int()
-    .positive()
-    .describe('The plan number, as read_board lists it; a plan outside your projects is not found'),
+  id: z.number().int().positive().describe('The plan number, as read_board lists it'),
 };
 
 const boardText = (board: AgentBoard): string => {
@@ -80,8 +83,6 @@ const boardText = (board: AgentBoard): string => {
       : [
           `${board.cancelledPlans} cancelled plans not listed; read_cancelled_plans lists them, and read_board with a planId shows one.`,
         ]),
-    '',
-    'Lead sequence: create the card assigned to the worker, move it to queued, watch it (or rely on the default watch), then dispatch the worker naming the card number. A backlog card cannot be accepted.',
     '',
     statusLegend([...new Set(board.tasks.map((task) => task.status))], board.granted),
   ].join('\n');
