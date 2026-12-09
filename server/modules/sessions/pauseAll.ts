@@ -191,11 +191,13 @@ const beginHold = async (userId: number, kind: 'pause' | 'stop'): Promise<void> 
     (was ? (toStopByUser.get(userId) ?? 0) : 0) + runningCoveredIds(userId).length - coveredBefore,
   );
   if (!was || kind === 'stop') kindByUser.set(userId, kind);
+  const startedAt = pausedAtByUser.get(userId) ?? new Date();
+  pausedAtByUser.set(userId, startedAt);
   try {
     const [stored] = await sequelize.query<{ allPausedAt: Date }>(
-      `UPDATE "users" SET "allPausedAt" = COALESCE("allPausedAt", now()) WHERE "id" = :userId
+      `UPDATE "users" SET "allPausedAt" = COALESCE("allPausedAt", :startedAt) WHERE "id" = :userId
        RETURNING "allPausedAt"`,
-      { replacements: { userId }, type: QueryTypes.SELECT },
+      { replacements: { userId, startedAt }, type: QueryTypes.SELECT },
     );
     if (stored === undefined) throw new Error(`User ${userId} not found for the hold`);
     pausedAtByUser.set(userId, new Date(stored.allPausedAt));
