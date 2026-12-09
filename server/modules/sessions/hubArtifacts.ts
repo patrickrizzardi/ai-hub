@@ -1,3 +1,4 @@
+import { isHubFrameKind } from '../../../shared/validation/Artifact';
 import { redactError } from '../../database/rehearsal-guards';
 import Agent from '../../database/models/Agent';
 import Project from '../../database/models/Project';
@@ -131,7 +132,9 @@ export const artifactOps = (caller: Caller): ArtifactOps => ({
           label: frame.label,
           kind: frame.kind,
           width: frame.width,
-          content: frame.content,
+          content: isHubFrameKind(frame.kind)
+            ? `(a ${frame.kind} the hub recorded; the owner views it in the hub at the artifact link)`
+            : frame.content,
         })),
         marksText: formatMarks(detail, detail.marks, frameNames),
         markCount: detail.marks.length,

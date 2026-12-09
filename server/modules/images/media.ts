@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { UPLOAD_CHUNK_BYTES } from '../../../shared/validation/SessionImage';
+import { serveProofMedia } from '../artifacts/proof/serve';
 import { readFile } from '../files/store';
 import type { FileDownload } from '../files/store';
 import { signedInBy } from '../../transport/hooks/auth';
@@ -22,6 +23,8 @@ import { putChunk, readImage } from './store';
  *       that completes it; 409 { upload } when `offset` is not where the upload is (store.ts putChunk)
  *   GET /api/v1/media/images/:imageId                     the image's bytes
  *   GET /api/v1/media/files/:fileId                       the file's original bytes (see below)
+ *   GET /api/v1/media/proof/:mediaId                      a proof recording's bytes, streamed from disk
+ *       with Range support (modules/artifacts/proof/serve.ts); the owner's only, else 404
  *
  * Every request, before anything else: the hub_session cookie must hold a live sign-in, checked by
  * the same function requireUser uses (transport/hooks/auth.ts signedInBy), else 401; nothing is
@@ -52,6 +55,7 @@ const PREFIX = '/api/v1/media/';
 const CHUNK_ROUTE = /^uploads\/([^/]+)\/chunk$/;
 const IMAGE_ROUTE = /^images\/([^/]+)$/;
 const FILE_ROUTE = /^files\/([^/]+)$/;
+const PROOF_ROUTE = /^proof\/([^/]+)$/;
 
 export const PUTS_PER_MINUTE = 400;
 export const GETS_PER_MINUTE = 1200;
@@ -241,7 +245,7 @@ const getFileRoute = async (
 };
 
 interface Route {
-  kind: 'chunk' | 'image' | 'file';
+  kind: 'chunk' | 'image' | 'file' | 'proof';
   id: string;
 }
 
@@ -253,6 +257,7 @@ const routeOf = (method: string | undefined, pathname: string): Route | null => 
     ['chunk', CHUNK_ROUTE, 'PUT'],
     ['image', IMAGE_ROUTE, 'GET'],
     ['file', FILE_ROUTE, 'GET'],
+    ['proof', PROOF_ROUTE, 'GET'],
   ];
   for (const [kind, pattern, wanted] of candidates) {
     const found = pattern.exec(rest);
@@ -296,7 +301,8 @@ export const createMediaListener = ({
       answer(response, 429, { error: 'Too many requests' });
       return;
     }
-    if (route.kind === 'file') await getFileRoute(response, userId, route.id);
+    if (route.kind === 'proof') await serveProofMedia(request, response, userId, route.id);
+    else if (route.kind === 'file') await getFileRoute(response, userId, route.id);
     else await getImageRoute(response, userId, route.id);
   };
   return createServer((request, response) => {

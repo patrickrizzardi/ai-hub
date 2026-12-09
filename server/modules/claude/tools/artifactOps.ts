@@ -1,4 +1,4 @@
-import type { ArtifactKind } from '../../../../shared/validation/Artifact';
+import type { ArtifactKind, FrameKind } from '../../../../shared/validation/Artifact';
 
 /*
  * The ops behind the artifact tools (artifacts.ts; sessions/hubArtifacts.ts), part of HubOps
@@ -68,7 +68,7 @@ export interface ArtifactReadAnswer {
   frames: Array<{
     id: string;
     label: string;
-    kind: ArtifactKind;
+    kind: FrameKind;
     // the page width the side-by-side view draws the frame at
     width: number;
     content: string;
