@@ -1,35 +1,11 @@
 import type { ReactElement } from 'react';
 
-import type { IconName } from '@/components/ui/Icon';
 import { Icon } from '@/components/ui/Icon';
 import { cx } from '@/lib/cx';
 
 import type { CiSummary, CoverageSummary, VerdictKind } from '../logic/proofModel';
 import { ciLook } from './ciLook';
-
-const looks: Record<
-  VerdictKind,
-  { readonly word: string; readonly icon: IconName; readonly box: string; readonly text: string }
-> = {
-  needsChief: {
-    word: 'Needs Chief',
-    icon: 'door',
-    box: 'bg-warn-wash border-warn-hair',
-    text: 'text-warn',
-  },
-  wouldAutoMerge: {
-    word: 'Would auto-merge',
-    icon: 'checkCircle',
-    box: 'bg-ok-soft border-ok-edge',
-    text: 'text-ok',
-  },
-  noProof: {
-    word: 'No proof',
-    icon: 'crossCircle',
-    box: 'bg-crit-wash border-crit-edge',
-    text: 'text-crit',
-  },
-};
+import { verdictLooks } from './verdictLook';
 
 const ciWords = (ci: CiSummary): { readonly text: string; readonly count: string | null } => {
   if (ci.state === 'passed') {
@@ -63,7 +39,7 @@ export const VerdictStrip = ({
   coverage,
   olderHeadSha,
 }: VerdictStripProps): ReactElement => {
-  const look = looks[verdict];
+  const look = verdictLooks[verdict];
   const ciAppearance = ciLook[ci.state];
   const covered = coverage.touched > 0 && coverage.undriven.length === 0;
   const verdictBox = olderHeadSha === null ? look.box : 'bg-transparent border-line-strong';
