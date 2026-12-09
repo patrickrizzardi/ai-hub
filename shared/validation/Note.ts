@@ -8,7 +8,7 @@ import {
   singleLine,
 } from './LibraryItem';
 import { queryNumber } from './queryNumber';
-import { TEXT_EDIT_CALL_MAX, TextEditSchema } from './TextEdit';
+import { TextEditListSchema } from './TextEdit';
 
 /*
  * A note: what an agent wrote down to know again later, kept by the hub (server/modules/notes/).
@@ -221,11 +221,7 @@ export const NoteUpdateSchema = v.pipe(
 // update_note `edits`: exact-text replacements of the note's body (shared/validation/TextEdit.ts),
 // applied in order to the body at the version the caller sent. The result is held to the same
 // checks as a whole `body` (the token limit, NoteBodySchema).
-export const NoteEditListSchema = v.pipe(
-  v.array(TextEditSchema),
-  v.minLength(1, 'Give at least one edit'),
-  v.maxLength(TEXT_EDIT_CALL_MAX, `At most ${TEXT_EDIT_CALL_MAX} edits per call`),
-);
+export const NoteEditListSchema = TextEditListSchema;
 
 // An archive's reason: 1 to 500 characters once trimmed. An agent's archive requires one; the owner's
 // archive from the Notes page has none.
