@@ -335,7 +335,7 @@ const resolveRequest = async (caller: OrgCaller, request: DispatchRequest): Prom
             .sessionId,
           handoff,
         };
-  const sentFor = request.taskId === undefined ? null : await cardSentFor(caller, request.taskId);
+  const sentFor = await cardSentFor(caller, request.taskId);
   const { text, mode, title } = briefedStart(seat.backBrief, request.text);
   return {
     input: {
@@ -349,7 +349,7 @@ const resolveRequest = async (caller: OrgCaller, request: DispatchRequest): Prom
       ...(title === undefined ? {} : { title }),
       ...(request.worktree === undefined ? {} : { worktree: request.worktree }),
       ...(replaced === null ? {} : { replaces: replaced }),
-      ...(sentFor === null ? {} : { sentForTaskId: sentFor }),
+      sentForTaskId: sentFor,
       brief: request.text,
       ...(await passedOf(caller, request.attachmentIds)),
     },

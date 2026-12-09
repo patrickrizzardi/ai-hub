@@ -6,6 +6,8 @@ import { launchableProjects, resolveLaunchProject } from '../projects/launch';
 import type { AgentProjects } from '../projects/launch';
 import { liveWorktreeOf } from '../worktrees/store';
 import { stillGranted } from './hubGrant';
+import { moveSoonOf } from './moveSoon';
+import type { MoveSession } from './moveSoon';
 import { ownedSession, publishSessionUpdated } from './sessions';
 
 /*
@@ -44,6 +46,7 @@ const attachedText = ({ ready, notReady }: AgentProjects): string => {
 
 export const projectOps = (
   caller: HubCaller & { agentId: number },
+  moveSession: MoveSession,
 ): Pick<HubOps, 'changeProject'> => ({
   changeProject: async (projectId) => {
     await stillGranted(caller, 'mcp__hub__change_project');
@@ -102,6 +105,14 @@ export const projectOps = (
       { where: { id: session.id, userId } },
     );
     publishSessionUpdated(userId, session.id);
+    const where =
+      project === null ? 'no project (an empty scratch folder)' : `the project ${project.name}`;
+    moveSoonOf(
+      session.id,
+      moveSession,
+    )(
+      `You moved to ${where}, so this session now works in its folder. Carry on with your task there.`,
+    );
     return { state: 'moved', project };
   },
 });

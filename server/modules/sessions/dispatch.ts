@@ -285,7 +285,7 @@ const hubToolsOf = async (
         limits,
         (text) => {
           // oxlint-disable-next-line typescript/no-use-before-define -- defined below, and only called later, at run time
-          moveSession(userId, sessionId, text);
+          moveSession(userId, sessionId, text, attach);
         },
         attach(sessionId),
       ),
@@ -637,9 +637,17 @@ export const deliverHubMessage = async (
  * where the session's row and its worktree now say (sessionPlace, read when the turn is prepared);
  * with no run going, the message starts one there. Either way the step that was stopped counts as
  * one stretch of work with the next, so a dispatcher waiting on the session gets one report at the
- * end of both (turns.ts). Never throws: the change it follows is made already, and stays.
+ * end of both (turns.ts). The interrupt carries the session's own attach (the one its hub tools were
+ * built with), as the next run's tools and inbox are built from it: with the hub's attach instead, a
+ * later wake of the session would no longer bind its report to the dispatcher (hubOps.ts sendResolved).
+ * Never throws: the change it follows is made already, and stays.
  */
-export const moveSession = (userId: number, sessionId: string, text: string): void => {
+export const moveSession = (
+  userId: number,
+  sessionId: string,
+  text: string,
+  attach: (sessionId: string) => Emit = hubAttachOf,
+): void => {
   const going = runningTurn(sessionId) !== undefined;
   const sent = going
     ? dispatch({
@@ -648,7 +656,7 @@ export const moveSession = (userId: number, sessionId: string, text: string): vo
         text,
         interrupt: true,
         skipRelevance: true,
-        attach: hubAttachOf,
+        attach,
       }).then(() => undefined)
     : sendHubMessage(userId, sessionId, text, null);
   sent.catch((error: unknown) => {
