@@ -5,7 +5,7 @@ import { HUB_TOOL_PREFIX } from './toolBlocks';
 
 export const TOOL_MAP_VERSION = 2;
 
-const TOOL_MAP_HEADER = [
+export const TOOL_MAP_HEADER = [
   'One line per tool you hold, grouped.',
   '"not … (use …)" names a tool that could be mistaken for it; a line without it needs no such choice, or had no room to name one.',
   '"(use …)" is left out for a tool you don\'t hold.',

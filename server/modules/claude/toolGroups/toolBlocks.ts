@@ -36,7 +36,7 @@ export type ToolBlockId =
   | 'lessonTools'
   | 'ownerDecisionTools';
 
-const TOOL_BLOCKS: ReadonlyArray<ToolBlock> = [
+export const TOOL_BLOCKS: ReadonlyArray<ToolBlock> = [
   gitBlock,
   sshBlock,
   agentsBlock,
