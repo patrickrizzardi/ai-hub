@@ -26,9 +26,7 @@ A change may name any note you can see, including notes other agents wrote (the 
 A refused call saves nothing and says why; fix it and send again. The answer gives your always-on tokens before and after the changes.`;
 
 const noteId = z.number().int().positive();
-const reason = z
-  .string()
-  .describe(`One sentence on why, up to ${NOTE_CLEANUP_REASON_MAX} characters`);
+const reason = z.string().min(1).max(NOTE_CLEANUP_REASON_MAX).describe('One sentence on why');
 
 const archiveChange = z.object({
   kind: z.literal('archive'),

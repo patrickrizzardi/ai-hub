@@ -37,8 +37,10 @@ const request = z
       ),
     paths: z
       .array(z.string())
+      .min(1)
+      .max(RECON_CAPS.pathsPerRequest)
       .optional()
-      .describe(`1 to ${RECON_CAPS.pathsPerRequest} files or folders`),
+      .describe('The files or folders to read'),
     question: z
       .string()
       .optional()

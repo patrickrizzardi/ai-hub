@@ -163,7 +163,7 @@ const commit = {
     .max(10)
     .optional()
     .describe(
-      'Trailer lines added at the end of the message, each "Key: value" on one line: a key of a letter then letters, digits and dashes (at most 60 characters) and a value of 1 to 500 characters, such as a co-author line; the hub adds none of its own',
+      'Trailer lines added at the end of the message, each "Key: value" on one line: a key of a letter then letters, digits and dashes, and a value, such as a co-author line; the hub adds none of its own',
     ),
 };
 

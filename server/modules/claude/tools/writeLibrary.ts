@@ -3,7 +3,12 @@ import { z } from 'zod';
 import { boardScopes, watchKinds } from '../../../../shared/validation/Board';
 import { claudeEffort, claudeModel } from '../../../../shared/validation/Claude';
 import { triggerBy } from '../../../../shared/validation/Rule';
+import { NOTE_MAX_LENGTH } from '../../../../shared/validation/LibraryChange';
 import type { LibraryToolProposal } from '../../../../shared/validation/LibraryChange';
+import {
+  LIBRARY_DESCRIPTION_MAX,
+  LIBRARY_NAME_MAX,
+} from '../../../../shared/validation/LibraryItem';
 import { failure, toolText } from './contract';
 import type { HubOps, ToolText } from './contract';
 import type { ProposeOutcome } from './libraryChangeOps';
@@ -36,7 +41,8 @@ const targetId = (what: string, lister: string): z.ZodOptional<z.ZodNumber> =>
 const reason = z
   .string()
   .min(1)
-  .describe('Why you propose this, up to 2000 characters; the owner reads it beside the change');
+  .max(NOTE_MAX_LENGTH)
+  .describe('Why you propose this; the owner reads it beside the change');
 
 const onPending = z
   .number()
@@ -56,7 +62,7 @@ const ids = (what: string, extra = ''): z.ZodOptional<z.ZodArray<z.ZodNumber>> =
 
 // A library item's name: one line, unique where `unique` says.
 const nameOf = (unique: string): z.ZodOptional<z.ZodString> =>
-  z.string().optional().describe(`One line, 1 to 120 characters${unique}`);
+  z.string().min(1).max(LIBRARY_NAME_MAX).optional().describe(`One line${unique}`);
 
 // A rule's or runbook's roles: every agent holding one of them gets the item.
 const itemRoles = (what: string): z.ZodOptional<z.ZodArray<z.ZodNumber>> =>
@@ -94,9 +100,11 @@ const agentInput = {
   name: nameOf('; agent names may repeat'),
   description: z
     .string()
+    .min(1)
+    .max(LIBRARY_DESCRIPTION_MAX)
     .nullable()
     .optional()
-    .describe('What the agent is for: one line, 1 to 255 characters; null clears it'),
+    .describe('What the agent is for, on one line; null clears it'),
   definition: z.string().optional().describe("The agent's system prompt, whole; may be empty"),
   defaultModel: z.enum(claudeModel).optional(),
   defaultEffort: z.enum(claudeEffort).optional(),
@@ -147,8 +155,10 @@ const ruleInput = {
   name: nameOf(', unique among rules'),
   description: z
     .string()
+    .min(1)
+    .max(LIBRARY_DESCRIPTION_MAX)
     .optional()
-    .describe('One line, 1 to 255 characters; for a RELEVANCE rule, when the rule applies'),
+    .describe('One line; for a RELEVANCE rule, when the rule applies'),
   trigger: z
     .enum(Object.values(triggerBy))
     .optional()
@@ -171,8 +181,10 @@ const runbookInput = {
   name: nameOf(', unique among runbooks'),
   description: z
     .string()
+    .min(1)
+    .max(LIBRARY_DESCRIPTION_MAX)
     .optional()
-    .describe('What the runbook is for: one line, 1 to 255 characters'),
+    .describe('What the runbook is for, on one line'),
   content: z.string().optional().describe("The runbook's text, whole; not empty"),
   roleIds: itemRoles('runbook'),
   projectId: itemProject('runbook'),
@@ -184,8 +196,10 @@ const roleInput = {
   onPending,
   name: z
     .string()
+    .min(1)
+    .max(LIBRARY_NAME_MAX)
     .optional()
-    .describe('One line, 1 to 120 characters, unique ignoring case; needed for a new role'),
+    .describe('One line, unique ignoring case; needed for a new role'),
 };
 
 const projectInput = {
@@ -198,7 +212,8 @@ const projectInput = {
   onPending,
   description: z
     .string()
-    .describe('The new description: one line, at most 255 characters; empty clears it'),
+    .max(LIBRARY_DESCRIPTION_MAX)
+    .describe('The new description, on one line; empty clears it'),
 };
 
 // What the call answers once the change is filed: a new card, one that replaced a waiting request

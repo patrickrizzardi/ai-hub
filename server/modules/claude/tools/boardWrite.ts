@@ -7,7 +7,7 @@ import { failure, toolText } from './contract';
 import type { HubOps } from './contract';
 import { OWNER_READS } from '../../../../shared/ownerText';
 
-export const UPDATE_TASK_DESCRIPTION = `Edits a task board card you may change and answers with it as saved: the fields you name, its trigger and its checklist; a field left out stays as it is. You may change your own card, one you lead or created, or one in a status you hold a grant on. Editing notes needs the version read_task showed: a card changed since saves nothing and answers with its current title, version and notes to merge from. Other fields apply to the card as it is now.`;
+export const UPDATE_TASK_DESCRIPTION = `Edits a task board card you may change and answers with it as saved: the fields you name, its trigger and its checklist; a field left out stays as it is. You may change your own card, one you lead or created, or one in a status you hold a grant on. Editing notes needs the version read_task showed: a card changed since saves nothing and answers with its current title, version and notes to merge from. Other fields apply to the card as it is now. A project holds at most ${MAX_FILE_TRIGGERS} waiting fileChange triggers.`;
 
 export const CREATE_TASK_DESCRIPTION = `Adds a card to the task board backlog and answers with it. A backlog card cannot be accepted: move_task queues it first, and only the agent it is assigned to accepts it. It writes no plan: planId puts the card under a plan that exists.`;
 
@@ -58,7 +58,7 @@ const trigger = z
   .nullable()
   .optional()
   .describe(
-    `When a parked card returns to backlog; only a parked card has one; null clears it; one already met when set fires at once. A fileChange trigger needs the card in a project whose workspace is ready, and a project holds at most ${MAX_FILE_TRIGGERS} waiting ones; a card with an unfired fileChange trigger refuses a projectId change unless the same call sets or clears the trigger`,
+    `When a parked card returns to backlog; only a parked card has one; null clears it; one already met when set fires at once. A fileChange trigger needs the card in a project whose workspace is ready; a card with an unfired fileChange trigger refuses a projectId change unless the same call sets or clears the trigger`,
   );
 
 const updateInput = {

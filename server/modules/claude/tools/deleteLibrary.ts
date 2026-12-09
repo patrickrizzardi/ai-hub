@@ -1,6 +1,9 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import type { LibraryDeletableKind } from '../../../../shared/validation/LibraryChange';
+import {
+  NOTE_MAX_LENGTH,
+  type LibraryDeletableKind,
+} from '../../../../shared/validation/LibraryChange';
 import { failure, toolText } from './contract';
 import type { HubOps, ToolText } from './contract';
 import { submittedText } from './writeLibrary';
@@ -20,7 +23,8 @@ export const DELETE_ROLE_DESCRIPTION =
 const reason = z
   .string()
   .min(1)
-  .describe('Why the item should go, up to 2000 characters; the owner reads it beside the delete');
+  .max(NOTE_MAX_LENGTH)
+  .describe('Why the item should go; the owner reads it beside the delete');
 
 const idOf = (what: string, lister: string): z.ZodNumber =>
   z.number().int().positive().describe(`The ${what} to delete (${lister})`);

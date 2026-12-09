@@ -7,18 +7,26 @@ import { normalizeMarkdown } from '../utils/libraryText';
  * The limits match the varchar(255) the columns are.
  */
 
+export const LIBRARY_NAME_MAX = 120;
+export const LIBRARY_DESCRIPTION_MAX = 255;
+
 export const singleLine = v.regex(/^[^\n\r]*$/, 'Must be a single line');
 
 export const LibraryNameSchema = v.pipe(
   v.string(),
   v.trim(),
   v.minLength(1),
-  v.maxLength(120),
+  v.maxLength(LIBRARY_NAME_MAX),
   singleLine,
 );
 
 // A one-line description that may be left empty: a project's, where '' is no description.
-export const OptionalDescriptionSchema = v.pipe(v.string(), v.trim(), v.maxLength(255), singleLine);
+export const OptionalDescriptionSchema = v.pipe(
+  v.string(),
+  v.trim(),
+  v.maxLength(LIBRARY_DESCRIPTION_MAX),
+  singleLine,
+);
 
 export const LibraryDescriptionSchema = v.pipe(OptionalDescriptionSchema, v.minLength(1));
 

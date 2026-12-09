@@ -1,6 +1,7 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { GROUP_NAME_MAX, ORG_EDITS_MAX, orgLineKinds } from '../../../../shared/validation/Org';
+import { NOTE_MAX_LENGTH } from '../../../../shared/validation/LibraryChange';
 import type { HubOps } from './contract';
 import { submitChange } from './writeLibrary';
 
@@ -70,9 +71,8 @@ const orgInput = {
   reason: z
     .string()
     .min(1)
-    .describe(
-      'Why you propose these changes, up to 2000 characters; the owner reads it beside them',
-    ),
+    .max(NOTE_MAX_LENGTH)
+    .describe('Why you propose these changes; the owner reads it beside them'),
   edits: z.array(edit).min(1).max(ORG_EDITS_MAX).describe('The edits, in the order they apply'),
 };
 

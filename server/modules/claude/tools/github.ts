@@ -229,6 +229,8 @@ const ciRuns = {
     .describe(`How many runs; left out, ${RUNS_SHOWN_DEFAULT}`),
 };
 
+const WORKFLOW_INPUTS_MAX = 25;
+
 const workflowDispatch = {
   workflow: z
     .string()
@@ -247,10 +249,14 @@ const workflowDispatch = {
     ),
   inputs: z
     .record(z.string().min(1).max(100), z.string().max(2000))
-    .refine((inputs) => Object.keys(inputs).length <= 25, 'At most 25 inputs')
+    .refine(
+      (inputs) => Object.keys(inputs).length <= WORKFLOW_INPUTS_MAX,
+      `At most ${WORKFLOW_INPUTS_MAX} inputs`,
+    )
+    .meta({ maxProperties: WORKFLOW_INPUTS_MAX })
     .optional()
     .describe(
-      "The workflow's inputs by name, at most 25; left out, none (GitHub then uses each input's own default)",
+      "The workflow's inputs by name; left out, none (GitHub then uses each input's own default)",
     ),
   reason: reasonField,
 };

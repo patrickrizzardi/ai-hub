@@ -27,7 +27,7 @@ const inputShape = (maxCallSeconds: number): Record<string, z.ZodType> => ({
     .record(z.string(), z.union([z.string(), z.number()]))
     .optional()
     .describe(
-      `The probe's arguments by name, as the list gives them (for example {"unit": "nginx.service", "lines": 200}). Left out: none, right for a probe that takes none. A missing required argument, an argument the probe does not take or a value that does not match is refused naming the argument`,
+      `The probe's arguments by name, as the list gives them (for example {"unit": "nginx.service", "lines": 200}). Left out: none, right for a probe that takes none. A missing argument, an argument the probe does not take or a value that does not match is refused naming the argument`,
     ),
   timeoutSeconds: timeoutField(maxCallSeconds),
 });
