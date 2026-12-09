@@ -6,7 +6,7 @@ import { join } from 'node:path';
 const SNAPSHOT_POOL_URL = 'https://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main';
 const OPENSSH_VERSION = '10.0p1-7+deb13u4';
 
-interface PinnedDebianPackage {
+export interface PinnedDebianPackage {
   poolPath: string;
   sha256: string;
 }
@@ -55,7 +55,7 @@ const fetchedLocations = (): FetchedOpenssh => ({
   libraryFolder: join(FETCHED_FOLDER, 'lib'),
 });
 
-const downloadPackage = async (
+export const downloadPackage = async (
   pinned: PinnedDebianPackage,
   intoFolder: string,
 ): Promise<string> => {
