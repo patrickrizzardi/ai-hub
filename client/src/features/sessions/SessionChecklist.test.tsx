@@ -50,6 +50,18 @@ const cards = (): SessionChecklist => ({
   ],
 });
 
+const tabFromTo = async (
+  user: ReturnType<typeof userEvent.setup>,
+  from: HTMLElement,
+  target: HTMLElement,
+): Promise<void> => {
+  from.focus();
+  for (let stops = 0; stops < 6 && document.activeElement !== target; stops += 1) {
+    await user.tab();
+  }
+  expect(document.activeElement).toBe(target);
+};
+
 const taskFrame = (id: number, status: 'done'): unknown => ({
   type: 'rowUpdated',
   kind: 'task',
@@ -90,11 +102,7 @@ test('Medium: a card’s box flips when it moves, a ticked step refreshes its li
   );
 
   const workingRow = rowOf('Build the tray');
-  within(tray).getByRole('switch', { name: 'Hide done' }).focus();
-  for (let stops = 0; stops < 6 && document.activeElement !== workingRow; stops += 1) {
-    await user.tab();
-  }
-  expect(document.activeElement).toBe(workingRow);
+  await tabFromTo(user, within(tray).getByRole('switch', { name: 'Hide done' }), workingRow);
   expect(
     (await screen.findAllByText(/Frontend Engineer · #2 · Working \d+[mh]/)).length,
   ).toBeGreaterThan(0);
@@ -142,7 +150,7 @@ test('Medium: a burst of ticked steps refetches the checklist once, after the bu
   expect(checklistReads()).toBe(1);
 
   jest.useFakeTimers();
-  await act(async () => {
+  act(() => {
     for (let tick = 0; tick < 20; tick += 1) {
       server.socket.onmessage?.({
         data: JSON.stringify({
@@ -153,7 +161,7 @@ test('Medium: a burst of ticked steps refetches the checklist once, after the bu
       } as MessageEvent);
     }
   });
-  await act(async () => {
+  act(() => {
     jest.advanceTimersByTime(250);
   });
   expect(checklistReads()).toBe(1);
