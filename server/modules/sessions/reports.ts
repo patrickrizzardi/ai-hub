@@ -287,6 +287,13 @@ const parentDispatcherOf = async (sessionId: string): Promise<Dispatcher | undef
     return null;
   })) ?? undefined;
 
+const receiverOf = async (
+  sessionId: string,
+  dispatcher: Dispatcher | undefined,
+  toParent: boolean,
+): Promise<Dispatcher | undefined> =>
+  dispatcher ?? (toParent ? await parentDispatcherOf(sessionId) : undefined);
+
 const handOn = async (
   report: AgentReport,
   { dispatcher, toParent, how }: Settling,
@@ -304,8 +311,7 @@ const handOn = async (
       }
     }
   }
-  const owedTo = dispatcher ?? (toParent ? await parentDispatcherOf(report.sessionId) : undefined);
-  wakeDispatcher(report, owedTo);
+  wakeDispatcher(report, await receiverOf(report.sessionId, dispatcher, toParent));
 };
 
 const howSettled = (report: AgentReport): SettledHow => {
@@ -379,12 +385,8 @@ export const noteOwnerMessage = (sessionId: string): void => {
 export const dispatcherOf = (sessionId: string): Dispatcher | undefined =>
   dispatchers.get(sessionId);
 
-// Who the report of the session's run in progress is owed to, by the delivery path's own lookup
-// (handOn): its dispatcher, else its stored parent's live end unless the owner's message started
-// the run; undefined when nobody.
 export const reportReceiverOf = async (sessionId: string): Promise<Dispatcher | undefined> =>
-  dispatchers.get(sessionId) ??
-  (ownerMessaged.has(sessionId) ? undefined : parentDispatcherOf(sessionId));
+  receiverOf(sessionId, dispatchers.get(sessionId), !ownerMessaged.has(sessionId));
 
 // The session was handed off to this successor: its last report says so (see handedOff).
 export const markHandedOff = (sessionId: string, successorId: string): void => {
