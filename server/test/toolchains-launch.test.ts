@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { IDLE_BIN_FOLDER } from '../modules/bashIdle/launch';
 import type { RunOptions, startTurn } from '../modules/claude/execute';
+import { SANDBOX_CACHE } from '../modules/sandbox/projectCacheConfig';
 import type { ToolchainDefinition } from '../modules/toolchains/definition';
 import { createGoDefinition } from '../modules/toolchains/definitions/go';
 import { createNodeDefinition } from '../modules/toolchains/definitions/node';
@@ -458,8 +459,8 @@ describe("a writable launch of a project's toolchains", () => {
   });
 
   // Bug caught: the image's Bun-backed node (or the oldest version picked) answering for plain
-  // `node`; the installs after the hub's PATH (only hub-run and hub-wait's folder ahead of them); a
-  // cache's bin folder (agent-written, kept across sessions) ahead of a verified install; the
+  // `node`; the installs after the hub's PATH (only hub-run and hub-wait's folder ahead of them, the
+  // project cache's bin folder last); a cache's bin folder (agent-written, kept across sessions) ahead of a verified install; the
   // versioned names missing, pointing at the wrong version, or made for a toolchain with one
   // version picked (Go).
   test('puts the installs first on PATH, newest first, with versioned names where two versions are picked', () => {
@@ -476,7 +477,7 @@ describe("a writable launch of a project's toolchains", () => {
       join(cache, 'node/npm-global/bin'),
       join(cache, 'go/gopath/bin'),
     ]);
-    expect(path.slice(8).join(':')).toBe(hubPath);
+    expect(path.slice(8).join(':')).toBe(`${hubPath}:${join(SANDBOX_CACHE, 'elan', 'bin')}`);
     expect([
       seen.out.get('node'),
       seen.out.get('node-26'),
