@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from 'bun:test';
-import { readdir, readFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as sdk from '@anthropic-ai/claude-agent-sdk';
@@ -32,6 +32,7 @@ let fixtures: SshdFixtures;
 let run: typeof startTurn;
 let service: LoopbackMcp;
 let restoreEnv = (): void => undefined;
+let ownTemporaryFolder = '';
 let userId = 0;
 let serverId = 0;
 let logged: Array<string> = [];
@@ -106,7 +107,12 @@ beforeAll(async () => {
   const user = await User.create({ email: 'tunnel@test.local', password: 'unused', name: 'T' });
   userId = user.id;
   // the address policy lets only the hub admin reach the loopback sshd
-  restoreEnv = setEnv({ HUB_ADMIN_USER_ID: String(userId), HUB_SELF_ADDRESSES: '' });
+  ownTemporaryFolder = await mkdtemp(join(tmpdir(), 'tunnel-'));
+  restoreEnv = setEnv({
+    HUB_ADMIN_USER_ID: String(userId),
+    HUB_SELF_ADDRESSES: '',
+    TMPDIR: ownTemporaryFolder,
+  });
   await createAccount(userId, { name: 'Claude', token: TEST_CLAUDE_TOKEN });
   service = startLoopbackMcp();
   await mock.module('@anthropic-ai/claude-agent-sdk', () => ({ ...sdk, startup: fakeStartup }));
@@ -134,6 +140,7 @@ afterAll(async () => {
   await closeAllServerConnections();
   await service.stop();
   await db.stop();
+  await rm(ownTemporaryFolder, { recursive: true, force: true });
 });
 
 // An agent with an MCP server on SSH server `onServer`, and the options a work turn of it runs with.
@@ -199,7 +206,10 @@ const sshMasters = async (): Promise<Array<number>> => {
     if (!/^\d+$/.test(entry)) continue;
     const cmdline = await readFile(`/proc/${entry}/cmdline`, 'utf8').catch(() => '');
     const [program = ''] = cmdline.split('\0');
-    if (program.endsWith('/ssh') && cmdline.includes('hub-server-access')) {
+    if (
+      program.endsWith('/ssh') &&
+      cmdline.includes(join(ownTemporaryFolder, 'hub-server-access'))
+    ) {
       masters.push(Number(entry));
     }
   }

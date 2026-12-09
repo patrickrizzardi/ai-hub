@@ -1,7 +1,8 @@
 import { mkdir, mkdtemp, readdir, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test } from 'bun:test';
+import { beforeAll, expect, test } from 'bun:test';
+import { providePrograms } from '../../test/nativeSshd';
 import { sshBinary } from './sshBinaries';
 import { waitForSocket } from './socketWait';
 import { sweepOrphans } from './sweepOrphans';
@@ -12,6 +13,10 @@ import { sweepOrphans } from './sweepOrphans';
  * to a user's server, or the sweep ends a process that is not the hub's (an agent of the user's
  * own) or fails on a folder that does not exist yet.
  */
+
+beforeAll(async () => {
+  await providePrograms();
+});
 
 test('a leftover agent, master and socket are ended and removed; an agent elsewhere and a missing folder are left alone', async () => {
   const root = await mkdtemp(join(tmpdir(), 'sweep-'));
