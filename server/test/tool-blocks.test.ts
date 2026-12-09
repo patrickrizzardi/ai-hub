@@ -49,7 +49,7 @@ const CONTEXT_TEXT = 'the hub asks the session to hand its work off';
 const HANDOFF_TEXT = 'A handoff is state, remaining and traps';
 
 // The library sections, by a phrase only that section has.
-const FILING_TEXT = 'It files a request for the owner and changes nothing now';
+const FILING_TEXT = 'It changes nothing now; the answer is';
 const WAITING_TEXT = 'When the item already has a change waiting';
 const CLASH_TEXT = 'A merge clashes when the same field';
 const FIELDS_TEXT = 'A field left out keeps the item';
@@ -520,19 +520,14 @@ describe('the text hub tools share, sent once per block and only for tools the r
     },
     {
       held: hub('wait_for_agents'),
-      present: [
-        BELOW_SIGHT_TEXT,
-        REPORT_SHAPE_TEXT,
-        HOLD_ENDS_WAIT_TEXT,
-        CONTEXT_TEXT,
-        HANDED_OFF_TEXT,
-      ],
-      absent: [REACH_TEXT, ENDED_RUNS_TEXT, HELD_AGENT_TEXT, HELD_BELOW_TEXT],
+      present: [BELOW_SIGHT_TEXT, REPORT_SHAPE_TEXT, HOLD_ENDS_WAIT_TEXT, HANDED_OFF_TEXT],
+      absent: [CONTEXT_TEXT, REACH_TEXT, ENDED_RUNS_TEXT, HELD_AGENT_TEXT, HELD_BELOW_TEXT],
     },
     {
       held: hub('kill_agent'),
-      present: [REACH_TEXT, REPORT_SHAPE_TEXT, ENDED_RUNS_TEXT, CONTEXT_TEXT],
+      present: [REACH_TEXT, REPORT_SHAPE_TEXT, ENDED_RUNS_TEXT],
       absent: [
+        CONTEXT_TEXT,
         BELOW_SIGHT_TEXT,
         HELD_AGENT_TEXT,
         HELD_BELOW_TEXT,
@@ -609,7 +604,7 @@ describe('the text hub tools share, sent once per block and only for tools the r
       NEW_AGENT_RUN_TEXT,
       CONTEXT_TEXT,
       HANDOFF_TEXT,
-      'An id that is not one of those',
+      'An id from any other source',
       MODEL_TEXT,
       VISIBLE_TEXT,
       NO_SUCH_TEXT,

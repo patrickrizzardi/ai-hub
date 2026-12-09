@@ -1,13 +1,13 @@
 import { HANDOFF_FIELD_MAX } from '../../sessions/replacementHandoff';
 import type { ToolBlock } from './toolBlocks';
 
-const ATTACHMENTS = `attachmentIds sends images and files of your own session with the message. The hub copies each into the receiver's session and delivers it in that turn as if the owner had attached it: an image as an image, a PDF as a document, any other file as text, never as a file on disk. A message without an <attachments> block gives no ids, so an attachment that arrived in an older message must be sent to you again. An id that is not one of those (a waiting upload, another session's or user's, one that does not exist, a malformed one) refuses the whole call, naming the id, and leaves everything as it was. The receiver's copies are its own and outlive your session; each shows in its <attachments> block with an id it can pass on.`;
+const ATTACHMENTS = `attachmentIds sends images and files of your own session with the message. The hub copies each into the receiver's session and delivers it in that turn as if the owner had attached it: an image as an image, a PDF as a document, any other file as text, never as a file on disk. A message without an <attachments> block gives no ids, so an attachment that arrived in an older message must be sent to you again. An id from any other source (a waiting upload, another session's or user's, one that does not exist, a malformed one) refuses the whole call, naming the id, and leaves everything as it was. The receiver's copies are its own and outlive your session; each shows in its <attachments> block with an id it can pass on.`;
 
 const WHOLE_TEXT = `The receiver never sees your conversation: your text and attachments are all it gets, so put in them everything it needs, such as the facts, file contents and decisions the work depends on.`;
 
 const NEW_AGENT_RUN = `The call answers at once with the session id while the agent works on its own. Get the result with wait_for_agents, or carry on: when the agent finishes and you are not waiting on it, the hub sends its closing reply in a <hub-message>. A call that would start a run is refused when the hub's limit on running agents or the agent's own cap is reached; a message to an agent that is already running counts toward neither. While you are held (pause_agent, stop_agent, or the owner's Pause, Stop, Pause all or Stop all), a new agent is created held: its first message waits, and the answer says which holds hold it and what releases each.`;
 
-const CONTEXT_NOTE = `Once per session, the first time its context grows large (the hub's context size setting), the hub asks the session to hand its work off to a fresh session of itself with hand_off, and never again in that session. A report on a session whose context is large is followed by a hub note on its size.`;
+const CONTEXT_NOTE = `Once per session, the first time its context grows large (the hub's context size setting), the hub asks the session to hand its work off to a fresh session of itself with hand_off, and never again in that session.`;
 
 const HANDED_OFF = `A session that handed off is retired and its work, the agents it dispatched included, belongs to its successor: a message or wait aimed at its id is refused naming the successor.`;
 
@@ -17,7 +17,7 @@ const HANDOFF_FIELDS = `A handoff is state, remaining and traps: what the succes
 
 const BELOW_SIGHT = `It may be given the sessionId of any agent below the ones you dispatched, at any depth, to look at it; a session outside your dispatch tree answers "No such session". Seeing a session gives you no right to send to, kill, stop or pause it. Open questions from agents you dispatched (ask_agent) are listed first; answer each with answer_agent.`;
 
-const REPORT_SHAPE = `Its answer gives the agent's report: how the run ended (finished, failed, stopped, interrupted, stalled), how long it ran, the tokens it used and its closing reply. A failed run says why, as a kind and a short reason, for example FAILED (overloaded: API overloaded (529)). The kinds are overloaded, rate_limit, auth, context_overflow, max_turns (the owner's Max turns setting), api_error, tool_error, crash, restart, no_result, service and unknown; a stalled run says stall. A service failure means a database or other service the project attaches did not start or could not be used, so the agent never ran: its reason names the service and ends with the last lines of the service's log.`;
+const REPORT_SHAPE = `Its answer gives the agent's report: how the run ended (finished, failed, stopped, interrupted, stalled), how long it ran, the tokens it used and its closing reply, followed by a hub note when the agent's context is large. A failed run says why, as a kind and a short reason, for example FAILED (overloaded: API overloaded (529)). The kinds are overloaded, rate_limit, auth, context_overflow, max_turns (the owner's Max turns setting), api_error, tool_error, crash, restart, no_result, service and unknown; a stalled run says stall. A service failure means a database or other service the project attaches did not start or could not be used, so the agent never ran: its reason names the service and ends with the last lines of the service's log.`;
 
 const REACH = `It acts on an agent you dispatched or consulted while your org line to it stands (any other id answers "No such session") and goes down the tree, at any depth: to the agents it dispatched, the ones those dispatched, and so on.`;
 
@@ -31,7 +31,7 @@ const HOLD_ENDS_WAIT = `A pause or stop on an agent, from a lead, the owner or P
 
 export const agentsBlock: ToolBlock = {
   id: 'agentTools',
-  version: 3,
+  version: 4,
   sections: [
     {
       tools: ['dispatch_agent', 'consult_agent', 'ask_agent', 'answer_agent'],
@@ -46,7 +46,7 @@ export const agentsBlock: ToolBlock = {
       text: NEW_AGENT_RUN,
     },
     {
-      tools: ['dispatch_agent', 'hand_off', 'wait_for_agents', 'kill_agent'],
+      tools: ['dispatch_agent', 'hand_off'],
       text: CONTEXT_NOTE,
     },
     {
