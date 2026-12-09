@@ -1,3 +1,4 @@
+import { withDispatchCard } from './dispatchCard';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { RunOptions, startTurn, TurnPrompt } from '../modules/claude/execute';
 import type { HubToolDefinition } from '../modules/claude/tools';
@@ -166,7 +167,7 @@ const writerOf = async (user: number, project: number, name: string): Promise<Wr
         (candidate: HubToolDefinition) => candidate.name === tool,
       );
       if (definition === undefined) throw new Error(`the run has no ${tool}`);
-      return (await definition.handler(input, {
+      return (await definition.handler(await withDispatchCard(tool, input), {
         signal: new AbortController().signal,
       })) as ToolText;
     },

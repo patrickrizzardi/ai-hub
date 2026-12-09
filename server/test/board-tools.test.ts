@@ -1,3 +1,4 @@
+import { withDispatchCard } from './dispatchCard';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { RunOptions, startTurn } from '../modules/claude/execute';
 import type { HubToolDefinition } from '../modules/claude/tools';
@@ -96,7 +97,9 @@ const toolsOf =
       (candidate: HubToolDefinition) => candidate.name === tool,
     );
     if (definition === undefined) throw new Error(`the run has no ${tool}`);
-    return (await definition.handler(input, { signal: new AbortController().signal })) as ToolText;
+    return (await definition.handler(await withDispatchCard(tool, input), {
+      signal: new AbortController().signal,
+    })) as ToolText;
   };
 
 const untilRun = async (
@@ -920,7 +923,8 @@ describe('the retired create_plan tool', () => {
 describe('dispatch_agent taskId', () => {
   // High tier (authorization). Bug caught: a worker dispatched for a card its lead made finding
   // "Card not found"; taskId granting a card the dispatcher cannot see (another owner's included),
-  // or more than that one card; a dispatch with no taskId changed.
+  // or more than that one card; a new agent started with no card, a replacement included; a
+  // continued session needing one.
   const made = async (title: string): Promise<number> =>
     Number(
       /#(\d+)/.exec(textOf(await w.lead('create_task', { title, projectId: w.project })))?.[1],
@@ -936,8 +940,6 @@ describe('dispatch_agent taskId', () => {
 
   test('the worker sent for a card reads it, and nothing else of the lead', async () => {
     const [card, sibling] = [await made('Sent for'), await made('Sibling')];
-    const plain = await workerOf(await dispatchWorker({}, 'no card given'));
-    expect(textOf(await plain('read_task', { id: card }))).toContain('Card not found');
     const sent = await workerOf(await dispatchWorker({ taskId: card }, 'card given'));
     expect(textOf(await sent('read_task', { id: card }))).toContain('Sent for');
     const refused = await sent('read_task', { id: sibling });
@@ -958,6 +960,41 @@ describe('dispatch_agent taskId', () => {
       expect(textOf(refused)).toContain('Card not found');
     }
     expect(await Session.count({ where: { userId: w.user } })).toBe(before);
+  });
+
+  test('a new agent with no taskId is refused naming the fix, and nothing starts', async () => {
+    const { default: Session } = await import('../database/models/Session');
+    const before = await Session.count({ where: { userId: w.user } });
+    const refused = await dispatchWorker({ noCard: true }, 'no card');
+    expect(refused.isError).toBe(true);
+    expect(textOf(refused)).toContain('a new agent needs a card');
+    expect(textOf(refused)).toContain('create_task');
+    expect(textOf(refused)).toContain('throwaway card');
+    expect(textOf(refused)).toContain('catch-all card');
+    expect(await Session.count({ where: { userId: w.user } })).toBe(before);
+  });
+
+  test('a replacement with no taskId is refused the same way, before anything else is checked', async () => {
+    const refused = await dispatchWorker(
+      {
+        noCard: true,
+        replacesSessionId: 'not-a-session',
+        handoff: { state: 'a', remaining: 'b', traps: 'c' },
+      },
+      'replace it',
+    );
+    expect(refused.isError).toBe(true);
+    expect(textOf(refused)).toContain('a new agent needs a card');
+  });
+
+  test('a new agent with a card starts, and a continued session needs none', async () => {
+    const card = await made('Started and continued');
+    const started = await dispatchWorker({ taskId: card }, 'with a card');
+    expect(started.isError).toBeUndefined();
+    const session = /^sessionId: (\S+)$/m.exec(textOf(started))?.[1];
+    const continued = await w.lead('dispatch_agent', { sessionId: session, text: 'more' });
+    expect(continued.isError).toBeUndefined();
+    expect(textOf(continued)).toContain(`sessionId: ${session}`);
   });
 
   test('taskId is only for a new agent', async () => {

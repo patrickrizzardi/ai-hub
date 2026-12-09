@@ -1,3 +1,4 @@
+import { withDispatchCard } from './dispatchCard';
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -350,7 +351,7 @@ const toolsOf =
       (candidate: HubToolDefinition) => candidate.name === tool,
     );
     if (definition === undefined) throw new Error(`the run has no ${tool}`);
-    return (await definition.handler(input, { signal })) as ToolText;
+    return (await definition.handler(await withDispatchCard(tool, input), { signal })) as ToolText;
   };
 
 const textOf = (result: ToolText): string => result.content.map((part) => part.text).join('\n');
@@ -5847,7 +5848,7 @@ describe('handing a session off to a successor', () => {
     const owned = async (table: string, column: string): Promise<Array<string>> =>
       (
         await sequelize.query(
-          `SELECT "${column}" AS "owner" FROM "${table}" WHERE "userId" = :user`,
+          `SELECT "${column}" AS "owner" FROM "${table}" WHERE "userId" = :user AND "${column}" IS NOT NULL`,
           {
             replacements: { user: w.user },
             type: 'SELECT',
