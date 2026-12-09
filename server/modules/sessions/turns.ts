@@ -269,9 +269,9 @@ export const runningStarter = (
   return { start, owner: { sessionId, userId, agentId } };
 };
 
-export const turnsInFlight = (): Array<Promise<unknown>> => [
-  ...[...running.values()].map(async ({ turn }) => turn.done),
+export const stopTurnsInFlight = (): Array<Promise<unknown>> => [
   ...settling,
+  ...[...running.keys()].map(async (sessionId) => stopTurn(sessionId)),
 ];
 
 export const isBusy = (sessionId: string): boolean =>
