@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { QueryTypes } from 'sequelize';
+import { sequelize } from '../database/models';
 import Session from '../database/models/Session';
 import type { RunOptions, startTurn } from '../modules/claude/execute';
 import type { HubToolDefinition } from '../modules/claude/tools';
@@ -6,6 +8,7 @@ import type { ToolText } from '../modules/claude/tools/contract';
 import { fileForOwner, moveTask } from '../modules/board/moves';
 import { insertTask } from '../modules/board/tasks';
 import { inBoardTransaction } from '../modules/board/write';
+import { endOpenQuestions } from '../modules/sessions/ownerQuestions';
 import { readOwnerReply } from '../modules/sessions/ownerReply';
 import type { OwnerReplyAnswer, OwnerReplyModel } from '../modules/sessions/ownerReplyModel';
 import type { ClosedRun } from '../modules/sessions/runLog';
@@ -304,4 +307,38 @@ test('a buried decision becomes exactly one card after the wait; no decision, a 
   expect(cards.find((card) => card.title === 'Ship the migration now?')?.notes).toContain(
     'ASK:Ship the migration now?',
   );
+});
+
+// Bug caught: a hub restart closing an open question as ended and, with it, the only copy of the
+// decision the agent needed: no card in the Inbox. A session that already waits on the owner is not
+// given a second card. Tier: Medium.
+test('a restart files the open question of a session as a card, unless the session already waits on the owner', async () => {
+  const owner: Owner = { user: await h.newUser(), accountId: 0, agentId: 0 };
+  owner.accountId = await h.newAccount(owner.user);
+  owner.agentId = await h.newAgent(owner.user, { name: 'Lead', tools: ['Read'] });
+  const lost = await makeSession(owner);
+  const hasOwnCard = await makeSession(owner);
+  const agentActor = { kind: 'agent', agentId: owner.agentId, sessionId: hasOwnCard } as const;
+  await inBoardTransaction(owner.user, async (write) => {
+    const task = await insertTask(write, agentActor, { title: 'own card' });
+    await fileForOwner(write, agentActor, task, 'needs a call');
+  });
+  for (const [sessionId, text] of [
+    [lost, 'Restart lost this?'],
+    [hasOwnCard, 'Already on a card?'],
+  ] as const) {
+    await sequelize.query(
+      `INSERT INTO "sessionQuestions" ("id", "sessionId", "userId", "agentName", "kind", "text", "options")
+       VALUES ($1, $2, $3, 'Lead', 'open', $4, '[]'::jsonb)`,
+      { bind: [crypto.randomUUID(), sessionId, owner.user, text], type: QueryTypes.INSERT },
+    );
+  }
+
+  await endOpenQuestions();
+
+  const cards = await waitingOf(owner.user);
+  expect(cards.map((card) => card.title).toSorted()).toEqual([
+    'Question from Lead: Restart lost this?',
+    'own card',
+  ]);
 });
