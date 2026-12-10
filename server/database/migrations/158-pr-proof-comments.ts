@@ -1,16 +1,6 @@
 import type { Transaction } from 'sequelize';
 import { sequelize } from '../models';
 
-/*
- * The hub's proof comment on a GitHub pull request (server/modules/proofComment/): one row per
- * (project, pull request), the comment the hub keeps current in place.
- *  - commentId: GitHub's id of the comment, so the next head's verdict edits it instead of posting
- *    another; null until the first post succeeds.
- *  - bodyHash: the hash of the body last written, so a pass that would write the same text spends no
- *    GitHub request; null together with commentId.
- *  - failure: why the last write was refused, null after a write that worked.
- */
-
 const run = async (transaction: Transaction, sql: string): Promise<void> => {
   await sequelize.query(sql, { transaction });
 };

@@ -27,8 +27,6 @@ const step: Step = {
     fixture.project = await newProject(db, fixture.user, 'proof comment project');
   },
 
-  // High: a second row for one pull request (two comments on it), a comment id without the hash of
-  // what it holds, and rows that outlive their project.
   afterUp: async (db: Db) => {
     await db.probe(async (q) => {
       expect(await insertComment(q, {})).toBeNull();
@@ -46,7 +44,6 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a down that leaves the table behind.
   afterDown: async (db: Db) => {
     expect(
       await db.count(
