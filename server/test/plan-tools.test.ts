@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { Op } from 'sequelize';
 import type { RunOptions, startTurn } from '../modules/claude/execute';
 import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
@@ -3076,6 +3077,7 @@ describe('the owner asked in chat first, on a card when away', () => {
       const { default: Task } = await import('../database/models/Task');
       const card = await Task.findOne({ where: { planSessionId: session.id } });
       expect(card?.toJSON()).toMatchObject({ status: 'blocked', blockedBy: 'patrick' });
+      expect(await Task.count({ where: { title: { [Op.like]: 'Question from%' } } })).toBe(0);
       expect(await session.answer('B2', { ask: true })).toContain("waits on the owner's answer");
     } finally {
       await socket.close();

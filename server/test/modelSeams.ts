@@ -7,7 +7,12 @@ const answersDone: OwnerReplyModel = {
   model: 'fake-ownerReplyModel',
   timeoutMs: 1000,
   classify: async () =>
-    Promise.resolve({ verdict: 'done', model: 'fake-ownerReplyModel', usage: null }),
+    Promise.resolve({
+      verdict: 'done',
+      decision: null,
+      model: 'fake-ownerReplyModel',
+      usage: null,
+    }),
 };
 
 const replaceExport = async (path: string, name: string, replacement: unknown): Promise<void> => {
