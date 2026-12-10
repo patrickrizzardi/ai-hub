@@ -1,4 +1,4 @@
-import { githubApi } from '../github/client';
+import { GithubError, githubApi } from '../github/client';
 
 export const LIST_PAGE_SIZE = 100;
 export const LIST_MAX_PAGES = 3;
@@ -58,30 +58,41 @@ const listedPullOf = (answer: ListedPullAnswer): ListedPull => {
   };
 };
 
-export const listPulls = async (
+const listPath = (slug: string, state: 'open' | 'closed'): string =>
+  `/repos/${slug}/pulls?state=${state}&sort=updated&direction=desc&per_page=${LIST_PAGE_SIZE}`;
+
+export const listOpenPulls = async (token: string, slug: string): Promise<Array<ListedPull>> => {
+  const page = await githubApi.list<ListedPullAnswer>(token, listPath(slug, 'open'));
+  if (page.more) {
+    throw new GithubError(
+      `${slug} has more open pull requests than the hub reads (${page.items.length})`,
+      'refused',
+      200,
+    );
+  }
+  return page.items.map(listedPullOf);
+};
+
+export const listClosedPulls = async (
   token: string,
   slug: string,
 ): Promise<{ pulls: Array<ListedPull>; truncated: boolean }> => {
   const page = await githubApi.list<ListedPullAnswer>(
     token,
-    `/repos/${slug}/pulls?state=all&sort=updated&direction=desc&per_page=${LIST_PAGE_SIZE}`,
+    listPath(slug, 'closed'),
     undefined,
     LIST_MAX_PAGES,
   );
   return { pulls: page.items.map(listedPullOf), truncated: page.more };
 };
 
-// The open pull requests only, the most recently updated first: what the verdict sweep reads, one
-// request per 100.
-export const listOpenPulls = async (
+export const listPulls = async (
   token: string,
   slug: string,
-): Promise<{ pulls: Array<ListedPull>; truncated: boolean }> => {
-  const page = await githubApi.list<ListedPullAnswer>(
-    token,
-    `/repos/${slug}/pulls?state=open&sort=updated&direction=desc&per_page=${LIST_PAGE_SIZE}`,
-    undefined,
-    LIST_MAX_PAGES,
-  );
-  return { pulls: page.items.map(listedPullOf), truncated: page.more };
+): Promise<{ pulls: Array<ListedPull>; closedTruncated: boolean }> => {
+  const [open, closed] = await Promise.all([
+    listOpenPulls(token, slug),
+    listClosedPulls(token, slug),
+  ]);
+  return { pulls: [...open, ...closed.pulls], closedTruncated: closed.truncated };
 };

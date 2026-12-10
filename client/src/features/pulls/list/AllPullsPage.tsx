@@ -17,15 +17,15 @@ import {
   scopeLineOf,
 } from '../logic/allPullsModel';
 import type { ProjectLoad } from '../logic/projectLoad';
-import { listedOf } from '../logic/projectLoad';
+import { cutProjectNamesOf, listedOf } from '../logic/projectLoad';
 import type { PullListAddress } from '../logic/pullListAddress';
 import { pullListAddressOf, pullListParamsOf } from '../logic/pullListAddress';
 import type { PullTab } from '../logic/pullListModel';
-import { inTab, pageOf, tabCounts, tabNouns } from '../logic/pullListModel';
+import { cutNoticeOf, inTab, pageOf, tabCounts, tabNouns } from '../logic/pullListModel';
 import { AllPullsBody } from './AllPullsBody';
 import { FailedProjects } from './FailedProjects';
 import { ProjectChips } from './ProjectChips';
-import { PullFailure, PullLoading, PullNote } from './PullNote';
+import { PullCutNotice, PullFailure, PullLoading, PullNote } from './PullNote';
 import { PullTabs } from './PullTabs';
 import { sentenceEnd } from './sentenceEnd';
 
@@ -151,6 +151,7 @@ const ListView = ({
   const nothingAnywhere = everything.open + everything.merged + everything.closed === 0;
   const bareEmptyOpen =
     loadingNames.length === 0 && page.total === 0 && !filtering && !nothingAnywhere;
+  const cutNotice = cutNoticeOf(address.tab, cutProjectNamesOf(loads, address.projectId));
   const openTotal = loads.reduce((sum, load) => sum + openCountOf(load), 0);
   return (
     <>
@@ -181,6 +182,7 @@ const ListView = ({
           {scopeLineOf(address.tab, projectName, address.query, loadingNames)}
         </p>
       ) : null}
+      {cutNotice === null ? null : <PullCutNotice>{cutNotice}</PullCutNotice>}
       <AllPullsBody
         address={address}
         page={page}

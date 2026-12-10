@@ -12,7 +12,8 @@ import { startHarness } from './harness';
 import type { Harness } from './harness';
 
 const SLUG = 'octo/shop';
-const LIST_PATH = `/repos/${SLUG}/pulls?state=all&sort=updated&direction=desc&per_page=100`;
+const OPEN_PATH = `/repos/${SLUG}/pulls?state=open&sort=updated&direction=desc&per_page=100`;
+const CLOSED_PATH = `/repos/${SLUG}/pulls?state=closed&sort=updated&direction=desc&per_page=100`;
 const SHA = (digit: string): string => digit.repeat(40);
 
 let h: Harness;
@@ -84,7 +85,12 @@ const pullAnswer = (pull: ListedPull) => ({
 });
 
 const routeList = (pulls: Array<ListedPull>): void => {
-  api.route('GET', LIST_PATH, { body: pulls.map(pullAnswer) });
+  api.route('GET', OPEN_PATH, {
+    body: pulls.filter((pull) => (pull.state ?? 'open') === 'open').map(pullAnswer),
+  });
+  api.route('GET', CLOSED_PATH, {
+    body: pulls.filter((pull) => pull.state === 'closed').map(pullAnswer),
+  });
 };
 
 const readPulls = async (projectId = world.project, userId = world.user) =>
@@ -156,7 +162,10 @@ describe('the pull request list of a project', () => {
     const answer = await readPulls();
 
     expect(answer.status).toBe(200);
-    expect(api.requests.slice(requestsBefore).map(({ path }) => path)).toEqual([LIST_PATH]);
+    expect(api.requests.slice(requestsBefore).map(({ path }) => path)).toEqual([
+      OPEN_PATH,
+      CLOSED_PATH,
+    ]);
     const view = v.parse(ProjectPullsSchema, answer.json);
     expect(view).toMatchObject({
       projectId: world.project,
@@ -164,14 +173,14 @@ describe('the pull request list of a project', () => {
       slug: SLUG,
       state: 'ok',
       error: null,
-      truncated: false,
+      closedTruncated: false,
     });
     expect(view.pulls.map((row) => [row.number, row.state, row.draft])).toEqual([
       [1, 'open', false],
       [2, 'open', true],
+      [5, 'open', false],
       [3, 'merged', false],
       [4, 'closed', false],
-      [5, 'open', false],
     ]);
     expect(rowOf(view, 1)).toMatchObject({
       title: 'Pull request 1',
@@ -228,27 +237,53 @@ describe('the pull request list of a project', () => {
     expect(rowOf(view, 13)?.ruleSync).toBeNull();
   });
 
-  test('Medium: more than three pages read per project (a GitHub call per page load), or the cut not reported: reads three pages and says truncated', async () => {
-    const page = (number: number, next: number | null) => ({
-      body: [pullAnswer({ number })],
-      headers:
-        next === null ? {} : { link: `<${api.url}/repos/${SLUG}/pulls?page=${next}>; rel="next"` },
+  test('Blocker: an open pull request older than the newest 300 updated left out of the list: lists it, and every other page of open ones', async () => {
+    const link = (path: string, next: number) => ({
+      link: `<${api.url}${path}&page=${next}>; rel="next"`,
     });
-    api.route('GET', LIST_PATH, page(201, 2));
-    api.route('GET', `/repos/${SLUG}/pulls?page=2`, page(202, 3));
-    api.route('GET', `/repos/${SLUG}/pulls?page=3`, page(203, 4));
-    api.route('GET', `/repos/${SLUG}/pulls?page=4`, page(204, null));
+    const openPage = (first: number, next: number | null) => ({
+      body: Array.from({ length: 100 }, (_, index) => pullAnswer({ number: first + index })),
+      headers: next === null ? {} : link(`/repos/${SLUG}/pulls?state=open`, next),
+    });
+    api.route('GET', OPEN_PATH, openPage(1000, 2));
+    api.route('GET', `/repos/${SLUG}/pulls?state=open&page=2`, openPage(1100, 3));
+    api.route('GET', `/repos/${SLUG}/pulls?state=open&page=3`, openPage(1200, 4));
+    api.route('GET', `/repos/${SLUG}/pulls?state=open&page=4`, {
+      body: [pullAnswer({ number: 363, draft: true, updated: '2026-11-10T09:00:00Z' })],
+    });
+    api.route('GET', CLOSED_PATH, { body: [] });
+
+    const view = v.parse(ProjectPullsSchema, (await readPulls()).json);
+
+    expect(view.pulls.length).toBe(301);
+    expect(rowOf(view, 363)).toMatchObject({ state: 'open', draft: true });
+    expect(view.closedTruncated).toBe(false);
+  });
+
+  test('Blocker: a cut merged and closed list reported as whole: reads three pages of it and says closedTruncated', async () => {
+    const page = (number: number, next: number | null) => ({
+      body: [pullAnswer({ number, state: 'closed', closed: '2026-12-01T00:00:00Z' })],
+      headers:
+        next === null
+          ? {}
+          : { link: `<${api.url}/repos/${SLUG}/pulls?state=closed&page=${next}>; rel="next"` },
+    });
+    api.route('GET', OPEN_PATH, { body: [] });
+    api.route('GET', CLOSED_PATH, page(201, 2));
+    api.route('GET', `/repos/${SLUG}/pulls?state=closed&page=2`, page(202, 3));
+    api.route('GET', `/repos/${SLUG}/pulls?state=closed&page=3`, page(203, 4));
+    api.route('GET', `/repos/${SLUG}/pulls?state=closed&page=4`, page(204, null));
     const requestsBefore = api.requests.length;
 
     const view = v.parse(ProjectPullsSchema, (await readPulls()).json);
 
     expect(view.pulls.map((row) => row.number)).toEqual([201, 202, 203]);
-    expect(view.truncated).toBe(true);
-    expect(api.requests.length - requestsBefore).toBe(3);
+    expect(view.closedTruncated).toBe(true);
+    expect(api.requests.length - requestsBefore).toBe(4);
   });
 
   test("Medium: one project's GitHub failure failing the whole page: answers 200 with the project failed and GitHub's words", async () => {
-    api.route('GET', LIST_PATH, { status: 502, body: { message: 'Bad Gateway' } });
+    api.route('GET', OPEN_PATH, { status: 502, body: { message: 'Bad Gateway' } });
 
     const answer = await readPulls();
 
@@ -258,7 +293,7 @@ describe('the pull request list of a project', () => {
       state: 'failed',
       error: 'GitHub refused it: Bad Gateway.',
       pulls: [],
-      truncated: false,
+      closedTruncated: false,
     });
   });
 

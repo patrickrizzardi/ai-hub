@@ -57,7 +57,7 @@ export const ProjectPullsSchema = v.object({
   slug: v.nullable(v.string()),
   state: v.picklist(pullListStates),
   error: v.nullable(v.string()),
-  truncated: v.boolean(),
+  closedTruncated: v.boolean(),
   pulls: v.array(PullRowSchema),
 });
 
