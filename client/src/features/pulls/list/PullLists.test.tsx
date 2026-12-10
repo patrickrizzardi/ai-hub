@@ -278,3 +278,26 @@ test('Blocker: the all-projects page not naming the cut projects: names only the
   expect(screen.getByText(/Orchard has more merged and closed/)).toBeDefined();
   expect(screen.queryByText(/Kettle has more/)).toBeNull();
 });
+
+test('Blocker: the project list showing only the first 10 open pull requests with no way to the rest: pages the Open tab, the oldest open pull request on the last page', async () => {
+  const user = userEvent.setup({ delay: null });
+  const manyOpen: ProjectPulls = {
+    ...orchardPulls,
+    pulls: [
+      ...Array.from({ length: 25 }, (_, index) => pullRow({ number: 100 + index })),
+      pullRow({ number: 363, title: 'Rework the checkout totals', draft: true }),
+    ],
+  };
+  render(
+    <Harness transport={fakeHub({ 7: [manyOpen] })} address="/projects/7">
+      <ProjectPullList project={orchard} />
+    </Harness>,
+  );
+
+  await screen.findByRole('list', { name: 'Open pull requests' });
+  expect(screen.queryByText(/Rework the checkout totals/)).toBeNull();
+
+  await user.click(screen.getByRole('button', { name: 'Next page' }));
+  await user.click(screen.getByRole('button', { name: 'Next page' }));
+  expect(screen.getByText(/Rework the checkout totals/)).toBeDefined();
+});

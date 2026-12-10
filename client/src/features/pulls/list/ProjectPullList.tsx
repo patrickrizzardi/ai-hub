@@ -137,7 +137,6 @@ export const ProjectPullList = ({ project }: { readonly project: Project }): Rea
           tab={tab}
           page={page}
           showProject={false}
-          paged={tab !== 'open'}
           onPageChange={setRequestedPage}
           now={now}
         />

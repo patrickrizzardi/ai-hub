@@ -10,7 +10,6 @@ interface PullRowsProps {
   readonly tab: PullTab;
   readonly page: PullPage;
   readonly showProject: boolean;
-  readonly paged: boolean;
   readonly onPageChange: (page: number) => void;
   readonly now: Date;
   readonly label?: string;
@@ -20,7 +19,6 @@ export const PullRows = ({
   tab,
   page,
   showProject,
-  paged,
   onPageChange,
   now,
   label = tabNouns[tab],
@@ -39,7 +37,7 @@ export const PullRows = ({
         />
       ))}
     </ul>
-    {paged && page.pageCount > 1 ? (
+    {page.pageCount > 1 ? (
       <Pager
         noun={label}
         firstShown={page.firstShown}
