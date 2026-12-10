@@ -1265,6 +1265,27 @@ describe('which hub tools an agent is served', () => {
       release('mv4-m');
     });
 
+    test('Medium: a worker the hub moves itself (default attach) loses its lead, so its report reaches no one or twice', async () => {
+      const { w, manager, child, moverRun } = await dispatchedMover('mv5');
+      const { moveSession, sendHubMessage } = await import('../modules/sessions/dispatch');
+      moveSession(w.user, child, 'Your worktree was removed; you work in the shared folder now.');
+      const carriedOn = await until(() =>
+        runs.find((run) => run.sessionId === child && run !== moverRun),
+      );
+      expect(moverRun.cancelled).toBe(true);
+      await until(() => (carriedOn.finished ? true : undefined));
+      const [report] = await until(() => (manager.sent.length > 0 ? manager.sent : undefined));
+      expect(report).toContain(`Session ${child}: finished, after being interrupted once.`);
+      expect(report).toContain('Your worktree was removed');
+      await h.api(w.user, 'GET', '/api/v1/health');
+      await Bun.sleep(20);
+      expect(manager.sent).toHaveLength(1);
+      await sendHubMessage(w.user, child, 'a child of yours reported', null);
+      const [, later] = await until(() => (manager.sent.length > 1 ? manager.sent : undefined));
+      expect(later).toContain(`Session ${child}: finished.`);
+      release('mv5-m');
+    });
+
     // Medium tier. Bug caught: a run that ended on its own after calling change_project settled and
     // handed its report up, so the run the move then started settled with nobody to report to and
     // the dispatcher never heard the real result.
