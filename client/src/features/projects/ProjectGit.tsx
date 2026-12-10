@@ -63,7 +63,11 @@ const mergeChoices: ReadonlyArray<{
     label: 'Ask only for one-way doors',
     note: 'A merge the hub judges a two-way door, with its checks and proof passing, goes through. One-way doors, and every merge in a project not yet ready for this, wait for you.',
   },
-  { value: 'never', label: 'Never ask me', note: 'Every merge runs at once.' },
+  {
+    value: 'never',
+    label: 'Never ask me',
+    note: 'Every merge runs without asking you, once its checks pass.',
+  },
 ];
 
 const NeverAskDialog = ({
@@ -139,6 +143,7 @@ const MergeApprovalChoice = ({ project }: { readonly project: Project }): ReactE
       <SegmentedControl
         look="rows"
         aria-label="When a merge into the base branch asks you"
+        activation="manual"
         value={current}
         busy={save.isPending}
         onValueChange={(merge) => {
@@ -155,12 +160,17 @@ const MergeApprovalChoice = ({ project }: { readonly project: Project }): ReactE
         segments={mergeChoices.map((choice) => ({
           value: choice.value,
           label: (
-            <>
-              <span className={cx('text-row font-medium', choice.value === 'never' && 'text-crit')}>
+            <span className="grid flex-1 gap-0.5 sm:grid-cols-[13rem_1fr] sm:items-baseline sm:gap-2">
+              <span
+                className={cx(
+                  'text-row font-medium whitespace-nowrap',
+                  choice.value === 'never' && 'text-crit',
+                )}
+              >
                 {choice.label}
               </span>
               <span className="text-small text-dim">{choice.note}</span>
-            </>
+            </span>
           ),
         }))}
       />
