@@ -64,8 +64,12 @@ const interruptedByUser = new Map<number, Set<string>>();
 // Which verb set the user's hold; Pause all unless a Stop all came after it.
 const kindByUser = new Map<number, 'pause' | 'stop'>();
 
+// When each user's hold began (users.allPausedAt), in memory so the state is read from memory whole.
+const pausedAtByUser = new Map<number, Date>();
+
 const endPauseProgress = (userId: number): void => {
   toStopByUser.delete(userId);
+  pausedAtByUser.delete(userId);
   interruptedByUser.delete(userId);
   kindByUser.delete(userId);
 };
@@ -97,14 +101,6 @@ const inUserOrder = async <T>(userId: number, work: () => Promise<T>): Promise<T
   return result;
 };
 
-const timeOf = async (userId: number): Promise<Date | null> => {
-  const rows = await sequelize.query<{ allPausedAt: Date | null }>(
-    `SELECT "allPausedAt" FROM "users" WHERE "id" = :userId`,
-    { replacements: { userId }, type: QueryTypes.SELECT },
-  );
-  return rows[0]?.allPausedAt ?? null;
-};
-
 // Of these sessions, the ones set aside (retired, which never count as held) and the ones whose hold
 // came from a Stop, in one query.
 const standingOf = async (
@@ -121,9 +117,22 @@ const standingOf = async (
   };
 };
 
-// The user's owner-wide hold as it stands; the answer of GET /pause-all and of every verb.
+/*
+ * The user's owner-wide hold as it stands; the answer of GET /pause-all and of every verb. Every
+ * field that says whether the hold stands (allPaused, kind, pausedAt, toStop, running, held, the
+ * session lists) is read from memory in the first, synchronous part, before the one await, so a Pause
+ * all or Resume all that lands during the await cannot mix into it; the await only learns which of
+ * the sessions read are retired or stopped.
+ */
 export const findPauseAll = async (userId: number): Promise<PauseAllState> => {
   const allPaused = pausedAll(userId);
+  const kind = allPaused ? (kindByUser.get(userId) ?? 'stop') : null;
+  const pausedAt = allPaused ? (pausedAtByUser.get(userId)?.toISOString() ?? null) : null;
+  const toStop = allPaused ? (toStopByUser.get(userId) ?? 0) : 0;
+  // while a hold stands, the runs it covers: one that started for a session it does not cover is
+  // not one it is still stopping
+  const running = allPaused ? runningCoveredIds(userId).length : runningCount(userId);
+  const held = heldCountOf(userId);
   const own = heldByOwnPause(userId);
   const sessions = sessionsOf(userId);
   const { retired, stopped } = await standingOf([
@@ -143,22 +152,30 @@ export const findPauseAll = async (userId: number): Promise<PauseAllState> => {
     .reduce((total, { waiting }) => total + waiting, 0);
   return {
     allPaused,
-    kind: allPaused ? (kindByUser.get(userId) ?? 'stop') : null,
-    pausedAt: allPaused ? ((await timeOf(userId))?.toISOString() ?? null) : null,
-    toStop: allPaused ? (toStopByUser.get(userId) ?? 0) : 0,
-    // while a hold stands, the runs it covers: one that started for a session it does not cover is
-    // not one it is still stopping
-    running: allPaused ? runningCoveredIds(userId).length : runningCount(userId),
-    held: heldCountOf(userId) - waitingOfRetired,
+    kind,
+    pausedAt,
+    toStop,
+    running,
+    held: held - waitingOfRetired,
     sessions: sessions.filter(({ sessionId }) => !retired.has(sessionId)),
     pausedOwn: ownPaused.length,
     ownPaused,
   };
 };
 
+// Which read began last, per user, and the last one pushed: a push whose read began before one
+// already pushed is dropped, so a slower earlier read never lands after a later state.
+const lastReadBegun = new Map<number, number>();
+const lastReadPushed = new Map<number, number>();
+
 const publishState = async (userId: number): Promise<PauseAllState> => {
+  const readNumber = (lastReadBegun.get(userId) ?? 0) + 1;
+  lastReadBegun.set(userId, readNumber);
   const row = await findPauseAll(userId);
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'pauseAll', row });
+  if (readNumber > (lastReadPushed.get(userId) ?? 0)) {
+    lastReadPushed.set(userId, readNumber);
+    publishRowUpdated(userId, { type: 'rowUpdated', kind: 'pauseAll', row });
+  }
   return row;
 };
 
@@ -174,11 +191,16 @@ const beginHold = async (userId: number, kind: 'pause' | 'stop'): Promise<void> 
     (was ? (toStopByUser.get(userId) ?? 0) : 0) + runningCoveredIds(userId).length - coveredBefore,
   );
   if (!was || kind === 'stop') kindByUser.set(userId, kind);
+  const startedAt = pausedAtByUser.get(userId) ?? new Date();
+  pausedAtByUser.set(userId, startedAt);
   try {
-    await sequelize.query(
-      `UPDATE "users" SET "allPausedAt" = COALESCE("allPausedAt", now()) WHERE "id" = :userId`,
-      { replacements: { userId } },
+    const [stored] = await sequelize.query<{ allPausedAt: Date }>(
+      `UPDATE "users" SET "allPausedAt" = COALESCE("allPausedAt", :startedAt) WHERE "id" = :userId
+       RETURNING "allPausedAt"`,
+      { replacements: { userId, startedAt }, type: QueryTypes.SELECT },
     );
+    if (stored === undefined) throw new Error(`User ${userId} not found for the hold`);
+    pausedAtByUser.set(userId, new Date(stored.allPausedAt));
   } catch (error) {
     if (!was) {
       resumeAllDeliveries(userId);
@@ -345,9 +367,12 @@ onCountsChange((userId) => {
 // Mirrors every stored owner-wide hold, as one covering every session (see the header), before the hub
 // answers anything (main.ts, after pause.ts restorePauses).
 export const restoreAllPauses = async (): Promise<void> => {
-  const rows = await sequelize.query<{ id: number }>(
-    `SELECT "id" FROM "users" WHERE "allPausedAt" IS NOT NULL`,
+  const rows = await sequelize.query<{ id: number; allPausedAt: Date }>(
+    `SELECT "id", "allPausedAt" FROM "users" WHERE "allPausedAt" IS NOT NULL`,
     { type: QueryTypes.SELECT },
   );
-  for (const { id } of rows) holdEverySessionAfterRestart(Number(id));
+  for (const { id, allPausedAt } of rows) {
+    holdEverySessionAfterRestart(Number(id));
+    pausedAtByUser.set(Number(id), new Date(allPausedAt));
+  }
 };
