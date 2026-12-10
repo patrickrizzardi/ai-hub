@@ -511,6 +511,53 @@ describe('live dialog socket', () => {
   });
 });
 
+describe('preview of reports owed', () => {
+  const previewEntryOf = async (w: World, sessionId: string) => {
+    const { controlsPreview } = await import('../modules/sessions/controlsPreview');
+    const preview = await controlsPreview(w.user, { kind: 'all' });
+    return preview.sessions.find((entry) => entry.sessionId === sessionId);
+  };
+
+  test('Medium: preview undercounted owed reports (stored-parent fallback ignored), owner-typed run owes none', async () => {
+    const w = await setUp();
+    const { default: Session } = await import('../database/models/Session');
+    const { dispatch, hubAttachOf, sendHubMessage } = await import('../modules/sessions/dispatch');
+    const leadRun = await ownerStart(w, w.lead, 'TOOL ow-lead');
+    const first = await ownerStart(w, w.worker, 'ow-w1');
+    const workerId = first.sessionId;
+    await until(() => (first.finished ? true : undefined), 'first run to end');
+    await Session.update({ parentSessionId: leadRun.sessionId }, { where: { id: workerId } });
+    await settle();
+    await sendHubMessage(w.user, workerId, 'TOOL ow-w2', null);
+    const second = await until(() => runsOf(workerId)[1], 'hub-message run');
+    await toolCallsOpen([workerId]);
+    expect(await previewEntryOf(w, workerId)).toMatchObject({
+      state: 'running',
+      pendingReports: 1,
+    });
+    release('ow-w2');
+    await until(() => (second.toolResults.length > 0 ? true : undefined), 'second tool result');
+    finish('ow-w2');
+    await until(() => (second.finished ? true : undefined), 'second run to end');
+    await settle();
+    await dispatch({
+      userId: w.user,
+      sessionId: workerId,
+      text: 'TOOL ow-w3',
+      attach: hubAttachOf,
+      revive: true,
+    });
+    await until(() => runsOf(workerId)[2], 'owner-typed run');
+    await toolCallsOpen([workerId]);
+    expect(await previewEntryOf(w, workerId)).toMatchObject({
+      state: 'running',
+      pendingReports: 0,
+    });
+    finish('ow-w3');
+    finish('ow-lead');
+  });
+});
+
 describe('reports up', () => {
   const idleLeadWithWorker = async (w: World, name: string) => {
     const leadRun = await ownerStart(w, w.lead, `lead-${name}`);
