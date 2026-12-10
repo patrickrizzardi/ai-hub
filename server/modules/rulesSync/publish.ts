@@ -10,9 +10,9 @@ import { HUB_IDENTITY } from '../worktrees/lifecycle';
 import { mergeBranchHeld, requestFields } from '../worktrees/gated';
 import { ownPull, readPull } from '../worktrees/github';
 import { repoPath } from '../worktrees/paths';
+import { WorktreeError } from '../worktrees/errors';
 import { gitTokenOf } from '../worktrees/project';
 import type { RepoProject } from '../worktrees/project';
-import { reportPublishFailure } from './conflicts';
 import { rulesSyncBody, rulesSyncBranchName } from './syncPullRequest';
 
 /*
@@ -151,13 +151,14 @@ const messageOf = (changes: ReadonlyArray<FileChange>): string =>
     .map(({ path, text }) => `${text === null ? 'delete' : 'write'} ${path}`)
     .join('\n')}\n`;
 
-export type Published = 'sent' | 'deferred';
+export type Published = 'sent';
 
 /*
  * Sends `changes` (never empty) to a project on GitHub: a commit on the open branch's tip, or on a
  * new branch from the default tip, pushed; then the pull request made if there is none, and its
- * body brought up to date. A push GitHub rejects, or a GitHub refusal, is logged by the caller and
- * leaves nothing recorded, so the next pass sends the same changes again. O(changes) git runs.
+ * body brought up to date. A push GitHub rejects, or a GitHub refusal, is thrown (a WorktreeError
+ * for the push) and logged by the caller, and leaves nothing recorded, so the next pass sends the
+ * same changes again. O(changes) git runs.
  */
 export const publishToGithub = async (
   project: RepoProject,
@@ -178,15 +179,7 @@ export const publishToGithub = async (
   const branch = open?.branch ?? rulesSyncBranchName(Date.now());
   const pushed = await repoGit.push(repoDir, { slug, token, sha: commit, branch });
   if (pushed.state === 'rejected') {
-    console.warn(
-      `Rules sync of project ${project.id}: GitHub rejected ${branch} (${pushed.reason})`,
-    );
-    await reportPublishFailure(
-      project.userId,
-      project.id,
-      `GitHub rejected ${branch}: ${pushed.reason}`,
-    );
-    return 'deferred';
+    throw new WorktreeError(`GitHub rejected ${branch}: ${pushed.reason}`, pushed.reason);
   }
   await RuleSyncProject.upsert({
     projectId: project.id,

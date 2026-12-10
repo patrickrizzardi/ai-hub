@@ -21,6 +21,7 @@ import { gitProjectOf, gitTokenOf, repoProjectOf } from './project';
 import type { GitProject } from './project';
 import type { PullSummary } from './github';
 import { pullOfWorktree, siblingOpenPull } from './pull';
+import { retryFailedRulesSyncs } from '../rulesSync/trigger';
 
 /*
  * The reconcile pass: what makes the worktree rows and the disk agree, and removes worktrees nobody
@@ -417,10 +418,13 @@ const sweep = async (): Promise<void> => {
 };
 
 export const reconcileAll = async (): Promise<void> => {
+  const startedAt = Date.now();
   await reconcileWorktrees(await Worktree.findAll({ where: { status: { [Op.in]: LIVE } } }));
   await sweep();
   // every converted GitHub project, worktrees or none, so its shared folder follows GitHub
   await refreshAllShared({ maxAgeMs: FETCH_EVERY_MS, local: false });
+  // a project whose rules sync failed and got no pass above (one with no GitHub repository)
+  await retryFailedRulesSyncs(startedAt);
 };
 
 // The session's own live worktree, when a run of it has ended. Never rejects.

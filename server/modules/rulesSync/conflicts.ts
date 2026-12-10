@@ -133,7 +133,8 @@ export const PUBLISH_FAILED_TITLE = 'Rules sync cannot publish project rules';
 /*
  * Tells the owner the sync cannot publish a project's rules: one card in the Inbox (the same
  * unassigned, blocked-on-owner card as the conflicts), filed only while the project has no open card
- * with this title, so the sync's every pass (each fetch runs one) does not file another. Never
+ * with this title, so the sync's every pass (each fetch runs one) does not file another. Its callers
+ * (passOutcome.ts) file it only for a failure that repeats, and close it when a pass succeeds. Never
  * throws: a failure here is logged, because the callers are failure paths already.
  */
 export const reportPublishFailure = async (
@@ -156,7 +157,7 @@ export const reportPublishFailure = async (
       reason: `The hub cannot publish this project's rules to its repository: ${why}`,
       notes: [
         `The rules sync could not publish the project's rules to its repository: ${why}`,
-        'The sync tries again on every pass. Fix the cause, then close this card.',
+        'The sync tries again on every pass, and it failed on at least two in a row. The card closes itself once a pass succeeds.',
       ].join('\n\n'),
     });
   } catch (error) {

@@ -5,7 +5,7 @@ import { getFileInfo, resolveConfig } from 'prettier';
 import type { Options } from 'prettier';
 import { readBlob, treeEntries } from '../git/repoRead';
 import type { TreeEntry } from '../git/repoRead';
-import { offThreadFormat } from './offThreadFormat';
+import { FORMAT_TIMEOUT_MS, offThreadFormat } from './offThreadFormat';
 
 /*
  * Formats the rule files the hub writes into a project's repository the way that project's own
@@ -327,6 +327,16 @@ const settingsFor = async (
   }
 };
 
+let formatTimeoutMs = FORMAT_TIMEOUT_MS;
+
+// Sets the time limit of formatters made from now on; answers the call that puts the limit back.
+export const overrideFormatTimeoutMs = (timeoutMs: number): (() => void) => {
+  formatTimeoutMs = timeoutMs;
+  return () => {
+    formatTimeoutMs = FORMAT_TIMEOUT_MS;
+  };
+};
+
 /*
  * The formatter for the repository at `repoDir`, as of commit `sha`. `label` names the repository in
  * an error (a project and where its files are). Reads git once for the formatting files; each path
@@ -340,7 +350,7 @@ export const formatterAt = async (
   const material = await materialize(repoDir, await folderFilesAt(repoDir, sha), label);
   const settingsByPath = new Map<string, Promise<Settings>>();
   // off the main thread, with a time limit: see offThreadFormat.ts
-  const format = offThreadFormat();
+  const format = offThreadFormat(formatTimeoutMs);
   return async (text, path) => {
     const known = settingsByPath.get(path) ?? settingsFor(material, path, label);
     settingsByPath.set(path, known);
@@ -361,7 +371,9 @@ const formatters = new Map<string, Promise<RuleFormatter>>();
 
 /*
  * formatterAt, kept for the commit: a pass over a tip nothing moved reads no git for it. A failed
- * one is not kept. O(1) when kept.
+ * one is not kept, and neither is one that has refused a file (a Prettier timeout, a settings read
+ * that failed): the next pass for the commit gets a fresh formatter, so no failure outlives the pass
+ * that met it. O(1) when kept.
  */
 export const formatterFor = async (
   repoDir: string,
@@ -371,7 +383,17 @@ export const formatterFor = async (
   const key = `${repoDir}@${sha}`;
   const kept = formatters.get(key);
   if (kept !== undefined) return kept;
-  const made = formatterAt(repoDir, sha, label);
+  const made: Promise<RuleFormatter> = formatterAt(repoDir, sha, label).then(
+    (formatter): RuleFormatter =>
+      async (text, path) => {
+        try {
+          return await formatter(text, path);
+        } catch (error) {
+          if (formatters.get(key) === made) formatters.delete(key);
+          throw error;
+        }
+      },
+  );
   formatters.set(key, made);
   if (formatters.size > FORMATTERS_KEPT) {
     const oldest = formatters.keys().next().value;

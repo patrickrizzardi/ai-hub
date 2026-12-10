@@ -349,6 +349,10 @@ describe('a Prettier configuration the hub cannot use', () => {
     await saveRule(project.id, `Refused ${configFile}`, 'Body.');
     await m.withProjectLock(project.id, async () => undefined);
     expect(await mainTipOf(project)).toBe(tip);
+    // a first failed pass is only retried; the second, still failing, is told to the owner
+    expect(await m.Task.count({ where: { userId: user, projectId: project.id } })).toBe(0);
+    await refresh(project);
+    expect(await mainTipOf(project)).toBe(tip);
     const cards = await m.Task.findAll({ where: { userId: user, projectId: project.id } });
     expect(cards.map((card) => card.title)).toEqual([m.PUBLISH_FAILED_TITLE]);
     expect(JSON.stringify(cards[0]?.notes)).toContain(said);
@@ -424,5 +428,57 @@ describe('a Prettier configuration the hub cannot use', () => {
     expect(textOf(await mainFiles(inPackage), '.claude/rules/package-rule.md')).toContain(
       'const greeting = "hello";',
     );
+  });
+});
+
+describe('a failed pass is retried, and the owner is told only of a failure that stays', () => {
+  const BIG_BODY = Array.from({ length: 400 }, () => BODY).join('\n\n');
+
+  // Bug caught (shipped): a Prettier timeout on one pass kept refusing every later pass over the same
+  // commit until the hub restarted or a new commit landed, so a loaded machine's one slow pass left
+  // the project's rules unpublished for weeks. High tier (data integrity: rules never reach the
+  // repository).
+  test('High: a Prettier timeout on one pass over a commit publishes on the next pass over it', async () => {
+    const m = await modules();
+    const { overrideFormatTimeoutMs } = await import('../modules/rulesSync/repoFormat');
+    const project = await newProject('Slow once', {});
+    const tip = await mainTipOf(project);
+    const restoreLimit = overrideFormatTimeoutMs(1);
+    try {
+      await saveRule(project.id, 'Slow Rule', BIG_BODY);
+      await m.withProjectLock(project.id, async () => undefined);
+    } finally {
+      restoreLimit();
+    }
+    expect(await mainTipOf(project)).toBe(tip);
+    await refresh(project);
+    expect(await mainTipOf(project)).not.toBe(tip);
+    expect(textOf(await mainFiles(project), '.claude/rules/slow-rule.md')).toContain(
+      '- first item',
+    );
+  });
+
+  // Bug caught: the owner's "cannot publish" card filed on a failure that was one bad moment, or left
+  // open after the problem went away, or a project with no GitHub repository never retried because
+  // nothing else touched it. Medium tier (the owner's Inbox).
+  test('Medium: one failed pass files no card, the retry that fails too files one, a success closes it', async () => {
+    const m = await modules();
+    const { reconcileAll } = await import('../modules/worktrees/reconcile');
+    const project = await newProject('Failing', { '.prettierrc': '{ not json' });
+    await saveRule(project.id, 'Failing Rule', 'Body.');
+    await m.withProjectLock(project.id, async () => undefined);
+    const cardsOf = async () =>
+      m.Task.findAll({
+        where: { userId: user, projectId: project.id, title: m.PUBLISH_FAILED_TITLE },
+      });
+    expect(await cardsOf()).toEqual([]);
+    // no other activity: the reconcile pass alone runs the retry
+    await reconcileAll();
+    const filed = await cardsOf();
+    expect(filed.map((card) => card.status)).toEqual(['blocked']);
+    await commitToBranch(project.repo, 'main', { '.prettierrc': '{}' });
+    await reconcileAll();
+    expect((await cardsOf()).map((card) => card.status)).toEqual(['done']);
+    expect(textOf(await mainFiles(project), '.claude/rules/failing-rule.md')).toContain('Body.');
   });
 });
