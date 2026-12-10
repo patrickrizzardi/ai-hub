@@ -7,6 +7,7 @@ import { recordModelCall } from '../modelCalls/modelCalls';
 import type { PickUsage } from '../relevance/picker';
 import { accountForTurn } from './account';
 import { isListedSession } from './listedRow';
+import { watchDecision } from './ownerDecisions';
 import { haikuOwnerReplyModel, OwnerReplyFailure } from './ownerReplyModel';
 import type { OwnerReplyModel } from './ownerReplyModel';
 import { hasUnclosedRun, onRunClosed, onRunOpening } from './runLog';
@@ -18,6 +19,7 @@ const TIMED_OUT = Symbol('timed out');
 interface Outcome {
   outcome: (typeof modelCallOutcome)[number];
   verdict: OwnerReply;
+  decision: string | null;
   model: string;
   usage: PickUsage | null;
   latencyMs: number;
@@ -37,10 +39,11 @@ const askModel = async (
   const outcome = (
     kind: Outcome['outcome'],
     verdict: OwnerReply,
-    rest: Partial<Pick<Outcome, 'model' | 'usage'>> = {},
+    rest: Partial<Pick<Outcome, 'model' | 'usage' | 'decision'>> = {},
   ): Outcome => ({
     outcome: kind,
     verdict,
+    decision: rest.decision ?? null,
     model: rest.model ?? ownerReplyModel.model,
     usage: rest.usage ?? null,
     latencyMs: Math.round(performance.now() - started),
@@ -55,6 +58,7 @@ const askModel = async (
     const answer = await Promise.race([calling, timedOut.promise]);
     if (answer === TIMED_OUT) return outcome('timeout', 'unknown');
     return outcome('ok', answer.verdict, {
+      decision: answer.decision,
       model: answer.model ?? ownerReplyModel.model,
       usage: answer.usage,
     });
@@ -162,6 +166,9 @@ export const readOwnerReply = async (
     }
     const stored = await storeVerdict(run, result.verdict, reading);
     if (stored && result.verdict !== 'done') publishSessionUpdated(run.userId, run.sessionId);
+    if (stored) {
+      await watchDecision(run, result.decision, () => isSuperseded(run.sessionId, reading));
+    }
   } catch (error) {
     console.error(`Reading the last reply of session ${run.sessionId} failed`, error);
   } finally {

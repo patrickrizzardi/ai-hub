@@ -1,6 +1,7 @@
 import { QueryTypes, UniqueConstraintError } from 'sequelize';
 import * as v from 'valibot';
 import { sequelize } from '../../database/models';
+import Session from '../../database/models/Session';
 import TaskVerification from '../../database/models/TaskVerification';
 import { QuestionAnswerBodySchema } from '../../../shared/validation/SessionQuestion';
 import type {
@@ -17,7 +18,8 @@ import { findAgent } from '../library/agents';
 import { publishRowUpdated } from '../library/rowUpdated';
 import { stillGranted } from './hubGrant';
 import { timeOrAbort } from './timeOrAbort';
-import { answerText, checkAnswer, checkQuestion } from './ownerQuestionRules';
+import { fileOwnerCard } from './ownerCards';
+import { answerText, checkAnswer, checkQuestion, questionCard } from './ownerQuestionRules';
 import { QuestionError } from './questionError';
 import { markSessionWaiting, ownedSession } from './sessions';
 
@@ -40,6 +42,15 @@ import { markSessionWaiting, ownedSession } from './sessions';
  * What wakes the waiting call is process memory (`waiters`), the same as every hub tool wait, and
  * the hub runs one process: an open row always has its waiter in this process, because a restart
  * closes every open row as ended before the hub answers anything (endOpenQuestions, main.ts).
+ *
+ * An unanswered question never dies with the wait: when it closes as expired or ended, the hub files
+ * the owner a card carrying it (ownerCards.ts fileOwnerCard, questionCard), blocked on the owner, so
+ * it waits in the Inbox, and the owner's answer there wakes the asking session as any answer to a
+ * card it blocked does. The call's outcome carries the card's id (cardId; null when filing failed,
+ * which the agent is told). A question the planning module asks (planChat.ts) already has its card
+ * and files none. A restart, which closes every open question as ended (endOpenQuestions), files
+ * the card only for a session with no card waiting on the owner already, since a planning question
+ * lost that way has its card.
  *
  * Every change of a row is pushed to the owner's clients as a rowUpdated of kind question.
  */
@@ -92,8 +103,10 @@ const noQuestion = (): QuestionError => new QuestionError('No such question', 'n
 
 const closedWords: Record<Exclude<QuestionState, 'open'>, string> = {
   answered: 'This question was already answered.',
-  expired: 'The agent stopped waiting for an answer: its time limit ran out.',
-  ended: 'The agent stopped waiting for an answer: its run ended.',
+  expired:
+    'The agent stopped waiting for an answer: its time limit ran out. Its question waits as a card in your Inbox.',
+  ended:
+    'The agent stopped waiting for an answer: its run ended. Its question waits as a card in your Inbox.',
 };
 
 const notOpen = (row: Row): QuestionError =>
@@ -181,12 +194,32 @@ const openQuestion = async (
   }
 };
 
+// Files the owner's card for a question nobody can answer in the chat any more; null, logged, when
+// filing failed, so the outcome tells the agent no card exists.
+const fileQuestionCard = async (
+  caller: HubCaller & { agentId: number },
+  question: Row,
+  onlyIfNoneOpen: boolean,
+): Promise<number | null> => {
+  try {
+    return await fileOwnerCard(caller, questionCard(question, question.agentName), {
+      onlyIfNoneOpen,
+    });
+  } catch (error) {
+    console.error(`Filing the card for unanswered question ${question.id} failed`, error);
+    return null;
+  }
+};
+
 // Blocks until the question is answered, the cap runs out or the run ends, then settles the row.
 const waitForAnswer = async (
-  caller: HubCaller,
+  caller: HubCaller & { agentId: number },
   question: Row,
-  waitMs: number,
-  signal: AbortSignal | undefined,
+  {
+    waitMs,
+    signal,
+    filesCard,
+  }: { waitMs: number; signal: AbortSignal | undefined; filesCard: boolean },
 ): Promise<OwnerAskOutcome> => {
   const started = Date.now();
   const wake = new AbortController();
@@ -206,12 +239,18 @@ const waitForAnswer = async (
   }
   const closedAs = signal?.aborted === true ? 'ended' : 'expired';
   if ((await closeIfOpen(caller.userId, question.id, closedAs)) !== null) {
-    return { questionId: question.id, state: closedAs, waitedMs: Date.now() - started };
+    const cardId = filesCard ? await fileQuestionCard(caller, question, false) : null;
+    return { questionId: question.id, state: closedAs, waitedMs: Date.now() - started, cardId };
   }
   // the owner's answer took the row first
   const answered = await readRow(caller.userId, question.id);
   if (answered?.state !== 'answered' || answered.answer === null) {
-    return { questionId: question.id, state: 'ended', waitedMs: Date.now() - started };
+    return {
+      questionId: question.id,
+      state: 'ended',
+      waitedMs: Date.now() - started,
+      cardId: null,
+    };
   }
   return {
     questionId: question.id,
@@ -226,13 +265,23 @@ const waitForAnswer = async (
  * except the check that the agent still holds the tool, so the hub can ask in the chat for a tool of
  * its own (planning's chat-first asks, sessions/planChat.ts). Refused (HubToolError) in a session the
  * owner does not talk to directly, or for a question that does not fit. `opened` is told the
- * question's id as soon as it is stored, before the wait.
+ * question's id as soon as it is stored, before the wait. `filesCard` (default true) is whether an
+ * unanswered question becomes a card.
  */
 export const askInSession = async (
   caller: HubCaller & { agentId: number },
   { waitMs }: HubToolLimits,
   input: OwnerQuestionInput,
-  { signal, opened }: { signal: AbortSignal | undefined; opened?: (questionId: string) => void },
+  {
+    signal,
+    opened,
+    filesCard = true,
+  }: {
+    signal: AbortSignal | undefined;
+    opened?: (questionId: string) => void;
+    // false for a question whose card already exists (planChat.ts)
+    filesCard?: boolean;
+  },
 ): Promise<OwnerAskOutcome> => {
   await mayAskOwner(caller);
   const checked = checkQuestion(input);
@@ -241,7 +290,7 @@ export const askInSession = async (
   const question = await openQuestion(caller, agent.name, checked.value);
   try {
     opened?.(question.id);
-    return await waitForAnswer(caller, question, waitMs, signal);
+    return await waitForAnswer(caller, question, { waitMs, signal, filesCard });
   } catch (error) {
     // a question nobody waits for any more never stays open
     await closeIfOpen(caller.userId, question.id, 'ended').catch((closing: unknown) => {
@@ -310,12 +359,25 @@ export const listQuestions = async (
 };
 
 // At start, before the hub answers anything: the calls that waited on open questions died with the
-// last process, so each is closed as ended; answers the number closed.
+// last process, so each is closed as ended, and its session, when it has no card waiting on the
+// owner, is filed one for it; answers the number closed.
 export const endOpenQuestions = async (): Promise<number> => {
   const rows = await rowsOf(
     `UPDATE "sessionQuestions" SET "state" = 'ended', "closedAt" = now() WHERE "state" = 'open'
-     RETURNING "id"`,
+     RETURNING ${COLUMNS}`,
     [],
   );
+  for (const row of rows) {
+    const session = await Session.findOne({
+      attributes: ['agentId'],
+      where: { id: row.sessionId, userId: row.userId },
+    });
+    if (session?.agentId === null || session === null) continue;
+    await fileQuestionCard(
+      { userId: row.userId, sessionId: row.sessionId, agentId: session.agentId },
+      row,
+      true,
+    );
+  }
   return rows.length;
 };

@@ -44,6 +44,7 @@ import { followDispatched } from './followDispatched';
 import { flushed } from './heldStore';
 import { setStarterProvider } from './heldRestore';
 import { restoredStarterWith } from './restoredStarter';
+import { cancelDecisionCard } from './ownerDecisions';
 import { noteOwnerMessage } from './reports';
 import { holdDeliveries, runningTurn } from './turns';
 import type { StartTurn } from './turns';
@@ -497,6 +498,7 @@ const continueSession = async (
       await Session.update({ retired: false }, { where: { id: session.id, userId }, silent: true });
       publishSessionUpdated(userId, session.id);
     }
+    if (revive) cancelDecisionCard(session.id);
     if (revive && (await clearOwnerReply(session.id))) publishSessionUpdated(userId, session.id);
     // The library as it stands for this message: the hub tools and org chart text are worked out
     // again, as the definition, rules and runbooks are read again, and what differs from what the

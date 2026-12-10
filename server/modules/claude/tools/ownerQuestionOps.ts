@@ -17,7 +17,9 @@ export interface OwnerQuestionInput {
 // caller's run ended first (ended). questionId is the stored question's.
 export type OwnerAskOutcome = { questionId: string } & (
   | { state: 'answered'; text: string; answer: QuestionAnswer }
-  | { state: 'expired' | 'ended'; waitedMs: number }
+  // cardId: the owner's card the hub filed for the unanswered question (ownerCards.ts); null when
+  // none was filed (a planning question has its own card, or filing failed)
+  | { state: 'expired' | 'ended'; waitedMs: number; cardId: number | null }
 );
 
 export interface OwnerQuestionOps {
