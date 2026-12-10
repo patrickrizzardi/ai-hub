@@ -37,13 +37,6 @@ describe('the door verdict code', () => {
   });
 });
 
-/*
- * The one write the verdict code is allowed, the hub's proof comment (card #2002): proofComment/
- * holds the only POST and PATCH, to a pull request's comments and to one comment by id, and no
- * merge, DELETE or PUT anywhere. High tier: a second write path is how "keeps a comment current"
- * becomes a way to change a pull request, its branch or its merge.
- */
-
 const COMMENT_MODULE = join(MODULE, '../proofComment');
 const WRITER = 'githubComments.ts';
 

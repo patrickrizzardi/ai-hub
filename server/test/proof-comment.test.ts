@@ -6,12 +6,6 @@ import type { FakeGithub } from './fakeGithub';
 import { commitToBranch, startHarness } from './harness';
 import type { Harness } from './harness';
 
-/*
- * The proof comment the verdict sweep keeps on each open pull request (modules/proofComment/),
- * against a real database, real hub repositories and a fake GitHub REST API that keeps the comments
- * it is given. The comments are read back from the fake, as GitHub holds them.
- */
-
 const MAP = JSON.stringify([
   { id: 'cart', title: 'Cart', routes: ['/cart'], paths: ['client/src/cart/**'] },
 ]);
@@ -160,8 +154,6 @@ const writesSince = (mark: number): Array<string> =>
 const { sweepVerdicts } = await import('../modules/doorVerdict/sweep');
 
 describe('the proof comment', () => {
-  // Bug caught: the hub's comment is not on the pull request, lacks the proof page link or the
-  // head, is posted again for each push (a comment per head), or is rewritten on every pass.
   test('Medium: one comment holds the proof link and the verdict at the head, edited in place after a push, and left alone when nothing changed', async () => {
     const first = await commit(orchard, 'v1');
     openPulls(orchard, [{ number: 71, sha: first }]);
@@ -187,8 +179,6 @@ describe('the proof comment', () => {
     expect(writesSince(mark)).toEqual([]);
   });
 
-  // Bug caught (High: a duplicated write on retry): a lost row, or a crash between the post and the
-  // save, posts a second comment; a comment someone else wrote with the marker gets edited.
   test("High: a lost row finds the hub's own marked comment instead of posting another, and never edits anyone else's", async () => {
     const sha = await commit(orchard, 'v3');
     openPulls(orchard, [{ number: 72, sha }]);
@@ -218,8 +208,6 @@ describe('the proof comment', () => {
     ]);
   });
 
-  // Bug caught: a token that may not comment fails the verdict pass, or the pass tries the same
-  // refused write for every pull request, or the refusal is lost.
   test('Medium: a refused write is kept as a failure, stops further comment writes for that pass, leaves the verdicts, and clears once it works', async () => {
     const sha = await commit(grove, 'v4');
     openPulls(grove, [
@@ -260,8 +248,6 @@ describe('the proof comment', () => {
     expect(after.map((row) => row.failure)).toEqual([null, null]);
   });
 
-  // Bug caught: with no address to link to the hub posts a comment with a guessed or empty link, or
-  // a dev stack holding a real token comments on real pull requests.
   test.each([
     ['HUB_PUBLIC_URL is unset', 'HUB_PUBLIC_URL', ''],
     ['HUB_PUBLIC_URL holds a path', 'HUB_PUBLIC_URL', 'https://hub.test/app'],
@@ -283,8 +269,6 @@ describe('the proof comment', () => {
     }
   });
 
-  // Bug caught (High: a verdict that can write more than its comment): across projects and pull
-  // requests, the only thing the sweep ever writes to GitHub is one comment per pull request.
   test('High: over several projects the sweep writes nothing to GitHub but the one comment per pull request', async () => {
     const sha = await commit(orchard, 'v9');
     openPulls(orchard, [
