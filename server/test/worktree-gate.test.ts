@@ -394,6 +394,22 @@ const openPull = async (
     });
     return { body: { merged: true } };
   });
+  api.route('GET', `/repos/${w.slug}/commits/${sha}/check-runs`, {
+    body: {
+      check_runs: [
+        {
+          id: number,
+          name: 'ci',
+          app: { slug: 'github-actions' },
+          status: 'completed',
+          conclusion: 'success',
+        },
+      ],
+    },
+  });
+  api.route('GET', `/repos/${w.slug}/commits/${sha}/status`, { body: { statuses: [] } });
+  api.route('GET', `/repos/${w.slug}/actions/runs`, { body: { workflow_runs: [] } });
+  routeRequiredChecks(api, w.slug, []);
   await (await rowOf(session.sessionId)).update({ prNumber: number });
 };
 
@@ -1167,6 +1183,94 @@ describe("the direct GitHub tools stay in the session's own project", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     await Promise.resolve();
     expect(session.moves).toEqual([]);
+  });
+});
+
+describe("a 'never ask' project's pr_merge still checks CI before it merges", () => {
+  const shared = sharedWorld();
+
+  const checkRun = (name: string, status: string, conclusion: string | null): object => ({
+    id: name.length,
+    name,
+    app: { slug: 'github-actions' },
+    status,
+    conclusion,
+  });
+
+  const neverPull = async (
+    number: number,
+    checks: Array<object>,
+    required: Array<string>,
+  ): Promise<{ w: World; session: Caller }> => {
+    const w = await shared('auto');
+    const branch = `agent/never-${number}`;
+    const { session, sha } = await withCommit(w, branch, { pushed: true });
+    await openPull(w, session, { number, branch, sha });
+    api.route('GET', `/repos/${w.slug}/commits/${sha}/check-runs`, {
+      body: { check_runs: checks },
+    });
+    routeRequiredChecks(api, w.slug, required);
+    return { w, session };
+  };
+
+  const merges = (w: World, number: number): number =>
+    apiCount('PUT', `/repos/${w.slug}/pulls/${number}/merge`);
+
+  test.each([
+    ['a failing check', 71, [checkRun('ci', 'completed', 'failure')], ['ci'], ['ci', 'root cause']],
+    [
+      'a failing check that is not required',
+      72,
+      [checkRun('ci', 'completed', 'success'), checkRun('lint', 'completed', 'failure')],
+      ['ci'],
+      ['lint', 'root cause'],
+    ],
+    [
+      'a check still running',
+      73,
+      [checkRun('ci', 'completed', 'success'), checkRun('slow', 'in_progress', null)],
+      ['ci'],
+      ['slow', 'wait_for_checks'],
+    ],
+    [
+      'a required check that never reported',
+      74,
+      [checkRun('ci', 'completed', 'success')],
+      ['ci', 'e2e'],
+      ['e2e', 'did not report'],
+    ],
+    ['no check at all', 75, [], [], ['No CI check has passed']],
+  ] as Array<[string, number, Array<object>, Array<string>, Array<string>]>)(
+    "High: pr_merge in a 'never ask' project merging over %s, or asking the owner about it",
+    async (_name, number, checks, required, mentions) => {
+      const { w, session } = await neverPull(number, checks, required);
+      const refused = await session.call('mcp__hub__pr_merge', { deleteBranch: false });
+      expect(refused.error).toBe(true);
+      expect(refused.text).toContain('Merge refused');
+      expect(refused.text).toContain('is not asked about this merge');
+      for (const mention of mentions) expect(refused.text).toContain(mention);
+      expect(refused.text).not.toContain('Submitted as git request');
+      expect(merges(w, number)).toBe(0);
+    },
+  );
+
+  test('High: pr_merge in a never-ask project merging when CI could not be read', async () => {
+    const { w, session } = await neverPull(76, [], ['ci']);
+    api.route('GET', `/repos/${w.slug}/branches/main`, { status: 500, body: {} });
+    const refused = await session.call('mcp__hub__pr_merge', { deleteBranch: false });
+    expect([refused.error, refused.text.includes('Merge refused'), merges(w, 76)]).toEqual([
+      true,
+      true,
+      0,
+    ]);
+  });
+
+  test('High: pr_merge in a never-ask project not merging at once when every check passed', async () => {
+    const { w, session } = await neverPull(77, [checkRun('ci', 'completed', 'success')], ['ci']);
+    const merged = await session.call('mcp__hub__pr_merge', { deleteBranch: false });
+    expect(merged.error).toBe(false);
+    expect(merged.text).toContain('Done at once');
+    expect(merges(w, 77)).toBe(1);
   });
 });
 

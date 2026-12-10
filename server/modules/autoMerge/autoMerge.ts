@@ -2,16 +2,7 @@ import Project from '../../database/models/Project';
 import type { DoorVerdictView } from '../../../shared/validation/DoorVerdict';
 import { computeDoorVerdict } from '../doorVerdict/doorVerdict';
 import { DoorVerdictError } from '../doorVerdict/errors';
-
-/*
- * The auto-merge gate of pr_merge (sessions/hubGitHub.ts): whether the hub lets a pull request merge
- * without the owner's approval. Only when the project's merge switch (gitApprovals.merge) is 'gated'
- * and a verdict computed now, for the head the merge names, is wouldAutoMerge. Every other case, a
- * verdict that could not be computed included, answers why the owner must approve; the caller then
- * asks the owner exactly as before. The verdict is recomputed here, never read from the store, so
- * CI, drives and branch protection are as GitHub has them at this moment; the merge itself still
- * names the head commit, so a push after this check is refused when the merge runs.
- */
+import { refuseUnlessCiPassed } from './ciGate';
 
 export type AutoMergeDecision =
   { allowed: true; verdict: DoorVerdictView } | { allowed: false; why: string };
@@ -26,7 +17,10 @@ const verdictOrWhy = async (
   try {
     return await computeDoorVerdict(userId, projectId, prNumber);
   } catch (error) {
-    if (!(error instanceof DoorVerdictError)) throw error;
+    if (!(error instanceof DoorVerdictError)) {
+      console.error(`Computing the verdict of pull request ${prNumber} for the gate failed`, error);
+      return 'its verdict could not be computed: an unexpected error';
+    }
     return `its verdict could not be computed: ${error.message}`;
   }
 };
@@ -60,19 +54,23 @@ export const autoMergeDecision = async (pull: {
   return { allowed: true, verdict };
 };
 
-/*
- * What pr_merge hands the gated action (sessions/hubGitContext.ts): `{ autoMerge: true }` when the
- * gate lets the merge through, the note saying why it did not apply when the owner must approve,
- * nothing when the project's merge switch is not 'gated' (always: the owner approves, never: it
- * runs at once, whatever a verdict says).
- */
 export type MergeGate = { autoMerge: true } | { waitNote: string };
 
 export const mergeGate = async (
   userId: number,
-  project: { id: number; gitApprovals: { merge: string } },
-  pull: { number: number; headSha: string },
+  project: { id: number; slug: string; gitApprovals: { merge: string } },
+  pull: { number: number; headSha: string; baseRef: string },
+  token: string,
 ): Promise<MergeGate | undefined> => {
+  if (project.gitApprovals.merge === 'never') {
+    await refuseUnlessCiPassed({
+      token,
+      slug: project.slug,
+      baseRef: pull.baseRef,
+      headSha: pull.headSha,
+    });
+    return undefined;
+  }
   if (project.gitApprovals.merge !== 'gated') return undefined;
   const decision = await autoMergeDecision({
     userId,

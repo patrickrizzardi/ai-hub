@@ -310,7 +310,7 @@ const pullIssueOps = (ctx: GitContext): Pick<GitOps, PullIssueOps> => {
           title: pull.title,
           detail: `Merges pull request #${pull.number} "${pull.title}" into ${pull.baseRef} by ${how}${deleteBranch ? `, deletes the branch ${row.branch} on GitHub,` : ''} and then removes the agent's worktree, if everything in it is in the pull request: at once when its session has no run going, else once that run ends.${keptText === '' ? '' : ` ${keptText}`}`,
         });
-        const gate = await mergeGate(userId, project, pull);
+        const gate = await mergeGate(userId, project, pull, token);
         const answer = await gated(
           project,
           fields,
