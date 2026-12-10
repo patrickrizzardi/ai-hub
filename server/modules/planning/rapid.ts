@@ -51,8 +51,7 @@ export { createCard };
 export type { CardInput } from './cards';
 
 /*
- * The rapid operational sequence's writes (.claude/plans/planning-tool-decisions.md, "Rapid
- * operational questions" and "The plan record"), inside the session's write:
+ * The rapid operational sequence's writes, inside the session's write:
  *  - O1 (recordOverlap) creates the plan row the first time it is answered (title from R2, the
  *    caller's project, operational and rapid, the intent from R3 as quoted or approved, the mission
  *    from R2, and the plan a supersede call names), or sets that link on a later answer. The calls

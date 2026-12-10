@@ -8,7 +8,7 @@ import { BoardError } from './errors';
 import { assertSees, sightOf } from './visibility';
 
 /*
- * Watches (.claude/plans/board-contract.md, "Watches and the end-of-task gate"): a session watching
+ * Watches: a session watching
  * a card, or a plan and so every card in it, is woken by their changes, and a plan watch also by the
  * owner moving the plan itself into done or cancelled (sessions/boardWake.ts).
  *
@@ -22,9 +22,9 @@ import { assertSees, sightOf } from './visibility';
  * it a message through dispatch_agent and when that session accepts a card. The watch is on the
  * card, or on its plan when the dispatcher's agent has defaultWatch plan and the card has one, and
  * nothing is added when the dispatcher already watches the card or its plan, or does not see the
- * card. It applies whether or not the dispatcher holds the watch tools: a dispatcher whose worker
- * holds a card is not sent that worker's settle reports (sessions/reports.ts), and its watch is
- * what tells it how the card goes instead.
+ * card. It applies whether or not the dispatcher holds the watch tools: the dispatcher of a worker
+ * holding a card gets the card's status-change line from the watch, and the worker's settle report
+ * as well (sessions/reports.ts).
  *
  * Rows go with the watcher's session (CASCADE, migration 52).
  */

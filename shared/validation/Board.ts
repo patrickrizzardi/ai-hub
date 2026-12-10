@@ -328,7 +328,7 @@ export type IntentSource = (typeof intentSources)[number];
 export type MeasureKind = (typeof measureKinds)[number];
 
 /*
- * The plan styles (.claude/plans/planning-tool-decisions.md, "Level and style grid"), each with the
+ * The plan styles, each with the
  * level it runs at and the schema of its own fields (styleFields). A style is added here as data;
  * its fields schema is written when the style itself is designed and built, and until then the
  * style takes no fields (styleFields must be null). Routing, recon and the after action review are

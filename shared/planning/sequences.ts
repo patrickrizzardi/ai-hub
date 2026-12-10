@@ -47,8 +47,7 @@ import {
 import { ApproachAnswerSchema } from './checkpoint';
 
 /*
- * The planning tool's questions, as data (.claude/plans/planning-tool-decisions.md, "Sequences are
- * data"). A guided session (server/modules/planning/) asks one sequence's questions in `order`, and
+ * The planning tool's questions, as data. A guided session (server/modules/planning/) asks one sequence's questions in `order`, and
  * the engine (engine.ts) reads nothing else: a new style is new entries here, plus the finisher
  * that commits what its answers say. Each entry has:
  *  - key: unique across every sequence, the id plan_answer names;

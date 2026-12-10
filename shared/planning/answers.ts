@@ -2,8 +2,7 @@ import * as v from 'valibot';
 import { TriggerPathSchema } from '../validation/Board';
 
 /*
- * The shapes of the routing answers (.claude/plans/planning-tool-decisions.md, "Routing
- * questions"): what plan_answer takes for each question, as JSON. A shape only says which fields
+ * The shapes of the routing answers: what plan_answer takes for each question, as JSON. A shape only says which fields
  * exist and how long they may be; whether an answer is concrete enough is the question's check
  * (checks.ts in this folder, and server/modules/planning/checks.ts for the ones that read the
  * database or a workspace), so a refusal names what is missing instead of failing a parse.

@@ -39,8 +39,7 @@ import { verifierSessionGranted } from './hubGrant';
  *
  * A session from before the migration has no record (null): its first message after it stores the
  * library as it stands and carries no note, because nothing stored says what its prompt held, so
- * edits made before that message are never delivered to it (.claude/plans/parked.md, legacy-library
- * baseline).
+ * edits made before that message are never delivered to it.
  */
 
 export interface LibraryClaim {

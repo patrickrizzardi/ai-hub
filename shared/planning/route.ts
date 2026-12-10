@@ -10,8 +10,7 @@ import {
 import type { WorkKind } from './answers';
 
 /*
- * Where the routing answers send the work (.claude/plans/planning-tool-decisions.md, "Routing
- * questions", Route), checked in this order:
+ * Where the routing answers send the work, checked in this order:
  *  - goal: R1's kind is a goal, a number to reach by a date: the strategic sequence, which writes a
  *    parent plan with lines of effort (shared/planning/strategic.ts);
  *  - strategic: the problem is unclear, or the objective names several deliverables (R2);

@@ -47,8 +47,7 @@ import {
  * in. tokens are input + output + cache reads + cache writes (thinking is inside output). secs are
  * wall time in seconds. Rates are 0 to 1.
  *
- * A stopped generation records no usage (.claude/plans/parked.md, "A stopped generation's tokens
- * and cost are reported as zero"), so the token figures of stopped and interrupted runs read low.
+ * A stopped generation records no usage, so the token figures of stopped and interrupted runs read low.
  *
  * Per model: the model of a usage row is its own; of a result, its lead row's; of a run, the model
  * that spent most of its tokens in the range (the first by name on a tie). A request's own model
@@ -302,7 +301,7 @@ export type UsageEfficiency = v.InferOutput<typeof UsageEfficiencySchema>;
  * The runs (the runs table) of one agent, or of sessions with no agent, that started in the range
  * on the account. A run records no account, so it counts on the account its usage rows went to;
  * one with none (it failed or was stopped before its first result) counts on the account its
- * session ran on last (.claude/plans/parked.md, "A run records no account").
+ * session ran on last.
  *  - runs            every run that started in the range: the five outcomes plus running add up
  *                    to it
  *  - finished, failed, stalled, stopped, interrupted  runs by outcome (Run.ts)

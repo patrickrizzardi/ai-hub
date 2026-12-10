@@ -39,7 +39,7 @@ export const AgentSchema = v.object({
   toolsTokens: v.nullable(v.number()),
   // the task board (migration 52): what the agent watches by default (the card, or its whole plan)
   // and which cards it sees; `reach` is the cards of its own and its reports, `all` every card
-  // (.claude/plans/board-contract.md). Set by the owner only: the library change requests an agent
+  // Set by the owner only: the library change requests an agent
   // files (LibraryChange.ts AgentChangeFieldsSchema) leave both out, so an agent cannot widen its own view.
   defaultWatch: v.picklist(watchKinds),
   boardScope: v.picklist(boardScopes),

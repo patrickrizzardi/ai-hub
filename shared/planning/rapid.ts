@@ -26,8 +26,7 @@ import { spikesProblem, unprovenSeams } from './spikes';
 export { ranBeforeKeysOf, spikesProblem, unprovenSeams };
 
 /*
- * The rapid operational questions (.claude/plans/planning-tool-decisions.md, "Rapid operational
- * questions"): the shape plan_answer takes for each of O1 to O12 (O13's is in docs.ts), and the checks that need nothing
+ * The rapid operational questions: the shape plan_answer takes for each of O1 to O12 (O13's is in docs.ts), and the checks that need nothing
  * but the answers (each says why an answer is refused, or null when it passes). The checks that read
  * the board, the owner's messages or the workspace start from these and are in
  * server/modules/planning/checks.ts. Code checks structure, order and references; whether a plan is
