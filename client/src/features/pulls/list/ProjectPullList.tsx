@@ -10,9 +10,9 @@ import type { Project } from '../../library/api/types';
 import { useProjectPulls } from '../api/pullListQueries';
 import { pullListAddressOf, pullListParamsOf } from '../logic/pullListAddress';
 import type { PullTab } from '../logic/pullListModel';
-import { inTab, pageOf, tabCounts } from '../logic/pullListModel';
+import { cutNoticeOf, inTab, pageOf, tabCounts } from '../logic/pullListModel';
 import { loadOf } from '../logic/projectLoad';
-import { PullAction, PullFailure, PullLoading, PullNote } from './PullNote';
+import { PullAction, PullCutNotice, PullFailure, PullLoading, PullNote } from './PullNote';
 import { PullRows } from './PullRows';
 import { PullTabs } from './PullTabs';
 import { sentenceEnd } from './sentenceEnd';
@@ -111,6 +111,7 @@ export const ProjectPullList = ({ project }: { readonly project: Project }): Rea
     setParams(pullListParamsOf({ ...address, tab: next }));
   };
   const page = pageOf(inTab(load.listed, tab), requestedPage);
+  const cutNotice = cutNoticeOf(tab, load.closedTruncated ? [project.name] : []);
   const elsewhere: PullTab = counts.merged > 0 ? 'merged' : 'closed';
   return section(
     <>
@@ -119,6 +120,7 @@ export const ProjectPullList = ({ project }: { readonly project: Project }): Rea
         tabs={<PullTabs tab={tab} counts={counts} onTabChange={chooseTab} />}
       />
       <p className="-mt-1 mb-0 text-small leading-[1.45] text-dim">{tabLines[tab]}</p>
+      {cutNotice === null ? null : <PullCutNotice>{cutNotice}</PullCutNotice>}
       {page.total === 0 ? (
         <PullNote>
           <span>
@@ -135,7 +137,6 @@ export const ProjectPullList = ({ project }: { readonly project: Project }): Rea
           tab={tab}
           page={page}
           showProject={false}
-          paged={tab !== 'open'}
           onPageChange={setRequestedPage}
           now={now}
         />

@@ -43,11 +43,18 @@ export const projectPulls = async (userId: number, projectId: number): Promise<P
   const project = repoProjectFrom(await findProject(userId, projectId));
   const base = { projectId: project.id, name: project.name };
   if (project.github === null) {
-    return { ...base, slug: null, state: 'noGithub', error: null, truncated: false, pulls: [] };
+    return {
+      ...base,
+      slug: null,
+      state: 'noGithub',
+      error: null,
+      closedTruncated: false,
+      pulls: [],
+    };
   }
   const { slug } = project.github;
   try {
-    const { pulls, truncated } = await listPulls(await gitTokenOf(userId), slug);
+    const { pulls, closedTruncated } = await listPulls(await gitTokenOf(userId), slug);
     const numbers = pulls.map((pull) => pull.number);
     const [verdicts, drives] = await Promise.all([
       verdictsByPull(userId, project.id, numbers),
@@ -69,14 +76,14 @@ export const projectPulls = async (userId: number, projectId: number): Promise<P
         ruleSync,
       };
     });
-    return { ...base, slug, state: 'ok', error: null, truncated, pulls: rows };
+    return { ...base, slug, state: 'ok', error: null, closedTruncated, pulls: rows };
   } catch (error) {
     return {
       ...base,
       slug,
       state: 'failed',
       error: failureOf(error),
-      truncated: false,
+      closedTruncated: false,
       pulls: [],
     };
   }
