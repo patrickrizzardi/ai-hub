@@ -9,6 +9,7 @@ import { pickPull } from '../worktrees/pull';
 import { liveWorktreeOnBranch } from '../worktrees/store';
 import { pullLine, short } from './hubGitContext';
 import type { Fence, GitContext } from './hubGitContext';
+import { notReadyNote } from '../autoMerge/notReadyNote';
 
 /*
  * The two parts of the pull request ops (hubGitHub.ts) that reach past the session's own worktree
@@ -65,11 +66,13 @@ export const openForBranch = async (
     draft: draft === true,
     detail: `Opens a ${draft === true ? 'draft ' : ''}pull request in github.com/${project.slug} from ${branch} (at ${short(tip)}, which no worktree of this session holds) into ${into}, titled "${cleanTitle}".`,
   });
-  return gated(
+  const answer = await gated(
     project,
     fields,
     proposerReason(reason, `The agent asks to open a pull request for ${branch}.`),
   );
+  const note = await notReadyNote(userId, project, { token, baseRef: into, headSha: tip });
+  return note === '' ? answer : `${answer} ${note}`;
 };
 
 /*

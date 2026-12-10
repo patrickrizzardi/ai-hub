@@ -5,6 +5,8 @@ import type { HubToolLimits } from '../claude/tools/settings';
 import { repoGit } from '../git/repoGit';
 import { githubApi } from '../github/client';
 import { isBranchName } from '../../../shared/validation/Worktree';
+import { mergeGate } from '../autoMerge/autoMerge';
+import { notReadyNote } from '../autoMerge/notReadyNote';
 import { requestFields } from '../worktrees/gated';
 import { readPull, repoInfo } from '../worktrees/github';
 import type { PullSummary } from '../worktrees/github';
@@ -175,11 +177,13 @@ const pullIssueOps = (ctx: GitContext): Pick<GitOps, PullIssueOps> => {
           draft: draft === true,
           detail: `Opens a ${draft === true ? 'draft ' : ''}pull request in github.com/${project.slug} from ${row.branch} (at ${short(head)}) into ${into}, titled "${await scrubOut(title)}".`,
         });
-        return gated(
+        const answer = await gated(
           project,
           fields,
           proposerReason(reason, `The agent asks to open a pull request for ${row.branch}.`),
         );
+        const note = await notReadyNote(userId, project, { token, baseRef: into, headSha: head });
+        return note === '' ? answer : `${answer} ${note}`;
       }),
 
     prRead: async ({ number, base }) =>
@@ -306,10 +310,12 @@ const pullIssueOps = (ctx: GitContext): Pick<GitOps, PullIssueOps> => {
           title: pull.title,
           detail: `Merges pull request #${pull.number} "${pull.title}" into ${pull.baseRef} by ${how}${deleteBranch ? `, deletes the branch ${row.branch} on GitHub,` : ''} and then removes the agent's worktree, if everything in it is in the pull request: at once when its session has no run going, else once that run ends.${keptText === '' ? '' : ` ${keptText}`}`,
         });
+        const gate = await mergeGate(userId, project, pull);
         const answer = await gated(
           project,
           fields,
           proposerReason(reason, `The agent asks to merge pull request #${pull.number}.`),
+          gate,
         );
         return keptText === '' ? answer : `${answer} ${keptText}`;
       }),
