@@ -49,7 +49,7 @@ const inputSchema = {
 
 const cardText = (cardId: number | null): string =>
   cardId === null
-    ? 'The hub could not file a card for it, so it waits nowhere: ask it again, or put it on a card blocked on the owner yourself.'
+    ? 'The hub filed no card for it: either filing failed, or a card of yours blocked on the owner is already open in their Inbox. If one is open, put the question in that card (its notes); otherwise ask it again or put it on a card blocked on the owner yourself.'
     : `The hub filed it as card #${cardId}, blocked on the owner, so it waits in their Inbox: do not ask it again. The owner answers on the card, and you are woken with the answer in a hub message. They answer with Reject and the note is their answer, not a rejection; Approve means yes, or option 1.`;
 
 const unansweredText = (

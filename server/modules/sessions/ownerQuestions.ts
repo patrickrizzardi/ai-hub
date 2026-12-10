@@ -43,15 +43,6 @@ import { markSessionWaiting, ownedSession } from './sessions';
  * the hub runs one process: an open row always has its waiter in this process, because a restart
  * closes every open row as ended before the hub answers anything (endOpenQuestions, main.ts).
  *
- * An unanswered question never dies with the wait: when it closes as expired or ended, the hub files
- * the owner a card carrying it (ownerCards.ts fileOwnerCard, questionCard), blocked on the owner, so
- * it waits in the Inbox, and the owner's answer there wakes the asking session as any answer to a
- * card it blocked does. The call's outcome carries the card's id (cardId; null when filing failed,
- * which the agent is told). A question the planning module asks (planChat.ts) already has its card
- * and files none. A restart, which closes every open question as ended (endOpenQuestions), files
- * the card only for a session with no card waiting on the owner already, since a planning question
- * lost that way has its card.
- *
  * Every change of a row is pushed to the owner's clients as a rowUpdated of kind question.
  */
 
@@ -194,8 +185,6 @@ const openQuestion = async (
   }
 };
 
-// Files the owner's card for a question nobody can answer in the chat any more; null, logged, when
-// filing failed, so the outcome tells the agent no card exists.
 const fileQuestionCard = async (
   caller: HubCaller & { agentId: number },
   question: Row,
@@ -239,7 +228,7 @@ const waitForAnswer = async (
   }
   const closedAs = signal?.aborted === true ? 'ended' : 'expired';
   if ((await closeIfOpen(caller.userId, question.id, closedAs)) !== null) {
-    const cardId = filesCard ? await fileQuestionCard(caller, question, false) : null;
+    const cardId = filesCard ? await fileQuestionCard(caller, question, true) : null;
     return { questionId: question.id, state: closedAs, waitedMs: Date.now() - started, cardId };
   }
   // the owner's answer took the row first
@@ -279,7 +268,6 @@ export const askInSession = async (
   }: {
     signal: AbortSignal | undefined;
     opened?: (questionId: string) => void;
-    // false for a question whose card already exists (planChat.ts)
     filesCard?: boolean;
   },
 ): Promise<OwnerAskOutcome> => {

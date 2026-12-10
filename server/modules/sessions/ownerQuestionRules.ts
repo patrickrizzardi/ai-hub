@@ -150,12 +150,6 @@ const firstLineOf = (markdown: string): string =>
     .map((line) => line.replace(/^[\s#>*-]+/, '').trim())
     .find((line) => line !== '') ?? '';
 
-/*
- * The owner's card for a question nobody answered in the chat (ownerCards.ts): a title from the
- * question's first line, the question and its numbered options as the card's notes, and a blocked
- * reason that says how the card is answered. The card takes only Approve or Reject with a note, so
- * the answer is the note, and the agent's message about the card says so.
- */
 export const questionCard = (
   question: { kind: QuestionKind; text: string; options: ReadonlyArray<string> },
   agentName: string,

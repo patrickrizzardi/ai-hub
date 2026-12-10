@@ -6,21 +6,6 @@ import { insertTask } from '../board/tasks';
 import { inBoardTransaction } from '../board/write';
 import type { Write } from '../board/write';
 
-/*
- * A card the hub files for the owner on an agent session's behalf when a decision the agent needs
- * from the owner would otherwise be lost: a question the owner left unanswered
- * (ownerQuestions.ts) and an ask buried in a reply (decisionWatch.ts). It is the card planning
- * files (planning/owner.ts askOwner): created by the session's agent and moved by the hub straight
- * into blocked, blockedBy patrick, in the session's project, so it shows in the owner's Inbox and
- * the owner's answer on it wakes that session (board/moves.ts askerOf, boardWake.ts).
- *
- * `onlyIfNoneOpen` makes the card conditional: nothing is filed while the session already has a
- * card waiting on the owner, which is a card now blocked on the owner whose latest move into
- * blocked was made by this session (the agent's own move_task, a planning ask and an earlier card
- * of the hub's alike). The check and the insert run in one transaction under a per-session
- * advisory lock, so two filings racing for one session file exactly one.
- */
-
 export interface OwnerCardCaller {
   userId: number;
   sessionId: string;
@@ -30,7 +15,6 @@ export interface OwnerCardCaller {
 export interface OwnerCard {
   title: string;
   notes: string;
-  // the card's blocked reason: what the owner answers and how
   reason: string;
 }
 
@@ -53,7 +37,6 @@ const hasOpenCard = async (write: Write, sessionId: string): Promise<boolean> =>
   return rows.length > 0;
 };
 
-// Files the card and answers its id; null when `onlyIfNoneOpen` and the session has one open.
 export const fileOwnerCard = async (
   { userId, sessionId, agentId }: OwnerCardCaller,
   card: OwnerCard,

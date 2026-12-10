@@ -16,17 +16,6 @@ import { updateHubSettings } from '../modules/settings/hubSettings';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 
-/*
- * The two guards that keep a decision an agent needs from the owner from getting lost (card #2054):
- * a question the owner leaves unanswered becomes a card blocked on the owner
- * (sessions/ownerQuestions.ts, ownerCards.ts), and a decision buried in a reply becomes one after
- * the wait unless the owner answers in the chat (sessions/ownerDecisions.ts). The real app and
- * database, the agent runner and the reply-check model replaced by stubs; the owner's Inbox is
- * GET /board/waiting. Medium tier: the filing flows and the negatives a caller handles differently.
- * What the model counts as a decision is its prompt's judgment (ownerReplyModel.ts) and is not
- * tested here; these tests give the model's answer and hold the hub to it.
- */
-
 interface Run {
   sessionId: string;
   options: RunOptions;
@@ -105,8 +94,6 @@ beforeAll(async () => {
     measureToolTokens: async (tools) => Promise.resolve(tools.length),
     measureHubToolTokens: async () => Promise.resolve(1),
   });
-  // the hub's tool wait is 2 s (the setting's floor of 5 s less the 3 s margin), which is also how
-  // long a buried decision waits before it is filed
   await updateHubSettings({ waitTimeoutSeconds: 5 });
 });
 
@@ -147,10 +134,7 @@ const ask = async (
   return (await tool.handler(input, { signal })) as ToolText;
 };
 
-// Bug caught: a question the owner never answered in the chat dying with its wait (or the run's
-// end), so the decision the agent needed is lost; the owner's answer on the card not reaching the
-// agent; a second card for one question. Tier: Medium.
-test('an unanswered question waits in the Inbox as a card, and the answer on it wakes the agent', async () => {
+test('Medium: an unanswered question dying with its wait or the run, or its card answer never waking the agent, or a second card beside an open one: it waits in the Inbox as one card and the answer on it wakes the agent', async () => {
   const owner = await h.newUser();
   await h.newAccount(owner);
   const project = await h.newProject(owner, 'alpha');
@@ -204,7 +188,6 @@ test('an unanswered question waits in the Inbox as a card, and the answer on it 
   expect(woken.text).toContain(`#${card?.id}`);
   expect(await waitingOf(owner)).toHaveLength(0);
 
-  // the run ending during a second question files its card too
   const second = runs.findLast((candidate) => candidate.sessionId === sessionId) ?? run;
   const stop = new AbortController();
   const ended = ask(second, { kind: 'open', question: 'What is it called?' }, stop.signal);
@@ -216,6 +199,16 @@ test('an unanswered question waits in the Inbox as a card, and the answer on it 
   expect(textOf(await ended)).toStartWith('No answer: your run ended');
   const [again] = await waitingOf(owner);
   expect(again?.title).toBe('Question from Planner: What is it called?');
+
+  const stopThird = new AbortController();
+  const endedThird = ask(second, { kind: 'open', question: 'Which team?' }, stopThird.signal);
+  await until(async () => {
+    const questions = await h.api(owner, 'GET', `/api/v1/sessions/${sessionId}/questions`);
+    return questions.json.questions?.[2]?.state === 'open' ? true : undefined;
+  });
+  stopThird.abort();
+  expect(textOf(await endedThird)).toContain('The hub filed no card for it');
+  expect(await waitingOf(owner)).toHaveLength(1);
 });
 
 interface Owner {
@@ -249,10 +242,7 @@ const closedRunOf = (owner: Owner, sessionId: string, lastReply: string): Closed
   lastReply,
 });
 
-// Bug caught: a decision buried in a reply never reaching the Inbox, or reaching it twice (two
-// replies, or beside a card the agent filed itself), or filed though the owner answered in the chat,
-// the reply asked for no decision, or no one the owner talks to directly asked it. Tier: Medium.
-test('a buried decision becomes exactly one card after the wait; no decision, a chat answer, an open card or a dispatched session files none', async () => {
+test('Medium: a buried decision never reaching the Inbox or reaching it twice, or filed though the owner answered in chat, the reply asked nothing, a card is open or a dispatched session asked: exactly one card after the wait, otherwise none', async () => {
   const owner: Owner = {
     user: await h.newUser(),
     accountId: 0,
@@ -281,10 +271,8 @@ test('a buried decision becomes exactly one card after the wait; no decision, a 
     replyModel,
   );
   await readOwnerReply(closedRunOf(owner, asked, 'ASK:First wording'), replyModel);
-  // a second reply replaces the first: still one card, titled from the latest
   await readOwnerReply(closedRunOf(owner, asked, 'ASK:Ship the migration now?'), replyModel);
 
-  // the owner's own message in the chat drops the pending card of that session
   const { dispatch, hubAttachOf } = await import('../modules/sessions/dispatch');
   await dispatch({
     userId: owner.user,
@@ -294,8 +282,6 @@ test('a buried decision becomes exactly one card after the wait; no decision, a 
     attach: hubAttachOf,
   });
 
-  // the timers all have the same wait and fire in order: once the last one's card exists, every
-  // earlier one has had its turn
   const cards = await until(async () => {
     const found = await waitingOf(owner.user);
     return found.some((card) => card.title === 'Ship the migration now?') ? found : undefined;
@@ -309,10 +295,7 @@ test('a buried decision becomes exactly one card after the wait; no decision, a 
   );
 });
 
-// Bug caught: a hub restart closing an open question as ended and, with it, the only copy of the
-// decision the agent needed: no card in the Inbox. A session that already waits on the owner is not
-// given a second card. Tier: Medium.
-test('a restart files the open question of a session as a card, unless the session already waits on the owner', async () => {
+test('Medium: a restart losing an open question with no card in the Inbox, or doubling a card for a session already waiting on the owner: it files the card only for the first', async () => {
   const owner: Owner = { user: await h.newUser(), accountId: 0, agentId: 0 };
   owner.accountId = await h.newAccount(owner.user);
   owner.agentId = await h.newAgent(owner.user, { name: 'Lead', tools: ['Read'] });
