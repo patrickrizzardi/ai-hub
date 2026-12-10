@@ -37,7 +37,7 @@ const orchardPulls: ProjectPulls = {
   slug: 'acme/orchard',
   state: 'ok',
   error: null,
-  truncated: false,
+  closedTruncated: false,
   pulls: [
     pullRow({
       number: 42,
@@ -74,7 +74,7 @@ const kettlePulls: ProjectPulls = {
   slug: 'acme/kettle',
   state: 'ok',
   error: null,
-  truncated: false,
+  closedTruncated: false,
   pulls: [pullRow({ number: 5, title: 'Boil faster' })],
 };
 
@@ -239,4 +239,42 @@ test('Medium: a failed read of one project shows as an empty list instead of a f
   expect(within(alert).getByText(/Orchard.s pull requests could not be loaded/)).toBeDefined();
   await user.click(screen.getByRole('button', { name: 'Try again' }));
   expect(await screen.findByRole('list', { name: 'Open pull requests' })).toBeDefined();
+});
+
+const CUT_WORDS = /more merged and closed pull requests than GitHub lists at once/;
+
+test('Blocker: a cut merged and closed list shown without a word, or the notice on Open: says so on Merged and Closed, never on Open', async () => {
+  const user = userEvent.setup({ delay: null });
+  const transport = fakeHub({ 7: [{ ...orchardPulls, closedTruncated: true }] });
+  render(
+    <Harness transport={transport} address="/projects/7">
+      <ProjectPullList project={orchard} />
+    </Harness>,
+  );
+
+  await screen.findByRole('list', { name: 'Open pull requests' });
+  expect(screen.queryByText(CUT_WORDS)).toBeNull();
+
+  await user.click(screen.getByRole('radio', { name: /Merged/ }));
+  expect(screen.getByText(/Orchard has more merged and closed/)).toBeDefined();
+
+  await user.click(screen.getByRole('radio', { name: /Closed/ }));
+  expect(screen.getByText(CUT_WORDS)).toBeDefined();
+});
+
+test('Blocker: the all-projects page not naming the cut projects: names only the cut ones, only on Merged and Closed', async () => {
+  const user = userEvent.setup({ delay: null });
+  const transport = fakeHub({ 7: [{ ...orchardPulls, closedTruncated: true }], 8: [kettlePulls] });
+  render(
+    <Harness transport={transport} address="/projects/pulls">
+      <AllPullsHarness projects={[orchard, kettle]} />
+    </Harness>,
+  );
+
+  await screen.findByRole('list', { name: 'Open pull requests, all projects' });
+  expect(screen.queryByText(CUT_WORDS)).toBeNull();
+
+  await user.click(screen.getByRole('radio', { name: /Merged/ }));
+  expect(screen.getByText(/Orchard has more merged and closed/)).toBeDefined();
+  expect(screen.queryByText(/Kettle has more/)).toBeNull();
 });

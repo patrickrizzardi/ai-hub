@@ -14,6 +14,20 @@ export const tabNouns: Record<PullTab, string> = {
 
 export const PULLS_PER_PAGE = 10;
 
+export const cutNoticeOf = (
+  tab: PullTab,
+  cutProjectNames: ReadonlyArray<string>,
+): string | null => {
+  if (tab === 'open' || cutProjectNames.length === 0) {
+    return null;
+  }
+  const names =
+    cutProjectNames.length < 2
+      ? cutProjectNames.join('')
+      : `${cutProjectNames.slice(0, -1).join(', ')} and ${cutProjectNames.at(-1)}`;
+  return `${names} ${cutProjectNames.length < 2 ? 'has' : 'have'} more merged and closed pull requests than GitHub lists at once, so the oldest are not shown. Open pull requests are always shown in full.`;
+};
+
 export interface ListedPull {
   readonly projectId: number;
   readonly projectName: string;

@@ -54,3 +54,12 @@ export const PullAction = ({
     {children}
   </Button>
 );
+
+export const PullCutNotice = ({ children }: { readonly children: ReactNode }): ReactElement => (
+  <PullNote>
+    <span>
+      <Icon name="info" size={14} className="mr-1.5 inline align-[-2px]" />
+      {children}
+    </span>
+  </PullNote>
+);
