@@ -21,6 +21,19 @@ import * as v from 'valibot';
  * stored, however it was asked for, is pushed to the project's owner as a `pullVerdict` rowUpdated
  * (PullList.ts PullVerdictPush).
  *
+ * The same pass keeps one comment on each open GitHub pull request (rules-sync ones excepted)
+ * current, written with the owner's GitHub token under their user (modules/proofComment/): the
+ * proof page link `<HUB_PUBLIC_URL>/projects/<projectId>/pulls/<prNumber>`, the verdict at the
+ * pull request's head with its full head SHA, and the verdict's reasons. The first pass posts it,
+ * every later head's verdict edits that same comment, and a pass whose text is unchanged makes no
+ * GitHub request. The comment starts with a hidden marker (`<!-- ai-hub:pr-proof project=<id>
+ * pr=<n> -->`) and its GitHub id is kept in "prProofComments" (migration 158), with the hash of
+ * its text and, after a refused write, GitHub's reason in `failure` (also logged once per change).
+ * No comments unless APP_ENV is production and HUB_PUBLIC_URL is an http(s) address with no path;
+ * otherwise the reason is logged once.
+ * These are the only GitHub writes the verdict code makes; they cannot merge (proofComment/
+ * noMerge.test.ts).
+ *
  * Verdicts:
  *   needsChief      a changed file or a label is a one-way door (doors.ts), or the changed files
  *                   could not be read whole

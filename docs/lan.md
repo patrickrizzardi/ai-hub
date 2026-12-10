@@ -77,7 +77,9 @@ profile, so a plain `docker compose up`, a worktree's stack and the tests never 
    `HUB_DOMAIN` adds `https://hub.redact.digital` to the origins the hub accepts
    (`WS_ALLOWED_ORIGINS`); without it the hub refuses every write and websocket from the LAN page. `EDITOR_DOMAIN`
    moves every editor to `https://p<id>.edit.redact.digital` (`EDITOR_PUBLIC_ORIGIN`), so with it
-   set the editors open only through Caddy. Do not put `COMPOSE_PROFILES=lan` in `.env`: worktrees
+   set the editors open only through Caddy. `HUB_DOMAIN` also becomes `HUB_PUBLIC_URL`, the address
+   the proof comment on each GitHub pull request links to (the comment is posted only with
+   `APP_ENV=production`; `HUB_PUBLIC_URL` can be set in `.env` to name another address). Do not put `COMPOSE_PROFILES=lan` in `.env`: worktrees
    copy it, and their stacks would then try to take port 443 too.
 
    Two more `.env` lines set who may use server access to ssh to internal addresses; both are
