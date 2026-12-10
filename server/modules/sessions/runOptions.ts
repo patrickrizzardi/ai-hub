@@ -1,5 +1,5 @@
 import type { AgentView } from '../../../shared/validation/Agent';
-import { isHubTool } from '../../../shared/validation/Claude';
+import { isHubTool, withAlwaysOnClaudeTools } from '../../../shared/validation/Claude';
 import type { LineContextBlock } from '../../../shared/validation/ContextBreakdown';
 import type { SessionMode } from '../../../shared/validation/Session';
 import { composeContext } from '../claude/context/composeContext';
@@ -97,10 +97,13 @@ export const buildRunOptions = async (
     effort: agent.defaultEffort,
     // overrides defaultSettings.maxTurns in spawnCli
     maxTurns,
-    tools: [
-      ...agent.tools.filter((name) => !isHubTool(name)),
-      ...(hubTools === null || consult ? [] : hubTools.names),
-    ],
+    tools: withAlwaysOnClaudeTools(
+      [
+        ...agent.tools.filter((name) => !isHubTool(name)),
+        ...(hubTools === null || consult ? [] : hubTools.names),
+      ],
+      remoteMcp.length > 0,
+    ),
     cwd,
     title,
     systemPrompt: agent.definition,

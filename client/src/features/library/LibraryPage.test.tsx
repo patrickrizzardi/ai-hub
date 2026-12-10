@@ -68,7 +68,7 @@ test('editing and saving an agent sends the whole body and shows the saved row',
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull());
 });
 
-// Bug: a user ticks a line-granted hub tool the hub ignores, because the agent's Tools tab lets the box change; a save deletes a hub tool already stored on the agent; or an attach-granted hub tool is locked or dropped from the save, so the owner cannot give it. Tier: Medium (user flow).
+// Bug: the owner unticks Read, which every agent holding a tool is always granted, so the box lies about what the run holds; a user ticks a line-granted hub tool the hub ignores, because the agent's Tools tab lets the box change; a save deletes a hub tool already stored on the agent; or an attach-granted hub tool is locked or dropped from the save, so the owner cannot give it. Tier: Medium (user flow).
 test('line-granted hub tools show what the org lines grant, locked, and an attach-granted one is ticked like any tool', async () => {
   const user = userEvent.setup();
   const library = makeLibrary();
@@ -93,12 +93,14 @@ test('line-granted hub tools show what the org lines grant, locked, and an attac
     screen.getByRole('checkbox', { name: 'Attach all in Agent tools' }).hasAttribute('disabled'),
   ).toBe(true);
 
-  await user.click(screen.getByRole('checkbox', { name: 'Detach Read' }));
+  const read = screen.getByRole('checkbox', { name: 'Detach Read' });
+  expect(read.getAttribute('aria-checked')).toBe('true');
+  expect(read.hasAttribute('disabled')).toBe(true);
   await user.click(screen.getByRole('checkbox', { name: 'Attach Org View' }));
   await user.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(lastRequest(server.requests, 'PUT', '/agents/1')).toBeDefined());
   expect(lastRequest(server.requests, 'PUT', '/agents/1')).toMatchObject({
-    tools: ['mcp__hub__view_org', 'mcp__hub__stop_agent'],
+    tools: ['Read', 'mcp__hub__view_org', 'mcp__hub__stop_agent'],
   });
 });
 

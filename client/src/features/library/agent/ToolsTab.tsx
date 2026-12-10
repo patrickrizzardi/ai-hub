@@ -9,7 +9,11 @@ import { TokenSummary } from '@/components/ui/TokenSummary';
 import type { SortState } from '@/lib/sort';
 import { sortRows } from '@/lib/sort';
 import type { TaskStatus } from '@shared/validation/Board';
-import { isAttachedHubTool, isGitKitDefaultOn } from '@shared/validation/Claude';
+import {
+  isAlwaysOnClaudeTool,
+  isAttachedHubTool,
+  isGitKitDefaultOn,
+} from '@shared/validation/Claude';
 import type { Tool, ToolGroup } from '@shared/validation/ToolCatalog';
 
 import {
@@ -23,6 +27,7 @@ import {
 import { boardLockTip } from '../logic/boardAccess';
 import type { HeldTools } from '../logic/hubTools';
 import {
+  alwaysOnToolLockTip,
   attachedHubToolHint,
   cleanupSessionLockTip,
   gitKitLockTip,
@@ -153,8 +158,14 @@ export const ToolsTab = ({
   // a tool is locked when the org lines or a cleanup session grant it, a board setting holds it, or
   // the git kit gives it to an agent holding Edit, Write or Bash
   const isLocked = (name: string): boolean =>
-    isGrantLockedHubTool(name) || held.has(name) || isGitKitDefaultOn(name, tools);
+    isAlwaysOnClaudeTool(name) ||
+    isGrantLockedHubTool(name) ||
+    held.has(name) ||
+    isGitKitDefaultOn(name, tools);
   const lockTipOf = (name: string): string => {
+    if (isAlwaysOnClaudeTool(name)) {
+      return alwaysOnToolLockTip;
+    }
     if (isGitKitDefaultOn(name, tools) && !isGrantLockedHubTool(name) && !held.has(name)) {
       return gitKitLockTip;
     }

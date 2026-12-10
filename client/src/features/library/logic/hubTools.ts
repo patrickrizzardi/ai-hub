@@ -1,4 +1,8 @@
-import { hubToolGrantPath, isGitKitDefaultOn } from '@shared/validation/Claude';
+import {
+  hubToolGrantPath,
+  isAlwaysOnClaudeTool,
+  isGitKitDefaultOn,
+} from '@shared/validation/Claude';
 import type { Tool, ToolGroup } from '@shared/validation/ToolCatalog';
 import type { BoardToolReason } from '@shared/validation/Board';
 
@@ -27,6 +31,9 @@ export const attachedHubToolHint = 'Granted by attaching it here, whatever the o
 export const gitKitLockTip =
   'On by default for an agent that has Edit, Write or Bash, so it can work in a worktree and push its branch. Remove those tools to turn it off.';
 
+export const alwaysOnToolLockTip =
+  'Always on: any agent that holds a tool needs Read to open a tool result saved to a file.';
+
 /**
  * The CLI name to show beside a tool's label so the owner can match it to a prompt; none when the
  * label is the name (the built-in tools), which would only repeat it.
@@ -52,6 +59,7 @@ export const isToolOn = (
   const path = hubToolGrantPath(name);
   if (path === 'cleanup-session') return false;
   return (
+    isAlwaysOnClaudeTool(name) ||
     held.has(name) ||
     isGitKitDefaultOn(name, tools) ||
     (path === 'lines' ? granted : tools).includes(name)
