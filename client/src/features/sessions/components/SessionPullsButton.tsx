@@ -105,7 +105,7 @@ export const SessionPullsButton = ({
               </span>
               <button
                 type="button"
-                role="menuitem"
+                data-menu-reach
                 tabIndex={-1}
                 onClick={retry}
                 className={tryAgainClass}

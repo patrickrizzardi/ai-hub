@@ -111,7 +111,9 @@ export const Menu = ({
       return;
     }
     event.preventDefault();
-    const buttons = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    const buttons = [
+      ...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"], [data-menu-reach]'),
+    ];
     const index = buttons.indexOf(document.activeElement as HTMLElement);
     const step = event.key === 'ArrowDown' ? 1 : -1;
     buttons[(index + step + buttons.length) % buttons.length]?.focus();

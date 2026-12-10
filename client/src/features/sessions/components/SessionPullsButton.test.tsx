@@ -174,7 +174,7 @@ test('Medium: a failed GitHub read drops the PRs already shown, or hides the fai
   expect(within(alert).getByText(/GitHub refused it: Bad Gateway/)).toBeDefined();
   expect(screen.getByRole('menuitem', { name: /Streak freeze/ })).toBeDefined();
 
-  await user.click(within(alert).getByRole('menuitem', { name: 'Try again' }));
+  await user.click(within(alert).getByRole('button', { name: 'Try again' }));
   await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   expect(screen.getByRole('menuitem', { name: /Streak freeze/ })).toBeDefined();
 });
