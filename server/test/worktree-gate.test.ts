@@ -140,8 +140,6 @@ interface World {
   name: string;
   slug: string;
   session: () => Promise<Caller>;
-  // 'ask' turns every git approval switch of the project on, 'auto' every one off, 'gated' every
-  // one on but the merge switch, which is 'gated' (the hub's auto-merge gate decides)
   mode: (mode: Mode) => Promise<void>;
 }
 
@@ -1172,10 +1170,6 @@ describe("the direct GitHub tools stay in the session's own project", () => {
   });
 });
 
-// The hub's auto-merge gate on pr_merge in a project whose merge switch is 'gated' (autoMerge/
-// autoMerge.ts), through the real tool layer, the owner's Inbox route and the database. GitHub's
-// answers for the pull request, its files, CI and branch protection are routed on the fake API; the
-// manifest and feature map are committed on the branch and read by the hub at the head commit.
 describe("a 'gated' project's pr_merge: the hub's gate decides who approves", () => {
   const shared = sharedWorld();
 
@@ -1209,8 +1203,6 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
     api.route('GET', `/repos/${w.slug}/actions/runs`, { body: { workflow_runs: [] } });
   };
 
-  // A pull request of a pushed branch holding `files` (the manifest and, when given, the feature
-  // map), GitHub saying it changes `changed` and its CI is green.
   const pushedPull = async (
     w: World,
     number: number,
@@ -1246,9 +1238,7 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
       .map((task) => task.title)
       .filter((title) => title.startsWith(`Get ${w.name} ready for auto-merge:`));
 
-  // Exit lines 1 and 4. Bug caught: a two-way pull request waiting for the owner although the hub
-  // judged it fine, or a project with no web UI refused for having no feature map.
-  test('a would-auto-merge pull request in a project with no web UI merges with no approval', async () => {
+  test('High: a two-way pull request waiting for the owner although judged fine, or a no-web-UI project refused for no feature map; a would-auto-merge pull request merges with no approval', async () => {
     const w = await shared('gated');
     const { session } = await pushedPull(w, 61, {
       manifest: NO_UI_MANIFEST,
@@ -1262,9 +1252,7 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
     expect((await verdictOf(w, 61)).verdict).toBe('wouldAutoMerge');
   });
 
-  // Exit line 2, one-way. Bug caught: a migration merging without the owner because everything
-  // else about it is green; and an approval that does not then merge it.
-  test('a one-way door (a migration) waits for the owner, and runs once approved', async () => {
+  test('High: a migration merging without the owner because the rest is green, or an approval not then merging it', async () => {
     const w = await shared('gated');
     const { session } = await pushedPull(w, 62, {
       manifest: NO_UI_MANIFEST,
@@ -1280,9 +1268,7 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
     expect((await verdictOf(w, 62)).verdict).toBe('needsChief');
   });
 
-  // Exit line 2, no proof. Bug caught: a change to a mapped UI feature merging with no finished
-  // drive of its head.
-  test('a pull request touching a feature nobody drove waits for the owner', async () => {
+  test('High: a change to a mapped UI feature merging with no finished drive of its head', async () => {
     const w = await shared('gated');
     const { session } = await pushedPull(w, 63, {
       manifest: READY_MANIFEST,
@@ -1295,11 +1281,7 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
     expect((await verdictOf(w, 63)).verdict).toBe('noProof');
   });
 
-  // Exit line 2, stale head. Bug caught: the gate acting on a verdict of one head while the pull
-  // request has moved to another, merging code nobody judged. The pull request moves between the
-  // tool reading it and the gate judging it (the sibling-pull read in between answers with the new
-  // head).
-  test('a pull request whose head moved after the tool read it waits for the owner', async () => {
+  test('High: the gate acting on a verdict of one head after the pull request moved to another, merging code nobody judged', async () => {
     const w = await shared('gated');
     const { session, path, branch, sha } = await pushedPull(w, 64, {
       manifest: NO_UI_MANIFEST,
@@ -1310,7 +1292,6 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
     expect(moved).not.toBe(sha);
     routeCiGreen(w, moved);
     api.route('GET', `/repos/${w.slug}/pulls`, () => {
-      // the first list read comes before the tool reads the pull request; the head moves once it has
       if (apiCount('GET', `/repos/${w.slug}/pulls/64`) > 0) {
         api.route('GET', `/repos/${w.slug}/pulls/64`, {
           body: {
@@ -1334,27 +1315,32 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
     }
   });
 
-  // Exit line 3. Bug caught: a project with no required checks filing a card per pull request (the
-  // owner reviewing 100 of them), or none, or a merge going through unchecked.
-  test('a project with no required checks files one owner card however many pull requests it has', async () => {
+  test('High: a project with no required checks filing a card per pull request, or none, or a merge going through unchecked', async () => {
     const w = await world('gated');
-    const first = await pushedPull(w, 65, { manifest: NO_UI_MANIFEST, changed: ['src/lib.rs'] });
-    const second = await pushedPull(w, 66, { manifest: NO_UI_MANIFEST, changed: ['src/lib.rs'] });
+    const pulls = [
+      await pushedPull(w, 65, { manifest: NO_UI_MANIFEST, changed: ['src/lib.rs'] }),
+      await pushedPull(w, 66, { manifest: NO_UI_MANIFEST, changed: ['src/lib.rs'] }),
+      await pushedPull(w, 67, { manifest: NO_UI_MANIFEST, changed: ['src/lib.rs'] }),
+    ];
     routeRequiredChecks(api, w.slug, []);
-    const askedFirst = await first.session.call('mcp__hub__pr_merge', { deleteBranch: false });
-    const askedSecond = await second.session.call('mcp__hub__pr_merge', { deleteBranch: false });
-    requestOf(askedFirst.text);
-    requestOf(askedSecond.text);
-    expect([mergesOf(w, 65), mergesOf(w, 66)]).toEqual([0, 0]);
+    for (const pull of pulls) {
+      requestOf((await pull.session.call('mcp__hub__pr_merge', { deleteBranch: false })).text);
+    }
+    expect([65, 66, 67].map((number) => mergesOf(w, number))).toEqual([0, 0, 0]);
     const cards = await readinessCards(w);
     expect(cards).toHaveLength(1);
     expect(cards[0]).toContain('required status check');
+    const [card] = (
+      (await h.api(w.user, 'GET', '/api/v1/board/waiting')).json as Array<{
+        title: string;
+        notes: string;
+      }>
+    ).filter((task) => task.title === cards[0]);
+    expect(card?.notes).toContain('set merges to "always ask"');
     expect((await verdictOf(w, 65)).verdict).toBe('notReady');
   });
 
-  // Bug caught: the decline path not working: a project set to 'always ask' still getting a
-  // readiness card, or its merge not going to the owner.
-  test("a project set to 'always ask' files no readiness card and every merge asks", async () => {
+  test("High: the decline path failing, a project set to 'always ask' still getting a readiness card or its merge not going to the owner", async () => {
     const w = await world('gated');
     await (
       await import('../database/models/Project')
@@ -1374,9 +1360,7 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
     expect(await readinessCards(w)).toEqual([]);
   });
 
-  // Bug caught: the agent opening pull requests in a project that is not ready without being told,
-  // and the project having no card for the owner.
-  test('pr_create in a project that is not ready says so, and the owner has the one card', async () => {
+  test('Medium: an agent opening a pull request in a project that is not ready without being told, or the owner having no card', async () => {
     const w = await world('gated');
     const branch = 'agent/gate-68';
     const { session, sha } = await withCommit(w, branch, {
@@ -1399,9 +1383,7 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
     expect(await readinessCards(w)).toHaveLength(1);
   });
 
-  // Bug caught: a token that cannot read branch protection giving a silent needsChief with no card
-  // for the owner (a repository the owner does not control).
-  test("a token that cannot read branch protection still gets the project's one card", async () => {
+  test('High: a token that cannot read branch protection giving a silent needsChief with no card for the owner', async () => {
     const w = await world('gated');
     const { session } = await pushedPull(w, 69, {
       manifest: NO_UI_MANIFEST,

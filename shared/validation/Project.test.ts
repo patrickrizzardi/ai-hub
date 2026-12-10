@@ -135,12 +135,7 @@ describe('waitsForOwner', () => {
   });
 });
 
-// High tier (untrusted input deciding the gate). Bug caught: a body that changes nothing taken as
-// a save, a misspelt switch silently ignored (the owner believes merges wait when they do not), or
-// a value other than a boolean stored where the gate reads one.
-// Bug caught: 'gated' running a git_merge at once (it has no verdict to be gated on), or the gate's
-// state letting a pr_merge run at once before the hub has judged it.
-describe('waitsForOwner of the merge switch', () => {
+describe('High: a gated merge switch running a git_merge at once (no verdict to gate on), or a pr_merge before the hub judged it', () => {
   test.each([
     ['always', true],
     ['gated', true],
@@ -154,6 +149,9 @@ describe('waitsForOwner of the merge switch', () => {
   });
 });
 
+// High tier (untrusted input deciding the gate). Bug caught: a body that changes nothing taken as
+// a save, a misspelt switch silently ignored (the owner believes merges wait when they do not), or
+// a value other than a boolean stored where the gate reads one.
 describe('GitApprovalsUpdateSchema', () => {
   test.each([
     ['one switch', { merge: 'never' }, true],

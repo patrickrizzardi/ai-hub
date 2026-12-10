@@ -309,9 +309,7 @@ describe('the door verdict of a pull request', () => {
     expect((await verdictOf(45)).json.verdict).toBe('needsChief');
   });
 
-  // Exit line 2's missing map. Bug caught (High): a repository that maps ui-proof but has no
-  // feature map read as a pass.
-  test('a head with no feature-map.json is notReady, naming the map', async () => {
+  test('High: a repository mapping ui-proof with no feature-map.json read as a pass; notReady, naming the map', async () => {
     const { default: Project } = await import('../database/models/Project');
     const other = await h.newHubProject(world.user, 'No map');
     await Project.update({ githubUrl: `https://github.com/${SLUG}` }, { where: { id: other.id } });
@@ -333,6 +331,75 @@ describe('the door verdict of a pull request', () => {
       subjects: ['feature map (feature-map.json)'],
     });
   });
+
+  test.each([
+    [
+      'a ruleset alone',
+      { protected: false },
+      [
+        {
+          type: 'required_status_checks',
+          parameters: { required_status_checks: [{ context: 'ci' }] },
+        },
+      ],
+      'wouldAutoMerge',
+    ],
+    [
+      'classic protection by checks entry',
+      {
+        protected: true,
+        protection: {
+          required_status_checks: {
+            enforcement_level: 'everyone',
+            contexts: [],
+            checks: [{ context: 'ci' }],
+          },
+        },
+      },
+      [],
+      'wouldAutoMerge',
+    ],
+    [
+      'classic protection switched off',
+      {
+        protected: true,
+        protection: {
+          required_status_checks: { enforcement_level: 'off', contexts: ['ci'], checks: [] },
+        },
+      },
+      [],
+      'notReady',
+    ],
+    [
+      'a ruleset requiring some other check',
+      { protected: false },
+      [
+        {
+          type: 'required_status_checks',
+          parameters: { required_status_checks: [{ context: 'other' }] },
+        },
+      ],
+      'notReady',
+    ],
+  ])(
+    'High: required checks read from %s misjudged, a project wrongly ready or wrongly refused',
+    async (source, branch, rules, verdict) => {
+      const sha = await commit({
+        'feature-map.json': MAP,
+        'verification.json': READY_MANIFEST,
+        'client/src/cart/Cart.vue': `v-${source}`,
+      });
+      await insertDrive({ number: 50, sha, routes: ['/cart'] });
+      routePull({ number: 50, sha, files: [{ filename: 'client/src/cart/Cart.vue' }] });
+      api.route('GET', `/repos/${SLUG}/branches/main`, { body: branch });
+      api.route('GET', `/repos/${SLUG}/rules/branches/main`, { body: rules });
+      try {
+        expect((await verdictOf(50)).json.verdict).toBe(verdict);
+      } finally {
+        routeRequiredChecks(api, SLUG);
+      }
+    },
+  );
 
   // Bug caught: a verdict stored for a head the pull request has already left.
   test('refuses and stores nothing when the head moves while it is read', async () => {

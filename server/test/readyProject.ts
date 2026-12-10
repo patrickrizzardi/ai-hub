@@ -1,12 +1,6 @@
 import { VERIFICATION_CATEGORIES } from '../modules/doorVerdict/verificationCategories';
 import type { FakeGithub } from './fakeGithub';
 
-/*
- * What a project holds to be ready for auto-merge (modules/doorVerdict/readiness.ts), for the tests
- * that need a verdict past readiness: a verification manifest that maps every category to the one
- * CI check `ci`, and GitHub answers saying the base branch requires that check.
- */
-
 export const READY_CHECK = 'ci';
 
 export const manifestText = (
@@ -19,7 +13,6 @@ export const READY_MANIFEST = manifestText(
   ),
 );
 
-// Classic branch protection requiring `required`, and no rulesets, on `base` of `slug`.
 export const routeRequiredChecks = (
   api: FakeGithub,
   slug: string,
