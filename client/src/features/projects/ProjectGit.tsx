@@ -66,7 +66,6 @@ const mergeChoices: ReadonlyArray<{
   { value: 'never', label: 'Never ask me', note: 'Every merge runs at once.' },
 ];
 
-/** The confirmation "Never ask me" goes through: it saves only on confirm, Cancel keeps the setting. */
 const NeverAskDialog = ({
   open,
   onOpenChange,
@@ -123,11 +122,6 @@ const NeverAskDialog = ({
   </Dialog>
 );
 
-/**
- * When a merge into the base branch (pr_merge, and git_merge in a project with no GitHub
- * repository) asks the owner: three choices, each saved the moment it is picked, except Never ask
- * me, which asks for a confirmation first.
- */
 const MergeApprovalChoice = ({ project }: { readonly project: Project }): ReactElement => {
   const save = useSaveGitApprovals();
   const [confirming, setConfirming] = useState(false);

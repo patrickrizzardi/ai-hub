@@ -1,17 +1,6 @@
 import { GithubError, githubApi } from '../github/client';
 import type { ProtectionFacts } from './decide';
 
-/*
- * The status checks a base branch requires, read from GitHub with GET only: classic branch
- * protection (`GET /branches/{base}`, whose `protection` GitHub gives only a token with push access)
- * and the rulesets active on the branch (`GET /rules/branches/{base}`, org rulesets included). The
- * required names are the union of both, as GitHub's merge button enforces both. Anything not read
- * whole is never "none": a missing requirement is only ever claimed from a clean read. A read the
- * token has no permission for is `noPermission`, which readiness.ts counts as something the project
- * lacks (the owner's one card says so); any other failure is `unreadable`, which only makes the
- * pull request wait for the owner, as it may pass on the next read.
- */
-
 interface BranchAnswer {
   protected?: boolean;
   protection?: {

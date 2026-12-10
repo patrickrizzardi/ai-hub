@@ -3,17 +3,6 @@ import { mappedChecks, unmappedCategories, VERIFICATION_MANIFEST_PATH } from './
 import { FEATURE_MAP_CATEGORY } from './verificationCategories';
 import { FEATURE_MAP_PATH } from './featureMap';
 
-/*
- * Whether a project is ready for auto-merge, from what its manifest and its base branch say (pure;
- * decide.ts calls it, the hub files the owner's card from `missing`). Nothing here names a tool:
- * each stack's own manifest says which of its CI checks enforce which category.
- *  - missing: what the project lacks, each a short phrase for the card's title; claimed only from a
- *    clean read;
- *  - unreadable: what could not be read, so readiness is unknown: the pull request waits for the
- *    owner, and no card is filed.
- * Per-pull-request facts (a check that did not pass on this head) are not readiness.
- */
-
 export const NO_PERMISSION_ITEM = "can't read branch protection: the token lacks permission";
 
 export interface Readiness {

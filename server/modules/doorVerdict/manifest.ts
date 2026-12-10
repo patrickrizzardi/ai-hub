@@ -1,14 +1,6 @@
 import * as v from 'valibot';
 import { VERIFICATION_CATEGORIES } from './verificationCategories';
 
-/*
- * A repository's verification manifest: `verification.json` at its root, read at a pull request's
- * head commit. `{ "categories": { "<category id>": { "check": "<CI check name>" } | { "na": "<reason>" } } }`.
- * The category ids are the data of verificationCategories.ts; the hub names no tool. A mapping
- * names the check exactly as GitHub reports it (a matrix job's `test (ubuntu)`, a reusable
- * workflow's `ci / lint`). A pull request that changes this file is a one-way door (doors.ts).
- */
-
 export const VERIFICATION_MANIFEST_PATH = 'verification.json';
 
 export type CategoryMapping = { kind: 'check'; check: string } | { kind: 'na'; reason: string };
@@ -64,13 +56,11 @@ export const parseManifest = (text: string): ParsedManifest => {
   return { ok: true, mappings: parsed.output.categories };
 };
 
-// The categories the manifest does not map or mark n/a, in the list's order.
 export const unmappedCategories = (mappings: Record<string, CategoryMapping>): Array<string> =>
   VERIFICATION_CATEGORIES.filter((category) => mappings[category.id] === undefined).map(
     (category) => category.id,
   );
 
-// The distinct check names the manifest maps.
 export const mappedChecks = (mappings: Record<string, CategoryMapping>): Array<string> => [
   ...new Set(
     Object.values(mappings).flatMap((mapping) => (mapping.kind === 'check' ? [mapping.check] : [])),

@@ -4,18 +4,6 @@ import Task from '../../database/models/Task';
 import { withProjectLock } from '../worktrees/lock';
 import { fileCard } from '../rulesSync/conflicts';
 
-/*
- * The one card the hub files for the owner when a project is not ready for auto-merge
- * (readiness.ts): unassigned and blocked on the owner, in the Inbox, titled
- * "Get <project> ready for auto-merge: missing <list>". The owner approving it is the confirmation
- * to onboard the project. Filed only while the project has no card of this title prefix that is
- * not done or cancelled, whatever the pull requests there, so any number of verdicts file one; the
- * check and the filing run under the project's lock, so two verdicts at once file one too. Only a
- * project whose merge switch is 'gated' gets one: with 'always' the owner has declined the gate
- * and every merge goes to them anyway, with 'never' nothing waits. Nothing
- * here is thrown: a failure is logged, because a verdict must not fail over the card.
- */
-
 const TITLE_MAX = 300;
 
 export const readinessCardPrefix = (projectName: string): string =>

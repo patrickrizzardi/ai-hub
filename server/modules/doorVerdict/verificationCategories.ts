@@ -1,12 +1,3 @@
-/*
- * The verification categories every project's manifest (manifest.ts) answers for: each is mapped to
- * the CI check that enforces it or marked n/a with a reason, and one left out makes the project not
- * ready for auto-merge. This list is data: a category is added or removed here and nowhere else.
- * The ids are the ones the Library's verification rule uses. `catches` is the one line saying what
- * a failure of the category means; `group` says whether it applies to every project ('core') or only
- * to one with a web UI ('webUi'), which marks those n/a.
- */
-
 export interface VerificationCategory {
   id: string;
   group: 'core' | 'webUi';
@@ -68,6 +59,4 @@ export const VERIFICATION_CATEGORIES: ReadonlyArray<VerificationCategory> = [
   },
 ];
 
-// The category whose mapping turns on the hub's own proof: a feature map at the head, and every
-// feature the pull request touches driven (decide.ts).
 export const FEATURE_MAP_CATEGORY = 'ui-proof';

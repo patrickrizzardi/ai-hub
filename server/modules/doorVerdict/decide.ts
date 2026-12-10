@@ -45,13 +45,10 @@ export type ManifestFacts =
   | { kind: 'ok'; mappings: Record<string, CategoryMapping> }
   | { kind: 'missing' }
   | { kind: 'unreadable'; problem: string }
-  // the file is there and not a valid manifest
   | { kind: 'invalid'; problem: string };
 
 export type ProtectionFacts =
-  // the status check names the base branch requires, empty for none
   | { kind: 'ok'; required: ReadonlyArray<string> }
-  // the token may not read branch protection: something the project lacks, not a passing failure
   | { kind: 'noPermission'; problem: string }
   | { kind: 'unreadable'; problem: string };
 
@@ -69,8 +66,6 @@ export interface VerdictFacts {
 export interface Decision {
   verdict: DoorVerdictKind;
   reasons: Array<DoorReason>;
-  // what the project lacks to be ready for auto-merge, whatever the verdict (readiness.ts); the
-  // hub files one owner card per project from it
   missing: Array<string>;
 }
 
@@ -200,7 +195,6 @@ const featureProofReasons = (
   return reasons;
 };
 
-// Only reached with a ready project, so the manifest is ok.
 const proofReasons = (facts: VerdictFacts): Array<DoorReason> => {
   const reasons: Array<DoorReason> = [];
   const ci = ciReason(facts.ci);
@@ -217,8 +211,6 @@ const proofReasons = (facts: VerdictFacts): Array<DoorReason> => {
 export const decideVerdict = (facts: VerdictFacts): Decision => {
   const doors = doorReasons(facts.pull);
   const notReady = notReadyReasons(facts);
-  // a pull request that changes the manifest says nothing about the project as it stands: it is a
-  // door, and no card is filed from its head's manifest
   const manifestChanged = changedPaths(facts.pull.files).includes(VERIFICATION_MANIFEST_PATH);
   if (notReady.missing.length > 0 && !manifestChanged) {
     return {

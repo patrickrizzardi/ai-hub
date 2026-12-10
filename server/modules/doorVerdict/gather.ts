@@ -219,7 +219,6 @@ export interface ReadinessFactsRead {
   map: MapFacts;
 }
 
-// What readiness (readiness.ts) is judged from, at one commit, for the pull request's base branch.
 export const readReadinessFacts = async ({
   userId,
   project,

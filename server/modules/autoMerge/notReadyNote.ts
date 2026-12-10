@@ -3,14 +3,6 @@ import { readReadinessFacts } from '../doorVerdict/gather';
 import { readinessOf } from '../doorVerdict/readiness';
 import { fileReadinessCard } from '../doorVerdict/readinessCard';
 
-/*
- * What pr_create adds to its answer when the project is not ready for auto-merge
- * (doorVerdict/readiness.ts): that it is not, what is missing, and that the pull request will not
- * auto-merge, so its merge waits for the owner. The owner's one readiness card is filed here too,
- * so the first pull request of a project says so before any verdict is computed. Empty text for a
- * ready project, one whose merge switch is not 'gated', and one whose readiness could not be read
- * now; never thrown, because the pull request is opened whatever this finds.
- */
 export const notReadyNote = async (
   userId: number,
   project: { id: number; slug: string },
