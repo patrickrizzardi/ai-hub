@@ -28,10 +28,7 @@ import { recordRuleInjections } from './ruleInjections';
  * tool, by its name on the agent), already bound to the session (dispatch.ts); `tools` is the
  * agent's other tools plus their names, which lets the CLI run them. Every hub tool name on the
  * agent itself is left out of that list: an attach-granted one it names comes back through the
- * grant, and any other grants nothing. A run that holds at least one tool (or a remote MCP server)
- * also holds the CLI's Read (shared/validation/Claude.ts withAlwaysOnClaudeTools), whatever the
- * agent lists, so a tool result the CLI saves to a file can always be opened; Read reaches only what
- * the sandbox mounts (claude/confine.ts).
+ * grant, and any other grants nothing.
  *
  * A turn in a project's shared folder (the cwd is a workspace) has that folder mounted read-only,
  * whatever its mode: only a worktree (worktrees/) or a no-project scratch folder is ever writable.
