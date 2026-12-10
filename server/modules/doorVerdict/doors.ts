@@ -264,7 +264,10 @@ export const globMatches = (pattern: string, path: string): boolean => {
 
 const onDoor = (door: Door, path: string): boolean => {
   const lower = path.toLowerCase();
-  if (door.globs.some((pattern) => globMatches(pattern, lower))) return true;
+  const asFolder = `${lower}/`;
+  if (door.globs.some((pattern) => globMatches(pattern, lower) || globMatches(pattern, asFolder))) {
+    return true;
+  }
   const words = wordsOfPath(path);
   return door.words.some((word) => words.has(normalWord(word)));
 };

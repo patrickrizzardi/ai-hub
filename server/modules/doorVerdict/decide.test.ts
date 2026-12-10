@@ -101,6 +101,11 @@ describe('one-way doors by path', () => {
     ['.goreleaser.yaml', 'release'],
     ['scripts/publish.ts', 'release'],
     ['crates/core/release.config.toml', 'release'],
+    ['.github/workflows', 'infra'],
+    ['.github/actions', 'infra'],
+    ['.claude/rules', 'rules'],
+    ['marketing', 'marketing'],
+    ['.circleci', 'infra'],
   ])('%s is a %s door', (path, door) => {
     expect(doorsOfPath(path)).toContain(door);
   });
