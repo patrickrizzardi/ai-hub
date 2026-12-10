@@ -114,8 +114,16 @@ const setUpOwner = async (autoName: boolean): Promise<Owner> => {
 
 // The owner's first message over the socket, as the chat sends it; answers the new session's id.
 const startSession = async ({ agentId, socket }: Owner): Promise<string> => {
+  const sentAt = Date.now();
   socket.send({ type: 'send', agentId, text: FIRST_MESSAGE });
-  const ended = await socket.next((m) => m.type === 'turnEnd');
+  const ended = await socket
+    .next((m) => m.type === 'turnEnd')
+    .catch((error: unknown) => {
+      throw new Error(
+        `the first message's turn did not end ${Date.now() - sentAt} ms after it was sent, on a socket in readyState ${socket.socket.readyState}: ${String(error)}`,
+        { cause: error },
+      );
+    });
   return ended.sessionId as string;
 };
 

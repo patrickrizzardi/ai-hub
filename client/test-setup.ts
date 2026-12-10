@@ -44,3 +44,7 @@ for (const name of domGlobals) {
   target[name] = source[name];
 }
 target['IS_REACT_ACT_ENVIRONMENT'] = true;
+
+const ASYNC_WAIT_LIVENESS_MS = 15_000;
+const { configure } = await import('@testing-library/dom');
+configure({ asyncUtilTimeout: ASYNC_WAIT_LIVENESS_MS });

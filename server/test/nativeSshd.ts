@@ -3,6 +3,7 @@ import { copyFile, mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { sshBinDir } from '../modules/hostAccess/sshBinaries';
+import { fetchedOpenssh } from './fetchedOpenssh';
 
 /*
  * A throwaway, unprivileged sshd for the host-access tests when there is no compose `sshd-test`
@@ -21,6 +22,7 @@ import { sshBinDir } from '../modules/hostAccess/sshBinaries';
  */
 
 const SERVER_PROGRAMS = ['ssh', 'ssh-agent', 'ssh-add', 'ssh-keyscan', 'scp'] as const;
+const PROGRAMS_THE_TESTS_RUN = [...SERVER_PROGRAMS, 'ssh-keygen', 'sshd'] as const;
 const START_ATTEMPTS = 3;
 // sshd in the background of a shell that outlives nothing: once the test process is gone (the
 // shell's parent), sshd is stopped and the test folder removed, so a crashed or killed run leaves
@@ -127,12 +129,30 @@ const helperOptions = (sshd: string): Array<string> =>
     return existsSync(beside) ? ['-o', `${option}=${beside}`] : [];
   });
 
+export const providePrograms = async (): Promise<{ libraryFolder: string | null }> => {
+  if (PROGRAMS_THE_TESTS_RUN.every((name) => findProgram(name) !== null)) {
+    return { libraryFolder: null };
+  }
+  try {
+    const fetched = await fetchedOpenssh();
+    Bun.env['HUB_SSH_BIN_DIR'] = fetched.binFolder;
+    return { libraryFolder: fetched.libraryFolder };
+  } catch (error) {
+    const missing = PROGRAMS_THE_TESTS_RUN.filter((name) => findProgram(name) === null);
+    throw new Error(
+      `${missing.join(', ')} not found in HUB_SSH_BIN_DIR (${sshBinDir()}) or on PATH, and fetching OpenSSH failed: ${String(error)}. Install the openssh-server and openssh-client packages ${INSTALL_HINT}`,
+      { cause: error },
+    );
+  }
+};
+
 const startNativeSshd = async (): Promise<NativeSshd> => {
+  const { libraryFolder } = await providePrograms();
   const sshd = needProgram('sshd', 'openssh-server');
   const keygen = needProgram('ssh-keygen', 'openssh-client');
   const folder = await mkdtemp(join(tmpdir(), 'hub-sshd-test-'));
   try {
-    return await startIn(folder, sshd, keygen);
+    return await startIn(folder, sshd, keygen, libraryFolder);
   } catch (error) {
     // no sshd is running to take the folder with it
     rmSync(folder, { recursive: true, force: true });
@@ -140,7 +160,12 @@ const startNativeSshd = async (): Promise<NativeSshd> => {
   }
 };
 
-const startIn = async (folder: string, sshd: string, keygen: string): Promise<NativeSshd> => {
+const startIn = async (
+  folder: string,
+  sshd: string,
+  keygen: string,
+  libraryFolder: string | null,
+): Promise<NativeSshd> => {
   await pointConnectorAtSsh(join(folder, 'ssh-bin'));
 
   await Promise.all(
@@ -225,7 +250,17 @@ const startIn = async (folder: string, sshd: string, keygen: string): Promise<Na
         ...helperOptions(sshd),
       ],
       {
-        env: { ...Bun.env, HUB_SSHD_FOLDER: folder },
+        env: {
+          ...Bun.env,
+          HUB_SSHD_FOLDER: folder,
+          ...(libraryFolder === null
+            ? {}
+            : {
+                LD_LIBRARY_PATH: [libraryFolder, Bun.env['LD_LIBRARY_PATH']]
+                  .filter((entry) => entry !== undefined && entry !== '')
+                  .join(':'),
+              }),
+        },
         stdout: 'ignore',
         stderr: Bun.file(log),
         stdin: 'ignore',

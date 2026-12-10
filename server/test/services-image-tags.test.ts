@@ -16,6 +16,9 @@ import type { ScratchDatabase } from './harness';
  * it treats as an answer are the contract.
  */
 
+const SHORT_DEADLINE_MS = 50;
+const LIVENESS_DEADLINE_MS = 10_000;
+
 interface Fake {
   // GET /v2/: a Bearer challenge naming `realm`, or open (no token needed)
   v2: 'challenge' | 'open';
@@ -221,7 +224,10 @@ describe('looking a tag up on its registry', () => {
     if (fake.realm === 'REALM_ELSEWHERE') fake.realm = `http://localhost:${server.port}/token`;
     const warned = spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
-      const checker = createTagChecker({ timeoutMs: 50 });
+      const registryNeverAnswers = Object.values(change.manifests ?? {}).includes('hang');
+      const checker = createTagChecker({
+        timeoutMs: registryNeverAnswers ? SHORT_DEADLINE_MS : LIVENESS_DEADLINE_MS,
+      });
       expect(await checker.check(hub(), tag)).toBe(state);
     } finally {
       warned.mockRestore();
@@ -372,7 +378,7 @@ describe('a settings update that adds an allowed version', () => {
    */
   test('refuses one the registry lacks, keeps one it could not ask about unconfirmed', async () => {
     const { updateServiceSettings } = await settings();
-    const checker = createTagChecker({ timeoutMs: 50 });
+    const checker = createTagChecker({ timeoutMs: LIVENESS_DEADLINE_MS });
     const missing = await updateServiceSettings(
       'postgres',
       { allowedVersions: ['18', '99'] },
@@ -461,7 +467,7 @@ describe('a settings update that adds an allowed version', () => {
    */
   test('a version check answers what the update would, names the registry, and saves nothing', async () => {
     const { checkVersion, findServiceSettings } = await settings();
-    const checker = createTagChecker({ timeoutMs: 50 });
+    const checker = createTagChecker({ timeoutMs: LIVENESS_DEADLINE_MS });
     const answers = await Promise.all(
       ['18', '99', '17'].map(async (version) =>
         checkVersion('postgres', { version }, catalog(), checker),

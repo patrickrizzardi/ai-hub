@@ -1,5 +1,5 @@
 import type { HubSuggestionView } from '@shared/validation/HubSuggestion';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
@@ -57,6 +57,9 @@ const arrive = async (server: LessonsServer): Promise<void> => {
     await server.push({ type: 'rowUpdated', kind: 'hubSuggestion', row });
   }
 };
+
+const receiptsOnScreen = (): Array<HTMLElement> =>
+  screen.queryAllByRole('status').filter((region) => region.textContent !== '');
 
 // The three counts on the status chips, as the owner reads them.
 const counts = (filters: HTMLElement): Array<string | null> =>
@@ -156,7 +159,12 @@ test('one panel is open at a time, and a made or archived card leaves a receipt 
   await user.click(within(first).getByRole('button', { name: 'Make a card…' }));
   expect(within(second).queryByRole('textbox')).toBeNull();
   await user.click(within(first).getByRole('button', { name: 'Create card' }));
-  const receipt = await screen.findByRole('status');
+  const [receipt] = await waitFor(() => {
+    const found = receiptsOnScreen();
+    expect(found).toHaveLength(1);
+    return found;
+  });
+  if (receipt === undefined) throw new Error('the made card left no receipt');
   expect(receipt.textContent).toContain('Card #501 on ai-hub');
   expect(within(receipt).getByRole('link', { name: /View/ }).getAttribute('href')).toBe(
     '/board?card=501',
@@ -164,12 +172,14 @@ test('one panel is open at a time, and a made or archived card leaves a receipt 
   await user.click(within(second).getByRole('button', { name: 'Archive…' }));
   await user.type(within(second).getByRole('textbox'), 'Wanted on a card instead');
   await user.click(within(second).getByRole('button', { name: 'Archive suggestion' }));
-  expect(await screen.findAllByRole('status')).toHaveLength(2);
+  await waitFor(() => {
+    expect(receiptsOnScreen()).toHaveLength(2);
+  });
 
   // another tab and back: the receipts are gone, and the two are no longer open
   const tabs = screen.getByRole('tablist', { name: 'Lessons page' });
   await user.click(within(tabs).getByRole('tab', { name: /Lessons/ }));
   await user.click(within(tabs).getByRole('tab', { name: /Hub suggestions/ }));
-  expect(screen.queryAllByRole('status')).toHaveLength(0);
+  expect(receiptsOnScreen()).toHaveLength(0);
   expect(screen.getByText('No open suggestions.')).toBeTruthy();
 });
