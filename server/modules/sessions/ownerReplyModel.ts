@@ -20,7 +20,10 @@ export const OWNER_REPLY_INSTRUCTIONS =
   'a pick between options, an approval. Otherwise decision is null. These are never a decision: ' +
   'a rhetorical question, an optional offer where nothing waits ("want me to also ...?"), a ' +
   'question the same reply answers, a status or FYI that ends in a question mark, a question to ' +
-  'anyone but the human. Judge by meaning, never by punctuation. Answer with JSON only: ' +
+  'anyone but the human, a reply that only restates or reports work the human ordered, and a reply ' +
+  "that only points at something the hub already put in the human's Inbox (a Library change, a git " +
+  'request, a merge). A decision is for what the agent asks of the human, never for what the human ' +
+  'told the agent to do. Judge by meaning, never by punctuation. Answer with JSON only: ' +
   '{"verdict":"waiting"|"done","decision":"title"|null}.';
 
 const TITLE = 'Owner reply check';
@@ -34,8 +37,6 @@ export type OwnerReplyVerdict = v.InferOutput<typeof VerdictSchema>['verdict'];
 
 const DECISION_MAX_CHARACTERS = 200;
 
-// The one-line title of a decision: whitespace collapsed, cut to a title's length; null when the
-// model named none or the verdict is not waiting.
 const decisionTitle = (
   verdict: OwnerReplyVerdict,
   decision: string | null | undefined,
@@ -47,7 +48,6 @@ const decisionTitle = (
 
 export interface ParsedAnswer {
   verdict: OwnerReplyVerdict;
-  // what the human must decide, as a title; null unless the verdict is waiting and the model named it
   decision: string | null;
 }
 
@@ -66,7 +66,6 @@ export const replyPrompt = (reply: string): string =>
 
 export interface OwnerReplyAnswer {
   verdict: OwnerReplyVerdict;
-  // what the human must decide (see ParsedAnswer); null when the reply asks for no decision
   decision: string | null;
   model: string | null;
   usage: PickUsage | null;
