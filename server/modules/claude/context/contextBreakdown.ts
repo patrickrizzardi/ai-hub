@@ -334,7 +334,7 @@ const compose = (
     toolPromptBlocks(
       withAlwaysOnClaudeTools(
         [...agent.tools.filter((name) => !isHubTool(name)), ...granted],
-        false,
+        agent.mcpServerIds.length > 0,
       ),
     ),
   );
