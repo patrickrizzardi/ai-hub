@@ -12,11 +12,13 @@ const VERDICT_TEXT: Record<DoorVerdictKind, string> = {
 const REASONS_SHOWN = 10;
 const REASON_CHARS = 300;
 
-// A reason quotes file paths and labels from the pull request; an @ would notify whoever it names.
-const quiet = (text: string): string =>
+const MARKDOWN_PUNCTUATION = /[!"#$%&'()*+,\-./:;<=>?[\\\]^_`{|}~]/gu;
+
+export const quoteUntrusted = (text: string): string =>
   (text.length > REASON_CHARS ? `${text.slice(0, REASON_CHARS)}…` : text)
-    .replaceAll('@', '@​')
-    .replaceAll(/\s+/gu, ' ');
+    .replaceAll(/\s+/gu, ' ')
+    .replaceAll(MARKDOWN_PUNCTUATION, (punctuation) => `\\${punctuation}`)
+    .replaceAll('@', '@​');
 
 const ciLine = (ci: NonNullable<DoorVerdictView['ci']>): string => {
   const failed = ci.checks.filter((check) => check.verdict === 'fail').length;
@@ -34,7 +36,7 @@ export const renderProofComment = (view: DoorVerdictView, pageUrl: string): stri
     '',
     `**Door verdict: ${VERDICT_TEXT[view.verdict]}** at head \`${view.headSha}\``,
     '',
-    ...shown.map((reason) => `- ${quiet(reason.text)}`),
+    ...shown.map((reason) => `- ${quoteUntrusted(reason.text)}`),
     ...(hidden > 0 ? [`- …and ${hidden} more on the proof page`] : []),
     ...(view.ci === null ? [] : ['', ciLine(view.ci)]),
     '',
