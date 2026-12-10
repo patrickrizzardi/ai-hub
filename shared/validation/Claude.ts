@@ -413,6 +413,18 @@ export const holdsCodingTool = (tools: ReadonlyArray<string>): boolean =>
 export const isGitKitDefaultOn = (name: string, tools: ReadonlyArray<string>): boolean =>
   (codingAgentHubTools as ReadonlyArray<string>).includes(name) && holdsCodingTool(tools);
 
+export const READ_TOOL_NAME = 'Read';
+
+export const isAlwaysOnClaudeTool = (name: string): boolean => name === READ_TOOL_NAME;
+
+export const withAlwaysOnClaudeTools = (
+  tools: ReadonlyArray<string>,
+  holdsRemoteTools: boolean,
+): Array<string> => {
+  if (tools.length === 0 && !holdsRemoteTools) return [];
+  return tools.includes(READ_TOOL_NAME) ? [...tools] : [...tools, READ_TOOL_NAME];
+};
+
 /*
  * The hub tools that file a Library change request for the owner's Inbox: the write and delete
  * tools. An agent holding any of them also has the three tools below, which list, read and

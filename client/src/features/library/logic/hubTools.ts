@@ -1,4 +1,8 @@
-import { hubToolGrantPath, isGitKitDefaultOn } from '@shared/validation/Claude';
+import {
+  hubToolGrantPath,
+  isAlwaysOnClaudeTool,
+  isGitKitDefaultOn,
+} from '@shared/validation/Claude';
 import type { Tool, ToolGroup } from '@shared/validation/ToolCatalog';
 import type { BoardToolReason } from '@shared/validation/Board';
 
@@ -27,6 +31,10 @@ export const attachedHubToolHint = 'Granted by attaching it here, whatever the o
 export const gitKitLockTip =
   'On by default for an agent that has Edit, Write or Bash, so it can work in a worktree and push its branch. Remove those tools to turn it off.';
 
+/** Why Read's box cannot be unticked: a tool result too long to show is saved to a file, and only Read opens it. */
+export const alwaysOnToolLockTip =
+  'Always on: any agent that holds a tool needs Read to open a tool result saved to a file.';
+
 /**
  * The CLI name to show beside a tool's label so the owner can match it to a prompt; none when the
  * label is the name (the built-in tools), which would only repeat it.
@@ -39,7 +47,7 @@ export type HeldTools = ReadonlyMap<string, BoardToolReason>;
 
 /**
  * Whether an agent has the tool: a line-granted hub tool when the org lines grant it, a
- * cleanup-session one never (no setting grants it), any other (an attach-granted hub tool
+ * cleanup-session one never (no setting grants it), Read always, any other (an attach-granted hub tool
  * included) when it is listed. A git kit tool is also on for an agent whose list holds Edit, Write
  * or Bash.
  */
@@ -52,6 +60,7 @@ export const isToolOn = (
   const path = hubToolGrantPath(name);
   if (path === 'cleanup-session') return false;
   return (
+    isAlwaysOnClaudeTool(name) ||
     held.has(name) ||
     isGitKitDefaultOn(name, tools) ||
     (path === 'lines' ? granted : tools).includes(name)

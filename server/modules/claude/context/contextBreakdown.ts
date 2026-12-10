@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import Project from '../../../database/models/Project';
 import type { AgentView } from '../../../../shared/validation/Agent';
-import { isHubTool } from '../../../../shared/validation/Claude';
+import { isHubTool, withAlwaysOnClaudeTools } from '../../../../shared/validation/Claude';
 import type { HubToolName } from '../../../../shared/validation/Claude';
 import type { NoteAttributes } from '../../../../shared/validation/Note';
 import type {
@@ -331,7 +331,12 @@ const compose = (
     pieces.map((piece) => piece.part),
     // the blocks about the agent's tools (the text its hub tools share and the tool map), as a
     // launch sends them; the map lines built-in tools too
-    toolPromptBlocks([...agent.tools.filter((name) => !isHubTool(name)), ...granted]),
+    toolPromptBlocks(
+      withAlwaysOnClaudeTools(
+        [...agent.tools.filter((name) => !isHubTool(name)), ...granted],
+        false,
+      ),
+    ),
   );
   return {
     pieces,

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, mock, spyOn, test } from 'bun:test';
 import * as sdk from '@anthropic-ai/claude-agent-sdk';
-import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { git } from './fakeGithub';
 import { commitToBranch, startHarness } from './harness';
@@ -35,6 +36,11 @@ let otherRepo = '';
 let worktree = '';
 let sibling = '';
 let standIn = '';
+// the SDK's resume directories of this run and of another run, each with one saved tool result
+let resumeDir = '';
+let otherRunResumeDir = '';
+const TOOL_RESULT_FILE = 'projects/ws/session/tool-results/result.txt';
+const hubPackageJson = join(import.meta.dir, '..', '..', 'package.json');
 // the CLI the SDK starts in the real launch
 let cliStandIn = '';
 
@@ -86,6 +92,12 @@ beforeAll(async () => {
   // another session's worktree of the same project
   sibling = newWorktreePath();
   await repoGit.addWorktree(repoDir, sibling, 'agent/y', 'refs/remotes/origin/main');
+  resumeDir = join(tmpdir(), `claude-resume-${crypto.randomUUID()}`);
+  otherRunResumeDir = join(tmpdir(), `claude-resume-${crypto.randomUUID()}`);
+  for (const dir of [resumeDir, otherRunResumeDir]) {
+    await mkdir(join(dir, 'projects/ws/session/tool-results'), { recursive: true });
+    await writeFile(join(dir, TOOL_RESULT_FILE), 'saved tool result\n');
+  }
   standIn = join(scratch, 'stand-in');
   await writeFile(
     standIn,
@@ -104,6 +116,10 @@ beforeAll(async () => {
       `run sibling-read cat '${sibling}/a.txt'`,
       `run sibling-write touch '${sibling}/planted'`,
       `run other-repo ls '${otherRepo}'`,
+      'run working-folder-read cat a.txt',
+      `run tool-results-read cat '${join(resumeDir, TOOL_RESULT_FILE)}'`,
+      `run other-run-tool-results-read cat '${join(otherRunResumeDir, TOOL_RESULT_FILE)}'`,
+      `run hub-tree-read cat '${hubPackageJson}'`,
     ].join('\n'),
   );
   await chmod(standIn, 0o755);
@@ -113,6 +129,10 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await Promise.all([
+    rm(resumeDir, { recursive: true, force: true }),
+    rm(otherRunResumeDir, { recursive: true, force: true }),
+  ]);
   await h.stop();
 });
 
@@ -130,7 +150,11 @@ const launch = async (
     command: standIn,
     args: [],
     cwd,
-    env: { PATH: Bun.env['PATH'] ?? '', HOME: join(scratch, 'home') },
+    env: {
+      PATH: Bun.env['PATH'] ?? '',
+      HOME: join(scratch, 'home'),
+      CLAUDE_CONFIG_DIR: resumeDir,
+    },
     signal: new AbortController().signal,
   });
   return new Promise((resolve) => {
@@ -140,6 +164,9 @@ const launch = async (
   });
 };
 
+// Bug caught (read lines): the CLI's Read, which every agent holding a tool is granted, reaching
+// past the sandbox (another run's saved tool results, the hub's own tree), or unable to open the
+// agent's own folder or its run's tool-results folder, where an over-long tool result is saved.
 // Bug caught: git unusable inside (the agent sees no status, diff or log of its own work); the
 // agent able to write commits, the index or anything in the repository, or to see the workspaces;
 // or the sandbox mounting more of WORKTREES_ROOT than this worktree and its own repository, so a
@@ -160,6 +187,10 @@ test('inside the sandbox, git reads the worktree and nothing writes the reposito
     'sibling-read: 1',
     'sibling-write: 1',
     'other-repo: 2',
+    'working-folder-read: 0',
+    'tool-results-read: 0',
+    'other-run-tool-results-read: 1',
+    'hub-tree-read: 1',
   ]);
 });
 
