@@ -42,7 +42,6 @@ export const AllPullsBody = ({
         tab={address.tab}
         page={page}
         showProject
-        paged
         onPageChange={onPageChange}
         now={new Date()}
         label={label}

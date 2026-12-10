@@ -10,7 +10,12 @@ export type ProjectLoad =
   | { readonly kind: 'loading'; readonly project: Project }
   | { readonly kind: 'failed'; readonly project: Project; readonly message: string }
   | { readonly kind: 'noGithub'; readonly project: Project }
-  | { readonly kind: 'ok'; readonly project: Project; readonly listed: Array<ListedPull> };
+  | {
+      readonly kind: 'ok';
+      readonly project: Project;
+      readonly closedTruncated: boolean;
+      readonly listed: Array<ListedPull>;
+    };
 
 export const loadOf = (
   project: Project,
@@ -31,6 +36,7 @@ export const loadOf = (
   return {
     kind: 'ok',
     project,
+    closedTruncated: data.closedTruncated,
     listed: data.pulls.map((pull) => ({
       projectId: project.id,
       projectName: project.name,
@@ -42,3 +48,15 @@ export const loadOf = (
 
 export const listedOf = (loads: ReadonlyArray<ProjectLoad>): Array<ListedPull> =>
   loads.flatMap((load) => (load.kind === 'ok' ? load.listed : []));
+
+export const cutProjectNamesOf = (
+  loads: ReadonlyArray<ProjectLoad>,
+  projectId: number | null,
+): Array<string> =>
+  loads.flatMap((load) =>
+    load.kind === 'ok' &&
+    load.closedTruncated &&
+    (projectId === null || load.project.id === projectId)
+      ? [load.project.name]
+      : [],
+  );

@@ -25,17 +25,17 @@ const readProject = async (
   try {
     if (project.github === null) {
       return {
-        project: { ...base, slug: null, state: 'noGithub', error: null, truncated: false },
+        project: { ...base, slug: null, state: 'noGithub', error: null },
         pulls: [],
       };
     }
     const { slug } = project.github;
-    const { pulls: open, truncated } = await listOpenPulls(await gitTokenOf(userId), slug);
+    const open = await listOpenPulls(await gitTokenOf(userId), slug);
     const openedBy = new Map(recorded.map((pull) => [pull.prNumber, pull]));
     const mine = open.filter((pull) => openedBy.has(pull.number));
     const rows = await pullRowsOf(userId, projectId, slug, mine);
     return {
-      project: { ...base, slug, state: 'ok', error: null, truncated },
+      project: { ...base, slug, state: 'ok', error: null },
       pulls: rows.flatMap((row) => {
         const opener = openedBy.get(row.number);
         return opener === undefined
@@ -58,7 +58,6 @@ const readProject = async (
         slug: project.github?.slug ?? null,
         state: 'failed',
         error: failureOf(error),
-        truncated: false,
       },
       pulls: [],
     };

@@ -11,6 +11,7 @@ const project = (id: number, name: string): Project => ({ id, name }) as Project
 const okLoad = (id: number, name: string, openCount: number): ProjectLoad => ({
   kind: 'ok',
   project: project(id, name),
+  closedTruncated: false,
   listed: Array.from({ length: openCount }, (_, index) => ({
     projectId: id,
     projectName: name,
@@ -63,7 +64,7 @@ test('High: a GitHub failure inside a 200 answer shown as an empty project, or a
         slug: 'chief/shop',
         state: 'failed',
         error: 'GitHub refused it: Bad Gateway',
-        truncated: false,
+        closedTruncated: false,
         pulls: [],
       },
       error: null,

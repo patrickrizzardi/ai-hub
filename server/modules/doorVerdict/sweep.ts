@@ -74,7 +74,7 @@ export const sweepVerdicts = async (now: Date = new Date()): Promise<SweepSummar
     const { slug } = project.github;
     summary.projects += 1;
     try {
-      const { pulls } = await listOpenPulls(await gitTokenOf(project.userId), slug);
+      const pulls = await listOpenPulls(await gitTokenOf(project.userId), slug);
       summary.listed += pulls.length;
       const stored = await verdictStatesByPull(
         project.userId,

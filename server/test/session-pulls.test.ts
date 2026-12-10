@@ -152,7 +152,6 @@ describe('the pull requests a session tree opened', () => {
         slug: SLUG,
         state: 'ok',
         error: null,
-        truncated: false,
       },
     ]);
     const fromChild = v.parse(SessionPullsSchema, (await readPulls(world.dispatched)).json);
@@ -170,20 +169,24 @@ describe('the pull requests a session tree opened', () => {
     ]);
   });
 
-  test('Medium: a recorded pull missing from a cut open list read as merged without saying so: reports the project truncated', async () => {
-    const page = (number: number, next: number | null) => ({
+  test('Medium: an open list longer than the hub reads shown as whole: reports the project failed, never a partial list', async () => {
+    const lastPage = 21;
+    const page = (number: number) => ({
       body: [githubPull(number)],
-      headers:
-        next === null ? {} : { link: `<${api.url}/repos/${SLUG}/pulls?page=${next}>; rel="next"` },
+      headers: {
+        link: `<${api.url}/repos/${SLUG}/pulls?page=${number + 1}>; rel="next"`,
+      },
     });
-    api.route('GET', OPEN_PATH, page(201, 2));
-    api.route('GET', `/repos/${SLUG}/pulls?page=2`, page(202, 3));
-    api.route('GET', `/repos/${SLUG}/pulls?page=3`, page(203, 4));
-    api.route('GET', `/repos/${SLUG}/pulls?page=4`, page(204, null));
+    api.route('GET', OPEN_PATH, page(1));
+    for (let number = 2; number <= lastPage; number += 1) {
+      api.route('GET', `/repos/${SLUG}/pulls?page=${number}`, page(number));
+    }
 
     const view = v.parse(SessionPullsSchema, (await readPulls(world.leader)).json);
 
-    expect(view.projects[0]).toMatchObject({ state: 'ok', truncated: true });
+    expect(view.pulls).toEqual([]);
+    expect(view.projects[0]).toMatchObject({ state: 'failed' });
+    expect(view.projects[0]?.error).toContain('more open pull requests');
   });
 
   test("Medium: GitHub's failure blanking the menu: answers 200 with the project failed and GitHub's words", async () => {

@@ -37,7 +37,6 @@ const okProject = {
   slug: 'acme/orchard',
   state: 'ok',
   error: null,
-  truncated: false,
 } as const;
 
 const withPulls = (pulls: ReadonlyArray<SessionPullRow>): SessionPulls => ({

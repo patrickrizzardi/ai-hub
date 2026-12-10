@@ -44,7 +44,7 @@ const listOf = (row: PullRow): ProjectPulls => ({
   slug: 'acme/orchard',
   state: 'ok',
   error: null,
-  truncated: false,
+  closedTruncated: false,
   pulls: [row],
 });
 

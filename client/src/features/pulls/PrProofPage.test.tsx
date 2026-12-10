@@ -88,7 +88,7 @@ const listOf = (headSha: string): unknown => ({
   slug: 'acme/orchard',
   state: 'ok',
   error: null,
-  truncated: false,
+  closedTruncated: false,
   pulls: [{ number: 42, headSha }],
 });
 
