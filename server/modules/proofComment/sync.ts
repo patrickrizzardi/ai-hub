@@ -6,18 +6,6 @@ import { bodyHash, proofMarker, renderProofComment } from './render';
 import { saveFailure, saveWritten, storedProofComment } from './store';
 import type { ProofCommentRow } from './store';
 
-/*
- * Keeps one comment on a GitHub pull request current with the pull request's door verdict at its
- * head: the proof page link, the verdict and the head SHA. Called by the verdict sweep once the
- * head's verdict is stored; an agent is never involved. It posts the comment the first time and
- * edits that same comment (by the id kept in prProofComments) after, so a pull request never has
- * two; a pass whose text is what the comment already says makes no GitHub request.
- *
- * When the row is lost (or the comment was deleted by hand) the pull request's comments are read for
- * the hidden marker before anything is posted, and only the comment the token's own user wrote with
- * the marker is taken over. A refusal is returned as a value and kept in the row, never thrown.
- */
-
 export interface ProofCommentTarget {
   userId: number;
   projectId: number;
