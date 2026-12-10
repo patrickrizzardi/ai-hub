@@ -38,8 +38,7 @@ import { verdicts } from './Verification';
  *  - costMicros  the usage rows' costMicros summed: the SDK's estimate at API prices, not a bill
  *  - runs        sessions with at least one usage row in the range
  *
- * A stopped generation records no usage (.claude/plans/parked.md, "A stopped generation's tokens
- * and cost are reported as zero"), so every figure under-counts interrupted runs.
+ * A stopped generation records no usage, so every figure under-counts interrupted runs.
  *
  * Ranges, each half open [from, to), `to` being the time of the request for the open ones:
  *  - today  since local midnight in `tz`; compared with yesterday from midnight to the same time

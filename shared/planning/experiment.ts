@@ -6,8 +6,7 @@ import type { GateScope } from './strategic';
 
 /*
  * The experiment sequence: one round of a strategic plan's line of effort, planned just in time as
- * a child plan with its cards (.claude/plans/planning-tool-decisions.md, "Research and
- * experiments"). The shapes plan_answer takes for E1 to E7 and the checks that need nothing but the
+ * a child plan with its cards. The shapes plan_answer takes for E1 to E7 and the checks that need nothing but the
  * answers and the parent's facts the server hands in (its channels, segments, approval gates and
  * cap, and the rounds the line has had). The checks that read the board are in
  * server/modules/planning/experiment.ts.

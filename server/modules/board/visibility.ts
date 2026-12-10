@@ -11,7 +11,7 @@ import { delegateReach } from '../org/reach';
 import { BoardError } from './errors';
 
 /*
- * Which cards an agent sees (.claude/plans/board-contract.md, "Visibility"). An agent whose
+ * Which cards an agent sees. An agent whose
  * boardScope is `all`, or that the owner made a board admin (agents.boardAdmin, which assigns and
  * edits any card, permission.ts), sees every card of its user. With `reach` it sees:
  *  - the cards assigned to it, and the cards those depend on (direct dependencies);

@@ -16,8 +16,7 @@ import type { Write } from './write';
  * tools and the REST route ask the same functions. Both run inside the board's write transaction,
  * on the locked card, so the answer is about the card as it is when the write happens.
  *
- * The owner may make any move. An agent may make one when one of these holds
- * (.claude/plans/board-contract.md, "Moves"):
+ * The owner may make any move. An agent may make one when one of these holds:
  *  - accept: via 'accept' (accept_task), the card is queued and assigned to the agent;
  *  - assignee: the card is the agent's own, and goes inProgress to needsReview, blocked or done, or
  *    blocked to inProgress when the agent was the one who blocked it;

@@ -29,8 +29,7 @@ import type { SettledHow } from './reports';
 import { watchVerifiers } from './verifiers';
 
 /*
- * What the task board sends into sessions (.claude/plans/board-contract.md, "Watches and the
- * end-of-task gate"). Both go the way a wake-up does (dispatch.ts sendHubMessage): into the
+ * What the task board sends into sessions: watch wake-ups and the end-of-task gate. Both go the way a wake-up does (dispatch.ts sendHubMessage): into the
  * session's running run, else starting one, held while it is paused. Neither is waited on, so a
  * session that cannot take one fails nothing; a session deleted since takes its watches with it.
  *

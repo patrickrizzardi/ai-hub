@@ -4,7 +4,7 @@ import { CitedSchema } from './brainstorm';
 import { KeySchema, list } from './rapid';
 
 /*
- * The strategic sequence (.claude/plans/planning-tool-decisions.md, "Strategic"): a goal with a
+ * The strategic sequence: a goal with a
  * number and a date, planned as a parent plan with lines of effort and no cards. The shapes
  * plan_answer takes for S1 to S7 and the checks that need nothing but the answers and the facts the
  * server hands in (the lessons shown, today's date). The checks that read the owner's messages, the

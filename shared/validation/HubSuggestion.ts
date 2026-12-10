@@ -17,7 +17,7 @@ import { isHubTool } from './Claude';
  * in one transaction. Nothing moves a filed suggestion on, and no route deletes one (a deleted user's
  * go with the user).
  * There is no admin role in the hub, so a suggestion is visible to the user whose agent wrote it
- * and to no one else (.claude/plans/parked.md).
+ * and to no one else.
  *
  * Routes, under /api/v1, for the owner only:
  *   GET    /hub-suggestions?status=<status>     HubSuggestionView[], newest first
