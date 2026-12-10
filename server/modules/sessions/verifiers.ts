@@ -47,8 +47,8 @@ export const watchVerifiers = (): void => {
   if (watching) return;
   watching = true;
   onVerificationRound(launch);
-  onSettled((sessionId) => {
-    endedWithoutVerdict(sessionId, null).catch(
+  onSettled(async (sessionId) => {
+    await endedWithoutVerdict(sessionId, null).catch(
       failed(`Recording verifier session ${sessionId} as ending without a verdict failed`),
     );
   });

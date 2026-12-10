@@ -166,10 +166,14 @@ export interface ClosedRun extends RunStart {
   lastReply: string;
 }
 
+const closesRunning = new Set<Promise<void>>();
+
+export const runClosesInFlight = (): Array<Promise<void>> => [...closesRunning];
+
 // Told once a run's row has been closed, with when the run started. The one listener captures the
 // run's tool calls (usageStats/toolCapture.ts startToolCallCapture). A listener that throws is
 // logged and never touches the run.
-type RunClosedListener = (run: ClosedRun) => void;
+type RunClosedListener = (run: ClosedRun) => void | Promise<void>;
 
 const closedListeners = new Set<RunClosedListener>();
 
@@ -179,11 +183,14 @@ export const onRunClosed = (listener: RunClosedListener): void => {
 
 const runClosed = (run: ClosedRun): void => {
   for (const listener of closedListeners) {
-    try {
-      listener(run);
-    } catch (error) {
-      console.error('A run-closed listener failed', error);
-    }
+    const listening: Promise<void> = (async () => {
+      try {
+        await listener(run);
+      } catch (error) {
+        console.error('A run-closed listener failed', error);
+      }
+    })().finally(() => closesRunning.delete(listening));
+    closesRunning.add(listening);
   }
 };
 
@@ -276,10 +283,13 @@ export const openRun = (start: RunStart): RunRecord => {
     close: (ended) => {
       const endedAt = new Date();
       const { outcome, error, errorKind, reply } = endingOf(ended);
-      finish(
+      const finishing: Promise<void> = finish(
         { endedAt, outcome, error, errorKind, ...bounded(reply) },
         { outcome, lastReply: repliesOf(ended).at(-1) ?? '' },
-      ).catch(logged(start, 'closing'));
+      )
+        .catch(logged(start, 'closing'))
+        .finally(() => closesRunning.delete(finishing));
+      closesRunning.add(finishing);
     },
   };
 };

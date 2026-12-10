@@ -19,6 +19,7 @@ import { isScratchName } from './template-database';
 import { seedAgentLibrary, seedRole, seedRule, seedRunbook } from './seeds';
 import { replaceModelSeams } from './modelSeams';
 import { standInForSignIn } from './signInStandIn';
+import { settleHubWork } from './settleHubWork';
 
 /*
  * The test target for the HTTP layer: everything a test of an endpoint needs, built once so the
@@ -712,6 +713,7 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
     upgradeStatus(wsUrl, socketHeaders(userId, socketOptions));
 
   const stop: Harness['stop'] = async () => {
+    await settleHubWork();
     await app.close();
     await sequelize.close();
     await rm(scratch, { recursive: true, force: true });

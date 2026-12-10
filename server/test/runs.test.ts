@@ -504,4 +504,43 @@ describe('the tool-call capture', () => {
       logged.mockRestore();
     }
   });
+
+  // High tier (state handling). Bug caught: a settle listener that throws becoming an unhandled
+  // rejection (a hub that can go down on it, the error dropped), or ending the other listeners.
+  test('a settle listener that throws is logged and the other listeners still run', async () => {
+    const sessionId = await newSession();
+    const settledSessions: Array<string> = [];
+    const unhandled: Array<unknown> = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    const failure = new Error('settle listener failed on purpose');
+    turns.onSettled((settled) => {
+      if (settled === sessionId) throw failure;
+    });
+    turns.onSettled((settled) => {
+      settledSessions.push(settled);
+    });
+    const logged = spyOn(console, 'error').mockImplementation(() => undefined);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const c = controlled();
+      startWith(sessionId, c.turn);
+      await runsWhen(sessionId, (rows) => rows.length === 1);
+      c.end(result());
+      await runsWhen(sessionId, allClosed(1));
+      for (let i = 0; i < 500 && !settledSessions.includes(sessionId); i += 1) {
+        await Promise.allSettled(turns.stopTurnsInFlight());
+        await Bun.sleep(0);
+      }
+      await Promise.allSettled(turns.stopTurnsInFlight());
+      expect(settledSessions).toContain(sessionId);
+      expect(logged.mock.calls.some((call) => call[1] === failure)).toBe(true);
+      await Bun.sleep(0);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+      logged.mockRestore();
+    }
+  });
 });

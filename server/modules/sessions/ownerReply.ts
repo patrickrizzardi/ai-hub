@@ -170,8 +170,8 @@ export const readOwnerReply = async (
 };
 
 export const watchOwnerReplies = (): void => {
-  onRunClosed((run) => {
-    readOwnerReply(run).catch(() => undefined);
+  onRunClosed(async (run) => {
+    await readOwnerReply(run).catch(() => undefined);
   });
   onRunOpening(async ({ sessionId }) => {
     await clearOwnerReply(sessionId);
