@@ -36,3 +36,36 @@ describe('the door verdict code', () => {
     }
   });
 });
+
+const COMMENT_MODULE = join(MODULE, '../proofComment');
+const WRITER = 'githubComments.ts';
+
+const commentSources = (): Array<{ name: string; text: string }> =>
+  readdirSync(COMMENT_MODULE)
+    .filter((name) => name.endsWith('.ts'))
+    .map((name) => ({ name, text: readFileSync(join(COMMENT_MODULE, name), 'utf8') }));
+
+const COMMENT_FORBIDDEN = FORBIDDEN.filter(([name]) => name !== 'a GitHub write method');
+const WRITE_METHOD = /['"`](POST|PUT|PATCH|DELETE)['"`][^;]*?`([^`]*)`/u;
+
+describe('the proof comment code', () => {
+  test.each(COMMENT_FORBIDDEN)('holds no %s', (_name, pattern) => {
+    for (const { name, text } of commentSources()) {
+      expect({ name, found: pattern.exec(text)?.[0] ?? null }).toEqual({ name, found: null });
+    }
+  });
+
+  test('writes to GitHub only from its one writer, and only a new comment or an edit of one', () => {
+    const writes = commentSources().flatMap(({ name, text }) =>
+      [...text.matchAll(new RegExp(WRITE_METHOD, 'gu'))].map((found) => ({
+        name,
+        method: found[1],
+        path: found[2],
+      })),
+    );
+    expect(writes).toEqual([
+      { name: WRITER, method: 'POST', path: '/repos/${slug}/issues/${prNumber}/comments' },
+      { name: WRITER, method: 'PATCH', path: '/repos/${slug}/issues/comments/${commentId}' },
+    ]);
+  });
+});

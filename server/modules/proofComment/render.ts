@@ -1,0 +1,48 @@
+import type { DoorVerdictKind, DoorVerdictView } from '../../../shared/validation/DoorVerdict';
+
+export const proofMarker = (projectId: number, prNumber: number): string =>
+  `<!-- ai-hub:pr-proof project=${projectId} pr=${prNumber} -->`;
+
+const VERDICT_TEXT: Record<DoorVerdictKind, string> = {
+  wouldAutoMerge: 'Would auto-merge, a two-way door',
+  needsChief: 'Needs Chief, a one-way door',
+  noProof: 'No proof yet',
+};
+
+const REASONS_SHOWN = 10;
+const REASON_CHARS = 300;
+
+const MARKDOWN_PUNCTUATION = /[!"#$%&'()*+,\-./:;<=>?[\\\]^_`{|}~]/gu;
+
+export const quoteUntrusted = (text: string): string =>
+  (text.length > REASON_CHARS ? `${text.slice(0, REASON_CHARS)}…` : text)
+    .replaceAll(/\s+/gu, ' ')
+    .replaceAll(MARKDOWN_PUNCTUATION, (punctuation) => `\\${punctuation}`)
+    .replaceAll('@', '@​');
+
+const ciLine = (ci: NonNullable<DoorVerdictView['ci']>): string => {
+  const failed = ci.checks.filter((check) => check.verdict === 'fail').length;
+  const pending = ci.checks.filter((check) => check.verdict === 'pending').length + ci.running;
+  return `CI: ${ci.checks.length} checks, ${failed} failed, ${pending} not finished.`;
+};
+
+// What the comment says for one head; the same verdict at the same head renders the same text.
+export const renderProofComment = (view: DoorVerdictView, pageUrl: string): string => {
+  const shown = view.reasons.slice(0, REASONS_SHOWN);
+  const hidden = view.reasons.length - shown.length;
+  return [
+    proofMarker(view.projectId, view.prNumber),
+    `**Proof page:** ${pageUrl}`,
+    '',
+    `**Door verdict: ${VERDICT_TEXT[view.verdict]}** at head \`${view.headSha}\``,
+    '',
+    ...shown.map((reason) => `- ${quoteUntrusted(reason.text)}`),
+    ...(hidden > 0 ? [`- …and ${hidden} more on the proof page`] : []),
+    ...(view.ci === null ? [] : ['', ciLine(view.ci)]),
+    '',
+    '_Dry run: the hub merges nothing on this. It edits this comment when the head changes._',
+  ].join('\n');
+};
+
+export const bodyHash = (body: string): string =>
+  new Bun.CryptoHasher('sha256').update(body).digest('hex');

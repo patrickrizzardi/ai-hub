@@ -107,6 +107,11 @@ services:
       # stack's own client, whichever host name the browser used, and, with HUB_DOMAIN set, the
       # hub's name on the LAN (served by `caddy` below), which only a page Caddy serves can be
       WS_ALLOWED_ORIGINS: '${WS_ALLOWED_ORIGINS:-http://localhost:${CLIENT_HOST_PORT:-5173},http://127.0.0.1:${CLIENT_HOST_PORT:-5173}${HUB_DOMAIN:+,https://${HUB_DOMAIN}}}'
+      # the address the hub is reached at, which the proof comment the hub keeps on each GitHub pull
+      # request links to (server/modules/proofComment/): with HUB_DOMAIN set it is the LAN name, else
+      # empty, and an empty one means the hub posts no proof comments. Comments run only with
+      # APP_ENV=production too, since a worktree's .env copies HUB_DOMAIN
+      HUB_PUBLIC_URL: '${HUB_PUBLIC_URL:-${HUB_DOMAIN:+https://${HUB_DOMAIN}}}'
       # the name of the LAN front door (`caddy` below, on the edge network), whose X-Forwarded-For
       # names the client the rate limits count a request under (server/transport/clientAddress.ts);
       # no one else's is read. With no such container running, nothing is trusted

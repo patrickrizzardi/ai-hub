@@ -2,6 +2,10 @@ import Project from '../../database/models/Project';
 import { GithubError } from '../github/client';
 import type { GithubErrorKind } from '../github/client';
 import { listOpenPulls } from '../pullList/githubPulls';
+import { readPublicOrigin } from '../proofComment/publicOrigin';
+import type { PublicOrigin } from '../proofComment/publicOrigin';
+import { syncProofComment } from '../proofComment/sync';
+import type { ProofCommentTarget } from '../proofComment/sync';
 import { isRulesSyncHead } from '../rulesSync/syncPullRequest';
 import { WorktreeError } from '../worktrees/errors';
 import { gitTokenOf, repoProjectFrom } from '../worktrees/project';
@@ -21,6 +25,11 @@ import { verdictIsStale } from './staleness';
  * pull requests show no verdict, so they get none. When GitHub refuses a user's token (rate limit
  * spent, or revoked) the pass leaves that user's remaining projects for the next pass. A problem
  * with a project is logged when it first appears or changes, not on every pass.
+ *
+ * Once a pull request's verdict at its current head is stored, the pass keeps the hub's proof
+ * comment on it current (modules/proofComment/): posted the first time, edited in place after, and
+ * no request when the text is what it already says. Without HUB_PUBLIC_URL no comment is made and
+ * that is logged once. A refused write is kept in the comment's row and logged like any problem.
  */
 
 export const SWEEP_INTERVAL_MS = 2 * 60_000;
@@ -29,9 +38,17 @@ interface SweepSummary {
   projects: number;
   listed: number;
   refreshed: number;
+  commented: number;
 }
 
 const lastProblems = new Map<number, string>();
+
+let lastOriginProblem: string | null = null;
+
+const noteOriginProblem = (problem: string | null): void => {
+  if (problem !== null && problem !== lastOriginProblem) console.warn(problem);
+  lastOriginProblem = problem;
+};
 
 const noteProblem = (projectId: number, problem: string | null): void => {
   if (problem === null) {
@@ -64,17 +81,44 @@ const stopsUser = (error: unknown): boolean => {
   return kind === 'rateLimited' || kind === 'auth';
 };
 
+interface CommentPass {
+  origin: PublicOrigin;
+  // users whose token may not comment: no more comment writes for them this pass
+  stopped: Set<number>;
+  written: number;
+  // the first refusal of the project being swept, null when none
+  problem: string | null;
+}
+
+const keepCommentCurrent = async (
+  pass: CommentPass,
+  target: Omit<ProofCommentTarget, 'origin'>,
+): Promise<void> => {
+  if (!pass.origin.ok || pass.stopped.has(target.userId)) return;
+  const result = await syncProofComment({ ...target, origin: pass.origin.origin });
+  if (result.kind === 'posted' || result.kind === 'edited') pass.written += 1;
+  if (result.kind !== 'failed') return;
+  if (stopsUser(result.error)) throw result.error;
+  if (result.error.kind === 'permission') pass.stopped.add(target.userId);
+  pass.problem ??= `its proof comment on pull request ${target.prNumber} was not written: ${result.error.message}`;
+};
+
 export const sweepVerdicts = async (now: Date = new Date()): Promise<SweepSummary> => {
-  const summary: SweepSummary = { projects: 0, listed: 0, refreshed: 0 };
+  const summary: SweepSummary = { projects: 0, listed: 0, refreshed: 0, commented: 0 };
   const stoppedUsers = new Set<number>();
+  const origin = readPublicOrigin();
+  noteOriginProblem(origin.ok ? null : origin.problem);
+  const comments: CommentPass = { origin, stopped: new Set(), written: 0, problem: null };
   const rows = await Project.findAll({ order: [['id', 'ASC']] });
   for (const row of rows) {
     const project = repoProjectFrom(row);
     if (project.github === null || stoppedUsers.has(project.userId)) continue;
     const { slug } = project.github;
     summary.projects += 1;
+    comments.problem = null;
     try {
-      const pulls = await listOpenPulls(await gitTokenOf(project.userId), slug);
+      const token = await gitTokenOf(project.userId);
+      const pulls = await listOpenPulls(token, slug);
       summary.listed += pulls.length;
       const stored = await verdictStatesByPull(
         project.userId,
@@ -83,17 +127,27 @@ export const sweepVerdicts = async (now: Date = new Date()): Promise<SweepSummar
       );
       for (const pull of pulls) {
         if (isRulesSyncHead({ ref: pull.headRef, repoSlug: pull.headRepoSlug }, slug)) continue;
-        if (!verdictIsStale(pull, stored.get(pull.number) ?? [], now)) continue;
-        const result = await refreshVerdict(project.userId, project.id, pull.number);
-        summary.refreshed += 1;
-        if (!result.ok && stopsUser(result.error)) throw result.error;
+        if (verdictIsStale(pull, stored.get(pull.number) ?? [], now)) {
+          const result = await refreshVerdict(project.userId, project.id, pull.number);
+          summary.refreshed += 1;
+          if (!result.ok && stopsUser(result.error)) throw result.error;
+        }
+        await keepCommentCurrent(comments, {
+          userId: project.userId,
+          projectId: project.id,
+          slug,
+          token,
+          prNumber: pull.number,
+          headSha: pull.headSha,
+        });
       }
-      noteProblem(project.id, null);
+      noteProblem(project.id, comments.problem);
     } catch (error) {
       if (stopsUser(error)) stoppedUsers.add(project.userId);
       noteProblem(project.id, problemOf(error));
     }
   }
+  summary.commented = comments.written;
   return summary;
 };
 
