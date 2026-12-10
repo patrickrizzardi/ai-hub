@@ -43,8 +43,10 @@ export const SessionPullItem = ({ pull, sessionId, now }: SessionPullItemProps):
           when.text
         )}
         {' · '}
-        <b className="font-medium text-fg">{pull.driveCount}</b>{' '}
-        {pull.driveCount === 1 ? 'drive' : 'drives'}
+        <span className="whitespace-nowrap">
+          <b className="font-medium text-fg">{pull.driveCount}</b>{' '}
+          {pull.driveCount === 1 ? 'drive' : 'drives'}
+        </span>
         {openedBelow ? (
           <span className="font-sans whitespace-nowrap"> · by {pull.openedByAgent}</span>
         ) : null}
