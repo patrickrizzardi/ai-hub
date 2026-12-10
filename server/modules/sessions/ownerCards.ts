@@ -4,6 +4,7 @@ import Session from '../../database/models/Session';
 import { fileForOwner } from '../board/moves';
 import { insertTask } from '../board/tasks';
 import { inBoardTransaction } from '../board/write';
+import { loadRedactor } from '../secrets/userRedactor';
 import type { Write } from '../board/write';
 
 export interface OwnerCardCaller {
@@ -41,8 +42,10 @@ export const fileOwnerCard = async (
   { userId, sessionId, agentId }: OwnerCardCaller,
   card: OwnerCard,
   { onlyIfNoneOpen }: { onlyIfNoneOpen: boolean },
-): Promise<number | null> =>
-  inBoardTransaction(userId, async (write) => {
+): Promise<number | null> => {
+  const redactor = await loadRedactor(userId);
+  const scrubbedTitle = redactor.text(card.title);
+  return inBoardTransaction(userId, async (write) => {
     if (onlyIfNoneOpen) {
       await sequelize.query('SELECT pg_advisory_xact_lock(hashtext($1))', {
         bind: [`ownerCard:${sessionId}`],
@@ -58,12 +61,15 @@ export const fileOwnerCard = async (
       transaction: write.transaction,
     });
     const title =
-      card.title.length > TITLE_MAX ? `${card.title.slice(0, TITLE_MAX - 1)}…` : card.title;
+      scrubbedTitle.length > TITLE_MAX
+        ? `${scrubbedTitle.slice(0, TITLE_MAX - 1)}…`
+        : scrubbedTitle;
     const task = await insertTask(write, actor, {
       title,
-      notes: card.notes,
+      notes: redactor.text(card.notes),
       projectId: session?.projectId ?? null,
     });
     await fileForOwner(write, actor, task, card.reason);
     return task.id;
   });
+};

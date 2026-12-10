@@ -295,8 +295,11 @@ test('Medium: a buried decision never reaching the Inbox or reaching it twice, o
   );
 });
 
-test('Medium: a restart losing an open question with no card in the Inbox, or doubling a card for a session already waiting on the owner: it files the card only for the first', async () => {
+test('High: a restart losing an open question with no card in the Inbox, doubling a card for a session already waiting on the owner, or copying a saved secret from the question into the card: it files one scrubbed card only for the first', async () => {
   const owner: Owner = { user: await h.newUser(), accountId: 0, agentId: 0 };
+  const token = 'ghp_ownercardtoken0123';
+  const { createSecret } = await import('../modules/secrets/store');
+  await createSecret(owner.user, { kind: 'git', value: token });
   owner.accountId = await h.newAccount(owner.user);
   owner.agentId = await h.newAgent(owner.user, { name: 'Lead', tools: ['Read'] });
   const lost = await makeSession(owner);
@@ -307,7 +310,7 @@ test('Medium: a restart losing an open question with no card in the Inbox, or do
     await fileForOwner(write, agentActor, task, 'needs a call');
   });
   for (const [sessionId, text] of [
-    [lost, 'Restart lost this?'],
+    [lost, `Restart lost this? ${token}`],
     [hasOwnCard, 'Already on a card?'],
   ] as const) {
     await sequelize.query(
@@ -321,7 +324,8 @@ test('Medium: a restart losing an open question with no card in the Inbox, or do
 
   const cards = await waitingOf(owner.user);
   expect(cards.map((card) => card.title).toSorted()).toEqual([
-    'Question from Lead: Restart lost this?',
+    'Question from Lead: Restart lost this? [secret: GitHub token]',
     'own card',
   ]);
+  expect(JSON.stringify(cards)).not.toContain(token);
 });

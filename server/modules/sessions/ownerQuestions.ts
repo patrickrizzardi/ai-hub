@@ -16,6 +16,7 @@ import type { OwnerAskOutcome, OwnerQuestionInput } from '../claude/tools/ownerQ
 import type { HubToolLimits } from '../claude/tools/settings';
 import { findAgent } from '../library/agents';
 import { publishRowUpdated } from '../library/rowUpdated';
+import { loadRedactor } from '../secrets/userRedactor';
 import { stillGranted } from './hubGrant';
 import { timeOrAbort } from './timeOrAbort';
 import { fileOwnerCard } from './ownerCards';
@@ -191,7 +192,10 @@ const fileQuestionCard = async (
   onlyIfNoneOpen: boolean,
 ): Promise<number | null> => {
   try {
-    return await fileOwnerCard(caller, questionCard(question, question.agentName), {
+    const redactor = await loadRedactor(caller.userId);
+    const scrubbed = redactor.value({ text: question.text, options: question.options });
+    const card = questionCard({ ...question, ...scrubbed }, question.agentName);
+    return await fileOwnerCard(caller, card, {
       onlyIfNoneOpen,
     });
   } catch (error) {
