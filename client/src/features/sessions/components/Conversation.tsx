@@ -28,6 +28,7 @@ import { ContinuedIn, HAND_OFF_HOLD_NOTE, HandedOffNotice } from './HandOffContr
 import { ImagesButton } from './ImagesButton';
 import { ImageViewerProvider } from './ImageViewer';
 import { SessionArtifactsButton } from './SessionArtifactsButton';
+import { SessionPullsButton } from './SessionPullsButton';
 import { SessionHeader } from './SessionHeader';
 import { SessionAccessRequests } from '../../hostAccess/components/SessionAccessRequests';
 import { SessionStream } from './SessionStream';
@@ -197,6 +198,7 @@ export const Conversation = ({
             {...(listed.length === 0
               ? {}
               : { images: <ImagesButton count={listed.length} unseen={unseen} /> })}
+            pulls={<SessionPullsButton sessionId={session.id} />}
             artifacts={<SessionArtifactsButton sessionId={session.id} />}
           />
         )}
