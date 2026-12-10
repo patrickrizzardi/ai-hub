@@ -1,7 +1,11 @@
 import type { DoorReason, DoorVerdictKind } from '../../../shared/validation/DoorVerdict';
 import { doorsOfLabel, doorsOfPath, isDataPath } from './doors';
-import { entryDrivenBy, entryTouchedBy, FEATURE_MAP_PATH } from './featureMap';
+import { entryDrivenBy, entryTouchedBy } from './featureMap';
 import type { FeatureEntry } from './featureMap';
+import { mappedChecks, VERIFICATION_MANIFEST_PATH } from './manifest';
+import type { CategoryMapping } from './manifest';
+import { readinessOf } from './readiness';
+import { FEATURE_MAP_CATEGORY } from './verificationCategories';
 
 /*
  * The verdict of one pull request at one head commit, from facts already read (gather.ts): pure, so
@@ -37,10 +41,27 @@ export type MapFacts =
   | { kind: 'missing' }
   | { kind: 'unreadable'; problem: string };
 
+export type ManifestFacts =
+  | { kind: 'ok'; mappings: Record<string, CategoryMapping> }
+  | { kind: 'missing' }
+  | { kind: 'unreadable'; problem: string }
+  // the file is there and not a valid manifest
+  | { kind: 'invalid'; problem: string };
+
+export type ProtectionFacts =
+  // the status check names the base branch requires, empty for none
+  | { kind: 'ok'; required: ReadonlyArray<string> }
+  // the token may not read branch protection: something the project lacks, not a passing failure
+  | { kind: 'noPermission'; problem: string }
+  | { kind: 'unreadable'; problem: string };
+
 export interface VerdictFacts {
   pull: PullFacts;
   ci: CiFacts;
   map: MapFacts;
+  manifest: ManifestFacts;
+  protection: ProtectionFacts;
+  baseRef: string;
   // the routes visited by the finished drives of this pull request at this head commit
   visitedRoutes: ReadonlyArray<string>;
 }
@@ -48,6 +69,9 @@ export interface VerdictFacts {
 export interface Decision {
   verdict: DoorVerdictKind;
   reasons: Array<DoorReason>;
+  // what the project lacks to be ready for auto-merge, whatever the verdict (readiness.ts); the
+  // hub files one owner card per project from it
+  missing: Array<string>;
 }
 
 // Every path a pull request's files touch: each file's path and a rename's old path.
@@ -111,23 +135,48 @@ const ciReason = ({ checks, running }: CiFacts): DoorReason | null => {
   return null;
 };
 
-const proofReasons = (facts: VerdictFacts): Array<DoorReason> => {
-  const reasons: Array<DoorReason> = [];
-  const ci = ciReason(facts.ci);
-  if (ci !== null) reasons.push(ci);
-  const { map } = facts;
-  if (map.kind === 'missing') {
-    reasons.push({
-      kind: 'map',
-      text: `No feature map: ${FEATURE_MAP_PATH} does not exist at this commit, so no touched feature can be proven`,
-      subjects: [FEATURE_MAP_PATH],
+const notReadyReasons = (
+  facts: VerdictFacts,
+): { reasons: Array<DoorReason>; missing: Array<string> } => {
+  const { missing, unreadable } = readinessOf(facts);
+  const reasons: Array<DoorReason> = unreadable.map((problem) => ({
+    kind: 'notReady',
+    text: `Readiness for auto-merge could not be read: ${problem}`,
+    subjects: [],
+  }));
+  if (missing.length > 0) {
+    reasons.unshift({
+      kind: 'notReady',
+      text: `Project not ready for auto-merge, missing: ${missing.join('; ')}`,
+      subjects: missing,
     });
-    return reasons;
   }
-  if (map.kind === 'unreadable') {
-    reasons.push({ kind: 'map', text: map.problem, subjects: [FEATURE_MAP_PATH] });
-    return reasons;
-  }
+  return { reasons, missing };
+};
+
+const mappedCheckReasons = (
+  mappings: Record<string, CategoryMapping>,
+  ci: CiFacts,
+): Array<DoorReason> => {
+  const notPassed = mappedChecks(mappings).filter(
+    (name) => !ci.checks.some((check) => check.name === name && check.verdict === 'pass'),
+  );
+  return notPassed.length === 0
+    ? []
+    : [
+        {
+          kind: 'ci',
+          text: `Checks the manifest maps did not pass on this commit: ${notPassed.join(', ')}`,
+          subjects: notPassed,
+        },
+      ];
+};
+
+const featureProofReasons = (
+  map: Extract<MapFacts, { kind: 'ok' }>,
+  facts: VerdictFacts,
+): Array<DoorReason> => {
+  const reasons: Array<DoorReason> = [];
   const paths = changedPaths(facts.pull.files);
   const unmapped = unique(
     paths.filter((path) => !map.entries.some((entry) => entryTouchedBy(entry, path))),
@@ -151,10 +200,38 @@ const proofReasons = (facts: VerdictFacts): Array<DoorReason> => {
   return reasons;
 };
 
+// Only reached with a ready project, so the manifest is ok.
+const proofReasons = (facts: VerdictFacts): Array<DoorReason> => {
+  const reasons: Array<DoorReason> = [];
+  const ci = ciReason(facts.ci);
+  if (ci !== null) reasons.push(ci);
+  if (facts.manifest.kind !== 'ok') return reasons;
+  const { mappings } = facts.manifest;
+  reasons.push(...mappedCheckReasons(mappings, facts.ci));
+  if (mappings[FEATURE_MAP_CATEGORY]?.kind === 'check' && facts.map.kind === 'ok') {
+    reasons.push(...featureProofReasons(facts.map, facts));
+  }
+  return reasons;
+};
+
 export const decideVerdict = (facts: VerdictFacts): Decision => {
   const doors = doorReasons(facts.pull);
-  if (doors.length > 0) return { verdict: 'needsChief', reasons: doors };
+  const notReady = notReadyReasons(facts);
+  // a pull request that changes the manifest says nothing about the project as it stands: it is a
+  // door, and no card is filed from its head's manifest
+  const manifestChanged = changedPaths(facts.pull.files).includes(VERIFICATION_MANIFEST_PATH);
+  if (notReady.missing.length > 0 && !manifestChanged) {
+    return {
+      verdict: 'notReady',
+      reasons: [...notReady.reasons, ...doors],
+      missing: notReady.missing,
+    };
+  }
+  const stopsForChief = [...doors, ...notReady.reasons];
+  if (stopsForChief.length > 0) {
+    return { verdict: 'needsChief', reasons: stopsForChief, missing: [] };
+  }
   const missing = proofReasons(facts);
-  if (missing.length > 0) return { verdict: 'noProof', reasons: missing };
-  return { verdict: 'wouldAutoMerge', reasons: [] };
+  if (missing.length > 0) return { verdict: 'noProof', reasons: missing, missing: [] };
+  return { verdict: 'wouldAutoMerge', reasons: [], missing: [] };
 };

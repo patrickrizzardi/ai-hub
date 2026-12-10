@@ -22,6 +22,12 @@ export const verdictLooks: Record<VerdictKind, VerdictLook> = {
     box: 'bg-ok-soft border-ok-edge',
     text: 'text-ok',
   },
+  notReady: {
+    word: 'Waiting: project not ready',
+    icon: 'door',
+    box: 'bg-sunken border-hair',
+    text: 'text-muted',
+  },
   noProof: {
     word: 'No proof',
     icon: 'crossCircle',

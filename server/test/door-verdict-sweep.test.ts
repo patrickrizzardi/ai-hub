@@ -5,6 +5,7 @@ import { sequelize } from '../database/models';
 import { startFakeGithub, git } from './fakeGithub';
 import type { FakeGithub } from './fakeGithub';
 import { commitToBranch, startHarness } from './harness';
+import { READY_MANIFEST, routeRequiredChecks } from './readyProject';
 import type { Harness } from './harness';
 
 /*
@@ -26,6 +27,7 @@ const world = { user: 0, project: 0, repoDir: '' };
 
 beforeAll(async () => {
   api = startFakeGithub();
+  routeRequiredChecks(api, SLUG);
   h = await startHarness({ githubApi: api.url });
   world.user = await h.newUser();
   await h.newGitToken(world.user);
@@ -52,6 +54,7 @@ afterAll(async () => {
 const commit = async (content: string): Promise<string> => {
   await commitToBranch(world.repoDir, 'main', {
     'feature-map.json': MAP,
+    'verification.json': READY_MANIFEST,
     'client/src/cart/Cart.vue': content,
   });
   return git(world.repoDir, ['rev-parse', 'refs/heads/main']);
