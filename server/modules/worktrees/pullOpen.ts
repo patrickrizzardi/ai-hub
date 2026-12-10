@@ -1,6 +1,7 @@
 import type { GitChangeFields } from '../../../shared/validation/LibraryChange';
 import { shortSha as short } from '../git/git';
 import { githubApi } from '../github/client';
+import { recordSessionPull } from '../sessionPulls/store';
 import { WorktreeError } from './errors';
 import { isProtectedBranch, remoteBranchTip, repoInfo } from './github';
 import { gitProjectOf, gitTokenOf } from './project';
@@ -101,5 +102,11 @@ export const prCreateOfBranch = async (
     already.kind === 'found'
       ? { number: already.pull.number, url: already.pull.url }
       : await openPull(token, project, { head: branch, base, fields });
+  await recordSessionPull({
+    userId,
+    projectId: project.id,
+    prNumber: opened.number,
+    sessionId: fields.sessionId,
+  });
   return { targetId: opened.number, text: `Opened pull request #${opened.number}: ${opened.url}` };
 };

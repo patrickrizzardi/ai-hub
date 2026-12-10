@@ -64,7 +64,7 @@ export const matchesPullSearch = (listed: ListedPull, query: string): boolean =>
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-const clockOf = (moment: Date): string =>
+export const clockOf = (moment: Date): string =>
   `${String(moment.getHours()).padStart(2, '0')}:${String(moment.getMinutes()).padStart(2, '0')}`;
 
 const dayOf = (moment: Date): string => `${moment.getDate()} ${MONTHS[moment.getMonth()]}`;

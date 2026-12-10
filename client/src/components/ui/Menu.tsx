@@ -49,6 +49,15 @@ interface MenuProps {
   readonly width?: string;
   /** Rows of plain actions with no column for a tick or a plus, such as the account menu's. */
   readonly plain?: boolean;
+  /**
+   * Each item's label fills its whole row, which the caller lays out; the row has no detail
+   * column and shows a cyan inset ring while focused.
+   */
+  readonly filled?: boolean;
+  /** Under the items, in `dim` text on its own divider, for a line the caller lays out. */
+  readonly footer?: ReactNode;
+  /** Called as the menu opens and closes. */
+  readonly onOpenChange?: (open: boolean) => void;
 }
 
 const mark = (item: MenuItem): ReactNode => {
@@ -56,6 +65,13 @@ const mark = (item: MenuItem): ReactNode => {
     return <Icon name="plus" size={13} className="text-ok" />;
   }
   return item.checked === true ? <Icon name="check" size={13} className="text-acc" /> : null;
+};
+
+const rowColumns = (plain: boolean, filled: boolean): string => {
+  if (filled) {
+    return 'grid-cols-1';
+  }
+  return plain ? 'grid-cols-[1fr_auto]' : 'grid-cols-[16px_1fr_auto]';
 };
 
 const firstItem = (root: HTMLElement | null): HTMLElement | null =>
@@ -76,6 +92,9 @@ export const Menu = ({
   align = 'start',
   width = 'w-[380px]',
   plain = false,
+  filled = false,
+  footer,
+  onOpenChange,
   ...rest
 }: MenuProps): ReactElement => {
   const [open, setOpen] = useState(false);
@@ -92,13 +111,21 @@ export const Menu = ({
       return;
     }
     event.preventDefault();
-    const buttons = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    const buttons = [
+      ...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"], [data-menu-reach]'),
+    ];
     const index = buttons.indexOf(document.activeElement as HTMLElement);
     const step = event.key === 'ArrowDown' ? 1 : -1;
     buttons[(index + step + buttons.length) % buttons.length]?.focus();
   };
   return (
-    <RadixPopover.Root open={open} onOpenChange={setOpen}>
+    <RadixPopover.Root
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        onOpenChange?.(next);
+      }}
+    >
       <RadixPopover.Trigger asChild aria-haspopup="menu" aria-controls={open ? menuId : undefined}>
         {trigger}
       </RadixPopover.Trigger>
@@ -141,24 +168,33 @@ export const Menu = ({
                     }
                     if (item.keepOpen !== true) {
                       setOpen(false);
+                      onOpenChange?.(false);
                     }
                     item.onSelect();
                   }}
                   className={cx(
                     menuRow,
-                    plain ? 'grid-cols-[1fr_auto]' : 'grid-cols-[16px_1fr_auto]',
+                    rowColumns(plain, filled),
                     'hover:bg-hover focus:bg-hover focus:outline-none',
+                    filled && 'focus:ring-2 focus:ring-acc focus:ring-inset',
                     item.tone === 'danger' && 'text-crit',
                   )}
                 >
-                  {plain ? null : <span className="grid place-items-center">{mark(item)}</span>}
+                  {plain || filled ? null : (
+                    <span className="grid place-items-center">{mark(item)}</span>
+                  )}
                   <span className={cx('min-w-0', item.checked === true && 'text-acc')}>
                     {item.label}
                   </span>
-                  <span className="text-small text-faint">{item.detail}</span>
+                  {filled ? null : <span className="text-small text-faint">{item.detail}</span>}
                 </button>
               </div>
             ))}
+            {footer === undefined ? null : (
+              <div className="mt-1 -mr-1 -mb-1 -ml-1 border-t border-line text-small text-dim">
+                {footer}
+              </div>
+            )}
             {hint === undefined ? null : (
               <div className="mt-1 border-t border-line px-2 pt-1.5 pb-1 text-meta text-faint">
                 {hint}
