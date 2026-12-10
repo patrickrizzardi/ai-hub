@@ -18,6 +18,7 @@ import { findSessionContext } from '../../modules/sessions/sessionContext';
 import { findChecklist } from '../../modules/sessions/checklist/checklist';
 import { findSessionRuns } from '../../modules/sessions/runs';
 import { findTranscript } from '../../modules/sessions/transcript';
+import { registerSessionPullRoutes } from './sessionPulls';
 import type { ContextBreakdown } from '../../../shared/validation/ContextBreakdown';
 import type {
   HandoverReceivers,
@@ -120,4 +121,6 @@ export const registerSessionRoutes = (api: RouteGroup): void => {
   api.get('/sessions/:id/requests', async (ctx: AuthedContext): Promise<SessionRequests> =>
     findSessionRequests(ctx.state.userId, ctx.request.params?.['id'] ?? '', ctx.request.query),
   );
+
+  registerSessionPullRoutes(api);
 };

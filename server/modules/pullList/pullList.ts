@@ -34,9 +34,38 @@ const ruleSyncOf = (pull: ListedPull, slug: string): PullRow['ruleSync'] => {
   };
 };
 
-const failureOf = (error: unknown): string => {
+export const failureOf = (error: unknown): string => {
   if (error instanceof GithubError || error instanceof WorktreeError) return error.message;
   throw error;
+};
+
+export const pullRowsOf = async (
+  userId: number,
+  projectId: number,
+  slug: string,
+  pulls: ReadonlyArray<ListedPull>,
+): Promise<Array<PullRow>> => {
+  const numbers = pulls.map((pull) => pull.number);
+  const [verdicts, drives] = await Promise.all([
+    verdictsByPull(userId, projectId, numbers),
+    finishedDriveCounts(userId, projectId, numbers),
+  ]);
+  return pulls.map((pull): PullRow => {
+    const ruleSync = ruleSyncOf(pull, slug);
+    return {
+      number: pull.number,
+      title: pull.title,
+      state: pull.state,
+      draft: pull.draft,
+      updatedAt: pull.updatedAt,
+      endedAt: pull.endedAt,
+      headSha: pull.headSha,
+      htmlUrl: pull.htmlUrl,
+      verdict: ruleSync === null ? verdictOf(verdicts.get(pull.number), pull.headSha) : null,
+      driveCount: drives.get(pull.number) ?? 0,
+      ruleSync,
+    };
+  });
 };
 
 export const projectPulls = async (userId: number, projectId: number): Promise<ProjectPulls> => {
@@ -48,27 +77,7 @@ export const projectPulls = async (userId: number, projectId: number): Promise<P
   const { slug } = project.github;
   try {
     const { pulls, truncated } = await listPulls(await gitTokenOf(userId), slug);
-    const numbers = pulls.map((pull) => pull.number);
-    const [verdicts, drives] = await Promise.all([
-      verdictsByPull(userId, project.id, numbers),
-      finishedDriveCounts(userId, project.id, numbers),
-    ]);
-    const rows = pulls.map((pull): PullRow => {
-      const ruleSync = ruleSyncOf(pull, slug);
-      return {
-        number: pull.number,
-        title: pull.title,
-        state: pull.state,
-        draft: pull.draft,
-        updatedAt: pull.updatedAt,
-        endedAt: pull.endedAt,
-        headSha: pull.headSha,
-        htmlUrl: pull.htmlUrl,
-        verdict: ruleSync === null ? verdictOf(verdicts.get(pull.number), pull.headSha) : null,
-        driveCount: drives.get(pull.number) ?? 0,
-        ruleSync,
-      };
-    });
+    const rows = await pullRowsOf(userId, project.id, slug, pulls);
     return { ...base, slug, state: 'ok', error: null, truncated, pulls: rows };
   } catch (error) {
     return {

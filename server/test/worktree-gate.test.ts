@@ -571,6 +571,13 @@ describe("an 'ask' project's gated tools wait for the owner", () => {
     api.route('POST', `/repos/${w.slug}/pulls`, { status: 201, body: { number: 3 } });
     expect(await approve(w, id)).toBe(200);
     expect((await rowOf(session.sessionId)).prNumber).toBe(3);
+    const { sequelize } = await import('../database/models');
+    const { QueryTypes } = await import('sequelize');
+    const openers = await sequelize.query<{ sessionId: string }>(
+      `SELECT "sessionId" FROM "sessionPulls" WHERE "projectId" = $1 AND "prNumber" = 3`,
+      { bind: [w.project], type: QueryTypes.SELECT },
+    );
+    expect(openers.map((opener) => opener.sessionId)).toEqual([session.sessionId]);
   });
 
   // Bug caught: a push approved, or made at once under 'auto', after its branch became the
