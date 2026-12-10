@@ -26,7 +26,8 @@ import { registerLiveWorkRoutes } from './liveWork';
  * 409 saying why. PUT /projects/:id/git-approvals { push?, prCreate?, issueCreate?, merge?,
  * worktreeRemove? } sets which of its agents' gated git actions wait for the owner, each true
  * (waits) or false (runs at once), the ones left out kept; the full row back, and a body naming
- * none, or another key, a 400 (shared/validation/Project.ts GitApprovalsUpdateSchema). Attaching a
+ * none, or another key, a 400 (shared/validation/Project.ts GitApprovalsUpdateSchema); merge is
+ * 'always', 'gated' or 'never', the others true or false. Attaching a
  * project to an agent is not here: it is the agent's
  * projectIds (agents.ts), the same way an agent's rules and runbooks are.
  */

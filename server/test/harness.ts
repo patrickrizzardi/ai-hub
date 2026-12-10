@@ -14,7 +14,7 @@ import type {
 import type { RulePicker } from '../modules/relevance/picker';
 import type { OwnerReplyModel } from '../modules/sessions/ownerReplyModel';
 import type { SessionTitleModel } from '../modules/sessions/sessionTitleModel';
-import type { GitApprovalKey } from '../../shared/validation/Project';
+import type { GitApprovals } from '../../shared/validation/Project';
 import { isScratchName } from './template-database';
 import { seedAgentLibrary, seedRole, seedRule, seedRunbook } from './seeds';
 import { replaceModelSeams } from './modelSeams';
@@ -122,12 +122,12 @@ export const TEST_SECRETS_KEY = Buffer.from(crypto.getRandomValues(new Uint8Arra
 export const TEST_CLAUDE_TOKEN = `sk-ant-oat01-test-${crypto.randomUUID()}`;
 
 // Every git approval switch of a project on (every gated action waits for the owner) or off (every
-// one runs at once), as the git tool tests set a project.
-export const everyGitApproval = (wait: boolean): Record<GitApprovalKey, boolean> => ({
+// one runs at once), as the git tool tests set a project; the merge switch is 'always' or 'never'.
+export const everyGitApproval = (wait: boolean): GitApprovals => ({
   push: wait,
   prCreate: wait,
   issueCreate: wait,
-  merge: wait,
+  merge: wait ? 'always' : 'never',
   worktreeRemove: wait,
   workflowDispatch: wait,
 });

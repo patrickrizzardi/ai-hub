@@ -17,7 +17,11 @@ export const projectStatus = ['cloning', 'ready', 'failed'] as const;
  *   prCreate        pr_create
  *   issueCreate     issue_create
  *   merge           pr_merge, and git_merge into the default branch of a project with no GitHub
- *                   repository
+ *                   repository. Three states (migration 160), not true or false: 'always' waits for
+ *                   the owner every time; 'gated' lets a pr_merge through when the hub's door
+ *                   verdict at the PR's current head is wouldAutoMerge (modules/autoMerge/
+ *                   autoMerge.ts) and waits for the owner otherwise; 'never' runs at once. A
+ *                   git_merge has no verdict, so 'gated' waits for it as 'always' does.
  *   worktreeRemove  worktree_remove of a worktree holding uncommitted or unpushed work (a clean
  *                   one is removed at once, whatever this says)
  *   workflowDispatch workflow_dispatch, which starts a GitHub Actions run (it can be a deploy)
@@ -35,46 +39,51 @@ export const gitApprovalKeys = [
 
 export type GitApprovalKey = (typeof gitApprovalKeys)[number];
 
+export const mergeApprovals = ['always', 'gated', 'never'] as const;
+
+export type MergeApproval = (typeof mergeApprovals)[number];
+
 export const GitApprovalsSchema = v.strictObject({
   push: v.boolean(),
   prCreate: v.boolean(),
   issueCreate: v.boolean(),
-  merge: v.boolean(),
+  merge: v.picklist(mergeApprovals),
   worktreeRemove: v.boolean(),
   workflowDispatch: v.boolean(),
 });
 
 export type GitApprovals = v.InferOutput<typeof GitApprovalsSchema>;
 
-// A new project's: pushes, pull requests and issues run at once; a merge into the base branch, a
-// removal that would throw work away and starting a workflow run wait for the owner. The column
-// default (migrations 79 and 147) is this.
+// A new project's: pushes, pull requests and issues run at once; a merge into the base branch waits
+// for the owner unless the hub's gate clears it ('gated'), and a removal that would throw work away
+// and starting a workflow run wait for the owner. The column default (migrations 79, 147 and 160)
+// is this.
 export const DEFAULT_GIT_APPROVALS: GitApprovals = {
   push: false,
   prCreate: false,
   issueCreate: false,
-  merge: true,
+  merge: 'gated',
   worktreeRemove: true,
   workflowDispatch: true,
 };
 
 /*
  * PUT /api/v1/projects/:id/git-approvals: the switches to change, each true (waits for the owner)
- * or false (runs at once). A switch left out keeps its stored value; a body naming none, or any
- * other key, is refused.
+ * or false (runs at once); merge is 'always', 'gated' or 'never' (see above). A switch left out
+ * keeps its stored value; a body naming none, or any other key, is refused.
  */
 export const GitApprovalsUpdateSchema = v.pipe(
   v.strictObject({
     push: v.optional(v.boolean()),
     prCreate: v.optional(v.boolean()),
     issueCreate: v.optional(v.boolean()),
-    merge: v.optional(v.boolean()),
+    merge: v.optional(v.picklist(mergeApprovals)),
     worktreeRemove: v.optional(v.boolean()),
     workflowDispatch: v.optional(v.boolean()),
   }),
   v.check(
     (patch) => Object.keys(patch).length > 0,
-    `Name at least one of ${gitApprovalKeys.join(', ')}, each true or false`,
+    `Name at least one of ${gitApprovalKeys.join(', ')}: merge is ${mergeApprovals.join(', ')}, the rest true or false`,
   ),
 );
 
@@ -107,7 +116,9 @@ export const waitsForOwner = (
   fields: Pick<GitChangeFields, 'action' | 'base'>,
 ): boolean => {
   const key = gitWaitOf(fields);
-  return key === 'always' || approvals[key];
+  if (key === 'always') return true;
+  if (key === 'merge') return approvals.merge !== 'never';
+  return approvals[key];
 };
 
 // A project lives at a GitHub URL, a local workspace path, or both (a local clone); the database

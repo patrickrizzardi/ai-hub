@@ -62,7 +62,7 @@ beforeAll(async () => {
   other = await h.newUser();
   project = await h.newHubProject(owner, 'Yinz');
   const row = await Project.findByPk(project.id);
-  await row?.update({ gitApprovals: { ...row.gitApprovals, merge: false } });
+  await row?.update({ gitApprovals: { ...row.gitApprovals, merge: 'never' } });
   repo = repoPath(project.id);
   // a rule that already holds the name `branching` in another project of the same user
   const elsewhere = await h.newHubProject(owner, 'Thrively');

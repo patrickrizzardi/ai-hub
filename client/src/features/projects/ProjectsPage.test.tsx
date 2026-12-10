@@ -258,8 +258,9 @@ test('the Git section flips one approval switch and lists the worktrees the hub 
   render(<ProjectsHarness transport={server.transport} entry="/projects/1/git" />);
 
   const push = await screen.findByRole('switch', { name: /^Ask before a push/ });
-  const merge = screen.getByRole('switch', { name: /^Ask before a merge into the base branch/ });
-  expect([push.getAttribute('aria-checked'), merge.getAttribute('aria-checked')]).toEqual([
+  const merge = screen.getByRole('radiogroup', { name: /^When a merge into the base branch asks/ });
+  const gated = within(merge).getByRole('radio', { name: /^Ask only for one-way doors/ });
+  expect([push.getAttribute('aria-checked'), gated.getAttribute('aria-checked')]).toEqual([
     'false',
     'true',
   ]);
@@ -269,6 +270,19 @@ test('the Git section flips one approval switch and lists the worktrees the hub 
   });
   expect(server.sent('PUT', '/projects/1/git-approvals')).toEqual([{ push: true }]);
   expect(document.activeElement).toBe(push);
+
+  await user.click(within(merge).getByRole('radio', { name: /^Always ask me/ }));
+  await waitFor(() => {
+    expect(
+      within(merge)
+        .getByRole('radio', { name: /^Always ask me/ })
+        .getAttribute('aria-checked'),
+    ).toBe('true');
+  });
+  expect(server.sent('PUT', '/projects/1/git-approvals')).toEqual([
+    { push: true },
+    { merge: 'always' },
+  ]);
 
   const kept = await screen.findByRole('list', { name: 'Worktrees kept in ai-hub' });
   expect(within(kept).getByText('agent/half-done')).toBeDefined();

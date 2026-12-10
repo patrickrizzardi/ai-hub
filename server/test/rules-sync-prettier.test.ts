@@ -57,7 +57,7 @@ const newProject = async (
   const m = await modules();
   const project = await h.newHubProject(user, name);
   const row = await m.Project.findByPk(project.id);
-  await row?.update({ gitApprovals: { ...row.gitApprovals, merge: false } });
+  await row?.update({ gitApprovals: { ...row.gitApprovals, merge: 'never' } });
   const repo = m.repoPath(project.id);
   if (Object.keys(files).length > 0) await commitToBranch(repo, 'main', files);
   return { id: project.id, repo };

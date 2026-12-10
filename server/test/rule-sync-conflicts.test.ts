@@ -38,7 +38,7 @@ const longText = (label: string): string => Array(3_000).fill(`${label} line`).j
 const setupProject = async (userId: number, name: string, rules: Array<string>): Promise<Setup> => {
   const project = await h.newHubProject(userId, name);
   const row = await Project.findByPk(project.id);
-  await row?.update({ gitApprovals: { ...row.gitApprovals, merge: false } });
+  await row?.update({ gitApprovals: { ...row.gitApprovals, merge: 'never' } });
   const repo = repoPath(project.id);
   const synced = await repoProjectOf(userId, project.id);
   const refresh = async (): Promise<void> =>
