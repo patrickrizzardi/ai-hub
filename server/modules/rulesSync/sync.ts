@@ -15,20 +15,15 @@ import { shownText } from '../worktrees/errors';
 import { repoPath } from '../worktrees/paths';
 import { unpublishedDefault } from '../worktrees/project';
 import type { RepoProject } from '../worktrees/project';
-import {
-  cardAnswer,
-  closeCard,
-  conflictCard,
-  fileCard,
-  reportPublishFailure,
-  unimportableCard,
-} from './conflicts';
+import { cardAnswer, closeCard, conflictCard, fileCard, unimportableCard } from './conflicts';
+import { recordFailedPass, recordPassError, recordSucceededPass } from './passOutcome';
+import type { PassFailure } from './passOutcome';
 import { commitToDefault, openSyncBranch, publishToGithub, publishToHubRepo } from './publish';
 import type { OpenBranch, SyncBase } from './publish';
 import { isOwnerFix, ownerFixText } from './ownerFix';
 import { readRuleFiles, RulesFolderTooBig } from './repoFiles';
 import type { RepoRuleFile } from './repoFiles';
-import { RuleFormatError, formatterFor, repositoryLabel } from './repoFormat';
+import { formatterFor, repositoryLabel } from './repoFormat';
 import type { RuleFormatter } from './repoFormat';
 import { canonRuleFile, freeRulePath, renderRuleFile } from './ruleFile';
 import type { RuleFileFields } from './ruleFile';
@@ -94,6 +89,8 @@ interface Pass {
   files: Map<string, RepoRuleFile>;
   // the project's Prettier as of the default branch tip (repoFormat.ts)
   format: RuleFormatter;
+  // set by a failure the pass catches and goes on from, so the pass is counted as failed
+  failure: PassFailure | null;
 }
 
 const NO_CONFLICT = {
@@ -508,39 +505,44 @@ const readFilesOrSkip = async (
 
 /*
  * Runs one pass for a project; its caller holds the project's lock. Never throws: what goes wrong
- * is logged and the next pass runs again. Answers true when it moved the project's default branch
- * (a merge that ran at once, or a project whose default branch is not published yet), so the caller
- * moves the shared folder.
+ * is logged, counted (passOutcome.ts) and the next pass runs again. Answers true when it moved the
+ * project's default branch (a merge that ran at once, or a project whose default branch is not
+ * published yet), so the caller moves the shared folder.
  */
 export const syncProjectRules = async (project: RepoProject): Promise<boolean> => {
   if (insideSyncPass()) return false;
   try {
-    return await run(project);
-  } catch (error) {
-    if (error instanceof RuleFormatError) {
-      // nothing is written while the repository's Prettier cannot be used; the owner is told on a card
-      console.warn(`Rules sync of project ${project.id} refused: ${error.message}`);
-      await reportPublishFailure(project.userId, project.id, error.message);
-      return false;
+    const { moved, failure } = await run(project);
+    if (failure === null) {
+      await recordSucceededPass(project.userId, project.id);
+    } else {
+      await recordFailedPass(project.userId, project.id, failure);
     }
-    const shown = shownText(error);
-    console.warn(`Rules sync of project ${project.id} failed (${shown ?? 'unexpected error'})`);
-    if (shown === null) console.error(error);
+    return moved;
+  } catch (error) {
+    await recordPassError(project, error);
     return false;
   }
 };
 
-const run = async (project: RepoProject): Promise<boolean> => {
+interface PassResult {
+  moved: boolean;
+  failure: PassFailure | null;
+}
+
+const NOTHING_DONE: PassResult = { moved: false, failure: null };
+
+const run = async (project: RepoProject): Promise<PassResult> => {
   if (!project.hubCheckout) {
     console.warn(
       `Rules sync of project ${project.id} skipped: its folder is not the hub's checkout`,
     );
-    return false;
+    return NOTHING_DONE;
   }
   const base = await baseOf(project);
   if (base === null) {
     console.warn(`Rules sync of project ${project.id} skipped: it has no default branch yet`);
-    return false;
+    return NOTHING_DONE;
   }
   const repoDir = repoPath(project.id);
   const { userId } = project;
@@ -550,13 +552,14 @@ const run = async (project: RepoProject): Promise<boolean> => {
     RuleSyncProject.findByPk(project.id),
   ]);
   const files = await readFilesOrSkip(project.id, repoDir, base.tip);
-  if (files === null) return false;
+  if (files === null) return NOTHING_DONE;
   if (records.length === 0 && rules.length === 0 && files.size === 0 && storedBranch === null) {
-    return false;
+    return NOTHING_DONE;
   }
   const format = await formatterFor(repoDir, base.tip, repositoryLabel(project));
-  const pass: Pass = { project, userId, projectId: project.id, base, files, format };
-  return passScope.run(true, async () => exchange(pass, records, rules));
+  const pass: Pass = { project, userId, projectId: project.id, base, files, format, failure: null };
+  const moved = await passScope.run(true, async () => exchange(pass, records, rules));
+  return { moved, failure: pass.failure };
 };
 
 const exchange = async (
@@ -634,6 +637,28 @@ const tidyRecords = async (
   }
 };
 
+// Counts the pass as failed (passOutcome.ts); `report`: the owner is told if the next pass fails too.
+const noteFailure = (pass: Pass, why: string, report: boolean): false => {
+  pass.failure = { why, report };
+  return false;
+};
+
+// A request that waits, or that deferred, changes no default branch: L moves in the first pass that
+// finds the content there. True when the merge ran at once.
+const sendToHubRepo = async (
+  pass: Pass,
+  open: OpenBranch | null,
+  changes: Array<FileChange>,
+): Promise<boolean> => {
+  const requested = await publishToHubRepo(pass.project, pass.base, open, changes);
+  if (requested === 'deferred') {
+    return noteFailure(pass, 'the rules-sync branch moved while the changes were sent', false);
+  }
+  if (requested !== 'merged') return false;
+  await agreeOnLanded(pass, changes);
+  return true;
+};
+
 // Sends what differs (publish.ts); true when the default branch itself moved.
 const exportChanges = async (pass: Pass, wanted: Map<string, Wanted>): Promise<boolean> => {
   const { project, base } = pass;
@@ -650,7 +675,7 @@ const exportChanges = async (pass: Pass, wanted: Map<string, Wanted>): Promise<b
       console.warn(
         `Rules sync of project ${pass.projectId} cannot read its open branch (${shownText(error) ?? 'unexpected error'})`,
       );
-      return false;
+      return noteFailure(pass, shownText(error) ?? 'unexpected error', false);
     }
     if (open !== null) basis = await readRuleFiles(repoDir, open.tip);
     // a file only the open branch holds, which nothing wants, is removed
@@ -669,25 +694,20 @@ const exportChanges = async (pass: Pass, wanted: Map<string, Wanted>): Promise<b
       return false;
     }
     if (project.github === null) {
-      // a request that waits, or that deferred, changes no default branch: L moves in the first pass
-      // that finds the content there
-      if ((await publishToHubRepo(project, base, open, changes)) !== 'merged') return false;
-      await agreeOnLanded(pass, changes);
-      return true;
+      return await sendToHubRepo(pass, open, changes);
     }
     if (!(await commitToDefault(project, base, changes))) {
       console.warn(
         `Rules sync of project ${pass.projectId}: the default branch moved; retrying next pass`,
       );
-      return false;
+      return noteFailure(pass, 'the default branch moved while the changes were sent', false);
     }
   } catch (error) {
     console.warn(
       `Rules sync of project ${pass.projectId} could not send its changes (${shownText(error) ?? 'unexpected error'})`,
     );
     if (shownText(error) === null) console.error(error);
-    await reportPublishFailure(pass.userId, pass.projectId, shownText(error) ?? 'unexpected error');
-    return false;
+    return noteFailure(pass, shownText(error) ?? 'unexpected error', true);
   }
   // the default branch now holds them: agreed
   for (const { path, text } of changes) await agree(pass, path, text);

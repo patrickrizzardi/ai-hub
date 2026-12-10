@@ -5,7 +5,7 @@ import { shownText } from '../worktrees/errors';
 import { withProjectLock } from '../worktrees/lock';
 import { asGithub, gitTokenOf, repoProjectFrom } from '../worktrees/project';
 import { afterRefresh, refreshShared } from '../worktrees/shared';
-import { reportPublishFailure } from './conflicts';
+import { forgetRulesSyncFailures, recordFailedPass, rulesSyncRetriesDue } from './passOutcome';
 import { insideSyncPass, syncProjectRules } from './sync';
 
 /*
@@ -14,15 +14,18 @@ import { insideSyncPass, syncProjectRules } from './sync';
  * pass judges the default branch as it is now, not as it was last fetched), which runs the pass
  * through refreshShared; a project with no GitHub repository is refreshed, which does the same. A
  * request for a project that already has one waiting is dropped: the waiting pass reads everything
- * when it runs. What fails here (no token, GitHub unreachable) is logged, and the next fetch's pass
- * retries.
+ * when it runs. What fails here (no token, GitHub unreachable) is logged and counted as a failed pass
+ * (passOutcome.ts), and the next fetch's pass retries.
  */
 
 const waiting = new Set<number>();
 
 const syncAfterWrite = async (userId: number, projectId: number): Promise<void> => {
   const row = await Project.findOne({ where: { id: projectId, userId } });
-  if (row === null || !row.hubCheckout || row.status !== 'ready') return;
+  if (row === null || !row.hubCheckout || row.status !== 'ready') {
+    forgetRulesSyncFailures(projectId);
+    return;
+  }
   const project = repoProjectFrom(row);
   if (project.github === null) {
     await refreshShared(project);
@@ -38,19 +41,44 @@ const syncAfterWrite = async (userId: number, projectId: number): Promise<void> 
  */
 export const syncProjectNow = syncAfterWrite;
 
-export const requestRulesSync = (userId: number, projectId: number): void => {
-  if (insideSyncPass() || waiting.has(projectId)) return;
-  waiting.add(projectId);
+const syncUnderLock = async (
+  userId: number,
+  projectId: number,
+  beforeSync: () => void = () => undefined,
+): Promise<void> =>
   withProjectLock(projectId, async () => {
-    waiting.delete(projectId);
+    beforeSync();
     await syncAfterWrite(userId, projectId);
   }).catch(async (error: unknown) => {
     console.warn(
-      `Rules sync after a rule write in project ${projectId} failed (${shownText(error) ?? 'unexpected error'})`,
+      `Rules sync of project ${projectId} failed to run (${shownText(error) ?? 'unexpected error'})`,
     );
     if (shownText(error) === null) console.error(error);
-    return reportPublishFailure(userId, projectId, shownText(error) ?? 'unexpected error');
+    await recordFailedPass(userId, projectId, {
+      why: shownText(error) ?? 'unexpected error',
+      report: true,
+    });
   });
+
+export const requestRulesSync = (userId: number, projectId: number): void => {
+  if (insideSyncPass() || waiting.has(projectId)) return;
+  waiting.add(projectId);
+  syncUnderLock(userId, projectId, () => waiting.delete(projectId)).catch((error: unknown) => {
+    console.error(`Rules sync of project ${projectId} could not record its failure`, error);
+  });
+};
+
+/*
+ * Runs a pass again for every project whose last pass failed and that no pass has run for since
+ * `since` (the start of the reconcile pass that calls this, which runs a pass for each project on
+ * GitHub itself). A project with no GitHub repository gets no other periodic pass. Never rejects.
+ */
+export const retryFailedRulesSyncs = async (since: number): Promise<void> => {
+  await Promise.all(
+    rulesSyncRetriesDue(since).map(async ({ userId, projectId }) =>
+      syncUnderLock(userId, projectId),
+    ),
+  );
 };
 
 // Registers the sync with the library's project rule writes and with every refresh of a shared folder
