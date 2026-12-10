@@ -672,6 +672,9 @@ const routes: Array<[string, RegExp, Handler]> = [
   // the Inbox's scheduled jobs' reports: none
   ['GET', /^\/scheduled-runs\/inbox$/, () => json([])],
   ['GET', /^\/projects$/, (library) => json(library.projects)],
+  // the shell's backup banner reads this on every page; a caller who is not the hub admin gets 403,
+  // which the client does not retry (a 404 is retried after a real second)
+  ['GET', /^\/backup$/, () => json({ error: 'Not allowed' }, 403)],
   // the Board tab's verifier lens says whether the org's list allows the agent
   ['GET', /^\/org\/verifiers$/, () => json({ verifierAgentIds: [], updatedAt: null })],
 ];

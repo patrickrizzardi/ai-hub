@@ -148,6 +148,7 @@ interface Seat {
   sessionId: string;
   events: Array<SessionEvent>;
   turns: Array<Turn>;
+  ended: Array<unknown>;
   prompts: Array<unknown>;
   start: StartTurn;
 }
@@ -159,6 +160,7 @@ const seat = async (): Promise<Seat> => {
     sessionId,
     events: [],
     turns: [],
+    ended: [],
     prompts: [],
     start: (prompt, resume, carried, { runId, openingId }) => {
       made.prompts.push(prompt);
@@ -168,7 +170,15 @@ const seat = async (): Promise<Seat> => {
         runId,
         openingId,
       });
-      made.turns.push(turn);
+      const index = made.turns.push(turn) - 1;
+      turn.done.then(
+        (ended) => {
+          made.ended[index] = ended.cancelled ? 'cancelled' : (ended.failure ?? 'finished');
+        },
+        (error: unknown) => {
+          made.ended[index] = `rejected: ${String(error)}`;
+        },
+      );
       return turn;
     },
   };
@@ -182,12 +192,17 @@ const owned = (sessionId: string, from: string | null = null) => ({
   from,
 });
 
-// the turn's database work runs on real I/O, which a query of our own waits behind
-const until = async (condition: () => boolean): Promise<void> => {
-  for (let tries = 0; tries < 200 && !condition(); tries += 1) {
-    await db.sequelize.query('SELECT 1');
+const LIVENESS_LIMIT_MS = 30_000;
+const until = async (condition: () => boolean, evidence?: () => unknown): Promise<void> => {
+  const startedAt = performance.now();
+  while (!condition()) {
+    if (performance.now() - startedAt > LIVENESS_LIMIT_MS) {
+      throw new Error(
+        `the condition never held in ${LIVENESS_LIMIT_MS} ms: ${JSON.stringify(evidence?.() ?? 'no state captured')}`,
+      );
+    }
+    await Bun.sleep(2);
   }
-  if (!condition()) throw new Error('the condition never held');
 };
 
 const deliveredIds = (events: Array<SessionEvent>): Array<string> =>
@@ -368,6 +383,12 @@ describe('a hub message sent into a turn in its last moments', () => {
         reported.push(reportText(report));
       },
     });
+    const stateOfRuns = (): unknown => ({
+      runsStarted: worker.turns.length,
+      runsEnded: worker.ended,
+      scriptsNotSpawned: scripts.length,
+      reportsReceived: reported,
+    });
     scripts.push(
       async function* (prompt) {
         const first = await prompt.next();
@@ -392,11 +413,18 @@ describe('a hub message sent into a turn in its last moments', () => {
       },
     );
     deliver(owned(worker.sessionId), 'task A please', worker.start, false);
-    await until(() => reported.length > 0);
-    expect(worker.turns).toHaveLength(2);
-    expect(reported).toHaveLength(1);
-    expect(reported[0]).toContain('REPORT-B task B is done');
-    expect(reported[0]).toContain('REPORT-A task A is done');
+    await until(() => reported.length > 0, stateOfRuns);
+    try {
+      expect(worker.turns).toHaveLength(2);
+      expect(reported).toHaveLength(1);
+      expect(reported[0]).toContain('REPORT-B task B is done');
+      expect(reported[0]).toContain('REPORT-A task A is done');
+    } catch (error) {
+      throw new Error(
+        `${error instanceof Error ? error.message : String(error)}\nstate: ${JSON.stringify(stateOfRuns())}`,
+        { cause: error },
+      );
+    }
   });
 
   // Medium tier. Bug caught: a follow-up the CLI answers in the drain (after the turn's result) never

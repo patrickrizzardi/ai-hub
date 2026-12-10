@@ -17,6 +17,7 @@ let turns: typeof import('../modules/sessions/turns');
 let pauseAllModule: typeof import('../modules/sessions/pauseAll');
 let pauseModule: typeof import('../modules/sessions/pause');
 let Session: typeof import('../database/models/Session').default;
+let until: typeof import('./turnStub').until;
 let userId: number;
 let otherUserId: number;
 let accountId: number;
@@ -36,7 +37,12 @@ beforeAll(async () => {
   turns = await import('../modules/sessions/turns');
   pauseAllModule = await import('../modules/sessions/pauseAll');
   pauseModule = await import('../modules/sessions/pause');
+  ({ until } = await import('./turnStub'));
 });
+
+// Waits on the state a boundary action leaves, which it reaches on a later tick: never a timer.
+const becomes = (condition: () => boolean): Promise<true> =>
+  until(() => (condition() ? true : undefined));
 
 afterAll(async () => {
   await db.stop();
@@ -177,6 +183,18 @@ describe('Stop all and Pause all', () => {
   // Bug caught: the bar's count only arriving with the final answer, so "Pausing… N of M stopped"
   // could not rise live: every step of the pause must be pushed, first with nothing stopped yet.
   test('pushes the state when the pause begins and as each run ends', async () => {
+    const { default: User } = await import('../database/models/User');
+    const { default: Account } = await import('../database/models/Account');
+    const ownUserId = (await User.create({ email: 'pc@test.local', password: 'unused', name: 'R' }))
+      .id;
+    const ownAccountId = (
+      await Account.create({ userId: ownUserId, name: 'Claude', weeklyReset: new Date() })
+    ).id;
+    const ownSession = async (): Promise<string> => {
+      const id = crypto.randomUUID();
+      await Session.create({ id, accountId: ownAccountId, userId: ownUserId });
+      return id;
+    };
     const { setRowUpdatePublisher } = await import('../modules/library/rowUpdated');
     const pushed: Array<{
       toStop: number;
@@ -184,7 +202,7 @@ describe('Stop all and Pause all', () => {
       stoppingIds: Array<string>;
     }> = [];
     setRowUpdatePublisher((pushUser, message) => {
-      if (pushUser === userId && message.type === 'rowUpdated' && message.kind === 'pauseAll') {
+      if (pushUser === ownUserId && message.type === 'rowUpdated' && message.kind === 'pauseAll') {
         pushed.push({
           toStop: message.row.toStop,
           running: message.row.running,
@@ -194,21 +212,19 @@ describe('Stop all and Pause all', () => {
         });
       }
     });
-    const first = await newSession();
-    const second = await newSession();
+    const first = await ownSession();
+    const second = await ownSession();
     const run = recorder();
-    deliverTo(first, 'one', run.start);
-    deliverTo(second, 'two', run.start);
-    // earlier tests may have left runs open: they are stopped too
-    const open = turns.runningCount(userId);
-    await pauseAllModule.stopAll(userId);
+    deliverTo(first, 'one', run.start, ownUserId);
+    deliverTo(second, 'two', run.start, ownUserId);
+    await pauseAllModule.stopAll(ownUserId);
     setRowUpdatePublisher(() => undefined);
-    await pauseAllModule.resumeAll(userId);
-    // every run still open when the pause began is a row reading "Stopping", until it has ended
+    await pauseAllModule.resumeAll(ownUserId);
+    // both runs were open when the pause began, each a row reading "Stopping" until it has ended
     expect(pushed[0]?.stoppingIds).toEqual(expect.arrayContaining([first, second]));
-    expect(pushed[0]).toMatchObject({ toStop: open, running: open });
-    expect(pushed.at(-1)).toMatchObject({ toStop: open, running: 0, stoppingIds: [] });
-    expect(pushed.every((state) => state.toStop === open)).toBe(true);
+    expect(pushed[0]).toMatchObject({ toStop: 2, running: 2 });
+    expect(pushed.at(-1)).toMatchObject({ toStop: 2, running: 0, stoppingIds: [] });
+    expect(pushed.every((state) => state.toStop === 2)).toBe(true);
   });
 
   // Bug caught: a session made while the restored hold stands starting its first run; a held queue
@@ -292,7 +308,7 @@ describe('Stop all and Pause all', () => {
     expect(idleRun.prompts).toEqual(['hello idle']);
     expect(turns.heldCount(idle)).toBe(0);
     toolCalls.noteToolResult(running, 'call-2');
-    await Bun.sleep(50);
+    await becomes(() => turns.runningTurn(running) === undefined);
     const ended = await pauseAllModule.findPauseAll(userId);
     expect(ended.sessions).toContainEqual({
       sessionId: running,
@@ -368,7 +384,7 @@ describe('Stop all and Pause all', () => {
     expect(state).toMatchObject({ allPaused: true, kind: 'pause', running: open });
     expect(turns.runningTurn(sessionId)).toBeDefined();
     toolCalls.noteToolResult(sessionId, 'call-1');
-    await Bun.sleep(50);
+    await becomes(() => turns.runningTurn(sessionId) === undefined);
     expect(turns.runningTurn(sessionId)).toBeUndefined();
     await pauseAllModule.resumeAll(userId);
     const blocks = run.prompts[1] as Array<string>;
@@ -384,9 +400,11 @@ describe('Stop all and Pause all', () => {
     const toolCalls = await import('../modules/sessions/toolCalls');
     const sessionId = await newSession();
     const reported: Array<{ ended: string; interruptions: number }> = [];
+    const { promise: firstReport, resolve: reportArrived } = Promise.withResolvers<void>();
     reports.reportTo(sessionId, {
       wake: (report) => {
         reported.push({ ended: report.ended, interruptions: report.interruptions });
+        reportArrived();
       },
     });
     const { promise: finishing, resolve: finish } = Promise.withResolvers<TurnResult>();
@@ -404,13 +422,13 @@ describe('Stop all and Pause all', () => {
     });
     await pauseAllModule.pauseAll(userId);
     toolCalls.noteToolResult(sessionId, 'call-report');
-    await Bun.sleep(50);
+    await becomes(() => turns.runningTurn(sessionId) === undefined);
     expect(turns.runningTurn(sessionId)).toBeUndefined();
     expect(reported).toEqual([]);
     await pauseAllModule.resumeAll(userId);
     expect(turns.runningTurn(sessionId)).toBeDefined();
     finish(result());
-    await Bun.sleep(50);
+    await firstReport;
     expect(reported).toEqual([{ ended: 'finished', interruptions: 1 }]);
   });
 
@@ -436,7 +454,7 @@ describe('Stop all and Pause all', () => {
     });
     await pauseAllModule.pauseAll(userId);
     toolCalls.noteToolResult(sessionId, 'call-kill');
-    await Bun.sleep(50);
+    await becomes(() => turns.heldCount(sessionId) === 1);
     expect(turns.heldCount(sessionId)).toBe(1);
     turns.dropAllHeld(userId);
     expect(reported).toEqual([]);
@@ -446,7 +464,7 @@ describe('Stop all and Pause all', () => {
       cancel: () => {},
       done: Promise.resolve(result()),
     }));
-    await Bun.sleep(50);
+    await becomes(() => reported.length > 0);
     expect(reported).toEqual([0]);
   });
 
