@@ -26,9 +26,27 @@ reportPolls=$(cat "$lease/report-polls")
 exec 5<"$lease/waiters"
 flock -s 5
 exec 8<"$lease/queue"
-until flock -w "$reportSeconds" 8; do
-  echo "hub: waiting in line for a core slot (a heavy run is ahead of this one)" >&2
-done
+# the wait on the queue lock must be one blocking flock: a flock that times out and is retried goes to
+# the back of the kernel's line, so a long wait would reshuffle the queue. The reporter closes fds 5
+# and 8 (they share the open file descriptions that hold the locks) and leaves within a second of
+# this shell ending, however it ended.
+waiter=$$
+(
+  exec 5<&- 8<&-
+  elapsed=0
+  while kill -0 "$waiter" 2>/dev/null; do
+    sleep 1 >/dev/null 2>&1
+    elapsed=$((elapsed + 1))
+    if [ "$elapsed" -ge "$reportSeconds" ]; then
+      elapsed=0
+      echo "hub: waiting in line for a core slot (a heavy run is ahead of this one)" >&2
+    fi
+  done
+) &
+reporter=$!
+flock 8
+kill "$reporter" 2>/dev/null
+wait "$reporter" 2>/dev/null
 
 held=""
 fd=9

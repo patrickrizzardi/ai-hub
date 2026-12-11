@@ -169,6 +169,39 @@ describe('heavy core slots (gate.sh)', () => {
     expect(startedNames()).toEqual(['w0', 'w1', 'w2']);
   });
 
+  test('High: queued runs swap places when the line waits past the report window', async () => {
+    writeFileSync(join(lease, 'max'), '1\n');
+    writeFileSync(join(lease, 'report-seconds'), '1\n');
+    const holders = [startHolder('h0'), startHolder('h1'), startHolder('h2')];
+    await until(() => holders.every(({ announced }) => existsSync(announced)), 'the box to fill');
+    const orderLog = join(work, 'order.log');
+    const queued: Array<{ name: string; proc: Bun.Subprocess }> = [];
+    for (const name of ['w0', 'w1', 'w2']) {
+      const proc = runGated([
+        'sh',
+        '-c',
+        'echo "$1" >> "$2"; while [ ! -e "$3" ]; do sleep 0.05; done',
+        'queued',
+        name,
+        orderLog,
+        join(work, `${name}.release`),
+      ]);
+      queued.push({ name, proc });
+      await Bun.sleep(350);
+    }
+    await Bun.sleep(3500);
+    expect(existsSync(orderLog)).toBe(false);
+    const startedNames = (): Array<string> =>
+      existsSync(orderLog) ? readFileSync(orderLog, 'utf8').trim().split('\n') : [];
+    for (const [position, holder] of holders.entries()) {
+      writeFileSync(holder.release, '');
+      await until(() => startedNames().length > position, `queued run ${position} to start`);
+    }
+    for (const { name } of queued) writeFileSync(join(work, `${name}.release`), '');
+    await Promise.all([...holders, ...queued].map(({ proc }) => proc.exited));
+    expect(startedNames()).toEqual(['w0', 'w1', 'w2']);
+  });
+
   test('High: two runs hold the same core at once when slots overlap', async () => {
     const eventLog = join(work, 'events.log');
     const runs = Array.from({ length: 9 }, () =>
