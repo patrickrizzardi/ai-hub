@@ -17,7 +17,6 @@ export const notReadyNote = async (
     if (row === null || row.gitApprovals.merge !== 'gated') return '';
     const { missing } = readinessOf({
       ...(await readReadinessFacts({ userId, project, token, baseRef, sha: headSha })),
-      baseRef,
     });
     if (missing.length === 0) return '';
     await fileReadinessCard(userId, project.id, missing);

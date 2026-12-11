@@ -10,6 +10,7 @@ import { isRulesSyncHead } from '../rulesSync/syncPullRequest';
 import { WorktreeError } from '../worktrees/errors';
 import { asGithub, gitTokenOf, repoProjectFrom } from '../worktrees/project';
 import { releaseWaitingPulls } from '../autoMerge/releaseSweep';
+import { keepRequiredChecks } from '../requiredChecks/keep';
 import { asBackground } from '../github/callContext';
 import { DoorVerdictError } from './errors';
 import { refreshVerdict } from './refresh';
@@ -124,6 +125,11 @@ const sweepOnce = async (now: Date): Promise<SweepSummary> => {
     comments.problem = null;
     try {
       const token = await gitTokenOf(project.userId);
+      await keepRequiredChecks(
+        project.userId,
+        { id: project.id, slug, gitApprovals: project.gitApprovals },
+        token,
+      );
       const pulls = await listOpenPulls(token, slug);
       summary.listed += pulls.length;
       const stored = await verdictStatesByPull(

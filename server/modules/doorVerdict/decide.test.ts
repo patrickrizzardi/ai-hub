@@ -45,7 +45,7 @@ const readyManifest: OkManifest = {
   ),
 };
 
-const readyHeadFiles: VerdictFacts['headFiles'] = {
+const readyHeadFiles: VerdictFacts['baseFiles'] = {
   kind: 'ok',
   paths: VERIFICATION_CATEGORIES.map((category) => `checks/${category.id}.cfg`),
   symlinks: [],
@@ -63,7 +63,7 @@ const facts = (
   map: { kind: 'ok', entries: [cart, settings] },
   manifest: readyManifest,
   protection: { kind: 'ok', required: ['ci'] },
-  headFiles: readyHeadFiles,
+  baseFiles: readyHeadFiles,
   baseRef: 'main',
   visitedRoutes: ['/cart'],
   ...over,
@@ -112,6 +112,9 @@ describe('one-way doors by path', () => {
     ['.changeset/config.json', 'release'],
     ['.goreleaser.yaml', 'release'],
     ['scripts/publish.ts', 'release'],
+    ['release/notes.config', 'release'],
+    ['.versionrc.json', 'release'],
+    ['dist-workspace.toml', 'release'],
     ['crates/core/release.config.toml', 'release'],
     ['.github/workflows', 'infra'],
     ['.github/actions', 'infra'],
@@ -133,6 +136,11 @@ describe('one-way doors by path', () => {
     'src/diamond.ts',
     'src/publisher.ts',
     'docs/unreleased.md',
+    'crates/ynz-runtime/tests/string_release.rs',
+    'crates/ynz-runtime/src/memory/release_pool.rs',
+    'crates/ynz-runtime/src/release.rs',
+    'crates/ynz-runtime/src/publish_queue.rs',
+    'src/publish/Publisher.ts',
   ])('%s is no door', (path) => {
     expect(doorsOfPath(path)).toEqual([]);
   });
@@ -307,16 +315,6 @@ describe('the verdict', () => {
       { manifest: { kind: 'invalid' as const, problem: 'nope' } },
       ['valid verification manifest: nope'],
     ],
-    [
-      'no required status checks',
-      { protection: { kind: 'ok' as const, required: [] } },
-      ['required status checks on main'],
-    ],
-    [
-      'a mapped check the base does not require',
-      { protection: { kind: 'ok' as const, required: ['other'] } },
-      ['required status checks on main for ci'],
-    ],
   ])(
     'High: auto-merge with %s; it is notReady, a wait on the project and not a review ask',
     (_name, over, missing) => {
@@ -339,37 +337,90 @@ describe('the verdict', () => {
     });
   });
 
-  test('High: a token that cannot read branch protection leaving a silent needsChief with no card', () => {
-    const decision = decideVerdict(
-      facts({ protection: { kind: 'noPermission', problem: 'needs push access' } }),
+  test.each([
+    ['no required status checks', { kind: 'ok' as const, required: [] }],
+    ['a token that cannot read branch protection', { kind: 'noPermission' as const, problem: 'x' }],
+    ['a protection answer that failed to read', { kind: 'unreadable' as const, problem: 'x' }],
+  ])(
+    'High: a valid manifest with %s on the base branch blocking auto-merge, so a project without paid branch protection never merges',
+    (_name, protection) => {
+      expect(decideVerdict(facts({ protection }))).toEqual({
+        verdict: 'wouldAutoMerge',
+        reasons: [],
+        missing: [],
+      });
+    },
+  );
+
+  test.each([
+    ['missing', { checks: [{ name: 'lint', verdict: 'pass' as const }], running: 0 }],
+    [
+      'skipped',
+      {
+        checks: [
+          { name: 'lint', verdict: 'pass' as const },
+          { name: 'ci', verdict: 'skipped' as const },
+        ],
+        running: 0,
+      },
+    ],
+    [
+      'failing',
+      {
+        checks: [
+          { name: 'lint', verdict: 'pass' as const },
+          { name: 'ci', verdict: 'fail' as const },
+        ],
+        running: 0,
+      },
+    ],
+    [
+      'pending',
+      {
+        checks: [
+          { name: 'lint', verdict: 'pass' as const },
+          { name: 'ci', verdict: 'pending' as const },
+        ],
+        running: 0,
+      },
+    ],
+  ])(
+    'High: a head whose manifest-named check is %s auto-merging, with no branch protection to stop it',
+    (_name, ci) => {
+      const decision = decideVerdict(
+        facts({ ci, protection: { kind: 'unreadable', problem: 'no protection here' } }),
+      );
+      expect(decision.verdict).toBe('noProof');
+    },
+  );
+
+  test('High: a head with every manifest-named check green not merging, or a protected check that never reported merging', () => {
+    const named = { kind: 'ok' as const, required: ['ci', 'e2e'] };
+    const decision = decideVerdict(facts({ protection: named }));
+    expect(decision.verdict).toBe('noProof');
+    expect(decision.reasons.map((reason) => reason.subjects)).toContainEqual(['e2e']);
+    const reported = decideVerdict(
+      facts({
+        protection: named,
+        ci: {
+          checks: [
+            { name: 'ci', verdict: 'pass' },
+            { name: 'e2e', verdict: 'skipped' },
+          ],
+          running: 0,
+        },
+      }),
     );
-    expect(decision).toMatchObject({
-      verdict: 'notReady',
-      missing: ["can't read branch protection: the token lacks permission"],
-    });
+    expect(reported.verdict).toBe('wouldAutoMerge');
   });
 
   test('High: a door pull request in a project that is not ready filing review asks, except one that changes the manifest', () => {
     const doorPath = file('server/database/migrations/9-x.ts');
+    const noManifest = { manifest: { kind: 'missing' as const } };
+    expect(decideVerdict(facts({ files: [doorPath], ...noManifest })).verdict).toBe('notReady');
     expect(
-      decideVerdict(facts({ files: [doorPath], protection: { kind: 'ok', required: [] } })).verdict,
-    ).toBe('notReady');
-    expect(
-      decideVerdict(
-        facts({
-          files: [doorPath, file('verification.json')],
-          protection: { kind: 'ok', required: [] },
-        }),
-      ).verdict,
+      decideVerdict(facts({ files: [doorPath, file('verification.json')], ...noManifest })).verdict,
     ).toBe('needsChief');
-  });
-
-  test('High: a transient unreadable protection answer filing a card for a project that may be ready', () => {
-    const decision = decideVerdict(
-      facts({ protection: { kind: 'unreadable', problem: 'needs push access' } }),
-    );
-    expect(decision).toMatchObject({ verdict: 'needsChief', missing: [] });
-    expect(decision.reasons[0]?.text).toContain('needs push access');
   });
 
   test('High: a pull request editing verification.json declaring its way to a merge, or its head manifest filing a card', () => {
@@ -395,7 +446,7 @@ describe('the verdict', () => {
     'High: %s of a file the manifest declares as defining a check weakening it and still auto-merging; needsChief',
     (_name, files) => {
       const missingAtHead = { kind: 'ok' as const, paths: [], symlinks: [] };
-      const decision = decideVerdict(facts({ files, headFiles: missingAtHead }));
+      const decision = decideVerdict(facts({ files, baseFiles: missingAtHead }));
       expect(decision.verdict).toBe('needsChief');
       expect(decision.reasons).toContainEqual(
         expect.objectContaining({
@@ -419,7 +470,7 @@ describe('the verdict', () => {
         facts({
           files: [file(path, 'added')],
           manifest,
-          headFiles: { kind: 'ok', paths: [path], symlinks: [] },
+          baseFiles: { kind: 'ok', paths: [path], symlinks: [] },
         }),
       );
       expect(decision.verdict).toBe('needsChief');
@@ -442,7 +493,7 @@ describe('the verdict', () => {
 
   test('High: a declaration with a typo matching no file leaving the real file undeclared; notReady naming it', () => {
     const decision = decideVerdict(
-      facts({ headFiles: { kind: 'ok', paths: ['checks/lint.cfg'], symlinks: [] } }),
+      facts({ baseFiles: { kind: 'ok', paths: ['checks/lint.cfg'], symlinks: [] } }),
     );
     expect(decision.verdict).toBe('notReady');
     expect(decision.missing[0]).toContain('format: checks/format.cfg');
@@ -465,7 +516,7 @@ describe('the verdict', () => {
       const decision = decideVerdict(
         facts({
           manifest,
-          headFiles: {
+          baseFiles: {
             kind: 'ok',
             paths: [...(readyHeadFiles.kind === 'ok' ? readyHeadFiles.paths : []), symlink],
             symlinks: [symlink],
@@ -479,7 +530,7 @@ describe('the verdict', () => {
 
   test('High: a file list cut short passing as proof that every declaration matches; not read as ready', () => {
     const decision = decideVerdict(
-      facts({ headFiles: { kind: 'unreadable', problem: 'the file list is too long' } }),
+      facts({ baseFiles: { kind: 'unreadable', problem: 'the file list is too long' } }),
     );
     expect(decision.verdict).toBe('needsChief');
     expect(decision.reasons).toContainEqual(
@@ -570,7 +621,7 @@ describe('the verdict', () => {
         map: { kind: 'ok', entries: [cart, settings] },
         manifest: readyManifest,
         protection: { kind: 'ok', required: ['ci'] },
-        headFiles: readyHeadFiles,
+        baseFiles: readyHeadFiles,
         baseRef: 'main',
         visitedRoutes: next(2) === 0 ? ['/cart', '/settings'] : [],
       });

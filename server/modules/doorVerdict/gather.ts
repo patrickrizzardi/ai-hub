@@ -1,12 +1,12 @@
 import { GithubError, githubApi } from '../github/client';
 import { entryAt, readBlob } from '../git/repoRead';
 import { repoPath } from '../worktrees/paths';
-import { pullOf } from '../worktrees/github';
+import { branchPath, pullOf } from '../worktrees/github';
 import type { PullSummary } from '../worktrees/github';
 import { snapshotOf } from '../sessions/hubGitCi';
 import { DoorVerdictError } from './errors';
-import { readHeadFiles } from './headFiles';
-import type { HeadFilesFacts } from './headFiles';
+import { readBaseFiles } from './baseFiles';
+import type { BaseFilesFacts } from './baseFiles';
 import { missingCommitProblem } from './heldCommit';
 import type {
   ChangedFile,
@@ -204,9 +204,42 @@ export interface ReadinessFactsRead {
   manifest: ManifestFacts;
   protection: ProtectionFacts;
   map: MapFacts;
-  headFiles: HeadFilesFacts;
+  baseFiles: BaseFilesFacts;
 }
 
+interface BranchAnswer {
+  commit?: { sha?: string };
+}
+
+export const readBranchTip = async (
+  token: string,
+  slug: string,
+  branch: string,
+): Promise<string> => {
+  try {
+    const answer = await githubApi.request<BranchAnswer>(
+      token,
+      'GET',
+      `/repos/${slug}/branches/${branchPath(branch)}`,
+    );
+    const sha = answer.commit?.sha ?? '';
+    if (!/^[0-9a-f]{40,64}$/u.test(sha)) {
+      throw new DoorVerdictError(`GitHub did not give ${branch} a tip commit`, 'unavailable');
+    }
+    return sha;
+  } catch (error) {
+    if (error instanceof GithubError && error.kind === 'notFound') {
+      throw new DoorVerdictError(`GitHub has no branch ${branch} in the repository`, 'notFound');
+    }
+    throw error;
+  }
+};
+
+/*
+ * The manifest and the declared check-definition files are the base branch's: they are what judges
+ * a pull request, so a head that predates them (branched before the manifest landed) is judged by
+ * them like any other. A pull request that changes them is a one-way door (decide.ts).
+ */
 export const readReadinessFacts = async ({
   userId,
   project,
@@ -221,13 +254,14 @@ export const readReadinessFacts = async ({
   sha: string;
 }): Promise<ReadinessFactsRead> => {
   try {
-    const [manifest, protection, map, headFiles] = await Promise.all([
-      readManifest(userId, project.id, sha),
+    const baseSha = await readBranchTip(token, project.slug, baseRef);
+    const [manifest, protection, map, baseFiles] = await Promise.all([
+      readManifest(userId, project.id, baseSha),
       readRequiredChecks(token, project.slug, baseRef),
       readFeatureMap(userId, project.id, sha),
-      readHeadFiles(userId, project.id, sha),
+      readBaseFiles(userId, project.id, baseSha),
     ]);
-    return { manifest, protection, map, headFiles };
+    return { manifest, protection, map, baseFiles };
   } catch (error) {
     throw refused(error);
   }

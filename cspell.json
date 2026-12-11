@@ -31,6 +31,7 @@
     "netrc", // the network login credentials file, a secrets door glob (doorVerdict/doors.ts)
     "htpasswd", // Apache's password file, a secrets door glob (doorVerdict/doors.ts)
     "releaserc", // semantic-release's config file, a release door glob (doorVerdict/doors.ts)
+    "versionrc", // standard-version's config file, a release door glob (doorVerdict/doors.ts)
     "webrtc", // Chromium's own flag the browser driver passes (browserDriver/drive.ts)
     "wtmpdb", // Debian's login-record library package that sshd links, and its libwtmpdb0 (server/test/fetchedOpenssh.ts)
     "libwtmpdb", // the shared library of that package, which sshd-session links (server/test/fetchedOpenssh.ts)

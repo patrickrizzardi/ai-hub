@@ -1,7 +1,12 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 export type BackgroundCaller =
-  'verdictSweep' | 'releaseSweep' | 'proofComment' | 'worktreeReconcile' | 'proofCleanup';
+  | 'verdictSweep'
+  | 'releaseSweep'
+  | 'proofComment'
+  | 'worktreeReconcile'
+  | 'proofCleanup'
+  | 'requiredChecks';
 
 export type GithubCaller = BackgroundCaller | 'interactive';
 

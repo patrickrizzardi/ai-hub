@@ -1,17 +1,23 @@
 import { HubToolError } from '../claude/tools/contract';
-import type { CiFacts, ProtectionFacts } from '../doorVerdict/decide';
-import { readCi } from '../doorVerdict/gather';
+import { checksNotPassed, checksNotReported } from '../doorVerdict/checkReports';
+import type { CiFacts, ManifestFacts, ProtectionFacts } from '../doorVerdict/decide';
+import { readBranchTip, readCi, readManifest } from '../doorVerdict/gather';
+import { mappedChecks, VERIFICATION_MANIFEST_PATH } from '../doorVerdict/manifest';
 import { readRequiredChecks } from '../doorVerdict/protection';
 
 export interface CiGateFacts {
   ci: CiFacts;
   protection: ProtectionFacts;
+  manifest: ManifestFacts;
 }
 
 const NO_EXCEPTION =
   "The owner is not asked about this merge, and does not grant exceptions to it: the project's merge setting is 'never ask', so CI is the only check.";
 
-export const ciRefusal = ({ ci, protection }: CiGateFacts, headSha: string): string | null => {
+export const ciRefusal = (
+  { ci, protection, manifest }: CiGateFacts,
+  headSha: string,
+): string | null => {
   const head = headSha.slice(0, 7);
   const problems: Array<string> = [];
   const failed = ci.checks.filter((check) => check.verdict === 'fail').map((check) => check.name);
@@ -28,25 +34,27 @@ export const ciRefusal = ({ ci, protection }: CiGateFacts, headSha: string): str
       `CI has not finished on head ${head}${pending.length === 0 ? '' : `: ${pending.join(', ')}`}${ci.running === 0 ? '' : ` (${ci.running} workflow runs not finished)`}. Wait for it with wait_for_checks, then merge again.`,
     );
   }
+  if (manifest.kind === 'ok') {
+    const notPassed = checksNotPassed(mappedChecks(manifest.mappings), ci).filter(
+      (name) => !failed.includes(name) && !pending.includes(name),
+    );
+    if (notPassed.length > 0) {
+      problems.push(
+        `The check${notPassed.length === 1 ? '' : 's'} the base branch's ${VERIFICATION_MANIFEST_PATH} names, ${notPassed.join(', ')}, did not pass on head ${head}. Each must have reported success on this exact commit: a missing or skipped one counts as not passed. Find out why it did not run or pass (the workflow's trigger, a path filter, a cancelled run) and fix that root cause, then push and merge again. Do not remove it from the manifest.`,
+      );
+    }
+  } else if (manifest.kind === 'unreadable' || manifest.kind === 'invalid') {
+    problems.push(
+      `${VERIFICATION_MANIFEST_PATH} could not be used on the base branch (${manifest.problem}), so the hub cannot tell which checks must pass.`,
+    );
+  }
   if (protection.kind === 'ok') {
-    const reported = new Set(
-      ci.checks
-        .filter((check) => check.verdict === 'pass' || check.verdict === 'skipped')
-        .map((check) => check.name),
-    );
-    const failedOrPending = new Set([...failed, ...pending]);
-    const missing = protection.required.filter(
-      (name) => !reported.has(name) && !failedOrPending.has(name),
-    );
+    const missing = checksNotReported(protection.required, ci);
     if (missing.length > 0) {
       problems.push(
         `Required check${missing.length === 1 ? '' : 's'} ${missing.join(', ')} did not report on head ${head}. Find out why it did not run (the workflow's trigger, a path filter, a cancelled run) and fix that root cause, then push and merge again. Do not remove it from the required checks.`,
       );
     }
-  } else {
-    problems.push(
-      `The checks the base branch requires could not be read (${protection.problem}), so the hub cannot tell whether one is missing.`,
-    );
   }
   if (problems.length === 0 && !ci.checks.some((check) => check.verdict === 'pass')) {
     problems.push(`No CI check has passed on head ${head}. Get CI to run on this branch.`);
@@ -54,18 +62,25 @@ export const ciRefusal = ({ ci, protection }: CiGateFacts, headSha: string): str
   return problems.length === 0 ? null : `${problems.join(' ')} ${NO_EXCEPTION}`;
 };
 
-const readFacts = async (pull: {
+interface GatedPull {
+  userId: number;
+  projectId: number;
   token: string;
   slug: string;
   baseRef: string;
   headSha: string;
-}): Promise<CiGateFacts> => {
+}
+
+const readFacts = async (pull: GatedPull): Promise<CiGateFacts> => {
   try {
-    const [ci, protection] = await Promise.all([
+    const [ci, protection, manifest] = await Promise.all([
       readCi(pull.token, pull.slug, pull.headSha),
       readRequiredChecks(pull.token, pull.slug, pull.baseRef),
+      readBranchTip(pull.token, pull.slug, pull.baseRef).then(async (baseSha) =>
+        readManifest(pull.userId, pull.projectId, baseSha),
+      ),
     ]);
-    return { ci, protection };
+    return { ci, protection, manifest };
   } catch (error) {
     console.error(`Reading the CI of ${pull.slug} at ${pull.headSha} for pr_merge failed`, error);
     throw new HubToolError(
@@ -74,12 +89,7 @@ const readFacts = async (pull: {
   }
 };
 
-export const refuseUnlessCiPassed = async (pull: {
-  token: string;
-  slug: string;
-  baseRef: string;
-  headSha: string;
-}): Promise<void> => {
+export const refuseUnlessCiPassed = async (pull: GatedPull): Promise<void> => {
   const refusal = ciRefusal(await readFacts(pull), pull.headSha);
   if (refusal !== null) throw new HubToolError(refusal);
 };
