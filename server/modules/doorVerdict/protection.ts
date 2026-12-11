@@ -61,6 +61,7 @@ export const readRequiredChecks = async (
     return { kind: 'ok', required: [...new Set([...classic, ...ruled])] };
   } catch (error) {
     if (error instanceof GithubError) {
+      if (error.kind === 'rateLimited') throw error;
       const lacksPermission = error.kind === 'permission' || error.kind === 'auth';
       return (lacksPermission ? noPermission : unreadable)(
         `GitHub could not be read for the required checks of ${base}: ${error.message}`,

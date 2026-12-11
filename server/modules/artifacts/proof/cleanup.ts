@@ -1,6 +1,7 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../../database/models';
 import { PROOF_RETENTION_DAYS } from '../../../../shared/validation/Artifact';
+import { asBackground } from '../../github/callContext';
 import { githubApi } from '../../github/client';
 import { WorktreeError } from '../../worktrees/errors';
 import { gitProjectOf, gitTokenOf } from '../../worktrees/project';
@@ -153,7 +154,7 @@ export const startProofCleanup = (): (() => void) => {
   };
   const pass = async (): Promise<void> => {
     try {
-      await cleanupProof();
+      await asBackground('proofCleanup', async () => cleanupProof());
     } catch (error) {
       console.error('The proof retention pass failed', error);
     }

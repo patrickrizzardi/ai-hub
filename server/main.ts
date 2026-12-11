@@ -1,6 +1,8 @@
 import { closeInterruptedBackup, startBackupScheduler } from './modules/backup/scheduler';
 import { startTriggerSweep } from './modules/board/triggers';
 import { startVerdictSweep } from './modules/doorVerdict/sweep';
+import { githubApi } from './modules/github/client';
+import { startGithubUsageLog } from './modules/github/usageLog';
 import { startScheduleSweep } from './modules/scheduler/sweep';
 import { stopEditorsOnSignals, sweepEditorScratch } from './modules/editor/editors';
 import { startEditorProxy } from './modules/editor/proxy';
@@ -205,6 +207,7 @@ startResourceSampler();
 // the door verdict of every open pull request on GitHub kept current with nobody opening it, at
 // start and every 2 minutes (modules/doorVerdict/sweep.ts)
 startVerdictSweep();
+startGithubUsageLog(githubApi);
 // every project's shared folder, the hub's read-only checkout of its default branch, fetched and
 // moved to that branch's tip, in the background (modules/worktrees/shared.ts)
 refreshAllShared().catch((error: unknown) => {

@@ -17,6 +17,12 @@
  * (harness.ts), as it does for the token check (secrets/github.ts).
  */
 
+import { GithubBudget } from './budget';
+import type { UsageSnapshot } from './budget';
+import { currentCall } from './callContext';
+import type { CallContext } from './callContext';
+import { EtagCache } from './etagCache';
+
 const TIMEOUT_MS = 20_000;
 // a job's log may be long: it is read to its end, keeping only the tail, within this time
 const LOG_TIMEOUT_MS = 60_000;
@@ -73,6 +79,7 @@ export interface GithubApi {
   ) => Promise<Page<T>>;
   // a job's log as text, the last `cap` bytes of it when it is longer
   jobLog: (token: string, slug: string, jobId: number, cap: number) => Promise<string>;
+  usage: () => UsageSnapshot;
 }
 
 const PERMISSION_WORDS: Record<string, string> = {
@@ -233,9 +240,8 @@ const reach = async (path: string, url: string, init: RequestInit): Promise<Resp
   }
 };
 
-// A body as JSON, or null when it is empty or not JSON.
-const jsonOf = async (response: Response): Promise<unknown> => {
-  const text = await response.text().catch(() => '');
+// A body's text as JSON, or null when it is empty or not JSON.
+const parseJson = (text: string): unknown => {
   if (text === '') return null;
   try {
     return JSON.parse(text) as unknown;
@@ -243,6 +249,17 @@ const jsonOf = async (response: Response): Promise<unknown> => {
     return null;
   }
 };
+
+// A body as JSON, or null when it is empty or not JSON.
+const jsonOf = async (response: Response): Promise<unknown> =>
+  parseJson(await response.text().catch(() => ''));
+
+interface Exchange {
+  response: Response;
+  parsed: unknown;
+  link: string | null;
+  fromCache: boolean;
+}
 
 /*
  * `logOrigins` are origins a job's log may come from besides GitHub's log storage: a test's fake
@@ -252,13 +269,64 @@ export const createGithubApi = (
   apiBase = 'https://api.github.com',
   logOrigins: ReadonlyArray<string> = [],
 ): GithubApi => {
+  const budget = new GithubBudget();
+  const etags = new EtagCache();
+
+  const admit = (token: string): CallContext => {
+    const call = currentCall();
+    const refusal = budget.refusalFor(token, call);
+    if (refusal !== null) {
+      throw new GithubError(
+        `GitHub was not asked: ${refusal}. Nothing was done.`,
+        'rateLimited',
+        429,
+      );
+    }
+    budget.recordAttempt(token, call);
+    return call;
+  };
+
+  const exchange = async (
+    token: string,
+    path: string,
+    url: string,
+    init: RequestInit,
+  ): Promise<Exchange> => {
+    const call = admit(token);
+    const cacheable = init.method === 'GET';
+    const cached = cacheable ? etags.get(token, url) : undefined;
+    const response = await reach(path, url, {
+      ...init,
+      headers: {
+        ...(init.headers as Record<string, string>),
+        ...(cached === undefined ? {} : { 'if-none-match': cached.etag }),
+      },
+    });
+    budget.recordAnswer(token, call, response.status, response.headers);
+    if (response.status === 304 && cached !== undefined) {
+      return {
+        response,
+        parsed: parseJson(cached.text),
+        link: response.headers.get('link') ?? cached.link,
+        fromCache: true,
+      };
+    }
+    const text = await response.text().catch(() => '');
+    const link = response.headers.get('link');
+    const etag = response.headers.get('etag');
+    if (cacheable && response.ok && etag !== null && text !== '') {
+      etags.set(token, url, { etag, text, link });
+    }
+    return { response, parsed: parseJson(text), link, fromCache: false };
+  };
+
   const request: GithubApi['request'] = async <T>(
     token: string,
     method: Method,
     path: string,
     body?: unknown,
   ): Promise<T> => {
-    const response = await reach(path, `${apiBase}${path}`, {
+    const { response, parsed, fromCache } = await exchange(token, path, `${apiBase}${path}`, {
       method,
       headers: {
         ...headersOf(token),
@@ -267,8 +335,7 @@ export const createGithubApi = (
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       redirect: 'error',
     });
-    const parsed = await jsonOf(response);
-    if (response.ok) return parsed as T;
+    if (response.ok || fromCache) return parsed as T;
     console.warn(`GitHub ${method} ${path}: answered ${response.status}`);
     throw refusalOf(response.status, response.headers, parsed);
   };
@@ -286,9 +353,12 @@ export const createGithubApi = (
     for (let page = 0; url !== null && page < Math.min(maxPages, MAX_PAGES); page += 1) {
       // a next link is GitHub's own address for the same list; no other is followed
       if (!url.startsWith(apiBase)) break;
-      const response = await reach(path, url, { headers: headersOf(token), redirect: 'error' });
-      const parsed = await jsonOf(response);
-      if (!response.ok) {
+      const { response, parsed, link, fromCache } = await exchange(token, path, url, {
+        method: 'GET',
+        headers: headersOf(token),
+        redirect: 'error',
+      });
+      if (!response.ok && !fromCache) {
         console.warn(`GitHub GET ${path}: answered ${response.status}`);
         throw refusalOf(response.status, response.headers, parsed);
       }
@@ -296,17 +366,19 @@ export const createGithubApi = (
       const left = Number(response.headers.get('x-ratelimit-remaining'));
       remaining =
         response.headers.has('x-ratelimit-remaining') && Number.isFinite(left) ? left : remaining;
-      url = nextOf(response.headers.get('link'));
+      url = nextOf(link);
     }
     return { items, more: url !== null, remaining };
   };
 
   const jobLog: GithubApi['jobLog'] = async (token, slug, jobId, cap) => {
     const path = `/repos/${slug}/actions/jobs/${jobId}/logs`;
+    const call = admit(token);
     const first = await reach(path, `${apiBase}${path}`, {
       headers: headersOf(token),
       redirect: 'manual',
     });
+    budget.recordAnswer(token, call, first.status, first.headers);
     if (first.ok) return tailOf(first, cap);
     const location = first.headers.get('location');
     if (first.status < 300 || first.status >= 400 || location === null) {
@@ -339,7 +411,7 @@ export const createGithubApi = (
     }
   };
 
-  return { request, list, jobLog };
+  return { request, list, jobLog, usage: () => budget.usage() };
 };
 
 export const githubApi: GithubApi = createGithubApi();
