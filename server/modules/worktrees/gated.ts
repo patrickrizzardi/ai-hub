@@ -244,12 +244,14 @@ const prCreateOfWorktree = async (
       ? { number: already.pull.number, url: already.pull.url }
       : await openPull(token, project, { head: row.branch, base: into, fields });
   await row.update({ prNumber: opened.number });
-  await recordSessionPull({
-    userId,
-    projectId: row.projectId,
-    prNumber: opened.number,
-    sessionId: fields.sessionId,
-  });
+  if (already.kind !== 'found') {
+    await recordSessionPull({
+      userId,
+      projectId: row.projectId,
+      prNumber: opened.number,
+      sessionId: fields.sessionId,
+    });
+  }
   publishWorktree(row);
   return { targetId: opened.number, text: `Opened pull request #${opened.number}: ${opened.url}` };
 };

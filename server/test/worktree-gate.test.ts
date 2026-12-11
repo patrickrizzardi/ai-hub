@@ -1681,7 +1681,7 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
       expect(mergesOf(w, 76)).toBe(1);
     });
 
-    test('High: the hub merging or filing a request for a pull request that no agent of the hub opened', async () => {
+    test("High: the hub merging or filing a request for a pull request that no agent of the hub opened, or that a person opened while an agent's pr_create waited for approval", async () => {
       const w = await world('gated');
       routeRequiredChecks(api, w.slug);
       const plain = await pushedPull(w, 77, { manifest: NO_UI_MANIFEST, changed: ['src/lib.rs'] });
@@ -1689,16 +1689,38 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
         manifest: NO_UI_MANIFEST,
         changed: ['db/migrations/20261211_human.sql'],
       });
+      const raced = await pushedPull(w, 81, { manifest: NO_UI_MANIFEST, changed: ['src/lib.rs'] });
+      const headRoute = `/repos/${w.slug}/pulls?state=all&per_page=100&head=${encodeURIComponent(`${OWNER}:${raced.branch}`)}`;
+      api.route('GET', headRoute, { body: [] });
+      await (await rowOf(raced.session.sessionId)).update({ prNumber: null });
+      const asked = requestOf(
+        (await raced.session.call('mcp__hub__pr_create', { title: 'T', body: '' })).text,
+      );
+      api.route('GET', headRoute, {
+        body: [
+          {
+            number: 81,
+            state: 'open',
+            title: 'A person opened this',
+            html_url: `https://github.com/${w.slug}/pull/81`,
+            head: { ref: raced.branch, sha: raced.sha },
+            base: { ref: 'main' },
+          },
+        ],
+      });
+      expect(await approve(w, asked)).toBe(200);
       routeOpen(w, [
         { number: 77, sha: plain.sha, branch: plain.branch },
         { number: 78, sha: migration.sha, branch: migration.branch },
+        { number: 81, sha: raced.sha, branch: raced.branch },
       ]);
-      expect([(await verdictOf(w, 77)).verdict, (await verdictOf(w, 78)).verdict]).toEqual([
-        'wouldAutoMerge',
-        'needsChief',
-      ]);
+      expect(
+        [await verdictOf(w, 77), await verdictOf(w, 78), await verdictOf(w, 81)].map(
+          ({ verdict }) => verdict,
+        ),
+      ).toEqual(['wouldAutoMerge', 'needsChief', 'wouldAutoMerge']);
       await sweepOnce();
-      expect([77, 78].map((number) => mergesOf(w, number))).toEqual([0, 0]);
+      expect([77, 78, 81].map((number) => mergesOf(w, number))).toEqual([0, 0, 0]);
       expect(await pendingFor(w)).toEqual([]);
     });
 

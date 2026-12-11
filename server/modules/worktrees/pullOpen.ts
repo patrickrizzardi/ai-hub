@@ -98,10 +98,13 @@ export const prCreateOfBranch = async (
   const base = fields.base ?? '';
   // one open pull request per base: another base's does not count as this one
   const already = await pickPull(token, project.slug, { branch, row: null }, base);
-  const opened =
-    already.kind === 'found'
-      ? { number: already.pull.number, url: already.pull.url }
-      : await openPull(token, project, { head: branch, base, fields });
+  if (already.kind === 'found') {
+    return {
+      targetId: already.pull.number,
+      text: `Opened pull request #${already.pull.number}: ${already.pull.url}`,
+    };
+  }
+  const opened = await openPull(token, project, { head: branch, base, fields });
   await recordSessionPull({
     userId,
     projectId: project.id,
