@@ -63,6 +63,8 @@ type Call = (tool: string, input: Record<string, unknown>) => Promise<ToolText>;
 const textOf = (result: ToolText): string => result.content.map((part) => part.text).join('\n');
 
 const ORDER = 'Add the onboarding page to the admin app, I want it this week';
+const ORDER_TO_DISPATCHER = 'Ship the billing export before Friday';
+const ORDER_TO_UNRELATED_SESSION = 'Rename the staging database';
 
 let askModel: OwnerAskModel['classify'] = async () => Promise.reject(new Error('no model set'));
 const asked: Array<{ title: string; messages: ReadonlyArray<string> }> = [];
@@ -126,6 +128,34 @@ beforeAll(async () => {
     payload: { type: 'user', message: { role: 'user', content: ORDER } },
     fromSessionId: null,
   });
+  const dispatcher = await Session.create({
+    id: crypto.randomUUID(),
+    accountId: session.accountId,
+    userId: user,
+    agentId,
+    projectId: project,
+  });
+  const unrelated = await Session.create({
+    id: crypto.randomUUID(),
+    accountId: session.accountId,
+    userId: user,
+    agentId,
+    projectId: project,
+  });
+  await session.update({ parentSessionId: dispatcher.id });
+  for (const [target, text] of [
+    [dispatcher.id, ORDER_TO_DISPATCHER],
+    [unrelated.id, ORDER_TO_UNRELATED_SESSION],
+  ] as const) {
+    await SessionMessage.create({
+      sessionId: target,
+      subpath: '',
+      uuid: crypto.randomUUID(),
+      type: 'user',
+      payload: { type: 'user', message: { role: 'user', content: text } },
+      fromSessionId: null,
+    });
+  }
   const taskId = async (): Promise<number> => {
     const card = await Task.create({
       userId: user,
@@ -148,27 +178,53 @@ const block = async (id: number): Promise<ToolText> =>
   w.worker('move_task', { id, to: 'blocked', blockedBy: 'owner', reason: 'Please approve' });
 
 describe('a card blocked on the owner', () => {
-  test('Medium: a card asking approval of ordered work is refused with his own words and stays inProgress', async () => {
+  test('Medium: a card asking approval of ordered work is blocked on Chief instead of refused, and the refused card is left as it was', async () => {
     const id = await w.taskId();
+    const before = (await Task.findByPk(id))?.toJSON();
     askModel = async () => Promise.resolve({ verdict: 'refuse', words: 'i want it this week' });
     const refused = await block(id);
     expect(refused.isError).toBe(true);
     expect(textOf(refused)).toContain('his words: "i want it this week"');
     expect(textOf(refused)).toContain('Do the work');
-    expect((await Task.findByPk(id))?.status).toBe('inProgress');
-    expect(asked.at(-1)?.messages).toContain(ORDER);
+    expect((await Task.findByPk(id))?.toJSON()).toEqual(before);
     expect(asked.at(-1)?.title).toBe('Approve the onboarding page you asked for');
-    askModel = async () => Promise.resolve({ verdict: 'refuse', words: 'a made-up quote' });
-    expect(textOf(await block(id))).not.toContain('his words');
   });
 
-  test('Medium: a real decision passes, and a failing check lets the move through', async () => {
-    const decision = await w.taskId();
+  test('Medium: a real decision is refused as if ordered, instead of passing to Chief', async () => {
+    const id = await w.taskId();
     askModel = async () => Promise.resolve({ verdict: 'pass', words: null });
-    expect(textOf(await block(decision))).toContain('now blocked');
-    const failing = await w.taskId();
+    expect(textOf(await block(id))).toContain('now blocked');
+    expect((await Task.findByPk(id))?.status).toBe('blocked');
+  });
+
+  test('Medium: a model error refuses the move instead of failing open', async () => {
+    const id = await w.taskId();
     askModel = async () => Promise.reject(new Error('Haiku is down'));
-    expect(textOf(await block(failing))).toContain('now blocked');
-    expect((await Task.findByPk(failing))?.blockedBy).toBe('patrick');
+    expect(textOf(await block(id))).toContain('now blocked');
+    expect((await Task.findByPk(id))?.status).toBe('blocked');
+  });
+
+  test('Medium: a quote not found verbatim in his messages is shown in the refusal as his words', async () => {
+    const id = await w.taskId();
+    askModel = async () => Promise.resolve({ verdict: 'refuse', words: 'a made-up quote' });
+    const refused = await block(id);
+    expect(refused.isError).toBe(true);
+    expect(textOf(refused)).not.toContain('his words');
+    expect(textOf(refused)).not.toContain('a made-up quote');
+    expect((await Task.findByPk(id))?.status).toBe('inProgress');
+  });
+
+  test("Medium: Chief's words are read from the moving session only, so an order sent to its dispatcher is missed", async () => {
+    const id = await w.taskId();
+    askModel = async () => Promise.resolve({ verdict: 'pass', words: null });
+    await block(id);
+    const messages = asked.at(-1)?.messages ?? [];
+    expect(messages).toContain(ORDER);
+    expect(messages).toContain(ORDER_TO_DISPATCHER);
+    expect(messages).not.toContain(ORDER_TO_UNRELATED_SESSION);
+    askModel = async () =>
+      Promise.resolve({ verdict: 'refuse', words: 'billing export before friday' });
+    const refused = await block(await w.taskId());
+    expect(textOf(refused)).toContain('his words: "billing export before friday"');
   });
 });
