@@ -78,7 +78,6 @@ interface InspectorProps {
   readonly ownerLines: ReadonlyArray<OrgOwnerLine>;
   /** The account's name; empty when it has none. */
   readonly ownerName: string;
-  readonly consultCount: number;
   /** How many seats have no delegate line in or out and no line from the owner. */
   readonly unattached: number;
   readonly actions: InspectorActions;
@@ -658,7 +657,6 @@ export const Inspector = ({
   lines,
   ownerLines,
   ownerName,
-  consultCount,
   unattached,
   actions,
   groupTools,
@@ -724,5 +722,12 @@ export const Inspector = ({
       <OwnerPanel ownerName={ownerName} ownerLines={ownerLines} seats={seats} actions={actions} />
     );
   }
-  return <ChartPanel seatCount={seats.size} consultCount={consultCount} unattached={unattached} />;
+  return (
+    <ChartPanel
+      seatCount={seats.size}
+      consultCount={lines.filter((row) => row.kind === 'consult').length}
+      observeCount={lines.filter((row) => row.kind === 'observe').length}
+      unattached={unattached}
+    />
+  );
 };

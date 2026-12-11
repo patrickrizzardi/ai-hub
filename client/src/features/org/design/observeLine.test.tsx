@@ -13,7 +13,8 @@ const lineWrites = (
 
 // Bug: an Alt drag from a side handle is saved as a consult line (the kind is read before the
 // drop, not at it), a second observe line to the same seat is sent to the server instead of refused
-// where it was dropped, or the observe line cannot be opened and removed like the other two kinds.
+// where it was dropped, the observe line cannot be opened and removed like the other two kinds, or
+// the chart summary counts consult lines and says nothing of observe ones.
 // Tier: Medium (user flow writing to the chart).
 test('an Alt drag from a side handle draws an observe line, a duplicate is refused, and it is removed with Delete', async () => {
   const hub = fakeHub('unused');
@@ -56,6 +57,17 @@ test('an Alt drag from a side handle draws an observe line, a duplicate is refus
 
   fireEvent.click(await screen.findByRole('button', { name: /Watches\s*executor/ }));
   const canvas = screen.getByRole('application');
+  canvas.focus();
+  const press = { button: 0, pointerId: 2, clientX: 5, clientY: 5 };
+  fireEvent.pointerDown(canvas, press);
+  fireEvent.pointerUp(canvas, press);
+  expect((await screen.findByText(/0 consult lines, 1 observe line/)).textContent).toContain(
+    '2 seats',
+  );
+  const plannerSeat = await screen.findByRole('button', { name: 'planner seat' });
+  fireEvent.pointerDown(plannerSeat, press);
+  fireEvent.pointerUp(plannerSeat, press);
+  fireEvent.click(await screen.findByRole('button', { name: /Watches\s*executor/ }));
   canvas.focus();
   fireEvent.keyDown(canvas, { key: 'Delete' });
   const asked = await screen.findByRole('dialog');

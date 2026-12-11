@@ -2,6 +2,7 @@ import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { failure, toolText } from './contract';
 import type { HubOps, OrgAgentEntry, OrgChartEntry, OrgLineEntry, OrgSeatEntry } from './contract';
+import type { OrgLineKind } from '../../../../shared/validation/Org';
 import { escapePromptText } from '../../notes/promptText';
 
 /*
@@ -28,17 +29,23 @@ const inputSchema = {
 const seatText = ({ name, agentId, description }: OrgSeatEntry): string =>
   `${escapePromptText(name)} (agentId ${agentId})${description === null ? '' : `: ${escapePromptText(description)}`}`;
 
+const ARROW_IN_VIEW_ORG: Readonly<Record<OrgLineKind, string>> = {
+  delegate: '->',
+  consult: '<->',
+  observe: '->',
+};
+
 const switchesOf = (line: OrgLineEntry): Array<string> =>
-  line.kind === 'consult'
-    ? []
-    : [
+  line.kind === 'delegate'
+    ? [
         ...(line.backBrief ? ['back brief on'] : []),
         ...(line.closingChecklist ? ['closing checklist on'] : []),
         ...(line.maxRunning === null ? [] : [`max running ${line.maxRunning}`]),
-      ];
+      ]
+    : [];
 
 const lineText = (line: OrgLineEntry): string => {
-  const arrow = line.kind === 'delegate' ? '->' : '<->';
+  const arrow = ARROW_IN_VIEW_ORG[line.kind];
   const switches = switchesOf(line);
   const kind = switches.length === 0 ? line.kind : `${line.kind}; ${switches.join(', ')}`;
   return `- ${escapePromptText(line.from.name)} (agentId ${line.from.agentId}) ${arrow} ${escapePromptText(line.to.name)} (agentId ${line.to.agentId}) (${kind})`;
@@ -52,7 +59,7 @@ const chartText = ({ seats, lines, reportsToOwner }: OrgChartEntry): string =>
     'Seats:',
     ...listed(seats),
     '',
-    'Lines (-> delegate: the left agent may dispatch the right one; <-> consult: either may ask the other):',
+    "Lines (-> delegate: the left agent may dispatch the right one; <-> consult: either may ask the other; -> observe: the left agent reads the right one's sessions and may send suggestions into them, nothing more):",
     ...(lines.length === 0 ? ['- none'] : lines.map(lineText)),
     '',
     'Report to the owner:',

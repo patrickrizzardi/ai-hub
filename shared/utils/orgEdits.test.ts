@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import type { OrgEdit, OrgShape } from '../validation/Org';
-import { applyChartEdits, orgEffectOf } from './orgEdits';
+import type { OrgEdit, OrgLineKind, OrgShape } from '../validation/Org';
+import { applyChartEdits, editSentence, orgEffectOf } from './orgEdits';
 
 /*
  * write_org's batch checker and its account of what a change does (orgEdits.ts). High tier: the
@@ -41,7 +41,7 @@ const line = (
   op: 'addLine' | 'removeLine',
   from: number,
   to: number,
-  kind: 'delegate' | 'consult' = 'delegate',
+  kind: OrgLineKind = 'delegate',
 ): OrgEdit => ({ op, from, to, kind });
 
 // Bug caught, one row each: a plan the Design page's own checks refuse reaching the owner's Inbox
@@ -221,6 +221,8 @@ test('applies the edits in order, and says what the change does', () => {
     dispatchLost: [{ from: PLANNER, to: RESEARCHER }],
     consultGained: [{ from: PLANNER, to: RESEARCHER }],
     consultLost: [{ from: PLANNER, to: LONE }],
+    observeGained: [],
+    observeLost: [],
     leaderless: [RESEARCHER],
     unattached: [RESEARCHER],
     tools: [
@@ -283,8 +285,54 @@ test('a group edit has no effect on dispatch, consult, tools or attachment', () 
     dispatchLost: [],
     consultGained: [],
     consultLost: [],
+    observeGained: [],
+    observeLost: [],
     leaderless: [],
     unattached: [],
     tools: [],
+  });
+});
+
+// Bug caught: code that branched on the line kind as if it were delegate or consult, so an observe
+// line was worded as an "a observe line" running both ways (↔), and orgEffectOf, built from the
+// delegate and consult pairs alone, said an observe-only change does nothing. Tier: High (the
+// effect is what the owner reads before approving an agent's new reach).
+test('an observe line is worded as one-way and counted as an effect of its own', () => {
+  const nameOf = (id: number): string => agents.get(id) ?? `#${id}`;
+  expect(editSentence(line('addLine', LONE, RESEARCHER, 'observe'), nameOf, 'you')).toBe(
+    'Add an observe line: Lone → Researcher',
+  );
+  expect(editSentence(line('removeLine', LONE, RESEARCHER, 'observe'), nameOf, 'you')).toBe(
+    'Remove the observe line Lone → Researcher',
+  );
+
+  const added = applyChartEdits(chart, [line('addLine', LONE, RESEARCHER, 'observe')], agents);
+  if ('refusal' in added) throw new Error(added.refusal);
+  expect(orgEffectOf(chart, added.shape)).toMatchObject({
+    dispatchGained: [],
+    consultGained: [],
+    observeGained: [{ from: LONE, to: RESEARCHER }],
+    observeLost: [],
+    tools: [{ agentId: LONE, gained: ['mcp__hub__suggest'], lost: [] }],
+  });
+
+  const twice = applyChartEdits(
+    added.shape,
+    [line('addLine', LONE, RESEARCHER, 'observe')],
+    agents,
+  );
+  expect('refusal' in twice ? twice.refusal : null).toBe(
+    'Edit 1 (Add an observe line: Lone → Researcher): Lone already has an observe line to Researcher.',
+  );
+
+  const removed = applyChartEdits(
+    added.shape,
+    [line('removeLine', LONE, RESEARCHER, 'observe')],
+    agents,
+  );
+  if ('refusal' in removed) throw new Error(removed.refusal);
+  expect(orgEffectOf(added.shape, removed.shape)).toMatchObject({
+    observeGained: [],
+    observeLost: [{ from: LONE, to: RESEARCHER }],
   });
 });

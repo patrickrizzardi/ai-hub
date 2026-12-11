@@ -78,15 +78,17 @@ export const GroupPanel = ({
 export const ChartPanel = ({
   seatCount,
   consultCount,
+  observeCount,
   unattached,
 }: {
   readonly seatCount: number;
   readonly consultCount: number;
+  readonly observeCount: number;
   readonly unattached: number;
 }): ReactElement => (
   <>
     <Header title="Chart">
-      {`${seatCount} ${seatCount === 1 ? 'seat' : 'seats'}, ${consultCount} consult ${consultCount === 1 ? 'line' : 'lines'}${unattached > 0 ? `, ${unattached} ${unattached === 1 ? 'seat' : 'seats'} unattached` : ''}.`}
+      {`${seatCount} ${seatCount === 1 ? 'seat' : 'seats'}, ${consultCount} consult ${consultCount === 1 ? 'line' : 'lines'}, ${observeCount} observe ${observeCount === 1 ? 'line' : 'lines'}${unattached > 0 ? `, ${unattached} ${unattached === 1 ? 'seat' : 'seats'} unattached` : ''}.`}
     </Header>
     <div className="min-h-0 flex-1 overflow-auto">
       <div className="grid gap-2.5 px-3.5 py-3.5 text-label leading-normal text-dim">

@@ -1,6 +1,12 @@
 import type { HubToolName } from '../validation/Claude';
 import type { OrgEdit, OrgLineKind, OrgShape } from '../validation/Org';
-import { lineRefusal, toolsGrantedByLines, unattachedIds } from './orgChart';
+import {
+  LINE_KIND_ARROW,
+  LINE_KIND_NOUN,
+  lineRefusal,
+  toolsGrantedByLines,
+  unattachedIds,
+} from './orgChart';
 import type { Chart, LineCandidate } from './orgChart';
 
 /*
@@ -23,7 +29,7 @@ import type { Chart, LineCandidate } from './orgChart';
 
 type NameOf = (agentId: number) => string;
 
-const arrow = (kind: OrgLineKind): string => (kind === 'delegate' ? '→' : '↔');
+const arrow = (kind: OrgLineKind): string => LINE_KIND_ARROW[kind];
 
 /**
  * One edit as a sentence, seats by their agents' names: what the Inbox lists, and how a refusal
@@ -36,7 +42,7 @@ export const editSentence = (edit: OrgEdit, nameOf: NameOf, owner: string): stri
     case 'removeSeat':
       return `Remove the seat of ${nameOf(edit.agentId)}`;
     case 'addLine':
-      return `Add a ${edit.kind} line: ${nameOf(edit.from)} ${arrow(edit.kind)} ${nameOf(edit.to)}`;
+      return `Add ${LINE_KIND_NOUN[edit.kind]}: ${nameOf(edit.from)} ${arrow(edit.kind)} ${nameOf(edit.to)}`;
     case 'removeLine':
       return `Remove the ${edit.kind} line ${nameOf(edit.from)} ${arrow(edit.kind)} ${nameOf(edit.to)}`;
     case 'changeLineKind':
@@ -346,6 +352,8 @@ export interface OrgEffect {
   readonly dispatchLost: ReadonlyArray<AgentPair>;
   readonly consultGained: ReadonlyArray<AgentPair>;
   readonly consultLost: ReadonlyArray<AgentPair>;
+  readonly observeGained: ReadonlyArray<AgentPair>;
+  readonly observeLost: ReadonlyArray<AgentPair>;
   /** Seated after, led by a delegate line before and by none after. */
   readonly leaderless: ReadonlyArray<number>;
   /** Seated after and attached to nothing, but not left so before (a new seat counts). */
@@ -376,6 +384,7 @@ const candidates = (shape: OrgShape): Array<LineCandidate> =>
 export const orgEffectOf = (before: OrgShape, after: OrgShape): OrgEffect => {
   const [delegateBefore, delegateAfter] = [pairsOf(before, 'delegate'), pairsOf(after, 'delegate')];
   const [consultBefore, consultAfter] = [pairsOf(before, 'consult'), pairsOf(after, 'consult')];
+  const [observeBefore, observeAfter] = [pairsOf(before, 'observe'), pairsOf(after, 'observe')];
   const ledBefore = new Set(delegateBefore.map((pair) => pair.to));
   const ledAfter = new Set(delegateAfter.map((pair) => pair.to));
   const ownerOf = (shape: OrgShape): Array<{ seatId: number }> =>
@@ -397,6 +406,8 @@ export const orgEffectOf = (before: OrgShape, after: OrgShape): OrgEffect => {
     dispatchLost: minus(delegateBefore, delegateAfter),
     consultGained: minus(consultAfter, consultBefore),
     consultLost: minus(consultBefore, consultAfter),
+    observeGained: minus(observeAfter, observeBefore),
+    observeLost: minus(observeBefore, observeAfter),
     leaderless: after.seats.filter((id) => ledBefore.has(id) && !ledAfter.has(id)),
     unattached: after.seats.filter(
       (id) => looseAfter.has(id) && (!seatedBefore.has(id) || !looseBefore.has(id)),

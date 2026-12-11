@@ -34,6 +34,18 @@ import type { OrgLineKind } from '../validation/Org';
  * its own old self, so it counts neither in the chains nor in the levels.
  */
 
+export const LINE_KIND_NOUN: Readonly<Record<OrgLineKind, string>> = {
+  delegate: 'a delegate line',
+  consult: 'a consult line',
+  observe: 'an observe line',
+};
+
+export const LINE_KIND_ARROW: Readonly<Record<OrgLineKind, string>> = {
+  delegate: '→',
+  consult: '↔',
+  observe: '→',
+};
+
 export interface ChartSeat {
   id: number;
   // what the messages call the seat: its agent's name
@@ -163,7 +175,7 @@ export const lineRefusal = (
   ) {
     return {
       reason: 'duplicate',
-      message: `${from} already has ${line.kind === 'observe' ? 'an' : 'a'} ${line.kind} line to ${to}.`,
+      message: `${from} already has ${LINE_KIND_NOUN[line.kind]} to ${to}.`,
     };
   }
   if (line.kind !== 'delegate') return null;

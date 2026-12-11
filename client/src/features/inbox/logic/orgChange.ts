@@ -1,4 +1,4 @@
-import { DISPATCHER_TOOLS } from '@shared/utils/orgChart';
+import { DISPATCHER_TOOLS, LINE_KIND_ARROW } from '@shared/utils/orgChart';
 import type { AgentPair, OrgEffect } from '@shared/utils/orgEdits';
 import type { HubToolName } from '@shared/validation/Claude';
 import type { OrgLineKind, OrgShape } from '@shared/validation/Org';
@@ -61,6 +61,14 @@ export const effectLines = (effect: OrgEffect, nameOf: AgentName): Array<string>
       const [from, to] = pairWords(p, nameOf);
       return `${from} and ${to} can no longer consult each other.`;
     }),
+    ...effect.observeGained.map((p) => {
+      const [observer, watched] = pairWords(p, nameOf);
+      return `${observer} can now observe ${watched}: it reads what is said in ${watched}'s sessions and can send suggestions into them. It cannot stop, change or dispatch anything.`;
+    }),
+    ...effect.observeLost.map((p) => {
+      const [observer, watched] = pairWords(p, nameOf);
+      return `${observer} can no longer observe ${watched}: it no longer sees ${watched}'s sessions or sends suggestions into them.`;
+    }),
   ];
   const loose = new Set(effect.unattached);
   for (const id of effect.leaderless) {
@@ -85,7 +93,11 @@ export const effectLines = (effect: OrgEffect, nameOf: AgentName): Array<string>
     );
     lines.push(`Hub tools: ${changes.join('. ')}.`);
   }
-  const reach = effect.dispatchLost.length + effect.consultLost.length + effect.tools.length;
+  const reach =
+    effect.dispatchLost.length +
+    effect.consultLost.length +
+    effect.observeLost.length +
+    effect.tools.length;
   if (reach > 0) {
     lines.push(
       'Running sessions lose reach at once; new tools reach a session when it next starts.',
@@ -117,7 +129,7 @@ export const chartRows = (
   const linesOf = (shape: OrgShape, kind: OrgLineKind): Array<string> =>
     shape.lines
       .filter((line) => line.kind === kind)
-      .map(({ from, to }) => `${nameOf(from)} ${kind === 'consult' ? '↔' : '→'} ${nameOf(to)}`);
+      .map(({ from, to }) => `${nameOf(from)} ${LINE_KIND_ARROW[kind]} ${nameOf(to)}`);
   const parts: Array<[ChartRow['key'], string, (shape: OrgShape) => Array<string>]> = [
     ['seats', 'Seats', (shape) => shape.seats.map(nameOf)],
     ['delegate', 'Delegate lines', (shape) => linesOf(shape, 'delegate')],
