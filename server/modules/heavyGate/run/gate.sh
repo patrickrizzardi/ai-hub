@@ -1,5 +1,5 @@
 #!/bin/sh
-# cspell:words GOMAXPROCS
+# cspell:words GOMAXPROCS venv
 # usage: gate.sh LEASE_DIR COMMAND [ARGS...]
 # A heavy run takes one core slot (a flock on a file), then one more if one is free right now and no
 # other run is waiting, and runs pinned to their cores. The kernel drops a flock when its holder
@@ -15,6 +15,12 @@ shift
 
 # a run started by a gated run (bun run test starts bun test) already holds its cores
 if [ -n "${HUB_HEAVY_CORES-}" ]; then exec "$@"; fi
+
+# the gate's own helpers come from /usr/bin only: PATH holds project folders (node_modules/.bin, a
+# venv), which could put their own flock or taskset ahead and skip or fake the gate; the command
+# gets the caller's PATH back
+commandPath=$PATH
+PATH=/usr/bin:/bin
 
 if [ ! -f "$lease/slots" ]; then
   echo "hub: no core slots at $lease; the hub did not prepare them for this launch" >&2
@@ -126,4 +132,6 @@ for variable in RUST_TEST_THREADS NEXTEST_TEST_THREADS CARGO_BUILD_JOBS GOMAXPRO
 done
 export HUB_HEAVY_CORES="$cores"
 if [ -n "$queued" ]; then echo "hub: started on cores $cores" >&2; fi
-exec taskset -c "$cores" "$@"
+PATH=$commandPath
+export PATH
+exec /usr/bin/taskset -c "$cores" "$@"

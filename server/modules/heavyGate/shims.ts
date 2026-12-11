@@ -34,16 +34,17 @@ export const shimScript = (
 ): string =>
   [
     '#!/bin/sh',
-    `real=$(PATH=$(printf %s "$PATH" | tr ':' '\\n' | grep -vxF ${shellQuote(folder)} | paste -sd: -); command -v ${shellQuote(tool)}) || { echo ${shellQuote(`hub: ${tool} is not on PATH`)} >&2; exit 127; }`,
+    `real=$(PATH=$(printf %s "$PATH" | /usr/bin/tr ':' '\\n' | /usr/bin/grep -vxF ${shellQuote(folder)} | /usr/bin/grep '^/' | /usr/bin/paste -sd: -); command -v ${shellQuote(tool)})`,
+    `case "$real" in /*) ;; *) echo ${shellQuote(`hub: ${tool} is not on PATH`)} >&2; exit 127;; esac`,
     ...ungatedLine(ungatedFirstArguments),
     `key="$1 \${2-}"`,
-    `case "$key" in ${gatedPatterns(patterns)}) exec sh ${shellQuote(GATE_SCRIPT)} ${shellQuote(leaseDir)} "$real" "$@";; esac`,
+    `case "$key" in ${gatedPatterns(patterns)}) exec /bin/sh ${shellQuote(GATE_SCRIPT)} ${shellQuote(leaseDir)} "$real" "$@";; esac`,
     'exec "$real" "$@"',
     '',
   ].join('\n');
 
 export const heavyRunScript = (leaseDir: string): string =>
-  `#!/bin/sh\nif [ "\${1-}" = "--" ]; then shift; fi\nexec sh ${shellQuote(GATE_SCRIPT)} ${shellQuote(leaseDir)} "$@"\n`;
+  `#!/bin/sh\nif [ "\${1-}" = "--" ]; then shift; fi\nexec /bin/sh ${shellQuote(GATE_SCRIPT)} ${shellQuote(leaseDir)} "$@"\n`;
 
 const writeExecutable = (path: string, text: string): void => {
   writeFileSync(path, text);

@@ -404,6 +404,36 @@ describe('heavy core slots (gate.sh)', () => {
     expect(await run.exited).toBe(7);
   });
 
+  test("High: a shim runs a project's own tool from the working folder or its own sh in place of the gate", async () => {
+    const folder = join(work, 'bin');
+    const realFolder = join(work, 'real');
+    const project = join(work, 'project');
+    const planted = join(project, 'node_modules', '.bin');
+    for (const dir of [folder, realFolder, planted]) Bun.spawnSync(['mkdir', '-p', dir]);
+    const executable = (path: string, text: string): void => {
+      writeFileSync(path, text);
+      chmodSync(path, 0o755);
+    };
+    executable(join(realFolder, 'faketool'), '#!/bin/sh\necho "real on $HUB_HEAVY_CORES"\n');
+    executable(join(project, 'faketool'), '#!/bin/sh\necho planted tool\n');
+    for (const helper of ['sh', 'flock', 'taskset']) {
+      executable(join(planted, helper), '#!/bin/sh\necho planted helper\n');
+    }
+    executable(
+      join(folder, 'faketool'),
+      shimScript('faketool', ['test *'], { folder, leaseDir: lease }),
+    );
+    const run = Bun.spawn(['faketool', 'test'], {
+      cwd: project,
+      env: { PATH: `${folder}::${planted}:.:${realFolder}:${process.env['PATH'] ?? ''}` },
+      stdout: 'pipe',
+    });
+    const timer = setTimeout(() => run.kill(), 8000);
+    expect(await new Response(run.stdout).text()).toBe(`real on ${coresOf([0, 1])}\n`);
+    clearTimeout(timer);
+    expect(await run.exited).toBe(0);
+  });
+
   test('Medium: a shim with no real tool on PATH runs itself or exits without saying so', async () => {
     const folder = join(work, 'bin');
     Bun.spawnSync(['mkdir', '-p', folder]);
