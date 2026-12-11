@@ -3,8 +3,17 @@ export interface PrSection {
   readonly markdown: string;
 }
 
-const HEADING = /^(#{1,6})\s+(.+?)\s*#*\s*$/u;
+const HEADING = /^(#{1,6})\s+(.*)$/u;
 const FENCE = /^\s*(```|~~~)/u;
+
+const headingTextOf = (rawText: string): string => {
+  const trimmed = rawText.trim();
+  let end = trimmed.length;
+  while (end > 0 && trimmed[end - 1] === '#') {
+    end -= 1;
+  }
+  return trimmed.slice(0, end).trimEnd();
+};
 
 const sectionTitleOf = (headingText: string): PrSection['title'] | null => {
   const text = headingText.toLowerCase();
@@ -34,7 +43,8 @@ export const prSectionsOf = (body: string): Array<PrSection> => {
     }
     const heading = insideFence ? null : HEADING.exec(line);
     if (heading !== null) {
-      const [, hashes = '', text = ''] = heading;
+      const [, hashes = '', rawText = ''] = heading;
+      const text = headingTextOf(rawText);
       if (open !== null && hashes.length <= open.level) {
         close();
       }
