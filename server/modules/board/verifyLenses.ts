@@ -164,7 +164,9 @@ export const noVerifyNote = (reason: string): string => `No verification: ${reas
 /*
  * Lenses were just set on a card that is in needsReview: when no verifier of its latest round is
  * still without an answer, starts a round for them (the launch goes out after the commit), with the
- * claims kept on the card and the branch of the session that finished it. A card in any other
+ * claims kept on the card and the branch of the session that finished it. The agent that set the
+ * lenses leads the round; an owner's edit leaves it to the finisher's lead, and with none the
+ * launches end without a verdict and the card goes to its leader. A card in any other
  * status starts nothing: its finish starts the round.
  */
 export const startRoundForStuckCard = async (
@@ -192,6 +194,7 @@ export const startRoundForStuckCard = async (
     verifiers,
     claims: task.claims ?? [],
     workerSessionId: finish?.actorSessionId ?? null,
+    leadSessionId: actor.kind === 'agent' ? actor.sessionId : undefined,
   });
   await TaskEvent.create(
     {

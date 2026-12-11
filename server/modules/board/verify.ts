@@ -75,7 +75,8 @@ export interface VerificationRound {
   userId: number;
   taskId: number;
   projectId: number | null;
-  leadSessionId: string;
+  // null when no live session leads the card: its launches then end without a verdict
+  leadSessionId: string | null;
   text: string;
   launches: Array<VerifierLaunch>;
 }
@@ -188,14 +189,21 @@ export const verifiersForFinish = async (
   };
 };
 
-const finishersLeadOf = async (write: Write, workerSessionId: string): Promise<string> =>
-  (
-    await Session.findOne({
-      attributes: ['parentSessionId'],
-      where: { id: workerSessionId, userId: write.userId },
-      transaction: write.transaction,
-    })
-  )?.parentSessionId ?? workerSessionId;
+// The session that leads the card's verifiers: the one that dispatched the finisher, else the
+// finisher itself; null when the finisher is unknown.
+const finishersLeadOf = async (
+  write: Write,
+  workerSessionId: string | null,
+): Promise<string | null> =>
+  workerSessionId === null
+    ? null
+    : ((
+        await Session.findOne({
+          attributes: ['parentSessionId'],
+          where: { id: workerSessionId, userId: write.userId },
+          transaction: write.transaction,
+        })
+      )?.parentSessionId ?? workerSessionId);
 
 // Writes the round's rows after the move to needsReview; the launch goes out after the commit.
 export const startRound = async (
@@ -205,10 +213,13 @@ export const startRound = async (
     verifiers,
     claims,
     workerSessionId,
+    leadSessionId: givenLead,
   }: {
     verifiers: ReadonlyArray<Verifier>;
     claims: ReadonlyArray<Claim>;
     workerSessionId: string | null;
+    // the session that leads the round when the caller knows it, ahead of the finisher's lead
+    leadSessionId?: string | undefined;
   },
 ): Promise<void> => {
   const last: number | null = await TaskVerification.max('round', {
@@ -216,7 +227,7 @@ export const startRound = async (
     transaction: write.transaction,
   });
   const round = (last ?? 0) + 1;
-  const leadSessionId = await finishersLeadOf(write, workerSessionId);
+  const leadSessionId = givenLead ?? (await finishersLeadOf(write, workerSessionId));
   const launches = verifiers.map((verifier) => ({
     agentId: verifier.agentId,
     lens: verifier.lens,

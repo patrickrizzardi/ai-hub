@@ -352,12 +352,46 @@ describe('verifier lenses set with update_task', () => {
       true,
     );
 
+    const rows = await TaskVerification.findAll({ where: { taskId: card } });
+    expect(rows.map((row) => row.leadSessionId)).toEqual([lead.sessionId, lead.sessionId]);
+
     await call('update_task', { id: card, verifyLenses: ['test', 'code', 'security'] });
     expect(await TaskVerification.count({ where: { taskId: card } })).toBe(2);
     for (const run of verifiers) {
       await toolsOf(run)('submit_verdict', { taskId: card, verdict: 'pass', findings: [] });
     }
     expect((await cardOf(card)).status).toBe('done');
+  });
+});
+
+describe('a round with no session to lead it', () => {
+  // Bug caught (card #2248): lenses set by the owner on a stuck needsReview card, which no session
+  // finished or leads, leaving the round with no lead session: it must end without a verdict and
+  // hand the card to its leader, not start under a made-up lead or fail the owner's edit.
+  test('the owner setting lenses on a stuck card ends the round blocked on its leader', async () => {
+    const { id: card, version } = await Task.create({
+      userId: w.user,
+      title: 'Stuck, no lead',
+      projectId: w.project,
+      assignedAgentId: w.workerId,
+      status: 'needsReview',
+      exitTest: 'bun run test passes',
+      claims: CLAIMS,
+    });
+    const patched = await h.api(w.user, 'PATCH', `/api/v1/tasks/${card}`, {
+      version,
+      verifyLenses: ['code'],
+    });
+    expect(patched.status).toBe(200);
+    const blocked = await until(async () => {
+      const row = await Task.findByPk(card);
+      return row?.status === 'blocked' ? row : undefined;
+    });
+    expect(blocked.blockedBy).toBe('lead');
+    const [row] = await TaskVerification.findAll({ where: { taskId: card } });
+    expect(row?.leadSessionId).toBeNull();
+    expect(row?.verdict).toBe('none');
+    expect(row?.findings).toEqual(['its lead session is gone']);
   });
 });
 
