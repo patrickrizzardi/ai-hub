@@ -48,7 +48,7 @@ export const computeDoorVerdict = async (
   const token = await tokenOf(userId);
   const { pull, labels, changedFiles, body } = await readPullRequest(token, project.slug, prNumber);
   const { headSha } = pull;
-  const [changed, ci, { map, manifest, protection, headFiles }, drives] = await Promise.all([
+  const [changed, ci, { map, manifest, protection, baseFiles }, drives] = await Promise.all([
     readChangedFiles(token, project.slug, prNumber, changedFiles),
     readCi(token, project.slug, headSha),
     readReadinessFacts({ userId, project, token, baseRef: pull.baseRef, sha: headSha }),
@@ -60,7 +60,7 @@ export const computeDoorVerdict = async (
     map,
     manifest,
     protection,
-    headFiles,
+    baseFiles,
     baseRef: pull.baseRef,
     visitedRoutes: drives
       .filter((drive) => drive.status === 'finished')

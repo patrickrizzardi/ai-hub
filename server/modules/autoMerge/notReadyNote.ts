@@ -16,7 +16,6 @@ export const notReadyNote = async (
     if (row === null || row.gitApprovals.merge !== 'gated') return '';
     const { missing } = readinessOf({
       ...(await readReadinessFacts({ userId, project, token, baseRef, sha: headSha })),
-      baseRef,
     });
     if (missing.length === 0) return '';
     return `This project is not ready for auto-merge, missing: ${missing.join('; ')}. This pull request will not auto-merge: it waits, with nothing asked of the owner, until the project is ready.`;

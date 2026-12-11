@@ -19,10 +19,11 @@ export const routeRequiredChecks = (
   api: FakeGithub,
   slug: string,
   required: Array<string> = [READY_CHECK],
-  base = 'main',
+  { base = 'main', tip = null }: { base?: string; tip?: string | (() => string) | null } = {},
 ): void => {
-  api.route('GET', `/repos/${slug}/branches/${base}`, {
+  api.route('GET', `/repos/${slug}/branches/${base}`, () => ({
     body: {
+      ...(tip === null ? {} : { commit: { sha: typeof tip === 'string' ? tip : tip() } }),
       protected: required.length > 0,
       protection: {
         required_status_checks: {
@@ -32,9 +33,16 @@ export const routeRequiredChecks = (
         },
       },
     },
-  });
+  }));
   api.route('GET', `/repos/${slug}/rules/branches/${base}`, { body: [] });
 };
+
+export const mainTipOf =
+  (repoDir: string): (() => string) =>
+  () =>
+    new TextDecoder()
+      .decode(Bun.spawnSync(['git', '-C', repoDir, 'rev-parse', 'refs/heads/main']).stdout)
+      .trim();
 
 export const readyRepositoryFiles = (
   manifest: string = READY_MANIFEST,

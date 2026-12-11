@@ -5,7 +5,7 @@ import { sequelize } from '../database/models';
 import { startFakeGithub, git } from './fakeGithub';
 import type { FakeGithub } from './fakeGithub';
 import { commitToBranch, startHarness } from './harness';
-import { READY_CHECK, readyRepositoryFiles, routeRequiredChecks } from './readyProject';
+import { mainTipOf, READY_CHECK, readyRepositoryFiles, routeRequiredChecks } from './readyProject';
 import type { Harness } from './harness';
 
 /*
@@ -27,7 +27,6 @@ const world = { user: 0, project: 0, repoDir: '' };
 
 beforeAll(async () => {
   api = startFakeGithub();
-  routeRequiredChecks(api, SLUG);
   h = await startHarness({ githubApi: api.url });
   world.user = await h.newUser();
   await h.newGitToken(world.user);
@@ -38,6 +37,7 @@ beforeAll(async () => {
   await Project.update({ githubUrl: `https://github.com/${SLUG}` }, { where: { id: made.id } });
   const { repoPath } = await import('../modules/worktrees/paths');
   world.repoDir = repoPath(made.id);
+  routeRequiredChecks(api, SLUG, [READY_CHECK], { base: 'main', tip: mainTipOf(world.repoDir) });
   const { setRowUpdatePublisher } = await import('../modules/library/rowUpdated');
   setRowUpdatePublisher((_user, message) => {
     if (message.type === 'rowUpdated' && message.kind === 'pullVerdict') pushed.push(message);
@@ -199,7 +199,10 @@ describe('the verdict sweep', () => {
 
   test('High: a pull request retargeted to another base keeping the verdict judged against the old one', async () => {
     const sha = await commit('v-retarget');
-    routeRequiredChecks(api, SLUG, [READY_CHECK], 'release');
+    routeRequiredChecks(api, SLUG, [READY_CHECK], {
+      base: 'release',
+      tip: mainTipOf(world.repoDir),
+    });
     open({ number: 65, sha });
     await sweepVerdicts();
     const before = pullReads(65);

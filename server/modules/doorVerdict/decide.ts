@@ -1,8 +1,9 @@
 import type { DoorReason, DoorVerdictKind } from '../../../shared/validation/DoorVerdict';
+import { checksNotPassed, checksNotReported } from './checkReports';
 import { checkDefinitionDoors } from './checkDefinitionDoors';
 import { doorsOfLabel, doorsOfPath, isDataPath } from './doors';
 import type { Door } from './doors';
-import type { HeadFilesFacts } from './headFiles';
+import type { BaseFilesFacts } from './baseFiles';
 import { entryDrivenBy, entryTouchedBy } from './featureMap';
 import type { FeatureEntry } from './featureMap';
 import { mappedChecks, VERIFICATION_MANIFEST_PATH } from './manifest';
@@ -61,7 +62,7 @@ export interface VerdictFacts {
   map: MapFacts;
   manifest: ManifestFacts;
   protection: ProtectionFacts;
-  headFiles: HeadFilesFacts;
+  baseFiles: BaseFilesFacts;
   baseRef: string;
   // the routes visited by the finished drives of this pull request at this head commit
   visitedRoutes: ReadonlyArray<string>;
@@ -160,16 +161,28 @@ const mappedCheckReasons = (
   mappings: Record<string, CategoryMapping>,
   ci: CiFacts,
 ): Array<DoorReason> => {
-  const notPassed = mappedChecks(mappings).filter(
-    (name) => !ci.checks.some((check) => check.name === name && check.verdict === 'pass'),
-  );
+  const notPassed = checksNotPassed(mappedChecks(mappings), ci);
   return notPassed.length === 0
     ? []
     : [
         {
           kind: 'ci',
-          text: `Checks the manifest maps did not pass on this commit: ${notPassed.join(', ')}`,
+          text: `Checks the manifest names did not pass on this commit: ${notPassed.join(', ')}`,
           subjects: notPassed,
+        },
+      ];
+};
+
+const protectionReasons = (protection: ProtectionFacts, ci: CiFacts): Array<DoorReason> => {
+  if (protection.kind !== 'ok') return [];
+  const unreported = checksNotReported(protection.required, ci);
+  return unreported.length === 0
+    ? []
+    : [
+        {
+          kind: 'ci',
+          text: `Checks the base branch requires did not report on this commit: ${unreported.join(', ')}`,
+          subjects: unreported,
         },
       ];
 };
@@ -208,7 +221,10 @@ const proofReasons = (facts: VerdictFacts): Array<DoorReason> => {
   if (ci !== null) reasons.push(ci);
   if (facts.manifest.kind !== 'ok') return reasons;
   const { mappings } = facts.manifest;
-  reasons.push(...mappedCheckReasons(mappings, facts.ci));
+  reasons.push(
+    ...mappedCheckReasons(mappings, facts.ci),
+    ...protectionReasons(facts.protection, facts.ci),
+  );
   if (mappings[FEATURE_MAP_CATEGORY]?.kind === 'check' && facts.map.kind === 'ok') {
     reasons.push(...featureProofReasons(facts.map, facts));
   }

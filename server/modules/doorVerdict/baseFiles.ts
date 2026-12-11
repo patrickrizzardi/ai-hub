@@ -2,17 +2,17 @@ import { filesAt } from '../git/repoRead';
 import { repoPath } from '../worktrees/paths';
 import { missingCommitProblem } from './heldCommit';
 
-export type HeadFilesFacts =
+export type BaseFilesFacts =
   | { kind: 'ok'; paths: Array<string>; symlinks: Array<string> }
   | { kind: 'unreadable'; problem: string };
 
 const SYMLINK_MODE = '120000';
 
-export const readHeadFiles = async (
+export const readBaseFiles = async (
   userId: number,
   projectId: number,
   sha: string,
-): Promise<HeadFilesFacts> => {
+): Promise<BaseFilesFacts> => {
   const missing = await missingCommitProblem(userId, projectId, sha, 'its file list');
   if (missing !== null) return { kind: 'unreadable', problem: missing };
   const listed = await filesAt(repoPath(projectId), sha);

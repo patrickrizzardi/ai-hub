@@ -4,7 +4,7 @@ import { sequelize } from '../database/models';
 import { startFakeGithub, git } from './fakeGithub';
 import type { FakeGithub } from './fakeGithub';
 import { commitToBranch, startHarness } from './harness';
-import { readyRepositoryFiles, routeRequiredChecks } from './readyProject';
+import { mainTipOf, READY_CHECK, readyRepositoryFiles, routeRequiredChecks } from './readyProject';
 import type { Harness } from './harness';
 
 const MAP = JSON.stringify([
@@ -66,8 +66,14 @@ beforeAll(async () => {
   Bun.env['APP_ENV'] = 'production';
   Bun.env['HUB_PUBLIC_URL'] = HUB;
   api = startFakeGithub();
-  routeRequiredChecks(api, orchard.slug);
-  routeRequiredChecks(api, grove.slug);
+  routeRequiredChecks(api, orchard.slug, [READY_CHECK], {
+    base: 'main',
+    tip: () => mainTipOf(orchard.repoDir)(),
+  });
+  routeRequiredChecks(api, grove.slug, [READY_CHECK], {
+    base: 'main',
+    tip: () => mainTipOf(grove.repoDir)(),
+  });
   h = await startHarness({ githubApi: api.url });
   user = await h.newUser();
   await h.newGitToken(user);
