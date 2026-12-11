@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { BACKGROUND_HOURLY_CAP, BACKGROUND_RESERVE_REMAINING } from '../modules/github/budget';
 import { asBackground } from '../modules/github/callContext';
+import { EtagCache } from '../modules/github/etagCache';
 import { createGithubApi, GithubError } from '../modules/github/client';
 import { usageLine } from '../modules/github/usageLog';
 
@@ -128,5 +129,21 @@ describe('the background budget guard', () => {
       api.request<{ ok: boolean }>(freshToken(), 'POST', '/spend', {}),
     );
     expect(other.ok).toBe(true);
+  });
+});
+
+describe('the conditional request cache cap', () => {
+  test('Medium: cache cap ignores key and header sizes, so many tiny bodies pile up past the cap', () => {
+    const cap = 10_000;
+    const cache = new EtagCache(cap);
+    for (let entry = 0; entry < 5_000; entry += 1) {
+      cache.set('cap-token', `https://api.github.test/repos/o/r/pulls/${entry}`, {
+        etag: `W/"${'e'.repeat(40)}"`,
+        text: '[]',
+        link: `<https://api.github.test/repos/o/r/pulls?page=${entry}>; rel="next"`,
+      });
+    }
+    expect(cache.size()).toBeLessThan(cap / 100);
+    expect(cache.size()).toBeGreaterThan(0);
   });
 });
