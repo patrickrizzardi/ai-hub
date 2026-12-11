@@ -415,6 +415,53 @@ describe('the door verdict of a pull request', () => {
     expect((await verdictOf(54)).json.verdict).toBe('needsChief');
   });
 
+  // Bug caught (High): a pull request branched before feature-map.json landed read notReady for good
+  // and never auto-merged, though the base tip has the map.
+  test('High: a head that predates feature-map.json on the base tip, with its touched paths driven, read as notReady', async () => {
+    const { default: Project } = await import('../database/models/Project');
+    const other = await h.newHubProject(world.user, 'Late map');
+    await Project.update({ githubUrl: `https://github.com/${SLUG}` }, { where: { id: other.id } });
+    const { repoPath } = await import('../modules/worktrees/paths');
+    const repoDir = repoPath(other.id);
+    await commitToBranch(repoDir, 'main', {
+      ...readyRepositoryFiles(),
+      'client/src/cart/Cart.vue': 'predates-the-map',
+    });
+    const predating = await git(repoDir, ['rev-parse', 'refs/heads/main']);
+    await commitToBranch(repoDir, 'main', { 'feature-map.json': MAP });
+    routePull({ number: 48, sha: predating, files: [{ filename: 'client/src/cart/Cart.vue' }] });
+    routeRequiredChecks(api, SLUG, [READY_CHECK], {
+      base: 'main',
+      tip: await git(repoDir, ['rev-parse', 'refs/heads/main']),
+    });
+    const verdictAt = async () =>
+      h.api(world.user, 'GET', `/api/v1/projects/${other.id}/pulls/48/door-verdict`);
+    try {
+      const undriven = await verdictAt();
+      expect(undriven.json.verdict).toBe('noProof');
+      expect(undriven.json.reasons[0]).toMatchObject({ kind: 'undrivenEntry' });
+      await sequelize.query(
+        `INSERT INTO "browserDrives" ("userId", "sessionId", "projectId", "prNumber", "prHeadSha", "status", "endedAt", "routes")
+         VALUES ($1, $2, $3, 48, $4, 'finished', now(), $5::jsonb)`,
+        {
+          bind: [
+            world.user,
+            world.session,
+            other.id,
+            predating,
+            JSON.stringify([{ route: '/cart', at: new Date().toISOString() }]),
+          ],
+        },
+      );
+      expect((await verdictAt()).json.verdict).toBe('wouldAutoMerge');
+    } finally {
+      routeRequiredChecks(api, SLUG, [READY_CHECK], {
+        base: 'main',
+        tip: mainTipOf(world.repoDir),
+      });
+    }
+  });
+
   test('High: a repository mapping ui-proof with no feature-map.json read as a pass; notReady, naming the map', async () => {
     const { default: Project } = await import('../database/models/Project');
     const other = await h.newHubProject(world.user, 'No map');

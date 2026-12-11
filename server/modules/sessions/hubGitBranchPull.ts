@@ -71,7 +71,7 @@ export const openForBranch = async (
     fields,
     proposerReason(reason, `The agent asks to open a pull request for ${branch}.`),
   );
-  const note = await notReadyNote(userId, project, { token, baseRef: into, headSha: tip });
+  const note = await notReadyNote(userId, project, { token, baseRef: into });
   return note === '' ? answer : `${answer} ${note}`;
 };
 

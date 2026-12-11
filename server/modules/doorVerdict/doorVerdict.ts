@@ -51,7 +51,7 @@ export const computeDoorVerdict = async (
   const [changed, ci, { map, manifest, protection, baseFiles }, drives] = await Promise.all([
     readChangedFiles(token, project.slug, prNumber, changedFiles),
     readCi(token, project.slug, headSha),
-    readReadinessFacts({ userId, project, token, baseRef: pull.baseRef, sha: headSha }),
+    readReadinessFacts({ userId, project, token, baseRef: pull.baseRef }),
     drivesAt(userId, project.id, prNumber, headSha),
   ]);
   const decision = decideVerdict({

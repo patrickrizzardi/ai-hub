@@ -22,9 +22,8 @@ import { parseManifest, VERIFICATION_MANIFEST_PATH } from './manifest';
 
 /*
  * What the verdict reads, every read-only: the pull request, its changed files and labels from
- * GitHub (the owner's token, GET only), CI through hubGitCi.ts, and the feature map from the hub's
- * repository at the head commit (git/repoRead.ts). Every read after the pull request's is of the
- * head commit it named.
+ * GitHub (the owner's token, GET only), CI through hubGitCi.ts, and the manifest and feature map
+ * from the hub's repository at the base branch tip (git/repoRead.ts).
  */
 
 interface LabelledPull {
@@ -239,29 +238,27 @@ export const readBranchTip = async (
 };
 
 /*
- * The manifest and the declared check-definition files are the base branch's: they are what judges
- * a pull request, so a head that predates them (branched before the manifest landed) is judged by
- * them like any other. A pull request that changes them is a one-way door (decide.ts).
+ * The manifest, the feature map and the declared check-definition files are the base branch's: they
+ * are what judges a pull request, so a head that predates them (branched before they landed) is
+ * judged by them like any other. A pull request that changes them is a one-way door (decide.ts).
  */
 export const readReadinessFacts = async ({
   userId,
   project,
   token,
   baseRef,
-  sha,
 }: {
   userId: number;
   project: { id: number; slug: string };
   token: string;
   baseRef: string;
-  sha: string;
 }): Promise<ReadinessFactsRead> => {
   try {
     const baseSha = await readBranchTip(token, project.slug, baseRef);
     const [manifest, protection, map, baseFiles] = await Promise.all([
       readManifest(userId, project.id, baseSha),
       readRequiredChecks(token, project.slug, baseRef),
-      readFeatureMap(userId, project.id, sha),
+      readFeatureMap(userId, project.id, baseSha),
       readBaseFiles(userId, project.id, baseSha),
     ]);
     return { manifest, protection, map, baseFiles };

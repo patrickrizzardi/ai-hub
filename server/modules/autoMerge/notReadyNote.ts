@@ -5,9 +5,9 @@ import { readinessOf } from '../doorVerdict/readiness';
 export const notReadyNote = async (
   userId: number,
   project: { id: number; slug: string },
-  opened: { token: string; baseRef: string; headSha: string },
+  opened: { token: string; baseRef: string },
 ): Promise<string> => {
-  const { token, baseRef, headSha } = opened;
+  const { token, baseRef } = opened;
   try {
     const row = await Project.findOne({
       where: { id: project.id, userId },
@@ -15,7 +15,7 @@ export const notReadyNote = async (
     });
     if (row === null || row.gitApprovals.merge !== 'gated') return '';
     const { missing } = readinessOf({
-      ...(await readReadinessFacts({ userId, project, token, baseRef, sha: headSha })),
+      ...(await readReadinessFacts({ userId, project, token, baseRef })),
     });
     if (missing.length === 0) return '';
     return `This project is not ready for auto-merge, missing: ${missing.join('; ')}. This pull request will not auto-merge: it waits, with nothing asked of the owner, until the project is ready.`;

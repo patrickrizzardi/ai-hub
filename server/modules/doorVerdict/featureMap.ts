@@ -2,8 +2,8 @@ import * as v from 'valibot';
 import { globMatches } from './doors';
 
 /*
- * The feature map of a repository: `feature-map.json` at its root, read at a pull request's head
- * commit. It is either the list of entries or `{ "entries": [...] }`. An entry is
+ * The feature map of a repository: `feature-map.json` at its root, read at the base branch tip. It
+ * is either the list of entries or `{ "entries": [...] }`. An entry is
  * `{ id, title, routes, paths }`: `paths` are globs of source files (Bun.Glob syntax, case-sensitive,
  * relative to the repository root), `routes` are app route patterns whose `:param` segments match
  * any one segment. An entry is touched when a changed file matches one of its paths; it is driven

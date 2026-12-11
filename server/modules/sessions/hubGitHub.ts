@@ -182,7 +182,7 @@ const pullIssueOps = (ctx: GitContext): Pick<GitOps, PullIssueOps> => {
           fields,
           proposerReason(reason, `The agent asks to open a pull request for ${row.branch}.`),
         );
-        const note = await notReadyNote(userId, project, { token, baseRef: into, headSha: head });
+        const note = await notReadyNote(userId, project, { token, baseRef: into });
         return note === '' ? answer : `${answer} ${note}`;
       }),
 
