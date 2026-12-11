@@ -1,5 +1,6 @@
 import type { HookCallback, HookInput, HookJSONOutput } from '@anthropic-ai/claude-agent-sdk';
 import type { SessionMode } from '../../../shared/validation/Session';
+import { OBSERVER_TOOL } from '../../../shared/validation/Observer';
 import type { RunOptions } from './execute';
 
 /*
@@ -35,10 +36,14 @@ export const BRIEF_DENIED_REASON =
 export const CHECK_FAILED_REASON =
   'Denied by the hub: it could not check this tool call, so the call did not run.';
 
+export const OBSERVE_DENIED_REASON =
+  'Denied by the hub: you are an observer in this session, so only suggest runs. You cannot read files, change anything, run commands or start other agents. Say what you would suggest with suggest, or say nothing.';
+
 const allowedIn: Record<SessionMode, { tools: ReadonlyArray<string>; reason: string } | null> = {
   work: null,
   consult: { tools: CONSULT_TOOLS, reason: CONSULT_DENIED_REASON },
   brief: { tools: CONSULT_TOOLS, reason: BRIEF_DENIED_REASON },
+  observe: { tools: [OBSERVER_TOOL], reason: OBSERVE_DENIED_REASON },
 };
 
 const deny = (reason: string): HookJSONOutput => ({

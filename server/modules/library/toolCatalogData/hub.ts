@@ -170,6 +170,13 @@ export const HUB_TOOLS = {
     useFor: 'use for passing an image you were given up the chain',
     lookAlikes: [{ notFor: 'your own image in chat', instead: ['share_image'] }],
   },
+  mcp__hub__suggest: {
+    category: 'hub',
+    label: 'Org Suggest',
+    description: 'Sends a suggestion into a session of an agent this one observes',
+    useFor: 'use for a suggestion into a session you observe',
+    lookAlikes: [],
+  },
   mcp__hub__hand_off: {
     category: 'hub',
     useFor: 'use for replacing yourself when your context is too full',

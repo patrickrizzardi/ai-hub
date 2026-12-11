@@ -1,5 +1,6 @@
 import type { SessionKey, SessionStore, SessionStoreEntry } from '@anthropic-ai/claude-agent-sdk';
 import SessionMessage from '../../database/models/SessionMessage';
+import { carriesWords } from './storedWords';
 
 /*
  * The SDK's transcript mirror, backed by the sessionMessages table. The subprocess still writes
@@ -58,6 +59,14 @@ const messageIdOf = (entry: SessionStoreEntry): string | null => {
     : null;
 };
 
+type WordsListener = (sessionId: string) => void;
+
+const wordsListeners = new Set<WordsListener>();
+
+export const onWordsStored = (listener: WordsListener): void => {
+  wordsListeners.add(listener);
+};
+
 export const sessionStore: SessionStore = {
   // One INSERT per batch, rows in batch order so the id order matches the transcript order.
   // ON CONFLICT DO NOTHING (Sequelize's ignoreDuplicates) makes the (sessionId, subpath, uuid)
@@ -83,6 +92,9 @@ export const sessionStore: SessionStore = {
       { ignoreDuplicates: true },
     );
     for (const messageId of messageIds) if (messageId !== null) forgetSender(messageId);
+    if (subpath === '' && entries.some(carriesWords)) {
+      for (const listener of wordsListeners) listener(key.sessionId);
+    }
   },
 
   // null means "never written", which the SDK distinguishes from an empty transcript.

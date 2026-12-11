@@ -41,6 +41,7 @@ export const PROMPT_TAGS = {
   yourBackBrief: 'your-back-brief',
   questionsFromAgents: 'questions-from-agents',
   closingReply: 'closing-reply',
+  canObserve: 'can-observe',
   // blocks appended to a user message
   rules: 'rules', // relevance rules, context/relevanceRules.ts
   libraryUpdate: 'library-update', // context/libraryNote.ts

@@ -37,6 +37,7 @@ import {
 import { copiesFor, sendWithCopies } from './hubAttachments';
 import { setInbox } from './inbox';
 import { forwardOps } from './hubForward';
+import { suggestOps } from './hubSuggest';
 import { toCaller, toLiveCaller } from './toCaller';
 import {
   answerQuestion,
@@ -719,6 +720,7 @@ export const createHubOps = (ctx: HubContext): Omit<HubOps, OpsMadeElsewhere> =>
   });
   return {
     ...forwardOps(caller, ctx.hubMessage),
+    ...suggestOps(caller, ctx.hubMessage),
     dispatch: createDispatch(ctx, caller),
     consult: createConsult(ctx, caller),
     wait: createWait(caller, ctx.limits),

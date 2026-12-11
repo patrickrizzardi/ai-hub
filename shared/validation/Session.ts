@@ -30,7 +30,7 @@ export type LibraryItem = v.InferOutput<typeof LibraryItemSchema>;
  * served but refused) until its dispatcher approves, which turns it to work.
  * Set when the session starts and kept on every later run; the approval is the one change.
  */
-export const sessionModes = ['work', 'consult', 'brief'] as const;
+export const sessionModes = ['work', 'consult', 'brief', 'observe'] as const;
 
 export const SessionModeSchema = v.picklist(sessionModes);
 

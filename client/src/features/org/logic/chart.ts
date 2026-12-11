@@ -237,6 +237,14 @@ export const sceneOf = (drawing: Drawing): DrawingScene => {
       to: seatKey(line.toSeatId),
     }));
 
+  const observes: Array<LineSpec> = drawing.lines
+    .filter((line) => line.kind === 'observe')
+    .map((line) => ({
+      id: lineKey(line.id),
+      from: seatKey(line.fromSeatId),
+      to: seatKey(line.toSeatId),
+    }));
+
   const errors: Array<string> = [];
   const bad = new Set<string>();
   const seatBoxes = drawing.seats.map((seat) => ({
@@ -259,7 +267,7 @@ export const sceneOf = (drawing: Drawing): DrawingScene => {
       }
     }
   });
-  const scene = routeScene(boxes, { delegates, consults }, nameOf);
+  const scene = routeScene(boxes, { delegates, consults, observes }, nameOf);
   return { scene, errors, bad };
 };
 
@@ -337,8 +345,11 @@ const checkOwnerLine = (drawing: Drawing, to: number): LineVerdict => {
  */
 export const checkLine = (drawing: Drawing, candidate: Candidate): LineVerdict => {
   const { from, to, kind } = candidate;
-  if (kind === 'consult' && (from === OWNER || to === OWNER)) {
-    return refuse('Not an agent', 'You are not an agent. A consult line connects two agent seats.');
+  if (kind !== 'delegate' && (from === OWNER || to === OWNER)) {
+    return refuse(
+      'Not an agent',
+      `You are not an agent. ${kind === 'consult' ? 'A consult' : 'An observe'} line connects two agent seats.`,
+    );
   }
   if (to === OWNER) {
     return refuse('Points up', 'You are the top of the chart. A seat cannot delegate to you.');
@@ -365,6 +376,12 @@ export const checkLine = (drawing: Drawing, candidate: Candidate): LineVerdict =
     return {
       ok: true,
       message: `Release to let ${nameOf(from)} consult ${nameOf(to)}. A consult line can point any way.`,
+    };
+  }
+  if (kind === 'observe') {
+    return {
+      ok: true,
+      message: `Release to let ${nameOf(from)} observe ${nameOf(to)}. It can only send suggestions into ${nameOf(to)}'s sessions.`,
     };
   }
   return { ok: true, message: `Release to delegate to ${nameOf(to)}.` };

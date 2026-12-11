@@ -36,6 +36,9 @@ const removedLineText = (
   if (line.kind === 'consult') {
     return `Removed the consult line from ${name(line.fromSeatId)} to ${name(line.toSeatId)}.`;
   }
+  if (line.kind === 'observe') {
+    return `Removed the observe line: ${name(line.fromSeatId)} no longer watches ${name(line.toSeatId)}.`;
+  }
   const rest = drawing.lines.filter((row) => row.id !== line.id);
   const loose = unattachedIds([line.fromSeatId, line.toSeatId], rest, drawing.ownerLines);
   if (loose.size === 0) {
@@ -94,6 +97,12 @@ export const lineRemovalText = (
     return { title: 'Delete the line?', description: end };
   }
   const [from, to] = [name(line.fromSeatId), name(line.toSeatId)];
+  if (line.kind === 'observe') {
+    return {
+      title: `Delete the observe line from ${from} to ${to}?`,
+      description: `${from} no longer sees what ${to} says and can no longer send it suggestions. An observe line attaches nothing, so no seat is left unattached. ${end}`,
+    };
+  }
   if (line.kind === 'consult') {
     return {
       title: `Delete the consult line between ${from} and ${to}?`,

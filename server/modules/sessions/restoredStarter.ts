@@ -9,7 +9,7 @@ import { continuedStarter, gone } from './continuedStarter';
 import type { StarterProvider } from './heldRestore';
 import { hubAttachOf } from './hubAttach';
 import type { HubContext } from './hubOps';
-import { readLibrary, refreshSeat, sessionGranted } from './libraryDelivery';
+import { libraryKindOf, readLibrary, refreshSeat, sessionGranted } from './libraryDelivery';
 import { ownedSession } from './sessions';
 import { sessionPlace } from './sessionPlace';
 import type { Runner } from './turnStarter';
@@ -37,10 +37,13 @@ export const restoredStarterWith =
     const agent = await findAgent(userId, agentId);
     if ((await sessionPlace(userId, agentId, session)) === null) throw gone();
     const consult = session.mode === 'consult';
-    const library = unwrapNote(await readLibrary(agent, userId, consult, session.projectId));
+    const observe = session.mode === 'observe';
+    const library = unwrapNote(
+      await readLibrary(agent, userId, libraryKindOf(session.mode), session.projectId),
+    );
     const { lineContext, rows } = library;
     const granted = unwrapNote(
-      await sessionGranted(library.granted, { userId, sessionId, agentId, consult }),
+      await sessionGranted(library.granted, { userId, sessionId, agentId, consult, observe }),
     );
     await refreshSeat(session, granted, lineContext);
     const start = await continuedStarter(

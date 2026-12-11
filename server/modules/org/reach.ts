@@ -149,6 +149,33 @@ export const consultReach = async (userId: number, agentId: number): Promise<Del
   return { seated: rows.length > 0, targets: targetsOf(rows) };
 };
 
+export const observedReach = async (userId: number, agentId: number): Promise<DelegateReach> => {
+  const rows = await sequelize.query<ReachRow>(
+    `SELECT DISTINCT "to"."agentId", "a"."name", "a"."description", "to"."maxRunning", "l"."backBrief", "l"."closingChecklist"
+     FROM "orgSeats" AS "from"
+     LEFT JOIN "orgLines" AS "l" ON "l"."fromSeatId" = "from"."id" AND "l"."kind" = 'observe'
+     LEFT JOIN "orgSeats" AS "to" ON "to"."id" = "l"."toSeatId"
+     LEFT JOIN "agents" AS "a" ON "a"."id" = "to"."agentId"
+     WHERE "from"."agentId" = :agentId AND "from"."userId" = :userId
+     ORDER BY "a"."name", "to"."agentId"`,
+    { replacements: { userId, agentId }, type: QueryTypes.SELECT },
+  );
+  return { seated: rows.length > 0, targets: targetsOf(rows) };
+};
+
+export const observersOf = async (userId: number, agentId: number): Promise<Array<number>> =>
+  (
+    await sequelize.query<{ agentId: number }>(
+      `SELECT DISTINCT "from"."agentId"
+       FROM "orgSeats" AS "to"
+       JOIN "orgLines" AS "l" ON "l"."toSeatId" = "to"."id" AND "l"."kind" = 'observe'
+       JOIN "orgSeats" AS "from" ON "from"."id" = "l"."fromSeatId"
+       WHERE "to"."agentId" = :agentId AND "to"."userId" = :userId
+       ORDER BY "from"."agentId"`,
+      { replacements: { userId, agentId }, type: QueryTypes.SELECT },
+    )
+  ).map((row) => row.agentId);
+
 // A seat above the asking seat in its chain of command, or one of that seat's consult partners.
 export interface ChainSeat {
   agentId: number;
