@@ -44,11 +44,15 @@ export interface SetupRow {
   readonly detail: string;
 }
 
-const manifestDetail = ({ manifest, kinds }: AutoMergeReadiness): string => {
+export const branchOf = (readiness: AutoMergeReadiness): string =>
+  readiness.baseRef ?? 'the default branch';
+
+const manifestDetail = (readiness: AutoMergeReadiness): string => {
+  const { manifest, kinds } = readiness;
   if (manifest.state === 'found') {
     return `valid; ${manifest.namedKinds} of ${kinds.length} kinds named`;
   }
-  if (manifest.state === 'missing') return 'No verification.json on the default branch.';
+  if (manifest.state === 'missing') return `No verification.json on ${branchOf(readiness)}.`;
   return manifest.problem ?? 'verification.json could not be read.';
 };
 
@@ -67,7 +71,8 @@ export const setupRowsOf = (readiness: AutoMergeReadiness): Array<SetupRow> => {
       id: 'feature-map.json',
       catches: 'needed because ui-proof is mapped to a check',
       state: featureMap.state === 'ok' ? 'found' : 'missing',
-      detail: featureMap.state === 'ok' ? 'valid' : 'No such file on the default branch.',
+      detail:
+        featureMap.state === 'ok' ? 'valid' : `No feature-map.json on ${branchOf(readiness)}.`,
     });
   }
   return rows;

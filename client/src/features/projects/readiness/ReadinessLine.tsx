@@ -70,7 +70,7 @@ const LeadIcon = ({
 const MergeSetting = ({ project }: { readonly project: Project }): ReactElement => {
   const current = mergeChoices.find((choice) => choice.value === project.gitApprovals.merge);
   return (
-    <span className="flex items-center gap-1.5 text-small text-dim max-sm:flex-1 max-sm:flex-wrap">
+    <span className="flex items-center gap-1.5 text-small text-dim max-sm:basis-full">
       Merging: <b className="font-medium text-fg">{current?.label ?? project.gitApprovals.merge}</b>
       <a
         href="#g-approvals"

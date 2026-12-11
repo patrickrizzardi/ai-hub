@@ -5,7 +5,13 @@ import { cx } from '@/lib/cx';
 import type { AutoMergeReadiness, KindReadiness } from '@shared/validation/AutoMergeReadiness';
 
 import type { SetupRow } from './readinessModel';
-import { evidenceFiles, isCoveredOrNa, kindsInGroup, setupRowsOf } from './readinessModel';
+import {
+  branchOf,
+  evidenceFiles,
+  isCoveredOrNa,
+  kindsInGroup,
+  setupRowsOf,
+} from './readinessModel';
 
 type ChipTone = 'covered' | 'na' | 'missing';
 
@@ -175,11 +181,11 @@ export const ReadinessDetail = ({
       className="[margin-top:-1px] rounded-b-control bg-panel ring-1 ring-line ring-inset"
     >
       <GroupHead
-        title="Setup on the default branch"
+        title={`Setup on ${branchOf(readiness)}`}
         subtitle="what every kind below relies on"
         count={`${setup.filter((row) => row.state === 'found').length} of ${setup.length}`}
       />
-      <ul aria-label="Setup on the default branch" className="m-0 list-none p-0">
+      <ul aria-label={`Setup on ${branchOf(readiness)}`} className="m-0 list-none p-0">
         {setup.map((row) => (
           <SetupRowItem key={row.id} row={row} />
         ))}
