@@ -22,3 +22,15 @@ export const patternsMatchingNoFile = (
       .map((pattern) => ({ category, pattern })),
   );
 };
+
+export const declaredSymlinks = (
+  mappings: Record<string, CategoryMapping>,
+  symlinks: ReadonlyArray<string>,
+): Array<{ category: string; path: string }> =>
+  declaredDefinitions(mappings).flatMap(({ category, patterns }) =>
+    symlinks
+      .filter((path) =>
+        patterns.some((pattern) => globMatches(pattern.toLowerCase(), path.toLowerCase())),
+      )
+      .map((path) => ({ category, path })),
+  );

@@ -48,6 +48,7 @@ const readyManifest: OkManifest = {
 const readyHeadFiles: VerdictFacts['headFiles'] = {
   kind: 'ok',
   paths: VERIFICATION_CATEGORIES.map((category) => `checks/${category.id}.cfg`),
+  symlinks: [],
 };
 
 const facts = (
@@ -393,7 +394,7 @@ describe('the verdict', () => {
   ])(
     'High: %s of a file the manifest declares as defining a check weakening it and still auto-merging; needsChief',
     (_name, files) => {
-      const missingAtHead = { kind: 'ok' as const, paths: [] };
+      const missingAtHead = { kind: 'ok' as const, paths: [], symlinks: [] };
       const decision = decideVerdict(facts({ files, headFiles: missingAtHead }));
       expect(decision.verdict).toBe('needsChief');
       expect(decision.reasons).toContainEqual(
@@ -415,7 +416,11 @@ describe('the verdict', () => {
     };
     for (const path of ['tools/deep/new.sh', 'makefile']) {
       const decision = decideVerdict(
-        facts({ files: [file(path, 'added')], manifest, headFiles: { kind: 'ok', paths: [path] } }),
+        facts({
+          files: [file(path, 'added')],
+          manifest,
+          headFiles: { kind: 'ok', paths: [path], symlinks: [] },
+        }),
       );
       expect(decision.verdict).toBe('needsChief');
     }
@@ -437,12 +442,40 @@ describe('the verdict', () => {
 
   test('High: a declaration with a typo matching no file leaving the real file undeclared; notReady naming it', () => {
     const decision = decideVerdict(
-      facts({ headFiles: { kind: 'ok', paths: ['checks/lint.cfg'] } }),
+      facts({ headFiles: { kind: 'ok', paths: ['checks/lint.cfg'], symlinks: [] } }),
     );
     expect(decision.verdict).toBe('notReady');
     expect(decision.missing[0]).toContain('format: checks/format.cfg');
     expect(decision.missing[0]).not.toContain('lint: checks/lint.cfg');
   });
+
+  test.each([
+    ['a declared file', 'checks/lint.cfg', ['checks/**']],
+    ['a file under a declared folder', 'tools/lint/run.sh', ['tools/lint/**']],
+  ])(
+    'High: %s being a symlink, so editing its undeclared target weakens the check and auto-merges; notReady naming it',
+    (_name, symlink, extraPaths) => {
+      const manifest: OkManifest = {
+        kind: 'ok',
+        mappings: {
+          ...readyManifest.mappings,
+          lint: { kind: 'check', check: 'ci', defines: extraPaths },
+        },
+      };
+      const decision = decideVerdict(
+        facts({
+          manifest,
+          headFiles: {
+            kind: 'ok',
+            paths: [...(readyHeadFiles.kind === 'ok' ? readyHeadFiles.paths : []), symlink],
+            symlinks: [symlink],
+          },
+        }),
+      );
+      expect(decision.verdict).toBe('notReady');
+      expect(decision.missing).toEqual([expect.stringContaining(`lint: ${symlink}`)]);
+    },
+  );
 
   test('High: a file list cut short passing as proof that every declaration matches; not read as ready', () => {
     const decision = decideVerdict(

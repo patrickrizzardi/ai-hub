@@ -1,5 +1,5 @@
 import type { MapFacts, ManifestFacts, ProtectionFacts } from './decide';
-import { patternsMatchingNoFile } from './checkDefinitionDoors';
+import { declaredSymlinks, patternsMatchingNoFile } from './checkDefinitionDoors';
 import type { HeadFilesFacts } from './headFiles';
 import {
   categoriesWithoutDefinitions,
@@ -66,6 +66,12 @@ export const readinessOf = ({
       if (dead.length > 0) {
         missing.push(
           `check-definition files matching no file in the repository: ${dead.map(({ category, pattern }) => `${category}: ${pattern}`).join(', ')}`,
+        );
+      }
+      const linked = declaredSymlinks(manifest.mappings, headFiles.symlinks);
+      if (linked.length > 0) {
+        missing.push(
+          `check-definition files that are symlinks, whose target a pull request could change without touching the declared path; declare the files they point to instead: ${linked.map(({ category, path }) => `${category}: ${path}`).join(', ')}`,
         );
       }
     }

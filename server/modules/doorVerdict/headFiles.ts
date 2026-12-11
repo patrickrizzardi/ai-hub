@@ -3,7 +3,10 @@ import { repoPath } from '../worktrees/paths';
 import { missingCommitProblem } from './heldCommit';
 
 export type HeadFilesFacts =
-  { kind: 'ok'; paths: Array<string> } | { kind: 'unreadable'; problem: string };
+  | { kind: 'ok'; paths: Array<string>; symlinks: Array<string> }
+  | { kind: 'unreadable'; problem: string };
+
+const SYMLINK_MODE = '120000';
 
 export const readHeadFiles = async (
   userId: number,
@@ -20,5 +23,11 @@ export const readHeadFiles = async (
         "the repository's file list is too long to read whole, so the declared check-definition files could not be matched against it",
     };
   }
-  return { kind: 'ok', paths: listed.entries.map((entry) => entry.name) };
+  return {
+    kind: 'ok',
+    paths: listed.entries.map((entry) => entry.name),
+    symlinks: listed.entries
+      .filter((entry) => entry.mode === SYMLINK_MODE)
+      .map((entry) => entry.name),
+  };
 };
