@@ -26,7 +26,7 @@ import type { Write } from './write';
  * Who verifies. An agent with a verifierLens (migration 82) can verify. The allowed agents are the
  * card's plan's own list (boardPlans.verifierAgentIds) when it has one, else the org's
  * (org/verifiers.ts); an empty or missing list means none. A card asks for lenses
- * (tasks.verifyLenses, picked at planning's O12 or set with create_task / update_task, verifyLenses.ts). The card's verifiers are the allowed agents whose
+ * (tasks.verifyLenses, picked at planning's O12). The card's verifiers are the allowed agents whose
  * lens the card asks for, one session each.
  *
  * Starting. When an agent finishes a card out of inProgress with claims (moves.ts checkedClaims)
@@ -210,10 +210,12 @@ export const startRound = async (
     verifiers,
     claims,
     workerSessionId,
+    leadSessionId: givenLead,
   }: {
     verifiers: ReadonlyArray<Verifier>;
     claims: ReadonlyArray<Claim>;
     workerSessionId: string | null;
+    leadSessionId?: string | undefined;
   },
 ): Promise<void> => {
   const last: number | null = await TaskVerification.max('round', {
@@ -221,7 +223,7 @@ export const startRound = async (
     transaction: write.transaction,
   });
   const round = (last ?? 0) + 1;
-  const leadSessionId = await finishersLeadOf(write, workerSessionId);
+  const leadSessionId = givenLead ?? (await finishersLeadOf(write, workerSessionId));
   const launches = verifiers.map((verifier) => ({
     agentId: verifier.agentId,
     lens: verifier.lens,

@@ -200,8 +200,6 @@ interface Opening {
   actor: Extract<Actor, { kind: 'agent' }>;
 }
 
-// The card's creation history line: nothing to its status, by whoever made it (the opening's actor
-// for a card filed for work that ran already, at the time it ran), with the reason when it needs no review.
 const recordCreation = async (
   write: Write,
   task: Task,
@@ -242,9 +240,7 @@ export const insertTask = async (
     planSessionId?: number | undefined;
     baseCommit?: string | null | undefined;
     verifyLenses?: ReadonlyArray<string> | undefined;
-    // the card must name its lenses (or none with a reason): create_task's
     lensesRequired?: boolean | undefined;
-    // the reason of verifyLenses [NO_VERIFY_LENS], written on the card's creation history line
     verifyNoneReason?: string | undefined;
     // for a card the plan files for work that already ran (planning/rapid.ts): the card starts
     // inProgress, and its one creation history line (from nothing to inProgress) is stamped `at`,

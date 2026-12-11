@@ -44,7 +44,6 @@ export interface CardInput {
   links: ReadonlyArray<string>;
   // the verifier lenses a card needs (O12)
   verifyLenses: ReadonlyArray<string>;
-  // the reason a card with no lens needs no review (NO_VERIFY_LENS), written on the card
   verifyNoneReason?: string;
   // set on a card whose work ran before the plan committed (O9 ranBefore), read from the run records
   ranBefore?: RanBeforeSpan;
@@ -57,7 +56,6 @@ const noneReasonOf = (input: CardInput): string => {
   return input.verifyNoneReason;
 };
 
-// A card's lenses as insertTask takes them: the lenses it needs, or NO_VERIFY_LENS with its reason.
 const verifyChoice = (
   input: CardInput,
   rest: { baseCommit: string | null },
@@ -336,7 +334,6 @@ export const docsInput = (
 export const lensesOf = (verify: CommandAnswer['verify'], key: string): ReadonlyArray<string> =>
   verify.find((entry) => entry.card === key)?.lenses ?? [];
 
-// The reason O12 gave for a card that needs no review.
 export const noReviewReasonOf = (
   verify: CommandAnswer['verify'],
   key: string,
