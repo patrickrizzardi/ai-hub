@@ -9,13 +9,12 @@ import type {
 import { liveWorktreeStatuses } from '../../../shared/validation/Worktree';
 import { shortSha as short } from '../git/git';
 import { repoGit } from '../git/repoGit';
-import { GithubError, githubApi } from '../github/client';
+import { githubApi } from '../github/client';
 import { LibraryError } from '../library/errors';
 import { shownText, WorktreeError } from './errors';
-import { branchPath, isProtectedBranch, readPull, remoteBranchTip, repoInfo } from './github';
-import type { PullSummary } from './github';
+import { isProtectedBranch, repoInfo } from './github';
 import { assessLoss, HUB_IDENTITY, markAttention, removeWorktree } from './lifecycle';
-import { withProjectLock } from './lock';
+import { withProjectLock, withPullLock } from './lock';
 import { repoPath } from './paths';
 import { attachGithub } from '../projects/attach';
 import { fetchRepo } from './fetch';
@@ -24,7 +23,13 @@ import type { GitProject, RepoProject } from './project';
 import { recordSessionPull } from '../sessionPulls/store';
 import { openPull, prCreateOfBranch } from './pullOpen';
 import { pickPull, siblingOpenPull } from './pull';
-import { pullToMerge } from './pullToMerge';
+import {
+  assertMergeable,
+  assertSamePull,
+  deleteRemoteBranch,
+  mergeOfRemoved,
+  pullOfRequest,
+} from './pullMergeSteps';
 import { refreshShared } from './shared';
 import { runningTurn } from '../sessions/turns';
 import { publishWorktree } from './store';
@@ -249,128 +254,51 @@ const prCreateOfWorktree = async (
   return { targetId: opened.number, text: `Opened pull request #${opened.number}: ${opened.url}` };
 };
 
-// Why GitHub did not do something, in the hub's words: GitHub's own text is not quoted here, since
-// this line reaches the agent inside an answer, outside the fence.
-const githubFailure = (error: unknown): string =>
-  error instanceof GithubError ? `GitHub answered ${error.status}` : 'GitHub could not be asked';
+const prMerge = async (userId: number, fields: GitChangeFields): Promise<GitActionDone> =>
+  withPullLock(fields.projectId, fields.prNumber ?? `branch:${fields.branch ?? ''}`, async () =>
+    mergePull(userId, fields),
+  );
 
-/*
- * Deletes a merged pull request's branch on GitHub, only while it is still at the merged head:
- * a branch that has moved on since (someone pushed to it after the merge) is kept, since deleting
- * it would throw that work away. A 404 on the delete counts as gone only once GitHub confirms the
- * ref is not there.
- */
-const deleteRemoteBranch = async (
-  token: string,
-  project: GitProject,
-  branch: string,
-  mergedHead: string,
-): Promise<string> => {
-  const tip = await remoteBranchTip(token, project.slug, branch).catch((error: unknown) => ({
-    unread: githubFailure(error),
-  }));
-  if (typeof tip === 'object' && tip !== null) {
-    return `The branch ${branch} was kept on GitHub: its commit could not be read (${tip.unread}).`;
-  }
-  if (tip === null) return `The branch ${branch} was already gone on GitHub.`;
-  if (tip !== mergedHead) {
-    return `The branch ${branch} was kept on GitHub: it has moved on to ${short(tip)} since the merged head ${short(mergedHead)}.`;
-  }
-  try {
-    await githubApi.request(
-      token,
-      'DELETE',
-      `/repos/${project.slug}/git/refs/heads/${branchPath(branch)}`,
-    );
-    return `The branch ${branch} was deleted on GitHub.`;
-  } catch (error) {
-    if (error instanceof GithubError && (error.kind === 'notFound' || error.status === 422)) {
-      const gone = await remoteBranchTip(token, project.slug, branch).then(
-        (now) => now === null,
-        () => false,
-      );
-      if (gone) return `The branch ${branch} was already gone on GitHub.`;
-    }
-    return `The branch ${branch} could not be deleted on GitHub (${githubFailure(error)}).`;
-  }
-};
-
-// A merge asked for a worktree removed since: done only if this merge happened (the worktree went
-// as merged with the pull request asked about, or GitHub says that pull request is merged); removed
-// for any other reason, or merged through another pull request, it is not this merge.
-const mergeOfRemoved = async (
-  row: Worktree,
-  fields: GitChangeFields,
-  { token, slug }: { token: string; slug: string },
-): Promise<GitActionDone> => {
-  const asked = fields.prNumber === null ? null : await readPull(token, slug, fields.prNumber);
-  const mergedThis =
-    row.status === 'merged' && (fields.prNumber === null || row.prNumber === fields.prNumber);
-  if (!mergedThis && asked?.merged !== true) {
-    throw new WorktreeError(
-      'The worktree was removed, and its pull request is not merged; nothing was done.',
-    );
-  }
-  const number = fields.prNumber ?? row.prNumber ?? 0;
-  return { targetId: number, text: `Pull request #${number} is merged and its worktree removed.` };
-};
-
-// The pull request still the one asked about: the same number, into the same base.
-const assertSamePull = (pull: PullSummary, fields: GitChangeFields): void => {
-  if (fields.prNumber !== null && pull.number !== fields.prNumber) {
-    throw new WorktreeError(
-      `The branch's pull request is now #${pull.number}, not #${fields.prNumber} that the merge was asked for; nothing was merged. Ask again.`,
-    );
-  }
-  if (fields.base !== null && pull.baseRef !== fields.base) {
-    throw new WorktreeError(
-      `Pull request #${pull.number} now merges into ${pull.baseRef}, not ${fields.base} as asked; nothing was merged. Ask again.`,
-    );
-  }
-};
-
-const prMerge = async (userId: number, fields: GitChangeFields): Promise<GitActionDone> => {
-  const row = await rowOf(userId, fields);
-  const project = await gitProjectOf(userId, row.projectId);
+const mergePull = async (userId: number, fields: GitChangeFields): Promise<GitActionDone> => {
+  const row = fields.worktreeId === null ? null : await rowOf(userId, fields);
+  const project = await gitProjectOf(userId, fields.projectId);
   const token = await gitTokenOf(userId);
-  if (row.removedAt !== null) return mergeOfRemoved(row, fields, { token, slug: project.slug });
-  const pull = await pullToMerge(token, project.slug, row, fields);
+  if (row !== null && row.removedAt !== null) {
+    return mergeOfRemoved(row, fields, { token, slug: project.slug });
+  }
+  const pull = await pullOfRequest(token, project.slug, row, fields);
   if (pull === null) {
-    throw new WorktreeError(`The branch ${row.branch} has no pull request to merge.`);
+    throw new WorktreeError(`The branch ${row?.branch ?? ''} has no pull request to merge.`);
   }
   assertSamePull(pull, fields);
   if (!pull.merged) {
-    if (row.removalReason !== null) throw new WorktreeError(GONE);
-    if (pull.state !== 'open') {
-      throw new WorktreeError(`Pull request #${pull.number} is closed, so it cannot be merged.`);
-    }
-    if (fields.commit !== null && pull.headSha !== fields.commit) {
-      throw new WorktreeError(
-        `Pull request #${pull.number} has moved on from ${short(fields.commit)} to ${short(pull.headSha)} since the merge was asked for, so it was not merged. Ask again.`,
-      );
-    }
+    if (row !== null && row.removalReason !== null) throw new WorktreeError(GONE);
+    assertMergeable(pull, fields);
     const method: GitMergeMethod = fields.method ?? 'squash';
     await githubApi.request(token, 'PUT', `/repos/${project.slug}/pulls/${pull.number}/merge`, {
       merge_method: method,
       sha: pull.headSha,
     });
   }
+  const branch = row?.branch ?? pull.headRef;
   const notes: Array<string> = [`Merged pull request #${pull.number} (${pull.url}).`];
   // Deleting the head branch on GitHub closes every other pull request from it, and the worktree
   // holds the branch those pull requests are about: read now, at the moment of deleting.
-  const sibling = await siblingOpenPull(token, project.slug, row.branch, pull.number);
+  const sibling = await siblingOpenPull(token, project.slug, branch, pull.number);
   if (sibling !== null) {
     notes.push(
-      `The branch ${row.branch} was kept on GitHub${fields.deleteBranch === true ? ' although deleting it was asked for' : ''}, and so were your worktree and its local branch: pull request #${sibling.number} (into ${sibling.baseRef}) is still open from it.`,
+      `The branch ${branch} was kept on GitHub${fields.deleteBranch === true ? ' although deleting it was asked for' : ''}${row === null ? `: pull request #${sibling.number} (into ${sibling.baseRef}) is still open from it.` : `, and so were your worktree and its local branch: pull request #${sibling.number} (into ${sibling.baseRef}) is still open from it.`}`,
     );
-    await row.update({ prNumber: sibling.number });
+    await row?.update({ prNumber: sibling.number });
     return { targetId: pull.number, text: notes.join(' ') };
   }
   if (fields.deleteBranch === true) {
-    notes.push(await deleteRemoteBranch(token, project, row.branch, pull.headSha));
+    notes.push(await deleteRemoteBranch(token, project, branch, pull.headSha));
   }
-  await row.update({ mergedAt: row.mergedAt ?? new Date(), prNumber: pull.number });
-  notes.push(await cleanUpMerged(row, pull.headSha));
+  if (row !== null) {
+    await row.update({ mergedAt: row.mergedAt ?? new Date(), prNumber: pull.number });
+    notes.push(await cleanUpMerged(row, pull.headSha));
+  }
   return { targetId: pull.number, text: notes.join(' ') };
 };
 
