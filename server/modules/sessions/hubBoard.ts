@@ -261,7 +261,12 @@ export const boardOps = (
       }),
     // move_task with escalate: the same grant as a move
     taskEscalate: async ({ id, reason }) =>
-      guarded(caller, 'mcp__hub__move_task', async () => escalateTask(userId, actor, id, reason)),
+      guarded(caller, 'mcp__hub__move_task', async () =>
+        escalateTask(userId, actor, id, {
+          reason,
+          beforeLandingOnOwner: async () => assertOwnerAskIsNew(caller, id, reason),
+        }),
+      ),
     // granted by the agent's verifierLens, not by attaching, so no attach check: the verification
     // row naming this session is what lets it answer (board/verify.ts)
     taskVerdict: async ({ taskId, ...input }) => {

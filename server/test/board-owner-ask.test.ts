@@ -72,6 +72,7 @@ const asked: Array<{ title: string; messages: ReadonlyArray<string> }> = [];
 interface World {
   worker: Call;
   taskId: () => Promise<number>;
+  ledCardId: () => Promise<number>;
 }
 
 let w: World;
@@ -98,6 +99,12 @@ beforeAll(async () => {
     tools: ['Read', 'mcp__hub__accept_task', 'mcp__hub__move_task'],
     projectIds: [project],
   });
+  const ledAgentId = await h.newAgent(user, {
+    name: 'Led',
+    tools: ['Read'],
+    projectIds: [project],
+  });
+  await h.newLine(user, await h.newSeat(user, agentId), await h.newSeat(user, ledAgentId));
   const socket = h.connect(user);
   await socket.opened;
   socket.send({ type: 'send', agentId, projectId: project, text: 'worker run' });
@@ -167,7 +174,19 @@ beforeAll(async () => {
     });
     return card.id;
   };
-  w = { worker: call, taskId };
+  const ledCardId = async (): Promise<number> => {
+    const card = await Task.create({
+      userId: user,
+      title: 'Approve the onboarding page you asked for',
+      notes: 'FYI, built as ordered.',
+      status: 'blocked',
+      blockedBy: 'lead',
+      blockedReason: 'Stuck',
+      assignedAgentId: ledAgentId,
+    });
+    return card.id;
+  };
+  w = { worker: call, taskId, ledCardId };
 });
 
 afterAll(async () => {
@@ -226,5 +245,36 @@ describe('a card blocked on the owner', () => {
       Promise.resolve({ verdict: 'refuse', words: 'billing export before friday' });
     const refused = await block(await w.taskId());
     expect(textOf(refused)).toContain('his words: "billing export before friday"');
+  });
+
+  test('Medium: a check that never answers holds the move past its timeout instead of letting it through', async () => {
+    const id = await w.taskId();
+    askModel = async () => new Promise(() => undefined);
+    const started = performance.now();
+    expect(textOf(await block(id))).toContain('now blocked');
+    expect(performance.now() - started).toBeLessThan(5000);
+  });
+
+  test('Medium: an escalation landing a card on the owner lets an ordered ask through unchecked', async () => {
+    askModel = async () => Promise.resolve({ verdict: 'refuse', words: 'i want it this week' });
+    const id = await w.ledCardId();
+    const refused = await w.worker('move_task', {
+      id,
+      to: 'blocked',
+      escalate: true,
+      reason: 'Please approve',
+    });
+    expect(refused.isError).toBe(true);
+    expect(textOf(refused)).toContain('Do the work');
+    expect((await Task.findByPk(id))?.blockedBy).toBe('lead');
+    askModel = async () => Promise.resolve({ verdict: 'pass', words: null });
+    const passed = await w.worker('move_task', {
+      id,
+      to: 'blocked',
+      escalate: true,
+      reason: 'A real decision',
+    });
+    expect(textOf(passed)).toContain('waits on the owner');
+    expect((await Task.findByPk(id))?.blockedBy).toBe('patrick');
   });
 });
