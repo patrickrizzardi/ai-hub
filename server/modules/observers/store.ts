@@ -2,13 +2,6 @@ import { QueryTypes } from 'sequelize';
 import type { Transaction } from 'sequelize';
 import { sequelize } from '../../database/models';
 
-/*
- * What an observer keeps (migration 162): one observerSessions row per observer agent and session
- * tree, naming the tree's root and the observer's current session; a cursor per watched session,
- * the id of the last sessionMessages row the observer was shown; and the suggestions it sent, which a
- * fresh observer session starts with so it does not repeat itself.
- */
-
 export interface ObserverKey {
   userId: number;
   observerAgentId: number;
@@ -24,7 +17,7 @@ export const observerRowOf = async (key: ObserverKey): Promise<ObserverRow | nul
   const rows = await sequelize.query<ObserverRow>(
     `SELECT "id", "userId", "observerAgentId", "rootSessionId", "sessionId" FROM "observerSessions"
      WHERE "userId" = :userId AND "observerAgentId" = :observerAgentId AND "rootSessionId" = :rootSessionId`,
-    { replacements: key, type: QueryTypes.SELECT },
+    { replacements: { ...key }, type: QueryTypes.SELECT },
   );
   return rows[0] ?? null;
 };
@@ -46,7 +39,6 @@ export const cursorsOf = async (observerId: number): Promise<Map<string, number>
   return new Map(rows.map((row) => [row.watchedSessionId, Number(row.lastMessageId)]));
 };
 
-// Creates the observer's row for its tree, or points an existing one at a new session (a rollover).
 export const saveObserverSession = async (
   key: ObserverKey,
   sessionId: string,
@@ -68,7 +60,6 @@ export const saveObserverSession = async (
   return Number(row.id);
 };
 
-// Moves the cursors forward (never back) to the given message ids.
 export const saveCursors = async (
   observerId: number,
   cursors: ReadonlyMap<string, number>,
@@ -107,10 +98,8 @@ export interface SentSuggestion {
   createdAt: Date;
 }
 
-// How many of the latest suggestions a fresh observer session is reminded of.
 const RECAP_SUGGESTIONS = 20;
 
-// The latest suggestions the observer sent, oldest first.
 export const recentSuggestionsOf = async (observerId: number): Promise<Array<SentSuggestion>> =>
   (
     await sequelize.query<SentSuggestion>(

@@ -53,7 +53,10 @@ import { StagedIdsSchema } from './BulkAgent';
 
 export const orgLineKinds = ['delegate', 'consult', 'observe'] as const;
 
-export const OrgLineKindSchema = v.picklist(orgLineKinds, 'kind must be delegate, consult or observe');
+export const OrgLineKindSchema = v.picklist(
+  orgLineKinds,
+  'kind must be delegate, consult or observe',
+);
 
 export type OrgLineKind = v.InferOutput<typeof OrgLineKindSchema>;
 

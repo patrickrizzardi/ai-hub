@@ -4,7 +4,7 @@ import type Session from '../../database/models/Session';
 import { cleanupSessionHubTools, hubTools } from '../../../shared/validation/Claude';
 import type { HubToolName } from '../../../shared/validation/Claude';
 import type { LineContextBlock } from '../../../shared/validation/ContextBreakdown';
-import type { LibraryItem } from '../../../shared/validation/Session';
+import type { LibraryItem, SessionMode } from '../../../shared/validation/Session';
 import type { AgentView } from '../../../shared/validation/Agent';
 import { buildLineContext } from '../claude/context/lineContext';
 import { OBSERVER_TOOL } from '../../../shared/validation/Observer';
@@ -165,18 +165,23 @@ export const sessionGranted = async (
   return succeed(hubTools.filter((name) => served.has(name)));
 };
 
+export type LibraryKind = 'work' | 'consult' | 'observe';
+
+export const libraryKindOf = (mode: SessionMode): LibraryKind =>
+  mode === 'consult' || mode === 'observe' ? mode : 'work';
+
 export const readLibrary = async (
   agent: AgentView,
   userId: number,
-  consult: boolean,
+  kind: LibraryKind,
   projectId: number | null,
-  observe = false,
 ): Promise<NoteResult<SessionLibrary>> => {
+  const consult = kind === 'consult';
   const [grant, lineContext, read] = await Promise.all([
     consult
       ? succeed<Array<HubToolName>>([])
       : attempt(async () => grantedHubTools(userId, agent.id, projectId)),
-    consult ? [] : buildLineContext(agent, observe ? ['observe'] : undefined),
+    consult ? [] : buildLineContext(agent, kind === 'observe' ? ['observe'] : undefined),
     loadContextRows(agent, projectId),
   ]);
   // the grant reads the session's project's runbooks too (read_runbook), so a failed read of them is

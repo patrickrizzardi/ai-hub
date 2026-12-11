@@ -77,20 +77,21 @@ export const buildRunOptions = async (
   const consult = mode === 'consult';
   const observe = mode === 'observe';
   // a consult or observer session gets no remote MCP servers; the rows carry no key
-  const remoteMcp = consult || observe
-    ? []
-    : (await findMcpServers(agent.userId, agent.mcpServerIds)).map(
-        ({ id, userId, name, url, secretId, oauthSecretId, sshServerId, sshPort }) => ({
-          id,
-          userId,
-          name,
-          url,
-          secretId,
-          oauthSecretId,
-          sshServerId,
-          sshPort,
-        }),
-      );
+  const remoteMcp =
+    consult || observe
+      ? []
+      : (await findMcpServers(agent.userId, agent.mcpServerIds)).map(
+          ({ id, userId, name, url, secretId, oauthSecretId, sshServerId, sshPort }) => ({
+            id,
+            userId,
+            name,
+            url,
+            secretId,
+            oauthSecretId,
+            sshServerId,
+            sshPort,
+          }),
+        );
   // a work session's Bash calls are guarded against freezing (bashIdle/hook.ts); consult and brief
   // sessions have Bash denied by the mode hook, which has the only PreToolUse entry there
   const hooks =

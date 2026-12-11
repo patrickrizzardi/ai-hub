@@ -31,7 +31,7 @@ import { opsMadeElsewhere } from './hubOpsElsewhere';
 import { createHubOps } from './hubOps';
 import type { HubContext } from './hubOps';
 import { inboxOf } from './inbox';
-import { readLibrary, refreshSeat, sessionGranted } from './libraryDelivery';
+import { libraryKindOf, readLibrary, refreshSeat, sessionGranted } from './libraryDelivery';
 import { continuedStarter, gone } from './continuedStarter';
 import { turnStarter } from './turnStarter';
 import type { Runner } from './turnStarter';
@@ -341,7 +341,7 @@ const startSession = async (
   const observe = mode === 'observe';
   // what the agent is served and told now; every later message works both out again
   // a failed read is thrown as the database's own error, which the socket logs (ws/sessions.ts)
-  const library = unwrapNote(await readLibrary(agent, userId, consult, projectId, observe));
+  const library = unwrapNote(await readLibrary(agent, userId, libraryKindOf(mode), projectId));
   const { lineContext, rows, items } = library;
   const granted = unwrapNote(
     await sessionGranted(library.granted, {
@@ -513,7 +513,7 @@ const continueSession = async (
     const consult = session.mode === 'consult';
     const observe = session.mode === 'observe';
     const library = unwrapNote(
-      await readLibrary(agent, userId, consult, session.projectId, observe),
+      await readLibrary(agent, userId, libraryKindOf(session.mode), session.projectId),
     );
     const { lineContext, rows, items: now } = library;
     const granted = unwrapNote(

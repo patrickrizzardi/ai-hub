@@ -221,7 +221,7 @@ export interface Harness {
     userId: number,
     fromSeatId: number,
     toSeatId: number,
-    kind?: 'delegate' | 'consult',
+    kind?: 'delegate' | 'consult' | 'observe',
   ) => Promise<number>;
   // opens the session socket; null is a caller with no user, origin null sends no Origin header
   connect: (userId: number | null, options?: { origin?: string | null }) => SocketClient;

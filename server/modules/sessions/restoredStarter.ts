@@ -9,7 +9,7 @@ import { continuedStarter, gone } from './continuedStarter';
 import type { StarterProvider } from './heldRestore';
 import { hubAttachOf } from './hubAttach';
 import type { HubContext } from './hubOps';
-import { readLibrary, refreshSeat, sessionGranted } from './libraryDelivery';
+import { libraryKindOf, readLibrary, refreshSeat, sessionGranted } from './libraryDelivery';
 import { ownedSession } from './sessions';
 import { sessionPlace } from './sessionPlace';
 import type { Runner } from './turnStarter';
@@ -39,7 +39,7 @@ export const restoredStarterWith =
     const consult = session.mode === 'consult';
     const observe = session.mode === 'observe';
     const library = unwrapNote(
-      await readLibrary(agent, userId, consult, session.projectId, observe),
+      await readLibrary(agent, userId, libraryKindOf(session.mode), session.projectId),
     );
     const { lineContext, rows } = library;
     const granted = unwrapNote(

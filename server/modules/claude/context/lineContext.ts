@@ -327,7 +327,7 @@ const observeBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null
       ...targets.map(describedLine),
       '',
       'In your observer session the hub sends you what was said in their sessions since your ' +
-        'last look: the owner\'s messages, messages between agents, the agent\'s own answers and ' +
+        "last look: the owner's messages, messages between agents, the agent's own answers and " +
         'its thinking; never tool calls or tool results. Each session is named by its sessionId. ' +
         'Your one tool is suggest, which sends a short suggestion into one of those sessions, by ' +
         'sessionId; it reaches the agent as a message from you and it may follow it or not. You ' +
@@ -363,9 +363,9 @@ export const lineContextBlocks = async (
     Object.entries(BLOCKS)
       .filter(([kind]) => only === undefined || only.includes(kind))
       .map(async ([kind, { build }]) => {
-      const block = await build(seat);
-      return block === null ? [] : [{ kind, ...block }];
-    }),
+        const block = await build(seat);
+        return block === null ? [] : [{ kind, ...block }];
+      }),
   );
   return built.flat();
 };

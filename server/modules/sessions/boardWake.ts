@@ -26,6 +26,7 @@ import type { BoardWakeLine } from './hubMessage';
 import { watchCardAnswers } from './planChat';
 import { onSettledHolding } from './reports';
 import type { SettledHow } from './reports';
+import { watchObservers } from '../observers/trigger';
 import { watchVerifiers } from './verifiers';
 
 /*
@@ -299,5 +300,6 @@ export const watchTaskBoard = (): void => {
     ).catch(failed(`Waking session ${sessionId} for card ${taskId}'s time box failed`));
   });
   watchVerifiers();
+  watchObservers();
   watchCardAnswers();
 };
