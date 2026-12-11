@@ -161,7 +161,10 @@ export const lineRefusal = (
         existing.kind === line.kind,
     )
   ) {
-    return { reason: 'duplicate', message: `${from} already has a ${line.kind} line to ${to}.` };
+    return {
+      reason: 'duplicate',
+      message: `${from} already has ${line.kind === 'observe' ? 'an' : 'a'} ${line.kind} line to ${to}.`,
+    };
   }
   if (line.kind !== 'delegate') return null;
 

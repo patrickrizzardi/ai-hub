@@ -92,8 +92,9 @@ export const StatesView = ({
             Every session in the Running view is one of these. The dot, the tint and the ring on a
             node say what is happening, and so does its edge: a light circling it means the session
             is working, a ring breathing round it means it wants you. The chevrons on its line say
-            what is being sent. Lines keep their colour by type, blue for delegate and purple for
-            consult, whatever state the session is in. With reduced motion on, the edges stay still.
+            what is being sent. Lines keep their colour by type, blue for delegate, purple for
+            consult and teal for observe, whatever state the session is in. With reduced motion on,
+            the edges stay still.
           </p>
           <Heading>Session states</Heading>
           <Grid>

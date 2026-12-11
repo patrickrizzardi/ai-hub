@@ -29,10 +29,10 @@ const shortcuts: ReadonlyArray<ShortcutGroup> = [
       { label: 'Delegate line', keys: 'Drag from the bottom handle' },
       { label: 'Consult line', keys: 'Drag from a side handle' },
       {
-        label: 'Observe line',
+        label: 'Observe line (Option on a Mac)',
         keys: (
           <>
-            <Kbd>Alt</Kbd> (<Kbd>Option</Kbd> on a Mac) and drag from a side handle
+            <Kbd>Alt</Kbd> drag a side handle
           </>
         ),
       },

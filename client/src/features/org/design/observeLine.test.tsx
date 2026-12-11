@@ -50,7 +50,7 @@ test('an Alt drag from a side handle draws an observe line, a duplicate is refus
 
   altDrag(await handleOf('planner', 'right'), { x: 112, y: 428 });
   expect((await screen.findByRole('alert')).textContent).toContain(
-    'planner already has a observe line to executor.',
+    'planner already has an observe line to executor.',
   );
   expect(lineWrites(hub.requests)).toHaveLength(1);
 
