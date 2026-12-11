@@ -1359,18 +1359,20 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
   }
 
   const routeOpen = (w: World, pulls: Array<HubPull>): void => {
-    api.route('GET', `/repos/${w.slug}/pulls`, {
-      body: pulls.map((pull) => ({
-        number: pull.number,
-        state: 'open',
-        draft: pull.draft === true,
-        title: 'Work',
-        html_url: `https://github.com/${w.slug}/pull/${pull.number}`,
-        updated_at: '2026-12-11T10:00:00Z',
-        labels: [],
-        head: { sha: pull.sha, ref: pull.branch, repo: { full_name: w.slug } },
-      })),
-    });
+    api.route('GET', `/repos/${w.slug}/pulls`, () => ({
+      body: pulls
+        .filter((pull) => mergesOf(w, pull.number) === 0)
+        .map((pull) => ({
+          number: pull.number,
+          state: 'open',
+          draft: pull.draft === true,
+          title: 'Work',
+          html_url: `https://github.com/${w.slug}/pull/${pull.number}`,
+          updated_at: '2026-12-11T10:00:00Z',
+          labels: [],
+          head: { sha: pull.sha, ref: pull.branch, repo: { full_name: w.slug } },
+        })),
+    }));
     for (const pull of pulls) {
       api.route(
         'GET',
@@ -1598,37 +1600,52 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
       expect([71, 72, 73].map((number) => mergesOf(w, number))).toEqual([1, 1, 0]);
     });
 
-    test('High: a pull request that moved after the hub looked being merged or asked about at the head it had before', async () => {
+    test('High: a pull request that moved after the hub looked being merged or asked about at the head it had before, or its old request staying open beside the new one or after the merge', async () => {
       const w = await world('gated');
       routeRequiredChecks(api, w.slug);
       const pull = await hubPull(w, 74, ['src/lib.rs']);
       routeOpen(w, [pull]);
       expect((await verdictOf(w, 74)).verdict).toBe('wouldAutoMerge');
-      await commitFile(pull.session, pull.path, 'moved-on.ts');
-      const moved = await headOf(w, pull.path);
-      routeCiGreen(w, moved);
-      api.route('GET', `/repos/${w.slug}/pulls/74`, {
-        body: {
-          number: 74,
-          state: 'open',
-          title: 'Work',
-          html_url: `https://github.com/${w.slug}/pull/74`,
-          head: { ref: pull.branch, sha: moved },
-          base: { ref: 'main' },
-        },
-      });
-      api.route('GET', `/repos/${w.slug}/pulls/74/files`, {
-        body: [{ filename: 'db/migrations/20261211_moved.sql', status: 'added' }],
-      });
-      routeOpen(w, [{ ...pull, sha: moved }]);
-      await sweepOnce();
+      const moveHead = async (file: string, migration: string): Promise<string> => {
+        await commitFile(pull.session, pull.path, file);
+        const moved = await headOf(w, pull.path);
+        routeCiGreen(w, moved);
+        api.route('GET', `/repos/${w.slug}/pulls/74`, {
+          body: {
+            number: 74,
+            state: 'open',
+            title: 'Work',
+            html_url: `https://github.com/${w.slug}/pull/74`,
+            head: { ref: pull.branch, sha: moved },
+            base: { ref: 'main' },
+          },
+        });
+        api.route('GET', `/repos/${w.slug}/pulls/74/files`, {
+          body: [{ filename: migration, status: 'added' }],
+        });
+        routeOpen(w, [{ ...pull, sha: moved }]);
+        await sweepOnce();
+        return moved;
+      };
+      const firstMove = await moveHead('moved-on.ts', 'db/migrations/20261211_moved.sql');
       expect(mergesOf(w, 74)).toBe(0);
-      const asked = await pendingFor(w);
-      expect(asked).toHaveLength(1);
-      expect((await detailOf(w, asked[0]?.id ?? 0)).proposed['commit']).toBe(moved);
+      const [asked] = await pendingFor(w);
+      expect(await pendingFor(w)).toHaveLength(1);
+      expect((await detailOf(w, asked?.id ?? 0)).proposed['commit']).toBe(firstMove);
+
+      const secondMove = await moveHead('moved-again.ts', 'db/migrations/20261211_again.sql');
+      const [replacement] = await pendingFor(w);
+      expect(await pendingFor(w)).toHaveLength(1);
+      expect(replacement?.id).not.toBe(asked?.id);
+      expect((await detailOf(w, replacement?.id ?? 0)).proposed['commit']).toBe(secondMove);
+      expect(mergesOf(w, 74)).toBe(0);
+
+      await moveHead('moved-twice.ts', 'src/moved-twice.rs');
+      expect(mergesOf(w, 74)).toBe(1);
+      expect(await pendingFor(w)).toEqual([]);
     });
 
-    test('High: a draft merged because its verdict is wouldAutoMerge, or not merged once it is ready', async () => {
+    test('High: a draft merged because its verdict is wouldAutoMerge, by the sweep or by pr_merge, or not merged once it is ready', async () => {
       const w = await world('gated');
       routeRequiredChecks(api, w.slug);
       const pull = await hubPull(w, 76, ['src/lib.rs']);
@@ -1643,7 +1660,10 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
       });
       api.route('GET', `/repos/${w.slug}/pulls/76`, { body: pullBody(true) });
       routeOpen(w, [{ ...pull, draft: true }]);
+      expect((await verdictOf(w, 76)).verdict).toBe('wouldAutoMerge');
       await sweepOnce();
+      const asked = await pull.session.call('mcp__hub__pr_merge', { deleteBranch: false });
+      expect(asked.text).toContain('Nothing was asked of the owner');
       expect(mergesOf(w, 76)).toBe(0);
       expect(await pendingFor(w)).toEqual([]);
       api.route('GET', `/repos/${w.slug}/pulls/76`, { body: pullBody(false) });
@@ -1664,6 +1684,10 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
         { number: 77, sha: plain.sha, branch: plain.branch },
         { number: 78, sha: migration.sha, branch: migration.branch },
       ]);
+      expect([(await verdictOf(w, 77)).verdict, (await verdictOf(w, 78)).verdict]).toEqual([
+        'wouldAutoMerge',
+        'needsChief',
+      ]);
       await sweepOnce();
       expect([77, 78].map((number) => mergesOf(w, number))).toEqual([0, 0]);
       expect(await pendingFor(w)).toEqual([]);
@@ -1675,12 +1699,41 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
       const pull = await hubPull(w, 79, ['src/lib.rs']);
       routeOpen(w, [pull]);
       expect((await verdictOf(w, 79)).verdict).toBe('wouldAutoMerge');
+      api.route('PUT', `/repos/${w.slug}/pulls/79/merge`, async () => {
+        for (let waited = 0; mergesOf(w, 79) < 2 && waited < 1500; waited += 20) {
+          await Bun.sleep(20);
+        }
+        api.route('GET', `/repos/${w.slug}/pulls/79`, {
+          body: {
+            number: 79,
+            state: 'closed',
+            merged: true,
+            title: 'Work',
+            html_url: `https://github.com/${w.slug}/pull/79`,
+            head: { ref: pull.branch, sha: pull.sha },
+            base: { ref: 'main' },
+          },
+        });
+        return { body: { merged: true } };
+      });
       const [merged] = await Promise.all([
         pull.session.call('mcp__hub__pr_merge', { deleteBranch: false }),
         sweepOnce(),
       ]);
       expect(merged.error).toBe(false);
       expect(mergesOf(w, 79)).toBe(1);
+    });
+
+    test('High: the hub not merging a two-way pull request whose worktree is gone, so it waits for ever', async () => {
+      const w = await world('gated');
+      routeRequiredChecks(api, w.slug);
+      const pull = await hubPull(w, 80, ['src/lib.rs']);
+      routeOpen(w, [pull]);
+      const removed = await pull.session.call('mcp__hub__worktree_remove');
+      expect(removed.error).toBe(false);
+      await sweepOnce();
+      expect(mergesOf(w, 80)).toBe(1);
+      expect(await pendingFor(w)).toEqual([]);
     });
   });
 });

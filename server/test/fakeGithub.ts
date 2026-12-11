@@ -183,12 +183,16 @@ export interface FakeGithub {
   url: string;
   requests: Array<ApiRequest>;
   // answers METHOD path (the path with its query string, matched exactly first, then without it)
-  route: (method: string, path: string, answer: ApiAnswer | ((body: unknown) => ApiAnswer)) => void;
+  route: (
+    method: string,
+    path: string,
+    answer: ApiAnswer | ((body: unknown) => ApiAnswer | Promise<ApiAnswer>),
+  ) => void;
   stop: () => Promise<void>;
 }
 
 export const startFakeGithub = (): FakeGithub => {
-  const routes = new Map<string, ApiAnswer | ((body: unknown) => ApiAnswer)>();
+  const routes = new Map<string, ApiAnswer | ((body: unknown) => ApiAnswer | Promise<ApiAnswer>)>();
   const requests: Array<ApiRequest> = [];
   const server = Bun.serve({
     port: 0,
@@ -208,7 +212,7 @@ export const startFakeGithub = (): FakeGithub => {
       if (found === undefined) {
         return Response.json({ message: 'Not Found' }, { status: 404 });
       }
-      const answer = typeof found === 'function' ? found(body) : found;
+      const answer = typeof found === 'function' ? await found(body) : found;
       const init = {
         status: answer.status ?? (answer.body === undefined ? 204 : 200),
         headers: answer.headers ?? {},
