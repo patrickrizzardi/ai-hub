@@ -1,0 +1,88 @@
+#!/bin/sh
+# cspell:words GOMAXPROCS
+# usage: gate.sh LEASE_DIR COMMAND [ARGS...]
+# A heavy run takes one core slot (a flock on a file), then one more if one is free right now, and
+# runs pinned to their cores. The kernel drops a flock when its holder dies, so a SIGKILL frees the
+# slots with no cleanup. fds 8 (queue) and 9, 7, 6... (slots) must stay below 10: dash opens no
+# higher in a redirection.
+lease=$1
+shift
+
+# a run started by a gated run (bun run test starts bun test) already holds its cores
+if [ -n "${HUB_HEAVY_CORES-}" ]; then exec "$@"; fi
+
+if [ ! -f "$lease/slots" ]; then
+  echo "hub: no core slots at $lease; the hub did not prepare them for this launch" >&2
+  exit 1
+fi
+slotCount=$(cat "$lease/slots")
+maxSlots=$(cat "$lease/max")
+poll=$(cat "$lease/poll")
+reportSeconds=$(cat "$lease/report-seconds")
+reportPolls=$(cat "$lease/report-polls")
+
+exec 8<"$lease/queue"
+until flock -w "$reportSeconds" 8; do
+  echo "hub: waiting in line for a core slot (a heavy run is ahead of this one)" >&2
+done
+
+held=""
+fd=9
+waited=0
+while [ -z "$held" ]; do
+  slot=0
+  while [ "$slot" -lt "$slotCount" ]; do
+    eval "exec $fd<\"\$lease/slot-$slot\""
+    if flock -n "$fd"; then
+      held=$slot
+      break
+    fi
+    eval "exec $fd<&-"
+    slot=$((slot + 1))
+  done
+  if [ -z "$held" ]; then
+    sleep "$poll"
+    waited=$((waited + 1))
+    if [ "$waited" -ge "$reportPolls" ]; then
+      echo "hub: all $slotCount core slots are busy; this run is next in line" >&2
+      waited=0
+    fi
+  fi
+done
+
+# one more slot only if one is free this instant: alone a run gets 8 cores, a busy box gives 1 slot
+taken=1
+fd=7
+slot=0
+while [ "$taken" -lt "$maxSlots" ] && [ "$slot" -lt "$slotCount" ]; do
+  eval "exec $fd<\"\$lease/slot-$slot\""
+  if flock -n "$fd"; then
+    held="$held $slot"
+    taken=$((taken + 1))
+    fd=$((fd - 1))
+  else
+    eval "exec $fd<&-"
+  fi
+  slot=$((slot + 1))
+done
+exec 8<&-
+
+cores=""
+for slot in $held; do
+  cores="${cores:+$cores,}$(cat "$lease/cores-$slot")"
+done
+count=$(printf "%s\n" "$cores" | tr ',' '\n' | wc -l)
+
+cap() {
+  eval "current=\${$1-}"
+  case "$current" in
+    '' | *[!0-9]*) ;;
+    *) if [ "$current" -le "$count" ]; then return; fi ;;
+  esac
+  export "$1=$count"
+}
+for variable in RUST_TEST_THREADS NEXTEST_TEST_THREADS CARGO_BUILD_JOBS GOMAXPROCS; do
+  cap "$variable"
+done
+export HUB_HEAVY_CORES="$cores"
+exec taskset -c "$cores" "$@"
