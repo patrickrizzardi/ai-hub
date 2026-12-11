@@ -4,6 +4,7 @@ import type { RunOptions, startTurn, TurnPrompt } from '../modules/claude/execut
 import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
 import { predictedLine, timeBoxLine } from '../modules/board/spike';
+import { hubSettings, updateHubSettings } from '../modules/settings/hubSettings';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 import { textOf } from '../modules/claude/turnInput';
@@ -46,8 +47,14 @@ const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
   const run: Run = { sessionId: session.id, prompt: text, options, sent: [], finished: false };
   runs.push(run);
   const ended = Promise.withResolvers<undefined>();
-  const gate =
-    /^GATE (\S+)/.exec(text)?.[1] ?? (text.startsWith(VERIFYING) ? `V:${session.id}` : undefined);
+  let cancelled = false;
+  const verifierRun =
+    text.startsWith(VERIFYING) ||
+    (text.includes('Carry on from where you stopped') &&
+      runs.some(
+        (earlier) => earlier.sessionId === session.id && earlier.prompt.startsWith(VERIFYING),
+      ));
+  const gate = /^GATE (\S+)/.exec(text)?.[1] ?? (verifierRun ? `V:${session.id}` : undefined);
   if (gate === undefined) ended.resolve(undefined);
   else gates.set(gate, () => ended.resolve(undefined));
   const done = (async () => {
@@ -58,7 +65,7 @@ const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
       type: 'turnEnd',
       resultUuid: crypto.randomUUID(),
       isError: false,
-      cancelled: false,
+      cancelled,
       terminalReason: null,
       undelivered: [],
       durationMs: 0,
@@ -71,7 +78,7 @@ const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
       resultUuid: crypto.randomUUID(),
       isError: false,
       failure: null,
-      cancelled: false,
+      cancelled,
       terminalReason: null,
       turnUsd: 0,
       totalUsd: 0,
@@ -93,6 +100,7 @@ const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
       return crypto.randomUUID();
     },
     cancel: () => {
+      cancelled = true;
       ended.resolve(undefined);
     },
     done,
@@ -298,9 +306,24 @@ describe('verification on finish', () => {
   // the worker's run instead of the card and its claims; all passing not moving the card to done.
   test('every verifier passing moves the card to done', async () => {
     const card = await queuedCard('All pass', { verifyLenses: ['security', 'code'] });
-    await finishedBy('ap', card);
+    const { lead } = await finishedBy('ap', card);
     expect((await cardOf(card)).status).toBe('needsReview');
     const verifiers = await verifierRuns(card, 2);
+    // Bug caught: verifier sessions had no parent, so the lead's agent tree never listed them and no
+    // hold from above reached them (Chief, 2026-12-11)
+    const tree = (await h.api(w.user, 'GET', `/api/v1/sessions/${lead.sessionId}/tree`))
+      .json as Array<{
+      id: string;
+      parentSessionId: string | null;
+      hubVerifier: { lens: string } | null;
+    }>;
+    const rows = await TaskVerification.findAll({ where: { taskId: card } });
+    expect(
+      tree
+        .filter((entry) => entry.hubVerifier !== null)
+        .map((entry) => [entry.id, entry.parentSessionId, entry.hubVerifier?.lens])
+        .sort(),
+    ).toEqual(rows.map((row) => [row.sessionId, lead.sessionId, row.lens]).sort());
     expect(verifiers.map((run) => run.prompt.includes('server/test/x.test.ts: 3 pass'))).toEqual([
       true,
       true,
@@ -313,6 +336,71 @@ describe('verification on finish', () => {
     }
     const done = await cardOf(card);
     expect(done.status).toBe('done');
+    // no report from a verifier reaches its lead: the hub collects the verdict
+    for (const run of verifiers) release(`V:${run.sessionId}`);
+    await until(() => (verifiers.every((run) => run.finished) ? true : undefined));
+    expect(lead.sent.some((text) => text.includes('done: You are verifying'))).toBe(false);
+  });
+
+  const control = async (sessionId: string, verb: 'stop' | 'kill' | 'resume'): Promise<void> => {
+    const answer = await h.api(w.user, 'POST', `/api/v1/agent-controls/${sessionId}/${verb}`);
+    expect(answer.status).toBe(200);
+  };
+
+  // Bug caught (Chief, 2026-12-11): Pause, Stop and Kill on the lead's tree did not reach the card's
+  // verifiers, which kept running; a held verifier recorded as ending without a verdict at once, so
+  // Resume could never finish the round.
+  test('a Stop on the lead holds its verifier, and Resume lets it finish the round', async () => {
+    const card = await queuedCard('Stop reaches verifiers', { verifyLenses: ['security'] });
+    const { lead } = await finishedBy('sr', card);
+    const [verifier] = await verifierRuns(card, 1);
+    if (verifier === undefined) throw new Error('one verifier');
+    await control(lead.sessionId, 'stop');
+    await until(() => (verifier.finished ? true : undefined));
+    const view = (await h.api(w.user, 'GET', `/api/v1/sessions/${verifier.sessionId}`)).json;
+    expect(view.pause).toBe('paused');
+    expect((await TaskVerification.findOne({ where: { taskId: card } }))?.verdict).toBeNull();
+    expect((await cardOf(card)).status).toBe('needsReview');
+    await control(lead.sessionId, 'resume');
+    const resumed = await until(() => runsOf(verifier.sessionId)[1]);
+    expect(
+      await toolsOf(resumed)('submit_verdict', { taskId: card, verdict: 'pass', findings: [] }),
+    ).toContain('Verdict recorded');
+    expect((await cardOf(card)).status).toBe('done');
+  });
+
+  // Bug caught (Chief, 2026-12-11): a killed verifier left its card in needsReview for good.
+  test('a Kill on the lead ends its verifier and leaves the card blocked on the lead', async () => {
+    const card = await queuedCard('Kill reaches verifiers', { verifyLenses: ['security'] });
+    const { lead } = await finishedBy('kr', card);
+    await verifierRuns(card, 1);
+    await control(lead.sessionId, 'kill');
+    const blocked = await until(async () => {
+      const row = await Task.findByPk(card);
+      return row?.status === 'blocked' ? row : undefined;
+    });
+    expect(blocked.blockedBy).toBe('lead');
+    expect((await TaskVerification.findOne({ where: { taskId: card } }))?.verdict).toBe('none');
+  });
+
+  // Bug caught (Chief, 2026-12-11): verifier sessions ignored the hub-wide running-agents limit.
+  test('a verifier is not started past the running-agents limit, and the card goes to its lead', async () => {
+    const { maxRunningSessions } = await hubSettings();
+    await updateHubSettings({ maxRunningSessions: 2 });
+    try {
+      const card = await queuedCard('Capped verifiers', { verifyLenses: ['security'] });
+      await finishedBy('cp', card);
+      const blocked = await until(async () => {
+        const row = await Task.findByPk(card);
+        return row?.status === 'blocked' ? row : undefined;
+      });
+      expect(blocked.blockedReason).toContain('2 of your agents are already running');
+      const [row] = await TaskVerification.findAll({ where: { taskId: card } });
+      expect(row?.verdict).toBe('none');
+      expect(runsOf(row?.sessionId ?? '')).toHaveLength(0);
+    } finally {
+      await updateHubSettings({ maxRunningSessions });
+    }
   });
 
   // Bug caught: a failing verifier letting the card through, its findings not reaching the leader,

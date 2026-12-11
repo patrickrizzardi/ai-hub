@@ -231,9 +231,13 @@ export type SessionCreationAttributes = Optional<
  *                 parentSessionId is null; a hand-off successor of a dispatched session is one too.
  *                 The owner's own list never holds one (topLevel leaves it out)
  *  - verifiesTaskId  the card this session verifies, when it is a verifier the hub launched for one
- *                 (board/verify.ts, a taskVerifications row); null for every other session. A
- *                 verifier has no parent on purpose, so no transcript of another session reaches it,
- *                 and it is not one the owner started: topLevel leaves it out
+ *                 (board/verify.ts, a taskVerifications row); null for every other session. It is
+ *                 not one the owner started: topLevel leaves it out. Its parent is the session that
+ *                 leads the card (the dispatcher of the session that finished it, else that session),
+ *                 so the agent tree lists it and every hold and kill from above reaches it; no report
+ *                 goes to that parent, the hub collects the verdict
+ *  - hubVerifier  the lens of a verifier session the hub launched for a card ({ lens }), which the
+ *                 agent tree names it by; null for every other session
  *  - mode         work, consult or brief (above). A brief session that is idle is waiting for its
  *                 dispatcher to approve its back brief
  *  - accountId    the Claude account the session's next turn runs on, worked out the way a turn
@@ -313,6 +317,7 @@ export const SessionViewSchema = v.object({
   handedTo: v.nullable(v.pipe(v.string(), v.uuid())),
   dispatched: v.boolean(),
   verifiesTaskId: v.nullable(v.number()),
+  hubVerifier: v.nullable(v.object({ lens: v.string() })),
   lastOutcome: v.nullable(RunOutcomeSchema),
   lastRunAt: v.nullable(v.string()),
   runCount: count,
@@ -352,7 +357,7 @@ export type SessionAccountBody = v.InferOutput<typeof SessionAccountBodySchema>;
 /*
  * GET /api/v1/sessions?topLevel=true: only the sessions the owner started: those with no parent,
  * and those the owner handed over (handedTo set), which stay in the owner's own list. A verifier
- * session (verifiesTaskId set) has no parent too, but the hub started it, so it is left out. Absent
+ * session (verifiesTaskId set) has a parent now, but the hub started it, so it is left out. Absent
  * or false lists every session.
  */
 export const SessionsQuerySchema = v.object({
