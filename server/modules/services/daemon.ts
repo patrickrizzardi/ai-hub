@@ -60,6 +60,10 @@ export interface HealthcheckConfig {
   retries: number;
 }
 
+export type ContainerData =
+  | { kind: 'volume'; name: string; path: string }
+  | { kind: 'memory'; path: string; sizeBytes: number };
+
 export interface ContainerSpec {
   name: string;
   image: string;
@@ -69,8 +73,7 @@ export interface ContainerSpec {
   // the port the service listens on in the container, published on hostPort
   containerPort: number;
   hostPort: number;
-  // a named volume mounted at the path
-  volume: { name: string; path: string };
+  data: ContainerData;
   healthcheck: HealthcheckConfig;
   // seconds the daemon waits after SIGTERM before it kills the container
   stopTimeoutSeconds: number;
@@ -91,6 +94,7 @@ export interface ContainerState {
   // the start period its health check was made with, null when it has no health check (a
   // container made before a definition's start period changed keeps the old one)
   healthStartPeriodMs: number | null;
+  dataInVolume: boolean;
   // when the container's process last started (the daemon's own clock, ms since the epoch), or
   // null when it never has; a restart the hub did not make changes it
   startedAt: number | null;
@@ -203,6 +207,11 @@ const envOf = (list: Array<string> | null | undefined): Record<string, string> =
   );
 
 const nanos = (ms: number): number => ms * 1_000_000;
+
+const dataMount = (data: ContainerData): Record<string, unknown> =>
+  data.kind === 'volume'
+    ? { Type: 'volume', Source: data.name, Target: data.path }
+    : { Type: 'tmpfs', Target: data.path, TmpfsOptions: { SizeBytes: data.sizeBytes } };
 
 const imageParts = (image: string): { fromImage: string; tag: string } => {
   const at = image.lastIndexOf(':');
@@ -391,6 +400,7 @@ export const createDaemon = (socketPath: string, options: DaemonOptions = {}): D
         Env?: Array<string> | null;
         Healthcheck?: { StartPeriod?: number } | null;
       };
+      Mounts?: Array<{ Type: string }> | null;
     }>(answer.body);
     const startPeriod = found.Config.Healthcheck?.StartPeriod;
     return {
@@ -399,6 +409,7 @@ export const createDaemon = (socketPath: string, options: DaemonOptions = {}): D
       status: found.State.Status,
       health: found.State.Health?.Status ?? 'none',
       healthStartPeriodMs: startPeriod === undefined ? null : startPeriod / 1e6,
+      dataInVolume: (found.Mounts ?? []).some((mount) => mount.Type === 'volume'),
       startedAt: startedAtOf(found.State.StartedAt),
       labels: found.Config.Labels ?? {},
       env: envOf(found.Config.Env),
@@ -440,7 +451,7 @@ export const createDaemon = (socketPath: string, options: DaemonOptions = {}): D
           },
           HostConfig: {
             PortBindings: { [port]: [{ HostPort: String(spec.hostPort) }] },
-            Mounts: [{ Type: 'volume', Source: spec.volume.name, Target: spec.volume.path }],
+            Mounts: [dataMount(spec.data)],
             RestartPolicy: { Name: 'unless-stopped' },
             ...(spec.sharedMemoryBytes === undefined ? {} : { ShmSize: spec.sharedMemoryBytes }),
           },

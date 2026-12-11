@@ -109,10 +109,21 @@ stored for this: it is read from the projects each time.
 An instance is one container. Its state is `stopped`, `starting`, `running`, `stopping` or `failed`
 (with the container's last log lines, scrubbed of the instance's admin password before they are
 stored, shown or logged). A failed instance keeps those lines until it is started again or has
-really stopped, and gets no idle timer. Its data lives in a named volume, so a stop loses nothing;
-only the explicit wipe action deletes data, and the instance then records when (`wipedAt`) until a
-start puts its fresh volume in use. State changes reach the client as a "row updated"
-websocket message, like every other row.
+really stopped, and gets no idle timer. MySQL's and Dragonfly's data lives in a named volume, so a
+stop loses nothing; only the explicit wipe action deletes data, and the instance then records when
+(`wipedAt`) until a start puts its fresh volume in use. Postgres's data lives in RAM (a tmpfs of
+2 GB at its data path, no volume) and the server runs with `fsync`, `synchronous_commit` and
+`full_page_writes` off, so a stop, a restart of the container or of the services daemon empties it
+and the next start provisions the project's users and empty databases again (below). An instance
+made before this keeps its volume until it is wiped. Tested (card #2050): a suite's `DROP DATABASE
+... WITH (FORCE)` forces a checkpoint per database, and 300 scratch databases took 141 s to drop on a
+disk volume, 5.4 s with those settings on disk and 1.6 s on tmpfs. The test harness
+(`server/test/template-database.ts`) drops a file's scratch database when the file ends whenever the
+server runs with `fsync` off. The tmpfs's pages count against the services daemon's memory cap
+(`SERVICES_HOST_MEMORY`), which every instance shares, and a full tmpfs makes statements fail with
+"No space left on device": a scoped test run uses well under 1 GB, one full suite peaked at 0.6 GB,
+and six full suites at once peaked at 2.6 GB. State changes
+reach the client as a "row updated" websocket message, like every other row.
 
 `ensureRunning` is the one door. It is idempotent: a running instance returns at once, a stopped
 one starts. The call waits for the image when the daemon lacks it (a pull has a limit of its own,

@@ -190,11 +190,24 @@ test.each<
   ],
   [
     'stopped: its data is kept',
-    instance('stopped', { updatedAt: '2026-11-01T12:00:00.000Z' }),
+    instance('stopped', { service: 'mysql', updatedAt: '2026-11-01T12:00:00.000Z' }),
     [],
     {
       label: 'Stopped',
       line: 'Data kept · stopped 3 days ago',
+      action: 'start',
+      actionEnabled: true,
+      wipeEnabled: true,
+      wipeBlocked: null,
+    },
+  ],
+  [
+    'stopped Postgres (its data is in RAM): the line says the next start is empty, not that data is kept',
+    instance('stopped', { updatedAt: '2026-11-01T12:00:00.000Z' }),
+    [],
+    {
+      label: 'Stopped',
+      line: 'Stopped 3 days ago · starts empty',
       action: 'start',
       actionEnabled: true,
       wipeEnabled: true,

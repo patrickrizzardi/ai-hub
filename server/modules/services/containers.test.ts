@@ -17,6 +17,7 @@ const container = (over: Partial<ContainerState>): ContainerState => ({
   status: 'running',
   health: 'starting',
   healthStartPeriodMs: 600_000,
+  dataInVolume: false,
   startedAt: 0,
   labels: {},
   env: {},

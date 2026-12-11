@@ -254,6 +254,7 @@ export const startFakeDaemon = async (at?: string): Promise<FakeDaemon> => {
             Env: found.env,
             Healthcheck: (found.created as { Healthcheck?: unknown }).Healthcheck ?? null,
           },
+          Mounts: found.volume === null ? [] : [{ Type: 'volume', Name: found.volume }],
         });
       },
     ],

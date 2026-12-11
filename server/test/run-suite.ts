@@ -50,8 +50,12 @@ process.on('SIGTERM', forwardSignal);
 const exitCode = await suite.exited;
 const wallSeconds = (performance.now() - startedAt) / 1000;
 const contentionSamples = contention.stop();
+const dropStartedAt = performance.now();
 const dropped = await dropRun(runId);
-console.log(`Dropped the ${dropped} scratch databases of run ${runId}`);
+const dropSeconds = (performance.now() - dropStartedAt) / 1000;
+console.log(
+  `Dropped the ${dropped} scratch databases of run ${runId} in ${dropSeconds.toFixed(1)} s`,
+);
 
 const usage = suite.resourceUsage();
 const cpuText =

@@ -7,6 +7,7 @@ import type { Instances } from '../server/modules/services/instances';
 import { registry } from '../server/modules/services/registry';
 import type { RuntimeEnvs } from '../server/modules/services/runtimeEnv';
 import type { Attached, Blog } from './services-smoke';
+import { throwawayPostgresChecks } from './services-smoke-durability';
 
 /*
  * The failure paths of scripts/services-smoke.ts, against the same real services-host. On Smoke
@@ -129,6 +130,7 @@ const postgresDrop = async ({ instances, log }: Deps, { at }: Where): Promise<vo
     max: 1,
   });
   await adminSql.unsafe('CREATE DATABASE "smoke_drop_probe"');
+  await throwawayPostgresChecks(adminSql, log);
   await adminSql.close();
   const held = new SQL({
     adapter: 'postgres',

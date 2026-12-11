@@ -14,7 +14,6 @@ import * as v from 'valibot';
  *                    major version the definition names
  *
  * An instance is one container (serviceInstances, migration 75). Its state:
- *   stopped   no container running; its data, in a named volume, is kept
  *   starting  the hub is starting it and waits for its health check; past the normal window (60 s)
  *             for a container whose check is still starting, it keeps waiting up to 10 minutes and
  *             the instance carries a `recovery` (see ServiceRecoverySchema); a stop then ends the

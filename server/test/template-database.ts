@@ -25,12 +25,6 @@ import { MIGRATIONS_DIR } from '../database/migration-list';
  * - Never in use: the migrations run in a child process (build-template.ts) that closes its
  *   connections before the rename, and no test connects to the template, which is what Postgres
  *   needs to copy from it.
- *
- * A scratch database is not dropped when its file ends: DROP DATABASE forces a checkpoint, which
- * took 0.7 to 0.9 s with the suite's files finishing together (the 1 second limit's whole budget).
- * A file closes its connections and leaves the database; sweepScratch, run by the preload at the
- * start of a later run, drops the ones that are old enough that no run can still own them. Up to one
- * run's scratch databases therefore stand on the compose Postgres between runs.
  */
 
 const TEMPLATE_PREFIX = 'hub_template_';
@@ -179,6 +173,22 @@ const namesOfRun = async (
     [SCRATCH_PREFIX, RUN_ID_LENGTH, runId],
   );
   return rows.map(({ name }) => name).filter((name) => isScratchName(name));
+};
+
+export const dropScratchWhereFsyncOff = async (
+  client: Pick<pg.Client, 'query'>,
+  name: string,
+): Promise<void> => {
+  if (!isScratchName(name)) return;
+  const { rows } = await client.query<{ fsync: string }>('SHOW fsync');
+  if (rows[0]?.fsync !== 'off') return;
+  await client.query(`DROP DATABASE IF EXISTS ${quoted(name)} WITH (FORCE)`);
+};
+
+export const dropScratchOnThrowawayServer = async (): Promise<void> => {
+  const name = Bun.env['POSTGRES_DB'];
+  if (name === undefined) return;
+  await withAdmin(async (client) => dropScratchWhereFsyncOff(client, name));
 };
 
 // Drops every scratch database and role the run `runId` made, at the end of the run, when no file
