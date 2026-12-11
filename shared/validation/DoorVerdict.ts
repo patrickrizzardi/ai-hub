@@ -151,6 +151,11 @@ export const DoorVerdictViewSchema = v.object({
   prNumber: v.number(),
   // the pull request's title when the verdict was computed, null when GitHub gave none
   prTitle: v.nullable(v.string()),
+  // the pull request's description as read with the verdict; null when it has none, or the verdict was stored before the hub kept it
+  prBody: v.nullable(v.string()),
+  // the changed files' paths (at most the first 500) and how many files changed in all
+  changedFiles: v.array(v.string()),
+  changedFileCount: v.number(),
   headSha: v.string(),
   baseRef: v.nullable(v.string()),
   verdict: v.picklist(doorVerdicts),

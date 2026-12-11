@@ -46,7 +46,7 @@ export const computeDoorVerdict = async (
 ): Promise<DoorVerdictView> => {
   const project = await projectOnGithub(userId, projectId);
   const token = await tokenOf(userId);
-  const { pull, labels, changedFiles } = await readPullRequest(token, project.slug, prNumber);
+  const { pull, labels, changedFiles, body } = await readPullRequest(token, project.slug, prNumber);
   const { headSha } = pull;
   const [changed, ci, { map, manifest, protection, headFiles }, drives] = await Promise.all([
     readChangedFiles(token, project.slug, prNumber, changedFiles),
@@ -88,6 +88,7 @@ export const computeDoorVerdict = async (
     reasons: decision.reasons,
     inputs: {
       prTitle: pull.title === '' ? null : pull.title,
+      prBody: body === null || body.trim() === '' ? null : body,
       prState: pull.merged ? 'merged' : pull.state,
       baseRef: pull.baseRef,
       changedFileCount: changed.files.length,

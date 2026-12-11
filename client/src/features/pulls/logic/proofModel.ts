@@ -64,22 +64,41 @@ export interface CiSummary {
   readonly total: number;
   readonly done: number;
   readonly failing: ReadonlyArray<string>;
+  readonly why: string | null;
 }
 
 export const ciSummaryOf = (ci: CiFacts | null): CiSummary => {
-  if (ci === null || ci.checks.length === 0) {
-    return { state: 'none', total: 0, done: 0, failing: [] };
+  if (ci === null) {
+    return {
+      state: 'none',
+      total: 0,
+      done: 0,
+      failing: [],
+      why: 'No CI result was stored for this head.',
+    };
+  }
+  if (ci.checks.length === 0) {
+    return {
+      state: 'none',
+      total: 0,
+      done: 0,
+      failing: [],
+      why:
+        ci.running > 0
+          ? 'CI has started and has reported no check yet.'
+          : 'This project has no CI yet.',
+    };
   }
   const failing = ci.checks.filter((check) => check.verdict === 'fail').map((check) => check.name);
   const done = ci.checks.filter((check) => check.verdict !== 'pending').length;
   const total = ci.checks.length;
   if (failing.length > 0) {
-    return { state: 'failed', total, done, failing };
+    return { state: 'failed', total, done, failing, why: null };
   }
   if (done < total || ci.running > 0) {
-    return { state: 'running', total, done, failing };
+    return { state: 'running', total, done, failing, why: null };
   }
-  return { state: 'passed', total, done, failing };
+  return { state: 'passed', total, done, failing, why: null };
 };
 
 export interface CoverageSummary {

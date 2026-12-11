@@ -85,6 +85,7 @@ interface PullShape {
   ci?: 'green' | 'red';
   unfinishedRuns?: number;
   title?: string;
+  body?: string | null;
 }
 
 // GitHub's answers for one pull request at one head.
@@ -98,6 +99,7 @@ const routePull = (pull: PullShape): void => {
       base: { ref: 'main' },
       labels: (pull.labels ?? []).map((name) => ({ name })),
       changed_files: pull.files.length,
+      body: pull.body ?? null,
     },
   });
   api.route('GET', `/repos/${SLUG}/pulls/${pull.number}/files`, {
@@ -262,6 +264,7 @@ describe('the door verdict of a pull request', () => {
       number: 49,
       sha,
       title: 'Cart and a migration',
+      body: '## Summary\nCart totals.',
       files: [
         { filename: 'client/src/cart/Cart.vue' },
         { filename: 'client/src/cart/Totals.vue' },
@@ -278,6 +281,13 @@ describe('the door verdict of a pull request', () => {
     expect(history.json).toEqual([asked.json]);
     expect(history.json[0]).toMatchObject({
       prTitle: 'Cart and a migration',
+      prBody: '## Summary\nCart totals.',
+      changedFiles: [
+        'client/src/cart/Cart.vue',
+        'client/src/cart/Totals.vue',
+        'server/database/migrations/201-y.ts',
+      ],
+      changedFileCount: 3,
       ci: { running: 0 },
       drives: [],
       touchedEntries: [{ id: 'cart', fileCount: 2, drivenBy: [] }],

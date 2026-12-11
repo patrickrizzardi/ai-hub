@@ -288,6 +288,9 @@ export const CiPanel = ({
           </button>
         ) : null}
       </div>
+      {summary.why === null ? null : (
+        <p className="m-0 px-3.5 pb-2.5 text-label text-dim">{summary.why}</p>
+      )}
       {open && checks.length > 0 ? (
         <ul className="m-0 list-none border-t border-line p-0">
           {checks.map((check) => (
