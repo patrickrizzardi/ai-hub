@@ -32,7 +32,7 @@ volume is not mounted into any agent sandbox.
 - Its rootlesskit binary lives at `/usr/bin/rootlesskit`, the path the host's AppArmor profile
   attaches to. The daemon runs as a uid the host's user does not use.
 - Memory is capped for the daemon as a whole (`mem_limit`, with `memswap_limit` equal), by
-  `SERVICES_HOST_MEMORY` in compose, 3 GB when unset. It is one share of the stack's 50 GB: every
+  `SERVICES_HOST_MEMORY` in compose, 8 GB when unset. It is one share of the stack's 50 GB: every
   other service carries a cap too, and the defaults sum to 49.5 GB (comment on `server` in
   compose). A cap on one service container is ignored
   under rootless, so each service is sized through its own configuration: Postgres for 512 MB
@@ -112,7 +112,7 @@ stored, shown or logged). A failed instance keeps those lines until it is starte
 really stopped, and gets no idle timer. MySQL's and Dragonfly's data lives in a named volume, so a
 stop loses nothing; only the explicit wipe action deletes data, and the instance then records when
 (`wipedAt`) until a start puts its fresh volume in use. Postgres's data lives in RAM (a tmpfs of
-2 GB at its data path, no volume) and the server runs with `fsync`, `synchronous_commit` and
+6 GB at its data path, no volume) and the server runs with `fsync`, `synchronous_commit` and
 `full_page_writes` off, so a stop, a restart of the container or of the services daemon empties it
 and the next start provisions the project's users and empty databases again (below). An instance
 made before this keeps its volume until it is wiped. Tested (card #2050): a suite's `DROP DATABASE

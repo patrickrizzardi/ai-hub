@@ -53,7 +53,7 @@ const NAME =
 
 const SCRAM_ITERATIONS = 4096;
 
-export const POSTGRES_DATA_MEMORY_MB = 2048;
+export const POSTGRES_DATA_MEMORY_MB = 6144;
 
 /*
  * The SCRAM-SHA-256 verifier Postgres stores for a password (RFC 5802, RFC 7677):
