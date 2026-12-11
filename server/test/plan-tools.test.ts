@@ -1053,16 +1053,16 @@ describe('a rapid operational plan', () => {
       await session.answer('O12', {
         verify: [
           { card: 'C1', lenses: ['code'] },
-          { card: 'C2', lenses: [] },
-          { card: 'C3', lenses: [] },
+          { card: 'C2', lenses: [], noneBecause: 'nothing to review' },
+          { card: 'C3', lenses: [], noneBecause: 'nothing to review' },
         ],
       }),
     ).toContain('code is not an offered lens');
     const o13 = await session.answer('O12', {
       verify: [
         { card: 'C1', lenses: ['security'] },
-        { card: 'C2', lenses: [] },
-        { card: 'C3', lenses: [] },
+        { card: 'C2', lenses: [], noneBecause: 'nothing to review' },
+        { card: 'C3', lenses: [], noneBecause: 'nothing to review' },
       ],
     });
     // O13 suggests the doc on the default branch that cites a touched file, and not the other one
@@ -1204,7 +1204,7 @@ describe('a rapid operational plan', () => {
     expect(byTitle.get('Card C2')?.assignedAgentId).toBeNull();
     // O12's lenses and O9's touches are on the cards
     expect(byTitle.get('Card C1')?.verifyLenses).toEqual(['security']);
-    expect(byTitle.get('Card C2')?.verifyLenses).toEqual([]);
+    expect(byTitle.get('Card C2')?.verifyLenses).toEqual(['none']);
     expect(byTitle.get('Card C1')?.links).toEqual(['server/modules/planning']);
     expect(byTitle.get('Card C3')?.links).toEqual(['server/modules/board/plans.ts:10-30']);
     // the cards that wait are the hub's to queue once what they wait on is done (board-moves.test.ts)
@@ -1503,10 +1503,10 @@ describe('cards for work that ran before the plan committed', () => {
         },
         O12: {
           verify: [
-            { card: 'R1', lenses: [] },
+            { card: 'R1', lenses: [], noneBecause: 'nothing to review' },
             { card: 'R2', lenses: ['security'] },
-            { card: 'C1', lenses: [] },
-            { card: 'C2', lenses: [] },
+            { card: 'C1', lenses: [], noneBecause: 'nothing to review' },
+            { card: 'C2', lenses: [], noneBecause: 'nothing to review' },
           ],
         },
         O13: { none: true, reason: 'the plan changes nothing anyone documents' },
@@ -1536,10 +1536,10 @@ describe('cards for work that ran before the plan committed', () => {
     });
     await session.answer('O12', {
       verify: [
-        { card: 'R1', lenses: [] },
+        { card: 'R1', lenses: [], noneBecause: 'nothing to review' },
         { card: 'R2', lenses: ['security'] },
-        { card: 'C1', lenses: [] },
-        { card: 'C2', lenses: [] },
+        { card: 'C1', lenses: [], noneBecause: 'nothing to review' },
+        { card: 'C2', lenses: [], noneBecause: 'nothing to review' },
       ],
     });
     await session.answer('O13', {
@@ -2077,8 +2077,8 @@ const REVIEWED: Record<string, unknown> = {
   O12: {
     verify: [
       { card: 'C1', lenses: ['security'] },
-      { card: 'C2', lenses: [] },
-      { card: 'C3', lenses: [] },
+      { card: 'C2', lenses: [], noneBecause: 'nothing to review' },
+      { card: 'C3', lenses: [], noneBecause: 'nothing to review' },
     ],
   },
   get O13(): unknown {
@@ -2146,7 +2146,7 @@ const SEEDED: Record<string, unknown> = {
   },
   O10: { checks: [{ card: 'C1', checks: ['bun run test C1'] }] },
   O11: { tools: ['bun'], environments: [], outOfScope: [] },
-  O12: { verify: [{ card: 'C1', lenses: [] }] },
+  O12: { verify: [{ card: 'C1', lenses: [], noneBecause: 'nothing to review' }] },
   O13: { none: true, reason: 'the plan changes nothing anyone documents' },
 };
 

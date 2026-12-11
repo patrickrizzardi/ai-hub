@@ -8,7 +8,7 @@ import type { StoredIntent } from '../../../shared/planning/answers';
 import { routeOf } from '../../../shared/planning/route';
 import type { Routed } from '../../../shared/planning/route';
 import type { Answered, SequenceName } from '../../../shared/planning/sequences';
-import { TaskCreateSchema } from '../../../shared/validation/Board';
+import { DEFAULT_VERIFY_LENSES, TaskCreateSchema } from '../../../shared/validation/Board';
 import type { TaskTodoView } from '../../../shared/validation/Board';
 import type { PlanOutcome } from '../../../shared/validation/PlanSession';
 import type BoardPlan from '../../database/models/BoardPlan';
@@ -129,6 +129,7 @@ const makeCard = async (ctx: FinishContext, answered: Answered, routed: Routed):
   const actor = { kind: 'agent', agentId: caller.agentId, sessionId: caller.sessionId } as const;
   const task = await insertTask(write, actor, input, {
     baseCommit: await projectTip(caller.userId, input.projectId ?? null),
+    verifyLenses: DEFAULT_VERIFY_LENSES,
   });
   ctx.todos.push(...(await applyTodoChanges(write, task.id, { add: CARD_STEPS })));
   await ctx.bump({ status: 'committed', taskId: task.id, routedTo: routed.route });

@@ -6,7 +6,7 @@ import Session from '../../database/models/Session';
 import type Task from '../../database/models/Task';
 import TaskVerification from '../../database/models/TaskVerification';
 import Worktree from '../../database/models/Worktree';
-import { VERIFY_FAIL_LIMIT } from '../../../shared/validation/Board';
+import { DEFAULT_VERIFY_LENSES, VERIFY_FAIL_LIMIT } from '../../../shared/validation/Board';
 import type { Claim, TaskView, Verdict } from '../../../shared/validation/Board';
 import { escapePromptText, neutralizePromptTags } from '../notes/promptText';
 import { delegateReach } from '../org/reach';
@@ -26,7 +26,7 @@ import type { Write } from './write';
  * Who verifies. An agent with a verifierLens (migration 82) can verify. The allowed agents are the
  * card's plan's own list (boardPlans.verifierAgentIds) when it has one, else the org's
  * (org/verifiers.ts); an empty or missing list means none. A card asks for lenses
- * (tasks.verifyLenses, picked at planning's O12). The card's verifiers are the allowed agents whose
+ * (tasks.verifyLenses, picked at planning's O12 or set with create_task / update_task, verifyLenses.ts). The card's verifiers are the allowed agents whose
  * lens the card asks for, one session each.
  *
  * Starting. When an agent finishes a card out of inProgress with claims (moves.ts checkedClaims)
@@ -36,7 +36,7 @@ import type { Write } from './write';
  * (sessions/verifiers.ts), each fresh, in the card's project's shared folder (mounted read-only),
  * its first message the framing below: the card's title, exit test and claims with their evidence,
  * and the branch of the worker's worktree when it had one. It never sees the worker's transcript.
- * A card with no lenses, or no allowed agent matching them, finishes as before and its leader
+ * A card with no lenses is verified under DEFAULT_VERIFY_LENSES (test, code). A card whose lenses match no allowed agent finishes as before and its leader
  * verifies it.
  *
  * Verdicts. A verifier session calls submit_verdict once; only the session launched for that card
@@ -127,14 +127,18 @@ export const allowedVerifiers = async (
 };
 
 const verifiersOf = async (write: Write, task: Task): Promise<Array<Verifier>> => {
-  if (task.verifyLenses.length === 0) return [];
+  const lenses = task.verifyLenses.length === 0 ? DEFAULT_VERIFY_LENSES : task.verifyLenses;
   const allowed = await allowedVerifiers(write.userId, task.planId, write.transaction);
-  return allowed.filter((verifier) => task.verifyLenses.includes(verifier.lens));
+  return allowed.filter((verifier) => lenses.includes(verifier.lens));
 };
 
 // The branch of the worker's live worktree in the card's project, when it had one.
-const workerBranch = async (write: Write, task: Task, sessionId: string): Promise<string | null> =>
-  task.projectId === null
+const workerBranch = async (
+  write: Write,
+  task: Task,
+  sessionId: string | null,
+): Promise<string | null> =>
+  task.projectId === null || sessionId === null
     ? null
     : ((
         await Worktree.findOne({
@@ -191,7 +195,7 @@ export const startRound = async (
   }: {
     verifiers: ReadonlyArray<Verifier>;
     claims: ReadonlyArray<Claim>;
-    workerSessionId: string;
+    workerSessionId: string | null;
   },
 ): Promise<void> => {
   const last: number | null = await TaskVerification.max('round', {
