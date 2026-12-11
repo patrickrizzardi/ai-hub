@@ -3,6 +3,7 @@ import type { ReactElement, ReactNode } from 'react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 
+import type { LineKind } from '@/components/canvas/LineLayer';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Field';
@@ -19,6 +20,7 @@ import { ownerLabel } from '../logic/chart';
 import { GroupLabel, Header } from '../SideHeader';
 import { GroupPicker } from './GroupPicker';
 import { LineContext } from './LineContext';
+import { ObserveLinePanel } from './ObserveLinePanel';
 import { OrgGroupPanel } from './OrgGroupPanel';
 import { ChartPanel, GroupPanel } from './SummaryPanels';
 import type { GroupTools } from './useGroupActions';
@@ -85,7 +87,24 @@ interface InspectorProps {
 
 const tabs = 'px-3.5';
 
-const lineSwatch = {
+const lineSwatch: Record<LineKind, ReactElement> = {
+  observe: (
+    <svg
+      viewBox="0 0 16 10"
+      className="h-2.5 w-[18px] overflow-visible text-line-observe"
+      aria-hidden="true"
+    >
+      <path
+        d="M2 5H11"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeDasharray="0.01 4"
+        strokeLinecap="round"
+        fill="none"
+      />
+      <path d="M11.5 5L13.7 3L16 5L13.7 7z" fill="currentColor" />
+    </svg>
+  ),
   delegate: (
     <svg
       viewBox="0 0 16 10"
@@ -122,7 +141,7 @@ const lineSwatch = {
 };
 
 interface LineRowProps {
-  readonly kind: 'delegate' | 'consult';
+  readonly kind: LineKind;
   readonly label: string;
   readonly name: string;
   readonly tag?: ReactNode;
@@ -283,6 +302,18 @@ const SeatPanel = ({
           label={line.fromSeatId === seat.id ? 'Asks' : 'Asked by'}
           name={name(line.fromSeatId === seat.id ? line.toSeatId : line.fromSeatId)}
           tag={<Badge size="sm">consult</Badge>}
+          onSelect={() => actions.selectLine(line.id)}
+        />
+      )),
+    ...mine
+      .filter((line) => line.kind === 'observe')
+      .map((line) => (
+        <LineRow
+          key={`l${line.id}`}
+          kind="observe"
+          label={line.fromSeatId === seat.id ? 'Watches' : 'Watched by'}
+          name={name(line.fromSeatId === seat.id ? line.toSeatId : line.fromSeatId)}
+          tag={<Badge size="sm">observe</Badge>}
           onSelect={() => actions.selectLine(line.id)}
         />
       )),
@@ -642,7 +673,11 @@ export const Inspector = ({
       ? groupTools.groups.find((row) => row.id === selection.id)
       : undefined;
   if (line !== undefined) {
-    return <LinePanel key={line.id} line={line} seats={seats} actions={actions} />;
+    return line.kind === 'observe' ? (
+      <ObserveLinePanel key={line.id} line={line} lines={lines} seats={seats} actions={actions} />
+    ) : (
+      <LinePanel key={line.id} line={line} seats={seats} actions={actions} />
+    );
   }
   if (ownerLine !== undefined) {
     return (

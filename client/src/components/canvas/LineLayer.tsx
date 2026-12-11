@@ -5,9 +5,11 @@ import { cx } from '@/lib/cx';
 import type { Point } from './routing';
 import { pathData } from './paths';
 
+export type LineKind = 'delegate' | 'consult' | 'observe';
+
 export interface DrawnPath {
   readonly id: string;
-  readonly kind: 'delegate' | 'consult';
+  readonly kind: LineKind;
   readonly pts: ReadonlyArray<Point>;
   /** Red: the line being dragged out would be refused. A line with no clean route is not red. */
   readonly bad?: boolean;
@@ -33,26 +35,44 @@ interface LineLayerProps {
 
 interface HeadProps {
   readonly id: string;
-  readonly kind: 'delegate' | 'consult';
+  readonly kind: LineKind;
   readonly bad: boolean;
 }
 
-/* The arrowhead of one kind and colour: a solid triangle for delegate, an open chevron for consult. */
-const Head = ({ id, kind, bad }: HeadProps): ReactElement =>
-  kind === 'delegate' ? (
-    <marker
-      id={id}
-      viewBox="0 0 10 10"
-      refX="10"
-      refY="5"
-      markerWidth="9"
-      markerHeight="9"
-      markerUnits="userSpaceOnUse"
-      orient="auto"
-    >
-      <path d="M0 1L10 5L0 9z" className={bad ? 'fill-crit' : 'fill-line-delegate'} />
-    </marker>
-  ) : (
+const Head = ({ id, kind, bad }: HeadProps): ReactElement => {
+  if (kind === 'delegate') {
+    return (
+      <marker
+        id={id}
+        viewBox="0 0 10 10"
+        refX="10"
+        refY="5"
+        markerWidth="9"
+        markerHeight="9"
+        markerUnits="userSpaceOnUse"
+        orient="auto"
+      >
+        <path d="M0 1L10 5L0 9z" className={bad ? 'fill-crit' : 'fill-line-delegate'} />
+      </marker>
+    );
+  }
+  if (kind === 'observe') {
+    return (
+      <marker
+        id={id}
+        viewBox="0 0 10 10"
+        refX="9"
+        refY="5"
+        markerWidth="10"
+        markerHeight="10"
+        markerUnits="userSpaceOnUse"
+        orient="auto"
+      >
+        <path d="M1 5L5 1.6L9 5L5 8.4z" className={bad ? 'fill-crit' : 'fill-line-observe'} />
+      </marker>
+    );
+  }
+  return (
     <marker
       id={id}
       viewBox="0 0 10 10"
@@ -73,12 +93,16 @@ const Head = ({ id, kind, bad }: HeadProps): ReactElement =>
       />
     </marker>
   );
+};
 
 /*
  * Weights follow the zoom: below 100% a line keeps at least its 100% width on screen, so a
  * zoomed-out chart still reads. `--ls` is set on the world layer by the canvas.
  */
 const dashes = {
+  observe: '[stroke-dasharray:0.01_calc(5px*var(--ls,1))]',
+  observeSelected: '[stroke-dasharray:0.01_calc(6.5px*var(--ls,1))]',
+  observeTraced: '[stroke-dasharray:0.01_calc(7.5px*var(--ls,1))]',
   consult: '[stroke-dasharray:calc(6px*var(--ls,1))_calc(4px*var(--ls,1))]',
   refused: '[stroke-dasharray:calc(4px*var(--ls,1))_calc(4px*var(--ls,1))]',
 };
@@ -90,11 +114,32 @@ const widthOf = (line: DrawnPath): string => {
   if (line.tone === 'traced') {
     return '[stroke-width:calc(3px*var(--ls,1))]';
   }
-  if (line.preview === true) {
-    return '[stroke-width:calc(2px*var(--ls,1))]';
+  if (line.preview === true || line.kind === 'observe') {
+    return '[stroke-width:calc(2px*var(--ls,1))] group-hover/line:[stroke-width:calc(2.25px*var(--ls,1))]';
   }
   return '[stroke-width:calc(1.5px*var(--ls,1))] group-hover/line:[stroke-width:calc(2.25px*var(--ls,1))]';
 };
+
+const strokeOf: Record<LineKind, string> = {
+  delegate: 'stroke-line-delegate',
+  consult: 'stroke-line-consult',
+  observe: 'stroke-line-observe',
+};
+
+const StartMark = ({
+  at,
+  kind,
+  className,
+}: {
+  readonly at: Point;
+  readonly kind: LineKind;
+  readonly className: string;
+}): ReactElement =>
+  kind === 'observe' ? (
+    <rect x={at[0] - 2.6} y={at[1] - 2.6} width={5.2} height={5.2} className={className} />
+  ) : (
+    <circle cx={at[0]} cy={at[1]} r={kind === 'delegate' ? 2.6 : 3} className={className} />
+  );
 
 const fades = { dimmed: 'opacity-25', finished: 'opacity-50' };
 
@@ -114,6 +159,12 @@ const lengthOf = (pts: ReadonlyArray<Point>): number =>
 
 const dashOf = (line: DrawnPath): string => {
   const bad = line.bad === true;
+  if (line.kind === 'observe' && !bad) {
+    if (line.selected === true) {
+      return dashes.observeSelected;
+    }
+    return line.tone === 'traced' ? dashes.observeTraced : dashes.observe;
+  }
   if (line.kind === 'consult' && !bad) {
     return dashes.consult;
   }
@@ -122,8 +173,8 @@ const dashOf = (line: DrawnPath): string => {
 
 /**
  * The lines of a canvas: delegate lines blue and solid with a solid head, consult lines purple and
- * dashed with an open chevron, and a start dot on each. The colour says the kind and the dashes say
- * it a second time. Each line has a wide transparent path under it to click.
+ * dashed with an open chevron, observe lines teal and dotted with a diamond head and a square start,
+ * and a start mark on each. The colour says the kind and the dashes say it a second time. Each line has a wide transparent path under it to click.
  */
 export const LineLayer = ({ paths, onSelect }: LineLayerProps): ReactElement => (
   <svg
@@ -133,22 +184,27 @@ export const LineLayer = ({ paths, onSelect }: LineLayerProps): ReactElement => 
     <defs>
       <Head id="org-head-delegate" kind="delegate" bad={false} />
       <Head id="org-head-consult" kind="consult" bad={false} />
+      <Head id="org-head-observe" kind="observe" bad={false} />
       <Head id="org-head-bad-delegate" kind="delegate" bad />
       <Head id="org-head-bad-consult" kind="consult" bad />
+      <Head id="org-head-bad-observe" kind="observe" bad />
     </defs>
     {paths.map((line) => {
       const d = pathData(line.pts, 6);
       const [start] = line.pts;
       const bad = line.bad === true;
       const delegate = line.kind === 'delegate';
-      let stroke = delegate ? 'stroke-line-delegate' : 'stroke-line-consult';
+      const observe = line.kind === 'observe';
+      let stroke = strokeOf[line.kind];
       if (bad) {
         stroke = 'stroke-crit';
       }
       let dot = bad ? 'fill-crit' : 'fill-line-delegate';
-      if (!delegate) {
-        // a consult line starts on a hollow dot
+      if (line.kind === 'consult') {
         dot = 'fill-region [stroke-width:calc(1.5px*var(--ls,1))]';
+      }
+      if (observe) {
+        dot = bad ? 'fill-crit' : 'fill-line-observe';
       }
       return (
         <g
@@ -185,11 +241,10 @@ export const LineLayer = ({ paths, onSelect }: LineLayerProps): ReactElement => 
             )}
           />
           {line.preview === true || start === undefined ? null : (
-            <circle
-              cx={start[0]}
-              cy={start[1]}
-              r={delegate ? 2.6 : 3}
-              className={cx(dot, !delegate && stroke)}
+            <StartMark
+              at={start}
+              kind={line.kind}
+              className={cx(dot, !delegate && !observe && stroke)}
             />
           )}
         </g>

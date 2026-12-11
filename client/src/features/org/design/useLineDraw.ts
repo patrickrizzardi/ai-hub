@@ -1,5 +1,5 @@
 import type { PointerEvent } from 'react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { useCreateLine, useCreateOwnerLine } from '../api/queries';
 import type { Candidate, LineVerdict } from '../logic/chart';
@@ -9,6 +9,13 @@ import { messageOf } from './editorCore';
 import { trackPointer } from './pointerTrack';
 import { DEADZONE } from './useSeatDrag';
 import type { HandleSide } from './SeatNode';
+
+const kindOf = (side: HandleSide, altHeld: boolean): Kind => {
+  if (side === 'bottom') {
+    return 'delegate';
+  }
+  return altHeld ? 'observe' : 'consult';
+};
 
 export interface LineDraw {
   readonly linking: Linking | null;
@@ -22,8 +29,8 @@ export interface LineDraw {
 }
 
 /**
- * Drawing a line: a drag from a seat's bottom handle (delegate) or a side handle (consult) onto
- * another seat. While it is dragged every seat shows whether it would take the line and the seat
+ * Drawing a line: a drag from a seat's bottom handle (delegate) or a side handle (consult, or
+ * observe while Alt is held, read live and again on drop) onto another seat. While it is dragged every seat shows whether it would take the line and the seat
  * under the pointer says why; on release a line the chart's rules allow is created (POST), and one
  * they refuse leaves its reason on screen. A seat may have several leaders, so a delegate line onto a
  * seat that already has one adds a leader and the toast says "also". The owner has a bottom handle
@@ -80,6 +87,9 @@ export const useLineDraw = (core: EditorCore, refusal: Refusal | null): LineDraw
           if (kind === 'delegate') {
             notify(`${name(target)} now ${hadLeader ? 'also ' : ''}reports to ${name(src)}.`);
           }
+          if (kind === 'observe') {
+            notify(`${name(src)} now observes ${name(target)}.`);
+          }
         },
         onError: refuse,
       },
@@ -100,7 +110,8 @@ export const useLineDraw = (core: EditorCore, refusal: Refusal | null): LineDraw
     return null;
   };
 
-  const release = (src: End, kind: Kind, target: End | null): void => {
+  const release = (src: End, side: HandleSide, altHeld: boolean, target: End | null): void => {
+    const kind = kindOf(side, altHeld);
     setLinking(null);
     if (target === null) {
       return;
@@ -122,7 +133,6 @@ export const useLineDraw = (core: EditorCore, refusal: Refusal | null): LineDraw
     canvas.current?.focus();
     clearTransient();
     select(src === OWNER ? { kind: 'owner' } : { kind: 'seat', id: src });
-    const kind: Kind = side === 'bottom' ? 'delegate' : 'consult';
     const press = { x: event.clientX, y: event.clientY };
     let live = false;
     let target: End | null = null;
@@ -135,9 +145,9 @@ export const useLineDraw = (core: EditorCore, refusal: Refusal | null): LineDraw
           live = true;
           const world = canvas.current?.toWorld(move.clientX, move.clientY) ?? { x: 0, y: 0 };
           target = boxAt(world, src);
-          setLinking({ src, kind, side, world, target });
+          setLinking({ src, kind: kindOf(side, move.altKey), side, world, target });
         },
-        up: () => (live ? release(src, kind, target) : setLinking(null)),
+        up: (up) => (live ? release(src, side, up.altKey, target) : setLinking(null)),
         cancel: () => setLinking(null),
       }),
     );
@@ -155,6 +165,25 @@ export const useLineDraw = (core: EditorCore, refusal: Refusal | null): LineDraw
       setRefusal({ ...refusal, kind: 'consult', ...verdict });
     }
   };
+
+  const linkSide = linking?.side ?? null;
+  useEffect(() => {
+    if (linkSide === null) {
+      return undefined;
+    }
+    const follow = (event: KeyboardEvent): void => {
+      if (event.key === 'Alt') {
+        const kind = kindOf(linkSide, event.type === 'keydown');
+        setLinking((held) => (held === null || held.kind === kind ? held : { ...held, kind }));
+      }
+    };
+    window.addEventListener('keydown', follow);
+    window.addEventListener('keyup', follow);
+    return (): void => {
+      window.removeEventListener('keydown', follow);
+      window.removeEventListener('keyup', follow);
+    };
+  }, [linkSide]);
 
   const linkSrc = linking?.src ?? null;
   const linkKind = linking?.kind ?? null;

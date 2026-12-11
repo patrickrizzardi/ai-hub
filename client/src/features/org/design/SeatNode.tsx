@@ -1,5 +1,6 @@
 import type { KeyboardEvent, PointerEvent, ReactElement } from 'react';
 
+import type { LineKind } from '@/components/canvas/LineLayer';
 import { Avatar } from '@/components/ui/Avatar';
 import { Badge } from '@/components/ui/Badge';
 import { Tooltip } from '@/components/ui/Tooltip';
@@ -9,10 +10,10 @@ import { ownerLabel, SEAT_H, SEAT_W } from '../logic/chart';
 
 /** What a seat looks like while a line is dragged out: the start, a drop that works, or one that does not. */
 export type LinkRole =
-  | { readonly role: 'source'; readonly kind: 'delegate' | 'consult' }
+  | { readonly role: 'source'; readonly kind: LineKind }
   | {
       readonly role: 'target';
-      readonly kind: 'delegate' | 'consult';
+      readonly kind: LineKind;
       readonly ok: boolean;
       /** The pointer is over this seat now. */
       readonly current: boolean;
@@ -28,6 +29,8 @@ interface BaseProps {
   /** This seat is in a fault, shown red while a seat is dragged. */
   readonly bad: boolean;
   readonly link: LinkRole | null;
+  /** Alt is held: the side handles draw an observe line. */
+  readonly observing?: boolean;
   readonly onPress: (event: PointerEvent<HTMLDivElement>) => void;
   readonly onHandle: (side: HandleSide, event: PointerEvent<HTMLElement>) => void;
   readonly onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
@@ -83,9 +86,11 @@ const BottomHandle = ({
 /* The three handles: the bottom one delegates, the side ones consult, each in its line's colour. */
 const Handles = ({
   shown,
+  observing,
   onHandle,
 }: {
   readonly shown: Shown;
+  readonly observing: boolean;
   readonly onHandle: BaseProps['onHandle'];
 }): ReactElement => {
   const show = showClass[shown];
@@ -100,19 +105,46 @@ const Handles = ({
         <i
           key={side}
           data-handle={side}
-          title="Drag from here onto a seat to consult it"
+          title="Drag to consult · hold Alt to observe"
           onPointerDown={(event) => onHandle(side, event)}
           className={cx(
             handleBase,
-            'top-1/2 -mt-[5.5px] shadow-[inset_0_0_0_1.5px_var(--color-line-consult)] hover:bg-line-consult/40',
+            'top-1/2 -mt-[5.5px]',
+            observing
+              ? 'shadow-[inset_0_0_0_1.5px_var(--color-line-observe)] after:border-[1.5px] after:border-dotted after:border-line-observe hover:bg-line-observe/40'
+              : 'shadow-[inset_0_0_0_1.5px_var(--color-line-consult)] after:border after:border-dashed after:border-line-consult hover:bg-line-consult/40',
             side === 'left' ? 'left-[-6px]' : 'right-[-6px]',
-            'after:absolute after:inset-[3px] after:rounded-round after:border after:border-dashed after:border-line-consult after:content-[""]',
+            'after:absolute after:inset-[3px] after:rounded-round after:content-[""]',
             show,
           )}
         />
       ))}
     </>
   );
+};
+
+const targetOn: Record<LineKind, string> = {
+  delegate:
+    'bg-surface shadow-[inset_0_0_0_1px_var(--color-line-delegate),inset_2px_0_0_var(--color-line-delegate)]',
+  consult:
+    'bg-surface shadow-[inset_0_0_0_1px_var(--color-line-consult),inset_2px_0_0_var(--color-line-consult)]',
+  observe:
+    'bg-surface shadow-[inset_0_0_0_1px_var(--color-line-observe),inset_2px_0_0_var(--color-line-observe)]',
+};
+
+const targetNear: Record<LineKind, string> = {
+  delegate: 'bg-surface shadow-[inset_0_0_0_1.5px_var(--color-line-delegate)]',
+  consult: 'bg-surface shadow-[inset_0_0_0_1.5px_var(--color-line-consult)]',
+  observe: 'bg-surface shadow-[inset_0_0_0_1.5px_var(--color-line-observe)]',
+};
+
+const sourceOn: Record<LineKind, string> = {
+  delegate:
+    'bg-hover shadow-[inset_0_0_0_1px_var(--color-line-delegate),inset_2px_0_0_var(--color-line-delegate)]',
+  consult:
+    'bg-hover shadow-[inset_0_0_0_1px_var(--color-line-consult),inset_2px_0_0_var(--color-line-consult)]',
+  observe:
+    'bg-hover shadow-[inset_0_0_0_1px_var(--color-line-observe),inset_2px_0_0_var(--color-line-observe)]',
 };
 
 const surface = (
@@ -128,19 +160,10 @@ const surface = (
     if (!link.ok) {
       return 'bg-surface opacity-35 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.1)]';
     }
-    if (link.kind === 'delegate') {
-      return link.current
-        ? 'bg-surface shadow-[inset_0_0_0_1px_var(--color-line-delegate),inset_2px_0_0_var(--color-line-delegate)]'
-        : 'bg-surface shadow-[inset_0_0_0_1.5px_var(--color-line-delegate)]';
-    }
-    return link.current
-      ? 'bg-surface shadow-[inset_0_0_0_1px_var(--color-line-consult),inset_2px_0_0_var(--color-line-consult)]'
-      : 'bg-surface shadow-[inset_0_0_0_1.5px_var(--color-line-consult)]';
+    return link.current ? targetOn[link.kind] : targetNear[link.kind];
   }
   if (link?.role === 'source') {
-    return link.kind === 'delegate'
-      ? 'bg-hover shadow-[inset_0_0_0_1px_var(--color-line-delegate),inset_2px_0_0_var(--color-line-delegate)]'
-      : 'bg-hover shadow-[inset_0_0_0_1px_var(--color-line-consult),inset_2px_0_0_var(--color-line-consult)]';
+    return sourceOn[link.kind];
   }
   if (bad && dragging) {
     return 'bg-crit/10 shadow-[inset_0_0_0_1px_var(--color-crit)]';
@@ -196,7 +219,7 @@ const SeatTag = ({
 /** An agent definition placed in the chart: its name, model and running cap, with a handle on three sides. */
 export const SeatNode = (props: SeatNodeProps): ReactElement => {
   const { id, name, model, maxRunning, unattached, x, y, selected } = props;
-  const { onPress, onHandle, onKeyDown, link } = props;
+  const { onPress, onHandle, onKeyDown, link, observing = false } = props;
   return (
     <div
       role="button"
@@ -225,7 +248,7 @@ export const SeatNode = (props: SeatNodeProps): ReactElement => {
         <span>{model}</span>
         <SeatTag unattached={unattached} maxRunning={maxRunning} />
       </div>
-      <Handles shown={handlesFor(link, selected)} onHandle={onHandle} />
+      <Handles shown={handlesFor(link, selected)} observing={observing} onHandle={onHandle} />
     </div>
   );
 };

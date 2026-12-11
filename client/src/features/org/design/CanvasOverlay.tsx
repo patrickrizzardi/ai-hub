@@ -36,25 +36,24 @@ const LinePopover = ({ editor, view, size }: OverlayProps): ReactElement | null 
     return null;
   }
   const anchor = midPoint(line.pts);
-  const consult = line.kind === 'consult';
-  const chip = { owner: 'From you', consult: 'Consult', delegate: 'Delegate' }[
+  const chip = { owner: 'From you', consult: 'Consult', observe: 'Observe', delegate: 'Delegate' }[
     fromOwner ? 'owner' : line.kind
   ];
+  const arrow = { consult: 'asks', observe: 'watches', delegate: '→' }[line.kind];
   const nameOf = (end: string): string =>
     end === OWNER ? ownerLabel(editor.ownerName) : (seats.get(Number(end))?.name ?? end);
   const left = clamp(anchor.x * view.k + view.x + 12, 8, Math.max(8, size.w - 360));
   const top = clamp(anchor.y * view.k + view.y + 12, 8, Math.max(8, size.h - 60));
   return (
     <CanvasNotice
-      edge={consult ? 'consult' : 'delegate'}
+      edge={line.kind}
       style={{ left, top }}
       className="z-[18] flex items-center gap-2 py-[7px] pr-2 pl-2.5"
     >
       <Badge size="sm">{chip}</Badge>
       <span>
         <b className="font-medium">{nameOf(line.from)}</b>{' '}
-        <span className="text-faint">{consult ? 'asks' : '→'}</span>{' '}
-        <b className="font-medium">{nameOf(line.to)}</b>
+        <span className="text-faint">{arrow}</span> <b className="font-medium">{nameOf(line.to)}</b>
       </span>
       <Button
         variant="danger"
@@ -70,6 +69,7 @@ const LinePopover = ({ editor, view, size }: OverlayProps): ReactElement | null 
 const titleColour: Record<NoticeEdge, string> = {
   delegate: 'text-line-delegate',
   consult: 'text-line-consult',
+  observe: 'text-line-observe',
   crit: 'text-crit',
   acc: 'text-acc',
 };
@@ -87,7 +87,7 @@ interface Bubble {
 const bubbleOf = (editor: DesignEditor): Bubble | null => {
   const { linking, liveVerdict, refusal } = editor;
   if (linking?.target !== undefined && linking.target !== null && liveVerdict !== null) {
-    const kind = linking.kind === 'delegate' ? 'Delegate.' : 'Consult.';
+    const kind = { delegate: 'Delegate.', consult: 'Consult.', observe: 'Observe.' }[linking.kind];
     return liveVerdict.ok
       ? {
           target: linking.target,

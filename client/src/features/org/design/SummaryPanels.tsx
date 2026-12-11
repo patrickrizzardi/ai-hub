@@ -95,7 +95,9 @@ export const ChartPanel = ({
           Drag a seat to move it. Drag from its{' '}
           <b className="font-medium text-line-delegate">bottom handle</b> onto another seat to
           delegate work to it, or from a{' '}
-          <b className="font-medium text-line-consult">side handle</b> to consult it.
+          <b className="font-medium text-line-consult">side handle</b> to consult it. Hold{' '}
+          <b className="font-medium text-line-observe">Alt</b> (Option on a Mac) while you drag from
+          a side handle to let an observer watch it.
         </p>
       </div>
       <div className="px-3.5 pb-3.5">

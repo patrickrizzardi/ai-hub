@@ -5,6 +5,7 @@ import { Panel } from '@/components/ui/Panel';
 
 import {
   ConsultSwatch,
+  ObserveSwatch,
   DelegateSwatch,
   MessageSwatch,
   TIP_TRANSITIVE,
@@ -223,6 +224,20 @@ export const StatesView = ({
                 Purple, dashed, leaving the side of the seat that asks, with the arrowhead on the
                 consultant. Communication only, in any direction; the consultant is read-only and
                 keeps memory across the exchange.
+              </p>
+            </Card>
+            <Card
+              title={
+                <>
+                  <ObserveSwatch />
+                  Observe
+                </>
+              }
+            >
+              <p className="m-0">
+                Teal, dotted, leaving the side of the observer with a diamond on the agent it
+                watches. The observer reads what that agent says, thinking included, and can only
+                send suggestions into its sessions.
               </p>
             </Card>
             <Card

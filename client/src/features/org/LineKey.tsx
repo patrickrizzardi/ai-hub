@@ -12,6 +12,8 @@ export const TIP_DELEGATE =
   'Delegate: work flows down. The delegate may ask its delegator, send a back brief and send a debrief up, never assign work up. A seat can have several leaders; a loop is refused.';
 export const TIP_CONSULT =
   'Consult: communication only, in any direction, including up and sideways. The arrowhead sits on the consultant, whose session is read-only, cannot dispatch and keeps memory across the exchange.';
+export const TIP_OBSERVE =
+  'Observe: the observer reads what the watched agent says in its sessions, thinking included, and what you and other agents say to it. It can only send suggestions into those sessions; it cannot stop, change or dispatch anything. A seat can watch several agents.';
 export const TIP_TRANSITIVE =
   'Transitive delegate: a seat delegates to a seat further down through the one between, skipping the middle seat. It cannot coexist with a direct delegate line between the same pair. Parked; not available yet.';
 export const TIP_MESSAGE =
@@ -48,6 +50,21 @@ export const ConsultSwatch = (): ReactElement => (
   </svg>
 );
 
+export const ObserveSwatch = (): ReactElement => (
+  <svg viewBox="0 0 34 10" className={swatch} aria-hidden="true">
+    <path
+      d="M6 5H25"
+      className="stroke-line-observe"
+      strokeWidth="2"
+      strokeDasharray="0.01 5"
+      strokeLinecap="round"
+      fill="none"
+    />
+    <path d="M24 5L28 1.6L32 5L28 8.4z" className="fill-line-observe" />
+    <rect x="0" y="3" width="4.4" height="4.4" className="fill-line-observe" />
+  </svg>
+);
+
 /** A message: a chevron on a grey line, in the colour of the line it travels. */
 export const MessageSwatch = (): ReactElement => (
   <svg viewBox="0 0 34 10" className={swatch} aria-hidden="true">
@@ -71,7 +88,7 @@ export const TransitiveSwatch = (): ReactElement => (
 
 const legendItem = 'inline-flex cursor-help items-center gap-1.5 whitespace-nowrap';
 
-/** The bar over a canvas: the two line kinds as drawn, each with its meaning on hover, then a hint. */
+/** The bar over a canvas: the three line kinds as drawn, each with its meaning on hover, then a hint. */
 export const LineLegend = ({
   transitive = false,
   hint,
@@ -91,6 +108,12 @@ export const LineLegend = ({
       <span tabIndex={0} className={legendItem}>
         <ConsultSwatch />
         Consult · purple, dashed
+      </span>
+    </Tooltip>
+    <Tooltip content={TIP_OBSERVE}>
+      <span tabIndex={0} className={legendItem}>
+        <ObserveSwatch />
+        Observe · teal, dotted
       </span>
     </Tooltip>
     {transitive ? (

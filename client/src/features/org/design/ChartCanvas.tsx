@@ -17,6 +17,7 @@ import { GroupBoxLayer } from './GroupBoxLayer';
 import type { End } from './editorCore';
 import { membersOf } from './editorCore';
 import type { LinkRole } from './SeatNode';
+import { useAltHeld } from './useAltHeld';
 import { OwnerNode, SeatNode } from './SeatNode';
 import type { DesignEditor } from './useDesignEditor';
 
@@ -27,6 +28,14 @@ const shortcuts: ReadonlyArray<ShortcutGroup> = [
       { label: 'Move a seat (snaps to 8px)', keys: 'Drag it' },
       { label: 'Delegate line', keys: 'Drag from the bottom handle' },
       { label: 'Consult line', keys: 'Drag from a side handle' },
+      {
+        label: 'Observe line',
+        keys: (
+          <>
+            <Kbd>Alt</Kbd> (<Kbd>Option</Kbd> on a Mac) and drag from a side handle
+          </>
+        ),
+      },
       { label: 'Line from You to a seat', keys: 'Drag from the bottom handle of You' },
       { label: 'Select a line or a seat', keys: 'Click it' },
       {
@@ -189,6 +198,7 @@ export const ChartCanvas = ({
   onSaveView,
 }: ChartCanvasProps): ReactElement => {
   const { drawing, built, selection, linking, dragging } = editor;
+  const altHeld = useAltHeld();
   const owner = built.scene.boxes[OWNER];
   const unattached = unattachedIds(
     drawing.seats.map((seat) => seat.id),
@@ -272,6 +282,7 @@ export const ChartCanvas = ({
             dragging={dragging.has(seat.id)}
             bad={built.bad.has(String(seat.id))}
             link={linkRoleOf(editor, seat.id)}
+            observing={altHeld || linking?.kind === 'observe'}
             onPress={(event) => editor.pressSeat(seat.id, event)}
             onHandle={(side, event) => editor.pressHandle(seat.id, side, event)}
             onKeyDown={editor.seatKeyDown(seat.id)}
