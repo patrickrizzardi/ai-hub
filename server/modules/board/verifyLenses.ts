@@ -7,27 +7,14 @@ import { BoardError } from './errors';
 import { allowedVerifiers, startRound } from './verify';
 import type { Actor, Write } from './write';
 
-/*
- * The lenses a lead sets on a card with create_task or update_task (tasks.verifyLenses). A lens is
- * the verifierLens of an agent the card's plan (else the org) allows to verify (verify.ts
- * allowedVerifiers); any other name is refused with the valid list. A card finished with done
- * criteria and no lenses is verified under the default lenses (verify.ts verifiersOf).
- */
-
 export interface CheckedLenses {
   lenses: Array<string>;
-  // set exactly when lenses is [NO_VERIFY_LENS]
   noneReason: string | null;
 }
 
 const NEEDS_LENSES =
   'Pick the lenses whose standard applies to what this card changes. Only a card with nothing to review (a fact-finding job, a measurement) takes ["none"], with verifyNoneReason saying why';
 
-/*
- * The lenses a card is given: each the lens of an allowed verifier (deduplicated), or exactly
- * ["none"] with a reason. Anything else is 'invalid', with the valid lenses named. An empty list is
- * a refusal too: a card's lenses are always a decision.
- */
 export const checkedLenses = async (
   write: Write,
   planId: number | null,
@@ -82,8 +69,6 @@ export interface Decided {
   noneReason: string | null;
 }
 
-// The lenses a new card is made with. create_task's card decides them (lensesRequired), as does any
-// card given some; a plan's cards bring theirs (checked at its commit), and the rest have none set.
 export const newCardLenses = async (
   write: Write,
   input: Pick<TaskCreate, 'planId' | 'verifyLenses' | 'verifyNoneReason'>,
@@ -107,7 +92,6 @@ export const newCardLenses = async (
   });
 };
 
-// The lenses an edit sets on the card (the plan it will be on counted), or none when it names none.
 export const editedLenses = async (
   write: Write,
   task: Task,
@@ -125,14 +109,11 @@ export const editedLenses = async (
   });
 };
 
-// A creation history line: the opening note, if any, and the reason nothing needs review, if any.
 export const creationNote = (opening: string | null, noneReason: string | null): string | null =>
   [opening, noneReason === null ? null : noVerifyNote(noneReason)]
     .filter((line) => line !== null)
     .join('\n') || null;
 
-// After an edit set lenses: records a "none" decision in the history, and starts the round of a card
-// waiting in needsReview.
 export const afterLensesSet = async (
   write: Write,
   task: Task,
@@ -158,17 +139,8 @@ export const afterLensesSet = async (
   await startRoundForStuckCard(write, task, actor);
 };
 
-// The history line of a card's decision that nothing on it needs review.
 export const noVerifyNote = (reason: string): string => `No verification: ${reason}`;
 
-/*
- * Lenses were just set on a card that is in needsReview: when no verifier of its latest round is
- * still without an answer, starts a round for them (the launch goes out after the commit), with the
- * claims kept on the card and the branch of the session that finished it. The agent that set the
- * lenses leads the round; an owner's edit leaves it to the finisher's lead, and with none the
- * launches end without a verdict and the card goes to its leader. A card in any other
- * status starts nothing: its finish starts the round.
- */
 export const startRoundForStuckCard = async (
   write: Write,
   task: Task,

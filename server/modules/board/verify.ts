@@ -75,7 +75,6 @@ export interface VerificationRound {
   userId: number;
   taskId: number;
   projectId: number | null;
-  // null when no live session leads the card: its launches then end without a verdict
   leadSessionId: string | null;
   text: string;
   launches: Array<VerifierLaunch>;
@@ -189,8 +188,6 @@ export const verifiersForFinish = async (
   };
 };
 
-// The session that leads the card's verifiers: the one that dispatched the finisher, else the
-// finisher itself; null when the finisher is unknown.
 const finishersLeadOf = async (
   write: Write,
   workerSessionId: string | null,
@@ -218,7 +215,6 @@ export const startRound = async (
     verifiers: ReadonlyArray<Verifier>;
     claims: ReadonlyArray<Claim>;
     workerSessionId: string | null;
-    // the session that leads the round when the caller knows it, ahead of the finisher's lead
     leadSessionId?: string | undefined;
   },
 ): Promise<void> => {

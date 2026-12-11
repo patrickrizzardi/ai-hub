@@ -365,9 +365,6 @@ describe('verifier lenses set with update_task', () => {
 });
 
 describe('a round with no session to lead it', () => {
-  // Bug caught (card #2248): lenses set by the owner on a stuck needsReview card, which no session
-  // finished or leads, leaving the round with no lead session: it must end without a verdict and
-  // hand the card to its leader, not start under a made-up lead or fail the owner's edit.
   test('the owner setting lenses on a stuck card ends the round blocked on its leader', async () => {
     const { id: card, version } = await Task.create({
       userId: w.user,
