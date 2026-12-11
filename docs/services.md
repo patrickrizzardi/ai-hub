@@ -114,10 +114,15 @@ stop loses nothing; only the explicit wipe action deletes data, and the instance
 (`wipedAt`) until a start puts its fresh volume in use. Postgres's data lives in RAM (a tmpfs of
 2 GB at its data path, no volume) and the server runs with `fsync`, `synchronous_commit` and
 `full_page_writes` off, so a stop, a restart of the container or of the services daemon empties it
-and the next start provisions the project's users and empty databases again (below); tested:
-test suites' `DROP DATABASE ... WITH (FORCE)` forces a checkpoint per database, which on a disk
-volume stalled six suites at once for over 20 minutes. The tmpfs's pages count against the
-services daemon's memory cap (`SERVICES_HOST_MEMORY`), which every instance shares. State changes
+and the next start provisions the project's users and empty databases again (below). An instance
+made before this keeps its volume until it is wiped. Tested (card #2050): a suite's `DROP DATABASE
+... WITH (FORCE)` forces a checkpoint per database, and 300 scratch databases took 141 s to drop on a
+disk volume, 5.4 s with those settings on disk and 1.6 s on tmpfs. The test harness
+(`server/test/template-database.ts`) drops a file's scratch database when the file ends whenever the
+server runs with `fsync` off. The tmpfs's pages count against the services daemon's memory cap
+(`SERVICES_HOST_MEMORY`), which every instance shares, and a full tmpfs makes statements fail with
+"No space left on device": a scoped test run uses well under 1 GB, one full suite peaked at 0.6 GB,
+and six full suites at once peaked at 2.6 GB. State changes
 reach the client as a "row updated" websocket message, like every other row.
 
 `ensureRunning` is the one door. It is idempotent: a running instance returns at once, a stopped
