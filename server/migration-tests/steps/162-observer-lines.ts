@@ -67,11 +67,21 @@ const step: Step = {
       );
       expect(
         await q.refusal(
+          `INSERT INTO "observerSuggestions" ("observerId", "targetSessionId", "text") VALUES ($1, $2, 'x')`,
+          [observerId, crypto.randomUUID()],
+        ),
+      ).toBe('observerSuggestions_target_fkey');
+      expect(
+        await q.refusal(
           `INSERT INTO "observerSessions" ("userId", "observerAgentId", "rootSessionId", "sessionId")
            VALUES ($1, $2, $3, $3)`,
           [fixture.user, fixture.watcherAgent, fixture.rootSession],
         ),
       ).toBe('observerSessions_tree_key');
+      await q.rows(`DELETE FROM "sessions" WHERE "id" = $1`, [fixture.rootSession]);
+      for (const table of ['observerSessions', 'observerCursors', 'observerSuggestions']) {
+        expect(await q.count(`SELECT count(*)::int AS "n" FROM "${table}"`)).toBe(0);
+      }
     });
   },
 

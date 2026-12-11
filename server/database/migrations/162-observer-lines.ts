@@ -74,12 +74,18 @@ export const up = async (transaction: Transaction): Promise<void> => {
        "text" TEXT NOT NULL,
        "createdAt" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
        CONSTRAINT "observerSuggestions_observer_fkey" FOREIGN KEY ("observerId")
-         REFERENCES "observerSessions" ("id") ON DELETE CASCADE
+         REFERENCES "observerSessions" ("id") ON DELETE CASCADE,
+       CONSTRAINT "observerSuggestions_target_fkey" FOREIGN KEY ("targetSessionId")
+         REFERENCES "sessions" ("id") ON DELETE CASCADE
      )`,
   );
   await run(
     transaction,
     `CREATE INDEX "observerSuggestions_observerId" ON "observerSuggestions" ("observerId", "id")`,
+  );
+  await run(
+    transaction,
+    `CREATE INDEX "observerSuggestions_targetSessionId" ON "observerSuggestions" ("targetSessionId")`,
   );
 };
 
