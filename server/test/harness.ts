@@ -15,7 +15,7 @@ import type { RulePicker } from '../modules/relevance/picker';
 import type { OwnerReplyModel } from '../modules/sessions/ownerReplyModel';
 import type { SessionTitleModel } from '../modules/sessions/sessionTitleModel';
 import type { GitApprovals } from '../../shared/validation/Project';
-import { isScratchName } from './template-database';
+import { dropScratchOnThrowawayServer, isScratchName } from './template-database';
 import { seedAgentLibrary, seedRole, seedRule, seedRunbook } from './seeds';
 import { replaceModelSeams } from './modelSeams';
 import { standInForSignIn } from './signInStandIn';
@@ -32,8 +32,9 @@ import { settleHubWork } from './settleHubWork';
  *    preload (preload.ts, from bunfig.toml), before any file's hooks start; a file's own setup is a
  *    CREATE DATABASE ... TEMPLATE, a file copy, which is what keeps it inside the suite's 1 second
  *    limit. The preload makes the copy before the file loads and connects the models to it. A file's
- *    stop closes its connections but does not drop the database (DROP DATABASE forces a checkpoint,
- *    too slow for a hook): the preload sweeps the databases of earlier runs. The database is already
+ *    stop closes its connections and drops the database only on a Postgres that runs with fsync
+ *    off (the services', where a drop is cheap); elsewhere DROP DATABASE forces a checkpoint, too
+ *    slow for a hook, and the preload sweeps the databases of earlier runs. The database is already
  *    migrated: a test does not run migrate itself;
  *  - the real app (transport/app.ts) listening on a random port, so a request goes through the
  *    real HTTP layer, hooks, error mapping and rate-limiter wiring. The rate limiter keeps its
@@ -481,6 +482,7 @@ export const startScratchDatabase = async (): Promise<ScratchDatabase> => {
     sequelize,
     stop: async () => {
       await sequelize.close();
+      await dropScratchOnThrowawayServer();
     },
   };
 };
@@ -716,6 +718,7 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
     await settleHubWork();
     await app.close();
     await sequelize.close();
+    await dropScratchOnThrowawayServer();
     await rm(scratch, { recursive: true, force: true });
   };
 

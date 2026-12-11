@@ -26,9 +26,10 @@ import { MIGRATIONS_DIR } from '../database/migration-list';
  *   connections before the rename, and no test connects to the template, which is what Postgres
  *   needs to copy from it.
  *
- * A scratch database is not dropped when its file ends: DROP DATABASE forces a checkpoint, which
- * took 0.7 to 0.9 s with the suite's files finishing together (the 1 second limit's whole budget).
- * A file closes its connections and leaves the database; sweepScratch, run by the preload at the
+ * A scratch database is not dropped when its file ends, unless the server runs with fsync off
+ * (dropScratchOnThrowawayServer: the services' Postgres, 5 ms a drop on its tmpfs): DROP DATABASE
+ * forces a checkpoint, which took 0.7 to 0.9 s with the suite's files finishing together (the 1
+ * second limit's whole budget). A file closes its connections and leaves the database; sweepScratch, run by the preload at the
  * start of a later run, drops the ones that are old enough that no run can still own them. Up to one
  * run's scratch databases therefore stand on the compose Postgres between runs.
  */
@@ -181,17 +182,14 @@ const namesOfRun = async (
   return rows.map(({ name }) => name).filter((name) => isScratchName(name));
 };
 
-const DROP_CONNECTIONS = 16;
-
-const dropTogether = async (names: Array<string>): Promise<void> => {
-  const waiting = [...names];
-  const worker = async (): Promise<void> =>
-    withAdmin(async (client) => {
-      for (let name = waiting.pop(); name !== undefined; name = waiting.pop()) {
-        await client.query(`DROP DATABASE IF EXISTS ${quoted(name)} WITH (FORCE)`);
-      }
-    });
-  await Promise.all(Array.from({ length: Math.min(DROP_CONNECTIONS, names.length) }, worker));
+export const dropScratchOnThrowawayServer = async (): Promise<void> => {
+  const name = Bun.env['POSTGRES_DB'];
+  if (name === undefined || !isScratchName(name)) return;
+  await withAdmin(async (client) => {
+    const { rows } = await client.query<{ fsync: string }>('SHOW fsync');
+    if (rows[0]?.fsync !== 'off') return;
+    await client.query(`DROP DATABASE IF EXISTS ${quoted(name)} WITH (FORCE)`);
+  });
 };
 
 // Drops every scratch database and role the run `runId` made, at the end of the run, when no file
@@ -202,7 +200,9 @@ export const dropRun = async (runId: string): Promise<number> => {
   if (!RUN_ID.test(runId)) throw new Error(`Not a run id: ${runId}`);
   return withAdmin(async (client) => {
     const databases = await namesOfRun(client, { table: 'pg_database', column: 'datname' }, runId);
-    await dropTogether(databases);
+    for (const name of databases) {
+      await client.query(`DROP DATABASE IF EXISTS ${quoted(name)} WITH (FORCE)`);
+    }
     const roles = await namesOfRun(client, { table: 'pg_roles', column: 'rolname' }, runId);
     for (const name of roles) await client.query(`DROP ROLE IF EXISTS ${quoted(name)}`);
     return databases.length;
