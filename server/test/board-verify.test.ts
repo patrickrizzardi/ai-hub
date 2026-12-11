@@ -5,8 +5,9 @@ import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
 import { predictedLine, timeBoxLine } from '../modules/board/spike';
 import { hubSettings, updateHubSettings } from '../modules/settings/hubSettings';
-import { runningCount, stopTurnsInFlight } from '../modules/sessions/turns';
+import { runningCount } from '../modules/sessions/turns';
 import { requestVerifierStarts } from '../modules/sessions/verifiers';
+import { settleHubWork } from './settleHubWork';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 import { textOf } from '../modules/claude/turnInput';
@@ -219,17 +220,16 @@ beforeAll(async () => {
 });
 
 // Ends every run a test left open and everything those ends set off (verdicts, card moves, wakes of
-// the lead, launches a freed place lets start), until no session runs, none is settling and no
-// launch waits to start, so the next test starts with no session of an earlier one running or able
-// to wake and counted against its limits.
+// the lead, launches a freed place lets start), until no session runs and nothing is still being
+// settled, handed a message or closed, so the next test starts with no session of an earlier one
+// running or able to wake and counted against its limits.
 afterEach(async () => {
   for (;;) {
     for (const open of gates.values()) open();
     gates.clear();
-    const inFlight = stopTurnsInFlight();
     await requestVerifierStarts(w.user);
-    if (inFlight.length === 0 && runningCount(w.user) === 0) return;
-    await Promise.all(inFlight);
+    await settleHubWork();
+    if (runningCount(w.user) === 0) return;
   }
 });
 
