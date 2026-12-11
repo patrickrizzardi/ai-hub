@@ -37,10 +37,13 @@ export const restoredStarterWith =
     const agent = await findAgent(userId, agentId);
     if ((await sessionPlace(userId, agentId, session)) === null) throw gone();
     const consult = session.mode === 'consult';
-    const library = unwrapNote(await readLibrary(agent, userId, consult, session.projectId));
+    const observe = session.mode === 'observe';
+    const library = unwrapNote(
+      await readLibrary(agent, userId, consult, session.projectId, observe),
+    );
     const { lineContext, rows } = library;
     const granted = unwrapNote(
-      await sessionGranted(library.granted, { userId, sessionId, agentId, consult }),
+      await sessionGranted(library.granted, { userId, sessionId, agentId, consult, observe }),
     );
     await refreshSeat(session, granted, lineContext);
     const start = await continuedStarter(

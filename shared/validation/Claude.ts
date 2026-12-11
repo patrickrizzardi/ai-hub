@@ -189,6 +189,7 @@ export const hubTools = [
   'mcp__hub__stop_agent',
   'mcp__hub__submit_aar',
   'mcp__hub__submit_verdict',
+  'mcp__hub__suggest',
   'mcp__hub__suggest_hub_change',
   'mcp__hub__toolchain_request',
   'mcp__hub__unwatch',

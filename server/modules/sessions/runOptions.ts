@@ -43,6 +43,10 @@ import { recordRuleInjections } from './ruleInjections';
  * its worktree or scratch folder stays writable and its hub tools stay served: the hook alone holds
  * it until its back brief is approved.
  *
+ * An observer session's turn (mode observe, observers/) gets the mode hook too, which denies every
+ * call but suggest (claude/modeHook.ts); it is served that one hub tool and none of its agent's
+ * other tools, no remote MCP servers, and its scratch folder mounted read-only.
+ *
  * Every run's turn cap is the hub's Max turns setting (settings/hubSettings.ts), read here for each
  * turn, so a change applies to the next message of every session. No agent has a cap of its own.
  */
@@ -71,8 +75,9 @@ export const buildRunOptions = async (
   const { runbooks, rules, notes } = rows;
   const globHooks = globRules(rules, cwd, recordRuleInjections);
   const consult = mode === 'consult';
-  // a consult session gets no remote MCP servers; the rows carry no key
-  const remoteMcp = consult
+  const observe = mode === 'observe';
+  // a consult or observer session gets no remote MCP servers; the rows carry no key
+  const remoteMcp = consult || observe
     ? []
     : (await findMcpServers(agent.userId, agent.mcpServerIds)).map(
         ({ id, userId, name, url, secretId, oauthSecretId, sshServerId, sshPort }) => ({
@@ -99,7 +104,7 @@ export const buildRunOptions = async (
     maxTurns,
     tools: withAlwaysOnClaudeTools(
       [
-        ...agent.tools.filter((name) => !isHubTool(name)),
+        ...(observe ? [] : agent.tools.filter((name) => !isHubTool(name))),
         ...(hubTools === null || consult ? [] : hubTools.names),
       ],
       remoteMcp.length > 0,
@@ -111,7 +116,7 @@ export const buildRunOptions = async (
     hooks,
     ...(hubTools === null || consult ? {} : { hubTools }),
     ...(remoteMcp.length === 0 ? {} : { remoteMcp }),
-    ...(consult || isWorkspacePath(cwd) ? { readOnlyProject: true } : {}),
-    ...(gitDir === undefined || consult ? {} : { gitDir }),
+    ...(consult || observe || isWorkspacePath(cwd) ? { readOnlyProject: true } : {}),
+    ...(gitDir === undefined || consult || observe ? {} : { gitDir }),
   };
 };

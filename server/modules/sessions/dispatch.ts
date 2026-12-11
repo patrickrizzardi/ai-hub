@@ -338,12 +338,19 @@ const startSession = async (
   const redactor = await loadRedactor(userId);
   const title = sessionTitle(redactor.text(givenTitle ?? given));
   const consult = mode === 'consult';
+  const observe = mode === 'observe';
   // what the agent is served and told now; every later message works both out again
   // a failed read is thrown as the database's own error, which the socket logs (ws/sessions.ts)
-  const library = unwrapNote(await readLibrary(agent, userId, consult, projectId));
+  const library = unwrapNote(await readLibrary(agent, userId, consult, projectId, observe));
   const { lineContext, rows, items } = library;
   const granted = unwrapNote(
-    await sessionGranted(library.granted, { userId, sessionId: id, agentId: agent.id, consult }),
+    await sessionGranted(library.granted, {
+      userId,
+      sessionId: id,
+      agentId: agent.id,
+      consult,
+      observe,
+    }),
   );
   const hubTools = consult
     ? null
@@ -504,10 +511,19 @@ const continueSession = async (
     // again, as the definition, rules and runbooks are read again, and what differs from what the
     // session was last told goes with the message (libraryDelivery.ts).
     const consult = session.mode === 'consult';
-    const library = unwrapNote(await readLibrary(agent, userId, consult, session.projectId));
+    const observe = session.mode === 'observe';
+    const library = unwrapNote(
+      await readLibrary(agent, userId, consult, session.projectId, observe),
+    );
     const { lineContext, rows, items: now } = library;
     const granted = unwrapNote(
-      await sessionGranted(library.granted, { userId, sessionId: session.id, agentId, consult }),
+      await sessionGranted(library.granted, {
+        userId,
+        sessionId: session.id,
+        agentId,
+        consult,
+        observe,
+      }),
     );
     await refreshSeat(session, granted, lineContext);
     const relevant = {

@@ -2,7 +2,13 @@ import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../../database/models';
 import type { AgentView } from '../../../../shared/validation/Agent';
 import type { LineContextBlock } from '../../../../shared/validation/ContextBreakdown';
-import { chainOfCommand, consultReach, delegateReach, delegatorReach } from '../../org/reach';
+import {
+  chainOfCommand,
+  consultReach,
+  delegateReach,
+  delegatorReach,
+  observedReach,
+} from '../../org/reach';
 import { wrapPart } from '../platformPrompt';
 import { measureFixed } from './contextConstants';
 import { PROMPT_TAGS } from '../promptTags';
@@ -308,6 +314,29 @@ const debriefBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null
   };
 };
 
+// The agents the seat observes (observe lines out), from the same read suggest's reach check uses.
+const observeBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> => {
+  const { targets } = await observedReach(userId, agentId);
+  if (targets.length === 0) return null;
+  const title = 'Agents you observe';
+  return {
+    title,
+    text: [
+      'Your seat in the org chart lets you observe these agents, and only these:',
+      '',
+      ...targets.map(describedLine),
+      '',
+      'In your observer session the hub sends you what was said in their sessions since your ' +
+        'last look: the owner\'s messages, messages between agents, the agent\'s own answers and ' +
+        'its thinking; never tool calls or tool results. Each session is named by its sessionId. ' +
+        'Your one tool is suggest, which sends a short suggestion into one of those sessions, by ' +
+        'sessionId; it reaches the agent as a message from you and it may follow it or not. You ' +
+        'cannot stop, change or dispatch anything. Say nothing when you have nothing to add: a ' +
+        'look that ends without a suggestion is normal.',
+    ].join('\n'),
+  };
+};
+
 // Each block by its kind: the tag its text is wrapped in (wrapPart, platformPrompt.ts) and the
 // function that builds it. The order of the keys is the order the blocks are sent in.
 const BLOCKS: Record<string, { tag: string; build: (seat: Seat) => Promise<BlockText | null> }> = {
@@ -320,16 +349,20 @@ const BLOCKS: Record<string, { tag: string; build: (seat: Seat) => Promise<Block
   backBrief: { tag: PROMPT_TAGS.yourBackBrief, build: backBriefBlock },
   answer: { tag: PROMPT_TAGS.questionsFromAgents, build: answerBlock },
   debrief: { tag: PROMPT_TAGS.closingReply, build: debriefBlock },
+  observe: { tag: PROMPT_TAGS.canObserve, build: observeBlock },
 };
 
 // The blocks the agent's seat gets now, in BLOCKS order, unmeasured: what buildLineContext stores,
 // and what view_org shows (sessions/hubOrg.ts), so the two cannot differ.
 export const lineContextBlocks = async (
   agent: Pick<AgentView, 'id' | 'userId'>,
+  only?: ReadonlyArray<string>,
 ): Promise<Array<Omit<LineContextBlock, 'tokens'>>> => {
   const seat = { userId: agent.userId, agentId: agent.id };
   const built = await Promise.all(
-    Object.entries(BLOCKS).map(async ([kind, { build }]) => {
+    Object.entries(BLOCKS)
+      .filter(([kind]) => only === undefined || only.includes(kind))
+      .map(async ([kind, { build }]) => {
       const block = await build(seat);
       return block === null ? [] : [{ kind, ...block }];
     }),
@@ -337,11 +370,13 @@ export const lineContextBlocks = async (
   return built.flat();
 };
 
-// The blocks the agent's seat gets now, in BLOCKS order, each with its measured token count.
+// The blocks the agent's seat gets now, in BLOCKS order (only the kinds named in `only`, when given:
+// an observer session's), each with its measured token count.
 export const buildLineContext = async (
   agent: Pick<AgentView, 'id' | 'userId'>,
+  only?: ReadonlyArray<string>,
 ): Promise<Array<LineContextBlock>> => {
-  const drafts = await lineContextBlocks(agent);
+  const drafts = await lineContextBlocks(agent, only);
   if (drafts.length === 0) return [];
   const measured = await measureFixed(
     drafts.map(({ text }) => text),

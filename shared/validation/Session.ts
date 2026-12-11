@@ -28,9 +28,12 @@ export type LibraryItem = v.InferOutput<typeof LibraryItemSchema>;
  * back brief: only Read, Grep and Glob run (the same hook; its worktree or scratch folder stays
  * writable, its project's shared folder is read-only as every session's is, and its hub tools are
  * served but refused) until its dispatcher approves, which turns it to work.
+ * observe: an observer session (server/modules/observers/), one per observer agent and session tree:
+ * it reads the feed the hub sends it and has one tool, suggest; it runs in a scratch folder
+ * mounted read-only and nothing else (the same hook).
  * Set when the session starts and kept on every later run; the approval is the one change.
  */
-export const sessionModes = ['work', 'consult', 'brief'] as const;
+export const sessionModes = ['work', 'consult', 'brief', 'observe'] as const;
 
 export const SessionModeSchema = v.picklist(sessionModes);
 

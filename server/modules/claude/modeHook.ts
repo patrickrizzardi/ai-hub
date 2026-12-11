@@ -1,5 +1,6 @@
 import type { HookCallback, HookInput, HookJSONOutput } from '@anthropic-ai/claude-agent-sdk';
 import type { SessionMode } from '../../../shared/validation/Session';
+import { OBSERVER_TOOL } from '../../../shared/validation/Observer';
 import type { RunOptions } from './execute';
 
 /*
@@ -11,6 +12,8 @@ import type { RunOptions } from './execute';
  *  - work     no restriction: the hook says nothing and the agent's tool settings decide.
  *  - consult  only the tools in CONSULT_TOOLS run; every other call is denied with a reason the
  *             model reads in place of the tool's result.
+ *  - observe  only the hub's suggest tool runs (an observer session, observers/): it reads the
+ *             feed in its messages and has no file, shell or other hub tool.
  *  - brief    the same tools as consult, denied with a reason of its own: the agent is writing a
  *             back brief and nothing else runs until its dispatcher approves it.
  *
@@ -35,10 +38,14 @@ export const BRIEF_DENIED_REASON =
 export const CHECK_FAILED_REASON =
   'Denied by the hub: it could not check this tool call, so the call did not run.';
 
+export const OBSERVE_DENIED_REASON =
+  'Denied by the hub: you are an observer in this session, so only suggest runs. You cannot read files, change anything, run commands or start other agents. Say what you would suggest with suggest, or say nothing.';
+
 const allowedIn: Record<SessionMode, { tools: ReadonlyArray<string>; reason: string } | null> = {
   work: null,
   consult: { tools: CONSULT_TOOLS, reason: CONSULT_DENIED_REASON },
   brief: { tools: CONSULT_TOOLS, reason: BRIEF_DENIED_REASON },
+  observe: { tools: [OBSERVER_TOOL], reason: OBSERVE_DENIED_REASON },
 };
 
 const deny = (reason: string): HookJSONOutput => ({
