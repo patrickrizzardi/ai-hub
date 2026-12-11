@@ -19,6 +19,7 @@ import { setRowUpdatePublisher } from '../modules/library/rowUpdated';
 import { containerName } from '../modules/services/containers';
 import { createDaemon } from '../modules/services/daemon';
 import type { DaemonOptions } from '../modules/services/daemon';
+import { POSTGRES_DATA_MEMORY_MB } from '../modules/services/definitions/postgres';
 import { generatePassword } from '../modules/services/definition';
 import { STARTING_CAP_MS } from '../modules/services/definition';
 import type { AdminTarget, ServiceDefinition } from '../modules/services/definition';
@@ -282,7 +283,7 @@ describe('the one door', () => {
       {
         Type: 'tmpfs',
         Target: '/var/lib/postgresql',
-        TmpfsOptions: { SizeBytes: 2048 * 1024 * 1024 },
+        TmpfsOptions: { SizeBytes: POSTGRES_DATA_MEMORY_MB * 1024 * 1024 },
       },
     ]);
     expect(body.HostConfig.PortBindings).toEqual({ '5432/tcp': [{ HostPort: String(a.port) }] });
@@ -307,7 +308,7 @@ describe('the one door', () => {
     );
     expect(
       HostConfig.Mounts.map(({ Type, TmpfsOptions }) => [Type, TmpfsOptions?.SizeBytes]),
-    ).toEqual([['tmpfs', 2048 * 1024 * 1024]]);
+    ).toEqual([['tmpfs', POSTGRES_DATA_MEMORY_MB * 1024 * 1024]]);
     expect(fake.volumes.size).toBe(0);
   });
 
