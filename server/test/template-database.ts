@@ -182,14 +182,20 @@ const namesOfRun = async (
   return rows.map(({ name }) => name).filter((name) => isScratchName(name));
 };
 
+export const dropScratchWhereFsyncOff = async (
+  client: Pick<pg.Client, 'query'>,
+  name: string,
+): Promise<void> => {
+  if (!isScratchName(name)) return;
+  const { rows } = await client.query<{ fsync: string }>('SHOW fsync');
+  if (rows[0]?.fsync !== 'off') return;
+  await client.query(`DROP DATABASE IF EXISTS ${quoted(name)} WITH (FORCE)`);
+};
+
 export const dropScratchOnThrowawayServer = async (): Promise<void> => {
   const name = Bun.env['POSTGRES_DB'];
-  if (name === undefined || !isScratchName(name)) return;
-  await withAdmin(async (client) => {
-    const { rows } = await client.query<{ fsync: string }>('SHOW fsync');
-    if (rows[0]?.fsync !== 'off') return;
-    await client.query(`DROP DATABASE IF EXISTS ${quoted(name)} WITH (FORCE)`);
-  });
+  if (name === undefined) return;
+  await withAdmin(async (client) => dropScratchWhereFsyncOff(client, name));
 };
 
 // Drops every scratch database and role the run `runId` made, at the end of the run, when no file
