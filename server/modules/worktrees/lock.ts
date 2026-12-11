@@ -6,14 +6,25 @@
  * not hold up the next.
  */
 
-const queues = new Map<number, Promise<void>>();
+const queues = new Map<string, Promise<void>>();
 
-export const withProjectLock = async <T>(projectId: number, work: () => Promise<T>): Promise<T> => {
-  const result = (queues.get(projectId) ?? Promise.resolve()).then(work);
+const serialized = async <T>(key: string, work: () => Promise<T>): Promise<T> => {
+  const result = (queues.get(key) ?? Promise.resolve()).then(work);
   const settled = (): void => undefined;
   const tail: Promise<void> = result.then(settled, settled).then(() => {
-    if (queues.get(projectId) === tail) queues.delete(projectId);
+    if (queues.get(key) === tail) queues.delete(key);
   });
-  queues.set(projectId, tail);
+  queues.set(key, tail);
   return result;
 };
+
+export const withProjectLock = async <T>(projectId: number, work: () => Promise<T>): Promise<T> =>
+  serialized(`project:${projectId}`, work);
+
+// One pull request's merge at a time, whoever asks (the verdict sweep, pr_merge, an approval): the
+// second finds it merged. Taken outside the project's lock, never inside it.
+export const withPullLock = async <T>(
+  projectId: number,
+  pullKey: string | number,
+  work: () => Promise<T>,
+): Promise<T> => serialized(`pull:${projectId}:${pullKey}`, work);

@@ -565,7 +565,7 @@ describe('the pull request', () => {
     expect(
       api.requests.find(({ method, path }) => method === 'POST' && path === `/repos/${SLUG}/pulls`)
         ?.body,
-    ).toEqual({ title: 'Cart', head: 'agent/cart', base: 'main', body: 'Adds it', draft: false });
+    ).toEqual({ title: 'Cart', head: 'agent/cart', base: 'main', body: 'Adds it', draft: true });
     expect((await worktreeOf(session.sessionId)).prNumber).toBe(7);
   });
 

@@ -8,7 +8,8 @@ import { syncProofComment } from '../proofComment/sync';
 import type { ProofCommentTarget } from '../proofComment/sync';
 import { isRulesSyncHead } from '../rulesSync/syncPullRequest';
 import { WorktreeError } from '../worktrees/errors';
-import { gitTokenOf, repoProjectFrom } from '../worktrees/project';
+import { asGithub, gitTokenOf, repoProjectFrom } from '../worktrees/project';
+import { releaseWaitingPulls } from '../autoMerge/releaseSweep';
 import { DoorVerdictError } from './errors';
 import { refreshVerdict } from './refresh';
 import { verdictStatesByPull } from './store';
@@ -24,7 +25,8 @@ import { verdictIsStale } from './staleness';
  * computes, through refreshVerdict, only the verdicts staleness.ts calls stale. A project's rules-sync
  * pull requests show no verdict, so they get none. When GitHub refuses a user's token (rate limit
  * spent, or revoked) the pass leaves that user's remaining projects for the next pass. A problem
- * with a project is logged when it first appears or changes, not on every pass.
+ * with a project is logged when it first appears or changes, not on every pass. Last, in a project
+ * set to gated, the hub's own release of its waiting pull requests runs (autoMerge/releaseSweep.ts).
  *
  * Once a pull request's verdict at its current head is stored, the pass keeps the hub's proof
  * comment on it current (modules/proofComment/): posted the first time, edited in place after, and
@@ -141,6 +143,7 @@ export const sweepVerdicts = async (now: Date = new Date()): Promise<SweepSummar
           headSha: pull.headSha,
         });
       }
+      await releaseWaitingPulls(asGithub(project), token, pulls, now);
       noteProblem(project.id, comments.problem);
     } catch (error) {
       if (stopsUser(error)) stoppedUsers.add(project.userId);

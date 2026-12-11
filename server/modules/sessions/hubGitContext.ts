@@ -9,6 +9,7 @@ import { HubToolError } from '../claude/tools/contract';
 import { shortSha } from '../git/git';
 import type { HubCaller } from '../claude/tools/contract';
 import type { WorktreeState } from '../git/repoGit';
+import type { MergeGate } from '../autoMerge/autoMerge';
 import { proposeChange } from '../library/changes';
 import { LibraryError } from '../library/errors';
 import { issuesText } from '../validation/issueText';
@@ -147,12 +148,13 @@ export interface GitContext {
   // a gated action: done at once when the project's switch for it is off, else submitted for the
   // owner's approval
   // `autoMerge`, set by pr_merge when the hub's auto-merge gate (autoMerge/autoMerge.ts) let the
-  // pull request through, skips the wait; `waitNote` is added to the answer of a request that waits
+  // pull request through, skips the wait; `waitNote` is added to the answer of a request that waits;
+  // `hubMerges` files nothing: the hub merges that pull request itself later (the answer says why)
   gated: (
     project: RepoProject,
     fields: GitChangeFields,
     reason: string,
-    gate?: { autoMerge: true } | { waitNote: string },
+    gate?: MergeGate,
   ) => Promise<string>;
   // submitted for the owner's approval whatever the project's switches (an attach of a repository)
   submitted: (fields: GitChangeFields, reason: string) => Promise<string>;
@@ -300,8 +302,9 @@ export const gitContext = (
     project: RepoProject,
     fields: GitChangeFields,
     reason: string,
-    gate?: { autoMerge: true } | { waitNote: string },
+    gate?: MergeGate,
   ): Promise<string> => {
+    if (gate !== undefined && 'hubMerges' in gate) return gate.hubMerges;
     const letThrough = gate !== undefined && 'autoMerge' in gate;
     if (!letThrough && waitsForOwner(project.gitApprovals, fields)) {
       const answer = await submitted(fields, reason);

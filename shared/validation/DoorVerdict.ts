@@ -58,7 +58,19 @@ import * as v from 'valibot';
  * never a second while one is open; a readiness that could not be read gets none.
  * pr_merge consults a fresh verdict (modules/autoMerge/autoMerge.ts): wouldAutoMerge at the
  * head the merge names, on a project whose merge switch is 'gated' (gitApprovals.merge, shared/validation/
- * Project.ts), merges without the owner's approval; anything else waits for the owner as before.
+ * Project.ts), merges without the owner's approval; a notReady verdict or a draft files nothing
+ * (the hub merges it itself later, below); anything else waits for the owner as before.
+ * The hub merges by itself (modules/autoMerge/releaseSweep.ts, run by the sweep after its verdicts):
+ * in a project whose merge switch is 'gated', every open, non-draft pull request opened by an
+ * agent's pr_create (never one opened by a person on GitHub) whose stored verdict at its current
+ * head is settled (staleness.ts) is released. wouldAutoMerge is merged through the same runner as
+ * pr_merge (one merge of a pull request at a time, so the sweep, pr_merge and an approval never
+ * merge twice), a draft never; needsChief or noProof becomes one ordinary owner request from the hub
+ * (none while one is pending at that head; a head that moved withdraws the old one); notReady waits,
+ * and one pull request per project (the one re-judged longest ago) is re-judged each pass, the rest
+ * once it is no longer notReady. pr_create opens every pull request as a draft unless asked
+ * otherwise (draft false); pr_update readyForReview is the signal that its work is done. A pull
+ * request the hub merges withdraws the pending requests for it and tells the opening session.
  * `ci`, `touchedEntries`, `drives` and `prTitle` are what the verdict read, shown as read; only
  * finished drives count toward the decision. The feature map is `{ entries: [{ id, title, routes: string[], paths: string[] }] }`; `paths` are
  * globs of source files and `routes` app route patterns with `:param` segments.

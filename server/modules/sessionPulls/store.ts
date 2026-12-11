@@ -39,3 +39,16 @@ export const pullsOpenedBy = async (
       WHERE "sp"."userId" = $1 AND "sp"."sessionId" = ANY($2::uuid[])`,
     { bind: [userId, [...sessionIds]], type: QueryTypes.SELECT },
   );
+
+export const sessionsOfPulls = async (
+  userId: number,
+  projectId: number,
+  prNumbers: ReadonlyArray<number>,
+): Promise<Map<number, string>> => {
+  const rows = await sequelize.query<{ prNumber: number; sessionId: string }>(
+    `SELECT "prNumber", "sessionId" FROM "sessionPulls"
+      WHERE "userId" = $1 AND "projectId" = $2 AND "prNumber" = ANY($3::int[])`,
+    { bind: [userId, projectId, [...prNumbers]], type: QueryTypes.SELECT },
+  );
+  return new Map(rows.map(({ prNumber, sessionId }) => [prNumber, sessionId]));
+};
