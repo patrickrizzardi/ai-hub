@@ -7,9 +7,13 @@ description: Running checks and tests
 
 - If you have Docker, run each command in the compose `server` service (or `client`) with
   `docker compose exec`; otherwise run `bun` natively.
-- The verdict is `bun run validate`, then `bun run test` only if validate passes.
+- The verdict is `bun run validate`, then, only if validate passes, the tests of the code you
+  changed and of the code that depends on it. A change to a shared module needs the tests of
+  everything that imports it. Run `bun run test:affected` if `package.json` defines it, otherwise
+  `bun run test <those test files>`. Never run the full suite: it is CI's job on every PR, not an
+  agent's.
 - Tests run through `bun run test`, never bare `bun test`. The script carries the flags the suite
-  depends on, and bare `bun test <dir>` runs a subset that passes when the full suite does not.
+  depends on, and bare `bun test <dir>` can pass where `bun run test <files>` fails.
 - Migration tests live in `server/migration-tests` and are not part of `bun run test`.
   `bun run test` still migrates a fresh database for every endpoint test file, so it
   proves the migrations apply; it does not prove they keep data.
@@ -30,11 +34,12 @@ description: Running checks and tests
   policies, schemas other than `public`, or collations. Exit 1 means do not migrate; exit 2 means
   it could not judge, including a database ahead of the checkout. The tool never deletes a backup
   or its log; old ones in `backups/` are yours to delete.
-- The timeout on a test or hook is a liveness limit, as Testing SOP sets it: one suite-wide flag
-  in the `bun run test` script. Nothing sets its own limit: no timeout argument on a test or hook,
+- The timeout on a test or hook is one suite-wide flag
+  in the `bun run test` script, a liveness limit: generous (about 10x the observed run), never a performance gate. Nothing sets its own limit: no timeout argument on a test or hook,
   no `setDefaultTimeout`. Speed is held by the total budget: the full suite's estimated wall time
-  on an idle machine stays within 150 s (2.5 minutes). Every full `bun run test` prints that
-  estimate, corrected for the machine's load, and warns when it is over; the run does not fail.
+  on an idle machine stays within 150 s (2.5 minutes). A full
+  `bun run test` prints that estimate, corrected for the machine's load, and warns when it is over;
+  the run does not fail.
   Over budget, the tests need an audit: speed up the slow tests and hooks (less setup, less
   seeding, no real waits, a database copied from the migrated template instead of migrated per
-  file), run tests in parallel, and remove tests that fail "Should this test exist?" (Testing SOP).
+  file), run tests in parallel, and remove tests that name no bug they catch that no other test catches, and tests of getters, trivial mappings, private functions, code they mirror step for step, framework and library behavior, rendering and feel, or what the compiler, type checker, linter or bundler already enforces.
