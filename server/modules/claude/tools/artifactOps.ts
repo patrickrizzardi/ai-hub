@@ -92,6 +92,16 @@ export interface ArtifactReadAnswer {
   // to show
   marksText: string;
   markCount: number;
+  // the hub-recorded screenshots shown as images, in tab order (artifacts/proof/view.ts)
+  images: Array<{ frameId: string; label: string; mimeType: string; data: string }>;
+  // screenshots left out of `images`, each with the reason; a reader reports them as unchecked
+  notShown: Array<{ frameId: string; label: string; reason: string }>;
+  // the routes the recording drive visited, in order; null when no drive recorded this artifact
+  driveLog: {
+    routes: Array<{ route: string; at: string }>;
+    prNumber: number | null;
+    prHeadSha: string | null;
+  } | null;
 }
 
 export interface ArtifactOps {

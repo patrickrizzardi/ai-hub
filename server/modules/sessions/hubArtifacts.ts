@@ -11,6 +11,7 @@ import { frameNamesOf } from '../artifacts/frames';
 import { HubToolError } from '../claude/tools/contract';
 import type { ArtifactOps, ArtifactWritten } from '../claude/tools/artifactOps';
 import type { HubCaller } from '../claude/tools/contract';
+import { driveLogOfArtifact, proofFramesForAgent } from '../artifacts/proof/view';
 import { currentRedactor } from '../secrets/userRedactor';
 import { stillGranted } from './hubGrant';
 import { ownedSession } from './sessions';
@@ -81,10 +82,8 @@ const repoFrameText = ({ repo, content }: ArtifactFrameView): string => {
   return `(repo frame: ${where}, shown at commit ${repo.sha ?? ''}; the file is read when the frame is read)\n${content}`;
 };
 
-const frameText = (frame: ArtifactFrameView): string =>
-  isHubFrameKind(frame.kind)
-    ? `(a ${frame.kind} the hub recorded; the owner views it in the hub at the artifact link)`
-    : repoFrameText(frame);
+const frameText = (frame: ArtifactFrameView, proofText: Map<string, string>): string =>
+  isHubFrameKind(frame.kind) ? (proofText.get(frame.id) ?? '') : repoFrameText(frame);
 
 const writtenOf = (written: ModuleWritten): ArtifactWritten => ({
   id: written.artifact.id,
@@ -125,12 +124,14 @@ export const artifactOps = (caller: Caller): ArtifactOps => ({
           { unsentMarksOnly: unsentMarksOnly === true },
         ),
       );
-      const [project, creator, frameNames] = await Promise.all([
+      const [project, creator, frameNames, proofFrames, driveLog] = await Promise.all([
         detail.projectId === null ? null : Project.findByPk(detail.projectId),
         detail.createdByAgentId === null
           ? null
           : Agent.findOne({ where: { id: detail.createdByAgentId, userId: caller.userId } }),
         frameNamesOf(detail.id),
+        proofFramesForAgent(caller.userId, detail.frames),
+        driveLogOfArtifact(caller.userId, detail.id),
       ]);
       return {
         id: detail.id,
@@ -145,10 +146,13 @@ export const artifactOps = (caller: Caller): ArtifactOps => ({
           label: frame.label,
           kind: frame.kind,
           width: frame.width,
-          content: frameText(frame),
+          content: frameText(frame, proofFrames.textByFrameId),
         })),
         marksText: formatMarks(detail, detail.marks, frameNames),
         markCount: detail.marks.length,
+        images: proofFrames.images,
+        notShown: proofFrames.notShown,
+        driveLog,
       };
     }),
 });

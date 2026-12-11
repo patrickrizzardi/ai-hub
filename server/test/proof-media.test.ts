@@ -232,6 +232,104 @@ describe('no agent path', () => {
   });
 });
 
+describe('an agent reading a proof artifact', () => {
+  const readBlocks = async (
+    sessionId: string,
+    artifact: string,
+    reader = { userId: user, agentId },
+  ) => {
+    const { hubToolsFor } = await import('../modules/claude/tools');
+    const { opsMadeElsewhere } = await import('../modules/sessions/hubOpsElsewhere');
+    const ops = opsMadeElsewhere(
+      { userId: reader.userId, sessionId, agentId: reader.agentId },
+      LIMITS,
+      () => undefined,
+      () => undefined,
+    );
+    const set = hubToolsFor(['mcp__hub__artifact_read'], ops as unknown as HubOps, LIMITS);
+    const definition = set.tools[0];
+    if (definition === undefined) throw new Error('no artifact_read');
+    const result = (await definition.handler({ artifact }, {})) as {
+      content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>;
+      isError?: boolean;
+    };
+    return {
+      blocks: result.content,
+      text: result.content.map((block) => block.text ?? '').join('\n'),
+      error: result.isError === true,
+    };
+  };
+
+  // Medium tier. Bug caught: a verifier that cannot see the screenshots or the route log of the
+  // proof it must judge (#2253), so a UI change is judged from code. Also: an image over the cap or
+  // past the total silently dropped, so a partial view is read as a full pass.
+  test('Medium: each screenshot arrives as an image block with the drive route log; frames left out are named', async () => {
+    const { insertOpenDrive, appendRoute, finishDrive } =
+      await import('../modules/browserDriver/driveLog');
+    const { MAX_SCREENSHOT_RETURNED_BYTES } = await import('../modules/browserDriver/limits');
+    const sessionId = await newSession();
+    const small = bytesOf(512, 9);
+    const proof = await record({
+      sessionId,
+      frames: [
+        { label: 'Drive', kind: 'video', mime: 'video/webm', data: bytesOf(1024) },
+        { label: '1. Home', kind: 'screenshot', mime: 'image/png', data: small },
+        {
+          label: '2. Huge',
+          kind: 'screenshot',
+          mime: 'image/png',
+          data: bytesOf(MAX_SCREENSHOT_RETURNED_BYTES + 1),
+        },
+      ],
+    });
+    const driveId = await insertOpenDrive({
+      userId: user,
+      sessionId,
+      projectId: null,
+      prNumber: null,
+      prHeadSha: null,
+    });
+    await appendRoute(driveId, { route: '/', at: '2026-12-11T10:00:00.000Z' });
+    await appendRoute(driveId, { route: '/agents', at: '2026-12-11T10:00:05.000Z' });
+    await finishDrive(driveId, {
+      status: 'finished',
+      endReason: 'ended',
+      artifactId: proof.artifact.id,
+    });
+
+    const read = await readBlocks(sessionId, proof.artifact.id);
+    expect(read.error).toBe(false);
+    const images = read.blocks.filter((block) => block.type === 'image');
+    expect(images).toEqual([
+      { type: 'image', mimeType: 'image/png', data: Buffer.from(small).toString('base64') },
+    ]);
+    expect(read.text).toContain('Routes visited: / (2026-12-11T10:00:00.000Z) -> /agents');
+    expect(read.text).toContain('cannot view video');
+    expect(read.text).toContain('NOT SHOWN, so unchecked');
+    expect(read.text).toContain('2. Huge');
+    expect(read.text).not.toContain('"1. Home" (' + proof.frames[1]?.id + '): ');
+  });
+
+  // High tier (authorization). Bug caught: reading another user's proof media through artifact_read.
+  test('High: another user cannot read an artifact or its screenshots', async () => {
+    const sessionId = await newSession();
+    const proof = await record({ sessionId });
+    const stranger = await h.newUser();
+    const strangerSession = await newSession(stranger);
+    const strangerAgent = await h.newAgent(stranger, {
+      name: 'Stranger',
+      tools: ['mcp__hub__artifact_read'],
+    });
+    const refused = await readBlocks(strangerSession, proof.artifact.id, {
+      userId: stranger,
+      agentId: strangerAgent,
+    });
+    expect(refused.error).toBe(true);
+    expect(refused.text).toContain('No such artifact');
+    expect(refused.blocks.some((block) => block.type === 'image')).toBe(false);
+  });
+});
+
 describe('what a recording carries', () => {
   // Medium tier. Bug caught: a recording stored without the session, time or head SHA the reviewer
   // judges it by, or with the SHA of another recording, or a file whose bytes are not the ones sent.
