@@ -456,6 +456,37 @@ export const addressableTarget = async (
   return row ?? null;
 };
 
+/*
+ * The hub verifier session the caller's own session leads: a child of the caller's session that the
+ * hub launched for a card (a taskVerifications row), with no org line needed, since the hub put it
+ * under the caller and no seat line ever pointed at the verifier's agent. Its seat cap is its
+ * agent's, none when that agent has no seat. null for any other session. Read by the holds and the
+ * kill only (sessions/hubOps.ts mayControl), never to send a message.
+ */
+export const hubVerifierTarget = async (
+  caller: { userId: number; sessionId: string },
+  targetId: string,
+): Promise<AddressedTarget | null> => {
+  const [row] = await sequelize.query<AddressedTarget>(
+    `SELECT "t"."agentId", "a"."name", "a"."description", "s"."maxRunning", false AS "backBrief",
+       false AS "closingChecklist", "t"."mode", "t"."contextNudgedAt" IS NOT NULL AS "contextNudged",
+       false AS "leadsAgents"
+     FROM "sessions" AS "t"
+     JOIN "agents" AS "a" ON "a"."id" = "t"."agentId"
+     LEFT JOIN "orgSeats" AS "s" ON "s"."agentId" = "t"."agentId" AND "s"."userId" = "t"."userId"
+     WHERE "t"."id" = :targetId AND "t"."userId" = :userId AND "t"."parentSessionId" = :callerId
+       AND EXISTS (
+         SELECT 1 FROM "taskVerifications" AS "tv"
+         WHERE "tv"."sessionId" = "t"."id" AND "tv"."userId" = "t"."userId")
+     LIMIT 1`,
+    {
+      replacements: { userId: caller.userId, callerId: caller.sessionId, targetId },
+      type: QueryTypes.SELECT,
+    },
+  );
+  return row ?? null;
+};
+
 // What a run of a definition is held to: its name and its seat's cap on running sessions.
 export type SeatCap = Pick<DelegateTarget, 'agentId' | 'name' | 'maxRunning'>;
 

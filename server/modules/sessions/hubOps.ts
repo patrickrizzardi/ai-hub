@@ -20,7 +20,7 @@ import { discardUnsentCopies, hasAttachments } from '../images/pass';
 import type { AttachmentIds, PassedAttachments } from '../images/pass';
 import { findAgent } from '../library/agents';
 import { LibraryError } from '../library/errors';
-import { addressableTarget, consultReach, delegateReach } from '../org/reach';
+import { addressableTarget, consultReach, delegateReach, hubVerifierTarget } from '../org/reach';
 import type { AddressedTarget, DelegateReach, DelegateTarget } from '../org/reach';
 import { hubSettings } from '../settings/hubSettings';
 import { refuseHandedOff } from './handedOff';
@@ -195,6 +195,15 @@ const lineage = async ({ userId, sessionId }: HubCaller): Promise<Set<string>> =
 // The target's seat and mode when the caller may address it (see the header); null otherwise.
 export const reachable = async (caller: OrgCaller, id: string): Promise<AddressedTarget | null> =>
   UUID.test(id) ? addressableTarget(caller, id.toLowerCase()) : null;
+
+// The session the caller may hold, resume or kill: one it may address, or a hub verifier session of a
+// card it leads (org/reach.ts hubVerifierTarget), which no org line reaches.
+export const controllable = async (
+  caller: OrgCaller,
+  targetId: string,
+): Promise<AddressedTarget | null> =>
+  (await reachable(caller, targetId)) ??
+  (UUID.test(targetId) ? hubVerifierTarget(caller, targetId.toLowerCase()) : null);
 
 export const mayAddress = async (caller: OrgCaller, targetId: string): Promise<boolean> =>
   (await reachable(caller, targetId)) !== null;

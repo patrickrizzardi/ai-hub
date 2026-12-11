@@ -87,6 +87,7 @@ export const sessionEntry = (
     handedTo: null,
     dispatched: false,
     verifiesTaskId: null,
+    hubVerifier: null,
     retired: false,
     replacedBySessionId: null,
     noProject: false,

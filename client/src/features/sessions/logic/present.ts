@@ -304,7 +304,10 @@ export const treeNodes = (
     return {
       id: entry.id,
       depth: Math.min(depth, 2) as 0 | 1 | 2,
-      name: nameOf(entry),
+      name:
+        entry.hubVerifier === null
+          ? nameOf(entry)
+          : `${nameOf(entry)} (hub verifier · ${entry.hubVerifier.lens})`,
       task: entry.title ?? 'Untitled session',
       ...(ownHoldRow ??
         (paused === null

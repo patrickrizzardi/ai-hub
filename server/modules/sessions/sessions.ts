@@ -97,8 +97,7 @@ const runningBelow = async (
 const baseView = (
   session: Session,
   activity: RunActivity,
-  account: EffectiveAccount | undefined,
-  verifiesTaskId: number | undefined,
+  { account, verifiesTaskId, hubVerifier }: Omit<ViewReads, 'agentsRunning'>,
 ): Omit<SessionView, 'ownerWait' | 'agentsRunning' | 'active'> => ({
   id: session.id,
   title: session.title,
@@ -123,6 +122,7 @@ const baseView = (
   // the brief marks an agent's dispatch for good, though its parent link can be nulled
   dispatched: session.originalBrief !== null,
   verifiesTaskId: verifiesTaskId ?? null,
+  hubVerifier,
   lastOutcome: activity.lastOutcome,
   lastRunAt: activity.lastRunAt?.toISOString() ?? null,
   runCount: activity.runCount,
@@ -138,17 +138,18 @@ const baseView = (
 interface ViewReads {
   account: EffectiveAccount | undefined;
   verifiesTaskId: number | undefined;
+  hubVerifier: SessionView['hubVerifier'];
   agentsRunning: number;
 }
 
 const toView = (
   session: Session,
   activity: RunActivity,
-  { account, verifiesTaskId, agentsRunning }: ViewReads,
+  { account, verifiesTaskId, hubVerifier, agentsRunning }: ViewReads,
 ): SessionView => {
   const ownerWait = ownerWaitOf(session, activity);
   return {
-    ...baseView(session, activity, account, verifiesTaskId),
+    ...baseView(session, activity, { account, verifiesTaskId, hubVerifier }),
     ownerWait,
     agentsRunning,
     active: activity.state !== 'idle' || agentsRunning > 0 || ownerWait !== null,
@@ -163,14 +164,19 @@ const viewsOf = async (sessions: Array<Session>): Promise<Array<SessionView>> =>
   const [activity, accounts, verifications, below] = await Promise.all([
     runActivity(ids),
     userId === null ? new Map<string, EffectiveAccount>() : effectiveAccounts(userId, ids),
-    TaskVerification.findAll({ attributes: ['sessionId', 'taskId'], where: { sessionId: ids } }),
+    TaskVerification.findAll({
+      attributes: ['sessionId', 'taskId', 'lens'],
+      where: { sessionId: ids },
+    }),
     userId === null ? new Map<string, number>() : runningBelow(userId, running),
   ]);
   const verifies = new Map(verifications.map((row) => [row.sessionId, row.taskId]));
+  const hubVerifiers = new Map(verifications.map((row) => [row.sessionId, { lens: row.lens }]));
   return sessions.map((session) =>
     toView(session, activity.get(session.id) ?? NO_ACTIVITY, {
       account: accounts.get(session.id),
       verifiesTaskId: verifies.get(session.id),
+      hubVerifier: hubVerifiers.get(session.id) ?? null,
       agentsRunning: below.get(session.id) ?? 0,
     }),
   );

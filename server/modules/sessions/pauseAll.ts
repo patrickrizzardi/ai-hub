@@ -19,6 +19,7 @@ import {
   runningSessionIds,
 } from './turns';
 import { ensureHeldStarters } from './heldRestore';
+import { endQueuedVerifiersOf } from './verifierQueue';
 
 /*
  * The owner's Pause all, Stop all, Kill all and Resume all (shared/validation/PauseAll.ts,
@@ -304,6 +305,7 @@ export const killAll = async (
     const running = runningSessionIds(userId);
     const now = running.filter((sessionId) => !letFinish.has(sessionId) || !hasToolCall(sessionId));
     await killForOwner(userId, now);
+    await endQueuedVerifiersOf(userId, 'all');
     for (const sessionId of running.filter((id) => !now.includes(id))) {
       // killForOwner at the tool call's end, or at the turn's end when that comes first
       killAtToolBoundary(userId, sessionId);
