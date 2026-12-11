@@ -1,7 +1,7 @@
 import { DISPATCHER_TOOLS } from '@shared/utils/orgChart';
 import type { AgentPair, OrgEffect } from '@shared/utils/orgEdits';
 import type { HubToolName } from '@shared/validation/Claude';
-import type { OrgShape } from '@shared/validation/Org';
+import type { OrgLineKind, OrgShape } from '@shared/validation/Org';
 
 import type { ListEntry } from './changedFields';
 import { joinAnd } from './changedFields';
@@ -96,7 +96,7 @@ export const effectLines = (effect: OrgEffect, nameOf: AgentName): Array<string>
 
 /** One row of the before and after table: a part of the chart, with what goes and what comes. */
 export interface ChartRow {
-  readonly key: 'seats' | 'delegate' | 'consult' | 'ownerLines';
+  readonly key: 'seats' | 'delegate' | 'consult' | 'observe' | 'ownerLines';
   readonly label: string;
   readonly before: ReadonlyArray<ListEntry>;
   readonly after: ReadonlyArray<ListEntry>;
@@ -114,14 +114,15 @@ export const chartRows = (
   after: OrgShape,
   nameOf: AgentName,
 ): Array<ChartRow> => {
-  const linesOf = (shape: OrgShape, kind: 'delegate' | 'consult'): Array<string> =>
+  const linesOf = (shape: OrgShape, kind: OrgLineKind): Array<string> =>
     shape.lines
       .filter((line) => line.kind === kind)
-      .map(({ from, to }) => `${nameOf(from)} ${kind === 'delegate' ? '→' : '↔'} ${nameOf(to)}`);
+      .map(({ from, to }) => `${nameOf(from)} ${kind === 'consult' ? '↔' : '→'} ${nameOf(to)}`);
   const parts: Array<[ChartRow['key'], string, (shape: OrgShape) => Array<string>]> = [
     ['seats', 'Seats', (shape) => shape.seats.map(nameOf)],
     ['delegate', 'Delegate lines', (shape) => linesOf(shape, 'delegate')],
     ['consult', 'Consult lines', (shape) => linesOf(shape, 'consult')],
+    ['observe', 'Observe lines', (shape) => linesOf(shape, 'observe')],
     ['ownerLines', 'Lines from you', (shape) => shape.ownerLines.map(nameOf)],
   ];
   return parts.flatMap(([key, label, read]) => {
