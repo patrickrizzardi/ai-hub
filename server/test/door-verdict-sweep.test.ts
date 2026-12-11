@@ -197,8 +197,6 @@ describe('the verdict sweep', () => {
     expect(relabelled.json[0]).toMatchObject({ verdict: 'needsChief', headSha: first });
   });
 
-  // Bug caught (High): a verdict judged against one base kept for a pull request retargeted to
-  // another, whose required checks and doors were never read.
   test('High: a pull request retargeted to another base keeping the verdict judged against the old one', async () => {
     const sha = await commit('v-retarget');
     routeRequiredChecks(api, SLUG, [READY_CHECK], 'release');
