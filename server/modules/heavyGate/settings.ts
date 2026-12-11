@@ -5,7 +5,7 @@ export const HEAVY_RESERVED_DIVISOR = 4;
 export const HEAVY_MIN_RESERVED_CORES = 2;
 
 export const HEAVY_QUEUE_POLL_SECONDS = 1;
-export const HEAVY_QUEUE_REPORT_SECONDS = 30;
+export const HEAVY_QUEUE_TICKETS = 64;
 
 export const HEAVY_SLOTS_DIR_NAME = 'hub-heavy-slots';
 

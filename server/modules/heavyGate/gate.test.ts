@@ -18,7 +18,6 @@ beforeEach(() => {
   lease = join(work, 'lease');
   writeSlotFiles(lease, { slots: [0, 1, 2].map(coresOfSlot), reserved: [] }, 2);
   writeFileSync(join(lease, 'poll'), '0.1\n');
-  writeFileSync(join(lease, 'report-seconds'), '30\n');
 });
 
 afterEach(() => {
@@ -169,9 +168,8 @@ describe('heavy core slots (gate.sh)', () => {
     expect(startedNames()).toEqual(['w0', 'w1', 'w2']);
   });
 
-  test('High: queued runs swap places when the line waits past the report window', async () => {
+  test('High: queued runs swap places when the line waits for several seconds', async () => {
     writeFileSync(join(lease, 'max'), '1\n');
-    writeFileSync(join(lease, 'report-seconds'), '1\n');
     const holders = [startHolder('h0'), startHolder('h1'), startHolder('h2')];
     await until(() => holders.every(({ announced }) => existsSync(announced)), 'the box to fill');
     const orderLog = join(work, 'order.log');
@@ -315,8 +313,41 @@ describe('heavy core slots (gate.sh)', () => {
     expect(await outputOf('test', 'x')).toBe(`[${coresOf([0, 1])}] test x`);
     expect(await outputOf('test')).toBe(`[${coresOf([0, 1])}] test`);
     expect(await outputOf('run', 'test:affected')).toBe(`[${coresOf([0, 1])}] run test:affected`);
+    expect(await outputOf('run', 'test')).toBe(`[${coresOf([0, 1])}] run test`);
     expect(await outputOf('build')).toBe('[ungated] build');
     expect(await outputOf()).toBe('[ungated]');
+  });
+
+  test('High: a queued run says it waits and when it starts, and prints nothing in between, or the idle watch never returns its call', async () => {
+    writeFileSync(join(lease, 'max'), '1\n');
+    const holders = [startHolder('h0'), startHolder('h1'), startHolder('h2')];
+    await until(() => holders.every(({ announced }) => existsSync(announced)), 'the box to fill');
+    const first = runGated(['sh', '-c', 'exit 0']);
+    await Bun.sleep(300);
+    const second = runGated(['sh', '-c', 'exit 0']);
+    await Bun.sleep(3500);
+
+    const stderrOf = async (proc: Bun.Subprocess<'ignore', 'pipe', 'pipe'>): Promise<string> =>
+      new Response(proc.stderr).text();
+    writeFileSync(holders[0]?.release ?? '', '');
+    await first.exited;
+    await second.exited;
+    expect((await stderrOf(first)).trim().split('\n')).toEqual([
+      'hub: waiting in line for a core slot (0 ahead)',
+      `hub: started on cores ${coresOf([0])}`,
+    ]);
+    expect((await stderrOf(second)).trim().split('\n')).toEqual([
+      'hub: waiting in line for a core slot (1 ahead)',
+      `hub: started on cores ${coresOf([0])}`,
+    ]);
+
+    const lone = runGated(['sh', '-c', 'exit 0']);
+    await lone.exited;
+    expect(await stderrOf(lone)).toBe('');
+    for (const holder of [holders[0], holders[1], holders[2]]) {
+      writeFileSync(holder?.release ?? '', '');
+    }
+    await Promise.all(holders.map(({ proc }) => proc.exited));
   });
 
   test('Medium: a shim started by name loops on itself or drops the real tool arguments and exit code', async () => {

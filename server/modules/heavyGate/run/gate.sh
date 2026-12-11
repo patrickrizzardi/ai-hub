@@ -5,8 +5,11 @@
 # other run is waiting, and runs pinned to their cores. The kernel drops a flock when its holder
 # dies, so a SIGKILL frees the slots with no cleanup. A run in line holds a shared flock on
 # `waiters`, so the run being admitted can see, without writing anything, whether anyone is behind
-# it. fds 8 (queue), 5 (waiters) and 9, 7, 6 (slots) must stay below 10: dash opens no higher in a
-# redirection, and max slots per run is at most 3 for that reason.
+# it, and one `ticket-N` file, so a run that has to wait can count the runs ahead of it. A waiting run
+# says so once and says once when it starts, and prints nothing in between: a call that is silent and
+# idle is returned by the Bash idle watch after five minutes, as for any command. fds 8 (queue), 5
+# (waiters), 6 and 4 (tickets) and 9, 7 (slots) must stay below 10: dash opens no higher in a
+# redirection, and max slots per run is at most 2 for that reason.
 lease=$1
 shift
 
@@ -20,37 +23,53 @@ fi
 slotCount=$(cat "$lease/slots")
 maxSlots=$(cat "$lease/max")
 poll=$(cat "$lease/poll")
-reportSeconds=$(cat "$lease/report-seconds")
-reportPolls=$(cat "$lease/report-polls")
+ticketCount=$(cat "$lease/tickets")
 
 exec 5<"$lease/waiters"
 flock -s 5
-exec 8<"$lease/queue"
-# the wait on the queue lock must be one blocking flock: a flock that times out and is retried goes to
-# the back of the kernel's line, so a long wait would reshuffle the queue. The reporter closes fds 5
-# and 8 (they share the open file descriptions that hold the locks) and leaves within a second of
-# this shell ending, however it ended.
-waiter=$$
-(
-  exec 5<&- 8<&-
-  elapsed=0
-  while kill -0 "$waiter" 2>/dev/null; do
-    sleep 1 >/dev/null 2>&1
-    elapsed=$((elapsed + 1))
-    if [ "$elapsed" -ge "$reportSeconds" ]; then
-      elapsed=0
-      echo "hub: waiting in line for a core slot (a heavy run is ahead of this one)" >&2
+
+mine=-1
+number=0
+while [ "$number" -lt "$ticketCount" ]; do
+  exec 6<"$lease/ticket-$number"
+  if flock -n 6; then
+    mine=$number
+    break
+  fi
+  exec 6<&-
+  number=$((number + 1))
+done
+
+queued=""
+announceWaiting() {
+  queued=1
+  ahead=0
+  number=0
+  while [ "$number" -lt "$ticketCount" ]; do
+    if [ "$number" -ne "$mine" ]; then
+      exec 4<"$lease/ticket-$number"
+      if ! flock -n 4; then ahead=$((ahead + 1)); fi
+      exec 4<&-
     fi
+    number=$((number + 1))
   done
-) &
-reporter=$!
-flock 8
-kill "$reporter" 2>/dev/null
-wait "$reporter" 2>/dev/null
+  if [ "$mine" -lt 0 ]; then
+    echo "hub: waiting in line for a core slot ($ahead or more ahead)" >&2
+  else
+    echo "hub: waiting in line for a core slot ($ahead ahead)" >&2
+  fi
+}
+
+# the wait on the queue lock must be one blocking flock: a flock that times out and is retried goes
+# to the back of the kernel's line, so a long wait would reshuffle the queue
+exec 8<"$lease/queue"
+if ! flock -n 8; then
+  announceWaiting
+  flock 8
+fi
 
 held=""
 fd=9
-waited=0
 while [ -z "$held" ]; do
   slot=0
   while [ "$slot" -lt "$slotCount" ]; do
@@ -63,18 +82,14 @@ while [ -z "$held" ]; do
     slot=$((slot + 1))
   done
   if [ -z "$held" ]; then
+    if [ -z "$queued" ]; then announceWaiting; fi
     sleep "$poll"
-    waited=$((waited + 1))
-    if [ "$waited" -ge "$reportPolls" ]; then
-      echo "hub: all $slotCount core slots are busy; this run is next in line" >&2
-      waited=0
-    fi
   fi
 done
 
 # one more slot only if one is free this instant and nobody waits behind this run: alone a run gets
 # 8 cores, a busy box gives 1 slot
-exec 5<&-
+exec 5<&- 6<&-
 taken=1
 if ! flock -n "$lease/waiters" true; then maxSlots=1; fi
 fd=7
@@ -110,4 +125,5 @@ for variable in RUST_TEST_THREADS NEXTEST_TEST_THREADS CARGO_BUILD_JOBS GOMAXPRO
   cap "$variable"
 done
 export HUB_HEAVY_CORES="$cores"
+if [ -n "$queued" ]; then echo "hub: started on cores $cores" >&2; fi
 exec taskset -c "$cores" "$@"

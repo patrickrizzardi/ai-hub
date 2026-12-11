@@ -7,7 +7,7 @@ import {
   HEAVY_MAX_SLOTS_PER_RUN,
   HEAVY_MIN_RESERVED_CORES,
   HEAVY_QUEUE_POLL_SECONDS,
-  HEAVY_QUEUE_REPORT_SECONDS,
+  HEAVY_QUEUE_TICKETS,
   HEAVY_RESERVED_DIVISOR,
   HEAVY_SLOT_CORES,
   HEAVY_SLOTS_DIR_NAME,
@@ -34,11 +34,10 @@ export const writeSlotFiles = (
   for (const lockFile of ['queue', 'waiters']) ensureLockFile(join(dir, lockFile));
   replaceFile(join(dir, 'max'), `${maxSlotsPerRun}\n`);
   replaceFile(join(dir, 'poll'), `${HEAVY_QUEUE_POLL_SECONDS}\n`);
-  replaceFile(join(dir, 'report-seconds'), `${HEAVY_QUEUE_REPORT_SECONDS}\n`);
-  replaceFile(
-    join(dir, 'report-polls'),
-    `${Math.ceil(HEAVY_QUEUE_REPORT_SECONDS / HEAVY_QUEUE_POLL_SECONDS)}\n`,
-  );
+  replaceFile(join(dir, 'tickets'), `${HEAVY_QUEUE_TICKETS}\n`);
+  for (let ticket = 0; ticket < HEAVY_QUEUE_TICKETS; ticket += 1) {
+    ensureLockFile(join(dir, `ticket-${ticket}`));
+  }
   layout.slots.forEach((cores, slotIndex) => {
     ensureLockFile(join(dir, `slot-${slotIndex}`));
     replaceFile(join(dir, `cores-${slotIndex}`), `${cores.join(',')}\n`);
