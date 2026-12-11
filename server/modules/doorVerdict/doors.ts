@@ -1,7 +1,8 @@
 /*
  * The one-way doors: the changes Chief reviews himself because they are hard to reverse. This list
- * is the only place a door is defined; the verdict (decide.ts) asks it about every changed file and
- * every label of a pull request.
+ * and the check-definition doors a project declares (checkDefinitionDoors.ts) are the only places a
+ * door is defined; the verdict (decide.ts) asks about every changed file and every label of a pull
+ * request.
  *
  * A door matches by
  *  - `globs`: Bun.Glob patterns on the repository-relative path, lower-cased on both sides;
@@ -273,8 +274,8 @@ const onDoor = (door: Door, path: string): boolean => {
 };
 
 // The doors a path is on, by name.
-export const doorsOfPath = (path: string): Array<string> =>
-  DOORS.filter((door) => onDoor(door, path)).map((door) => door.name);
+export const doorsOfPath = (path: string, declared: ReadonlyArray<Door> = []): Array<string> =>
+  [...DOORS, ...declared].filter((door) => onDoor(door, path)).map((door) => door.name);
 
 // The doors a label opens, by name; the label compared whole and case-insensitively.
 export const doorsOfLabel = (label: string): Array<string> => {

@@ -5,7 +5,7 @@ import { sequelize } from '../database/models';
 import { startFakeGithub, git } from './fakeGithub';
 import type { FakeGithub } from './fakeGithub';
 import { commitToBranch, startHarness } from './harness';
-import { READY_MANIFEST, routeRequiredChecks } from './readyProject';
+import { READY_CHECK, readyRepositoryFiles, routeRequiredChecks } from './readyProject';
 import type { Harness } from './harness';
 
 /*
@@ -54,7 +54,7 @@ afterAll(async () => {
 const commit = async (content: string): Promise<string> => {
   await commitToBranch(world.repoDir, 'main', {
     'feature-map.json': MAP,
-    'verification.json': READY_MANIFEST,
+    ...readyRepositoryFiles(),
     'client/src/cart/Cart.vue': content,
   });
   return git(world.repoDir, ['rev-parse', 'refs/heads/main']);
@@ -68,6 +68,7 @@ interface Pull {
   pendingChecks?: number;
   unfinishedRuns?: number;
   headRef?: string;
+  baseRef?: string;
 }
 
 const listed: Array<Pull> = [];
@@ -79,7 +80,7 @@ const routePull = (pull: Pull): void => {
       title: `Pull request ${pull.number}`,
       state: 'open',
       head: { ref: 'feature', sha: pull.sha },
-      base: { ref: 'main' },
+      base: { ref: pull.baseRef ?? 'main' },
       labels: (pull.labels ?? []).map((name) => ({ name })),
       changed_files: 1,
     },
@@ -123,6 +124,7 @@ const open = (...pulls: Array<Pull>): void => {
       updated_at: '2026-12-09T10:00:00Z',
       labels: (pull.labels ?? []).map((name) => ({ name })),
       head: { sha: pull.sha, ref: pull.headRef ?? 'feature', repo: { full_name: SLUG } },
+      base: { ref: pull.baseRef ?? 'main' },
     })),
   });
 };
@@ -193,6 +195,25 @@ describe('the verdict sweep', () => {
       `/api/v1/projects/${world.project}/pulls/61/door-verdicts`,
     );
     expect(relabelled.json[0]).toMatchObject({ verdict: 'needsChief', headSha: first });
+  });
+
+  test('High: a pull request retargeted to another base keeping the verdict judged against the old one', async () => {
+    const sha = await commit('v-retarget');
+    routeRequiredChecks(api, SLUG, [READY_CHECK], 'release');
+    open({ number: 65, sha });
+    await sweepVerdicts();
+    const before = pullReads(65);
+    expect((await sweepVerdicts()).refreshed).toBe(0);
+    expect(pullReads(65)).toBe(before);
+
+    open({ number: 65, sha, baseRef: 'release' });
+    expect((await sweepVerdicts()).refreshed).toBe(1);
+    const stored = await h.api(
+      world.user,
+      'GET',
+      `/api/v1/projects/${world.project}/pulls/65/door-verdicts`,
+    );
+    expect(stored.json[0]).toMatchObject({ headSha: sha, baseRef: 'release' });
   });
 
   // Bug caught: a verdict taken while CI ran stays "CI pending" for good, or a pass keeps reading

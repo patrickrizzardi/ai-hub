@@ -34,6 +34,7 @@ export const autoMergeDecision = async (pull: {
   projectId: number;
   prNumber: number;
   headSha: string;
+  baseRef: string;
   draft: boolean;
 }): Promise<AutoMergeDecision> => {
   const project = await Project.findOne({
@@ -50,6 +51,11 @@ export const autoMergeDecision = async (pull: {
   if (verdict.headSha !== pull.headSha) {
     return waits(
       `its verdict is for head ${verdict.headSha.slice(0, 7)}, not the ${pull.headSha.slice(0, 7)} being merged`,
+    );
+  }
+  if (verdict.baseRef !== pull.baseRef) {
+    return waits(
+      `its verdict was judged against base ${verdict.baseRef ?? 'unrecorded'}, not the ${pull.baseRef} being merged into`,
     );
   }
   if (verdict.verdict !== 'wouldAutoMerge') {
@@ -84,6 +90,7 @@ export const mergeGate = async (
     projectId: project.id,
     prNumber: pull.number,
     headSha: pull.headSha,
+    baseRef: pull.baseRef,
     draft: pull.draft,
   });
   if (decision.allowed) return { autoMerge: true };

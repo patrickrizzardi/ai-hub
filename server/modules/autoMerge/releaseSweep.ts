@@ -54,17 +54,17 @@ const requestOf = async (
   const usable = worktree !== null && worktree.removalReason === null ? worktree : null;
   const sameRepository = pull.headRepoSlug === project.slug;
   const fields = requestFields(project, 'prMerge', {
-    name: `Merge pull request #${pull.number} (${pull.headRef} into ${full.baseRef}) in ${project.slug}`,
+    name: `Merge pull request #${pull.number} (${pull.headRef} into ${pull.baseRef}) in ${project.slug}`,
     worktreeId: usable?.id ?? null,
     branch: pull.headRef,
     commit: pull.headSha,
-    base: full.baseRef,
+    base: pull.baseRef,
     method: how,
     deleteBranch: sameRepository,
     prNumber: pull.number,
     sessionId: usable?.sessionId ?? null,
     title: full.title,
-    detail: detail(full.baseRef, how),
+    detail: detail(pull.baseRef, how),
   });
   return {
     fields,
@@ -102,6 +102,7 @@ const mergeByHub = async (pass: Pass, pull: ListedPull): Promise<void> => {
     projectId: project.id,
     prNumber: pull.number,
     headSha: pull.headSha,
+    baseRef: pull.baseRef,
     draft: pull.draft,
   });
   if (!decision.allowed) {

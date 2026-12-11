@@ -39,8 +39,11 @@ import * as v from 'valibot';
  *                   request waits, and no review is asked of the owner, whose one card for the
  *                   project says what to fix. Decided before the doors, so a pull request that
  *                   changes nothing about the doors waits behind the project, and is judged again
- *                   once the project is ready; one that changes `verification.json` is a door
- *   needsChief      a changed file or a label is a one-way door (doors.ts; `verification.json`,
+ *                   once the project is ready; one that changes `verification.json`, or a file a
+ *                   category declares in `defines` (below), is a door and is judged at once
+ *   needsChief      a changed file or a label is a one-way door (doors.ts; `verification.json`, a
+ *                   file the manifest lists in a category's `defines` (the files that define that
+ *                   check: scripts, lint config, called actions, baselines),
  *                   `marketing/` and `.claude/rules/` are), the changed files could not be read
  *                   whole, or whether the project is ready could not be read
  *   wouldAutoMerge  the project is ready, CI is green (at least one check, none failed or pending),
@@ -50,10 +53,16 @@ import * as v from 'valibot';
  *                   head visited
  *   noProof         everything else; the reasons name what is missing
  * Ready means: `verification.json` at the repository root (read at the head SHA) is valid and
- * every category of verificationCategories.ts is `{ "check": "<CI check name>" }` or
- * `{ "na": "<reason>" }`; the base branch requires status checks (classic protection or rulesets)
+ * every category of verificationCategories.ts is `{ "check": "<CI check name>", "defines":
+ * ["<path or glob>", ...] }` or `{ "na": "<reason>" }`; `defines` lists the repository-root-relative
+ * files whose change could weaken that check (scripts, lint config, called actions, baselines; a
+ * trailing `/` means the folder), each becomes a one-way door ("check definition: <category>"),
+ * none may be absolute or hold `..`, a category with none, or an entry matching no file at the head
+ * commit (or a file list too long to read whole), is not ready; the base branch requires status checks (classic protection or rulesets)
  * and every mapped check is one of them. Nothing names a tool: each stack's manifest says which of
- * its CI checks enforce which category. A project that is not ready also gets one card for the
+ * its CI checks enforce which category and which files define each check. A stored verdict records
+ * the base branch it was judged against (`baseRef`); a pull request retargeted afterwards is judged
+ * again, and pr_merge refuses a verdict judged against a different base. A project that is not ready also gets one card for the
  * owner (modules/doorVerdict/readinessCard.ts), "Get <project> ready for auto-merge: missing ...",
  * never a second while one is open; a readiness that could not be read gets none.
  * pr_merge consults a fresh verdict (modules/autoMerge/autoMerge.ts): wouldAutoMerge at the
@@ -144,6 +153,7 @@ export const DoorVerdictViewSchema = v.object({
   // the pull request's title when the verdict was computed, null when GitHub gave none
   prTitle: v.nullable(v.string()),
   headSha: v.string(),
+  baseRef: v.nullable(v.string()),
   verdict: v.picklist(doorVerdicts),
   reasons: v.array(DoorReasonSchema),
   // CI as read when the verdict was computed; null when the stored verdict holds none

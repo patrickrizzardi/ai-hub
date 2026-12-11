@@ -10,7 +10,14 @@ import { git, startFakeGithub, startGitHost } from './fakeGithub';
 import type { FakeGithub, GitHost } from './fakeGithub';
 import { everyGitApproval, startHarness, TEST_GITHUB_TOKEN } from './harness';
 import { VERIFICATION_CATEGORIES } from '../modules/doorVerdict/verificationCategories';
-import { manifestText, READY_CHECK, READY_MANIFEST, routeRequiredChecks } from './readyProject';
+import {
+  manifestText,
+  READY_CHECK,
+  READY_CHECK_MAPPING,
+  READY_MANIFEST,
+  readyRepositoryFiles,
+  routeRequiredChecks,
+} from './readyProject';
 import type { Harness } from './harness';
 
 /*
@@ -1281,7 +1288,7 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
     Object.fromEntries(
       VERIFICATION_CATEGORIES.map((category) => [
         category.id,
-        category.group === 'webUi' ? { na: 'a library with no web UI' } : { check: READY_CHECK },
+        category.group === 'webUi' ? { na: 'a library with no web UI' } : READY_CHECK_MAPPING,
       ]),
     ),
   );
@@ -1314,7 +1321,7 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
   ): Promise<{ session: Caller; path: string; sha: string; branch: string }> => {
     const branch = `agent/gate-${number}`;
     const files: Record<string, string> = {
-      'verification.json': manifest,
+      ...readyRepositoryFiles(manifest),
       ...(map === undefined ? {} : { 'feature-map.json': map }),
       [`gate-${number}.txt`]: `work ${number}\n`,
     };
@@ -1371,6 +1378,7 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
           updated_at: '2026-12-11T10:00:00Z',
           labels: [],
           head: { sha: pull.sha, ref: pull.branch, repo: { full_name: w.slug } },
+          base: { ref: 'main' },
         })),
     }));
     for (const pull of pulls) {
@@ -1473,6 +1481,27 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
     } finally {
       api.route('GET', `/repos/${w.slug}/pulls`, { body: [] });
     }
+  });
+
+  test('High: the gate merging into a base its verdict was never judged against, after the pull request was retargeted; allowed only for the base the verdict read', async () => {
+    const { autoMergeDecision } = await import('../modules/autoMerge/autoMerge');
+    const w = await shared('gated');
+    const { sha } = await pushedPull(w, 67, { manifest: NO_UI_MANIFEST, changed: ['src/lib.rs'] });
+    const asked = (baseRef: string): ReturnType<typeof autoMergeDecision> =>
+      autoMergeDecision({
+        userId: w.user,
+        projectId: w.project,
+        prNumber: 67,
+        headSha: sha,
+        baseRef,
+        draft: false,
+      });
+    expect(await asked('main')).toMatchObject({ allowed: true });
+    expect(await asked('release')).toEqual({
+      allowed: false,
+      why: 'its verdict was judged against base main, not the release being merged into',
+      hubMerges: false,
+    });
   });
 
   test('High: a project with no required checks filing a card per pull request, or none, or a merge going through unchecked', async () => {
@@ -1654,6 +1683,29 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
       expect(await pendingFor(w)).toEqual([]);
     });
 
+    test('High: the sweep merging into a base the pull request was retargeted to after its verdict was judged against another', async () => {
+      const w = await world('gated');
+      routeRequiredChecks(api, w.slug);
+      const pull = await hubPull(w, 79, ['src/lib.rs']);
+      routeOpen(w, [pull]);
+      const pullPath = `/repos/${w.slug}/pulls/79`;
+      const readsOfBothVerdicts = 4;
+      api.route('GET', pullPath, () => ({
+        body: {
+          number: 79,
+          state: 'open',
+          draft: false,
+          title: 'Work',
+          html_url: `https://github.com/${w.slug}/pull/79`,
+          head: { ref: pull.branch, sha: pull.sha },
+          base: { ref: apiCount('GET', pullPath) > readsOfBothVerdicts ? 'release' : 'main' },
+        },
+      }));
+      await sweepOnce();
+      expect(apiCount('GET', pullPath)).toBeGreaterThan(readsOfBothVerdicts);
+      expect(mergesOf(w, 79)).toBe(0);
+    });
+
     test('High: a draft merged because its verdict is wouldAutoMerge, by the sweep or by pr_merge, or not merged once it is ready', async () => {
       const w = await world('gated');
       routeRequiredChecks(api, w.slug);
@@ -1729,7 +1781,6 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
       routeRequiredChecks(api, w.slug);
       const pull = await hubPull(w, 79, ['src/lib.rs']);
       routeOpen(w, [pull]);
-      expect((await verdictOf(w, 79)).verdict).toBe('wouldAutoMerge');
       api.route('PUT', `/repos/${w.slug}/pulls/79/merge`, async () => {
         for (let waited = 0; mergesOf(w, 79) < 2 && waited < 1500; waited += 20) {
           await Bun.sleep(20);

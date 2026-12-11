@@ -15,6 +15,7 @@ const viewWith = (reasonTexts: Array<string>): DoorVerdictView => ({
   prNumber: 71,
   prTitle: null,
   headSha: 'a'.repeat(40),
+  baseRef: 'main',
   verdict: 'needsChief',
   reasons: reasonTexts.map((text) => ({ kind: 'door', text, subjects: [] })),
   ci: null,

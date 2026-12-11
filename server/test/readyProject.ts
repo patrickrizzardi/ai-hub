@@ -3,14 +3,16 @@ import type { FakeGithub } from './fakeGithub';
 
 export const READY_CHECK = 'ci';
 
+export const READY_DEFINITION_FILE = 'ci/check-definition.cfg';
+
+export const READY_CHECK_MAPPING = { check: READY_CHECK, defines: [READY_DEFINITION_FILE] };
+
 export const manifestText = (
-  mappings: Record<string, { check: string } | { na: string }>,
+  mappings: Record<string, { check: string; defines?: Array<string> } | { na: string }>,
 ): string => JSON.stringify({ categories: mappings });
 
 export const READY_MANIFEST = manifestText(
-  Object.fromEntries(
-    VERIFICATION_CATEGORIES.map((category) => [category.id, { check: READY_CHECK }]),
-  ),
+  Object.fromEntries(VERIFICATION_CATEGORIES.map((category) => [category.id, READY_CHECK_MAPPING])),
 );
 
 export const routeRequiredChecks = (
@@ -33,3 +35,10 @@ export const routeRequiredChecks = (
   });
   api.route('GET', `/repos/${slug}/rules/branches/${base}`, { body: [] });
 };
+
+export const readyRepositoryFiles = (
+  manifest: string = READY_MANIFEST,
+): Record<string, string> => ({
+  'verification.json': manifest,
+  [READY_DEFINITION_FILE]: 'the file that defines the ready check\n',
+});

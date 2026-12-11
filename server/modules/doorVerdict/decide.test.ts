@@ -33,11 +33,22 @@ const settings: FeatureEntry = {
 
 const green = { checks: [{ name: 'ci', verdict: 'pass' as const }], running: 0 };
 
-const readyManifest: ManifestFacts = {
+type OkManifest = Extract<ManifestFacts, { kind: 'ok' }>;
+
+const readyManifest: OkManifest = {
   kind: 'ok',
   mappings: Object.fromEntries(
-    VERIFICATION_CATEGORIES.map((category) => [category.id, { kind: 'check', check: 'ci' }]),
+    VERIFICATION_CATEGORIES.map((category) => [
+      category.id,
+      { kind: 'check', check: 'ci', defines: [`checks/${category.id}.cfg`] },
+    ]),
   ),
+};
+
+const readyHeadFiles: VerdictFacts['headFiles'] = {
+  kind: 'ok',
+  paths: VERIFICATION_CATEGORIES.map((category) => `checks/${category.id}.cfg`),
+  symlinks: [],
 };
 
 const facts = (
@@ -52,6 +63,7 @@ const facts = (
   map: { kind: 'ok', entries: [cart, settings] },
   manifest: readyManifest,
   protection: { kind: 'ok', required: ['ci'] },
+  headFiles: readyHeadFiles,
   baseRef: 'main',
   visitedRoutes: ['/cart'],
   ...over,
@@ -372,10 +384,116 @@ describe('the verdict', () => {
     expect(decision.missing).toEqual([]);
   });
 
+  test.each([
+    ['an edit', [file('checks/lint.cfg')]],
+    ['a deletion', [file('checks/lint.cfg', 'removed')]],
+    [
+      'a rename away',
+      [{ path: 'old/lint.cfg', status: 'renamed' as const, previousPath: 'checks/lint.cfg' }],
+    ],
+  ])(
+    'High: %s of a file the manifest declares as defining a check weakening it and still auto-merging; needsChief',
+    (_name, files) => {
+      const missingAtHead = { kind: 'ok' as const, paths: [], symlinks: [] };
+      const decision = decideVerdict(facts({ files, headFiles: missingAtHead }));
+      expect(decision.verdict).toBe('needsChief');
+      expect(decision.reasons).toContainEqual(
+        expect.objectContaining({
+          kind: 'door',
+          text: expect.stringContaining('check definition: lint'),
+        }),
+      );
+    },
+  );
+
+  test('High: a declared folder or glob covering a new file, in any case, auto-merging a new check script', () => {
+    const manifest: OkManifest = {
+      kind: 'ok',
+      mappings: {
+        ...readyManifest.mappings,
+        lint: { kind: 'check', check: 'ci', defines: ['tools/**', 'Makefile'] },
+      },
+    };
+    for (const path of ['tools/deep/new.sh', 'makefile']) {
+      const decision = decideVerdict(
+        facts({
+          files: [file(path, 'added')],
+          manifest,
+          headFiles: { kind: 'ok', paths: [path], symlinks: [] },
+        }),
+      );
+      expect(decision.verdict).toBe('needsChief');
+    }
+  });
+
+  test('High: a manifest mapping checks without declaring the files that define them reading ready; notReady naming each category', () => {
+    const bare: OkManifest = {
+      kind: 'ok',
+      mappings: {
+        ...readyManifest.mappings,
+        lint: { kind: 'check', check: 'ci', defines: [] },
+        format: { kind: 'check', check: 'ci', defines: [] },
+      },
+    };
+    const decision = decideVerdict(facts({ manifest: bare }));
+    expect(decision.verdict).toBe('notReady');
+    expect(decision.missing).toEqual([expect.stringContaining('categories format, lint')]);
+  });
+
+  test('High: a declaration with a typo matching no file leaving the real file undeclared; notReady naming it', () => {
+    const decision = decideVerdict(
+      facts({ headFiles: { kind: 'ok', paths: ['checks/lint.cfg'], symlinks: [] } }),
+    );
+    expect(decision.verdict).toBe('notReady');
+    expect(decision.missing[0]).toContain('format: checks/format.cfg');
+    expect(decision.missing[0]).not.toContain('lint: checks/lint.cfg');
+  });
+
+  test.each([
+    ['a declared file', 'checks/lint.cfg', ['checks/**']],
+    ['a file under a declared folder', 'tools/lint/run.sh', ['tools/lint/**']],
+  ])(
+    'High: %s being a symlink, so editing its undeclared target weakens the check and auto-merges; notReady naming it',
+    (_name, symlink, extraPaths) => {
+      const manifest: OkManifest = {
+        kind: 'ok',
+        mappings: {
+          ...readyManifest.mappings,
+          lint: { kind: 'check', check: 'ci', defines: extraPaths },
+        },
+      };
+      const decision = decideVerdict(
+        facts({
+          manifest,
+          headFiles: {
+            kind: 'ok',
+            paths: [...(readyHeadFiles.kind === 'ok' ? readyHeadFiles.paths : []), symlink],
+            symlinks: [symlink],
+          },
+        }),
+      );
+      expect(decision.verdict).toBe('notReady');
+      expect(decision.missing).toEqual([expect.stringContaining(`lint: ${symlink}`)]);
+    },
+  );
+
+  test('High: a file list cut short passing as proof that every declaration matches; not read as ready', () => {
+    const decision = decideVerdict(
+      facts({ headFiles: { kind: 'unreadable', problem: 'the file list is too long' } }),
+    );
+    expect(decision.verdict).toBe('needsChief');
+    expect(decision.reasons).toContainEqual(
+      expect.objectContaining({ kind: 'notReady', text: expect.stringContaining('too long') }),
+    );
+  });
+
   test('High: a mapped check that did not pass on this head reaching wouldAutoMerge', () => {
     const manifest: ManifestFacts = {
       kind: 'ok',
-      mappings: { ...readyManifest.mappings, lint: { kind: 'check', check: 'lint' } },
+      mappings: {
+        ...readyManifest.mappings,
+        lint: { kind: 'check', check: 'lint', defines: ['checks/lint.cfg'] },
+      },
     };
     const decision = decideVerdict(
       facts({ manifest, protection: { kind: 'ok', required: ['ci', 'lint'] } }),
@@ -452,6 +570,7 @@ describe('the verdict', () => {
         map: { kind: 'ok', entries: [cart, settings] },
         manifest: readyManifest,
         protection: { kind: 'ok', required: ['ci'] },
+        headFiles: readyHeadFiles,
         baseRef: 'main',
         visitedRoutes: next(2) === 0 ? ['/cart', '/settings'] : [],
       });
@@ -489,6 +608,28 @@ describe('the feature map and its routes', () => {
 
 describe('the verification manifest', () => {
   test.each([
+    ['an absolute path', '"/etc/lint"'],
+    ['a parent segment', '"../lint"'],
+    ['a blank entry', '"  "'],
+  ])(
+    'High: a declaration with %s reading as a path inside the repository; refused by name',
+    (_name, entry) => {
+      const parsed = parseManifest(`{"categories":{"lint":{"check":"ci","defines":[${entry}]}}}`);
+      expect(parsed.ok ? '' : parsed.problem).toContain('categories.lint');
+    },
+  );
+
+  test('a declared folder and a leading ./ are normalised, duplicates dropped', () => {
+    const parsed = parseManifest(
+      '{"categories":{"lint":{"check":"ci","defines":["./scripts/","a.cfg","a.cfg"]}}}',
+    );
+    expect(parsed).toEqual({
+      ok: true,
+      mappings: { lint: { kind: 'check', check: 'ci', defines: ['scripts/**', 'a.cfg'] } },
+    });
+  });
+
+  test.each([
     ['not JSON', '{', 'is not valid JSON'],
     ['an unknown category', '{"categories":{"vibes":{"check":"ci"}}}', 'unknown categories: vibes'],
     ['a blank n/a reason', '{"categories":{"lint":{"na":"  "}}}', 'is invalid at categories.lint'],
@@ -509,7 +650,7 @@ describe('the verification manifest', () => {
     ).toEqual({
       ok: true,
       mappings: {
-        lint: { kind: 'check', check: 'ci / lint' },
+        lint: { kind: 'check', check: 'ci / lint', defines: [] },
         'ui-proof': { kind: 'na', reason: 'a crate' },
       },
     });

@@ -49,7 +49,7 @@ export const computeDoorVerdict = async (
   const token = await tokenOf(userId);
   const { pull, labels, changedFiles } = await readPullRequest(token, project.slug, prNumber);
   const { headSha } = pull;
-  const [changed, ci, { map, manifest, protection }, drives] = await Promise.all([
+  const [changed, ci, { map, manifest, protection, headFiles }, drives] = await Promise.all([
     readChangedFiles(token, project.slug, prNumber, changedFiles),
     readCi(token, project.slug, headSha),
     readReadinessFacts({ userId, project, token, baseRef: pull.baseRef, sha: headSha }),
@@ -61,6 +61,7 @@ export const computeDoorVerdict = async (
     map,
     manifest,
     protection,
+    headFiles,
     baseRef: pull.baseRef,
     visitedRoutes: drives
       .filter((drive) => drive.status === 'finished')
@@ -70,6 +71,12 @@ export const computeDoorVerdict = async (
   if (again.pull.headSha !== headSha) {
     throw new DoorVerdictError(
       `The pull request's head moved from ${headSha.slice(0, 7)} to ${again.pull.headSha.slice(0, 7)} while its verdict was read, so nothing was stored. Ask again.`,
+      'conflict',
+    );
+  }
+  if (again.pull.baseRef !== pull.baseRef) {
+    throw new DoorVerdictError(
+      `The pull request's base moved from ${pull.baseRef} to ${again.pull.baseRef} while its verdict was read, so nothing was stored. Ask again.`,
       'conflict',
     );
   }
@@ -83,6 +90,7 @@ export const computeDoorVerdict = async (
     inputs: {
       prTitle: pull.title === '' ? null : pull.title,
       prState: pull.merged ? 'merged' : pull.state,
+      baseRef: pull.baseRef,
       changedFileCount: changed.files.length,
       changedFiles: changed.files.slice(0, CHANGED_FILES_KEPT).map((file) => file.path),
       labels,

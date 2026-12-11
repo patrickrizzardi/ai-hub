@@ -28,6 +28,7 @@ const verdictOf = (overrides: Partial<DoorVerdict>): DoorVerdict => ({
   projectId: 7,
   prNumber: 42,
   prTitle: 'Streak freeze',
+  baseRef: 'main',
   headSha: NEWEST_HEAD,
   verdict: 'needsChief',
   reasons: [

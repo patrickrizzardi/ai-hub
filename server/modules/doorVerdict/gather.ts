@@ -1,12 +1,13 @@
 import { GithubError, githubApi } from '../github/client';
-import { repoGit } from '../git/repoGit';
 import { entryAt, readBlob } from '../git/repoRead';
-import { fetchProject } from '../worktrees/fetch';
 import { repoPath } from '../worktrees/paths';
 import { pullOf } from '../worktrees/github';
 import type { PullSummary } from '../worktrees/github';
 import { snapshotOf } from '../sessions/hubGitCi';
 import { DoorVerdictError } from './errors';
+import { readHeadFiles } from './headFiles';
+import type { HeadFilesFacts } from './headFiles';
+import { missingCommitProblem } from './heldCommit';
 import type {
   ChangedFile,
   ChangedFileStatus,
@@ -158,23 +159,9 @@ export const readRepoFileAt = async (
   sha: string,
   path: string,
 ): Promise<RepoFileRead> => {
+  const missing = await missingCommitProblem(userId, projectId, sha, path);
+  if (missing !== null) return { kind: 'unreadable', problem: missing };
   const repoDir = repoPath(projectId);
-  const held = async (): Promise<boolean> => {
-    try {
-      return (await repoGit.tipOf(repoDir, sha)) !== null;
-    } catch {
-      return false;
-    }
-  };
-  if (!(await held())) {
-    await fetchProject(userId, projectId);
-    if (!(await held())) {
-      return {
-        kind: 'unreadable',
-        problem: `The head commit is not in the hub's repository (a fork's branch, or a fetch that failed), so ${path} could not be read`,
-      };
-    }
-  }
   const entry = await entryAt(repoDir, sha, path);
   if (entry === null) return { kind: 'missing' };
   if (entry.type !== 'blob') {
@@ -217,6 +204,7 @@ export interface ReadinessFactsRead {
   manifest: ManifestFacts;
   protection: ProtectionFacts;
   map: MapFacts;
+  headFiles: HeadFilesFacts;
 }
 
 export const readReadinessFacts = async ({
@@ -232,10 +220,11 @@ export const readReadinessFacts = async ({
   baseRef: string;
   sha: string;
 }): Promise<ReadinessFactsRead> => {
-  const [manifest, protection, map] = await Promise.all([
+  const [manifest, protection, map, headFiles] = await Promise.all([
     readManifest(userId, project.id, sha),
     readRequiredChecks(token, project.slug, baseRef),
     readFeatureMap(userId, project.id, sha),
+    readHeadFiles(userId, project.id, sha),
   ]);
-  return { manifest, protection, map };
+  return { manifest, protection, map, headFiles };
 };
