@@ -28,3 +28,11 @@ test('High: a parser picks the Summary and Testing sections of a PR body and not
     prSectionsOf('## Test plan\n- ran it\n## Summary\nDone.').map(({ title }) => title),
   ).toEqual(['Summary', 'Testing']);
 });
+
+// Bug: the heading pattern backtracks cubically on a heading line with long whitespace, so one
+// PR body written by anyone freezes the tab of whoever opens the proof page.
+test('High: a heading line padded with whitespace is parsed in bounded time', () => {
+  const started = performance.now();
+  prSectionsOf(`## a${' '.repeat(3000)}b`);
+  expect(performance.now() - started).toBeLessThan(2000);
+});
