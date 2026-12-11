@@ -114,7 +114,19 @@ export const DOORS: ReadonlyArray<Door> = [
       '.github/workflows/**',
       '.github/actions/**',
       '.github/codeowners',
+      '**/codeowners',
       '**/dependabot.yml',
+      '**/.gitlab-ci.yml',
+      '.circleci/**',
+      '.buildkite/**',
+      '**/azure-pipelines*.yml',
+      '**/azure-pipelines*.yaml',
+      '**/jenkinsfile*',
+      '**/.travis.yml',
+      '**/.drone.yml',
+      '**/bitbucket-pipelines.yml',
+      '**/cloudbuild.yaml',
+      '**/cloudbuild.yml',
       '**/*.tf',
       '**/*.tfvars',
       '**/.env',
@@ -137,7 +149,68 @@ export const DOORS: ReadonlyArray<Door> = [
       'deploy',
       'deployment',
     ],
-    labels: ['infra', 'infrastructure', 'deploy'],
+    labels: ['infra', 'infrastructure', 'deploy', 'ci'],
+  },
+  {
+    name: 'secrets',
+    globs: [
+      '**/*.env',
+      '**/.envrc',
+      '**/*.pem',
+      '**/*.key',
+      '**/*.p12',
+      '**/*.pfx',
+      '**/*.jks',
+      '**/*.keystore',
+      '**/id_rsa*',
+      '**/id_ed25519*',
+      '**/authorized_keys',
+      '.ssh/**',
+      '**/.npmrc',
+      '**/.pypirc',
+      '**/.netrc',
+      '**/.htpasswd',
+      '**/.sops.yaml',
+      '**/.sops.yml',
+      '**/*.sops.*',
+      '**/.gitleaks.toml',
+    ],
+    words: ['iam'],
+    labels: ['secrets', 'secret'],
+  },
+  {
+    name: 'release',
+    globs: [
+      '**/.releaserc',
+      '**/.releaserc.*',
+      '**/release.config.*',
+      '**/.changeset/config.json',
+      '**/lerna.json',
+      '**/release-please-config.json',
+      '**/.release-please-manifest.json',
+      '**/.goreleaser.y*ml',
+      '**/goreleaser.y*ml',
+    ],
+    words: ['release', 'publish'],
+    labels: ['release', 'publish'],
+  },
+  {
+    name: 'marketing',
+    globs: ['marketing/**'],
+    words: [],
+    labels: [],
+  },
+  {
+    name: 'rules',
+    globs: ['.claude/rules/**'],
+    words: [],
+    labels: [],
+  },
+  {
+    name: 'verification',
+    globs: ['verification.json'],
+    words: [],
+    labels: [],
   },
   {
     name: 'deletions',
@@ -191,7 +264,10 @@ export const globMatches = (pattern: string, path: string): boolean => {
 
 const onDoor = (door: Door, path: string): boolean => {
   const lower = path.toLowerCase();
-  if (door.globs.some((pattern) => globMatches(pattern, lower))) return true;
+  const asFolder = `${lower}/`;
+  if (door.globs.some((pattern) => globMatches(pattern, lower) || globMatches(pattern, asFolder))) {
+    return true;
+  }
   const words = wordsOfPath(path);
   return door.words.some((word) => words.has(normalWord(word)));
 };

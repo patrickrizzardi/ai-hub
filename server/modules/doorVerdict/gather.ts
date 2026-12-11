@@ -7,8 +7,17 @@ import { pullOf } from '../worktrees/github';
 import type { PullSummary } from '../worktrees/github';
 import { snapshotOf } from '../sessions/hubGitCi';
 import { DoorVerdictError } from './errors';
-import type { ChangedFile, ChangedFileStatus, CiFacts, MapFacts } from './decide';
+import type {
+  ChangedFile,
+  ChangedFileStatus,
+  CiFacts,
+  MapFacts,
+  ManifestFacts,
+  ProtectionFacts,
+} from './decide';
+import { readRequiredChecks } from './protection';
 import { FEATURE_MAP_PATH, parseFeatureMap } from './featureMap';
+import { parseManifest, VERIFICATION_MANIFEST_PATH } from './manifest';
 
 /*
  * What the verdict reads, every read-only: the pull request, its changed files and labels from
@@ -134,16 +143,21 @@ export const readCi = async (token: string, slug: string, sha: string): Promise<
   }
 };
 
+export type RepoFileRead =
+  { kind: 'ok'; text: string } | { kind: 'missing' } | { kind: 'unreadable'; problem: string };
+
 /*
- * The feature map at the head commit. A commit the hub's repository does not have yet is fetched
- * once; one that is still missing (a fork's branch) leaves the map unreadable, never absent: absent
- * is only a repository that has no map at a commit the hub holds.
+ * A file of the repository at the head commit, from the hub's repository. A commit the hub's
+ * repository does not have yet is fetched once; one that is still missing (a fork's branch) leaves
+ * the file unreadable, never absent: absent is only a repository that has no such file at a commit
+ * the hub holds.
  */
-export const readFeatureMap = async (
+export const readRepoFileAt = async (
   userId: number,
   projectId: number,
   sha: string,
-): Promise<MapFacts> => {
+  path: string,
+): Promise<RepoFileRead> => {
   const repoDir = repoPath(projectId);
   const held = async (): Promise<boolean> => {
     try {
@@ -157,21 +171,71 @@ export const readFeatureMap = async (
     if (!(await held())) {
       return {
         kind: 'unreadable',
-        problem: `The head commit is not in the hub's repository (a fork's branch, or a fetch that failed), so ${FEATURE_MAP_PATH} could not be read`,
+        problem: `The head commit is not in the hub's repository (a fork's branch, or a fetch that failed), so ${path} could not be read`,
       };
     }
   }
-  const entry = await entryAt(repoDir, sha, FEATURE_MAP_PATH);
+  const entry = await entryAt(repoDir, sha, path);
   if (entry === null) return { kind: 'missing' };
   if (entry.type !== 'blob') {
-    return { kind: 'unreadable', problem: `${FEATURE_MAP_PATH} is not a file at this commit` };
+    return { kind: 'unreadable', problem: `${path} is not a file at this commit` };
   }
   const blob = await readBlob(repoDir, entry.oid);
-  if (blob.truncated) {
-    return { kind: 'unreadable', problem: `${FEATURE_MAP_PATH} is too large to read` };
-  }
-  const parsed = parseFeatureMap(blob.bytes.toString('utf8'));
+  if (blob.truncated) return { kind: 'unreadable', problem: `${path} is too large to read` };
+  return { kind: 'ok', text: blob.bytes.toString('utf8') };
+};
+
+export const readFeatureMap = async (
+  userId: number,
+  projectId: number,
+  sha: string,
+): Promise<MapFacts> => {
+  const file = await readRepoFileAt(userId, projectId, sha, FEATURE_MAP_PATH);
+  if (file.kind === 'missing') return file;
+  if (file.kind === 'unreadable') return { kind: 'unreadable', problem: file.problem };
+  const parsed = parseFeatureMap(file.text);
   return parsed.ok
     ? { kind: 'ok', entries: parsed.entries }
     : { kind: 'unreadable', problem: parsed.problem };
+};
+
+export const readManifest = async (
+  userId: number,
+  projectId: number,
+  sha: string,
+): Promise<ManifestFacts> => {
+  const file = await readRepoFileAt(userId, projectId, sha, VERIFICATION_MANIFEST_PATH);
+  if (file.kind === 'missing') return file;
+  if (file.kind === 'unreadable') return { kind: 'unreadable', problem: file.problem };
+  const parsed = parseManifest(file.text);
+  return parsed.ok
+    ? { kind: 'ok', mappings: parsed.mappings }
+    : { kind: 'invalid', problem: parsed.problem };
+};
+
+export interface ReadinessFactsRead {
+  manifest: ManifestFacts;
+  protection: ProtectionFacts;
+  map: MapFacts;
+}
+
+export const readReadinessFacts = async ({
+  userId,
+  project,
+  token,
+  baseRef,
+  sha,
+}: {
+  userId: number;
+  project: { id: number; slug: string };
+  token: string;
+  baseRef: string;
+  sha: string;
+}): Promise<ReadinessFactsRead> => {
+  const [manifest, protection, map] = await Promise.all([
+    readManifest(userId, project.id, sha),
+    readRequiredChecks(token, project.slug, baseRef),
+    readFeatureMap(userId, project.id, sha),
+  ]);
+  return { manifest, protection, map };
 };

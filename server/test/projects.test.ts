@@ -399,7 +399,9 @@ describe('ownership', () => {
     expect((await h.api(userB, 'GET', path)).status).toBe(404);
     expect((await h.api(userB, 'GET', `${path}/agents`)).status).toBe(404);
     expect((await h.api(userB, 'PUT', path, { name: 'Taken' })).status).toBe(404);
-    expect((await h.api(userB, 'PUT', `${path}/git-approvals`, { merge: false })).status).toBe(404);
+    expect((await h.api(userB, 'PUT', `${path}/git-approvals`, { merge: 'never' })).status).toBe(
+      404,
+    );
     expect((await h.api(userB, 'DELETE', path)).status).toBe(404);
     expect((await h.api(userB, 'GET', '/api/v1/projects')).json).toEqual([]);
 
@@ -420,7 +422,7 @@ describe('ownership', () => {
     // A's project is untouched
     const mine = await h.api(userA, 'GET', path);
     expect(mine.json.name).toBe('Mine');
-    expect(mine.json.gitApprovals.merge).toBe(true);
+    expect(mine.json.gitApprovals.merge).toBe('gated');
     expect(await exists(project.workspacePath)).toBe(true);
   });
 });
@@ -437,22 +439,26 @@ describe('git approvals', () => {
       push: false,
       prCreate: false,
       issueCreate: false,
-      merge: true,
+      merge: 'gated',
       worktreeRemove: true,
       workflowDispatch: true,
     });
-    const saved = await h.api(user, 'PUT', `${path}/git-approvals`, { push: true, merge: false });
+    const saved = await h.api(user, 'PUT', `${path}/git-approvals`, { push: true, merge: 'never' });
     expect(saved.status).toBe(200);
     expect(saved.json).toMatchObject({ id: project.id, name: 'Gate', status: 'ready' });
     expect(saved.json.gitApprovals).toEqual({
       push: true,
       prCreate: false,
       issueCreate: false,
-      merge: false,
+      merge: 'never',
       worktreeRemove: true,
       workflowDispatch: true,
     });
     expect((await h.api(user, 'PUT', `${path}/git-approvals`, {})).status).toBe(400);
+    expect((await h.api(user, 'PUT', `${path}/git-approvals`, { merge: true })).status).toBe(400);
+    expect((await h.api(user, 'PUT', `${path}/git-approvals`, { merge: 'sometimes' })).status).toBe(
+      400,
+    );
     expect((await h.api(user, 'PUT', path, { name: 'Gate 2' })).json.gitApprovals).toEqual(
       saved.json.gitApprovals,
     );

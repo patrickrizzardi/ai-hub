@@ -9,6 +9,8 @@ import type { HubOps, ToolText } from '../modules/claude/tools/contract';
 import { git, startFakeGithub, startGitHost } from './fakeGithub';
 import type { FakeGithub, GitHost } from './fakeGithub';
 import { everyGitApproval, startHarness, TEST_GITHUB_TOKEN } from './harness';
+import { VERIFICATION_CATEGORIES } from '../modules/doorVerdict/verificationCategories';
+import { manifestText, READY_CHECK, READY_MANIFEST, routeRequiredChecks } from './readyProject';
 import type { Harness } from './harness';
 
 /*
@@ -138,15 +140,21 @@ interface World {
   name: string;
   slug: string;
   session: () => Promise<Caller>;
-  // 'ask' turns every git approval switch of the project on, 'auto' every one off
-  mode: (mode: 'ask' | 'auto') => Promise<void>;
+  mode: (mode: Mode) => Promise<void>;
 }
+
+type Mode = 'ask' | 'auto' | 'gated';
+
+const approvalsOfMode = (mode: Mode): ReturnType<typeof everyGitApproval> => ({
+  ...everyGitApproval(mode !== 'auto'),
+  ...(mode === 'gated' ? { merge: 'gated' as const } : {}),
+});
 
 let worlds = 0;
 
 // A project of its own, cloned from its own repository on the git host, with an agent holding the
 // git tools; `mode` sets its switches, every one on ('ask') or off ('auto').
-const world = async (mode: 'ask' | 'auto', of?: Owner): Promise<World> => {
+const world = async (mode: Mode, of?: Owner): Promise<World> => {
   owner ??= newOwner();
   const { user, account } = of ?? (await owner);
   worlds += 1;
@@ -167,7 +175,7 @@ const world = async (mode: 'ask' | 'auto', of?: Owner): Promise<World> => {
       name,
       githubUrl: `https://github.com/${slug}`,
       workspacePath,
-      gitApprovals: everyGitApproval(mode === 'ask'),
+      gitApprovals: approvalsOfMode(mode),
     })
   ).id;
   const agent = await h.newAgent(user, { name: 'Coder', tools: [...TOOLS], projectIds: [project] });
@@ -180,10 +188,7 @@ const world = async (mode: 'ask' | 'auto', of?: Owner): Promise<World> => {
     slug,
     session: async () => caller(self),
     mode: async (next) => {
-      await Project.update(
-        { gitApprovals: everyGitApproval(next === 'ask') },
-        { where: { id: project } },
-      );
+      await Project.update({ gitApprovals: approvalsOfMode(next) }, { where: { id: project } });
     },
   };
   return self;
@@ -195,7 +200,7 @@ const world = async (mode: 'ask' | 'auto', of?: Owner): Promise<World> => {
  * own session, branch and pull request numbers, sets the approval switch it needs, puts back any
  * project-wide route or row it changes, and counts GitHub's writes from where it started.
  */
-const sharedWorld = (): ((mode: 'ask' | 'auto') => Promise<World>) => {
+const sharedWorld = (): ((mode: Mode) => Promise<World>) => {
   let made: Promise<World> | null = null;
   return async (mode) => {
     made ??= world(mode);
@@ -292,13 +297,14 @@ const headOf = async (w: World, path: string): Promise<string> => {
 const withCommit = async (
   w: World,
   branch: string,
-  { pushed = false }: { pushed?: boolean } = {},
+  { pushed = false, files }: { pushed?: boolean; files?: Record<string, string> } = {},
 ): Promise<{ session: Caller; path: string; sha: string }> => {
   const session = await w.session();
   const made = await session.call('mcp__hub__worktree_create', { branch });
   expect(made.text).toContain('Created your worktree');
   const { path } = await rowOf(session.sessionId);
-  await commitFile(session, path, `${branch.replaceAll('/', '-')}.ts`);
+  if (files === undefined) await commitFile(session, path, `${branch.replaceAll('/', '-')}.ts`);
+  else await commitFiles(session, path, files);
   if (pushed) {
     const { default: Project } = await import('../database/models/Project');
     const before = (await Project.findByPk(w.project))?.gitApprovals ?? everyGitApproval(true);
@@ -307,6 +313,22 @@ const withCommit = async (
     await Project.update({ gitApprovals: before }, { where: { id: w.project } });
   }
   return { session, path, sha: await headOf(w, path) };
+};
+
+const commitFiles = async (
+  session: Caller,
+  path: string,
+  files: Record<string, string>,
+): Promise<void> => {
+  for (const [file, text] of Object.entries(files)) {
+    await mkdir(join(path, file, '..'), { recursive: true });
+    await writeFile(join(path, file), text);
+  }
+  const done = await session.call('mcp__hub__git_commit', {
+    message: `Add ${Object.keys(files).join(', ')}`,
+    paths: Object.keys(files),
+  });
+  expect(done.error).toBe(false);
 };
 
 const commitFile = async (session: Caller, path: string, file: string): Promise<void> => {
@@ -372,6 +394,22 @@ const openPull = async (
     });
     return { body: { merged: true } };
   });
+  api.route('GET', `/repos/${w.slug}/commits/${sha}/check-runs`, {
+    body: {
+      check_runs: [
+        {
+          id: number,
+          name: 'ci',
+          app: { slug: 'github-actions' },
+          status: 'completed',
+          conclusion: 'success',
+        },
+      ],
+    },
+  });
+  api.route('GET', `/repos/${w.slug}/commits/${sha}/status`, { body: { statuses: [] } });
+  api.route('GET', `/repos/${w.slug}/actions/runs`, { body: { workflow_runs: [] } });
+  routeRequiredChecks(api, w.slug, []);
   await (await rowOf(session.sessionId)).update({ prNumber: number });
 };
 
@@ -1145,5 +1183,325 @@ describe("the direct GitHub tools stay in the session's own project", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     await Promise.resolve();
     expect(session.moves).toEqual([]);
+  });
+});
+
+describe("a 'never ask' project's pr_merge still checks CI before it merges", () => {
+  const shared = sharedWorld();
+
+  const checkRun = (name: string, status: string, conclusion: string | null): object => ({
+    id: name.length,
+    name,
+    app: { slug: 'github-actions' },
+    status,
+    conclusion,
+  });
+
+  const neverPull = async (
+    number: number,
+    checks: Array<object>,
+    required: Array<string>,
+  ): Promise<{ w: World; session: Caller }> => {
+    const w = await shared('auto');
+    const branch = `agent/never-${number}`;
+    const { session, sha } = await withCommit(w, branch, { pushed: true });
+    await openPull(w, session, { number, branch, sha });
+    api.route('GET', `/repos/${w.slug}/commits/${sha}/check-runs`, {
+      body: { check_runs: checks },
+    });
+    routeRequiredChecks(api, w.slug, required);
+    return { w, session };
+  };
+
+  const merges = (w: World, number: number): number =>
+    apiCount('PUT', `/repos/${w.slug}/pulls/${number}/merge`);
+
+  test.each([
+    ['a failing check', 71, [checkRun('ci', 'completed', 'failure')], ['ci'], ['ci', 'root cause']],
+    [
+      'a failing check that is not required',
+      72,
+      [checkRun('ci', 'completed', 'success'), checkRun('lint', 'completed', 'failure')],
+      ['ci'],
+      ['lint', 'root cause'],
+    ],
+    [
+      'a check still running',
+      73,
+      [checkRun('ci', 'completed', 'success'), checkRun('slow', 'in_progress', null)],
+      ['ci'],
+      ['slow', 'wait_for_checks'],
+    ],
+    [
+      'a required check that never reported',
+      74,
+      [checkRun('ci', 'completed', 'success')],
+      ['ci', 'e2e'],
+      ['e2e', 'did not report'],
+    ],
+    ['no check at all', 75, [], [], ['No CI check has passed']],
+  ] as Array<[string, number, Array<object>, Array<string>, Array<string>]>)(
+    "High: pr_merge in a 'never ask' project merging over %s, or asking the owner about it",
+    async (_name, number, checks, required, mentions) => {
+      const { w, session } = await neverPull(number, checks, required);
+      const refused = await session.call('mcp__hub__pr_merge', { deleteBranch: false });
+      expect(refused.error).toBe(true);
+      expect(refused.text).toContain('Merge refused');
+      expect(refused.text).toContain('is not asked about this merge');
+      for (const mention of mentions) expect(refused.text).toContain(mention);
+      expect(refused.text).not.toContain('Submitted as git request');
+      expect(merges(w, number)).toBe(0);
+    },
+  );
+
+  test('High: pr_merge in a never-ask project merging when CI could not be read', async () => {
+    const { w, session } = await neverPull(76, [], ['ci']);
+    api.route('GET', `/repos/${w.slug}/branches/main`, { status: 500, body: {} });
+    const refused = await session.call('mcp__hub__pr_merge', { deleteBranch: false });
+    expect([refused.error, refused.text.includes('Merge refused'), merges(w, 76)]).toEqual([
+      true,
+      true,
+      0,
+    ]);
+  });
+
+  test('High: pr_merge in a never-ask project not merging at once when every check passed', async () => {
+    const { w, session } = await neverPull(77, [checkRun('ci', 'completed', 'success')], ['ci']);
+    const merged = await session.call('mcp__hub__pr_merge', { deleteBranch: false });
+    expect(merged.error).toBe(false);
+    expect(merged.text).toContain('Done at once');
+    expect(merges(w, 77)).toBe(1);
+  });
+});
+
+describe("a 'gated' project's pr_merge: the hub's gate decides who approves", () => {
+  const shared = sharedWorld();
+
+  const NO_UI_MANIFEST = manifestText(
+    Object.fromEntries(
+      VERIFICATION_CATEGORIES.map((category) => [
+        category.id,
+        category.group === 'webUi' ? { na: 'a library with no web UI' } : { check: READY_CHECK },
+      ]),
+    ),
+  );
+  const FEATURE_MAP = JSON.stringify([
+    { id: 'cart', title: 'Cart', routes: ['/cart'], paths: ['client/src/cart/**'] },
+  ]);
+
+  const routeCiGreen = (w: World, sha: string): void => {
+    api.route('GET', `/repos/${w.slug}/commits/${sha}/check-runs`, {
+      body: {
+        check_runs: [
+          {
+            id: 1,
+            name: READY_CHECK,
+            app: { slug: 'github-actions' },
+            status: 'completed',
+            conclusion: 'success',
+          },
+        ],
+      },
+    });
+    api.route('GET', `/repos/${w.slug}/commits/${sha}/status`, { body: { statuses: [] } });
+    api.route('GET', `/repos/${w.slug}/actions/runs`, { body: { workflow_runs: [] } });
+  };
+
+  const pushedPull = async (
+    w: World,
+    number: number,
+    { manifest, map, changed }: { manifest: string; map?: string; changed: Array<string> },
+  ): Promise<{ session: Caller; path: string; sha: string; branch: string }> => {
+    const branch = `agent/gate-${number}`;
+    const files: Record<string, string> = {
+      'verification.json': manifest,
+      ...(map === undefined ? {} : { 'feature-map.json': map }),
+      [`gate-${number}.txt`]: `work ${number}\n`,
+    };
+    const made = await withCommit(w, branch, { pushed: true, files });
+    await openPull(w, made.session, { number, branch, sha: made.sha });
+    api.route('GET', `/repos/${w.slug}/pulls/${number}/files`, {
+      body: changed.map((filename) => ({ filename, status: 'modified' })),
+    });
+    routeCiGreen(w, made.sha);
+    routeRequiredChecks(api, w.slug);
+    return { ...made, branch };
+  };
+
+  const mergesOf = (w: World, number: number): number =>
+    apiCount('PUT', `/repos/${w.slug}/pulls/${number}/merge`);
+
+  const verdictOf = async (
+    w: World,
+    number: number,
+  ): Promise<{ verdict: string; headSha: string }> =>
+    (await h.api(w.user, 'GET', `/api/v1/projects/${w.project}/pulls/${number}/door-verdict`)).json;
+
+  const readinessCards = async (w: World): Promise<Array<string>> =>
+    ((await h.api(w.user, 'GET', '/api/v1/board/waiting')).json as Array<{ title: string }>)
+      .map((task) => task.title)
+      .filter((title) => title.startsWith(`Get ${w.name} ready for auto-merge:`));
+
+  test('High: a two-way pull request waiting for the owner although judged fine, or a no-web-UI project refused for no feature map; a would-auto-merge pull request merges with no approval', async () => {
+    const w = await shared('gated');
+    const { session } = await pushedPull(w, 61, {
+      manifest: NO_UI_MANIFEST,
+      changed: ['src/lib.rs'],
+    });
+    const merged = await session.call('mcp__hub__pr_merge', { deleteBranch: false });
+    expect(merged.text).toContain('Done at once');
+    expect(merged.text).toContain('wouldAutoMerge');
+    expect(merged.text).not.toContain('Submitted as git request');
+    expect(mergesOf(w, 61)).toBe(1);
+    expect((await verdictOf(w, 61)).verdict).toBe('wouldAutoMerge');
+  });
+
+  test('High: a migration merging without the owner because the rest is green, or an approval not then merging it', async () => {
+    const w = await shared('gated');
+    const { session } = await pushedPull(w, 62, {
+      manifest: NO_UI_MANIFEST,
+      changed: ['db/migrations/20261210_add_orders.sql'],
+    });
+    const asked = await session.call('mcp__hub__pr_merge', { deleteBranch: false });
+    const id = requestOf(asked.text);
+    expect(asked.text).toContain('auto-merge gate did not apply');
+    expect(mergesOf(w, 62)).toBe(0);
+    await endRun(session.sessionId);
+    expect(await approve(w, id)).toBe(200);
+    expect(mergesOf(w, 62)).toBe(1);
+    expect((await verdictOf(w, 62)).verdict).toBe('needsChief');
+  });
+
+  test('High: a change to a mapped UI feature merging with no finished drive of its head', async () => {
+    const w = await shared('gated');
+    const { session } = await pushedPull(w, 63, {
+      manifest: READY_MANIFEST,
+      map: FEATURE_MAP,
+      changed: ['client/src/cart/Cart.vue'],
+    });
+    const asked = await session.call('mcp__hub__pr_merge', { deleteBranch: false });
+    requestOf(asked.text);
+    expect(mergesOf(w, 63)).toBe(0);
+    expect((await verdictOf(w, 63)).verdict).toBe('noProof');
+  });
+
+  test('High: the gate acting on a verdict of one head after the pull request moved to another, merging code nobody judged', async () => {
+    const w = await shared('gated');
+    const { session, path, branch, sha } = await pushedPull(w, 64, {
+      manifest: NO_UI_MANIFEST,
+      changed: ['src/lib.rs'],
+    });
+    await commitFile(session, path, 'moved-on.ts');
+    const moved = await headOf(w, path);
+    expect(moved).not.toBe(sha);
+    routeCiGreen(w, moved);
+    api.route('GET', `/repos/${w.slug}/pulls`, () => {
+      if (apiCount('GET', `/repos/${w.slug}/pulls/64`) > 0) {
+        api.route('GET', `/repos/${w.slug}/pulls/64`, {
+          body: {
+            number: 64,
+            state: 'open',
+            title: 'Work',
+            head: { ref: branch, sha: moved },
+            base: { ref: 'main' },
+          },
+        });
+      }
+      return { body: [] };
+    });
+    try {
+      const asked = await session.call('mcp__hub__pr_merge', { deleteBranch: false });
+      requestOf(asked.text);
+      expect(asked.text).toContain(`not the ${sha.slice(0, 7)} being merged`);
+      expect(mergesOf(w, 64)).toBe(0);
+    } finally {
+      api.route('GET', `/repos/${w.slug}/pulls`, { body: [] });
+    }
+  });
+
+  test('High: a project with no required checks filing a card per pull request, or none, or a merge going through unchecked', async () => {
+    const w = await world('gated');
+    const pulls = [
+      await pushedPull(w, 65, { manifest: NO_UI_MANIFEST, changed: ['src/lib.rs'] }),
+      await pushedPull(w, 66, { manifest: NO_UI_MANIFEST, changed: ['src/lib.rs'] }),
+      await pushedPull(w, 67, { manifest: NO_UI_MANIFEST, changed: ['src/lib.rs'] }),
+    ];
+    routeRequiredChecks(api, w.slug, []);
+    for (const pull of pulls) {
+      requestOf((await pull.session.call('mcp__hub__pr_merge', { deleteBranch: false })).text);
+    }
+    expect([65, 66, 67].map((number) => mergesOf(w, number))).toEqual([0, 0, 0]);
+    const cards = await readinessCards(w);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toContain('required status check');
+    const [card] = (
+      (await h.api(w.user, 'GET', '/api/v1/board/waiting')).json as Array<{
+        title: string;
+        notes: string;
+      }>
+    ).filter((task) => task.title === cards[0]);
+    expect(card?.notes).toContain('set merges to "always ask"');
+    expect((await verdictOf(w, 65)).verdict).toBe('notReady');
+  });
+
+  test("High: the decline path failing, a project set to 'always ask' still getting a readiness card or its merge not going to the owner", async () => {
+    const w = await world('gated');
+    await (
+      await import('../database/models/Project')
+    ).default.update(
+      { gitApprovals: { ...approvalsOfMode('gated'), merge: 'always' } },
+      { where: { id: w.project } },
+    );
+    const { session } = await pushedPull(w, 67, {
+      manifest: NO_UI_MANIFEST,
+      changed: ['src/lib.rs'],
+    });
+    routeRequiredChecks(api, w.slug, []);
+    const asked = await session.call('mcp__hub__pr_merge', { deleteBranch: false });
+    requestOf(asked.text);
+    expect(asked.text).not.toContain('auto-merge gate did not apply');
+    expect(mergesOf(w, 67)).toBe(0);
+    expect(await readinessCards(w)).toEqual([]);
+  });
+
+  test('Medium: an agent opening a pull request in a project that is not ready without being told, or the owner having no card', async () => {
+    const w = await world('gated');
+    const branch = 'agent/gate-68';
+    const { session, sha } = await withCommit(w, branch, {
+      pushed: true,
+      files: { 'verification.json': NO_UI_MANIFEST },
+    });
+    routeRequiredChecks(api, w.slug, []);
+    api.route('POST', `/repos/${w.slug}/pulls`, {
+      body: {
+        number: 68,
+        state: 'open',
+        title: 'Work',
+        html_url: `https://github.com/${w.slug}/pull/68`,
+        head: { ref: branch, sha },
+        base: { ref: 'main' },
+      },
+    });
+    const opened = await session.call('mcp__hub__pr_create', { title: 'Work', body: 'Work' });
+    expect(opened.text).toContain('not ready for auto-merge, missing:');
+    expect(await readinessCards(w)).toHaveLength(1);
+  });
+
+  test('High: a token that cannot read branch protection giving a silent needsChief with no card for the owner', async () => {
+    const w = await world('gated');
+    const { session } = await pushedPull(w, 69, {
+      manifest: NO_UI_MANIFEST,
+      changed: ['src/lib.rs'],
+    });
+    api.route('GET', `/repos/${w.slug}/branches/main`, {
+      status: 403,
+      body: { message: 'Resource not accessible by personal access token' },
+    });
+    const asked = await session.call('mcp__hub__pr_merge', { deleteBranch: false });
+    requestOf(asked.text);
+    expect(mergesOf(w, 69)).toBe(0);
+    const cards = await readinessCards(w);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toContain("can't read branch protection: the token lacks permission");
   });
 });

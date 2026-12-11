@@ -67,7 +67,7 @@ const every = (wait: boolean): GitApprovals => ({
   push: wait,
   prCreate: wait,
   issueCreate: wait,
-  merge: wait,
+  merge: wait ? 'always' : 'never',
   worktreeRemove: wait,
   workflowDispatch: wait,
 });
@@ -75,7 +75,7 @@ const every = (wait: boolean): GitApprovals => ({
 // Only `key` on, or only `key` off: shows the action reads its own switch and no other.
 const only = (key: GitApprovalKey, wait: boolean): GitApprovals => ({
   ...every(!wait),
-  [key]: wait,
+  [key]: key === 'merge' ? (wait ? 'always' : 'never') : wait,
 });
 
 // High tier (whether an agent's git action reaches GitHub or throws work away without the owner).
@@ -135,15 +135,32 @@ describe('waitsForOwner', () => {
   });
 });
 
+describe('High: a gated merge switch running a git_merge at once (no verdict to gate on), or a pr_merge before the hub judged it', () => {
+  test.each([
+    ['always', true],
+    ['gated', true],
+    ['never', false],
+  ] as const)('%s', (merge, waits) => {
+    const approvals = { ...every(false), merge };
+    expect([
+      waitsForOwner(approvals, { action: 'prMerge', base: 'main' }),
+      waitsForOwner(approvals, { action: 'localMerge', base: 'main' }),
+    ]).toEqual([waits, waits]);
+  });
+});
+
 // High tier (untrusted input deciding the gate). Bug caught: a body that changes nothing taken as
 // a save, a misspelt switch silently ignored (the owner believes merges wait when they do not), or
 // a value other than a boolean stored where the gate reads one.
 describe('GitApprovalsUpdateSchema', () => {
   test.each([
-    ['one switch', { merge: false }, true],
+    ['one switch', { merge: 'never' }, true],
+    ['the gated state', { merge: 'gated' }, true],
+    ['merge as a boolean', { merge: false }, false],
+    ['an unknown merge state', { merge: 'sometimes' }, false],
     ['all six', every(true), true],
     ['none', {}, false],
-    ['an unknown key', { merge: true, deploy: true }, false],
+    ['an unknown key', { merge: 'always', deploy: true }, false],
     ['a string for a boolean', { push: 'true' }, false],
     ['null', { push: null }, false],
   ] as Array<[string, unknown, boolean]>)('%s', (_name, body, accepted) => {

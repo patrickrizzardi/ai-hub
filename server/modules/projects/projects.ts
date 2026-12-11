@@ -11,7 +11,7 @@ import Project from '../../database/models/Project';
 import Secret from '../../database/models/Secret';
 import type { AgentSummary } from '../../../shared/validation/Agent';
 import {
-  gitApprovalKeys,
+  GitApprovalsSchema,
   GitApprovalsUpdateSchema,
   ProjectInputSchema,
   ProjectUpdateSchema,
@@ -331,11 +331,13 @@ export const updateGitApprovals = async (
       transaction,
     });
     if (project === null) throw new LibraryError('No such project', 'notFound');
-    const gitApprovals: GitApprovals = { ...project.gitApprovals };
-    for (const key of gitApprovalKeys) {
-      const value = patch[key];
-      if (value !== undefined) gitApprovals[key] = value;
-    }
+    const named = Object.fromEntries(
+      Object.entries(patch).filter(([, value]) => value !== undefined),
+    );
+    const gitApprovals: GitApprovals = v.parse(GitApprovalsSchema, {
+      ...project.gitApprovals,
+      ...named,
+    });
     return project.update({ gitApprovals }, { transaction });
   });
 };

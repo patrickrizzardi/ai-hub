@@ -7,6 +7,7 @@ const VERDICT_TEXT: Record<DoorVerdictKind, string> = {
   wouldAutoMerge: 'Would auto-merge, a two-way door',
   needsChief: 'Needs Chief, a one-way door',
   noProof: 'No proof yet',
+  notReady: 'Waiting: project not ready, see its readiness card',
 };
 
 const REASONS_SHOWN = 10;

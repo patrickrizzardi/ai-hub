@@ -3,6 +3,7 @@ import { QueryTypes } from 'sequelize';
 import { sequelize } from '../database/models';
 import { startFakeGithub, git } from './fakeGithub';
 import type { FakeGithub } from './fakeGithub';
+import { READY_MANIFEST, routeRequiredChecks } from './readyProject';
 import { commitToBranch, startHarness } from './harness';
 import type { Harness } from './harness';
 
@@ -36,6 +37,7 @@ beforeAll(async () => {
   await Project.update({ githubUrl: `https://github.com/${SLUG}` }, { where: { id: made.id } });
   const { repoPath } = await import('../modules/worktrees/paths');
   world.repoDir = repoPath(made.id);
+  routeRequiredChecks(api, SLUG);
   const account = await h.newAccount(world.user);
   const { default: Session } = await import('../database/models/Session');
   world.session = crypto.randomUUID();
@@ -143,7 +145,11 @@ describe('the door verdict of a pull request', () => {
   // not finished or not of this pull request counted, a later push overwriting the earlier head's
   // stored verdict.
   test('is keyed by head SHA: a new push needs its own drive, and the old head keeps its verdict', async () => {
-    const first = await commit({ 'feature-map.json': MAP, 'client/src/cart/Cart.vue': 'v1' });
+    const first = await commit({
+      'feature-map.json': MAP,
+      'verification.json': READY_MANIFEST,
+      'client/src/cart/Cart.vue': 'v1',
+    });
     routePull({ number: 41, sha: first, files: [{ filename: 'client/src/cart/Cart.vue' }] });
 
     const undriven = await verdictOf(41);
@@ -303,13 +309,15 @@ describe('the door verdict of a pull request', () => {
     expect((await verdictOf(45)).json.verdict).toBe('needsChief');
   });
 
-  // Exit line 2's missing map. Bug caught (High): a repository with no feature map read as a pass.
-  test('a head with no feature-map.json is noProof naming the map', async () => {
+  test('High: a repository mapping ui-proof with no feature-map.json read as a pass; notReady, naming the map', async () => {
     const { default: Project } = await import('../database/models/Project');
     const other = await h.newHubProject(world.user, 'No map');
     await Project.update({ githubUrl: `https://github.com/${SLUG}` }, { where: { id: other.id } });
     const { repoPath } = await import('../modules/worktrees/paths');
-    await commitToBranch(repoPath(other.id), 'main', { 'client/src/cart/Cart.vue': 'x' });
+    await commitToBranch(repoPath(other.id), 'main', {
+      'verification.json': READY_MANIFEST,
+      'client/src/cart/Cart.vue': 'x',
+    });
     const sha = await git(repoPath(other.id), ['rev-parse', 'refs/heads/main']);
     routePull({ number: 46, sha, files: [{ filename: 'client/src/cart/Cart.vue' }] });
     const answer = await h.api(
@@ -317,9 +325,81 @@ describe('the door verdict of a pull request', () => {
       'GET',
       `/api/v1/projects/${other.id}/pulls/46/door-verdict`,
     );
-    expect(answer.json.verdict).toBe('noProof');
-    expect(answer.json.reasons[0]).toMatchObject({ kind: 'map', subjects: ['feature-map.json'] });
+    expect(answer.json.verdict).toBe('notReady');
+    expect(answer.json.reasons[0]).toMatchObject({
+      kind: 'notReady',
+      subjects: ['feature map (feature-map.json)'],
+    });
   });
+
+  test.each([
+    [
+      'a ruleset alone',
+      { protected: false },
+      [
+        {
+          type: 'required_status_checks',
+          parameters: { required_status_checks: [{ context: 'ci' }] },
+        },
+      ],
+      'wouldAutoMerge',
+    ],
+    [
+      'classic protection by checks entry',
+      {
+        protected: true,
+        protection: {
+          required_status_checks: {
+            enforcement_level: 'everyone',
+            contexts: [],
+            checks: [{ context: 'ci' }],
+          },
+        },
+      },
+      [],
+      'wouldAutoMerge',
+    ],
+    [
+      'classic protection switched off',
+      {
+        protected: true,
+        protection: {
+          required_status_checks: { enforcement_level: 'off', contexts: ['ci'], checks: [] },
+        },
+      },
+      [],
+      'notReady',
+    ],
+    [
+      'a ruleset requiring some other check',
+      { protected: false },
+      [
+        {
+          type: 'required_status_checks',
+          parameters: { required_status_checks: [{ context: 'other' }] },
+        },
+      ],
+      'notReady',
+    ],
+  ])(
+    'High: required checks read from %s misjudged, a project wrongly ready or wrongly refused',
+    async (source, branch, rules, verdict) => {
+      const sha = await commit({
+        'feature-map.json': MAP,
+        'verification.json': READY_MANIFEST,
+        'client/src/cart/Cart.vue': `v-${source}`,
+      });
+      await insertDrive({ number: 50, sha, routes: ['/cart'] });
+      routePull({ number: 50, sha, files: [{ filename: 'client/src/cart/Cart.vue' }] });
+      api.route('GET', `/repos/${SLUG}/branches/main`, { body: branch });
+      api.route('GET', `/repos/${SLUG}/rules/branches/main`, { body: rules });
+      try {
+        expect((await verdictOf(50)).json.verdict).toBe(verdict);
+      } finally {
+        routeRequiredChecks(api, SLUG);
+      }
+    },
+  );
 
   // Bug caught: a verdict stored for a head the pull request has already left.
   test('refuses and stores nothing when the head moves while it is read', async () => {

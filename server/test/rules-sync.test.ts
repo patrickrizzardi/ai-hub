@@ -53,11 +53,12 @@ const modules = async () => {
   };
 };
 
-// Turns the project's switch for merges (shared/validation/Project.ts gitApprovals.merge) on or off.
+// Sets the project's switch for merges (shared/validation/Project.ts gitApprovals.merge): on is
+// 'always', off is 'never'.
 const setMergeSwitch = async (projectId: number, on: boolean): Promise<void> => {
   const m = await modules();
   const row = await m.Project.findByPk(projectId);
-  await row?.update({ gitApprovals: { ...row.gitApprovals, merge: on } });
+  await row?.update({ gitApprovals: { ...row.gitApprovals, merge: on ? 'always' : 'never' } });
 };
 
 // Each describe below is one project's story told in steps, one test each, so no step goes near the

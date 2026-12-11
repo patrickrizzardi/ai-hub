@@ -146,7 +146,14 @@ export interface GitContext {
   proposerReason: (reason: string | undefined, fallback: string) => string;
   // a gated action: done at once when the project's switch for it is off, else submitted for the
   // owner's approval
-  gated: (project: RepoProject, fields: GitChangeFields, reason: string) => Promise<string>;
+  // `autoMerge`, set by pr_merge when the hub's auto-merge gate (autoMerge/autoMerge.ts) let the
+  // pull request through, skips the wait; `waitNote` is added to the answer of a request that waits
+  gated: (
+    project: RepoProject,
+    fields: GitChangeFields,
+    reason: string,
+    gate?: { autoMerge: true } | { waitNote: string },
+  ) => Promise<string>;
   // submitted for the owner's approval whatever the project's switches (an attach of a repository)
   submitted: (fields: GitChangeFields, reason: string) => Promise<string>;
   // moves the session after the handler returns (see gitContext), unless its run was stopped
@@ -293,15 +300,23 @@ export const gitContext = (
     project: RepoProject,
     fields: GitChangeFields,
     reason: string,
+    gate?: { autoMerge: true } | { waitNote: string },
   ): Promise<string> => {
-    if (waitsForOwner(project.gitApprovals, fields)) return submitted(fields, reason);
+    const letThrough = gate !== undefined && 'autoMerge' in gate;
+    if (!letThrough && waitsForOwner(project.gitApprovals, fields)) {
+      const answer = await submitted(fields, reason);
+      return gate !== undefined && 'waitNote' in gate ? `${gate.waitNote} ${answer}` : answer;
+    }
     const done = await runGitAction(userId, fields);
     if (leavesWorktree(fields) && (await liveWorktreeOf(userId, sessionId)) === null) {
       moveSoon(
         `Your worktree is gone (${fields.name}), so this session now works in the project's shared folder, which is read-only. Create a new worktree (worktree_create) before you change any file.`,
       );
     }
-    return `Done at once: the owner lets ${RUNS_AT_ONCE[fields.action]} in ${project.name} run without approval. ${done.text}`;
+    const why = letThrough
+      ? `the hub's auto-merge gate found its verdict wouldAutoMerge at this head, so it needs no approval`
+      : `the owner lets ${RUNS_AT_ONCE[fields.action]} in ${project.name} run without approval`;
+    return `Done at once: ${why}. ${done.text}`;
   };
 
   const targetOf = async (branch: string | undefined): Promise<PullTarget> => {

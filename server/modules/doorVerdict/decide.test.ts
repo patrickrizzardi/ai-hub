@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { decideVerdict } from './decide';
-import type { ChangedFile, VerdictFacts } from './decide';
+import type { ChangedFile, ManifestFacts, VerdictFacts } from './decide';
+import { VERIFICATION_CATEGORIES } from './verificationCategories';
+import { parseManifest } from './manifest';
 import { doorsOfLabel, doorsOfPath, isDataPath } from './doors';
 import { parseFeatureMap, routeMatches } from './featureMap';
 import type { FeatureEntry } from './featureMap';
@@ -31,6 +33,13 @@ const settings: FeatureEntry = {
 
 const green = { checks: [{ name: 'ci', verdict: 'pass' as const }], running: 0 };
 
+const readyManifest: ManifestFacts = {
+  kind: 'ok',
+  mappings: Object.fromEntries(
+    VERIFICATION_CATEGORIES.map((category) => [category.id, { kind: 'check', check: 'ci' }]),
+  ),
+};
+
 const facts = (
   over: Partial<VerdictFacts> & { files?: Array<ChangedFile> } = {},
 ): VerdictFacts => ({
@@ -41,6 +50,9 @@ const facts = (
   },
   ci: green,
   map: { kind: 'ok', entries: [cart, settings] },
+  manifest: readyManifest,
+  protection: { kind: 'ok', required: ['ci'] },
+  baseRef: 'main',
   visitedRoutes: ['/cart'],
   ...over,
 });
@@ -67,6 +79,33 @@ describe('one-way doors by path', () => {
     ['infra/main.tf', 'infra'],
     ['.env.production', 'infra'],
     ['deploy/rollout.sh', 'infra'],
+    ['marketing/launch/copy.md', 'marketing'],
+    ['.claude/rules/testing.md', 'rules'],
+    ['verification.json', 'verification'],
+    ['.github/actions/setup/action.yml', 'infra'],
+    ['.github/CODEOWNERS', 'infra'],
+    ['.gitlab-ci.yml', 'infra'],
+    ['docs/CODEOWNERS', 'infra'],
+    ['.buildkite/pipeline.yml', 'infra'],
+    ['.circleci/config.yml', 'infra'],
+    ['azure-pipelines.yml', 'infra'],
+    ['Jenkinsfile', 'infra'],
+    ['config/prod.env', 'secrets'],
+    ['deploy/server.pem', 'secrets'],
+    ['.npmrc', 'secrets'],
+    ['.sops.yaml', 'secrets'],
+    ['.gitleaks.toml', 'secrets'],
+    ['infra/iam.ts', 'secrets'],
+    ['.releaserc.json', 'release'],
+    ['.changeset/config.json', 'release'],
+    ['.goreleaser.yaml', 'release'],
+    ['scripts/publish.ts', 'release'],
+    ['crates/core/release.config.toml', 'release'],
+    ['.github/workflows', 'infra'],
+    ['.github/actions', 'infra'],
+    ['.claude/rules', 'rules'],
+    ['marketing', 'marketing'],
+    ['.circleci', 'infra'],
   ])('%s is a %s door', (path, door) => {
     expect(doorsOfPath(path)).toContain(door);
   });
@@ -79,6 +118,9 @@ describe('one-way doors by path', () => {
     'src/payload.ts',
     '.github/ISSUE_TEMPLATE/bug.md',
     'src/migraine.ts',
+    'src/diamond.ts',
+    'src/publisher.ts',
+    'docs/unreleased.md',
   ])('%s is no door', (path) => {
     expect(doorsOfPath(path)).toEqual([]);
   });
@@ -90,6 +132,9 @@ describe('one-way doors by path', () => {
     ['one-way-door', 'explicit'],
     ['needs-chief', 'explicit'],
     ['deletion', 'deletions'],
+    ['ci', 'infra'],
+    ['secrets', 'secrets'],
+    ['release', 'release'],
   ])('the label %s opens the %s door', (label, door) => {
     expect(doorsOfLabel(label)).toContain(door);
   });
@@ -151,7 +196,7 @@ describe('the verdict', () => {
   // Exit line 2. Bug caught (High): "would auto-merge" without green CI and a drive of every touched
   // entry at this head.
   test('would auto-merge only when CI is green and every touched entry was driven', () => {
-    expect(decideVerdict(facts())).toEqual({ verdict: 'wouldAutoMerge', reasons: [] });
+    expect(decideVerdict(facts())).toEqual({ verdict: 'wouldAutoMerge', reasons: [], missing: [] });
   });
 
   test.each([
@@ -210,15 +255,133 @@ describe('the verdict', () => {
     });
   });
 
-  test('no feature map, or an unreadable one, is noProof and names the map, never wouldAutoMerge', () => {
+  test('High: a project mapping ui-proof with no feature map reaching wouldAutoMerge, or an unreadable map filed as a card item', () => {
     const missing = decideVerdict(facts({ map: { kind: 'missing' } }));
-    expect(missing.verdict).toBe('noProof');
-    expect(missing.reasons[0]).toMatchObject({ kind: 'map', subjects: ['feature-map.json'] });
+    expect(missing).toMatchObject({
+      verdict: 'notReady',
+      reasons: [{ kind: 'notReady', subjects: ['feature map (feature-map.json)'] }],
+      missing: ['feature map (feature-map.json)'],
+    });
     const unreadable = decideVerdict(facts({ map: { kind: 'unreadable', problem: 'bad json' } }));
     expect(unreadable).toMatchObject({
-      verdict: 'noProof',
-      reasons: [{ kind: 'map', text: 'bad json' }],
+      verdict: 'needsChief',
+      reasons: [{ kind: 'notReady', text: expect.stringContaining('bad json') }],
+      missing: [],
     });
+  });
+
+  test('High: a project marking ui-proof n/a forced to keep a feature map or a drive it does not need', () => {
+    const manifest: ManifestFacts = {
+      kind: 'ok',
+      mappings: {
+        ...readyManifest.mappings,
+        'ui-proof': { kind: 'na', reason: 'a Rust crate, no UI' },
+        'ui-exploration': { kind: 'na', reason: 'a Rust crate, no UI' },
+      },
+    };
+    expect(decideVerdict(facts({ manifest, map: { kind: 'missing' }, visitedRoutes: [] }))).toEqual(
+      { verdict: 'wouldAutoMerge', reasons: [], missing: [] },
+    );
+  });
+
+  test.each([
+    [
+      'no manifest',
+      { manifest: { kind: 'missing' as const } },
+      ['verification manifest (verification.json)'],
+    ],
+    [
+      'an invalid manifest',
+      { manifest: { kind: 'invalid' as const, problem: 'nope' } },
+      ['valid verification manifest: nope'],
+    ],
+    [
+      'no required status checks',
+      { protection: { kind: 'ok' as const, required: [] } },
+      ['required status checks on main'],
+    ],
+    [
+      'a mapped check the base does not require',
+      { protection: { kind: 'ok' as const, required: ['other'] } },
+      ['required status checks on main for ci'],
+    ],
+  ])(
+    'High: auto-merge with %s; it is notReady, a wait on the project and not a review ask',
+    (_name, over, missing) => {
+      const decision = decideVerdict(facts(over));
+      expect(decision).toMatchObject({ verdict: 'notReady', missing });
+      expect(decision.reasons[0]?.kind).toBe('notReady');
+    },
+  );
+
+  test('High: a manifest that leaves categories out reading ready; the card names every one, in list order', () => {
+    const {
+      lint: _lint,
+      tests: _tests,
+      ...rest
+    } = readyManifest.kind === 'ok' ? readyManifest.mappings : {};
+    const decision = decideVerdict(facts({ manifest: { kind: 'ok', mappings: rest } }));
+    expect(decision).toMatchObject({
+      verdict: 'notReady',
+      missing: ['manifest categories lint, tests'],
+    });
+  });
+
+  test('High: a token that cannot read branch protection leaving a silent needsChief with no card', () => {
+    const decision = decideVerdict(
+      facts({ protection: { kind: 'noPermission', problem: 'needs push access' } }),
+    );
+    expect(decision).toMatchObject({
+      verdict: 'notReady',
+      missing: ["can't read branch protection: the token lacks permission"],
+    });
+  });
+
+  test('High: a door pull request in a project that is not ready filing review asks, except one that changes the manifest', () => {
+    const doorPath = file('server/database/migrations/9-x.ts');
+    expect(
+      decideVerdict(facts({ files: [doorPath], protection: { kind: 'ok', required: [] } })).verdict,
+    ).toBe('notReady');
+    expect(
+      decideVerdict(
+        facts({
+          files: [doorPath, file('verification.json')],
+          protection: { kind: 'ok', required: [] },
+        }),
+      ).verdict,
+    ).toBe('needsChief');
+  });
+
+  test('High: a transient unreadable protection answer filing a card for a project that may be ready', () => {
+    const decision = decideVerdict(
+      facts({ protection: { kind: 'unreadable', problem: 'needs push access' } }),
+    );
+    expect(decision).toMatchObject({ verdict: 'needsChief', missing: [] });
+    expect(decision.reasons[0]?.text).toContain('needs push access');
+  });
+
+  test('High: a pull request editing verification.json declaring its way to a merge, or its head manifest filing a card', () => {
+    const decision = decideVerdict(
+      facts({
+        files: [file('verification.json')],
+        manifest: { kind: 'invalid', problem: 'edited' },
+      }),
+    );
+    expect(decision.verdict).toBe('needsChief');
+    expect(decision.reasons.some((reason) => reason.kind === 'door')).toBe(true);
+    expect(decision.missing).toEqual([]);
+  });
+
+  test('High: a mapped check that did not pass on this head reaching wouldAutoMerge', () => {
+    const manifest: ManifestFacts = {
+      kind: 'ok',
+      mappings: { ...readyManifest.mappings, lint: { kind: 'check', check: 'lint' } },
+    };
+    const decision = decideVerdict(
+      facts({ manifest, protection: { kind: 'ok', required: ['ci', 'lint'] } }),
+    );
+    expect(decision).toMatchObject({ verdict: 'noProof', missing: [] });
+    expect(decision.reasons[0]).toMatchObject({ kind: 'ci', subjects: ['lint'] });
   });
 
   test('a door wins over green CI, a driven entry and everything else', () => {
@@ -230,6 +393,21 @@ describe('the verdict', () => {
     expect(decision.verdict).toBe('needsChief');
     expect(decision.reasons).toHaveLength(1);
   });
+
+  test.each([
+    ['marketing/', 'marketing/launch/copy.md', 'marketing'],
+    ['.claude/rules/', '.claude/rules/testing.md', 'rules'],
+  ])(
+    'High: a pull request touching %s (marketing copy, rule sync: Chief) reaching auto-merge on green CI and a drive',
+    (_folder, path, door) => {
+      const decision = decideVerdict(
+        facts({ files: [file('client/src/cart/Cart.vue'), file(path)] }),
+      );
+      expect(decision.verdict).toBe('needsChief');
+      expect(decision.reasons[0]).toMatchObject({ kind: 'door', subjects: [path] });
+      expect(decision.reasons[0]?.text).toContain(`(${door})`);
+    },
+  );
 
   test('a changed-file list that is not the whole diff is needsChief', () => {
     const decision = decideVerdict({ ...facts(), pull: { ...facts().pull, filesComplete: false } });
@@ -271,7 +449,10 @@ describe('the verdict', () => {
       const decision = decideVerdict({
         pull: { files, filesComplete: true, labels },
         ci: next(2) === 0 ? green : { checks: [], running: next(2) },
-        map: next(3) === 0 ? { kind: 'missing' } : { kind: 'ok', entries: [cart, settings] },
+        map: { kind: 'ok', entries: [cart, settings] },
+        manifest: readyManifest,
+        protection: { kind: 'ok', required: ['ci'] },
+        baseRef: 'main',
         visitedRoutes: next(2) === 0 ? ['/cart', '/settings'] : [],
       });
       expect(decision.verdict).toBe('needsChief');
@@ -303,5 +484,34 @@ describe('the feature map and its routes', () => {
       problem: 'feature-map.json is not valid JSON',
     });
     expect(parseFeatureMap('{"entries":[{"id":"a"}]}')).toMatchObject({ ok: false });
+  });
+});
+
+describe('the verification manifest', () => {
+  test.each([
+    ['not JSON', '{', 'is not valid JSON'],
+    ['an unknown category', '{"categories":{"vibes":{"check":"ci"}}}', 'unknown categories: vibes'],
+    ['a blank n/a reason', '{"categories":{"lint":{"na":"  "}}}', 'is invalid at categories.lint'],
+    ['a bare string', '{"categories":{"lint":"ci"}}', 'is invalid at categories.lint'],
+    ['both keys', '{"categories":{"lint":{"check":"a","na":"b"}}}', 'is invalid'],
+  ])(
+    'High: a manifest with %s reads ready without saying what enforces what; refused by name',
+    (_name, text, problem) => {
+      const parsed = parseManifest(text);
+      expect(parsed.ok).toBe(false);
+      expect(parsed.ok ? '' : parsed.problem).toContain(problem);
+    },
+  );
+
+  test('High: a manifest check or an n/a with a reason is read as written', () => {
+    expect(
+      parseManifest('{"categories":{"lint":{"check":"ci / lint"},"ui-proof":{"na":"a crate"}}}'),
+    ).toEqual({
+      ok: true,
+      mappings: {
+        lint: { kind: 'check', check: 'ci / lint' },
+        'ui-proof': { kind: 'na', reason: 'a crate' },
+      },
+    });
   });
 });

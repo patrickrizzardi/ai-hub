@@ -258,8 +258,9 @@ test('the Git section flips one approval switch and lists the worktrees the hub 
   render(<ProjectsHarness transport={server.transport} entry="/projects/1/git" />);
 
   const push = await screen.findByRole('switch', { name: /^Ask before a push/ });
-  const merge = screen.getByRole('switch', { name: /^Ask before a merge into the base branch/ });
-  expect([push.getAttribute('aria-checked'), merge.getAttribute('aria-checked')]).toEqual([
+  const merge = screen.getByRole('radiogroup', { name: /^When a merge into the base branch asks/ });
+  const gated = within(merge).getByRole('radio', { name: /^Ask only for one-way doors/ });
+  expect([push.getAttribute('aria-checked'), gated.getAttribute('aria-checked')]).toEqual([
     'false',
     'true',
   ]);
@@ -269,6 +270,19 @@ test('the Git section flips one approval switch and lists the worktrees the hub 
   });
   expect(server.sent('PUT', '/projects/1/git-approvals')).toEqual([{ push: true }]);
   expect(document.activeElement).toBe(push);
+
+  await user.click(within(merge).getByRole('radio', { name: /^Always ask me/ }));
+  await waitFor(() => {
+    expect(
+      within(merge)
+        .getByRole('radio', { name: /^Always ask me/ })
+        .getAttribute('aria-checked'),
+    ).toBe('true');
+  });
+  expect(server.sent('PUT', '/projects/1/git-approvals')).toEqual([
+    { push: true },
+    { merge: 'always' },
+  ]);
 
   const kept = await screen.findByRole('list', { name: 'Worktrees kept in ai-hub' });
   expect(within(kept).getByText('agent/half-done')).toBeDefined();
@@ -285,6 +299,41 @@ test('the Git section flips one approval switch and lists the worktrees the hub 
     updatedAt: '2026-11-01T10:00:00.000Z',
   });
   expect(await screen.findByText(/None\. A worktree the hub would have removed/)).toBeDefined();
+});
+
+test('Medium: Never ask me saving without a confirm, or Cancel changing the setting, or the dialog dropping its checks-pass promise', async () => {
+  const server = fakeProjectsServer();
+  const user = userEvent.setup();
+  render(<ProjectsHarness transport={server.transport} entry="/projects/1/git" />);
+
+  const merge = await screen.findByRole('radiogroup', {
+    name: /^When a merge into the base branch asks/,
+  });
+  const choice = (name: RegExp): HTMLElement => within(merge).getByRole('radio', { name });
+
+  await user.click(choice(/^Never ask me/));
+  const dialog = await screen.findByRole('dialog', { name: 'Merge every PR without asking you?' });
+  expect(
+    within(dialog).getByText(
+      /^With this on, the hub merges every pull request in this project as soon as its checks pass\. It never asks you, not even for one-way doors\.$/,
+    ),
+  ).toBeDefined();
+  expect(server.sent('PUT', '/projects/1/git-approvals')).toEqual([]);
+
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(server.sent('PUT', '/projects/1/git-approvals')).toEqual([]);
+  expect(choice(/^Ask only for one-way doors/).getAttribute('aria-checked')).toBe('true');
+  expect(choice(/^Never ask me/).getAttribute('aria-checked')).toBe('false');
+
+  await user.click(choice(/^Never ask me/));
+  const again = await screen.findByRole('dialog', { name: 'Merge every PR without asking you?' });
+  await user.click(within(again).getByRole('button', { name: 'Never ask me' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(server.sent('PUT', '/projects/1/git-approvals')).toEqual([{ merge: 'never' }]);
+  await waitFor(() => {
+    expect(choice(/^Never ask me/).getAttribute('aria-checked')).toBe('true');
+  });
 });
 
 // Medium tier (the /projects landing, HTTP). Catches: /projects redirecting on the project list

@@ -1,4 +1,4 @@
-export type VerdictKind = 'needsChief' | 'wouldAutoMerge' | 'noProof';
+export type VerdictKind = 'needsChief' | 'wouldAutoMerge' | 'noProof' | 'notReady';
 
 export type DriveStatus = 'open' | 'finished' | 'abandoned' | 'failed';
 

@@ -5,7 +5,8 @@ import { asGithub, gitTokenOf, repoProjectOf } from '../worktrees/project';
 import { touchedEntries } from './touched';
 import { decideVerdict } from './decide';
 import { DoorVerdictError } from './errors';
-import { readChangedFiles, readCi, readFeatureMap, readPullRequest } from './gather';
+import { readChangedFiles, readCi, readPullRequest, readReadinessFacts } from './gather';
+import { fileReadinessCard } from './readinessCard';
 import { CHANGED_FILES_KEPT, drivesAt, saveVerdict, storedVerdicts } from './store';
 
 /*
@@ -48,16 +49,19 @@ export const computeDoorVerdict = async (
   const token = await tokenOf(userId);
   const { pull, labels, changedFiles } = await readPullRequest(token, project.slug, prNumber);
   const { headSha } = pull;
-  const [changed, ci, map, drives] = await Promise.all([
+  const [changed, ci, { map, manifest, protection }, drives] = await Promise.all([
     readChangedFiles(token, project.slug, prNumber, changedFiles),
     readCi(token, project.slug, headSha),
-    readFeatureMap(userId, project.id, headSha),
+    readReadinessFacts({ userId, project, token, baseRef: pull.baseRef, sha: headSha }),
     drivesAt(userId, project.id, prNumber, headSha),
   ]);
   const decision = decideVerdict({
     pull: { files: changed.files, filesComplete: changed.complete, labels },
     ci,
     map,
+    manifest,
+    protection,
+    baseRef: pull.baseRef,
     visitedRoutes: drives
       .filter((drive) => drive.status === 'finished')
       .flatMap((drive) => drive.routes.map(({ route }) => route)),
@@ -91,6 +95,7 @@ export const computeDoorVerdict = async (
       drives,
     },
   });
+  await fileReadinessCard(userId, project.id, decision.missing);
   publishRowUpdated(userId, {
     type: 'rowUpdated',
     kind: 'pullVerdict',

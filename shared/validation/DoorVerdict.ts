@@ -35,18 +35,36 @@ import * as v from 'valibot';
  * noMerge.test.ts).
  *
  * Verdicts:
- *   needsChief      a changed file or a label is a one-way door (doors.ts), or the changed files
- *                   could not be read whole
- *   wouldAutoMerge  CI is green (at least one check, none failed or pending) and every changed file
- *                   is in a feature-map entry (`feature-map.json` at the repository root, read at
- *                   the head SHA) whose routes a finished drive of that head visited
+ *   notReady        the project is missing something auto-merge needs (readiness.ts): the pull
+ *                   request waits, and no review is asked of the owner, whose one card for the
+ *                   project says what to fix. Decided before the doors, so a pull request that
+ *                   changes nothing about the doors waits behind the project, and is judged again
+ *                   once the project is ready; one that changes `verification.json` is a door
+ *   needsChief      a changed file or a label is a one-way door (doors.ts; `verification.json`,
+ *                   `marketing/` and `.claude/rules/` are), the changed files could not be read
+ *                   whole, or whether the project is ready could not be read
+ *   wouldAutoMerge  the project is ready, CI is green (at least one check, none failed or pending),
+ *                   every check the manifest maps passed, and, when the manifest maps `ui-proof`,
+ *                   every changed file is in a feature-map entry (`feature-map.json` at the
+ *                   repository root, read at the head SHA) whose routes a finished drive of that
+ *                   head visited
  *   noProof         everything else; the reasons name what is missing
+ * Ready means: `verification.json` at the repository root (read at the head SHA) is valid and
+ * every category of verificationCategories.ts is `{ "check": "<CI check name>" }` or
+ * `{ "na": "<reason>" }`; the base branch requires status checks (classic protection or rulesets)
+ * and every mapped check is one of them. Nothing names a tool: each stack's manifest says which of
+ * its CI checks enforce which category. A project that is not ready also gets one card for the
+ * owner (modules/doorVerdict/readinessCard.ts), "Get <project> ready for auto-merge: missing ...",
+ * never a second while one is open; a readiness that could not be read gets none.
+ * pr_merge consults a fresh verdict (modules/autoMerge/autoMerge.ts): wouldAutoMerge at the
+ * head the merge names, on a project whose merge switch is 'gated' (gitApprovals.merge, shared/validation/
+ * Project.ts), merges without the owner's approval; anything else waits for the owner as before.
  * `ci`, `touchedEntries`, `drives` and `prTitle` are what the verdict read, shown as read; only
  * finished drives count toward the decision. The feature map is `{ entries: [{ id, title, routes: string[], paths: string[] }] }`; `paths` are
  * globs of source files and `routes` app route patterns with `:param` segments.
  */
 
-export const doorVerdicts = ['needsChief', 'wouldAutoMerge', 'noProof'] as const;
+export const doorVerdicts = ['needsChief', 'wouldAutoMerge', 'noProof', 'notReady'] as const;
 
 export type DoorVerdictKind = (typeof doorVerdicts)[number];
 
@@ -57,6 +75,7 @@ export const doorReasonKinds = [
   'map',
   'undrivenEntry',
   'unmappedFile',
+  'notReady',
 ] as const;
 
 export const DoorReasonSchema = v.object({
