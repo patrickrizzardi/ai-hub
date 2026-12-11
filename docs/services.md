@@ -112,7 +112,7 @@ stored, shown or logged). A failed instance keeps those lines until it is starte
 really stopped, and gets no idle timer. MySQL's and Dragonfly's data lives in a named volume, so a
 stop loses nothing; only the explicit wipe action deletes data, and the instance then records when
 (`wipedAt`) until a start puts its fresh volume in use. Postgres's data lives in RAM (a tmpfs of
-2 GB at its data path, no volume) and the server runs with `fsync`, `synchronous_commit` and
+6 GB at its data path, no volume) and the server runs with `fsync`, `synchronous_commit` and
 `full_page_writes` off, so a stop, a restart of the container or of the services daemon empties it
 and the next start provisions the project's users and empty databases again (below). An instance
 made before this keeps its volume until it is wiped. Tested (card #2050): a suite's `DROP DATABASE
