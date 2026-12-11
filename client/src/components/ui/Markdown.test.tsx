@@ -1,5 +1,6 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, test } from 'bun:test';
+import { MemoryRouter, Route, Routes } from 'react-router';
 
 import { Markdown } from './Markdown';
 
@@ -122,4 +123,59 @@ test('a diff block marks removed and added lines and leaves other blocks as writ
   expect(within(diff).getByRole('row', { name: /Removed: const limit = 5$/ })).toBeTruthy();
   expect(within(diff).getByRole('row', { name: /Added: const limit = 50$/ })).toBeTruthy();
   expect(screen.getByText('-not a diff').tagName).toBe('CODE');
+});
+
+// Bug: an agent's bare hub path (/projects/3/pulls/251) in chat is dead text, so Chief cannot click
+// to a proof page. Tier: Medium (user flow).
+test('a bare hub path is a link to that page, and code and other paths are left as written', () => {
+  const artifactId = '0b1c2d3e-4f50-4617-8899-aabbccddeeff';
+  const { container } = render(
+    <Markdown
+      source={[
+        `Proof: /projects/3/pulls/251 and /artifacts/${artifactId}.`,
+        '',
+        'In code: `/projects/3/pulls/251`',
+        '',
+        '```',
+        '/projects/3/pulls/251',
+        '```',
+        '',
+        'Not hub pages: src/projects/3, https://other.test/projects/3 and /etc/passwd',
+      ].join('\n')}
+    />,
+  );
+
+  const pull = screen.getByRole('link', { name: '/projects/3/pulls/251' });
+  expect(pull.getAttribute('href')).toBe('/projects/3/pulls/251');
+  expect(pull.getAttribute('target')).toBeNull();
+  expect(screen.getByRole('link', { name: `/artifacts/${artifactId}` }).getAttribute('href')).toBe(
+    `/artifacts/${artifactId}`,
+  );
+  const links = screen.getAllByRole('link').map((link) => link.getAttribute('href'));
+  expect(links).toEqual([
+    '/projects/3/pulls/251',
+    `/artifacts/${artifactId}`,
+    'https://other.test/projects/3',
+  ]);
+  expect(container.querySelectorAll('code a, pre a')).toHaveLength(0);
+});
+
+// Bug: a hub link opens a new tab (losing the chat) or a `//host` link is taken for a hub page and
+// is not sent to the outside as a new tab. Tier: Medium (user flow).
+test('a hub link moves to its page inside the app and a //host link opens in a new tab', () => {
+  render(
+    <MemoryRouter initialEntries={['/sessions/1']}>
+      <Routes>
+        <Route
+          path="/sessions/1"
+          element={<Markdown source="Proof: /projects/3/pulls/251 and [out](//other.test/x)" />}
+        />
+        <Route path="/projects/3/pulls/251" element={<p>pull page</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+
+  expect(screen.getByRole('link', { name: 'out' }).getAttribute('target')).toBe('_blank');
+  fireEvent.click(screen.getByRole('link', { name: '/projects/3/pulls/251' }));
+  expect(screen.getByText('pull page')).toBeTruthy();
 });
