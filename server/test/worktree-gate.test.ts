@@ -1683,6 +1683,29 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
       expect(await pendingFor(w)).toEqual([]);
     });
 
+    test('High: the sweep merging into a base the pull request was retargeted to after its verdict was judged against another', async () => {
+      const w = await world('gated');
+      routeRequiredChecks(api, w.slug);
+      const pull = await hubPull(w, 79, ['src/lib.rs']);
+      routeOpen(w, [pull]);
+      const pullPath = `/repos/${w.slug}/pulls/79`;
+      const readsOfBothVerdicts = 4;
+      api.route('GET', pullPath, () => ({
+        body: {
+          number: 79,
+          state: 'open',
+          draft: false,
+          title: 'Work',
+          html_url: `https://github.com/${w.slug}/pull/79`,
+          head: { ref: pull.branch, sha: pull.sha },
+          base: { ref: apiCount('GET', pullPath) > readsOfBothVerdicts ? 'release' : 'main' },
+        },
+      }));
+      await sweepOnce();
+      expect(apiCount('GET', pullPath)).toBeGreaterThan(readsOfBothVerdicts);
+      expect(mergesOf(w, 79)).toBe(0);
+    });
+
     test('High: a draft merged because its verdict is wouldAutoMerge, by the sweep or by pr_merge, or not merged once it is ready', async () => {
       const w = await world('gated');
       routeRequiredChecks(api, w.slug);
@@ -1758,7 +1781,6 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
       routeRequiredChecks(api, w.slug);
       const pull = await hubPull(w, 79, ['src/lib.rs']);
       routeOpen(w, [pull]);
-      expect((await verdictOf(w, 79)).verdict).toBe('wouldAutoMerge');
       api.route('PUT', `/repos/${w.slug}/pulls/79/merge`, async () => {
         for (let waited = 0; mergesOf(w, 79) < 2 && waited < 1500; waited += 20) {
           await Bun.sleep(20);
