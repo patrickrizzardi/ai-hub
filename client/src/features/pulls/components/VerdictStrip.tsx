@@ -29,6 +29,7 @@ interface VerdictStripProps {
   readonly reasons: ReadonlyArray<string>;
   readonly ci: CiSummary;
   readonly coverage: CoverageSummary;
+  readonly touchesNoScreen: boolean;
   readonly olderHeadSha: string | null;
 }
 
@@ -37,11 +38,12 @@ export const VerdictStrip = ({
   reasons,
   ci,
   coverage,
+  touchesNoScreen,
   olderHeadSha,
 }: VerdictStripProps): ReactElement => {
   const look = verdictLooks[verdict];
   const ciAppearance = ciLook[ci.state];
-  const covered = coverage.touched > 0 && coverage.undriven.length === 0;
+  const covered = touchesNoScreen || (coverage.touched > 0 && coverage.undriven.length === 0);
   const verdictBox = olderHeadSha === null ? look.box : 'bg-transparent border-line-strong';
   return (
     <section

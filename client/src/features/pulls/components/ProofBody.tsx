@@ -122,6 +122,7 @@ export const ProofBody = ({
         reasons={view.reasons}
         ci={view.ciSummary}
         coverage={view.coverage}
+        touchesNoScreen={view.touchesNoScreen}
         olderHeadSha={choice.older ? shortSha(view.headSha) : null}
       />
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_400px] max-lg:grid-cols-1">
