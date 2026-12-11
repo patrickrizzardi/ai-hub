@@ -53,7 +53,7 @@ const messageTexts = (payload: Record<string, unknown>): Array<unknown> | null =
   );
 };
 
-interface Judged {
+export interface Judged {
   // the blocks someone typed, squeezed
   blocks: Array<string>;
   // the message merged several, so none of them counts
@@ -68,7 +68,7 @@ const judged = (texts: Array<unknown>): Judged => {
 // A stored user message as the owner typed it, or null for an entry that is not a message the owner
 // typed (meta entries, side chains, task notifications, compaction summaries: transcript.ts
 // typedByOwner).
-const judgeStored = (payload: Record<string, unknown>): Judged | null => {
+export const judgeStored = (payload: Record<string, unknown>): Judged | null => {
   if (payload['isMeta'] === true || payload['isSidechain'] === true) return null;
   if (!typedByOwner(payload)) return null;
   const texts = messageTexts(payload);

@@ -18,6 +18,7 @@
     "test:migrations": "bun server/test/run-migration-tests.ts",
     "migrate:rehearse": "bash scripts/migrate-rehearse.sh",
     "eval:relevance": "bun scripts/relevance-picker-eval.ts",
+    "eval:owner-ask": "bun scripts/owner-ask-eval.ts",
     "usage:recompute": "bun scripts/recompute-usage.ts",
     "context:backfill": "bun scripts/backfill-context-window.ts",
     "tools:capture": "bun scripts/capture-tool-calls.ts",

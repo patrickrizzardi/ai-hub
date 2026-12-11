@@ -10,6 +10,7 @@ import type { TaskView } from '../../../shared/validation/Board';
 import { HubSuggestionFileSchema } from '../../../shared/validation/HubSuggestion';
 import { LessonRecordSchema, LessonReviewSchema } from '../../../shared/validation/Lesson';
 import Session from '../../database/models/Session';
+import Task from '../../database/models/Task';
 import { readBoardAs, readPlanAs, readTaskAs } from '../board/agentReads';
 import { readAarPack, submitAar } from '../board/aar';
 import { BoardError } from '../board/errors';
@@ -32,6 +33,7 @@ import { escapePromptText, neutralizePromptTags } from '../notes/promptText';
 import { issuesText } from '../validation/issueText';
 import { understandingMessage } from './hubMessage';
 import { stillGranted } from './hubGrant';
+import { refuseOrderedAsk } from './ownerAskCheck';
 
 /*
  * The hub operations behind the task board tools (claude/tools/boardRead.ts, boardMoves.ts,
@@ -113,6 +115,23 @@ const defaultWatch = async (
   } catch (error) {
     console.error('The default watch failed', error);
   }
+};
+
+const assertOwnerAskIsNew = async (
+  caller: Caller,
+  id: number,
+  reason: string | undefined,
+): Promise<void> => {
+  const { userId, agentId, sessionId } = caller;
+  const card = await assertSees(userId, agentId, id, sessionId)
+    .then(async () => Task.findOne({ attributes: ['title', 'notes'], where: { id, userId } }))
+    .catch(() => null);
+  if (card === null) return;
+  const refusal = await refuseOrderedAsk(
+    { userId, sessionId },
+    { title: card.title, notes: card.notes, reason: reason ?? '' },
+  );
+  if (refusal !== null) throw new HubToolError(refusal);
 };
 
 const parentOf = async (userId: number, sessionId: string): Promise<string | null> =>
@@ -228,6 +247,9 @@ export const boardOps = (
     taskMove: async ({ id, ...request }) =>
       guarded(caller, 'mcp__hub__move_task', async () => {
         const { to, reason, blockedBy, noSteps, skippedSteps, claims } = request;
+        if (to === 'blocked' && blockedBy === 'patrick') {
+          await assertOwnerAskIsNew(caller, id, reason);
+        }
         return moveTask(userId, actor, id, {
           to,
           reason: reason ?? undefined,
@@ -239,7 +261,12 @@ export const boardOps = (
       }),
     // move_task with escalate: the same grant as a move
     taskEscalate: async ({ id, reason }) =>
-      guarded(caller, 'mcp__hub__move_task', async () => escalateTask(userId, actor, id, reason)),
+      guarded(caller, 'mcp__hub__move_task', async () =>
+        escalateTask(userId, actor, id, {
+          reason,
+          beforeLandingOnOwner: async () => assertOwnerAskIsNew(caller, id, reason),
+        }),
+      ),
     // granted by the agent's verifierLens, not by attaching, so no attach check: the verification
     // row naming this session is what lets it answer (board/verify.ts)
     taskVerdict: async ({ taskId, ...input }) => {
