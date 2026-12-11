@@ -615,11 +615,7 @@ describe('the one door', () => {
     ]);
   });
 
-  test('High (data loss): a stopped Postgres container made over a volume before tmpfs is made again over that volume, not an empty tmpfs', async () => {
-    const instances = make();
-    const instance = await instances.findOrCreate(postgres18());
-    await instances.ensureRunning(instance.id);
-    await instances.stop(instance.id).done;
+  const giveVolume = (): { name: string; volume: string } => {
     const before = onlyContainer();
     const volume = `${before.name}-data`;
     before.volume = volume;
@@ -627,18 +623,63 @@ describe('the one door', () => {
     (before.created as { HostConfig: { Mounts: Array<unknown> } }).HostConfig.Mounts = [
       { Type: 'volume', Source: volume, Target: '/var/lib/postgresql' },
     ];
-    (before.created as { Healthcheck: { StartPeriod: number } }).Healthcheck.StartPeriod =
-      120_000 * 1e6;
+    return { name: before.name, volume };
+  };
+
+  const mountTypesAndVolumes = (): [string, Array<string>, Array<string>] => [
+    onlyContainer().id,
+    (
+      onlyContainer().created as { HostConfig: { Mounts: Array<{ Type: string }> } }
+    ).HostConfig.Mounts.map((mount) => mount.Type),
+    [...fake.volumes],
+  ];
+
+  test('Medium: a volume-backed Postgres container, stopped or still running, is made again on tmpfs at the next start and its volume is removed', async () => {
+    const instances = make();
+    const instance = await instances.findOrCreate(postgres18());
     await instances.ensureRunning(instance.id);
-    const after = onlyContainer();
-    expect([
-      after.id === before.id,
-      after.volume,
-      (after.created as { HostConfig: { Mounts: Array<{ Type: string }> } }).HostConfig.Mounts.map(
-        (mount) => mount.Type,
-      ),
-      [...fake.volumes],
-    ]).toEqual([false, volume, ['volume'], [volume]]);
+    await instances.stop(instance.id).done;
+    giveVolume();
+    const stoppedId = onlyContainer().id;
+    await instances.ensureRunning(instance.id);
+    const [stoppedAfterId, stoppedMounts, stoppedVolumes] = mountTypesAndVolumes();
+    expect([stoppedAfterId === stoppedId, stoppedMounts, stoppedVolumes]).toEqual([
+      false,
+      ['tmpfs'],
+      [],
+    ]);
+
+    giveVolume();
+    const runningId = onlyContainer().id;
+    expect(onlyContainer().status).toBe('running');
+    await instances.ensureRunning(instance.id);
+    const [runningAfterId, runningMounts, runningVolumes] = mountTypesAndVolumes();
+    expect([runningAfterId === runningId, runningMounts, runningVolumes]).toEqual([
+      false,
+      ['tmpfs'],
+      [],
+    ]);
+    expect(onlyContainer().status).toBe('running');
+  });
+
+  test("Medium: the hub's start makes a running volume-backed Postgres container again on tmpfs", async () => {
+    const instances = make();
+    const instance = await instances.findOrCreate(postgres18());
+    await instances.ensureRunning(instance.id);
+    const { volume } = giveVolume();
+    const beforeId = onlyContainer().id;
+    instances.close();
+    const after = make();
+    await after.reconcile();
+    const view = await eventually(
+      async () => after.find(instance.id),
+      (found) => onlyContainer().id !== beforeId && found.state === 'running',
+    );
+    expect([view.state, mountTypesAndVolumes()[1], fake.volumes.has(volume)]).toEqual([
+      'running',
+      ['tmpfs'],
+      false,
+    ]);
   });
 
   // A stopped MySQL instance whose container was made with an older health window: its admin

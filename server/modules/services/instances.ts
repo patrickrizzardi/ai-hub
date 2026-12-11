@@ -499,6 +499,7 @@ export const createInstances = (options: InstancesOptions): Instances => {
 
   const reconcile = createReconcile({
     daemon,
+    registry,
     clock,
     retryMs: reconcileRetryMs,
     closing: lifetime.signal,

@@ -57,6 +57,11 @@ export const hasStaleHealthWindow = (
   container.healthStartPeriodMs !== definition.healthcheck.startPeriodMs &&
   (container.env[definition.adminPasswordEnv] ?? '') !== '';
 
+export const isVolumeBackedAgainstMemory = (
+  container: ContainerState,
+  definition: ServiceDefinition,
+): boolean => definition.dataInMemoryMb !== undefined && container.dataInVolume;
+
 // Makes the volume, then the container; throws the signal's reason between and after the two, so
 // a start whose deadline passed makes nothing more. `password` is the admin password of a
 // container made again over data that already holds it; left out, a new one is generated.
@@ -122,7 +127,7 @@ export const replaceContainer = async (
     image: string;
     stopTimeoutSeconds: number;
     signal: AbortSignal;
-    password: string;
+    password?: string | undefined;
     dataInVolume: boolean;
   },
 ): Promise<void> => {
