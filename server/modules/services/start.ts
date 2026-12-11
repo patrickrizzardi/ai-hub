@@ -238,7 +238,11 @@ export const createStart = (
       if (existing === null) {
         await createServiceContainer(daemon, row, definition, making);
       } else if (hasStaleHealthWindow(existing, definition) && password !== undefined) {
-        await replaceContainer(daemon, row, definition, { ...making, password });
+        await replaceContainer(daemon, row, definition, {
+          ...making,
+          password,
+          dataInVolume: existing.dataInVolume,
+        });
       }
       await daemon.startContainer(name);
       signal.throwIfAborted();

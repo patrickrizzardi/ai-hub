@@ -615,6 +615,32 @@ describe('the one door', () => {
     ]);
   });
 
+  test('High (data loss): a stopped Postgres container made over a volume before tmpfs is made again over that volume, not an empty tmpfs', async () => {
+    const instances = make();
+    const instance = await instances.findOrCreate(postgres18());
+    await instances.ensureRunning(instance.id);
+    await instances.stop(instance.id).done;
+    const before = onlyContainer();
+    const volume = `${before.name}-data`;
+    before.volume = volume;
+    fake.volumes.add(volume);
+    (before.created as { HostConfig: { Mounts: Array<unknown> } }).HostConfig.Mounts = [
+      { Type: 'volume', Source: volume, Target: '/var/lib/postgresql' },
+    ];
+    (before.created as { Healthcheck: { StartPeriod: number } }).Healthcheck.StartPeriod =
+      120_000 * 1e6;
+    await instances.ensureRunning(instance.id);
+    const after = onlyContainer();
+    expect([
+      after.id === before.id,
+      after.volume,
+      (after.created as { HostConfig: { Mounts: Array<{ Type: string }> } }).HostConfig.Mounts.map(
+        (mount) => mount.Type,
+      ),
+      [...fake.volumes],
+    ]).toEqual([false, volume, ['volume'], [volume]]);
+  });
+
   // A stopped MySQL instance whose container was made with an older health window: its admin
   // password entry, its container's name and its volume's.
   const staleInstance = async (): Promise<{ id: number; password: string; name: string }> => {

@@ -69,13 +69,14 @@ export const createServiceContainer = async (
     stopTimeoutSeconds: number;
     signal: AbortSignal;
     password?: string | undefined;
+    dataInVolume?: boolean | undefined;
   },
 ): Promise<void> => {
   const { image, stopTimeoutSeconds, signal } = options;
   const labels = { [CONTAINER_LABEL]: row.containerKey, 'ai-hub.service': row.service };
   const dataPath = definition.dataPath(row.version);
   const data: ContainerData =
-    definition.dataInMemoryMb === undefined
+    definition.dataInMemoryMb === undefined || options.dataInVolume === true
       ? { kind: 'volume', name: volumeName(row), path: dataPath }
       : { kind: 'memory', path: dataPath, sizeBytes: definition.dataInMemoryMb * BYTES_PER_MB };
   if (data.kind === 'volume') await daemon.createVolume(data.name, labels);
@@ -117,7 +118,13 @@ export const replaceContainer = async (
   daemon: Daemon,
   row: ServiceInstance,
   definition: ServiceDefinition,
-  options: { image: string; stopTimeoutSeconds: number; signal: AbortSignal; password: string },
+  options: {
+    image: string;
+    stopTimeoutSeconds: number;
+    signal: AbortSignal;
+    password: string;
+    dataInVolume: boolean;
+  },
 ): Promise<void> => {
   await daemon.renameContainer(containerName(row), replacedName(row));
   options.signal.throwIfAborted();
