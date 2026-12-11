@@ -82,6 +82,7 @@ export const VerdictStrip = ({
         {ciWords(ci).count === null ? null : (
           <span className="font-mono text-dim">{ciWords(ci).count}</span>
         )}
+        {ci.why === null ? null : <span className="text-dim">· {ci.why}</span>}
       </span>
       <Divider />
       <span className="flex items-center gap-1.5 text-ui whitespace-nowrap">
