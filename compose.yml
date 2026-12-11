@@ -58,12 +58,12 @@ services:
       - edge
     working_dir: /app
     # Memory: the whole stack stays under 50 GB because every service below carries a cap and the
-    # defaults sum to 49.5 GB (server 35, client-build 3, postgres 4, dragonfly 2, client 2, caddy
-    # 0.5, services-host 3). Raising one means lowering another. The hub and every agent session run
+    # defaults sum to 49.5 GB (server 30, client-build 3, postgres 4, dragonfly 2, client 2, caddy
+    # 0.5, services-host 8). Raising one means lowering another. The hub and every agent session run
     # in this container, so it holds the large share. memswap_limit equals mem_limit, so swap never
     # stretches a cap; the kernel kills the biggest process in a container that reaches it.
-    mem_limit: '${HUB_SERVER_MEMORY:-35g}'
-    memswap_limit: '${HUB_SERVER_MEMORY:-35g}'
+    mem_limit: '${HUB_SERVER_MEMORY:-30g}'
+    memswap_limit: '${HUB_SERVER_MEMORY:-30g}'
     # A fresh database needs `bun run migrate` in this service before the hub starts. It then has no
     # users: whoever signs up first (POST /api/v1/auth/signup) gets an ordinary user and its default
     # Claude account, whose token they add in Settings › Secrets. Every route but sign-up, sign-in
@@ -345,8 +345,8 @@ services:
     # each service is sized through its own flags (server/modules/services/definitions/), and this
     # cap on the whole daemon is the only enforced memory limit, with no swap on top of it. It is
     # also this stack's share of the 50 GB (see `server`).
-    mem_limit: '${SERVICES_HOST_MEMORY:-3g}'
-    memswap_limit: '${SERVICES_HOST_MEMORY:-3g}'
+    mem_limit: '${SERVICES_HOST_MEMORY:-8g}'
+    memswap_limit: '${SERVICES_HOST_MEMORY:-8g}'
     pids_limit: 4096
     # Stopping this container stops dockerd, which stops each service container with its own grace
     # first; Docker's default 10 s would kill the databases mid-shutdown.
