@@ -59,7 +59,7 @@ const coresOf = (slots: ReadonlyArray<number>): string =>
   slots.map((slot) => coresOfSlot(slot).join(',')).join(',');
 
 describe('heavy core slots (gate.sh)', () => {
-  test('High: slot allocation lets a lone run take two slots, a busy box one, and queues the next', async () => {
+  test('High: a lone run gets one slot instead of two, or a second run is handed cores a holder pins', async () => {
     const lone = startHolder('lone');
     await until(() => existsSync(lone.announced), 'the lone run to start');
     expect(readFileSync(lone.announced, 'utf8').trim()).toBe(coresOf([0, 1]));
@@ -80,7 +80,7 @@ describe('heavy core slots (gate.sh)', () => {
     await Promise.all([lone.proc.exited, second.proc.exited, third.proc.exited]);
   });
 
-  test('High: a run admitted with others in line takes one slot, so the box serves three runs at once', async () => {
+  test('High: a run admitted with others in line grabs a second slot, so the box serves two runs instead of three', async () => {
     const lone = startHolder('lone');
     await until(() => existsSync(lone.announced), 'the lone run to start');
     const second = startHolder('second');
@@ -103,7 +103,7 @@ describe('heavy core slots (gate.sh)', () => {
     await Promise.all([lone, second, third, fourth].map(({ proc }) => proc.exited));
   });
 
-  test('High: a run killed with SIGKILL frees its slots for the one waiting', async () => {
+  test('High: a SIGKILLed run keeps its slots and the run in line never starts', async () => {
     const first = startHolder('first');
     await until(() => existsSync(first.announced), 'the first run to start');
     const second = startHolder('second');
@@ -119,16 +119,117 @@ describe('heavy core slots (gate.sh)', () => {
     await Promise.all([second.proc.exited, waiting.proc.exited]);
   });
 
-  test('High: a run started inside a gated run takes no slot and so cannot deadlock on its parent', async () => {
-    const blockers = [startHolder('a'), startHolder('b')];
-    await until(() => blockers.every(({ announced }) => existsSync(announced)), 'blockers');
-    const nested = runGated(['sh', '-c', 'echo inner'], { HUB_HEAVY_CORES: '0' });
-    expect(await new Response(nested.stdout).text()).toBe('inner\n');
-    for (const holder of blockers) writeFileSync(holder.release, '');
-    await Promise.all(blockers.map(({ proc }) => proc.exited));
+  test('High: a gated run that starts a gated run queues behind its own parent and deadlocks', async () => {
+    const other = startHolder('other');
+    await until(() => existsSync(other.announced), 'the other run to start');
+    const nested = runGated([
+      'sh',
+      '-c',
+      'sh "$1" "$2" sh -c \'echo "inner $HUB_HEAVY_CORES"\'; echo "outer $HUB_HEAVY_CORES"',
+      'parent',
+      GATE,
+      lease,
+    ]);
+    const lines = (await new Response(nested.stdout).text()).trim().split('\n');
+    const [innerLine = '', outerLine = ''] = lines;
+    expect(innerLine.replace('inner ', '')).toBe(outerLine.replace('outer ', ''));
+    expect(outerLine).toBe(`outer ${coresOf([2])}`);
+    writeFileSync(other.release, '');
+    await other.proc.exited;
   });
 
-  test("High: the run sees its own core count in the tools' variables and may keep a lower one it set", async () => {
+  test('High: queued runs start out of arrival order and a late arrival jumps the line', async () => {
+    writeFileSync(join(lease, 'max'), '1\n');
+    const holders = [startHolder('h0'), startHolder('h1'), startHolder('h2')];
+    await until(() => holders.every(({ announced }) => existsSync(announced)), 'the box to fill');
+    const orderLog = join(work, 'order.log');
+    const queued: Array<{ name: string; proc: Bun.Subprocess }> = [];
+    for (const name of ['w0', 'w1', 'w2']) {
+      const proc = runGated([
+        'sh',
+        '-c',
+        'echo "$1" >> "$2"; while [ ! -e "$3" ]; do sleep 0.05; done',
+        'queued',
+        name,
+        orderLog,
+        join(work, `${name}.release`),
+      ]);
+      queued.push({ name, proc });
+      await Bun.sleep(300);
+    }
+    expect(existsSync(orderLog)).toBe(false);
+    const startedNames = (): Array<string> =>
+      existsSync(orderLog) ? readFileSync(orderLog, 'utf8').trim().split('\n') : [];
+    for (const [position, holder] of holders.entries()) {
+      writeFileSync(holder.release, '');
+      await until(() => startedNames().length > position, `queued run ${position} to start`);
+    }
+    for (const { name } of queued) writeFileSync(join(work, `${name}.release`), '');
+    await Promise.all([...holders, ...queued].map(({ proc }) => proc.exited));
+    expect(startedNames()).toEqual(['w0', 'w1', 'w2']);
+  });
+
+  test('High: two runs hold the same core at once when slots overlap', async () => {
+    const eventLog = join(work, 'events.log');
+    const runs = Array.from({ length: 9 }, () =>
+      runGated([
+        'sh',
+        '-c',
+        'echo "start $HUB_HEAVY_CORES" >> "$1"; sleep 0.15; echo "end $HUB_HEAVY_CORES" >> "$1"',
+        'overlap',
+        eventLog,
+      ]),
+    );
+    await Promise.all(runs.map(({ exited }) => exited));
+    const heldCores = new Set<string>();
+    let startedRuns = 0;
+    for (const event of readFileSync(eventLog, 'utf8').trim().split('\n')) {
+      const [kind = '', coreList = ''] = event.split(' ');
+      const cores = coreList.split(',');
+      if (kind === 'start') {
+        startedRuns += 1;
+        for (const core of cores) {
+          expect(heldCores.has(core)).toBe(false);
+          heldCores.add(core);
+        }
+      } else {
+        for (const core of cores) heldCores.delete(core);
+      }
+    }
+    expect(startedRuns).toBe(9);
+  });
+
+  test.each([
+    ['unset', undefined, '2'],
+    ['higher than the slots', '99', '2'],
+    ['equal to the slots', '2', '2'],
+    ['lower than the slots', '1', '1'],
+    ['not a number', 'many', '2'],
+    ['empty', '', '2'],
+  ])(
+    'High: a project value %s for each tool variable is raised above its slots or lowered wrongly',
+    async (_label, projectValue, expected) => {
+      const variables = [
+        'RUST_TEST_THREADS',
+        'NEXTEST_TEST_THREADS',
+        'CARGO_BUILD_JOBS',
+        'GOMAXPROCS',
+      ];
+      const env =
+        projectValue === undefined
+          ? {}
+          : Object.fromEntries(variables.map((name) => [name, projectValue]));
+      const printed = runGated(
+        ['sh', '-c', `echo ${variables.map((name) => `"\${${name}-unset}"`).join(' ')}`],
+        env,
+      );
+      expect((await new Response(printed.stdout).text()).trim()).toBe(
+        variables.map(() => expected).join(' '),
+      );
+    },
+  );
+
+  test("High: a gated run is left with its core count in the tools' variables, or with one raised above its slots", async () => {
     const printed = runGated(
       [
         'sh',
@@ -144,7 +245,7 @@ describe('heavy core slots (gate.sh)', () => {
     );
   });
 
-  test('Medium: a shim gates only the commands its tool lists and runs the real tool otherwise', async () => {
+  test('Medium: a shim gates the wrong commands, or runs itself instead of the real tool', async () => {
     const folder = join(work, 'bin');
     const realFolder = join(work, 'real');
     for (const dir of [folder, realFolder]) Bun.spawnSync(['mkdir', '-p', dir]);
@@ -165,5 +266,35 @@ describe('heavy core slots (gate.sh)', () => {
     expect(await outputOf('run', 'test:affected')).toBe(`[${coresOf([0, 1])}] run test:affected`);
     expect(await outputOf('build')).toBe('[ungated] build');
     expect(await outputOf()).toBe('[ungated]');
+  });
+
+  test('Medium: a shim started by name loops on itself or drops the real tool arguments and exit code', async () => {
+    const folder = join(work, 'bin');
+    const realFolder = join(work, 'real');
+    for (const dir of [folder, realFolder]) Bun.spawnSync(['mkdir', '-p', dir]);
+    writeFileSync(join(realFolder, 'faketool'), '#!/bin/sh\nprintf "<%s>" "$@"; echo; exit 7\n');
+    chmodSync(join(realFolder, 'faketool'), 0o755);
+    writeFileSync(join(folder, 'faketool'), shimScript('faketool', ['test '], folder, lease));
+    chmodSync(join(folder, 'faketool'), 0o755);
+    const run = Bun.spawn(['faketool', 'test', 'two words', "it's"], {
+      env: { PATH: `${folder}:${realFolder}:${process.env['PATH'] ?? ''}` },
+      stdout: 'pipe',
+    });
+    expect(await new Response(run.stdout).text()).toBe("<test><two words><it's>\n");
+    expect(await run.exited).toBe(7);
+  });
+
+  test('Medium: a shim with no real tool on PATH runs itself or exits without saying so', async () => {
+    const folder = join(work, 'bin');
+    Bun.spawnSync(['mkdir', '-p', folder]);
+    writeFileSync(join(folder, 'nosuchtool'), shimScript('nosuchtool', ['test '], folder, lease));
+    chmodSync(join(folder, 'nosuchtool'), 0o755);
+    const run = Bun.spawn(['nosuchtool', 'test'], {
+      env: { PATH: `${folder}:${process.env['PATH'] ?? ''}` },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    expect(await run.exited).toBe(127);
+    expect(await new Response(run.stderr).text()).toContain('nosuchtool is not on PATH');
   });
 });
