@@ -58,6 +58,7 @@ export type PromptPart =
 const HUB_BLOCK_TAGS = {
   midTurnMessages: PROMPT_TAGS.midTurnMessages,
   writingForTheOwner: PROMPT_TAGS.writingForTheOwner,
+  verification: PROMPT_TAGS.verification,
   toolchains: PROMPT_TAGS.toolchains,
   shellWaiting: PROMPT_TAGS.shellWaiting,
   mcpServers: PROMPT_TAGS.mcpServers,
@@ -113,6 +114,17 @@ export const hubBlocks: Array<Extract<PromptPart, { source: 'hub' }>> = [
       `Markdown kit: ${OWNER_KIT}.`,
       '',
       OWNER_NOT,
+    ].join('\n'),
+  ),
+  hubBlock(
+    'verification',
+    1,
+    [
+      "The hub runs verification itself. When a worker finishes a card that has done criteria, the hub launches each agent on the verifier list (the org's, or the card's plan's) against the card's claims, and each follows its own definition: it reviews, or it fixes. A leader does not dispatch reviewers or fixers for that round.",
+      '',
+      "An agent joins the list in two steps: create the agent with a definition that says what it checks or fixes, then give it a verifier lens on its Board tab in the Library and add it to the org's verifier list (Org page, Verifiers) or to a plan's list.",
+      '',
+      'When a user asks you to set up code reviewers, checkers or fixers, stop and tell them this: they attach those agents to the verifier list so the hub runs them. Do not build a dispatch chain for them.',
     ].join('\n'),
   ),
 ];

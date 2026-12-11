@@ -5183,8 +5183,9 @@ describe("the hub tools in an agent's context breakdown", () => {
       'tools',
       'hubTools',
       'cli',
-      // the hub's blocks: mid-turn messages, writing for the owner, the agent, note, artifact, file
+      // the hub's blocks: mid-turn messages, writing for the owner, verification, the agent, note, artifact, file
       // library and lesson, and agent-control tools' shared text, the tool map
+      'hub',
       'hub',
       'hub',
       'hub',
