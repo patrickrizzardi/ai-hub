@@ -277,7 +277,6 @@ describe('the one door', () => {
         ShmSize?: number;
       };
       Healthcheck: { Test: Array<string>; Retries: number };
-      Cmd: Array<string>;
     };
     expect(body.HostConfig.Mounts).toEqual([
       {
@@ -286,10 +285,6 @@ describe('the one door', () => {
         TmpfsOptions: { SizeBytes: 2048 * 1024 * 1024 },
       },
     ]);
-    expect(fake.volumes.size).toBe(0);
-    expect(body.Cmd).toEqual(
-      expect.arrayContaining(['fsync=off', 'synchronous_commit=off', 'full_page_writes=off']),
-    );
     expect(body.HostConfig.PortBindings).toEqual({ '5432/tcp': [{ HostPort: String(a.port) }] });
     expect(body.HostConfig.RestartPolicy).toEqual({ Name: 'unless-stopped' });
     expect(body.HostConfig.ShmSize).toBe(1024 * 1024 * 1024);
@@ -297,6 +292,23 @@ describe('the one door', () => {
       ['CMD-SHELL', 'pg_isready -U postgres -h 127.0.0.1'],
       3,
     ]);
+  });
+
+  test('High (data cleanup): a Postgres service made durable or on a disk volume stalls the end-of-run drops of every suite on it', async () => {
+    const instances = make();
+    const instance = await instances.findOrCreate(postgres18());
+    await instances.ensureRunning(instance.id);
+    const { Cmd, HostConfig } = onlyContainer().created as {
+      Cmd: Array<string>;
+      HostConfig: { Mounts: Array<{ Type: string; TmpfsOptions?: { SizeBytes: number } }> };
+    };
+    expect(Cmd).toEqual(
+      expect.arrayContaining(['fsync=off', 'synchronous_commit=off', 'full_page_writes=off']),
+    );
+    expect(
+      HostConfig.Mounts.map(({ Type, TmpfsOptions }) => [Type, TmpfsOptions?.SizeBytes]),
+    ).toEqual([['tmpfs', 2048 * 1024 * 1024]]);
+    expect(fake.volumes.size).toBe(0);
   });
 
   // High tier (concurrency). Bug caught: the in-flight start not shared, so a second caller queued
@@ -522,8 +534,8 @@ describe('the one door', () => {
   test('a wipe or removal while a start shows a recovery ends the start at once and deletes the data', async () => {
     const instances = make({ startTimeoutMs: 20, startingCapMs: 60_000, recoveryReportMs: 5 });
     fake.behaviour.health = 'never';
-    const wiped = await instances.findOrCreate(postgres18());
-    const removed = await instances.findOrCreate(postgres18());
+    const wiped = await instances.findOrCreate(volumeBacked());
+    const removed = await instances.findOrCreate(volumeBacked());
     const attempts = [wiped, removed].map(async ({ id }) => errorOf(instances.ensureRunning(id)));
     for (const { id } of [wiped, removed]) {
       await eventually(
