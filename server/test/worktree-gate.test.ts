@@ -1640,6 +1640,15 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
       expect((await detailOf(w, replacement?.id ?? 0)).proposed['commit']).toBe(secondMove);
       expect(mergesOf(w, 74)).toBe(0);
 
+      routeRequiredChecks(api, w.slug, []);
+      await moveHead('moved-unready.ts', 'db/migrations/20261211_unready.sql');
+      expect((await verdictOf(w, 74)).verdict).toBe('notReady');
+      expect(await pendingFor(w)).toEqual([]);
+      expect(mergesOf(w, 74)).toBe(0);
+      const withdrawn = await detailOf(w, replacement?.id ?? 0);
+      expect(withdrawn.status).toBe('withdrawn');
+
+      routeRequiredChecks(api, w.slug);
       await moveHead('moved-twice.ts', 'src/moved-twice.rs');
       expect(mergesOf(w, 74)).toBe(1);
       expect(await pendingFor(w)).toEqual([]);

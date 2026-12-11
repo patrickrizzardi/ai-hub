@@ -73,19 +73,13 @@ const requestOf = async (
   };
 };
 
-const withdrawStale = async (
-  project: GitProject,
-  pull: ListedPull,
-  why: string,
-): Promise<Array<number>> => {
+const withdrawMovedOn = async (project: GitProject, pull: ListedPull): Promise<void> => {
   const pending = await pendingMergeRequests(project.userId, project.id, pull.number);
-  const stale = pending.filter((request) => request.commit !== pull.headSha);
   await withdrawMergeRequests(
     project.userId,
-    stale.map((request) => request.id),
-    why,
+    pending.filter((request) => request.commit !== pull.headSha).map(({ id }) => id),
+    `Pull request #${pull.number} moved on from the head this was asked for, and its verdict at ${shortSha(pull.headSha)} is notReady.`,
   );
-  return pending.filter((request) => request.commit === pull.headSha).map(({ id }) => id);
 };
 
 const tellSession = async (
@@ -143,12 +137,8 @@ const askOwner = async (
   verdict: { kind: DoorVerdictKind; reasons: ReadonlyArray<{ text: string }> },
 ): Promise<void> => {
   const { project } = pass;
-  const current = await withdrawStale(
-    project,
-    pull,
-    `Pull request #${pull.number} moved on from the head this was asked for.`,
-  );
-  if (current.length > 0) return;
+  const pending = await pendingMergeRequests(project.userId, project.id, pull.number);
+  if (pending.some((request) => request.commit === pull.headSha)) return;
   const why = verdict.reasons.map((reason) => reason.text).join('; ');
   const { fields } = await requestOf(
     pass,
@@ -231,9 +221,13 @@ export const releaseWaitingPulls = async (
   const pass: Pass = { project, token, openedBy };
   for (const pull of waiting) {
     const verdict = verdicts.get(pull.number);
-    if (verdict === undefined || verdict.verdict === 'notReady') continue;
-    if (verdictIsStale(pull, states.get(pull.number) ?? [], now)) continue;
+    if (verdict === undefined) continue;
     try {
+      if (verdict.verdict === 'notReady') {
+        await withdrawMovedOn(project, pull);
+        continue;
+      }
+      if (verdictIsStale(pull, states.get(pull.number) ?? [], now)) continue;
       if (verdict.verdict === 'wouldAutoMerge') await mergeByHub(pass, pull);
       else await askOwner(pass, pull, { kind: verdict.verdict, reasons: verdict.reasons });
     } catch (error) {
