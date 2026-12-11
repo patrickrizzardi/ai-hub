@@ -22,8 +22,14 @@ export const OWNER_REPLY_INSTRUCTIONS =
   'question the same reply answers, a status or FYI that ends in a question mark, a question to ' +
   'anyone but the human, a reply that only restates or reports work the human ordered, and a reply ' +
   "that only points at something the hub already put in the human's Inbox (a Library change, a git " +
-  'request, a merge). A decision is for what the agent asks of the human, never for what the human ' +
-  'told the agent to do. Judge by meaning, never by punctuation. Answer with JSON only: ' +
+  'request, a merge). Two cases are never a decision, even when the reply lists options or says ' +
+  '"approve". First, the agent states its own default or choice and carries on unless the human ' +
+  'objects ("I\'ll go with X unless you object"): nothing waits on the human, so decision is null. ' +
+  'Second, it asks the human to approve a Library change, a git request or a merge, or work the ' +
+  'human already asked for or ordered ("Approve change 123, which you asked for"): the hub already ' +
+  "shows it in the human's Inbox and ordered work needs no ask, so decision is null. A decision is " +
+  'for what the agent asks of the human, never for what the human told the agent to do. Judge by ' +
+  'meaning, never by punctuation. Answer with JSON only: ' +
   '{"verdict":"waiting"|"done","decision":"title"|null}.';
 
 const TITLE = 'Owner reply check';
