@@ -1,11 +1,13 @@
 import type { ComponentProps, ReactElement, ReactNode } from 'react';
 import { Children, isValidElement } from 'react';
+import { Link, useInRouterContext } from 'react-router';
 import ReactMarkdown from 'react-markdown';
 import type { Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 import { cx } from '@/lib/cx';
 import { htmlAsCode, separateSectionTags } from '@/lib/htmlAsCode';
+import { hubPathLinks } from '@/lib/hubPathLinks';
 
 import { CodeBlock } from './CodeBlock';
 
@@ -25,6 +27,43 @@ const Pre = ({ children }: ComponentProps<'pre'>): ReactElement => {
   return <pre>{children}</pre>;
 };
 
+const linkLook = 'border-0 border-b border-acc-dash text-acc no-underline hover:text-acc-2';
+
+/** An address on this hub: one slash then a path, never `//host`. */
+const isHubPath = (href: string): boolean => href.startsWith('/') && !href.startsWith('//');
+
+/** A hub page opens in this tab, through the router where there is one. */
+const HubLink = ({ path, children }: { path: string; children: ReactNode }): ReactElement =>
+  useInRouterContext() ? (
+    <Link to={path} className={linkLook}>
+      {children}
+    </Link>
+  ) : (
+    <a href={path} className={linkLook}>
+      {children}
+    </a>
+  );
+
+const MessageLink = ({
+  href,
+  children,
+}: {
+  href: string | undefined;
+  children: ReactNode;
+}): ReactElement => {
+  if (href === undefined || href === '') {
+    return <span>{children}</span>;
+  }
+  if (isHubPath(href)) {
+    return <HubLink path={href}>{children}</HubLink>;
+  }
+  return (
+    <a href={href} target="_blank" rel="noreferrer noopener" className={linkLook}>
+      {children}
+    </a>
+  );
+};
+
 const components: Components = {
   h1: ({ children }) => <h1 className={cx(headingText, 'mt-1 text-title')}>{children}</h1>,
   h2: ({ children }) => <h2 className={cx(headingText, 'mt-1 text-heading')}>{children}</h2>,
@@ -42,19 +81,7 @@ const components: Components = {
   ),
   hr: () => <hr className="m-0 border-0 border-t border-line" />,
   // an address the renderer refuses (javascript:) arrives empty; that link is plain text
-  a: ({ href, children }) =>
-    href === undefined || href === '' ? (
-      <span>{children}</span>
-    ) : (
-      <a
-        href={href}
-        target="_blank"
-        rel="noreferrer noopener"
-        className="border-0 border-b border-acc-dash text-acc no-underline hover:text-acc-2"
-      >
-        {children}
-      </a>
-    ),
+  a: ({ href, children }) => <MessageLink href={href}>{children}</MessageLink>,
   // An image is a request to a server the agent chose, made the moment the page renders. It is
   // shown as its alt text instead.
   img: ({ alt }) => <span className="text-dim">{alt === undefined ? '' : `[image: ${alt}]`}</span>,
@@ -118,13 +145,16 @@ interface MarkdownProps {
 export const Markdown = ({ source, size = 'answer' }: MarkdownProps): ReactElement =>
   size === 'inline' ? (
     <span>
-      <ReactMarkdown remarkPlugins={[remarkGfm, htmlAsCode]} components={inlineComponents}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm, htmlAsCode, hubPathLinks]}
+        components={inlineComponents}
+      >
         {separateSectionTags(source)}
       </ReactMarkdown>
     </span>
   ) : (
     <div className={cx('grid min-w-0 grid-cols-[minmax(0,1fr)]', blockLook[size])}>
-      <ReactMarkdown remarkPlugins={[remarkGfm, htmlAsCode]} components={components}>
+      <ReactMarkdown remarkPlugins={[remarkGfm, htmlAsCode, hubPathLinks]} components={components}>
         {separateSectionTags(source)}
       </ReactMarkdown>
     </div>
