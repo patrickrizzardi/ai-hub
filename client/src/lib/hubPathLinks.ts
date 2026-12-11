@@ -72,3 +72,11 @@ export const hubPathLinks =
   (tree: MarkdownNode): void => {
     linkPaths(tree);
   };
+
+const newTabPath = /^\/(?:artifacts\/[\w-]+|projects\/\d+\/pulls\/\d+)(?:[?#]|$)/;
+
+export const opensInNewTab = (path: string): boolean => newTabPath.test(path);
+
+export const openInNewTab = (path: string): void => {
+  window.open(path, '_blank', 'noopener,noreferrer');
+};

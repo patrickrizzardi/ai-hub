@@ -147,7 +147,7 @@ test('a bare hub path is a link to that page, and code and other paths are left 
 
   const pull = screen.getByRole('link', { name: '/projects/3/pulls/251' });
   expect(pull.getAttribute('href')).toBe('/projects/3/pulls/251');
-  expect(pull.getAttribute('target')).toBeNull();
+  expect(pull.getAttribute('target')).toBe('_blank');
   expect(screen.getByRole('link', { name: `/artifacts/${artifactId}` }).getAttribute('href')).toBe(
     `/artifacts/${artifactId}`,
   );
@@ -160,22 +160,28 @@ test('a bare hub path is a link to that page, and code and other paths are left 
   expect(container.querySelectorAll('code a, pre a')).toHaveLength(0);
 });
 
-// Bug: a hub link opens a new tab (losing the chat) or a `//host` link is taken for a hub page and
-// is not sent to the outside as a new tab. Tier: Medium (user flow).
-test('a hub link moves to its page inside the app and a //host link opens in a new tab', () => {
+// Bug: a pull request's proof page or an artifact opens over the conversation and loses it, a
+// board link opens in a new tab instead of inside the app, or a `//host` link is taken for a hub
+// page. Tier: Medium (user flow).
+test('a PR or artifact link opens a new tab, another hub link moves inside the app, and a //host link opens a new tab', () => {
   render(
     <MemoryRouter initialEntries={['/sessions/1']}>
       <Routes>
         <Route
           path="/sessions/1"
-          element={<Markdown source="Proof: /projects/3/pulls/251 and [out](//other.test/x)" />}
+          element={
+            <Markdown source="Proof: /projects/3/pulls/251, /artifacts/0f6e1c2a-aaaa-4bbb-8ccc-123456789abc and /board, and [out](//other.test/x)" />
+          }
         />
-        <Route path="/projects/3/pulls/251" element={<p>pull page</p>} />
+        <Route path="/board" element={<p>board page</p>} />
       </Routes>
     </MemoryRouter>,
   );
 
   expect(screen.getByRole('link', { name: 'out' }).getAttribute('target')).toBe('_blank');
-  fireEvent.click(screen.getByRole('link', { name: '/projects/3/pulls/251' }));
-  expect(screen.getByText('pull page')).toBeTruthy();
+  for (const name of ['/projects/3/pulls/251', '/artifacts/0f6e1c2a-aaaa-4bbb-8ccc-123456789abc']) {
+    expect(screen.getByRole('link', { name }).getAttribute('target')).toBe('_blank');
+  }
+  fireEvent.click(screen.getByRole('link', { name: '/board' }));
+  expect(screen.getByText('board page')).toBeTruthy();
 });

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, expect, spyOn, test } from 'bun:test';
 import type { ReactElement } from 'react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 
@@ -140,8 +140,11 @@ test('Medium: the PRs button shows for a session with no PRs, hides the opener o
       .getAttribute('href'),
   ).toBe('/projects/7/git');
 
+  const opened = spyOn(window, 'open').mockImplementation(() => null);
   await user.click(below);
-  expect(screen.getByLabelText('Address').textContent).toBe('/projects/7/pulls/43');
+  expect(opened).toHaveBeenCalledWith('/projects/7/pulls/43', '_blank', 'noopener,noreferrer');
+  expect(screen.getByLabelText('Address').textContent).toBe('/sessions/session-parent');
+  opened.mockRestore();
 });
 
 test('Medium: the PRs button shows for a session with no PRs, or a menu open shows the last read instead of reading GitHub again: absent with no PRs, and every open reads again', async () => {

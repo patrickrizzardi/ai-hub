@@ -1,8 +1,7 @@
 import type { ReactElement } from 'react';
-import { useNavigate } from 'react-router';
 
 import { Menu } from '@/components/ui/Menu';
-import { inBackground } from '@/lib/background';
+import { openInNewTab } from '@/lib/hubPathLinks';
 import { useNow } from '@/lib/clock';
 
 import { useSessionArtifacts } from '../../artifacts/api/queries';
@@ -29,7 +28,6 @@ export const SessionArtifactsButton = ({
   readonly sessionId: string;
 }): ReactElement | null => {
   const artifacts = useSessionArtifacts(sessionId).data ?? [];
-  const navigate = useNavigate();
   const now = useNow();
   const names = useArtifactNames();
   const count = artifacts.length;
@@ -61,7 +59,9 @@ export const SessionArtifactsButton = ({
             ].join(' · ')}
           </span>
         ),
-        onSelect: () => inBackground(Promise.resolve(navigate(`/artifacts/${artifact.id}`))),
+        onSelect: () => {
+          openInNewTab(`/artifacts/${artifact.id}`);
+        },
       }))}
     />
   );

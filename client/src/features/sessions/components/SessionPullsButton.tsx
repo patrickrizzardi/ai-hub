@@ -1,10 +1,11 @@
 import type { ReactElement } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link } from 'react-router';
 
 import { Icon } from '@/components/ui/Icon';
 import { Menu } from '@/components/ui/Menu';
 import { Spinner } from '@/components/ui/Spinner';
 import { inBackground } from '@/lib/background';
+import { openInNewTab } from '@/lib/hubPathLinks';
 import { useNow } from '@/lib/clock';
 import type { SessionPulls } from '@shared/validation/SessionPulls';
 
@@ -50,7 +51,6 @@ export const SessionPullsButton = ({
   readonly sessionId: string;
 }): ReactElement | null => {
   const query = useSessionPulls(sessionId);
-  const navigate = useNavigate();
   const now = useNow();
   const pulls = query.data?.pulls ?? [];
   const count = pulls.length;
@@ -123,10 +123,9 @@ export const SessionPullsButton = ({
             <SessionPullItem pull={pull} sessionId={sessionId} now={new Date(now)} />
           </span>
         ),
-        onSelect: () =>
-          inBackground(
-            Promise.resolve(navigate(`/projects/${pull.projectId}/pulls/${pull.number}`)),
-          ),
+        onSelect: () => {
+          openInNewTab(`/projects/${pull.projectId}/pulls/${pull.number}`);
+        },
       }))}
       footer={
         <div className="flex flex-wrap items-center gap-2 px-3 py-[9px] max-sm:py-0">
