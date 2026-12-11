@@ -8,6 +8,7 @@ import Worktree from '../../database/models/Worktree';
 import { liveWorktreeStatuses } from '../../../shared/validation/Worktree';
 import type { WorktreeRemovalReason } from '../../../shared/validation/Worktree';
 import { repoGit } from '../git/repoGit';
+import { asBackground } from '../github/callContext';
 import { GithubError } from '../github/client';
 import { onTurnEnd, runningTurn } from '../sessions/turns';
 import { hubSettings } from '../settings/hubSettings';
@@ -149,6 +150,9 @@ const mergedPullToRemove = async (
   return null;
 };
 
+const couldHavePull = (row: Pick<Worktree, 'pushedSha' | 'prNumber'>): boolean =>
+  row.pushedSha !== null || row.prNumber !== null;
+
 // What wants the worktree gone; 'unknown' when that depends on GitHub and GitHub cannot be asked.
 const triggerOf = async (
   row: Worktree,
@@ -165,23 +169,27 @@ const triggerOf = async (
   }
   if (view.github === null || pass.down) return 'unknown';
   const { token, project } = view.github;
-  try {
-    const pull = await mergedPullToRemove(token, project.slug, row);
-    if (pull !== null) {
-      if (row.mergedAt === null) await row.update({ mergedAt: new Date(), prNumber: pull.number });
-      return {
-        reason: 'merged',
-        why: `its pull request #${pull.number} was merged`,
-        safe: pull.headSha === '' ? [] : [pull.headSha],
-      };
+  if (couldHavePull(row)) {
+    try {
+      const pull = await mergedPullToRemove(token, project.slug, row);
+      if (pull !== null) {
+        if (row.mergedAt === null) {
+          await row.update({ mergedAt: new Date(), prNumber: pull.number });
+        }
+        return {
+          reason: 'merged',
+          why: `its pull request #${pull.number} was merged`,
+          safe: pull.headSha === '' ? [] : [pull.headSha],
+        };
+      }
+    } catch (error) {
+      if (stopsUser(error)) pass.down = true;
+      console.warn(
+        `Reconciling worktree ${row.id}: GitHub left out (${shownText(error) ?? 'unexpected error'})`,
+      );
+      if (shownText(error) === null) console.error(error);
+      return 'unknown';
     }
-  } catch (error) {
-    if (stopsUser(error)) pass.down = true;
-    console.warn(
-      `Reconciling worktree ${row.id}: GitHub left out (${shownText(error) ?? 'unexpected error'})`,
-    );
-    if (shownText(error) === null) console.error(error);
-    return 'unknown';
   }
   if (
     row.pushedSha !== null &&
@@ -228,7 +236,7 @@ const mergedHead = async (
   view: ProjectView,
   pass: UserPass,
 ): Promise<string | null> => {
-  if (view.github === null || pass.down) return null;
+  if (view.github === null || pass.down || !couldHavePull(row)) return null;
   try {
     const pull = await pullOfWorktree(view.github.token, view.github.project.slug, row);
     return pull?.merged === true && pull.headSha !== '' ? pull.headSha : null;
@@ -417,7 +425,7 @@ const sweep = async (): Promise<void> => {
   }
 };
 
-export const reconcileAll = async (): Promise<void> => {
+const reconcileAllOnce = async (): Promise<void> => {
   const startedAt = Date.now();
   await reconcileWorktrees(await Worktree.findAll({ where: { status: { [Op.in]: LIVE } } }));
   await sweep();
@@ -427,13 +435,18 @@ export const reconcileAll = async (): Promise<void> => {
   await retryFailedRulesSyncs(startedAt);
 };
 
+export const reconcileAll = async (): Promise<void> =>
+  asBackground('worktreeReconcile', reconcileAllOnce);
+
 // The session's own live worktree, when a run of it has ended. Never rejects.
 export const reconcileSession = (userId: number, sessionId: string): void => {
   void (async (): Promise<void> => {
     const rows = await Worktree.findAll({
       where: { userId, sessionId, status: { [Op.in]: LIVE } },
     });
-    if (rows.length > 0) await reconcileWorktrees(rows);
+    if (rows.length > 0) {
+      await asBackground('worktreeReconcile', async () => reconcileWorktrees(rows));
+    }
   })().catch((error: unknown) => {
     console.error(`Reconciling the worktree of session ${sessionId} failed`, error);
   });

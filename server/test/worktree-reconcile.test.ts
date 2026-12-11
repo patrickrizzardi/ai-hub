@@ -709,6 +709,24 @@ describe('round two: what one pass costs, and what waits', () => {
     expect(seen).toEqual([1, 1, 2]);
   });
 
+  test('Medium: every pass asking GitHub about every never-pushed worktree with no pull request spends the owner’s hourly limit; it must cost no request', async () => {
+    const { reconcileWorktrees } = await import('../modules/worktrees/reconcile');
+    const project = await ownProject('unpushed');
+    const { row } = await worktreeOn(`unpushed/${crypto.randomUUID().slice(0, 8)}`, project.id);
+    expect(row.pushedSha).toBeNull();
+    expect(row.prNumber).toBeNull();
+    const before = api.requests.filter(({ path }) =>
+      path.startsWith(`/repos/${project.slug}/`),
+    ).length;
+    await reconcileWorktrees([row]);
+    const after = api.requests.filter(({ path }) =>
+      path.startsWith(`/repos/${project.slug}/`),
+    ).length;
+    await row.reload();
+    expect(after).toBe(before);
+    expect(row.status).toBe('active');
+  });
+
   // Bug caught: rows of a project another reconcile is working on dropped instead of judged once it
   // is free, so a session's own reconcile at its run's end never happens while the timed pass is
   // on its project. Tier: High.

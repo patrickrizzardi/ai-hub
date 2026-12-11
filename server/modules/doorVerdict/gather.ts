@@ -220,11 +220,15 @@ export const readReadinessFacts = async ({
   baseRef: string;
   sha: string;
 }): Promise<ReadinessFactsRead> => {
-  const [manifest, protection, map, headFiles] = await Promise.all([
-    readManifest(userId, project.id, sha),
-    readRequiredChecks(token, project.slug, baseRef),
-    readFeatureMap(userId, project.id, sha),
-    readHeadFiles(userId, project.id, sha),
-  ]);
-  return { manifest, protection, map, headFiles };
+  try {
+    const [manifest, protection, map, headFiles] = await Promise.all([
+      readManifest(userId, project.id, sha),
+      readRequiredChecks(token, project.slug, baseRef),
+      readFeatureMap(userId, project.id, sha),
+      readHeadFiles(userId, project.id, sha),
+    ]);
+    return { manifest, protection, map, headFiles };
+  } catch (error) {
+    throw refused(error);
+  }
 };

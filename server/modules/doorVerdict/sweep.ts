@@ -10,6 +10,7 @@ import { isRulesSyncHead } from '../rulesSync/syncPullRequest';
 import { WorktreeError } from '../worktrees/errors';
 import { asGithub, gitTokenOf, repoProjectFrom } from '../worktrees/project';
 import { releaseWaitingPulls } from '../autoMerge/releaseSweep';
+import { asBackground } from '../github/callContext';
 import { DoorVerdictError } from './errors';
 import { refreshVerdict } from './refresh';
 import { verdictStatesByPull } from './store';
@@ -96,8 +97,11 @@ const keepCommentCurrent = async (
   pass: CommentPass,
   target: Omit<ProofCommentTarget, 'origin'>,
 ): Promise<void> => {
-  if (!pass.origin.ok || pass.stopped.has(target.userId)) return;
-  const result = await syncProofComment({ ...target, origin: pass.origin.origin });
+  const { origin } = pass;
+  if (!origin.ok || pass.stopped.has(target.userId)) return;
+  const result = await asBackground('proofComment', async () =>
+    syncProofComment({ ...target, origin: origin.origin }),
+  );
   if (result.kind === 'posted' || result.kind === 'edited') pass.written += 1;
   if (result.kind !== 'failed') return;
   if (stopsUser(result.error)) throw result.error;
@@ -105,7 +109,7 @@ const keepCommentCurrent = async (
   pass.problem ??= `its proof comment on pull request ${target.prNumber} was not written: ${result.error.message}`;
 };
 
-export const sweepVerdicts = async (now: Date = new Date()): Promise<SweepSummary> => {
+const sweepOnce = async (now: Date): Promise<SweepSummary> => {
   const summary: SweepSummary = { projects: 0, listed: 0, refreshed: 0, commented: 0 };
   const stoppedUsers = new Set<number>();
   const origin = readPublicOrigin();
@@ -143,7 +147,9 @@ export const sweepVerdicts = async (now: Date = new Date()): Promise<SweepSummar
           headSha: pull.headSha,
         });
       }
-      await releaseWaitingPulls(asGithub(project), token, pulls, now);
+      await asBackground('releaseSweep', async () =>
+        releaseWaitingPulls(asGithub(project), token, pulls, now),
+      );
       noteProblem(project.id, comments.problem);
     } catch (error) {
       if (stopsUser(error)) stoppedUsers.add(project.userId);
@@ -153,6 +159,9 @@ export const sweepVerdicts = async (now: Date = new Date()): Promise<SweepSummar
   summary.commented = comments.written;
   return summary;
 };
+
+export const sweepVerdicts = async (now: Date = new Date()): Promise<SweepSummary> =>
+  asBackground('verdictSweep', async () => sweepOnce(now));
 
 // Starts the sweep and returns a function that stops it.
 export const startVerdictSweep = (): (() => void) => {

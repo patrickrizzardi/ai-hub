@@ -501,6 +501,27 @@ describe('the door verdict of a pull request', () => {
     expect(stored.json).toEqual([]);
   });
 
+  test('Medium: a rate-limited branch-protection read refuses the verdict and stores nothing, instead of a stored notReady "protection unreadable"', async () => {
+    const sha = await commit({ 'client/src/cart/Cart.vue': 'v-rate-limited' });
+    routePull({ number: 60, sha, files: [{ filename: 'client/src/cart/Cart.vue' }] });
+    api.route('GET', `/repos/${SLUG}/branches/main`, {
+      status: 403,
+      body: { message: 'API rate limit exceeded' },
+      headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '4102444800' },
+    });
+    try {
+      expect((await verdictOf(60)).status).toBe(502);
+      const stored = await h.api(
+        world.user,
+        'GET',
+        `/api/v1/projects/${world.project}/pulls/60/door-verdicts`,
+      );
+      expect(stored.json).toEqual([]);
+    } finally {
+      routeRequiredChecks(api, SLUG);
+    }
+  });
+
   // Bug caught (High): one user reading or making verdicts through another's project.
   test("another user's project answers 404 on both endpoints", async () => {
     for (const path of ['door-verdict', 'door-verdicts']) {
