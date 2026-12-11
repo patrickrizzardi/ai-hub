@@ -62,9 +62,8 @@ import * as v from 'valibot';
  * and every mapped check is one of them. Nothing names a tool: each stack's manifest says which of
  * its CI checks enforce which category and which files define each check. A stored verdict records
  * the base branch it was judged against (`baseRef`); a pull request retargeted afterwards is judged
- * again, and pr_merge refuses a verdict judged against a different base. A project that is not ready also gets one card for the
- * owner (modules/doorVerdict/readinessCard.ts), "Get <project> ready for auto-merge: missing ...",
- * never a second while one is open; a readiness that could not be read gets none.
+ * again, and pr_merge refuses a verdict judged against a different base. A project that is not ready files no card: its pull requests
+ * show "waiting: project not ready" and stay silent.
  * pr_merge consults a fresh verdict (modules/autoMerge/autoMerge.ts): wouldAutoMerge at the
  * head the merge names, on a project whose merge switch is 'gated' (gitApprovals.merge, shared/validation/
  * Project.ts), merges without the owner's approval; a notReady verdict or a draft files nothing

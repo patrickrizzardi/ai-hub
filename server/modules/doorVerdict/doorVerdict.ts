@@ -6,7 +6,6 @@ import { touchedEntries } from './touched';
 import { decideVerdict } from './decide';
 import { DoorVerdictError } from './errors';
 import { readChangedFiles, readCi, readPullRequest, readReadinessFacts } from './gather';
-import { fileReadinessCard } from './readinessCard';
 import { CHANGED_FILES_KEPT, drivesAt, saveVerdict, storedVerdicts } from './store';
 
 /*
@@ -103,7 +102,6 @@ export const computeDoorVerdict = async (
       drives,
     },
   });
-  await fileReadinessCard(userId, project.id, decision.missing);
   publishRowUpdated(userId, {
     type: 'rowUpdated',
     kind: 'pullVerdict',
