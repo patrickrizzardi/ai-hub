@@ -86,7 +86,7 @@ const worldOf = async (): Promise<World> => {
     h.newAgent(user, { name: 'Lead', tools: dispatcherTools }),
     h.newAgent(user, { name: 'Sub', tools: ['Read'] }),
     h.newAgent(user, { name: 'Outsider', tools: ['Read'] }),
-    h.newAgent(user, { name: 'Watcher', tools: ['Read'] }),
+    h.newAgent(user, { name: 'Watcher', tools: ['Read', 'Bash'] }),
   ]);
   const seats = await Promise.all(
     [lead, sub, outsider, watcher].map(async (id) => h.newSeat(user, id)),
@@ -256,8 +256,9 @@ describe('the feed', () => {
 describe('the observer run and suggest', () => {
   // Medium tier (the whole flow across sessions). Bug caught: no observer run after a stored row,
   // the observer fed tool output, a second observer session for one tree, two trees sharing one
-  // observer session, a feed that repeats what it showed, and a suggestion that does not reach the
-  // watched session mid-run named as the observer's.
+  // observer session, a feed that repeats what it showed, the observer's own suggestion coming back to
+  // it in the next feed, the observer's agent keeping a tool of its own (Bash), and a suggestion that
+  // does not reach the watched session mid-run named as the observer's.
   test('looks when a watched session says something, keeps one observer per tree, and suggests into the run', async () => {
     const world = await worldOf();
     const lead = await startLead(world, 'obs1');
@@ -279,6 +280,7 @@ describe('the observer run and suggest', () => {
     expect((observer.options.hubTools?.tools ?? []).map((definition) => definition.name)).toEqual([
       'suggest',
     ]);
+    expect(observer.options.tools).not.toContain('Bash');
     await until(() => (observer.finished ? true : undefined));
 
     await sayAs(lead.sessionId, { text: 'LEAD_TEXT_TWO' });
@@ -300,6 +302,17 @@ describe('the observer run and suggest', () => {
     const delivered = JSON.stringify(lead.taken.at(-1));
     expect(delivered).toContain('A suggestion from the observer Watcher');
     expect(delivered).toContain(observer.sessionId);
+
+    await sayAs(lead.sessionId, { text: 'LEAD_TEXT_THREE' });
+    const third = await observerRunWith(observerSessionId, 'LEAD_TEXT_THREE');
+    expect(third.prompt).not.toContain('Check the scope before you dispatch.');
+    expect(
+      runs.some(
+        (run) =>
+          run.sessionId === observerSessionId &&
+          run.prompt.includes('Check the scope before you dispatch.'),
+      ),
+    ).toBe(false);
 
     const outside = await toolsOf(second)('suggest', { sessionId: subId, text: 'not watched' });
     expect(outside.isError).toBe(true);
