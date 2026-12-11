@@ -175,7 +175,7 @@ export const HUB_TOOLS = {
     label: 'Org Suggest',
     description: 'Sends a suggestion into a session of an agent this one observes',
     useFor: 'use for a suggestion into a session you observe',
-    lookAlikes: [{ notFor: "the hub's code", instead: ['suggest_hub_change'] }],
+    lookAlikes: [],
   },
   mcp__hub__hand_off: {
     category: 'hub',

@@ -11,7 +11,6 @@ export const OTHER_TOOLS = {
     lookAlikes: [
       { notFor: 'a bug in the project', instead: ['issue_create'] },
       { notFor: 'agent setup', instead: ['record_lesson'] },
-      { notFor: 'an agent you observe', instead: ['suggest'] },
     ],
   },
   mcp__hub__services_status: {
