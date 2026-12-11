@@ -1,0 +1,174 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import type { RunOptions, startTurn } from '../modules/claude/execute';
+import type { HubToolDefinition } from '../modules/claude/tools';
+import type { ToolText } from '../modules/claude/tools/contract';
+import { startHarness } from './harness';
+import type { Harness } from './harness';
+import Session from '../database/models/Session';
+import SessionMessage from '../database/models/SessionMessage';
+import Task from '../database/models/Task';
+import type { OwnerAskModel } from '../modules/sessions/ownerAskModel';
+import { textOf as messageText } from '../modules/claude/turnInput';
+
+const runs: Array<{ sessionId: string; prompt: string; options: RunOptions }> = [];
+
+const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
+  runs.push({
+    sessionId: session.id,
+    prompt: typeof prompt === 'string' ? prompt : messageText(prompt.at(-1) ?? ''),
+    options,
+  });
+  const tokens = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };
+  const done = (async () => {
+    await Bun.sleep(5);
+    emit({
+      type: 'turnEnd',
+      resultUuid: crypto.randomUUID(),
+      isError: false,
+      cancelled: false,
+      terminalReason: null,
+      undelivered: [],
+      durationMs: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      sessionId: session.id,
+    });
+    return {
+      blocks: [{ kind: 'answer' as const, text: 'ok' }],
+      resultUuid: crypto.randomUUID(),
+      isError: false,
+      failure: null,
+      cancelled: false,
+      terminalReason: null,
+      turnUsd: 0,
+      totalUsd: 0,
+      tokens,
+      durationMs: 0,
+      stalled: false,
+      contextUsed: 10,
+      contextMax: 200_000,
+      undelivered: [],
+      systemPrompt: [],
+      contextNudgeTokens: 0,
+      contextNudged: false,
+    };
+  })();
+  return { send: () => null, cancel: () => undefined, done };
+};
+
+let h: Harness;
+
+type Call = (tool: string, input: Record<string, unknown>) => Promise<ToolText>;
+
+const textOf = (result: ToolText): string => result.content.map((part) => part.text).join('\n');
+
+const ORDER = 'Add the onboarding page to the admin app, I want it this week';
+
+let askModel: OwnerAskModel['classify'] = async () => Promise.reject(new Error('no model set'));
+const asked: Array<{ title: string; messages: ReadonlyArray<string> }> = [];
+
+interface World {
+  worker: Call;
+  taskId: () => Promise<number>;
+}
+
+let w: World;
+
+beforeAll(async () => {
+  h = await startHarness({
+    runner: stubRunner,
+    measureTokens: async (texts) => Promise.resolve(texts.map((text) => text.length)),
+    measureToolTokens: async (tools) => Promise.resolve(tools.length),
+    measureHubToolTokens: async () => Promise.resolve(1),
+    ownerAskModel: {
+      timeoutMs: 1000,
+      classify: async (card, messages, signal, token) => {
+        asked.push({ title: card.title, messages });
+        return askModel(card, messages, signal, token);
+      },
+    },
+  });
+  const user = await h.newUser();
+  await h.newAccount(user);
+  const project = await h.newProject(user, 'alpha');
+  const agentId = await h.newAgent(user, {
+    name: 'Worker',
+    tools: ['Read', 'mcp__hub__accept_task', 'mcp__hub__move_task'],
+    projectIds: [project],
+  });
+  const socket = h.connect(user);
+  await socket.opened;
+  socket.send({ type: 'send', agentId, projectId: project, text: 'worker run' });
+  let call: Call | undefined;
+  for (let waited = 0; waited < 5000 && call === undefined; waited += 5) {
+    const run = runs.find((candidate) => candidate.prompt === 'worker run');
+    if (run !== undefined) {
+      call = async (tool, input) => {
+        const definition = (run.options.hubTools?.tools ?? []).find(
+          (candidate: HubToolDefinition) => candidate.name === tool,
+        );
+        if (definition === undefined) throw new Error(`the run has no ${tool}`);
+        return (await definition.handler(input, {
+          signal: new AbortController().signal,
+        })) as ToolText;
+      };
+    } else await Bun.sleep(5);
+  }
+  await socket.close();
+  if (call === undefined) throw new Error('the run did not start');
+  const session = await Session.findOne({ where: { agentId } });
+  if (session === null) throw new Error('no session');
+  await SessionMessage.create({
+    sessionId: session.id,
+    subpath: '',
+    uuid: crypto.randomUUID(),
+    type: 'user',
+    payload: { type: 'user', message: { role: 'user', content: ORDER } },
+    fromSessionId: null,
+  });
+  const taskId = async (): Promise<number> => {
+    const card = await Task.create({
+      userId: user,
+      title: 'Approve the onboarding page you asked for',
+      notes: 'FYI, built as ordered.',
+      status: 'inProgress',
+      assignedAgentId: agentId,
+      acceptedSessionId: session.id,
+    });
+    return card.id;
+  };
+  w = { worker: call, taskId };
+});
+
+afterAll(async () => {
+  await h.stop();
+});
+
+const block = async (id: number): Promise<ToolText> =>
+  w.worker('move_task', { id, to: 'blocked', blockedBy: 'owner', reason: 'Please approve' });
+
+describe('a card blocked on the owner', () => {
+  test('Medium: a card asking approval of ordered work is refused with his own words and stays inProgress', async () => {
+    const id = await w.taskId();
+    askModel = async () => Promise.resolve({ verdict: 'refuse', words: 'i want it this week' });
+    const refused = await block(id);
+    expect(refused.isError).toBe(true);
+    expect(textOf(refused)).toContain('his words: "i want it this week"');
+    expect(textOf(refused)).toContain('Do the work');
+    expect((await Task.findByPk(id))?.status).toBe('inProgress');
+    expect(asked.at(-1)?.messages).toContain(ORDER);
+    expect(asked.at(-1)?.title).toBe('Approve the onboarding page you asked for');
+    askModel = async () => Promise.resolve({ verdict: 'refuse', words: 'a made-up quote' });
+    expect(textOf(await block(id))).not.toContain('his words');
+  });
+
+  test('Medium: a real decision passes, and a failing check lets the move through', async () => {
+    const decision = await w.taskId();
+    askModel = async () => Promise.resolve({ verdict: 'pass', words: null });
+    expect(textOf(await block(decision))).toContain('now blocked');
+    const failing = await w.taskId();
+    askModel = async () => Promise.reject(new Error('Haiku is down'));
+    expect(textOf(await block(failing))).toContain('now blocked');
+    expect((await Task.findByPk(failing))?.blockedBy).toBe('patrick');
+  });
+});
