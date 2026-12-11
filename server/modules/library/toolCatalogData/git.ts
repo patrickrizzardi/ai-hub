@@ -117,7 +117,7 @@ export const GIT_TOOLS = {
     category: 'git',
     label: 'GitHub PR Create',
     description:
-      "Opens a pull request from the worktree's branch, or from any branch pushed to the project's repository, one per base branch; needs the owner's approval, unless the project auto-approves",
+      "Opens a pull request from the worktree's branch, or from any branch pushed to the project's repository, one per base branch, as a draft unless draft is false (the hub never merges a draft); needs the owner's approval, unless the project auto-approves",
     useFor: 'use for opening a pull request',
     lookAlikes: [],
   },
