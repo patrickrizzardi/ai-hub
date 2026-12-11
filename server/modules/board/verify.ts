@@ -75,7 +75,7 @@ export interface VerificationRound {
   userId: number;
   taskId: number;
   projectId: number | null;
-  leadSessionId: string;
+  leadSessionId: string | null;
   text: string;
   launches: Array<VerifierLaunch>;
 }
@@ -188,14 +188,19 @@ export const verifiersForFinish = async (
   };
 };
 
-const finishersLeadOf = async (write: Write, workerSessionId: string): Promise<string> =>
-  (
-    await Session.findOne({
-      attributes: ['parentSessionId'],
-      where: { id: workerSessionId, userId: write.userId },
-      transaction: write.transaction,
-    })
-  )?.parentSessionId ?? workerSessionId;
+const finishersLeadOf = async (
+  write: Write,
+  workerSessionId: string | null,
+): Promise<string | null> =>
+  workerSessionId === null
+    ? null
+    : ((
+        await Session.findOne({
+          attributes: ['parentSessionId'],
+          where: { id: workerSessionId, userId: write.userId },
+          transaction: write.transaction,
+        })
+      )?.parentSessionId ?? workerSessionId);
 
 // Writes the round's rows after the move to needsReview; the launch goes out after the commit.
 export const startRound = async (

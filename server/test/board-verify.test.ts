@@ -5,7 +5,7 @@ import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
 import { predictedLine, timeBoxLine } from '../modules/board/spike';
 import { hubSettings, updateHubSettings } from '../modules/settings/hubSettings';
-import { runningCount } from '../modules/sessions/turns';
+import { runningCount, stopTurnsInFlight } from '../modules/sessions/turns';
 import { requestVerifierStarts } from '../modules/sessions/verifiers';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
@@ -145,6 +145,7 @@ let h: Harness;
 let Task: typeof import('../database/models/Task').default;
 let TaskVerification: typeof import('../database/models/TaskVerification').default;
 let Session: typeof import('../database/models/Session').default;
+let TaskEvent: typeof import('../database/models/TaskEvent').default;
 let triggers: typeof import('../modules/board/triggers');
 
 interface World {
@@ -171,6 +172,7 @@ beforeAll(async () => {
   ({ default: Task } = await import('../database/models/Task'));
   ({ default: TaskVerification } = await import('../database/models/TaskVerification'));
   ({ default: Session } = await import('../database/models/Session'));
+  ({ default: TaskEvent } = await import('../database/models/TaskEvent'));
   triggers = await import('../modules/board/triggers');
   const { default: Agent } = await import('../database/models/Agent');
   const user = await h.newUser();
@@ -216,10 +218,19 @@ beforeAll(async () => {
   expect(allowed.status).toBe(200);
 });
 
-// A run a test left open counts against the account's running sessions.
-afterEach(() => {
-  for (const open of gates.values()) open();
-  gates.clear();
+// Ends every run a test left open and everything those ends set off (verdicts, card moves, wakes of
+// the lead, launches a freed place lets start), until no session runs, none is settling and no
+// launch waits to start, so the next test starts with no session of an earlier one running or able
+// to wake and counted against its limits.
+afterEach(async () => {
+  for (;;) {
+    for (const open of gates.values()) open();
+    gates.clear();
+    const inFlight = stopTurnsInFlight();
+    await requestVerifierStarts(w.user);
+    if (inFlight.length === 0 && runningCount(w.user) === 0) return;
+    await Promise.all(inFlight);
+  }
 });
 
 afterAll(async () => {
@@ -318,7 +329,9 @@ const cardOf = async (id: number): Promise<InstanceType<typeof Task>> =>
 
 describe('verifier lenses set with update_task', () => {
   // A needsReview card with no verifier rows: what a card finished before lenses could be set looks like.
-  const stuckCard = async (title: string): Promise<number> => {
+  // The worker session that finished it is on the card's finishing event, as the hub writes it: the
+  // verifiers' lead is that session's parent.
+  const stuckCard = async (title: string, finishedBySessionId: string): Promise<number> => {
     const { id } = await Task.create({
       userId: w.user,
       title,
@@ -328,14 +341,24 @@ describe('verifier lenses set with update_task', () => {
       exitTest: 'bun run test passes',
       claims: CLAIMS,
     });
+    await TaskEvent.create({
+      taskId: id,
+      userId: w.user,
+      fromStatus: 'inProgress',
+      toStatus: 'needsReview',
+      actorKind: 'agent',
+      actorAgentId: w.workerId,
+      actorSessionId: finishedBySessionId,
+    });
     return id;
   };
 
   // Bug caught (card #2246): lenses that name no verifier saved silently, so the card is never
   // reviewed; and lenses set on a card stuck in needsReview not starting the round that review needs.
   test('unknown lenses are refused with the valid list; known ones on a stuck card start the round', async () => {
-    const card = await stuckCard('Stuck');
     const lead = await startOwn(w.leadId, 'GATE sk-l lead');
+    const worker = await dispatchFrom(lead, w.workerId, 'sk-w');
+    const card = await stuckCard('Stuck', worker.sessionId);
     const call = toolsOf(lead);
     const refused = await call('update_task', { id: card, verifyLenses: ['perf'] });
     expect(refused).toContain('"perf"');
