@@ -1755,15 +1755,20 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
       expect(mergesOf(w, 79)).toBe(1);
     });
 
-    test('High: the hub not merging a two-way pull request whose worktree is gone, so it waits for ever', async () => {
+    test('High: the hub not merging a two-way pull request whose worktree is gone, so it waits for ever, or deleting its head branch once that branch is protected', async () => {
       const w = await world('gated');
       routeRequiredChecks(api, w.slug);
       const pull = await hubPull(w, 80, ['src/lib.rs']);
       routeOpen(w, [pull]);
       const removed = await pull.session.call('mcp__hub__worktree_remove');
       expect(removed.error).toBe(false);
+      api.route('GET', `/repos/${w.slug}/git/ref/heads/${pull.branch}`, {
+        body: { object: { sha: pull.sha } },
+      });
+      api.route('GET', `/repos/${w.slug}/branches/${pull.branch}`, { body: { protected: true } });
       await sweepOnce();
       expect(mergesOf(w, 80)).toBe(1);
+      expect(apiCount('DELETE', `/repos/${w.slug}/git/refs/heads/${pull.branch}`)).toBe(0);
       expect(await pendingFor(w)).toEqual([]);
     });
   });

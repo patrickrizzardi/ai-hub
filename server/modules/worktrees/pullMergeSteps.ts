@@ -3,7 +3,7 @@ import type { GitChangeFields } from '../../../shared/validation/LibraryChange';
 import { shortSha as short } from '../git/git';
 import { GithubError, githubApi } from '../github/client';
 import { WorktreeError } from './errors';
-import { branchPath, readPull, remoteBranchTip } from './github';
+import { branchPath, isProtectedBranch, readPull, remoteBranchTip, repoInfo } from './github';
 import type { PullSummary } from './github';
 import type { GitActionDone } from './gated';
 import type { GitProject } from './project';
@@ -13,6 +13,21 @@ import { pullToMerge } from './pullToMerge';
 // this line reaches the agent inside an answer, outside the fence.
 export const githubFailure = (error: unknown): string =>
   error instanceof GithubError ? `GitHub answered ${error.status}` : 'GitHub could not be asked';
+
+const keptAsDefaultOrProtected = async (
+  token: string,
+  slug: string,
+  branch: string,
+): Promise<string | null> => {
+  try {
+    const { defaultBranch } = await repoInfo(token, slug);
+    if (branch === defaultBranch) return "it is the repository's default branch";
+    if (await isProtectedBranch(token, slug, branch)) return 'it is protected on GitHub';
+    return null;
+  } catch (error) {
+    return `whether it is the default or a protected branch could not be read (${githubFailure(error)})`;
+  }
+};
 
 /*
  * Deletes a merged pull request's branch on GitHub, only while it is still at the merged head:
@@ -33,6 +48,8 @@ export const deleteRemoteBranch = async (
     return `The branch ${branch} was kept on GitHub: its commit could not be read (${tip.unread}).`;
   }
   if (tip === null) return `The branch ${branch} was already gone on GitHub.`;
+  const kept = await keptAsDefaultOrProtected(token, project.slug, branch);
+  if (kept !== null) return `The branch ${branch} was kept on GitHub: ${kept}.`;
   if (tip !== mergedHead) {
     return `The branch ${branch} was kept on GitHub: it has moved on to ${short(tip)} since the merged head ${short(mergedHead)}.`;
   }
