@@ -31,11 +31,8 @@ import { settleHubWork } from './settleHubWork';
  *    transactions are the real ones. The migrations run once per set of migrations, in the bun test
  *    preload (preload.ts, from bunfig.toml), before any file's hooks start; a file's own setup is a
  *    CREATE DATABASE ... TEMPLATE, a file copy, which is what keeps it inside the suite's 1 second
- *    limit. The preload makes the copy before the file loads and connects the models to it. A file's
- *    stop closes its connections and drops the database only on a Postgres that runs with fsync
- *    off (the services', where a drop is cheap); elsewhere DROP DATABASE forces a checkpoint, too
- *    slow for a hook, and the preload sweeps the databases of earlier runs. The database is already
- *    migrated: a test does not run migrate itself;
+ *    limit. The preload makes the copy before the file loads and connects the models to it. The database is
+ *    already migrated: a test does not run migrate itself;
  *  - the real app (transport/app.ts) listening on a random port, so a request goes through the
  *    real HTTP layer, hooks, error mapping and rate-limiter wiring. The rate limiter keeps its
  *    counters in the compose Dragonfly, so that service must be up too;

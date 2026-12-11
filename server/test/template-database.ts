@@ -25,13 +25,6 @@ import { MIGRATIONS_DIR } from '../database/migration-list';
  * - Never in use: the migrations run in a child process (build-template.ts) that closes its
  *   connections before the rename, and no test connects to the template, which is what Postgres
  *   needs to copy from it.
- *
- * A scratch database is not dropped when its file ends, unless the server runs with fsync off
- * (dropScratchOnThrowawayServer: the services' Postgres, 5 ms a drop on its tmpfs): DROP DATABASE
- * forces a checkpoint, which took 0.7 to 0.9 s with the suite's files finishing together (the 1
- * second limit's whole budget). A file closes its connections and leaves the database; sweepScratch, run by the preload at the
- * start of a later run, drops the ones that are old enough that no run can still own them. Up to one
- * run's scratch databases therefore stand on the compose Postgres between runs.
  */
 
 const TEMPLATE_PREFIX = 'hub_template_';
