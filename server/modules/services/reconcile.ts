@@ -3,6 +3,7 @@ import {
   CONTAINER_LABEL,
   containerName,
   isUp,
+  isVolumeBackedAgainstMemory,
   removeInstanceContainers,
   sameStart,
   sleep,
@@ -11,6 +12,7 @@ import {
 import { DaemonError } from './daemon';
 import type { Daemon } from './daemon';
 import type { Clock } from './keeper';
+import type { Registry } from './registry';
 import { isSettled } from './state';
 import type { InstanceEvent, TransitionFields } from './state';
 
@@ -45,6 +47,7 @@ export const RECONCILE_RETRY_MS: ReadonlyArray<number> = [1000, 2000, 4000, 8000
 
 export interface ReconcileDeps {
   daemon: Daemon;
+  registry: Registry;
   clock: Clock;
   retryMs: ReadonlyArray<number>;
   // aborts when the module closes, which ends the retries and the reconcile with them
@@ -71,6 +74,10 @@ export const createReconcile = (deps: ReconcileDeps): (() => Promise<void>) => {
     if (container !== null && isUp(container)) {
       if (row.state !== 'running') await transition(row, 'adopt');
       if (!sameStart(row, container)) return true;
+      const definition = deps.registry.find(row.service);
+      if (definition !== null && isVolumeBackedAgainstMemory(container, definition)) {
+        return true;
+      }
       await deps.startIdle(row.id);
       return false;
     }

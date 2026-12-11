@@ -115,7 +115,8 @@ stop loses nothing; only the explicit wipe action deletes data, and the instance
 6 GB at its data path, no volume) and the server runs with `fsync`, `synchronous_commit` and
 `full_page_writes` off, so a stop, a restart of the container or of the services daemon empties it
 and the next start provisions the project's users and empty databases again (below). An instance
-made before this keeps its volume until it is wiped. Tested (card #2050): a suite's `DROP DATABASE
+made before this is made again on the tmpfs at its next start, or at the hub's start when it is
+running, and its old volume is removed (`start.ts`, `reconcile.ts`). Tested (card #2050): a suite's `DROP DATABASE
 ... WITH (FORCE)` forces a checkpoint per database, and 300 scratch databases took 141 s to drop on a
 disk volume, 5.4 s with those settings on disk and 1.6 s on tmpfs. The test harness
 (`server/test/template-database.ts`) drops a file's scratch database when the file ends whenever the

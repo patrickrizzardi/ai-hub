@@ -8,6 +8,8 @@ import {
   hasStaleHealthWindow,
   instanceRedactor,
   isUp,
+  isVolumeBackedAgainstMemory,
+  volumeName,
   logTail,
   replaceContainer,
   sameStart,
@@ -237,6 +239,16 @@ export const createStart = (
       const password = existing?.env[definition.adminPasswordEnv];
       if (existing === null) {
         await createServiceContainer(daemon, row, definition, making);
+      } else if (isVolumeBackedAgainstMemory(existing, definition)) {
+        await daemon.stopContainer(name, deps.stopTimeoutSeconds);
+        signal.throwIfAborted();
+        await replaceContainer(daemon, row, definition, {
+          ...making,
+          password,
+          dataInVolume: false,
+        });
+        await daemon.removeVolume(volumeName(row));
+        signal.throwIfAborted();
       } else if (hasStaleHealthWindow(existing, definition) && password !== undefined) {
         await replaceContainer(daemon, row, definition, {
           ...making,
@@ -311,7 +323,12 @@ export const createStart = (
     const row = await deps.rowOf(id);
     const definition = deps.registry.get(row.service);
     const current = await daemon.inspectContainer(containerName(row));
-    if (row.state === 'running' && current !== null && isUp(current)) {
+    if (
+      row.state === 'running' &&
+      current !== null &&
+      isUp(current) &&
+      !isVolumeBackedAgainstMemory(current, definition)
+    ) {
       if (sameStart(row, current)) return viewOf(row);
       // restarted without the hub: what the start hooks made in memory is gone
       return rerunHooks(row, definition, current, { began, stopped });
