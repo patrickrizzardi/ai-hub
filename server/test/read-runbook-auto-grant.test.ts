@@ -74,7 +74,7 @@ const served = async (
 ): Promise<Array<string>> => {
   const { readLibrary, sessionGranted } = await import('../modules/sessions/libraryDelivery');
   const agent = (await h.api(user, 'GET', `/api/v1/agents/${agentId}`)).json;
-  const library = unwrapNote(await readLibrary(agent, user, false, projectId));
+  const library = unwrapNote(await readLibrary(agent, user, 'work', projectId));
   return unwrapNote(
     await sessionGranted(library.granted, {
       userId: user,

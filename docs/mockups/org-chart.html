@@ -1469,11 +1469,13 @@
   .app {
     --line-delegate: #5b8def;
     --line-consult: #a77cf0;
+    --line-observe: #2fb7a8;
     height: clamp(760px, calc(100vh - 130px), 1300px);
   }
   .app[data-theme='light'] {
     --line-delegate: #2f6fe0;
     --line-consult: #7a45d6;
+    --line-observe: #0f7f74;
   }
   .btn[disabled] {
     opacity: 0.4;
@@ -1598,6 +1600,20 @@
   .ln.con .vis {
     stroke-dasharray: calc(6px * var(--ls, 1)) calc(4px * var(--ls, 1));
   }
+  .ln.obs {
+    --lc: var(--line-observe);
+  }
+  .ln.obs .vis {
+    stroke-width: calc(2px * var(--ls, 1));
+    stroke-dasharray: 0.01 calc(5px * var(--ls, 1));
+  }
+  .ln.obs.sel .vis {
+    stroke-width: calc(3.25px * var(--ls, 1));
+    stroke-dasharray: 0.01 calc(6.5px * var(--ls, 1));
+  }
+  .ln.rb.obs .vis {
+    stroke-width: calc(2px * var(--ls, 1));
+  }
   .ln .hit {
     fill: none;
     stroke: transparent;
@@ -1669,6 +1685,9 @@
   .seat.okt.c {
     box-shadow: inset 0 0 0 1.5px var(--line-consult);
   }
+  .seat.okt.o {
+    box-shadow: inset 0 0 0 1.5px var(--line-observe);
+  }
   .seat.src {
     box-shadow:
       inset 0 0 0 1px var(--lc2, var(--acc)),
@@ -1737,6 +1756,18 @@
   .hd:hover.hl,
   .hd:hover.hr {
     background: color-mix(in srgb, var(--line-consult) 40%, var(--region));
+  }
+  body.altheld .hd.hl,
+  body.altheld .hd.hr {
+    box-shadow: inset 0 0 0 1.5px var(--line-observe);
+  }
+  body.altheld .hd.hl::after,
+  body.altheld .hd.hr::after {
+    border: 1.5px dotted var(--line-observe);
+  }
+  body.altheld .hd:hover.hl,
+  body.altheld .hd:hover.hr {
+    background: color-mix(in srgb, var(--line-observe) 40%, var(--region));
   }
   .seat:hover .hd,
   .seat.on .hd,
@@ -1813,6 +1844,14 @@
   }
   .bubble.okb.c b {
     color: var(--line-consult);
+  }
+  .bubble.okb.o {
+    box-shadow:
+      inset 2px 0 0 var(--line-observe),
+      inset 0 0 0 1px var(--border);
+  }
+  .bubble.okb.o b {
+    color: var(--line-observe);
   }
   .bubble.okb.d {
     box-shadow:
@@ -2204,6 +2243,9 @@
   .lrow2 .li.con {
     color: var(--line-consult);
   }
+  .lrow2 .li.obs {
+    color: var(--line-observe);
+  }
   .lrow2 .li svg {
     width: 18px;
   }
@@ -2362,6 +2404,15 @@
           ')"/></marker>'
         );
       }
+      function dia(id, col) {
+        return (
+          '<marker id="' +
+          id +
+          '" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M1 5L5 1.6L9 5L5 8.4z" style="fill:var(--' +
+          col +
+          ')"/></marker>'
+        );
+      }
       function chev(id, col) {
         return (
           '<marker id="' +
@@ -2377,16 +2428,28 @@
         chev('mc-con', 'line-consult') +
         tri('md-bad', 'crit') +
         chev('mc-bad', 'crit') +
+        dia('mo-obs', 'line-observe') +
+        dia('mo-bad', 'crit') +
         '</defs>'
       );
     }
-    /* kind del|con, cls extra classes, prog 0..1 draws the line in */
     function lineSVG(l, cls, prog) {
       var d = dpath(l.pts, 6),
         p0 = l.pts[0],
         drawing = prog !== undefined && prog < 1,
         bad = / bad/.test(' ' + cls),
-        mk = l.kind === 'del' ? (bad ? 'md-bad' : 'md-del') : bad ? 'mc-bad' : 'mc-con',
+        mk =
+          l.kind === 'del'
+            ? bad
+              ? 'md-bad'
+              : 'md-del'
+            : l.kind === 'obs'
+              ? bad
+                ? 'mo-bad'
+                : 'mo-obs'
+              : bad
+                ? 'mc-bad'
+                : 'mc-con',
         st = '';
       if (drawing) {
         var L = plen(l.pts) * 1.04 + 4;
@@ -2411,7 +2474,13 @@
           ? ''
           : l.kind === 'del'
             ? '<circle class="pt" cx="' + r1(p0[0]) + '" cy="' + r1(p0[1]) + '" r="2.6"/>'
-            : '<circle class="pt o" cx="' + r1(p0[0]) + '" cy="' + r1(p0[1]) + '" r="3"/>') +
+            : l.kind === 'obs'
+              ? '<rect class="pt" x="' +
+                r1(p0[0] - 2.6) +
+                '" y="' +
+                r1(p0[1] - 2.6) +
+                '" width="5.2" height="5.2"/>'
+              : '<circle class="pt o" cx="' + r1(p0[0]) + '" cy="' + r1(p0[1]) + '" r="3"/>') +
         '</g>'
       );
     }
@@ -2730,7 +2799,7 @@
           T = B[o.c.to],
           skip = {},
           pts = null,
-          line = { id: o.c.id, kind: 'con', from: o.c.from, to: o.c.to, pts: null };
+          line = { id: o.c.id, kind: o.c.kind || 'con', from: o.c.from, to: o.c.to, pts: null };
         skip[o.c.from] = 1;
         skip[o.c.to] = 1;
         var xa = o.ss === 'r' ? S.x + S.w : S.x,
@@ -3408,10 +3477,12 @@
     var LI = {
       del: '<svg viewBox="0 0 16 10"><path d="M0 5H11" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M10.5 1.5L15.5 5L10.5 8.5z" fill="currentColor"/></svg>',
       con: '<svg viewBox="0 0 16 10"><path d="M0 5H12" stroke="currentColor" stroke-width="1.4" stroke-dasharray="3 2.5" fill="none"/><path d="M10.5 1.8L14.8 5L10.5 8.2" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+      obs: '<svg viewBox="0 0 16 10"><path d="M1 5H10" stroke="currentColor" stroke-width="1.6" stroke-dasharray="0.01 3" stroke-linecap="round" fill="none"/><path d="M8 5L11.5 1.8L15 5L11.5 8.2z" fill="currentColor"/></svg>',
     };
     var SWT = {
       del: '<svg class="sw" viewBox="0 0 34 10"><path d="M1 5H24" stroke="var(--line-delegate)" stroke-width="1.75" fill="none"/><path d="M23.5 1.5L32 5L23.5 8.5z" fill="var(--line-delegate)"/><circle cx="1.8" cy="5" r="2.2" fill="var(--line-delegate)"/></svg>',
       con: '<svg class="sw" viewBox="0 0 34 10"><path d="M4.5 5H25" stroke="var(--line-consult)" stroke-width="1.75" stroke-dasharray="5 3.5" fill="none"/><path d="M24 1.8L31 5L24 8.2" stroke="var(--line-consult)" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="2" cy="5" r="2.2" fill="var(--region)" stroke="var(--line-consult)" stroke-width="1.5"/></svg>',
+      obs: '<svg class="sw" viewBox="0 0 34 10"><path d="M6 5H25" stroke="var(--line-observe)" stroke-width="2" stroke-dasharray="0.01 5" stroke-linecap="round" fill="none"/><path d="M24 5L28 1.6L32 5L28 8.4z" fill="var(--line-observe)"/><rect x="0" y="3" width="4.4" height="4.4" fill="var(--line-observe)"/></svg>',
       msg: '<svg class="sw" viewBox="0 0 34 10"><path d="M1 5H33" stroke="var(--dim)" stroke-width="1.25"/><path d="M14 0.5L23 5L14 9.5z" fill="var(--line-delegate)"/></svg>',
       trans:
         '<svg class="sw" viewBox="0 0 34 10"><path d="M1 5H24" stroke="var(--faint)" stroke-width="1.25" stroke-dasharray="2 2" fill="none"/><path d="M23.5 1.5L32 5L23.5 8.5z" fill="var(--faint)"/></svg>',
@@ -3422,6 +3493,8 @@
       'Delegate: work flows down. The delegate may ask its delegator, send a back brief and send a debrief up, never assign work up. A seat has at most one delegator, so these lines form trees; a seat with no delegate line is unattached.';
     var TIP_CON =
       'Consult: communication only, in any direction, including up and sideways. The arrowhead sits on the consultant, whose session is read-only, cannot dispatch and keeps memory across the exchange.';
+    var TIP_OBS =
+      'Observe: the observer reads what the watched agent says in its sessions, thinking included, and what you and other agents say to it. It can only send suggestions into those sessions; it cannot stop, change or dispatch anything. A seat can watch several agents.';
     var STL = {
       run: ['Running', 'a', 'Cyan: the session is working now.'],
       need: ['Needs you', 'w', 'Amber: only you can unblock this.'],
@@ -3632,6 +3705,11 @@
           { id: 'k3', from: 'dep', to: 'cond' },
           { id: 'k4', from: 'sa', to: 'res' },
         ],
+        obs: [
+          { id: 'w1', from: 'tw', to: 'sa' },
+          { id: 'w2', from: 'tw', to: 'ex' },
+        ],
+        nextObs: 3,
         bb: { sa: true, rel: true },
         nextSeat: 1,
         nextCon: 5,
@@ -3817,6 +3895,47 @@
       };
     }
 
+    function canObserve(src, dst) {
+      if (src === 'pat' || dst === 'pat')
+        return {
+          ok: false,
+          title: 'Not an agent',
+          msg: 'You are not an agent. An observe line connects two agent seats.',
+        };
+      if (src === dst)
+        return {
+          ok: false,
+          title: 'Same seat',
+          msg: nm(dst) + ' is the seat the line starts from.',
+        };
+      var dup = DD.obs.some(function (w) {
+        return w.from === src && w.to === dst;
+      });
+      if (dup)
+        return {
+          ok: false,
+          title: 'Already there',
+          msg: nm(src) + ' already has an observe line to ' + nm(dst) + '.',
+        };
+      return {
+        ok: true,
+        msg:
+          'Release to let ' +
+          nm(src) +
+          ' observe ' +
+          nm(dst) +
+          '. It reads what ' +
+          nm(dst) +
+          ' says and can only send it suggestions.',
+      };
+    }
+    function canFor(kind, src, dst) {
+      return kind === 'del'
+        ? canDelegate(src, dst)
+        : kind === 'obs'
+          ? canObserve(src, dst)
+          : canConsult(src, dst);
+    }
     function routeD() {
       var B = {},
         dels = [],
@@ -3848,7 +3967,16 @@
             );
           }
         }
-      var R = routeScene(B, dels, DD.cons, nm);
+      var R = routeScene(
+        B,
+        dels,
+        DD.cons.concat(
+          DD.obs.map(function (w) {
+            return { id: w.id, from: w.from, to: w.to, kind: 'obs' };
+          }),
+        ),
+        nm,
+      );
       R.lines.forEach(function (l) {
         if (l.err) {
           bad[l.from] = bad[l.to] = true;
@@ -3871,6 +3999,8 @@
       }
       for (var i = 0; i < DD.cons.length; i++)
         if (DD.cons[i].id === id) return { kind: 'con', from: DD.cons[i].from, to: DD.cons[i].to };
+      for (var j = 0; j < DD.obs.length; j++)
+        if (DD.obs[j].id === id) return { kind: 'obs', from: DD.obs[j].from, to: DD.obs[j].to };
       return null;
     }
     function lineTip(l) {
@@ -3891,6 +4021,18 @@
           '. Work flows down. ' +
           nm(l.to) +
           ' may ask, send a back brief and send a debrief up, but never assign work up.'
+        );
+      if (l.kind === 'obs')
+        return (
+          'Observe line: ' +
+          nm(l.from) +
+          ' watches ' +
+          nm(l.to) +
+          '. ' +
+          nm(l.from) +
+          ' reads what ' +
+          nm(l.to) +
+          ' says in its sessions, thinking included, and can only send it suggestions.'
         );
       return (
         'Consult line: ' +
@@ -3995,6 +4137,11 @@
               '. The line from ' +
               nm(old) +
               ' was replaced.';
+        } else if (kind === 'obs') {
+          var rw = canObserve(src, dst);
+          if (!rw.ok) return rw.msg;
+          newLine = 'w' + DD.nextObs++;
+          DD.obs.push({ id: newLine, from: src, to: dst });
         } else {
           var rc = canConsult(src, dst);
           if (!rc.ok) return rc.msg;
@@ -4021,6 +4168,10 @@
       var ok = mutate(function () {
         if (info.kind === 'own') DD.seats[info.to].own = false;
         else if (info.kind === 'del') DD.seats[info.to].par = null;
+        else if (info.kind === 'obs')
+          DD.obs = DD.obs.filter(function (w) {
+            return w.id !== id;
+          });
         else
           DD.cons = DD.cons.filter(function (c) {
             return c.id !== id;
@@ -4045,7 +4196,9 @@
                     (loose.length > 1 ? ' are' : ' is') +
                     ' unattached now.'
                   : ' ' + nm(info.to) + ' has no delegator now.')
-              : 'Removed the consult line from ' + nm(info.from) + ' to ' + nm(info.to) + '.',
+              : info.kind === 'obs'
+                ? 'Removed the observe line from ' + nm(info.from) + ' to ' + nm(info.to) + '.'
+                : 'Removed the consult line from ' + nm(info.from) + ' to ' + nm(info.to) + '.',
           false,
           true,
         );
@@ -4245,15 +4398,20 @@
       if (cx) {
         if (id === cx.src) {
           cls += ' src';
-          style = ';--lc2:var(--line-' + (cx.kind === 'del' ? 'delegate' : 'consult') + ')';
+          style =
+            ';--lc2:var(--line-' +
+            (cx.kind === 'del' ? 'delegate' : cx.kind === 'obs' ? 'observe' : 'consult') +
+            ')';
         } else {
           var res = cx.res[id];
-          cls += res.ok ? ' okt ' + (cx.kind === 'del' ? 'd' : 'c') : ' no';
+          cls += res.ok
+            ? ' okt ' + (cx.kind === 'del' ? 'd' : cx.kind === 'obs' ? 'o' : 'c')
+            : ' no';
           if (cx.tgt === id) cls = cls.replace(' no', '') + (res.ok ? ' src' : ' badt');
         }
       }
       var hd =
-        '<i class="hd hb" data-k="b" data-tip="Drag from here onto a seat to delegate work to it"></i><i class="hd hl" data-k="l" data-tip="Drag from here onto a seat to consult it"></i><i class="hd hr" data-k="r" data-tip="Drag from here onto a seat to consult it"></i>';
+        '<i class="hd hb" data-k="b" data-tip="Drag from here onto a seat to delegate work to it"></i><i class="hd hl" data-k="l" data-tip="Drag to consult · hold Alt to observe"></i><i class="hd hr" data-k="r" data-tip="Drag to consult · hold Alt to observe"></i>';
       if (id === 'pat')
         return (
           '<div class="seat pat' +
@@ -4347,9 +4505,7 @@
       if (S.conn && S.conn.w) {
         cx = { src: S.conn.src, kind: S.conn.kind, tgt: S.conn.tgt, res: {} };
         ids.forEach(function (id) {
-          if (id !== S.conn.src)
-            cx.res[id] =
-              S.conn.kind === 'del' ? canDelegate(S.conn.src, id) : canConsult(S.conn.src, id);
+          if (id !== S.conn.src) cx.res[id] = canFor(S.conn.kind, S.conn.src, id);
         });
         S.conn.res = cx.res;
       }
@@ -4402,6 +4558,7 @@
         if (info) {
           var p = CV.toScreen(S.pop.x, S.pop.y),
             isC = info.kind === 'con',
+            isO = info.kind === 'obs',
             left = clamp(p.x + 12, 8, vs.w - 360),
             top = clamp(p.y + 12, 8, vs.h - 60);
           h +=
@@ -4410,14 +4567,14 @@
             'px;top:' +
             r1(top) +
             'px;--lc2:var(--line-' +
-            (isC ? 'consult' : 'delegate') +
+            (isC ? 'consult' : isO ? 'observe' : 'delegate') +
             ')">' +
             '<span class="chip">' +
-            (isC ? 'Consult' : info.kind === 'own' ? 'From you' : 'Delegate') +
+            (isC ? 'Consult' : isO ? 'Observe' : info.kind === 'own' ? 'From you' : 'Delegate') +
             '</span><span><b>' +
             esc(nm(info.from)) +
             '</b> <span class="arr">' +
-            (isC ? 'asks' : '→') +
+            (isC ? 'asks' : isO ? 'watches' : '→') +
             '</span> <b>' +
             esc(nm(info.to)) +
             '</b></span>' +
@@ -4444,13 +4601,19 @@
           ok = bub.res.ok;
         h +=
           '<div class="bubble wide' +
-          (ok ? ' okb ' + (bub.kind === 'del' ? 'd' : 'c') : '') +
+          (ok ? ' okb ' + (bub.kind === 'del' ? 'd' : bub.kind === 'obs' ? 'o' : 'c') : '') +
           '" data-nopan style="left:' +
           r1(bl) +
           'px;top:' +
           r1(bt) +
           'px"><b>' +
-          (ok ? (bub.kind === 'del' ? 'Delegate.' : 'Consult.') : bub.res.title + '.') +
+          (ok
+            ? bub.kind === 'del'
+              ? 'Delegate.'
+              : bub.kind === 'obs'
+                ? 'Observe.'
+                : 'Consult.'
+            : bub.res.title + '.') +
           '</b>' +
           esc(bub.res.msg) +
           (!ok && !bub.live && bub.kind === 'del' && bub.res.alt && canConsult(bub.src, bub.tgt).ok
@@ -4577,6 +4740,7 @@
           var t = seatAtPoint(ev);
           if (t === src) t = null;
           S.conn = S.conn || { src: src, kind: kind, side: k };
+          if (k !== 'b') S.conn.kind = ev.altKey ? 'obs' : 'con';
           S.conn.w = w;
           S.conn.tgt = t;
           scheduleDraw();
@@ -4585,9 +4749,10 @@
           var c = S.conn;
           S.conn = null;
           if (c && c.tgt) {
-            var res = kind === 'del' ? canDelegate(src, c.tgt) : canConsult(src, c.tgt);
-            if (res.ok) connect(src, c.tgt, kind);
-            else S.ref = { tgt: c.tgt, res: res, kind: kind, src: src };
+            var kd = k === 'b' ? 'del' : ev.altKey ? 'obs' : 'con',
+              res = canFor(kd, src, c.tgt);
+            if (res.ok) connect(src, c.tgt, kd);
+            else S.ref = { tgt: c.tgt, res: res, kind: kd, src: src };
           }
           drawAll();
         },
@@ -4847,7 +5012,7 @@
       );
     }
     function lineRow(lid, lab, textHtml, tag, on) {
-      var kind = lid.charAt(0) === 'k' ? 'con' : 'del';
+      var kind = lid.charAt(0) === 'k' ? 'con' : lid.charAt(0) === 'w' ? 'obs' : 'del';
       return (
         '<div class="lrow2' +
         (on ? ' on' : '') +
@@ -4942,6 +5107,12 @@
           if (c.to === id)
             lr += lineRow(c.id, 'Asked by', esc(nm(c.from)), '<span class="tg">consult</span>');
         });
+        DD.obs.forEach(function (w) {
+          if (w.from === id)
+            lr += lineRow(w.id, 'Watches', esc(nm(w.to)), '<span class="tg">observe</span>');
+          if (w.to === id)
+            lr += lineRow(w.id, 'Watched by', esc(nm(w.from)), '<span class="tg">observe</span>');
+        });
         var nl = lr.split('lrow2').length - 1;
         if (!nl)
           lr =
@@ -4979,9 +5150,46 @@
         '<div class="osb"><div class="fld" style="border-bottom:0"><div class="btns"><button class="btn stop" type="button" data-act="delline" data-tip="Removes the line. The seat stays and is unattached again if it has no other line.">Remove line</button></div></div></div>'
       );
     }
+    function obsInsp(info) {
+      var from = info.from,
+        to = info.to,
+        also = DD.obs
+          .filter(function (w) {
+            return w.from === from && w.to !== to;
+          })
+          .map(function (w) {
+            return '<span class="chip">' + esc(nm(w.to)) + '</span>';
+          })
+          .join('');
+      return (
+        '<div class="osh"><div class="t"><h2>Observe line</h2><span class="chip" style="color:var(--line-observe)">teal, dotted</span></div><div class="m">' +
+        esc(nm(from)) +
+        ' watches ' +
+        esc(nm(to)) +
+        '</div><p>' +
+        esc(nm(from)) +
+        ' reads what ' +
+        esc(nm(to)) +
+        ' says in its sessions, thinking included, and what is said to it. It can send suggestions into those sessions, and nothing else.</p></div>' +
+        '<div class="osb"><div class="fld"><div class="lb"><span>Observer</span></div><div class="row"><span class="chip">' +
+        esc(nm(from)) +
+        '</span><span class="dim">watches</span><span class="chip">' +
+        esc(nm(to)) +
+        '</span></div><small>The diamond sits on the watched agent. Observe lines are exempt from the loop, upward and level rules, like consult lines.</small></div>' +
+        (also
+          ? '<div class="fld"><div class="lb"><span>' +
+            esc(nm(from)) +
+            ' also watches</span></div><div class="row">' +
+            also +
+            '</div></div>'
+          : '') +
+        '<div class="fld" style="border-bottom:0"><div class="btns"><button class="btn stop" type="button" data-act="delline">Delete line</button></div></div></div>'
+      );
+    }
     function lineInsp(lid) {
       var info = lineInfo(lid);
       if (info.kind === 'own') return ownInsp(info);
+      if (info.kind === 'obs') return obsInsp(info);
       var isC = info.kind === 'con',
         from = info.from,
         to = info.to,
@@ -5089,9 +5297,11 @@
         plural(seats, 'seat') +
         ', ' +
         plural(DD.cons.length, 'consult line') +
+        ', ' +
+        plural(DD.obs.length, 'observe line') +
         (free ? ', ' + plural(free, 'seat') + ' unattached' : '') +
         '.</p></div>' +
-        '<div class="osb"><div class="empty"><p>Select a seat or a line to edit it here.</p><p>Drag a seat to move it. Drag from its <b style="color:var(--line-delegate);font-weight:500">bottom handle</b> onto another seat to delegate work to it, or from a <b style="color:var(--line-consult);font-weight:500">side handle</b> to consult it.</p></div>' +
+        '<div class="osb"><div class="empty"><p>Select a seat or a line to edit it here.</p><p>Drag a seat to move it. Drag from its <b style="color:var(--line-delegate);font-weight:500">bottom handle</b> onto another seat to delegate work to it, or from a <b style="color:var(--line-consult);font-weight:500">side handle</b> to consult it. Hold <b style="color:var(--line-observe);font-weight:500">Alt</b> on a side handle to observe it.</p></div>' +
         '<div class="fld" style="border-bottom:0"><div class="note2"><span>A chart edit reaches a running session with its next message.</span></div></div></div>'
       );
     }
@@ -5121,6 +5331,11 @@
         spawned: 0,
         entered: false,
       };
+    function observingText(names) {
+      if (!names.length) return 'this tree';
+      if (names.length <= 3) return names.join(', ');
+      return names.slice(0, 3).join(', ') + ' and ' + (names.length - 3) + ' more';
+    }
     function agentName(a) {
       return BASE[a] ? BASE[a].name : a;
     }
@@ -5227,6 +5442,19 @@
         'Consult from Software architect: how does the list refresh after a delete?',
       );
       n(
+        'o1',
+        'no project',
+        'tw',
+        null,
+        'obs',
+        'run',
+        4,
+        6,
+        'Reading what Software architect and Executor said since its last look',
+        'Test writer observing Phase 3: create and delete from the library UI',
+        { watch: ['sa', 'ex'], root: 'cond' },
+      );
+      n(
         'b1',
         'billing-api',
         'cond',
@@ -5295,6 +5523,7 @@
       { id: 'ai-hub', branch: 'library', root: 'a1' },
       { id: 'billing-api', branch: 'invoice-split', root: 'b1' },
       { id: 'docs-site', branch: 'readme-refresh', root: 'c1' },
+      { id: 'no project', branch: 'observer', root: 'o1' },
     ];
     function resetRun() {
       N = mkRun();
@@ -5915,7 +6144,9 @@
         info[1] +
         '">' +
         info[0] +
-        '</span><span class="chip mono">' +
+        '</span>' +
+        (s.via === 'obs' ? '<span class="chip">observer</span>' : '') +
+        '<span class="chip mono">' +
         s.proj +
         '</span>' +
         (s.stale
@@ -5935,6 +6166,9 @@
         s.id +
         '</div><p>' +
         esc(story) +
+        (s.via === 'obs'
+          ? ' It can send them suggestions; it cannot stop, change or dispatch anything.'
+          : '') +
         '</p>' +
         (st === 'need'
           ? '<div class="btns"><button class="btn" type="button">Reply</button><button class="btn ghost" type="button">Open in Sessions</button></div>'
@@ -5945,13 +6179,16 @@
         '</dd><dt>Started</dt><dd>' +
         fmtAge(s.age) +
         ' ago</dd><dt>Reached by</dt><dd style="font-family:var(--f-body)">' +
-        (s.via === 'con'
-          ? 'Consult from ' + esc(pName)
-          : s.via === 'del'
-            ? 'Delegate from ' + esc(pName)
-            : 'Patrick') +
+        (s.via === 'obs'
+          ? '<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--line-observe);margin-right:6px;vertical-align:1px"></span><b style="font-weight:500">Observing</b> ' +
+            esc(observingText(s.watch.map(agentName)))
+          : s.via === 'con'
+            ? 'Consult from ' + esc(pName)
+            : s.via === 'del'
+              ? 'Delegate from ' + esc(pName)
+              : 'Patrick') +
         '</dd><dt>Path</dt><dd style="font-family:var(--f-body);max-width:200px">' +
-        esc(chain.join(' → ')) +
+        esc(s.via === 'obs' ? 'Watches ' + agentName(s.root) + '’s tree' : chain.join(' → ')) +
         '</dd><dt>Chart revision</dt><dd>' +
         (s.stale || 'r16') +
         '</dd><dt>Line context</dt><dd>' +
@@ -5963,12 +6200,14 @@
         '</dd></dl></div>' +
         (diff ? '<div class="fld">' + diff + '</div>' : '') +
         '<div class="fld"><div class="lb"><span>Last messages on its lines</span></div><div class="msgs"><div><b>↓ Down</b>' +
-        (s.par
-          ? (s.via === 'con' ? 'Question from ' + esc(pName) : 'Task from ' + esc(pName)) +
-            ', ' +
-            fmtAge(s.age) +
-            ' ago'
-          : 'Task from you, ' + fmtAge(s.age) + ' ago') +
+        (s.via === 'obs'
+          ? 'What its watched agents said, ' + fmtAge(s.age) + ' ago'
+          : s.par
+            ? (s.via === 'con' ? 'Question from ' + esc(pName) : 'Task from ' + esc(pName)) +
+              ', ' +
+              fmtAge(s.age) +
+              ' ago'
+            : 'Task from you, ' + fmtAge(s.age) + ' ago') +
         '</div><div><b>↑ Up</b>' +
         (s.ev === 'ask'
           ? 'Question, just now'
@@ -6083,6 +6322,9 @@
         '<div class="stc"><h3>' +
         SWT.con +
         'Consult</h3><p>Purple, dashed, leaving the side of the seat that asks, with the arrowhead on the consultant. Communication only, in any direction; the consultant is read-only and keeps memory across the exchange.</p></div>' +
+        '<div class="stc"><h3>' +
+        SWT.obs +
+        'Observe</h3><p>Teal, round dots, drawn from a side handle with Alt held, with a solid square on the observer and a solid diamond on the watched seat. The observer reads what the watched agent says, thinking included, and can only send it suggestions. A seat can watch several agents.</p></div>' +
         '<div class="stc"><h3>' +
         SWT.msg +
         "Message</h3><p>A chevron moving along a line is a message, travelling in the direction it points: tasks down, questions and debriefs up. It takes its line's colour, blue on a delegate line and purple on a consult, so you can see which kind of talk is live. Red, amber and green chevrons are failures, back briefs and debriefs.</p></div>" +
@@ -6253,7 +6495,12 @@
         esc(TIP_CON) +
         '">' +
         SWT.con +
-        'Consult · purple, dashed</span>'
+        'Consult · purple, dashed</span>' +
+        '<span class="lgi" data-tip="' +
+        esc(TIP_OBS) +
+        '">' +
+        SWT.obs +
+        'Observe · teal, dotted</span>'
       );
     }
     function designBar() {
@@ -6482,6 +6729,7 @@
                 ['Move a seat (snaps to 8px)', 'Drag it'],
                 ['Delegate line', 'Drag from the bottom handle'],
                 ['Consult line', 'Drag from a side handle'],
+                ['Observe line', '<kbd>Alt</kbd> drag from a side handle'],
                 ['Select a line or a seat', 'Click it'],
                 ['Select several seats', 'Drag a box on empty space, or <kbd>Shift</kbd> click'],
                 ['Add to the selection', '<kbd>Shift</kbd> click or <kbd>Shift</kbd> drag a box'],
@@ -6612,6 +6860,15 @@
         S.pop = l ? midPoint(l.pts) : null;
         drawAll();
       }
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Alt') document.body.classList.add('altheld');
+    });
+    document.addEventListener('keyup', function (e) {
+      if (e.key === 'Alt') document.body.classList.remove('altheld');
+    });
+    window.addEventListener('blur', function () {
+      document.body.classList.remove('altheld');
     });
     $app.addEventListener('keydown', function (e) {
       var t = e.target.closest && e.target.closest('.tog, .seg2 [data-act]');

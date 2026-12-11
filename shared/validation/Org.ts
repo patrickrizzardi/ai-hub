@@ -44,9 +44,12 @@ import { StagedIdsSchema } from './BulkAgent';
  * whole chart and is the source of truth after a reload or a reconnect.
  */
 
-export const orgLineKinds = ['delegate', 'consult'] as const;
+export const orgLineKinds = ['delegate', 'consult', 'observe'] as const;
 
-export const OrgLineKindSchema = v.picklist(orgLineKinds, 'kind must be delegate or consult');
+export const OrgLineKindSchema = v.picklist(
+  orgLineKinds,
+  'kind must be delegate, consult or observe',
+);
 
 export type OrgLineKind = v.InferOutput<typeof OrgLineKindSchema>;
 

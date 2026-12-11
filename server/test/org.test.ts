@@ -371,6 +371,40 @@ describe('the org chart over REST', () => {
   });
 });
 
+describe('an approved org change that changes a line kind', () => {
+  test("a delegate line with a back brief becomes an observe line with the back brief off [Medium] catches an approved change of a delegate line with its back brief on to any kind but consult, which left the back brief on, so the line's own check refused it and the whole approval rolled back", async () => {
+    const user = await h.newUser();
+    const agents = await newAgents(user, ['Chief', 'Worker']);
+    const [chief = 0, worker = 0] = agents;
+    const seats = await Promise.all(
+      agents.map(
+        async (agentId) =>
+          (await h.api(user, 'POST', '/api/v1/org/seats', { agentId })).json.id as number,
+      ),
+    );
+    const [chiefSeat = 0, workerSeat = 0] = seats;
+    await h.api(user, 'POST', '/api/v1/org/lines', {
+      fromSeatId: chiefSeat,
+      toSeatId: workerSeat,
+      kind: 'delegate',
+      backBrief: true,
+    });
+
+    const { sequelize } = await import('../database/models');
+    const { writeChartEdits } = await import('../modules/org/org');
+    await sequelize.transaction((transaction) =>
+      writeChartEdits(
+        user,
+        [{ op: 'changeLineKind', from: chief, to: worker, kind: 'delegate', newKind: 'observe' }],
+        transaction,
+      ),
+    );
+
+    const chart = (await h.api(user, 'GET', '/api/v1/org')).json;
+    expect(chart.lines).toMatchObject([{ kind: 'observe', backBrief: false }]);
+  });
+});
+
 describe('verifier lists and deleted agents', () => {
   // Medium tier. Bug: an agent's delete left its id on the org's list and a plan's own list, so the
   // client's save of the list it was given (PUT /org/verifiers, PATCH /plans/:id) was refused.

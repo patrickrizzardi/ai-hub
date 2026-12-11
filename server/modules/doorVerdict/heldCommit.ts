@@ -19,5 +19,5 @@ export const missingCommitProblem = async (
   if (await held()) return null;
   await fetchProject(userId, projectId);
   if (await held()) return null;
-  return `The head commit is not in the hub's repository (a fork's branch, or a fetch that failed), so ${readingWhat} could not be read`;
+  return `The commit is not in the hub's repository (a fork's branch, or a fetch that failed), so ${readingWhat} could not be read`;
 };

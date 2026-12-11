@@ -7,6 +7,7 @@ import type { FakeGithub } from './fakeGithub';
 import {
   READY_CHECK,
   READY_DEFINITION_FILE,
+  mainTipOf,
   manifestText,
   readyRepositoryFiles,
   routeRequiredChecks,
@@ -54,7 +55,7 @@ beforeAll(async () => {
   await Project.update({ githubUrl: `https://github.com/${SLUG}` }, { where: { id: made.id } });
   const { repoPath } = await import('../modules/worktrees/paths');
   world.repoDir = repoPath(made.id);
-  routeRequiredChecks(api, SLUG);
+  routeRequiredChecks(api, SLUG, [READY_CHECK], { base: 'main', tip: mainTipOf(world.repoDir) });
   const account = await h.newAccount(world.user);
   const { default: Session } = await import('../database/models/Session');
   world.session = crypto.randomUUID();
@@ -391,6 +392,29 @@ describe('the door verdict of a pull request', () => {
     },
   );
 
+  // Bug caught (High): a pull request branched before the manifest landed read as "missing
+  // manifest" for good, so no pull request of a project's first weeks could auto-merge.
+  test('High: a head that predates the manifest on the base tip, with the named checks green on the head, read as not ready', async () => {
+    const predating = await commit({
+      'feature-map.json': MAP,
+      'client/src/cart/Cart.vue': 'predates-the-manifest',
+    });
+    await commit({ ...readyRepositoryFiles(), 'docs/after.txt': 'the manifest landed' });
+    await insertDrive({ number: 53, sha: predating, routes: ['/cart'] });
+    routePull({ number: 53, sha: predating, files: [{ filename: 'client/src/cart/Cart.vue' }] });
+    expect((await verdictOf(53)).json).toMatchObject({
+      headSha: predating,
+      verdict: 'wouldAutoMerge',
+    });
+    routePull({
+      number: 54,
+      sha: predating,
+      files: [{ filename: 'client/src/cart/Cart.vue' }, { filename: 'verification.json' }],
+    });
+    await insertDrive({ number: 54, sha: predating, routes: ['/cart'] });
+    expect((await verdictOf(54)).json.verdict).toBe('needsChief');
+  });
+
   test('High: a repository mapping ui-proof with no feature-map.json read as a pass; notReady, naming the map', async () => {
     const { default: Project } = await import('../database/models/Project');
     const other = await h.newHubProject(world.user, 'No map');
@@ -402,11 +426,13 @@ describe('the door verdict of a pull request', () => {
     });
     const sha = await git(repoPath(other.id), ['rev-parse', 'refs/heads/main']);
     routePull({ number: 46, sha, files: [{ filename: 'client/src/cart/Cart.vue' }] });
+    routeRequiredChecks(api, SLUG, [READY_CHECK], { base: 'main', tip: sha });
     const answer = await h.api(
       world.user,
       'GET',
       `/api/v1/projects/${other.id}/pulls/46/door-verdict`,
     );
+    routeRequiredChecks(api, SLUG, [READY_CHECK], { base: 'main', tip: mainTipOf(world.repoDir) });
     expect(answer.json.verdict).toBe('notReady');
     expect(answer.json.reasons[0]).toMatchObject({
       kind: 'notReady',
@@ -450,7 +476,7 @@ describe('the door verdict of a pull request', () => {
         },
       },
       [],
-      'notReady',
+      'wouldAutoMerge',
     ],
     [
       'a ruleset requiring some other check',
@@ -461,7 +487,7 @@ describe('the door verdict of a pull request', () => {
           parameters: { required_status_checks: [{ context: 'other' }] },
         },
       ],
-      'notReady',
+      'noProof',
     ],
   ])(
     'High: required checks read from %s misjudged, a project wrongly ready or wrongly refused',
@@ -473,12 +499,17 @@ describe('the door verdict of a pull request', () => {
       });
       await insertDrive({ number: 50, sha, routes: ['/cart'] });
       routePull({ number: 50, sha, files: [{ filename: 'client/src/cart/Cart.vue' }] });
-      api.route('GET', `/repos/${SLUG}/branches/main`, { body: branch });
+      api.route('GET', `/repos/${SLUG}/branches/main`, {
+        body: { ...branch, commit: { sha: mainTipOf(world.repoDir)() } },
+      });
       api.route('GET', `/repos/${SLUG}/rules/branches/main`, { body: rules });
       try {
         expect((await verdictOf(50)).json.verdict).toBe(verdict);
       } finally {
-        routeRequiredChecks(api, SLUG);
+        routeRequiredChecks(api, SLUG, [READY_CHECK], {
+          base: 'main',
+          tip: mainTipOf(world.repoDir),
+        });
       }
     },
   );
@@ -528,7 +559,10 @@ describe('the door verdict of a pull request', () => {
       );
       expect(stored.json).toEqual([]);
     } finally {
-      routeRequiredChecks(api, SLUG);
+      routeRequiredChecks(api, SLUG, [READY_CHECK], {
+        base: 'main',
+        tip: mainTipOf(world.repoDir),
+      });
     }
   });
 

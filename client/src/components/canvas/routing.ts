@@ -40,7 +40,7 @@ export interface LineSpec {
 
 export interface RoutedLine {
   readonly id: string;
-  readonly kind: 'delegate' | 'consult';
+  readonly kind: 'delegate' | 'consult' | 'observe';
   readonly from: string;
   readonly to: string;
   readonly pts: ReadonlyArray<Point>;
@@ -561,6 +561,7 @@ export interface SceneLines {
   readonly delegates: ReadonlyArray<LineSpec>;
   /** Out of a side of each box, in any direction. */
   readonly consults: ReadonlyArray<LineSpec>;
+  readonly observes?: ReadonlyArray<LineSpec>;
   /** Delegates drawn out of a side because their target is not below them. */
   readonly across?: ReadonlyArray<LineSpec>;
 }
@@ -568,7 +569,7 @@ export interface SceneLines {
 /** Routes every line once, with the gap lanes planned or not. */
 const routeOnce = (
   boxes: Readonly<Record<string, Box>>,
-  { delegates, consults, across = [] }: SceneLines,
+  { delegates, consults, observes = [], across = [] }: SceneLines,
   nameOf: (id: string) => string,
   useGaps: boolean,
 ): Scene => {
@@ -585,6 +586,7 @@ const routeOnce = (
     ctx,
     [
       ...consults.map((spec) => ({ spec, kind: 'consult' as const })),
+      ...observes.map((spec) => ({ spec, kind: 'observe' as const })),
       ...across.map((spec) => ({ spec, kind: 'delegate' as const })),
     ],
     nameOf,

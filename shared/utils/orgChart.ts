@@ -17,7 +17,6 @@ import type { OrgLineKind } from '../validation/Org';
  *  1. unknownSeat   an end is not a seat of this chart (another user's seat included)
  *  2. self          both ends are one seat
  *  3. duplicate     the same line (same ends, same kind) exists
- *  Consult lines stop here: they may run in any direction and form any loop.
  *  4. upward        the target already delegates directly to the source
  *  5. loop          the target already reaches the source down a longer chain of delegate lines
  *  6. level         the target's level is the same as or above the source's, unless both are level 1
@@ -33,6 +32,18 @@ import type { OrgLineKind } from '../validation/Org';
  * exception for it no lead could take a new seat under it. A line being changed is judged without
  * its own old self, so it counts neither in the chains nor in the levels.
  */
+
+export const LINE_KIND_NOUN: Readonly<Record<OrgLineKind, string>> = {
+  delegate: 'a delegate line',
+  consult: 'a consult line',
+  observe: 'an observe line',
+};
+
+export const LINE_KIND_ARROW: Readonly<Record<OrgLineKind, string>> = {
+  delegate: '→',
+  consult: '↔',
+  observe: '→',
+};
 
 export interface ChartSeat {
   id: number;
@@ -161,9 +172,12 @@ export const lineRefusal = (
         existing.kind === line.kind,
     )
   ) {
-    return { reason: 'duplicate', message: `${from} already has a ${line.kind} line to ${to}.` };
+    return {
+      reason: 'duplicate',
+      message: `${from} already has ${LINE_KIND_NOUN[line.kind]} to ${to}.`,
+    };
   }
-  if (line.kind === 'consult') return null;
+  if (line.kind !== 'delegate') return null;
 
   // each seat's delegate lines out (the seats it leads) and in (its leaders)
   const below = new Map<number, Array<number>>();
@@ -203,7 +217,6 @@ export const lineRefusal = (
 /*
  * The hub tools a seat's own lines grant (org/reach.ts grantedHubTools reads through this, and so
  * does the Inbox's account of what an org change does): a delegate line out grants the dispatcher's
- * tools, a delegate line in grants ask_agent, a consult line at either end grants consult_agent, and
  * a seat with several kinds of line gets their union. In hubTools order; none for no lines.
  */
 export const DISPATCHER_TOOLS: ReadonlyArray<HubToolName> = [
@@ -226,10 +239,12 @@ export const toolsGrantedByLines = (
   const leads = own.some((line) => line.kind === 'delegate' && line.fromSeatId === seatId);
   const led = own.some((line) => line.kind === 'delegate' && line.toSeatId === seatId);
   const consults = own.some((line) => line.kind === 'consult');
+  const observes = own.some((line) => line.kind === 'observe' && line.fromSeatId === seatId);
   const granted = new Set<HubToolName>([
     ...(leads ? DISPATCHER_TOOLS : []),
     ...(led ? ['mcp__hub__ask_agent' as const] : []),
     ...(consults ? ['mcp__hub__consult_agent' as const] : []),
+    ...(observes ? ['mcp__hub__suggest' as const] : []),
   ]);
   return hubTools.filter((name) => granted.has(name));
 };

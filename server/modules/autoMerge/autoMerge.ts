@@ -77,6 +77,8 @@ export const mergeGate = async (
 ): Promise<MergeGate | undefined> => {
   if (project.gitApprovals.merge === 'never') {
     await refuseUnlessCiPassed({
+      userId,
+      projectId: project.id,
       token,
       slug: project.slug,
       baseRef: pull.baseRef,

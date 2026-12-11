@@ -7,7 +7,7 @@ import type { HubOps, PausedBelow, ResumedBelow } from '../claude/tools/contract
 import { seatCapsOf } from '../org/reach';
 import type { SeatCap } from '../org/reach';
 import { hubSettings } from '../settings/hubSettings';
-import { reachable } from './hubOps';
+import { controllable } from './hubOps';
 import { interruptAndHold, pauseAtToolBoundary } from './holdInterrupt';
 import { isHeld, placeHold, releaseHold } from './holdRules';
 import type { HoldFlags, Release } from './holdRules';
@@ -32,7 +32,7 @@ import { ensureHeldStarter } from './heldRestore';
  * recorded by who set it (holdRules.ts): the owner's, set from his per-agent Pause or Stop
  * (controls.ts) over REST, or the session socket's pause; and an agent's, set by a lead with
  * pause_agent or stop_agent (claude/tools/pauseAgent.ts, stopAgent.ts), which reach exactly the
- * sessions kill_agent reaches (hubOps.ts mayAddress). The owner's hold is released only by the owner
+ * sessions kill_agent reaches (hubOps.ts controllable). The owner's hold is released only by the owner
  * (controls.ts, the socket's resume, Resume all); the agent's by any lead above the session or the
  * owner; and while the owner holds, a lead's message, dispatch or resume_agent starts nothing, the
  * lead's own hold being released all the same (turns.ts releaseDeliveries).
@@ -456,7 +456,7 @@ export const pauseOps = (
    * hold.
    */
   const hold = async (sessionId: string, verb: 'pause' | 'stop'): ReturnType<HubOps['pause']> => {
-    if ((await reachable(caller, sessionId)) === null) throw notFound();
+    if ((await controllable(caller, sessionId)) === null) throw notFound();
     const id = sessionId.toLowerCase();
     const setter = agentSetter(caller);
     const stopped = verb === 'stop';
@@ -483,7 +483,7 @@ export const pauseOps = (
     pause: async (sessionId) => hold(sessionId, 'pause'),
     stop: async (sessionId) => hold(sessionId, 'stop'),
     resume: async (sessionId) => {
-      const seat = await reachable(caller, sessionId);
+      const seat = await controllable(caller, sessionId);
       if (seat === null) throw notFound();
       const id = sessionId.toLowerCase();
       const starts = heldCount(id) > 0 && runningTurn(id) === undefined && !heldByOwner(id);

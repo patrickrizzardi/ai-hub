@@ -224,7 +224,6 @@ const Editor = ({
               lines={chart.lines}
               ownerLines={chart.ownerLines}
               ownerName={chart.ownerName}
-              consultCount={chart.lines.filter((line) => line.kind === 'consult').length}
               unattached={
                 unattachedIds(
                   drawing.seats.map((seat) => seat.id),

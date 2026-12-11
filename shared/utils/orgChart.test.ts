@@ -49,6 +49,12 @@ const consult = (fromSeatId: number, toSeatId: number): LineCandidate => ({
   kind: 'consult',
 });
 
+const observe = (fromSeatId: number, toSeatId: number): LineCandidate => ({
+  fromSeatId,
+  toSeatId,
+  kind: 'observe',
+});
+
 // [name (the bug it catches), line, the line it replaces, expected reason or null for allowed]
 const cases: Array<[string, LineCandidate, number | undefined, LineRefusalReason | null]> = [
   ['a legal delegate line refused', delegate(TESTER, LEAD), undefined, null],
@@ -78,6 +84,21 @@ const cases: Array<[string, LineCandidate, number | undefined, LineRefusalReason
     null,
   ],
   ['a consult line held to the level rule', consult(LONER, WORKER), undefined, null],
+  ['an observe line to itself drawn', observe(LEAD, LEAD), undefined, 'self'],
+  ['an observe line held to the direction rule', observe(SIXTH, CHIEF), undefined, null],
+  ['an observe line held to the level rule', observe(LONER, WORKER), undefined, null],
+  [
+    'an observe line refused beside a delegate line on the same pair',
+    observe(CHIEF, LEAD),
+    undefined,
+    null,
+  ],
+  [
+    'an observe line allowed where a consult line exists on the pair',
+    observe(TESTER, CHIEF),
+    undefined,
+    null,
+  ],
   ['a delegate line back up its own parent line drawn', delegate(LEAD, CHIEF), undefined, 'upward'],
   [
     'a delegate line to a seat two levels up drawn (a loop)',

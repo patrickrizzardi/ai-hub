@@ -37,6 +37,7 @@ import { unwatchTool, watchTool } from './boardWatch';
 import { createTaskTool, updateTaskTool } from './boardWrite';
 import { markLessonAppliedTool, recordLessonTool, reviewLessonTool } from './lessons';
 import { suggestHubChangeTool } from './suggestions';
+import { suggestTool } from './suggest';
 import {
   planAnswerTool,
   planDeferTool,
@@ -229,6 +230,7 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__read_scheduled_runs: (ops) => asMember(readScheduledRunsTool(ops)),
   mcp__hub__run_scheduled_job_now: (ops) => asMember(runScheduledJobNowTool(ops)),
   mcp__hub__update_scheduled_job: (ops) => asMember(updateScheduledJobTool(ops)),
+  mcp__hub__suggest: (ops) => asMember(suggestTool(ops)),
   mcp__hub__kill_agent: (ops) => asMember(killAgentTool(ops)),
   mcp__hub__list_agents: (ops) => asMember(listAgentsTool(ops)),
   mcp__hub__list_projects: (ops) => asMember(listProjectsTool(ops)),
@@ -395,6 +397,7 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       artifactRead: notForUse,
       forwardImage: notForUse,
       forwardFile: notForUse,
+      suggest: notForUse,
       handOff: notForUse,
       proposeLibraryChange: notForUse,
       proposeLibraryDelete: notForUse,
