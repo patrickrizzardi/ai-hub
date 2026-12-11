@@ -302,7 +302,10 @@ describe('heavy core slots (gate.sh)', () => {
     writeFileSync(real, '#!/bin/sh\necho "[${HUB_HEAVY_CORES-ungated}] $*"\n');
     chmodSync(real, 0o755);
     const shim = join(folder, 'faketool');
-    writeFileSync(shim, shimScript('faketool', ['test ', 'run test'], folder, lease));
+    writeFileSync(
+      shim,
+      shimScript('faketool', ['test *', 'run test', 'run test:*'], folder, lease),
+    );
     chmodSync(shim, 0o755);
     const env = { PATH: `${folder}:${realFolder}:${process.env['PATH'] ?? ''}` };
     const outputOf = async (...args: Array<string>): Promise<string> =>
@@ -314,8 +317,33 @@ describe('heavy core slots (gate.sh)', () => {
     expect(await outputOf('test')).toBe(`[${coresOf([0, 1])}] test`);
     expect(await outputOf('run', 'test:affected')).toBe(`[${coresOf([0, 1])}] run test:affected`);
     expect(await outputOf('run', 'test')).toBe(`[${coresOf([0, 1])}] run test`);
+    expect(await outputOf('run', 'testbed')).toBe('[ungated] run testbed');
+    expect(await outputOf('run', 'test-ui')).toBe('[ungated] run test-ui');
+    expect(await outputOf('testing')).toBe('[ungated] testing');
     expect(await outputOf('build')).toBe('[ungated] build');
     expect(await outputOf()).toBe('[ungated]');
+  });
+
+  test('Medium: a shim queues a help or version call of a tool it gates entirely', async () => {
+    const folder = join(work, 'bin');
+    const realFolder = join(work, 'real');
+    for (const dir of [folder, realFolder]) Bun.spawnSync(['mkdir', '-p', dir]);
+    writeFileSync(
+      join(realFolder, 'faketool'),
+      '#!/bin/sh\necho "[${HUB_HEAVY_CORES-ungated}] $*"\n',
+    );
+    chmodSync(join(realFolder, 'faketool'), 0o755);
+    const shim = join(folder, 'faketool');
+    writeFileSync(shim, shimScript('faketool', ['*'], folder, lease, ['--help', '--version']));
+    chmodSync(shim, 0o755);
+    const env = { PATH: `${folder}:${realFolder}:${process.env['PATH'] ?? ''}` };
+    const outputOf = async (...args: Array<string>): Promise<string> =>
+      (
+        await new Response(Bun.spawn([shim, ...args], { env, stdout: 'pipe' }).stdout).text()
+      ).trim();
+    expect(await outputOf('--help')).toBe('[ungated] --help');
+    expect(await outputOf('--version')).toBe('[ungated] --version');
+    expect(await outputOf('tests/')).toBe(`[${coresOf([0, 1])}] tests/`);
   });
 
   test('High: a queued run says it waits and when it starts, and prints nothing in between, or the idle watch never returns its call', async () => {
@@ -356,7 +384,7 @@ describe('heavy core slots (gate.sh)', () => {
     for (const dir of [folder, realFolder]) Bun.spawnSync(['mkdir', '-p', dir]);
     writeFileSync(join(realFolder, 'faketool'), '#!/bin/sh\nprintf "<%s>" "$@"; echo; exit 7\n');
     chmodSync(join(realFolder, 'faketool'), 0o755);
-    writeFileSync(join(folder, 'faketool'), shimScript('faketool', ['test '], folder, lease));
+    writeFileSync(join(folder, 'faketool'), shimScript('faketool', ['test *'], folder, lease));
     chmodSync(join(folder, 'faketool'), 0o755);
     const run = Bun.spawn(['faketool', 'test', 'two words', "it's"], {
       env: { PATH: `${folder}:${realFolder}:${process.env['PATH'] ?? ''}` },
@@ -369,7 +397,7 @@ describe('heavy core slots (gate.sh)', () => {
   test('Medium: a shim with no real tool on PATH runs itself or exits without saying so', async () => {
     const folder = join(work, 'bin');
     Bun.spawnSync(['mkdir', '-p', folder]);
-    writeFileSync(join(folder, 'nosuchtool'), shimScript('nosuchtool', ['test '], folder, lease));
+    writeFileSync(join(folder, 'nosuchtool'), shimScript('nosuchtool', ['test *'], folder, lease));
     chmodSync(join(folder, 'nosuchtool'), 0o755);
     const run = Bun.spawn(['nosuchtool', 'test'], {
       env: { PATH: `${folder}:${process.env['PATH'] ?? ''}` },

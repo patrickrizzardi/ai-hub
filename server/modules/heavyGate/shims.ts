@@ -1,7 +1,7 @@
 import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { shellQuote } from '../hostAccess/shellQuote';
-import { HEAVY_GATED_COMMANDS } from './settings';
+import { HEAVY_GATED_COMMANDS, HEAVY_UNGATED_FIRST_ARGUMENTS } from './settings';
 
 export const HEAVY_GATE_DIR = join(import.meta.dir, 'run');
 
@@ -9,20 +9,30 @@ const GATE_SCRIPT = join(HEAVY_GATE_DIR, 'gate.sh');
 
 export const HEAVY_RUN_COMMAND = 'hub-heavy';
 
-const gatedPatterns = (prefixes: ReadonlyArray<string>): string =>
-  prefixes.map((prefix) => `${shellQuote(prefix)}*`).join('|');
+const shellPattern = (pattern: string): string =>
+  pattern.endsWith('*') ? `${shellQuote(pattern.slice(0, -1))}*` : shellQuote(pattern);
+
+const gatedPatterns = (patterns: ReadonlyArray<string>): string =>
+  patterns.map(shellPattern).join('|');
+
+const ungatedLine = (firstArguments: ReadonlyArray<string>): Array<string> =>
+  firstArguments.length === 0
+    ? []
+    : [`case "\${1-}" in ${firstArguments.map(shellQuote).join('|')}) exec "$real" "$@";; esac`];
 
 export const shimScript = (
   tool: string,
-  prefixes: ReadonlyArray<string>,
+  patterns: ReadonlyArray<string>,
   folder: string,
   leaseDir: string,
+  ungatedFirstArguments: ReadonlyArray<string> = [],
 ): string =>
   [
     '#!/bin/sh',
     `real=$(PATH=$(printf %s "$PATH" | tr ':' '\\n' | grep -vxF ${shellQuote(folder)} | paste -sd: -); command -v ${shellQuote(tool)}) || { echo ${shellQuote(`hub: ${tool} is not on PATH`)} >&2; exit 127; }`,
+    ...ungatedLine(ungatedFirstArguments),
     `key="$1 \${2-}"`,
-    `case "$key" in ${gatedPatterns(prefixes)}) exec sh ${shellQuote(GATE_SCRIPT)} ${shellQuote(leaseDir)} "$real" "$@";; esac`,
+    `case "$key" in ${gatedPatterns(patterns)}) exec sh ${shellQuote(GATE_SCRIPT)} ${shellQuote(leaseDir)} "$real" "$@";; esac`,
     'exec "$real" "$@"',
     '',
   ].join('\n');
@@ -43,9 +53,18 @@ export const installHeavyShims = (
 ): Array<string> => {
   writeExecutable(join(hubFolder, HEAVY_RUN_COMMAND), heavyRunScript(leaseDir));
   const shimmed: Array<string> = [HEAVY_RUN_COMMAND];
-  for (const [tool, prefixes] of Object.entries(HEAVY_GATED_COMMANDS)) {
+  for (const [tool, patterns] of Object.entries(HEAVY_GATED_COMMANDS)) {
     if (Bun.which(tool, { PATH: searchPath }) === null) continue;
-    writeExecutable(join(hubFolder, tool), shimScript(tool, prefixes, sandboxFolder, leaseDir));
+    writeExecutable(
+      join(hubFolder, tool),
+      shimScript(
+        tool,
+        patterns,
+        sandboxFolder,
+        leaseDir,
+        HEAVY_UNGATED_FIRST_ARGUMENTS[tool] ?? [],
+      ),
+    );
     shimmed.push(tool);
   }
   return shimmed;
