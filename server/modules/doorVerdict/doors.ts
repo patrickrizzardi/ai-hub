@@ -273,7 +273,7 @@ const onDoor = (door: Door, path: string): boolean => {
   return door.words.some((word) => words.has(normalWord(word)));
 };
 
-// The doors a path is on, by name; `declared` are a project's own doors (checkDefinitionDoors.ts).
+// The doors a path is on, by name.
 export const doorsOfPath = (path: string, declared: ReadonlyArray<Door> = []): Array<string> =>
   [...DOORS, ...declared].filter((door) => onDoor(door, path)).map((door) => door.name);
 

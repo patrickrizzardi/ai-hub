@@ -153,7 +153,6 @@ export const DoorVerdictViewSchema = v.object({
   // the pull request's title when the verdict was computed, null when GitHub gave none
   prTitle: v.nullable(v.string()),
   headSha: v.string(),
-  // the base branch the verdict was judged against; null on a verdict stored before it was recorded
   baseRef: v.nullable(v.string()),
   verdict: v.picklist(doorVerdicts),
   reasons: v.array(DoorReasonSchema),

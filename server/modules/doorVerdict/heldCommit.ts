@@ -2,10 +2,6 @@ import { repoGit } from '../git/repoGit';
 import { fetchProject } from '../worktrees/fetch';
 import { repoPath } from '../worktrees/paths';
 
-/*
- * Whether the hub's repository holds a commit, fetching once when it does not. Null when it does;
- * otherwise the problem, worded for what was being read ("a fork's branch" is the usual cause).
- */
 export const missingCommitProblem = async (
   userId: number,
   projectId: number,
