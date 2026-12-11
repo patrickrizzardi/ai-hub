@@ -286,7 +286,6 @@ export const CommandAnswerSchema = v.strictObject({
     v.strictObject({
       card: KeySchema,
       lenses: v.pipe(v.array(ShortText), v.maxLength(RAPID_CAPS.cardLenses)),
-      // required when lenses is empty, and only then: why nothing on the card needs review
       noneBecause: v.optional(ShortText),
     }),
     RAPID_CAPS.cards,
