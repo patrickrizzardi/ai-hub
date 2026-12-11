@@ -28,6 +28,7 @@ import { reconcileRuns } from './modules/sessions/runLog';
 import { restoreCutDispatchers, resumeCutSessions } from './modules/sessions/restartResume';
 import { startDetachedCollection } from './modules/sessions/sshJobs';
 import { activeKeyring } from './modules/secrets/crypto';
+import { startHeavySlots } from './modules/heavyGate/slots';
 import { startResourceSampler } from './modules/resourceUsage/sampler';
 import { startServicesReconcile } from './modules/services/services';
 import { startToolCallCapture } from './modules/usageStats/toolCapture';
@@ -65,6 +66,10 @@ startToolCallCapture();
 // Before the hub answers anything: runs a previous process left open are closed as failed
 // (modules/sessions/runLog.ts), so no session reads as running when nothing runs it.
 const closed = await reconcileRuns();
+const heavyLayout = startHeavySlots();
+if (heavyLayout.slots.length === 0) {
+  console.warn('Too few CPUs for heavy-run core slots: heavy runs are not gated');
+}
 if (closed > 0) console.warn(`Closed ${closed} run(s) the last hub process left open`);
 // and a database backup run the last process left going, which no process is running
 // (modules/backup/scheduler.ts)

@@ -28,6 +28,7 @@ import type { RunScratch } from './runScratch';
 import { NO_REDACTION } from '../secrets/redact';
 import type { Redactor } from '../secrets/redact';
 import { IDLE_PROGRAM_DIR, installIdleScripts } from '../bashIdle/launch';
+import { heavyBinds, installLaunchHeavyGate } from '../heavyGate/launch';
 import { launchLayout, makeLaunchHome, NO_TOOLCHAINS } from '../toolchains/launch';
 import type { LaunchLayout, LaunchToolchains } from '../toolchains/launch';
 
@@ -215,10 +216,17 @@ const checkPlace = (cwd: string, readOnly: boolean, gitDir: string | undefined):
 
 // Makes what the launch puts in HOME (the toolchains' folders and links, hub-run and hub-wait) and
 // returns the folder of the two scripts as the sandbox sees it; the scratch is removed if it fails.
-const prepareLaunchHome = (layout: LaunchLayout, home: string, scratch: string): string => {
+const prepareLaunchHome = (
+  layout: LaunchLayout,
+  home: string,
+  scratch: string,
+  searchPath: string,
+): string => {
   try {
     makeLaunchHome(layout, home, join(scratch, 'home'));
-    return installIdleScripts(join(scratch, 'home'), home);
+    const idleBin = installIdleScripts(join(scratch, 'home'), home);
+    installLaunchHeavyGate(join(scratch, 'home'), home, searchPath);
+    return idleBin;
   } catch (error) {
     dropScratch(scratch);
     throw error;
@@ -257,15 +265,20 @@ export const confinedSpawn =
     const cwdAt = sandboxCwdOf(cwd);
     const cacheMounts = projectCacheMounts(projectCache, { cwd, cwdAt, readOnly });
 
-    const scratch = newScratch('agent-');
-    const idleBin = prepareLaunchHome(layout, home, scratch);
-    // the token goes on descriptor 3, never in the environment (see the top of this file); the
-    // toolchains' variables after the given ones, and hub-run and hub-wait, then the toolchains'
-    // folders, first on PATH
     const { [TOKEN_ENV]: _dropped, PATH: givenPath, ...rest } = env;
     const pathAfterGiven = [givenPath, ...cacheMounts.path].filter(
       (dir) => dir !== undefined && dir !== '',
     );
+    const scratch = newScratch('agent-');
+    const idleBin = prepareLaunchHome(
+      layout,
+      home,
+      scratch,
+      pathWith(layout.path, pathAfterGiven.join(':')) ?? '',
+    );
+    // the token goes on descriptor 3, never in the environment (see the top of this file); the
+    // toolchains' variables after the given ones, and hub-run and hub-wait, then the toolchains'
+    // folders, first on PATH
     const path = pathWith(
       [idleBin, ...layout.path],
       pathAfterGiven.length === 0 ? undefined : pathAfterGiven.join(':'),
@@ -296,6 +309,7 @@ export const confinedSpawn =
       // the installs read-only, and a writable launch's project caches
       ...layout.binds,
       ...cacheMounts.binds,
+      ...heavyBinds(),
     ];
     // by its absolute path: childEnv's PATH holds agent-writable folders (bwrap.ts bwrapBinary)
     const child = spawn(
