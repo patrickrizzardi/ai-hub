@@ -286,6 +286,8 @@ export const CommandAnswerSchema = v.strictObject({
     v.strictObject({
       card: KeySchema,
       lenses: v.pipe(v.array(ShortText), v.maxLength(RAPID_CAPS.cardLenses)),
+      // required when lenses is empty, and only then: why nothing on the card needs review
+      noneBecause: v.optional(ShortText),
     }),
     RAPID_CAPS.cards,
   ),
@@ -551,6 +553,9 @@ export const supportProblem = (answer: SupportAnswer): string | null => {
   return twice === null ? null : `Environment "${twice}" is named twice`;
 };
 
+const PICK_LENSES =
+  'Pick the lenses whose standard applies to what the card changes; only a card with nothing to review (a fact-finding job, a measurement) takes an empty list, with noneBecause saying why';
+
 // O12: every card of O9 named once and none that is not a card, each lens one the hub offered and
 // none twice on a card.
 export const commandProblem = (
@@ -565,15 +570,21 @@ export const commandProblem = (
   if (extra !== undefined) return `${extra} is not a card in O9`;
   const missing = cardKeys.find((key) => !named.includes(key));
   if (missing !== undefined) {
-    return `Card ${missing} is not listed: name it with the lenses it needs, or an empty list`;
+    return `Card ${missing} is not listed: name it with the lenses it needs, or an empty list with noneBecause`;
   }
   for (const entry of answer.verify) {
+    if (entry.lenses.length === 0 && (entry.noneBecause ?? '').trim() === '') {
+      return `Card ${entry.card} has no lens and no noneBecause. ${PICK_LENSES}${offered.length === 0 ? ' (none are offered)' : `; pick from ${offered.join(', ')}`}`;
+    }
+    if (entry.lenses.length > 0 && entry.noneBecause !== undefined) {
+      return `Card ${entry.card} names lenses and a noneBecause: noneBecause goes only with an empty lens list`;
+    }
     const again = duplicate(entry.lenses);
     if (again !== null) return `Card ${entry.card} names the lens ${again} twice`;
     const unknown = entry.lenses.find((lens) => !offered.includes(lens));
     if (unknown !== undefined) {
       return offered.length === 0
-        ? `No verifier lens is offered (no allowed verifier carries one), so card ${entry.card} takes an empty list`
+        ? `No verifier lens is offered (no allowed verifier carries one), so card ${entry.card} takes an empty list with noneBecause`
         : `${unknown} is not an offered lens; pick from ${offered.join(', ')}`;
     }
   }

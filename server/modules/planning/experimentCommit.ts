@@ -110,6 +110,7 @@ const approvalInput = (
   dependsOn: [],
   links: [],
   verifyLenses: [],
+  verifyNoneReason: 'An approval from outside the hub; its approver decides, nothing is built',
 });
 
 const createRound = async (
@@ -161,6 +162,7 @@ const createRound = async (
         dependsOn,
         links: [],
         verifyLenses: [],
+        verifyNoneReason: 'A round card of an experiment plan; its leader checks it',
       },
       baseCommit,
     );

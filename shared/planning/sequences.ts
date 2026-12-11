@@ -457,8 +457,9 @@ export const questions: ReadonlyArray<Question> = [
     sequence: 'rapid',
     order: 12,
     writes: ['commandSignal', 'cards'],
-    ask: "For each card of O9, the verifier lenses it needs: each lens is a verifier agent the plan or the org allows, which checks the worker's claims when the card is finished, before it can reach done. Pick only from the lenses shown with this question; give a card an empty list when its leader alone should verify it (every card takes an empty list when none are shown). Pick a lens where its check would catch a real mistake on that card (security for a card touching auth or input handling, code for logic), not on every card.",
-    shape: '{"verify": [{"card": "C1", "lenses": ["security"]}, {"card": "C2", "lenses": []}]}',
+    ask: "For each card of O9, the verifier lenses it needs: each lens is a verifier agent the plan or the org allows, which checks the worker's claims when the card is finished, before it can reach done. Pick only from the lenses shown with this question; pick the lenses whose standard applies to what the card changes (security for a card touching auth or input handling, code for logic, test for logic with tests). Every card needs a decision: only a card with nothing to review (a fact-finding job, a measurement) takes an empty list, and then noneBecause says why (every card does when no lenses are shown). A card with no lens decision is refused.",
+    shape:
+      '{"verify": [{"card": "C1", "lenses": ["security"]}, {"card": "C2", "lenses": [], "noneBecause": "a measurement; nothing to review"}]}',
     schema: CommandAnswerSchema,
     check: 'command',
     dependsOn: ['O9'],

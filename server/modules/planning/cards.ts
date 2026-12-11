@@ -1,4 +1,5 @@
 import { Op } from 'sequelize';
+import { NO_VERIFY_LENS } from '../../../shared/validation/Board';
 import type { Claim } from '../../../shared/validation/Board';
 import type { CardPlan, CommandAnswer, SpikePlan } from '../../../shared/planning/rapid';
 import { docsCriteria } from '../../../shared/planning/docs';
@@ -43,9 +44,35 @@ export interface CardInput {
   links: ReadonlyArray<string>;
   // the verifier lenses a card needs (O12)
   verifyLenses: ReadonlyArray<string>;
+  // the reason a card with no lens needs no review (NO_VERIFY_LENS), written on the card
+  verifyNoneReason?: string;
   // set on a card whose work ran before the plan committed (O9 ranBefore), read from the run records
   ranBefore?: RanBeforeSpan;
 }
+
+const noneReasonOf = (input: CardInput): string => {
+  if (input.verifyNoneReason === undefined) {
+    throw new Error(`Card "${input.title}" has no lens and no reason it needs none`);
+  }
+  return input.verifyNoneReason;
+};
+
+// A card's lenses as insertTask takes them: the lenses it needs, or NO_VERIFY_LENS with its reason.
+const verifyChoice = (
+  input: CardInput,
+  rest: { baseCommit: string | null },
+): {
+  baseCommit: string | null;
+  verifyLenses: ReadonlyArray<string>;
+  verifyNoneReason?: string;
+} =>
+  input.verifyLenses.length > 0
+    ? { ...rest, verifyLenses: input.verifyLenses }
+    : {
+        ...rest,
+        verifyLenses: [NO_VERIFY_LENS],
+        verifyNoneReason: noneReasonOf(input),
+      };
 
 // Creates one card of the plan, with its dependencies and steps, stamped with `baseCommit`: the
 // commit the project's default branch was on as the plan committed (board/execution.ts), which
@@ -81,7 +108,7 @@ export const createCard = async (
       exitTest: input.exitTest,
       links: [...input.links],
     },
-    { baseCommit, verifyLenses: input.verifyLenses },
+    verifyChoice(input, { baseCommit }),
   );
   if (input.dependsOn.length > 0) await linkPlannedTask(write, task, input.dependsOn);
   ctx.todos.push(...(await applyTodoChanges(write, task.id, { add: [...input.steps] })));
@@ -124,8 +151,7 @@ const createRecordedCard = async (
       links: [...input.links],
     },
     {
-      baseCommit,
-      verifyLenses: input.verifyLenses,
+      ...verifyChoice(input, { baseCommit }),
       opening: {
         at: span.startedAt,
         actor: { kind: 'agent', agentId: input.owner, sessionId: firstSession },
@@ -186,6 +212,8 @@ export const spikeInput = (plan: BoardPlan, spike: SpikePlan): CardInput => ({
   dependsOn: [],
   links: [],
   verifyLenses: [],
+  verifyNoneReason:
+    "A spike's findings are checked by someone other than the spiker, as its notes say",
 });
 
 export const cardInput = (
@@ -195,11 +223,13 @@ export const cardInput = (
     criteria,
     created,
     lenses,
+    noneReason,
     span,
   }: {
     criteria: ReadonlyArray<string>;
     created: Created;
     lenses: ReadonlyArray<string>;
+    noneReason: string | undefined;
     span: RanBeforeSpan | undefined;
   },
 ): CardInput => {
@@ -240,6 +270,7 @@ export const cardInput = (
     ...(span === undefined ? {} : { ranBefore: span }),
     links: card.touches.map((touch) => touch.path ?? touch.system ?? ''),
     verifyLenses: lenses,
+    ...(noneReason === undefined ? {} : { verifyNoneReason: noneReason }),
     dependsOn: [
       ...waits.map((key) => createdId(created.spikes, key, card.key)),
       ...deps.map((dep) => createdId(created.cards, dep.card, card.key)),
@@ -294,6 +325,9 @@ export const docsInput = (
     steps: CARD_STEPS,
     links,
     verifyLenses: lenses,
+    ...(lenses.length === 0
+      ? { verifyNoneReason: 'No allowed verifier carries the docs lens, so its leader verifies it' }
+      : {}),
     dependsOn: cards.map((card) => createdId(created.cards, card.key, 'the docs card')),
   };
 };
@@ -301,6 +335,12 @@ export const docsInput = (
 // The verifier lenses O12 gave the card.
 export const lensesOf = (verify: CommandAnswer['verify'], key: string): ReadonlyArray<string> =>
   verify.find((entry) => entry.card === key)?.lenses ?? [];
+
+// The reason O12 gave for a card that needs no review.
+export const noReviewReasonOf = (
+  verify: CommandAnswer['verify'],
+  key: string,
+): string | undefined => verify.find((entry) => entry.card === key)?.noneBecause;
 
 // The card made for a spike or card key; a key with none is a commit the checks should have
 // refused (shared/planning/rapid.ts commitProblem), and stops it rather than dropping the link.

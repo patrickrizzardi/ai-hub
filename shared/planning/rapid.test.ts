@@ -419,7 +419,7 @@ describe('the commit', () => {
     O12: {
       verify: [
         { card: 'C1', lenses: ['security'] },
-        { card: 'C2', lenses: [] },
+        { card: 'C2', lenses: [], noneBecause: 'nothing to review' },
       ],
     },
     O13: { owner: 1, docs: [{ path: 'docs/board.md', change: 'update', why: 'it names C1' }] },
@@ -468,7 +468,7 @@ describe('the commit', () => {
     ],
     [
       'a card O12 does not list refuses at O12',
-      standing({ O12: { verify: [{ card: 'C1', lenses: [] }] } }),
+      standing({ O12: { verify: [{ card: 'C1', lenses: [], noneBecause: 'nothing to review' }] } }),
       ['O12', 'Card C2 is not listed'],
     ],
     [

@@ -42,7 +42,15 @@ import { DOCS_LENS, docsVerifiers, planTitleOf } from './reads';
 import { linkChild } from './lineage';
 import { clipped } from './steps';
 import { PlanningError } from './errors';
-import { cardInput, commitRecorded, createCard, docsInput, lensesOf, spikeInput } from './cards';
+import {
+  cardInput,
+  commitRecorded,
+  createCard,
+  docsInput,
+  lensesOf,
+  noReviewReasonOf,
+  spikeInput,
+} from './cards';
 import { readRanBefore } from './ranBefore';
 import type { RanBeforeSpan } from './ranBefore';
 import type { Created } from './cards';
@@ -368,7 +376,7 @@ const commandSignalOf = (answered: Answered): string => {
   return `**Verifiers**:\n${bulleted(
     command.verify.map(
       (entry) =>
-        `${entry.card}: ${entry.lenses.length === 0 ? 'its leader verifies it' : entry.lenses.join(', ')}`,
+        `${entry.card}: ${entry.lenses.length === 0 ? `no verifier (${entry.noneBecause ?? 'no reason'})` : entry.lenses.join(', ')}`,
     ),
     'none',
   )}`;
@@ -429,6 +437,7 @@ const createCards = async (
         criteria: entry?.checks ?? [],
         created,
         lenses: lensesOf(verify, card.key),
+        noneReason: noReviewReasonOf(verify, card.key),
         span,
       }),
       baseCommit,

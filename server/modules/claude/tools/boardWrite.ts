@@ -7,9 +7,9 @@ import { failure, toolText } from './contract';
 import type { HubOps } from './contract';
 import { OWNER_READS } from '../../../../shared/ownerText';
 
-export const UPDATE_TASK_DESCRIPTION = `Edits a task board card you may change and answers with it as saved: the fields you name, its trigger and its checklist; a field left out stays as it is. You may change your own card, one you lead or created, or one whose status you hold a grant on. Editing notes needs the version read_task showed: a card changed since saves nothing and answers with its current title, version and notes to merge from. Other fields apply to the card as it is now. A project holds at most ${MAX_FILE_TRIGGERS} waiting fileChange triggers.`;
+export const UPDATE_TASK_DESCRIPTION = `Edits a task board card you may change and answers with it as saved: the fields you name, its trigger and its checklist; a field left out stays as it is. You may change your own card, one you lead or created, or one whose status you hold a grant on. Editing notes needs the version read_task showed: a card changed since saves nothing and answers with its current title, version and notes to merge from. Other fields apply to the card as it is now. A project holds at most ${MAX_FILE_TRIGGERS} waiting fileChange triggers. verifyLenses sets the lenses whose verifiers check the card when it is finished; setting them on a card already in needsReview with no round running starts the round. ["none"] with verifyNoneReason says nothing on the card needs review.`;
 
-export const CREATE_TASK_DESCRIPTION = `Adds a card to the task board backlog and answers with it. A backlog card cannot be accepted: move_task queues it first, and only the agent it is assigned to accepts it. It writes no plan: planId puts the card under a plan that exists.`;
+export const CREATE_TASK_DESCRIPTION = `Adds a card to the task board backlog and answers with it. A backlog card cannot be accepted: move_task queues it first, and only the agent it is assigned to accepts it. It writes no plan: planId puts the card under a plan that exists. verifyLenses is required: a card without it is refused. Pick the lenses whose standard applies to the card; a card with nothing to review takes ["none"] with verifyNoneReason.`;
 
 const id = z.number().int().positive();
 
@@ -81,6 +81,17 @@ const updateInput = {
       "Cards this card waits on; replaces the list. Only the card's lead, or its creator while it is unassigned, may change it; a chain leading back to the card is refused",
     ),
   assignedAgentId: id.nullable().optional().describe(ASSIGNEE),
+  verifyLenses: z
+    .array(z.string().min(1).max(100))
+    .max(20)
+    .optional()
+    .describe('Replaces the list; an unknown lens is refused with the valid ones'),
+  verifyNoneReason: z
+    .string()
+    .min(1)
+    .max(SHORT_TEXT_MAX)
+    .optional()
+    .describe('Written on the card and in its history'),
   projectId: id.nullable().optional().describe(`${PROJECT}; null clears it`),
   planId: id.nullable().optional().describe('A plan id, as read_board lists them; null clears it'),
   trigger,
@@ -110,6 +121,17 @@ const createInput = {
   assignedAgentId: id.optional().describe(ASSIGNEE_NEW),
   projectId: id.optional().describe(PROJECT),
   planId: id.optional().describe('An existing plan, as read_board lists them'),
+  verifyLenses: z
+    .array(z.string().min(1).max(100))
+    .max(20)
+    .optional()
+    .describe('Lenses of the verifier agents allowed for the card'),
+  verifyNoneReason: z
+    .string()
+    .min(1)
+    .max(SHORT_TEXT_MAX)
+    .optional()
+    .describe('The reason for "none", kept in the card history'),
 };
 
 export const updateTaskTool = (ops: HubOps): ReturnType<typeof tool<typeof updateInput>> =>

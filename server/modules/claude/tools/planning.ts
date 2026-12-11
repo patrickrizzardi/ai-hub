@@ -324,7 +324,7 @@ const shownText = (shown: PlanShown | null): Array<string> => {
   if (shown.kind === 'lenses') {
     return shown.lenses.length === 0
       ? [
-          'Verifier lenses on offer: none (no allowed verifier agent carries a lens); give every card an empty list.',
+          'Verifier lenses on offer: none (no allowed verifier agent carries a lens); give every card an empty list with noneBecause.',
         ]
       : [
           'Verifier lenses on offer, each with the allowed agents that carry it:',

@@ -25,6 +25,7 @@ import type { TodoChanges } from './todos';
 import { assertFileTriggerRoom, prepareFileTrigger } from './triggers';
 import { queuePlanSync } from './planStatus';
 import type { PreparedFileTrigger } from './triggers';
+import { afterLensesSet, creationNote, editedLenses, newCardLenses } from './verifyLenses';
 import { viewOfTask } from './views';
 import { assertSees } from './visibility';
 import {
@@ -193,6 +194,40 @@ export const linkRecordedTask = async (
   await setDependencies(write, task, dependsOn);
 };
 
+interface Opening {
+  at: Date;
+  note: string;
+  actor: Extract<Actor, { kind: 'agent' }>;
+}
+
+// The card's creation history line: nothing to its status, by whoever made it (the opening's actor
+// for a card filed for work that ran already, at the time it ran), with the reason when it needs no review.
+const recordCreation = async (
+  write: Write,
+  task: Task,
+  {
+    actor,
+    opening,
+    noneReason,
+  }: { actor: Actor; opening: Opening | undefined; noneReason: string | null },
+): Promise<void> => {
+  const opener = opening?.actor ?? actor;
+  await TaskEvent.create(
+    {
+      taskId: task.id,
+      userId: write.userId,
+      fromStatus: null,
+      toStatus: task.status,
+      actorKind: opener.kind,
+      actorAgentId: opener.kind === 'agent' ? opener.agentId : null,
+      actorSessionId: opener.kind === 'agent' ? opener.sessionId : null,
+      ...(opening === undefined ? {} : { at: opening.at }),
+      note: creationNote(opening?.note ?? null, noneReason),
+    },
+    { transaction: write.transaction },
+  );
+};
+
 // Creates a card inside the caller's write, after the checks of the file header, and answers the
 // row; the planning module (planning/) creates the cards a plan session makes this way, in the same
 // transaction as the session's own write. `filedBy` names the planning session that files the card
@@ -207,6 +242,10 @@ export const insertTask = async (
     planSessionId?: number | undefined;
     baseCommit?: string | null | undefined;
     verifyLenses?: ReadonlyArray<string> | undefined;
+    // the card must name its lenses (or none with a reason): create_task's
+    lensesRequired?: boolean | undefined;
+    // the reason of verifyLenses [NO_VERIFY_LENS], written on the card's creation history line
+    verifyNoneReason?: string | undefined;
     // for a card the plan files for work that already ran (planning/rapid.ts): the card starts
     // inProgress, and its one creation history line (from nothing to inProgress) is stamped `at`,
     // made by the session that did the work, with this note
@@ -226,6 +265,7 @@ export const insertTask = async (
     await assertMayAssign(write, actor, null, assignee);
     await assertMayDepend(write, actor, { task: null, assignee }, input.dependsOn ?? []);
   }
+  const lensed = await newCardLenses(write, input, filedBy);
   const status = filedBy?.opening === undefined ? (input.status ?? 'backlog') : 'inProgress';
   const task = await Task.create(
     {
@@ -238,7 +278,7 @@ export const insertTask = async (
         links: input.links,
         planSessionId: filedBy?.planSessionId,
         baseCommit: filedBy?.baseCommit ?? undefined,
-        verifyLenses: filedBy?.verifyLenses === undefined ? undefined : [...filedBy.verifyLenses],
+        verifyLenses: lensed.lenses === undefined ? undefined : [...lensed.lenses],
       }),
       userId,
       title: input.title,
@@ -248,22 +288,11 @@ export const insertTask = async (
   );
   // a new card has no dependents, so its dependencies cannot make a cycle
   await setDependencies(write, task, input.dependsOn ?? []);
-  const opener = filedBy?.opening?.actor ?? actor;
-  await TaskEvent.create(
-    {
-      taskId: task.id,
-      userId,
-      fromStatus: null,
-      toStatus: status,
-      actorKind: opener.kind,
-      actorAgentId: opener.kind === 'agent' ? opener.agentId : null,
-      actorSessionId: opener.kind === 'agent' ? opener.sessionId : null,
-      ...(filedBy?.opening === undefined
-        ? {}
-        : { at: filedBy.opening.at, note: filedBy.opening.note }),
-    },
-    { transaction: write.transaction },
-  );
+  await recordCreation(write, task, {
+    actor,
+    opening: filedBy?.opening,
+    noneReason: lensed.noneReason,
+  });
   write.changed.add(task.id);
   queuePlanSync(write, task.planId, { reopened: false });
   return task;
@@ -273,9 +302,14 @@ export const createTask = async (
   userId: number,
   actor: MoveActor,
   input: TaskCreate,
+  { lensesRequired = false }: { lensesRequired?: boolean } = {},
 ): Promise<TaskView> =>
   inBoardTransaction(userId, async (write) =>
-    viewOfTask(userId, await insertTask(write, actor, input), write.transaction),
+    viewOfTask(
+      userId,
+      await insertTask(write, actor, input, { lensesRequired }),
+      write.transaction,
+    ),
   );
 
 const NO_TRIGGER = {
@@ -367,8 +401,14 @@ const applyFields = async (
   { prepared, actor }: { prepared: PreparedFileTrigger | null; actor: Actor },
 ): Promise<void> => {
   await assertRefs(write, input);
-  const { dependsOn, trigger, ...fields } = input;
+  const { dependsOn, trigger, verifyLenses, verifyNoneReason, ...fields } = input;
   const values: Partial<TaskAttributes> = defined(fields);
+  const lensed = await editedLenses(write, task, {
+    planId: fields.planId,
+    verifyLenses,
+    verifyNoneReason,
+  });
+  if (lensed.lenses !== undefined) values.verifyLenses = lensed.lenses;
   const projectId = fields.projectId === undefined ? task.projectId : fields.projectId;
   if (
     task.triggerKind === 'fileChange' &&
@@ -406,6 +446,7 @@ const applyFields = async (
   ) {
     await requeueReassigned(write, task, { actor, previousAssignee });
   }
+  await afterLensesSet(write, task, actor, lensed);
   // the trigger is met already (its card done, its time past), so it fires as it is set
   if (firesNow !== null) await fireTrigger(write, task, firesNow);
   // a planned card this edit left waiting on nothing below the gate is queued, as the last of its

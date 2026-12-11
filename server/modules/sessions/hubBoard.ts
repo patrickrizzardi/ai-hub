@@ -270,7 +270,7 @@ export const boardOps = (
       ),
     taskCreate: async (input) =>
       guarded(caller, 'mcp__hub__create_task', async () =>
-        createTask(userId, actor, v.parse(TaskCreateSchema, input)),
+        createTask(userId, actor, v.parse(TaskCreateSchema, input), { lensesRequired: true }),
       ),
     lessonRecord: async (input) =>
       guarded(caller, 'mcp__hub__record_lesson', async () =>

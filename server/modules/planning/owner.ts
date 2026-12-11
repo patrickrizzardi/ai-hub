@@ -1,3 +1,4 @@
+import { NO_VERIFY_LENS } from '../../../shared/validation/Board';
 import { QUESTION_TEXT_MAX } from '../../../shared/validation/SessionQuestion';
 import type { PlanChatWhy, PlanOutcome, PlanWait } from '../../../shared/validation/PlanSession';
 import Session from '../../database/models/Session';
@@ -188,7 +189,11 @@ export const askOwner = async (pass: OwnerPass, key: string, ask: OwnerAsk): Pro
       notes: ask.notes,
       projectId: run?.projectId ?? null,
     },
-    { planSessionId: session.id },
+    {
+      planSessionId: session.id,
+      verifyLenses: [NO_VERIFY_LENS],
+      verifyNoneReason: 'A question for the owner; the owner answers it, nothing is built',
+    },
   );
   await fileForOwner(write, actor, task, ask.reason);
   await pass.bump({ status: 'awaiting' });

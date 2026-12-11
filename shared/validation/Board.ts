@@ -166,6 +166,12 @@ export const VerdictSchema = v.strictObject({
 // worker: it fixes the card itself or escalates it (board/verify.ts).
 export const VERIFY_FAIL_LIMIT = 3;
 
+// The lenses a card finished with done criteria and none of its own is verified under.
+export const DEFAULT_VERIFY_LENSES: ReadonlyArray<string> = ['test', 'code'];
+
+// The one entry of verifyLenses that says nothing on the card needs review; it carries a reason.
+export const NO_VERIFY_LENS = 'none';
+
 // An allowed list of verifier agents: the org's (PUT /org/verifiers) or a plan's own.
 export const VerifierAgentIdsSchema = v.pipe(
   v.array(IdSchema),
@@ -249,6 +255,11 @@ export const TaskTriggerSchema = v.variant('kind', [
 
 export type TaskTrigger = v.InferOutput<typeof TaskTriggerSchema>;
 
+const VerifyLensesSchema = v.pipe(
+  v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
+  v.maxLength(20),
+);
+
 export const TaskCreateSchema = v.strictObject({
   title: TitleSchema,
   notes: v.optional(NotesSchema),
@@ -260,6 +271,8 @@ export const TaskCreateSchema = v.strictObject({
   exitTest: v.optional(v.nullable(NotesSchema)),
   links: v.optional(LinksSchema),
   dependsOn: v.optional(DependsOnSchema),
+  verifyLenses: v.optional(VerifyLensesSchema),
+  verifyNoneReason: v.optional(ShortTextSchema),
 });
 
 export type TaskCreate = v.InferOutput<typeof TaskCreateSchema>;
@@ -275,6 +288,8 @@ export const TaskFieldsSchema = v.partial(
     exitTest: v.nullable(NotesSchema),
     links: LinksSchema,
     dependsOn: DependsOnSchema,
+    verifyLenses: VerifyLensesSchema,
+    verifyNoneReason: ShortTextSchema,
     // null clears it; only a parked card has one set
     trigger: v.nullable(TaskTriggerSchema),
   }),

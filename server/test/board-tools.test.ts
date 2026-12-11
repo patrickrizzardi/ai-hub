@@ -185,6 +185,8 @@ const takeCard = async (): Promise<number> => {
   const made = textOf(
     await lead('create_task', {
       title: 'Build it',
+      verifyLenses: ['none'],
+      verifyNoneReason: 'a fixture card',
       planId,
       projectId: project,
       assignedAgentId: workerId,
@@ -923,7 +925,16 @@ describe('the retired create_plan tool', () => {
 describe('High authz: dispatch_agent taskId (a worker finding "Card not found" for the card sent for; taskId granting a card the dispatcher cannot see, or more than that one)', () => {
   const made = async (title: string): Promise<number> =>
     Number(
-      /#(\d+)/.exec(textOf(await w.lead('create_task', { title, projectId: w.project })))?.[1],
+      /#(\d+)/.exec(
+        textOf(
+          await w.lead('create_task', {
+            title,
+            projectId: w.project,
+            verifyLenses: ['none'],
+            verifyNoneReason: 'a fixture card',
+          }),
+        ),
+      )?.[1],
     );
 
   const dispatchWorker = async (extra: Record<string, unknown>, text: string): Promise<ToolText> =>

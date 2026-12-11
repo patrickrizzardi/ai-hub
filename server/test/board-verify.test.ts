@@ -133,7 +133,13 @@ const toolsOf =
     return result.content.map((part) => part.text).join('\n');
   };
 
-const BOARD_TOOLS = ['mcp__hub__read_task', 'mcp__hub__accept_task', 'mcp__hub__move_task'];
+const BOARD_TOOLS = [
+  'mcp__hub__read_task',
+  'mcp__hub__accept_task',
+  'mcp__hub__move_task',
+  'mcp__hub__update_task',
+  'mcp__hub__create_task',
+];
 
 let h: Harness;
 let Task: typeof import('../database/models/Task').default;
@@ -149,6 +155,7 @@ interface World {
   workerId: number;
   secId: number;
   codeId: number;
+  testerId: number;
   readerId: number;
 }
 
@@ -183,7 +190,11 @@ beforeAll(async () => {
     await agent('Lead'),
     await agent('Worker'),
   ];
-  const [secId, codeId] = [await agent('Sec', 'security'), await agent('Code', 'code')];
+  const [secId, codeId, testerId] = [
+    await agent('Sec', 'security'),
+    await agent('Code', 'code'),
+    await agent('Tester', 'test'),
+  ];
   // a verifier whose own tool list names no board or CI tool: what it can read, its lens grants
   const readerId = await h.newAgent(user, {
     name: 'Reader',
@@ -198,9 +209,9 @@ beforeAll(async () => {
   ];
   await h.newLine(user, bossSeat, leadSeat);
   await h.newLine(user, leadSeat, workerSeat);
-  w = { user, project, bossId, leadId, workerId, secId, codeId, readerId };
+  w = { user, project, bossId, leadId, workerId, secId, codeId, testerId, readerId };
   const allowed = await h.api(user, 'PUT', '/api/v1/org/verifiers', {
-    verifierAgentIds: [secId, codeId, readerId],
+    verifierAgentIds: [secId, codeId, testerId, readerId],
   });
   expect(allowed.status).toBe(200);
 });
@@ -304,6 +315,101 @@ const verifierRuns = async (card: number, count: number): Promise<Array<Run>> =>
 
 const cardOf = async (id: number): Promise<InstanceType<typeof Task>> =>
   until(async () => (await Task.findByPk(id)) ?? undefined);
+
+describe('verifier lenses set with update_task', () => {
+  // A needsReview card with no verifier rows: what a card finished before lenses could be set looks like.
+  const stuckCard = async (title: string): Promise<number> => {
+    const { id } = await Task.create({
+      userId: w.user,
+      title,
+      projectId: w.project,
+      assignedAgentId: w.workerId,
+      status: 'needsReview',
+      exitTest: 'bun run test passes',
+      claims: CLAIMS,
+    });
+    return id;
+  };
+
+  // Bug caught (card #2246): lenses that name no verifier saved silently, so the card is never
+  // reviewed; and lenses set on a card stuck in needsReview not starting the round that review needs.
+  test('unknown lenses are refused with the valid list; known ones on a stuck card start the round', async () => {
+    const card = await stuckCard('Stuck');
+    const lead = await startOwn(w.leadId, 'GATE sk-l lead');
+    const call = toolsOf(lead);
+    const refused = await call('update_task', { id: card, verifyLenses: ['perf'] });
+    expect(refused).toContain('"perf"');
+    expect(refused).toContain('Valid lenses: code, reader, security, test');
+    expect((await cardOf(card)).verifyLenses).toEqual([]);
+    expect(await TaskVerification.count({ where: { taskId: card } })).toBe(0);
+
+    expect(await call('update_task', { id: card, verifyLenses: ['test', 'code'] })).toContain(
+      `Card #${card} saved`,
+    );
+    expect((await cardOf(card)).verifyLenses).toEqual(['test', 'code']);
+    const verifiers = await verifierRuns(card, 2);
+    expect(verifiers.every((run) => run.prompt.includes('server/test/x.test.ts: 3 pass'))).toBe(
+      true,
+    );
+
+    await call('update_task', { id: card, verifyLenses: ['test', 'code', 'security'] });
+    expect(await TaskVerification.count({ where: { taskId: card } })).toBe(2);
+    for (const run of verifiers) {
+      await toolsOf(run)('submit_verdict', { taskId: card, verdict: 'pass', findings: [] });
+    }
+    expect((await cardOf(card)).status).toBe('done');
+  });
+});
+
+describe('a new card decides its lenses', () => {
+  // Bug caught (card #2246, Chief 2026-12-11): a card made with no lens decision, so nothing ever
+  // reviews it; and "none" slipping through with no reason or beside a real lens.
+  test('create_task refuses no decision; none needs a reason and stands alone; the reason is on the card history', async () => {
+    const lead = await startOwn(w.leadId, 'GATE nc-l lead');
+    const call = toolsOf(lead);
+    const made = (text: string): number => Number(/#(\d+)/.exec(text)?.[1]);
+
+    const missing = await call('create_task', { title: 'No decision' });
+    expect(missing).toContain('A card needs verifyLenses');
+    expect(missing).toContain('Valid lenses: code, reader, security, test');
+    expect(await call('create_task', { title: 'Empty', verifyLenses: [] })).toContain(
+      'A card needs verifyLenses',
+    );
+    expect(await call('create_task', { title: 'Bare none', verifyLenses: ['none'] })).toContain(
+      'needs verifyNoneReason',
+    );
+    expect(
+      await call('create_task', {
+        title: 'Mixed',
+        verifyLenses: ['none', 'code'],
+        verifyNoneReason: 'x',
+      }),
+    ).toContain('cannot be combined');
+    expect(
+      await call('create_task', { title: 'Stray', verifyLenses: ['code'], verifyNoneReason: 'x' }),
+    ).toContain('goes only with');
+    expect(
+      await Task.count({ where: { userId: w.user, title: ['No decision', 'Bare none'] } }),
+    ).toBe(0);
+
+    const none = made(
+      await call('create_task', {
+        title: 'A measurement',
+        verifyLenses: ['none'],
+        verifyNoneReason: 'a measurement, nothing to review',
+      }),
+    );
+    expect((await cardOf(none)).verifyLenses).toEqual(['none']);
+    const { default: TaskEvent } = await import('../database/models/TaskEvent');
+    const [created] = await TaskEvent.findAll({ where: { taskId: none } });
+    expect(created?.note).toBe('No verification: a measurement, nothing to review');
+
+    const lensed = made(
+      await call('create_task', { title: 'Reviewed', verifyLenses: ['code', 'security'] }),
+    );
+    expect((await cardOf(lensed)).verifyLenses).toEqual(['code', 'security']);
+  });
+});
 
 describe('verification on finish', () => {
   // Bug caught: a finish with verifiers going straight to done, the verifiers not launched, or seeing
@@ -530,19 +636,24 @@ describe('verification on finish', () => {
     expect(woke).toContain('ended without a verdict');
   });
 
-  // Bug caught: a card with no lenses, or lenses no allowed agent carries, launching sessions or
-  // landing anywhere but its leader's needsReview.
-  test('no lenses, or none matching, leaves the card with its leader', async () => {
-    const plain = await queuedCard('No lenses');
-    const unmatched = await queuedCard('No match', { verifyLenses: ['perf'] });
-    for (const [gate, card] of [
-      ['nl', plain],
-      ['nm', unmatched],
-    ] as const) {
-      await finishedBy(gate, card);
-      expect((await cardOf(card)).status).toBe('done');
-      expect(await TaskVerification.count({ where: { taskId: card } })).toBe(0);
-    }
+  // Bug caught: a card whose lenses no allowed agent carries launching sessions or landing anywhere
+  // but its leader's.
+  test('lenses no allowed agent carries leave the card with its leader', async () => {
+    const card = await queuedCard('No match', { verifyLenses: ['perf'] });
+    await finishedBy('nm', card);
+    expect((await cardOf(card)).status).toBe('done');
+    expect(await TaskVerification.count({ where: { taskId: card } })).toBe(0);
+  });
+
+  // Bug caught (card #2246): an ad hoc card, which no plan gave lenses, finishing with done criteria
+  // and getting no review at all.
+  test('a card with done criteria and no lenses is verified under test and code', async () => {
+    const card = await queuedCard('No lenses');
+    await finishedBy('df', card);
+    expect((await cardOf(card)).status).toBe('needsReview');
+    const rows = await TaskVerification.findAll({ where: { taskId: card } });
+    expect(rows.map((row) => row.lens).sort()).toEqual(['code', 'test']);
+    await verifierRuns(card, 2);
   });
 
   // Bug caught: any session holding the tool (a verifier agent's other session) able to settle a

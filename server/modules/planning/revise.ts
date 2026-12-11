@@ -1,6 +1,7 @@
 import { Op } from 'sequelize';
 import * as v from 'valibot';
 import { loopTargets } from '../../../shared/planning/strategic';
+import { NO_VERIFY_LENS } from '../../../shared/validation/Board';
 import type { TaskStatus } from '../../../shared/validation/Board';
 import { ExperimentRecordSchema } from '../../../shared/validation/PlanStyles';
 import BoardPlan from '../../database/models/BoardPlan';
@@ -193,16 +194,24 @@ export const reviseParent = async (caller: PlanCaller, input: unknown): Promise<
       write.changed.add(each.id);
     }
     const actor = { kind: 'agent', agentId: caller.agentId, sessionId: caller.sessionId } as const;
-    const told = await insertTask(write, actor, {
-      title: clipped(`Plan #${parent.plan.id}: ${questionKey} reopened by a test`),
-      notes: [
-        `The round of plan #${child.id} "${child.title}" found that plan #${parent.plan.id}'s answer to ${questionKey} is wrong, and reopened it (revision ${revision}). The old answer is kept in the plan's record. The plans and cards built on it are flagged.`,
-        '',
-        'Approve to acknowledge it; reject with a note to say the finding does not hold. Answering the question again is yours: edit the plan, or have a new strategic plan supersede it.',
-      ].join('\n'),
-      projectId: parent.plan.projectId,
-      planId: parent.plan.id,
-    });
+    const told = await insertTask(
+      write,
+      actor,
+      {
+        title: clipped(`Plan #${parent.plan.id}: ${questionKey} reopened by a test`),
+        notes: [
+          `The round of plan #${child.id} "${child.title}" found that plan #${parent.plan.id}'s answer to ${questionKey} is wrong, and reopened it (revision ${revision}). The old answer is kept in the plan's record. The plans and cards built on it are flagged.`,
+          '',
+          'Approve to acknowledge it; reject with a note to say the finding does not hold. Answering the question again is yours: edit the plan, or have a new strategic plan supersede it.',
+        ].join('\n'),
+        projectId: parent.plan.projectId,
+        planId: parent.plan.id,
+      },
+      {
+        verifyLenses: [NO_VERIFY_LENS],
+        verifyNoneReason: 'An acknowledgement for the owner; nothing is built',
+      },
+    );
     await fileForOwner(write, actor, told, `${questionKey} reopened: ${finding}`);
     return {
       parentPlanId: parent.plan.id,
