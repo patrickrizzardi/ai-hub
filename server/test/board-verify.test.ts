@@ -5,6 +5,8 @@ import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
 import { predictedLine, timeBoxLine } from '../modules/board/spike';
 import { hubSettings, updateHubSettings } from '../modules/settings/hubSettings';
+import { runningCount } from '../modules/sessions/turns';
+import { requestVerifierStarts } from '../modules/sessions/verifiers';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 import { textOf } from '../modules/claude/turnInput';
@@ -136,6 +138,7 @@ const BOARD_TOOLS = ['mcp__hub__read_task', 'mcp__hub__accept_task', 'mcp__hub__
 let h: Harness;
 let Task: typeof import('../database/models/Task').default;
 let TaskVerification: typeof import('../database/models/TaskVerification').default;
+let Session: typeof import('../database/models/Session').default;
 let triggers: typeof import('../modules/board/triggers');
 
 interface World {
@@ -160,6 +163,7 @@ beforeAll(async () => {
   });
   ({ default: Task } = await import('../database/models/Task'));
   ({ default: TaskVerification } = await import('../database/models/TaskVerification'));
+  ({ default: Session } = await import('../database/models/Session'));
   triggers = await import('../modules/board/triggers');
   const { default: Agent } = await import('../database/models/Agent');
   const user = await h.newUser();
@@ -383,24 +387,122 @@ describe('verification on finish', () => {
     expect((await TaskVerification.findOne({ where: { taskId: card } }))?.verdict).toBe('none');
   });
 
-  // Bug caught (Chief, 2026-12-11): verifier sessions ignored the hub-wide running-agents limit.
-  test('a verifier is not started past the running-agents limit, and the card goes to its lead', async () => {
+  const withLimit = async (limit: number, work: () => Promise<void>): Promise<void> => {
+    await until(() => (runningCount(w.user) === 0 ? true : undefined));
     const { maxRunningSessions } = await hubSettings();
-    await updateHubSettings({ maxRunningSessions: 2 });
+    await updateHubSettings({ maxRunningSessions: limit });
     try {
-      const card = await queuedCard('Capped verifiers', { verifyLenses: ['security'] });
-      await finishedBy('cp', card);
-      const blocked = await until(async () => {
-        const row = await Task.findByPk(card);
-        return row?.status === 'blocked' ? row : undefined;
-      });
-      expect(blocked.blockedReason).toContain('2 of your agents are already running');
-      const [row] = await TaskVerification.findAll({ where: { taskId: card } });
-      expect(row?.verdict).toBe('none');
-      expect(runsOf(row?.sessionId ?? '')).toHaveLength(0);
+      await work();
     } finally {
       await updateHubSettings({ maxRunningSessions });
     }
+  };
+
+  const queuedRow = async (card: number): Promise<InstanceType<typeof TaskVerification>> =>
+    until(async () => (await TaskVerification.findOne({ where: { taskId: card } })) ?? undefined);
+
+  const hasSession = async (sessionId: string): Promise<boolean> =>
+    (await Session.count({ where: { id: sessionId } })) > 0;
+
+  // Bug caught (Chief, 2026-12-11): verifier sessions ignored the hub-wide running-agents limit, and
+  // the first fix refused a launch at the limit, which blocked the card for its lead on every busy
+  // moment. High tier (a limit on one user's spend): the launch waits and starts when a place frees.
+  test('a verifier waits for a free place under the running-agents limit, then starts and lands its verdict', async () =>
+    withLimit(2, async () => {
+      const card = await queuedCard('Capped verifiers', { verifyLenses: ['security'] });
+      const { lead, worker } = await finishedBy('cp', card);
+      const row = await queuedRow(card);
+      expect([row.leadSessionId, row.launchText === null]).toEqual([lead.sessionId, false]);
+      await Bun.sleep(100);
+      expect(await hasSession(row.sessionId)).toBe(false);
+      expect((await cardOf(card)).status).toBe('needsReview');
+      expect((await TaskVerification.findByPk(row.id))?.verdict).toBeNull();
+      release('cp-w');
+      await until(() => (worker.finished ? true : undefined));
+      const [verifier] = await verifierRuns(card, 1);
+      if (verifier === undefined) throw new Error('one verifier');
+      expect(
+        await toolsOf(verifier)('submit_verdict', { taskId: card, verdict: 'pass', findings: [] }),
+      ).toContain('Verdict recorded');
+      expect((await cardOf(card)).status).toBe('done');
+    }));
+
+  // Bug caught: a waiting launch kept only in memory, lost by a hub restart, so its card waited on a
+  // verifier nothing would ever start. The queue is the database row: a pass after the restart (the
+  // boot and periodic sweep, with no run opening or closing) starts it.
+  test('a waiting verifier is started by a sweep pass that reads only the database', async () =>
+    withLimit(2, async () => {
+      const card = await queuedCard('Swept verifiers', { verifyLenses: ['security'] });
+      await finishedBy('sw', card);
+      const row = await queuedRow(card);
+      expect(await hasSession(row.sessionId)).toBe(false);
+      await updateHubSettings({ maxRunningSessions: 20 });
+      await requestVerifierStarts(w.user);
+      expect(await hasSession(row.sessionId)).toBe(true);
+    }));
+
+  // Bug caught: a waiting launch that starts under a Stop of its lead, so the owner's hold did not
+  // reach a verifier that had not started yet.
+  test('a waiting verifier stays queued under a Stop of its lead until Resume', async () =>
+    withLimit(2, async () => {
+      const card = await queuedCard('Held while waiting', { verifyLenses: ['security'] });
+      const { lead, worker } = await finishedBy('hw', card);
+      const row = await queuedRow(card);
+      await control(lead.sessionId, 'stop');
+      await until(() => (worker.finished ? true : undefined));
+      await Bun.sleep(100);
+      expect(await hasSession(row.sessionId)).toBe(false);
+      await control(lead.sessionId, 'resume');
+      expect((await verifierRuns(card, 1)).length).toBe(1);
+    }));
+
+  // Bug caught: a waiting launch that outlives a Kill of its lead, so Kill did not reach a verifier
+  // that had not started yet and the card waited for it for good.
+  test('a Kill of the lead ends a waiting verifier and leaves the card blocked on the lead', async () =>
+    withLimit(2, async () => {
+      const card = await queuedCard('Killed while waiting', { verifyLenses: ['security'] });
+      const { lead } = await finishedBy('kw', card);
+      const row = await queuedRow(card);
+      await control(lead.sessionId, 'kill');
+      const blocked = await until(async () => {
+        const found = await Task.findByPk(card);
+        return found?.status === 'blocked' ? found : undefined;
+      });
+      expect(blocked.blockedBy).toBe('lead');
+      expect((await TaskVerification.findByPk(row.id))?.verdict).toBe('none');
+      expect(await hasSession(row.sessionId)).toBe(false);
+    }));
+
+  // Bug caught (org change 2545): leads lost their org lines to the fixers, so a lead's pause_agent,
+  // stop_agent, kill_agent and resume_agent on its card's verifier were refused as "No such session".
+  // High tier (authorization): the reach is the hub verifiers a lead leads, and no other session.
+  test("a lead's pause, resume and kill reach the verifier of its card, and no other lead's", async () => {
+    const card = await queuedCard('Lead holds', { verifyLenses: ['security'] });
+    const other = await queuedCard('Another lead', { verifyLenses: ['security'] });
+    const { lead } = await finishedBy('lh', card);
+    await finishedBy('lo', other);
+    const [mine] = await verifierRuns(card, 1);
+    const [theirs] = await verifierRuns(other, 1);
+    if (mine === undefined || theirs === undefined) throw new Error('one verifier each');
+    const call = toolsOf(lead);
+    expect(await call('pause_agent', { sessionId: mine.sessionId })).not.toContain(
+      'No such session',
+    );
+    const held = (await h.api(w.user, 'GET', `/api/v1/sessions/${mine.sessionId}`)).json;
+    expect(held.pause).not.toBe('none');
+    expect(await call('resume_agent', { sessionId: mine.sessionId })).not.toContain(
+      'No such session',
+    );
+    expect(await call('pause_agent', { sessionId: theirs.sessionId })).toContain('No such session');
+    expect(await call('kill_agent', { sessionId: theirs.sessionId })).toContain('No such session');
+    expect(await call('kill_agent', { sessionId: mine.sessionId })).not.toContain(
+      'No such session',
+    );
+    const blocked = await until(async () => {
+      const row = await Task.findByPk(card);
+      return row?.status === 'blocked' ? row : undefined;
+    });
+    expect(blocked.blockedBy).toBe('lead');
   });
 
   // Bug caught: a failing verifier letting the card through, its findings not reaching the leader,

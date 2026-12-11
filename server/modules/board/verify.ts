@@ -218,8 +218,16 @@ export const startRound = async (
     lens: verifier.lens,
     sessionId: crypto.randomUUID(),
   }));
+  const text = framingOf(task, claims, await workerBranch(write, task, workerSessionId));
   await TaskVerification.bulkCreate(
-    launches.map((launch) => ({ userId: write.userId, taskId: task.id, round, ...launch })),
+    launches.map((launch) => ({
+      userId: write.userId,
+      taskId: task.id,
+      round,
+      leadSessionId,
+      launchText: text,
+      ...launch,
+    })),
     { transaction: write.transaction },
   );
   write.verifications.push({
@@ -227,7 +235,7 @@ export const startRound = async (
     taskId: task.id,
     projectId: task.projectId,
     leadSessionId,
-    text: framingOf(task, claims, await workerBranch(write, task, workerSessionId)),
+    text,
     launches,
   });
 };
