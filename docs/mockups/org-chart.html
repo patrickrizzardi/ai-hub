@@ -2478,7 +2478,11 @@
           : l.kind === 'del'
             ? '<circle class="pt" cx="' + r1(p0[0]) + '" cy="' + r1(p0[1]) + '" r="2.6"/>'
             : l.kind === 'obs'
-              ? '<rect class="pt" x="' + r1(p0[0] - 2.6) + '" y="' + r1(p0[1] - 2.6) + '" width="5.2" height="5.2"/>'
+              ? '<rect class="pt" x="' +
+                r1(p0[0] - 2.6) +
+                '" y="' +
+                r1(p0[1] - 2.6) +
+                '" width="5.2" height="5.2"/>'
               : '<circle class="pt o" cx="' + r1(p0[0]) + '" cy="' + r1(p0[1]) + '" r="3"/>') +
         '</g>'
       );
@@ -4404,7 +4408,9 @@
             ')';
         } else {
           var res = cx.res[id];
-          cls += res.ok ? ' okt ' + (cx.kind === 'del' ? 'd' : cx.kind === 'obs' ? 'o' : 'c') : ' no';
+          cls += res.ok
+            ? ' okt ' + (cx.kind === 'del' ? 'd' : cx.kind === 'obs' ? 'o' : 'c')
+            : ' no';
           if (cx.tgt === id) cls = cls.replace(' no', '') + (res.ok ? ' src' : ' badt');
         }
       }
@@ -4503,8 +4509,7 @@
       if (S.conn && S.conn.w) {
         cx = { src: S.conn.src, kind: S.conn.kind, tgt: S.conn.tgt, res: {} };
         ids.forEach(function (id) {
-          if (id !== S.conn.src)
-            cx.res[id] = canFor(S.conn.kind, S.conn.src, id);
+          if (id !== S.conn.src) cx.res[id] = canFor(S.conn.kind, S.conn.src, id);
         });
         S.conn.res = cx.res;
       }
@@ -6203,11 +6208,11 @@
         (s.via === 'obs'
           ? 'What its watched agents said, ' + fmtAge(s.age) + ' ago'
           : s.par
-          ? (s.via === 'con' ? 'Question from ' + esc(pName) : 'Task from ' + esc(pName)) +
-            ', ' +
-            fmtAge(s.age) +
-            ' ago'
-          : 'Task from you, ' + fmtAge(s.age) + ' ago') +
+            ? (s.via === 'con' ? 'Question from ' + esc(pName) : 'Task from ' + esc(pName)) +
+              ', ' +
+              fmtAge(s.age) +
+              ' ago'
+            : 'Task from you, ' + fmtAge(s.age) + ' ago') +
         '</div><div><b>↑ Up</b>' +
         (s.ev === 'ask'
           ? 'Question, just now'
