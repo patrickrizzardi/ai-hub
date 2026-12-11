@@ -1,10 +1,12 @@
 #!/bin/sh
 # cspell:words GOMAXPROCS
 # usage: gate.sh LEASE_DIR COMMAND [ARGS...]
-# A heavy run takes one core slot (a flock on a file), then one more if one is free right now, and
-# runs pinned to their cores. The kernel drops a flock when its holder dies, so a SIGKILL frees the
-# slots with no cleanup. fds 8 (queue) and 9, 7, 6... (slots) must stay below 10: dash opens no
-# higher in a redirection.
+# A heavy run takes one core slot (a flock on a file), then one more if one is free right now and no
+# other run is waiting, and runs pinned to their cores. The kernel drops a flock when its holder
+# dies, so a SIGKILL frees the slots with no cleanup. A run in line holds a shared flock on
+# `waiters`, so the run being admitted can see, without writing anything, whether anyone is behind
+# it. fds 8 (queue), 5 (waiters) and 9, 7, 6 (slots) must stay below 10: dash opens no higher in a
+# redirection, and max slots per run is at most 3 for that reason.
 lease=$1
 shift
 
@@ -21,6 +23,8 @@ poll=$(cat "$lease/poll")
 reportSeconds=$(cat "$lease/report-seconds")
 reportPolls=$(cat "$lease/report-polls")
 
+exec 5<"$lease/waiters"
+flock -s 5
 exec 8<"$lease/queue"
 until flock -w "$reportSeconds" 8; do
   echo "hub: waiting in line for a core slot (a heavy run is ahead of this one)" >&2
@@ -50,8 +54,11 @@ while [ -z "$held" ]; do
   fi
 done
 
-# one more slot only if one is free this instant: alone a run gets 8 cores, a busy box gives 1 slot
+# one more slot only if one is free this instant and nobody waits behind this run: alone a run gets
+# 8 cores, a busy box gives 1 slot
+exec 5<&-
 taken=1
+if ! flock -n "$lease/waiters" true; then maxSlots=1; fi
 fd=7
 slot=0
 while [ "$taken" -lt "$maxSlots" ] && [ "$slot" -lt "$slotCount" ]; do

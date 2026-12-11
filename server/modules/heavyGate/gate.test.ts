@@ -80,6 +80,29 @@ describe('heavy core slots (gate.sh)', () => {
     await Promise.all([lone.proc.exited, second.proc.exited, third.proc.exited]);
   });
 
+  test('High: a run admitted with others in line takes one slot, so the box serves three runs at once', async () => {
+    const lone = startHolder('lone');
+    await until(() => existsSync(lone.announced), 'the lone run to start');
+    const second = startHolder('second');
+    await until(() => existsSync(second.announced), 'the second run to start');
+    const third = startHolder('third');
+    const fourth = startHolder('fourth');
+    await Bun.sleep(400);
+    expect([existsSync(third.announced), existsSync(fourth.announced)]).toEqual([false, false]);
+
+    writeFileSync(lone.release, '');
+    await until(
+      () => existsSync(third.announced) && existsSync(fourth.announced),
+      'both queued runs after the lone run ended',
+    );
+    expect(
+      [third, fourth].map(({ announced }) => readFileSync(announced, 'utf8').trim()).sort(),
+    ).toEqual([coresOf([0]), coresOf([1])]);
+
+    for (const holder of [second, third, fourth]) writeFileSync(holder.release, '');
+    await Promise.all([lone, second, third, fourth].map(({ proc }) => proc.exited));
+  });
+
   test('High: a run killed with SIGKILL frees its slots for the one waiting', async () => {
     const first = startHolder('first');
     await until(() => existsSync(first.announced), 'the first run to start');

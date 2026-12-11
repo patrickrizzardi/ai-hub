@@ -23,6 +23,7 @@ export const writeSlotFiles = (
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true, mode: 0o755 });
   writeFileSync(join(dir, 'queue'), '');
+  writeFileSync(join(dir, 'waiters'), '');
   writeFileSync(join(dir, 'max'), `${maxSlotsPerRun}\n`);
   writeFileSync(join(dir, 'poll'), `${HEAVY_QUEUE_POLL_SECONDS}\n`);
   writeFileSync(join(dir, 'report-seconds'), `${HEAVY_QUEUE_REPORT_SECONDS}\n`);
