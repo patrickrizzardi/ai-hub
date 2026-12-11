@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { allowedCpusFromStatus, slotLayout } from './layout';
@@ -15,27 +15,35 @@ import {
 
 export const heavySlotsDir = (): string => join(tmpdir(), HEAVY_SLOTS_DIR_NAME);
 
+const ensureLockFile = (path: string): void => {
+  closeSync(openSync(path, 'a'));
+};
+
+const replaceFile = (path: string, text: string): void => {
+  const staging = `${path}.new`;
+  writeFileSync(staging, text);
+  renameSync(staging, path);
+};
+
 export const writeSlotFiles = (
   dir: string,
   layout: SlotLayout,
   maxSlotsPerRun: number = HEAVY_MAX_SLOTS_PER_RUN,
 ): void => {
-  rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true, mode: 0o755 });
-  writeFileSync(join(dir, 'queue'), '');
-  writeFileSync(join(dir, 'waiters'), '');
-  writeFileSync(join(dir, 'max'), `${maxSlotsPerRun}\n`);
-  writeFileSync(join(dir, 'poll'), `${HEAVY_QUEUE_POLL_SECONDS}\n`);
-  writeFileSync(join(dir, 'report-seconds'), `${HEAVY_QUEUE_REPORT_SECONDS}\n`);
-  writeFileSync(
+  for (const lockFile of ['queue', 'waiters']) ensureLockFile(join(dir, lockFile));
+  replaceFile(join(dir, 'max'), `${maxSlotsPerRun}\n`);
+  replaceFile(join(dir, 'poll'), `${HEAVY_QUEUE_POLL_SECONDS}\n`);
+  replaceFile(join(dir, 'report-seconds'), `${HEAVY_QUEUE_REPORT_SECONDS}\n`);
+  replaceFile(
     join(dir, 'report-polls'),
     `${Math.ceil(HEAVY_QUEUE_REPORT_SECONDS / HEAVY_QUEUE_POLL_SECONDS)}\n`,
   );
   layout.slots.forEach((cores, slotIndex) => {
-    writeFileSync(join(dir, `slot-${slotIndex}`), '');
-    writeFileSync(join(dir, `cores-${slotIndex}`), `${cores.join(',')}\n`);
+    ensureLockFile(join(dir, `slot-${slotIndex}`));
+    replaceFile(join(dir, `cores-${slotIndex}`), `${cores.join(',')}\n`);
   });
-  writeFileSync(join(dir, 'slots'), `${layout.slots.length}\n`);
+  replaceFile(join(dir, 'slots'), `${layout.slots.length}\n`);
 };
 
 let preparedDir: string | null = null;

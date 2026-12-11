@@ -202,6 +202,24 @@ describe('heavy core slots (gate.sh)', () => {
     expect(startedNames()).toEqual(['w0', 'w1', 'w2']);
   });
 
+  test('High: a hub restart while slots are held hands the held cores to a new run', async () => {
+    const lone = startHolder('lone');
+    await until(() => existsSync(lone.announced), 'the lone run to start');
+    expect(readFileSync(lone.announced, 'utf8').trim()).toBe(coresOf([0, 1]));
+
+    writeSlotFiles(lease, { slots: [0, 1, 2].map(coresOfSlot), reserved: [] }, 2);
+
+    const second = startHolder('second');
+    await until(() => existsSync(second.announced), 'the second run to start');
+    expect(readFileSync(second.announced, 'utf8').trim()).toBe(coresOf([2]));
+    const third = startHolder('third');
+    await Bun.sleep(600);
+    expect(existsSync(third.announced)).toBe(false);
+
+    for (const holder of [lone, second, third]) writeFileSync(holder.release, '');
+    await Promise.all([lone.proc.exited, second.proc.exited, third.proc.exited]);
+  });
+
   test('High: two runs hold the same core at once when slots overlap', async () => {
     const eventLog = join(work, 'events.log');
     const runs = Array.from({ length: 9 }, () =>
