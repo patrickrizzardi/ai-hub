@@ -181,6 +181,19 @@ const namesOfRun = async (
   return rows.map(({ name }) => name).filter((name) => isScratchName(name));
 };
 
+const DROP_CONNECTIONS = 16;
+
+const dropTogether = async (names: Array<string>): Promise<void> => {
+  const waiting = [...names];
+  const worker = async (): Promise<void> =>
+    withAdmin(async (client) => {
+      for (let name = waiting.pop(); name !== undefined; name = waiting.pop()) {
+        await client.query(`DROP DATABASE IF EXISTS ${quoted(name)} WITH (FORCE)`);
+      }
+    });
+  await Promise.all(Array.from({ length: Math.min(DROP_CONNECTIONS, names.length) }, worker));
+};
+
 // Drops every scratch database and role the run `runId` made, at the end of the run, when no file
 // of it is left to hold one: the checkpoint each DROP DATABASE forces is paid here, once the run's
 // files are done, instead of inside a hook. FORCE, as a file killed mid-run leaves its connection
@@ -189,9 +202,7 @@ export const dropRun = async (runId: string): Promise<number> => {
   if (!RUN_ID.test(runId)) throw new Error(`Not a run id: ${runId}`);
   return withAdmin(async (client) => {
     const databases = await namesOfRun(client, { table: 'pg_database', column: 'datname' }, runId);
-    for (const name of databases) {
-      await client.query(`DROP DATABASE IF EXISTS ${quoted(name)} WITH (FORCE)`);
-    }
+    await dropTogether(databases);
     const roles = await namesOfRun(client, { table: 'pg_roles', column: 'rolname' }, runId);
     for (const name of roles) await client.query(`DROP ROLE IF EXISTS ${quoted(name)}`);
     return databases.length;
