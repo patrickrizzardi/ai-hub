@@ -34,12 +34,14 @@ interface LabelledPull {
   base?: { ref?: string };
   labels?: Array<{ name?: string }>;
   changed_files?: number;
+  body?: string | null;
 }
 
 export interface PullRead {
   pull: PullSummary;
   labels: Array<string>;
   changedFiles: number | null;
+  body: string | null;
 }
 
 interface FileAnswer {
@@ -89,6 +91,7 @@ export const readPullRequest = async (
         label.name === undefined ? [] : [label.name],
       ),
       changedFiles: answer.changed_files ?? null,
+      body: answer.body ?? null,
     };
   } catch (error) {
     if (error instanceof DoorVerdictError) throw error;
