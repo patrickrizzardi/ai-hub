@@ -14,6 +14,7 @@ import type { AuthedContext } from '../hooks/auth';
 import { idParam } from './params';
 import { registerDoorVerdictRoutes } from './doorVerdicts';
 import { registerPullListRoutes } from './pullList';
+import { registerAutoMergeReadinessRoutes } from './autoMergeReadiness';
 import { registerLiveWorkRoutes } from './liveWork';
 
 /*
@@ -35,6 +36,7 @@ export const registerProjectRoutes = (api: RouteGroup): void => {
   registerLiveWorkRoutes(api);
   registerDoorVerdictRoutes(api);
   registerPullListRoutes(api);
+  registerAutoMergeReadinessRoutes(api);
 
   api.get('/projects', async (ctx: AuthedContext) =>
     (await findAllProjects(ctx.state.userId)).map((project) => project.get({ plain: true })),
