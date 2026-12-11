@@ -709,11 +709,7 @@ describe('round two: what one pass costs, and what waits', () => {
     expect(seen).toEqual([1, 1, 2]);
   });
 
-  // Bug caught: every pass asking GitHub about every never-pushed worktree (94 of 168 live rows
-  // on 2026-12-11, 1,100 requests an hour), which helped spend the owner's whole hourly limit. A
-  // branch the worktree never pushed and no recorded pull request cannot have a pull request to
-  // judge. Tier: Medium.
-  test('a worktree that never pushed and has no pull request costs GitHub no request', async () => {
+  test('Medium: every pass asking GitHub about every never-pushed worktree with no pull request spends the owner’s hourly limit; it must cost no request', async () => {
     const { reconcileWorktrees } = await import('../modules/worktrees/reconcile');
     const project = await ownProject('unpushed');
     const { row } = await worktreeOn(`unpushed/${crypto.randomUUID().slice(0, 8)}`, project.id);
