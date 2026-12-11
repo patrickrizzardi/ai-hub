@@ -10,6 +10,7 @@ export const PROMPT_TAGS = {
   agentDefinition: 'agent-definition', // AGENT_TAG, platformPrompt.ts
   midTurnMessages: 'mid-turn-messages', // hub block, platformPrompt.ts HUB_BLOCK_TAGS
   writingForTheOwner: 'writing-for-the-owner', // hub block, platformPrompt.ts HUB_BLOCK_TAGS
+  verification: 'verification', // hub block, platformPrompt.ts HUB_BLOCK_TAGS
   toolchains: 'toolchains', // hub block, platformPrompt.ts HUB_BLOCK_TAGS
   shellWaiting: 'shell-waiting', // hub block, platformPrompt.ts HUB_BLOCK_TAGS
   mcpServers: 'mcp-servers', // hub block, platformPrompt.ts HUB_BLOCK_TAGS
