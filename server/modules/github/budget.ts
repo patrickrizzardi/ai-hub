@@ -65,6 +65,8 @@ export class GithubBudget {
       this.counts.add(`${call.caller}:free`, 1, now);
       if (call.background) this.counts.add(`background:${tokenFingerprint(token)}`, -1, now);
     }
+    const resource = headers.get('x-ratelimit-resource');
+    if (resource !== null && resource !== 'core') return;
     const remaining = numberHeader(headers, 'x-ratelimit-remaining');
     const limit = numberHeader(headers, 'x-ratelimit-limit');
     const resetSeconds = numberHeader(headers, 'x-ratelimit-reset');

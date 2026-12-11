@@ -18,10 +18,12 @@ const server = Bun.serve({
   fetch: (request) => {
     const url = new URL(request.url);
     seen.push({ path: url.pathname, ifNoneMatch: request.headers.get('if-none-match') });
+    const searching = url.pathname.startsWith('/search');
     const headers = {
-      'x-ratelimit-remaining': String(remainingHeader),
-      'x-ratelimit-limit': '5000',
-      'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 3000),
+      'x-ratelimit-remaining': searching ? '29' : String(remainingHeader),
+      'x-ratelimit-limit': searching ? '30' : '5000',
+      'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + (searching ? 60 : 3000)),
+      ...(searching ? { 'x-ratelimit-resource': 'search' } : {}),
     };
     if (url.pathname === '/changing') {
       const etag = `"v${answerVersion}"`;
@@ -98,6 +100,16 @@ describe('the background budget guard', () => {
     } finally {
       remainingHeader = 5000;
     }
+  });
+
+  test('Medium: a search or graphql answer carrying its own small limit read as the core limit, so background work stopped after every issue search', async () => {
+    const token = freshToken();
+    await api.request(token, 'GET', '/sample');
+    await api.request(token, 'GET', '/search/issues?q=x');
+    const background = await asBackground('worktreeReconcile', async () =>
+      api.request<{ ok: boolean }>(token, 'GET', '/sample'),
+    );
+    expect(background.ok).toBe(true);
   });
 
   test('Medium: background work spending past its hourly cap; another token must keep its own allowance', async () => {
