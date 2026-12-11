@@ -1483,6 +1483,27 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
     }
   });
 
+  test('High: the gate merging into a base its verdict was never judged against, after the pull request was retargeted; allowed only for the base the verdict read', async () => {
+    const { autoMergeDecision } = await import('../modules/autoMerge/autoMerge');
+    const w = await shared('gated');
+    const { sha } = await pushedPull(w, 67, { manifest: NO_UI_MANIFEST, changed: ['src/lib.rs'] });
+    const asked = (baseRef: string): ReturnType<typeof autoMergeDecision> =>
+      autoMergeDecision({
+        userId: w.user,
+        projectId: w.project,
+        prNumber: 67,
+        headSha: sha,
+        baseRef,
+        draft: false,
+      });
+    expect(await asked('main')).toMatchObject({ allowed: true });
+    expect(await asked('release')).toEqual({
+      allowed: false,
+      why: 'its verdict was judged against base main, not the release being merged into',
+      hubMerges: false,
+    });
+  });
+
   test('High: a project with no required checks filing a card per pull request, or none, or a merge going through unchecked', async () => {
     const w = await world('gated');
     const pulls = [
