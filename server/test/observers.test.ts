@@ -20,13 +20,6 @@ import {
 } from './turnStub';
 import type { Run } from './turnStub';
 
-/*
- * Observer lines through the real hub (harness.ts, turnStub.ts): the org line over REST, the tree an
- * observer session is keyed to, the feed cut by a cursor, the run the stored rows trigger, and the
- * suggest tool. Only the agent runner is replaced; the observer session is a real session whose
- * run is the stub's.
- */
-
 let h: Harness;
 
 beforeAll(async () => {
@@ -129,10 +122,7 @@ const observerOf = async (world: World, rootSessionId: string): Promise<Run> => 
 };
 
 describe('observe lines in the org chart', () => {
-  // High tier (authorization: a line grants a tool). Bug caught: an observe line refused or stored as
-  // another kind, a back brief let onto it, the target getting the observer's tool, or an observer
-  // that may watch only one agent.
-  test('draws several observe lines from one seat and grants suggest to the observer alone', async () => {
+  test("draws several observe lines from one seat and grants suggest to the observer alone [High] catches an observe line refused or stored as another kind, a back brief let onto it, the target getting the observer's tool, or an observer that may watch only one agent", async () => {
     const world = await worldOf();
     const seats = await Promise.all(
       [world.lead, world.sub, world.outsider].map(async (agentId) =>
@@ -183,9 +173,7 @@ describe('observe lines in the org chart', () => {
 });
 
 describe('the session tree', () => {
-  // High tier (the key an observer session is found by). Bug caught: a hand-off of the root giving
-  // the successor's subtree a different root, which would start a second observer for one tree.
-  test('keeps one root through a hand-off of the root session', async () => {
+  test("keeps one root through a hand-off of the root session [High] catches a hand-off of the root giving the successor's subtree a different root, which would start a second observer for one tree", async () => {
     const world = await worldOf();
     const accountId = (
       await Session.findOne({ attributes: ['accountId'], where: { userId: world.user } })
@@ -224,10 +212,7 @@ describe('the session tree', () => {
 });
 
 describe('the feed', () => {
-  // High tier (what an observer is shown). Bug caught: a tool call or tool result reaching the
-  // feed, thinking dropped, an old row shown again after the cursor moved, or a first look that
-  // starts at the whole history.
-  test('has text and thinking only, from the cursor on, and starts a first look at the last turn', async () => {
+  test('has text and thinking only, from the cursor on, and starts a first look at the last turn [High] catches a tool call or tool result reaching the feed, thinking dropped, an old row shown again after the cursor moved, or a first look that starts at the whole history', async () => {
     const world = await worldOf();
     const lead = await startLead(world, 'feed1');
     const id = lead.sessionId;
@@ -254,12 +239,7 @@ describe('the feed', () => {
 });
 
 describe('the observer run and suggest', () => {
-  // Medium tier (the whole flow across sessions). Bug caught: no observer run after a stored row,
-  // the observer fed tool output, a second observer session for one tree, two trees sharing one
-  // observer session, a feed that repeats what it showed, the observer's own suggestion coming back to
-  // it in the next feed, the observer's agent keeping a tool of its own (Bash), and a suggestion that
-  // does not reach the watched session mid-run named as the observer's.
-  test('looks when a watched session says something, keeps one observer per tree, and suggests into the run', async () => {
+  test("looks when a watched session says something, keeps one observer per tree, and suggests into the run [Medium] catches no observer run after a stored row, the observer fed tool output, a second observer session for one tree, two trees sharing one observer session, a feed that repeats what it showed, the observer's own suggestion coming back to it in the next feed, the observer's agent keeping a tool of its own (Bash), and a suggestion that does not reach the watched session mid-run named as the observer's", async () => {
     const world = await worldOf();
     const lead = await startLead(world, 'obs1');
     const leadTools = toolsOf(lead);
@@ -338,9 +318,7 @@ describe('the observer run and suggest', () => {
     release('obs1-sub');
   });
 
-  // High tier (a suggestion goes only where the line points). Bug caught: a suggestion to a
-  // handed-off session lost on a session that no longer works, instead of its successor.
-  test('passes a suggestion on to the successor of a handed-off session', async () => {
+  test('passes a suggestion on to the successor of a handed-off session [High] catches a suggestion to a handed-off session lost on a session that no longer works, instead of its successor', async () => {
     const world = await worldOf();
     const lead = await startLead(world, 'obs3');
     await sayAs(lead.sessionId, { text: 'BEFORE_HAND_OFF' });
@@ -365,10 +343,7 @@ describe('the observer run and suggest', () => {
     release('obs3');
   });
 
-  // Medium tier. Bug caught: an observer session that grows without bound over a long tree, or a
-  // fresh one that forgets what was already suggested and repeats it, or loses its cursors and
-  // shows the whole tree again.
-  test('replaces an observer session past the context limit with one that remembers its suggestions', async () => {
+  test('replaces an observer session past the context limit with one that remembers its suggestions [Medium] catches an observer session that grows without bound over a long tree, or a fresh one that forgets what was already suggested and repeats it, or loses its cursors and shows the whole tree again', async () => {
     const world = await worldOf();
     const lead = await startLead(world, 'obs4');
     await sayAs(lead.sessionId, { text: 'ROLL_TEXT_ONE' });

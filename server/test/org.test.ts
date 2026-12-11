@@ -372,10 +372,7 @@ describe('the org chart over REST', () => {
 });
 
 describe('an approved org change that changes a line kind', () => {
-  // Medium tier. Bug: an approved changeLineKind from a delegate line with its back brief on, to
-  // any kind but consult, left the back brief on, so the line's own check refused it (a back brief
-  // is a delegate line's alone) and the whole approval rolled back.
-  test('a delegate line with a back brief becomes an observe line with the back brief off', async () => {
+  test("a delegate line with a back brief becomes an observe line with the back brief off [Medium] catches an approved change of a delegate line with its back brief on to any kind but consult, which left the back brief on, so the line's own check refused it and the whole approval rolled back", async () => {
     const user = await h.newUser();
     const agents = await newAgents(user, ['Chief', 'Worker']);
     const [chief = 0, worker = 0] = agents;

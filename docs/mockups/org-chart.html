@@ -1600,7 +1600,6 @@
   .ln.con .vis {
     stroke-dasharray: calc(6px * var(--ls, 1)) calc(4px * var(--ls, 1));
   }
-  /* observe: teal round dots, a diamond on the watched seat, a square start on the observer */
   .ln.obs {
     --lc: var(--line-observe);
   }
@@ -1758,7 +1757,6 @@
   .hd:hover.hr {
     background: color-mix(in srgb, var(--line-consult) 40%, var(--region));
   }
-  /* Alt held: the side handles draw observe lines, so they turn teal and dotted */
   body.altheld .hd.hl,
   body.altheld .hd.hr {
     box-shadow: inset 0 0 0 1.5px var(--line-observe);
@@ -2435,7 +2433,6 @@
         '</defs>'
       );
     }
-    /* kind del|con|obs, cls extra classes, prog 0..1 draws the line in */
     function lineSVG(l, cls, prog) {
       var d = dpath(l.pts, 6),
         p0 = l.pts[0],
@@ -3898,7 +3895,6 @@
       };
     }
 
-    /* may src observe dst? observe lines skip the loop, upward and level rules: only self and duplicate refuse */
     function canObserve(src, dst) {
       if (src === 'pat' || dst === 'pat')
         return {
@@ -5335,7 +5331,6 @@
         spawned: 0,
         entered: false,
       };
-    /* an observer's Via: three names, then "and N more"; "this tree" when none are known */
     function observingText(names) {
       if (!names.length) return 'this tree';
       if (names.length <= 3) return names.join(', ');
@@ -6866,7 +6861,6 @@
         drawAll();
       }
     });
-    /* Alt held: the side handles turn teal and draw observe lines (the kind is read on drop) */
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Alt') document.body.classList.add('altheld');
     });

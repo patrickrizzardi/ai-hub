@@ -293,11 +293,7 @@ test('a group edit has no effect on dispatch, consult, tools or attachment', () 
   });
 });
 
-// Bug caught: code that branched on the line kind as if it were delegate or consult, so an observe
-// line was worded as an "a observe line" running both ways (↔), and orgEffectOf, built from the
-// delegate and consult pairs alone, said an observe-only change does nothing. Tier: High (the
-// effect is what the owner reads before approving an agent's new reach).
-test('an observe line is worded as one-way and counted as an effect of its own', () => {
+test('an observe line is worded as one-way and counted as an effect of its own [High] catches code that branched on the line kind as if it were delegate or consult, so an observe line was worded as running both ways (↔), and orgEffectOf, built from the delegate and consult pairs alone, said an observe-only change does nothing', () => {
   const nameOf = (id: number): string => agents.get(id) ?? `#${id}`;
   expect(editSentence(line('addLine', LONE, RESEARCHER, 'observe'), nameOf, 'you')).toBe(
     'Add an observe line: Lone → Researcher',

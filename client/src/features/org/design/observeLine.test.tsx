@@ -11,12 +11,7 @@ const lineWrites = (
 ): Array<unknown> =>
   requests.filter((r) => r.method === 'POST' && r.path === '/org/lines').map((r) => r.body);
 
-// Bug: an Alt drag from a side handle is saved as a consult line (the kind is read before the
-// drop, not at it), a second observe line to the same seat is sent to the server instead of refused
-// where it was dropped, the observe line cannot be opened and removed like the other two kinds, or
-// the chart summary counts consult lines and says nothing of observe ones.
-// Tier: Medium (user flow writing to the chart).
-test('an Alt drag from a side handle draws an observe line, a duplicate is refused, and it is removed with Delete', async () => {
+test('an Alt drag from a side handle draws an observe line, a duplicate is refused, and it is removed with Delete [Medium] catches an Alt drag from a side handle saved as a consult line (the kind is read before the drop, not at it), a second observe line to the same seat sent to the server instead of refused where it was dropped, the observe line not opened and removed like the other two kinds, or the chart summary counting consult lines and saying nothing of observe ones', async () => {
   const hub = fakeHub('unused');
   render(<Harness transport={hub.transport} />);
   const altAt = (type: string, x: number, y: number): PointerEvent =>

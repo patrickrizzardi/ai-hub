@@ -29,7 +29,6 @@ interface BaseProps {
   /** This seat is in a fault, shown red while a seat is dragged. */
   readonly bad: boolean;
   readonly link: LinkRole | null;
-  /** Alt is held: the side handles draw an observe line. */
   readonly observing?: boolean;
   readonly onPress: (event: PointerEvent<HTMLDivElement>) => void;
   readonly onHandle: (side: HandleSide, event: PointerEvent<HTMLElement>) => void;

@@ -139,7 +139,6 @@ export const sessionGranted = async (
     sessionId: string;
     agentId: number;
     consult: boolean;
-    // an observer session (observers/): served suggest alone, whatever else its agent is granted
     observe?: boolean;
   },
 ): Promise<NoteResult<Array<HubToolName>>> => {

@@ -173,8 +173,6 @@ const dashOf = (line: DrawnPath): string => {
 
 /**
  * The lines of a canvas: delegate lines blue and solid with a solid head, consult lines purple and
- * dashed with an open chevron, observe lines teal and dotted with a diamond head and a square start,
- * and a start mark on each. The colour says the kind and the dashes say it a second time. Each line has a wide transparent path under it to click.
  */
 export const LineLayer = ({ paths, onSelect }: LineLayerProps): ReactElement => (
   <svg

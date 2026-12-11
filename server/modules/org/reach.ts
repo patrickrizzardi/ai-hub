@@ -149,7 +149,6 @@ export const consultReach = async (userId: number, agentId: number): Promise<Del
   return { seated: rows.length > 0, targets: targetsOf(rows) };
 };
 
-// The seats the caller's seat has an observe line out to: the agents it observes, each once.
 export const observedReach = async (userId: number, agentId: number): Promise<DelegateReach> => {
   const rows = await sequelize.query<ReachRow>(
     `SELECT DISTINCT "to"."agentId", "a"."name", "a"."description", "to"."maxRunning", "l"."backBrief", "l"."closingChecklist"
@@ -164,7 +163,6 @@ export const observedReach = async (userId: number, agentId: number): Promise<De
   return { seated: rows.length > 0, targets: targetsOf(rows) };
 };
 
-// The agents with an observe line to the seat of `agentId`: its observers, ascending.
 export const observersOf = async (userId: number, agentId: number): Promise<Array<number>> =>
   (
     await sequelize.query<{ agentId: number }>(

@@ -44,8 +44,6 @@ const step: Step = {
     });
   },
 
-  // High: the new line kind and session mode accepted and made-up ones still refused, and the three
-  // observer tables take a row that names an existing tree
   afterUp: async (db: Db) => {
     await db.probe(async (q) => {
       expect(await insertLine(q, 'observe')).toBeNull();
@@ -85,8 +83,6 @@ const step: Step = {
     });
   },
 
-  // High: a down that fails on an observe line or an observe session stored after the up, or leaves
-  // an observer session running with every tool
   beforeDown: async (db: Db) => {
     await db.rows(
       `INSERT INTO "orgLines" ("userId", "fromSeatId", "toSeatId", "kind") VALUES ($1, $2, $3, 'observe')`,

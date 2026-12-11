@@ -12,8 +12,6 @@ import type { RunOptions } from './execute';
  *  - work     no restriction: the hook says nothing and the agent's tool settings decide.
  *  - consult  only the tools in CONSULT_TOOLS run; every other call is denied with a reason the
  *             model reads in place of the tool's result.
- *  - observe  only the hub's suggest tool runs (an observer session, observers/): it reads the
- *             feed in its messages and has no file, shell or other hub tool.
  *  - brief    the same tools as consult, denied with a reason of its own: the agent is writing a
  *             back brief and nothing else runs until its dispatcher approves it.
  *

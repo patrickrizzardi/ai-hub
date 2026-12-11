@@ -314,7 +314,6 @@ const debriefBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null
   };
 };
 
-// The agents the seat observes (observe lines out), from the same read suggest's reach check uses.
 const observeBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> => {
   const { targets } = await observedReach(userId, agentId);
   if (targets.length === 0) return null;
@@ -370,8 +369,6 @@ export const lineContextBlocks = async (
   return built.flat();
 };
 
-// The blocks the agent's seat gets now, in BLOCKS order (only the kinds named in `only`, when given:
-// an observer session's), each with its measured token count.
 export const buildLineContext = async (
   agent: Pick<AgentView, 'id' | 'userId'>,
   only?: ReadonlyArray<string>,

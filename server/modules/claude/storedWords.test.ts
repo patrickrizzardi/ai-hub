@@ -61,9 +61,9 @@ const cases: Array<[string, SessionStoreEntry, boolean]> = [
   ['a summary entry', entryOf({ type: 'summary', message: { content: 'text' } }), false],
 ];
 
-// Medium tier (what wakes an observer). Bug caught: a tool call or tool result, a blank text or an
-// entry type that is not talk waking every observer of a watched session, so each tool call costs
-// an observer run, or a message, text or thinking not waking it, so the observer never looks.
-test.each(cases)('%s', (_name, entry, expected) => {
-  expect(carriesWords(entry)).toBe(expected);
-});
+test.each(cases)(
+  '%s [Medium] catches a tool call or tool result, a blank text or an entry type that is not talk waking every observer of a watched session, so each tool call costs an observer run, or a message, text or thinking not waking it, so the observer never looks',
+  (_name, entry, expected) => {
+    expect(carriesWords(entry)).toBe(expected);
+  },
+);

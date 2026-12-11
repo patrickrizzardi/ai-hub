@@ -70,13 +70,13 @@ describe('the mode hook', () => {
   // running in a consult session (a write, a command, a subagent, a hub tool that dispatches or
   // consults onward, a tool the list did not foresee), a brief session let run a command before
   // its back brief is approved or kept from reading, a work session restricted, or a hook that
-  // fails open when it cannot read the mode, or an observer session (it watches another agent's
-  // work) let run anything but suggest: a file read or write, a command, a subagent, or a hub tool
-  // that dispatches, consults or changes the hub.
-  test.each(cases)('%s', async (_name, getMode, toolName, expected) => {
-    const output = await modeHook(getMode)(call(toolName), 'toolu_test', {
-      signal: new AbortController().signal,
-    });
-    expect(decisionOf(output)).toBe(expected);
-  });
+  test.each(cases)(
+    "%s [High] catches any tool but Read, Grep and Glob running in a consult session (a write, a command, a subagent, a hub tool that dispatches or consults onward, a tool the list did not foresee), a brief session letting run a command before its back brief is approved or keeping it from reading, a work session restricted, a hook failing open when it cannot read the mode, or an observer session (it watches another agent's work) letting run anything but suggest: a file read or write, a command, a subagent, or a hub tool that dispatches, consults or changes the hub",
+    async (_name, getMode, toolName, expected) => {
+      const output = await modeHook(getMode)(call(toolName), 'toolu_test', {
+        signal: new AbortController().signal,
+      });
+      expect(decisionOf(output)).toBe(expected);
+    },
+  );
 });

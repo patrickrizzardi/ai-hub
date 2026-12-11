@@ -88,7 +88,6 @@ export const TransitiveSwatch = (): ReactElement => (
 
 const legendItem = 'inline-flex cursor-help items-center gap-1.5 whitespace-nowrap';
 
-/** The bar over a canvas: the three line kinds as drawn, each with its meaning on hover, then a hint. */
 export const LineLegend = ({
   transitive = false,
   hint,

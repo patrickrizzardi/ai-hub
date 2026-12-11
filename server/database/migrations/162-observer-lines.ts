@@ -1,19 +1,6 @@
 import type { Transaction } from 'sequelize';
 import { sequelize } from '../models';
 
-/*
- * Observer lines (shared/validation/Org.ts, server/modules/observers/). The orgLines kind check
- * gains 'observe', the sessions mode check gains 'observe', and three tables hold the observers:
- * observerSessions (one row per observer agent and session tree, naming the tree's root session
- * and the observer's current session), observerCursors (per watched session, the last transcript
- * row the observer was shown) and observerSuggestions (what the observer sent, for the recap a
- * fresh observer session starts with).
- *
- * The down deletes every observe line and the three tables, and turns an observe session to
- * 'consult' (read-only, no hub tools) before narrowing the mode check, since a session left in
- * 'work' would run unrestricted.
- */
-
 const run = async (transaction: Transaction, sql: string): Promise<void> => {
   await sequelize.query(sql, { transaction });
 };

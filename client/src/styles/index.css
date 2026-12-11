@@ -140,7 +140,6 @@
   --color-st-parked: #8796ad;
   --color-st-done: #3ecf8e;
   --color-st-cancelled: #4a5058;
-  /* the org chart's three line kinds: delegate is blue and solid, consult purple and dashed, observe teal and dotted */
   --color-line-delegate: #5b8def;
   --color-line-consult: #a77cf0;
   --color-line-observe: #2fb7a8;

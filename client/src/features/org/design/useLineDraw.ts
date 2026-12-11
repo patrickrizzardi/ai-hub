@@ -29,8 +29,6 @@ export interface LineDraw {
 }
 
 /**
- * Drawing a line: a drag from a seat's bottom handle (delegate) or a side handle (consult, or
- * observe while Alt is held, read live and again on drop) onto another seat. While it is dragged every seat shows whether it would take the line and the seat
  * under the pointer says why; on release a line the chart's rules allow is created (POST), and one
  * they refuse leaves its reason on screen. A seat may have several leaders, so a delegate line onto a
  * seat that already has one adds a leader and the toast says "also". The owner has a bottom handle

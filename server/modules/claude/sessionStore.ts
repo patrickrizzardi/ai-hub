@@ -63,8 +63,6 @@ type WordsListener = (sessionId: string) => void;
 
 const wordsListeners = new Set<WordsListener>();
 
-// Called with the session id after a batch of its main transcript that holds something said is
-// stored (observers/trigger.ts); a listener must not throw.
 export const onWordsStored = (listener: WordsListener): void => {
   wordsListeners.add(listener);
 };

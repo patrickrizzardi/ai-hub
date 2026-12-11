@@ -17,7 +17,6 @@ import type { OrgLineKind } from '../validation/Org';
  *  1. unknownSeat   an end is not a seat of this chart (another user's seat included)
  *  2. self          both ends are one seat
  *  3. duplicate     the same line (same ends, same kind) exists
- *  Consult and observe lines stop here: they may run in any direction and form any loop.
  *  4. upward        the target already delegates directly to the source
  *  5. loop          the target already reaches the source down a longer chain of delegate lines
  *  6. level         the target's level is the same as or above the source's, unless both are level 1
@@ -218,8 +217,6 @@ export const lineRefusal = (
 /*
  * The hub tools a seat's own lines grant (org/reach.ts grantedHubTools reads through this, and so
  * does the Inbox's account of what an org change does): a delegate line out grants the dispatcher's
- * tools, a delegate line in grants ask_agent, a consult line at either end grants consult_agent, an
- * observe line out grants suggest (an observe line in grants nothing), and
  * a seat with several kinds of line gets their union. In hubTools order; none for no lines.
  */
 export const DISPATCHER_TOOLS: ReadonlyArray<HubToolName> = [

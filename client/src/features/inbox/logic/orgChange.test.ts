@@ -16,9 +16,7 @@ const shapeWith = (lines: OrgShape['lines']): OrgShape => ({
   groups: [],
 });
 
-// Bug: an org change that adds or removes an observe line showed no chart row, so the owner
-// approved it without seeing the line. Tier: Medium (what the owner sees before approving).
-test('an added or removed observe line gets its own chart row, marked and in the observer-to-watched order', () => {
+test('an added or removed observe line gets its own chart row, marked and in the observer-to-watched order [Medium] catches an org change that adds or removes an observe line with no chart row, so the owner approved it without seeing the line', () => {
   const [added] = chartRows(
     shapeWith([{ from: 2, to: 1, kind: 'observe' }]),
     shapeWith([
@@ -47,10 +45,7 @@ test('an added or removed observe line gets its own chart row, marked and in the
   expect(removed?.after).toEqual([]);
 });
 
-// Bug: an observe-only change got no "What it does" sentence (orgEffectOf read delegate and consult
-// pairs alone), so the owner approved a seat reading other agents' sessions without being told.
-// It widens no dispatch or consult, so the amber box stays away. Tier: Medium.
-test('an observe line gets an effect sentence saying read and suggest only, and no widened box', () => {
+test('an observe line gets an effect sentence saying read and suggest only, and no widened box [Medium] catches an observe-only change getting no "What it does" sentence (orgEffectOf read the delegate and consult pairs alone), so the owner approved a seat reading other agents\' sessions without being told', () => {
   const without = shapeWith([]);
   const withLine = shapeWith([{ from: 2, to: 1, kind: 'observe' }]);
 

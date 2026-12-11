@@ -11,9 +11,7 @@ const gated = (): { release: () => void; promise: Promise<void> } => {
 };
 
 describe('the observer look gate', () => {
-  // High tier (a state machine). Bug caught: a stored row during a look queuing a second look per
-  // row, or being lost: three rows arriving while one look runs must make exactly one follow-up.
-  test('rows arriving during a look make exactly one follow-up look', async () => {
+  test('rows arriving during a look make exactly one follow-up look [High] catches a stored row during a look queuing a second look per row, or being lost', async () => {
     const first = gated();
     const looks: Array<string> = [];
     const gate = lookGateOf(
@@ -33,9 +31,7 @@ describe('the observer look gate', () => {
     expect(looks).toEqual(['root-a', 'root-a']);
   });
 
-  // High tier. Bug caught: a look sent while the observer session is still running (two runs of one
-  // observer in flight), or a busy observer's pending rows dropped instead of picked up when it settles.
-  test('waits while the observer is busy and looks once it settles, with no backlog', async () => {
+  test("waits while the observer is busy and looks once it settles, with no backlog [High] catches a look sent while the observer session is still running, or a busy observer's pending rows dropped instead of picked up when it settles", async () => {
     let busy = true;
     const looks: Array<number> = [];
     const gate = lookGateOf(
@@ -55,9 +51,7 @@ describe('the observer look gate', () => {
     expect(looks).toEqual([0]);
   });
 
-  // High tier. Bug caught: one tree's look blocking or consuming another tree's, which would give
-  // one observer session two trees' feeds.
-  test('keeps a state per observer and tree', async () => {
+  test("keeps a state per observer and tree [High] catches one tree's look blocking or consuming another tree's", async () => {
     const looks: Array<string> = [];
     const gate = lookGateOf(
       async (key) => {
@@ -69,8 +63,7 @@ describe('the observer look gate', () => {
     expect(looks.toSorted()).toEqual(['root-a', 'root-b']);
   });
 
-  // High tier. Bug caught: a failed look leaving the key stuck as "looking", so the observer never looks again.
-  test('a failed look is reported and the next row looks again', async () => {
+  test('a failed look is reported and the next row looks again [High] catches a failed look leaving the key stuck as "looking", so the observer never looks again', async () => {
     let attempts = 0;
     const gate = lookGateOf(
       async () => {

@@ -35,17 +35,6 @@ export const seatRow = (id: number, agentId: number, x: number, y: number): OrgS
   updatedAt: stamp,
 });
 
-/*
- * A hub with two seats in one column, the planner (seat 1) above the executor (seat 2), plus any
- * `extra` seats and lines. The network is mocked at the HTTP boundary, as the Library's flow tests
- * do: every request the page makes goes through its real request code and lands here. `refuseConsult`
- * makes the server refuse a consult line the way it would for a line the client's own check let
- * through. Deleting a seat that is gone answers 404. `forget` deletes a seat the way another tab would,
- * without this page being told. A group's projects are linked and unlinked as the server answers
- * (an unlink names the agents that lost the project, those holding it by hand kept it); project 2
- * is refused, as a project deleted by another tab would be. `agentProjects` sets the projects
- * attached by hand to an agent, `seatGroups` the group of a seat.
- */
 export const fakeHub = (
   refuseConsult: string,
   extra: {
@@ -98,7 +87,6 @@ export const fakeHub = (
     Object.assign(seat, body);
     return json(seat);
   };
-  // a line is added as the server would (a consult is refused with `refuseConsult`) or deleted
   const answerLine = (method: string, path: string, body: unknown): Response | null => {
     if (method === 'POST' && path === '/org/lines') {
       const wanted = body as Pick<
@@ -142,7 +130,6 @@ export const fakeHub = (
     }
     return json({ groups, agents: library.agents.filter((row) => lost.includes(row.id)) });
   };
-  // groups as the server answers: a name is trimmed and unique ignoring case (409), a delete ungroups its seats
   const answerGroup = (method: string, path: string, body: unknown): Response | null => {
     const name = (body as { name?: string } | undefined)?.name?.trim() ?? '';
     const taken = (ignoring: number): boolean =>
@@ -258,10 +245,6 @@ export const Harness = ({ transport }: { readonly transport: Transport }): React
 export const at = (type: string, x: number, y: number): PointerEvent =>
   new PointerEvent(type, { clientX: x, clientY: y, button: 0, pointerId: 1, bubbles: true });
 
-/*
- * Presses an element at `from`, drags to a point in the world (the test canvas is unscaled) and lets
- * go. A seat or a handle follows the pointer on the window once pressed.
- */
 export const drag = (
   handle: Element,
   to: { x: number; y: number },

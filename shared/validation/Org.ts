@@ -22,13 +22,6 @@ import { StagedIdsSchema } from './BulkAgent';
  *                   and did not do), on by default (migration 46).
  *  - consult line   a question line between two seats, in either direction; exempt from the
  *                   upward, loop and one-delegator rules. It grants no dispatch.
- *  - observe line   from an observer seat to a watched seat (migration 162, server/modules/observers/):
- *                   the observer's agent reads what is said in sessions of the watched agent and may
- *                   send a suggestion into them (suggest). It stops, changes and dispatches nothing,
- *                   and grants no dispatch. One seat may have several observe lines out, so it
- *                   watches several agents; exempt from the upward, loop and one-delegator rules
- *                   like a consult line, and attaches nothing. Two seats with an observe line from
- *                   one to the other are allowed.
  *  - owner line     from the owner to a seat, at most one per seat (orgOwnerLines, not orgLines).
  *                   It changes only what the seat's agent is told: that it reports to the owner,
  *                   by name. Nothing the hub enforces reads it (reach, granted hub tools, the

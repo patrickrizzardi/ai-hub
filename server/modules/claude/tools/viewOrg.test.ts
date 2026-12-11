@@ -19,10 +19,7 @@ const chart: OrgChartEntry = {
   reportsToOwner: [],
 };
 
-// Bug: view_org printed an observe line as "<->" (a two-way consult) and with the delegate-only
-// "closing checklist on" switch, so an agent read a one-way watch as a mutual one with switches
-// it does not have. Tier: Medium (the text agents plan their reach from).
-test('view_org shows an observe line one-way, with no delegate switches, and says what it is', async () => {
+test('view_org shows an observe line one-way, with no delegate switches, and says what it is [Medium] catches view_org printing an observe line as "<->" (a two-way consult), and with the delegate-only "closing checklist on" switch, so an agent reads a one-way watch as a mutual one with switches it does not have', async () => {
   const ops = { orgChart: async () => chart } as unknown as HubOps;
   const result = (await viewOrgTool(ops).handler({ agentId: undefined }, {} as never)) as ToolText;
   const text = result.content.map((part) => part.text).join('\n');

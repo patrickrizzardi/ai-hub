@@ -506,8 +506,6 @@ export interface HubOps
   // copies a file of the caller's own session into the session that dispatched it or the owner's
   // main chat and sends it with a hub message (sessions/hubForward.ts, images/pass.ts)
   forwardFile: (fileId: string, to: ForwardTarget) => Promise<ForwardedFile>;
-  // sends a suggestion into a session the caller's observer session watches, or into its hand-off
-  // successor, and answers the session it reached (sessions/hubSuggest.ts)
   suggest: (sessionId: string, text: string) => Promise<{ sessionId: string; agentName: string }>;
   // hands the caller's own session's work to a fresh successor, answers its session id, and ends the
   // caller's step; a refusal (a conflict of handOff.ts) is a HubToolError (sessions/hubHandOff.ts)
