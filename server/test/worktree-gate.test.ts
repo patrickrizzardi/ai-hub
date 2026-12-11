@@ -1616,7 +1616,7 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
     expect(await readinessCards(w)).toEqual([]);
   });
 
-  test('Medium: an agent opening a pull request in a project that is not ready without being told, or the owner having no card', async () => {
+  test('Medium: an agent opening a pull request in a project that is not ready without being told, or the owner getting a card', async () => {
     const w = await world('gated');
     const branch = 'agent/gate-68';
     const { session, sha } = await withCommit(w, branch, {
@@ -1636,7 +1636,7 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
     });
     const opened = await session.call('mcp__hub__pr_create', { title: 'Work', body: 'Work' });
     expect(opened.text).toContain('not ready for auto-merge, missing:');
-    expect(await readinessCards(w)).toHaveLength(1);
+    expect(await readinessCards(w)).toEqual([]);
     expect((await detailOf(w, requestOf(opened.text))).proposed['draft']).toBe(true);
   });
 

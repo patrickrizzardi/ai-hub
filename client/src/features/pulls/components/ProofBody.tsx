@@ -7,6 +7,7 @@ import { Icon } from '@/components/ui/Icon';
 
 import { shortSha } from '../../artifacts/logic/proofFrames';
 import type { HeadChoice, ProofView } from '../logic/proofView';
+import { PrContentPanel } from './PrContentPanel';
 import { CiPanel, CoverageGrid, DriveList } from './DriveRail';
 import { DrivePlayer } from './DrivePlayer';
 import { PageBar } from './ProofStates';
@@ -14,6 +15,12 @@ import { VerdictStrip } from './VerdictStrip';
 
 const timeText = (iso: string): string =>
   new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+
+const noDriveText = (hasTouchedPaths: boolean): string => {
+  const appears =
+    'A drive appears here when an agent drives the app through this PR’s paths with the browser tools and its browser closes. Each one brings its video, screenshots and the routes it visited.';
+  return hasTouchedPaths ? `${appears} Until then every touched path counts as undriven.` : appears;
+};
 
 interface ProofBodyProps {
   readonly view: ProofView;
@@ -35,6 +42,25 @@ export const ProofBody = ({
   const selected =
     view.drives.find((entry) => entry.drive.id === pickedDriveId) ?? view.drives[0] ?? null;
   const title = view.prTitle === null ? `PR #${prNumber}` : `PR #${prNumber} · ${view.prTitle}`;
+
+  let stage: ReactElement | null = null;
+  if (selected !== null) {
+    stage = (
+      <DrivePlayer
+        key={selected.drive.id}
+        entry={selected}
+        agentName={agentNameOf(selected.drive.sessionId)}
+        headSha={view.headSha}
+      />
+    );
+  } else if (!view.touchesNoScreen) {
+    stage = (
+      <EmptyState
+        title={`No drives on ${shortSha(view.headSha)} yet`}
+        description={noDriveText(view.entries.length > 0)}
+      />
+    );
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-y-auto bg-region">
@@ -96,23 +122,13 @@ export const ProofBody = ({
         reasons={view.reasons}
         ci={view.ciSummary}
         coverage={view.coverage}
+        touchesNoScreen={view.touchesNoScreen}
         olderHeadSha={choice.older ? shortSha(view.headSha) : null}
       />
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_400px] max-lg:grid-cols-1">
-        <div className="bg-bg px-5 py-[18px] max-sm:px-3.5">
-          {selected === null ? (
-            <EmptyState
-              title={`No drives on ${shortSha(view.headSha)} yet`}
-              description="A drive appears here when an agent drives the app through this PR’s paths with the browser tools and its browser closes. Each one brings its video, screenshots and the routes it visited. Until then every touched path counts as undriven."
-            />
-          ) : (
-            <DrivePlayer
-              key={selected.drive.id}
-              entry={selected}
-              agentName={agentNameOf(selected.drive.sessionId)}
-              headSha={view.headSha}
-            />
-          )}
+        <div className="grid content-start gap-5 bg-bg px-5 py-[18px] max-sm:px-3.5">
+          {view.touchesNoScreen ? <PrContentPanel view={view} /> : null}
+          {stage}
         </div>
         <aside
           aria-label="Drives, coverage and CI"

@@ -71,21 +71,22 @@ export const buildRunOptions = async (
   const { runbooks, rules, notes } = rows;
   const globHooks = globRules(rules, cwd, recordRuleInjections);
   const consult = mode === 'consult';
-  // a consult session gets no remote MCP servers; the rows carry no key
-  const remoteMcp = consult
-    ? []
-    : (await findMcpServers(agent.userId, agent.mcpServerIds)).map(
-        ({ id, userId, name, url, secretId, oauthSecretId, sshServerId, sshPort }) => ({
-          id,
-          userId,
-          name,
-          url,
-          secretId,
-          oauthSecretId,
-          sshServerId,
-          sshPort,
-        }),
-      );
+  const observe = mode === 'observe';
+  const remoteMcp =
+    consult || observe
+      ? []
+      : (await findMcpServers(agent.userId, agent.mcpServerIds)).map(
+          ({ id, userId, name, url, secretId, oauthSecretId, sshServerId, sshPort }) => ({
+            id,
+            userId,
+            name,
+            url,
+            secretId,
+            oauthSecretId,
+            sshServerId,
+            sshPort,
+          }),
+        );
   // a work session's Bash calls are guarded against freezing (bashIdle/hook.ts); consult and brief
   // sessions have Bash denied by the mode hook, which has the only PreToolUse entry there
   const hooks =
@@ -99,7 +100,7 @@ export const buildRunOptions = async (
     maxTurns,
     tools: withAlwaysOnClaudeTools(
       [
-        ...agent.tools.filter((name) => !isHubTool(name)),
+        ...(observe ? [] : agent.tools.filter((name) => !isHubTool(name))),
         ...(hubTools === null || consult ? [] : hubTools.names),
       ],
       remoteMcp.length > 0,
@@ -111,7 +112,7 @@ export const buildRunOptions = async (
     hooks,
     ...(hubTools === null || consult ? {} : { hubTools }),
     ...(remoteMcp.length === 0 ? {} : { remoteMcp }),
-    ...(consult || isWorkspacePath(cwd) ? { readOnlyProject: true } : {}),
-    ...(gitDir === undefined || consult ? {} : { gitDir }),
+    ...(consult || observe || isWorkspacePath(cwd) ? { readOnlyProject: true } : {}),
+    ...(gitDir === undefined || consult || observe ? {} : { gitDir }),
   };
 };

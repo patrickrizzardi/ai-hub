@@ -1,7 +1,7 @@
-import { DISPATCHER_TOOLS } from '@shared/utils/orgChart';
+import { DISPATCHER_TOOLS, LINE_KIND_ARROW } from '@shared/utils/orgChart';
 import type { AgentPair, OrgEffect } from '@shared/utils/orgEdits';
 import type { HubToolName } from '@shared/validation/Claude';
-import type { OrgShape } from '@shared/validation/Org';
+import type { OrgLineKind, OrgShape } from '@shared/validation/Org';
 
 import type { ListEntry } from './changedFields';
 import { joinAnd } from './changedFields';
@@ -61,6 +61,14 @@ export const effectLines = (effect: OrgEffect, nameOf: AgentName): Array<string>
       const [from, to] = pairWords(p, nameOf);
       return `${from} and ${to} can no longer consult each other.`;
     }),
+    ...effect.observeGained.map((p) => {
+      const [observer, watched] = pairWords(p, nameOf);
+      return `${observer} can now observe ${watched}: it reads what is said in ${watched}'s sessions and can send suggestions into them. It cannot stop, change or dispatch anything.`;
+    }),
+    ...effect.observeLost.map((p) => {
+      const [observer, watched] = pairWords(p, nameOf);
+      return `${observer} can no longer observe ${watched}: it no longer sees ${watched}'s sessions or sends suggestions into them.`;
+    }),
   ];
   const loose = new Set(effect.unattached);
   for (const id of effect.leaderless) {
@@ -85,7 +93,11 @@ export const effectLines = (effect: OrgEffect, nameOf: AgentName): Array<string>
     );
     lines.push(`Hub tools: ${changes.join('. ')}.`);
   }
-  const reach = effect.dispatchLost.length + effect.consultLost.length + effect.tools.length;
+  const reach =
+    effect.dispatchLost.length +
+    effect.consultLost.length +
+    effect.observeLost.length +
+    effect.tools.length;
   if (reach > 0) {
     lines.push(
       'Running sessions lose reach at once; new tools reach a session when it next starts.',
@@ -96,7 +108,7 @@ export const effectLines = (effect: OrgEffect, nameOf: AgentName): Array<string>
 
 /** One row of the before and after table: a part of the chart, with what goes and what comes. */
 export interface ChartRow {
-  readonly key: 'seats' | 'delegate' | 'consult' | 'ownerLines';
+  readonly key: 'seats' | 'delegate' | 'consult' | 'observe' | 'ownerLines';
   readonly label: string;
   readonly before: ReadonlyArray<ListEntry>;
   readonly after: ReadonlyArray<ListEntry>;
@@ -114,14 +126,15 @@ export const chartRows = (
   after: OrgShape,
   nameOf: AgentName,
 ): Array<ChartRow> => {
-  const linesOf = (shape: OrgShape, kind: 'delegate' | 'consult'): Array<string> =>
+  const linesOf = (shape: OrgShape, kind: OrgLineKind): Array<string> =>
     shape.lines
       .filter((line) => line.kind === kind)
-      .map(({ from, to }) => `${nameOf(from)} ${kind === 'delegate' ? '→' : '↔'} ${nameOf(to)}`);
+      .map(({ from, to }) => `${nameOf(from)} ${LINE_KIND_ARROW[kind]} ${nameOf(to)}`);
   const parts: Array<[ChartRow['key'], string, (shape: OrgShape) => Array<string>]> = [
     ['seats', 'Seats', (shape) => shape.seats.map(nameOf)],
     ['delegate', 'Delegate lines', (shape) => linesOf(shape, 'delegate')],
     ['consult', 'Consult lines', (shape) => linesOf(shape, 'consult')],
+    ['observe', 'Observe lines', (shape) => linesOf(shape, 'observe')],
     ['ownerLines', 'Lines from you', (shape) => shape.ownerLines.map(nameOf)],
   ];
   return parts.flatMap(([key, label, read]) => {

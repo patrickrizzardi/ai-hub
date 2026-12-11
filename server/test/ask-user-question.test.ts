@@ -187,6 +187,7 @@ test('the owner answers over HTTP and the waiting call returns it; nobody else c
     text: 'Ask me',
   });
   expect([late.status, late.json.current?.state]).toEqual([409, 'ended']);
+  expect((await h.api(owner, 'GET', '/api/v1/board/waiting')).json).toEqual([]);
 });
 
 // Bug caught (the description's refusals): a session another agent dispatched reaching the owner

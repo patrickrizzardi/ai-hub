@@ -357,28 +357,39 @@ describe('heavy core slots (gate.sh)', () => {
     writeFileSync(join(lease, 'max'), '1\n');
     const holders = [startHolder('h0'), startHolder('h1'), startHolder('h2')];
     await until(() => holders.every(({ announced }) => existsSync(announced)), 'the box to fill');
+    const slotZeroHolder = holders.find(
+      ({ announced }) => readFileSync(announced, 'utf8').trim() === coresOf([0]),
+    );
+    const heard = (proc: Bun.Subprocess<'ignore', 'pipe', 'pipe'>): { text: () => string } => {
+      let text = '';
+      void (async () => {
+        for await (const chunk of proc.stderr) text += new TextDecoder().decode(chunk);
+      })();
+      return { text: () => text };
+    };
     const first = runGated(['sh', '-c', 'exit 0']);
-    await Bun.sleep(300);
+    const firstHeard = heard(first);
+    await until(() => firstHeard.text().includes('\n'), 'the first run to join the line');
     const second = runGated(['sh', '-c', 'exit 0']);
+    const secondHeard = heard(second);
+    await until(() => secondHeard.text().includes('\n'), 'the second run to join the line');
     await Bun.sleep(3500);
 
-    const stderrOf = async (proc: Bun.Subprocess<'ignore', 'pipe', 'pipe'>): Promise<string> =>
-      new Response(proc.stderr).text();
-    writeFileSync(holders[0]?.release ?? '', '');
+    writeFileSync(slotZeroHolder?.release ?? '', '');
     await first.exited;
     await second.exited;
-    expect((await stderrOf(first)).trim().split('\n')).toEqual([
+    expect(firstHeard.text().trim().split('\n')).toEqual([
       'hub: waiting in line for a core slot (0 ahead)',
       `hub: started on cores ${coresOf([0])}`,
     ]);
-    expect((await stderrOf(second)).trim().split('\n')).toEqual([
+    expect(secondHeard.text().trim().split('\n')).toEqual([
       'hub: waiting in line for a core slot (1 ahead)',
       `hub: started on cores ${coresOf([0])}`,
     ]);
 
     const lone = runGated(['sh', '-c', 'exit 0']);
     await lone.exited;
-    expect(await stderrOf(lone)).toBe('');
+    expect(await new Response(lone.stderr).text()).toBe('');
     for (const holder of [holders[0], holders[1], holders[2]]) {
       writeFileSync(holder?.release ?? '', '');
     }

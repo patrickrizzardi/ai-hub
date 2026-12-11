@@ -31,7 +31,7 @@ import { opsMadeElsewhere } from './hubOpsElsewhere';
 import { createHubOps } from './hubOps';
 import type { HubContext } from './hubOps';
 import { inboxOf } from './inbox';
-import { readLibrary, refreshSeat, sessionGranted } from './libraryDelivery';
+import { libraryKindOf, readLibrary, refreshSeat, sessionGranted } from './libraryDelivery';
 import { continuedStarter, gone } from './continuedStarter';
 import { turnStarter } from './turnStarter';
 import type { Runner } from './turnStarter';
@@ -44,7 +44,6 @@ import { followDispatched } from './followDispatched';
 import { flushed } from './heldStore';
 import { setStarterProvider } from './heldRestore';
 import { restoredStarterWith } from './restoredStarter';
-import { cancelDecisionCard } from './ownerDecisions';
 import { noteOwnerMessage } from './reports';
 import { holdDeliveries, runningTurn } from './turns';
 import type { StartTurn } from './turns';
@@ -338,12 +337,19 @@ const startSession = async (
   const redactor = await loadRedactor(userId);
   const title = sessionTitle(redactor.text(givenTitle ?? given));
   const consult = mode === 'consult';
+  const observe = mode === 'observe';
   // what the agent is served and told now; every later message works both out again
   // a failed read is thrown as the database's own error, which the socket logs (ws/sessions.ts)
-  const library = unwrapNote(await readLibrary(agent, userId, consult, projectId));
+  const library = unwrapNote(await readLibrary(agent, userId, libraryKindOf(mode), projectId));
   const { lineContext, rows, items } = library;
   const granted = unwrapNote(
-    await sessionGranted(library.granted, { userId, sessionId: id, agentId: agent.id, consult }),
+    await sessionGranted(library.granted, {
+      userId,
+      sessionId: id,
+      agentId: agent.id,
+      consult,
+      observe,
+    }),
   );
   const hubTools = consult
     ? null
@@ -498,16 +504,24 @@ const continueSession = async (
       await Session.update({ retired: false }, { where: { id: session.id, userId }, silent: true });
       publishSessionUpdated(userId, session.id);
     }
-    if (revive) cancelDecisionCard(session.id);
     if (revive && (await clearOwnerReply(session.id))) publishSessionUpdated(userId, session.id);
     // The library as it stands for this message: the hub tools and org chart text are worked out
     // again, as the definition, rules and runbooks are read again, and what differs from what the
     // session was last told goes with the message (libraryDelivery.ts).
     const consult = session.mode === 'consult';
-    const library = unwrapNote(await readLibrary(agent, userId, consult, session.projectId));
+    const observe = session.mode === 'observe';
+    const library = unwrapNote(
+      await readLibrary(agent, userId, libraryKindOf(session.mode), session.projectId),
+    );
     const { lineContext, rows, items: now } = library;
     const granted = unwrapNote(
-      await sessionGranted(library.granted, { userId, sessionId: session.id, agentId, consult }),
+      await sessionGranted(library.granted, {
+        userId,
+        sessionId: session.id,
+        agentId,
+        consult,
+        observe,
+      }),
     );
     await refreshSeat(session, granted, lineContext);
     const relevant = {

@@ -14,6 +14,10 @@ export interface ProofView {
   readonly projectId: number;
   readonly prNumber: number;
   readonly prTitle: string | null;
+  readonly prBody: string | null;
+  readonly changedFiles: ReadonlyArray<string>;
+  readonly changedFileCount: number;
+  readonly touchesNoScreen: boolean;
   readonly headSha: string;
   readonly computedAt: string;
   readonly verdict: VerdictKind;
@@ -34,6 +38,11 @@ export const proofViewOf = (verdict: DoorVerdict): ProofView => {
     projectId: verdict.projectId,
     prNumber: verdict.prNumber,
     prTitle: verdict.prTitle,
+    prBody: verdict.prBody,
+    changedFiles: verdict.changedFiles,
+    changedFileCount: verdict.changedFileCount,
+    touchesNoScreen:
+      entries.length === 0 && !verdict.reasons.some((reason) => reason.kind === 'map'),
     headSha: verdict.headSha,
     computedAt: verdict.computedAt,
     verdict: verdict.verdict,

@@ -36,6 +36,9 @@ import type { Write } from './write';
  * (sessions/verifiers.ts), each fresh, in the card's project's shared folder (mounted read-only),
  * its first message the framing below: the card's title, exit test and claims with their evidence,
  * and the branch of the worker's worktree when it had one. It never sees the worker's transcript.
+ * Each verifier session is a child of the card's lead: the session that dispatched the finishing
+ * session, else the finishing session itself. So the lead's agent tree lists it and every hold and
+ * kill from above reaches it, and it counts under the running-agents limits as any run does.
  * A card with no lenses, or no allowed agent matching them, finishes as before and its leader
  * verifies it.
  *
@@ -72,6 +75,7 @@ export interface VerificationRound {
   userId: number;
   taskId: number;
   projectId: number | null;
+  leadSessionId: string;
   text: string;
   launches: Array<VerifierLaunch>;
 }
@@ -180,6 +184,15 @@ export const verifiersForFinish = async (
   };
 };
 
+const finishersLeadOf = async (write: Write, workerSessionId: string): Promise<string> =>
+  (
+    await Session.findOne({
+      attributes: ['parentSessionId'],
+      where: { id: workerSessionId, userId: write.userId },
+      transaction: write.transaction,
+    })
+  )?.parentSessionId ?? workerSessionId;
+
 // Writes the round's rows after the move to needsReview; the launch goes out after the commit.
 export const startRound = async (
   write: Write,
@@ -199,20 +212,30 @@ export const startRound = async (
     transaction: write.transaction,
   });
   const round = (last ?? 0) + 1;
+  const leadSessionId = await finishersLeadOf(write, workerSessionId);
   const launches = verifiers.map((verifier) => ({
     agentId: verifier.agentId,
     lens: verifier.lens,
     sessionId: crypto.randomUUID(),
   }));
+  const text = framingOf(task, claims, await workerBranch(write, task, workerSessionId));
   await TaskVerification.bulkCreate(
-    launches.map((launch) => ({ userId: write.userId, taskId: task.id, round, ...launch })),
+    launches.map((launch) => ({
+      userId: write.userId,
+      taskId: task.id,
+      round,
+      leadSessionId,
+      launchText: text,
+      ...launch,
+    })),
     { transaction: write.transaction },
   );
   write.verifications.push({
     userId: write.userId,
     taskId: task.id,
     projectId: task.projectId,
-    text: framingOf(task, claims, await workerBranch(write, task, workerSessionId)),
+    leadSessionId,
+    text,
     launches,
   });
 };
@@ -369,11 +392,10 @@ export const escalateTask = async (
   userId: number,
   actor: Extract<MoveActor, { kind: 'agent' }>,
   taskId: number,
-  { reason, beforeLandingOnOwner }: { reason: string; beforeLandingOnOwner: () => Promise<void> },
+  reason: string,
 ): Promise<{ task: TaskView; to: 'lead' | 'patrick' }> => {
   const { agentId } = actor;
   const lead = await leadSessionOf(userId, actor);
-  if (lead === null) await beforeLandingOnOwner();
   const { taskDependencyGate: gate } = await hubSettings();
   const task = await inBoardTransaction(
     userId,

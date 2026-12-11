@@ -16,6 +16,7 @@ import type {
 
 export interface VerdictInputs {
   prTitle: string | null;
+  prBody?: string | null;
   prState: string;
   baseRef?: string;
   changedFileCount: number;
@@ -56,6 +57,9 @@ const viewOf = (row: VerdictRow): DoorVerdictView => ({
   headSha: row.headSha,
   verdict: row.verdict,
   prTitle: row.inputs.prTitle,
+  prBody: row.inputs.prBody ?? null,
+  changedFiles: row.inputs.changedFiles,
+  changedFileCount: row.inputs.changedFileCount,
   baseRef: row.inputs.baseRef ?? null,
   reasons: row.reasons,
   ci: row.inputs.ci,

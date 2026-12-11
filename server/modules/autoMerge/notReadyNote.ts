@@ -1,7 +1,6 @@
 import Project from '../../database/models/Project';
 import { readReadinessFacts } from '../doorVerdict/gather';
 import { readinessOf } from '../doorVerdict/readiness';
-import { fileReadinessCard } from '../doorVerdict/readinessCard';
 
 export const notReadyNote = async (
   userId: number,
@@ -19,8 +18,7 @@ export const notReadyNote = async (
       ...(await readReadinessFacts({ userId, project, token, baseRef, sha: headSha })),
     });
     if (missing.length === 0) return '';
-    await fileReadinessCard(userId, project.id, missing);
-    return `This project is not ready for auto-merge, missing: ${missing.join('; ')}. This pull request will not auto-merge: its merge waits for the owner until the project is ready, and the owner has one card about it.`;
+    return `This project is not ready for auto-merge, missing: ${missing.join('; ')}. This pull request will not auto-merge: it waits, with nothing asked of the owner, until the project is ready.`;
   } catch (error) {
     console.error(`Judging the readiness of project ${project.id} for pr_create failed`, error);
     return '';

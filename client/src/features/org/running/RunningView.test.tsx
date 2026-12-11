@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
@@ -17,6 +17,7 @@ import { OrgPage } from '../OrgPage';
 afterEach(cleanup);
 
 const newId = '33333333-3333-4333-8333-333333333333';
+const observerId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const chiefId = '55555555-5555-4555-8555-555555555555';
 const noProjectId = '66666666-6666-4666-8666-666666666666';
 const crossId = '77777777-7777-4777-8777-777777777777';
@@ -97,8 +98,8 @@ test('a flow message travels the right line: the task down in the delegate colou
 
 // Bug: a click on a node picks the wrong session, or offers no way to its conversation, so the
 // chart cannot lead to what an agent said. Tier: Medium (the Running view's side panel).
-test('a click picks the session and offers its conversation on the Sessions page', async () => {
-  await openRunning();
+test('a click picks the session and offers its conversation on the Sessions page, an observer one as observing', async () => {
+  const { server } = await openRunning();
 
   const node = screen.getByRole('button', { name: /^recon, Running$/ });
   expect(node.getAttribute('data-session')).toBe(childId);
@@ -106,6 +107,30 @@ test('a click picks the session and offers its conversation on the Sessions page
   expect(screen.getByRole('link', { name: /Open in Sessions/ }).getAttribute('href')).toBe(
     `/sessions?id=${childId}`,
   );
+
+  await server.socket.open();
+  await server.socket.pushAll([
+    {
+      type: 'rowUpdated',
+      kind: 'session',
+      row: sessionEntry(observerId, {
+        agentId: 2,
+        mode: 'observe',
+        title: 'recon observing the lead',
+        parentSessionId: rootId,
+      }),
+    },
+  ]);
+  const observerNode = await waitFor(() => {
+    const found = document.querySelector(`[data-session="${observerId}"]`);
+    if (found === null) {
+      throw new Error('The observer session has no node yet');
+    }
+    return found;
+  });
+  await userEvent.click(observerNode);
+  expect(screen.getByText('Observing').closest('dd')?.textContent).toBe('Observing this tree');
+  expect(screen.getByText('observer')).toBeDefined();
 });
 
 // Bug: a session with no project that started the lead is left off the top of its tree, or a run

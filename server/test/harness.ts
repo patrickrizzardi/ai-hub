@@ -12,7 +12,6 @@ import type {
   measureTokens,
 } from '../modules/claude/tokenMeter';
 import type { RulePicker } from '../modules/relevance/picker';
-import type { OwnerAskModel } from '../modules/sessions/ownerAskModel';
 import type { OwnerReplyModel } from '../modules/sessions/ownerReplyModel';
 import type { SessionTitleModel } from '../modules/sessions/sessionTitleModel';
 import type { GitApprovals } from '../../shared/validation/Project';
@@ -221,7 +220,7 @@ export interface Harness {
     userId: number,
     fromSeatId: number,
     toSeatId: number,
-    kind?: 'delegate' | 'consult',
+    kind?: 'delegate' | 'consult' | 'observe',
   ) => Promise<number>;
   // opens the session socket; null is a caller with no user, origin null sends no Origin header
   connect: (userId: number | null, options?: { origin?: string | null }) => SocketClient;
@@ -360,8 +359,6 @@ export interface HarnessOptions {
   picker?: RulePicker;
   titleModel?: SessionTitleModel; // replaces the session namer's Haiku call
   ownerReplyModel?: OwnerReplyModel;
-  // replaces the Haiku check of a card blocked on the owner (sessions/ownerAskModel.ts)
-  ownerAskModel?: OwnerAskModel;
   // the address of a fake GitHub API the token Test and the git tools call instead of api.github.com
   githubApi?: string;
   // the address of a local git server (http) the worktree git fetches from and pushes to instead of

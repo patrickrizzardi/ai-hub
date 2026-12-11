@@ -4,6 +4,7 @@ import { sequelize } from '../../database/models';
 import Agent from '../../database/models/Agent';
 import Project from '../../database/models/Project';
 import Session from '../../database/models/Session';
+import TaskVerification from '../../database/models/TaskVerification';
 import { HandoverBodySchema } from '../../../shared/validation/Session';
 import type { HandoverReceivers, SessionView } from '../../../shared/validation/Session';
 import type { AgentReport } from '../claude/tools/contract';
@@ -118,12 +119,14 @@ export const receiverDispatcher = (userId: number, receiverId: string): Dispatch
 
 // The receiver of the report of a session no dispatcher is bound to: the live end of its parent's
 // hand-offs, read from the stored rows so it holds after a restart; null when it has no parent or is
-// retired (the owner sees its run live).
+// retired (the owner sees its run live), or is a verifier session: its verdict goes to the hub, and
+// the lead it hangs from is told of the card's move, not of the verifier's run.
 export const parentReceiverOf = async (sessionId: string): Promise<Dispatcher | null> => {
   const session = await Session.findByPk(sessionId, {
     attributes: ['userId', 'parentSessionId', 'retired'],
   });
   if (session === null || session.retired) return null;
+  if ((await TaskVerification.count({ where: { sessionId } })) > 0) return null;
   const { userId, parentSessionId } = session;
   if (userId === null || parentSessionId === null) return null;
   return receiverDispatcher(userId, await liveEndStored(parentSessionId));

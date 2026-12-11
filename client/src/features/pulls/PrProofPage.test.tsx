@@ -28,6 +28,9 @@ const verdictOf = (overrides: Partial<DoorVerdict>): DoorVerdict => ({
   projectId: 7,
   prNumber: 42,
   prTitle: 'Streak freeze',
+  prBody: null,
+  changedFiles: ['client/src/Today.tsx'],
+  changedFileCount: 1,
   baseRef: 'main',
   headSha: NEWEST_HEAD,
   verdict: 'needsChief',
@@ -227,7 +230,7 @@ test('the newest head shows the dry-run verdict, the touched paths, the drive vi
 test('an older head is marked and links to the newest', async () => {
   const hub = fakeHub([
     verdictOf({}),
-    verdictOf({ headSha: OLDER_HEAD, verdict: 'noProof', drives: [], touchedEntries: [] }),
+    verdictOf({ headSha: OLDER_HEAD, verdict: 'noProof', drives: [] }),
   ]);
   render(<Harness transport={hub.transport} address="/projects/7/pulls/42?head=4b71e0d" />);
 
@@ -316,4 +319,47 @@ test('a missing feature map shows the hub’s reason where the touched paths wou
   const coverage = await screen.findByRole('region', { name: 'Coverage' });
   expect(within(coverage).getByText('The repository has no feature-map.json')).toBeDefined();
   expect(within(coverage).queryByText('No feature-map path is touched by this PR.')).toBeNull();
+});
+
+// Bug: a server-only PR, which no drive can prove, shows an empty drive panel and a CI line that
+// reads like a failure, so the owner has nothing to judge it by.
+test('a PR touching no feature-map path shows its summary, testing and files, and says why there is no CI', async () => {
+  const hub = fakeHub([
+    verdictOf({
+      verdict: 'noProof',
+      reasons: [],
+      touchedEntries: [],
+      drives: [],
+      ci: { checks: [], running: 0 },
+      prBody:
+        '## Summary\nCuts GitHub reads.\n\n## Testing\nRan the affected tests.\n\n## Other\nHidden.',
+      changedFiles: ['server/modules/github/pulls.ts', 'server/test/pulls.test.ts'],
+      changedFileCount: 2,
+    }),
+  ]);
+  render(<Harness transport={hub.transport} />);
+
+  const summary = await screen.findByRole('region', { name: 'Summary' });
+  expect(within(summary).getByText('Cuts GitHub reads.')).toBeDefined();
+  expect(
+    within(screen.getByRole('region', { name: 'Testing' })).getByText('Ran the affected tests.'),
+  ).toBeDefined();
+  expect(screen.queryByText('Hidden.')).toBeNull();
+  const files = screen.getByRole('region', { name: 'Changed files' });
+  expect(within(files).getByText('server/modules/github/pulls.ts')).toBeDefined();
+  expect(screen.getByText(/No screen changes in this PR/)).toBeDefined();
+  expect(screen.queryByText(/No drives on/)).toBeNull();
+  expect(screen.queryByText(/counts as undriven/)).toBeNull();
+  expect(
+    within(screen.getByRole('region', { name: 'CI' })).getByText('This project has no CI yet.'),
+  ).toBeDefined();
+});
+
+// Bug: the PR-content panel replaces the drive panel for a PR that does touch a feature-map path.
+test('a PR touching a feature-map path still shows the drive panel and no no-drive-needed line', async () => {
+  const hub = fakeHub([verdictOf({ drives: [] })]);
+  render(<Harness transport={hub.transport} />);
+  expect(await screen.findByText('No drives on 9f3c2a1 yet')).toBeDefined();
+  expect(screen.getByText(/every touched path counts as undriven/)).toBeDefined();
+  expect(screen.queryByText(/No screen changes in this PR/)).toBeNull();
 });

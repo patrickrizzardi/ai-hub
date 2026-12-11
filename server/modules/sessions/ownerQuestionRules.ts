@@ -141,31 +141,3 @@ export const answerText = (
   const words = answer.text === null ? [] : ['The owner’s words for Other:', answer.text];
   return [head, ...lines, ...other, ...words].join('\n');
 };
-
-const CARD_TITLE_MAX = 200;
-
-const firstLineOf = (markdown: string): string =>
-  markdown
-    .split('\n')
-    .map((line) => line.replace(/^[\s#>*-]+/, '').trim())
-    .find((line) => line !== '') ?? '';
-
-export const questionCard = (
-  question: { kind: QuestionKind; text: string; options: ReadonlyArray<string> },
-  agentName: string,
-): { title: string; notes: string; reason: string } => {
-  const first = firstLineOf(question.text);
-  const head = `Question from ${agentName}: ${first}`;
-  const title = head.length > CARD_TITLE_MAX ? `${head.slice(0, CARD_TITLE_MAX - 1)}…` : head;
-  const options = question.options.map((option, index) => `${index + 1}. ${option}`);
-  const notes = [
-    question.text,
-    ...(options.length === 0 ? [] : ['**Options**', options.join('\n')]),
-  ].join('\n\n');
-  return {
-    title,
-    notes,
-    reason:
-      'You did not answer this question in the chat, so it waits here. Answer with Reject and your answer as the note: the numbers of the options you pick, or your own words. Approve answers yes, or option 1 when the question has options.',
-  };
-};

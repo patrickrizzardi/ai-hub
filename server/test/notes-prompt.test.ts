@@ -520,7 +520,7 @@ describe('a failed read of the context rows', () => {
     const agent = (await h.api(w.user, 'GET', `/api/v1/agents/${w.agent}`)).json;
     const broken = 'not-a-project' as unknown as number;
     for (const result of [
-      await readLibrary(agent, w.user, false, broken),
+      await readLibrary(agent, w.user, 'work', broken),
       await buildContextBreakdown(agent, [], { projectId: broken }),
     ]) {
       expect(result.ok).toBe(false);

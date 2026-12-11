@@ -4,9 +4,10 @@ import type Session from '../../database/models/Session';
 import { cleanupSessionHubTools, hubTools } from '../../../shared/validation/Claude';
 import type { HubToolName } from '../../../shared/validation/Claude';
 import type { LineContextBlock } from '../../../shared/validation/ContextBreakdown';
-import type { LibraryItem } from '../../../shared/validation/Session';
+import type { LibraryItem, SessionMode } from '../../../shared/validation/Session';
 import type { AgentView } from '../../../shared/validation/Agent';
 import { buildLineContext } from '../claude/context/lineContext';
+import { OBSERVER_TOOL } from '../../../shared/validation/Observer';
 import {
   libraryItems,
   libraryNote,
@@ -133,9 +134,16 @@ export interface SessionLibrary {
  */
 export const sessionGranted = async (
   granted: Array<HubToolName>,
-  session: { userId: number; sessionId: string; agentId: number; consult: boolean },
+  session: {
+    userId: number;
+    sessionId: string;
+    agentId: number;
+    consult: boolean;
+    observe?: boolean;
+  },
 ): Promise<NoteResult<Array<HubToolName>>> => {
   if (session.consult) return succeed(granted);
+  if (session.observe === true) return succeed(granted.filter((name) => name === OBSERVER_TOOL));
   const cleanup = await isCleanupSession(session.userId, session.sessionId, session.agentId);
   if (!cleanup.ok) return cleanup;
   const verifierReads = await attempt(async () => {
@@ -156,17 +164,23 @@ export const sessionGranted = async (
   return succeed(hubTools.filter((name) => served.has(name)));
 };
 
+export type LibraryKind = 'work' | 'consult' | 'observe';
+
+export const libraryKindOf = (mode: SessionMode): LibraryKind =>
+  mode === 'consult' || mode === 'observe' ? mode : 'work';
+
 export const readLibrary = async (
   agent: AgentView,
   userId: number,
-  consult: boolean,
+  kind: LibraryKind,
   projectId: number | null,
 ): Promise<NoteResult<SessionLibrary>> => {
+  const consult = kind === 'consult';
   const [grant, lineContext, read] = await Promise.all([
     consult
       ? succeed<Array<HubToolName>>([])
       : attempt(async () => grantedHubTools(userId, agent.id, projectId)),
-    consult ? [] : buildLineContext(agent),
+    consult ? [] : buildLineContext(agent, kind === 'observe' ? ['observe'] : undefined),
     loadContextRows(agent, projectId),
   ]);
   // the grant reads the session's project's runbooks too (read_runbook), so a failed read of them is

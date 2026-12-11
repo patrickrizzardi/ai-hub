@@ -1,22 +1,24 @@
 import { HubToolError } from '../claude/tools/contract';
 import type { AgentReport, HubOps, KillOutcome } from '../claude/tools/contract';
 import type { HubToolLimits } from '../claude/tools/settings';
-import { mayAddress } from './hubOps';
+import { controllable } from './hubOps';
 import { timeOrAbort } from './timeOrAbort';
 import type { HubContext } from './hubOps';
 import { dropHoldOf } from './pause';
 import { awaitReport } from './reports';
 import type { ReportWaiter } from './reports';
 import { sessionsBelow } from './sessions';
+import { endQueuedVerifiersOf } from './verifierQueue';
 import { atToolBoundary, hasToolCall } from './toolCalls';
 import { runningTurn } from './turns';
 
 /*
  * Kill: the user's own cancel (dispatch.ts cancelTurn) aimed at a session and at every session below
  * it, at any depth, with the reports taken here, not sent as hub messages, and with every hold the
- * killer may release cleared and what it held dropped (pause.ts dropHoldOf). kill_agent
+ * killer may release cleared and what it held dropped (pause.ts dropHoldOf), and with the verifier launches
+ * of the sessions killed that were still waiting for a place ended (verifierQueue.ts). kill_agent
  * (claude/tools/killAgent.ts) is that aimed at a session the caller may address (hubOps.ts
- * mayAddress), and clears the agent's holds only; the owner's Kill (controls.ts) clears both.
+ * controllable: also a hub verifier session of a card the caller leads), and clears the agent's holds only; the owner's Kill (controls.ts) clears both.
  *
  * A session below is stopped because a stopped dispatcher is woken by the result of anything it
  * dispatched (reports.ts), so stopping only the session left its agents working, and the first of
@@ -81,6 +83,7 @@ export const killForOwner = async (userId: number, sessionIds: Array<string>): P
   await Promise.all(
     sessionIds.map(async (sessionId) => dropHoldOf(userId, sessionId, 'killByOwner')),
   );
+  await endQueuedVerifiersOf(userId, sessionIds);
 };
 
 /*
@@ -108,7 +111,7 @@ export const killOps = (
 ): Pick<HubOps, 'kill'> => ({
   kill: async (sessionId, signal): Promise<KillOutcome> => {
     const id = sessionId.toLowerCase();
-    if (!(await mayAddress(caller, id))) throw new HubToolError('No such session');
+    if ((await controllable(caller, id)) === null) throw new HubToolError('No such session');
     const branch = [id, ...(await sessionsBelow(caller.userId, id))];
     const stopping: Array<Stopping> = [];
     for (const target of branch) {
@@ -122,6 +125,7 @@ export const killOps = (
     await Promise.all(
       branch.map(async (target) => dropHoldOf(caller.userId, target, 'killByAgent')),
     );
+    await endQueuedVerifiersOf(caller.userId, branch);
     const ends = await Promise.all(
       stopping.map(async (run) => ({
         sessionId: run.sessionId,

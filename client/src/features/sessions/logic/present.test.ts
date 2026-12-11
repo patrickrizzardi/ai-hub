@@ -32,6 +32,7 @@ const session = (id: number, parent: number | null, title: string): SessionView 
   handedTo: null,
   dispatched: false,
   verifiesTaskId: null,
+  hubVerifier: null,
   noProject: false,
   retired: false,
   replacedBySessionId: null,
@@ -96,6 +97,22 @@ test('treeNodes draws each agent under the one that dispatched it, whatever orde
 });
 
 // Tier: Low (what the Agents panel shows for a hand-off); the mockup draws both rows.
+// Bug: a hub verifier row read as an ordinary agent, so Chief could not tell the hub's checks of his card from the agents he dispatched. Tier: Low (a label).
+test('treeNodes names a hub verifier by its lens', () => {
+  const verifier: SessionView = {
+    ...session(3, 2, 'Code Verifier'),
+    state: 'running',
+    hubVerifier: { lens: 'code' },
+  };
+  const rows = [session(1, null, 'Chief chat'), session(2, 1, 'Lead'), verifier];
+  const nodes = treeNodes(rows, 0, (row) => row.title ?? '', { liveOf: () => undefined });
+  expect(nodes.map((node) => [node.name, node.depth])).toEqual([
+    ['Chief chat', 0],
+    ['Lead', 1],
+    ['Code Verifier (hub verifier · code)', 2],
+  ]);
+});
+
 test('treeNodes shows a handing-off row, and a handed-off row with its successor right under it', () => {
   const rows = [
     session(1, null, 'Software Architect'),

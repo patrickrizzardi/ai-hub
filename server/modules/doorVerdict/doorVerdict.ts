@@ -6,7 +6,6 @@ import { touchedEntries } from './touched';
 import { decideVerdict } from './decide';
 import { DoorVerdictError } from './errors';
 import { readChangedFiles, readCi, readPullRequest, readReadinessFacts } from './gather';
-import { fileReadinessCard } from './readinessCard';
 import { CHANGED_FILES_KEPT, drivesAt, saveVerdict, storedVerdicts } from './store';
 
 /*
@@ -47,7 +46,7 @@ export const computeDoorVerdict = async (
 ): Promise<DoorVerdictView> => {
   const project = await projectOnGithub(userId, projectId);
   const token = await tokenOf(userId);
-  const { pull, labels, changedFiles } = await readPullRequest(token, project.slug, prNumber);
+  const { pull, labels, changedFiles, body } = await readPullRequest(token, project.slug, prNumber);
   const { headSha } = pull;
   const [changed, ci, { map, manifest, protection, baseFiles }, drives] = await Promise.all([
     readChangedFiles(token, project.slug, prNumber, changedFiles),
@@ -89,6 +88,7 @@ export const computeDoorVerdict = async (
     reasons: decision.reasons,
     inputs: {
       prTitle: pull.title === '' ? null : pull.title,
+      prBody: body === null || body.trim() === '' ? null : body,
       prState: pull.merged ? 'merged' : pull.state,
       baseRef: pull.baseRef,
       changedFileCount: changed.files.length,
@@ -103,7 +103,6 @@ export const computeDoorVerdict = async (
       drives,
     },
   });
-  await fileReadinessCard(userId, project.id, decision.missing);
   publishRowUpdated(userId, {
     type: 'rowUpdated',
     kind: 'pullVerdict',

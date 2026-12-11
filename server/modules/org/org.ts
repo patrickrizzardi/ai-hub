@@ -442,7 +442,7 @@ export const writeChartEdits = async (
         await updateLine(
           userId,
           await lineOf(edit.from, edit.to, edit.kind),
-          { kind: edit.newKind, ...(edit.newKind === 'consult' ? { backBrief: false } : {}) },
+          { kind: edit.newKind, ...(edit.newKind === 'delegate' ? {} : { backBrief: false }) },
           transaction,
         );
         break;

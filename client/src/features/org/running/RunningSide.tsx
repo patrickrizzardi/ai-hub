@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { Link } from 'react-router';
 
 import { Badge } from '@/components/ui/Badge';
@@ -9,6 +9,7 @@ import { useNow } from '@/lib/clock';
 import { formatAgo, formatUsdMicros } from '@/lib/duration';
 
 import { GroupLabel, Header } from '../SideHeader';
+import { ObservingVia, useObserverFacts, watchesText } from './observing';
 import { formatAge, stateInfo } from './runStates';
 import { SessionGlyph } from './SessionGlyph';
 import type { RunState } from './sessionTrees';
@@ -128,8 +129,11 @@ const Detail = ({
   const dispatcher = parent?.agentName ?? 'whatever dispatched it';
   const chain = [...pathTo(node.id, sessions)].reverse().map((id) => sessions.get(id)?.agentName);
   const { session } = node;
-  let reached = 'You';
-  if (node.via !== null) {
+  const observing = useObserverFacts(running, node);
+  let reached: ReactNode = 'You';
+  if (observing !== null) {
+    reached = <ObservingVia facts={observing} />;
+  } else if (node.via !== null) {
     reached = `${node.via === 'consult' ? 'Consult' : 'Delegate'} from ${dispatcher}`;
   } else if (node.dispatched) {
     reached = 'Another project, or an agent with none';
@@ -145,6 +149,7 @@ const Detail = ({
         chips={
           <>
             <Badge tone={stateTones[node.state]}>{stateInfo[node.state].label}</Badge>
+            {observing === null ? null : <Badge>observer</Badge>}
             <Badge mono>{running.projectName(node.projectId)}</Badge>
           </>
         }
@@ -163,7 +168,11 @@ const Detail = ({
             { label: 'Via', value: <span className="font-sans">{reached}</span> },
             {
               label: 'Path',
-              value: <span className="font-sans">{chain.join(' → ')}</span>,
+              value: (
+                <span className="font-sans">
+                  {observing === null ? chain.join(' → ') : watchesText(observing)}
+                </span>
+              ),
             },
             {
               label: 'Cost',

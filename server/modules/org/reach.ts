@@ -149,6 +149,33 @@ export const consultReach = async (userId: number, agentId: number): Promise<Del
   return { seated: rows.length > 0, targets: targetsOf(rows) };
 };
 
+export const observedReach = async (userId: number, agentId: number): Promise<DelegateReach> => {
+  const rows = await sequelize.query<ReachRow>(
+    `SELECT DISTINCT "to"."agentId", "a"."name", "a"."description", "to"."maxRunning", "l"."backBrief", "l"."closingChecklist"
+     FROM "orgSeats" AS "from"
+     LEFT JOIN "orgLines" AS "l" ON "l"."fromSeatId" = "from"."id" AND "l"."kind" = 'observe'
+     LEFT JOIN "orgSeats" AS "to" ON "to"."id" = "l"."toSeatId"
+     LEFT JOIN "agents" AS "a" ON "a"."id" = "to"."agentId"
+     WHERE "from"."agentId" = :agentId AND "from"."userId" = :userId
+     ORDER BY "a"."name", "to"."agentId"`,
+    { replacements: { userId, agentId }, type: QueryTypes.SELECT },
+  );
+  return { seated: rows.length > 0, targets: targetsOf(rows) };
+};
+
+export const observersOf = async (userId: number, agentId: number): Promise<Array<number>> =>
+  (
+    await sequelize.query<{ agentId: number }>(
+      `SELECT DISTINCT "from"."agentId"
+       FROM "orgSeats" AS "to"
+       JOIN "orgLines" AS "l" ON "l"."toSeatId" = "to"."id" AND "l"."kind" = 'observe'
+       JOIN "orgSeats" AS "from" ON "from"."id" = "l"."fromSeatId"
+       WHERE "to"."agentId" = :agentId AND "to"."userId" = :userId
+       ORDER BY "from"."agentId"`,
+      { replacements: { userId, agentId }, type: QueryTypes.SELECT },
+    )
+  ).map((row) => row.agentId);
+
 // A seat above the asking seat in its chain of command, or one of that seat's consult partners.
 export interface ChainSeat {
   agentId: number;
@@ -450,6 +477,37 @@ export const addressableTarget = async (
         callerAgentId: caller.agentId,
         targetId,
       },
+      type: QueryTypes.SELECT,
+    },
+  );
+  return row ?? null;
+};
+
+/*
+ * The hub verifier session the caller's own session leads: a child of the caller's session that the
+ * hub launched for a card (a taskVerifications row), with no org line needed, since the hub put it
+ * under the caller and no seat line ever pointed at the verifier's agent. Its seat cap is its
+ * agent's, none when that agent has no seat. null for any other session. Read by the holds and the
+ * kill only (sessions/hubOps.ts mayControl), never to send a message.
+ */
+export const hubVerifierTarget = async (
+  caller: { userId: number; sessionId: string },
+  targetId: string,
+): Promise<AddressedTarget | null> => {
+  const [row] = await sequelize.query<AddressedTarget>(
+    `SELECT "t"."agentId", "a"."name", "a"."description", "s"."maxRunning", false AS "backBrief",
+       false AS "closingChecklist", "t"."mode", "t"."contextNudgedAt" IS NOT NULL AS "contextNudged",
+       false AS "leadsAgents"
+     FROM "sessions" AS "t"
+     JOIN "agents" AS "a" ON "a"."id" = "t"."agentId"
+     LEFT JOIN "orgSeats" AS "s" ON "s"."agentId" = "t"."agentId" AND "s"."userId" = "t"."userId"
+     WHERE "t"."id" = :targetId AND "t"."userId" = :userId AND "t"."parentSessionId" = :callerId
+       AND EXISTS (
+         SELECT 1 FROM "taskVerifications" AS "tv"
+         WHERE "tv"."sessionId" = "t"."id" AND "tv"."userId" = "t"."userId")
+     LIMIT 1`,
+    {
+      replacements: { userId: caller.userId, callerId: caller.sessionId, targetId },
       type: QueryTypes.SELECT,
     },
   );

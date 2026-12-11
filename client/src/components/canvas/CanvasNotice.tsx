@@ -2,11 +2,12 @@ import type { CSSProperties, ReactElement, ReactNode } from 'react';
 
 import { cx } from '@/lib/cx';
 
-export type NoticeEdge = 'delegate' | 'consult' | 'crit' | 'acc';
+export type NoticeEdge = 'delegate' | 'consult' | 'observe' | 'crit' | 'acc';
 
 const edges: Record<NoticeEdge, string> = {
   delegate: 'border-l-line-delegate',
   consult: 'border-l-line-consult',
+  observe: 'border-l-line-observe',
   crit: 'border-l-crit',
   acc: 'border-l-acc',
 };

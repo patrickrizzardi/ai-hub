@@ -37,6 +37,7 @@ const session = (
   handedTo: null,
   dispatched: false,
   verifiesTaskId: null,
+  hubVerifier: null,
   noProject: false,
   retired: false,
   replacedBySessionId: null,
