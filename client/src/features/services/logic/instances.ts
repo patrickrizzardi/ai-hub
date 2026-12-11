@@ -159,10 +159,14 @@ const lineOf = (instance: ServiceInstanceView, now: number, context: SummaryCont
     // a stop says nothing about the data: a wipe stops the instance too
     stopping: () => `Stopping · ${seconds(since)}`,
     failed: () => `${failedLine(instance.service, instance.failure ?? '')} · ${agoWords(since)}`,
-    stopped: () =>
-      instance.wipedAt === null
-        ? `Data kept · stopped ${agoWords(since)}`
-        : `Data wiped ${agoWords(now - Date.parse(instance.wipedAt))} · starts empty`,
+    stopped: () => {
+      if (instance.wipedAt !== null) {
+        return `Data wiped ${agoWords(now - Date.parse(instance.wipedAt))} · starts empty`;
+      }
+      return instance.service === 'postgres'
+        ? `Stopped ${agoWords(since)} · starts empty`
+        : `Data kept · stopped ${agoWords(since)}`;
+    },
   };
   return lines[instance.state]();
 };

@@ -219,8 +219,9 @@ export const ServicesPage = (): ReactElement => {
       </section>
       <p className="m-0 text-small leading-[1.45] text-dim">
         An instance starts when a session needs it and stops after the idle timeout. Start warms one
-        up ahead of a session, Stop keeps its data, and Wipe data deletes its databases and nothing
-        else. Projects attach a service on their Credentials tab.
+        up ahead of a session, Stop keeps its data (Postgres starts empty after a stop), and Wipe
+        data deletes its databases and nothing else. Projects attach a service on their Credentials
+        tab.
       </p>
       {wiping === undefined ? null : (
         <WipeDialog
