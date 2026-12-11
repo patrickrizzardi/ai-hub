@@ -1504,7 +1504,7 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
     });
   });
 
-  test('High: a project with no required checks filing a card per pull request, or none, or a merge going through unchecked', async () => {
+  test('High: a project with no required checks filing any card, or a merge going through unchecked', async () => {
     const w = await world('gated');
     const pulls = [
       await pushedPull(w, 65, { manifest: NO_UI_MANIFEST, changed: ['src/lib.rs'] }),
@@ -1519,16 +1519,7 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
     }
     expect(await pendingFor(w)).toEqual([]);
     expect([65, 66, 67].map((number) => mergesOf(w, number))).toEqual([0, 0, 0]);
-    const cards = await readinessCards(w);
-    expect(cards).toHaveLength(1);
-    expect(cards[0]).toContain('required status check');
-    const [card] = (
-      (await h.api(w.user, 'GET', '/api/v1/board/waiting')).json as Array<{
-        title: string;
-        notes: string;
-      }>
-    ).filter((task) => task.title === cards[0]);
-    expect(card?.notes).toContain('set merges to "always ask"');
+    expect(await readinessCards(w)).toEqual([]);
     expect((await verdictOf(w, 65)).verdict).toBe('notReady');
   });
 
@@ -1552,7 +1543,7 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
     expect(await readinessCards(w)).toEqual([]);
   });
 
-  test('Medium: an agent opening a pull request in a project that is not ready without being told, or the owner having no card', async () => {
+  test('Medium: an agent opening a pull request in a project that is not ready without being told, or the owner getting a card', async () => {
     const w = await world('gated');
     const branch = 'agent/gate-68';
     const { session, sha } = await withCommit(w, branch, {
@@ -1572,11 +1563,11 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
     });
     const opened = await session.call('mcp__hub__pr_create', { title: 'Work', body: 'Work' });
     expect(opened.text).toContain('not ready for auto-merge, missing:');
-    expect(await readinessCards(w)).toHaveLength(1);
+    expect(await readinessCards(w)).toEqual([]);
     expect((await detailOf(w, requestOf(opened.text))).proposed['draft']).toBe(true);
   });
 
-  test('High: a token that cannot read branch protection giving a silent needsChief with no card for the owner', async () => {
+  test('High: a token that cannot read branch protection giving a silent needsChief, or a card for the owner', async () => {
     const w = await world('gated');
     const { session } = await pushedPull(w, 69, {
       manifest: NO_UI_MANIFEST,
@@ -1589,9 +1580,7 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
     const asked = await session.call('mcp__hub__pr_merge', { deleteBranch: false });
     expect(asked.text).toContain('Nothing was asked of the owner');
     expect(mergesOf(w, 69)).toBe(0);
-    const cards = await readinessCards(w);
-    expect(cards).toHaveLength(1);
-    expect(cards[0]).toContain("can't read branch protection: the token lacks permission");
+    expect(await readinessCards(w)).toEqual([]);
   });
 
   describe("the hub merges a gated project's pull requests by itself", () => {

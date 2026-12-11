@@ -369,11 +369,10 @@ export const escalateTask = async (
   userId: number,
   actor: Extract<MoveActor, { kind: 'agent' }>,
   taskId: number,
-  { reason, beforeLandingOnOwner }: { reason: string; beforeLandingOnOwner: () => Promise<void> },
+  reason: string,
 ): Promise<{ task: TaskView; to: 'lead' | 'patrick' }> => {
   const { agentId } = actor;
   const lead = await leadSessionOf(userId, actor);
-  if (lead === null) await beforeLandingOnOwner();
   const { taskDependencyGate: gate } = await hubSettings();
   const task = await inBoardTransaction(
     userId,

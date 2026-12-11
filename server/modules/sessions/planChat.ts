@@ -54,7 +54,6 @@ export const planChat = (
         { kind: 'choice', question: ask.question, options: [ask.approve, ask.leave] },
         {
           signal,
-          filesCard: false,
           opened: (questionId) => {
             chats.set(taskId, { userId: caller.userId, questionId, fromCard: false });
           },

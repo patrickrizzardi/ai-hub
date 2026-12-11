@@ -3,7 +3,7 @@ import type { startTurn } from '../modules/claude/execute';
 import { sequelize } from '../database/models';
 import Session from '../database/models/Session';
 import { readOwnerReply } from '../modules/sessions/ownerReply';
-import { OwnerReplyFailure, parseAnswer, parseVerdict } from '../modules/sessions/ownerReplyModel';
+import { OwnerReplyFailure, parseVerdict } from '../modules/sessions/ownerReplyModel';
 import type {
   OwnerReplyAnswer,
   OwnerReplyModel,
@@ -30,12 +30,8 @@ const seamModel: OwnerReplyModel = {
   },
 };
 
-const answering = (
-  verdict: OwnerReplyAnswer['verdict'],
-  decision: OwnerReplyAnswer['decision'] = null,
-): OwnerReplyAnswer => ({
+const answering = (verdict: OwnerReplyAnswer['verdict']): OwnerReplyAnswer => ({
   verdict,
-  decision,
   model: 'fake-ownerReplyModel',
   usage: null,
 });
@@ -519,31 +515,5 @@ describe('High: parseVerdict reads only the two verdicts, anything else is no ve
     ['{"verdict":"done"} then {"verdict":"waiting"}', null],
   ])('%j reads %j', (answer, expected) => {
     expect(parseVerdict(answer)).toBe(expected);
-  });
-});
-
-describe('High: parseAnswer names a decision only for a waiting verdict, as one clean line', () => {
-  test.each<[string, ReturnType<typeof parseAnswer>]>([
-    [
-      '{"verdict":"waiting","decision":"Ship the migration?"}',
-      { verdict: 'waiting', decision: 'Ship the migration?' },
-    ],
-    ['{"verdict":"waiting","decision":null}', { verdict: 'waiting', decision: null }],
-    ['{"verdict":"waiting"}', { verdict: 'waiting', decision: null }],
-    ['{"verdict":"done","decision":"Ship it?"}', { verdict: 'done', decision: null }],
-    [
-      '{"verdict":"waiting","decision":"  Pick\\n  one \\n"}',
-      { verdict: 'waiting', decision: 'Pick one' },
-    ],
-    ['{"verdict":"waiting","decision":"   "}', { verdict: 'waiting', decision: null }],
-    ['{"verdict":"waiting","decision":7}', null],
-    ['{"verdict":"waiting","decision":"x","extra":1}', null],
-  ])('%j reads %j', (answer, expected) => {
-    expect(parseAnswer(answer)).toEqual(expected);
-  });
-
-  test('a decision longer than a title is cut to 200 characters', () => {
-    const long = 'x'.repeat(500);
-    expect(parseAnswer(`{"verdict":"waiting","decision":"${long}"}`)?.decision).toHaveLength(200);
   });
 });
