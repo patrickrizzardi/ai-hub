@@ -102,6 +102,7 @@ const mergeByHub = async (pass: Pass, pull: ListedPull): Promise<void> => {
     projectId: project.id,
     prNumber: pull.number,
     headSha: pull.headSha,
+    baseRef: pull.baseRef,
     draft: pull.draft,
   });
   if (!decision.allowed) {

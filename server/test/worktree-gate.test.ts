@@ -10,7 +10,14 @@ import { git, startFakeGithub, startGitHost } from './fakeGithub';
 import type { FakeGithub, GitHost } from './fakeGithub';
 import { everyGitApproval, startHarness, TEST_GITHUB_TOKEN } from './harness';
 import { VERIFICATION_CATEGORIES } from '../modules/doorVerdict/verificationCategories';
-import { manifestText, READY_CHECK, READY_MANIFEST, routeRequiredChecks } from './readyProject';
+import {
+  manifestText,
+  READY_CHECK,
+  READY_CHECK_MAPPING,
+  READY_MANIFEST,
+  readyRepositoryFiles,
+  routeRequiredChecks,
+} from './readyProject';
 import type { Harness } from './harness';
 
 /*
@@ -1281,7 +1288,7 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
     Object.fromEntries(
       VERIFICATION_CATEGORIES.map((category) => [
         category.id,
-        category.group === 'webUi' ? { na: 'a library with no web UI' } : { check: READY_CHECK },
+        category.group === 'webUi' ? { na: 'a library with no web UI' } : READY_CHECK_MAPPING,
       ]),
     ),
   );
@@ -1314,7 +1321,7 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
   ): Promise<{ session: Caller; path: string; sha: string; branch: string }> => {
     const branch = `agent/gate-${number}`;
     const files: Record<string, string> = {
-      'verification.json': manifest,
+      ...readyRepositoryFiles(manifest),
       ...(map === undefined ? {} : { 'feature-map.json': map }),
       [`gate-${number}.txt`]: `work ${number}\n`,
     };
@@ -1371,6 +1378,7 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
           updated_at: '2026-12-11T10:00:00Z',
           labels: [],
           head: { sha: pull.sha, ref: pull.branch, repo: { full_name: w.slug } },
+          base: { ref: 'main' },
         })),
     }));
     for (const pull of pulls) {

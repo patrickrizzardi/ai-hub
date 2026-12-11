@@ -111,6 +111,7 @@ describe('the pull requests a session tree opened', () => {
       inputs: {
         prTitle: null,
         prState: 'open',
+        baseRef: 'main',
         changedFileCount: 0,
         changedFiles: [],
         labels: [],

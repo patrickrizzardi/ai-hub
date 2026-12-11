@@ -1,5 +1,8 @@
 import type { DoorReason, DoorVerdictKind } from '../../../shared/validation/DoorVerdict';
+import { checkDefinitionDoors } from './checkDefinitionDoors';
 import { doorsOfLabel, doorsOfPath, isDataPath } from './doors';
+import type { Door } from './doors';
+import type { HeadFilesFacts } from './headFiles';
 import { entryDrivenBy, entryTouchedBy } from './featureMap';
 import type { FeatureEntry } from './featureMap';
 import { mappedChecks, VERIFICATION_MANIFEST_PATH } from './manifest';
@@ -58,6 +61,7 @@ export interface VerdictFacts {
   map: MapFacts;
   manifest: ManifestFacts;
   protection: ProtectionFacts;
+  headFiles: HeadFilesFacts;
   baseRef: string;
   // the routes visited by the finished drives of this pull request at this head commit
   visitedRoutes: ReadonlyArray<string>;
@@ -77,7 +81,10 @@ export const changedPaths = (files: ReadonlyArray<ChangedFile>): Array<string> =
 
 const unique = (items: ReadonlyArray<string>): Array<string> => [...new Set(items)];
 
-const doorReasons = ({ files, filesComplete, labels }: PullFacts): Array<DoorReason> => {
+const doorReasons = (
+  { files, filesComplete, labels }: PullFacts,
+  declared: ReadonlyArray<Door>,
+): Array<DoorReason> => {
   const reasons: Array<DoorReason> = [];
   if (!filesComplete) {
     reasons.push({
@@ -93,7 +100,7 @@ const doorReasons = ({ files, filesComplete, labels }: PullFacts): Array<DoorRea
   for (const file of files) {
     const paths = file.previousPath === null ? [file.path] : [file.path, file.previousPath];
     for (const path of paths) {
-      for (const door of doorsOfPath(path)) add(door, path);
+      for (const door of doorsOfPath(path, declared)) add(door, path);
     }
     const removedPath = file.status === 'removed' ? file.path : file.previousPath;
     if (removedPath !== null && isDataPath(removedPath)) add('deletions', removedPath);
@@ -209,10 +216,16 @@ const proofReasons = (facts: VerdictFacts): Array<DoorReason> => {
 };
 
 export const decideVerdict = (facts: VerdictFacts): Decision => {
-  const doors = doorReasons(facts.pull);
+  const declared =
+    facts.manifest.kind === 'ok' ? checkDefinitionDoors(facts.manifest.mappings) : [];
+  const doors = doorReasons(facts.pull, declared);
   const notReady = notReadyReasons(facts);
-  const manifestChanged = changedPaths(facts.pull.files).includes(VERIFICATION_MANIFEST_PATH);
-  if (notReady.missing.length > 0 && !manifestChanged) {
+  const paths = changedPaths(facts.pull.files);
+  const declaredNames = new Set(declared.map((door) => door.name));
+  const changesWhatJudgesIt =
+    paths.includes(VERIFICATION_MANIFEST_PATH) ||
+    paths.some((path) => doorsOfPath(path, declared).some((name) => declaredNames.has(name)));
+  if (notReady.missing.length > 0 && !changesWhatJudgesIt) {
     return {
       verdict: 'notReady',
       reasons: [...notReady.reasons, ...doors],

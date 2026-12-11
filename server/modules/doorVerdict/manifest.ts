@@ -3,14 +3,36 @@ import { VERIFICATION_CATEGORIES } from './verificationCategories';
 
 export const VERIFICATION_MANIFEST_PATH = 'verification.json';
 
-export type CategoryMapping = { kind: 'check'; check: string } | { kind: 'na'; reason: string };
+export type CategoryMapping =
+  { kind: 'check'; check: string; defines: Array<string> } | { kind: 'na'; reason: string };
 
 const NonBlank = v.pipe(v.string(), v.trim(), v.minLength(1));
 
+const DECLARED_PATH_PROBLEM =
+  'a repository-root-relative path or glob: no leading "/", no ".." segment, no backslash';
+
+export const normalDeclaredPath = (declared: string): string => {
+  const withoutDot = declared.replace(/^(\.\/)+/u, '');
+  return withoutDot.endsWith('/') ? `${withoutDot}**` : withoutDot;
+};
+
+const isRootRelative = (declared: string): boolean =>
+  !declared.startsWith('/') && !declared.includes('\\') && !declared.split('/').includes('..');
+
+const DeclaredPath = v.pipe(
+  NonBlank,
+  v.check(isRootRelative, DECLARED_PATH_PROBLEM),
+  v.transform(normalDeclaredPath),
+);
+
 const MappingSchema = v.union([
   v.pipe(
-    v.strictObject({ check: NonBlank }),
-    v.transform(({ check }): CategoryMapping => ({ kind: 'check', check })),
+    v.strictObject({ check: NonBlank, defines: v.optional(v.array(DeclaredPath)) }),
+    v.transform(({ check, defines }): CategoryMapping => ({
+      kind: 'check',
+      check,
+      defines: [...new Set(defines ?? [])],
+    })),
   ),
   v.pipe(
     v.strictObject({ na: NonBlank }),
@@ -42,7 +64,7 @@ export const parseManifest = (text: string): ParsedManifest => {
     const where = issue.path?.map((step) => String(step.key)).join('.') ?? '';
     return {
       ok: false,
-      problem: `${VERIFICATION_MANIFEST_PATH} is invalid${where === '' ? '' : ` at ${where}`}: each category is { "check": "<CI check name>" } or { "na": "<reason>" }, both non-blank`,
+      problem: `${VERIFICATION_MANIFEST_PATH} is invalid${where === '' ? '' : ` at ${where}`}: each category is { "check": "<CI check name>", "defines": ["<path or glob>", ...] } or { "na": "<reason>" }; defines entries are ${DECLARED_PATH_PROBLEM}`,
     };
   }
   const known = new Set(VERIFICATION_CATEGORIES.map((category) => category.id));
@@ -66,3 +88,26 @@ export const mappedChecks = (mappings: Record<string, CategoryMapping>): Array<s
     Object.values(mappings).flatMap((mapping) => (mapping.kind === 'check' ? [mapping.check] : [])),
   ),
 ];
+
+export const categoriesWithoutDefinitions = (
+  mappings: Record<string, CategoryMapping>,
+): Array<string> =>
+  VERIFICATION_CATEGORIES.filter((category) => {
+    const mapping = mappings[category.id];
+    return mapping?.kind === 'check' && mapping.defines.length === 0;
+  }).map((category) => category.id);
+
+export interface CheckDefinitions {
+  category: string;
+  patterns: Array<string>;
+}
+
+export const declaredDefinitions = (
+  mappings: Record<string, CategoryMapping>,
+): Array<CheckDefinitions> =>
+  VERIFICATION_CATEGORIES.flatMap((category) => {
+    const mapping = mappings[category.id];
+    return mapping?.kind === 'check' && mapping.defines.length > 0
+      ? [{ category: category.id, patterns: mapping.defines }]
+      : [];
+  });

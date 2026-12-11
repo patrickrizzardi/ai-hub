@@ -43,7 +43,7 @@ export const fileReadinessCard = async (
           `The hub's auto-merge gate found ${project.name} not ready, so every pull request there waits for you.`,
           `Missing:\n${missing.map((item) => `- ${item}`).join('\n')}`,
           `To decline, set merges to "always ask" for this project (Git tab of the project settings, or PUT /api/v1/projects/${projectId}/git-approvals with {"merge": "always"}): the hub then files no readiness card for it, and every pull request goes to you as before.`,
-          'Each stack declares its own checks in `verification.json` at the repository root (each category mapped to the CI check that enforces it, or marked n/a with a reason), and the base branch must require those checks. Approving this card is your confirmation to onboard the project.',
+          'Each stack declares its own checks in `verification.json` at the repository root (each category mapped to the CI check that enforces it and the files that define that check, or marked n/a with a reason), and the base branch must require those checks. Approving this card is your confirmation to onboard the project.',
         ].join('\n\n'),
       });
     });

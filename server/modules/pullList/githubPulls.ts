@@ -15,6 +15,7 @@ interface ListedPullAnswer {
   closed_at?: string | null;
   labels?: Array<{ name?: string }>;
   head?: { sha?: string; ref?: string; repo?: { full_name?: string } | null };
+  base?: { ref?: string };
 }
 
 export interface ListedPull {
@@ -29,6 +30,7 @@ export interface ListedPull {
   headSha: string;
   headRef: string;
   headRepoSlug: string | null;
+  baseRef: string;
   labels: Array<string>;
 }
 
@@ -52,6 +54,7 @@ const listedPullOf = (answer: ListedPullAnswer): ListedPull => {
     headSha: answer.head?.sha ?? '',
     headRef: answer.head?.ref ?? '',
     headRepoSlug: answer.head?.repo?.full_name ?? null,
+    baseRef: answer.base?.ref ?? '',
     labels: (answer.labels ?? []).flatMap((label) =>
       label.name === undefined ? [] : [label.name],
     ),

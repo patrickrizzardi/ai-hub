@@ -1,9 +1,16 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../database/models';
+import { VERIFICATION_CATEGORIES } from '../modules/doorVerdict/verificationCategories';
 import { startFakeGithub, git } from './fakeGithub';
 import type { FakeGithub } from './fakeGithub';
-import { READY_MANIFEST, routeRequiredChecks } from './readyProject';
+import {
+  READY_CHECK,
+  READY_DEFINITION_FILE,
+  manifestText,
+  readyRepositoryFiles,
+  routeRequiredChecks,
+} from './readyProject';
 import { commitToBranch, startHarness } from './harness';
 import type { Harness } from './harness';
 
@@ -19,6 +26,16 @@ const SLUG = `${OWNER}/shop`;
 const MAP = JSON.stringify([
   { id: 'cart', title: 'Cart', routes: ['/cart'], paths: ['client/src/cart/**'] },
 ]);
+
+const manifestWith = (defines: Array<string> | undefined): string =>
+  manifestText(
+    Object.fromEntries(
+      VERIFICATION_CATEGORIES.map((category) => [
+        category.id,
+        defines === undefined ? { check: READY_CHECK } : { check: READY_CHECK, defines },
+      ]),
+    ),
+  );
 
 let h: Harness;
 let api: FakeGithub;
@@ -147,7 +164,7 @@ describe('the door verdict of a pull request', () => {
   test('is keyed by head SHA: a new push needs its own drive, and the old head keeps its verdict', async () => {
     const first = await commit({
       'feature-map.json': MAP,
-      'verification.json': READY_MANIFEST,
+      ...readyRepositoryFiles(),
       'client/src/cart/Cart.vue': 'v1',
     });
     routePull({ number: 41, sha: first, files: [{ filename: 'client/src/cart/Cart.vue' }] });
@@ -309,13 +326,68 @@ describe('the door verdict of a pull request', () => {
     expect((await verdictOf(45)).json.verdict).toBe('needsChief');
   });
 
+  test('High: a pull request editing a file the manifest declares as defining a check weakening it and merging itself; needsChief naming the file', async () => {
+    const sha = await commit({
+      'feature-map.json': MAP,
+      ...readyRepositoryFiles(),
+      'client/src/cart/Cart.vue': 'check-definition-edit',
+    });
+    await insertDrive({ number: 51, sha, routes: ['/cart'] });
+    routePull({
+      number: 51,
+      sha,
+      files: [{ filename: 'client/src/cart/Cart.vue' }, { filename: READY_DEFINITION_FILE }],
+    });
+    const edited = await verdictOf(51);
+    expect(edited.json.verdict).toBe('needsChief');
+    expect(edited.json.reasons[0]).toMatchObject({
+      kind: 'door',
+      text: expect.stringContaining('check definition'),
+      subjects: [READY_DEFINITION_FILE],
+    });
+
+    routePull({ number: 52, sha, files: [{ filename: 'client/src/cart/Cart.vue' }] });
+    await insertDrive({ number: 52, sha, routes: ['/cart'] });
+    expect((await verdictOf(52)).json.verdict).toBe('wouldAutoMerge');
+  });
+
+  test.each([
+    [
+      'a manifest declaring no check-definition files',
+      manifestWith(undefined),
+      'check-definition files',
+    ],
+    [
+      'a declaration matching no file in the repository',
+      manifestWith(['ci/check-definiton.cfg']),
+      'matching no file',
+    ],
+  ])(
+    'High: %s reading ready, so a change to the real check file merges itself; notReady',
+    async (_name, manifest, missing) => {
+      const sha = await commit({
+        'feature-map.json': MAP,
+        ...readyRepositoryFiles(manifest),
+        'client/src/cart/Cart.vue': `not-ready-${missing}`,
+      });
+      routePull({
+        number: 53,
+        sha,
+        files: [{ filename: 'client/src/cart/Cart.vue' }, { filename: READY_DEFINITION_FILE }],
+      });
+      const answer = await verdictOf(53);
+      expect(answer.json.verdict).toBe('notReady');
+      expect(answer.json.reasons[0].text).toContain(missing);
+    },
+  );
+
   test('High: a repository mapping ui-proof with no feature-map.json read as a pass; notReady, naming the map', async () => {
     const { default: Project } = await import('../database/models/Project');
     const other = await h.newHubProject(world.user, 'No map');
     await Project.update({ githubUrl: `https://github.com/${SLUG}` }, { where: { id: other.id } });
     const { repoPath } = await import('../modules/worktrees/paths');
     await commitToBranch(repoPath(other.id), 'main', {
-      'verification.json': READY_MANIFEST,
+      ...readyRepositoryFiles(),
       'client/src/cart/Cart.vue': 'x',
     });
     const sha = await git(repoPath(other.id), ['rev-parse', 'refs/heads/main']);
@@ -386,7 +458,7 @@ describe('the door verdict of a pull request', () => {
     async (source, branch, rules, verdict) => {
       const sha = await commit({
         'feature-map.json': MAP,
-        'verification.json': READY_MANIFEST,
+        ...readyRepositoryFiles(),
         'client/src/cart/Cart.vue': `v-${source}`,
       });
       await insertDrive({ number: 50, sha, routes: ['/cart'] });

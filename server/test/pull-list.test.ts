@@ -110,6 +110,7 @@ const storeVerdict = async (number: number, sha: string, verdict: 'needsChief' |
     inputs: {
       prTitle: null,
       prState: 'open',
+      baseRef: 'main',
       changedFileCount: 0,
       changedFiles: [],
       labels: [],

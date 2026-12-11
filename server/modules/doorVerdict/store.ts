@@ -17,6 +17,7 @@ import type {
 export interface VerdictInputs {
   prTitle: string | null;
   prState: string;
+  baseRef?: string;
   changedFileCount: number;
   // at most the first CHANGED_FILES_KEPT paths
   changedFiles: Array<string>;
@@ -55,6 +56,7 @@ const viewOf = (row: VerdictRow): DoorVerdictView => ({
   headSha: row.headSha,
   verdict: row.verdict,
   prTitle: row.inputs.prTitle,
+  baseRef: row.inputs.baseRef ?? null,
   reasons: row.reasons,
   ci: row.inputs.ci,
   touchedEntries: row.inputs.touchedEntries,
@@ -141,6 +143,7 @@ export const drivesAt = async (
 // What the sweep needs of a stored verdict to tell whether it is still current.
 export interface StoredVerdictState {
   headSha: string;
+  baseRef: string | null;
   computedAt: Date;
   labels: Array<string>;
   ci: CiSummary | null;
@@ -153,7 +156,7 @@ export const verdictStatesByPull = async (
   prNumbers: ReadonlyArray<number>,
 ): Promise<Map<number, Array<StoredVerdictState>>> => {
   const rows = await sequelize.query<{ prNumber: number } & StoredVerdictState>(
-    `SELECT "prNumber", "headSha", "computedAt",
+    `SELECT "prNumber", "headSha", "computedAt", "inputs"->>'baseRef' AS "baseRef",
             COALESCE("inputs"->'labels', '[]'::jsonb) AS "labels", "inputs"->'ci' AS "ci"
        FROM "prDoorVerdicts"
       WHERE "userId" = $1 AND "projectId" = $2 AND "prNumber" = ANY($3::int[])

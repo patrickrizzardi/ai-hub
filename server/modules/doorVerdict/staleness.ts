@@ -6,6 +6,8 @@ import type { StoredVerdictState } from './store';
  * what the sweep's one list call already holds, so a current pull request costs no more requests.
  * A verdict is stale when:
  *  - none is stored for the pull request's current head;
+ *  - the base branch it was judged against is not the pull request's now (or it recorded none: a
+ *    row stored before verdicts recorded one);
  *  - the labels it read differ from the pull request's now (a label can be a door);
  *  - CI had not settled when it was read: a workflow run was still going, a check was pending (a
  *    check app or commit status has no workflow run), or, within
@@ -26,12 +28,13 @@ const sameLabels = (stored: ReadonlyArray<string>, listed: ReadonlyArray<string>
 };
 
 export const verdictIsStale = (
-  pull: Pick<ListedPull, 'headSha' | 'labels'>,
+  pull: Pick<ListedPull, 'headSha' | 'baseRef' | 'labels'>,
   stored: ReadonlyArray<StoredVerdictState>,
   now: Date,
 ): boolean => {
   const current = stored.find((row) => row.headSha === pull.headSha);
   if (current === undefined) return true;
+  if (current.baseRef !== pull.baseRef) return true;
   if (!sameLabels(current.labels, pull.labels)) return true;
   if (current.ci === null) return true;
   if (current.ci.running > 0) return true;

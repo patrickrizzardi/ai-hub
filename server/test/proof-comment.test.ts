@@ -4,7 +4,7 @@ import { sequelize } from '../database/models';
 import { startFakeGithub, git } from './fakeGithub';
 import type { FakeGithub } from './fakeGithub';
 import { commitToBranch, startHarness } from './harness';
-import { READY_MANIFEST, routeRequiredChecks } from './readyProject';
+import { readyRepositoryFiles, routeRequiredChecks } from './readyProject';
 import type { Harness } from './harness';
 
 const MAP = JSON.stringify([
@@ -96,7 +96,7 @@ afterAll(async () => {
 const commit = async (world: World, content: string): Promise<string> => {
   await commitToBranch(world.repoDir, 'main', {
     'feature-map.json': MAP,
-    'verification.json': READY_MANIFEST,
+    ...readyRepositoryFiles(),
     'client/src/cart/Cart.vue': content,
   });
   return git(world.repoDir, ['rev-parse', 'refs/heads/main']);
@@ -146,6 +146,7 @@ const openPulls = (world: World, pulls: Array<{ number: number; sha: string }>):
       updated_at: '2026-12-10T10:00:00Z',
       labels: [],
       head: { sha: pull.sha, ref: 'feature', repo: { full_name: world.slug } },
+      base: { ref: 'main' },
     })),
   });
 };
