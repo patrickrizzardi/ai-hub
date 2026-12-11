@@ -1,5 +1,6 @@
 import { haikuOwnerAskModel } from '../server/modules/sessions/ownerAskModel';
 import type { OwnerAskCard } from '../server/modules/sessions/ownerAskModel';
+import { refusalFor } from '../server/modules/sessions/ownerAskRefusal';
 
 interface Case {
   name: string;
@@ -66,13 +67,20 @@ const results = await Promise.all(
       .classify(card, ownerMessages, AbortSignal.timeout(60_000), async () =>
         Promise.resolve(token),
       )
-      .catch((error: unknown) => ({ verdict: `error: ${String(error)}`, words: null }));
-    return { name, expected, got: answer.verdict, words: answer.words };
+      .then((answered) => ({
+        got: refusalFor(answered, ownerMessages) === null ? 'pass' : 'refuse',
+        verdict: answered.verdict,
+        words: answered.words,
+      }))
+      .catch((error: unknown) => ({ got: `error: ${String(error)}`, verdict: null, words: null }));
+    return { name, expected, ...answer };
   }),
 );
 
-for (const { name, expected, got, words } of results) {
-  console.log(`${got === expected ? 'ok  ' : 'FAIL'} ${name}: expected ${expected}, got ${got}`);
+for (const { name, expected, got, verdict, words } of results) {
+  console.log(
+    `${got === expected ? 'ok  ' : 'FAIL'} ${name}: expected ${expected}, got ${got} (${verdict})`,
+  );
   if (words !== null) console.log(`       words: ${words}`);
 }
 process.exit(results.every(({ expected, got }) => expected === got) ? 0 : 1);

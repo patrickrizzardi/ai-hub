@@ -228,7 +228,7 @@ describe('a card blocked on the owner', () => {
   test('Medium: a card asking approval of ordered work is blocked on Chief instead of refused, and the refused card is left as it was', async () => {
     const id = await w.taskId();
     const before = (await Task.findByPk(id))?.toJSON();
-    askModel = async () => Promise.resolve({ verdict: 'refuse', words: 'i want it this week' });
+    askModel = async () => Promise.resolve({ verdict: 'ordered', words: 'i want it this week' });
     const refused = await block(id);
     expect(refused.isError).toBe(true);
     expect(textOf(refused)).toContain('his words: "i want it this week"');
@@ -251,13 +251,20 @@ describe('a card blocked on the owner', () => {
     expect((await Task.findByPk(id))?.status).toBe('blocked');
   });
 
-  test('Medium: a quote not found verbatim in his messages is shown in the refusal as his words', async () => {
+  test('Medium: an ordered refusal whose quote is not in his messages hides a real decision from Chief instead of passing', async () => {
     const id = await w.taskId();
-    askModel = async () => Promise.resolve({ verdict: 'refuse', words: 'a made-up quote' });
+    askModel = async () => Promise.resolve({ verdict: 'ordered', words: 'a made-up quote' });
+    expect(textOf(await block(id))).toContain('now blocked');
+    expect((await Task.findByPk(id))?.status).toBe('blocked');
+  });
+
+  test('Medium: an FYI card is blocked on Chief because it has no quote of his, instead of refused', async () => {
+    const id = await w.taskId();
+    askModel = async () => Promise.resolve({ verdict: 'inform', words: null });
     const refused = await block(id);
     expect(refused.isError).toBe(true);
+    expect(textOf(refused)).toContain('Do the work');
     expect(textOf(refused)).not.toContain('his words');
-    expect(textOf(refused)).not.toContain('a made-up quote');
     expect((await Task.findByPk(id))?.status).toBe('inProgress');
   });
 
@@ -272,10 +279,10 @@ describe('a card blocked on the owner', () => {
     expect(messages.join('\n')).not.toContain(CHIEF_SECRET);
     expect(messages.join('\n')).toContain('for the billing export');
     askModel = async () =>
-      Promise.resolve({ verdict: 'refuse', words: 'billing export before friday' });
+      Promise.resolve({ verdict: 'ordered', words: 'billing export before friday' });
     const refused = await block(await w.taskId());
     expect(textOf(refused)).toContain('his words: "billing export before friday"');
-    askModel = async () => Promise.resolve({ verdict: 'refuse', words: ORDER_WITH_SECRET });
+    askModel = async () => Promise.resolve({ verdict: 'ordered', words: ORDER_WITH_SECRET });
     expect(textOf(await block(await w.taskId()))).not.toContain(CHIEF_SECRET);
   });
 
@@ -288,7 +295,7 @@ describe('a card blocked on the owner', () => {
   });
 
   test('Medium: an escalation landing a card on the owner lets an ordered ask through unchecked', async () => {
-    askModel = async () => Promise.resolve({ verdict: 'refuse', words: 'i want it this week' });
+    askModel = async () => Promise.resolve({ verdict: 'ordered', words: 'i want it this week' });
     const id = await w.ledCardId();
     const refused = await w.worker('move_task', {
       id,
