@@ -109,10 +109,16 @@ stored for this: it is read from the projects each time.
 An instance is one container. Its state is `stopped`, `starting`, `running`, `stopping` or `failed`
 (with the container's last log lines, scrubbed of the instance's admin password before they are
 stored, shown or logged). A failed instance keeps those lines until it is started again or has
-really stopped, and gets no idle timer. Its data lives in a named volume, so a stop loses nothing;
-only the explicit wipe action deletes data, and the instance then records when (`wipedAt`) until a
-start puts its fresh volume in use. State changes reach the client as a "row updated"
-websocket message, like every other row.
+really stopped, and gets no idle timer. MySQL's and Dragonfly's data lives in a named volume, so a
+stop loses nothing; only the explicit wipe action deletes data, and the instance then records when
+(`wipedAt`) until a start puts its fresh volume in use. Postgres's data lives in RAM (a tmpfs of
+2 GB at its data path, no volume) and the server runs with `fsync`, `synchronous_commit` and
+`full_page_writes` off, so a stop, a restart of the container or of the services daemon empties it
+and the next start provisions the project's users and empty databases again (below); tested:
+test suites' `DROP DATABASE ... WITH (FORCE)` forces a checkpoint per database, which on a disk
+volume stalled six suites at once for over 20 minutes. The tmpfs's pages count against the
+services daemon's memory cap (`SERVICES_HOST_MEMORY`), which every instance shares. State changes
+reach the client as a "row updated" websocket message, like every other row.
 
 `ensureRunning` is the one door. It is idempotent: a running instance returns at once, a stopped
 one starts. The call waits for the image when the daemon lacks it (a pull has a limit of its own,

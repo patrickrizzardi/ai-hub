@@ -213,6 +213,7 @@ export interface ServiceDefinition {
   containerPort: number;
   // where its data lives in the container for a version; the instance's volume is mounted there
   dataPath: (version: string) => string;
+  dataInMemoryMb?: number;
   // whether a client of this version must connect over TLS (MySQL 8 and later: a first login under
   // caching_sha2_password fails without it); the admin connection and the exposed values follow it
   clientTls: (version: string) => boolean;

@@ -60,6 +60,10 @@ export interface HealthcheckConfig {
   retries: number;
 }
 
+export type ContainerData =
+  | { kind: 'volume'; name: string; path: string }
+  | { kind: 'memory'; path: string; sizeBytes: number };
+
 export interface ContainerSpec {
   name: string;
   image: string;
@@ -69,8 +73,7 @@ export interface ContainerSpec {
   // the port the service listens on in the container, published on hostPort
   containerPort: number;
   hostPort: number;
-  // a named volume mounted at the path
-  volume: { name: string; path: string };
+  data: ContainerData;
   healthcheck: HealthcheckConfig;
   // seconds the daemon waits after SIGTERM before it kills the container
   stopTimeoutSeconds: number;
@@ -203,6 +206,11 @@ const envOf = (list: Array<string> | null | undefined): Record<string, string> =
   );
 
 const nanos = (ms: number): number => ms * 1_000_000;
+
+const dataMount = (data: ContainerData): Record<string, unknown> =>
+  data.kind === 'volume'
+    ? { Type: 'volume', Source: data.name, Target: data.path }
+    : { Type: 'tmpfs', Target: data.path, TmpfsOptions: { SizeBytes: data.sizeBytes } };
 
 const imageParts = (image: string): { fromImage: string; tag: string } => {
   const at = image.lastIndexOf(':');
@@ -440,7 +448,7 @@ export const createDaemon = (socketPath: string, options: DaemonOptions = {}): D
           },
           HostConfig: {
             PortBindings: { [port]: [{ HostPort: String(spec.hostPort) }] },
-            Mounts: [{ Type: 'volume', Source: spec.volume.name, Target: spec.volume.path }],
+            Mounts: [dataMount(spec.data)],
             RestartPolicy: { Name: 'unless-stopped' },
             ...(spec.sharedMemoryBytes === undefined ? {} : { ShmSize: spec.sharedMemoryBytes }),
           },

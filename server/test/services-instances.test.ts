@@ -95,6 +95,12 @@ const postgres18 = (): { service: string; version: string; projectId: number } =
   projectId: modules.project,
 });
 
+const volumeBacked = (): { service: string; version: string; projectId: number } => ({
+  service: 'mysql',
+  version: '9.7',
+  projectId: modules.project,
+});
+
 const errorOf = async (work: Promise<unknown>): Promise<unknown> =>
   work.then(
     () => null,
@@ -246,7 +252,7 @@ describe('versions and images', () => {
 describe('the one door', () => {
   // High tier (concurrency, and what the daemon is asked to run). Bug caught: two callers at once
   // creating two containers or starting one twice; the second caller answered before the health
-  // check passed; a container made without its data volume at the definition's path, on another
+  // check passed; a container made without its data at the definition's path, on another
   // port than the row's, without the restart policy, or without the definition's health check;
   // a Postgres container without a /dev/shm big enough for parallel queries (Docker's 64 MB ran out
   // under parallel test load and crashed the server).
@@ -265,16 +271,25 @@ describe('the one door', () => {
     expect(starts()).toBe(1);
     const body = onlyContainer().created as {
       HostConfig: {
-        Mounts: Array<{ Type: string; Source: string; Target: string }>;
+        Mounts: Array<{ Type: string; Target: string; TmpfsOptions?: { SizeBytes: number } }>;
         PortBindings: Record<string, Array<{ HostPort: string }>>;
         RestartPolicy: { Name: string };
         ShmSize?: number;
       };
       Healthcheck: { Test: Array<string>; Retries: number };
+      Cmd: Array<string>;
     };
     expect(body.HostConfig.Mounts).toEqual([
-      { Type: 'volume', Source: [...fake.volumes][0] ?? '', Target: '/var/lib/postgresql' },
+      {
+        Type: 'tmpfs',
+        Target: '/var/lib/postgresql',
+        TmpfsOptions: { SizeBytes: 2048 * 1024 * 1024 },
+      },
     ]);
+    expect(fake.volumes.size).toBe(0);
+    expect(body.Cmd).toEqual(
+      expect.arrayContaining(['fsync=off', 'synchronous_commit=off', 'full_page_writes=off']),
+    );
     expect(body.HostConfig.PortBindings).toEqual({ '5432/tcp': [{ HostPort: String(a.port) }] });
     expect(body.HostConfig.RestartPolicy).toEqual({ Name: 'unless-stopped' });
     expect(body.HostConfig.ShmSize).toBe(1024 * 1024 * 1024);
@@ -479,7 +494,7 @@ describe('the one door', () => {
     const instances = make({ startTimeoutMs: 20, startingCapMs: 60_000, recoveryReportMs: 5 });
     fake.behaviour.health = 'never';
     fake.behaviour.logs = ['LOG:  redo in progress'];
-    const instance = await instances.findOrCreate(postgres18());
+    const instance = await instances.findOrCreate(volumeBacked());
     const attempt = errorOf(instances.ensureRunning(instance.id));
     // a second caller that joins the start gets its ending too
     const joined = errorOf(instances.ensureRunning(instance.id));
@@ -494,7 +509,7 @@ describe('the one door', () => {
       expect(error).toBeInstanceOf(modules.errors.ServicesError);
       expect(error).not.toBeInstanceOf(modules.startError.ServiceStartError);
       expect((error as Error).message).toBe(
-        'Postgres 18 did not start: It was stopped while it was starting',
+        'MySQL 9.7 did not start: It was stopped while it was starting',
       );
       expect((error as { code: string }).code).toBe('startStopped');
     }
@@ -561,11 +576,11 @@ describe('the one door', () => {
   // locking the hub out of the database.
   test('a stopped container made with an older health window is made again over its volume with its password', async () => {
     const instances = make();
-    const instance = await instances.findOrCreate(postgres18());
+    const instance = await instances.findOrCreate(volumeBacked());
     await instances.ensureRunning(instance.id);
     await instances.stop(instance.id).done;
     const before = onlyContainer();
-    const password = before.env.find((entry) => entry.startsWith('POSTGRES_PASSWORD='));
+    const password = before.env.find((entry) => entry.startsWith('MYSQL_ROOT_PASSWORD='));
     (before.created as { Healthcheck: { StartPeriod: number } }).Healthcheck.StartPeriod =
       120_000 * 1e6;
     await instances.ensureRunning(instance.id);
@@ -573,7 +588,7 @@ describe('the one door', () => {
     expect([
       after.id === before.id,
       fake.calls.filter((call) => call === 'POST /containers/create'),
-      after.env.find((entry) => entry.startsWith('POSTGRES_PASSWORD=')) === password,
+      after.env.find((entry) => entry.startsWith('MYSQL_ROOT_PASSWORD=')) === password,
       after.volume === before.volume,
       (after.created as { Healthcheck: { StartPeriod: number } }).Healthcheck.StartPeriod,
       (await instances.find(instance.id)).state,
@@ -587,17 +602,17 @@ describe('the one door', () => {
     ]);
   });
 
-  // A stopped Postgres instance whose container was made with an older health window: its admin
+  // A stopped MySQL instance whose container was made with an older health window: its admin
   // password entry, its container's name and its volume's.
   const staleInstance = async (): Promise<{ id: number; password: string; name: string }> => {
     const instances = make();
-    const instance = await instances.findOrCreate(postgres18());
+    const instance = await instances.findOrCreate(volumeBacked());
     await instances.ensureRunning(instance.id);
     await instances.stop(instance.id).done;
     const before = onlyContainer();
     (before.created as { Healthcheck: { StartPeriod: number } }).Healthcheck.StartPeriod =
       120_000 * 1e6;
-    const password = before.env.find((entry) => entry.startsWith('POSTGRES_PASSWORD=')) ?? '';
+    const password = before.env.find((entry) => entry.startsWith('MYSQL_ROOT_PASSWORD=')) ?? '';
     return { id: instance.id, password, name: before.name };
   };
 
@@ -1142,7 +1157,7 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
   // a stopped one, or still saying so once a start has put a fresh volume in use.
   test('a wipe is refused under a lease, and removes the container and its volume', async () => {
     const instances = make();
-    const instance = await instances.findOrCreate(postgres18());
+    const instance = await instances.findOrCreate(volumeBacked());
     await instances.ensureRunning(instance.id);
     const lease = instances.acquireLease(instance.id, 'session-a');
     expect(((await errorOf(instances.wipe(instance.id).done)) as Error).message).toBe(

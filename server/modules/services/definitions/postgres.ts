@@ -53,6 +53,8 @@ const NAME =
 
 const SCRAM_ITERATIONS = 4096;
 
+const POSTGRES_DATA_MEMORY_MB = 2048;
+
 /*
  * The SCRAM-SHA-256 verifier Postgres stores for a password (RFC 5802, RFC 7677):
  * SCRAM-SHA-256$<iterations>:<salt>$<StoredKey>:<ServerKey>, base64. A password of
@@ -322,12 +324,19 @@ export const postgres: ServiceDefinition = {
   // No space left on device"), after which a backend crashed and the server crash-recovered.
   // Pages are only taken from the host's memory when used, so the size is a ceiling, not a cost.
   sharedMemoryMb: 1024,
+  dataInMemoryMb: POSTGRES_DATA_MEMORY_MB,
   command: (memoryMb) => [
     'postgres',
     '-c',
     `shared_buffers=${Math.max(16, Math.floor(memoryMb / 4))}MB`,
     '-c',
     'max_connections=100',
+    '-c',
+    'fsync=off',
+    '-c',
+    'synchronous_commit=off',
+    '-c',
+    'full_page_writes=off',
     // a failing statement is not logged with its text (it may name a role or a database)
     '-c',
     'log_min_error_statement=panic',
