@@ -52,6 +52,7 @@ const STAND_IN = [
 
 // the module's own, taken before the mock replaces the binding
 const realStartup = sdk.startup;
+const TWO_SLOTS_AND_TWO_RESERVED_CPUS = 'Cpus_allowed_list:\t0-9\n';
 let restoreEnv = (): void => undefined;
 let heavyLayout: ReturnType<typeof startHeavySlots>;
 
@@ -61,7 +62,10 @@ beforeAll(async () => {
     startup: async (args: Parameters<typeof sdk.startup>[0]) =>
       realStartup({ ...args, options: { ...args?.options, pathToClaudeCodeExecutable: standIn } }),
   }));
-  heavyLayout = startHeavySlots(mkdtempSync(join(tmpdir(), 'heavy-slots-')));
+  heavyLayout = startHeavySlots(
+    mkdtempSync(join(tmpdir(), 'heavy-slots-')),
+    TWO_SLOTS_AND_TWO_RESERVED_CPUS,
+  );
   fake = await startFakeDaemon();
   restoreEnv = setEnv({ SERVICES_SOCKET: fake.socket, SERVICES_HOST: '127.0.0.1' });
   h = await startHarness();
