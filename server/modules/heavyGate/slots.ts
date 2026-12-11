@@ -40,8 +40,8 @@ export const writeSlotFiles = (
 let preparedDir: string | null = null;
 
 export const startHeavySlots = (
-  procStatus: string = readFileSync('/proc/self/status', 'utf8'),
   dir: string = heavySlotsDir(),
+  procStatus: string = readFileSync('/proc/self/status', 'utf8'),
 ): SlotLayout => {
   const layout = slotLayout(allowedCpusFromStatus(procStatus), {
     slotCores: HEAVY_SLOT_CORES,

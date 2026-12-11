@@ -1,10 +1,13 @@
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from 'bun:test';
 import * as sdk from '@anthropic-ai/claude-agent-sdk';
+import { mkdtempSync } from 'node:fs';
 import { chmod, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { RunOptions, startTurn } from '../modules/claude/execute';
 import type { SessionEvent } from '../../shared/validation/SessionEvent';
 import { RESERVED_ENV_NAMES, RESERVED_ENV_PREFIXES } from '../../shared/validation/Secret';
+import { startHeavySlots, stopHeavySlots } from '../modules/heavyGate/slots';
 import { setEnv } from './envVars';
 import { createFakeServers } from './fakeServiceServers';
 import { startFakeDaemon } from './fakeDaemon';
@@ -39,11 +42,18 @@ let h: Harness;
 let fake: FakeDaemon;
 let run: typeof startTurn;
 let standIn = '';
-const STAND_IN = '#!/bin/sh\nenv -0 > "$(pwd)/.agent-env"\ncat <&3 > "$(pwd)/.agent-token"\n';
+const STAND_IN = [
+  '#!/bin/sh',
+  'env -0 > "$(pwd)/.agent-env"',
+  'cat <&3 > "$(pwd)/.agent-token"',
+  '{ command -v bun; hub-heavy -- sh -c \'echo "$HUB_HEAVY_CORES"; nproc\'; } > "$(pwd)/.agent-heavy" 2>&1',
+  '',
+].join('\n');
 
 // the module's own, taken before the mock replaces the binding
 const realStartup = sdk.startup;
 let restoreEnv = (): void => undefined;
+let heavyLayout: ReturnType<typeof startHeavySlots>;
 
 beforeAll(async () => {
   await mock.module('@anthropic-ai/claude-agent-sdk', () => ({
@@ -51,6 +61,7 @@ beforeAll(async () => {
     startup: async (args: Parameters<typeof sdk.startup>[0]) =>
       realStartup({ ...args, options: { ...args?.options, pathToClaudeCodeExecutable: standIn } }),
   }));
+  heavyLayout = startHeavySlots(mkdtempSync(join(tmpdir(), 'heavy-slots-')));
   fake = await startFakeDaemon();
   restoreEnv = setEnv({ SERVICES_SOCKET: fake.socket, SERVICES_HOST: '127.0.0.1' });
   h = await startHarness();
@@ -67,6 +78,7 @@ afterAll(async () => {
   serviceInstances().close();
   await h.stop();
   await fake.stop();
+  stopHeavySlots();
   restoreEnv();
 });
 
@@ -244,6 +256,19 @@ describe("what reaches the agent's sandbox", () => {
       daemonCalls,
       [],
     ]);
+  });
+
+  // Bug caught: a launch whose PATH does not put the core-slot shims first, or whose sandbox cannot
+  // reach the lease files, so a heavy run starts unpinned and takes cores from every other run.
+  test('a launch gets the core-slot gate: a gated run is pinned to a free pair of slots', async () => {
+    await turnIn(world.parent, world.storefront);
+    const [bun, cores, available] = (await readFile(join(world.storefront, '.agent-heavy'), 'utf8'))
+      .trim()
+      .split('\n');
+    const pair = heavyLayout.slots.slice(0, 2).flat();
+    expect(bun).toBe(join(process.env['HOME'] ?? '', '.hub-bin', 'bun'));
+    expect(cores).toBe(pair.join(','));
+    expect(available).toBe(String(pair.length));
   });
 
   // Bug caught: a dispatched child given its parent's project's secrets instead of its own
