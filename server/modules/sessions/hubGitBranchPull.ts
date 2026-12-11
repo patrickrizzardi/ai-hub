@@ -63,8 +63,8 @@ export const openForBranch = async (
     sessionId,
     title: cleanTitle,
     content: await scrubOut(body),
-    draft: draft === true,
-    detail: `Opens a ${draft === true ? 'draft ' : ''}pull request in github.com/${project.slug} from ${branch} (at ${short(tip)}, which no worktree of this session holds) into ${into}, titled "${cleanTitle}".`,
+    draft: draft !== false,
+    detail: `Opens a ${draft === false ? '' : 'draft '}pull request in github.com/${project.slug} from ${branch} (at ${short(tip)}, which no worktree of this session holds) into ${into}, titled "${cleanTitle}".`,
   });
   const answer = await gated(
     project,

@@ -174,8 +174,8 @@ const pullIssueOps = (ctx: GitContext): Pick<GitOps, PullIssueOps> => {
           sessionId,
           title: await scrubOut(title),
           content: await scrubOut(body),
-          draft: draft === true,
-          detail: `Opens a ${draft === true ? 'draft ' : ''}pull request in github.com/${project.slug} from ${row.branch} (at ${short(head)}) into ${into}, titled "${await scrubOut(title)}".`,
+          draft: draft !== false,
+          detail: `Opens a ${draft === false ? '' : 'draft '}pull request in github.com/${project.slug} from ${row.branch} (at ${short(head)}) into ${into}, titled "${await scrubOut(title)}".`,
         });
         const answer = await gated(
           project,

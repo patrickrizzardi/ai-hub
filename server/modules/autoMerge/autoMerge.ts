@@ -5,9 +5,13 @@ import { DoorVerdictError } from '../doorVerdict/errors';
 import { refuseUnlessCiPassed } from './ciGate';
 
 export type AutoMergeDecision =
-  { allowed: true; verdict: DoorVerdictView } | { allowed: false; why: string };
+  { allowed: true; verdict: DoorVerdictView } | { allowed: false; why: string; hubMerges: boolean };
 
-const waits = (why: string): AutoMergeDecision => ({ allowed: false, why });
+const waits = (why: string, hubMerges = false): AutoMergeDecision => ({
+  allowed: false,
+  why,
+  hubMerges,
+});
 
 const verdictOrWhy = async (
   userId: number,
@@ -30,6 +34,7 @@ export const autoMergeDecision = async (pull: {
   projectId: number;
   prNumber: number;
   headSha: string;
+  draft: boolean;
 }): Promise<AutoMergeDecision> => {
   const project = await Project.findOne({
     where: { id: pull.projectId, userId: pull.userId },
@@ -39,6 +44,7 @@ export const autoMergeDecision = async (pull: {
   if (project.gitApprovals.merge !== 'gated') {
     return waits(`the project's merge switch is ${project.gitApprovals.merge}, not gated`);
   }
+  if (pull.draft) return waits('it is a draft: a draft is not done yet', true);
   const verdict = await verdictOrWhy(pull.userId, pull.projectId, pull.prNumber);
   if (typeof verdict === 'string') return waits(verdict);
   if (verdict.headSha !== pull.headSha) {
@@ -49,17 +55,18 @@ export const autoMergeDecision = async (pull: {
   if (verdict.verdict !== 'wouldAutoMerge') {
     return waits(
       `its verdict is ${verdict.verdict}: ${verdict.reasons.map((reason) => reason.text).join('; ')}`,
+      verdict.verdict === 'notReady',
     );
   }
   return { allowed: true, verdict };
 };
 
-export type MergeGate = { autoMerge: true } | { waitNote: string };
+export type MergeGate = { autoMerge: true } | { waitNote: string } | { hubMerges: string };
 
 export const mergeGate = async (
   userId: number,
   project: { id: number; slug: string; gitApprovals: { merge: string } },
-  pull: { number: number; headSha: string; baseRef: string },
+  pull: { number: number; headSha: string; baseRef: string; draft: boolean },
   token: string,
 ): Promise<MergeGate | undefined> => {
   if (project.gitApprovals.merge === 'never') {
@@ -77,8 +84,12 @@ export const mergeGate = async (
     projectId: project.id,
     prNumber: pull.number,
     headSha: pull.headSha,
+    draft: pull.draft,
   });
-  return decision.allowed
-    ? { autoMerge: true }
+  if (decision.allowed) return { autoMerge: true };
+  return decision.hubMerges
+    ? {
+        hubMerges: `Nothing was asked of the owner: ${decision.why}. The hub merges pull request #${pull.number} by itself once the project is ready and the pull request is out of draft and judged wouldAutoMerge; one that needs the owner is then filed for him. Take a draft out of draft with pr_update readyForReview when its work is done.`,
+      }
     : { waitNote: `The hub's auto-merge gate did not apply: ${decision.why}.` };
 };

@@ -21,7 +21,7 @@ import { RUNS_SHOWN_DEFAULT, WORKFLOW_NAME } from './gitOps';
  * for the run, as wait_for_agents's is.
  */
 
-export const PR_CREATE_DESCRIPTION = `Open a pull request from a branch into a base branch, with your title and body. The head branch must be on GitHub (git_push, from the worktree that holds it), your own worktree's at its latest commit, and still at that commit when the request runs. When the branch already has an open pull request into that base, it is shown and nothing is opened (change it with pr_update); a pull request into another base opens beside it.`;
+export const PR_CREATE_DESCRIPTION = `Open a pull request from a branch into a base branch, with your title and body. The head branch must be on GitHub (git_push, from the worktree that holds it), your own worktree's at its latest commit, and still at that commit when the request runs. When the branch already has an open pull request into that base, it is shown and nothing is opened (change it with pr_update); a pull request into another base opens beside it. It opens as a draft unless you give draft false: a draft means the work is not done, and the hub never merges one.`;
 
 export const PR_READ_DESCRIPTION = `Read a pull request: its state, whether GitHub can merge it, its head commit, its body, every review (author, verdict, summary) and the last 20 conversation comments with the comment count. Up to 2,000 reviews and 2,000 comments are read (a comment count past that says "more than"); comments on lines of code inside a review are not read. Read-only. Its checks are in pr_checks.`;
 
@@ -79,7 +79,12 @@ const prCreate = {
     .describe(
       "The branch to merge into; left out, the base of the worktree that holds the head branch, else the repository's default branch",
     ),
-  draft: z.boolean().optional().describe('true opens it as a draft; left out, ready for review'),
+  draft: z
+    .boolean()
+    .optional()
+    .describe(
+      'false opens it ready for review; left out, a draft: the hub never merges a draft, so take it out of draft (pr_update readyForReview) when its work is done',
+    ),
   branch: branchField(
     "The head branch: any branch pushed to the project's repository, wherever it is checked out (one your own worktree does not hold is refused when it is the default or a protected branch)",
     "left out, your own worktree's branch (refused when you have no worktree)",
