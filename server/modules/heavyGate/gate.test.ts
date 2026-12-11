@@ -304,7 +304,7 @@ describe('heavy core slots (gate.sh)', () => {
     const shim = join(folder, 'faketool');
     writeFileSync(
       shim,
-      shimScript('faketool', ['test *', 'run test', 'run test:*'], folder, lease),
+      shimScript('faketool', ['test *', 'run test', 'run test:*'], { folder, leaseDir: lease }),
     );
     chmodSync(shim, 0o755);
     const env = { PATH: `${folder}:${realFolder}:${process.env['PATH'] ?? ''}` };
@@ -334,7 +334,14 @@ describe('heavy core slots (gate.sh)', () => {
     );
     chmodSync(join(realFolder, 'faketool'), 0o755);
     const shim = join(folder, 'faketool');
-    writeFileSync(shim, shimScript('faketool', ['*'], folder, lease, ['--help', '--version']));
+    writeFileSync(
+      shim,
+      shimScript('faketool', ['*'], {
+        folder,
+        leaseDir: lease,
+        ungatedFirstArguments: ['--help', '--version'],
+      }),
+    );
     chmodSync(shim, 0o755);
     const env = { PATH: `${folder}:${realFolder}:${process.env['PATH'] ?? ''}` };
     const outputOf = async (...args: Array<string>): Promise<string> =>
@@ -384,7 +391,10 @@ describe('heavy core slots (gate.sh)', () => {
     for (const dir of [folder, realFolder]) Bun.spawnSync(['mkdir', '-p', dir]);
     writeFileSync(join(realFolder, 'faketool'), '#!/bin/sh\nprintf "<%s>" "$@"; echo; exit 7\n');
     chmodSync(join(realFolder, 'faketool'), 0o755);
-    writeFileSync(join(folder, 'faketool'), shimScript('faketool', ['test *'], folder, lease));
+    writeFileSync(
+      join(folder, 'faketool'),
+      shimScript('faketool', ['test *'], { folder, leaseDir: lease }),
+    );
     chmodSync(join(folder, 'faketool'), 0o755);
     const run = Bun.spawn(['faketool', 'test', 'two words', "it's"], {
       env: { PATH: `${folder}:${realFolder}:${process.env['PATH'] ?? ''}` },
@@ -397,7 +407,10 @@ describe('heavy core slots (gate.sh)', () => {
   test('Medium: a shim with no real tool on PATH runs itself or exits without saying so', async () => {
     const folder = join(work, 'bin');
     Bun.spawnSync(['mkdir', '-p', folder]);
-    writeFileSync(join(folder, 'nosuchtool'), shimScript('nosuchtool', ['test *'], folder, lease));
+    writeFileSync(
+      join(folder, 'nosuchtool'),
+      shimScript('nosuchtool', ['test *'], { folder, leaseDir: lease }),
+    );
     chmodSync(join(folder, 'nosuchtool'), 0o755);
     const run = Bun.spawn(['nosuchtool', 'test'], {
       env: { PATH: `${folder}:${process.env['PATH'] ?? ''}` },

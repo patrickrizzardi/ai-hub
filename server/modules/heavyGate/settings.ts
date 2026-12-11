@@ -1,4 +1,4 @@
-// cspell:words GOMAXPROCS clippy pytest nextest
+// cspell:words GOMAXPROCS clippy pytest nextest ungated
 export const HEAVY_SLOT_CORES = 4;
 export const HEAVY_MAX_SLOTS_PER_RUN = 2;
 export const HEAVY_RESERVED_DIVISOR = 4;

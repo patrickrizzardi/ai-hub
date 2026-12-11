@@ -1,3 +1,4 @@
+// cspell:words ungated
 import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { shellQuote } from '../hostAccess/shellQuote';
@@ -20,12 +21,16 @@ const ungatedLine = (firstArguments: ReadonlyArray<string>): Array<string> =>
     ? []
     : [`case "\${1-}" in ${firstArguments.map(shellQuote).join('|')}) exec "$real" "$@";; esac`];
 
+export interface ShimPlace {
+  folder: string;
+  leaseDir: string;
+  ungatedFirstArguments?: ReadonlyArray<string>;
+}
+
 export const shimScript = (
   tool: string,
   patterns: ReadonlyArray<string>,
-  folder: string,
-  leaseDir: string,
-  ungatedFirstArguments: ReadonlyArray<string> = [],
+  { folder, leaseDir, ungatedFirstArguments = [] }: ShimPlace,
 ): string =>
   [
     '#!/bin/sh',
@@ -57,13 +62,11 @@ export const installHeavyShims = (
     if (Bun.which(tool, { PATH: searchPath }) === null) continue;
     writeExecutable(
       join(hubFolder, tool),
-      shimScript(
-        tool,
-        patterns,
-        sandboxFolder,
+      shimScript(tool, patterns, {
+        folder: sandboxFolder,
         leaseDir,
-        HEAVY_UNGATED_FIRST_ARGUMENTS[tool] ?? [],
-      ),
+        ungatedFirstArguments: HEAVY_UNGATED_FIRST_ARGUMENTS[tool] ?? [],
+      }),
     );
     shimmed.push(tool);
   }
