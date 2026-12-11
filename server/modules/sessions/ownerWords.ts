@@ -1,6 +1,7 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import { judgeStored } from '../planning/quotes';
+import { loadRedactor } from '../secrets/userRedactor';
 import { openingOf } from './openingMessage';
 import { typedWords } from './transcript';
 
@@ -26,11 +27,9 @@ const MESSAGES_SQL = `
 SELECT "m"."payload" FROM "sessionMessages" AS "m"
  WHERE "m"."sessionId" = ANY($1::uuid[]) AND "m"."type" = 'user' AND "m"."subpath" = ''
    AND "m"."fromSessionId" IS NULL
+   AND NOT jsonb_path_exists("m"."payload"::jsonb, '$.message.content[*] ? (@.type == "tool_result")')
  ORDER BY "m"."id" DESC
  LIMIT ${OWNER_WORDS_MESSAGES * 3}`;
-
-const cut = (text: string): string =>
-  Array.from(text).slice(0, OWNER_WORDS_MESSAGE_CHARACTERS).join('');
 
 export const recentOwnerWords = async (
   userId: number,
@@ -56,11 +55,12 @@ export const recentOwnerWords = async (
     const typed = typedWords(message.blocks);
     return typed.merged ? [] : typed.blocks;
   });
+  const redactor = await loadRedactor(userId);
   const newestFirst = [...opening.toReversed(), ...stored].filter((block) => block.trim() !== '');
   let budget = OWNER_WORDS_TOTAL_CHARACTERS;
   const kept: Array<string> = [];
   for (const block of newestFirst.slice(0, OWNER_WORDS_MESSAGES)) {
-    const text = cut(block);
+    const text = redactor.cut(block, OWNER_WORDS_MESSAGE_CHARACTERS);
     if (text.length > budget) break;
     budget -= text.length;
     kept.push(text);

@@ -65,6 +65,9 @@ const textOf = (result: ToolText): string => result.content.map((part) => part.t
 const ORDER = 'Add the onboarding page to the admin app, I want it this week';
 const ORDER_TO_DISPATCHER = 'Ship the billing export before Friday';
 const ORDER_TO_UNRELATED_SESSION = 'Rename the staging database';
+const CHIEF_SECRET = 'sk-live-owner-ask-0123456789';
+const ORDER_WITH_SECRET = `Use the key ${CHIEF_SECRET} for the billing export`;
+const TOOL_RESULTS_AFTER_ORDER = 70;
 
 let askModel: OwnerAskModel['classify'] = async () => Promise.reject(new Error('no model set'));
 const asked: Array<{ title: string; messages: ReadonlyArray<string> }> = [];
@@ -135,6 +138,30 @@ beforeAll(async () => {
     payload: { type: 'user', message: { role: 'user', content: ORDER } },
     fromSessionId: null,
   });
+  for (let i = 0; i < TOOL_RESULTS_AFTER_ORDER; i += 1) {
+    await SessionMessage.create({
+      sessionId: session.id,
+      subpath: '',
+      uuid: crypto.randomUUID(),
+      type: 'user',
+      payload: {
+        type: 'user',
+        message: {
+          role: 'user',
+          content: [{ type: 'tool_result', tool_use_id: `tool-${i}`, content: 'done' }],
+        },
+      },
+      fromSessionId: null,
+    });
+  }
+  const { createSecret } = await import('../modules/secrets/store');
+  await createSecret(user, {
+    kind: 'project',
+    projectId: project,
+    envName: 'BILLING_KEY',
+    name: 'BILLING_KEY',
+    value: CHIEF_SECRET,
+  });
   const dispatcher = await Session.create({
     id: crypto.randomUUID(),
     accountId: session.accountId,
@@ -152,6 +179,7 @@ beforeAll(async () => {
   await session.update({ parentSessionId: dispatcher.id });
   for (const [target, text] of [
     [dispatcher.id, ORDER_TO_DISPATCHER],
+    [dispatcher.id, ORDER_WITH_SECRET],
     [unrelated.id, ORDER_TO_UNRELATED_SESSION],
   ] as const) {
     await SessionMessage.create({
@@ -233,7 +261,7 @@ describe('a card blocked on the owner', () => {
     expect((await Task.findByPk(id))?.status).toBe('inProgress');
   });
 
-  test("Medium: Chief's words are read from the moving session only, so an order sent to its dispatcher is missed", async () => {
+  test("Medium: Chief's words are read from the moving session only, so an order sent to its dispatcher is missed, an order behind many tool results is missed, and his secret values reach the check and the refusal", async () => {
     const id = await w.taskId();
     askModel = async () => Promise.resolve({ verdict: 'pass', words: null });
     await block(id);
@@ -241,10 +269,14 @@ describe('a card blocked on the owner', () => {
     expect(messages).toContain(ORDER);
     expect(messages).toContain(ORDER_TO_DISPATCHER);
     expect(messages).not.toContain(ORDER_TO_UNRELATED_SESSION);
+    expect(messages.join('\n')).not.toContain(CHIEF_SECRET);
+    expect(messages.join('\n')).toContain('for the billing export');
     askModel = async () =>
       Promise.resolve({ verdict: 'refuse', words: 'billing export before friday' });
     const refused = await block(await w.taskId());
     expect(textOf(refused)).toContain('his words: "billing export before friday"');
+    askModel = async () => Promise.resolve({ verdict: 'refuse', words: ORDER_WITH_SECRET });
+    expect(textOf(await block(await w.taskId()))).not.toContain(CHIEF_SECRET);
   });
 
   test('Medium: a check that never answers holds the move past its timeout instead of letting it through', async () => {
