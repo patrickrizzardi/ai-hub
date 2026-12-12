@@ -911,8 +911,11 @@ describe('the verification round follows each definition', () => {
       await toolsOf(second)('submit_verdict', { taskId: card, verdict: 'pass', findings: [] });
       await toolsOf(reviewer)('submit_verdict', { taskId: card, verdict: 'pass', findings: [] });
       expect((await cardOf(card)).status).toBe('done');
-      await requestVerifierStarts(w.user);
-      expect((await Worktree.findByPk(worktree.id))?.sessionId).toBe(second.sessionId);
+      for (let poll = 0; poll < 40; poll += 1) {
+        await requestVerifierStarts(w.user);
+        expect((await Worktree.findByPk(worktree.id))?.sessionId).toBe(second.sessionId);
+        await Bun.sleep(5);
+      }
       release(`V:${second.sessionId}`);
       await until(async () =>
         (await Worktree.findByPk(worktree.id))?.sessionId === worker.sessionId ? true : undefined,
@@ -920,6 +923,60 @@ describe('the verification round follows each definition', () => {
     } finally {
       await setVerifiers([w.secId, w.codeId, w.testerId, w.readerId]);
     }
+  });
+
+  // Bug caught: the hand-back kept only in memory, so a hub restart between a round settling and
+  // its fixer's run ending left the worktree with the verifier session and the worker without its
+  // branch. Nothing here fires the settle event: the stored round and holder alone must do it.
+  test('a settled round whose worktree a verifier still holds is handed back to the worker with no settle event', async () => {
+    const [fixer] = w.fixerIds;
+    if (fixer === undefined) throw new Error('a fixer');
+    const worker = await startOwn(w.workerId, 'GATE rs-w work');
+    const workerSession = await Session.findByPk(worker.sessionId);
+    if (workerSession === null) throw new Error('the worker session');
+    const { createWorktree } = await import('../modules/worktrees/lifecycle');
+    const { repoProjectOf } = await import('../modules/worktrees/project');
+    const { default: Worktree } = await import('../database/models/Worktree');
+    const worktree = await createWorktree({
+      userId: w.user,
+      sessionId: worker.sessionId,
+      project: await repoProjectOf(w.user, w.project),
+      branch: 'feat/restart',
+      base: undefined,
+    });
+    const card = await queuedCard('Restarted', { verifyLenses: ['code'] });
+    await Task.update({ status: 'needsReview' }, { where: { id: card } });
+    await TaskEvent.create({
+      taskId: card,
+      userId: w.user,
+      fromStatus: 'inProgress',
+      toStatus: 'needsReview',
+      actorKind: 'agent',
+      actorAgentId: w.workerId,
+      actorSessionId: worker.sessionId,
+    });
+    const fixerSession = crypto.randomUUID();
+    await Session.create({
+      id: fixerSession,
+      accountId: workerSession.accountId,
+      userId: w.user,
+      agentId: fixer,
+      projectId: w.project,
+    });
+    await TaskVerification.create({
+      userId: w.user,
+      taskId: card,
+      round: 1,
+      agentId: fixer,
+      lens: 'code',
+      sessionId: fixerSession,
+      verdict: 'pass',
+      worktreeBranch: 'feat/restart',
+    });
+    await Worktree.update({ sessionId: fixerSession }, { where: { id: worktree.id } });
+
+    await requestVerifierStarts(w.user);
+    expect((await Worktree.findByPk(worktree.id))?.sessionId).toBe(worker.sessionId);
   });
 
   // Bug caught: steering text in the launch ("Do not fix anything") overriding a definition that
