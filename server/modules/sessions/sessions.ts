@@ -4,7 +4,7 @@ import { sequelize } from '../../database/models';
 import Session from '../../database/models/Session';
 import TaskVerification from '../../database/models/TaskVerification';
 import { SessionsQuerySchema } from '../../../shared/validation/Session';
-import type { OwnerWait, SessionTreeEntry, SessionView } from '../../../shared/validation/Session';
+import type { SessionTreeEntry, SessionView } from '../../../shared/validation/Session';
 import { LibraryError } from '../library/errors';
 import { hasListener, publishRowUpdated } from '../library/rowUpdated';
 import { onUsageRecorded } from '../claude/usage';
@@ -65,13 +65,6 @@ const waitingToolOf = (session: Session, activity: RunActivity): string | null =
   return name.startsWith(HUB_TOOL_PREFIX) ? name.slice(HUB_TOOL_PREFIX.length) : name;
 };
 
-const ownerWaitOf = (session: Session, activity: RunActivity): OwnerWait | null => {
-  if (activity.askingOwner) return 'question';
-  if (activity.state !== 'idle' || session.retired) return null;
-  if (session.ownerReply === 'waiting') return 'reply';
-  return session.ownerReply === 'unknown' ? 'unknown' : null;
-};
-
 const RUNNING_BELOW_SQL = `
 WITH RECURSIVE "up" ("runner", "id", "parentSessionId") AS (
   SELECT "id", "id", "parentSessionId" FROM "sessions" WHERE "userId" = $1 AND "id" = ANY($2::uuid[])
@@ -98,7 +91,7 @@ const baseView = (
   session: Session,
   activity: RunActivity,
   { account, verifiesTaskId, hubVerifier, observes }: Omit<ViewReads, 'agentsRunning'>,
-): Omit<SessionView, 'ownerWait' | 'agentsRunning' | 'active'> => ({
+): Omit<SessionView, 'agentsRunning' | 'active'> => ({
   id: session.id,
   title: session.title,
   agentId: session.agentId,
@@ -148,15 +141,11 @@ const toView = (
   session: Session,
   activity: RunActivity,
   { account, verifiesTaskId, hubVerifier, observes, agentsRunning }: ViewReads,
-): SessionView => {
-  const ownerWait = ownerWaitOf(session, activity);
-  return {
-    ...baseView(session, activity, { account, verifiesTaskId, hubVerifier, observes }),
-    ownerWait,
-    agentsRunning,
-    active: activity.state !== 'idle' || agentsRunning > 0 || ownerWait !== null,
-  };
-};
+): SessionView => ({
+  ...baseView(session, activity, { account, verifiesTaskId, hubVerifier, observes }),
+  agentsRunning,
+  active: activity.state !== 'idle' || agentsRunning > 0,
+});
 
 // The session each of `ids` that is an observer watches, from its observerSessions row. An observer
 // an earlier rollover replaced has no row left, so it is absent here.

@@ -23,7 +23,6 @@ const session = (id: number, parent: number | null, title: string): SessionView 
   runCount: 1,
   asking: false,
   askingOwner: false,
-  ownerWait: null,
   agentsRunning: 0,
   active: false,
   openToolName: null,

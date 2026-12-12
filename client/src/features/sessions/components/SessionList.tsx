@@ -65,7 +65,7 @@ const chips: ReadonlyArray<{ value: SessionChip; label: string; tip?: string }> 
  */
 const dotFor = (session: SessionView): { status: DotStatus; label: string; pulse: boolean } => {
   const status = agentStatus(session);
-  if (status === 'waiting' || session.ownerWait !== null) {
+  if (status === 'waiting') {
     return { status: 'warn', label: 'waiting for an answer', pulse: true };
   }
   if (session.pause === 'paused') {

@@ -37,7 +37,6 @@ import { turnStarter } from './turnStarter';
 import type { Runner } from './turnStarter';
 import { buildRunOptions } from './runOptions';
 import type { Emit } from './noting';
-import { clearOwnerReply } from './ownerReply';
 import { ownedSession, publishSessionUpdated } from './sessions';
 import { inSessionOrder } from './sessionOrder';
 import { followDispatched } from './followDispatched';
@@ -217,6 +216,7 @@ export type DispatchInput = DispatchTarget & {
   // a new session in a project only: the session whose worktree it takes over (worktreeHandoff.ts), with
   // its dispatcher's handoff; never with worktree
   replaces?: Replaced;
+  takesWorktreeOf?: string;
   adopted?: Adopted; // a new session only: its row exists (handOff.ts), so it is updated
   // a new session only: the card it was sent for (sessions.sentForTaskId); the caller checked it saw it
   sentForTaskId?: number;
@@ -313,6 +313,7 @@ const startSession = async (
     attach,
     worktree,
     replaces,
+    takesWorktreeOf,
     sentForTaskId,
     brief,
     adopted,
@@ -324,7 +325,10 @@ const startSession = async (
   const agent = await findAgent(userId, agentId);
   const id = newSessionId ?? crypto.randomUUID();
   const noProject = projectId === null;
-  await checkChildStart({ userId, projectId, mode }, { worktree, replaces });
+  await checkChildStart(
+    { userId, projectId, mode },
+    { worktree, replaces, takes: takesWorktreeOf },
+  );
   // read before the session's row exists, so a transcript that cannot be read leaves nothing behind
   const { replacement, replacesSessionId } = await withReplacedConversation(userId, replaces);
   const launched = noProject
@@ -404,7 +408,7 @@ const startSession = async (
       ? null
       : await makeChildPlace(
           { userId, sessionId: id, projectId },
-          { worktree, replaces: replacement, adopted },
+          { worktree, replaces: replacement, takes: takesWorktreeOf, adopted },
         );
   const { cwd, gitDir } = made ?? launched;
   const text = made === null ? given : `${given}\n\n${made.note}`;
@@ -504,7 +508,6 @@ const continueSession = async (
       await Session.update({ retired: false }, { where: { id: session.id, userId }, silent: true });
       publishSessionUpdated(userId, session.id);
     }
-    if (revive && (await clearOwnerReply(session.id))) publishSessionUpdated(userId, session.id);
     // The library as it stands for this message: the hub tools and org chart text are worked out
     // again, as the definition, rules and runbooks are read again, and what differs from what the
     // session was last told goes with the message (libraryDelivery.ts).

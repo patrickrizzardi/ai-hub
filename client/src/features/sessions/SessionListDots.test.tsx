@@ -55,10 +55,8 @@ test('a paused row and a stopped row each name their own state; a killed one sta
   expect(dotOf(/Wire session sockets/)).toBe('running');
 });
 
-test('Medium: a session waiting on Chief or with a running agent glows and is not Idle; a finished one is Idle', async () => {
+test('Medium: a session with an open question tool or with a running agent glows and is not Idle; a finished one is Idle', async () => {
   const askedId = '00000000-0000-4000-8000-0000000000c1';
-  const repliedId = '00000000-0000-4000-8000-0000000000c2';
-  const unreadId = '00000000-0000-4000-8000-0000000000c3';
   const parentId = '00000000-0000-4000-8000-0000000000c4';
   const doneId = '00000000-0000-4000-8000-0000000000c5';
   const idleSession = { state: 'idle', lastOutcome: 'finished' } as const;
@@ -67,13 +65,12 @@ test('Medium: a session waiting on Chief or with a running agent glows and is no
     {
       topLevelAnswersEvery: true,
       others: [
-        sessionEntry(askedId, { ...idleSession, title: 'Asked a question', ownerWait: 'question' }),
-        sessionEntry(repliedId, {
+        sessionEntry(askedId, {
           ...idleSession,
-          title: 'Replied with a question',
-          ownerWait: 'reply',
+          title: 'Asked a question',
+          state: 'waiting',
+          askingOwner: true,
         }),
-        sessionEntry(unreadId, { ...idleSession, title: 'Unread reply', ownerWait: 'unknown' }),
         sessionEntry(parentId, { ...idleSession, title: 'Lead with a child', agentsRunning: 1 }),
         sessionEntry(doneId, { ...idleSession, title: 'Finished work' }),
       ],
@@ -88,8 +85,6 @@ test('Medium: a session waiting on Chief or with a running agent glows and is no
       .getAttribute('aria-label') ?? '';
   await within(list).findByRole('option', { name: /Finished work/ });
   expect(dotOf(/Asked a question/)).toBe('waiting for an answer');
-  expect(dotOf(/Replied with a question/)).toBe('waiting for an answer');
-  expect(dotOf(/Unread reply/)).toBe('waiting for an answer');
   expect(dotOf(/Lead with a child/)).toBe('agents under it are running');
   expect(dotOf(/Finished work/)).toBe('idle');
 

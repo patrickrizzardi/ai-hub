@@ -18,6 +18,7 @@ import { useKeptWorktrees, useSaveGitApprovals } from '../library/api/queries';
 import type { Project } from '../library/api/types';
 import { mergeChoices } from './mergeChoices';
 import { ReadinessLine } from './readiness/ReadinessLine';
+import { VerifyFailLimit } from './VerifyFailLimit';
 
 /*
  * A project's Git section: its pull requests; which of its agents' git actions wait for the owner
@@ -301,6 +302,16 @@ export const ProjectGit = ({ project }: { readonly project: Project }): ReactEle
           repository is still empty, which publishes {project.name}’s default branch there, and
           attaching a GitHub repository to a project that has none.
         </p>
+      </section>
+      <section aria-labelledby="g-verify" className="flex flex-col gap-3.5">
+        <ZoneHeader
+          id="g-verify"
+          tone="sealed"
+          icon="lock"
+          title="Verification"
+          description={`How many failed verification rounds a card of ${project.name} may have before it goes to its lead. Agents cannot change this.`}
+        />
+        <VerifyFailLimit key={project.verifyFailLimit} project={project} />
       </section>
       <section aria-labelledby="g-kept" className="flex flex-col gap-3.5">
         <ZoneHeader

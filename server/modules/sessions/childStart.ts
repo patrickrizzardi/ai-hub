@@ -20,6 +20,7 @@ import { checkHandoff, takeOverWorktree } from './worktreeHandoff';
 export interface ChildStart {
   worktree?: ChildWorktree | undefined;
   replaces?: Replaced | undefined;
+  takes?: string | undefined;
   adopted?: Adopted | undefined;
 }
 
@@ -67,20 +68,23 @@ export interface Adopted {
 // session behind (makeChildWorktree and takeOverWorktree delete the row for what only the work can find out).
 export const checkChildStart = async (
   { userId, projectId, mode }: { userId: number; projectId: number | null; mode: SessionMode },
-  { worktree, replaces }: ChildStart,
+  { worktree, replaces, takes }: ChildStart,
 ): Promise<void> => {
-  if (worktree === undefined && replaces === undefined) return;
+  if (worktree === undefined && replaces === undefined && takes === undefined) return;
   if (projectId === null || mode === 'consult') {
     throw new LibraryError(
       'A worktree is made or taken over only for a new session in a project, never one with no project or a consultant.',
       'conflict',
     );
   }
-  if (worktree !== undefined && replaces !== undefined) {
+  if ([worktree, replaces, takes].filter((asked) => asked !== undefined).length > 1) {
     throw new LibraryError(
-      'A new session gets either a worktree of its own or the worktree of the session it replaces, not both.',
+      'A new session gets one worktree: one of its own, the one of the session it replaces, or the one it takes over.',
       'conflict',
     );
+  }
+  if (takes !== undefined) {
+    await checkHandoff({ userId, replacedSessionId: takes, projectId });
   }
   if (replaces !== undefined) {
     await checkHandoff({ userId, replacedSessionId: replaces.sessionId, projectId });
@@ -97,9 +101,13 @@ export interface ChildPlace {
 // when it asked for none.
 export const makeChildPlace = async (
   ids: { userId: number; sessionId: string; projectId: number },
-  { worktree, replaces, adopted }: ChildPlaceStart,
+  { worktree, replaces, takes, adopted }: ChildPlaceStart,
 ): Promise<ChildPlace | null> => {
   if (adopted !== undefined) return adopted.place;
+  if (takes !== undefined) {
+    const { cwd, gitDir, note } = await takeOverWorktree(ids, takes);
+    return { cwd, gitDir, note };
+  }
   if (replaces !== undefined) {
     const taken = await takeOverWorktree(ids, replaces.sessionId);
     return {

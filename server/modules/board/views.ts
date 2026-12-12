@@ -13,6 +13,8 @@ import type {
   TaskView,
 } from '../../../shared/validation/Board';
 import type { TaskVerificationView } from '../../../shared/validation/Verification';
+import { DEFAULT_VERIFY_FAIL_LIMIT } from '../../../shared/validation/Project';
+import { failLimitsOf } from './failLimit';
 
 /*
  * The wire shapes of the board's rows (shared/validation/Board.ts): dates as ISO text, a card with
@@ -166,7 +168,7 @@ export const viewsOfTasks = async (
   transaction?: Transaction,
 ): Promise<Array<TaskView>> => {
   if (tasks.length === 0) return [];
-  const [dependencies, agents, blockers, verifications] = await Promise.all([
+  const [dependencies, agents, blockers, verifications, failLimits] = await Promise.all([
     TaskDependency.findAll({
       where: { userId, taskId: { [Op.in]: tasks.map((task) => task.id) } },
       order: [['dependsOnId', 'ASC']],
@@ -192,6 +194,11 @@ export const viewsOfTasks = async (
     verificationsOf(
       userId,
       tasks.map((task) => task.id),
+      transaction,
+    ),
+    failLimitsOf(
+      userId,
+      tasks.map((task) => task.projectId),
       transaction,
     ),
   ]);
@@ -223,6 +230,9 @@ export const viewsOfTasks = async (
       claims: task.claims,
       verifyLenses: task.verifyLenses,
       failedVerifications: task.failedVerifications,
+      verifyFailLimit: failLimits.has(task.projectId)
+        ? (failLimits.get(task.projectId) ?? null)
+        : DEFAULT_VERIFY_FAIL_LIMIT,
       verifications: verifications.get(task.id) ?? [],
       blockedBy: task.blockedBy,
       blockedReason: task.blockedReason,

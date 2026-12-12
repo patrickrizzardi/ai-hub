@@ -12,7 +12,6 @@ import type {
   measureTokens,
 } from '../modules/claude/tokenMeter';
 import type { RulePicker } from '../modules/relevance/picker';
-import type { OwnerReplyModel } from '../modules/sessions/ownerReplyModel';
 import type { SessionTitleModel } from '../modules/sessions/sessionTitleModel';
 import type { GitApprovals } from '../../shared/validation/Project';
 import { dropScratchOnThrowawayServer, isScratchName } from './template-database';
@@ -358,7 +357,6 @@ export interface HarnessOptions {
   // replaces the relevance picker
   picker?: RulePicker;
   titleModel?: SessionTitleModel; // replaces the session namer's Haiku call
-  ownerReplyModel?: OwnerReplyModel;
   // the address of a fake GitHub API the token Test and the git tools call instead of api.github.com
   githubApi?: string;
   // the address of a local git server (http) the worktree git fetches from and pushes to instead of

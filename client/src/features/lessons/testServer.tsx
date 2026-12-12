@@ -70,7 +70,6 @@ export const sessionRow = (
   runCount: 1,
   asking: false,
   askingOwner: false,
-  ownerWait: null,
   agentsRunning: 0,
   active: false,
   openToolName: null,

@@ -54,8 +54,8 @@ export const receiverEntry = (): SessionTreeEntry =>
     subtreeCostMicros: 0,
   });
 
-const activeOf = (row: Pick<SessionTreeEntry, 'state' | 'agentsRunning' | 'ownerWait'>): boolean =>
-  row.state !== 'idle' || row.agentsRunning > 0 || row.ownerWait !== null;
+const activeOf = (row: Pick<SessionTreeEntry, 'state' | 'agentsRunning'>): boolean =>
+  row.state !== 'idle' || row.agentsRunning > 0;
 
 export const sessionEntry = (
   id: string,
@@ -78,7 +78,6 @@ export const sessionEntry = (
     runCount: 1,
     asking: false,
     askingOwner: false,
-    ownerWait: null,
     agentsRunning: 0,
     active: true,
     openToolName: null,

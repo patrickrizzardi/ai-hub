@@ -13,6 +13,7 @@ import type { AgentSummary } from '../../../shared/validation/Agent';
 import {
   GitApprovalsSchema,
   GitApprovalsUpdateSchema,
+  VerifyFailLimitUpdateSchema,
   ProjectInputSchema,
   ProjectUpdateSchema,
 } from '../../../shared/validation/Project';
@@ -340,6 +341,20 @@ export const updateGitApprovals = async (
     });
     return project.update({ gitApprovals }, { transaction });
   });
+};
+
+export const updateVerifyFailLimit = async (
+  userId: number,
+  id: number,
+  input: unknown,
+): Promise<Project> => {
+  const { limit } = v.parse(VerifyFailLimitUpdateSchema, input);
+  const [count, [updated]] = await Project.update(
+    { verifyFailLimit: limit },
+    { where: { id, userId }, returning: true },
+  );
+  if (count === 0 || updated === undefined) throw new LibraryError('No such project', 'notFound');
+  return updated;
 };
 
 /*
