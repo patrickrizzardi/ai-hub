@@ -860,7 +860,8 @@ describe('the verification round follows each definition', () => {
 
   // Bug caught: a verifier given no worktree and so unable to commit a fix; a reviewer-only
   // definition given the worker's worktree; two fixers running in one worktree at once; the
-  // worktree left with a verifier after the round, so the worker's next send-back finds it gone.
+  // worktree taken from a fixer still mid-turn at settle, so the worker and the fixer write at once;
+  // the worktree left with a verifier after its run, so the worker's next send-back finds it gone.
   test("a fixing definition takes the worker's worktree one at a time, a reviewing one gets none, and the worker gets it back when the round settles", async () => {
     const [fixerA, fixerB] = w.fixerIds;
     if (fixerA === undefined || fixerB === undefined) throw new Error('two fixers');
@@ -910,6 +911,9 @@ describe('the verification round follows each definition', () => {
       await toolsOf(second)('submit_verdict', { taskId: card, verdict: 'pass', findings: [] });
       await toolsOf(reviewer)('submit_verdict', { taskId: card, verdict: 'pass', findings: [] });
       expect((await cardOf(card)).status).toBe('done');
+      await requestVerifierStarts(w.user);
+      expect((await Worktree.findByPk(worktree.id))?.sessionId).toBe(second.sessionId);
+      release(`V:${second.sessionId}`);
       await until(async () =>
         (await Worktree.findByPk(worktree.id))?.sessionId === worker.sessionId ? true : undefined,
       );

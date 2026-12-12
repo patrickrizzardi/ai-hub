@@ -156,6 +156,54 @@ const startQueuedFor = async (userId: number): Promise<void> => {
 const scheduled = new Set<number>();
 const tails = new Map<number, Promise<void>>();
 
+const pendingHandBacks = new Map<string, SettledRound>();
+
+const handBack = async (round: SettledRound): Promise<'done' | 'waiting'> => {
+  const { workerSessionId } = round;
+  if (workerSessionId === null) return 'done';
+  const [held, worker] = await Promise.all([
+    liveWorktreeOnBranch(round.userId, round.projectId, round.branch),
+    Session.findOne({
+      attributes: ['id'],
+      where: { id: workerSessionId, userId: round.userId },
+    }),
+  ]);
+  const holder = held?.sessionId ?? null;
+  if (holder === null || worker === null || !round.verifierSessionIds.includes(holder)) {
+    return 'done';
+  }
+  if (!sessionIsIdle(holder)) return 'waiting';
+  const { publish } = await sequelize.transaction(async (transaction) =>
+    takeOverWorktree(
+      { userId: round.userId, sessionId: workerSessionId, projectId: round.projectId },
+      holder,
+      { transaction },
+    ),
+  );
+  publish();
+  return 'done';
+};
+
+const drainOnce = async (): Promise<void> => {
+  await Promise.all(
+    [...pendingHandBacks].map(async ([key, round]) => {
+      try {
+        if ((await handBack(round)) === 'done') pendingHandBacks.delete(key);
+      } catch (error) {
+        pendingHandBacks.delete(key);
+        failed(`Handing the worktree on ${round.branch} back to the worker failed`)(error);
+      }
+    }),
+  );
+};
+
+let draining: Promise<void> = Promise.resolve();
+
+const drainHandBacks = async (): Promise<void> => {
+  draining = draining.then(drainOnce);
+  return draining;
+};
+
 // One pass over the user's waiting launches, after any pass already under way; requests that come
 // while one is waiting to begin join it.
 export const requestVerifierStarts = async (userId: number): Promise<void> => {
@@ -167,6 +215,7 @@ export const requestVerifierStarts = async (userId: number): Promise<void> => {
     await startQueuedFor(userId).catch(
       failed(`Starting the waiting verifiers of user ${userId} failed`),
     );
+    await drainHandBacks();
   });
   tails.set(userId, pass);
   return pass;
@@ -180,28 +229,6 @@ const sweep = async (): Promise<void> => {
   await Promise.all(users.map(async (userId) => requestVerifierStarts(userId)));
 };
 
-const handBack = async (round: SettledRound): Promise<void> => {
-  const { workerSessionId } = round;
-  if (workerSessionId === null) return;
-  const [held, worker] = await Promise.all([
-    liveWorktreeOnBranch(round.userId, round.projectId, round.branch),
-    Session.findOne({
-      attributes: ['id'],
-      where: { id: workerSessionId, userId: round.userId },
-    }),
-  ]);
-  const holder = held?.sessionId ?? null;
-  if (holder === null || worker === null || !round.verifierSessionIds.includes(holder)) return;
-  const { publish } = await sequelize.transaction(async (transaction) =>
-    takeOverWorktree(
-      { userId: round.userId, sessionId: workerSessionId, projectId: round.projectId },
-      holder,
-      { transaction, allowBusy: true },
-    ),
-  );
-  publish();
-};
-
 let watching = false;
 
 // Registered once when the app is built (sessions/boardWake.ts watchTaskBoard).
@@ -212,9 +239,8 @@ export const watchVerifiers = (): void => {
     requestVerifierStarts(round.userId).catch(failed('Launching a verifier round failed'));
   });
   onVerificationSettled((round) => {
-    handBack(round).catch(
-      failed(`Handing the worktree on ${round.branch} back to the worker failed`),
-    );
+    pendingHandBacks.set(`${round.projectId}:${round.branch}`, round);
+    drainHandBacks().catch(failed('Handing worktrees back to their workers failed'));
   });
   onCountsChange((userId) => {
     requestVerifierStarts(userId).catch(failed('Starting the waiting verifiers failed'));
@@ -226,5 +252,6 @@ export const watchVerifiers = (): void => {
     await endedWithoutVerdict(sessionId, null).catch(
       failed(`Recording verifier session ${sessionId} as ending without a verdict failed`),
     );
+    await drainHandBacks();
   });
 };
