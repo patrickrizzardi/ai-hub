@@ -317,7 +317,6 @@ const cardOf = async (id: number): Promise<InstanceType<typeof Task>> =>
   until(async () => (await Task.findByPk(id)) ?? undefined);
 
 describe('verifier lenses set with update_task', () => {
-  // A needsReview card with no verifier rows: what a card finished before lenses could be set looks like.
   const stuckCard = async (title: string): Promise<number> => {
     const { id } = await Task.create({
       userId: w.user,
@@ -331,8 +330,6 @@ describe('verifier lenses set with update_task', () => {
     return id;
   };
 
-  // Bug caught (card #2246): lenses that name no verifier saved silently, so the card is never
-  // reviewed; and lenses set on a card stuck in needsReview not starting the round that review needs.
   test('unknown lenses are refused with the valid list; known ones on a stuck card start the round', async () => {
     const card = await stuckCard('Stuck');
     const lead = await startOwn(w.leadId, 'GATE sk-l lead');
@@ -352,6 +349,9 @@ describe('verifier lenses set with update_task', () => {
       true,
     );
 
+    const rows = await TaskVerification.findAll({ where: { taskId: card } });
+    expect(rows.map((row) => row.leadSessionId)).toEqual([lead.sessionId, lead.sessionId]);
+
     await call('update_task', { id: card, verifyLenses: ['test', 'code', 'security'] });
     expect(await TaskVerification.count({ where: { taskId: card } })).toBe(2);
     for (const run of verifiers) {
@@ -361,9 +361,35 @@ describe('verifier lenses set with update_task', () => {
   });
 });
 
+describe('a round with no session to lead it', () => {
+  test('the owner setting lenses on a stuck card ends the round blocked on its leader', async () => {
+    const { id: card, version } = await Task.create({
+      userId: w.user,
+      title: 'Stuck, no lead',
+      projectId: w.project,
+      assignedAgentId: w.workerId,
+      status: 'needsReview',
+      exitTest: 'bun run test passes',
+      claims: CLAIMS,
+    });
+    const patched = await h.api(w.user, 'PATCH', `/api/v1/tasks/${card}`, {
+      version,
+      verifyLenses: ['code'],
+    });
+    expect(patched.status).toBe(200);
+    const blocked = await until(async () => {
+      const row = await Task.findByPk(card);
+      return row?.status === 'blocked' ? row : undefined;
+    });
+    expect(blocked.blockedBy).toBe('lead');
+    const [row] = await TaskVerification.findAll({ where: { taskId: card } });
+    expect(row?.leadSessionId).toBeNull();
+    expect(row?.verdict).toBe('none');
+    expect(row?.findings).toEqual(['its lead session is gone']);
+  });
+});
+
 describe('a new card decides its lenses', () => {
-  // Bug caught (card #2246, Chief 2026-12-11): a card made with no lens decision, so nothing ever
-  // reviews it; and "none" slipping through with no reason or beside a real lens.
   test('create_task refuses no decision; none needs a reason and stands alone; the reason is on the card history', async () => {
     const lead = await startOwn(w.leadId, 'GATE nc-l lead');
     const call = toolsOf(lead);
@@ -636,8 +662,6 @@ describe('verification on finish', () => {
     expect(woke).toContain('ended without a verdict');
   });
 
-  // Bug caught: a card whose lenses no allowed agent carries launching sessions or landing anywhere
-  // but its leader's.
   test('lenses no allowed agent carries leave the card with its leader', async () => {
     const card = await queuedCard('No match', { verifyLenses: ['perf'] });
     await finishedBy('nm', card);
@@ -645,8 +669,6 @@ describe('verification on finish', () => {
     expect(await TaskVerification.count({ where: { taskId: card } })).toBe(0);
   });
 
-  // Bug caught (card #2246): an ad hoc card, which no plan gave lenses, finishing with done criteria
-  // and getting no review at all.
   test('a card with done criteria and no lenses is verified under test and code', async () => {
     const card = await queuedCard('No lenses');
     await finishedBy('df', card);
