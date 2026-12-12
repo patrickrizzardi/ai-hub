@@ -2557,6 +2557,46 @@ describe("a session's state, runs and tree", () => {
     }
   });
 
+  // Medium tier (the session list read). Bug caught: an observer session (parentless, never
+  // dispatched) listed as a top-level chat of its own beside the one it watches, doubling the
+  // owner's chats; or fixed by giving it a parent link, which would put it in the watched
+  // session's dispatch tree and cost; or an observer's view that does not name what it watches.
+  test('lists an observer session under the session it watches, not as a top-level one', async () => {
+    const u = await setUpUser();
+    const socket = await opened(h.connect(u.user));
+    let watched: string;
+    try {
+      watched = await startSession(socket, u.agentId, u.projectId);
+    } finally {
+      await socket.close();
+    }
+    const { default: Session } = await import('../database/models/Session');
+    const { sequelize } = await import('../database/models');
+    const { accountId } = (await Session.findByPk(watched)) ?? { accountId: 0 };
+    const observer = crypto.randomUUID();
+    const rolledOver = crypto.randomUUID();
+    for (const id of [observer, rolledOver]) {
+      await Session.create({ id, accountId, userId: u.user, mode: 'observe', noProject: true });
+    }
+    await sequelize.query(
+      `INSERT INTO "observerSessions" ("userId", "observerAgentId", "rootSessionId", "sessionId")
+       VALUES (:userId, :agentId, :watched, :observer)`,
+      { replacements: { userId: u.user, agentId: u.agentId, watched, observer } },
+    );
+
+    const top = await h.api(u.user, 'GET', '/api/v1/sessions?topLevel=true');
+    expect(top.json.map((view: SessionView) => view.id)).toEqual([watched]);
+    const every = await h.api(u.user, 'GET', '/api/v1/sessions');
+    const viewOf = (id: string): SessionView | undefined =>
+      every.json.find((view: SessionView) => view.id === id);
+    expect(viewOf(observer)?.observes).toBe(watched);
+    expect(viewOf(observer)?.parentSessionId).toBeNull();
+    expect(viewOf(rolledOver)?.observes).toBeNull();
+    expect(viewOf(watched)?.observes).toBeNull();
+    const tree = await h.api(u.user, 'GET', `/api/v1/sessions/${watched}/tree`);
+    expect(tree.json.map((entry: SessionView) => entry.id)).toEqual([watched]);
+  });
+
   // Medium tier (the list, children and tree reads, and the cost push). Bug caught: a dispatched
   // session or a hub-launched verifier session (parentless on purpose) listed among the top-level
   // ones, children out of order or missing, the tree missing a

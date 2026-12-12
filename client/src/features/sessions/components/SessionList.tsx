@@ -22,12 +22,17 @@ import { formatTokens } from '@/lib/tokens';
 import { SortBar } from '../../library/components/ListParts';
 import { useAccounts } from '../../secrets/api/queries';
 import { sourceWords } from '../../secrets/logic/accounts';
-import { sortedBy } from '../../library/logic/libraryLists';
 import type { SessionView } from '../api/types';
 import type { LiveContext } from '../logic/live';
 import { agentStatus } from '../logic/present';
 import type { SessionChip, SessionRow } from '../logic/sessionList';
-import { chipCount, defaultSessionSort, filterRows, sessionColumns } from '../logic/sessionList';
+import {
+  arrangeRows,
+  chatRows,
+  chipCount,
+  defaultSessionSort,
+  sessionColumns,
+} from '../logic/sessionList';
 
 const chips: ReadonlyArray<{ value: SessionChip; label: string; tip?: string }> = [
   { value: 'all', label: 'All' },
@@ -180,6 +185,7 @@ const Rows = ({
         return (
           <ListItem
             key={session.id}
+            depth={session.observes === null ? 0 : 1}
             leading={<StatusDot status={dot.status} label={dot.label} pulse={dot.pulse} />}
             title={session.title ?? 'Untitled session'}
             itemId={session.id}
@@ -279,8 +285,9 @@ export const SessionList = (props: SessionListProps): ReactElement => {
   const [search, setSearch] = useState('');
   const [chip, setChip] = useState<SessionChip>('all');
   const [sort, setSort] = useState<SortState>(defaultSessionSort);
-  const shown = sortedBy(filterRows(rows, search, chip), sessionColumns, sort);
-  const liveCount = chipCount(rows, 'live');
+  const shown = arrangeRows(rows, search, chip, sort);
+  const chats = chatRows(rows);
+  const liveCount = chipCount(chats, 'live');
   const status = listStatus(props, shown.length);
 
   return (
@@ -317,7 +324,7 @@ export const SessionList = (props: SessionListProps): ReactElement => {
               key={option.value}
               pressed={chip === option.value}
               onPressedChange={() => setChip(option.value)}
-              count={chipCount(rows, option.value)}
+              count={chipCount(chats, option.value)}
               className="px-[7px]"
               {...(option.tip === undefined ? {} : { tip: option.tip })}
             >
