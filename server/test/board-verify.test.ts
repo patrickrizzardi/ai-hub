@@ -7,6 +7,7 @@ import { predictedLine, timeBoxLine } from '../modules/board/spike';
 import { hubSettings, updateHubSettings } from '../modules/settings/hubSettings';
 import { runningCount } from '../modules/sessions/turns';
 import { requestVerifierStarts } from '../modules/sessions/verifiers';
+import { settleHubWork } from './settleHubWork';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 import { textOf } from '../modules/claude/turnInput';
@@ -216,11 +217,17 @@ beforeAll(async () => {
   expect(allowed.status).toBe(200);
 });
 
-// A run a test left open counts against the account's running sessions.
-afterEach(() => {
-  for (const open of gates.values()) open();
-  gates.clear();
-});
+const endEveryRunAndItsWakes = async (): Promise<void> => {
+  for (;;) {
+    for (const open of gates.values()) open();
+    gates.clear();
+    await requestVerifierStarts(w.user);
+    await settleHubWork();
+    if (runningCount(w.user) === 0) return;
+  }
+};
+
+afterEach(endEveryRunAndItsWakes);
 
 afterAll(async () => {
   for (const open of gates.values()) open();
