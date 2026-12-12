@@ -38,3 +38,26 @@ test('a migration recorded under its old name counts as applied under its new na
   );
   expect(recorded).toEqual([{ table: '137-backup-settings' }]);
 });
+
+// Bug caught: two migrations both numbered 165 reached main. A database that applied
+// 165-drop-session-owner-reply under that name must not run 166-drop-session-owner-reply again (the
+// column is gone, so the second drop fails the migrate), and a database that applied
+// 165-verify-fail-limit must keep it recorded once, neither skipped nor re-run.
+test('migrating a database that applied either 165 migration runs and skips nothing', async () => {
+  const { sequelize } = await import('../database/models');
+  const { migrate } = await import('../database/migrate');
+  await sequelize.query(
+    `UPDATE "sequelizeMeta" SET "table" = '165-drop-session-owner-reply' WHERE "table" = '166-drop-session-owner-reply'`,
+  );
+
+  await migrate();
+
+  const recorded = await sequelize.query<{ table: string }>(
+    `SELECT "table" FROM "sequelizeMeta" WHERE "table" LIKE '165-%' OR "table" LIKE '166-%' ORDER BY "table"`,
+    { type: QueryTypes.SELECT },
+  );
+  expect(recorded).toEqual([
+    { table: '165-verify-fail-limit' },
+    { table: '166-drop-session-owner-reply' },
+  ]);
+});
