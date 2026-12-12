@@ -55,7 +55,12 @@ export const computeDoorVerdict = async (
     drivesAt(userId, project.id, prNumber, headSha),
   ]);
   const decision = decideVerdict({
-    pull: { files: changed.files, filesComplete: changed.complete, labels },
+    pull: {
+      files: changed.files,
+      filesComplete: changed.complete,
+      labels,
+      conflicted: pull.mergeable === false || pull.mergeableState === 'dirty',
+    },
     ci,
     map,
     manifest,

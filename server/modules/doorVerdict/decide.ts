@@ -32,6 +32,8 @@ export interface PullFacts {
   // false when the list of changed files is not the whole diff
   filesComplete: boolean;
   labels: ReadonlyArray<string>;
+  // GitHub reports the pull request as conflicting with its base
+  conflicted: boolean;
 }
 
 export interface CiFacts {
@@ -231,7 +233,16 @@ const proofReasons = (facts: VerdictFacts): Array<DoorReason> => {
   return reasons;
 };
 
+const CONFLICT_REASON: DoorReason = {
+  kind: 'conflict',
+  text: 'GitHub reports merge conflicts with the base branch: the author must resolve them',
+  subjects: [],
+};
+
 export const decideVerdict = (facts: VerdictFacts): Decision => {
+  if (facts.pull.conflicted) {
+    return { verdict: 'noProof', reasons: [CONFLICT_REASON], missing: [] };
+  }
   const declared =
     facts.manifest.kind === 'ok' ? checkDefinitionDoors(facts.manifest.mappings) : [];
   const doors = doorReasons(facts.pull, declared);

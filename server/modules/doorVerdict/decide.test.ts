@@ -57,6 +57,7 @@ const facts = (
   pull: {
     files: over.files ?? [file('client/src/cart/Cart.vue')],
     filesComplete: true,
+    conflicted: false,
     labels: [],
   },
   ci: green,
@@ -578,6 +579,15 @@ describe('the verdict', () => {
     },
   );
 
+  test('High: a conflicted pull request that changes a one-way door is noProof naming the conflict, not needsChief for the owner', () => {
+    const decision = decideVerdict({
+      ...facts({ files: [file('db/migrations/20261212_add.sql')] }),
+      pull: { ...facts().pull, files: [file('db/migrations/20261212_add.sql')], conflicted: true },
+    });
+    expect(decision.verdict).toBe('noProof');
+    expect(decision.reasons.map(({ kind }) => kind)).toEqual(['conflict']);
+  });
+
   test('a changed-file list that is not the whole diff is needsChief', () => {
     const decision = decideVerdict({ ...facts(), pull: { ...facts().pull, filesComplete: false } });
     expect(decision.verdict).toBe('needsChief');
@@ -616,7 +626,7 @@ describe('the verdict', () => {
         files.splice(next(files.length + 1), 0, file(doorPaths[next(doorPaths.length)] ?? ''));
       else labels.push(doorLabels[next(doorLabels.length)] ?? '');
       const decision = decideVerdict({
-        pull: { files, filesComplete: true, labels },
+        pull: { files, filesComplete: true, conflicted: false, labels },
         ci: next(2) === 0 ? green : { checks: [], running: next(2) },
         map: { kind: 'ok', entries: [cart, settings] },
         manifest: readyManifest,
