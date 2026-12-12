@@ -667,6 +667,12 @@ hub writes them (`recordProof`, from the drive's end): no agent tool or route ca
 remove one, and `artifact_update` refuses a video or screenshot frame. A frame's `content` is the id
 of its media file.
 
+`artifact_read` shows an agent each screenshot as an MCP `image` block after its header line (at
+most 2 MB per image and 8 MB per read, in tab order). A screenshot left out is named under `NOT SHOWN`
+with the reason, so a reader reports it unchecked. A video cannot be shown to a model: its line says
+so, and the answer carries the route log of the browser drive that recorded the artifact
+(`browserDrives.routes`). Media is read only through the caller's own user.
+
 | Frame kind   | Types accepted                          | Largest |
 | ------------ | --------------------------------------- | ------- |
 | `video`      | `video/mp4`, `video/webm`               | 50 MB   |
