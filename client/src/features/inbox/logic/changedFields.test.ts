@@ -41,6 +41,8 @@ const entry = {
   decisionNote: null,
   applyError: null,
   createdAt: '2026-10-30T12:00:00.000Z',
+  revisedAt: '2026-10-30T12:00:00.000Z',
+  updated: false,
   decidedAt: null,
   replacedById: null,
   inChat: false,

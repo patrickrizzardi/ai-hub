@@ -653,6 +653,59 @@ describe('one card per item, whoever writes to it', () => {
     await toldOf(w.bob.sessionId, `Your change ${card.id} to rule Tone was approved`);
   });
 
+  // Bug caught (Chief, 2026-12-10): change 2370 was revised in place after it was filed, kept its
+  // filed time, and sat among old items, so the owner never read its new text. Tier: High (what the
+  // owner is asked to decide, found among what waits).
+  test('revising an older pending card lists it first, marked updated until the owner opens it', async () => {
+    const w = await world();
+    const older = await createdId(w.user, 'rules', ruleBody({ name: 'Older' }));
+    const newer = await createdId(w.user, 'rules', ruleBody({ name: 'Newer' }));
+    const aCard = submitted(
+      await w.alice.call('write_rule', {
+        ruleId: older,
+        reason: 'older',
+        content: withLine(FIVE_TEXT, 0, 'ONE'),
+      }),
+    ).id;
+    const bCard = submitted(
+      await w.alice.call('write_rule', {
+        ruleId: newer,
+        reason: 'newer',
+        content: withLine(FIVE_TEXT, 0, 'ONE'),
+      }),
+    ).id;
+    const listed = async (): Promise<Array<{ id: number; updated: boolean; revisedAt: string }>> =>
+      (await h.api(w.user, 'GET', '/api/v1/library-changes')).json;
+    expect((await listed()).map(({ id, updated }) => [id, updated])).toEqual([
+      [bCard, false],
+      [aCard, false],
+    ]);
+
+    const revised = await w.bob.call('write_rule', {
+      ruleId: older,
+      reason: 'revised',
+      description: 'By Bob',
+    });
+    expect(submitted(revised)).toEqual({ id: aCard, merged: true });
+    expect((await listed()).map(({ id, updated }) => [id, updated])).toEqual([
+      [aCard, true],
+      [bCard, false],
+    ]);
+
+    const stranger = await h.newUser();
+    expect((await h.api(stranger, 'POST', `/api/v1/library-changes/${aCard}/opened`)).status).toBe(
+      404,
+    );
+    expect((await listed())[0]?.updated).toBe(true);
+
+    const opened = await h.api(w.user, 'POST', `/api/v1/library-changes/${aCard}/opened`);
+    expect([opened.status, opened.json.updated]).toEqual([200, false]);
+    expect((await listed()).map(({ id, updated }) => [id, updated])).toEqual([
+      [aCard, false],
+      [bCard, false],
+    ]);
+  });
+
   // Bug caught (security): an agent's write folded into a card after the owner opened it is applied
   // by the owner's Approve without the owner ever seeing it. Tier: High (authorization of a change).
   test('an approval pinned to the card the owner read is refused once another write lands on it', async () => {

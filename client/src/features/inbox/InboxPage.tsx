@@ -7,7 +7,7 @@ import { Panel, Regions } from '@/components/ui/Panel';
 import { Spinner } from '@/components/ui/Spinner';
 import { cx } from '@/lib/cx';
 
-import { useAnswered, useChanges, useStaleIds, useWaiting } from './api/queries';
+import { useAnswered, useChanges, useMarkOpened, useStaleIds, useWaiting } from './api/queries';
 import { useRuleCards } from './api/ruleCards';
 import { useRuleConflicts } from './api/ruleConflicts';
 import { useCleanupLists } from '../notes/api/cleanups';
@@ -101,7 +101,11 @@ export const InboxPage = (): ReactElement => {
     }
   }, [view]);
 
+  const markOpened = useMarkOpened();
   const open = (next: Selected): void => {
+    if (next.kind === 'change' && entries.some((entry) => entry.id === next.id && entry.updated)) {
+      markOpened.mutate(next.id);
+    }
     setSelected(next);
     setView('detail');
     setFocusTitle(onPhone());

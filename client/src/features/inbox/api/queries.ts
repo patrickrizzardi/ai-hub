@@ -14,8 +14,8 @@ import { conflictCard } from '@/lib/failure';
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
 import type { Answered } from '../logic/waiting';
-import { inboxKeys, swapChange } from './cache';
-import { readDetail, readEntries, readReach } from './readChange';
+import { applyPushedEntry, inboxKeys, swapChange } from './cache';
+import { readDetail, readEntries, readEntry, readReach } from './readChange';
 import { applyPushedTask, loadWaiting, recordDecision } from './waitingCache';
 
 /* Every Inbox read and write. Paths follow server/transport/http/libraryChanges.ts. */
@@ -145,6 +145,18 @@ export const useDecideChange = (): UseMutationResult<LibraryChangeDetail, ApiErr
     onError: (_error, { id }) => {
       inBackground(client.invalidateQueries({ queryKey: inboxKeys.detail(id) }));
       inBackground(client.invalidateQueries({ queryKey: inboxKeys.list }));
+    },
+  });
+};
+
+/** Tells the hub the owner opened a request, which clears its "updated" mark; the answer is its entry. */
+export const useMarkOpened = (): UseMutationResult<LibraryChangeEntry, ApiError, number> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (id) => readEntry(await request('POST', `/library-changes/${id}/opened`)),
+    onSuccess: (entry) => {
+      applyPushedEntry(client, entry);
     },
   });
 };

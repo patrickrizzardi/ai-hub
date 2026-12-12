@@ -27,6 +27,8 @@ const sshRequest: LibraryChangeDetail = {
   decisionNote: null,
   applyError: null,
   createdAt: new Date(Date.now() - 60_000).toISOString(),
+  revisedAt: new Date(Date.now() - 60_000).toISOString(),
+  updated: false,
   decidedAt: null,
   replacedById: null,
   inChat: false,

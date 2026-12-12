@@ -85,6 +85,8 @@ const entryOf = (
   decisionNote: null,
   applyError: null,
   createdAt: stamp(id),
+  revisedAt: stamp(id),
+  updated: false,
   decidedAt: null,
   replacedById: null,
   inChat: false,
@@ -543,7 +545,7 @@ export const fakeInboxServer = (
       return json(
         [...changes.values()]
           .map(entryOfDetail)
-          .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id - a.id),
+          .sort((a, b) => Date.parse(b.revisedAt) - Date.parse(a.revisedAt) || b.id - a.id),
       );
     }
     const reach = /^\/library-changes\/(\d+)\/reach$/.exec(path);
@@ -551,12 +553,21 @@ export const fakeInboxServer = (
       requests.push({ method, path, body });
       return json(reaches.get(Number(reach[1])) ?? { before: null, after: [] });
     }
-    const one = /^\/library-changes\/(\d+)(?:\/(approve|reject))?$/.exec(path);
+    const one = /^\/library-changes\/(\d+)(?:\/(approve|reject|opened))?$/.exec(path);
     if (one?.[1] === undefined) {
       return undefined;
     }
     requests.push({ method, path, body });
     const id = Number(one[1]);
+    if (one[2] === 'opened') {
+      const held = changes.get(id);
+      if (held === undefined) {
+        return json({ error: 'No such change' }, 404);
+      }
+      const opened = { ...held, updated: false } as LibraryChangeDetail;
+      changes.set(id, opened);
+      return json(entryOfDetail(opened));
+    }
     if (one[2] !== undefined) {
       return decide(id, one[2], body);
     }

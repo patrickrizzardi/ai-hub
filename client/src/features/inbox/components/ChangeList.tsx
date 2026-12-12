@@ -127,6 +127,7 @@ const RowStatus = ({
         </>
       )}
       {stale ? <Mark tone="warn">Stale</Mark> : null}
+      {entry.status === 'pending' && entry.updated ? <Mark tone="warn">Updated</Mark> : null}
       {entry.status === 'pending' && cardMode(entry) === 'updating' ? (
         <Mark tone="warn">Being updated</Mark>
       ) : null}
@@ -359,7 +360,7 @@ export const ChangeList = ({
             <Highlight text={changeSummary(item.entry)} query={query} />
           </span>
         }
-        trailing={<Ago iso={item.entry.createdAt} short />}
+        trailing={<Ago iso={item.entry.revisedAt} short />}
         meta={
           <span className="flex items-center gap-2 text-ui leading-[1.35] text-prose">
             <KindTag kind="change" />

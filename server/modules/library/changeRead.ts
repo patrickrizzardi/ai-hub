@@ -32,10 +32,17 @@ export const ENTRY_COLUMNS = `"c"."id", "c"."kind", "c"."operation", "c"."target
   COALESCE("c"."base"->>'name', "c"."proposed"->>'name') AS "targetName",
   "c"."proposerAgentId", "a"."name" AS "proposerAgentName", "c"."proposerSessionId", "c"."reason",
   "c"."status", "c"."changedFields", "c"."decisionNote", "c"."applyError", "c"."createdAt",
-  "c"."decidedAt", "c"."replacedById", "c"."inChat", "c"."clash"`;
+  "c"."decidedAt", "c"."replacedById", "c"."inChat", "c"."clash", "c"."openedAt",
+  GREATEST("c"."createdAt", (SELECT max("w"."createdAt") FROM "libraryChangeAuthors" AS "w"
+    WHERE "w"."changeId" = "c"."id" AND "w"."userId" = "c"."userId")) AS "revisedAt"`;
 
-export type EntryRow = Omit<LibraryChangeEntry, 'createdAt' | 'decidedAt' | 'authors' | 'clash'> & {
+export type EntryRow = Omit<
+  LibraryChangeEntry,
+  'createdAt' | 'decidedAt' | 'authors' | 'clash' | 'revisedAt' | 'updated'
+> & {
   createdAt: Date;
+  revisedAt: Date;
+  openedAt: Date | null;
   decidedAt: Date | null;
   clash: { text: string; since: string; redoable: boolean } | null;
 };
@@ -50,11 +57,13 @@ export const entriesOf = async (
     userId,
     rows.map(({ id }) => id),
   );
-  return rows.map(({ createdAt, decidedAt, clash, ...row }) => {
+  return rows.map(({ createdAt, revisedAt, openedAt, decidedAt, clash, ...row }) => {
     const own = authors.get(row.id) ?? [];
     return {
       ...row,
       createdAt: createdAt.toISOString(),
+      revisedAt: revisedAt.toISOString(),
+      updated: own.length > 1 && (openedAt === null || openedAt < revisedAt),
       decidedAt: decidedAt?.toISOString() ?? null,
       authors: own,
       clash:
@@ -80,7 +89,7 @@ export const STATUSES = {
   all: ['pending', 'approved', 'rejected', 'replaced', 'withdrawn'],
 } as const;
 
-// The user's requests, newest first; status picks pending (the default), decided, or all.
+// The user's requests, the latest written to first; status picks pending (the default), decided, or all.
 export const findChanges = async (
   userId: number,
   query: unknown,
@@ -90,7 +99,7 @@ export const findChanges = async (
     `SELECT ${ENTRY_COLUMNS}
      FROM "libraryChanges" AS "c" LEFT JOIN "agents" AS "a" ON "a"."id" = "c"."proposerAgentId"
      WHERE "c"."userId" = :userId AND "c"."status" IN (:statuses) AND NOT "c"."inChat"
-     ORDER BY "c"."createdAt" DESC, "c"."id" DESC`,
+     ORDER BY "revisedAt" DESC, "c"."id" DESC`,
     { replacements: { userId, statuses: [...STATUSES[status]] }, type: QueryTypes.SELECT },
   );
   return entriesOf(userId, rows);
