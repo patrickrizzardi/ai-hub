@@ -60,7 +60,7 @@ const runningTier = ({ session }: SessionRow): 0 | 1 | 2 => {
   if (state === 'run' || state === 'wait' || session.agentsRunning > 0) {
     return 2;
   }
-  return session.ownerWait !== null || ATTENTION.has(state) ? 1 : 0;
+  return ATTENTION.has(state) ? 1 : 0;
 };
 
 const newestFirst = (left: SessionRow, right: SessionRow): number =>

@@ -134,26 +134,6 @@ const runChanged = ({ userId, sessionId }: RunStart): void => {
   }
 };
 
-type RunOpeningListener = (run: RunStart) => Promise<void>;
-
-const openingListeners = new Set<RunOpeningListener>();
-
-export const onRunOpening = (listener: RunOpeningListener): void => {
-  openingListeners.add(listener);
-};
-
-const runOpening = async (run: RunStart): Promise<void> => {
-  await Promise.all(
-    [...openingListeners].map(async (listener) => {
-      try {
-        await listener(run);
-      } catch (error) {
-        console.error('A run-opening listener failed', error);
-      }
-    }),
-  );
-};
-
 export interface RunStart {
   runId: string;
   sessionId: string;
@@ -163,7 +143,6 @@ export interface RunStart {
 export interface ClosedRun extends RunStart {
   startedAt: Date;
   outcome: RunOutcome;
-  lastReply: string;
 }
 
 const closesRunning = new Set<Promise<void>>();
@@ -239,8 +218,7 @@ export const openRun = (start: RunStart): RunRecord => {
   let failed = false;
   const startedAt = new Date();
   const opened = Run.create({ ...start, startedAt }).then(
-    async () => {
-      await runOpening(start);
+    () => {
       runChanged(start);
       return true;
     },
@@ -260,7 +238,7 @@ export const openRun = (start: RunStart): RunRecord => {
   };
   const finish = async (
     change: Record<string, unknown>,
-    ending: Pick<ClosedRun, 'outcome' | 'lastReply'>,
+    ending: Pick<ClosedRun, 'outcome'>,
   ): Promise<void> => {
     let landed = false;
     try {
@@ -285,7 +263,7 @@ export const openRun = (start: RunStart): RunRecord => {
       const { outcome, error, errorKind, reply } = endingOf(ended);
       const finishing: Promise<void> = finish(
         { endedAt, outcome, error, errorKind, ...bounded(reply) },
-        { outcome, lastReply: repliesOf(ended).at(-1) ?? '' },
+        { outcome },
       )
         .catch(logged(start, 'closing'))
         .finally(() => closesRunning.delete(finishing));
@@ -324,7 +302,6 @@ export const reconcileRuns = async (): Promise<number> => {
       userId: Number(run.userId),
       startedAt: run.startedAt,
       outcome: 'failed',
-      lastReply: '',
     });
   }
   return closed;

@@ -35,9 +35,7 @@ export const activityByProject = (
   const out = new Map<number, ProjectActivity>();
   for (const [projectId, held] of byProject) {
     const working = held.filter((session) => session.session.active).length;
-    const attention = held.filter(
-      (session) => session.session.ownerWait !== null || needsOwner(session),
-    ).length;
+    const attention = held.filter(needsOwner).length;
     const [leadSince = null] = held
       .filter((session) => session.lead && session.session.active)
       .flatMap((session) => (session.session.lastRunAt === null ? [] : [session.session.lastRunAt]))

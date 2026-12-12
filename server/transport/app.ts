@@ -14,7 +14,6 @@ import { handOffSession } from '../modules/sessions/handOff';
 import { setHandOffSession } from '../modules/sessions/hubHandOff';
 import { setRunScheduledJobNow } from '../modules/sessions/hubScheduler';
 import { runNow } from '../modules/scheduler/runNow';
-import { watchOwnerReplies } from '../modules/sessions/ownerReply';
 import { watchSessions } from '../modules/sessions/sessions';
 import { trustedProxy } from './clientAddress';
 import { isExpectedError, toErrorResponse } from './errors';
@@ -179,7 +178,6 @@ export const createApp = async (options: AppOptions = {}): Promise<YinzerFlow> =
   watchLiveAgents();
   // and a session whose run opens or closes
   watchSessions();
-  watchOwnerReplies();
   // and the task board's watches and its end-of-task gate
   watchTaskBoard();
   // and the SSH access that ends with a card or plan
