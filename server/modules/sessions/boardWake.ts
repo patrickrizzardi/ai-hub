@@ -89,6 +89,19 @@ const failed =
     console.error(what, error);
   };
 
+// The wakes a board change set off, from the change until their messages are handed to the
+// sessions; settleHubWork (test/settleHubWork.ts) waits on them.
+const wakesRunning = new Set<Promise<void>>();
+
+export const boardWakesInFlight = (): Array<Promise<void>> => [...wakesRunning];
+
+const trackWake = (what: string, work: Promise<unknown>): void => {
+  const tracked: Promise<void> = work
+    .then(() => undefined, failed(what))
+    .finally(() => wakesRunning.delete(tracked));
+  wakesRunning.add(tracked);
+};
+
 const gate = (sessionId: string, cards: ReadonlyArray<Task>, how: SettledHow): void => {
   if (how !== 'normal') {
     asked.delete(sessionId);
@@ -282,22 +295,26 @@ export const watchTaskBoard = (): void => {
   if (watching) return;
   watching = true;
   onBoardChanges((userId, changes) => {
-    wake(userId, changes).catch(failed(`Waking the watchers of user ${userId} failed`));
-    wakeLeaders(userId, changes).catch(
-      failed(`Starting the after action review for user ${userId} failed`),
+    trackWake(`Waking the watchers of user ${userId} failed`, wake(userId, changes));
+    trackWake(
+      `Starting the after action review for user ${userId} failed`,
+      wakeLeaders(userId, changes),
     );
   });
   onPlanFinished((userId, plan) => {
-    wakePlanWatchers(userId, plan).catch(failed(`Waking the watchers of plan ${plan.id} failed`));
+    trackWake(`Waking the watchers of plan ${plan.id} failed`, wakePlanWatchers(userId, plan));
   });
   onSettledHolding(gate);
   onTimeBoxHit(({ userId, sessionId, taskId, title, fallback }) => {
-    sendHubMessage(
-      userId,
-      sessionId,
-      `Card #${taskId} "${escapePromptText(title)}": time box hit: apply the fallback: ${escapePromptText(fallback)}`,
-      null,
-    ).catch(failed(`Waking session ${sessionId} for card ${taskId}'s time box failed`));
+    trackWake(
+      `Waking session ${sessionId} for card ${taskId}'s time box failed`,
+      sendHubMessage(
+        userId,
+        sessionId,
+        `Card #${taskId} "${escapePromptText(title)}": time box hit: apply the fallback: ${escapePromptText(fallback)}`,
+        null,
+      ),
+    );
   });
   watchVerifiers();
   watchObservers();
