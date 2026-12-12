@@ -358,17 +358,63 @@ export const SessionsQuerySchema = v.object({
 });
 
 /*
+ * One observer of a session tree (the Agents panel's observer strip): the seat that watches the tree
+ * through observe lines of the org chart, and the one session it looks from now. Observer sessions
+ * have no parent, so a tree never holds them: they come on the entry of the tree's top session
+ * (SessionTreeEntry.observers).
+ *
+ *  - sessionId         the observer's current session for this tree; a rollover (a fresh session
+ *                      when the old one grew large) changes it, and the entry is pushed again
+ *  - agentId, agentName  the observing agent; the list is in name order
+ *  - watches           the agentIds the observer's seat watches through observe lines, in name order;
+ *                      a session of one of these agents in the tree is one it looks at
+ *  - state             running or waiting while it is looking, idle between looks
+ *  - pause, hold       as on a session view (SessionView): paused by the owner or an agent
+ *  - lastOutcome       how its last look (run) ended; 'failed' is a look that failed
+ *  - lastRunAt         when the open look started, else when the last one ended; null before any
+ *  - suggestions       the suggestions it has made on this tree, across all its sessions for it
+ *  - earlierSuggestions  of those, the ones made before the current session started (by the
+ *                      session it rolled over from)
+ */
+export const ObserverViewSchema = v.object({
+  sessionId: v.pipe(v.string(), v.uuid()),
+  agentId: v.number(),
+  agentName: v.string(),
+  watches: v.array(v.number()),
+  state: SessionStateSchema,
+  pause: SessionPauseSchema,
+  hold: v.nullable(SessionHoldSchema),
+  lastOutcome: v.nullable(RunOutcomeSchema),
+  lastRunAt: v.nullable(v.string()),
+  suggestions: count,
+  earlierSuggestions: count,
+});
+
+export type ObserverView = v.InferOutput<typeof ObserverViewSchema>;
+
+/*
  * One session of GET /api/v1/sessions/:id/tree, the session and everything below it: its view plus
  * what it cost, in millionths of a dollar summed from its usage rows. ownCostMicros is the
  * session's own spend; subtreeCostMicros adds every session below it, so a dispatcher's card can
  * show what its whole team spent. The same entry is the row of a session's rowUpdated push
  * (RowUpdated.ts), equal to the one this route answers for that session; those two are the only
  * places a child's spend is added to its dispatcher's.
+ *
+ * Two fields are about observers (migration 162, modules/observers):
+ *  - suggestionsReceived  how many suggestions observers have sent this session
+ *    (observerSuggestions rows aimed at it)
+ *  - observers            the observers watching this session's tree, on the tree's top session
+ *    only: one the owner started or handed over, not a verifier, not an observer itself, and not
+ *    handed off (the session that took over carries them). Empty on every other session, and on a
+ *    top session nobody observes. The entry is pushed again whenever an observer starts or rolls
+ *    over, looks or stops looking, is paused or resumed, or makes a suggestion
  */
 export const SessionTreeEntrySchema = v.object({
   ...SessionViewSchema.entries,
   ownCostMicros: count,
   subtreeCostMicros: count,
+  suggestionsReceived: count,
+  observers: v.array(ObserverViewSchema),
 });
 
 export type SessionTreeEntry = v.InferOutput<typeof SessionTreeEntrySchema>;
