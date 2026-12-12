@@ -526,6 +526,17 @@ describe('the door verdict of a pull request', () => {
       'wouldAutoMerge',
     ],
     [
+      'classic protection without required checks beside a ruleset requiring another check',
+      { protected: true, protection: { enabled: true } },
+      [
+        {
+          type: 'required_status_checks',
+          parameters: { required_status_checks: [{ context: 'other' }] },
+        },
+      ],
+      'noProof',
+    ],
+    [
       'a ruleset requiring some other check',
       { protected: false },
       [

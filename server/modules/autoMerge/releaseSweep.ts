@@ -17,6 +17,7 @@ import { requestFields, runGitAction } from '../worktrees/gated';
 import type { GitProject } from '../worktrees/project';
 import { liveWorktreeOnBranch } from '../worktrees/store';
 import { autoMergeDecision } from './autoMerge';
+import { withdrawForEndedPulls } from './endedPulls';
 import { pendingMergeRequests, rejectedMergeCommits, withdrawMergeRequests } from './mergeRequests';
 
 const lastProblems = new Map<string, string>();
@@ -230,6 +231,15 @@ export const releaseWaitingPulls = async (
   pulls: ReadonlyArray<ListedPull>,
   now: Date,
 ): Promise<void> => {
+  await withdrawForEndedPulls({ project, token, now }, pulls, (prNumber, error) => {
+    if (stopsUser(error)) throw error;
+    const problem = error instanceof Error ? error.message : String(error);
+    noteProblem(
+      `${project.id}:${prNumber}`,
+      `The hub could not tell whether pull request #${prNumber} of project ${project.id} ended on GitHub: ${problem}`,
+    );
+    if (!(error instanceof GithubError)) console.error(error);
+  });
   if (project.gitApprovals.merge !== 'gated') return;
   const openedBy = await sessionsOfPulls(
     project.userId,

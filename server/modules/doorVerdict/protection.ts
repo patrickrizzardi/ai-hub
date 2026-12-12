@@ -21,10 +21,9 @@ const unreadable = (problem: string): ProtectionFacts => ({ kind: 'unreadable', 
 
 const noPermission = (problem: string): ProtectionFacts => ({ kind: 'noPermission', problem });
 
-const classicRequired = (answer: BranchAnswer): Array<string> | null => {
-  if (answer.protected === false) return [];
+const classicRequired = (answer: BranchAnswer): Array<string> => {
   const checks = answer.protection?.required_status_checks;
-  if (checks === undefined) return null;
+  if (answer.protected === false || checks === undefined) return [];
   if (checks.enforcement_level === 'off') return [];
   return [
     ...(checks.contexts ?? []),
@@ -44,11 +43,6 @@ export const readRequiredChecks = async (
     const classic = classicRequired(
       await githubApi.request<BranchAnswer>(token, 'GET', `/repos/${slug}/branches/${branch}`),
     );
-    if (classic === null) {
-      return noPermission(
-        `GitHub did not show the branch protection of ${base} (the token needs push access to read it)`,
-      );
-    }
     const rules = await githubApi.request<Array<RuleAnswer>>(
       token,
       'GET',

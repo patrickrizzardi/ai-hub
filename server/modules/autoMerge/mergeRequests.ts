@@ -50,3 +50,17 @@ export const withdrawMergeRequests = async (
   );
   for (const id of ids) await publishChange(userId, id);
 };
+
+export const pendingMergePullNumbers = async (
+  userId: number,
+  projectId: number,
+): Promise<Array<number>> => {
+  const rows = await sequelize.query<{ prNumber: number }>(
+    `SELECT DISTINCT ("proposed"->>'prNumber')::bigint AS "prNumber" FROM "libraryChanges"
+      WHERE "userId" = $1 AND "kind" = 'git' AND "status" = 'pending'
+        AND "proposed"->>'action' = 'prMerge'
+        AND ("proposed"->>'projectId')::bigint = $2 AND "proposed"->>'prNumber' IS NOT NULL`,
+    { bind: [userId, projectId], type: QueryTypes.SELECT },
+  );
+  return rows.map(({ prNumber }) => Number(prNumber));
+};
