@@ -265,10 +265,12 @@ const startSession = async (
   agentId: number,
   projectId: number,
 ): Promise<string> => {
-  const before = client.received.length;
+  const callsBefore = calls.length;
   client.send({ type: 'send', agentId, projectId, text: 'hello' });
   const end = await client.next(
-    (m) => m.type === 'turnEnd' && !client.received.slice(0, before).includes(m),
+    (m) =>
+      m.type === 'turnEnd' &&
+      m.sessionId === calls.slice(callsBefore).find((call) => call.prompt === 'hello')?.session.id,
   );
   return end.sessionId as string;
 };
