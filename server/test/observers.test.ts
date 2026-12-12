@@ -239,8 +239,8 @@ describe('the feed', () => {
   });
 });
 
-describe('the feed and the owner words in tool results', () => {
-  test("shows the owner's answer to a question and the owner's mid-turn messages in order, and no tool call [High] catches an observer that never sees what the owner settled through ask_user_question or said mid-turn, and keeps flagging it", async () => {
+describe('the feed and the owner answers to the question tool', () => {
+  test("shows the owner's answer to ask_user_question in order, and no tool call [High] catches an observer that never sees what the owner settled through ask_user_question, and keeps flagging it", async () => {
     const world = await worldOf();
     const lead = await startLead(world, 'feedq');
     const id = lead.sessionId;
@@ -280,28 +280,7 @@ describe('the feed and the owner words in tool results', () => {
           input: { agentId: 15, text: 'Do card 2276 now', worktree: 'x'.repeat(50_000) },
         },
       ]);
-    const midTurnResult = (): SessionStoreEntry =>
-      entry('user', [
-        {
-          type: 'tool_result',
-          tool_use_id: 'dispatch-1',
-          content: [
-            { type: 'text', text: 'SECRET_OUTPUT dispatched' },
-            {
-              type: 'text',
-              text: "<system-reminder>\nThe user sent a new message while you were working:\nMID_TURN_OWNER_WORDS\n\nIMPORTANT: After completing your current task, you MUST address the user's message above. Do not ignore it.\n</system-reminder>",
-            },
-          ],
-        },
-      ]);
-    const queued = (): SessionStoreEntry =>
-      ({
-        type: 'attachment',
-        uuid: crypto.randomUUID(),
-        timestamp: new Date(Date.UTC(2026, 0, 1, 1, 0, (ENTRY_CLOCK.value += 1))).toISOString(),
-        attachment: { type: 'queued_command', commandMode: 'prompt', prompt: 'QUEUED_OWNER_WORDS' },
-      }) as unknown as SessionStoreEntry;
-    await store(id, [asked(), answered(), dispatchedCall(), midTurnResult(), queued()]);
+    await store(id, [asked(), answered(), dispatchedCall()]);
     await sayAs(id, { text: 'AFTER_ANSWER' });
     const { lines } = await feedOf(id, cursor, 'Lead');
     expect(
@@ -311,8 +290,6 @@ describe('the feed and the owner words in tool results', () => {
     ).toEqual([
       ['Lead', 'BEFORE_QUESTION'],
       ['Owner', 'The owner picked one answer:'],
-      ['Owner', 'MID_TURN_OWNER_WORDS'],
-      ['Owner', 'QUEUED_OWNER_WORDS'],
       ['Lead', 'AFTER_ANSWER'],
     ]);
     const shown = JSON.stringify(lines);

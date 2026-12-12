@@ -1,7 +1,6 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import { storedCte } from '../sessions/transcriptSql';
-import { ownerWordsInReminders, TOOL_RESULT_REMINDERS_SQL } from './feedMidTurn';
 import { answerTextOf, QUESTION_RESULTS_SQL } from './feedQuestions';
 import { senderOf, typedByOwner, userWords } from '../sessions/transcript';
 
@@ -20,7 +19,6 @@ interface EntryRow {
   compact: unknown;
   texts: Array<unknown> | null;
   thinking: Array<unknown> | null;
-  reminders: Array<unknown> | null;
   answers: Array<unknown> | null;
 }
 
@@ -45,7 +43,6 @@ SELECT "id", "type", "fromSessionId", "payload"->'origin' AS "origin",
   CASE WHEN "type" = 'assistant' AND jsonb_typeof("payload"->'message'->'content') = 'array'
     THEN jsonb_path_query_array("payload"->'message'->'content', '$[*] ? (@.type == "thinking").thinking')
   END AS "thinking",
-  ${TOOL_RESULT_REMINDERS_SQL} AS "reminders",
   ${QUESTION_RESULTS_SQL} AS "answers"
 FROM "stored"
 WHERE "type" IN ('user', 'assistant')
@@ -81,11 +78,8 @@ const linesOf = (row: EntryRow, agentName: string): Array<FeedLine> => {
       ...textsOf(row.texts).map((text) => own(agentName, text)),
     ];
   }
-  const midTurn = ownerWordsInReminders([...(row.texts ?? []), ...(row.reminders ?? [])]).map(
-    (text) => own(SPEAKERS.user, text),
-  );
   const toolAnswers = answerLines(row);
-  if (midTurn.length > 0 || toolAnswers.length > 0) return [...toolAnswers, ...midTurn];
+  if (toolAnswers.length > 0) return toolAnswers;
   const words = userWords(row.texts ?? []);
   if (words.text.trim() === '') return [];
   const sender = senderOf(
