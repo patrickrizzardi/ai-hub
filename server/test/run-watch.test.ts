@@ -379,8 +379,8 @@ describe('the context size nudge', () => {
       expect(headingPositions.every((position) => position > -1)).toBe(true);
       expect(headingPositions).toEqual(headingPositions.toSorted((left, right) => left - right));
       const first = await startRun();
-      // 400 + 300 + 200 + 10 output = 910
-      first.fake.feed(...step(400, 300, 200));
+      // 300 + 300 + 100 + 10 output = 710, the run's start
+      first.fake.feed(...step(300, 300, 100));
       await first.fake.idle();
       expect(texts(first.fake)).not.toContain(nudge);
       const pushed = first.fake.nextPrompt();
@@ -407,11 +407,15 @@ describe('the context size nudge', () => {
       expect(texts(second.fake)).toEqual(['hello']);
       await finish(second);
 
-      // another session is its own: over the threshold at its first step, it is asked
+      // another session is its own: it starts over the threshold, is not asked at its first step,
+      // and is asked once it has grown by a tenth of the setting past where it started
       const other = await startRun();
-      const early = other.fake.nextPrompt();
       other.fake.feed(...step(10, 1200, 0));
-      expect((await early).message.content).toBe(nudge);
+      await other.fake.idle();
+      expect(texts(other.fake)).toEqual(['hello']);
+      const grown = other.fake.nextPrompt();
+      other.fake.feed(...step(10, 1300, 0));
+      expect((await grown).message.content).toBe(nudge);
       await finish(other);
     } finally {
       log.mockRestore();
@@ -432,6 +436,8 @@ describe('the context nudge at the end of a run', () => {
     try {
       const nudge = hubMessages.CONTEXT_NUDGE_MESSAGE;
       const first = await startRun();
+      first.fake.feed(...step(100, 0, 0));
+      await first.fake.idle();
       const pushed = first.fake.nextPrompt();
       first.fake.feed(...step(1200, 0, 0));
       expect((await pushed).message.content).toBe(nudge);
@@ -504,6 +510,8 @@ describe("the dispatcher's note on a large context", () => {
 
       // the run that crosses the threshold is nudged, begins the nudge, and replies with its checklist
       const first = await runAndReport(sessionId, async ({ fake }) => {
+        fake.feed(...step(100, 0, 0));
+        await fake.idle();
         const pushed = fake.nextPrompt();
         fake.feed(...step(1200, 0, 0));
         const sent = await pushed;

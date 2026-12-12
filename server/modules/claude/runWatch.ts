@@ -11,15 +11,17 @@ import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
  *    agents, or an agent waiting for the answer to its question (from its dispatcher or the owner),
  *    does not trip it; a long tool call of any other kind counts.
  *  - The context nudge (contextNudgeTokens): the first time that the context after a model step is
- *    at or over it, the same ask, worded for a large context. It goes once per SESSION, not once
- *    per run: a run that resumes a session which was nudged before (`contextNudged`, stored on the
+ *    at or over its threshold, the same ask, worded for a large context. The threshold is the
+ *    setting, or the run's first reading plus CONTEXT_NUDGE_START_MARGIN_RATIO of the setting when
+ *    that is more: a run the hub loads at or near the setting (a successor carrying its chain's
+ *    conversation) is not nudged at its first step, only once it has
+ *    grown past where it started. It goes once per SESSION, not once per run: a run that resumes a session which was nudged before (`contextNudged`, stored on the
  *    session row once the model has begun the nudge, execute.ts) is never nudged for its context,
  *    however large it starts; a run that ended before the model began it leaves the session
- *    un-nudged, so its next run asks at its first step. Otherwise a
+ *    un-nudged, so its next run asks once it has grown. Otherwise a
  *    session that stays large would be told to wrap up and start no new work at the first step of
- *    every task it is given. A run that starts over the threshold, in a session never nudged, asks
- *    at its first step. The reading is the one the session's context event carries (execute.ts), so
- *    it is available after every step, mid-run. What the session's dispatcher is told about a large
+ *    every task it is given. The reading is the one the session's context event
+ *    carries (execute.ts), so it is available after every step, mid-run. What the session's dispatcher is told about a large
  *    context is a separate matter (claude/tools/contract.ts reportText).
  *  - The stall watchdog (stallMs): when nothing at all has arrived on the stream for that long and
  *    no tool call is open, the run is taken for hung and stopped. Every message counts as activity,
@@ -37,6 +39,8 @@ import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
  *
  * Timers are the global setTimeout and Date.now, so a test drives them with fake timers.
  */
+
+export const CONTEXT_NUDGE_START_MARGIN_RATIO = 0.1;
 
 export interface RunWatchSettings {
   runNudgeMs: number;
@@ -197,9 +201,14 @@ export const createRunWatch = (settings: RunWatchSettings, actions: RunWatchActi
   };
 
   let { contextNudged } = settings;
+  let contextAtStart: number | null = null;
   const context: RunWatch['context'] = (tokens) => {
-    if (stopped || contextNudged || settings.contextNudgeTokens === 0) return;
-    if (tokens < settings.contextNudgeTokens) return;
+    if (stopped) return;
+    contextAtStart ??= tokens;
+    if (contextNudged || settings.contextNudgeTokens === 0) return;
+    const marginTokens = settings.contextNudgeTokens * CONTEXT_NUDGE_START_MARGIN_RATIO;
+    const thresholdTokens = Math.max(settings.contextNudgeTokens, contextAtStart + marginTokens);
+    if (tokens < thresholdTokens) return;
     contextNudged = true;
     actions.nudge('context');
   };
