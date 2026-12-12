@@ -186,13 +186,15 @@ const ProjectRow = ({
 }: ProjectRowProps): ReactElement => {
   const failed = project.status === 'failed';
   const state = stateText(project, activity, fresh);
+  const stacked =
+    failed || (project.status === 'ready' && activity.state === 'need' && activity.working > 0);
   const label = (
     <span
       role={project.status === 'ready' ? undefined : 'status'}
       className={cx(
         'font-mono text-meta leading-none whitespace-nowrap',
         state.tone,
-        failed && 'basis-full pl-[18px]',
+        stacked && 'basis-full pl-[18px]',
       )}
     >
       {state.text}
@@ -212,7 +214,7 @@ const ProjectRow = ({
         aria-current={selected ? 'page' : undefined}
         className="grid min-w-0 gap-1 rounded-control px-2.5 py-[9px] text-fg no-underline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-acc"
       >
-        <span className={cx('flex min-w-0 items-center gap-2', failed && 'flex-wrap gap-y-1')}>
+        <span className={cx('flex min-w-0 items-center gap-2', stacked && 'flex-wrap gap-y-1')}>
           <RowMark project={project} activity={activity} fresh={fresh} />
           <b
             className={cx(
