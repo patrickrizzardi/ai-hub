@@ -1,22 +1,32 @@
+import { sequelize } from '../../database/models';
+import Agent from '../../database/models/Agent';
+import Session from '../../database/models/Session';
 import Task from '../../database/models/Task';
 import TaskVerification from '../../database/models/TaskVerification';
 import { endedWithoutVerdict } from '../board/verify';
-import { onVerificationRound } from '../board/write';
+import type { SettledRound } from '../board/verify';
+import { onVerificationRound, onVerificationSettled } from '../board/write';
+import { holdsEditingTool } from '../../../shared/validation/Claude';
 import { HubToolError } from '../claude/tools/contract';
 import { seatCapsOf } from '../org/reach';
 import { hubSettings } from '../settings/hubSettings';
 import { pausedAll } from './allHold';
 import { dispatch, hubAttachOf } from './dispatch';
+import { liveWorktreeOnBranch } from '../worktrees/store';
+import { takeOverWorktree } from './worktreeHandoff';
 import { reservePlaces } from './places';
-import { isPaused, heldCount, onCountsChange, onSettled } from './turns';
+import { isBusy, isPaused, heldCount, onCountsChange, onSettled } from './turns';
 import { queuedVerifications, usersWithQueuedVerifications } from './verifierQueue';
 
 /*
  * The sessions side of verification (board/verify.ts). Each round a board write committed is
  * launched here: one fresh session per verifier, under the id written on its row, in the card's
- * project (its shared folder, mounted read-only, sessions/runOptions.ts), with the round's framing as
- * its first message, below the card's lead (board/verify.ts), which gets no report from it: the hub
- * collects the verdict.
+ * project, with the round's framing as its first message, below the card's lead when it has one
+ * (board/verify.ts), which gets no report from it: the hub collects the verdict. A verifier whose agent
+ * edits files takes over the worktree on the card's branch from the session holding it, and waits while
+ * that session has a run going, so fixers work one after another; when the round settles the worktree
+ * goes back to the worker's session. A reading-only verifier gets the project's shared folder, mounted
+ * read-only (sessions/runOptions.ts).
  *
  * A launch starts when it can take a place under the hub's running-agents limit and the agent's seat
  * cap, as a dispatch does (places.ts). When none is free it waits, never failing the round: its row
@@ -58,10 +68,28 @@ const cardStillWaitsFor = async (row: TaskVerification): Promise<boolean> => {
   return task?.status === 'needsReview' && latest === row.round;
 };
 
+type Taking = { kind: 'none' } | { kind: 'wait' } | { kind: 'from'; sessionId: string };
+
+const sessionIsIdle = (sessionId: string): boolean =>
+  !isBusy(sessionId) && heldCount(sessionId) === 0;
+
+const worktreeToTake = async (row: TaskVerification, projectId: number | null): Promise<Taking> => {
+  if (row.worktreeBranch === null || projectId === null) return { kind: 'none' };
+  const agent = await Agent.findOne({
+    attributes: ['tools'],
+    where: { id: row.agentId, userId: row.userId },
+  });
+  if (agent === null || !holdsEditingTool(agent.tools)) return { kind: 'none' };
+  const held = await liveWorktreeOnBranch(row.userId, projectId, row.worktreeBranch);
+  const holder = held?.sessionId ?? null;
+  if (holder === null) return { kind: 'none' };
+  return sessionIsIdle(holder) ? { kind: 'from', sessionId: holder } : { kind: 'wait' };
+};
+
 const startFrom = async (
   row: TaskVerification,
   text: string,
-  leadSessionId: string,
+  leadSessionId: string | null,
 ): Promise<void> => {
   const seat = (await seatCapsOf(row.userId, [row.agentId])).get(row.agentId);
   if (seat === undefined) {
@@ -81,14 +109,17 @@ const startFrom = async (
       attributes: ['projectId'],
       where: { id: row.taskId, userId: row.userId },
     });
+    const projectId = task?.projectId ?? null;
+    const taking = await worktreeToTake(row, projectId);
+    if (taking.kind === 'wait') return;
     await dispatch({
       userId: row.userId,
       agentId: row.agentId,
-      projectId: task?.projectId ?? null,
+      projectId,
       newSessionId: row.sessionId,
-      parentSessionId: leadSessionId,
+      ...(leadSessionId === null ? {} : { parentSessionId: leadSessionId }),
       text,
-      skipRelevance: true,
+      ...(taking.kind === 'from' ? { takesWorktreeOf: taking.sessionId } : {}),
       attach: hubAttachOf,
     });
   } catch (error) {
@@ -108,9 +139,7 @@ const tryStart = async (row: TaskVerification): Promise<void> => {
   try {
     if (!(await cardStillWaitsFor(row))) {
       await endLaunch(row, 'the card moved on before it could start');
-    } else if (leadSessionId === null) {
-      await endLaunch(row, 'its lead session is gone');
-    } else if (!pausedAll(row.userId) && !isPaused(leadSessionId)) {
+    } else if (!pausedAll(row.userId) && (leadSessionId === null || !isPaused(leadSessionId))) {
       await startFrom(row, text, leadSessionId);
     }
   } catch (error) {
@@ -151,6 +180,28 @@ const sweep = async (): Promise<void> => {
   await Promise.all(users.map(async (userId) => requestVerifierStarts(userId)));
 };
 
+const handBack = async (round: SettledRound): Promise<void> => {
+  const { workerSessionId } = round;
+  if (workerSessionId === null) return;
+  const [held, worker] = await Promise.all([
+    liveWorktreeOnBranch(round.userId, round.projectId, round.branch),
+    Session.findOne({
+      attributes: ['id'],
+      where: { id: workerSessionId, userId: round.userId },
+    }),
+  ]);
+  const holder = held?.sessionId ?? null;
+  if (holder === null || worker === null || !round.verifierSessionIds.includes(holder)) return;
+  const { publish } = await sequelize.transaction(async (transaction) =>
+    takeOverWorktree(
+      { userId: round.userId, sessionId: workerSessionId, projectId: round.projectId },
+      holder,
+      { transaction, allowBusy: true },
+    ),
+  );
+  publish();
+};
+
 let watching = false;
 
 // Registered once when the app is built (sessions/boardWake.ts watchTaskBoard).
@@ -159,6 +210,11 @@ export const watchVerifiers = (): void => {
   watching = true;
   onVerificationRound((round) => {
     requestVerifierStarts(round.userId).catch(failed('Launching a verifier round failed'));
+  });
+  onVerificationSettled((round) => {
+    handBack(round).catch(
+      failed(`Handing the worktree on ${round.branch} back to the worker failed`),
+    );
   });
   onCountsChange((userId) => {
     requestVerifierStarts(userId).catch(failed('Starting the waiting verifiers failed'));

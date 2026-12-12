@@ -410,6 +410,9 @@ export const codingAgentHubTools = [
 export const holdsCodingTool = (tools: ReadonlyArray<string>): boolean =>
   tools.some((name) => (codingClaudeTools as ReadonlyArray<string>).includes(name));
 
+export const holdsEditingTool = (tools: ReadonlyArray<string>): boolean =>
+  tools.some((name) => name === 'Edit' || name === 'Write');
+
 // Whether the git kit gives an agent with this tool list the named hub tool by default.
 export const isGitKitDefaultOn = (name: string, tools: ReadonlyArray<string>): boolean =>
   (codingAgentHubTools as ReadonlyArray<string>).includes(name) && holdsCodingTool(tools);
