@@ -7,7 +7,6 @@ import { AgentTree } from '@/components/ui/AgentTree';
 import { Badge } from '@/components/ui/Badge';
 import { Breadcrumb } from '@/components/ui/Breadcrumb';
 import { Button } from '@/components/ui/Button';
-import { Composer } from '@/components/ui/Composer';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import { PanelHeader } from '@/components/ui/Panel';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
@@ -23,7 +22,6 @@ import type { LiveStore } from '../logic/liveStore';
 import { useLiveSession } from '../logic/liveStore';
 import { useAgentControl } from '../../agentControls/api/agentControls';
 import { useControlNames } from '../../agentControls/api/useControlNames';
-import { AgentVerbs } from '../../agentControls/components/AgentVerbs';
 import { useAgentVerbDialog } from '../../agentControls/components/AgentVerbDialog';
 import { RowVerbs } from '../../agentControls/components/RowVerbs';
 import { usePauseAll } from '../../pauseAll/api/pauseAll';
@@ -32,6 +30,7 @@ import { rowPauseOf } from '../../pauseAll/logic/pauseView';
 import { useHandingOffSinceOf, useHandOffRequest } from '../handOffState';
 import { clockOf, contextLabel, contextOf, treeNodes } from '../logic/present';
 import { HandOffControl, HandOffFailure } from './HandOffControl';
+import { PaneFoot } from './PaneFoot';
 import { SessionStream } from './SessionStream';
 
 interface AgentPaneProps {
@@ -151,53 +150,6 @@ const emptyFilterLines = {
   running: 'Nothing is running. Choose All to see every agent.',
   done: 'Nothing has finished yet. Choose All to see every agent.',
 } as const;
-
-const Note = ({ children }: { readonly children: string }): ReactElement => (
-  <div className="flex-none border-t border-line px-3 py-3 text-ui text-dim">{children}</div>
-);
-
-/**
- * The foot of the pane: the selected agent's own message box, with that agent's Pause, Stop and Kill. The conductor
- * (the session itself) and a finished agent show a note in its place.
- */
-const PaneFoot = ({
-  session,
-  agent,
-  isRoot,
-  active,
-  draft,
-  onDraftChange,
-  onSend,
-}: {
-  readonly session: SessionView;
-  readonly agent: string;
-  readonly isRoot: boolean;
-  readonly active: boolean;
-  readonly draft: string;
-  readonly onDraftChange: (draft: string) => void;
-  readonly onSend: () => void;
-}): ReactElement => {
-  if (isRoot) {
-    return <Note>This is your main chat. Message it from the box in the middle.</Note>;
-  }
-  // a paused agent is not finished: it keeps its box, and Resume
-  if (!active && session.pause === 'none') {
-    return (
-      <Note>{`${agent} has finished. Its session stays open: Open full to pick it up again.`}</Note>
-    );
-  }
-  return (
-    <Composer
-      variant="pane"
-      label={`Message ${agent}`}
-      placeholder={`Message ${agent} directly. It reaches the running turn without stopping it.`}
-      value={draft}
-      onValueChange={onDraftChange}
-      onSend={onSend}
-      actions={<AgentVerbs session={session} active={active} />}
-    />
-  );
-};
 
 /**
  * The right pane, split in two by a grip: the dispatch tree on top, and below it the selected
