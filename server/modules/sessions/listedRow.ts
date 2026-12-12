@@ -30,6 +30,7 @@ export const isListedSession = async (userId: number, sessionId: string): Promis
       handedTo: session.handedOver ? session.parentSessionId : null,
       dispatched: session.originalBrief !== null,
       verifiesTaskId: null,
+      mode: session.mode,
     },
     lookup,
   );

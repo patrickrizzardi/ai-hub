@@ -3,7 +3,15 @@ import { expect, test } from 'bun:test';
 import { sortedBy } from '../../library/logic/libraryLists';
 import type { SessionView } from '../api/types';
 import type { SessionRow } from './sessionList';
-import { chipCount, filterRows, rowOf, sessionColumns } from './sessionList';
+import {
+  arrangeRows,
+  chatRows,
+  chipCount,
+  defaultSessionSort,
+  filterRows,
+  rowOf,
+  sessionColumns,
+} from './sessionList';
 
 const stamp = (minute: number): string =>
   `2026-11-01T12:${String(minute).padStart(2, '0')}:00.000Z`;
@@ -34,6 +42,7 @@ const session = (id: string, over: Partial<SessionView>): SessionView => ({
   handedTo: null,
   dispatched: false,
   verifiesTaskId: null,
+  observes: null,
   hubVerifier: null,
   noProject: false,
   retired: false,
@@ -137,4 +146,27 @@ test('Medium: a session waiting on Chief or with a running agent below it is und
   expect(filterRows(rows, '', 'idle').map((row) => row.session.id)).toEqual(['finished']);
   expect(chipCount(rows, 'idle')).toBe(1);
   expect(chipCount(rows, 'live')).toBe(5);
+});
+
+test('Medium: an observer row follows the chat it watches, shows with it, and is no chat of its own', () => {
+  const rows = rowsOf([
+    session('older', { lastRunAt: stamp(1) }),
+    session('watched', { lastRunAt: stamp(5), state: 'running', active: true }),
+    session('observer-old', { mode: 'observe', observes: 'watched', lastRunAt: stamp(2) }),
+    session('observer-new', { mode: 'observe', observes: 'watched', lastRunAt: stamp(4) }),
+  ]);
+  const ids = (shown: ReadonlyArray<SessionRow>): Array<string> =>
+    shown.map((row) => row.session.id);
+  expect(ids(chatRows(rows))).toEqual(['older', 'watched']);
+  expect(ids(arrangeRows(rows, '', 'all', { key: 'recent', direction: 'desc' }))).toEqual([
+    'watched',
+    'observer-new',
+    'observer-old',
+    'older',
+  ]);
+  expect(ids(arrangeRows(rows, '', 'live', defaultSessionSort))).toEqual(['watched']);
+  expect(ids(arrangeRows(rows, 'observer-old', 'all', defaultSessionSort))).toEqual([
+    'watched',
+    'observer-old',
+  ]);
 });
