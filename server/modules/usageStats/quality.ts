@@ -34,7 +34,7 @@ import type { SpreadColumns } from './sql';
  * found in QUALITY, $5 and $6 the range before (null for `all`). CANDIDATES binds $7 the start of
  * the recurring findings' history: the range's start or the last four weeks', whichever is earlier
  * (null for `all`). QUALITY binds $7 to $11 the edges of the last four weeks (cards.ts fourWeeks),
- * $12 that start.
+ * $12 the limit of a card with no project and $13 that start.
  */
 
 const inPrevious = (expr: string): string => inBefore(expr, '$5', '$6');
@@ -91,7 +91,7 @@ const QUALITY = `WITH
      GROUP BY 1, 2),
   "card" AS (
     SELECT t."id" AS "taskId", t."title", t."status", bp."title" AS "plan",
-           t."failedVerifications" AS "failed", CASE WHEN t."projectId" IS NULL THEN ${DEFAULT_VERIFY_FAIL_LIMIT} ELSE pr."verifyFailLimit" END AS "failLimit",
+           t."failedVerifications" AS "failed", CASE WHEN t."projectId" IS NULL THEN $12::int ELSE pr."verifyFailLimit" END AS "failLimit",
            t."status" = 'done' AS "done",
            (t."status" = 'blocked' AND t."blockedBy" = 'patrick') AS "waitsOnOwner",
            count(r."round") AS "rounds", sum(r."findings") AS "findings",
@@ -187,7 +187,7 @@ const QUALITY = `WITH
       FROM "raised" r
       JOIN "hot" USING ("reviewerId", "text")
       JOIN "workers" k ON k."taskId" = r."taskId"
-     WHERE ${inHistory('r."at"', '$12')}),
+     WHERE ${inHistory('r."at"', '$13')}),
   "recurring" AS (
     SELECT r."text", r."reviewerId", r."workerId", max(r."workerName") AS "workerName",
            count(*) FILTER (WHERE ${inRange('r."at"')}) AS "times",
@@ -397,6 +397,7 @@ export const usageQuality = async (
       found?.ids ?? [],
       ...previousSpan,
       ...weeks.map((edge) => edge.toISOString()),
+      DEFAULT_VERIFY_FAIL_LIMIT,
       history,
     ],
     type: QueryTypes.SELECT,
