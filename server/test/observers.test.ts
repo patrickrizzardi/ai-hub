@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test
 import type { SessionStoreEntry } from '@anthropic-ai/claude-agent-sdk';
 import { grantedHubTools } from '../modules/org/reach';
 import Session from '../database/models/Session';
-import { feedOf, firstCursorOf } from '../modules/observers/feed';
+import { feedOf, firstCursorOf, lastStoredIdOf } from '../modules/observers/feed';
 import { updateHubSettings } from '../modules/settings/hubSettings';
 import { observerRowOf } from '../modules/observers/store';
 import { treeRootOf, treeSessionsOf } from '../modules/observers/tree';
@@ -57,7 +57,7 @@ const sayAs = async (
     entry('assistant', [
       ...(texts.thinking === undefined ? [] : [{ type: 'thinking', thinking: texts.thinking }]),
       ...(texts.text === undefined ? [] : [{ type: 'text', text: texts.text }]),
-      { type: 'tool_use', id: 'tool-1', name: 'Bash', input: { command: 'SECRET_COMMAND' } },
+      { type: 'tool_use', id: 'tool-1', name: 'Bash', input: { command: 'echo CALLED_COMMAND' } },
     ]),
     entry('user', [{ type: 'tool_result', tool_use_id: 'tool-1', content: 'SECRET_OUTPUT' }]),
   ]);
@@ -225,9 +225,10 @@ describe('the feed', () => {
     expect(shown).toContain('LATEST_OWNER_MESSAGE');
     expect(shown).toContain('FIRST_THOUGHT');
     expect(shown).toContain('FIRST_ANSWER');
+    expect(shown).not.toContain('CALLED_COMMAND');
     expect(shown).not.toContain('OLD_OWNER_MESSAGE');
     expect(shown).not.toContain('OLD_ANSWER');
-    expect(shown).not.toContain('SECRET_');
+    expect(shown).not.toContain('SECRET_OUTPUT');
     expect(first.lines.find((line) => line.text === 'FIRST_THOUGHT')?.thinking).toBe(true);
     await sayAs(id, { text: 'SECOND_ANSWER' });
     const next = await feedOf(id, first.lastMessageId, 'Lead');
@@ -235,6 +236,91 @@ describe('the feed', () => {
     const none = await feedOf(id, next.lastMessageId, 'Lead');
     expect(none).toEqual({ lastMessageId: next.lastMessageId, lines: [] });
     release('feed1');
+  });
+});
+
+describe('the feed and the owner words in tool results', () => {
+  test("shows the owner's answer to a question and the owner's mid-turn messages in order, and no tool call [High] catches an observer that never sees what the owner settled through ask_user_question or said mid-turn, and keeps flagging it", async () => {
+    const world = await worldOf();
+    const lead = await startLead(world, 'feedq');
+    const id = lead.sessionId;
+    const cursor = await lastStoredIdOf(id);
+    const asked = (): SessionStoreEntry =>
+      entry('assistant', [
+        { type: 'text', text: 'BEFORE_QUESTION' },
+        {
+          type: 'tool_use',
+          id: 'ask-1',
+          name: 'mcp__hub__ask_user_question',
+          input: {
+            kind: 'choice',
+            question: 'Keep the schedule?',
+            options: ['Keep it', 'Drop it'],
+          },
+        },
+      ]);
+    const answered = (): SessionStoreEntry =>
+      ({
+        ...entry('user', [
+          {
+            type: 'tool_result',
+            tool_use_id: 'ask-1',
+            content:
+              'The owner picked one answer:\n- option 1 of 2: Keep it\nThe owner’s words for Other:\nit was a good idea',
+          },
+        ]),
+        mcpMeta: { _meta: { 'hub/questionId': crypto.randomUUID() } },
+      }) as unknown as SessionStoreEntry;
+    const dispatchedCall = (): SessionStoreEntry =>
+      entry('assistant', [
+        {
+          type: 'tool_use',
+          id: 'dispatch-1',
+          name: 'mcp__hub__dispatch_agent',
+          input: { agentId: 15, text: 'Do card 2276 now', worktree: 'x'.repeat(50_000) },
+        },
+      ]);
+    const midTurnResult = (): SessionStoreEntry =>
+      entry('user', [
+        {
+          type: 'tool_result',
+          tool_use_id: 'dispatch-1',
+          content: [
+            { type: 'text', text: 'SECRET_OUTPUT dispatched' },
+            {
+              type: 'text',
+              text: "<system-reminder>\nThe user sent a new message while you were working:\nMID_TURN_OWNER_WORDS\n\nIMPORTANT: After completing your current task, you MUST address the user's message above. Do not ignore it.\n</system-reminder>",
+            },
+          ],
+        },
+      ]);
+    const queued = (): SessionStoreEntry =>
+      ({
+        type: 'attachment',
+        uuid: crypto.randomUUID(),
+        timestamp: new Date(Date.UTC(2026, 0, 1, 1, 0, (ENTRY_CLOCK.value += 1))).toISOString(),
+        attachment: { type: 'queued_command', commandMode: 'prompt', prompt: 'QUEUED_OWNER_WORDS' },
+      }) as unknown as SessionStoreEntry;
+    await store(id, [asked(), answered(), dispatchedCall(), midTurnResult(), queued()]);
+    await sayAs(id, { text: 'AFTER_ANSWER' });
+    const { lines } = await feedOf(id, cursor, 'Lead');
+    expect(
+      lines
+        .filter(({ text }) => !text.startsWith('GATE'))
+        .map(({ speaker, text }) => [speaker, text.split('\n')[0]]),
+    ).toEqual([
+      ['Lead', 'BEFORE_QUESTION'],
+      ['Owner', 'The owner picked one answer:'],
+      ['Owner', 'MID_TURN_OWNER_WORDS'],
+      ['Owner', 'QUEUED_OWNER_WORDS'],
+      ['Lead', 'AFTER_ANSWER'],
+    ]);
+    const shown = JSON.stringify(lines);
+    expect(shown).not.toContain('Keep the schedule?');
+    expect(shown).not.toContain('Do card 2276');
+    expect(shown).toContain('it was a good idea');
+    expect(shown).not.toContain('SECRET_OUTPUT');
+    release('feedq');
   });
 });
 
@@ -256,7 +342,7 @@ describe('the observer run and suggest', () => {
     const observer = await observerRunWith(observerSessionId, 'LEAD_TEXT_ONE');
     expect(observer.prompt).toContain(lead.sessionId);
     expect(observer.prompt).toContain('LEAD_THOUGHT_ONE');
-    expect(observer.prompt).not.toContain('SECRET_');
+    expect(observer.prompt).not.toContain('SECRET_OUTPUT');
     expect((observer.options.hubTools?.tools ?? []).map((definition) => definition.name)).toEqual([
       'suggest',
     ]);
