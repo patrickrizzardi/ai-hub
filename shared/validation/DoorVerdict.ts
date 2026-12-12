@@ -73,8 +73,10 @@ import * as v from 'valibot';
  * agent's pr_create (never one opened by a person on GitHub) whose stored verdict at its current
  * head is settled (staleness.ts) is released. wouldAutoMerge is merged through the same runner as
  * pr_merge (one merge of a pull request at a time, so the sweep, pr_merge and an approval never
- * merge twice), a draft never; needsChief or noProof becomes one ordinary owner request from the hub
- * (none while one is pending at that head; a head that moved withdraws the old one); notReady waits,
+ * merge twice), a draft never; needsChief becomes one ordinary owner request from the hub (none
+ * while one is pending at that head, none at a head whose request the owner rejected, a head that
+ * moved withdraws the old one); noProof, like notReady, asks nothing of the owner and withdraws the
+ * pending request, waiting for a new head that brings proof or checks; notReady waits,
  * and one pull request per project (the one re-judged longest ago) is re-judged each pass, the rest
  * once it is no longer notReady. pr_create opens every pull request as a draft unless asked
  * otherwise (draft false); pr_update readyForReview is the signal that its work is done. A pull

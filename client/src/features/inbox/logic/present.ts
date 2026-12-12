@@ -1,4 +1,5 @@
 import type {
+  LibraryChangeAuthor,
   LibraryChangeDetail,
   LibraryChangeEntry,
   LibraryChangeKind,
@@ -55,9 +56,17 @@ export const changeSummary = (entry: LibraryChangeEntry): string => {
 export const operationWord = (operation: LibraryChangeEntry['operation']): string =>
   ({ create: 'Create', update: 'Update', delete: 'Delete' })[operation];
 
+const nameOfMissingAgent = (
+  kind: LibraryChangeEntry['kind'],
+  agentId: number | null,
+  sessionId: string | null,
+): string =>
+  kind === 'git' && agentId === null && sessionId === null ? 'The hub' : 'Deleted agent';
+
 /** Who proposed it, for a proposer that has been deleted since. */
 export const proposerName = (entry: LibraryChangeEntry): string =>
-  entry.proposerAgentName ?? 'Deleted agent';
+  entry.proposerAgentName ??
+  nameOfMissingAgent(entry.kind, entry.proposerAgentId, entry.proposerSessionId);
 
 /** How long ago, as "4m" in a list row, where the width is short. */
 export const shortAge = (iso: string, now: number): string =>
@@ -121,8 +130,11 @@ export const cardMode = (entry: LibraryChangeEntry): CardMode => {
 };
 
 /** "Doc Reviewer", "Doc Reviewer and Rule Writer", "A, B and C": every author of a card, once. */
+export const authorName = (kind: LibraryChangeEntry['kind'], author: LibraryChangeAuthor): string =>
+  author.agentName ?? nameOfMissingAgent(kind, author.agentId, author.sessionId);
+
 export const authorNames = (entry: LibraryChangeEntry): string => {
-  const names = [...new Set(entry.authors.map((author) => author.agentName ?? 'Deleted agent'))];
+  const names = [...new Set(entry.authors.map((author) => authorName(entry.kind, author)))];
   const last = names.pop();
   if (last === undefined) {
     return proposerName(entry);

@@ -1805,6 +1805,75 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
       expect(await pendingFor(w)).toEqual([]);
     });
 
+    test('High: the sweep asking the owner to merge a pull request with no proof, which waits for its author, and keeping its request from before', async () => {
+      const w = await world('gated');
+      routeChecks(w);
+      const made = await pushedPull(w, 82, {
+        manifest: READY_MANIFEST,
+        map: FEATURE_MAP,
+        changed: ['client/src/cart/Cart.vue'],
+      });
+      const { recordSessionPull } = await import('../modules/sessionPulls/store');
+      await recordSessionPull({
+        userId: w.user,
+        projectId: w.project,
+        prNumber: 82,
+        sessionId: made.session.sessionId,
+      });
+      routeOpen(w, [{ number: 82, sha: made.sha, branch: made.branch }]);
+      const earlier = requestOf(
+        (await made.session.call('mcp__hub__pr_merge', { deleteBranch: false })).text,
+      );
+      expect((await verdictOf(w, 82)).verdict).toBe('noProof');
+      expect((await pendingFor(w)).map(({ id }) => id)).toEqual([earlier]);
+      await sweepOnce();
+      expect(await pendingFor(w)).toEqual([]);
+      await sweepOnce();
+      expect(await pendingFor(w)).toEqual([]);
+      expect(mergesOf(w, 82)).toBe(0);
+    });
+
+    test('High: a request the owner rejected coming back for the same head, or no request coming for a new head', async () => {
+      const w = await world('gated');
+      routeChecks(w);
+      const pull = await hubPull(w, 83, ['db/migrations/20261211_add_orders.sql']);
+      routeOpen(w, [pull]);
+      await sweepOnce();
+      const [asked] = await pendingFor(w);
+      expect(await pendingFor(w)).toHaveLength(1);
+      const rejected = await h.api(
+        w.user,
+        'POST',
+        `/api/v1/library-changes/${asked?.id ?? 0}/reject`,
+      );
+      expect(rejected.status).toBe(200);
+      await sweepOnce();
+      await sweepOnce();
+      expect(await pendingFor(w)).toEqual([]);
+
+      await commitFile(pull.session, pull.path, 'new-head.ts');
+      const moved = await headOf(w, pull.path);
+      routeCiGreen(w, moved);
+      api.route('GET', `/repos/${w.slug}/pulls/83`, {
+        body: {
+          number: 83,
+          state: 'open',
+          title: 'Work',
+          html_url: `https://github.com/${w.slug}/pull/83`,
+          head: { ref: pull.branch, sha: moved },
+          base: { ref: 'main' },
+        },
+      });
+      api.route('GET', `/repos/${w.slug}/pulls/83/files`, {
+        body: [{ filename: 'db/migrations/20261211_add_orders.sql', status: 'added' }],
+      });
+      routeOpen(w, [{ ...pull, sha: moved }]);
+      await sweepOnce();
+      const [again] = await pendingFor(w);
+      expect(await pendingFor(w)).toHaveLength(1);
+      expect((await detailOf(w, again?.id ?? 0)).proposed['commit']).toBe(moved);
+    });
+
     test('High: one pull request merged twice when the sweep and pr_merge run together', async () => {
       const w = await world('gated');
       routeChecks(w);

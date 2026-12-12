@@ -2,7 +2,7 @@ import type { LibraryChangeDetail } from '@shared/validation/LibraryChange';
 import type { ReactElement } from 'react';
 import { Link } from 'react-router';
 
-import { authorNames } from '../logic/present';
+import { authorName, authorNames } from '../logic/present';
 import { Ago, linkClass, Quote, Section } from './DetailParts';
 
 /**
@@ -26,7 +26,7 @@ export const Authors = ({ detail }: { readonly detail: LibraryChangeDetail }): R
             className="grid gap-1"
           >
             <span className="text-ui text-dim">
-              <b className="font-semibold text-fg">{author.agentName ?? 'Deleted agent'}</b>{' '}
+              <b className="font-semibold text-fg">{authorName(detail.kind, author)}</b>{' '}
               <Ago iso={author.createdAt} />
               {author.sessionId === null ? null : (
                 <>
