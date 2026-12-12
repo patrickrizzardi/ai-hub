@@ -2,24 +2,18 @@ import type { KeyboardEvent, PointerEvent, ReactElement, RefObject } from 'react
 import { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 
-import type { AgentNode } from '@/components/ui/AgentTree';
 import { AgentTree } from '@/components/ui/AgentTree';
 import { Badge } from '@/components/ui/Badge';
-import { Breadcrumb } from '@/components/ui/Breadcrumb';
-import { Button } from '@/components/ui/Button';
-import { InlineNotice } from '@/components/ui/InlineNotice';
 import { PanelHeader } from '@/components/ui/Panel';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { clamp } from '@/lib/clamp';
 import { useNow } from '@/lib/clock';
-import { formatUsdMicros } from '@/lib/duration';
 
 import type { SessionTreeEntry, SessionView } from '../api/types';
 import type { QueuedItem } from '../logic/live';
 import type { AgentFilter } from '../logic/filterTree';
 import { filterTree, hasMatch, readFilter, visibleNodes, writeFilter } from '../logic/filterTree';
 import type { LiveStore } from '../logic/liveStore';
-import { useLiveSession } from '../logic/liveStore';
 import { useAgentControl } from '../../agentControls/api/agentControls';
 import { useControlNames } from '../../agentControls/api/useControlNames';
 import { useAgentVerbDialog } from '../../agentControls/components/AgentVerbDialog';
@@ -27,11 +21,12 @@ import { RowVerbs } from '../../agentControls/components/RowVerbs';
 import { usePauseAll } from '../../pauseAll/api/pauseAll';
 import { PaneRunBadges } from '../../pauseAll/components/PaneRunBadges';
 import { rowPauseOf } from '../../pauseAll/logic/pauseView';
-import { useHandingOffSinceOf, useHandOffRequest } from '../handOffState';
-import { clockOf, contextLabel, contextOf, treeNodes } from '../logic/present';
-import { HandOffControl, HandOffFailure } from './HandOffControl';
-import { PaneFoot } from './PaneFoot';
-import { SessionStream } from './SessionStream';
+import { useHandingOffSinceOf } from '../handOffState';
+import { useObserverPanel } from '../useObserverPanel';
+import { treeNodes } from '../logic/present';
+import { AgentSessionPane } from './AgentSessionPane';
+import { ObserverPane } from './ObserverPane';
+import { HiddenWatchedLine, ObserverLookingBadge, ObserverStrip } from './ObserverStrip';
 
 interface AgentPaneProps {
   /** The session the page is open on: the tree's root. */
@@ -45,27 +40,6 @@ interface AgentPaneProps {
   readonly onSend: (sessionId: string, text: string) => boolean;
   readonly onForceSend: (sessionId: string, item: QueuedItem) => void;
 }
-
-/** The sessions from the page's root down to `id`, as the tree nests them. */
-const pathTo = (tree: ReadonlyArray<SessionTreeEntry>, id: string): Array<SessionTreeEntry> => {
-  const path: Array<SessionTreeEntry> = [];
-  let at = tree.find((entry) => entry.id === id);
-  while (at !== undefined) {
-    path.unshift(at);
-    const parent: string | null = at.parentSessionId;
-    at = tree.find((entry) => entry.id === parent);
-  }
-  return path;
-};
-
-/** How many sessions below `id`, at any depth, have a run open: what a hand-off carries over. */
-const runningBelow = (tree: ReadonlyArray<SessionTreeEntry>, id: string): number =>
-  tree.filter(
-    (entry) =>
-      entry.id !== id &&
-      entry.state !== 'idle' &&
-      pathTo(tree, entry.id).some((above) => above.id === id),
-  ).length;
 
 /** The tree's share of the pane: half by default, and never so small either half disappears. */
 const splitDefault = 50;
@@ -174,33 +148,35 @@ export const AgentPane = ({
   const halves = useRef<HTMLDivElement>(null);
   const [first] = tree;
   const selected = tree.find((entry) => entry.id === selectedId) ?? first;
-  const live = useLiveSession(store, selected?.id ?? null);
-  const handOff = useHandOffRequest(selected ?? root);
   const handingOffSince = useHandingOffSinceOf();
   const { data: pauseAll } = usePauseAll();
   const names = useControlNames();
   const resume = useAgentControl('resume');
   const rowDialog = useAgentVerbDialog();
+  const roles = filterTree(tree, filter);
+  const observer = useObserverPanel({
+    tree,
+    selectedId,
+    filter,
+    roles,
+    rows: visibleNodes(
+      treeNodes(tree, now, agentName, {
+        liveOf: (id) => store.get()[id],
+        handingOffSince,
+        pauseOf: (id) => rowPauseOf(pauseAll, id),
+        agentLabel: names.agentLabel,
+      }),
+      roles,
+    ),
+  });
   if (selected === undefined) {
     return <></>;
   }
 
-  const roles = filterTree(tree, filter);
-  const nodes: ReadonlyArray<AgentNode> = visibleNodes(
-    treeNodes(tree, now, agentName, {
-      liveOf: (id) => store.get()[id],
-      handingOffSince,
-      pauseOf: (id) => rowPauseOf(pauseAll, id),
-      agentLabel: names.agentLabel,
-    }),
-    roles,
-  );
+  const openObserver = observer.open;
   const running = tree.filter((entry) => entry.state !== 'idle' && !entry.asking).length;
   const asking = tree.filter((entry) => entry.asking).length;
-  const isRoot = selected.id === root.id;
-  const path = pathTo(tree, selected.id);
   const draft = drafts[selected.id] ?? '';
-  const context = contextOf(selected, live);
 
   return (
     <>
@@ -211,6 +187,9 @@ export const AgentPane = ({
           <span className="flex gap-1.5">
             <PaneRunBadges running={running} state={pauseAll} />
             {asking > 0 ? <Badge tone="warn">{asking} waiting for an answer</Badge> : null}
+            {observer.lookingText === null ? null : (
+              <ObserverLookingBadge text={observer.lookingText} />
+            )}
           </span>
         }
       />
@@ -226,11 +205,25 @@ export const AgentPane = ({
           }}
         />
       </div>
+      {observer.showStrip ? (
+        <ObserverStrip
+          observers={observer.observers}
+          namesOf={observer.namesOf}
+          now={now}
+          finished={observer.finished}
+          selectedSessionId={observer.open?.sessionId ?? null}
+          markingSessionId={observer.marking?.sessionId ?? null}
+          markedBelow={observer.markedBelow}
+          onSelect={onSelect}
+          onPreview={observer.preview}
+          onResume={(sessionId) => resume.mutate({ sessionId })}
+        />
+      ) : null}
       <div ref={halves} className="flex min-h-0 flex-1 flex-col">
         <div className="min-h-0 flex-none overflow-auto" style={{ flexBasis: `${split}%` }}>
           <AgentTree
-            nodes={nodes}
-            selectedId={selected.id}
+            nodes={observer.nodes}
+            selectedId={observer.open === undefined ? selected.id : ''}
             onSelect={onSelect}
             onResume={(id) => resume.mutate({ sessionId: id })}
             controlsOf={(node) => {
@@ -244,87 +237,30 @@ export const AgentPane = ({
               );
             }}
           />
+          {observer.hiddenWatched === 0 ? null : (
+            <HiddenWatchedLine
+              count={observer.hiddenWatched}
+              filterLabel={filterSegments.find((segment) => segment.value === filter)?.label ?? ''}
+              onShowAll={() => {
+                setFilter('all');
+                writeFilter('all');
+              }}
+            />
+          )}
           {filter !== 'all' && !hasMatch(roles) ? (
             <p className="px-4 py-3 text-ui text-dim">{emptyFilterLines[filter]}</p>
           ) : null}
         </div>
         <SplitGrip split={split} onSplit={setSplit} container={halves} />
-        <div className="flex min-h-0 flex-1 flex-col">
-          <div className="px-4 pt-3 pb-1.5">
-            <Breadcrumb
-              items={path.map((entry, index) => ({
-                label: agentName(entry),
-                ...(index < path.length - 1 ? { onSelect: () => onSelect(entry.id) } : {}),
-              }))}
-              action={
-                isRoot ? undefined : (
-                  <>
-                    {selected.replacedBySessionId === null ? (
-                      <HandOffControl
-                        session={selected}
-                        agentName={agentName(selected)}
-                        contextText={context === null ? null : contextLabel(context)}
-                        agentsRunning={runningBelow(tree, selected.id)}
-                        request={handOff}
-                        chipText="Handing off"
-                      />
-                    ) : null}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setParams({ id: selected.id })}
-                    >
-                      Open full ›
-                    </Button>
-                  </>
-                )
-              }
-            />
-          </div>
-          <div className="flex flex-none flex-wrap gap-x-4 gap-y-1 border-b border-line px-4 pb-3 font-mono text-small text-dim">
-            <span>{clockOf(selected, now)}</span>
-            {context === null ? null : (
-              <span>
-                context <b className="font-medium text-fg">{contextLabel(context)}</b>
-              </span>
-            )}
-            <span>
-              cost <b className="font-medium text-fg">{formatUsdMicros(selected.ownCostMicros)}</b>
-            </span>
-            <span>
-              runs <b className="font-medium text-fg">{selected.runCount}</b>
-            </span>
-          </div>
-          {handOff.refusal === null || isRoot ? null : (
-            <div className="flex-none px-4 pt-3">
-              <HandOffFailure refusal={handOff.refusal} onRetry={handOff.send} />
-            </div>
-          )}
-          {isRoot ? (
-            <div className="min-h-0 flex-1 overflow-auto px-4 pt-4">
-              <InlineNotice boxed>
-                {agentName(selected)} is the session in the middle. Select an agent in the tree to
-                follow its work here.
-              </InlineNotice>
-            </div>
-          ) : (
-            <SessionStream
-              key={selected.id}
-              session={selected}
-              tree={tree}
-              store={store}
-              agentName={agentName}
-              compact
-              selectedAgentId={selectedId}
-              onSelectAgent={onSelect}
-              onForceSend={(item) => onForceSend(selected.id, item)}
-            />
-          )}
-          <PaneFoot
-            session={selected}
-            agent={agentName(selected)}
-            isRoot={isRoot}
-            active={selected.state !== 'idle' || live.open}
+        {openObserver === undefined ? (
+          <AgentSessionPane
+            selected={selected}
+            root={root}
+            tree={tree}
+            store={store}
+            agentName={agentName}
+            onSelectAgent={onSelect}
+            onOpenFull={(id) => setParams({ id })}
             draft={draft}
             onDraftChange={(next) => setDrafts({ ...drafts, [selected.id]: next })}
             onSend={() => {
@@ -332,8 +268,27 @@ export const AgentPane = ({
                 setDrafts({ ...drafts, [selected.id]: '' });
               }
             }}
+            onForceSend={onForceSend}
           />
-        </div>
+        ) : (
+          <ObserverPane
+            observer={openObserver}
+            root={root}
+            tree={tree}
+            store={store}
+            agentName={agentName}
+            onSelectAgent={onSelect}
+            onOpenFull={(id) => setParams({ id })}
+            draft={drafts[openObserver.sessionId] ?? ''}
+            onDraftChange={(next) => setDrafts({ ...drafts, [openObserver.sessionId]: next })}
+            onSend={(id) => {
+              if (onSend(id, drafts[id] ?? '')) {
+                setDrafts({ ...drafts, [id]: '' });
+              }
+            }}
+            onForceSend={onForceSend}
+          />
+        )}
       </div>
     </>
   );

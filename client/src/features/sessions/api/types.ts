@@ -1,6 +1,7 @@
 import type { SessionEvent } from '@shared/validation/SessionEvent';
 import type {
   HandoverReceiver,
+  ObserverView,
   HandoverReceivers,
   SessionTreeEntry,
   SessionView,
@@ -22,6 +23,7 @@ import type {
 export type {
   FlowMessage,
   HandoverReceiver,
+  ObserverView,
   HandoverReceivers,
   SessionEvent,
   SessionTreeEntry,

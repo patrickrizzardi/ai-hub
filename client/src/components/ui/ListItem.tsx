@@ -128,6 +128,8 @@ interface ListItemProps {
    * indent the row and draw a corner line back to its parent. Rows are listed parent first.
    */
   readonly depth?: 0 | 1 | 2;
+  /** Names the observer watching this row: a teal diamond in the indent gutter, a teal wash and a tooltip. */
+  readonly watchedBy?: string | undefined;
 }
 
 /** The indent of each depth, and the corner line that joins a nested row to the one above it. */
@@ -138,6 +140,14 @@ const depthClasses = {
 } as const;
 const treeCorner =
   "relative before:absolute before:-top-1 before:-left-2.5 before:h-[22px] before:w-2 before:rounded-bl-[3px] before:border-b before:border-l before:border-line-solid before:content-['']";
+
+/** A selected row is raised with a cyan edge; one an observer watches carries a teal wash. */
+const rowTint = (selected: boolean, watched: boolean): string => {
+  if (selected) {
+    return 'rounded-l-none bg-hover shadow-[inset_2px_0_0_var(--color-acc)]';
+  }
+  return watched ? 'bg-lane-teal/8 hover:bg-lane-teal/12' : 'hover:bg-surface-2';
+};
 
 /** The row's bottom edge as a bar: a faint track with `share` percent lit, amber from 80%. */
 const progressEdge = (share: number): CSSProperties => {
@@ -182,6 +192,15 @@ const MetaLine = ({
     </SubLine>
   );
 
+/** The teal diamond in a row's indent gutter: an observer watches this row's agent. */
+const WatchDiamond = ({ watched }: { readonly watched: boolean }): ReactElement | null =>
+  watched ? (
+    <span
+      aria-hidden="true"
+      className="absolute top-[14px] left-[3px] size-[7px] rotate-45 bg-lane-teal"
+    />
+  ) : null;
+
 /** One two-line row of a sidebar list, inside a ListBox. */
 export const ListItem = ({
   title,
@@ -196,6 +215,7 @@ export const ListItem = ({
   progress,
   onSelect,
   depth = 0,
+  watchedBy,
 }: ListItemProps): ReactElement => {
   const id = useId();
   const listBox = useContext(ListBoxContext);
@@ -213,13 +233,12 @@ export const ListItem = ({
         onSelect?.();
       }}
       style={share === null ? undefined : progressEdge(share)}
+      {...(watchedBy === undefined ? {} : { title: `Watched by ${watchedBy}` })}
       className={cx(
-        'group/row mr-2 grid cursor-pointer items-center gap-x-2.5 gap-y-[5px] rounded-control px-2.5 pt-[9px]',
+        'group/row relative mr-2 grid cursor-pointer items-center gap-x-2.5 gap-y-[5px] rounded-control px-2.5 pt-[9px]',
         hasLead ? 'grid-cols-[auto_minmax(0,1fr)_auto]' : 'grid-cols-[minmax(0,1fr)_auto]',
         share === null ? 'pb-[9px]' : 'rounded-b-none pb-2.5',
-        selected
-          ? 'rounded-l-none bg-hover shadow-[inset_2px_0_0_var(--color-acc)]'
-          : 'hover:bg-surface-2',
+        rowTint(selected, watchedBy !== undefined),
         depthClasses[depth],
         depth > 0 && treeCorner,
         dimmed && 'opacity-55',
@@ -227,6 +246,7 @@ export const ListItem = ({
           'group-focus-visible/listbox:outline-1 group-focus-visible/listbox:-outline-offset-1 group-focus-visible/listbox:outline-acc-edge',
       )}
     >
+      <WatchDiamond watched={watchedBy !== undefined} />
       {hasLead ? <span className="flex items-center">{lead}</span> : null}
       <span className="truncate text-body leading-[1.2] font-medium text-fg">{title}</span>
       <span className="justify-self-end font-mono text-meta leading-none text-dim">{trailing}</span>

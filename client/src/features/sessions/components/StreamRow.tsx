@@ -44,6 +44,7 @@ import { isFromOwner } from '../logic/transcript';
 import { MessageAttachments } from './MessageAttachments';
 import { AgentFiles } from './FileList';
 import { AgentImages } from './ImageSet';
+import { SuggestionBlock, useObserverSuggestions } from './SuggestionBlock';
 
 /** The stream's record of which rows are open; see `OpenRows`. */
 export const OpenRowsContext = createContext<OpenRows | null>(null);
@@ -209,6 +210,31 @@ const ToolPart = ({
   );
 };
 
+/** A tool call's row; an observer's suggest call is the teal block of the words it sent. */
+const ToolRow = ({
+  rowKey,
+  call,
+  active,
+  onSelectAgent,
+}: {
+  readonly rowKey: string;
+  readonly call: ToolCall;
+  readonly active: boolean;
+  readonly onSelectAgent: (id: string) => void;
+}): ReactElement => {
+  const suggestions = useObserverSuggestions();
+  const info = suggestions?.infoOf(call.id);
+  return info === undefined ? (
+    <ToolPart rowKey={rowKey} call={call} active={active} />
+  ) : (
+    <SuggestionBlock
+      info={info}
+      card={suggestions?.cardOf(info.targetSessionId) ?? null}
+      onSelectAgent={onSelectAgent}
+    />
+  );
+};
+
 /** A time of day as the card's corner shows it: "14:02". */
 const clockTime = (iso: string | null): string => {
   const at = iso === null ? Number.NaN : Date.parse(iso);
@@ -343,7 +369,9 @@ const partBody = (
       );
     }
     case 'tool':
-      return <ToolPart rowKey={row.key} call={part.call} active={active} />;
+      return (
+        <ToolRow rowKey={row.key} call={part.call} active={active} onSelectAgent={onSelectAgent} />
+      );
     case 'cut':
       return (
         <InterimLine>
