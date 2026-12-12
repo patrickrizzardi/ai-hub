@@ -1,6 +1,5 @@
 import type { TaskEventView, TaskView } from '@shared/validation/Board';
 import type { TaskVerificationView } from '@shared/validation/Verification';
-import { VERIFY_FAIL_LIMIT } from '@shared/validation/Board';
 import type { ReactElement } from 'react';
 import { Link } from 'react-router';
 
@@ -11,6 +10,7 @@ import { cx } from '@/lib/cx';
 import { useHistory } from '../../board/api/queries';
 import { AgentMark, StatusPill } from '../../board/components/Atoms';
 import { shortDate } from '../logic/labels';
+import { failedRoundsText } from '../logic/failedRounds';
 import type { CardNode, PlanTree, StepNode } from '../logic/tree';
 import { isVerifying } from '../logic/tree';
 import {
@@ -156,7 +156,7 @@ const BlockedBox = ({ card }: { readonly card: TaskView }): ReactElement | null 
         )}
         {card.failedVerifications > 0 && !mine ? (
           <p className="m-0 text-label text-dim">
-            Verification failed {card.failedVerifications} of {VERIFY_FAIL_LIMIT} times.
+            Verification failed {failedRoundsText(card)} times.
           </p>
         ) : null}
         {mine ? (
@@ -217,7 +217,7 @@ const StatusMarks = ({ card }: { readonly card: TaskView }): ReactElement => (
     {card.failedVerifications > 0 && card.status !== 'done' ? (
       <Mark tone="fail">
         <Glyph name="x" size={11} />
-        Failed {card.failedVerifications} of {VERIFY_FAIL_LIMIT}
+        Failed {failedRoundsText(card)}
       </Mark>
     ) : null}
     {isVerifying(card) ? (

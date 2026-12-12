@@ -1,13 +1,7 @@
 import type { ReactElement } from 'react';
 
-import { VERIFY_FAIL_LIMIT } from '@shared/validation/Board';
-
-const words = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
-
-const countWord = (count: number): string => words[count] ?? String(count);
-
 /**
- * What happens once a card has failed verification VERIFY_FAIL_LIMIT times (board/verify.ts): the
+ * What happens once a card has failed verification its project's limit of times (board/verify.ts): the
  * same purple rule on the Org page's Verifiers view and the Plan tab's Verifiers part.
  */
 export const FailRule = (): ReactElement => (
@@ -29,10 +23,10 @@ export const FailRule = (): ReactElement => (
     </svg>
     <span>
       <b className="font-medium text-fg">
-        {countWord(VERIFY_FAIL_LIMIT)} failed verifications and the card stops going back to its
-        worker:
+        At its project&apos;s limit of failed verifications the card stops going back to its worker:
       </b>{' '}
-      its leader fixes it or escalates it, one lead at a time, until it lands in your Inbox.
+      its leader fixes it or escalates it, one lead at a time, until it lands in your Inbox. Set the
+      limit on the project&apos;s Git tab; with none, the lead decides each time.
     </span>
   </p>
 );

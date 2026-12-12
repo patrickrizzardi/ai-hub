@@ -7,6 +7,7 @@ import {
   findProjectAgents,
   saveProject,
   updateGitApprovals,
+  updateVerifyFailLimit,
   updateProject,
 } from '../../modules/projects/projects';
 import { attachProjectGithub } from '../../modules/projects/attach';
@@ -28,7 +29,10 @@ import { registerLiveWorkRoutes } from './liveWork';
  * worktreeRemove? } sets which of its agents' gated git actions wait for the owner, each true
  * (waits) or false (runs at once), the ones left out kept; the full row back, and a body naming
  * none, or another key, a 400 (shared/validation/Project.ts GitApprovalsUpdateSchema); merge is
- * 'always', 'gated' or 'never', the others true or false. Attaching a
+ * 'always', 'gated' or 'never', the others true or false. PUT /projects/:id/verify-fail-limit
+ * { limit } sets how many failed verification rounds a card may have before it is no longer sent
+ * back to its worker: a whole number of at least 1, or null for no limit; the full row back, a 400
+ * for any other value or key. Attaching a
  * project to an agent is not here: it is the agent's
  * projectIds (agents.ts), the same way an agent's rules and runbooks are.
  */
@@ -62,6 +66,12 @@ export const registerProjectRoutes = (api: RouteGroup): void => {
 
   api.put('/projects/:id/git-approvals', async (ctx: AuthedContext) =>
     (await updateGitApprovals(ctx.state.userId, idParam(ctx), ctx.request.body)).get({
+      plain: true,
+    }),
+  );
+
+  api.put('/projects/:id/verify-fail-limit', async (ctx: AuthedContext) =>
+    (await updateVerifyFailLimit(ctx.state.userId, idParam(ctx), ctx.request.body)).get({
       plain: true,
     }),
   );

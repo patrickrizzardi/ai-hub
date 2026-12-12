@@ -1,5 +1,4 @@
 import type { BoardPlanPageView, BoardPlanView, TaskView } from '@shared/validation/Board';
-import { VERIFY_FAIL_LIMIT } from '@shared/validation/Board';
 import type { PlanPlanningView } from '@shared/validation/PlanPlanning';
 import type { ReactElement, ReactNode } from 'react';
 
@@ -9,6 +8,7 @@ import { cx } from '@/lib/cx';
 
 import { AgentMark, StatusPill } from '../../board/components/Atoms';
 import { levelWord, rigorWord, shortDate, styleWord } from '../logic/labels';
+import { failedRoundsText } from '../logic/failedRounds';
 import type { PlanNode, PlanTree, Progress, TreeNode } from '../logic/tree';
 import { cardsUnder, isVerifying, planLabel, progressOf } from '../logic/tree';
 import { Glyph, Go as GoLink, LiveDot, Mark, Muted, Prog, Spin } from './Atoms';
@@ -255,7 +255,7 @@ export const ExecutionRow = ({
             {card.failedVerifications > 0 && card.status !== 'done' ? (
               <Mark tone="fail">
                 <Glyph name="x" size={11} />
-                Failed {card.failedVerifications} of {VERIFY_FAIL_LIMIT}
+                Failed {failedRoundsText(card)}
               </Mark>
             ) : null}
           </span>

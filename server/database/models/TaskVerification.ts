@@ -5,7 +5,8 @@ import type { Verdict } from '../../../shared/validation/Board';
 // One verifier session the hub launched for a card (migration 82; board/verify.ts). round counts
 // the card's finishes that started verification; verdict is null until the session submits one,
 // 'none' when it ended without one. leadSessionId and launchText are what a launch that is waiting for
-// a place needs to start later (migration 162; null for rows from before it).
+// a place needs to start later (migration 162; null for rows from before it). worktreeBranch is the
+// card's branch when the round started, null when the worker had no worktree (migration 165).
 export interface TaskVerificationAttributes {
   id: number;
   userId: number;
@@ -16,6 +17,7 @@ export interface TaskVerificationAttributes {
   sessionId: string;
   leadSessionId: string | null;
   launchText: string | null;
+  worktreeBranch: string | null;
   verdict: Verdict | 'none' | null;
   findings: Array<string>;
   createdAt: Date;
@@ -42,6 +44,7 @@ export default class TaskVerification
   declare readonly sessionId: string;
   declare readonly leadSessionId: string | null;
   declare readonly launchText: string | null;
+  declare readonly worktreeBranch: string | null;
   declare readonly verdict: Verdict | 'none' | null;
   declare readonly findings: Array<string>;
   declare readonly createdAt: Date;
@@ -59,6 +62,7 @@ TaskVerification.init(
     sessionId: { type: DataTypes.UUID, allowNull: false },
     leadSessionId: { type: DataTypes.UUID, allowNull: true },
     launchText: { type: DataTypes.TEXT, allowNull: true },
+    worktreeBranch: { type: DataTypes.TEXT, allowNull: true },
     verdict: { type: DataTypes.TEXT, allowNull: true },
     findings: { type: DataTypes.ARRAY(DataTypes.TEXT), allowNull: false, defaultValue: [] },
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },

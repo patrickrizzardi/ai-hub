@@ -2,11 +2,11 @@ import { Op } from 'sequelize';
 import Agent from '../../database/models/Agent';
 import BoardGrant from '../../database/models/BoardGrant';
 import TaskEvent from '../../database/models/TaskEvent';
-import { VERIFY_FAIL_LIMIT } from '../../../shared/validation/Board';
 import type { TaskStatus } from '../../../shared/validation/Board';
 import type Task from '../../database/models/Task';
 import { delegateReach } from '../org/reach';
 import { BoardError } from './errors';
+import { failLimitOf, reachedFailLimit } from './failLimit';
 import { sightOf } from './visibility';
 import { taskConflict } from './write';
 import type { Write } from './write';
@@ -29,7 +29,7 @@ import type { Write } from './write';
  * An agent's move to done starts from inProgress, needsReview or inReview, or, for a lead, from
  * blocked when the card is blocked on its lead (a leader accepting or fixing a card its verifiers
  * failed, board/verify.ts); done is finished work, and dropping a card is cancelled.
- * A card that failed verification VERIFY_FAIL_LIMIT times is not sent back: no agent moves it from
+ * A card that failed verification its project's verifyFailLimit times (none: no limit) is not sent back: no agent moves it from
  * blocked to queued or inProgress. Its leader fixes it and moves it to done, or escalates it
  * (verify.ts escalateTask).
  * Starting a queued card is accept_task alone, for every agent, so no lead or grant starts work on
@@ -106,11 +106,14 @@ const mayFinishFrom = (task: Task, leadsIt: boolean): boolean =>
   DONE_FROM.includes(task.status) ||
   (task.status === 'blocked' && task.blockedBy === 'lead' && leadsIt);
 
-// A card past the verification limit going from blocked back to the worker (verify.ts).
-const sentBackAfterLimit = (task: Task, to: TaskStatus): boolean =>
+// A card past its project's verification limit going from blocked back to the worker (verify.ts).
+const sentBackAfterLimit = async (write: Write, task: Task, to: TaskStatus): Promise<boolean> =>
   task.status === 'blocked' &&
   (to === 'queued' || to === 'inProgress') &&
-  task.failedVerifications >= VERIFY_FAIL_LIMIT;
+  reachedFailLimit(
+    task.failedVerifications,
+    await failLimitOf(write.userId, task.projectId, write.transaction),
+  );
 
 // Why the agent may not accept the card, or null when it may: it must be the card's assignee and
 // the card queued.
@@ -162,7 +165,7 @@ export const assertMoveAllowed = async (
       `${label} waits on the owner; only the owner moves it out of blocked`,
     );
   }
-  if (sentBackAfterLimit(task, to)) {
+  if (await sentBackAfterLimit(write, task, to)) {
     return refusal(
       write,
       task,

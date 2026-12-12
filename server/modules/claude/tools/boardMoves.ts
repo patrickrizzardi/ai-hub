@@ -1,6 +1,6 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { taskStatuses, VERIFY_FAIL_LIMIT, verdicts } from '../../../../shared/validation/Board';
+import { taskStatuses, verdicts } from '../../../../shared/validation/Board';
 import { CLAIM_EVIDENCE_MAX } from '../../../../shared/validation/ClaimEvidence';
 import type { TaskView } from '../../../../shared/validation/Board';
 import { escapePromptText } from '../../notes/promptText';
@@ -30,7 +30,7 @@ Blocked: a move to blocked needs a reason and a blockedBy. "lead" (default) wait
 
 Finishing: a card with done criteria (an exit test, shown by accept_task and read_task) needs claims to move from inProgress to needsReview or done; on a spike they are your findings. You are not woken for a verifier round.
 
-For a lead: a card blocked on you after verification can be sent back to the worker (move it to queued, or to inProgress and message the worker) or moved to done. After ${VERIFY_FAIL_LIMIT} failed verifications it cannot be sent back (blocked to queued or inProgress is refused): move it to done, or escalate it.`;
+For a lead: a card blocked on you after verification can be sent back to the worker (move it to queued, or to inProgress and message the worker) or moved to done. After the project's limit of failed verifications (the card's verifyFailLimit; a project with no limit has none) it cannot be sent back (blocked to queued or inProgress is refused): move it to done, or escalate it.`;
 
 export const REPORT_UNDERSTANDING_DESCRIPTION =
   "Logs your one-line restatement of the card you just accepted and the points you could not settle in the card's history, where its leader reads them, and messages the session that dispatched you when points are unclear (a session the owner started has no dispatcher, and the history line is all there is). It returns at once: any answer reaches you later as a message. Refused when the card is not assigned to you or is not inProgress. It changes no status or field.";

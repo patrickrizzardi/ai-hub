@@ -4,8 +4,8 @@ import { isWaiting, statusLabels } from '@/lib/cards';
 import { cx } from '@/lib/cx';
 
 import { StatusDot } from '../../board/components/Atoms';
-import { VERIFY_FAIL_LIMIT } from '@shared/validation/Board';
 import type { NodeKey, PlanTree as Tree, TreeNode } from '../logic/tree';
+import { failedRoundsShort } from '../logic/failedRounds';
 import { cardsUnder, isVerifying, planLabel, progressOf } from '../logic/tree';
 import { Glyph, NowTag, Spin, StepCheck } from './Atoms';
 
@@ -88,7 +88,7 @@ const Markers = ({
           title="Failed verification"
           className="font-mono text-[10.5px] leading-none font-medium text-crit"
         >
-          {card.failedVerifications}/{VERIFY_FAIL_LIMIT}
+          {failedRoundsShort(card)}
         </span>
       ) : null}
       {isVerifying(card) ? (

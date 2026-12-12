@@ -146,6 +146,7 @@ let h: Harness;
 let Task: typeof import('../database/models/Task').default;
 let TaskVerification: typeof import('../database/models/TaskVerification').default;
 let Session: typeof import('../database/models/Session').default;
+let TaskEvent: typeof import('../database/models/TaskEvent').default;
 let triggers: typeof import('../modules/board/triggers');
 
 interface World {
@@ -158,6 +159,7 @@ interface World {
   codeId: number;
   testerId: number;
   readerId: number;
+  fixerIds: Array<number>;
 }
 
 let w: World;
@@ -172,11 +174,12 @@ beforeAll(async () => {
   ({ default: Task } = await import('../database/models/Task'));
   ({ default: TaskVerification } = await import('../database/models/TaskVerification'));
   ({ default: Session } = await import('../database/models/Session'));
+  ({ default: TaskEvent } = await import('../database/models/TaskEvent'));
   triggers = await import('../modules/board/triggers');
   const { default: Agent } = await import('../database/models/Agent');
   const user = await h.newUser();
   await h.newAccount(user);
-  const project = await h.newProject(user, 'alpha');
+  const { id: project } = await h.newHubProject(user, 'alpha');
   const agent = async (name: string, lens: string | null = null): Promise<number> => {
     const id = await h.newAgent(user, {
       name,
@@ -203,6 +206,19 @@ beforeAll(async () => {
     projectIds: [project],
   });
   await Agent.update({ verifierLens: 'reader' }, { where: { id: readerId } });
+  const fixerIds = [
+    await h.newAgent(user, {
+      name: 'Fixer A',
+      tools: ['Read', 'Edit', ...BOARD_TOOLS],
+      projectIds: [project],
+    }),
+    await h.newAgent(user, {
+      name: 'Fixer B',
+      tools: ['Read', 'Write', ...BOARD_TOOLS],
+      projectIds: [project],
+    }),
+  ];
+  for (const id of fixerIds) await Agent.update({ verifierLens: 'code' }, { where: { id } });
   const [bossSeat, leadSeat, workerSeat] = [
     await h.newSeat(user, bossId),
     await h.newSeat(user, leadId),
@@ -210,7 +226,7 @@ beforeAll(async () => {
   ];
   await h.newLine(user, bossSeat, leadSeat);
   await h.newLine(user, leadSeat, workerSeat);
-  w = { user, project, bossId, leadId, workerId, secId, codeId, testerId, readerId };
+  w = { user, project, bossId, leadId, workerId, secId, codeId, testerId, readerId, fixerIds };
   const allowed = await h.api(user, 'PUT', '/api/v1/org/verifiers', {
     verifierAgentIds: [secId, codeId, testerId, readerId],
   });
@@ -368,31 +384,65 @@ describe('verifier lenses set with update_task', () => {
   });
 });
 
-describe('a round with no session to lead it', () => {
-  test('the owner setting lenses on a stuck card ends the round blocked on its leader', async () => {
-    const { id: card, version } = await Task.create({
+describe('a round with no lead session', () => {
+  const needsReviewCard = async (title: string, finishedBy?: string): Promise<number> => {
+    const { id } = await Task.create({
       userId: w.user,
-      title: 'Stuck, no lead',
+      title,
       projectId: w.project,
       assignedAgentId: w.workerId,
       status: 'needsReview',
       exitTest: 'bun run test passes',
       claims: CLAIMS,
     });
+    if (finishedBy !== undefined) {
+      await TaskEvent.create({
+        taskId: id,
+        userId: w.user,
+        fromStatus: 'inProgress',
+        toStatus: 'needsReview',
+        actorKind: 'agent',
+        actorAgentId: w.workerId,
+        actorSessionId: finishedBy,
+      });
+    }
+    return id;
+  };
+
+  const setLenses = async (card: number): Promise<void> => {
+    const version = (await cardOf(card)).version;
     const patched = await h.api(w.user, 'PATCH', `/api/v1/tasks/${card}`, {
       version,
       verifyLenses: ['code'],
     });
     expect(patched.status).toBe(200);
-    const blocked = await until(async () => {
-      const row = await Task.findByPk(card);
-      return row?.status === 'blocked' ? row : undefined;
-    });
-    expect(blocked.blockedBy).toBe('lead');
+  };
+
+  // Bug caught: the owner's lens field ending the round at once with no verdict and blocking the
+  // card, because the round had no session to be a child of.
+  test('the owner setting lenses on a card with no worker session runs the verifier under the hub, and a pass finishes the card', async () => {
+    const card = await needsReviewCard('Stuck, no lead');
+    await setLenses(card);
+    const [verifier] = await verifierRuns(card, 1);
+    if (verifier === undefined) throw new Error('one verifier');
     const [row] = await TaskVerification.findAll({ where: { taskId: card } });
     expect(row?.leadSessionId).toBeNull();
-    expect(row?.verdict).toBe('none');
-    expect(row?.findings).toEqual(['its lead session is gone']);
+    expect((await Session.findByPk(verifier.sessionId))?.parentSessionId).toBeNull();
+    await toolsOf(verifier)('submit_verdict', { taskId: card, verdict: 'pass', findings: [] });
+    expect((await cardOf(card)).status).toBe('done');
+  });
+
+  // Bug caught: the round's lead taken only from the finishing move's session, so a round the
+  // owner started got the hub as lead although a session had finished the card.
+  test("the owner setting lenses on a card a session accepted makes that session the verifier's lead", async () => {
+    const accepting = await startOwn(w.workerId, 'GATE nl-w finished it');
+    const card = await needsReviewCard('Stuck, finished by a session', accepting.sessionId);
+    await setLenses(card);
+    const [verifier] = await verifierRuns(card, 1);
+    if (verifier === undefined) throw new Error('one verifier');
+    const [row] = await TaskVerification.findAll({ where: { taskId: card } });
+    expect(row?.leadSessionId).toBe(accepting.sessionId);
+    expect((await Session.findByPk(verifier.sessionId))?.parentSessionId).toBe(accepting.sessionId);
   });
 });
 
@@ -785,6 +835,171 @@ describe('verification on finish', () => {
       }),
     ).toContain('waits on the owner');
     expect((await cardOf(card)).blockedBy).toBe('patrick');
+  });
+});
+
+describe('the verification round follows each definition', () => {
+  const setVerifiers = async (agentIds: Array<number>): Promise<void> => {
+    const saved = await h.api(w.user, 'PUT', '/api/v1/org/verifiers', {
+      verifierAgentIds: agentIds,
+    });
+    expect(saved.status).toBe(200);
+  };
+
+  const rowsOf = async (
+    card: number,
+    count: number,
+  ): Promise<Array<InstanceType<typeof TaskVerification>>> =>
+    until(async () => {
+      const found = await TaskVerification.findAll({
+        where: { taskId: card },
+        order: [['id', 'ASC']],
+      });
+      return found.length >= count ? found : undefined;
+    });
+
+  // Bug caught: a verifier given no worktree and so unable to commit a fix; a reviewer-only
+  // definition given the worker's worktree; two fixers running in one worktree at once; the
+  // worktree taken from a fixer still mid-turn at settle, so the worker and the fixer write at once;
+  // the worktree left with a verifier after its run, so the worker's next send-back finds it gone.
+  test("a fixing definition takes the worker's worktree one at a time, a reviewing one gets none, and the worker gets it back when the round settles", async () => {
+    const [fixerA, fixerB] = w.fixerIds;
+    if (fixerA === undefined || fixerB === undefined) throw new Error('two fixers');
+    await setVerifiers([fixerA, fixerB, w.codeId]);
+    try {
+      const card = await queuedCard('Fixers', { verifyLenses: ['code'] });
+      const lead = await startOwn(w.leadId, 'GATE fx-l lead');
+      const worker = await dispatchFrom(lead, w.workerId, 'fx-w');
+      const { createWorktree } = await import('../modules/worktrees/lifecycle');
+      const { repoProjectOf } = await import('../modules/worktrees/project');
+      const { default: Worktree } = await import('../database/models/Worktree');
+      const worktree = await createWorktree({
+        userId: w.user,
+        sessionId: worker.sessionId,
+        project: await repoProjectOf(w.user, w.project),
+        branch: 'feat/fixers',
+        base: undefined,
+      });
+      await toolsOf(worker)('accept_task', { id: card });
+      await toolsOf(worker)('move_task', { id: card, to: 'done', claims: CLAIMS });
+      release('fx-w');
+
+      const rows = await rowsOf(card, 3);
+      const reviewerRow = rows.find((row) => row.agentId === w.codeId);
+      const fixerRows = rows.filter((row) => row.agentId !== w.codeId);
+      if (reviewerRow === undefined) throw new Error('a reviewer row');
+      const reviewer = await until(() => runsOf(reviewerRow.sessionId)[0]);
+      expect(reviewer.prompt).toContain('branch feat/fixers');
+      expect(reviewer.options.cwd).not.toBe(worktree.path);
+      const first = await until(() => {
+        const started = fixerRows.flatMap((row) => runsOf(row.sessionId));
+        return started[0];
+      });
+      expect(first.options.cwd).toBe(worktree.path);
+      expect((await Worktree.findByPk(worktree.id))?.sessionId).toBe(first.sessionId);
+      const secondRow = fixerRows.find((row) => row.sessionId !== first.sessionId);
+      if (secondRow === undefined) throw new Error('a second fixer row');
+      await requestVerifierStarts(w.user);
+      expect(runsOf(secondRow.sessionId)).toEqual([]);
+
+      await toolsOf(first)('submit_verdict', { taskId: card, verdict: 'pass', findings: [] });
+      release(`V:${first.sessionId}`);
+      const second = await until(() => runsOf(secondRow.sessionId)[0]);
+      expect(second.options.cwd).toBe(worktree.path);
+      expect((await Worktree.findByPk(worktree.id))?.sessionId).toBe(second.sessionId);
+
+      await toolsOf(second)('submit_verdict', { taskId: card, verdict: 'pass', findings: [] });
+      await toolsOf(reviewer)('submit_verdict', { taskId: card, verdict: 'pass', findings: [] });
+      expect((await cardOf(card)).status).toBe('done');
+      await requestVerifierStarts(w.user);
+      expect((await Worktree.findByPk(worktree.id))?.sessionId).toBe(second.sessionId);
+      release(`V:${second.sessionId}`);
+      await until(async () =>
+        (await Worktree.findByPk(worktree.id))?.sessionId === worker.sessionId ? true : undefined,
+      );
+    } finally {
+      await setVerifiers([w.secId, w.codeId, w.testerId, w.readerId]);
+    }
+  });
+
+  // Bug caught: steering text in the launch ("Do not fix anything") overriding a definition that
+  // fixes; the card's exit test, claims or branch missing from the first message.
+  test('the first message holds the card, the exit test and the claims, and tells the verifier to follow its definition', async () => {
+    const card = await queuedCard('Brief', { verifyLenses: ['code'] });
+    await finishedBy('br', card);
+    const [verifier] = await verifierRuns(card, 1);
+    if (verifier === undefined) throw new Error('one verifier');
+    expect(verifier.prompt).toContain(`You are verifying card #${card} "Brief"`);
+    expect(verifier.prompt).toContain('Check every criterion as your agent definition directs.');
+    expect(verifier.prompt).toContain('Exit test:\nbun run test passes');
+    expect(verifier.prompt).toContain('Evidence: server/test/x.test.ts: 3 pass');
+    expect(verifier.prompt).not.toContain('Do not fix');
+  });
+});
+
+describe("a project's verification round limit", () => {
+  const failOnce = async (
+    gate: string,
+    failedBefore: number,
+  ): Promise<{ card: number; lead: Run }> => {
+    const card = await queuedCard(`Limit ${gate}`, {
+      verifyLenses: ['security'],
+      failedVerifications: failedBefore,
+    });
+    const { lead } = await finishedBy(gate, card);
+    const [verifier] = await verifierRuns(card, 1);
+    if (verifier === undefined) throw new Error('one verifier');
+    await toolsOf(verifier)('submit_verdict', {
+      taskId: card,
+      verdict: 'fail',
+      findings: ['still broken'],
+    });
+    await until(async () => ((await Task.findByPk(card))?.status === 'blocked' ? true : undefined));
+    return { card, lead };
+  };
+
+  const withLimit = async (limit: number | null, run: () => Promise<void>): Promise<void> => {
+    const set = async (value: number | null): Promise<void> => {
+      const saved = await h.api(w.user, 'PUT', `/api/v1/projects/${w.project}/verify-fail-limit`, {
+        limit: value,
+      });
+      expect(saved.status).toBe(200);
+    };
+    await set(limit);
+    try {
+      await run();
+    } finally {
+      await set(3);
+    }
+  };
+
+  // Bug caught: the cap still fixed at 3 whatever the project says.
+  test('a limit of 2 stops send-back at the second fail', async () => {
+    await withLimit(2, async () => {
+      const { card, lead } = await failOnce('lim2', 1);
+      expect((await cardOf(card)).failedVerifications).toBe(2);
+      expect(await toolsOf(lead)('move_task', { id: card, to: 'queued' })).toContain(
+        'not sent back to the worker',
+      );
+    });
+  });
+
+  // Bug caught: a project with no limit (Neutrino) still refused send-back after 3 fails, or the
+  // note telling the lead the project has no limit missing.
+  test('no limit never refuses send-back, however many rounds failed', async () => {
+    await withLimit(null, async () => {
+      const { card, lead } = await failOnce('limnone', 5);
+      expect((await cardOf(card)).failedVerifications).toBe(6);
+      const event = await TaskEvent.findOne({
+        where: { taskId: card, toStatus: 'blocked' },
+        order: [['id', 'DESC']],
+      });
+      expect(event?.note).toContain('no limit');
+      expect(await toolsOf(lead)('move_task', { id: card, to: 'queued' })).not.toContain(
+        'not sent back to the worker',
+      );
+      expect((await cardOf(card)).status).toBe('queued');
+    });
   });
 });
 

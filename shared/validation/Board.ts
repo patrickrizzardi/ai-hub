@@ -162,10 +162,6 @@ export const VerdictSchema = v.strictObject({
   findings: v.pipe(v.array(ShortTextSchema), v.maxLength(20)),
 });
 
-// After this many failed verifications of a card its leader may no longer send it back to the
-// worker: it fixes the card itself or escalates it (board/verify.ts).
-export const VERIFY_FAIL_LIMIT = 3;
-
 // The lenses a card finished with done criteria and none of its own is verified under.
 export const DEFAULT_VERIFY_LENSES: ReadonlyArray<string> = ['test', 'code'];
 
@@ -613,6 +609,7 @@ export const TaskViewSchema = v.object({
   verifyLenses: v.array(v.string()),
   // how many verification rounds of the card failed (migration 82)
   failedVerifications: v.number(),
+  verifyFailLimit: v.nullable(v.number()),
   // the verifier sessions of the card's latest round, in launch order; empty when none ran
   verifications: v.array(TaskVerificationViewSchema),
   blockedBy: v.nullable(v.picklist(blockedByValues)),
