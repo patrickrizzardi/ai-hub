@@ -9,11 +9,11 @@ import { Tooltip } from '@/components/ui/Tooltip';
  */
 
 export const TIP_DELEGATE =
-  'Delegate: work flows down. The delegate may ask its delegator, send a back brief and send a debrief up, never assign work up. A seat can have several leaders; a loop is refused.';
+  "Delegate: work flows down. The delegate may ask its delegator, send a back brief and send a debrief up, never assign work up. A seat can have several leaders; a loop is refused. Draw it: drag from a seat's bottom handle onto another seat.";
 export const TIP_CONSULT =
-  'Consult: communication only, in any direction, including up and sideways. The arrowhead sits on the consultant, whose session is read-only, cannot dispatch and keeps memory across the exchange.';
+  "Consult: communication only, in any direction, including up and sideways. The arrowhead sits on the consultant, whose session is read-only, cannot dispatch and keeps memory across the exchange. Draw it: drag from a seat's side handle onto another seat.";
 export const TIP_OBSERVE =
-  'Observe: the observer reads what the watched agent says in its sessions, thinking included, and what you and other agents say to it. It can only send suggestions into those sessions; it cannot stop, change or dispatch anything. A seat can watch several agents.';
+  "Observe: the observer reads what the watched agent says in its sessions, thinking included, and what you and other agents say to it. It can only send suggestions into those sessions; it cannot stop, change or dispatch anything. A seat can watch several agents. Draw it: hold Alt (Option on a Mac) and drag from a seat's side handle onto the seat to watch.";
 export const TIP_TRANSITIVE =
   'Transitive delegate: a seat delegates to a seat further down through the one between, skipping the middle seat. It cannot coexist with a direct delegate line between the same pair. Parked; not available yet.';
 export const TIP_MESSAGE =
