@@ -456,3 +456,13 @@ export const endChatHolds = async (): Promise<number> => {
   );
   return rows.length;
 };
+
+export const markOpened = async (userId: number, id: number): Promise<LibraryChangeEntry> => {
+  const [, rows] = await LibraryChange.update(
+    { openedAt: new Date() },
+    { where: { id, userId }, returning: ['id'] },
+  );
+  if (rows.length === 0) throw new LibraryError('No such change', 'notFound');
+  await publishChange(userId, id);
+  return findEntry(userId, id);
+};

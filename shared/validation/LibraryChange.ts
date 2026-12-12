@@ -56,10 +56,12 @@ import type { TextEdit } from './TextEdit';
  *
  * The write tools' replies and refusals are in claude/tools/writeLibrary.ts. The routes, all
  * scoped to the signed-in user (another user's request answers 404 like a missing one):
- *   GET  /api/v1/library-changes?status=pending|decided|all   LibraryChangeEntry[], newest first;
+ *   GET  /api/v1/library-changes?status=pending|decided|all   LibraryChangeEntry[], by revisedAt, newest first;
  *        status defaults to pending, decided is approved, rejected, replaced and withdrawn together;
  *        a request that waits only in its asking session's chat (inChat) is not listed
  *   GET  /api/v1/library-changes/:id                          LibraryChangeDetail
+ *   POST /api/v1/library-changes/:id/opened                   LibraryChangeEntry: the owner opened the card, so
+ *        `updated` is false until it is written to again; answers 404 for a request that is not the owner's
  *   POST /api/v1/library-changes/:id/approve  { until?, revision? }  LibraryChangeDetail; 409
  *        when the request is decided or replaced already, was written to since the `revision`
  *        (its authors.length) the owner read, already has a `clash`, is a git, SSH access or
@@ -440,6 +442,10 @@ export const LibraryChangeEntrySchema = v.object({
   decisionNote: v.nullable(v.string()),
   applyError: v.nullable(v.string()),
   createdAt: v.string(),
+  // when the card was last written to: createdAt until an agent writes to it again; the Inbox sorts by it
+  revisedAt: v.string(),
+  // true while the card was written to after it was filed and the owner has not opened it since
+  updated: v.boolean(),
   decidedAt: v.nullable(v.string()),
   replacedById: v.nullable(v.number()),
   // true while the request waits only in the chat of the session that asked (an SSH access request
@@ -738,4 +744,5 @@ export interface LibraryChangeAttributes {
   replacedById: number | null;
   inChat: boolean;
   clash: { text: string; since: string; redoable: boolean } | null;
+  openedAt: Date | null;
 }

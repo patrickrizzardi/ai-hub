@@ -43,9 +43,9 @@ export const entryOf = (detail: LibraryChangeDetail): LibraryChangeEntry => {
   return entry;
 };
 
-/** The order the server lists in: newest first, the later id first among equal times. */
+/** The order the server lists in: last written to first, the later id first among equal times. */
 const newestFirst = (a: LibraryChangeEntry, b: LibraryChangeEntry): number =>
-  Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id - a.id;
+  Date.parse(b.revisedAt) - Date.parse(a.revisedAt) || b.id - a.id;
 
 /**
  * Puts `entry` into a cached list in place of the entry with its id, or where it belongs in the

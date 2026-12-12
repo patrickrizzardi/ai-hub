@@ -57,6 +57,10 @@ const readAs = <Output>(schema: v.GenericSchema, body: unknown): Output => {
 export const readEntries = (body: unknown): Array<LibraryChangeEntry> =>
   readAs<Array<LibraryChangeEntry>>(v.array(LibraryChangeEntrySchema), body);
 
+/** One entry as the hub answered it, or an UnreadableChangeError naming the failing field. */
+export const readEntry = (body: unknown): LibraryChangeEntry =>
+  readAs<LibraryChangeEntry>(LibraryChangeEntrySchema, body);
+
 /** One request whole as the hub answered it, or an UnreadableChangeError naming the failing field. */
 export const readDetail = (body: unknown): LibraryChangeDetail =>
   readAs<LibraryChangeDetail>(StoredDetailSchema, body);

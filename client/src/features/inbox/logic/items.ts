@@ -108,7 +108,7 @@ export const mergeItems = (
   const changes = entries.map((entry): InboxItem => ({
     kind: 'change',
     id: entry.id,
-    at: entry.createdAt,
+    at: entry.revisedAt,
     entry,
   }));
   const waiting = cards.map((asked): InboxItem => ({

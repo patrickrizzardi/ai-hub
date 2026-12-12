@@ -1,6 +1,7 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import type { ItemAgent } from '@shared/validation/ItemAgents';
 import userEvent from '@testing-library/user-event';
+import type { LibraryChangeDetail } from '@shared/validation/LibraryChange';
 import { afterEach, expect, test } from 'bun:test';
 
 import {
@@ -448,4 +449,32 @@ test('a new rule and a runbook moved into a project open with the scope strip, s
     'Library Fixer, Backend',
   );
   expect(within(reaches).getByText('Keep it (1):').parentElement?.textContent).toContain('Scout');
+});
+
+// Bug (Chief, 2026-12-10): a pending change revised after it was filed looked like an old item, so
+// the revised text went unread. Tier: Medium (the Inbox's list of waiting changes).
+test('a revised change is marked updated until the owner opens it', async () => {
+  const user = userEvent.setup({ delay: null });
+  const revised = { ...foldedAgentUpdate(), updated: true } as LibraryChangeDetail;
+  const server = fakeInboxServer([revised, runbookCreate()]);
+  render(<InboxHarness transport={server.transport} />);
+
+  const waiting = await screen.findByRole('listbox', { name: 'Waiting on you' });
+  const row = within(waiting).getByRole('option', { name: /agent Doc Reviewer/ });
+  expect(within(row).getByText('Updated')).toBeDefined();
+  expect(within(waiting).getByRole('option', { name: /new runbook/ }).textContent).not.toContain(
+    'Updated',
+  );
+
+  await user.click(row);
+  await waitFor(() =>
+    expect(
+      within(within(waiting).getByRole('option', { name: /agent Doc Reviewer/ })).queryByText(
+        'Updated',
+      ),
+    ).toBeNull(),
+  );
+  expect(
+    server.requests.filter((r) => r.method === 'POST' && r.path === '/library-changes/1/opened'),
+  ).toHaveLength(1);
 });
