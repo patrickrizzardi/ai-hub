@@ -17,7 +17,7 @@ import { requestFields, runGitAction } from '../worktrees/gated';
 import type { GitProject } from '../worktrees/project';
 import { liveWorktreeOnBranch } from '../worktrees/store';
 import { autoMergeDecision } from './autoMerge';
-import { pendingMergeRequests, withdrawMergeRequests } from './mergeRequests';
+import { pendingMergeRequests, rejectedMergeCommits, withdrawMergeRequests } from './mergeRequests';
 
 const lastProblems = new Map<string, string>();
 
@@ -132,6 +132,19 @@ const mergeByHub = async (pass: Pass, pull: ListedPull): Promise<void> => {
   await tellSession(project.userId, worktree?.sessionId ?? sessionId, fields, pull);
 };
 
+const withdrawWaiting = async (
+  project: GitProject,
+  pull: ListedPull,
+  verdictKind: DoorVerdictKind,
+): Promise<void> => {
+  const pending = await pendingMergeRequests(project.userId, project.id, pull.number);
+  await withdrawMergeRequests(
+    project.userId,
+    pending.map(({ id }) => id),
+    `Pull request #${pull.number}'s verdict at ${shortSha(pull.headSha)} is ${verdictKind}: it waits for new proof or checks, and nothing here needs your decision.`,
+  );
+};
+
 const askOwner = async (
   pass: Pass,
   pull: ListedPull,
@@ -140,6 +153,8 @@ const askOwner = async (
   const { project } = pass;
   const pending = await pendingMergeRequests(project.userId, project.id, pull.number);
   if (pending.some((request) => request.commit === pull.headSha)) return;
+  const rejected = await rejectedMergeCommits(project.userId, project.id, pull.number);
+  if (rejected.includes(pull.headSha)) return;
   const why = verdict.reasons.map((reason) => reason.text).join('; ');
   const { fields } = await requestOf(
     pass,
@@ -226,6 +241,10 @@ export const releaseWaitingPulls = async (
     try {
       if (verdict.verdict === 'notReady') {
         await withdrawMovedOn(project, pull);
+        continue;
+      }
+      if (verdict.verdict === 'noProof') {
+        await withdrawWaiting(project, pull, verdict.verdict);
         continue;
       }
       if (verdictIsStale(pull, states.get(pull.number) ?? [], now)) continue;

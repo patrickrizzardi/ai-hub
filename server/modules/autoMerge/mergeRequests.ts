@@ -21,6 +21,21 @@ export const pendingMergeRequests = async (
     { bind: [userId, projectId, prNumber], type: QueryTypes.SELECT },
   );
 
+export const rejectedMergeCommits = async (
+  userId: number,
+  projectId: number,
+  prNumber: number,
+): Promise<Array<string>> => {
+  const rows = await sequelize.query<{ commit: string | null }>(
+    `SELECT DISTINCT "proposed"->>'commit' AS "commit" FROM "libraryChanges"
+      WHERE "userId" = $1 AND "kind" = 'git' AND "status" = 'rejected'
+        AND "proposed"->>'action' = 'prMerge'
+        AND ("proposed"->>'projectId')::bigint = $2 AND ("proposed"->>'prNumber')::bigint = $3`,
+    { bind: [userId, projectId, prNumber], type: QueryTypes.SELECT },
+  );
+  return rows.flatMap(({ commit }) => (commit === null ? [] : [commit]));
+};
+
 export const withdrawMergeRequests = async (
   userId: number,
   ids: ReadonlyArray<number>,
