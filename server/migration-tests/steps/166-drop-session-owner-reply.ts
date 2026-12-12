@@ -3,7 +3,7 @@ import { newAccount, newSession, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
- * Migration 165 (drops sessions.ownerReply, 157's cached model reading of a session's last reply),
+ * Migration 166 (drops sessions.ownerReply, 157's cached model reading of a session's last reply),
  * over a session row from before it. High tier (migration; data integrity): the session must
  * survive the drop, and the down must bring the column back as 157 made it, every row null and the
  * check refusing a value outside waiting, done and unknown. A stored verdict is lost on purpose,
