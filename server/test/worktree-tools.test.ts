@@ -10,6 +10,7 @@ import { basicAuth, git, startFakeGithub, startGitHost } from './fakeGithub';
 import type { FakeGithub, GitHost } from './fakeGithub';
 import { everyGitApproval, startHarness, TEST_GITHUB_TOKEN } from './harness';
 import type { Harness } from './harness';
+import { mainTipOf, routeRequiredChecks } from './readyProject';
 
 /*
  * The worktree and GitHub tools end to end (sessions/hubGit*.ts, modules/worktrees/): each tool
@@ -365,7 +366,9 @@ const openPull = async (
   await Worktree.update({ prNumber: number }, { where: { sessionId: session.sessionId } });
 };
 
-const routeGreenCi = (sha: string, bases: Array<string> = ['main']): void => {
+const routeGreenCi = async (sha: string, bases: Array<string> = ['main']): Promise<void> => {
+  const { repoPath } = await import('../modules/worktrees/paths');
+  const mainTip = mainTipOf(repoPath(world.project), 'refs/remotes/origin/main');
   api.route('GET', `/repos/${SLUG}/commits/${sha}/check-runs`, {
     body: {
       check_runs: [
@@ -382,8 +385,7 @@ const routeGreenCi = (sha: string, bases: Array<string> = ['main']): void => {
   api.route('GET', `/repos/${SLUG}/commits/${sha}/status`, { body: { statuses: [] } });
   api.route('GET', `/repos/${SLUG}/actions/runs`, { body: { workflow_runs: [] } });
   for (const base of bases) {
-    api.route('GET', `/repos/${SLUG}/branches/${base}`, { body: { protected: false } });
-    api.route('GET', `/repos/${SLUG}/rules/branches/${base}`, { body: [] });
+    routeRequiredChecks(api, SLUG, [], { base, tip: mainTip });
   }
 };
 
@@ -677,7 +679,7 @@ describe('the pull request', () => {
   test('pr_merge merges it and removes the clean, fully pushed worktree', async () => {
     const { session, path, sha } = await pushed('agent/cart');
     await openPull(session, { number: 7, branch: 'agent/cart', sha });
-    routeGreenCi(sha);
+    await routeGreenCi(sha);
     api.route('PUT', `/repos/${SLUG}/pulls/7/merge`, { body: { merged: true } });
     api.route('DELETE', `/repos/${SLUG}/git/refs/heads/agent/cart`, { status: 204 });
     api.route('GET', `/repos/${SLUG}/git/ref/heads/agent/cart`, { body: { object: { sha } } });
@@ -2251,8 +2253,8 @@ describe('one open pull request per base', () => {
   // other, and removed the worktree that holds it. Tier: High (lost work).
   test('merging one pull request keeps the branch, the worktree and the other pull request', async () => {
     const { session, path } = await withTwoPulls();
-    routeGreenCi(MAIN_SHA, ['main', 'development']);
-    routeGreenCi(DEV_SHA, ['main', 'development']);
+    await routeGreenCi(MAIN_SHA, ['main', 'development']);
+    await routeGreenCi(DEV_SHA, ['main', 'development']);
     api.route('PUT', `/repos/${SLUG}/pulls/8/merge`, () => {
       listed(
         pullInto(7, 'main', MAIN_SHA),

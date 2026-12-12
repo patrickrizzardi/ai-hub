@@ -38,11 +38,9 @@ export const routeRequiredChecks = (
 };
 
 export const mainTipOf =
-  (repoDir: string): (() => string) =>
+  (repoDir: string, ref = 'refs/heads/main'): (() => string) =>
   () =>
-    new TextDecoder()
-      .decode(Bun.spawnSync(['git', '-C', repoDir, 'rev-parse', 'refs/heads/main']).stdout)
-      .trim();
+    new TextDecoder().decode(Bun.spawnSync(['git', '-C', repoDir, 'rev-parse', ref]).stdout).trim();
 
 export const readyRepositoryFiles = (
   manifest: string = READY_MANIFEST,
