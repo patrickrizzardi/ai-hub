@@ -144,7 +144,7 @@ interface ProjectRowProps {
   readonly ownAccount: string | null;
 }
 
-const stateText = (
+export const stateText = (
   project: Project,
   activity: ProjectActivity,
   fresh: boolean,
@@ -157,9 +157,12 @@ const stateText = (
   }
   if (activity.state === 'need') {
     return {
-      text: `${activity.attention} need you`,
+      text:
+        activity.working > 0
+          ? `${activity.attention} need you · ${activity.working} running`
+          : `${activity.attention} need you`,
       tone: 'text-warn',
-      tip: `${activity.attention} of ${activity.sessions} sessions need a look`,
+      tip: `${activity.attention} of ${activity.sessions} sessions need a look, ${activity.working} sessions working now`,
     };
   }
   if (activity.state === 'run') {
@@ -187,7 +190,7 @@ const ProjectRow = ({
     <span
       role={project.status === 'ready' ? undefined : 'status'}
       className={cx(
-        'font-mono text-meta leading-none',
+        'font-mono text-meta leading-none whitespace-nowrap',
         state.tone,
         failed && 'basis-full pl-[18px]',
       )}
