@@ -80,7 +80,8 @@ const ObserverRow = ({
       className={cx(
         'grid min-h-10 cursor-pointer grid-cols-[10px_14px_minmax(0,1fr)_auto] items-center gap-x-2 border-t border-line px-2.5 py-[7px] first-of-type:border-t-0 max-sm:min-h-12',
         selected ? 'bg-hover shadow-[inset_2px_0_0_var(--color-acc)]' : 'hover:bg-surface-2',
-        highlighted && 'outline-2 -outline-offset-2 outline-acc',
+        highlighted &&
+          'group-focus-visible/strip:outline-2 group-focus-visible/strip:-outline-offset-2 group-focus-visible/strip:outline-acc',
       )}
     >
       <span aria-hidden="true" className="size-2 bg-lane-teal" />
@@ -202,7 +203,11 @@ export const ObserverStrip = ({
         {...(highlighted === null ? {} : { 'aria-activedescendant': optionId(highlighted) })}
         onKeyDown={onKeyDown}
         onFocus={(event) => {
-          if (event.target === event.currentTarget && highlighted === null) {
+          if (
+            event.target === event.currentTarget &&
+            highlighted === null &&
+            event.currentTarget.matches(':focus-visible')
+          ) {
             setHighlighted(selectedSessionId ?? observers[0]?.sessionId ?? null);
           }
         }}
@@ -211,7 +216,7 @@ export const ObserverStrip = ({
             setHighlighted(null);
           }
         }}
-        className="outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-acc"
+        className="group/strip outline-none"
       >
         {observers.map((observer) => (
           <ObserverRow
