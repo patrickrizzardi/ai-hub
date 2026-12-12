@@ -109,12 +109,15 @@ stored for this: it is read from the projects each time.
 An instance is one container. Its state is `stopped`, `starting`, `running`, `stopping` or `failed`
 (with the container's last log lines, scrubbed of the instance's admin password before they are
 stored, shown or logged). A failed instance keeps those lines until it is started again or has
-really stopped, and gets no idle timer. MySQL's and Dragonfly's data lives in a named volume, so a
+really stopped, and gets no idle timer. Dragonfly's data lives in a named volume, so a
 stop loses nothing; only the explicit wipe action deletes data, and the instance then records when
-(`wipedAt`) until a start puts its fresh volume in use. Postgres's data lives in RAM (a tmpfs of
-6 GB at its data path, no volume) and the server runs with `fsync`, `synchronous_commit` and
-`full_page_writes` off, so a stop, a restart of the container or of the services daemon empties it
-and the next start provisions the project's users and empty databases again (below). An instance
+(`wipedAt`) until a start puts its fresh volume in use. Postgres's and MySQL's data lives in RAM (a
+tmpfs at the data path, no volume: 6 GB for Postgres, 2 GB for MySQL, ceilings that fit the
+services daemon's 8 GB cap only because pages count when used). Postgres runs with `fsync`,
+`synchronous_commit` and `full_page_writes` off; MySQL with `innodb_flush_log_at_trx_commit=0`,
+`sync_binlog=0`, the doublewrite buffer and the binary log off. A stop, a restart of the container
+or of the services daemon empties them, and the next start provisions the project's users and empty
+databases again (below). An instance
 made before this is made again on the tmpfs at its next start, or at the hub's start when it is
 running, and its old volume is removed (`start.ts`, `reconcile.ts`). Tested (card #2050): a suite's `DROP DATABASE
 ... WITH (FORCE)` forces a checkpoint per database, and 300 scratch databases took 141 s to drop on a

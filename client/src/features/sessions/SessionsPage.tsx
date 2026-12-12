@@ -19,7 +19,7 @@ import { createLiveStore, useLiveSession } from './logic/liveStore';
 import type { SessionRow } from './logic/sessionList';
 import { isPaneSession } from './logic/observers';
 import { isOwnerStarted } from './logic/ownerStarted';
-import { rowOf, sessionColumns } from './logic/sessionList';
+import { chatRows, rowOf, sessionColumns } from './logic/sessionList';
 import type { ProjectChoice } from './logic/startSession';
 import { NO_PROJECT } from './logic/startSession';
 import { HandOffProvider } from './handOffState';
@@ -48,18 +48,23 @@ const workedIn = (session: SessionView | undefined): ProjectChoice => {
 };
 
 /**
- * The list's rows and the one opened by default, the newest not set aside. The top-bar list shows
- * the sessions the owner started, whatever the rows it was given hold; a project's tab shows the
- * highest session of the project out of every session (`projectLeads`).
+ * The list's rows and the one opened by default, the newest chat not set aside. The top-bar list
+ * shows the sessions the owner started, whatever the rows it was given hold; a project's tab shows
+ * the highest session of the project out of every session (`projectLeads`). Each observer session
+ * comes with the chat it watches, to be listed under it.
  */
 const rowsOf = (
   listed: ReadonlyArray<SessionView>,
   names: ReturnType<typeof useNames>,
   projectId: number | undefined,
 ): { rows: Array<SessionRow>; newest: SessionRow | undefined } => {
-  const rows = (
-    projectId === undefined ? listed.filter(isOwnerStarted) : projectLeads(listed, projectId)
-  ).map((session) =>
+  const chats =
+    projectId === undefined ? listed.filter(isOwnerStarted) : projectLeads(listed, projectId);
+  const chatIds = new Set(chats.map((session) => session.id));
+  const observers = names.known.filter(
+    (session) => session.observes !== null && chatIds.has(session.observes),
+  );
+  const rows = [...chats, ...observers].map((session) =>
     rowOf(session, {
       agent: names.agentName(session),
       project: names.projectName(session),
@@ -68,7 +73,7 @@ const rowsOf = (
     }),
   );
   const [newest] = sortedBy(
-    rows.filter((row) => !row.session.retired),
+    chatRows(rows).filter((row) => !row.session.retired),
     sessionColumns,
     { key: 'recent', direction: 'desc' },
   );

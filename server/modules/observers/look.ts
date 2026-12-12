@@ -3,7 +3,7 @@ import { NO_ATTACHMENTS } from '../images/pass';
 import { observedReach } from '../org/reach';
 import { hubSettings } from '../settings/hubSettings';
 import { dispatch, deliverHubMessage, hubAttachOf } from '../sessions/dispatch';
-import { publishObserversChanged } from '../sessions/sessions';
+import { publishObserversChanged, publishSessionUpdated } from '../sessions/sessions';
 import { observerFeedMessage, observerRecapMessage } from '../sessions/hubMessage';
 import type { ObserverFeedSession } from '../sessions/hubMessage';
 import { feedOf, firstCursorOf } from './feed';
@@ -113,6 +113,7 @@ export const look = async (key: ObserverKey): Promise<void> => {
   const recap = row === null ? [] : [observerRecapMessage(await recentSuggestionsOf(row.id))];
   const sessionId = await startObserverSession(key, [...recap, feedText].join('\n\n'));
   const observerId = await saveObserverSession(key, sessionId);
+  publishSessionUpdated(key.userId, sessionId);
   await saveCursors(observerId, cursors);
   publishObserversChanged(key.userId, key.rootSessionId);
 };

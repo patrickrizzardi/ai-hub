@@ -1,5 +1,4 @@
 import { weeklyWindowStartMs } from '@shared/utils/weeklyWindow';
-import { VERIFY_FAIL_LIMIT } from '@shared/validation/Board';
 import type {
   QualityCard,
   QualityLens,
@@ -59,7 +58,7 @@ export const workerColumns: Array<DataColumn<QualityWorker>> = [
     key: 'needsOwner',
     label: 'Needs you',
     format: 'count',
-    tip: `Its cards that went up to you after ${VERIFY_FAIL_LIMIT} failed review rounds and still wait on you`,
+    tip: 'Its cards that went up to you after their project’s limit of failed review rounds and still wait on you',
     value: (row) => row.needsOwner,
   },
   ...figureColumns<QualityWorker>({
@@ -103,7 +102,7 @@ export const workerChips: Array<Chip<QualityWorker>> = [
   {
     id: 'needsOwner',
     label: 'Has cards waiting on you',
-    tip: `Cards that went up to you after ${VERIFY_FAIL_LIMIT} failed review rounds and still wait on you`,
+    tip: 'Cards that went up to you after their project’s limit of failed review rounds and still wait on you',
     keeps: (row) => row.needsOwner > 0,
   },
 ];
@@ -327,7 +326,7 @@ export const qualityTips = {
 /** What the tab says about where its figures come from (the side panel with nothing picked). */
 export const qualityAbout: ReadonlyArray<string> = [
   'A card counts in the range its first review falls in (the start of its first verifier run). Rounds, verdicts and findings are the verifiers’ own records (taskVerifications); a card’s worker is the agent whose session accepted it from the queue (only its assignee can), so a card sent back to the queue and accepted by another agent counts in both workers’ rows. A move by you, the hub, a leader or a conductor never makes the mover the worker: a card moved into work from backlog, parked, done or cancelled without an accept has no worker until it is queued and accepted again. The hub records no reassignment, so a card reassigned while in work stays with the agent that accepted it. A leader’s own usage is the leader’s, not the card’s. A worker’s turn counts for the card it holds while the card is in inProgress, so a turn that sent its card to review is that card’s. The page cannot show a session that works a card without ever moving it: the hub records nothing for it. A card belongs to the account its worker’s usage ran mostly on, and counts whole there.',
-  `A card goes up to you after ${VERIFY_FAIL_LIMIT} failed review rounds. The hub records no green-check runs, so no figure here is a check’s red rate.`,
+  'A card goes up to you after its project’s limit of failed review rounds. The hub records no green-check runs, so no figure here is a check’s red rate.',
   'A finding is one entry of a verifier run’s findings; findings are grouped by their exact text, so the same problem worded two ways counts twice. A finished reviewer run is one that gave a pass or fail verdict; a pass with no findings found nothing. A run with no verdict ended without one or could not start: the reason it records is not a finding, and it counts in no rate over finished runs (findings per run, found any) and in no recurring finding, but its tokens and time still count in its lens’s runs, tokens and time, since it spent them. The Spend tab (the Agents lens, the findings tile, the Tasks lens) and Trends count the same way, so a reviewer shows the same finished runs and findings on every tab.',
   'Recurring findings are counted per week over the last four weeks whatever the range, and read back as far as the range’s start or four weeks, whichever is earlier. The definition-change marker comes from the library’s history of approved changes to the worker’s definition; a definition you edited directly is not in that history, so it can carry no marker.',
 ];

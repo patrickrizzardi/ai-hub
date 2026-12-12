@@ -529,7 +529,11 @@ export const ProjectsPage = (): ReactElement => {
   // the worktree picked in each project's Editor on this visit
   const [editorPicks, setEditorPicks] = useState<ReadonlyMap<number, number>>(new Map());
 
-  const activity = useMemo(() => activityByProject(running.sessions), [running.sessions]);
+  const everySession = useAllSessions().data;
+  const activity = useMemo(
+    () => activityByProject(running.sessions, everySession ?? []),
+    [running.sessions, everySession],
+  );
   const activityOf = (id: number): ProjectActivity => activity.get(id) ?? quietProject;
 
   const list = projects.data;

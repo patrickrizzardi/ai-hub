@@ -470,6 +470,28 @@ export const useSaveGitApprovals = (): UseMutationResult<
   });
 };
 
+export const useSaveVerifyFailLimit = (): UseMutationResult<
+  Project,
+  ApiError,
+  { readonly projectId: number; readonly limit: number | null }
+> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ projectId, limit }) => {
+      const { userId: _owner, ...project } = await request<Project & { userId?: number }>(
+        'PUT',
+        `/projects/${projectId}/verify-fail-limit`,
+        { limit },
+      );
+      return project;
+    },
+    onSuccess: (project) => {
+      swapProject(client, project);
+    },
+  });
+};
+
 /**
  * Every worktree the hub kept because it holds unsaved work, across projects; a "row updated"
  * push for one moves it in or out (`swapWorktree`).

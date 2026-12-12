@@ -30,6 +30,12 @@ const noteProblem = (key: string, problem: string | null): void => {
   }
 };
 
+const refusedHeads = new Map<string, string>();
+
+const refusedByGithub = (error: unknown): boolean =>
+  error instanceof GithubError &&
+  (error.kind === 'refused' || error.kind === 'permission' || error.kind === 'notFound');
+
 const stopsUser = (error: unknown): boolean =>
   error instanceof GithubError && (error.kind === 'rateLimited' || error.kind === 'auth');
 
@@ -118,8 +124,15 @@ const mergeByHub = async (pass: Pass, pull: ListedPull): Promise<void> => {
     (base, how) =>
       `The hub merges pull request #${pull.number} "${pull.headRef}" into ${base} by ${how}: its verdict at ${shortSha(pull.headSha)} is wouldAutoMerge.`,
   );
-  await runGitAction(project.userId, fields);
-  noteProblem(`${project.id}:${pull.number}`, null);
+  const key = `${project.id}:${pull.number}`;
+  try {
+    await runGitAction(project.userId, fields);
+  } catch (error) {
+    if (refusedByGithub(error)) refusedHeads.set(key, pull.headSha);
+    throw error;
+  }
+  refusedHeads.delete(key);
+  noteProblem(key, null);
   console.log(
     `The hub merged pull request #${pull.number} of project ${project.id} at ${shortSha(pull.headSha)}: wouldAutoMerge`,
   );
@@ -235,6 +248,10 @@ export const releaseWaitingPulls = async (
     waiting.map(({ number }) => number),
   );
   const pass: Pass = { project, token, openedBy };
+  const open = new Set(pulls.map(({ number }) => `${project.id}:${number}`));
+  for (const key of refusedHeads.keys()) {
+    if (key.startsWith(`${project.id}:`) && !open.has(key)) refusedHeads.delete(key);
+  }
   for (const pull of waiting) {
     const verdict = verdicts.get(pull.number);
     if (verdict === undefined) continue;
@@ -248,8 +265,10 @@ export const releaseWaitingPulls = async (
         continue;
       }
       if (verdictIsStale(pull, states.get(pull.number) ?? [], now)) continue;
-      if (verdict.verdict === 'wouldAutoMerge') await mergeByHub(pass, pull);
-      else await askOwner(pass, pull, { kind: verdict.verdict, reasons: verdict.reasons });
+      if (verdict.verdict === 'wouldAutoMerge') {
+        if (refusedHeads.get(`${project.id}:${pull.number}`) === pull.headSha) continue;
+        await mergeByHub(pass, pull);
+      } else await askOwner(pass, pull, { kind: verdict.verdict, reasons: verdict.reasons });
     } catch (error) {
       if (stopsUser(error)) throw error;
       const problem = error instanceof Error ? error.message : String(error);

@@ -4,7 +4,7 @@ import { sequelize } from '../../database/models';
 import Session from '../../database/models/Session';
 import TaskVerification from '../../database/models/TaskVerification';
 import { SessionsQuerySchema } from '../../../shared/validation/Session';
-import type { OwnerWait, SessionTreeEntry, SessionView } from '../../../shared/validation/Session';
+import type { SessionTreeEntry, SessionView } from '../../../shared/validation/Session';
 import { LibraryError } from '../library/errors';
 import { carrierOfRoot, rootsOfObserverSessions, treeExtrasOf } from '../observers/panel';
 import type { TreeExtras } from '../observers/panel';
@@ -67,13 +67,6 @@ const waitingToolOf = (session: Session, activity: RunActivity): string | null =
   return name.startsWith(HUB_TOOL_PREFIX) ? name.slice(HUB_TOOL_PREFIX.length) : name;
 };
 
-const ownerWaitOf = (session: Session, activity: RunActivity): OwnerWait | null => {
-  if (activity.askingOwner) return 'question';
-  if (activity.state !== 'idle' || session.retired) return null;
-  if (session.ownerReply === 'waiting') return 'reply';
-  return session.ownerReply === 'unknown' ? 'unknown' : null;
-};
-
 const RUNNING_BELOW_SQL = `
 WITH RECURSIVE "up" ("runner", "id", "parentSessionId") AS (
   SELECT "id", "id", "parentSessionId" FROM "sessions" WHERE "userId" = $1 AND "id" = ANY($2::uuid[])
@@ -99,8 +92,8 @@ const runningBelow = async (
 const baseView = (
   session: Session,
   activity: RunActivity,
-  { account, verifiesTaskId, hubVerifier }: Omit<ViewReads, 'agentsRunning'>,
-): Omit<SessionView, 'ownerWait' | 'agentsRunning' | 'active'> => ({
+  { account, verifiesTaskId, hubVerifier, observes }: Omit<ViewReads, 'agentsRunning'>,
+): Omit<SessionView, 'agentsRunning' | 'active'> => ({
   id: session.id,
   title: session.title,
   agentId: session.agentId,
@@ -124,6 +117,7 @@ const baseView = (
   // the brief marks an agent's dispatch for good, though its parent link can be nulled
   dispatched: session.originalBrief !== null,
   verifiesTaskId: verifiesTaskId ?? null,
+  observes,
   hubVerifier,
   lastOutcome: activity.lastOutcome,
   lastRunAt: activity.lastRunAt?.toISOString() ?? null,
@@ -141,21 +135,29 @@ interface ViewReads {
   account: EffectiveAccount | undefined;
   verifiesTaskId: number | undefined;
   hubVerifier: SessionView['hubVerifier'];
+  observes: string | null;
   agentsRunning: number;
 }
 
 const toView = (
   session: Session,
   activity: RunActivity,
-  { account, verifiesTaskId, hubVerifier, agentsRunning }: ViewReads,
-): SessionView => {
-  const ownerWait = ownerWaitOf(session, activity);
-  return {
-    ...baseView(session, activity, { account, verifiesTaskId, hubVerifier }),
-    ownerWait,
-    agentsRunning,
-    active: activity.state !== 'idle' || agentsRunning > 0 || ownerWait !== null,
-  };
+  { account, verifiesTaskId, hubVerifier, observes, agentsRunning }: ViewReads,
+): SessionView => ({
+  ...baseView(session, activity, { account, verifiesTaskId, hubVerifier, observes }),
+  agentsRunning,
+  active: activity.state !== 'idle' || agentsRunning > 0,
+});
+
+// The session each of `ids` that is an observer watches, from its observerSessions row. An observer
+// an earlier rollover replaced has no row left, so it is absent here.
+const observedRootsOf = async (ids: ReadonlyArray<string>): Promise<Map<string, string>> => {
+  if (ids.length === 0) return new Map();
+  const rows = await sequelize.query<{ sessionId: string; rootSessionId: string }>(
+    `SELECT "sessionId", "rootSessionId" FROM "observerSessions" WHERE "sessionId" IN (:ids)`,
+    { replacements: { ids }, type: QueryTypes.SELECT },
+  );
+  return new Map(rows.map((row) => [row.sessionId, row.rootSessionId]));
 };
 
 // The sessions of one answer are one user's: every read here is scoped to the caller.
@@ -163,7 +165,7 @@ const viewsOf = async (sessions: Array<Session>): Promise<Array<SessionView>> =>
   const ids = sessions.map((session) => session.id);
   const userId = sessions[0]?.userId ?? null;
   const running = unclosedSessionIds();
-  const [activity, accounts, verifications, below] = await Promise.all([
+  const [activity, accounts, verifications, below, watched] = await Promise.all([
     runActivity(ids),
     userId === null ? new Map<string, EffectiveAccount>() : effectiveAccounts(userId, ids),
     TaskVerification.findAll({
@@ -171,6 +173,7 @@ const viewsOf = async (sessions: Array<Session>): Promise<Array<SessionView>> =>
       where: { sessionId: ids },
     }),
     userId === null ? new Map<string, number>() : runningBelow(userId, running),
+    observedRootsOf(ids),
   ]);
   const verifies = new Map(verifications.map((row) => [row.sessionId, row.taskId]));
   const hubVerifiers = new Map(verifications.map((row) => [row.sessionId, { lens: row.lens }]));
@@ -179,6 +182,7 @@ const viewsOf = async (sessions: Array<Session>): Promise<Array<SessionView>> =>
       account: accounts.get(session.id),
       verifiesTaskId: verifies.get(session.id),
       hubVerifier: hubVerifiers.get(session.id) ?? null,
+      observes: watched.get(session.id) ?? null,
       agentsRunning: below.get(session.id) ?? 0,
     }),
   );
@@ -302,7 +306,8 @@ const VERIFIER_SESSION_IDS = `(SELECT "sessionId" FROM "taskVerifications")`;
 // verifier session, which is parentless but the hub's (board/verify.ts), nor one an agent dispatched:
 // originalBrief marks that, and unlike parentSessionId it survives its dispatcher's row being
 // deleted (the FK nulls the parent). Rows from before migration 128 have no brief and are not
-// caught by it. An invalid query throws ValiError (400).
+// caught by it. An observer session (mode observe) is parentless too, and is listed under the
+// session it watches (observes), not as a row of its own. An invalid query throws ValiError (400).
 export const findAllSessions = async (
   userId: number,
   input: unknown = {},
@@ -317,6 +322,7 @@ export const findAllSessions = async (
               [Op.or]: [{ parentSessionId: null }, { handedOver: true }],
               originalBrief: null,
               id: { [Op.notIn]: literal(VERIFIER_SESSION_IDS) },
+              mode: { [Op.ne]: 'observe' },
             }
           : { userId },
       order: [['updatedAt', 'DESC']],

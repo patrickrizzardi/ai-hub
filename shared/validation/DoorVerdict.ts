@@ -51,7 +51,11 @@ import * as v from 'valibot';
  *                   every changed file is in a feature-map entry (`feature-map.json` at the
  *                   repository root, read at the head SHA) whose routes a finished drive of that
  *                   head visited
- *   noProof         everything else; the reasons name what is missing
+ *   noProof         everything else; the reasons name what is missing. A pull request GitHub
+ *                   reports as conflicting with its base (mergeable false, state dirty, read with
+ *                   the pull request the verdict already reads) is noProof with a `conflict`
+ *                   reason, whatever else is true: the author resolves it, and nothing is asked
+ *                   of the owner
  * Ready means: `verification.json` at the repository root (read at the head SHA) is valid and
  * every category of verificationCategories.ts is `{ "check": "<CI check name>", "defines":
  * ["<path or glob>", ...] }` or `{ "na": "<reason>" }`; `defines` lists the repository-root-relative
@@ -98,6 +102,7 @@ export const doorReasonKinds = [
   'undrivenEntry',
   'unmappedFile',
   'notReady',
+  'conflict',
 ] as const;
 
 export const DoorReasonSchema = v.object({

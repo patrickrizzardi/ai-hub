@@ -1,6 +1,6 @@
 import { ATTENTION } from '../../org/running/runStates';
 import { runState } from '../../org/running/sessionTrees';
-import { matchesSearch } from '../../library/logic/libraryLists';
+import { matchesSearch, sortedBy } from '../../library/logic/libraryLists';
 import type { SortState } from '@/lib/sort';
 import type { SortColumn } from '../../library/logic/libraryLists';
 import type { SessionView } from '../api/types';
@@ -60,7 +60,7 @@ const runningTier = ({ session }: SessionRow): 0 | 1 | 2 => {
   if (state === 'run' || state === 'wait' || session.agentsRunning > 0) {
     return 2;
   }
-  return session.ownerWait !== null || ATTENTION.has(state) ? 1 : 0;
+  return ATTENTION.has(state) ? 1 : 0;
 };
 
 const newestFirst = (left: SessionRow, right: SessionRow): number =>
@@ -91,3 +91,40 @@ export const rowOf = (
   session: SessionView,
   names: Pick<SessionRow, 'agent' | 'project' | 'handedTo' | 'dispatchedBy'>,
 ): SessionRow => ({ session, ...names, context: contextOf(session) });
+
+/** The rows that are chats of their own: every row but the observers listed under a watched chat. */
+export const chatRows = (rows: ReadonlyArray<SessionRow>): Array<SessionRow> =>
+  rows.filter(({ session }) => session.observes === null);
+
+const newestRecent: SortState = { key: 'recent', direction: 'desc' };
+
+/**
+ * What the list shows, in order: the chats that match the search and chip, sorted, each followed by
+ * the observers under it that match, newest first. A chat that does not match itself still shows
+ * when an observer under it does, so the observer is never listed without what it watches. `rows`
+ * holds each observer only with the chat it watches.
+ */
+export const arrangeRows = (
+  rows: ReadonlyArray<SessionRow>,
+  query: string,
+  chip: SessionChip,
+  sort: SortState,
+): Array<SessionRow> => {
+  const observers = filterRows(
+    rows.filter(({ session }) => session.observes !== null),
+    query,
+    chip,
+  );
+  const watched = new Set(observers.map(({ session }) => session.observes));
+  const chats = chatRows(rows).filter(
+    (row) => watched.has(row.session.id) || filterRows([row], query, chip).length > 0,
+  );
+  return sortedBy(chats, sessionColumns, sort).flatMap((chat) => [
+    chat,
+    ...sortedBy(
+      observers.filter(({ session }) => session.observes === chat.session.id),
+      sessionColumns,
+      newestRecent,
+    ),
+  ]);
+};

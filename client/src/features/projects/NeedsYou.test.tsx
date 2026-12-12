@@ -56,7 +56,7 @@ test('a failed sub-agent under a working lead is not counted as needing you; Chi
   cleanup();
 
   const asked = await openProject([failedSubAgent, failedTopLevel]);
-  expect(await within(asked.row).findByText('1 need you')).toBeDefined();
+  expect(await within(asked.row).findByText(/^1 need you/)).toBeDefined();
   expect(asked.sessionsTab.textContent).toContain('1 need you');
   expect(statusPills()).toContain('Needs you');
   expect(screen.getByText(/needs a look/).textContent).toBe('1 needs a look');
