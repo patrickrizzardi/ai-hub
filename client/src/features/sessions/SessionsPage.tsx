@@ -17,6 +17,7 @@ import { SessionList } from './components/SessionList';
 import { StartPanel } from './components/StartPanel';
 import { createLiveStore, useLiveSession } from './logic/liveStore';
 import type { SessionRow } from './logic/sessionList';
+import { isPaneSession } from './logic/observers';
 import { isOwnerStarted } from './logic/ownerStarted';
 import { chatRows, rowOf, sessionColumns } from './logic/sessionList';
 import type { ProjectChoice } from './logic/startSession';
@@ -177,8 +178,10 @@ export const SessionsPage = ({ projectId, talk, onTalked }: SessionsPageProps): 
 
   // the agent picked in the tree belongs to the session it was picked in
   const pickedHere =
-    pickedAgent?.root === selectedId && entries?.some((entry) => entry.id === pickedAgent.id);
-  const selectedAgentId = pickedHere === true ? pickedAgent.id : (selectedId ?? '');
+    pickedAgent?.root === selectedId &&
+    entries !== undefined &&
+    isPaneSession(entries, pickedAgent.id);
+  const selectedAgentId = pickedHere ? pickedAgent.id : (selectedId ?? '');
   const pick = (id: string): void => {
     if (session !== undefined) {
       setPickedAgent({ root: session.id, id });

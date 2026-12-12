@@ -30,6 +30,10 @@ export interface AgentNode {
    * its name alone, still selectable.
    */
   readonly context?: boolean;
+  /** The observer the strip has selected or previewed, when it watches this row's agent: the row is marked and washed. */
+  readonly watchedBy?: string;
+  /** How many suggestions observers have sent this session: a neutral chip beside its clock. */
+  readonly suggestions?: number;
 }
 
 /**
@@ -110,6 +114,24 @@ const trailingOf = (
   );
 };
 
+/** A neutral chip with the suggestions observers sent this agent; it never uses the watch diamond. */
+const SuggestionChip = ({ count }: { readonly count: number }): ReactElement => (
+  <span className="rounded-chip border border-line-strong bg-surface-3 px-1.5 py-px text-micro whitespace-nowrap text-[color:var(--color-prose)]">
+    {count} {count === 1 ? 'suggestion' : 'suggestions'}
+  </span>
+);
+
+/** The row's right side: its suggestion chip, when it has one, before its clock or controls. */
+const withChip = (node: AgentNode, trailing: ReactNode): ReactNode =>
+  node.suggestions === undefined ? (
+    trailing
+  ) : (
+    <span className="flex items-center gap-1.5">
+      <SuggestionChip count={node.suggestions} />
+      {trailing}
+    </span>
+  );
+
 /**
  * The dispatch tree: every agent and the ones it dispatched, parent first, each with its status
  * and current step. A finished agent stays in the list, dimmed. It is a ListBox, so the arrow keys
@@ -143,6 +165,7 @@ export const AgentTree = ({
             dimmed
             selected={node.id === selectedId}
             onSelect={() => onSelect(node.id)}
+            watchedBy={node.watchedBy}
             leading={<AgentStatusMark status={node.status} />}
             title={<b className="font-semibold">{node.name}</b>}
           />
@@ -160,7 +183,11 @@ export const AgentTree = ({
                 <span className="font-normal text-dim">{node.task}</span>
               </>
             }
-            trailing={trailingOf(node, node.id === selectedId, onResume, controlsOf?.(node))}
+            watchedBy={node.watchedBy}
+            trailing={withChip(
+              node,
+              trailingOf(node, node.id === selectedId, onResume, controlsOf?.(node)),
+            )}
             meta={
               <span className={cx('font-mono text-small', stepTones[node.status])}>
                 {node.step}

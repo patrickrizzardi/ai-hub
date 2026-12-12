@@ -5,6 +5,8 @@ interface Crumb {
   readonly label: string;
   /** Goes to that level; the last crumb is where you are and has none. */
   readonly onSelect?: () => void;
+  /** A tag after the label, such as the "observer" badge. */
+  readonly badge?: ReactNode;
 }
 
 /**
@@ -26,9 +28,12 @@ export const Breadcrumb = ({
           <Fragment key={`${index}:${item.label}`}>
             <li>
               {last ? (
-                <b aria-current="page" className="font-semibold text-fg">
-                  {item.label}
-                </b>
+                <>
+                  <b aria-current="page" className="font-semibold text-fg">
+                    {item.label}
+                  </b>
+                  {item.badge === undefined ? null : <span className="ml-2">{item.badge}</span>}
+                </>
               ) : (
                 <button
                   type="button"

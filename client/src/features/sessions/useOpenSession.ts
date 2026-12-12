@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 
+import { observersOf } from './logic/observers';
 import { useSession, useSessions, useSessionTree } from './api/queries';
 import type { SessionTreeEntry, SessionView } from './api/types';
 
@@ -10,7 +11,7 @@ export interface OpenSession {
   readonly entries: ReadonlyArray<SessionTreeEntry> | undefined;
   /** Why it could not be opened, when it could not. */
   readonly failure: string | null;
-  /** The sessions to follow over the socket: every one in the open tree. */
+  /** The sessions to follow over the socket: every one in the open tree, and its observers'. */
   readonly follow: ReadonlyArray<string>;
 }
 
@@ -27,7 +28,10 @@ export const useOpenSession = (id: string | null): OpenSession => {
   const entries = tree.data;
   const follow = useMemo(() => {
     if (entries !== undefined) {
-      return entries.map((entry) => entry.id);
+      return [
+        ...entries.map((entry) => entry.id),
+        ...observersOf(entries).map((observer) => observer.sessionId),
+      ];
     }
     return id === null ? [] : [id];
   }, [entries, id]);
