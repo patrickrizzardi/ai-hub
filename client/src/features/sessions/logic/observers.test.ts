@@ -59,6 +59,9 @@ test('the strip reads looking, between looks, paused, failed and finished, and s
   expect(stripShows('running', between, true)).toBe(false);
   expect(stripShows('running', looking, true)).toBe(true);
   expect(stripShows('running', between, false)).toBe(true);
+  expect(stripShows('all', between, true)).toBe(false);
+  expect(stripShows('all', looking, true)).toBe(true);
+  expect(stripShows('all', between, false)).toBe(true);
   expect(stripShows('done', between, true)).toBe(true);
   expect(stripShows('done', between, false)).toBe(false);
   expect(stripShows('all', [], false)).toBe(false);

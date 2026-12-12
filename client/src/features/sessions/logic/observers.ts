@@ -17,8 +17,8 @@ export const isTreeSettled = (tree: ReadonlyArray<SessionTreeEntry>): boolean =>
   !hasMatch(filterTree(tree, 'running'));
 
 /**
- * Whether the strip shows under `filter`: Running while the tree is unsettled or an observer is
- * looking, Done once the tree has settled, All always (finished trees show it dimmed).
+ * Whether the strip shows under `filter`: Running and All while the tree is unsettled or an
+ * observer is looking, Done (dimmed) once the tree has settled.
  */
 export const stripShows = (
   filter: AgentFilter,
@@ -31,7 +31,7 @@ export const stripShows = (
   if (filter === 'done') {
     return settled;
   }
-  return filter === 'all' || !settled || observers.some(isLooking);
+  return !settled || observers.some(isLooking);
 };
 
 /** The tree has settled and no observer is still looking: the strip reads in the past tense. */
