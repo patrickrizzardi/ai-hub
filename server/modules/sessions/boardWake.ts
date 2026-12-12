@@ -89,8 +89,6 @@ const failed =
     console.error(what, error);
   };
 
-// The wakes a board change set off, from the change until their messages are handed to the
-// sessions; settleHubWork (test/settleHubWork.ts) waits on them.
 const wakesRunning = new Set<Promise<void>>();
 
 export const boardWakesInFlight = (): Array<Promise<void>> => [...wakesRunning];

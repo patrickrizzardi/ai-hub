@@ -217,11 +217,7 @@ beforeAll(async () => {
   expect(allowed.status).toBe(200);
 });
 
-// Ends every run a test left open and everything those ends set off (verdicts, card moves, wakes of
-// the lead, launches a freed place lets start), until no session runs and nothing is still being
-// settled, handed a message or closed, so the next test starts with no session of an earlier one
-// running or able to wake and counted against its limits.
-afterEach(async () => {
+const endEveryRunAndItsWakes = async (): Promise<void> => {
   for (;;) {
     for (const open of gates.values()) open();
     gates.clear();
@@ -229,7 +225,9 @@ afterEach(async () => {
     await settleHubWork();
     if (runningCount(w.user) === 0) return;
   }
-});
+};
+
+afterEach(endEveryRunAndItsWakes);
 
 afterAll(async () => {
   for (const open of gates.values()) open();
