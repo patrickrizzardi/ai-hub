@@ -1646,6 +1646,83 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
       await sweepVerdicts();
     };
 
+    const routeCiOutcome = (w: World, sha: string, conclusion: string | null): void => {
+      api.route('GET', `/repos/${w.slug}/commits/${sha}/check-runs`, {
+        body: {
+          check_runs: [
+            {
+              id: 1,
+              name: READY_CHECK,
+              app: { slug: 'github-actions' },
+              status: conclusion === null ? 'in_progress' : 'completed',
+              conclusion,
+            },
+          ],
+        },
+      });
+    };
+
+    const releaseOnce = async (w: World, judged: Array<number>): Promise<void> => {
+      for (const number of judged) await verdictOf(w, number);
+      const { default: Project } = await import('../database/models/Project');
+      const { asGithub, gitTokenOf, repoProjectFrom } =
+        await import('../modules/worktrees/project');
+      const { listOpenPulls } = await import('../modules/pullList/githubPulls');
+      const { releaseWaitingPulls } = await import('../modules/autoMerge/releaseSweep');
+      const project = repoProjectFrom((await Project.findByPk(w.project)) as never);
+      const token = await gitTokenOf(project.userId);
+      const pulls = await listOpenPulls(token, w.slug);
+      await releaseWaitingPulls(asGithub(project), token, pulls, new Date());
+    };
+
+    test('High: the owner asked to approve a one-way pull request while its CI is failed, instead of once CI is green; a request left in the Inbox after the pull request was merged or closed on GitHub', async () => {
+      const w = await world('gated');
+      const merged = await hubPull(w, 91, ['db/migrations/20261212_merged.sql']);
+      const closed = await hubPull(w, 92, ['db/migrations/20261212_closed.sql']);
+      routeChecks(w, []);
+      routeOpen(w, [merged, closed]);
+      for (const pull of [merged, closed]) routeCiOutcome(w, pull.sha, 'failure');
+      await releaseOnce(w, [91, 92]);
+      expect(await pendingFor(w)).toEqual([]);
+
+      for (const pull of [merged, closed]) routeCiOutcome(w, pull.sha, 'success');
+      await releaseOnce(w, [91, 92]);
+      const asked = await pendingFor(w);
+      expect(asked).toHaveLength(2);
+
+      const ended = (pull: HubPull, how: 'merged' | 'closed'): void =>
+        api.route('GET', `/repos/${w.slug}/pulls/${pull.number}`, {
+          body: {
+            number: pull.number,
+            state: 'closed',
+            merged: how === 'merged',
+            merged_at: how === 'merged' ? '2026-12-12T10:00:00Z' : null,
+            title: 'Work',
+            html_url: `https://github.com/${w.slug}/pull/${pull.number}`,
+            head: { ref: pull.branch, sha: pull.sha },
+            base: { ref: 'main' },
+          },
+        });
+      ended(merged, 'merged');
+      ended(closed, 'closed');
+      routeOpen(w, []);
+      await releaseOnce(w, []);
+      expect(await pendingFor(w)).toEqual([]);
+      const notes = await Promise.all(
+        asked.map(
+          async ({ id }) => (await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json,
+        ),
+      );
+      expect(notes.map((one: { status: string }) => one.status)).toEqual([
+        'withdrawn',
+        'withdrawn',
+      ]);
+      expect(notes.map((one: { decisionNote: string }) => one.decisionNote).toSorted()).toEqual([
+        'Pull request #91 was merged on GitHub, so nothing here needs your decision.',
+        'Pull request #92 was closed on GitHub, so nothing here needs your decision.',
+      ]);
+    });
+
     test('High: three ready pull requests in a project with no branch protection filing Inbox items, or the hub not merging the two two-way ones and asking about the one-way one', async () => {
       const w = await world('gated');
       const first = await hubPull(w, 71, ['src/lib.rs']);
