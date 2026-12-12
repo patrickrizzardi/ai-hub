@@ -299,6 +299,30 @@ test('a git request shows its body as markdown and links the pull request a merg
   ]);
 });
 
+// Bug (shipped): a request the hub filed itself (a merge from the release sweep, a rules sync) has
+// no proposing agent and no session, and its reason read "Reason from Deleted agent", so the owner
+// took it for a stale item of an agent that was gone. Tier: Medium (the Inbox's git request view).
+test('a git request the hub filed itself reads as coming from the hub, not from a deleted agent', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = fakeInboxServer([
+    gitRequest(
+      23,
+      {
+        action: 'prMerge',
+        name: 'Merge pull request #34 (agent/cart into main) in patrick/ai-hub',
+      },
+      { proposerAgentId: null, proposerAgentName: null, proposerSessionId: null },
+    ),
+  ]);
+  render(<InboxHarness transport={server.transport} />);
+  const waiting = await screen.findByRole('listbox', { name: 'Waiting on you' });
+
+  await user.click(within(waiting).getByRole('option', { name: /Merge pull request #34/ }));
+  const detail = screen.getByRole('region', { name: 'Selected item' });
+  expect(await within(detail).findByText('Reason from The hub')).toBeDefined();
+  expect(screen.queryByText(/Deleted agent/)).toBeNull();
+});
+
 // Bug (shipped): the page was rebuilt for a hub that sends each request's `authors`, while the hub
 // still running was an older one that did not; the unchecked list reached the row renderer and
 // React Router showed "Unexpected Application Error!" in place of the Inbox. Tier: Medium (the
