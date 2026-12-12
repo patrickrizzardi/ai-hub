@@ -16,9 +16,9 @@ const running = (id: string, state: RunningSession['state'], over: Partial<Sessi
         parentSessionId: null,
         dispatched: false,
         handedTo: null,
+        verifiesTaskId: null,
         state: 'idle',
         lastRunAt: null,
-        ownerWait: null,
         agentsRunning: 0,
         active: false,
         ...over,
@@ -32,7 +32,7 @@ const running = (id: string, state: RunningSession['state'], over: Partial<Sessi
 test('Medium: a project counts active sessions and those waiting on Chief; a finished one is idle', () => {
   const byProject = activityByProject(
     new Map([
-      running('waiting', 'idle', { ownerWait: 'reply', active: true }),
+      running('asking', 'need', { state: 'waiting', askingOwner: true, active: true }),
       running('lead', 'idle', { agentsRunning: 1, active: true }),
       running('child', 'run', { state: 'running', active: true }),
       running('done', 'idle', {}),
