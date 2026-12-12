@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { useState } from 'react';
 
-import type { ObserverView, SessionTreeEntry } from './api/types';
+import type { ObserverView, SessionTreeEntry, TranscriptEntry } from './api/types';
 import { AgentPane } from './components/AgentPane';
 import { HandOffProvider } from './handOffState';
 import { createLiveStore } from './logic/liveStore';
@@ -40,7 +40,7 @@ const tree = (): Array<SessionTreeEntry> => [
   sessionEntry(secondRecon, {
     agentId: 2,
     parentSessionId: rootId,
-    title: 'Check the mounts',
+    title: 'Check the mounts for card #2239',
     suggestionsReceived: 1,
   }),
   sessionEntry('44444444-4444-4444-8444-444444444444', {
@@ -50,15 +50,58 @@ const tree = (): Array<SessionTreeEntry> => [
   }),
 ];
 
+const suggestionWords = 'Check the mount flags before the seccomp profile.';
+
+const observerTranscripts: Record<string, ReadonlyArray<TranscriptEntry>> = {
+  [observerSession]: [
+    {
+      type: 'toolUse',
+      index: 0,
+      id: 'suggest-1',
+      name: 'mcp__hub__suggest',
+      label: 'suggest',
+      startedAt: '2026-12-12T10:00:02Z',
+    },
+    {
+      type: 'toolResult',
+      index: 1,
+      id: 'suggest-1',
+      ok: true,
+      output: `Suggestion sent to session ${secondRecon} (recon).`,
+      durationMs: 5,
+    },
+  ],
+  [secondRecon]: [
+    {
+      type: 'message',
+      index: 0,
+      role: 'user',
+      text: `A suggestion from the observer Security Reviewer\n${suggestionWords}`,
+      timestamp: '2026-12-12T10:00:03Z',
+      midTurn: false,
+      rulesAdded: false,
+      interrupted: false,
+      fromHub: false,
+      from: { kind: 'session', sessionId: observerSession },
+    },
+  ],
+};
+
 const Pane = (): ReturnType<typeof HubHarness> => {
   const [selectedId, setSelectedId] = useState(rootId);
+  const [transport] = useState(
+    () =>
+      fakeSessionsServer(observerTranscripts, {
+        others: [sessionEntry(observerSession, { agentId: 9, title: 'Watch the release' })],
+      }).transport,
+  );
   const entries = tree();
   const [root] = entries;
   if (root === undefined) {
     throw new Error('the test tree has no root');
   }
   return (
-    <HubHarness transport={fakeSessionsServer().transport} entry={`/sessions?id=${rootId}`}>
+    <HubHarness transport={transport} entry={`/sessions?id=${rootId}`}>
       <HandOffProvider>
         <AgentPane
           root={root}
@@ -107,4 +150,39 @@ test('the strip names who the observer watches, hovering or selecting it marks t
   await user.click(line);
   expect(line.getAttribute('aria-selected')).toBe('true');
   expect(marked()).toHaveLength(2);
+});
+
+// Bug: the arrow keys move nothing in the strip, or move without previewing the observer's marks,
+// or Enter does not open the observer, so an observer cannot be reached without a mouse. Tier: Medium.
+test('the arrow keys highlight an observer and mark who it watches, and Enter opens it', async () => {
+  const user = userEvent.setup();
+  render(<Pane />);
+
+  const strip = screen.getByRole('listbox', { name: 'Observers of this tree' });
+  const line = within(strip).getByRole('option', { name: /Security Reviewer/ });
+  for (let presses = 0; document.activeElement !== strip && presses < 20; presses += 1) {
+    await user.tab();
+  }
+  expect(document.activeElement).toBe(strip);
+  await user.keyboard('{ArrowDown}');
+  expect(strip.getAttribute('aria-activedescendant')).toBe(line.id);
+  expect(marked()).toEqual(['Watched by Security Reviewer', 'Watched by Security Reviewer']);
+
+  await user.keyboard('{Enter}');
+  expect(line.getAttribute('aria-selected')).toBe('true');
+});
+
+// Bug: opening an observer shows no suggestions, or shows the words of another suggestion, or loses
+// the agent and card it went to, so Chief cannot read what the observer told whom. Tier: Medium.
+test('opening an observer shows its suggestion with who it went to, their card and the words sent', async () => {
+  const user = userEvent.setup();
+  render(<Pane />);
+
+  const strip = screen.getByRole('listbox', { name: 'Observers of this tree' });
+  await user.click(within(strip).getByRole('option', { name: /Security Reviewer/ }));
+
+  expect(await screen.findByText('observer')).toBeDefined();
+  const header = await screen.findByText(/Suggested to/);
+  expect(header.textContent).toBe('Suggested to recon · card #2239');
+  expect(await screen.findByText(suggestionWords)).toBeDefined();
 });
