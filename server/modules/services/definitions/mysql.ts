@@ -42,6 +42,8 @@ import { projectOfUser } from '../names';
 
 const ADMIN_USER = 'root';
 
+export const MYSQL_DATA_MEMORY_MB = 2048;
+
 // MySQL's user names stop at 32 characters; the system schemas, the names whose scratch databases
 // would match one (information_*, performance_*), and the admin are not a project's
 const NAME =
@@ -195,9 +197,14 @@ export const mysql: ServiceDefinition = {
   dataPath: () => '/var/lib/mysql',
   clientTls,
   memoryMb: 768,
+  dataInMemoryMb: MYSQL_DATA_MEMORY_MB,
   command: (memoryMb) => [
     `--innodb-buffer-pool-size=${Math.max(64, Math.floor(memoryMb / 3))}M`,
     '--max-connections=100',
+    '--innodb-flush-log-at-trx-commit=0',
+    '--sync-binlog=0',
+    '--innodb-doublewrite=OFF',
+    '--skip-log-bin',
   ],
   adminUser: ADMIN_USER,
   adminPasswordEnv: 'MYSQL_ROOT_PASSWORD',

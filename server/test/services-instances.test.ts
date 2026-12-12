@@ -19,6 +19,7 @@ import { setRowUpdatePublisher } from '../modules/library/rowUpdated';
 import { containerName } from '../modules/services/containers';
 import { createDaemon } from '../modules/services/daemon';
 import type { DaemonOptions } from '../modules/services/daemon';
+import { MYSQL_DATA_MEMORY_MB } from '../modules/services/definitions/mysql';
 import { POSTGRES_DATA_MEMORY_MB } from '../modules/services/definitions/postgres';
 import { generatePassword } from '../modules/services/definition';
 import { STARTING_CAP_MS } from '../modules/services/definition';
@@ -96,9 +97,15 @@ const postgres18 = (): { service: string; version: string; projectId: number } =
   projectId: modules.project,
 });
 
-const volumeBacked = (): { service: string; version: string; projectId: number } => ({
+const mysql97 = (): { service: string; version: string; projectId: number } => ({
   service: 'mysql',
   version: '9.7',
+  projectId: modules.project,
+});
+
+const volumeBacked = (): { service: string; version: string; projectId: number } => ({
+  service: 'dragonfly',
+  version: '1.38.0',
   projectId: modules.project,
 });
 
@@ -295,22 +302,41 @@ describe('the one door', () => {
     ]);
   });
 
-  test('High (data cleanup): a Postgres service made durable or on a disk volume stalls the end-of-run drops of every suite on it', async () => {
-    const instances = make();
-    const instance = await instances.findOrCreate(postgres18());
-    await instances.ensureRunning(instance.id);
-    const { Cmd, HostConfig } = onlyContainer().created as {
-      Cmd: Array<string>;
-      HostConfig: { Mounts: Array<{ Type: string; TmpfsOptions?: { SizeBytes: number } }> };
-    };
-    expect(Cmd).toEqual(
-      expect.arrayContaining(['fsync=off', 'synchronous_commit=off', 'full_page_writes=off']),
-    );
-    expect(
-      HostConfig.Mounts.map(({ Type, TmpfsOptions }) => [Type, TmpfsOptions?.SizeBytes]),
-    ).toEqual([['tmpfs', POSTGRES_DATA_MEMORY_MB * 1024 * 1024]]);
-    expect(fake.volumes.size).toBe(0);
-  });
+  test.each([
+    [
+      'Postgres',
+      postgres18,
+      POSTGRES_DATA_MEMORY_MB,
+      ['fsync=off', 'synchronous_commit=off', 'full_page_writes=off'],
+    ],
+    [
+      'MySQL',
+      mysql97,
+      MYSQL_DATA_MEMORY_MB,
+      [
+        '--innodb-flush-log-at-trx-commit=0',
+        '--sync-binlog=0',
+        '--innodb-doublewrite=OFF',
+        '--skip-log-bin',
+      ],
+    ],
+  ])(
+    'High (data cleanup): a %s service made durable or on a disk volume stalls the end-of-run drops of every suite on it',
+    async (_label, spec, ceilingMb, flags) => {
+      const instances = make();
+      const instance = await instances.findOrCreate(spec());
+      await instances.ensureRunning(instance.id);
+      const { Cmd, HostConfig } = onlyContainer().created as {
+        Cmd: Array<string>;
+        HostConfig: { Mounts: Array<{ Type: string; TmpfsOptions?: { SizeBytes: number } }> };
+      };
+      expect(Cmd).toEqual(expect.arrayContaining(flags));
+      expect(
+        HostConfig.Mounts.map(({ Type, TmpfsOptions }) => [Type, TmpfsOptions?.SizeBytes]),
+      ).toEqual([['tmpfs', ceilingMb * 1024 * 1024]]);
+      expect(fake.volumes.size).toBe(0);
+    },
+  );
 
   // High tier (concurrency). Bug caught: the in-flight start not shared, so a second caller queued
   // on the lock starts the broken service again after the first failed (two /start calls, two
@@ -522,7 +548,7 @@ describe('the one door', () => {
       expect(error).toBeInstanceOf(modules.errors.ServicesError);
       expect(error).not.toBeInstanceOf(modules.startError.ServiceStartError);
       expect((error as Error).message).toBe(
-        'MySQL 9.7 did not start: It was stopped while it was starting',
+        'Dragonfly 1.38.0 did not start: It was stopped while it was starting',
       );
       expect((error as { code: string }).code).toBe('startStopped');
     }
@@ -593,7 +619,7 @@ describe('the one door', () => {
     await instances.ensureRunning(instance.id);
     await instances.stop(instance.id).done;
     const before = onlyContainer();
-    const password = before.env.find((entry) => entry.startsWith('MYSQL_ROOT_PASSWORD='));
+    const password = before.env.find((entry) => entry.startsWith('DFLY_requirepass='));
     (before.created as { Healthcheck: { StartPeriod: number } }).Healthcheck.StartPeriod =
       120_000 * 1e6;
     await instances.ensureRunning(instance.id);
@@ -601,7 +627,7 @@ describe('the one door', () => {
     expect([
       after.id === before.id,
       fake.calls.filter((call) => call === 'POST /containers/create'),
-      after.env.find((entry) => entry.startsWith('MYSQL_ROOT_PASSWORD=')) === password,
+      after.env.find((entry) => entry.startsWith('DFLY_requirepass=')) === password,
       after.volume === before.volume,
       (after.created as { Healthcheck: { StartPeriod: number } }).Healthcheck.StartPeriod,
       (await instances.find(instance.id)).state,
@@ -615,13 +641,13 @@ describe('the one door', () => {
     ]);
   });
 
-  const giveVolume = (): { name: string; volume: string } => {
+  const giveVolume = (target: string): { name: string; volume: string } => {
     const before = onlyContainer();
     const volume = `${before.name}-data`;
     before.volume = volume;
     fake.volumes.add(volume);
     (before.created as { HostConfig: { Mounts: Array<unknown> } }).HostConfig.Mounts = [
-      { Type: 'volume', Source: volume, Target: '/var/lib/postgresql' },
+      { Type: 'volume', Source: volume, Target: target },
     ];
     return { name: before.name, volume };
   };
@@ -634,55 +660,66 @@ describe('the one door', () => {
     [...fake.volumes],
   ];
 
-  test('Medium: a volume-backed Postgres container, stopped or still running, is made again on tmpfs at the next start and its volume is removed', async () => {
-    const instances = make();
-    const instance = await instances.findOrCreate(postgres18());
-    await instances.ensureRunning(instance.id);
-    await instances.stop(instance.id).done;
-    giveVolume();
-    const stoppedId = onlyContainer().id;
-    await instances.ensureRunning(instance.id);
-    const [stoppedAfterId, stoppedMounts, stoppedVolumes] = mountTypesAndVolumes();
-    expect([stoppedAfterId === stoppedId, stoppedMounts, stoppedVolumes]).toEqual([
-      false,
-      ['tmpfs'],
-      [],
-    ]);
+  const volumeBackedMemoryServices = [
+    ['Postgres', postgres18, '/var/lib/postgresql'],
+    ['MySQL', mysql97, '/var/lib/mysql'],
+  ] as const;
 
-    giveVolume();
-    const runningId = onlyContainer().id;
-    expect(onlyContainer().status).toBe('running');
-    await instances.ensureRunning(instance.id);
-    const [runningAfterId, runningMounts, runningVolumes] = mountTypesAndVolumes();
-    expect([runningAfterId === runningId, runningMounts, runningVolumes]).toEqual([
-      false,
-      ['tmpfs'],
-      [],
-    ]);
-    expect(onlyContainer().status).toBe('running');
-  });
+  test.each(volumeBackedMemoryServices)(
+    'Medium: a volume-backed %s container, stopped or still running, is made again on tmpfs at the next start and its volume is removed',
+    async (_label, spec, target) => {
+      const instances = make();
+      const instance = await instances.findOrCreate(spec());
+      await instances.ensureRunning(instance.id);
+      await instances.stop(instance.id).done;
+      giveVolume(target);
+      const stoppedId = onlyContainer().id;
+      await instances.ensureRunning(instance.id);
+      const [stoppedAfterId, stoppedMounts, stoppedVolumes] = mountTypesAndVolumes();
+      expect([stoppedAfterId === stoppedId, stoppedMounts, stoppedVolumes]).toEqual([
+        false,
+        ['tmpfs'],
+        [],
+      ]);
 
-  test("Medium: the hub's start makes a running volume-backed Postgres container again on tmpfs", async () => {
-    const instances = make();
-    const instance = await instances.findOrCreate(postgres18());
-    await instances.ensureRunning(instance.id);
-    const { volume } = giveVolume();
-    const beforeId = onlyContainer().id;
-    instances.close();
-    const after = make();
-    await after.reconcile();
-    const view = await eventually(
-      async () => after.find(instance.id),
-      (found) => onlyContainer().id !== beforeId && found.state === 'running',
-    );
-    expect([view.state, mountTypesAndVolumes()[1], fake.volumes.has(volume)]).toEqual([
-      'running',
-      ['tmpfs'],
-      false,
-    ]);
-  });
+      giveVolume(target);
+      const runningId = onlyContainer().id;
+      expect(onlyContainer().status).toBe('running');
+      await instances.ensureRunning(instance.id);
+      const [runningAfterId, runningMounts, runningVolumes] = mountTypesAndVolumes();
+      expect([runningAfterId === runningId, runningMounts, runningVolumes]).toEqual([
+        false,
+        ['tmpfs'],
+        [],
+      ]);
+      expect(onlyContainer().status).toBe('running');
+    },
+  );
 
-  // A stopped MySQL instance whose container was made with an older health window: its admin
+  test.each(volumeBackedMemoryServices)(
+    "Medium: the hub's start makes a running volume-backed %s container again on tmpfs",
+    async (_label, spec, target) => {
+      const instances = make();
+      const instance = await instances.findOrCreate(spec());
+      await instances.ensureRunning(instance.id);
+      const { volume } = giveVolume(target);
+      const beforeId = onlyContainer().id;
+      instances.close();
+      const after = make();
+      await after.reconcile();
+      const view = await eventually(
+        async () => after.find(instance.id),
+        (found) => onlyContainer().id !== beforeId && found.state === 'running',
+      );
+      expect([view.state, mountTypesAndVolumes()[1], fake.volumes.has(volume)]).toEqual([
+        'running',
+        ['tmpfs'],
+        false,
+      ]);
+    },
+  );
+
+  // A stopped volume-backed instance whose container was made with an older health window: its admin
   // password entry, its container's name and its volume's.
   const staleInstance = async (): Promise<{ id: number; password: string; name: string }> => {
     const instances = make();
@@ -692,7 +729,7 @@ describe('the one door', () => {
     const before = onlyContainer();
     (before.created as { Healthcheck: { StartPeriod: number } }).Healthcheck.StartPeriod =
       120_000 * 1e6;
-    const password = before.env.find((entry) => entry.startsWith('MYSQL_ROOT_PASSWORD=')) ?? '';
+    const password = before.env.find((entry) => entry.startsWith('DFLY_requirepass=')) ?? '';
     return { id: instance.id, password, name: before.name };
   };
 
