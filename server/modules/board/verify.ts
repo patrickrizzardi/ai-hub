@@ -79,10 +79,7 @@ export interface VerifierLaunch {
 
 export interface SettledRound {
   userId: number;
-  projectId: number;
   branch: string;
-  workerSessionId: string | null;
-  verifierSessionIds: Array<string>;
 }
 
 // What sessions/verifiers.ts launches after a round's commit.
@@ -293,20 +290,9 @@ export const ESCALATED_NOTE = 'Escalated to the';
 const leaderRule = (limit: number): string =>
   `After ${limit} failed verifications the card can no longer be sent back to the worker: fix it yourself if you know how and move it to done, otherwise escalate it (move_task with escalate).`;
 
-const noteSettled = async (
-  write: Write,
-  task: Task,
-  rows: ReadonlyArray<TaskVerification>,
-): Promise<void> => {
+const noteSettled = (write: Write, rows: ReadonlyArray<TaskVerification>): void => {
   const branch = rows.find((row) => row.worktreeBranch !== null)?.worktreeBranch ?? null;
-  if (branch === null || task.projectId === null) return;
-  write.settled.push({
-    userId: write.userId,
-    projectId: task.projectId,
-    branch,
-    workerSessionId: await workerSessionOf(write, task),
-    verifierSessionIds: rows.map((row) => row.sessionId),
-  });
+  if (branch !== null) write.settled.push({ userId: write.userId, branch });
 };
 
 // Settles the card's latest round once every row has an answer (see the header).
@@ -322,7 +308,7 @@ const settleRound = async (write: Write, task: Task, round: number): Promise<voi
     transaction: write.transaction,
   });
   if (rows.some((row) => row.verdict === null)) return;
-  await noteSettled(write, task, rows);
+  noteSettled(write, rows);
   if (task.status !== 'needsReview') return;
   const agents = await Agent.findAll({
     attributes: ['id', 'name'],

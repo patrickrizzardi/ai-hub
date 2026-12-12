@@ -78,6 +78,7 @@ export const sessionRow = (
   handedTo: null,
   dispatched: false,
   verifiesTaskId: null,
+  observes: null,
   hubVerifier: null,
   noProject: over.projectId === null,
   retired: false,

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
 import type { Project } from '../library/api/types';
-import { initialRail, railRows } from './ProjectRail';
+import { initialRail, railRows, stateText } from './ProjectRail';
 import type { ProjectActivity } from './projectActivity';
 import { quietProject } from './projectActivity';
 
@@ -44,4 +44,12 @@ test('the Running rail lists projects working, then needing you, then the rest, 
 
 test('the reversed Running rail reverses the tiers and keeps ties by name', () => {
   expect(names('asc')).toEqual(['gamma', 'omega', 'alpha', 'beta', 'Mid', 'zeta']);
+});
+
+// Bug: "N need you" replaced the running count, so a project with 6 working sessions showed only 1. Tier: Low.
+test('a row that needs you also shows how many are running', () => {
+  const ready = { id: 1, status: 'ready' } as Project;
+  const both = { ...quietProject, state: 'need' as const, attention: 1, working: 3, sessions: 4 };
+  expect(stateText(ready, both, false).text).toBe('1 need you · 3 running');
+  expect(stateText(ready, { ...both, working: 0 }, false).text).toBe('1 need you');
 });

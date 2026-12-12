@@ -11,6 +11,8 @@
  * tree are not.
  */
 
+import type { SessionMode } from '../validation/Session';
+
 // What the rule reads of a session; a SessionView (shared/validation/Session.ts) has all of it.
 export interface ListedSessionFacts {
   id: string;
@@ -22,6 +24,9 @@ export interface ListedSessionFacts {
   dispatched: boolean;
   // the card a verifier session checks; null for any other session
   verifiesTaskId: number | null;
+  // an observer session has no dispatcher but is listed under what it watches, never as a row of
+  // its own (observes in shared/validation/Session.ts); a rolled-over earlier one has no link left
+  mode: SessionMode;
 }
 
 // Finds a session by id among the ones known; undefined for one that is deleted or not loaded.
@@ -32,7 +37,7 @@ export type SessionLookup = (
 /**
  * Whether the owner started the session: it has no dispatcher of its own, or the owner handed it to
  * an agent above it (`handedTo`, whose parent link is that receiver). A verifier session is the
- * hub's, never the owner's. Read from the row's own dispatcher id, so a dispatcher that is retired
+ * hub's, never the owner's, and an observer session is listed under the session it watches. Read from the row's own dispatcher id, so a dispatcher that is retired
  * or not loaded still makes the session a dispatched one, and `dispatched` keeps one whose
  * dispatcher's row was deleted (its parent link is null then) out too. The top-level list holds
  * exactly these (GET /sessions?topLevel=true). O(1) time and memory.
@@ -40,12 +45,13 @@ export type SessionLookup = (
 export const isOwnerStarted = (
   session: Pick<
     ListedSessionFacts,
-    'parentSessionId' | 'handedTo' | 'dispatched' | 'verifiesTaskId'
+    'parentSessionId' | 'handedTo' | 'dispatched' | 'verifiesTaskId' | 'mode'
   >,
 ): boolean =>
   (session.parentSessionId === null || session.handedTo !== null) &&
   !session.dispatched &&
-  session.verifiesTaskId === null;
+  session.verifiesTaskId === null &&
+  session.mode !== 'observe';
 
 /**
  * Whether any dispatcher above `session`, as far up as `lookup` finds them, runs in `projectId`. A

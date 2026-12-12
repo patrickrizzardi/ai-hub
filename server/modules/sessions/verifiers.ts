@@ -1,10 +1,7 @@
-import { sequelize } from '../../database/models';
 import Agent from '../../database/models/Agent';
-import Session from '../../database/models/Session';
 import Task from '../../database/models/Task';
 import TaskVerification from '../../database/models/TaskVerification';
 import { endedWithoutVerdict } from '../board/verify';
-import type { SettledRound } from '../board/verify';
 import { onVerificationRound, onVerificationSettled } from '../board/write';
 import { holdsEditingTool } from '../../../shared/validation/Claude';
 import { HubToolError } from '../claude/tools/contract';
@@ -13,9 +10,9 @@ import { hubSettings } from '../settings/hubSettings';
 import { pausedAll } from './allHold';
 import { dispatch, hubAttachOf } from './dispatch';
 import { liveWorktreeOnBranch } from '../worktrees/store';
-import { takeOverWorktree } from './worktreeHandoff';
+import { drainHandBacks, sessionIsIdle } from './handBacks';
 import { reservePlaces } from './places';
-import { isBusy, isPaused, heldCount, onCountsChange, onSettled } from './turns';
+import { isPaused, heldCount, onCountsChange, onSettled } from './turns';
 import { queuedVerifications, usersWithQueuedVerifications } from './verifierQueue';
 
 /*
@@ -69,9 +66,6 @@ const cardStillWaitsFor = async (row: TaskVerification): Promise<boolean> => {
 };
 
 type Taking = { kind: 'none' } | { kind: 'wait' } | { kind: 'from'; sessionId: string };
-
-const sessionIsIdle = (sessionId: string): boolean =>
-  !isBusy(sessionId) && heldCount(sessionId) === 0;
 
 const worktreeToTake = async (row: TaskVerification, projectId: number | null): Promise<Taking> => {
   if (row.worktreeBranch === null || projectId === null) return { kind: 'none' };
@@ -156,54 +150,6 @@ const startQueuedFor = async (userId: number): Promise<void> => {
 const scheduled = new Set<number>();
 const tails = new Map<number, Promise<void>>();
 
-const pendingHandBacks = new Map<string, SettledRound>();
-
-const handBack = async (round: SettledRound): Promise<'done' | 'waiting'> => {
-  const { workerSessionId } = round;
-  if (workerSessionId === null) return 'done';
-  const [held, worker] = await Promise.all([
-    liveWorktreeOnBranch(round.userId, round.projectId, round.branch),
-    Session.findOne({
-      attributes: ['id'],
-      where: { id: workerSessionId, userId: round.userId },
-    }),
-  ]);
-  const holder = held?.sessionId ?? null;
-  if (holder === null || worker === null || !round.verifierSessionIds.includes(holder)) {
-    return 'done';
-  }
-  if (!sessionIsIdle(holder)) return 'waiting';
-  const { publish } = await sequelize.transaction(async (transaction) =>
-    takeOverWorktree(
-      { userId: round.userId, sessionId: workerSessionId, projectId: round.projectId },
-      holder,
-      { transaction },
-    ),
-  );
-  publish();
-  return 'done';
-};
-
-const drainOnce = async (): Promise<void> => {
-  await Promise.all(
-    [...pendingHandBacks].map(async ([key, round]) => {
-      try {
-        if ((await handBack(round)) === 'done') pendingHandBacks.delete(key);
-      } catch (error) {
-        pendingHandBacks.delete(key);
-        failed(`Handing the worktree on ${round.branch} back to the worker failed`)(error);
-      }
-    }),
-  );
-};
-
-let draining: Promise<void> = Promise.resolve();
-
-const drainHandBacks = async (): Promise<void> => {
-  draining = draining.then(drainOnce);
-  return draining;
-};
-
 // One pass over the user's waiting launches, after any pass already under way; requests that come
 // while one is waiting to begin join it.
 export const requestVerifierStarts = async (userId: number): Promise<void> => {
@@ -227,6 +173,7 @@ const sweep = async (): Promise<void> => {
     return [];
   });
   await Promise.all(users.map(async (userId) => requestVerifierStarts(userId)));
+  await drainHandBacks();
 };
 
 let watching = false;
@@ -239,8 +186,9 @@ export const watchVerifiers = (): void => {
     requestVerifierStarts(round.userId).catch(failed('Launching a verifier round failed'));
   });
   onVerificationSettled((round) => {
-    pendingHandBacks.set(`${round.projectId}:${round.branch}`, round);
-    drainHandBacks().catch(failed('Handing worktrees back to their workers failed'));
+    drainHandBacks().catch(
+      failed(`Handing the worktree on ${round.branch} back to the worker failed`),
+    );
   });
   onCountsChange((userId) => {
     requestVerifierStarts(userId).catch(failed('Starting the waiting verifiers failed'));

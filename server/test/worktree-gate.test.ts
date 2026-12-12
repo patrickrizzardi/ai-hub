@@ -1874,6 +1874,89 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
       expect((await detailOf(w, again?.id ?? 0)).proposed['commit']).toBe(moved);
     });
 
+    test('High: the hub trying to merge a pull request GitHub reports as conflicting, asking the owner about it, or reading it again every pass', async () => {
+      const w = await world('gated');
+      routeChecks(w);
+      const pull = await hubPull(w, 82, ['db/migrations/20261212_conflicted.sql']);
+      routeOpen(w, [pull]);
+      const pullPath = `/repos/${w.slug}/pulls/82`;
+      api.route('GET', pullPath, {
+        body: {
+          number: 82,
+          state: 'open',
+          draft: false,
+          title: 'Work',
+          html_url: `https://github.com/${w.slug}/pull/82`,
+          head: { ref: pull.branch, sha: pull.sha },
+          base: { ref: 'main' },
+          mergeable: false,
+          mergeable_state: 'dirty',
+        },
+      });
+      await sweepOnce();
+      const readsAfterFirstPass = apiCount('GET', pullPath);
+      await sweepOnce();
+      expect(apiCount('GET', pullPath)).toBe(readsAfterFirstPass);
+      const view = (
+        await h.api(w.user, 'GET', `/api/v1/projects/${w.project}/pulls/82/door-verdict`)
+      ).json as { verdict: string; reasons: Array<{ kind: string }> };
+      expect(view.verdict).toBe('noProof');
+      expect(view.reasons.map(({ kind }) => kind)).toEqual(['conflict']);
+      expect(mergesOf(w, 82)).toBe(0);
+      expect(await pendingFor(w)).toEqual([]);
+    });
+
+    test('High: the hub retrying a merge GitHub refused at the same head on every pass, or not trying again once the head moved', async () => {
+      const w = await world('gated');
+      routeChecks(w);
+      const pull = await hubPull(w, 83, ['src/lib.rs']);
+      routeOpen(w, [pull]);
+      api.route('PUT', `/repos/${w.slug}/pulls/83/merge`, {
+        status: 405,
+        body: { message: 'Base branch was modified. Review and try the merge again.' },
+      });
+      const listOpen = (sha: string): void =>
+        api.route('GET', `/repos/${w.slug}/pulls`, () => ({
+          body: [
+            {
+              number: 83,
+              state: 'open',
+              draft: false,
+              title: 'Work',
+              html_url: `https://github.com/${w.slug}/pull/83`,
+              updated_at: '2026-12-11T10:00:00Z',
+              labels: [],
+              head: { sha, ref: pull.branch, repo: { full_name: w.slug } },
+              base: { ref: 'main' },
+            },
+          ],
+        }));
+      listOpen(pull.sha);
+      await sweepOnce();
+      expect(mergesOf(w, 83)).toBe(1);
+      await sweepOnce();
+      await sweepOnce();
+      expect(mergesOf(w, 83)).toBe(1);
+
+      await commitFile(pull.session, pull.path, 'after-refusal.ts');
+      const moved = await headOf(w, pull.path);
+      routeCiGreen(w, moved);
+      api.route('GET', `/repos/${w.slug}/pulls/83`, {
+        body: {
+          number: 83,
+          state: 'open',
+          draft: false,
+          title: 'Work',
+          html_url: `https://github.com/${w.slug}/pull/83`,
+          head: { ref: pull.branch, sha: moved },
+          base: { ref: 'main' },
+        },
+      });
+      listOpen(moved);
+      await sweepOnce();
+      expect(mergesOf(w, 83)).toBe(2);
+    });
+
     test('High: one pull request merged twice when the sweep and pr_merge run together', async () => {
       const w = await world('gated');
       routeChecks(w);

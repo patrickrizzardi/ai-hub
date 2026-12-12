@@ -31,6 +31,7 @@ const session = (id: number, parent: number | null, title: string): SessionView 
   handedTo: null,
   dispatched: false,
   verifiesTaskId: null,
+  observes: null,
   hubVerifier: null,
   noProject: false,
   retired: false,
