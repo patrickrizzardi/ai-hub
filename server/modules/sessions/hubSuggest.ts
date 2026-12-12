@@ -7,6 +7,7 @@ import { treeSessionsOf } from '../observers/tree';
 import { observedReach } from '../org/reach';
 import { liveEndStored } from './handedOff';
 import { suggestionMessage } from './hubMessage';
+import { publishObserversChanged, publishSessionUpdated } from './sessions';
 
 const WATCHED_MODES: ReadonlyArray<string> = ['work', 'brief'];
 
@@ -44,6 +45,8 @@ export const suggestOps = (
     const observerName = await agentNameOf(userId, row.observerAgentId);
     await hubMessage(liveId, suggestionMessage({ name: observerName, sessionId }, text), sessionId);
     await recordSuggestion(row.id, liveId, text);
+    publishSessionUpdated(userId, liveId);
+    publishObserversChanged(userId, row.rootSessionId);
     return { sessionId: liveId, agentName: watched.name };
   },
 });

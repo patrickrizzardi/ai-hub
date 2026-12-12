@@ -97,6 +97,8 @@ export const sessionEntry = (
     accountSource: 'default',
     ownCostMicros: 420_000,
     subtreeCostMicros: 1_420_000,
+    suggestionsReceived: 0,
+    observers: [],
     ...over,
   };
   return { ...row, active: over.active ?? activeOf(row) };

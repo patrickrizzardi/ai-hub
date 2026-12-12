@@ -6,6 +6,8 @@ import TaskVerification from '../../database/models/TaskVerification';
 import { SessionsQuerySchema } from '../../../shared/validation/Session';
 import type { OwnerWait, SessionTreeEntry, SessionView } from '../../../shared/validation/Session';
 import { LibraryError } from '../library/errors';
+import { carrierOfRoot, rootsOfObserverSessions, treeExtrasOf } from '../observers/panel';
+import type { TreeExtras } from '../observers/panel';
 import { hasListener, publishRowUpdated } from '../library/rowUpdated';
 import { onUsageRecorded } from '../claude/usage';
 import { effectiveAccounts } from './account';
@@ -388,10 +390,16 @@ const treeCosts = async (userId: number, rootId: string): Promise<Map<string, Tr
 
 // A session's view with its costs: the one mapper of findTree and of the push below, so the row a
 // client is pushed is the entry the tree route answers for that session.
-const toTreeEntry = (view: SessionView, costs: Map<string, TreeRow>): SessionTreeEntry => ({
+const toTreeEntry = (
+  view: SessionView,
+  costs: Map<string, TreeRow>,
+  extras: Map<string, TreeExtras>,
+): SessionTreeEntry => ({
   ...view,
   ownCostMicros: costs.get(view.id)?.ownCostMicros ?? 0,
   subtreeCostMicros: costs.get(view.id)?.subtreeCostMicros ?? 0,
+  suggestionsReceived: extras.get(view.id)?.suggestionsReceived ?? 0,
+  observers: extras.get(view.id)?.observers ?? [],
 });
 
 /*
@@ -413,7 +421,9 @@ export const findTree = async (userId: number, id: string): Promise<Array<Sessio
     ...sessions.filter((session) => session.id === root.id),
     ...sessions.filter((session) => session.id !== root.id),
   ];
-  return (await viewsOf(ordered)).map((view) => toTreeEntry(view, costs));
+  const views = await viewsOf(ordered);
+  const extras = await treeExtrasOf(userId, views);
+  return views.map((view) => toTreeEntry(view, costs, extras));
 };
 
 /*
@@ -439,11 +449,12 @@ const pushView = async (userId: number, sessionId: string): Promise<void> => {
       const session = await Session.findOne({ where: { id: sessionId, userId } });
       if (session === null) return;
       const [costs, views] = await Promise.all([treeCosts(userId, sessionId), viewsOf([session])]);
+      const extras = await treeExtrasOf(userId, views);
       for (const view of views) {
         publishRowUpdated(userId, {
           type: 'rowUpdated',
           kind: 'session',
-          row: toTreeEntry(view, costs),
+          row: toTreeEntry(view, costs, extras),
         });
       }
     } while (pushing.get(sessionId) === true);
@@ -452,10 +463,33 @@ const pushView = async (userId: number, sessionId: string): Promise<void> => {
   }
 };
 
+export const publishObserversChanged = (userId: number, rootSessionId: string): void => {
+  if (!hasListener(userId)) return;
+  carrierOfRoot(rootSessionId)
+    .then(async (carrierId) => pushView(userId, carrierId))
+    .catch((error: unknown) => {
+      console.error(`Pushing the observers of tree ${rootSessionId} failed`, error);
+    });
+};
+
+const publishCarriersOfObservers = (userId: number, sessionIds: ReadonlyArray<string>): void => {
+  if (!hasListener(userId)) return;
+  rootsOfObserverSessions(sessionIds)
+    .then((roots) => {
+      for (const root of roots) {
+        if (root.userId === userId) publishObserversChanged(userId, root.rootSessionId);
+      }
+    })
+    .catch((error: unknown) => {
+      console.error('Pushing the trees of observer sessions failed', error);
+    });
+};
+
 export const publishSessionUpdated = (userId: number, sessionId: string): void => {
   pushView(userId, sessionId).catch((error: unknown) => {
     console.error(`Pushing session ${sessionId} failed`, error);
   });
+  publishCarriersOfObservers(userId, [sessionId]);
 };
 
 /*
@@ -496,11 +530,13 @@ const pushBatch = async (userId: number, ids: Array<string>): Promise<void> => {
       sequelize.query<TreeRow>(COSTS_SQL, { bind: [userId, free], type: QueryTypes.SELECT }),
     ]);
     const costs = new Map(rows.map((row) => [row.id, row]));
-    for (const view of await viewsOf(sessions)) {
+    const views = await viewsOf(sessions);
+    const extras = await treeExtrasOf(userId, views);
+    for (const view of views) {
       publishRowUpdated(userId, {
         type: 'rowUpdated',
         kind: 'session',
-        row: toTreeEntry(view, costs),
+        row: toTreeEntry(view, costs, extras),
       });
     }
   } finally {
@@ -518,6 +554,7 @@ const pushBatch = async (userId: number, ids: Array<string>): Promise<void> => {
  */
 export const publishSessionsUpdated = (userId: number, ids: ReadonlyArray<string>): void => {
   const unique = [...new Set(ids)];
+  publishCarriersOfObservers(userId, unique);
   for (let start = 0; start < unique.length; start += PUSH_BATCH) {
     pushBatch(userId, unique.slice(start, start + PUSH_BATCH)).catch((error: unknown) => {
       console.error(`Pushing ${unique.length} sessions failed`, error);
