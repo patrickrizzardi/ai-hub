@@ -113,7 +113,7 @@ describe('the observers of a session tree', () => {
         sessionId: watcherSession,
         agentId: world.watcher,
         agentName: 'Watcher',
-        watches: [world.lead, world.sub].toSorted((first, second) => first - second),
+        watches: [world.lead, world.sub],
         state: 'idle',
         pause: 'paused',
         hold: { owner: true, agentHold: false, agentId: null, stopped: false },
