@@ -1,6 +1,7 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import { storedCte } from '../sessions/transcriptSql';
+import { answerTextOf, QUESTION_RESULTS_SQL } from './feedQuestions';
 import { senderOf, typedByOwner, userWords } from '../sessions/transcript';
 
 export interface FeedLine {
@@ -18,6 +19,7 @@ interface EntryRow {
   compact: unknown;
   texts: Array<unknown> | null;
   thinking: Array<unknown> | null;
+  answers: Array<unknown> | null;
 }
 
 export interface SessionFeed {
@@ -40,7 +42,8 @@ SELECT "id", "type", "fromSessionId", "payload"->'origin' AS "origin",
   END AS "texts",
   CASE WHEN "type" = 'assistant' AND jsonb_typeof("payload"->'message'->'content') = 'array'
     THEN jsonb_path_query_array("payload"->'message'->'content', '$[*] ? (@.type == "thinking").thinking')
-  END AS "thinking"
+  END AS "thinking",
+  ${QUESTION_RESULTS_SQL} AS "answers"
 FROM "stored"
 WHERE "type" IN ('user', 'assistant')
   OR ("type" = 'attachment'
@@ -55,23 +58,28 @@ const textsOf = (values: Array<unknown> | null): Array<string> =>
 
 const SPEAKERS = { user: 'Owner', hub: 'Hub', session: '' } as const;
 
+const own = (speaker: string, text: string): FeedLine => ({
+  speaker,
+  fromSessionId: null,
+  text,
+  thinking: false,
+});
+
+const answerLines = (row: EntryRow): Array<FeedLine> =>
+  (row.answers ?? []).flatMap((result) => {
+    const text = answerTextOf(result);
+    return text === null ? [] : [own(SPEAKERS.user, text)];
+  });
+
 const linesOf = (row: EntryRow, agentName: string): Array<FeedLine> => {
   if (row.type === 'assistant') {
     return [
-      ...textsOf(row.thinking).map((text) => ({
-        speaker: agentName,
-        fromSessionId: null,
-        text,
-        thinking: true,
-      })),
-      ...textsOf(row.texts).map((text) => ({
-        speaker: agentName,
-        fromSessionId: null,
-        text,
-        thinking: false,
-      })),
+      ...textsOf(row.thinking).map((text) => ({ ...own(agentName, text), thinking: true })),
+      ...textsOf(row.texts).map((text) => own(agentName, text)),
     ];
   }
+  const toolAnswers = answerLines(row);
+  if (toolAnswers.length > 0) return toolAnswers;
   const words = userWords(row.texts ?? []);
   if (words.text.trim() === '') return [];
   const sender = senderOf(
