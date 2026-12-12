@@ -45,6 +45,7 @@ const paths = {
   close: <path d="M6 6l12 12M18 6L6 18" />,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
   plus: <path d="M12 5v14M5 12h14" />,
+  minus: <path d="M6 12h12" />,
   edit: (
     <>
       <path d="M4 20h4L19 9l-4-4L4 16z" />

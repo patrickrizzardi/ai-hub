@@ -1,5 +1,4 @@
 import type { ReactElement } from 'react';
-import { Link } from 'react-router';
 
 import { Icon } from '@/components/ui/Icon';
 import { cx } from '@/lib/cx';
@@ -67,8 +66,10 @@ const LinkCard = ({ id }: { readonly id: string }): ReactElement => {
   }
   const project = names.projectName(artifact.projectId);
   return (
-    <Link
-      to={`/artifacts/${artifact.id}`}
+    <a
+      href={`/artifacts/${artifact.id}`}
+      target="_blank"
+      rel="noreferrer noopener"
       title={`Open ${artifact.title}`}
       className={cx(cardBase, 'hover:bg-surface-2 hover:ring-acc-edge')}
     >
@@ -93,7 +94,7 @@ const LinkCard = ({ id }: { readonly id: string }): ReactElement => {
         Open
         <Icon name="right" size={14} />
       </span>
-    </Link>
+    </a>
   );
 };
 

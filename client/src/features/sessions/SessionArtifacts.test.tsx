@@ -1,6 +1,6 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, expect, spyOn, test } from 'bun:test';
 
 import { artifactFrame, artifactRow } from '../artifacts/testRows';
 import { childId, fakeSessionsServer, rootId, SessionsHarness } from './testServer';
@@ -73,4 +73,10 @@ test('the Artifacts button counts the tree’s artifacts, opens one, and takes a
   const reopened = await screen.findByRole('menu', { name: 'Artifacts of this session' });
   expect(within(reopened).getByRole('menuitem', { name: /Fresh mockup/ })).toBeTruthy();
   expect(within(reopened).queryByText('Not ours')).toBeNull();
+
+  const opened = spyOn(window, 'open').mockImplementation(() => null);
+  await user.click(within(reopened).getByRole('menuitem', { name: /Fresh mockup/ }));
+  expect(opened).toHaveBeenCalledWith(`/artifacts/${ids.live}`, '_blank', 'noopener,noreferrer');
+  expect(screen.getByRole('button', { name: 'All 3 artifacts made in this session' })).toBeTruthy();
+  opened.mockRestore();
 });

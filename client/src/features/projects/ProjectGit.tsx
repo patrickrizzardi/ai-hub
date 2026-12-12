@@ -9,13 +9,15 @@ import { Switch } from '@/components/ui/Switch';
 import { ZoneHeader } from '@/components/ui/ZoneHeader';
 import { cx } from '@/lib/cx';
 import { describeFailure } from '@/lib/failure';
-import type { GitApprovalKey, MergeApproval } from '@shared/validation/Project';
+import type { GitApprovalKey } from '@shared/validation/Project';
 import { gitApprovalKeys } from '@shared/validation/Project';
 import type { WorktreeView } from '@shared/validation/Worktree';
 
 import { ProjectPullList } from '../pulls/list/ProjectPullList';
 import { useKeptWorktrees, useSaveGitApprovals } from '../library/api/queries';
 import type { Project } from '../library/api/types';
+import { mergeChoices } from './mergeChoices';
+import { ReadinessLine } from './readiness/ReadinessLine';
 
 /*
  * A project's Git section: its pull requests; which of its agents' git actions wait for the owner
@@ -51,24 +53,6 @@ const switchText: Record<
     description: 'workflow_dispatch: a run can be a deploy.',
   },
 };
-
-const mergeChoices: ReadonlyArray<{
-  readonly value: MergeApproval;
-  readonly label: string;
-  readonly note: string;
-}> = [
-  { value: 'always', label: 'Always ask me', note: 'Every merge waits for your approval.' },
-  {
-    value: 'gated',
-    label: 'Ask only for one-way doors',
-    note: 'A merge the hub judges a two-way door, with its checks and proof passing, goes through. One-way doors, and every merge in a project not yet ready for this, wait for you.',
-  },
-  {
-    value: 'never',
-    label: 'Never ask me',
-    note: 'Every merge runs without asking you, once its checks pass.',
-  },
-];
 
 const NeverAskDialog = ({
   open,
@@ -293,6 +277,7 @@ const KeptWorktrees = ({ project }: { readonly project: Project }): ReactElement
 export const ProjectGit = ({ project }: { readonly project: Project }): ReactElement => (
   <div data-focus-landing tabIndex={-1} className="min-h-0 flex-1 overflow-auto outline-none">
     <div className="mx-auto flex w-full max-w-[900px] flex-col gap-7 px-7 pt-6 pb-14 max-sm:px-4 max-sm:pt-4 max-sm:pb-10">
+      <ReadinessLine project={project} />
       <ProjectPullList project={project} />
       <section aria-labelledby="g-approvals" className="flex flex-col gap-3.5">
         <ZoneHeader

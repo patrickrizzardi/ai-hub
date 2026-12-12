@@ -7,7 +7,7 @@ import remarkGfm from 'remark-gfm';
 
 import { cx } from '@/lib/cx';
 import { htmlAsCode, separateSectionTags } from '@/lib/htmlAsCode';
-import { hubPathLinks } from '@/lib/hubPathLinks';
+import { hubPathLinks, opensInNewTab } from '@/lib/hubPathLinks';
 
 import { CodeBlock } from './CodeBlock';
 
@@ -32,9 +32,20 @@ const linkLook = 'border-0 border-b border-acc-dash text-acc no-underline hover:
 /** An address on this hub: one slash then a path, never `//host`. */
 const isHubPath = (href: string): boolean => href.startsWith('/') && !href.startsWith('//');
 
-/** A hub page opens in this tab, through the router where there is one. */
-const HubLink = ({ path, children }: { path: string; children: ReactNode }): ReactElement =>
-  useInRouterContext() ? (
+/**
+ * A hub page opens in this tab, through the router where there is one; a pull request's proof page
+ * and an artifact open in a new one, so the conversation stays where it is.
+ */
+const HubLink = ({ path, children }: { path: string; children: ReactNode }): ReactElement => {
+  const inRouter = useInRouterContext();
+  if (opensInNewTab(path)) {
+    return (
+      <a href={path} target="_blank" rel="noreferrer noopener" className={linkLook}>
+        {children}
+      </a>
+    );
+  }
+  return inRouter ? (
     <Link to={path} className={linkLook}>
       {children}
     </Link>
@@ -43,6 +54,7 @@ const HubLink = ({ path, children }: { path: string; children: ReactNode }): Rea
       {children}
     </a>
   );
+};
 
 const MessageLink = ({
   href,
