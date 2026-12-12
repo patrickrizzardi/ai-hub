@@ -1,6 +1,9 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
-import { DEFAULT_GIT_APPROVALS } from '../../../shared/validation/Project';
+import {
+  DEFAULT_GIT_APPROVALS,
+  DEFAULT_VERIFY_FAIL_LIMIT,
+} from '../../../shared/validation/Project';
 import type {
   GitApprovals,
   ProjectAttributes,
@@ -21,6 +24,7 @@ export default class Project
   declare readonly status: ProjectAttributes['status'];
   declare readonly failure: string | null;
   declare readonly gitApprovals: GitApprovals;
+  declare readonly verifyFailLimit: number | null;
   declare readonly hubCheckout: boolean;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
@@ -81,6 +85,11 @@ Project.init(
       type: DataTypes.JSONB,
       allowNull: false,
       defaultValue: () => ({ ...DEFAULT_GIT_APPROVALS }),
+    },
+    verifyFailLimit: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      defaultValue: DEFAULT_VERIFY_FAIL_LIMIT,
     },
     // true once the shared folder is the hub's read-only checkout of its hub repository
     // (migration 74; modules/worktrees/shared.ts)

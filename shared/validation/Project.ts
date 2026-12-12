@@ -121,6 +121,18 @@ export const waitsForOwner = (
   return approvals[key];
 };
 
+export const DEFAULT_VERIFY_FAIL_LIMIT = 3;
+
+export const VerifyFailLimitSchema = v.nullable(
+  v.pipe(
+    v.number(),
+    v.integer('Must be a whole number, or null for no limit'),
+    v.minValue(1, 'Must be at least 1, or null for no limit'),
+  ),
+);
+
+export const VerifyFailLimitUpdateSchema = v.strictObject({ limit: VerifyFailLimitSchema });
+
 // A project lives at a GitHub URL, a local workspace path, or both (a local clone); the database
 // rejects one with neither. accountId is the Claude account it runs on: switchable, and set to
 // null if that account is deleted. `failure` is fixed text a user may be shown, set exactly when
@@ -137,6 +149,7 @@ export const ProjectSchema = v.object({
   status: v.picklist(projectStatus),
   failure: v.nullable(v.string()),
   gitApprovals: GitApprovalsSchema,
+  verifyFailLimit: v.optional(VerifyFailLimitSchema),
   // whether the workspace is the hub's read-only checkout of the project's hub repository
   // (migration 74; server/modules/worktrees/shared.ts); optional for the same reason
   hubCheckout: v.optional(v.boolean()),
@@ -156,6 +169,7 @@ export type ProjectCreationAttributes = Optional<
   | 'status'
   | 'failure'
   | 'gitApprovals'
+  | 'verifyFailLimit'
   | 'hubCheckout'
   | 'createdAt'
   | 'updatedAt'

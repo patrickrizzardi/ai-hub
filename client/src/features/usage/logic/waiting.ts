@@ -1,4 +1,3 @@
-import { VERIFY_FAIL_LIMIT } from '@shared/validation/Board';
 import type {
   WaitingBlock,
   WaitingCard,
@@ -212,8 +211,7 @@ export const waitingTips = {
 
 /** What the tab says about where its figures come from (the side panel with nothing picked). */
 export const waitingAbout: ReadonlyArray<string> = [
-  'Every figure here comes from the board’s history (taskEvents): each status change, when, and who made it. A block counts as on you when your approval or rejection ended it, or when it is the card’s latest block and the card waits on you now; every other block counts as on the lead. A card goes up to you after ' +
-    `${VERIFY_FAIL_LIMIT} failed review rounds.`,
+  'Every figure here comes from the board’s history (taskEvents): each status change, when, and who made it. A block counts as on you when your approval or rejection ended it, or when it is the card’s latest block and the card waits on you now; every other block counts as on the lead. A card goes up to you after its project’s limit of failed review rounds.',
   'Cycle time runs from a card’s creation to its latest move to done in the range, so it includes the time it sat queued behind earlier cards. Backlog and parked time are shown so a card’s status times add up to its life, which runs from its first event to done or cancelled.',
   'A card belongs to the account its worker’s usage ran mostly on, and counts whole there. A card’s worker is the agent whose session accepted it from the queue (only its assignee can), so a card sent back to the queue and accepted by another agent counts in both workers’ rows. A move by you, the hub, a leader or a conductor never makes the mover the worker: a card moved into work from backlog, parked, done or cancelled without an accept has no worker until it is queued and accepted again. The hub records no reassignment, so a card reassigned while in work stays with the agent that accepted it. A session that works a card without ever moving it is not shown: the hub records nothing for it. An average, median or 95th percentile is per card, over every card of the row, a card that spent no time in a status counting as 0.',
 ];

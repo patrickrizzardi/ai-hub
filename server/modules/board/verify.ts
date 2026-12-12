@@ -4,14 +4,16 @@ import BoardPlan from '../../database/models/BoardPlan';
 import OrgSettings from '../../database/models/OrgSettings';
 import Session from '../../database/models/Session';
 import type Task from '../../database/models/Task';
+import TaskEvent from '../../database/models/TaskEvent';
 import TaskVerification from '../../database/models/TaskVerification';
 import Worktree from '../../database/models/Worktree';
-import { DEFAULT_VERIFY_LENSES, VERIFY_FAIL_LIMIT } from '../../../shared/validation/Board';
+import { DEFAULT_VERIFY_LENSES } from '../../../shared/validation/Board';
 import type { Claim, TaskView, Verdict } from '../../../shared/validation/Board';
 import { escapePromptText, neutralizePromptTags } from '../notes/promptText';
 import { delegateReach } from '../org/reach';
 import { hubSettings } from '../settings/hubSettings';
 import { BoardError } from './errors';
+import { failLimitOf, reachedFailLimit } from './failLimit';
 import { assertLeads } from './permission';
 import type { MoveActor } from './permission';
 import { viewOfTask } from './views';
@@ -33,11 +35,15 @@ import type { Write } from './write';
  * and the card has verifiers, the move lands in needsReview whatever status it asked for, its
  * history line says verifiers are checking it, and one round of rows is written, each with a
  * session id minted here. After the commit the hub launches those sessions in parallel
- * (sessions/verifiers.ts), each fresh, in the card's project's shared folder (mounted read-only),
- * its first message the framing below: the card's title, exit test and claims with their evidence,
- * and the branch of the worker's worktree when it had one. It never sees the worker's transcript.
+ * (sessions/verifiers.ts), each fresh, in the card's project, its first message the framing below: the
+ * card's title, exit test and claims with their evidence, the branch of the worker's worktree when it
+ * had one, and one instruction to check every criterion as the agent's own definition directs. It
+ * never sees the worker's transcript. An agent whose definition edits files (shared/validation/Claude.ts
+ * holdsEditingTool) takes over that worktree, so its fixes are commits on the card's branch, and the
+ * worktree goes back to the worker's session when the round settles; one that only reads grades.
  * Each verifier session is a child of the card's lead: the session that dispatched the finishing
- * session, else the finishing session itself. So the lead's agent tree lists it and every hold and
+ * session, else the finishing session itself, else none (a round the owner started on a card no
+ * session finished: the hub leads it). So the lead's agent tree lists it and every hold and
  * kill from above reaches it, and it counts under the running-agents limits as any run does.
  * A card with no lenses, or no allowed agent matching them, finishes as before and its leader
  * verifies it.
@@ -56,7 +62,8 @@ import type { Write } from './write';
  *  - no fail but a verifier ended without a verdict: blocked, blockedBy lead, naming it; not a
  *    failure, and the leader decides. No retries and no timers.
  *
- * The leader rule. Once failedVerifications reaches VERIFY_FAIL_LIMIT, no agent may send the card
+ * The leader rule. Once failedVerifications reaches the card's project's verifyFailLimit (failLimit.ts;
+ * null is no limit, so the leader decides every time), no agent may send the card
  * from blocked back to queued or inProgress (permission.ts): the leader fixes it itself and moves it
  * to done, or escalates it (escalateTask). Escalating reassigns the card to the escalating leader
  * and wakes that leader's own lead, the session that dispatched it when that session's agent leads
@@ -68,6 +75,14 @@ export interface VerifierLaunch {
   agentId: number;
   sessionId: string;
   lens: string;
+}
+
+export interface SettledRound {
+  userId: number;
+  projectId: number;
+  branch: string;
+  workerSessionId: string | null;
+  verifierSessionIds: Array<string>;
 }
 
 // What sessions/verifiers.ts launches after a round's commit.
@@ -159,10 +174,10 @@ export const framingOf = (
   branch: string | null,
 ): string =>
   [
-    `You are verifying card #${task.id} "${escapePromptText(task.title)}". Another agent finished it and made the claims below. Check each claim against its evidence: read the project (it is mounted read-only), run what you can, and judge whether the claim holds. Do not fix anything.`,
+    `You are verifying card #${task.id} "${escapePromptText(task.title)}". Another agent finished it and made the claims below. Check every criterion as your agent definition directs.`,
     branch === null
       ? "The worker's changes are in the project as you see it."
-      : `The worker's changes are on branch ${branch}; read them with git (git log ${branch}, git show ${branch}:<path>, git diff HEAD...${branch}).`,
+      : `The worker's changes are on branch ${branch}.`,
     `Exit test:\n${neutralizePromptTags(task.exitTest ?? '(none)')}`,
     `Claims:\n${claims.map((claim, index) => `${index + 1}. ${neutralizePromptTags(claim.criterion)}\n   Evidence: ${neutralizePromptTags(claim.evidence)}`).join('\n')}`,
     `When you are done, call submit_verdict once with taskId ${task.id}: verdict "pass" when every claim holds, "fail" when any does not, with findings saying what you found (for a fail, what is wrong and where). Ending without a verdict leaves the decision to the worker's leader.`,
@@ -186,6 +201,16 @@ export const verifiersForFinish = async (
     verifiers,
     note: `Verifiers are checking it: ${who}. The hub moves it to done when all pass, or to blocked for the leader with their findings.`,
   };
+};
+
+const workerSessionOf = async (write: Write, task: Task): Promise<string | null> => {
+  const finish = await TaskEvent.findOne({
+    attributes: ['actorSessionId'],
+    where: { userId: write.userId, taskId: task.id, toStatus: 'needsReview' },
+    order: [['id', 'DESC']],
+    transaction: write.transaction,
+  });
+  return finish?.actorSessionId ?? null;
 };
 
 const finishersLeadOf = async (
@@ -223,13 +248,15 @@ export const startRound = async (
     transaction: write.transaction,
   });
   const round = (last ?? 0) + 1;
-  const leadSessionId = givenLead ?? (await finishersLeadOf(write, workerSessionId));
+  const worker = workerSessionId ?? (await workerSessionOf(write, task));
+  const leadSessionId = givenLead ?? (await finishersLeadOf(write, worker));
+  const branch = await workerBranch(write, task, worker);
   const launches = verifiers.map((verifier) => ({
     agentId: verifier.agentId,
     lens: verifier.lens,
     sessionId: crypto.randomUUID(),
   }));
-  const text = framingOf(task, claims, await workerBranch(write, task, workerSessionId));
+  const text = framingOf(task, claims, branch);
   await TaskVerification.bulkCreate(
     launches.map((launch) => ({
       userId: write.userId,
@@ -237,6 +264,7 @@ export const startRound = async (
       round,
       leadSessionId,
       launchText: text,
+      worktreeBranch: branch,
       ...launch,
     })),
     { transaction: write.transaction },
@@ -262,7 +290,24 @@ const verdictLine = (row: TaskVerification, names: Map<number, string>): string 
 // The start of the history line of an escalation; the after action review counts the cards carrying it.
 export const ESCALATED_NOTE = 'Escalated to the';
 
-export const LEADER_RULE = `After ${VERIFY_FAIL_LIMIT} failed verifications the card can no longer be sent back to the worker: fix it yourself if you know how and move it to done, otherwise escalate it (move_task with escalate).`;
+const leaderRule = (limit: number): string =>
+  `After ${limit} failed verifications the card can no longer be sent back to the worker: fix it yourself if you know how and move it to done, otherwise escalate it (move_task with escalate).`;
+
+const noteSettled = async (
+  write: Write,
+  task: Task,
+  rows: ReadonlyArray<TaskVerification>,
+): Promise<void> => {
+  const branch = rows.find((row) => row.worktreeBranch !== null)?.worktreeBranch ?? null;
+  if (branch === null || task.projectId === null) return;
+  write.settled.push({
+    userId: write.userId,
+    projectId: task.projectId,
+    branch,
+    workerSessionId: await workerSessionOf(write, task),
+    verifierSessionIds: rows.map((row) => row.sessionId),
+  });
+};
 
 // Settles the card's latest round once every row has an answer (see the header).
 const settleRound = async (write: Write, task: Task, round: number): Promise<void> => {
@@ -270,13 +315,15 @@ const settleRound = async (write: Write, task: Task, round: number): Promise<voi
     where: { userId: write.userId, taskId: task.id },
     transaction: write.transaction,
   });
-  if (latest !== round || task.status !== 'needsReview') return;
+  if (latest !== round) return;
   const rows = await TaskVerification.findAll({
     where: { userId: write.userId, taskId: task.id, round },
     order: [['id', 'ASC']],
     transaction: write.transaction,
   });
   if (rows.some((row) => row.verdict === null)) return;
+  await noteSettled(write, task, rows);
+  if (task.status !== 'needsReview') return;
   const agents = await Agent.findAll({
     attributes: ['id', 'name'],
     where: { userId: write.userId, id: rows.map((row) => row.agentId) },
@@ -293,12 +340,13 @@ const settleRound = async (write: Write, task: Task, round: number): Promise<voi
     });
   } else if (rows.some((row) => row.verdict === 'fail')) {
     const failed = task.failedVerifications + 1;
+    const limit = await failLimitOf(write.userId, task.projectId, write.transaction);
     await task.update({ failedVerifications: failed }, { transaction: write.transaction });
     await setStatus(write, task, {
       to: 'blocked',
       actor: { kind: 'hub' },
       blockedBy: 'lead',
-      note: `Verification failed (${failed} of ${VERIFY_FAIL_LIMIT}). Leader: send it back to the worker, fix it, or accept it.\n${lines}${failed >= VERIFY_FAIL_LIMIT ? `\n${LEADER_RULE}` : ''}`,
+      note: `Verification failed (${limit === null ? `${failed}, this project has no limit` : `${failed} of ${limit}`}). Leader: send it back to the worker, fix it, or accept it.\n${lines}${limit !== null && reachedFailLimit(failed, limit) ? `\n${leaderRule(limit)}` : ''}`,
     });
   } else {
     await setStatus(write, task, {

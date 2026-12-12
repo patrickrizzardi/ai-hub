@@ -1,6 +1,6 @@
+import { DEFAULT_VERIFY_FAIL_LIMIT } from '../../../shared/validation/Project';
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
-import { VERIFY_FAIL_LIMIT } from '../../../shared/validation/Board';
 import type { TaskStatus } from '../../../shared/validation/Board';
 import type {
   QualityLens,
@@ -34,7 +34,7 @@ import type { SpreadColumns } from './sql';
  * found in QUALITY, $5 and $6 the range before (null for `all`). CANDIDATES binds $7 the start of
  * the recurring findings' history: the range's start or the last four weeks', whichever is earlier
  * (null for `all`). QUALITY binds $7 to $11 the edges of the last four weeks (cards.ts fourWeeks),
- * $12 VERIFY_FAIL_LIMIT and $13 that start.
+ * $12 that start.
  */
 
 const inPrevious = (expr: string): string => inBefore(expr, '$5', '$6');
@@ -91,7 +91,8 @@ const QUALITY = `WITH
      GROUP BY 1, 2),
   "card" AS (
     SELECT t."id" AS "taskId", t."title", t."status", bp."title" AS "plan",
-           t."failedVerifications" AS "failed", t."status" = 'done' AS "done",
+           t."failedVerifications" AS "failed", CASE WHEN t."projectId" IS NULL THEN ${DEFAULT_VERIFY_FAIL_LIMIT} ELSE pr."verifyFailLimit" END AS "failLimit",
+           t."status" = 'done' AS "done",
            (t."status" = 'blocked' AND t."blockedBy" = 'patrick') AS "waitsOnOwner",
            count(r."round") AS "rounds", sum(r."findings") AS "findings",
            CASE WHEN t."status" = 'done' THEN
@@ -103,8 +104,9 @@ const QUALITY = `WITH
       JOIN "first" f ON f."taskId" = t."id"
       JOIN "rounds" r ON r."taskId" = t."id"
       LEFT JOIN "boardPlans" bp ON bp."id" = t."planId" AND bp."userId" = $1
+      LEFT JOIN "projects" pr ON pr."id" = t."projectId" AND pr."userId" = $1
      WHERE t."userId" = $1 AND t."id" = ANY ($4::bigint[])
-     GROUP BY t."id", bp."title", f."firstReview"),
+     GROUP BY t."id", t."projectId", bp."title", f."firstReview", pr."verifyFailLimit"),
   "tiles" AS (
     SELECT "span", count(*) FILTER (WHERE "done") AS "done",
            count(*) FILTER (WHERE "done" AND "failed" = 0) AS "firstPass",
@@ -129,7 +131,7 @@ const QUALITY = `WITH
            count(*) FILTER (WHERE x."done") AS "done",
            count(*) FILTER (WHERE x."done" AND x."failed" = 0) AS "firstPass",
            count(*) FILTER (WHERE x."done" AND x."failed" <= 1) AS "byRound2",
-           count(*) FILTER (WHERE x."waitsOnOwner" AND x."failed" >= $12) AS "needsOwner",
+           count(*) FILTER (WHERE x."waitsOnOwner" AND x."failed" >= x."failLimit") AS "needsOwner",
            ${spreadColumns('x."rounds"', 'rounds')},
            sum(x."findings") AS "findings", ${spreadColumns('x."findings"', 'perTask')},
            ${spreadColumns('x."toPass"', 'toPass', 'x."toPass" IS NOT NULL')},
@@ -185,7 +187,7 @@ const QUALITY = `WITH
       FROM "raised" r
       JOIN "hot" USING ("reviewerId", "text")
       JOIN "workers" k ON k."taskId" = r."taskId"
-     WHERE ${inHistory('r."at"', '$13')}),
+     WHERE ${inHistory('r."at"', '$12')}),
   "recurring" AS (
     SELECT r."text", r."reviewerId", r."workerId", max(r."workerName") AS "workerName",
            count(*) FILTER (WHERE ${inRange('r."at"')}) AS "times",
@@ -395,7 +397,6 @@ export const usageQuality = async (
       found?.ids ?? [],
       ...previousSpan,
       ...weeks.map((edge) => edge.toISOString()),
-      VERIFY_FAIL_LIMIT,
       history,
     ],
     type: QueryTypes.SELECT,

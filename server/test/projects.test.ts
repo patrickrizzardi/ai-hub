@@ -402,6 +402,7 @@ describe('ownership', () => {
     expect((await h.api(userB, 'PUT', `${path}/git-approvals`, { merge: 'never' })).status).toBe(
       404,
     );
+    expect((await h.api(userB, 'PUT', `${path}/verify-fail-limit`, { limit: 2 })).status).toBe(404);
     expect((await h.api(userB, 'DELETE', path)).status).toBe(404);
     expect((await h.api(userB, 'GET', '/api/v1/projects')).json).toEqual([]);
 
@@ -462,6 +463,31 @@ describe('git approvals', () => {
     expect((await h.api(user, 'PUT', path, { name: 'Gate 2' })).json.gitApprovals).toEqual(
       saved.json.gitApprovals,
     );
+  });
+});
+
+describe('verification round limit', () => {
+  // Medium tier (an endpoint). Bug caught: a new project not on 3; a value the lead rule cannot use
+  // (0, a fraction, a negative, a string) or an extra key saved; null refused, which is how a
+  // project gets no limit; a save that does not answer the full row.
+  test('PUT /projects/:id/verify-fail-limit takes a whole number from 1 or null, and answers the full row', async () => {
+    const user = await h.newUser();
+    const project = await createProject(user, { name: 'Rounds' });
+    const path = `/api/v1/projects/${project.id}`;
+    expect((await h.api(user, 'GET', path)).json.verifyFailLimit).toBe(3);
+    const saved = await h.api(user, 'PUT', `${path}/verify-fail-limit`, { limit: 2 });
+    expect(saved.status).toBe(200);
+    expect(saved.json).toMatchObject({ id: project.id, name: 'Rounds', verifyFailLimit: 2 });
+    for (const refused of [{ limit: 0 }, { limit: -1 }, { limit: 1.5 }, { limit: '2' }, {}]) {
+      expect((await h.api(user, 'PUT', `${path}/verify-fail-limit`, refused)).status).toBe(400);
+    }
+    expect(
+      (await h.api(user, 'PUT', `${path}/verify-fail-limit`, { limit: 2, merge: 'never' })).status,
+    ).toBe(400);
+    expect((await h.api(user, 'GET', path)).json.verifyFailLimit).toBe(2);
+    const none = await h.api(user, 'PUT', `${path}/verify-fail-limit`, { limit: null });
+    expect(none.status).toBe(200);
+    expect(none.json.verifyFailLimit).toBeNull();
   });
 });
 
