@@ -2,13 +2,6 @@ import { describe, expect, test } from 'bun:test';
 import { CONTEXT_NUDGE_START_MARGIN_RATIO, createRunWatch } from '../modules/claude/runWatch';
 import type { RunWatchSettings } from '../modules/claude/runWatch';
 
-/*
- * The context nudge's threshold (modules/claude/runWatch.ts) against the size a run starts at.
- * Medium tier (a hub behaviour with one contract). Bug caught: a successor loaded with its chain's
- * conversation at or near the nudge size was nudged on its first turn, handed off, and its
- * successor was nudged again, so a chain of idle sessions burned context on hand-offs alone.
- */
-
 const NUDGE_TOKENS = 1000;
 const MARGIN_TOKENS = NUDGE_TOKENS * CONTEXT_NUDGE_START_MARGIN_RATIO;
 
