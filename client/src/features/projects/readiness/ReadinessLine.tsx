@@ -132,9 +132,11 @@ const Judged = ({
             <LeadIcon tone={tone} name={ready ? 'checkCircle' : 'warn'} />
             {ready ? (
               <span>
-                <b>Auto-merge ready.</b> All {readiness.kinds.length} verification kinds covered or
-                n/a on <code>{readiness.baseRef}</code>.
-                {waivedCount === 0 ? null : ` ${waivedCount} waived by Chief.`}
+                <b>Auto-merge ready.</b>{' '}
+                {waivedCount === 0
+                  ? `All ${readiness.kinds.length} verification kinds covered or n/a`
+                  : `${readiness.kinds.length - waivedCount} of ${readiness.kinds.length} verification kinds covered or n/a, ${waivedCount} waived by Chief,`}{' '}
+                on <code>{readiness.baseRef}</code>.
               </span>
             ) : (
               <span>
