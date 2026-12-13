@@ -162,3 +162,21 @@ test('Medium: an observer row follows the chat it watches, shows with it, and is
     'observer-old',
   ]);
 });
+
+test('Medium: a retired chat is listed only under Retired, even when its observer is live', () => {
+  const rows = rowsOf([
+    session('retired-chat', { retired: true }),
+    session('live-observer', { mode: 'observe', observes: 'retired-chat' }),
+  ]);
+  const ids = (chip: 'all' | 'live' | 'idle' | 'retired'): Array<string> =>
+    arrangeRows(rows, '', chip, defaultSessionSort).map((row) => row.session.id);
+  expect([ids('all'), ids('live'), ids('idle')]).toEqual([[], [], []]);
+  expect(ids('retired')).toEqual(['retired-chat']);
+  const bothRetired = rowsOf([
+    session('retired-chat', { retired: true }),
+    session('retired-observer', { mode: 'observe', observes: 'retired-chat', retired: true }),
+  ]);
+  expect(
+    arrangeRows(bothRetired, '', 'retired', defaultSessionSort).map((row) => row.session.id),
+  ).toEqual(['retired-chat', 'retired-observer']);
+});

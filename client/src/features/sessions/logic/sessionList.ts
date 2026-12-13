@@ -101,7 +101,8 @@ const newestRecent: SortState = { key: 'recent', direction: 'desc' };
 /**
  * What the list shows, in order: the chats that match the search and chip, sorted, each followed by
  * the observers under it that match, newest first. A chat that does not match itself still shows
- * when an observer under it does, so the observer is never listed without what it watches. `rows`
+ * when an observer under it does, so the observer is never listed without what it watches, except
+ * that a retired chat is only ever listed under Retired, whatever its observer's state. `rows`
  * holds each observer only with the chat it watches.
  */
 export const arrangeRows = (
@@ -117,7 +118,9 @@ export const arrangeRows = (
   );
   const watched = new Set(observers.map(({ session }) => session.observes));
   const chats = chatRows(rows).filter(
-    (row) => watched.has(row.session.id) || filterRows([row], query, chip).length > 0,
+    (row) =>
+      filterRows([row], query, chip).length > 0 ||
+      (watched.has(row.session.id) && (chip === 'retired' || !row.session.retired)),
   );
   return sortedBy(chats, sessionColumns, sort).flatMap((chat) => [
     chat,

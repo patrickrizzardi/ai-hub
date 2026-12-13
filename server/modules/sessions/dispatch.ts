@@ -37,6 +37,7 @@ import { turnStarter } from './turnStarter';
 import type { Runner } from './turnStarter';
 import { buildRunOptions } from './runOptions';
 import type { Emit } from './noting';
+import { reviveObserversOf } from './retireCascade';
 import { ownedSession, publishSessionUpdated } from './sessions';
 import { inSessionOrder } from './sessionOrder';
 import { followDispatched } from './followDispatched';
@@ -507,6 +508,9 @@ const continueSession = async (
     if (revive && session.retired) {
       await Session.update({ retired: false }, { where: { id: session.id, userId }, silent: true });
       publishSessionUpdated(userId, session.id);
+      for (const observerId of await reviveObserversOf(userId, session.id)) {
+        publishSessionUpdated(userId, observerId);
+      }
     }
     // The library as it stands for this message: the hub tools and org chart text are worked out
     // again, as the definition, rules and runbooks are read again, and what differs from what the

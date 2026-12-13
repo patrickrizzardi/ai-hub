@@ -2914,6 +2914,47 @@ describe('retiring a session with sub-agents', () => {
     expect(await retiredOf(lead, child, grandchild)).toEqual([false, true, true]);
   });
 
+  // High tier (data integrity). Bug caught (card #2429): retiring a chat left its observer live, and
+  // the live observer dragged the retired chat back into the owner's list; the owner's PATCH or
+  // message bringing the chat back left its observer retired. An observer of another chat is left.
+  test('retires the observer with its chat and brings it back with the chat, by PATCH or by a message', async () => {
+    const { default: Session } = await import('../database/models/Session');
+    const { saveObserverSession } = await import('../modules/observers/store');
+    const chat = await startSession(socket, owner.agentId, owner.projectId);
+    const otherChat = await startSession(socket, owner.agentId, owner.projectId);
+    const observerOf = async (root: string): Promise<string> => {
+      const chatRow = await Session.findByPk(root);
+      if (chatRow === null) throw new Error('the chat is missing');
+      const observer = await Session.create({
+        id: crypto.randomUUID(),
+        userId: owner.user,
+        accountId: chatRow.accountId,
+        agentId: owner.agentId,
+        mode: 'observe',
+      });
+      await saveObserverSession(
+        { userId: owner.user, observerAgentId: owner.agentId, rootSessionId: root },
+        observer.id,
+      );
+      return observer.id;
+    };
+    const observer = await observerOf(chat);
+    const otherObserver = await observerOf(otherChat);
+
+    await h.api(owner.user, 'PATCH', `/api/v1/sessions/${chat}`, { retired: true });
+    expect(await retiredOf(chat, observer, otherObserver)).toEqual([true, true, false]);
+
+    await h.api(owner.user, 'PATCH', `/api/v1/sessions/${chat}`, { retired: false });
+    expect(await retiredOf(chat, observer, otherObserver)).toEqual([false, false, false]);
+
+    await h.api(owner.user, 'PATCH', `/api/v1/sessions/${chat}`, { retired: true });
+    const turnsEnded = (): number => socket.received.filter((m) => m.type === 'turnEnd').length;
+    const endedBefore = turnsEnded();
+    socket.send({ type: 'send', sessionId: chat, text: 'are you there' });
+    await socket.next((m) => m.type === 'turnEnd' && turnsEnded() > endedBefore);
+    expect(await retiredOf(chat, observer, otherObserver)).toEqual([false, false, false]);
+  });
+
   // High tier (data integrity). Bug caught (card #845): a retire that goes ahead while a sub-agent
   // is mid-run, or one refused after retiring part of the tree, or a refusal that does not say which
   // sub-agent to stop.
