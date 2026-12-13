@@ -46,6 +46,7 @@ const verdictOf = (overrides: Partial<DoorVerdict>): DoorVerdict => ({
       subjects: ['billing.plan'],
     },
   ],
+  waivedKinds: [],
   ci: {
     checks: [
       { name: 'unit', verdict: 'pass' },
@@ -302,6 +303,16 @@ test('an address that names no pull request says so', async () => {
   const hub = fakeHub([]);
   render(<Harness transport={hub.transport} address="/projects/7/pulls/abc" />);
   expect(await screen.findByText('This address names no pull request')).toBeDefined();
+});
+
+test('Medium: a waived kind read as passed or n/a is shown with its reason as waived', async () => {
+  const hub = fakeHub([
+    verdictOf({ waivedKinds: [{ id: 'typecheck', reason: 'no Windows runner' }] }),
+  ]);
+  render(<Harness transport={hub.transport} />);
+
+  const waived = await screen.findByRole('region', { name: 'Waived by Chief' });
+  expect(waived.textContent).toContain('typecheck waived: no Windows runner');
 });
 
 // Bug: a missing feature map reads as "nothing touched", so a PR with no way to be driven looks harmless.

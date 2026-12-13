@@ -21,6 +21,15 @@ export const quoteUntrusted = (text: string): string =>
     .replaceAll(MARKDOWN_PUNCTUATION, (punctuation) => `\\${punctuation}`)
     .replaceAll('@', '@​');
 
+const waivedLines = (waivedKinds: DoorVerdictView['waivedKinds']): Array<string> =>
+  waivedKinds.length === 0
+    ? []
+    : [
+        '',
+        '**Waived by Chief (not passed, not n/a: no check ran for these kinds):**',
+        ...waivedKinds.map((kind) => `- ${kind.id} waived: ${quoteUntrusted(kind.reason)}`),
+      ];
+
 const ciLine = (ci: NonNullable<DoorVerdictView['ci']>): string => {
   const failed = ci.checks.filter((check) => check.verdict === 'fail').length;
   const pending = ci.checks.filter((check) => check.verdict === 'pending').length + ci.running;
@@ -39,6 +48,7 @@ export const renderProofComment = (view: DoorVerdictView, pageUrl: string): stri
     '',
     ...shown.map((reason) => `- ${quoteUntrusted(reason.text)}`),
     ...(hidden > 0 ? [`- …and ${hidden} more on the proof page`] : []),
+    ...waivedLines(view.waivedKinds),
     ...(view.ci === null ? [] : ['', ciLine(view.ci)]),
     '',
     '_Dry run: the hub merges nothing on this. It edits this comment when the head changes._',

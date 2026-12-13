@@ -21,6 +21,7 @@ const viewWith = (reasonTexts: Array<string>): DoorVerdictView => ({
   baseRef: 'main',
   verdict: 'needsChief',
   reasons: reasonTexts.map((text) => ({ kind: 'door', text, subjects: [] })),
+  waivedKinds: [],
   ci: null,
   touchedEntries: [],
   drives: [],
@@ -47,6 +48,16 @@ describe('the proof comment body, which quotes pull request text anyone can choo
   test('keeps the whole body after a reason that opens an HTML comment', () => {
     const body = renderProofComment(viewWith(['<!-- hides the rest']), 'https://hub.example');
     expect(Bun.markdown.html(body)).toContain('Dry run: the hub merges nothing');
+  });
+
+  test('shows each waived kind with its reason, apart from the verdict reasons', () => {
+    const view = {
+      ...viewWith([]),
+      waivedKinds: [{ id: 'typecheck', reason: 'no Windows runner' }],
+    };
+    const body = renderProofComment(view, 'https://hub.example');
+    expect(body).toContain('Waived by Chief');
+    expect(body).toContain('- typecheck waived: no Windows runner');
   });
 
   test('breaks an @mention so quoting a name never notifies that user', () => {

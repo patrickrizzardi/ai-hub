@@ -13,17 +13,19 @@ import {
   setupRowsOf,
 } from './readinessModel';
 
-type ChipTone = 'covered' | 'na' | 'missing';
+type ChipTone = 'covered' | 'na' | 'waived' | 'missing';
 
 const chipLook: Record<ChipTone, string> = {
   covered: 'border-ok-edge bg-ok-soft text-ok',
   na: 'border-dashed border-control-edge bg-transparent font-medium text-prose',
+  waived: 'border-warn-hair bg-transparent text-warn',
   missing: 'border-warn-hair bg-warn-wash text-warn',
 };
 
 const chipIcon: Record<ChipTone, 'check' | 'minus' | 'warn'> = {
   covered: 'check',
   na: 'minus',
+  waived: 'warn',
   missing: 'warn',
 };
 
@@ -113,6 +115,14 @@ const KindEvidence = ({ kind }: { readonly kind: KindReadiness }): ReactElement 
       </>
     );
   }
+  if (kind.state === 'waived') {
+    return (
+      <>
+        <StatusChip tone="waived" label="Waived" />
+        <Why>waived by Chief: “{kind.reason}”</Why>
+      </>
+    );
+  }
   return (
     <>
       <StatusChip tone="missing" label="Missing" />
@@ -150,7 +160,7 @@ const KindGroup = ({
     <GroupHead
       title={title}
       subtitle={subtitle}
-      count={`${kinds.filter(isCoveredOrNa).length} of ${kinds.length} covered or n/a`}
+      count={`${kinds.filter(isCoveredOrNa).length} of ${kinds.length} covered, n/a or waived`}
     />
     <ul aria-label={title} className="m-0 list-none p-0">
       {kinds.map((kind) => (

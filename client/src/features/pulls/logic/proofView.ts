@@ -22,6 +22,7 @@ export interface ProofView {
   readonly computedAt: string;
   readonly verdict: VerdictKind;
   readonly reasons: ReadonlyArray<string>;
+  readonly waivedKinds: ReadonlyArray<{ readonly id: string; readonly reason: string }>;
   readonly mapReason: string | null;
   readonly drives: ReadonlyArray<TaggedDrive>;
   readonly entries: ReadonlyArray<TouchedEntry>;
@@ -47,6 +48,7 @@ export const proofViewOf = (verdict: DoorVerdict): ProofView => {
     computedAt: verdict.computedAt,
     verdict: verdict.verdict,
     reasons: verdict.reasons.map((reason) => reason.text),
+    waivedKinds: verdict.waivedKinds,
     mapReason: verdict.reasons.find((reason) => reason.kind === 'map')?.text ?? null,
     drives: tagDrives(drives),
     entries,
