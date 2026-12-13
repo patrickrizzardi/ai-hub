@@ -21,6 +21,10 @@ import { sessionsBelow } from './sessions';
  *
  * A session the owner handed over (handover.ts) is the owner's own top-level session, so the cascade
  * skips it and its whole subtree: neither retired nor counted in the refusal.
+ *
+ * The observer sessions of a retired chat (observerSessions rows whose rootSessionId is the chat) go
+ * with it and come back with it (observerSessionsOf, reviveObserversOf), so a live observer never
+ * keeps a retired chat in the owner's list.
  */
 
 // A sub-agent that is running, for the refusal text.
@@ -83,6 +87,48 @@ export const retireSessions = async (
      WHERE "userId" = $1 AND "id" = ANY($2::uuid[]) AND "retired" = false
      RETURNING "id"`,
     { bind: [userId, [...ids]], type: QueryTypes.SELECT, transaction },
+  );
+  return rows.map((row) => row.id);
+};
+
+// The sessions that currently observe this chat, from their observerSessions rows.
+export const observerSessionsOf = async (
+  userId: number,
+  rootSessionId: string,
+  transaction?: Transaction,
+): Promise<Array<string>> => {
+  const rows = await sequelize.query<{ sessionId: string }>(
+    `SELECT "sessionId" FROM "observerSessions"
+     WHERE "userId" = $1 AND "rootSessionId" = $2`,
+    {
+      bind: [userId, rootSessionId],
+      type: QueryTypes.SELECT,
+      ...(transaction === undefined ? {} : { transaction }),
+    },
+  );
+  return rows.map((row) => row.sessionId);
+};
+
+/*
+ * Brings back the retired observer sessions of a chat that came back, and answers the ids it
+ * changed. A raw update leaves updatedAt alone, as retiring does.
+ */
+export const reviveObserversOf = async (
+  userId: number,
+  rootSessionId: string,
+  transaction?: Transaction,
+): Promise<Array<string>> => {
+  const rows = await sequelize.query<{ id: string }>(
+    `UPDATE "sessions" SET "retired" = false
+     WHERE "userId" = $1 AND "retired" = true
+       AND "id" IN (SELECT "sessionId" FROM "observerSessions"
+                    WHERE "userId" = $1 AND "rootSessionId" = $2)
+     RETURNING "id"`,
+    {
+      bind: [userId, rootSessionId],
+      type: QueryTypes.SELECT,
+      ...(transaction === undefined ? {} : { transaction }),
+    },
   );
   return rows.map((row) => row.id);
 };
