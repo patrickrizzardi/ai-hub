@@ -49,7 +49,7 @@ export const JobEditor = ({ job, onBack, onCreated, onDeleted }: JobEditorProps)
   const phone = useMediaQuery(phoneQuery);
   const timeZone = browserTimeZone();
   const form = useJobForm(job, now, timeZone, onCreated);
-  const runs = useJobRuns(job?.id ?? 0, LAST_RUNS);
+  const runs = useJobRuns(job?.id ?? 0, LAST_RUNS, job !== null);
   const [deleting, setDeleting] = useState(false);
   const nameField = useRef<HTMLInputElement>(null);
   const note = finishedNote(job, form.changes.length > 0);
