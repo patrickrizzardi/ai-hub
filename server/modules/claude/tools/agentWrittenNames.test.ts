@@ -172,6 +172,9 @@ const ops = {
     markCount: 0,
     marksText: '',
     frames: [{ id: 'f1', label: HOSTILE, kind: 'markdown', width: 800, content: 'frame' }],
+    images: [],
+    notShown: [],
+    driveLog: null,
   }),
   forwardImage: async () => ({ sessionId: 's9', agentName: HOSTILE, imageId: 'i1' }),
   boardRead: async () => ({
