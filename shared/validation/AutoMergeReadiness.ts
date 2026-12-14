@@ -18,6 +18,7 @@ export const KindReadinessSchema = v.variant('state', [
     defines: v.array(v.string()),
   }),
   v.object({ ...KindBaseFields, state: v.literal('na'), reason: v.string() }),
+  v.object({ ...KindBaseFields, state: v.literal('waived'), reason: v.string() }),
   v.object({ ...KindBaseFields, state: v.literal('missing'), problem: v.string() }),
 ]);
 

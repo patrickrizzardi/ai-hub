@@ -12,6 +12,7 @@ import { FEATURE_MAP_PATH } from './featureMap';
 export type KindStatus =
   | { id: string; state: 'covered'; check: string; defines: Array<string> }
   | { id: string; state: 'na'; reason: string }
+  | { id: string; state: 'waived'; reason: string }
   | { id: string; state: 'missing'; problem: string };
 
 export interface Readiness {
@@ -46,6 +47,9 @@ const kindsOf = (
       };
     }
     if (mapping.kind === 'na') return { id: category.id, state: 'na', reason: mapping.reason };
+    if (mapping.kind === 'waived') {
+      return { id: category.id, state: 'waived', reason: mapping.reason };
+    }
     if (mapping.defines.length === 0) {
       return {
         id: category.id,

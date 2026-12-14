@@ -119,6 +119,7 @@ const Judged = ({
   const detailId = useId();
   const ready = readiness.state === 'ready';
   const items = missingItemsOf(readiness);
+  const waivedCount = readiness.kinds.filter((kind) => kind.state === 'waived').length;
   const tone: Tone = ready ? 'ok' : 'warn';
   return (
     <div>
@@ -131,8 +132,11 @@ const Judged = ({
             <LeadIcon tone={tone} name={ready ? 'checkCircle' : 'warn'} />
             {ready ? (
               <span>
-                <b>Auto-merge ready.</b> All {readiness.kinds.length} verification kinds covered or
-                n/a on <code>{readiness.baseRef}</code>.
+                <b>Auto-merge ready.</b>{' '}
+                {waivedCount === 0
+                  ? `All ${readiness.kinds.length} verification kinds covered or n/a`
+                  : `${readiness.kinds.length - waivedCount} of ${readiness.kinds.length} verification kinds covered or n/a, ${waivedCount} waived by Chief,`}{' '}
+                on <code>{readiness.baseRef}</code>.
               </span>
             ) : (
               <span>

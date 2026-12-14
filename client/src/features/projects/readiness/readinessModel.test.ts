@@ -7,7 +7,7 @@ import { missingItemsOf } from './readinessModel';
 const kind = (id: string, state: KindReadiness['state']): KindReadiness => {
   const shared = { id, group: 'core' as const, catches: 'something' };
   if (state === 'covered') return { ...shared, state, check: 'validate', defines: ['a.json'] };
-  if (state === 'na') return { ...shared, state, reason: 'none here' };
+  if (state === 'na' || state === 'waived') return { ...shared, state, reason: 'none here' };
   return { ...shared, state, problem: 'not in verification.json' };
 };
 

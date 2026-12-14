@@ -305,6 +305,31 @@ describe('the verdict', () => {
     );
   });
 
+  test('High: a waived kind with every other kind green is wouldAutoMerge, and a waiver never stands in for CI', () => {
+    const manifest: ManifestFacts = {
+      kind: 'ok',
+      mappings: { ...readyManifest.mappings, typecheck: { kind: 'waived', reason: 'no runner' } },
+    };
+    expect(decideVerdict(facts({ manifest }))).toEqual({
+      verdict: 'wouldAutoMerge',
+      reasons: [],
+      missing: [],
+    });
+    const noCi = decideVerdict(facts({ manifest, ci: { checks: [], running: 0 } }));
+    expect(noCi.verdict).toBe('noProof');
+  });
+
+  test('High: a pull request adding a waiver to verification.json is the verification one-way door', () => {
+    const decision = decideVerdict(facts({ files: [file('verification.json')] }));
+    expect(decision.verdict).toBe('needsChief');
+    expect(decision.reasons).toContainEqual(
+      expect.objectContaining({
+        kind: 'door',
+        text: expect.stringContaining('One-way door (verification)'),
+      }),
+    );
+  });
+
   test.each([
     [
       'no manifest',
@@ -704,6 +729,30 @@ describe('the verification manifest', () => {
       expect(parsed.ok ? '' : parsed.problem).toContain(problem);
     },
   );
+
+  test.each([
+    ['an empty reason', '""'],
+    ['a blank reason', '"   "'],
+    ['a number', '1'],
+    ['null', 'null'],
+    ['an object', '{"why":"x"}'],
+    ['an extra key', '"x","check":"ci"'],
+  ])(
+    'High: a waiver with %s is refused naming the kind, never read as satisfied',
+    (_name, value) => {
+      const parsed = parseManifest(`{"categories":{"typecheck":{"waived":${value}}}}`);
+      expect(parsed.ok).toBe(false);
+      expect(parsed.ok ? '' : parsed.problem).toContain('categories.typecheck');
+      expect(parsed.ok ? '' : parsed.problem).toContain('waived');
+    },
+  );
+
+  test('High: a waiver is read as its own kind, never as n/a', () => {
+    expect(parseManifest('{"categories":{"typecheck":{"waived":"no Windows runner"}}}')).toEqual({
+      ok: true,
+      mappings: { typecheck: { kind: 'waived', reason: 'no Windows runner' } },
+    });
+  });
 
   test('High: a manifest check or an n/a with a reason is read as written', () => {
     expect(

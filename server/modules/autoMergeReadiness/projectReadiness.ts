@@ -101,7 +101,9 @@ export const projectReadiness = async (
         if (kind.state === 'covered') {
           return { ...shared, state: kind.state, check: kind.check, defines: kind.defines };
         }
-        if (kind.state === 'na') return { ...shared, state: kind.state, reason: kind.reason };
+        if (kind.state === 'na' || kind.state === 'waived') {
+          return { ...shared, state: kind.state, reason: kind.reason };
+        }
         return { ...shared, state: kind.state, problem: kind.problem };
       }),
     };

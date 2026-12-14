@@ -7,6 +7,7 @@ import type {
   DoorVerdictView,
   DriveProof,
   TouchedEntry,
+  WaivedKind,
 } from '../../../shared/validation/DoorVerdict';
 
 /*
@@ -24,6 +25,7 @@ export interface VerdictInputs {
   changedFiles: Array<string>;
   labels: Array<string>;
   ci: CiSummary | null;
+  waivedKinds?: Array<WaivedKind>;
   touchedEntries: Array<TouchedEntry>;
   featureMap: { state: 'ok' | 'missing' | 'unreadable'; entryIds: Array<string> };
   drives: Array<DriveProof>;
@@ -62,6 +64,7 @@ const viewOf = (row: VerdictRow): DoorVerdictView => ({
   changedFileCount: row.inputs.changedFileCount,
   baseRef: row.inputs.baseRef ?? null,
   reasons: row.reasons,
+  waivedKinds: row.inputs.waivedKinds ?? [],
   ci: row.inputs.ci,
   touchedEntries: row.inputs.touchedEntries,
   drives: row.inputs.drives,

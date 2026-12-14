@@ -12,6 +12,7 @@ import { CiPanel, CoverageGrid, DriveList } from './DriveRail';
 import { DrivePlayer } from './DrivePlayer';
 import { PageBar } from './ProofStates';
 import { VerdictStrip } from './VerdictStrip';
+import { WaivedKinds } from './WaivedKinds';
 
 const timeText = (iso: string): string =>
   new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
@@ -125,6 +126,7 @@ export const ProofBody = ({
         touchesNoScreen={view.touchesNoScreen}
         olderHeadSha={choice.older ? shortSha(view.headSha) : null}
       />
+      <WaivedKinds kinds={view.waivedKinds} />
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_400px] max-lg:grid-cols-1">
         <div className="grid content-start gap-5 bg-bg px-5 py-[18px] max-sm:px-3.5">
           {view.touchesNoScreen ? <PrContentPanel view={view} /> : null}

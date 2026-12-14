@@ -61,7 +61,7 @@ export const setupRowsOf = (readiness: AutoMergeReadiness): Array<SetupRow> => {
   const rows: Array<SetupRow> = [
     {
       id: 'verification.json',
-      catches: 'maps each kind to a check, or n/a with a reason',
+      catches: 'maps each kind to a check, n/a with a reason, or waived by Chief',
       state: manifest.state === 'found' ? 'found' : 'missing',
       detail: manifestDetail(readiness),
     },

@@ -153,6 +153,13 @@ export const TouchedEntrySchema = v.object({
 
 export type TouchedEntry = v.InferOutput<typeof TouchedEntrySchema>;
 
+export const WaivedKindSchema = v.object({
+  id: v.string(),
+  reason: v.string(),
+});
+
+export type WaivedKind = v.InferOutput<typeof WaivedKindSchema>;
+
 export const DoorVerdictViewSchema = v.object({
   projectId: v.number(),
   prNumber: v.number(),
@@ -167,6 +174,7 @@ export const DoorVerdictViewSchema = v.object({
   baseRef: v.nullable(v.string()),
   verdict: v.picklist(doorVerdicts),
   reasons: v.array(DoorReasonSchema),
+  waivedKinds: v.array(WaivedKindSchema),
   // CI as read when the verdict was computed; null when the stored verdict holds none
   ci: v.nullable(CiSummarySchema),
   // every feature-map entry the changed files touch, whatever the verdict (empty when the map is

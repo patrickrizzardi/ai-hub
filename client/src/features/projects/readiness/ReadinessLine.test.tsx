@@ -136,3 +136,28 @@ test('the line says ready, then names what a not-ready project is missing and ex
     screen.getByRole('link', { name: 'Open verification.json on GitHub ↗' }).getAttribute('href'),
   ).toBe('https://github.com/chief/thrively/blob/main/verification.json');
 });
+
+test('Medium: a waived kind read as covered or n/a is counted and shown as waived with Chief’s reason', async () => {
+  const user = userEvent.setup({ delay: null });
+  const waivedView: AutoMergeReadiness = {
+    ...readyView,
+    kinds: [
+      covered('format'),
+      {
+        id: 'typecheck',
+        group: 'core',
+        catches: 'type errors',
+        state: 'waived',
+        reason: 'no Windows runner',
+      },
+    ],
+  };
+  render(<Harness transport={hubAnswering([waivedView])} />);
+  const status = await screen.findByRole('status');
+  expect(status.textContent).toContain(
+    '1 of 2 verification kinds covered or n/a, 1 waived by Chief',
+  );
+  await user.click(screen.getByRole('button', { name: 'Read more' }));
+  expect(screen.getByText('Waived')).toBeDefined();
+  expect(screen.getByText(/waived by Chief: “no Windows runner”/u)).toBeDefined();
+});

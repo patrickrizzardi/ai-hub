@@ -4,6 +4,7 @@ import { WorktreeError } from '../worktrees/errors';
 import { asGithub, gitTokenOf, repoProjectOf } from '../worktrees/project';
 import { touchedEntries } from './touched';
 import { decideVerdict } from './decide';
+import { waivedKinds } from './manifest';
 import { DoorVerdictError } from './errors';
 import { readChangedFiles, readCi, readPullRequest, readReadinessFacts } from './gather';
 import { CHANGED_FILES_KEPT, drivesAt, saveVerdict, storedVerdicts } from './store';
@@ -100,6 +101,7 @@ export const computeDoorVerdict = async (
       changedFiles: changed.files.slice(0, CHANGED_FILES_KEPT).map((file) => file.path),
       labels,
       ci: { checks: [...ci.checks], running: ci.running },
+      waivedKinds: manifest.kind === 'ok' ? waivedKinds(manifest.mappings) : [],
       touchedEntries: touchedEntries(map, changed.files, drives),
       featureMap: {
         state: map.kind,

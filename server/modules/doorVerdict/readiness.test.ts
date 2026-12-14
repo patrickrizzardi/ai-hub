@@ -47,6 +47,31 @@ test('readiness gives every kind its status, with the check and files, the reaso
   expect(missing.length).toBeGreaterThan(0);
 });
 
+test('readiness counts a waived kind as satisfied and keeps it apart from n/a', () => {
+  const waived = VERIFICATION_CATEGORIES[0]?.id ?? '';
+  const { kinds, missing } = readinessOf({
+    manifest: {
+      kind: 'ok',
+      mappings: Object.fromEntries(
+        VERIFICATION_CATEGORIES.map((category) => [
+          category.id,
+          category.id === waived
+            ? { kind: 'waived', reason: 'no Windows runner' }
+            : { kind: 'na', reason: 'none' },
+        ]),
+      ),
+    },
+    map: { kind: 'missing' },
+    baseFiles: { kind: 'ok', paths: [], symlinks: [] },
+  });
+  expect(kinds.find((kind) => kind.id === waived)).toEqual({
+    id: waived,
+    state: 'waived',
+    reason: 'no Windows runner',
+  });
+  expect(missing).toEqual([]);
+});
+
 test('readiness gives no kinds when the manifest could not be read, and every kind missing when there is none', () => {
   const facts = {
     map: { kind: 'missing' as const },
