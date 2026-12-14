@@ -121,5 +121,5 @@ jobs:
       - if: failure()
         run: |
           grep -E '^\(fail\)' test.log | sort -u || true
-          sed -i "s/mockImplementation(() => undefined)/mockImplementation((...lines) => { console.warn(...lines); })/" server/test/worktree-sandbox.test.ts
-          bun run test server/test/worktree-sandbox.test.ts 2>&1 | grep -iE 'exited with|bwrap|bubblewrap|stand-in' | head -40 || true
+          sed -i "s/mockImplementation(() => undefined)/mockImplementation((...lines) => { console.warn(...lines); })/; s/\\.catch(() => undefined)/.catch((caught) => { console.warn('SWALLOWED', caught); })/g" server/test/worktree-sandbox.test.ts
+          bun run test server/test/worktree-sandbox.test.ts 2>&1 | grep -vE 'ACCESS|^\(pass\)' | grep -B3 -A30 -E 'SWALLOWED|exited with|^error:|Expected|Received|ENOENT' | head -80 || true
