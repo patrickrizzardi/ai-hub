@@ -67,6 +67,7 @@ interface Shown {
   message: string;
   rules: Array<IndexedRule>;
   notes: Array<IndexedNote>;
+  projectName: string | null;
 }
 const shown: Array<Shown> = [];
 type Answer = (shownNow: Shown) => Promise<PickAnswer>;
@@ -75,8 +76,8 @@ let answer: Answer = pickNothing;
 const fakePicker: RulePicker = {
   model: 'fake-picker',
   timeoutMs: 500,
-  pick: async (message, rules, _signal, { notes }) => {
-    const now = { message, rules, notes };
+  pick: async (message, rules, _signal, { notes, projectName }) => {
+    const now = { message, rules, notes, projectName };
     shown.push(now);
     return answer(now);
   },
@@ -235,7 +236,8 @@ describe('one picker call per kind', () => {
 
   // Medium tier. Bug caught (card #1695): rules and notes asked in one call again (the notes index
   // crowding rules out of the pick), a call made for a kind the agent has none of, or an agent
-  // with notes only that is never asked.
+  // with notes only that is never asked. Bug caught (card #2517): a call made without the session's
+  // project name, so a VPM-only note is picked in a Talo session.
   test('is a rules call and a notes call, each only for a kind the agent has', async () => {
     const w = await world();
     const rulesOnly = await h.newAgent(w.user, { name: 'RulesOnly', projectIds: [w.home] });
@@ -263,9 +265,16 @@ describe('one picker call per kind', () => {
     const socket = h.connect(w.user);
     await socket.opened;
     try {
-      const callsFor = async (agentId: number): Promise<Array<Shown>> => {
+      const callsFor = async (
+        agentId: number,
+        projectId: number | null = w.home,
+      ): Promise<Array<Shown>> => {
         const before = shown.length;
-        await send(socket, { agentId, projectId: w.home }, 'hello there');
+        await send(
+          socket,
+          projectId === null ? { agentId } : { agentId, projectId },
+          'hello there',
+        );
         return shown.slice(before);
       };
       const withBoth = await callsFor(w.agent);
@@ -276,6 +285,10 @@ describe('one picker call per kind', () => {
       expect(rulesCall?.notes).toEqual([]);
       expect(notesCall?.rules).toEqual([]);
       expect(notesCall?.notes).toHaveLength(1);
+      expect(withBoth.map((call) => call.projectName)).toEqual(['Home', 'Home']);
+      const withoutProject = await callsFor(w.agent, null);
+      expect(withoutProject).toHaveLength(2);
+      expect(withoutProject.map((call) => call.projectName)).toEqual([null, null]);
       const rulesAlone = await callsFor(rulesOnly);
       expect(rulesAlone).toHaveLength(1);
       expect(rulesAlone[0]?.notes).toEqual([]);
