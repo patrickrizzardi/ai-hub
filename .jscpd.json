@@ -1,0 +1,6 @@
+{
+  "minTokens": 50,
+  "threshold": 15.73,
+  "ignore": ["**/*.spec.ts", "**/*.test.ts", "**/*.test.ts.snap"],
+  "reporters": ["console"]
+}
