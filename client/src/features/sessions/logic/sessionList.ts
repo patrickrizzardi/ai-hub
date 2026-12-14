@@ -92,42 +92,10 @@ export const rowOf = (
   names: Pick<SessionRow, 'agent' | 'project' | 'handedTo' | 'dispatchedBy'>,
 ): SessionRow => ({ session, ...names, context: contextOf(session) });
 
-/** The rows that are chats of their own: every row but the observers listed under a watched chat. */
-export const chatRows = (rows: ReadonlyArray<SessionRow>): Array<SessionRow> =>
-  rows.filter(({ session }) => session.observes === null);
-
-const newestRecent: SortState = { key: 'recent', direction: 'desc' };
-
-/**
- * What the list shows, in order: the chats that match the search and chip, sorted, each followed by
- * the observers under it that match, newest first. A chat that does not match itself still shows
- * when an observer under it does, so the observer is never listed without what it watches, except
- * that a retired chat is only ever listed under Retired, whatever its observer's state. `rows`
- * holds each observer only with the chat it watches.
- */
+/** What the list shows, in order: the rows that match the search and chip, sorted. */
 export const arrangeRows = (
   rows: ReadonlyArray<SessionRow>,
   query: string,
   chip: SessionChip,
   sort: SortState,
-): Array<SessionRow> => {
-  const observers = filterRows(
-    rows.filter(({ session }) => session.observes !== null),
-    query,
-    chip,
-  );
-  const watched = new Set(observers.map(({ session }) => session.observes));
-  const chats = chatRows(rows).filter(
-    (row) =>
-      filterRows([row], query, chip).length > 0 ||
-      (watched.has(row.session.id) && (chip === 'retired' || !row.session.retired)),
-  );
-  return sortedBy(chats, sessionColumns, sort).flatMap((chat) => [
-    chat,
-    ...sortedBy(
-      observers.filter(({ session }) => session.observes === chat.session.id),
-      sessionColumns,
-      newestRecent,
-    ),
-  ]);
-};
+): Array<SessionRow> => sortedBy(filterRows(rows, query, chip), sessionColumns, sort);

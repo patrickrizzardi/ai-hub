@@ -5,7 +5,6 @@ import type { SessionView } from '../api/types';
 import type { SessionRow } from './sessionList';
 import {
   arrangeRows,
-  chatRows,
   chipCount,
   defaultSessionSort,
   filterRows,
@@ -140,43 +139,17 @@ test('Medium: a session waiting on Chief or with a running agent below it is und
   expect(chipCount(rows, 'live')).toBe(3);
 });
 
-test('Medium: an observer row follows the chat it watches, shows with it, and is no chat of its own', () => {
+test('Medium: a retired row is listed only under Retired, whatever the sort', () => {
   const rows = rowsOf([
-    session('older', { lastRunAt: stamp(1) }),
-    session('watched', { lastRunAt: stamp(5), state: 'running', active: true }),
-    session('observer-old', { mode: 'observe', observes: 'watched', lastRunAt: stamp(2) }),
-    session('observer-new', { mode: 'observe', observes: 'watched', lastRunAt: stamp(4) }),
-  ]);
-  const ids = (shown: ReadonlyArray<SessionRow>): Array<string> =>
-    shown.map((row) => row.session.id);
-  expect(ids(chatRows(rows))).toEqual(['older', 'watched']);
-  expect(ids(arrangeRows(rows, '', 'all', { key: 'recent', direction: 'desc' }))).toEqual([
-    'watched',
-    'observer-new',
-    'observer-old',
-    'older',
-  ]);
-  expect(ids(arrangeRows(rows, '', 'live', defaultSessionSort))).toEqual(['watched']);
-  expect(ids(arrangeRows(rows, 'observer-old', 'all', defaultSessionSort))).toEqual([
-    'watched',
-    'observer-old',
-  ]);
-});
-
-test('Medium: a retired chat is listed only under Retired, even when its observer is live', () => {
-  const rows = rowsOf([
-    session('retired-chat', { retired: true }),
-    session('live-observer', { mode: 'observe', observes: 'retired-chat' }),
+    session('live', { state: 'running', active: true, lastRunAt: stamp(2) }),
+    session('retired-chat', { retired: true, state: 'running', active: true, lastRunAt: stamp(5) }),
   ]);
   const ids = (chip: 'all' | 'live' | 'idle' | 'retired'): Array<string> =>
     arrangeRows(rows, '', chip, defaultSessionSort).map((row) => row.session.id);
-  expect([ids('all'), ids('live'), ids('idle')]).toEqual([[], [], []]);
-  expect(ids('retired')).toEqual(['retired-chat']);
-  const bothRetired = rowsOf([
-    session('retired-chat', { retired: true }),
-    session('retired-observer', { mode: 'observe', observes: 'retired-chat', retired: true }),
+  expect([ids('all'), ids('live'), ids('idle'), ids('retired')]).toEqual([
+    ['live'],
+    ['live'],
+    [],
+    ['retired-chat'],
   ]);
-  expect(
-    arrangeRows(bothRetired, '', 'retired', defaultSessionSort).map((row) => row.session.id),
-  ).toEqual(['retired-chat', 'retired-observer']);
 });
