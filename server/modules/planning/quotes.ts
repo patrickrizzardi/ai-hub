@@ -3,7 +3,8 @@ import type { Transaction } from 'sequelize';
 import { QUOTE_CANDIDATES } from '../../../shared/planning/checks';
 import { sequelize } from '../../database/models';
 import { openingOf } from '../sessions/openingMessage';
-import { typedByOwner, typedWords } from '../sessions/transcript';
+import { ownerTypedWords } from '../sessions/ownerWords';
+import { typedWords } from '../sessions/transcript';
 import type { PlanContext } from './reads';
 
 /*
@@ -66,13 +67,11 @@ const judged = (texts: Array<unknown>): Judged => {
 };
 
 // A stored user message as the owner typed it, or null for an entry that is not a message the owner
-// typed (meta entries, side chains, task notifications, compaction summaries: transcript.ts
-// typedByOwner).
+// typed (sessions/ownerWords.ts).
 const judgeStored = (payload: Record<string, unknown>): Judged | null => {
-  if (payload['isMeta'] === true || payload['isSidechain'] === true) return null;
-  if (!typedByOwner(payload)) return null;
   const texts = messageTexts(payload);
-  return texts === null ? null : judged(texts);
+  const words = texts === null ? null : ownerTypedWords(payload, texts);
+  return words === null ? null : { blocks: words.blocks.map(squeezed), merged: words.merged };
 };
 
 /*

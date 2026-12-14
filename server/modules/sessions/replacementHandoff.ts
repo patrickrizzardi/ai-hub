@@ -43,6 +43,11 @@ export const DISPATCHER_HANDOFF_HEADER =
 export const PREDECESSOR_HANDOFF_HEADER =
   'Handoff from the session you replace (your own predecessor; its words, not the hub’s):';
 
+// Whether a text is the first message of a hand-off or replacement successor: the conversation of
+// earlier sessions and the handoff in one block, which nobody typed as a whole.
+export const isHandoffWrapper = (text: string): boolean =>
+  text.includes(PREDECESSOR_HANDOFF_HEADER) || text.includes(DISPATCHER_HANDOFF_HEADER);
+
 // The original brief in a hand-off successor's first message: the text of the dispatch_agent call
 // that started the chain, exactly as given and labelled with whose words it is (the dispatcher's,
 // not the hub's), or one line saying none is recorded (a session the owner started, or a row from

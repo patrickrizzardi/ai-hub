@@ -2,6 +2,7 @@ import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import { storedCte } from '../sessions/transcriptSql';
 import { answerTextOf, QUESTION_RESULTS_SQL } from './feedQuestions';
+import { isHandoffWrapper } from '../sessions/replacementHandoff';
 import { senderOf, typedByOwner, userWords } from '../sessions/transcript';
 
 export interface FeedLine {
@@ -27,11 +28,7 @@ export interface SessionFeed {
   lines: Array<FeedLine>;
 }
 
-const ENTRIES_SQL = `
-WITH ${storedCte('"id" > $2 AND "id" <= $3')}
-SELECT "id", "type", "fromSessionId", "payload"->'origin' AS "origin",
-  "payload"->'isCompactSummary' AS "compact",
-  CASE
+export const MESSAGE_TEXTS_SQL = `CASE
     WHEN "type" = 'attachment' AND jsonb_typeof("payload"->'attachment'->'prompt') = 'array'
       THEN jsonb_path_query_array("payload"->'attachment'->'prompt', '$[*] ? (@.type == "text").text')
     WHEN "type" = 'attachment' THEN jsonb_build_array("payload"->'attachment'->'prompt')
@@ -39,7 +36,13 @@ SELECT "id", "type", "fromSessionId", "payload"->'origin' AS "origin",
       THEN jsonb_build_array("payload"->'message'->'content')
     WHEN jsonb_typeof("payload"->'message'->'content') = 'array'
       THEN jsonb_path_query_array("payload"->'message'->'content', '$[*] ? (@.type == "text").text')
-  END AS "texts",
+  END`;
+
+const ENTRIES_SQL = `
+WITH ${storedCte('"id" > $2 AND "id" <= $3')}
+SELECT "id", "type", "fromSessionId", "payload"->'origin' AS "origin",
+  "payload"->'isCompactSummary' AS "compact",
+  ${MESSAGE_TEXTS_SQL} AS "texts",
   CASE WHEN "type" = 'assistant' AND jsonb_typeof("payload"->'message'->'content') = 'array'
     THEN jsonb_path_query_array("payload"->'message'->'content', '$[*] ? (@.type == "thinking").thinking')
   END AS "thinking",
@@ -81,7 +84,7 @@ const linesOf = (row: EntryRow, agentName: string): Array<FeedLine> => {
   const toolAnswers = answerLines(row);
   if (toolAnswers.length > 0) return toolAnswers;
   const words = userWords(row.texts ?? []);
-  if (words.text.trim() === '') return [];
+  if (words.text.trim() === '' || isHandoffWrapper(words.text)) return [];
   const sender = senderOf(
     row.fromSessionId,
     words.fromHub,

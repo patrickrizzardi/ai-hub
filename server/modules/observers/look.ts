@@ -4,11 +4,16 @@ import { observedReach } from '../org/reach';
 import { hubSettings } from '../settings/hubSettings';
 import { dispatch, deliverHubMessage, hubAttachOf } from '../sessions/dispatch';
 import { publishObserversChanged, publishSessionUpdated } from '../sessions/sessions';
-import { observerFeedMessage, observerRecapMessage } from '../sessions/hubMessage';
+import {
+  observerFeedMessage,
+  observerRecapMessage,
+  observerRulingsMessage,
+} from '../sessions/hubMessage';
 import type { ObserverFeedSession } from '../sessions/hubMessage';
 import { feedOf, firstCursorOf } from './feed';
 import type { FeedLine } from './feed';
 import { agentNameOf, labelsOf } from './names';
+import { rulingsOf } from './rulings';
 import {
   cursorsOf,
   observerRowOf,
@@ -25,6 +30,7 @@ const WATCHED_MODES: ReadonlyArray<string> = ['work', 'brief'];
 interface Read {
   sessions: Array<ObserverFeedSession>;
   cursors: Map<string, number>;
+  fedFrom: Map<string, number>;
 }
 
 const readFeeds = async (key: ObserverKey, row: ObserverRow | null): Promise<Read> => {
@@ -39,7 +45,7 @@ const readFeeds = async (key: ObserverKey, row: ObserverRow | null): Promise<Rea
   const feeds = await Promise.all(
     members.map(async ({ id, agentName }) => {
       const cursor = stored.get(id) ?? (await firstCursorOf(id));
-      return { id, agentName, feed: await feedOf(id, cursor, agentName) };
+      return { id, agentName, cursor, feed: await feedOf(id, cursor, agentName) };
     }),
   );
   const senderIds = [
@@ -61,6 +67,7 @@ const readFeeds = async (key: ObserverKey, row: ObserverRow | null): Promise<Rea
       return lines.length === 0 ? [] : [{ sessionId: id, agentName, lines }];
     }),
     cursors: new Map(feeds.map(({ id, feed }) => [id, feed.lastMessageId])),
+    fedFrom: new Map(feeds.map(({ id, cursor }) => [id, cursor])),
   };
 };
 
@@ -95,7 +102,7 @@ const startObserverSession = async (key: ObserverKey, text: string): Promise<str
 
 export const look = async (key: ObserverKey): Promise<void> => {
   const row = await observerRowOf(key);
-  const { sessions, cursors } = await readFeeds(key, row);
+  const { sessions, cursors, fedFrom } = await readFeeds(key, row);
   if (sessions.length === 0) {
     if (row !== null) await saveCursors(row.id, cursors);
     return;
@@ -111,7 +118,9 @@ export const look = async (key: ObserverKey): Promise<void> => {
     return;
   }
   const recap = row === null ? [] : [observerRecapMessage(await recentSuggestionsOf(row.id))];
-  const sessionId = await startObserverSession(key, [...recap, feedText].join('\n\n'));
+  const { lines: rulings, omitted } = await rulingsOf(fedFrom);
+  const earlier = rulings.length === 0 ? [] : [observerRulingsMessage(rulings, omitted)];
+  const sessionId = await startObserverSession(key, [...recap, ...earlier, feedText].join('\n\n'));
   const observerId = await saveObserverSession(key, sessionId);
   publishSessionUpdated(key.userId, sessionId);
   await saveCursors(observerId, cursors);

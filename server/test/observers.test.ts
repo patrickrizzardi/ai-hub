@@ -69,9 +69,11 @@ interface World {
   sub: number;
   outsider: number;
   watcher: number;
+  watcherSeat: number;
+  leadSeat: number;
 }
 
-const worldOf = async (): Promise<World> => {
+const worldOf = async ({ observed = true } = {}): Promise<World> => {
   const user = await h.newUser();
   await h.newAccount(user);
   const dispatcherTools = ['mcp__hub__dispatch_agent', 'mcp__hub__wait_for_agents'];
@@ -86,8 +88,8 @@ const worldOf = async (): Promise<World> => {
   );
   const [leadSeat = 0, subSeat = 0, , watcherSeat = 0] = seats;
   await h.newLine(user, leadSeat, subSeat, 'delegate');
-  await h.newLine(user, watcherSeat, leadSeat, 'observe');
-  return { user, lead, sub, outsider, watcher };
+  if (observed) await h.newLine(user, watcherSeat, leadSeat, 'observe');
+  return { user, lead, sub, outsider, watcher, watcherSeat, leadSeat };
 };
 
 const startLead = async (world: World, tag: string): Promise<Run> => {
@@ -431,5 +433,120 @@ describe('the observer run and suggest', () => {
       await Bun.sleep(10);
     }
     release('obs4');
+  });
+});
+
+const RULING_COUNT = 100;
+const RULING_TEXT_LENGTH = 3_000;
+const TOTAL_CAP = 40_000;
+
+const questionAnswer = (text: string): SessionStoreEntry =>
+  ({
+    ...entry('user', [{ type: 'tool_result', tool_use_id: 'ask-1', content: text }]),
+    mcpMeta: { _meta: { 'hub/questionId': crypto.randomUUID() } },
+  }) as unknown as SessionStoreEntry;
+
+const handOff = async (world: World, sessionId: string): Promise<string> => {
+  const { handOffSession } = await import('../modules/sessions/handOff');
+  const successor = await handOffSession(world.user, sessionId, {
+    state: 'HANDOFF_STATE_TEXT',
+    remaining: 'HANDOFF_REMAINING_TEXT',
+    traps: 'HANDOFF_TRAPS_TEXT',
+  });
+  const first = await until(() => runs.find((run) => run.sessionId === successor.id));
+  await store(successor.id, [entry('user', first.prompt)]);
+  return successor.id;
+};
+
+const occurrences = (text: string, needle: string): number => text.split(needle).length - 1;
+
+describe('the rulings a fresh observer is given', () => {
+  test("gives a new observer every ruling the owner typed or answered on a card across a chain of hand-offs, as the owner's, once each, and never the hand-off's own text [Medium] catches an observer that re-raises what the owner settled sessions back, a hand-off's conversation shown as the owner's words, and a rollover observer that is given none", async () => {
+    const world = await worldOf({ observed: false });
+    const first = (await startLead(world, 'rulings-chain')).sessionId;
+    await store(first, [entry('user', 'RULING_TYPED_FIRST_SESSION')]);
+    await store(first, [
+      entry('assistant', [
+        {
+          type: 'tool_use',
+          id: 'ask-1',
+          name: 'mcp__hub__ask_user_question',
+          input: { kind: 'choice', question: 'Which?', options: ['x', 'y'] },
+        },
+      ]),
+      questionAnswer('The owner picked one answer:\n- option 1 of 2: RULING_CARD_FIRST_SESSION'),
+    ]);
+    await store(first, [
+      { ...entry('user', 'TASK_NOTICE_NOT_TYPED'), origin: { kind: 'task-notification' } },
+    ] as unknown as Array<SessionStoreEntry>);
+    await sayAs(first, { text: 'FIRST_SESSION_REPLY' });
+    await store(first, [entry('user', 'RULING_TYPED_LAST_IN_FIRST_SESSION')]);
+    const second = await handOff(world, first);
+    await store(second, [entry('user', 'RULING_TYPED_SECOND_SESSION')]);
+    await sayAs(second, { text: 'SECOND_SESSION_REPLY' });
+    const third = await handOff(world, second);
+    await sayAs(third, { text: 'THIRD_SESSION_REPLY' });
+    await h.newLine(world.user, world.watcherSeat, world.leadSeat, 'observe');
+    await store(third, [entry('user', 'RULING_TYPED_THIRD_SESSION')]);
+    await sayAs(third, { text: 'THIRD_SESSION_NEWEST' });
+    const observerSessionId = await observerSessionOf(world, first);
+    const observer = await observerRunWith(observerSessionId, 'THIRD_SESSION_NEWEST');
+    for (const ruling of [
+      'RULING_TYPED_FIRST_SESSION',
+      'RULING_CARD_FIRST_SESSION',
+      'RULING_TYPED_LAST_IN_FIRST_SESSION',
+      'RULING_TYPED_SECOND_SESSION',
+    ]) {
+      expect(occurrences(observer.prompt, ruling)).toBe(1);
+      expect(observer.prompt).toMatch(
+        new RegExp(`(?:^|\\n)Owner[^\\n]*(?:\\n- [^\\n]*)?${ruling}`),
+      );
+    }
+    expect(observer.prompt).not.toContain('HANDOFF_STATE_TEXT');
+    expect(observer.prompt).not.toContain('TASK_NOTICE_NOT_TYPED');
+    await until(() => (observer.finished ? true : undefined));
+
+    await Session.update({ contextTokens: 900_000 }, { where: { id: observerSessionId } });
+    await updateHubSettings({ contextNudgeTokens: 100_000 });
+    await sayAs(third, { text: 'THIRD_SESSION_AFTER_ROLLOVER' });
+    const rolled = await until(() =>
+      runs.find((run) => run.prompt.includes('THIRD_SESSION_AFTER_ROLLOVER')),
+    );
+    expect(rolled.sessionId).not.toBe(observerSessionId);
+    for (const ruling of [
+      'RULING_TYPED_FIRST_SESSION',
+      'RULING_CARD_FIRST_SESSION',
+      'RULING_TYPED_LAST_IN_FIRST_SESSION',
+      'RULING_TYPED_SECOND_SESSION',
+      'RULING_TYPED_THIRD_SESSION',
+    ]) {
+      expect(occurrences(rolled.prompt, ruling)).toBe(1);
+    }
+    release('rulings-chain');
+  });
+
+  test('keeps the rulings within the size bound and drops the oldest whole rulings first [High] catches a long chain whose rulings grow the first message of an observer without limit, or a cut that drops the newest rulings instead of the oldest', async () => {
+    const world = await worldOf({ observed: false });
+    const first = (await startLead(world, 'rulings-bound')).sessionId;
+    await store(
+      first,
+      Array.from({ length: RULING_COUNT }, (_, number) =>
+        entry(
+          'user',
+          `RULING_NUMBER_${number} ${'x'.repeat(RULING_TEXT_LENGTH)} END_NUMBER_${number}`,
+        ),
+      ),
+    );
+    await sayAs(first, { text: 'BOUND_REPLY' });
+    await h.newLine(world.user, world.watcherSeat, world.leadSeat, 'observe');
+    await store(first, [entry('user', 'LATEST_TYPED_IN_NORMAL_FEED')]);
+    await sayAs(first, { text: 'BOUND_NEWEST' });
+    const observer = await observerRunWith(await observerSessionOf(world, first), 'BOUND_NEWEST');
+    expect(observer.prompt.length).toBeLessThan(TOTAL_CAP + 8_000);
+    expect(observer.prompt).toContain(`RULING_NUMBER_${RULING_COUNT - 1} `);
+    expect(observer.prompt).not.toContain('RULING_NUMBER_0 ');
+    expect(observer.prompt).not.toContain('END_NUMBER_');
+    expect(observer.prompt).toMatch(/\d+ older rulings omitted/);
+    release('rulings-bound');
   });
 });

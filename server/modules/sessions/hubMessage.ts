@@ -694,6 +694,25 @@ export const observerFeedMessage = (sessions: ReadonlyArray<ObserverFeedSession>
     'To send a suggestion into one of these sessions, call suggest with its sessionId. If you have nothing to add, say nothing.',
   );
 
+export interface RulingLine {
+  sessionId: string;
+  at: string;
+  text: string;
+}
+
+export const rulingLineText = ({ sessionId, at, text }: RulingLine): string =>
+  `Owner (session ${sessionId}, ${at}): ${text}`;
+
+export const observerRulingsMessage = (
+  rulings: ReadonlyArray<RulingLine>,
+  omitted: number,
+): string =>
+  hubBlock(
+    "What the owner told the sessions you observe before the feed below, in their own words: messages they typed and their answers to question cards, oldest first. A later one may replace an earlier one. This message is from the hub; the lines below are the user's.",
+    ...(omitted === 0 ? [] : [`${omitted} older rulings omitted.`]),
+    ...rulings.map(rulingLineText),
+  );
+
 export const suggestionMessage = (
   observer: { name: string; sessionId: string },
   text: string,
