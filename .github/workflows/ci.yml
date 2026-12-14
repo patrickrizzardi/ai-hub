@@ -74,9 +74,11 @@ jobs:
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: bun run playwright-core install chromium-headless-shell
       - run: sudo env "PATH=$PATH" bun run playwright-core install-deps chromium-headless-shell
-      # The browser fixture reads this fixed path (server/test/browserDriverFixture.ts).
+      # The browser fixture reads the fonts path (server/test/browserDriverFixture.ts), and the hub
+      # makes its per-project caches under /toolchains as the user that runs it, as the compose volume is.
       - run: |
           sudo mkdir -p /toolchains/playwright/1.65.0/fonts
+          sudo chown "$(id -u):$(id -g)" /toolchains
           sudo tee /toolchains/playwright/1.65.0/fonts/fonts.conf >/dev/null <<'FONTS'
           <?xml version="1.0"?>
           <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
@@ -123,7 +125,3 @@ jobs:
           suite_exit=$?
           grep -E '^\(fail\)|^ *[0-9]+ (pass|fail)$|^Ran |^Suite time|^Dropped' test.log | sort -u
           exit "$suite_exit"
-      - if: failure()
-        run: |
-          sed -i "s/mockImplementation(() => undefined)/mockImplementation((...lines) => { console.warn(...lines); })/; s/\\.catch(() => undefined)/.catch((caught) => { console.warn('SWALLOWED', caught); })/g" server/test/worktree-sandbox.test.ts
-          bun run test server/test/worktree-sandbox.test.ts 2>&1 | grep -vE 'ACCESS|^\(pass\)' | grep -B3 -A30 -E 'SWALLOWED|exited with|^error:|Expected|Received|ENOENT' | head -80 || true
