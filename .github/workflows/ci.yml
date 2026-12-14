@@ -103,6 +103,7 @@ jobs:
           set +e
           bun run test > test.log 2>&1
           suite_exit=$?
+          grep -B40 -E '^\(fail\)' test.log
           grep -E '^\(fail\)|^ *[0-9]+ (pass|fail)$|^Ran |^Suite time|^Dropped' test.log | sort -u
           exit "$suite_exit"
 
