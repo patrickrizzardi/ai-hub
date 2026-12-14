@@ -17,6 +17,7 @@ import { requestFields, runGitAction } from '../worktrees/gated';
 import type { GitProject } from '../worktrees/project';
 import { liveWorktreeOnBranch } from '../worktrees/store';
 import { autoMergeDecision } from './autoMerge';
+import { ciRefusalOf } from './ciGate';
 import { withdrawForEndedPulls } from './endedPulls';
 import { pendingMergeRequests, rejectedMergeCommits, withdrawMergeRequests } from './mergeRequests';
 
@@ -92,12 +93,12 @@ const withdrawMovedOn = async (project: GitProject, pull: ListedPull): Promise<v
 const tellSession = async (
   userId: number,
   sessionId: string | null,
-  fields: GitChangeFields,
-  pull: ListedPull,
+  merged: { fields: GitChangeFields; pull: ListedPull; whyNoApproval: string },
 ): Promise<void> => {
+  const { fields, pull, whyNoApproval } = merged;
   if (sessionId === null) return;
   const { done, moved } = await gitOutcome(userId, fields, pull.number);
-  const text = `The hub merged pull request #${pull.number} by itself: its verdict at ${shortSha(pull.headSha)} was wouldAutoMerge, so it needed no approval. ${done}`;
+  const text = `The hub merged pull request #${pull.number} by itself: ${whyNoApproval}, so it needed no approval. ${done}`;
   if (moved) moveSession(userId, sessionId, text);
   else await sendHubMessage(userId, sessionId, text, null);
 };
@@ -143,7 +144,54 @@ const mergeByHub = async (pass: Pass, pull: ListedPull): Promise<void> => {
     pending.map(({ id }) => id),
     `The hub merged pull request #${pull.number} by itself: its verdict at ${shortSha(pull.headSha)} was wouldAutoMerge.`,
   );
-  await tellSession(project.userId, worktree?.sessionId ?? sessionId, fields, pull);
+  await tellSession(project.userId, worktree?.sessionId ?? sessionId, {
+    fields,
+    pull,
+    whyNoApproval: `its verdict at ${shortSha(pull.headSha)} was wouldAutoMerge`,
+  });
+};
+
+const mergeNeverAsk = async (pass: Pass, pull: ListedPull): Promise<void> => {
+  const { project, token } = pass;
+  const key = `${project.id}:${pull.number}`;
+  if (refusedHeads.get(key) === pull.headSha) return;
+  const refusal = await ciRefusalOf({
+    userId: project.userId,
+    projectId: project.id,
+    token,
+    slug: project.slug,
+    baseRef: pull.baseRef,
+    headSha: pull.headSha,
+  });
+  if (refusal !== null) {
+    noteProblem(
+      key,
+      `The hub did not merge pull request #${pull.number} of project ${project.id}: ${refusal}`,
+    );
+    return;
+  }
+  const { fields, worktree, sessionId } = await requestOf(
+    pass,
+    pull,
+    (base, how) =>
+      `The hub merges pull request #${pull.number} "${pull.headRef}" into ${base} by ${how}: the project's merge setting is 'never ask' and every check passed on ${shortSha(pull.headSha)}.`,
+  );
+  try {
+    await runGitAction(project.userId, fields);
+  } catch (error) {
+    if (refusedByGithub(error)) refusedHeads.set(key, pull.headSha);
+    throw error;
+  }
+  refusedHeads.delete(key);
+  noteProblem(key, null);
+  console.log(
+    `The hub merged pull request #${pull.number} of project ${project.id} at ${shortSha(pull.headSha)}: never ask, CI passed`,
+  );
+  await tellSession(project.userId, worktree?.sessionId ?? sessionId, {
+    fields,
+    pull,
+    whyNoApproval: `the project's merge setting is 'never ask' and every check passed on ${shortSha(pull.headSha)}`,
+  });
 };
 
 const withdrawWaiting = async (
@@ -225,6 +273,35 @@ const rejudgeNotReady = async (
   return true;
 };
 
+const forgetClosedRefusals = (project: GitProject, pulls: ReadonlyArray<ListedPull>): void => {
+  const open = new Set(pulls.map(({ number }) => `${project.id}:${number}`));
+  for (const key of refusedHeads.keys()) {
+    if (key.startsWith(`${project.id}:`) && !open.has(key)) refusedHeads.delete(key);
+  }
+};
+
+const releaseNeverAsk = async (
+  pass: Pass,
+  pulls: ReadonlyArray<ListedPull>,
+  waiting: ReadonlyArray<ListedPull>,
+): Promise<void> => {
+  const { project } = pass;
+  forgetClosedRefusals(project, pulls);
+  for (const pull of waiting) {
+    try {
+      await mergeNeverAsk(pass, pull);
+    } catch (error) {
+      if (stopsUser(error)) throw error;
+      const problem = error instanceof Error ? error.message : String(error);
+      noteProblem(
+        `${project.id}:${pull.number}`,
+        `The hub could not release pull request #${pull.number} of project ${project.id}: ${problem}`,
+      );
+      if (!(error instanceof WorktreeError || error instanceof GithubError)) console.error(error);
+    }
+  }
+};
+
 export const releaseWaitingPulls = async (
   project: GitProject,
   token: string,
@@ -240,7 +317,8 @@ export const releaseWaitingPulls = async (
     );
     if (!(error instanceof GithubError)) console.error(error);
   });
-  if (project.gitApprovals.merge !== 'gated') return;
+  const { merge } = project.gitApprovals;
+  if (merge !== 'gated' && merge !== 'never') return;
   const openedBy = await sessionsOfPulls(
     project.userId,
     project.id,
@@ -248,6 +326,10 @@ export const releaseWaitingPulls = async (
   );
   const waiting = pulls.filter((pull) => !pull.draft && openedBy.has(pull.number));
   if (waiting.length === 0) return;
+  if (merge === 'never') {
+    await releaseNeverAsk({ project, token, openedBy }, pulls, waiting);
+    return;
+  }
   let verdicts = await verdictsAtHead(project, waiting);
   if (await rejudgeNotReady(project, waiting, verdicts)) {
     verdicts = await verdictsAtHead(project, waiting);
@@ -258,10 +340,7 @@ export const releaseWaitingPulls = async (
     waiting.map(({ number }) => number),
   );
   const pass: Pass = { project, token, openedBy };
-  const open = new Set(pulls.map(({ number }) => `${project.id}:${number}`));
-  for (const key of refusedHeads.keys()) {
-    if (key.startsWith(`${project.id}:`) && !open.has(key)) refusedHeads.delete(key);
-  }
+  forgetClosedRefusals(project, pulls);
   for (const pull of waiting) {
     const verdict = verdicts.get(pull.number);
     if (verdict === undefined) continue;

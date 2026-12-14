@@ -89,7 +89,16 @@ const readFacts = async (pull: GatedPull): Promise<CiGateFacts> => {
   }
 };
 
+export const ciRefusalOf = async (pull: GatedPull): Promise<string | null> => {
+  try {
+    return ciRefusal(await readFacts(pull), pull.headSha);
+  } catch (error) {
+    if (error instanceof HubToolError) return error.message;
+    throw error;
+  }
+};
+
 export const refuseUnlessCiPassed = async (pull: GatedPull): Promise<void> => {
-  const refusal = ciRefusal(await readFacts(pull), pull.headSha);
+  const refusal = await ciRefusalOf(pull);
   if (refusal !== null) throw new HubToolError(refusal);
 };

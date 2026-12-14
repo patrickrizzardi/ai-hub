@@ -29,7 +29,7 @@ import { verdictIsStale } from './staleness';
  * pull requests show no verdict, so they get none. When GitHub refuses a user's token (rate limit
  * spent, or revoked) the pass leaves that user's remaining projects for the next pass. A problem
  * with a project is logged when it first appears or changes, not on every pass. Last, in a project
- * set to gated, the hub's own release of its waiting pull requests runs (autoMerge/releaseSweep.ts).
+ * set to gated or never ask, the hub's own release of its waiting pull requests runs (autoMerge/releaseSweep.ts).
  *
  * Once a pull request's verdict at its current head is stored, the pass keeps the hub's proof
  * comment on it current (modules/proofComment/): posted the first time, edited in place after, and
