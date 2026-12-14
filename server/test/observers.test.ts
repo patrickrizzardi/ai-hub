@@ -498,9 +498,9 @@ describe('the rulings a fresh observer is given', () => {
       'RULING_TYPED_SECOND_SESSION',
     ]) {
       expect(occurrences(observer.prompt, ruling)).toBe(1);
-      expect(
-        observer.prompt.split('\n').find((line) => line.includes(ruling))?.startsWith('Owner'),
-      ).toBe(true);
+      expect(observer.prompt).toMatch(
+        new RegExp(`(?:^|\\n)Owner[^\\n]*(?:\\n- [^\\n]*)?${ruling}`),
+      );
     }
     expect(observer.prompt).not.toContain('HANDOFF_STATE_TEXT');
     expect(observer.prompt).not.toContain('TASK_NOTICE_NOT_TYPED');
@@ -531,7 +531,10 @@ describe('the rulings a fresh observer is given', () => {
     await store(
       first,
       Array.from({ length: RULING_COUNT }, (_, number) =>
-        entry('user', `RULING_NUMBER_${number} ${'x'.repeat(RULING_TEXT_LENGTH)} END_NUMBER_${number}`),
+        entry(
+          'user',
+          `RULING_NUMBER_${number} ${'x'.repeat(RULING_TEXT_LENGTH)} END_NUMBER_${number}`,
+        ),
       ),
     );
     await sayAs(first, { text: 'BOUND_REPLY' });
