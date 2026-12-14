@@ -58,10 +58,7 @@ import * as v from 'valibot';
  *                   of the owner
  * Ready means: `verification.json` at the repository root (read at the head SHA) is valid and
  * every category of verificationCategories.ts is `{ "check": "<CI check name>", "defines":
- * ["<path or glob>", ...] }` or `{ "na": "<reason>" }` or `{ "waived": "<reason>" }` (Chief's override: the kind counts as satisfied with
- * no check, is listed as `waivedKinds`, and is shown as "waived: <reason>" on the proof page and in the
- * PR comment, never as n/a; a pull request that adds one changes `verification.json`, so it is the
- * "verification" one-way door); `defines` lists the repository-root-relative
+ * ["<path or glob>", ...] }` or `{ "na": "<reason>" }`; `defines` lists the repository-root-relative
  * files whose change could weaken that check (scripts, lint config, called actions, baselines; a
  * trailing `/` means the folder), each becomes a one-way door ("check definition: <category>"),
  * none may be absolute or hold `..`, a category with none, or an entry matching no file at the head
@@ -177,7 +174,6 @@ export const DoorVerdictViewSchema = v.object({
   baseRef: v.nullable(v.string()),
   verdict: v.picklist(doorVerdicts),
   reasons: v.array(DoorReasonSchema),
-  // the kinds the base branch's verification.json waives, with Chief's reason; they are neither n/a nor passed, and no check is asked of them
   waivedKinds: v.array(WaivedKindSchema),
   // CI as read when the verdict was computed; null when the stored verdict holds none
   ci: v.nullable(CiSummarySchema),
