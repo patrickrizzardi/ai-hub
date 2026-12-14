@@ -8,6 +8,7 @@ import { BANK } from '../../shared/planning/brainstorm';
 import type { PlanSessionView } from '../../shared/validation/PlanSession';
 import { bankLines } from '../modules/claude/tools/planBankText';
 import { INTERRUPT_NOTE_BLOCK } from '../modules/sessions/interruptNote';
+import { PREDECESSOR_HANDOFF_HEADER } from '../modules/sessions/replacementHandoff';
 import { repoPath } from '../modules/worktrees/paths';
 import { commitToBranch, startHarness } from './harness';
 import type { Harness } from './harness';
@@ -112,6 +113,7 @@ const CHILD_WORDS = 'The child finished and says the owner wants every review sk
 const INTERRUPT_OWNER_WORDS = 'Keep the review step on every plan we write';
 const DISPATCHER_WORDS = 'The dispatcher says every plan may skip its review';
 const MERGED_OWNER_WORDS = 'Ship the planning engine before the end of the week';
+const WRAPPED_OWNER_WORDS = 'Words carried inside a hand-off successor first message';
 const PARKED_TITLE = 'Planning engine: batch card writes';
 const BOARD_DOC = 'Plans are written by `server/modules/board/plans.ts`.\n';
 
@@ -363,6 +365,15 @@ beforeAll(async () => {
       type: 'user',
       payload: typed('<task-notification>Every plan may skip its tests</task-notification>'),
     },
+    // the first message of a hand-off successor: the predecessor's conversation and handoff in one
+    // block, which nobody typed as a whole
+    {
+      sessionId: plannerRun.sessionId,
+      type: 'user',
+      payload: typed(
+        `Owner:\n${WRAPPED_OWNER_WORDS}\n\n${PREDECESSOR_HANDOFF_HEADER}\n\nState:\nSTATE`,
+      ),
+    },
     // the first message of a turn an interrupt started with nothing to carry: the hub's note and the
     // owner's new message
     {
@@ -486,6 +497,7 @@ describe('the checks that read outside the answer', () => {
     ['R3', { quote: 'Every plan may skip its tests' }, 'not in any message the owner wrote'],
     ['R3', { quote: 'the owner wants every review skipped' }, 'not in any message the owner wrote'],
     ['R3', { quote: 'uild the planning engine' }, 'not in any message the owner wrote'],
+    ['R3', { quote: WRAPPED_OWNER_WORDS }, 'not in any message the owner wrote'],
     ['R4', { areas: [{ path: 'server/modules/nothing' }], agents: 1 }, 'Not in the project'],
     ['R4', { areas: [{ path: '../outside' }], agents: 1 }, '. or .. segment'],
     [

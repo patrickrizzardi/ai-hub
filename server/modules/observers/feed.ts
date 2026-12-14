@@ -2,6 +2,7 @@ import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import { storedCte } from '../sessions/transcriptSql';
 import { answerTextOf, QUESTION_RESULTS_SQL } from './feedQuestions';
+import { isHandoffWrapper } from '../sessions/replacementHandoff';
 import { senderOf, typedByOwner, userWords } from '../sessions/transcript';
 
 export interface FeedLine {
@@ -81,7 +82,7 @@ const linesOf = (row: EntryRow, agentName: string): Array<FeedLine> => {
   const toolAnswers = answerLines(row);
   if (toolAnswers.length > 0) return toolAnswers;
   const words = userWords(row.texts ?? []);
-  if (words.text.trim() === '') return [];
+  if (words.text.trim() === '' || isHandoffWrapper(words.text)) return [];
   const sender = senderOf(
     row.fromSessionId,
     words.fromHub,

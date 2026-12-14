@@ -1,3 +1,4 @@
+import { isHandoffWrapper } from './replacementHandoff';
 import { typedByOwner, typedWords } from './transcript';
 
 export interface OwnerWords {
@@ -11,5 +12,6 @@ export const ownerTypedWords = (
 ): OwnerWords | null => {
   if (entry.isMeta === true || entry.isSidechain === true) return null;
   if (!typedByOwner(entry)) return null;
-  return typedWords(texts);
+  const words = typedWords(texts);
+  return { ...words, blocks: words.blocks.filter((block) => !isHandoffWrapper(block)) };
 };
