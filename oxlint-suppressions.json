@@ -1,0 +1,1902 @@
+{
+  "server/modules/artifacts/artifacts.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/artifacts/errors.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/artifacts/proof/cleanup.ts": {
+    "boundaries/module-boundaries": {
+      "count": 4
+    }
+  },
+  "server/modules/artifacts/proof/view.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/artifacts/repoFrames.ts": {
+    "boundaries/module-boundaries": {
+      "count": 7
+    }
+  },
+  "server/modules/autoMerge/autoMerge.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/autoMerge/ciGate.ts": {
+    "boundaries/module-boundaries": {
+      "count": 6
+    }
+  },
+  "server/modules/autoMerge/endedPulls.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/autoMerge/mergeRequests.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/autoMerge/notReadyNote.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/autoMerge/releaseSweep.ts": {
+    "boundaries/module-boundaries": {
+      "count": 15
+    }
+  },
+  "server/modules/autoMergeReadiness/projectReadiness.ts": {
+    "boundaries/module-boundaries": {
+      "count": 11
+    }
+  },
+  "server/modules/backup/engine.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/backup/errors.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/backup/run.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/backup/settings.ts": {
+    "boundaries/module-boundaries": {
+      "count": 4
+    }
+  },
+  "server/modules/bashIdle/hook.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/bashIdle/launch.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/board/aar.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/board/agentReads.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/board/execution.ts": {
+    "boundaries/module-boundaries": {
+      "count": 4
+    }
+  },
+  "server/modules/board/hubSuggestions.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/board/lessonSend.ts": {
+    "boundaries/module-boundaries": {
+      "count": 4
+    }
+  },
+  "server/modules/board/lessons.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/board/moves.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/board/permission.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/board/planEvents.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/board/plans.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/board/tasks.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/board/todos.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/board/triggers.ts": {
+    "boundaries/module-boundaries": {
+      "count": 6
+    }
+  },
+  "server/modules/board/verify.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/board/visibility.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/board/write.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/browserDriver/browserLaunch.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/browserDriver/drive.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/browserDriver/drives.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/browserDriver/kit.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/browserDriver/proxy.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/browserDriver/reach.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/ciWake/ciWake.ts": {
+    "boundaries/module-boundaries": {
+      "count": 9
+    }
+  },
+  "server/modules/claude/blockStream.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/confine.ts": {
+    "boundaries/module-boundaries": {
+      "count": 18
+    }
+  },
+  "server/modules/claude/context/alwaysRules.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/context/contextBreakdown.ts": {
+    "boundaries/module-boundaries": {
+      "count": 11
+    }
+  },
+  "server/modules/claude/context/globRules.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/claude/context/libraryNote.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/claude/context/lineContext.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/claude/context/loadContext.ts": {
+    "boundaries/module-boundaries": {
+      "count": 4
+    }
+  },
+  "server/modules/claude/context/noteIndex.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/context/ownerName.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/context/relevanceNotes.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/context/relevanceRules.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/context/runbookIndex.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/execute.ts": {
+    "boundaries/module-boundaries": {
+      "count": 12
+    }
+  },
+  "server/modules/claude/planLimits.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/spawnCli.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/stopBeforeSpawn.ts": {
+    "boundaries/module-boundaries": {
+      "count": 5
+    }
+  },
+  "server/modules/claude/tokenMeter.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/toolEvents.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/toolGroups/agentsBlock.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/toolGroups/browserBlock.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/toolGroups/sshBlock.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/toolGroups/toolMap.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/claude/tools/agentReportText.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/tools/agentStatus.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/tools/artifacts.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/tools/boardMoves.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/tools/boardRead.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/claude/tools/boardText.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/claude/tools/boardWrite.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/claude/tools/browser.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/claude/tools/browserOps.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/claude/tools/changeProject.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/tools/contract.ts": {
+    "boundaries/module-boundaries": {
+      "count": 5
+    }
+  },
+  "server/modules/claude/tools/dispatchAgent.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/claude/tools/executionOps.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/claude/tools/forwardFile.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/tools/forwardImage.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/tools/gitOps.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/tools/handOff.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/claude/tools/libraryChanges.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/claude/tools/libraryText.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/tools/listAgents.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/tools/listProjects.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/tools/noteAnswers.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/claude/tools/noteOps.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/tools/notes.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/tools/pauseAgent.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/tools/planEdit.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/claude/tools/planEditOps.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/tools/planning.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/claude/tools/readAgent.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/claude/tools/readRole.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/tools/readRule.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/claude/tools/readRunbook.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/claude/tools/readTools.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/tools/recon.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/tools/reconOps.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/tools/scheduler.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/tools/schedulerText.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/tools/services.ts": {
+    "boundaries/module-boundaries": {
+      "count": 4
+    }
+  },
+  "server/modules/claude/tools/ssh.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/tools/sshFetch.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/tools/sshFields.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/tools/sshProbe.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/tools/suggest.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/tools/toolchainRequest.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/claude/tools/viewOrg.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/claude/turnAccess.ts": {
+    "boundaries/module-boundaries": {
+      "count": 13
+    }
+  },
+  "server/modules/doorVerdict/baseFiles.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/doorVerdict/doorVerdict.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/doorVerdict/errors.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/doorVerdict/gather.ts": {
+    "boundaries/module-boundaries": {
+      "count": 6
+    }
+  },
+  "server/modules/doorVerdict/heldCommit.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/doorVerdict/protection.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/doorVerdict/staleness.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/doorVerdict/sweep.ts": {
+    "boundaries/module-boundaries": {
+      "count": 14
+    }
+  },
+  "server/modules/editor/editors.ts": {
+    "boundaries/module-boundaries": {
+      "count": 6
+    }
+  },
+  "server/modules/editor/launch.ts": {
+    "boundaries/module-boundaries": {
+      "count": 13
+    }
+  },
+  "server/modules/editor/place.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/editor/presence/worktreeLanes.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/editor/signIn.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/files/share.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/files/sniff.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/files/store.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/git/repoGit.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/git/resolveCommit.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/heavyGate/launch.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/heavyGate/shims.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/hostAccess/audit.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/hostAccess/directSsh.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/hostAccess/errors.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/hostAccess/liveOutput.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/hostAccess/serverKey.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/hostAccess/servers.ts": {
+    "boundaries/module-boundaries": {
+      "count": 4
+    }
+  },
+  "server/modules/hostAccess/sshAccess.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/hostAccess/sshProcess.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/hostAccess/sshRequestSpec.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/images/media.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/images/pass.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/images/send.ts": {
+    "boundaries/module-boundaries": {
+      "count": 4
+    }
+  },
+  "server/modules/images/share.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/images/store.ts": {
+    "boundaries/module-boundaries": {
+      "count": 4
+    }
+  },
+  "server/modules/library/agentStatus.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/library/agents.ts": {
+    "boundaries/module-boundaries": {
+      "count": 5
+    }
+  },
+  "server/modules/library/changeFold.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/library/changeKinds.ts": {
+    "boundaries/module-boundaries": {
+      "count": 6
+    }
+  },
+  "server/modules/library/changes.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/library/promptText.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/library/tokenCounts.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/liveWork/ingest.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/liveWork/liveWork.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/liveWork/toolPresence.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/liveWork/worktreeChanges.ts": {
+    "boundaries/module-boundaries": {
+      "count": 4
+    }
+  },
+  "server/modules/mcp/bearerToken.ts": {
+    "boundaries/module-boundaries": {
+      "count": 4
+    }
+  },
+  "server/modules/mcp/oauthConnect.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/mcp/oauthFlows.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/mcp/oauthSummary.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/mcp/servers.ts": {
+    "boundaries/module-boundaries": {
+      "count": 6
+    }
+  },
+  "server/modules/mcp/sshPlace.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/mcp/tunnel.ts": {
+    "boundaries/module-boundaries": {
+      "count": 5
+    }
+  },
+  "server/modules/mcp/turnServers.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/notes/budgetBulk.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/notes/cleanupChanges.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/notes/cleanups.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/notes/counts.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/notes/errors.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/notes/notes.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/notes/promptText.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/observers/feed.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/observers/feedQuestions.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/observers/look.ts": {
+    "boundaries/module-boundaries": {
+      "count": 7
+    }
+  },
+  "server/modules/observers/panel.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/observers/rulings.ts": {
+    "boundaries/module-boundaries": {
+      "count": 4
+    }
+  },
+  "server/modules/observers/trigger.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/org/groupAnswers.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/org/groupProjects.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/org/groups.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/org/org.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/org/reach.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/org/verifiers.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/planning/abandon.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/planning/cards.ts": {
+    "boundaries/module-boundaries": {
+      "count": 4
+    }
+  },
+  "server/modules/planning/checks.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/planning/experimentCommit.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/planning/finish.ts": {
+    "boundaries/module-boundaries": {
+      "count": 4
+    }
+  },
+  "server/modules/planning/lineage.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/planning/lookups.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/planning/owner.ts": {
+    "boundaries/module-boundaries": {
+      "count": 4
+    }
+  },
+  "server/modules/planning/parent.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/planning/quotes.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/planning/ranBefore.ts": {
+    "boundaries/module-boundaries": {
+      "count": 4
+    }
+  },
+  "server/modules/planning/rapid.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/planning/reads.ts": {
+    "boundaries/module-boundaries": {
+      "count": 5
+    }
+  },
+  "server/modules/planning/revise.ts": {
+    "boundaries/module-boundaries": {
+      "count": 6
+    }
+  },
+  "server/modules/planning/sessions.ts": {
+    "boundaries/module-boundaries": {
+      "count": 5
+    }
+  },
+  "server/modules/planning/strategicCommit.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/projects/attach.ts": {
+    "boundaries/module-boundaries": {
+      "count": 14
+    }
+  },
+  "server/modules/projects/convert.ts": {
+    "boundaries/module-boundaries": {
+      "count": 12
+    }
+  },
+  "server/modules/projects/convertInventory.ts": {
+    "boundaries/module-boundaries": {
+      "count": 4
+    }
+  },
+  "server/modules/projects/launch.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/projects/projects.ts": {
+    "boundaries/module-boundaries": {
+      "count": 19
+    }
+  },
+  "server/modules/projects/workspace.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/proofComment/githubComments.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/proofComment/sync.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/pullList/githubPulls.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/pullList/pullList.ts": {
+    "boundaries/module-boundaries": {
+      "count": 5
+    }
+  },
+  "server/modules/recon/recon.ts": {
+    "boundaries/module-boundaries": {
+      "count": 5
+    }
+  },
+  "server/modules/relevance/haikuCall.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/relevance/haikuPicker.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/requiredChecks/ensure.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/requiredChecks/githubWrite.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/requiredChecks/keep.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/resourceUsage/attribution.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/resourceUsage/history.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/resourceUsage/sampleCycle.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/resourceUsage/sampler.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/rulesSync/conflicts.ts": {
+    "boundaries/module-boundaries": {
+      "count": 4
+    }
+  },
+  "server/modules/rulesSync/passOutcome.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/rulesSync/publish.ts": {
+    "boundaries/module-boundaries": {
+      "count": 11
+    }
+  },
+  "server/modules/rulesSync/repoFiles.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/rulesSync/repoFormat.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/rulesSync/sync.ts": {
+    "boundaries/module-boundaries": {
+      "count": 9
+    }
+  },
+  "server/modules/rulesSync/trigger.ts": {
+    "boundaries/module-boundaries": {
+      "count": 6
+    }
+  },
+  "server/modules/rulesSync/unimportable.ts": {
+    "boundaries/module-boundaries": {
+      "count": 10
+    }
+  },
+  "server/modules/sandbox/projectCache.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/sandbox/worktreeMount.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/scheduler/due.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/scheduler/jobs.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/scheduler/push.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/scheduler/runNow.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/scheduler/runText.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/scheduler/settle.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/scheduler/start.ts": {
+    "boundaries/module-boundaries": {
+      "count": 9
+    }
+  },
+  "server/modules/secrets/accounts.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/secrets/modelCheck.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/secrets/store.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/services/attachmentEdit.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/services/attachmentProvision.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/services/attachmentRows.ts": {
+    "boundaries/module-boundaries": {
+      "count": 4
+    }
+  },
+  "server/modules/services/attachmentViews.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/services/attachments.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/services/containers.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/services/instanceAccess.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/services/projectTools.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/services/runtimeEnv.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/services/sandboxPorts.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/services/settings.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/services/start.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/sessionPulls/sessionPulls.ts": {
+    "boundaries/module-boundaries": {
+      "count": 4
+    }
+  },
+  "server/modules/sessions/account.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/sessions/backBrief.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/sessions/boardWake.ts": {
+    "boundaries/module-boundaries": {
+      "count": 12
+    }
+  },
+  "server/modules/sessions/changeDecisions.ts": {
+    "boundaries/module-boundaries": {
+      "count": 4
+    }
+  },
+  "server/modules/sessions/checklist/checklist.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/sessions/childStart.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/sessions/childWorktree.ts": {
+    "boundaries/module-boundaries": {
+      "count": 5
+    }
+  },
+  "server/modules/sessions/consultProject.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/sessions/contextLimit.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/sessions/continuedStarter.ts": {
+    "boundaries/module-boundaries": {
+      "count": 6
+    }
+  },
+  "server/modules/sessions/dispatch.ts": {
+    "boundaries/module-boundaries": {
+      "count": 17
+    }
+  },
+  "server/modules/sessions/handOff.ts": {
+    "boundaries/module-boundaries": {
+      "count": 4
+    }
+  },
+  "server/modules/sessions/handOffConversation.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/sessions/handedOff.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/sessions/handover.ts": {
+    "boundaries/module-boundaries": {
+      "count": 4
+    }
+  },
+  "server/modules/sessions/heldStore.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/sessions/holdInterrupt.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/sessions/holdState.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/sessions/hubAgents.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/sessions/hubArtifacts.ts": {
+    "boundaries/module-boundaries": {
+      "count": 10
+    }
+  },
+  "server/modules/sessions/hubAttachments.ts": {
+    "boundaries/module-boundaries": {
+      "count": 6
+    }
+  },
+  "server/modules/sessions/hubBoard.ts": {
+    "boundaries/module-boundaries": {
+      "count": 15
+    }
+  },
+  "server/modules/sessions/hubBrowser.ts": {
+    "boundaries/module-boundaries": {
+      "count": 7
+    }
+  },
+  "server/modules/sessions/hubForward.ts": {
+    "boundaries/module-boundaries": {
+      "count": 7
+    }
+  },
+  "server/modules/sessions/hubGit.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/sessions/hubGitBranchPull.ts": {
+    "boundaries/module-boundaries": {
+      "count": 9
+    }
+  },
+  "server/modules/sessions/hubGitCi.ts": {
+    "boundaries/module-boundaries": {
+      "count": 7
+    }
+  },
+  "server/modules/sessions/hubGitContext.ts": {
+    "boundaries/module-boundaries": {
+      "count": 19
+    }
+  },
+  "server/modules/sessions/hubGitHub.ts": {
+    "boundaries/module-boundaries": {
+      "count": 14
+    }
+  },
+  "server/modules/sessions/hubGitLocal.ts": {
+    "boundaries/module-boundaries": {
+      "count": 13
+    }
+  },
+  "server/modules/sessions/hubGitPulls.ts": {
+    "boundaries/module-boundaries": {
+      "count": 6
+    }
+  },
+  "server/modules/sessions/hubGitRead.ts": {
+    "boundaries/module-boundaries": {
+      "count": 6
+    }
+  },
+  "server/modules/sessions/hubGitSync.ts": {
+    "boundaries/module-boundaries": {
+      "count": 7
+    }
+  },
+  "server/modules/sessions/hubGitWorkflows.ts": {
+    "boundaries/module-boundaries": {
+      "count": 7
+    }
+  },
+  "server/modules/sessions/hubGrant.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/sessions/hubHandOff.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/sessions/hubImages.ts": {
+    "boundaries/module-boundaries": {
+      "count": 6
+    }
+  },
+  "server/modules/sessions/hubLibrary.ts": {
+    "boundaries/module-boundaries": {
+      "count": 12
+    }
+  },
+  "server/modules/sessions/hubLibraryWrite.ts": {
+    "boundaries/module-boundaries": {
+      "count": 7
+    }
+  },
+  "server/modules/sessions/hubMessage.ts": {
+    "boundaries/module-boundaries": {
+      "count": 6
+    }
+  },
+  "server/modules/sessions/hubNoteCleanup.ts": {
+    "boundaries/module-boundaries": {
+      "count": 8
+    }
+  },
+  "server/modules/sessions/hubNotes.ts": {
+    "boundaries/module-boundaries": {
+      "count": 18
+    }
+  },
+  "server/modules/sessions/hubOps.ts": {
+    "boundaries/module-boundaries": {
+      "count": 12
+    }
+  },
+  "server/modules/sessions/hubOpsElsewhere.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/sessions/hubOrg.ts": {
+    "boundaries/module-boundaries": {
+      "count": 5
+    }
+  },
+  "server/modules/sessions/hubPlan.ts": {
+    "boundaries/module-boundaries": {
+      "count": 9
+    }
+  },
+  "server/modules/sessions/hubProject.ts": {
+    "boundaries/module-boundaries": {
+      "count": 6
+    }
+  },
+  "server/modules/sessions/hubRecon.ts": {
+    "boundaries/module-boundaries": {
+      "count": 4
+    }
+  },
+  "server/modules/sessions/hubScheduler.ts": {
+    "boundaries/module-boundaries": {
+      "count": 8
+    }
+  },
+  "server/modules/sessions/hubServices.ts": {
+    "boundaries/module-boundaries": {
+      "count": 6
+    }
+  },
+  "server/modules/sessions/hubSsh.ts": {
+    "boundaries/module-boundaries": {
+      "count": 18
+    }
+  },
+  "server/modules/sessions/hubSshFetch.ts": {
+    "boundaries/module-boundaries": {
+      "count": 10
+    }
+  },
+  "server/modules/sessions/hubSuggest.ts": {
+    "boundaries/module-boundaries": {
+      "count": 6
+    }
+  },
+  "server/modules/sessions/inbox.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/sessions/interruptNote.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/sessions/kill.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/sessions/libraryDelivery.ts": {
+    "boundaries/module-boundaries": {
+      "count": 9
+    }
+  },
+  "server/modules/sessions/messageHandOver.ts": {
+    "boundaries/module-boundaries": {
+      "count": 4
+    }
+  },
+  "server/modules/sessions/noteCleanupStart.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/sessions/openStepsNudge.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/sessions/ownerQuestions.ts": {
+    "boundaries/module-boundaries": {
+      "count": 6
+    }
+  },
+  "server/modules/sessions/pause.ts": {
+    "boundaries/module-boundaries": {
+      "count": 5
+    }
+  },
+  "server/modules/sessions/pauseAll.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/sessions/places.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/sessions/planChat.ts": {
+    "boundaries/module-boundaries": {
+      "count": 7
+    }
+  },
+  "server/modules/sessions/relevance.ts": {
+    "boundaries/module-boundaries": {
+      "count": 7
+    }
+  },
+  "server/modules/sessions/replacementHandoff.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/sessions/reports.ts": {
+    "boundaries/module-boundaries": {
+      "count": 4
+    }
+  },
+  "server/modules/sessions/restartResume.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/sessions/restoredStarter.ts": {
+    "boundaries/module-boundaries": {
+      "count": 6
+    }
+  },
+  "server/modules/sessions/retireCascade.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/sessions/runLog.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/sessions/runOptions.ts": {
+    "boundaries/module-boundaries": {
+      "count": 10
+    }
+  },
+  "server/modules/sessions/sessionAccount.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/sessions/sessionContext.ts": {
+    "boundaries/module-boundaries": {
+      "count": 5
+    }
+  },
+  "server/modules/sessions/sessionNamer.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/sessions/sessionPlace.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/sessions/sessionTitleModel.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/sessions/sessions.ts": {
+    "boundaries/module-boundaries": {
+      "count": 5
+    }
+  },
+  "server/modules/sessions/sshAccessBoardEnds.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/sessions/sshAccessDecisions.ts": {
+    "boundaries/module-boundaries": {
+      "count": 5
+    }
+  },
+  "server/modules/sessions/sshAccessRequests.ts": {
+    "boundaries/module-boundaries": {
+      "count": 8
+    }
+  },
+  "server/modules/sessions/sshJobs.ts": {
+    "boundaries/module-boundaries": {
+      "count": 11
+    }
+  },
+  "server/modules/sessions/startInterrupted.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/sessions/toCaller.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/sessions/toolchainRequestSetting.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/sessions/toolchainRequests.ts": {
+    "boundaries/module-boundaries": {
+      "count": 4
+    }
+  },
+  "server/modules/sessions/transcript.ts": {
+    "boundaries/module-boundaries": {
+      "count": 12
+    }
+  },
+  "server/modules/sessions/transcriptSql.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/sessions/turnStarter.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/sessions/turns.ts": {
+    "boundaries/module-boundaries": {
+      "count": 6
+    }
+  },
+  "server/modules/sessions/verifierQueue.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/sessions/verifiers.ts": {
+    "boundaries/module-boundaries": {
+      "count": 6
+    }
+  },
+  "server/modules/sessions/waitRun.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/sessions/worktreeHandoff.ts": {
+    "boundaries/module-boundaries": {
+      "count": 7
+    }
+  },
+  "server/modules/toolchains/launch.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/toolchains/repoNeedsRead.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/toolchains/settings.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/toolchains/toolchainRequestAvailability.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/toolchains/toolchainRequestSpec.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/usageStats/accounts.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/usageStats/agents.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/usageStats/chats.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/usageStats/plans.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/usageStats/ruleEffect.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/usageStats/summary.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/usageStats/tasks.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/usageStats/toolCapture.ts": {
+    "boundaries/module-boundaries": {
+      "count": 6
+    }
+  },
+  "server/modules/usageStats/waiting.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/worktrees/errors.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/worktrees/fetch.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/worktrees/gated.ts": {
+    "boundaries/module-boundaries": {
+      "count": 7
+    }
+  },
+  "server/modules/worktrees/gatedWorkflow.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/worktrees/github.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/worktrees/lifecycle.ts": {
+    "boundaries/module-boundaries": {
+      "count": 6
+    }
+  },
+  "server/modules/worktrees/ownerChanges.ts": {
+    "boundaries/module-boundaries": {
+      "count": 9
+    }
+  },
+  "server/modules/worktrees/ownerCreate.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/worktrees/ownerPublish.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/worktrees/ownerRemove.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/worktrees/paths.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/worktrees/project.ts": {
+    "boundaries/module-boundaries": {
+      "count": 5
+    }
+  },
+  "server/modules/worktrees/pullMergeSteps.ts": {
+    "boundaries/module-boundaries": {
+      "count": 2
+    }
+  },
+  "server/modules/worktrees/pullOpen.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/worktrees/reconcile.ts": {
+    "boundaries/module-boundaries": {
+      "count": 7
+    }
+  },
+  "server/modules/worktrees/relation.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/worktrees/seedEmpty.ts": {
+    "boundaries/module-boundaries": {
+      "count": 3
+    }
+  },
+  "server/modules/worktrees/shared.ts": {
+    "boundaries/module-boundaries": {
+      "count": 4
+    }
+  },
+  "server/modules/worktrees/store.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  },
+  "server/modules/worktrees/syncBase.ts": {
+    "boundaries/module-boundaries": {
+      "count": 1
+    }
+  }
+}
