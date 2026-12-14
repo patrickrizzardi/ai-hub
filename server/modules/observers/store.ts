@@ -39,17 +39,33 @@ export const cursorsOf = async (observerId: number): Promise<Map<string, number>
   return new Map(rows.map((row) => [row.watchedSessionId, Number(row.lastMessageId)]));
 };
 
+export interface SavedObserver {
+  id: number;
+  replacedSessionId: string | null;
+}
+
 export const saveObserverSession = async (
   key: ObserverKey,
   sessionId: string,
   transaction?: Transaction,
-): Promise<number> => {
-  const [row] = await sequelize.query<{ id: string }>(
-    `INSERT INTO "observerSessions" ("userId", "observerAgentId", "rootSessionId", "sessionId")
-     VALUES (:userId, :observerAgentId, :rootSessionId, :sessionId)
-     ON CONFLICT ("userId", "observerAgentId", "rootSessionId")
-     DO UPDATE SET "sessionId" = EXCLUDED."sessionId", "updatedAt" = now()
-     RETURNING "id"`,
+): Promise<SavedObserver> => {
+  const [row] = await sequelize.query<{ id: string; replacedSessionId: string | null }>(
+    `WITH "previous" AS (
+       SELECT "sessionId" FROM "observerSessions"
+       WHERE "userId" = :userId AND "observerAgentId" = :observerAgentId
+         AND "rootSessionId" = :rootSessionId AND "sessionId" <> :sessionId
+     ), "saved" AS (
+       INSERT INTO "observerSessions" ("userId", "observerAgentId", "rootSessionId", "sessionId")
+       VALUES (:userId, :observerAgentId, :rootSessionId, :sessionId)
+       ON CONFLICT ("userId", "observerAgentId", "rootSessionId")
+       DO UPDATE SET "sessionId" = EXCLUDED."sessionId", "updatedAt" = now()
+       RETURNING "id"
+     ), "replaced" AS (
+       UPDATE "sessions" SET "retired" = true
+       WHERE "userId" = :userId AND "id" IN (SELECT "sessionId" FROM "previous") AND NOT "retired"
+       RETURNING "id"
+     )
+     SELECT "saved"."id", (SELECT "id" FROM "replaced" LIMIT 1) AS "replacedSessionId" FROM "saved"`,
     {
       replacements: { ...key, sessionId },
       type: QueryTypes.SELECT,
@@ -57,7 +73,7 @@ export const saveObserverSession = async (
     },
   );
   if (row === undefined) throw new Error('The observer row was not written');
-  return Number(row.id);
+  return { id: Number(row.id), replacedSessionId: row.replacedSessionId };
 };
 
 export const saveCursors = async (

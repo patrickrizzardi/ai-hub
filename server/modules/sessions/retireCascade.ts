@@ -22,9 +22,9 @@ import { sessionsBelow } from './sessions';
  * A session the owner handed over (handover.ts) is the owner's own top-level session, so the cascade
  * skips it and its whole subtree: neither retired nor counted in the refusal.
  *
- * The observer sessions of a retired chat (observerSessions rows whose rootSessionId is the chat) go
- * with it and come back with it (observerSessionsOf, reviveObserversOf), so a live observer never
- * keeps a retired chat in the owner's list.
+ * The observer sessions of a retired chat (observerSessions rows whose rootSessionId is the chat, or
+ * any session of its hand-off chain) go with it and come back with it (observerSessionsOf,
+ * reviveObserversOf), so a live observer never keeps a retired chat in the owner's list.
  */
 
 // A sub-agent that is running, for the refusal text.
@@ -91,17 +91,35 @@ export const retireSessions = async (
   return rows.map((row) => row.id);
 };
 
+const WATCHED_CHATS = `
+  "links" ("a", "b") AS (
+    SELECT "id", "replacedBySessionId" FROM "sessions"
+    WHERE "userId" = $1 AND "replacedBySessionId" IS NOT NULL
+    UNION
+    SELECT "id", "replacesSessionId" FROM "sessions"
+    WHERE "userId" = $1 AND "replacesSessionId" IS NOT NULL
+  ), "chain" ("id") AS (
+    SELECT "id" FROM "sessions" WHERE "id" = $2 AND "userId" = $1
+    UNION
+    SELECT CASE WHEN "links"."a" = "chain"."id" THEN "links"."b" ELSE "links"."a" END
+    FROM "links" JOIN "chain" ON "links"."a" = "chain"."id" OR "links"."b" = "chain"."id"
+  ), "watchedChats" ("id") AS (
+    SELECT "sessions"."id" FROM "sessions" JOIN "chain" ON "chain"."id" = "sessions"."id"
+    WHERE "sessions"."parentSessionId" IS NULL
+  )`;
+
 // The sessions that currently observe this chat, from their observerSessions rows.
 export const observerSessionsOf = async (
   userId: number,
-  rootSessionId: string,
+  chatSessionId: string,
   transaction?: Transaction,
 ): Promise<Array<string>> => {
   const rows = await sequelize.query<{ sessionId: string }>(
-    `SELECT "sessionId" FROM "observerSessions"
-     WHERE "userId" = $1 AND "rootSessionId" = $2`,
+    `WITH RECURSIVE ${WATCHED_CHATS}
+     SELECT "sessionId" FROM "observerSessions"
+     WHERE "userId" = $1 AND "rootSessionId" IN (SELECT "id" FROM "watchedChats")`,
     {
-      bind: [userId, rootSessionId],
+      bind: [userId, chatSessionId],
       type: QueryTypes.SELECT,
       ...(transaction === undefined ? {} : { transaction }),
     },
@@ -115,17 +133,18 @@ export const observerSessionsOf = async (
  */
 export const reviveObserversOf = async (
   userId: number,
-  rootSessionId: string,
+  chatSessionId: string,
   transaction?: Transaction,
 ): Promise<Array<string>> => {
   const rows = await sequelize.query<{ id: string }>(
-    `UPDATE "sessions" SET "retired" = false
+    `WITH RECURSIVE ${WATCHED_CHATS}
+     UPDATE "sessions" SET "retired" = false
      WHERE "userId" = $1 AND "retired" = true
        AND "id" IN (SELECT "sessionId" FROM "observerSessions"
-                    WHERE "userId" = $1 AND "rootSessionId" = $2)
+                    WHERE "userId" = $1 AND "rootSessionId" IN (SELECT "id" FROM "watchedChats"))
      RETURNING "id"`,
     {
-      bind: [userId, rootSessionId],
+      bind: [userId, chatSessionId],
       type: QueryTypes.SELECT,
       ...(transaction === undefined ? {} : { transaction }),
     },
