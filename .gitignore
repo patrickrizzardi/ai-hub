@@ -14,3 +14,4 @@ playwright-report/
 # git worktrees of this repository (worktree-birth.sh puts them under .claude/worktrees/)
 .claude/worktrees/*
 backups/
+.oxlintrc.base-copy.json

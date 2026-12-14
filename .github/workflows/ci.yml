@@ -17,6 +17,8 @@ jobs:
   validate:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      BASE_REF: origin/${{ github.base_ref || 'main' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,7 +40,7 @@ jobs:
       - run: bun install --frozen-lockfile
       # Not `bun run validate`: that script fixes and rewrites files (lint --fix, prettier --write),
       # so it would pass on a tree that still needs fixing.
-      - run: bun run --parallel --no-exit-on-error lint:check format:check spell:check type-check type-check:client
+      - run: bun run --parallel --no-exit-on-error lint:check format:check spell:check type-check type-check:client baselines
 
   test:
     runs-on: ubuntu-24.04

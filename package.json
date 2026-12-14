@@ -25,8 +25,9 @@
     "workspaces:convert": "bun scripts/convert-workspaces.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check --cache --cache-strategy content --cache-location .cache/prettier .",
+    "baselines": "bun tools/check-baselines-shrink.mjs",
     "spell:check": "cspell --cache --cache-strategy content --cache-location .cache/cspell .",
-    "validate": "bun run --parallel lint format spell:check type-check type-check:client",
+    "validate": "bun run --parallel lint format spell:check type-check type-check:client baselines",
     "dev:client": "bun run --cwd client dev",
     "type-check:client": "bun run --cwd client type-check"
   },
