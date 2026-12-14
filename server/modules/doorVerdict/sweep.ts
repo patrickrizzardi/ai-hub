@@ -10,6 +10,7 @@ import { isRulesSyncHead } from '../rulesSync/syncPullRequest';
 import { WorktreeError } from '../worktrees/errors';
 import { asGithub, gitTokenOf, repoProjectFrom } from '../worktrees/project';
 import { releaseWaitingPulls } from '../autoMerge/releaseSweep';
+import { wakeOpenersOfRedPulls } from '../ciWake/ciWake';
 import { keepRequiredChecks } from '../requiredChecks/keep';
 import { asBackground } from '../github/callContext';
 import { DoorVerdictError } from './errors';
@@ -155,6 +156,9 @@ const sweepOnce = async (now: Date): Promise<SweepSummary> => {
       }
       await asBackground('releaseSweep', async () =>
         releaseWaitingPulls(asGithub(project), token, pulls, now),
+      );
+      await asBackground('ciWake', async () =>
+        wakeOpenersOfRedPulls(asGithub(project), token, pulls),
       );
       noteProblem(project.id, comments.problem);
     } catch (error) {
