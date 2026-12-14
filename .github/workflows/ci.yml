@@ -117,9 +117,13 @@ jobs:
           sudo mkdir /opt/hub-ssh
           sudo mv /usr/bin/ssh /usr/bin/ssh-* /usr/bin/scp /usr/bin/sftp /opt/hub-ssh/
           echo "PATH=$(echo "$PATH" | tr ':' '\n' | grep -vxE '/usr/sbin|/sbin|/usr/local/sbin' | paste -sd:)" >> "$GITHUB_ENV"
-      - run: bun run test 2>&1 | tee test.log; exit "${PIPESTATUS[0]}"
+      - run: |
+          set +e
+          bun run test > test.log 2>&1
+          suite_exit=$?
+          grep -E '^\(fail\)|^ *[0-9]+ (pass|fail)$|^Ran |^Suite time|^Dropped' test.log | sort -u
+          exit "$suite_exit"
       - if: failure()
         run: |
-          grep -E '^\(fail\)' test.log | sort -u || true
           sed -i "s/mockImplementation(() => undefined)/mockImplementation((...lines) => { console.warn(...lines); })/; s/\\.catch(() => undefined)/.catch((caught) => { console.warn('SWALLOWED', caught); })/g" server/test/worktree-sandbox.test.ts
           bun run test server/test/worktree-sandbox.test.ts 2>&1 | grep -vE 'ACCESS|^\(pass\)' | grep -B3 -A30 -E 'SWALLOWED|exited with|^error:|Expected|Received|ENOENT' | head -80 || true
