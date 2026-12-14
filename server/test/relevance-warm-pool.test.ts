@@ -117,6 +117,7 @@ const pickAs = async (
   const picked = await haikuPicker.pick('hello', rulesNamed(name), signal, {
     token: async () => token,
     notes: [],
+    projectName: null,
   });
   return picked.ruleIds;
 };

@@ -1,6 +1,10 @@
 import { isAttached } from '../claude/turnInput';
 import type { Attached, Message } from '../claude/turnInput';
-import type { loadRelevanceNotes, loadRelevanceRules } from '../claude/context/loadContext';
+import type {
+  loadRelevanceNotes,
+  loadRelevanceProjectName,
+  loadRelevanceRules,
+} from '../claude/context/loadContext';
 import type { RulePicker } from '../relevance/picker';
 import { carryingLibrary } from './libraryDelivery';
 import type { LibraryAtMessage } from './libraryDelivery';
@@ -87,6 +91,7 @@ export const handOver = async (
   relevant: {
     rules: Awaited<ReturnType<typeof loadRelevanceRules>>;
     notes: Awaited<ReturnType<typeof loadRelevanceNotes>>;
+    projectName: Awaited<ReturnType<typeof loadRelevanceProjectName>>;
   },
   picker: RulePicker,
 ): Promise<void> => {

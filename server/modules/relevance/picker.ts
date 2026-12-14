@@ -68,6 +68,7 @@ export class PickFailure extends Error {
 export interface PickCall {
   token: () => Promise<string>;
   notes: Array<IndexedNote>;
+  projectName: string | null;
 }
 
 export interface RulePicker {
@@ -111,7 +112,7 @@ export const runPick = async (
   picker: RulePicker,
   message: string,
   rules: Array<IndexedRule>,
-  { token, notes }: PickCall,
+  { token, notes, projectName }: PickCall,
 ): Promise<PickRecord> => {
   const started = performance.now();
   const abort = new AbortController();
@@ -130,7 +131,7 @@ export const runPick = async (
     usage: answer?.usage ?? null,
   });
   try {
-    const picking = picker.pick(message, rules, abort.signal, { token, notes });
+    const picking = picker.pick(message, rules, abort.signal, { token, notes, projectName });
     // a pick that loses the race still settles later; its rejection is nobody's to handle
     picking.catch(() => undefined);
     const answer = await Promise.race([picking, timedOut.promise]);

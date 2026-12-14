@@ -6,7 +6,11 @@ import { discardingOnFailure, NO_ATTACHMENTS, passedInto } from '../images/pass'
 import type { AttachmentIds, PassedAttachments } from '../images/pass';
 import { attachmentEvents, handOverWithAttachments } from '../images/send';
 import { toDelivered } from '../claude/context/libraryNote';
-import { loadRelevanceNotes, loadRelevanceRules } from '../claude/context/loadContext';
+import {
+  loadRelevanceNotes,
+  loadRelevanceProjectName,
+  loadRelevanceRules,
+} from '../claude/context/loadContext';
 import { hubToolsFor } from '../claude/tools';
 import type { HubToolSet } from '../claude/tools';
 import { hubToolLimits } from '../claude/tools/settings';
@@ -367,6 +371,7 @@ const startSession = async (
   const relevant = {
     rules: await loadRelevanceRules(agent, projectId),
     notes: await loadRelevanceNotes(agent, projectId),
+    projectName: await loadRelevanceProjectName(userId, projectId),
   };
   // a session a paused one dispatches is created paused, under the same root, decided from the
   // parent's row under a lock in the insert's own transaction (newSession.ts, pause.ts), and its
@@ -534,6 +539,7 @@ const continueSession = async (
     const relevant = {
       rules: await loadRelevanceRules(agent, session.projectId),
       notes: await loadRelevanceNotes(agent, session.projectId),
+      projectName: await loadRelevanceProjectName(userId, session.projectId),
     };
     const emit = attach(session.id);
     // A running turn ignores options, so they are built only for a message that starts a turn:

@@ -19,8 +19,8 @@ import { recordRuleInjections } from './ruleInjections';
  *
  * The picker (relevance/picker.ts) is shown the agent's RELEVANCE rules by name and description in
  * one call, and its RELEVANCE notes in its audience (notes/audience.ts) by title and reading
- * condition in another, each with the user's message and nothing else. The two calls run at the
- * same time, under the same cap, and fail on their own: a notes call that times out or fails
+ * condition in another, each with the user's message and the name of the session's project (or
+ * "no project"). The two calls run at the same time, under the same cap, and fail on their own: a notes call that times out or fails
  * leaves the rules' picks standing, and the reverse. Chief chose two pickers over one on
  * 2026-12-08 (card #1695). What they pick is recorded as sent in the session first (sessions/ruleInjections.ts, notes/injections.ts), and only the rules
  * and notes this call recorded are appended, so a rule or note already in the conversation is not
@@ -63,6 +63,7 @@ export interface RelevanceInput {
   // the agent's RELEVANCE notes in its audience, read from the session's own agent, user and
   // project (loadRelevanceNotes), never from the message
   notes: Array<RelevantNote>;
+  projectName: string | null;
   skip: boolean;
 }
 
@@ -145,7 +146,7 @@ export const pickRelevantRules = async (
   input: RelevanceInput,
   picker: RulePicker,
 ): Promise<PickedMessage> => {
-  const { rules, notes, text } = input;
+  const { rules, notes, text, projectName } = input;
   if (input.skip || (rules.length === 0 && notes.length === 0) || !relevancePickerEnabled()) {
     return { text, injected: [], track: nothingToTrack };
   }
@@ -166,12 +167,13 @@ export const pickRelevantRules = async (
           picker,
           text,
           rules.map(({ id, name, description }) => ({ id, name, description })),
-          { token, notes: [] },
+          { token, notes: [], projectName },
         ),
     notes.length === 0
       ? null
       : runPick(picker, text, [], {
           token,
+          projectName,
           notes: notes.map(({ id, title, readWhen }) => ({ id, title, readWhen })),
         }),
   ]);

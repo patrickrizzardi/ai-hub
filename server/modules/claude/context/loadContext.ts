@@ -1,6 +1,7 @@
 import { Op } from 'sequelize';
 import type { WhereOptions } from 'sequelize';
 import type { AgentView } from '../../../../shared/validation/Agent';
+import Project from '../../../database/models/Project';
 import Rule from '../../../database/models/Rules';
 import AgentRole from '../../../database/models/AgentRole';
 import AgentRunbook from '../../../database/models/AgentRunbook';
@@ -115,6 +116,16 @@ export const loadRelevanceNotes = async (
       { trigger: 'RELEVANCE' },
     ),
   );
+
+export const loadRelevanceProjectName = async (
+  userId: number,
+  projectId: number | null,
+): Promise<string | null> => {
+  if (projectId === null) return null;
+  const project = await Project.findOne({ where: { id: projectId, userId }, attributes: ['name'] });
+  if (project === null) throw new Error(`Project ${projectId} of the session no longer exists`);
+  return project.name;
+};
 
 export interface ContextRows {
   runbooks: Array<Runbook>;
