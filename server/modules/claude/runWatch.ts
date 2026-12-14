@@ -5,7 +5,6 @@ export const CONTEXT_NUDGE_START_MARGIN_RATIO = 0.1;
 export interface RunWatchSettings {
   runNudgeMs: number;
   contextNudgeTokens: number;
-  // the session's agent was already context-nudged, in an earlier run or by an earlier message
   contextNudged: boolean;
   stallMs: number;
 }
@@ -16,14 +15,11 @@ export interface RunWatchActions {
 }
 
 export interface RunWatch {
-  // takes every message of the run's stream
   note: (message: SDKMessage) => void;
-  // the context after the latest main-loop model step
   context: (tokens: number) => void;
   stop: () => void;
 }
 
-// the calls that wait on another agent or on the owner, whose open time is not active time
 export const WAIT_TOOL_NAMES: ReadonlySet<string> = new Set([
   'mcp__hub__wait_for_agents',
   'mcp__hub__ask_agent',
@@ -32,7 +28,6 @@ export const WAIT_TOOL_NAMES: ReadonlySet<string> = new Set([
 
 interface OpenCall {
   name: string;
-  // the main loop's own call (not a subagent's)
   main: boolean;
 }
 
@@ -41,7 +36,6 @@ type Timer = ReturnType<typeof setTimeout>;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 
-// The tool_use blocks in a list of content blocks, by id and name.
 const toolUses = (content: unknown): Array<{ id: string; name: string }> =>
   Array.isArray(content)
     ? content.flatMap((block: unknown) =>
@@ -54,7 +48,6 @@ const toolUses = (content: unknown): Array<{ id: string; name: string }> =>
       )
     : [];
 
-// The ids of the tool calls a list of content blocks answers.
 const toolResults = (content: unknown): Array<string> =>
   Array.isArray(content)
     ? content.flatMap((block: unknown) =>
@@ -71,12 +64,9 @@ export const createRunWatch = (settings: RunWatchSettings, actions: RunWatchActi
   const started = Date.now();
   let stopped = false;
 
-  // run nudge
   let runNudged = false;
   let runTimer: Timer | null = null;
-  // time spent with a waiting call open (WAIT_TOOL_NAMES), closed stretches only
   let waitedMs = 0;
-  // when the current stretch with a wait open began; null while none is open
   let waitingSince: number | null = null;
 
   const activeMs = (): number => {
@@ -105,7 +95,6 @@ export const createRunWatch = (settings: RunWatchSettings, actions: RunWatchActi
     return count;
   };
 
-  // after any change to the open calls: starts or ends a stretch spent waiting
   const recountWaits = (): void => {
     const waiting = waitsOpen() > 0;
     if (waiting && waitingSince === null) {
@@ -118,7 +107,6 @@ export const createRunWatch = (settings: RunWatchSettings, actions: RunWatchActi
     }
   };
 
-  // stall watchdog
   let stallFired = false;
   let stallTimer: Timer | null = null;
 
@@ -128,7 +116,6 @@ export const createRunWatch = (settings: RunWatchSettings, actions: RunWatchActi
     if (stopped || stallFired || settings.stallMs === 0) return;
     stallTimer = setTimeout(() => {
       stallTimer = null;
-      // an open call ends with a tool_result, which is activity and starts the clock again
       if (stopped || open.size > 0) return;
       stallFired = true;
       actions.stall();
