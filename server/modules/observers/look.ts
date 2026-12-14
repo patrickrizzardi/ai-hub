@@ -3,6 +3,7 @@ import { NO_ATTACHMENTS } from '../images/pass';
 import { observedReach } from '../org/reach';
 import { hubSettings } from '../settings/hubSettings';
 import { dispatch, deliverHubMessage, hubAttachOf } from '../sessions/dispatch';
+import { clearHoldsOfRetired } from '../sessions/pause';
 import { publishObserversChanged, publishSessionUpdated } from '../sessions/sessions';
 import {
   observerFeedMessage,
@@ -121,8 +122,12 @@ export const look = async (key: ObserverKey): Promise<void> => {
   const { lines: rulings, omitted } = await rulingsOf(fedFrom);
   const earlier = rulings.length === 0 ? [] : [observerRulingsMessage(rulings, omitted)];
   const sessionId = await startObserverSession(key, [...recap, ...earlier, feedText].join('\n\n'));
-  const observerId = await saveObserverSession(key, sessionId);
+  const { id: observerId, replacedSessionId } = await saveObserverSession(key, sessionId);
   publishSessionUpdated(key.userId, sessionId);
+  if (replacedSessionId !== null) {
+    await clearHoldsOfRetired(key.userId, replacedSessionId);
+    publishSessionUpdated(key.userId, replacedSessionId);
+  }
   await saveCursors(observerId, cursors);
   publishObserversChanged(key.userId, key.rootSessionId);
 };
