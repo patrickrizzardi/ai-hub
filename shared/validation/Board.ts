@@ -162,10 +162,8 @@ export const VerdictSchema = v.strictObject({
   findings: v.pipe(v.array(ShortTextSchema), v.maxLength(20)),
 });
 
-// The lenses a card finished with done criteria and none of its own is verified under.
 export const DEFAULT_VERIFY_LENSES: ReadonlyArray<string> = ['test', 'code'];
 
-// The one entry of verifyLenses that says nothing on the card needs review; it carries a reason.
 export const NO_VERIFY_LENS = 'none';
 
 // An allowed list of verifier agents: the org's (PUT /org/verifiers) or a plan's own.

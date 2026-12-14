@@ -22,55 +22,6 @@ import { applyDefaultWatch } from './watches';
 import { applySideEffects, inBoardTransaction, lockTask, setStatus, taskConflict } from './write';
 import type { Write } from './write';
 
-/*
- * Verifiers: agents that check a finished card's claims before it reaches done.
- *
- * Who verifies. An agent with a verifierLens (migration 82) can verify. The allowed agents are the
- * card's plan's own list (boardPlans.verifierAgentIds) when it has one, else the org's
- * (org/verifiers.ts); an empty or missing list means none. A card asks for lenses
- * (tasks.verifyLenses, picked at planning's O12). The card's verifiers are the allowed agents whose
- * lens the card asks for, one session each.
- *
- * Starting. When an agent finishes a card out of inProgress with claims (moves.ts checkedClaims)
- * and the card has verifiers, the move lands in needsReview whatever status it asked for, its
- * history line says verifiers are checking it, and one round of rows is written, each with a
- * session id minted here. After the commit the hub launches those sessions in parallel
- * (sessions/verifiers.ts), each fresh, in the card's project, its first message the framing below: the
- * card's title, exit test and claims with their evidence, the branch of the worker's worktree when it
- * had one, and one instruction to check every criterion as the agent's own definition directs. It
- * never sees the worker's transcript. An agent whose definition edits files (shared/validation/Claude.ts
- * holdsEditingTool) takes over that worktree, so its fixes are commits on the card's branch, and the
- * worktree goes back to the worker's session when the round settles; one that only reads grades.
- * Each verifier session is a child of the card's lead: the session that dispatched the finishing
- * session, else the finishing session itself, else none (a round the owner started on a card no
- * session finished: the hub leads it). So the lead's agent tree lists it and every hold and
- * kill from above reaches it, and it counts under the running-agents limits as any run does.
- * A card with no lenses, or no allowed agent matching them, finishes as before and its leader
- * verifies it.
- *
- * Verdicts. A verifier session calls submit_verdict once; only the session launched for that card
- * may (its id is on a row of the card), and a second verdict is refused. A session that settles
- * without one, or that could not be launched, is recorded as 'none'. Every verdict recorded counts
- * the card as changed, so its row (which carries its latest round's verdicts, views.ts) reaches the
- * owner's clients even when the round is still waiting on another verifier. Once every row of the card's
- * latest round has an answer the round settles, as the hub, if the card is still in needsReview
- * (a leader who moved it meanwhile decided, and the round is then left as it is):
- *  - all pass: the card moves to done;
- *  - any fail: failedVerifications goes up by one and the card moves to blocked, blockedBy lead,
- *    its reason every verifier's findings, so the worker's leader is woken by its watch and decides:
- *    send it back, fix it, or accept it;
- *  - no fail but a verifier ended without a verdict: blocked, blockedBy lead, naming it; not a
- *    failure, and the leader decides. No retries and no timers.
- *
- * The leader rule. Once failedVerifications reaches the card's project's verifyFailLimit (failLimit.ts;
- * null is no limit, so the leader decides every time), no agent may send the card
- * from blocked back to queued or inProgress (permission.ts): the leader fixes it itself and moves it
- * to done, or escalates it (escalateTask). Escalating reassigns the card to the escalating leader
- * and wakes that leader's own lead, the session that dispatched it when that session's agent leads
- * it; with no such lead it is the top of the chain, and the card goes blockedBy patrick for an
- * Inbox approve or reject.
- */
-
 export interface VerifierLaunch {
   agentId: number;
   sessionId: string;
