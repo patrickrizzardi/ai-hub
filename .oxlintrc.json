@@ -1,7 +1,11 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript", "import"],
-  "jsPlugins": ["./tools/oxlint/no-rule-bypass.mjs", "./tools/oxlint/module-boundaries.mjs"],
+  "jsPlugins": [
+    "./tools/oxlint/no-rule-bypass.mjs",
+    "./tools/oxlint/module-boundaries.mjs",
+    "./tools/oxlint/no-prose-comments.mjs"
+  ],
   "categories": {
     "correctness": "off"
   },
@@ -184,6 +188,7 @@
     "import/no-duplicates": "error",
     "no-restricted-imports": "error",
     "guard/no-rule-bypass": "error",
+    "local/no-prose-comments": "error",
     "boundaries/module-boundaries": [
       "error",
       {
