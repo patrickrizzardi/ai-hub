@@ -81,7 +81,7 @@ describe('the observers of a session tree', () => {
     const rootB = await sessionOf(world, { agentId: world.lead });
     const watcherSession = await sessionOf(world, { agentId: world.watcher, mode: 'observe' });
     const auditorSession = await sessionOf(world, { agentId: world.auditor, mode: 'observe' });
-    const watcherRow = await saveObserverSession(
+    const { id: watcherRow } = await saveObserverSession(
       { userId: world.user, observerAgentId: world.watcher, rootSessionId: rootA },
       watcherSession,
     );

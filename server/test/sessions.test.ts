@@ -2955,6 +2955,70 @@ describe('retiring a session with sub-agents', () => {
     expect(await retiredOf(chat, observer, otherObserver)).toEqual([false, false, false]);
   });
 
+  test('High: a retired hand-off chain keeps a live observer (card #2547); a hand-off keeps worker and observer live, and retiring the successor retires both', async () => {
+    const { default: Session } = await import('../database/models/Session');
+    const { saveObserverSession } = await import('../modules/observers/store');
+    const { handOffSession } = await import('../modules/sessions/handOff');
+    const { treeRootOf } = await import('../modules/observers/tree');
+    const chat = await startSession(socket, owner.agentId, owner.projectId);
+    const worker = await startSession(socket, owner.agentId, owner.projectId);
+    await Session.update({ parentSessionId: chat }, { where: { id: worker } });
+    const chatRow = await Session.findByPk(chat);
+    if (chatRow === null) throw new Error('the chat is missing');
+    const observer = (
+      await Session.create({
+        id: crypto.randomUUID(),
+        userId: owner.user,
+        accountId: chatRow.accountId,
+        agentId: owner.agentId,
+        mode: 'observe',
+      })
+    ).id;
+    await saveObserverSession(
+      { userId: owner.user, observerAgentId: owner.agentId, rootSessionId: chat },
+      observer,
+    );
+
+    const { id: successor } = await handOffSession(owner.user, chat, {
+      state: 'nothing pushed',
+      remaining: 'everything',
+      traps: 'none',
+    });
+    expect(await treeRootOf(owner.user, successor)).toBe(chat);
+    expect(await retiredOf(chat, successor, worker, observer)).toEqual([true, false, false, false]);
+
+    await h.api(owner.user, 'PATCH', `/api/v1/sessions/${successor}`, { retired: true });
+    expect(await retiredOf(chat, successor, worker, observer)).toEqual([true, true, true, true]);
+
+    await h.api(owner.user, 'PATCH', `/api/v1/sessions/${successor}`, { retired: false });
+    expect(await retiredOf(successor, worker, observer)).toEqual([false, true, false]);
+  });
+
+  test('High: an observer session a rollover replaced stays live with no row (card #2547), so it is retired', async () => {
+    const { default: Session } = await import('../database/models/Session');
+    const { saveObserverSession } = await import('../modules/observers/store');
+    const chat = await startSession(socket, owner.agentId, owner.projectId);
+    const chatRow = await Session.findByPk(chat);
+    if (chatRow === null) throw new Error('the chat is missing');
+    const observerSession = async (): Promise<string> =>
+      (
+        await Session.create({
+          id: crypto.randomUUID(),
+          userId: owner.user,
+          accountId: chatRow.accountId,
+          agentId: owner.agentId,
+          mode: 'observe',
+        })
+      ).id;
+    const key = { userId: owner.user, observerAgentId: owner.agentId, rootSessionId: chat };
+    const replaced = await observerSession();
+    await saveObserverSession(key, replaced);
+    const current = await observerSession();
+    await saveObserverSession(key, current);
+    await saveObserverSession(key, current);
+    expect(await retiredOf(replaced, current)).toEqual([true, false]);
+  });
+
   // High tier (data integrity). Bug caught (card #845): a retire that goes ahead while a sub-agent
   // is mid-run, or one refused after retiring part of the tree, or a refusal that does not say which
   // sub-agent to stop.
