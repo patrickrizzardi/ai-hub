@@ -1,0 +1,22 @@
+{
+  "workspaces": {
+    ".": {
+      "entry": [
+        "server/database/migrations/*.ts",
+        "server/migration-tests/steps/*.ts",
+        "server/migration-tests/chain.migration.ts",
+        "server/database/rehearse.ts",
+        "server/database/rehearsal-start.ts",
+        "server/database/rehearsal-snapshot.ts",
+        "server/modules/bashIdle/run/*.ts",
+        "server/modules/editor/extension/extension.ts",
+        "server/test/build-template.ts",
+        "scripts/*.ts",
+        "**/*.test.{ts,tsx}"
+      ]
+    },
+    "client": {
+      "entry": ["src/main.tsx", "src/**/*.test.{ts,tsx}"]
+    }
+  }
+}

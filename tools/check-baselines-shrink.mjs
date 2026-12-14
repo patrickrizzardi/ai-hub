@@ -3,6 +3,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 
 const SUPPRESSIONS_PATH = 'oxlint-suppressions.json';
 const MARKDOWN_BASELINE_PATH = 'markdown-baseline.txt';
+const KNIP_BASELINE_PATH = 'knip-baseline.txt';
 const JSCPD_PATH = '.jscpd.json';
 const OXLINT_CONFIG_PATH = '.oxlintrc.json';
 const OXLINT_BASE_COPY_PATH = '.oxlintrc.base-copy.json';
@@ -198,14 +199,18 @@ const checkRuleSwitchOnScope = (mergeBase, problems) => {
   );
 };
 
-const checkMarkdownBaseline = (baseText, headText, problems) => {
-  if (headText === null || baseText === null) return;
+const checkLineBaseline = (baselinePath, baseText, headText, newEntryAdvice, problems) => {
+  if (baseText === null) return;
+  if (headText === null) {
+    problems.push(
+      `${baselinePath} was deleted. Restore it and fix the findings it lists; deleting a baseline to get past its check is not a fix.`,
+    );
+    return;
+  }
   const baseEntries = new Set(splitLines(baseText));
   for (const entry of splitLines(headText)) {
     if (!baseEntries.has(entry)) {
-      problems.push(
-        `${MARKDOWN_BASELINE_PATH}: new entry ${entry}. This is a new stray markdown file (Hub Notes Protocol): delete it, or put its content in your report, on the card or in a hub note. Adding it to the list is not a fix.`,
-      );
+      problems.push(`${baselinePath}: new entry ${entry}. ${newEntryAdvice}`);
     }
   }
 };
@@ -248,7 +253,10 @@ const jscpdThresholdCanRise = () => {
 };
 
 const nothingCanGrow =
-  !existsSync(SUPPRESSIONS_PATH) && !existsSync(MARKDOWN_BASELINE_PATH) && !jscpdThresholdCanRise();
+  !existsSync(SUPPRESSIONS_PATH) &&
+  !existsSync(MARKDOWN_BASELINE_PATH) &&
+  !existsSync(KNIP_BASELINE_PATH) &&
+  !jscpdThresholdCanRise();
 if (nothingCanGrow) {
   console.log('No baseline to grow (no baseline files, jscpd threshold 0): nothing to compare.');
   process.exit(0);
@@ -266,9 +274,18 @@ const allowedGrowth = checkSuppressions(
   problems,
 );
 if (allowedGrowth) checkRuleSwitchOnScope(mergeBase, problems);
-checkMarkdownBaseline(
+checkLineBaseline(
+  MARKDOWN_BASELINE_PATH,
   readAtBase(mergeBase, MARKDOWN_BASELINE_PATH),
   readHead(MARKDOWN_BASELINE_PATH),
+  'This is a new stray markdown file (Hub Notes Protocol): delete it, or put its content in your report, on the card or in a hub note. Adding it to the list is not a fix.',
+  problems,
+);
+checkLineBaseline(
+  KNIP_BASELINE_PATH,
+  readAtBase(mergeBase, KNIP_BASELINE_PATH),
+  readHead(KNIP_BASELINE_PATH),
+  'This is a new unused file, export, dependency or binary: delete the unused code. Adding it to the list is not a fix.',
   problems,
 );
 checkJscpdThreshold(readAtBase(mergeBase, JSCPD_PATH), readHead(JSCPD_PATH), problems);
