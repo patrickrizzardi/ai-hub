@@ -2095,5 +2095,30 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
       expect(apiCount('DELETE', `/repos/${w.slug}/git/refs/heads/${pull.branch}`)).toBe(0);
       expect(await pendingFor(w)).toEqual([]);
     });
+
+    test("High: a 'never ask' project's hub-opened pull requests not merging by themselves once checks pass, or a draft or one with a failing or pending check merging, or the owner being asked", async () => {
+      const w = await world('auto');
+      const green = await hubPull(w, 101, ['src/lib.rs']);
+      const draft = await hubPull(w, 102, ['src/draft.rs']);
+      const failing = await hubPull(w, 103, ['src/failing.rs']);
+      const pending = await hubPull(w, 104, ['src/pending.rs']);
+      routeChecks(w, [READY_CHECK]);
+      routeOpen(w, [green, { ...draft, draft: true }, failing, pending]);
+      routeCiOutcome(w, failing.sha, 'failure');
+      routeCiOutcome(w, pending.sha, null);
+      await sweepOnce();
+      expect([101, 102, 103, 104].map((number) => mergesOf(w, number))).toEqual([1, 0, 0, 0]);
+      expect(await pendingFor(w)).toEqual([]);
+
+      await sweepOnce();
+      expect([101, 102, 103, 104].map((number) => mergesOf(w, number))).toEqual([1, 0, 0, 0]);
+
+      routeCiOutcome(w, pending.sha, 'success');
+      routeCiOutcome(w, failing.sha, 'success');
+      routeOpen(w, [{ ...draft, draft: true }, failing, pending]);
+      await sweepOnce();
+      expect([101, 102, 103, 104].map((number) => mergesOf(w, number))).toEqual([1, 0, 1, 1]);
+      expect(await pendingFor(w)).toEqual([]);
+    });
   });
 });
