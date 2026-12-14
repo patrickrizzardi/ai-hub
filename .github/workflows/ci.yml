@@ -121,18 +121,5 @@ jobs:
       - if: failure()
         run: |
           grep -E '^\(fail\)' test.log | sort -u || true
-          grep -E -B15 '^\(fail\)' test.log | head -300 || true
-          bwrap --version
-          cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns
-          sudo dmesg | grep -iE 'apparmor|denied' | tail -20 || true
-          cat > /tmp/bwrap-probe.ts <<'PROBE'
-          import { systemArgs } from '/home/runner/work/ai-hub/ai-hub/server/modules/sandbox/bwrap';
-          const run = (label: string, extra: string[]) => {
-            const result = Bun.spawnSync(['bwrap', ...systemArgs(), ...extra]);
-            console.log(label, 'exit', result.exitCode, result.stderr.toString().trim(), result.stdout.toString().trim());
-          };
-          run('sh', ['/bin/sh', '-c', 'echo hello']);
-          run('bun', ['--ro-bind', process.execPath, process.execPath, process.execPath, '--version']);
-          run('remount-ro', ['--remount-ro', '/', '/bin/sh', '-c', 'echo hello']);
-          PROBE
-          bun /tmp/bwrap-probe.ts || true
+          sed -i "s/mockImplementation(() => undefined)/mockImplementation((...lines) => { console.warn(...lines); })/" server/test/worktree-sandbox.test.ts
+          bun run test server/test/worktree-sandbox.test.ts 2>&1 | grep -iE 'exited with|bwrap|bubblewrap|stand-in' | head -40 || true
