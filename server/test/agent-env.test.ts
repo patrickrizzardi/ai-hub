@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import type { RunOptions, startTurn } from '../modules/claude/execute';
 import type { SessionEvent } from '../../shared/validation/SessionEvent';
 import { RESERVED_ENV_NAMES, RESERVED_ENV_PREFIXES } from '../../shared/validation/Secret';
+import type { SlotGeometry } from '../modules/heavyGate/layout';
+import { HEAVY_MIN_RESERVED_CORES, HEAVY_RESERVED_DIVISOR } from '../modules/heavyGate/settings';
 import { startHeavySlots, stopHeavySlots } from '../modules/heavyGate/slots';
 import { setEnv } from './envVars';
 import { createFakeServers } from './fakeServiceServers';
@@ -52,7 +54,11 @@ const STAND_IN = [
 
 // the module's own, taken before the mock replaces the binding
 const realStartup = sdk.startup;
-const TWO_SLOTS_AND_TWO_RESERVED_CPUS = 'Cpus_allowed_list:\t0-9\n';
+const ONE_CORE_SLOTS: SlotGeometry = {
+  slotCores: 1,
+  reservedDivisor: HEAVY_RESERVED_DIVISOR,
+  minReservedCores: HEAVY_MIN_RESERVED_CORES,
+};
 let restoreEnv = (): void => undefined;
 let heavyLayout: ReturnType<typeof startHeavySlots>;
 
@@ -64,7 +70,8 @@ beforeAll(async () => {
   }));
   heavyLayout = startHeavySlots(
     mkdtempSync(join(tmpdir(), 'heavy-slots-')),
-    TWO_SLOTS_AND_TWO_RESERVED_CPUS,
+    undefined,
+    ONE_CORE_SLOTS,
   );
   fake = await startFakeDaemon();
   restoreEnv = setEnv({ SERVICES_SOCKET: fake.socket, SERVICES_HOST: '127.0.0.1' });
@@ -265,6 +272,11 @@ describe("what reaches the agent's sandbox", () => {
   // Bug caught: a launch whose PATH does not put the core-slot shims first, or whose sandbox cannot
   // reach the lease files, so a heavy run starts unpinned and takes cores from every other run.
   test('a launch gets the core-slot gate: a gated run is pinned to a free pair of slots', async () => {
+    if (heavyLayout.slots.length < 2) {
+      throw new Error(
+        `This host has too few CPUs for a pair of one-core slots (${heavyLayout.slots.length} slot made, 2 needed with ${HEAVY_MIN_RESERVED_CORES} CPUs reserved): the gate has nothing to pin to, so this test cannot check it.`,
+      );
+    }
     await turnIn(world.parent, world.storefront);
     const [bun, cores, available] = (await readFile(join(world.storefront, '.agent-heavy'), 'utf8'))
       .trim()

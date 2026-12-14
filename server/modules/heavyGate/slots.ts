@@ -2,7 +2,7 @@ import { closeSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { allowedCpusFromStatus, slotLayout } from './layout';
-import type { SlotLayout } from './layout';
+import type { SlotGeometry, SlotLayout } from './layout';
 import {
   HEAVY_MAX_SLOTS_PER_RUN,
   HEAVY_MIN_RESERVED_CORES,
@@ -50,12 +50,13 @@ let preparedDir: string | null = null;
 export const startHeavySlots = (
   dir: string = heavySlotsDir(),
   procStatus: string = readFileSync('/proc/self/status', 'utf8'),
-): SlotLayout => {
-  const layout = slotLayout(allowedCpusFromStatus(procStatus), {
+  geometry: SlotGeometry = {
     slotCores: HEAVY_SLOT_CORES,
     reservedDivisor: HEAVY_RESERVED_DIVISOR,
     minReservedCores: HEAVY_MIN_RESERVED_CORES,
-  });
+  },
+): SlotLayout => {
+  const layout = slotLayout(allowedCpusFromStatus(procStatus), geometry);
   if (layout.slots.length === 0) {
     preparedDir = null;
     return layout;
