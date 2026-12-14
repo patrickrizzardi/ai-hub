@@ -26,6 +26,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check --cache --cache-strategy content --cache-location .cache/prettier .",
     "markdown": "bun tools/check-markdown.mjs",
+    "infra": "bun tools/check-infra.mjs",
     "baselines": "bun tools/check-baselines-shrink.mjs",
     "spell:check": "cspell --no-progress --cache --cache-strategy content --cache-location .cache/cspell .",
     "validate": "bun run --parallel lint format spell:check type-check type-check:client baselines markdown",
