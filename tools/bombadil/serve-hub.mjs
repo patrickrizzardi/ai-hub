@@ -56,6 +56,7 @@ const waitForHealth = async (apiOrigin, hubProcess) => {
 const signUp = async (apiOrigin, origin, email, password) => {
   const response = await fetch(`${apiOrigin}/api/v1/auth/signup`, {
     method: 'POST',
+    keepalive: false,
     headers: { 'Content-Type': 'application/json', Origin: origin },
     body: JSON.stringify({ name: 'Bombadil', email, password }),
   });
@@ -78,7 +79,9 @@ const runMigrations = (hubEnvironment) => {
   }
 };
 
-const stopAll = (children) => {
+const children = [];
+
+const stopAll = () => {
   for (const child of children) {
     if (child.exitCode === null) process.kill(-child.pid, 'SIGKILL');
   }
@@ -110,9 +113,9 @@ const main = async () => {
     stdio: 'inherit',
     detached: true,
   });
-  const children = [hub];
+  children.push(hub);
   const stopOnSignal = () => {
-    stopAll(children);
+    stopAll();
     process.exit(0);
   };
   process.on('SIGTERM', stopOnSignal);
@@ -138,12 +141,13 @@ const main = async () => {
     hub.once('exit', resolve);
     clientServer.once('exit', resolve);
   });
-  stopAll(children);
+  stopAll();
 };
 
 try {
   await main();
 } catch (error) {
+  stopAll();
   console.error(error instanceof Error ? error.message : String(error));
   process.exit(1);
 }

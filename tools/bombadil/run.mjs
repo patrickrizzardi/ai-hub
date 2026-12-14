@@ -55,6 +55,7 @@ const config = substituteEnvironment(JSON.parse(readFileSync(CONFIG_PATH, 'utf8'
 const loginCookies = async (origin, login) => {
   const response = await fetch(`${origin}${login.path}`, {
     method: 'POST',
+    keepalive: false,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(login.body),
   });
