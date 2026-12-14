@@ -1,7 +1,9 @@
 # Throwaway: the hub image plus the Debian packages chrome-headless-shell links against.
 # Build: docker build -f Dockerfile.libs -t ai-hub-spike-shot:1 .
-FROM ai-hub:latest
+# Tag the hub image first (hadolint DL3007 refuses :latest): docker tag ai-hub:latest ai-hub:spike
+FROM ai-hub:spike
 USER root
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN dpkg-query -W -f='${Package}\n' | sort > /tmp/before.txt \
   && apt-get update \
   && apt-get install -y --no-install-recommends \
@@ -11,4 +13,4 @@ RUN dpkg-query -W -f='${Package}\n' | sort > /tmp/before.txt \
   && dpkg-query -W -f='${Package}\n' | sort > /tmp/after.txt \
   && comm -13 /tmp/before.txt /tmp/after.txt > /usr/share/spike-added-packages.txt \
   && rm -rf /var/lib/apt/lists/* /tmp/before.txt /tmp/after.txt
-USER bun
+USER 1000

@@ -24,4 +24,5 @@ COPY --from=builder /usr/bin/caddy /usr/bin/caddy
 # kernel refuses to run a binary whose file capability the container cannot grant
 RUN setcap -r /usr/bin/caddy
 # the build fails here, not at the first certificate, if the module did not make it in
+SHELL ["/bin/ash", "-o", "pipefail", "-c"]
 RUN caddy list-modules | grep -qx 'dns.providers.cloudflare'

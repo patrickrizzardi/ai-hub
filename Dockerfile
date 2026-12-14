@@ -126,6 +126,7 @@ RUN mkdir /workspaces /worktrees /toolchains /editor-data /proof-data \
 # install, so it has to exist here.
 ARG OPENVSCODE_VERSION=1.109.5
 ARG OPENVSCODE_SHA256=b433bf4f0227321a7014d8460d10a8f958adc0f45aa79bd889e84e65e8f88363
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
     --output /tmp/openvscode-server.tar.gz \
     "https://github.com/gitpod-io/openvscode-server/releases/download/openvscode-server-v${OPENVSCODE_VERSION}/openvscode-server-v${OPENVSCODE_VERSION}-linux-x64.tar.gz" \
@@ -135,8 +136,9 @@ RUN curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
     --strip-components=1 --no-same-owner \
   && mkdir /opt/openvscode-server/extensions/hub-presence \
   && rm /tmp/openvscode-server.tar.gz
+SHELL ["/bin/sh", "-c"]
 
 # No Claude Code CLI is installed here: the agent SDK spawns the binary bundled with it
 # (node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude, the version bun.lock pins), and
 # the sandbox mounts exactly that path (modules/claude/confine.ts).
-USER bun
+USER 1000
