@@ -24,7 +24,7 @@ export const LastRuns = ({
   readonly jobId: number;
   readonly timeZone: string;
 }): ReactElement => {
-  const runs = useJobRuns(jobId, LAST_RUNS);
+  const runs = useJobRuns(jobId, LAST_RUNS, true);
   const now = new Date(useNow());
   return (
     <section aria-label="Last runs" className="grid gap-2">

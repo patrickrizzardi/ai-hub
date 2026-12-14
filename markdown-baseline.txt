@@ -1,0 +1,8 @@
+.claude/spikes/editor-cookie-findings.md
+.claude/spikes/editor-seam-findings.md
+.claude/spikes/media-tools-findings.md
+.claude/spikes/screenshot-findings.md
+.claude/spikes/services-daemon-findings.md
+.claude/spikes/services-network-findings.md
+.claude/spikes/toolchains-findings.md
+server/test/fixtures/running-checks.md

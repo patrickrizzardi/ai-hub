@@ -1,6 +1,11 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript", "import"],
+  "jsPlugins": [
+    "./tools/oxlint/no-rule-bypass.mjs",
+    "./tools/oxlint/module-boundaries.mjs",
+    "./tools/oxlint/no-prose-comments.mjs"
+  ],
   "categories": {
     "correctness": "off"
   },
@@ -26,6 +31,7 @@
     "**/*.test.ts",
     "**/*.md",
     "docs/**",
+    "tools/**",
     ".claude/**"
   ],
   "rules": {
@@ -181,6 +187,19 @@
     "import/first": "error",
     "import/no-duplicates": "error",
     "no-restricted-imports": "error",
+    "guard/no-rule-bypass": "error",
+    "local/no-prose-comments": "error",
+    "boundaries/module-boundaries": [
+      "error",
+      {
+        "paths": {
+          "@/*": ["./client/src/*"],
+          "@client/*": ["./client/*"],
+          "@server/*": ["./server/*"],
+          "@shared/*": ["./shared/*"]
+        }
+      }
+    ],
     "typescript/ban-ts-comment": [
       "error",
       {

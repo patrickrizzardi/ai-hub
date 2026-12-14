@@ -32,5 +32,5 @@ RUN mv /usr/local/bin/rootlesskit /usr/bin/rootlesskit \
  && chown -R rootless:rootless /home/rootless \
  && mkdir -p /sock && chown rootless:rootless /sock && chmod 0750 /sock
 COPY --chmod=0755 entrypoint.sh namespace-start.sh /usr/local/lib/services-host/
-USER rootless
+USER 2000
 ENTRYPOINT ["/usr/local/lib/services-host/entrypoint.sh"]

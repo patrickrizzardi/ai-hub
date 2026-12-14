@@ -1,6 +1,7 @@
 # Throwaway: the server image plus a bun-owned /toolchains, the way the Dockerfile makes
 # /workspaces and /worktrees, so a named volume mounted there starts bun-owned.
-FROM ai-hub:latest
+# Tag the hub image first (hadolint DL3007 refuses :latest): docker tag ai-hub:latest ai-hub:spike
+FROM ai-hub:spike
 USER root
 RUN mkdir /toolchains && chown bun:bun /toolchains
-USER bun
+USER 1000

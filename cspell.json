@@ -23,6 +23,10 @@
   "language": "en,en-GB",
   // words - list of words to be always considered correct
   "words": [
+    "antithesishq", // the npm scope of the Bombadil package (tests/bombadil/ imports)
+    "bombadil", // the property-based UI exploration tool the per-PR UI run uses (tests/bombadil/, tools/bombadil/)
+    "unsquashfs", // the AppImage extractor binary the toolchain unpacker runs (toolchains/appimage.ts, listed in knip-baseline.txt)
+    "rhysd", // the author handle in actionlint's release URL (tools/check-infra.mjs)
     "thrively", // a product name in the relevance picker instructions (relevance/haikuPicker.ts)
     "talo", // a project name in the relevance picker eval (scripts/relevance-picker-eval.ts)
     "undriven", // a feature-map entry no drive visited (doorVerdict/decide.ts, shared/validation/DoorVerdict.ts)

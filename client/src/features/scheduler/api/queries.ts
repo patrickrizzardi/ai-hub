@@ -51,10 +51,12 @@ export const useJobs = (): UseQueryResult<Array<ScheduledJobView>, ApiError> => 
 export const useJobRuns = (
   jobId: number,
   limit: number,
+  enabled: boolean,
 ): UseQueryResult<Array<ScheduledRunView>, ApiError> => {
   const request = useRequest();
   return useQuery({
     queryKey: [...schedulerKeys.runsOf(jobId), limit],
+    enabled,
     queryFn: async () => request('GET', `/scheduled-runs?jobId=${jobId}&limit=${limit}`),
   });
 };

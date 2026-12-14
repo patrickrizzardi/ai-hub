@@ -1,0 +1,5 @@
+# DL3008 (pin every apt package version) is switched off for AI Hub by Chief, 2026-12-14:
+# "sure." (asked: let the Dockerfile check skip DL3008 for AI Hub). Reach: this repository's
+# Dockerfiles, DL3008 only; every other hadolint rule stays on.
+ignored:
+  - DL3008

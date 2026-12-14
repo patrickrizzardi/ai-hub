@@ -1,0 +1,13 @@
+{
+  "serverCommand": ["bun", "tools/bombadil/serve-hub.mjs"],
+  "portVariable": "BOMBADIL_PORT",
+  "serverEnvironment": { "RATE_LIMIT_MAX": "1000000" },
+  "readyPath": "/api/v1/health",
+  "startPath": "/",
+  "session": {
+    "login": {
+      "path": "/api/v1/auth/login",
+      "body": { "email": "${BOMBADIL_HUB_EMAIL}", "password": "${BOMBADIL_HUB_PASSWORD}" }
+    }
+  }
+}
