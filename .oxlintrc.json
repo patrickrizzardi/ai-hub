@@ -1,6 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript", "import"],
+  "jsPlugins": ["./tools/oxlint/no-rule-bypass.mjs"],
   "categories": {
     "correctness": "off"
   },
@@ -26,6 +27,7 @@
     "**/*.test.ts",
     "**/*.md",
     "docs/**",
+    "tools/**",
     ".claude/**"
   ],
   "rules": {
@@ -181,6 +183,7 @@
     "import/first": "error",
     "import/no-duplicates": "error",
     "no-restricted-imports": "error",
+    "guard/no-rule-bypass": "error",
     "typescript/ban-ts-comment": [
       "error",
       {
