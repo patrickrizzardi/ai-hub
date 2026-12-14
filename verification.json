@@ -1,0 +1,68 @@
+{
+  "categories": {
+    "format": {
+      "check": "validate",
+      "defines": ["**/.prettierrc", ".github/workflows/"]
+    },
+    "lint": {
+      "check": "validate",
+      "defines": ["**/.oxlintrc.json", "tools/oxlint/", ".github/workflows/"]
+    },
+    "typecheck": {
+      "check": "validate",
+      "defines": ["tools/", "**/tsconfig*.json", ".github/workflows/"]
+    },
+    "baseline-only-shrinks": {
+      "check": "validate",
+      "defines": ["tools/", "**/.jscpd.json", ".github/workflows/"]
+    },
+    "no-prose-comments": {
+      "check": "validate",
+      "defines": ["tools/oxlint/", "**/.oxlintrc.json", ".github/workflows/"]
+    },
+    "import-boundaries": {
+      "check": "validate",
+      "defines": ["tools/oxlint/", "**/.oxlintrc.json", ".github/workflows/"]
+    },
+    "no-rule-bypass": {
+      "check": "validate",
+      "defines": ["tools/oxlint/", "**/.oxlintrc.json", ".github/workflows/"]
+    },
+    "duplicate-code": {
+      "check": "validate",
+      "defines": ["**/.jscpd.json", ".github/workflows/"]
+    },
+    "dead-code": {
+      "check": "validate",
+      "defines": ["**/knip.json", ".github/workflows/"]
+    },
+    "spelling": {
+      "check": "validate",
+      "defines": [".github/workflows/"]
+    },
+    "stray-markdown": {
+      "check": "validate",
+      "defines": ["tools/", ".github/workflows/"]
+    },
+    "tests": {
+      "check": "test",
+      "defines": [".github/workflows/"]
+    },
+    "property-tests": {
+      "check": "test",
+      "defines": ["**/assertProperty.ts", ".github/workflows/"]
+    },
+    "ui-exploration": {
+      "check": "bombadil-ok",
+      "defines": ["tools/bombadil/", ".github/workflows/"]
+    },
+    "ui-proof": {
+      "check": "validate",
+      "defines": ["tools/", ".github/workflows/"]
+    },
+    "infra-validators": {
+      "check": "infra-validators",
+      "defines": ["tools/", ".github/workflows/"]
+    }
+  }
+}
