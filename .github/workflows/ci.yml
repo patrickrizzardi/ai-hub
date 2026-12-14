@@ -1,0 +1,118 @@
+# cspell:words dejavu
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-install-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-install-${{ runner.os }}-
+      # Prettier and cspell cache by content: a fresh checkout gives every file a new modification time.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache
+          key: tool-cache-${{ runner.os }}-${{ hashFiles('bun.lock', '.prettierrc', 'cspell.json') }}-${{ github.sha }}
+          restore-keys: tool-cache-${{ runner.os }}-${{ hashFiles('bun.lock', '.prettierrc', 'cspell.json') }}-
+      - run: bun install --frozen-lockfile
+      # Not `bun run validate`: that script fixes and rewrites files (lint --fix, prettier --write),
+      # so it would pass on a tree that still needs fixing.
+      - run: bun run --parallel --no-exit-on-error lint:check format:check spell:check type-check type-check:client
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: admin
+          POSTGRES_PASSWORD: ci-test-postgres
+          POSTGRES_DB: hub
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U admin -d hub"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+      dragonfly:
+        image: docker.dragonflydb.io/dragonflydb/dragonfly:v1.30.0
+        env:
+          DFLY_requirepass: ci-test-dragonfly
+        ports:
+          - 6379:6379
+        options: --ulimit memlock=-1
+    env:
+      POSTGRES_HOST: localhost
+      DB_ADMIN_USER: admin
+      DB_ADMIN_PASSWORD: ci-test-postgres
+      REDIS_URL: redis://:ci-test-dragonfly@localhost:6379
+      PLAYWRIGHT_BROWSERS_PATH: /home/runner/pw-browsers
+      BROWSER_DRIVER_TEST_BROWSERS: /home/runner/pw-browsers
+      BROWSER_DRIVER_TEST_CORE: ${{ github.workspace }}/node_modules/playwright-core/index.mjs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-install-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-install-${{ runner.os }}-
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /home/runner/pw-browsers
+          key: playwright-browsers-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+      - run: bun install --frozen-lockfile
+      # The host-access tests start their own sshd, the sandbox tests need bubblewrap, and the
+      # browser tests draw text with the fonts below.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends bubblewrap openssh-server openssh-client fonts-liberation fonts-dejavu-core
+      # Ubuntu 24.04 refuses unprivileged user namespaces by default, which bubblewrap needs.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: bun run playwright-core install chromium-headless-shell
+      - run: sudo env "PATH=$PATH" bun run playwright-core install-deps chromium-headless-shell
+      # The browser fixture reads this fixed path (server/test/browserDriverFixture.ts).
+      - run: |
+          sudo mkdir -p /toolchains/playwright/1.65.0/fonts
+          sudo tee /toolchains/playwright/1.65.0/fonts/fonts.conf >/dev/null <<'FONTS'
+          <?xml version="1.0"?>
+          <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+          <fontconfig>
+            <dir>/usr/share/fonts</dir>
+            <cachedir>/tmp/fontconfig-cache</cachedir>
+            <alias><family>sans-serif</family><prefer><family>Liberation Sans</family><family>DejaVu Sans</family></prefer></alias>
+            <alias><family>serif</family><prefer><family>Liberation Serif</family><family>DejaVu Sans</family></prefer></alias>
+            <alias><family>monospace</family><prefer><family>Liberation Mono</family><family>DejaVu Sans</family></prefer></alias>
+          </fontconfig>
+          FONTS
+      - run: |
+          for _ in $(seq 1 60); do
+            (exec 3<>/dev/tcp/127.0.0.1/6379) 2>/dev/null && exit 0
+            sleep 1
+          done
+          echo "Dragonfly did not answer on 6379" >&2
+          exit 1
+      - run: bun run test
