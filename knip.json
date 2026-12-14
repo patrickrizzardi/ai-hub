@@ -12,7 +12,9 @@
         "server/modules/editor/extension/extension.ts",
         "server/test/build-template.ts",
         "scripts/*.ts",
-        "**/*.test.{ts,tsx}"
+        "**/*.test.{ts,tsx}",
+        "tests/bombadil/spec.ts",
+        "tools/bombadil/serve-hub.mjs"
       ]
     },
     "client": {

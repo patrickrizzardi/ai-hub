@@ -1,0 +1,38 @@
+name: bombadil
+
+on:
+  pull_request:
+
+concurrency:
+  group: bombadil-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  per-pr:
+    uses: ./.github/workflows/bombadil-run.yml
+    with:
+      time-limit: 45s
+      artifact-prefix: bombadil
+      retention-days: 14
+      timeout-minutes: 15
+
+  # One check name for both viewport runs, so the verification manifest can
+  # name a single `ui-exploration` enforcer.
+  bombadil-ok:
+    needs: per-pr
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require both viewport runs to have succeeded
+        env:
+          RESULT: ${{ needs.per-pr.result }}
+        run: |
+          set -euo pipefail
+          if [ "$RESULT" != "success" ]; then
+            echo "::error::per-pr exploration result was '$RESULT', not 'success'"
+            exit 1
+          fi

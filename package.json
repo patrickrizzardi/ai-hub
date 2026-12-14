@@ -31,9 +31,13 @@
     "knip": "bun tools/check-knip-baseline.mjs",
     "baselines": "bun tools/check-baselines-shrink.mjs",
     "spell:check": "cspell --no-progress --cache --cache-strategy content --cache-location .cache/cspell .",
-    "validate": "bun run --parallel lint format spell:check type-check type-check:client baselines markdown jscpd knip",
+    "validate": "bun run --parallel lint format spell:check type-check type-check:client type-check:tests baselines markdown jscpd knip",
     "dev:client": "bun run --cwd client dev",
-    "type-check:client": "bun run --cwd client type-check"
+    "type-check:client": "bun run --cwd client type-check",
+    "bombadil": "bun tools/bombadil/run.mjs",
+    "browser:install": "PLAYWRIGHT_BROWSERS_PATH=.cache/browsers playwright-core install chromium-headless-shell",
+    "build": "bun run --cwd client build",
+    "type-check:tests": "tsc --noEmit -p tests/tsconfig.json"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.311",
@@ -55,6 +59,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@antithesishq/bombadil": "0.8.1",
     "@types/node": "^26.6.5",
     "@types/pg": "^8.23.1",
     "@types/turndown": "^5.0.6",
