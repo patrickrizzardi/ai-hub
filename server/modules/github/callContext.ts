@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 export type BackgroundCaller =
   | 'verdictSweep'
   | 'releaseSweep'
+  | 'ciWake'
   | 'proofComment'
   | 'worktreeReconcile'
   | 'proofCleanup'

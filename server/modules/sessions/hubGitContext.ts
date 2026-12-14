@@ -89,7 +89,7 @@ export const statusLine =
  */
 export type Fence = (text: string) => string;
 
-const boundary = (): { fence: Fence; note: () => string | null } => {
+export const boundary = (): { fence: Fence; note: () => string | null } => {
   const id = crypto.randomUUID().slice(0, 8);
   let used = false;
   return {
