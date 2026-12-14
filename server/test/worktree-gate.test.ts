@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, setSystemTime, spyOn, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, spyOn, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -1641,6 +1641,12 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
   });
 
   describe("the hub merges a gated project's pull requests by itself", () => {
+    afterEach(async () => {
+      const { default: Project } = await import('../database/models/Project');
+      const { Op } = await import('sequelize');
+      await Project.update({ githubUrl: null }, { where: { githubUrl: { [Op.ne]: null } } });
+    });
+
     const sweepOnce = async (): Promise<void> => {
       const { sweepVerdicts } = await import('../modules/doorVerdict/sweep');
       await sweepVerdicts();
