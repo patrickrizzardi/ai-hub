@@ -2,10 +2,10 @@ import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import { TRANSCRIPT_MAX_LIMIT } from '../../../shared/validation/Transcript';
 import type { Transcript } from '../../../shared/validation/Transcript';
+import { measureTokens } from '../claude';
 import { LibraryError } from '../library/errors';
 import {
   CARRIED_CONVERSATION_TOKENS,
-  CHARACTERS_PER_TOKEN,
   DISPATCHER_HANDOFF_HEADER,
   PREDECESSOR_HANDOFF_HEADER,
 } from './replacementHandoff';
@@ -32,9 +32,9 @@ import { findTranscript } from './transcript';
  *    session received (it carries PREDECESSOR_HANDOFF_HEADER or DISPATCHER_HANDOFF_HEADER) and so
  *    holds the conversation of the sessions before it already.
  *
- * Nothing is summarised: the newest messages within CARRIED_CONVERSATION_TOKENS are carried whole
- * and a line counts those left out. A transcript that cannot be read fails the hand-off or the
- * replacement dispatch with an error saying so, before anything is written.
+ * Nothing is summarised: the most messages that measure within CARRIED_CONVERSATION_TOKENS on the
+ * exact meter (tokenMeter.ts) are carried whole, and a line counts the rest. A transcript that
+ * cannot be read or counted fails the hand-off or replacement before anything is written.
  */
 
 export const CONVERSATION_HEADER =
@@ -122,26 +122,53 @@ const speakerOf = (message: Message, dispatcherIds: Set<string>): string | null 
   return null;
 };
 
-const tokensOf = (line: string): number => Math.ceil(line.length / CHARACTERS_PER_TOKEN);
+const PROBES_PER_ROUND = 7;
 
-const newestMessagesWithinBudget = (
-  tokens: Array<Array<number>>,
-  budget: number,
-): { keptPerSession: Array<number>; leftOut: number } => {
-  const keptPerSession = tokens.map(() => 0);
-  let remaining = budget;
-  let leftOut = tokens.reduce((total, session) => total + session.length, 0);
-  for (let position = tokens.length - 1; position >= 0; position -= 1) {
-    const session = tokens[position] ?? [];
-    for (let message = session.length - 1; message >= 0; message -= 1) {
-      const cost = session[message] ?? 0;
-      if (cost > remaining) return { keptPerSession, leftOut };
-      remaining -= cost;
-      keptPerSession[position] = (keptPerSession[position] ?? 0) + 1;
-      leftOut -= 1;
-    }
-  }
-  return { keptPerSession, leftOut };
+interface CarriedLine {
+  position: number;
+  line: string;
+}
+
+const conversationBlock = (
+  lineage: Array<LineageEntry>,
+  entries: Array<CarriedLine>,
+  carriedCount: number,
+): string => {
+  const kept = entries.slice(entries.length - carriedCount);
+  const leftOut = entries.length - carriedCount;
+  const parts = lineage.flatMap(({ id }, position) => {
+    const lines = kept.filter((entry) => entry.position === position).map(({ line }) => line);
+    return lines.length === 0 ? [] : [`Session ${id}:\n\n${lines.join('\n\n')}`];
+  });
+  const emptyText = leftOut === 0 ? NO_CONVERSATION_TEXT : '';
+  const body = parts.length === 0 ? emptyText : parts.join('\n\n');
+  return `${CONVERSATION_HEADER}\n${leftOut === 0 ? '' : `${leftOutText(leftOut)}\n`}${body}`;
+};
+
+const narrowedCount = async (
+  low: number,
+  high: number,
+  fitting: (candidates: Array<number>) => Promise<Array<boolean>>,
+): Promise<number> => {
+  const span = high - low;
+  if (span <= 1) return low;
+  const probeCount = Math.min(PROBES_PER_ROUND, span - 1);
+  const probes = Array.from(
+    { length: probeCount },
+    (_, probe) => low + Math.floor((span * (probe + 1)) / (probeCount + 1)),
+  );
+  const results = await fitting(probes);
+  const newLow = Math.max(low, ...probes.filter((_, probe) => results[probe] === true));
+  const newHigh = Math.min(high, ...probes.filter((candidate) => candidate > newLow));
+  return narrowedCount(newLow, newHigh, fitting);
+};
+
+const largestCountWithinBudget = async (
+  total: number,
+  fitting: (candidates: Array<number>) => Promise<Array<boolean>>,
+): Promise<number> => {
+  if (total === 0 || (await fitting([total]))[0] === true) return total;
+  return narrowedCount(0, total, fitting);
 };
 
 const sessionConversation = async (
@@ -189,22 +216,21 @@ export const conversationText = async (
     const conversations = await Promise.all(
       lineage.map(async ({ id }, position) => sessionConversation(userId, id, position, chain)),
     );
-    const carried = newestMessagesWithinBudget(
-      conversations.map((lines) => lines.map(tokensOf)),
-      CARRIED_CONVERSATION_TOKENS,
+    const entries = conversations.flatMap((lines, position) =>
+      lines.map((line) => ({ position, line })),
     );
-    const parts = conversations.flatMap((lines, position) => {
-      const kept = lines.slice(lines.length - (carried.keptPerSession[position] ?? 0));
-      return kept.length === 0 ? [] : [`Session ${lineage[position]?.id}:\n\n${kept.join('\n\n')}`];
+    const carriedCount = await largestCountWithinBudget(entries.length, async (candidates) => {
+      const counts = await measureTokens(
+        candidates.map((count) => conversationBlock(lineage, entries, count)),
+        userId,
+      );
+      return counts.map((count) => count <= CARRIED_CONVERSATION_TOKENS);
     });
-    const emptyText = carried.leftOut === 0 ? NO_CONVERSATION_TEXT : '';
-    const body = parts.length === 0 ? emptyText : parts.join('\n\n');
-    const leftOut = carried.leftOut === 0 ? '' : `${leftOutText(carried.leftOut)}\n`;
-    return `${CONVERSATION_HEADER}\n${leftOut}${body}`;
+    return conversationBlock(lineage, entries, carriedCount);
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error);
     throw new LibraryError(
-      `Nothing was changed because the conversation to carry could not be read: ${why}`,
+      `Nothing was changed because the conversation to carry could not be read or counted: ${why}`,
       'conflict',
     );
   }

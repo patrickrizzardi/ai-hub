@@ -197,13 +197,21 @@ const stubRunner: typeof startTurn = (
 };
 
 const measuredHubTools: Array<Array<string>> = [];
+const conversationCounts: Array<number> = [];
+const countFailure = { message: null as string | null };
 
 let h: Harness;
 
 beforeAll(async () => {
   h = await startHarness({
     runner: stubRunner,
-    measureTokens: async (texts) => Promise.resolve(texts.map((text) => text.length)),
+    measureTokens: async (texts) => {
+      if (texts.some((text) => text.startsWith('The conversation of the sessions of your chain'))) {
+        conversationCounts.push(texts.length);
+        if (countFailure.message !== null) throw new Error(countFailure.message);
+      }
+      return Promise.resolve(texts.map((text) => text.length));
+    },
     // the built-in tool schemas belong to the CLI, which a test does not boot
     measureToolTokens: async (tools) => Promise.resolve(tools.length),
     measureHubToolTokens: async (tools) => {
@@ -3608,8 +3616,9 @@ describe('a replacement dispatch taking over the worktree of the session it repl
       timestamp: at(second),
       message: { role, content: role === 'user' ? text : [{ type: 'text', text }] },
     });
-    // 100,000 characters is 25,000 estimated tokens: two of them are over the 45,000 budget
-    const big = (mark: string): string => `${mark} ${'x'.repeat(100_000)}`;
+    // the test meter counts a character as a token: two 30,000-token messages are over the budget
+    const big = (mark: string): string => `${mark} ${'x'.repeat(30_000)}`;
+    conversationCounts.length = 0;
     const { sessionStore } = await import('../modules/claude/sessionStore');
     await sessionStore.append({ projectKey: 'unused', sessionId: old }, [
       textMessage('user', 1, 'GATE ho-cap-old', oldRun.openingId),
@@ -3641,6 +3650,10 @@ describe('a replacement dispatch taking over the worktree of the session it repl
       '1 earlier message was left out: only the newest 45,000 tokens of the conversation are carried.',
     );
     const carried = freshRun.prompt.slice(freshRun.prompt.indexOf(CONVERSATION_HEADER));
+    const carriedConversation = carried.slice(0, carried.indexOf(DISPATCHER_HANDOFF_HEADER));
+    expect(carriedConversation.trim().length).toBeLessThanOrEqual(45_000);
+    expect(carriedConversation.trim().length + big('MARK-A').length).toBeGreaterThan(45_000);
+    expect(conversationCounts.length).toBeLessThanOrEqual(3);
     expect(carried).toBe(
       [
         `${CONVERSATION_HEADER}\n${leftOutText(2)}\nSession ${old}:\n\nAgent:\n${big('MARK-B')}\n\nOwner:\nMARK-C small\n\nAgent:\nMARK-D small`,
@@ -3670,6 +3683,36 @@ describe('a replacement dispatch taking over the worktree of the session it repl
       ].join('\n\n'),
     );
     for (const gate of ['ho-cap-old', 'ho-cap-new', 'ho-cap']) release(gate);
+  });
+
+  // Medium tier. Bug caught: a failed count falling back to a guess, or leaving a half-made
+  // successor; the hand-off must refuse, naming the failure, and change nothing.
+  test('a failed token count refuses the hand-off, naming the failure, and changes nothing', async () => {
+    const world = await handoffWorld('ho-capfail');
+    const old = await idleCoderWithWorktree(world, 'ho-capfail-old');
+    const { default: Session } = await import('../database/models/Session');
+    const { sessionStore } = await import('../modules/claude/sessionStore');
+    await sessionStore.append({ projectKey: 'unused', sessionId: old }, [
+      {
+        type: 'assistant',
+        uuid: crypto.randomUUID(),
+        timestamp: '2026-10-31T06:00:01.000Z',
+        message: { role: 'assistant', content: [{ type: 'text', text: 'a reply to carry' }] },
+      },
+    ] as never);
+    countFailure.message = 'the token-count call failed';
+    try {
+      const { handOffSession } = await import('../modules/sessions/handOff');
+      await expect(handOffSession(world.w.user, old, handoff)).rejects.toThrow(
+        /could not be read or counted: the token-count call failed/,
+      );
+    } finally {
+      countFailure.message = null;
+    }
+    const row = await Session.findByPk(old);
+    expect([row?.retired, row?.replacedBySessionId]).toEqual([false, null]);
+    release('ho-capfail-old');
+    release('ho-capfail');
   });
 
   // High tier (a race that gives one folder to two writers). Bug caught: a message to the old

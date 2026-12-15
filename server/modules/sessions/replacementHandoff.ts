@@ -13,7 +13,6 @@ import { TEXT_MAX, Text } from '../../../shared/planning/answers';
 export const HANDOFF_FIELD_MAX = TEXT_MAX;
 
 export const CARRIED_CONVERSATION_TOKENS = 45_000;
-export const CHARACTERS_PER_TOKEN = 4;
 
 export const HandoffSchema = v.strictObject({ state: Text, remaining: Text, traps: Text });
 
