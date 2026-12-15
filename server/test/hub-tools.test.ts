@@ -197,13 +197,21 @@ const stubRunner: typeof startTurn = (
 };
 
 const measuredHubTools: Array<Array<string>> = [];
+const conversationCounts: Array<number> = [];
+const countFailure = { message: null as string | null };
 
 let h: Harness;
 
 beforeAll(async () => {
   h = await startHarness({
     runner: stubRunner,
-    measureTokens: async (texts) => Promise.resolve(texts.map((text) => text.length)),
+    measureTokens: async (texts) => {
+      if (texts.some((text) => text.startsWith('The conversation of the sessions of your chain'))) {
+        conversationCounts.push(texts.length);
+        if (countFailure.message !== null) throw new Error(countFailure.message);
+      }
+      return Promise.resolve(texts.map((text) => text.length));
+    },
     // the built-in tool schemas belong to the CLI, which a test does not boot
     measureToolTokens: async (tools) => Promise.resolve(tools.length),
     measureHubToolTokens: async (tools) => {
@@ -3583,6 +3591,128 @@ describe('a replacement dispatch taking over the worktree of the session it repl
     );
     expect(successorRun.prompt).not.toContain(DISPATCHER_HANDOFF_HEADER);
     for (const gate of ['ho-conv-old', 'ho-conv-new', 'ho-conv']) release(gate);
+  });
+
+  // Medium tier. Bug caught (Chief, 2026-12-15): a successor handed the whole chain's conversation
+  // started at 312k tokens, over the context nudge. Over the budget, a replacement dispatch and a
+  // later hand-off each carry the newest messages that fit, whole, the brief and the handoff in
+  // full, and one line counting what was left out.
+  test('a conversation over the carry budget is cut to its newest messages, with the left-out count, for a replacement and a hand-off', async () => {
+    const world = await handoffWorld('ho-cap');
+    const { coder, gamma, call, w } = world;
+    const old = await idleCoderWithWorktree(world, 'ho-cap-old');
+    const oldRun = runs.find((run) => run.sessionId === old);
+    if (oldRun === undefined) throw new Error('the old session never ran');
+    const at = (second: number): string =>
+      `2026-10-31T06:00:${String(second).padStart(2, '0')}.000Z`;
+    const textMessage = (
+      role: 'user' | 'assistant',
+      second: number,
+      text: string,
+      uuid: string = crypto.randomUUID(),
+    ): Record<string, unknown> => ({
+      type: role,
+      uuid,
+      timestamp: at(second),
+      message: { role, content: role === 'user' ? text : [{ type: 'text', text }] },
+    });
+    // the test meter counts a character as a token: two 30,000-token messages are over the budget
+    const big = (mark: string): string => `${mark} ${'x'.repeat(30_000)}`;
+    conversationCounts.length = 0;
+    const { sessionStore } = await import('../modules/claude/sessionStore');
+    await sessionStore.append({ projectKey: 'unused', sessionId: old }, [
+      textMessage('user', 1, 'GATE ho-cap-old', oldRun.openingId),
+      textMessage('user', 2, big('MARK-A')),
+      textMessage('assistant', 3, big('MARK-B')),
+      textMessage('user', 4, 'MARK-C small'),
+      textMessage('assistant', 5, 'MARK-D small'),
+    ] as never);
+
+    const fresh = dispatched(
+      await call('dispatch_agent', {
+        agentId: coder,
+        projectId: gamma,
+        text: 'GATE ho-cap-new carry on',
+        replacesSessionId: old,
+        handoff,
+      }),
+    );
+    const freshRun = await until(() => runs.find((run) => run.sessionId === fresh));
+    const {
+      handoffText,
+      originalBriefText,
+      DISPATCHER_HANDOFF_HEADER,
+      PREDECESSOR_HANDOFF_HEADER,
+    } = await import('../modules/sessions/replacementHandoff');
+    const { CONVERSATION_HEADER, leftOutText } =
+      await import('../modules/sessions/handOffConversation');
+    expect(leftOutText(1)).toBe(
+      '1 earlier message was left out: only the newest 45,000 tokens of the conversation are carried.',
+    );
+    const carried = freshRun.prompt.slice(freshRun.prompt.indexOf(CONVERSATION_HEADER));
+    const carriedConversation = carried.slice(0, carried.indexOf(DISPATCHER_HANDOFF_HEADER));
+    expect(carriedConversation.trim().length).toBeLessThanOrEqual(45_000);
+    expect(carriedConversation.trim().length + big('MARK-A').length).toBeGreaterThan(45_000);
+    expect(conversationCounts.length).toBeLessThanOrEqual(3);
+    expect(carried).toBe(
+      [
+        `${CONVERSATION_HEADER}\n${leftOutText(2)}\nSession ${old}:\n\nAgent:\n${big('MARK-B')}\n\nOwner:\nMARK-C small\n\nAgent:\nMARK-D small`,
+        handoffText(handoff, DISPATCHER_HANDOFF_HEADER),
+      ].join('\n\n'),
+    );
+    expect(freshRun.prompt).not.toContain('MARK-A');
+
+    // the replacement's own big message pushes MARK-B out too; the brief and handoff stay whole
+    await sessionStore.append({ projectKey: 'unused', sessionId: fresh }, [
+      textMessage('user', 1, freshRun.prompt, freshRun.openingId),
+      textMessage('user', 2, big('MARK-E')),
+      textMessage('assistant', 3, 'MARK-F small'),
+    ] as never);
+    const { handOffSession } = await import('../modules/sessions/handOff');
+    const view = await handOffSession(w.user, fresh, { ...handoff, traps: 'second hop' });
+    const successorRun = await until(() => runs.find((run) => run.sessionId === view.id));
+    const successorStart = successorRun.prompt.indexOf(
+      originalBriefText('GATE ho-cap-new carry on'),
+    );
+    expect(successorStart).toBeGreaterThan(0);
+    expect(successorRun.prompt.slice(successorStart)).toBe(
+      [
+        originalBriefText('GATE ho-cap-new carry on'),
+        `${CONVERSATION_HEADER}\n${leftOutText(3)}\nSession ${old}:\n\nOwner:\nMARK-C small\n\nAgent:\nMARK-D small\n\nSession ${fresh}:\n\nOwner:\n${big('MARK-E')}\n\nAgent:\nMARK-F small`,
+        handoffText({ ...handoff, traps: 'second hop' }, PREDECESSOR_HANDOFF_HEADER),
+      ].join('\n\n'),
+    );
+    for (const gate of ['ho-cap-old', 'ho-cap-new', 'ho-cap']) release(gate);
+  });
+
+  // Medium tier. Bug caught: a failed count falling back to a guess, or leaving a half-made
+  // successor; the hand-off must refuse, naming the failure, and change nothing.
+  test('a failed token count refuses the hand-off, naming the failure, and changes nothing', async () => {
+    const world = await handoffWorld('ho-capfail');
+    const old = await idleCoderWithWorktree(world, 'ho-capfail-old');
+    const { default: Session } = await import('../database/models/Session');
+    const { sessionStore } = await import('../modules/claude/sessionStore');
+    await sessionStore.append({ projectKey: 'unused', sessionId: old }, [
+      {
+        type: 'assistant',
+        uuid: crypto.randomUUID(),
+        timestamp: '2026-10-31T06:00:01.000Z',
+        message: { role: 'assistant', content: [{ type: 'text', text: 'a reply to carry' }] },
+      },
+    ] as never);
+    countFailure.message = 'the token-count call failed';
+    try {
+      const { handOffSession } = await import('../modules/sessions/handOff');
+      await expect(handOffSession(world.w.user, old, handoff)).rejects.toThrow(
+        /could not be read or counted: the token-count call failed/,
+      );
+    } finally {
+      countFailure.message = null;
+    }
+    const row = await Session.findByPk(old);
+    expect([row?.retired, row?.replacedBySessionId]).toEqual([false, null]);
+    release('ho-capfail-old');
+    release('ho-capfail');
   });
 
   // High tier (a race that gives one folder to two writers). Bug caught: a message to the old

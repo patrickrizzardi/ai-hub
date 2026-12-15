@@ -2,8 +2,13 @@ import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import { TRANSCRIPT_MAX_LIMIT } from '../../../shared/validation/Transcript';
 import type { Transcript } from '../../../shared/validation/Transcript';
+import { measureTokens } from '../claude';
 import { LibraryError } from '../library/errors';
-import { DISPATCHER_HANDOFF_HEADER, PREDECESSOR_HANDOFF_HEADER } from './replacementHandoff';
+import {
+  CARRIED_CONVERSATION_TOKENS,
+  DISPATCHER_HANDOFF_HEADER,
+  PREDECESSOR_HANDOFF_HEADER,
+} from './replacementHandoff';
 import { findTranscript } from './transcript';
 
 /*
@@ -27,13 +32,15 @@ import { findTranscript } from './transcript';
  *    session received (it carries PREDECESSOR_HANDOFF_HEADER or DISPATCHER_HANDOFF_HEADER) and so
  *    holds the conversation of the sessions before it already.
  *
- * Nothing is cut or summarised. A transcript that cannot be read fails the hand-off or the
- * replacement dispatch with an error saying so, before anything is written; no size limit applies,
- * so none can drop text.
+ * Nothing is summarised: the most messages that measure within CARRIED_CONVERSATION_TOKENS on the
+ * exact meter (tokenMeter.ts) are carried whole, and a line counts the rest. A transcript that
+ * cannot be read or counted fails the hand-off or replacement before anything is written.
  */
 
 export const CONVERSATION_HEADER =
   'The conversation of the sessions of your chain, word for word, oldest first (the owner’s, the dispatcher’s and the agent’s own messages; tool calls, tool results, thinking, images and messages from the hub or from sessions you dispatched are left out; its words, not the hub’s):';
+export const leftOutText = (count: number): string =>
+  `${count} earlier message${count === 1 ? ' was' : 's were'} left out: only the newest ${CARRIED_CONVERSATION_TOKENS.toLocaleString('en-US')} tokens of the conversation are carried.`;
 export const NO_CONVERSATION_TEXT =
   'No conversation was recorded for the sessions of your chain: no message from the owner or the dispatcher and no reply from the agent.';
 
@@ -115,6 +122,55 @@ const speakerOf = (message: Message, dispatcherIds: Set<string>): string | null 
   return null;
 };
 
+const PROBES_PER_ROUND = 7;
+
+interface CarriedLine {
+  position: number;
+  line: string;
+}
+
+const conversationBlock = (
+  lineage: Array<LineageEntry>,
+  entries: Array<CarriedLine>,
+  carriedCount: number,
+): string => {
+  const kept = entries.slice(entries.length - carriedCount);
+  const leftOut = entries.length - carriedCount;
+  const parts = lineage.flatMap(({ id }, position) => {
+    const lines = kept.filter((entry) => entry.position === position).map(({ line }) => line);
+    return lines.length === 0 ? [] : [`Session ${id}:\n\n${lines.join('\n\n')}`];
+  });
+  const emptyText = leftOut === 0 ? NO_CONVERSATION_TEXT : '';
+  const body = parts.length === 0 ? emptyText : parts.join('\n\n');
+  return `${CONVERSATION_HEADER}\n${leftOut === 0 ? '' : `${leftOutText(leftOut)}\n`}${body}`;
+};
+
+const narrowedCount = async (
+  low: number,
+  high: number,
+  fitting: (candidates: Array<number>) => Promise<Array<boolean>>,
+): Promise<number> => {
+  const span = high - low;
+  if (span <= 1) return low;
+  const probeCount = Math.min(PROBES_PER_ROUND, span - 1);
+  const probes = Array.from(
+    { length: probeCount },
+    (_, probe) => low + Math.floor((span * (probe + 1)) / (probeCount + 1)),
+  );
+  const results = await fitting(probes);
+  const newLow = Math.max(low, ...probes.filter((_, probe) => results[probe] === true));
+  const newHigh = Math.min(high, ...probes.filter((candidate) => candidate > newLow));
+  return narrowedCount(newLow, newHigh, fitting);
+};
+
+const largestCountWithinBudget = async (
+  total: number,
+  fitting: (candidates: Array<number>) => Promise<Array<boolean>>,
+): Promise<number> => {
+  if (total === 0 || (await fitting([total]))[0] === true) return total;
+  return narrowedCount(0, total, fitting);
+};
+
 const sessionConversation = async (
   userId: number,
   sessionId: string,
@@ -160,14 +216,21 @@ export const conversationText = async (
     const conversations = await Promise.all(
       lineage.map(async ({ id }, position) => sessionConversation(userId, id, position, chain)),
     );
-    const parts = conversations.flatMap((lines, position) =>
-      lines.length === 0 ? [] : [`Session ${lineage[position]?.id}:\n\n${lines.join('\n\n')}`],
+    const entries = conversations.flatMap((lines, position) =>
+      lines.map((line) => ({ position, line })),
     );
-    return `${CONVERSATION_HEADER}\n${parts.length === 0 ? NO_CONVERSATION_TEXT : parts.join('\n\n')}`;
+    const carriedCount = await largestCountWithinBudget(entries.length, async (candidates) => {
+      const counts = await measureTokens(
+        candidates.map((count) => conversationBlock(lineage, entries, count)),
+        userId,
+      );
+      return counts.map((count) => count <= CARRIED_CONVERSATION_TOKENS);
+    });
+    return conversationBlock(lineage, entries, carriedCount);
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error);
     throw new LibraryError(
-      `Nothing was changed because the conversation to carry could not be read: ${why}`,
+      `Nothing was changed because the conversation to carry could not be read or counted: ${why}`,
       'conflict',
     );
   }
