@@ -154,7 +154,16 @@ const tarBytes = (
     fillTree(source, top, entries, modes);
     const transforms = Object.entries(rename).map(([from, to]) => `--transform=s,^${from}$,${to},`);
     const out = join(work, 'out.tar');
-    const made = Bun.spawnSync(['tar', '-cPf', out, '-C', source, ...transforms, top]);
+    const made = Bun.spawnSync([
+      'tar',
+      '-cPf',
+      out,
+      '--mtime=@0',
+      '-C',
+      source,
+      ...transforms,
+      top,
+    ]);
     if (made.exitCode !== 0) throw new Error(`tar failed: ${made.stderr.toString()}`);
     const tar = new Uint8Array(readFileSync(out));
     setModes(tar, modes);
