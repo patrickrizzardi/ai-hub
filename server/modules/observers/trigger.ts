@@ -41,12 +41,13 @@ const keysWatching = async (sessionId: string): Promise<Array<ObserverKey>> => {
   return observers.map((observerAgentId) => ({ userId, observerAgentId, rootSessionId }));
 };
 
-const watchedSessionMoved = async (sessionId: string): Promise<void> => {
+const watchedSessionMoved = async (
+  sessionId: string,
+  fire: (key: ObserverKey) => Promise<void>,
+): Promise<void> => {
   await Promise.all(
     (await keysWatching(sessionId)).map(async (key) =>
-      lookGate
-        .fire(key)
-        .catch(failed(`Observer ${key.observerAgentId} could not look at ${sessionId}`)),
+      fire(key).catch(failed(`Observer ${key.observerAgentId} could not look at ${sessionId}`)),
     ),
   );
 };
@@ -72,7 +73,7 @@ const noteWordsStored = (sessionId: string): void => {
   const looking: Promise<void> = (async (): Promise<void> => {
     do {
       rerunRequested.set(sessionId, false);
-      await watchedSessionMoved(sessionId).catch(
+      await watchedSessionMoved(sessionId, lookGate.fireWhenWordsStored).catch(
         failed(`Observers of session ${sessionId} failed`),
       );
     } while (rerunRequested.get(sessionId) === true);
@@ -91,6 +92,6 @@ export const watchObservers = (): void => {
   onWordsStored(noteWordsStored);
   onSettled(async (sessionId) => {
     await observerSettled(sessionId);
-    await watchedSessionMoved(sessionId);
+    await watchedSessionMoved(sessionId, lookGate.fire);
   });
 };
