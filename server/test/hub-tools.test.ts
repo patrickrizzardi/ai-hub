@@ -3585,6 +3585,93 @@ describe('a replacement dispatch taking over the worktree of the session it repl
     for (const gate of ['ho-conv-old', 'ho-conv-new', 'ho-conv']) release(gate);
   });
 
+  // Medium tier. Bug caught (Chief, 2026-12-15): a successor handed the whole chain's conversation
+  // started at 312k tokens, over the context nudge. Over the budget, a replacement dispatch and a
+  // later hand-off each carry the newest messages that fit, whole, the brief and the handoff in
+  // full, and one line counting what was left out.
+  test('a conversation over the carry budget is cut to its newest messages, with the left-out count, for a replacement and a hand-off', async () => {
+    const world = await handoffWorld('ho-cap');
+    const { coder, gamma, call, w } = world;
+    const old = await idleCoderWithWorktree(world, 'ho-cap-old');
+    const oldRun = runs.find((run) => run.sessionId === old);
+    if (oldRun === undefined) throw new Error('the old session never ran');
+    const at = (second: number): string =>
+      `2026-10-31T06:00:${String(second).padStart(2, '0')}.000Z`;
+    const textMessage = (
+      role: 'user' | 'assistant',
+      second: number,
+      text: string,
+      uuid: string = crypto.randomUUID(),
+    ): Record<string, unknown> => ({
+      type: role,
+      uuid,
+      timestamp: at(second),
+      message: { role, content: role === 'user' ? text : [{ type: 'text', text }] },
+    });
+    // 100,000 characters is 25,000 estimated tokens: two of them are over the 45,000 budget
+    const big = (mark: string): string => `${mark} ${'x'.repeat(100_000)}`;
+    const { sessionStore } = await import('../modules/claude/sessionStore');
+    await sessionStore.append({ projectKey: 'unused', sessionId: old }, [
+      textMessage('user', 1, 'GATE ho-cap-old', oldRun.openingId),
+      textMessage('user', 2, big('MARK-A')),
+      textMessage('assistant', 3, big('MARK-B')),
+      textMessage('user', 4, 'MARK-C small'),
+      textMessage('assistant', 5, 'MARK-D small'),
+    ] as never);
+
+    const fresh = dispatched(
+      await call('dispatch_agent', {
+        agentId: coder,
+        projectId: gamma,
+        text: 'GATE ho-cap-new carry on',
+        replacesSessionId: old,
+        handoff,
+      }),
+    );
+    const freshRun = await until(() => runs.find((run) => run.sessionId === fresh));
+    const {
+      handoffText,
+      originalBriefText,
+      DISPATCHER_HANDOFF_HEADER,
+      PREDECESSOR_HANDOFF_HEADER,
+    } = await import('../modules/sessions/replacementHandoff');
+    const { CONVERSATION_HEADER, leftOutText } =
+      await import('../modules/sessions/handOffConversation');
+    expect(leftOutText(1)).toBe(
+      '1 earlier message was left out: only the newest 45,000 tokens of the conversation are carried.',
+    );
+    const carried = freshRun.prompt.slice(freshRun.prompt.indexOf(CONVERSATION_HEADER));
+    expect(carried).toBe(
+      [
+        `${CONVERSATION_HEADER}\n${leftOutText(2)}\nSession ${old}:\n\nAgent:\n${big('MARK-B')}\n\nOwner:\nMARK-C small\n\nAgent:\nMARK-D small`,
+        handoffText(handoff, DISPATCHER_HANDOFF_HEADER),
+      ].join('\n\n'),
+    );
+    expect(freshRun.prompt).not.toContain('MARK-A');
+
+    // the replacement's own big message pushes MARK-B out too; the brief and handoff stay whole
+    await sessionStore.append({ projectKey: 'unused', sessionId: fresh }, [
+      textMessage('user', 1, freshRun.prompt, freshRun.openingId),
+      textMessage('user', 2, big('MARK-E')),
+      textMessage('assistant', 3, 'MARK-F small'),
+    ] as never);
+    const { handOffSession } = await import('../modules/sessions/handOff');
+    const view = await handOffSession(w.user, fresh, { ...handoff, traps: 'second hop' });
+    const successorRun = await until(() => runs.find((run) => run.sessionId === view.id));
+    const successorStart = successorRun.prompt.indexOf(
+      originalBriefText('GATE ho-cap-new carry on'),
+    );
+    expect(successorStart).toBeGreaterThan(0);
+    expect(successorRun.prompt.slice(successorStart)).toBe(
+      [
+        originalBriefText('GATE ho-cap-new carry on'),
+        `${CONVERSATION_HEADER}\n${leftOutText(3)}\nSession ${old}:\n\nOwner:\nMARK-C small\n\nAgent:\nMARK-D small\n\nSession ${fresh}:\n\nOwner:\n${big('MARK-E')}\n\nAgent:\nMARK-F small`,
+        handoffText({ ...handoff, traps: 'second hop' }, PREDECESSOR_HANDOFF_HEADER),
+      ].join('\n\n'),
+    );
+    for (const gate of ['ho-cap-old', 'ho-cap-new', 'ho-cap']) release(gate);
+  });
+
   // High tier (a race that gives one folder to two writers). Bug caught: a message to the old
   // session landing between the takeover's idle check and its write, so a run starts in the folder
   // the new session now holds. Either order is right: the takeover refused with a run going, or the

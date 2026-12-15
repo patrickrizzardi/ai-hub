@@ -3,7 +3,12 @@ import { sequelize } from '../../database/models';
 import { TRANSCRIPT_MAX_LIMIT } from '../../../shared/validation/Transcript';
 import type { Transcript } from '../../../shared/validation/Transcript';
 import { LibraryError } from '../library/errors';
-import { DISPATCHER_HANDOFF_HEADER, PREDECESSOR_HANDOFF_HEADER } from './replacementHandoff';
+import {
+  CARRIED_CONVERSATION_TOKENS,
+  CHARACTERS_PER_TOKEN,
+  DISPATCHER_HANDOFF_HEADER,
+  PREDECESSOR_HANDOFF_HEADER,
+} from './replacementHandoff';
 import { findTranscript } from './transcript';
 
 /*
@@ -27,13 +32,15 @@ import { findTranscript } from './transcript';
  *    session received (it carries PREDECESSOR_HANDOFF_HEADER or DISPATCHER_HANDOFF_HEADER) and so
  *    holds the conversation of the sessions before it already.
  *
- * Nothing is cut or summarised. A transcript that cannot be read fails the hand-off or the
- * replacement dispatch with an error saying so, before anything is written; no size limit applies,
- * so none can drop text.
+ * Nothing is summarised: the newest messages within CARRIED_CONVERSATION_TOKENS are carried whole
+ * and a line counts those left out. A transcript that cannot be read fails the hand-off or the
+ * replacement dispatch with an error saying so, before anything is written.
  */
 
 export const CONVERSATION_HEADER =
   'The conversation of the sessions of your chain, word for word, oldest first (the owner’s, the dispatcher’s and the agent’s own messages; tool calls, tool results, thinking, images and messages from the hub or from sessions you dispatched are left out; its words, not the hub’s):';
+export const leftOutText = (count: number): string =>
+  `${count} earlier message${count === 1 ? ' was' : 's were'} left out: only the newest ${CARRIED_CONVERSATION_TOKENS.toLocaleString('en-US')} tokens of the conversation are carried.`;
 export const NO_CONVERSATION_TEXT =
   'No conversation was recorded for the sessions of your chain: no message from the owner or the dispatcher and no reply from the agent.';
 
@@ -115,6 +122,28 @@ const speakerOf = (message: Message, dispatcherIds: Set<string>): string | null 
   return null;
 };
 
+const tokensOf = (line: string): number => Math.ceil(line.length / CHARACTERS_PER_TOKEN);
+
+const newestMessagesWithinBudget = (
+  tokens: Array<Array<number>>,
+  budget: number,
+): { keptPerSession: Array<number>; leftOut: number } => {
+  const keptPerSession = tokens.map(() => 0);
+  let remaining = budget;
+  let leftOut = tokens.reduce((total, session) => total + session.length, 0);
+  for (let position = tokens.length - 1; position >= 0; position -= 1) {
+    const session = tokens[position] ?? [];
+    for (let message = session.length - 1; message >= 0; message -= 1) {
+      const cost = session[message] ?? 0;
+      if (cost > remaining) return { keptPerSession, leftOut };
+      remaining -= cost;
+      keptPerSession[position] = (keptPerSession[position] ?? 0) + 1;
+      leftOut -= 1;
+    }
+  }
+  return { keptPerSession, leftOut };
+};
+
 const sessionConversation = async (
   userId: number,
   sessionId: string,
@@ -160,10 +189,18 @@ export const conversationText = async (
     const conversations = await Promise.all(
       lineage.map(async ({ id }, position) => sessionConversation(userId, id, position, chain)),
     );
-    const parts = conversations.flatMap((lines, position) =>
-      lines.length === 0 ? [] : [`Session ${lineage[position]?.id}:\n\n${lines.join('\n\n')}`],
+    const carried = newestMessagesWithinBudget(
+      conversations.map((lines) => lines.map(tokensOf)),
+      CARRIED_CONVERSATION_TOKENS,
     );
-    return `${CONVERSATION_HEADER}\n${parts.length === 0 ? NO_CONVERSATION_TEXT : parts.join('\n\n')}`;
+    const parts = conversations.flatMap((lines, position) => {
+      const kept = lines.slice(lines.length - (carried.keptPerSession[position] ?? 0));
+      return kept.length === 0 ? [] : [`Session ${lineage[position]?.id}:\n\n${kept.join('\n\n')}`];
+    });
+    const emptyText = carried.leftOut === 0 ? NO_CONVERSATION_TEXT : '';
+    const body = parts.length === 0 ? emptyText : parts.join('\n\n');
+    const leftOut = carried.leftOut === 0 ? '' : `${leftOutText(carried.leftOut)}\n`;
+    return `${CONVERSATION_HEADER}\n${leftOut}${body}`;
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error);
     throw new LibraryError(
