@@ -3,7 +3,8 @@ import type { SessionStoreEntry } from '@anthropic-ai/claude-agent-sdk';
 import { grantedHubTools } from '../modules/org/reach';
 import Session from '../database/models/Session';
 import { feedOf, firstCursorOf, lastStoredIdOf } from '../modules/observers/feed';
-import { updateHubSettings } from '../modules/settings/hubSettings';
+import { OBSERVER_ROLLOVER_TOKENS } from '../modules/observers/look';
+import { WORDS_LOOK_INTERVAL_MS, useLookClockForTests } from '../modules/observers/lookGate';
 import { observerRowOf } from '../modules/observers/store';
 import { treeRootOf, treeSessionsOf } from '../modules/observers/tree';
 import { startHarness } from './harness';
@@ -33,6 +34,20 @@ afterAll(async () => {
 afterEach(async () => {
   await settleRuns();
 });
+
+const lookClock = { skewMs: 0 };
+
+useLookClockForTests({
+  now: () => Date.now() + lookClock.skewMs,
+  after: (delayMs, run) => {
+    const timer = setTimeout(run, delayMs);
+    return () => clearTimeout(timer);
+  },
+});
+
+const afterLookWindow = (): void => {
+  lookClock.skewMs += WORDS_LOOK_INTERVAL_MS + 1;
+};
 
 const ENTRY_CLOCK = { value: 0 };
 
@@ -315,6 +330,7 @@ describe('the observer run and suggest', () => {
         text: 'GATE obs1-sub',
       }),
     );
+    afterLookWindow();
     await sayAs(lead.sessionId, { thinking: 'LEAD_THOUGHT_ONE', text: 'LEAD_TEXT_ONE' });
     const observerSessionId = await observerSessionOf(world, lead.sessionId);
     expect(observerSessionId).not.toBe(lead.sessionId);
@@ -328,6 +344,7 @@ describe('the observer run and suggest', () => {
     expect(observer.options.tools).not.toContain('Bash');
     await until(() => (observer.finished ? true : undefined));
 
+    afterLookWindow();
     await sayAs(lead.sessionId, { text: 'LEAD_TEXT_TWO' });
     const second = await observerRunWith(observerSessionId, 'LEAD_TEXT_TWO');
     expect(second.prompt).not.toContain('LEAD_TEXT_ONE');
@@ -348,6 +365,7 @@ describe('the observer run and suggest', () => {
     expect(delivered).toContain('A suggestion from the observer Watcher');
     expect(delivered).toContain(observer.sessionId);
 
+    afterLookWindow();
     await sayAs(lead.sessionId, { text: 'LEAD_TEXT_THREE' });
     const third = await observerRunWith(observerSessionId, 'LEAD_TEXT_THREE');
     expect(third.prompt).not.toContain('Check the scope before you dispatch.');
@@ -408,16 +426,28 @@ describe('the observer run and suggest', () => {
     release('obs3');
   });
 
-  test('replaces an observer session past the context limit with one that remembers its suggestions [Medium] catches an observer session that grows without bound over a long tree, or a fresh one that forgets what was already suggested and repeats it, or loses its cursors and shows the whole tree again', async () => {
+  test('replaces an observer session at 60,000 context tokens with one that remembers its suggestions [Medium] catches an observer session that grows without bound over a long tree, or a fresh one that forgets what was already suggested and repeats it, or loses its cursors and shows the whole tree again', async () => {
     const world = await worldOf();
     const lead = await startLead(world, 'obs4');
+    afterLookWindow();
     await sayAs(lead.sessionId, { text: 'ROLL_TEXT_ONE' });
     const firstSessionId = await observerSessionOf(world, lead.sessionId);
     const first = await observerRunWith(firstSessionId, 'ROLL_TEXT_ONE');
     await until(() => (first.finished ? true : undefined));
     await toolsOf(first)('suggest', { sessionId: lead.sessionId, text: 'ROLL_SUGGESTION' });
-    await Session.update({ contextTokens: 900_000 }, { where: { id: firstSessionId } });
-    await updateHubSettings({ contextNudgeTokens: 100_000 });
+    await Session.update(
+      { contextTokens: OBSERVER_ROLLOVER_TOKENS - 1 },
+      { where: { id: firstSessionId } },
+    );
+    afterLookWindow();
+    await sayAs(lead.sessionId, { text: 'ROLL_TEXT_KEPT' });
+    await observerRunWith(firstSessionId, 'ROLL_TEXT_KEPT');
+    await until(() => (first.finished ? true : undefined));
+    await Session.update(
+      { contextTokens: OBSERVER_ROLLOVER_TOKENS },
+      { where: { id: firstSessionId } },
+    );
+    afterLookWindow();
     await sayAs(lead.sessionId, { text: 'ROLL_TEXT_TWO' });
     const fresh = await until(() => runs.find((run) => run.prompt.includes('ROLL_TEXT_TWO')));
     expect(fresh.sessionId).not.toBe(firstSessionId);
@@ -433,6 +463,25 @@ describe('the observer run and suggest', () => {
       await Bun.sleep(10);
     }
     release('obs4');
+  });
+
+  test('looks mid-turn at most once per 3 minutes, and a turn that settles looks at once at everything since the last look [Medium] catches a look per stored message while a turn runs, or a settled turn whose words stored inside the window are never looked at', async () => {
+    const world = await worldOf();
+    const lead = await startLead(world, 'obs5');
+    afterLookWindow();
+    await sayAs(lead.sessionId, { text: 'WINDOW_TEXT_ONE' });
+    const observerSessionId = await observerSessionOf(world, lead.sessionId);
+    const first = await observerRunWith(observerSessionId, 'WINDOW_TEXT_ONE');
+    await until(() => (first.finished ? true : undefined));
+    const looksBefore = runs.filter((run) => run.sessionId === observerSessionId).length;
+    await sayAs(lead.sessionId, { text: 'WINDOW_TEXT_TWO' });
+    await sayAs(lead.sessionId, { text: 'WINDOW_TEXT_THREE' });
+    await Bun.sleep(200);
+    expect(runs.filter((run) => run.sessionId === observerSessionId)).toHaveLength(looksBefore);
+    release('obs5');
+    const settled = await observerRunWith(observerSessionId, 'WINDOW_TEXT_TWO');
+    expect(settled.prompt).toContain('WINDOW_TEXT_THREE');
+    expect(settled.prompt).not.toContain('WINDOW_TEXT_ONE');
   });
 });
 
@@ -506,8 +555,11 @@ describe('the rulings a fresh observer is given', () => {
     expect(observer.prompt).not.toContain('TASK_NOTICE_NOT_TYPED');
     await until(() => (observer.finished ? true : undefined));
 
-    await Session.update({ contextTokens: 900_000 }, { where: { id: observerSessionId } });
-    await updateHubSettings({ contextNudgeTokens: 100_000 });
+    await Session.update(
+      { contextTokens: OBSERVER_ROLLOVER_TOKENS },
+      { where: { id: observerSessionId } },
+    );
+    afterLookWindow();
     await sayAs(third, { text: 'THIRD_SESSION_AFTER_ROLLOVER' });
     const rolled = await until(() =>
       runs.find((run) => run.prompt.includes('THIRD_SESSION_AFTER_ROLLOVER')),

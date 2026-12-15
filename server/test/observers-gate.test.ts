@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { lookGateOf } from '../modules/observers/lookGate';
+import { WORDS_LOOK_INTERVAL_MS, lookGateOf } from '../modules/observers/lookGate';
+import type { LookClock } from '../modules/observers/lookGate';
 import type { ObserverKey } from '../modules/observers/store';
 
 const KEY: ObserverKey = { userId: 1, observerAgentId: 2, rootSessionId: 'root-a' };
@@ -75,5 +76,115 @@ describe('the observer look gate', () => {
     await expect(gate.fire(KEY)).rejects.toThrow('send failed');
     await gate.fire(KEY);
     expect(attempts).toBe(2);
+  });
+});
+
+interface FakeClock extends LookClock {
+  advance: (ms: number) => void;
+}
+
+const fakeClock = (): FakeClock => {
+  let now = 1_000;
+  const timers = new Map<number, { at: number; run: () => void }>();
+  let nextId = 0;
+  return {
+    now: () => now,
+    after: (delayMs, run) => {
+      const id = (nextId += 1);
+      timers.set(id, { at: now + delayMs, run });
+      return () => timers.delete(id);
+    },
+    advance: (ms) => {
+      now += ms;
+      for (const [id, timer] of timers) {
+        if (timer.at <= now) {
+          timers.delete(id);
+          timer.run();
+        }
+      }
+    },
+  };
+};
+
+const flush = async (): Promise<void> => {
+  await Bun.sleep(5);
+};
+
+describe('the observer look rate while words are stored', () => {
+  test('words stored inside 3 minutes cause one look in that window, and one catch-up look when it ends [High] catches a look per stored message, or the messages stored inside the window never looked at', async () => {
+    const clock = fakeClock();
+    const looks: Array<number> = [];
+    const gate = lookGateOf(
+      async () => {
+        looks.push(clock.now());
+      },
+      async () => false,
+      clock,
+    );
+    await gate.fireWhenWordsStored(KEY);
+    for (let stored = 0; stored < 20; stored += 1) {
+      clock.advance(WORDS_LOOK_INTERVAL_MS / 40);
+      await gate.fireWhenWordsStored(KEY);
+    }
+    await flush();
+    expect(looks).toHaveLength(1);
+    clock.advance(WORDS_LOOK_INTERVAL_MS);
+    await flush();
+    expect(looks).toHaveLength(2);
+    clock.advance(10 * WORDS_LOOK_INTERVAL_MS);
+    await flush();
+    expect(looks).toHaveLength(2);
+  });
+
+  test('a turn that settles looks at once, whatever the window, and the delayed look is not repeated [High] catches the settled turn waiting out the window, or a second look for words the settle look already covered', async () => {
+    const clock = fakeClock();
+    let looks = 0;
+    const gate = lookGateOf(
+      async () => {
+        looks += 1;
+      },
+      async () => false,
+      clock,
+    );
+    await gate.fireWhenWordsStored(KEY);
+    clock.advance(1_000);
+    await gate.fireWhenWordsStored(KEY);
+    expect(looks).toBe(1);
+    await gate.fire(KEY);
+    expect(looks).toBe(2);
+    clock.advance(2 * WORDS_LOOK_INTERVAL_MS);
+    await flush();
+    expect(looks).toBe(2);
+  });
+
+  test('an observer settling does not cut the window short [High] catches the observer finishing its run looking again at once for words stored inside the window, a look per observer run', async () => {
+    const clock = fakeClock();
+    let looks = 0;
+    const gate = lookGateOf(
+      async () => {
+        looks += 1;
+      },
+      async () => false,
+      clock,
+    );
+    await gate.fireWhenWordsStored(KEY);
+    await gate.fireWhenWordsStored(KEY);
+    await gate.resumeIfWaiting(KEY);
+    expect(looks).toBe(1);
+  });
+
+  test("keeps a window per observer and tree [High] catches one tree's recent look delaying another tree's first look", async () => {
+    const clock = fakeClock();
+    const looks: Array<string> = [];
+    const gate = lookGateOf(
+      async (key) => {
+        looks.push(key.rootSessionId);
+      },
+      async () => false,
+      clock,
+    );
+    await gate.fireWhenWordsStored(KEY);
+    await gate.fireWhenWordsStored(OTHER_TREE);
+    expect(looks).toEqual(['root-a', 'root-b']);
   });
 });

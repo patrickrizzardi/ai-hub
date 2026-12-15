@@ -9548,7 +9548,7 @@
   },
   "server/modules/observers/look.ts": {
     "boundaries/module-boundaries": {
-      "count": 8
+      "count": 7
     }
   },
   "server/modules/observers/panel.ts": {

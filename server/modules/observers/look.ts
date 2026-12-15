@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { NO_ATTACHMENTS } from '../images/pass';
 import { observedReach } from '../org/reach';
-import { hubSettings } from '../settings/hubSettings';
 import { dispatch, deliverHubMessage, hubAttachOf } from '../sessions/dispatch';
 import { clearHoldsOfRetired } from '../sessions/pause';
 import { publishObserversChanged, publishSessionUpdated } from '../sessions/sessions';
@@ -72,14 +71,14 @@ const readFeeds = async (key: ObserverKey, row: ObserverRow | null): Promise<Rea
   };
 };
 
+export const OBSERVER_ROLLOVER_TOKENS = 60_000;
+
 const mustRollOver = async (row: ObserverRow): Promise<boolean> => {
   const session = await Session.findByPk(row.sessionId, { attributes: ['contextTokens'] });
-  const { contextNudgeTokens } = await hubSettings();
   return (
     session?.contextTokens !== null &&
     session?.contextTokens !== undefined &&
-    contextNudgeTokens > 0 &&
-    session.contextTokens >= contextNudgeTokens
+    session.contextTokens >= OBSERVER_ROLLOVER_TOKENS
   );
 };
 
