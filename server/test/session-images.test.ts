@@ -1071,9 +1071,10 @@ describe("the run's resume directory in its scratch record", () => {
       join(tmpdir(), `claude-resume-${crypto.randomUUID()}-${n}`),
     );
     const error = spyOn(console, 'error').mockImplementation(() => undefined);
-    const launch = (resumeDir: string | undefined): Promise<void> => {
+    const running: Array<{ finish: () => Promise<void> }> = [];
+    const launch = (resumeDir: string | undefined): { finish: () => Promise<void> } => {
       const child = confinedSpawn(cwd, { readOnly: true, token: '', sessionId })({
-        command: '/usr/bin/true',
+        command: '/usr/bin/cat',
         args: [],
         env: {
           HOME: '/home/agent',
@@ -1081,7 +1082,7 @@ describe("the run's resume directory in its scratch record", () => {
         },
         signal: new AbortController().signal,
       });
-      return new Promise<void>((resolve) => {
+      const exited = new Promise<void>((resolve) => {
         (child as unknown as NodeJS.EventEmitter).once('exit', () => {
           resolve();
         });
@@ -1089,6 +1090,14 @@ describe("the run's resume directory in its scratch record", () => {
           resolve();
         });
       });
+      const run = {
+        finish: async (): Promise<void> => {
+          child.stdin?.end();
+          await exited;
+        },
+      };
+      running.push(run);
+      return run;
     };
     try {
       const [first, second] = resumeDirs;
@@ -1096,15 +1105,16 @@ describe("the run's resume directory in its scratch record", () => {
       expect(resumeOf()).toBe(first);
       const secondRun = launch(second);
       expect(resumeOf()).toBe(second);
-      await firstRun;
+      await firstRun.finish();
       expect(resumeOf()).toBe(second);
-      await secondRun;
+      await secondRun.finish();
       expect(runScratchOf(sessionId)).toBeUndefined();
       const bareRun = launch(undefined);
       expect(runScratchOf(sessionId)).toBeDefined();
       expect(resumeOf()).toBeUndefined();
-      await bareRun;
+      await bareRun.finish();
     } finally {
+      await Promise.all(running.map((run) => run.finish()));
       error.mockRestore();
     }
   });
