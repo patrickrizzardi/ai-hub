@@ -60,6 +60,9 @@ jobs:
         with:
           path: .cache/browsers
           key: bombadil-chrome-${{ hashFiles('node_modules/playwright-core/package.json') }}
+      # install-deps runs apt-get update, which fails on any source the runner image ships that
+      # errors (packages.microsoft.com returned 403 on 2026-12-16). Chrome's libraries come from Ubuntu.
+      - run: (grep -rl packages.microsoft.com /etc/apt/sources.list.d || true) | xargs -r sudo rm -v
       - run: sudo env "PATH=$PATH" bun run playwright-core install-deps chromium-headless-shell
       - uses: ./.github/actions/start-hub-services
       - run: bun run build
