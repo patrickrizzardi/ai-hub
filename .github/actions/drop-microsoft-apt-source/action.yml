@@ -1,0 +1,10 @@
+name: Drop the runner's Microsoft apt source
+description: Deletes the apt sources that point at packages.microsoft.com, so apt-get update no longer depends on them.
+
+runs:
+  using: composite
+  steps:
+    # The runner image ships this source and nothing here installs from it. When it errors
+    # (403 "no longer signed" on 2026-12-16) apt-get update exits 100 and so does install-deps.
+    - shell: bash
+      run: (grep -rl packages.microsoft.com /etc/apt/sources.list.d || true) | xargs -r sudo rm -v
