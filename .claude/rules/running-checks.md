@@ -7,11 +7,13 @@ description: Running checks and tests
 
 - If you have Docker, run each command in the compose `server` service (or `client`) with
   `docker compose exec`; otherwise run `bun` natively.
-- The verdict is `bun run validate`, then, only if validate passes, the tests of the code you
-  changed and of the code that depends on it. A change to a shared module needs the tests of
-  everything that imports it. Run `bun run test:affected` if `package.json` defines it, otherwise
-  `bun run test <those test files>`. Never run the full suite: it is CI's job on every PR, not an
-  agent's.
+- The verdict is `bun run validate`, then, only if validate passes, the tests of the files you
+  changed: the test files you changed, plus the tests that directly cover the source files you
+  changed (such as a colocated spec). Run them with `bun run test <those test files>`. Run no tests
+  of dependents, even for a change to a shared module, and never the full suite: it is CI's job on
+  every PR, on GitHub's machines, not an agent's. Why: parallel local test runs across projects
+  saturate the CPU and make tests flaky, and CI's full suite is the gate that catches what depends
+  on a change.
 - Tests run through `bun run test`, never bare `bun test`. The script carries the flags the suite
   depends on, and bare `bun test <dir>` can pass where `bun run test <files>` fails.
 - Migration tests live in `server/migration-tests` and are not part of `bun run test`.
