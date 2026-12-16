@@ -1,4 +1,3 @@
-import { HubToolError } from '../claude/tools/contract';
 import type { GitOps } from '../claude/tools/contract';
 import type { HubToolLimits } from '../claude/tools/settings';
 import { GithubError, githubApi } from '../github/client';
@@ -199,7 +198,7 @@ export const isPending = (snapshot: Snapshot): boolean =>
 type CiOps = 'checks' | 'ciLogs' | 'waitForChecks' | 'ciRerunFailed';
 
 export const ciOps = (ctx: GitContext, limits: HubToolLimits): Pick<GitOps, CiOps> => {
-  const { userId, sessionId, guarded, targetOf, pullOrRefuse } = ctx;
+  const { userId, sessionId, guarded, projectOf, targetOf, pullOrRefuse } = ctx;
 
   return {
     checks: async ({ branch, base }) =>
@@ -211,24 +210,17 @@ export const ciOps = (ctx: GitContext, limits: HubToolLimits): Pick<GitOps, CiOp
         return checksText(pull, await snapshotOf(token, project.slug, pull.headSha), fence);
       }),
 
-    ciLogs: async ({ jobId, branch, base }) =>
+    ciLogs: async ({ jobId }) =>
       guarded('mcp__hub__ci_logs', async (fence) => {
-        const target = await targetOf(branch);
-        const { project } = target;
+        const { slug } = await projectOf();
         const token = await gitTokenOf(userId);
-        const pull = await pullOrRefuse(token, target, { base, fence });
         const job = await githubApi.request<JobAnswer>(
           token,
           'GET',
-          `/repos/${project.slug}/actions/jobs/${jobId}`,
+          `/repos/${slug}/actions/jobs/${jobId}`,
         );
-        if (job.head_sha !== pull.headSha) {
-          throw new HubToolError(
-            `Job ${jobId} did not run on your pull request's head commit ${short(pull.headSha)}. Take a jobId from pr_checks.`,
-          );
-        }
         const failed = (job.steps ?? []).find((step) => step.conclusion === 'failure');
-        const log = await githubApi.jobLog(token, project.slug, jobId, LOG_BYTES);
+        const log = await githubApi.jobLog(token, slug, jobId, LOG_BYTES);
         const part = failingPart(log, failed?.started_at ?? null);
         return [
           `Job ${jobId} ${fence(job.name ?? '')}: ${job.conclusion ?? 'not finished'}. ${

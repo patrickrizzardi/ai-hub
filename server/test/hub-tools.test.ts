@@ -684,6 +684,31 @@ describe('which hub tools an agent is served', () => {
     },
   );
 
+  // High tier (authorization: which tools an agent may use). Bug caught: an agent that reads CI
+  // (names ci_runs or pr_checks, with no Edit, Write or Bash) served no ci_logs, so it sees a failed
+  // deploy job and cannot read why; or ci_logs given to an agent that reads no CI.
+  test.each([['mcp__hub__ci_runs'], ['mcp__hub__pr_checks']])(
+    'an agent naming %s without a coding tool is also served ci_logs, and one naming neither is not',
+    async (ciTool) => {
+      const w = await setUp();
+      const [reader, other] = await Promise.all([
+        extraAgent(w, `CI reader ${ciTool}`, ['Read', ciTool]),
+        extraAgent(w, `Other ${ciTool}`, ['Read', 'mcp__hub__pr_list']),
+      ]);
+      const servedFor = async (agentId: number): Promise<Array<string>> => {
+        const run = await startOwn(w.user, agentId, w.alpha, `ci reader ${agentId}`);
+        return (run.options.hubTools?.tools ?? []).map(
+          (tool: HubToolDefinition) => `mcp__hub__${tool.name}`,
+        );
+      };
+
+      expect(await servedFor(reader)).toEqual(
+        expect.arrayContaining([ciTool, 'mcp__hub__ci_logs']),
+      );
+      expect(await servedFor(other)).not.toContain('mcp__hub__ci_logs');
+    },
+  );
+
   // High tier (authorization: which tools an agent may use). Bug caught, one row each: hub tools
   // served from the agent's definition instead of its seat's lines, so a definition with no line
   // behind it still dispatches or asks and a seat whose lines grant a tool the definition does not

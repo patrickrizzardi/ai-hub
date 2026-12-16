@@ -92,7 +92,6 @@ export const gitBlock: ToolBlock = {
         'pr_create',
         'pr_update',
         'pr_checks',
-        'ci_logs',
         'ci_rerun_failed',
         'wait_for_checks',
         'ci_runs',
@@ -153,13 +152,12 @@ export const gitBlock: ToolBlock = {
     },
     // a tool with a `branch` field
     {
-      tools: ['ci_logs', 'ci_rerun_failed', 'pr_checks', 'pr_update', 'wait_for_checks'],
+      tools: ['ci_rerun_failed', 'pr_checks', 'pr_update', 'wait_for_checks'],
       text: NAMED_BRANCH,
     },
     // a tool that acts on the pull request of a branch
     {
       tools: [
-        'ci_logs',
         'ci_rerun_failed',
         'pr_checks',
         'pr_comment',
