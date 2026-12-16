@@ -3,6 +3,8 @@ import { sequelize } from '../../database/models';
 import {
   alwaysOnHubTools,
   codingAgentHubTools,
+  derivedCiLogsHubTool,
+  holdsCiReadTool,
   holdsCodingTool,
   libraryChangeHubTools,
   libraryWriteHubTools,
@@ -396,8 +398,6 @@ const seatLinesOf = async (
   };
 };
 
-const ciReadTools: ReadonlyArray<HubToolName> = ['mcp__hub__ci_runs', 'mcp__hub__pr_checks'];
-
 export const grantedHubTools = async (
   userId: number,
   agentId: number,
@@ -424,9 +424,7 @@ export const grantedHubTools = async (
   const granted = new Set<HubToolName>([
     ...(seatId === null ? [] : toolsGrantedByLines(lines, seatId)),
     ...attached,
-    ...(attached.some((name) => ciReadTools.includes(name))
-      ? (['mcp__hub__ci_logs'] as const)
-      : []),
+    ...(holdsCiReadTool(attached) ? [derivedCiLogsHubTool] : []),
     ...(filesLibraryChanges ? libraryChangeHubTools : []),
     ...(exists ? alwaysOnHubTools : []),
     ...(codes ? codingAgentHubTools : []),
