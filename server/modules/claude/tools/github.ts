@@ -41,13 +41,13 @@ export const ISSUE_CREATE_DESCRIPTION = `Open an issue with your title, body and
 
 export const PR_CHECKS_DESCRIPTION = `Show the CI of a pull request at its head commit: every GitHub Actions job, other check run and commit status (the latest per context), up to 2,000 of each, as pass, fail, pending or skipped, with an Actions job's jobId for ci_logs and the number of workflow runs on that commit not yet finished. Read-only.`;
 
-export const CI_LOGS_DESCRIPTION = `Read the log of one GitHub Actions job of a pull request, by the jobId pr_checks shows: the last 300 lines from the start of its failing step, or of the whole log when no step failed. Only the last 2 MB of a log is read. A job that did not run on the pull request's head commit is refused, and so is a log GitHub serves from anywhere but its own log storage. Read-only.`;
+export const CI_LOGS_DESCRIPTION = `Read the log of one GitHub Actions job of the project's repository, by the jobId pr_checks or ci_runs shows: a pull request's job or any other (a deploy or scheduled run on the default branch, say): the last 300 lines from the start of its failing step, or of the whole log when no step failed. Only the last 2 MB of a log is read. It needs no pull request and no worktree. A log GitHub serves from anywhere but its own log storage is refused. Read-only.`;
 
 export const PR_LIST_DESCRIPTION = `List pull requests, most recently updated first, each with number, state, draft flag, title, author, head and base branch, and whether GitHub says it merges cleanly (no conflicts, CONFLICTS or unknown) beside GitHub's merge state (clean, dirty, behind, blocked, unstable, draft, has_hooks). The answer opens with the open ones that conflict, so "which open pull requests conflict with main?" is one call with base set. The hub reads each open pull request itself, and asks again up to 3 more times, waiting 1, 2 and 3 seconds, for any GitHub had not worked out; one still not worked out is shown as unknown, never guessed. At most 50 are shown; the answer says how many more matched (narrow with base or author). Closed and merged ones show their state and no merge verdict. A call spends GitHub requests from the owner's hourly limit: one per 100 listed (up to 20 pages), one per open pull request shown, one per unknown one per retry. Read-only; it answers within about 10 seconds. Read one whole with pr_read, its changes with pr_diff.`;
 
 export const PR_DIFF_DESCRIPTION = `Show the changed files and diff of a pull request by its number, whoever opened it: its title, state and branches, a summary line per changed file (status, lines added and removed; the first 300 files), then each file's patch as GitHub gives it. A file GitHub gives no patch for (binary, too large, or only renamed) is listed as having none. GitHub holds at most 3,000 files of a pull request; past that the answer says the rest are missing. The cut-off line says how many files were not shown: name paths to see the rest. It needs no worktree. Read-only.`;
 
-export const CI_RUNS_DESCRIPTION = `List the newest GitHub Actions workflow runs on a branch, a pull request's branch or not (the default branch's deploys and scheduled runs, say), newest first: id, workflow name, event, status or conclusion, commit, start time and address, and under each run its jobs with status or conclusion and jobId. It needs no pull request and no worktree. Each run costs one more GitHub request for its jobs. Read-only. It cannot read a job's log (ci_logs reads those of a pull request's runs) or rerun anything.`;
+export const CI_RUNS_DESCRIPTION = `List the newest GitHub Actions workflow runs on a branch, a pull request's branch or not (the default branch's deploys and scheduled runs, say), newest first: id, workflow name, event, status or conclusion, commit, start time and address, and under each run its jobs with status or conclusion and jobId. It needs no pull request and no worktree. Each run costs one more GitHub request for its jobs. Read-only. It cannot read a job's log or rerun anything.`;
 
 export const WORKFLOW_DISPATCH_DESCRIPTION = `Start a GitHub Actions workflow that declares the workflow_dispatch trigger, on a branch, with optional inputs. The branch must exist on GitHub, or the call is refused at once; GitHub refuses a workflow with no workflow_dispatch trigger on that branch, with its reason. GitHub answers a dispatch with no run id, so after the run starts the hub reads GitHub back and names the newest run of that workflow on that branch since the dispatch, saying plainly that another run started at the same moment would look the same, or that none had registered yet; follow it with ci_runs.`;
 
@@ -159,8 +159,7 @@ const issueCreate = {
 };
 
 const ciLogs = {
-  jobId: number.describe("The GitHub Actions job's id, from pr_checks"),
-  ...ownBranchOrNamed,
+  jobId: number.describe("The GitHub Actions job's id, from pr_checks or ci_runs"),
 };
 
 const prList = {

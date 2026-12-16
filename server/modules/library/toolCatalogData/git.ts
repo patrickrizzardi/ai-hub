@@ -201,9 +201,12 @@ export const GIT_TOOLS = {
     category: 'git',
     label: 'GitHub CI Logs',
     description:
-      "Reads a failing Actions job's log of a branch's pull request, trimmed to the failing step",
+      "Reads an Actions job's log of the project's repository, a pull request's or a deploy's, trimmed to the failing step",
     useFor: "use for one failing job's log",
-    lookAlikes: [{ notFor: "every check's status", instead: ['pr_checks'] }],
+    lookAlikes: [
+      { notFor: "every check's status", instead: ['pr_checks'] },
+      { notFor: 'the list of runs', instead: ['ci_runs'] },
+    ],
   },
   mcp__hub__wait_for_checks: {
     category: 'git',
@@ -249,7 +252,10 @@ export const GIT_TOOLS = {
     description:
       'Lists the workflow runs of any branch, a pull request branch or not, with their jobs and outcomes',
     useFor: 'use for workflow runs on any branch',
-    lookAlikes: [{ notFor: "a PR's checks", instead: ['pr_checks'] }],
+    lookAlikes: [
+      { notFor: "a PR's checks", instead: ['pr_checks'] },
+      { notFor: "one job's log", instead: ['ci_logs'] },
+    ],
   },
   mcp__hub__workflow_dispatch: {
     category: 'git',
