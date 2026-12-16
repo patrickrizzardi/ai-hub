@@ -8,6 +8,7 @@ import { activeKeyring, seal } from '../server/modules/secrets/crypto';
 import { proposeChange } from '../server/modules/library/changePropose';
 import { sequelize } from '../server/database/models';
 import { noteMeasureFailure } from '../server/modules/claude/context/measureCooldown';
+import { findAgentListView } from '../server/modules/library/agentStatus';
 import { createApp } from '../server/transport/app';
 
 const SHELL_PATHS = [
@@ -555,6 +556,24 @@ const runLoadedDecisions = async (
   return summaries;
 };
 
+const runAgentPushes = async (userId: number, reps: number): Promise<Array<Summary>> => {
+  const { agentId } = await decisionFilers(userId);
+  const measures: Array<Measured> = [];
+  for (let rep = 0; rep < reps * 2; rep += 1) {
+    measures.push(
+      await measureOne('agent row push', async () => {
+        await findAgentListView(userId, agentId);
+        return { status: 200, bytes: 0 };
+      }),
+    );
+  }
+  const summaries = [
+    summarise('one agent row read for a rowUpdated push (every live flip)', measures),
+  ];
+  printSummaries('Server-side work per agent going live or idle', summaries);
+  return summaries;
+};
+
 const startBurners = (count: number): Array<ReturnType<typeof Bun.spawn>> =>
   Array.from({ length: count }, () =>
     Bun.spawn(['bun', '-e', 'while (true) { Math.sqrt(Math.random()) }'], {
@@ -577,7 +596,7 @@ const resealSecretsWithThisKey = async (): Promise<number> => {
 };
 
 const USAGE =
-  'bun scripts/bench-endpoints.ts [--reps 5] [--parallel 1,4,8] [--burn 12] [--only sequential,parallel,decide,loaded] [--json out.json] [--reseal-secrets] [--without /agents,/sessions] (loaded scenario: leave these paths out of the page traffic to see what each costs). Run it on a copy of the live database: the decide scenario writes.';
+  'bun scripts/bench-endpoints.ts [--reps 5] [--parallel 1,4,8] [--burn 12] [--only sequential,parallel,decide,loaded,push] [--json out.json] [--reseal-secrets] [--without /agents,/sessions] (loaded scenario: leave these paths out of the page traffic to see what each costs). Run it on a copy of the live database: the decide scenario writes.';
 if (process.argv.includes('--help')) {
   console.log(USAGE);
   process.exit(0);
@@ -622,6 +641,7 @@ if (only.has('parallel')) {
   );
 }
 if (only.has('decide')) report['decide'] = await runDecisions(baseUrl, cookie, userId, reps);
+if (only.has('push')) report['push'] = await runAgentPushes(userId, reps);
 if (only.has('loaded')) {
   report['loaded'] = await runLoadedDecisions(
     { baseUrl, cookie, userId },
