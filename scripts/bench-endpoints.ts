@@ -270,6 +270,8 @@ const buildPages = async (userId: number): Promise<Array<Page>> => {
         '/sessions?topLevel=true',
         `/sessions/${sessionId}`,
         `/sessions/${sessionId}/messages?limit=1000`,
+        `/sessions/${sessionId}/messages?limit=1000&after=999`,
+        `/sessions/${sessionId}/messages?limit=1000&after=4999`,
         `/sessions/${sessionId}/tree`,
         `/sessions/${sessionId}/handover-receivers`,
         `/sessions/${sessionId}/checklist`,
