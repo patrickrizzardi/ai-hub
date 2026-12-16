@@ -9,7 +9,7 @@ import { RUNS_SHOWN_DEFAULT, WORKFLOW_NAME } from './gitOps';
 /*
  * The GitHub tools: pull requests (pr_create, pr_read, pr_list, pr_diff, pr_comment, pr_update,
  * pr_merge), issues (issue_read, issue_list, issue_comment, issue_create) and CI (pr_checks, ci_logs,
- * wait_for_checks, ci_rerun_failed, ci_runs, watch_run, wait_for_run, workflow_dispatch). They reach GitHub's REST API from the hub with the owner's
+ * pr_proof, wait_for_checks, ci_rerun_failed, ci_runs, watch_run, wait_for_run, workflow_dispatch). They reach GitHub's REST API from the hub with the owner's
  * GitHub token (sessions/hubGit.ts, github/client.ts); the agent never holds the token. The
  * repository is always the session's project's own, and the pull request a tool acts on when none
  * is named is the one of the session's own worktree branch, or of the branch the `branch` field names
@@ -40,6 +40,8 @@ export const ISSUE_COMMENT_DESCRIPTION = `Add a comment to an issue. It cannot c
 export const ISSUE_CREATE_DESCRIPTION = `Open an issue with your title, body and labels.`;
 
 export const PR_CHECKS_DESCRIPTION = `Show the CI of a pull request at its head commit: every GitHub Actions job, other check run and commit status (the latest per context), up to 2,000 of each, as pass, fail, pending or skipped, with an Actions job's jobId for ci_logs and the number of workflow runs on that commit not yet finished. Read-only.`;
+
+const PR_PROOF_DESCRIPTION = `Show the front-end proof of a pull request at its head commit, read fresh by the code the hub's merge gate decides on: whether the gate holds or clears the pull request and why, then every feature-map entry the changed files touch (no cap), each with its routes, the changed files that touch it and the finished drives of this head that visited one of its routes, marked driven or undriven. A drive counts once it has finished, at once. A project that does not gate merges on front-end proof answers clear with no entries. Read-only.`;
 
 export const CI_LOGS_DESCRIPTION = `Read the log of one GitHub Actions job of the project's repository, by the jobId pr_checks or ci_runs shows: a pull request's job or any other (a deploy or scheduled run on the default branch, say): the last 300 lines from the start of its failing step, or of the whole log when no step failed. Only the last 2 MB of a log is read. It needs no pull request and no worktree. A log GitHub serves from anywhere but its own log storage is refused. Read-only.`;
 
@@ -331,6 +333,15 @@ export const prChecksTool = (ops: HubOps): ReturnType<typeof tool<typeof ownBran
     PR_CHECKS_DESCRIPTION,
     ownBranchOrNamed,
     async (input) => runGitTool('Checks not read')(async () => ops.git.checks(input)),
+    readOnly,
+  );
+
+export const prProofTool = (ops: HubOps): ReturnType<typeof tool<typeof ownBranchOrNamed>> =>
+  tool(
+    'pr_proof',
+    PR_PROOF_DESCRIPTION,
+    ownBranchOrNamed,
+    async (input) => runGitTool('Proof not read')(async () => ops.git.prProof(input)),
     readOnly,
   );
 

@@ -21,5 +21,39 @@ export const undrivenEntryReasons = (
     ];
   });
 
+export interface ProofEntry {
+  id: string;
+  title: string;
+  routes: Array<string>;
+  files: Array<string>;
+  drivenBy: Array<string>;
+}
+
+export const entryProofs = (
+  entries: ReadonlyArray<FeatureEntry>,
+  paths: ReadonlyArray<string>,
+  finishedDrives: ReadonlyArray<{ id: string; routes: ReadonlyArray<{ route: string }> }>,
+): Array<ProofEntry> =>
+  entries.flatMap((entry) => {
+    const files = [...new Set(paths.filter((path) => entryTouchedBy(entry, path)))];
+    if (files.length === 0) return [];
+    return [
+      {
+        id: entry.id,
+        title: entry.title,
+        routes: entry.routes,
+        files,
+        drivenBy: finishedDrives
+          .filter((drive) =>
+            entryDrivenBy(
+              entry,
+              drive.routes.map(({ route }) => route),
+            ),
+          )
+          .map((drive) => drive.id),
+      },
+    ];
+  });
+
 export const gatesOnFrontEndProof = (mappings: Record<string, CategoryMapping>): boolean =>
   mappings[FEATURE_MAP_CATEGORY]?.kind === 'check';

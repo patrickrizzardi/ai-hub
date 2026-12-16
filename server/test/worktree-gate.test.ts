@@ -94,6 +94,7 @@ const TOOLS = [
   'mcp__hub__pr_comment',
   'mcp__hub__pr_update',
   'mcp__hub__pr_merge',
+  'mcp__hub__pr_proof',
   'mcp__hub__ci_rerun_failed',
   'mcp__hub__issue_read',
   'mcp__hub__issue_list',
@@ -1339,6 +1340,86 @@ describe("a 'never ask' project's pr_merge still checks CI before it merges", ()
     expect(refused.text).toContain('undriven paths: client/src/cart/Cart.vue');
     expect(refused.text).toContain('browser_start_drive');
     expect(merges(w, 80)).toBe(0);
+  });
+
+  const finishDrive = async (w: World, number: number, sha: string, route: string) => {
+    const {
+      appendRoute,
+      finishDrive: finish,
+      insertOpenDrive,
+    } = await import('../modules/browserDriver/driveLog');
+    const driveId = await insertOpenDrive({
+      userId: w.user,
+      sessionId: null,
+      projectId: w.project,
+      prNumber: number,
+      prHeadSha: sha,
+    });
+    await appendRoute(driveId, { route, at: new Date().toISOString() });
+    await finish(driveId, { status: 'finished', endReason: 'done', artifactId: null });
+    return driveId;
+  };
+
+  const CART_MAP = JSON.stringify([
+    { id: 'cart', title: 'Cart', routes: ['/cart', '/cart/:id'], paths: ['client/src/cart/**'] },
+  ]);
+
+  test('High: pr_proof answering differently from the merge gate, or not showing a drive that has just finished', async () => {
+    const { w, session } = await neverPull(81, [checkRun('ci', 'completed', 'success')], [], true, {
+      map: CART_MAP,
+      changed: ['client/src/cart/Cart.vue', 'client/src/cart/Totals.vue'],
+    });
+    routeUnshownProtection(w);
+    const held = await session.call('mcp__hub__pr_proof', {});
+    expect(held.error).toBe(false);
+    expect(held.text).toContain('HELD: 1 touched feature was not driven');
+    expect(held.text).toContain('cart');
+    expect(held.text).toContain('/cart, ');
+    expect(held.text).toContain('client/src/cart/Cart.vue');
+    expect(held.text).toContain('client/src/cart/Totals.vue');
+    const refused = await session.call('mcp__hub__pr_merge', { deleteBranch: false });
+    expect(refused.error).toBe(true);
+    expect(refused.text).toContain(
+      'undriven paths: client/src/cart/Cart.vue, client/src/cart/Totals.vue',
+    );
+
+    const sha = held.text.match(/at head ([0-9a-f]{40})/u)?.[1] ?? '';
+    const driveId = await finishDrive(w, 81, sha, '/cart/7');
+    const clear = await session.call('mcp__hub__pr_proof', {});
+    expect(clear.text).toContain('CLEAR: every touched feature was driven at this head.');
+    expect(clear.text).toContain(`driven by drive ${driveId}`);
+    expect(clear.text).not.toContain('UNDRIVEN');
+    const merged = await session.call('mcp__hub__pr_merge', { deleteBranch: false });
+    expect(merged.error).toBe(false);
+    expect(merges(w, 81)).toBe(1);
+  });
+
+  test('High: pr_proof capping its list of touched entries, or failing on a server-only pull request', async () => {
+    const many = Array.from({ length: 14 }, (_, index) => ({
+      id: `page-${index}`,
+      title: `Page ${index}`,
+      routes: [`/page-${index}`],
+      paths: [`client/src/page-${index}/**`],
+    }));
+    const { session } = await neverPull(82, [checkRun('ci', 'completed', 'success')], [], true, {
+      map: JSON.stringify(many),
+      changed: [
+        ...many.map((entry) => `client/src/${entry.id}/View.vue`),
+        'server/database/migrations/201-y.ts',
+      ],
+    });
+    const wide = await session.call('mcp__hub__pr_proof', {});
+    expect(wide.text).toContain('Touched feature-map entries: 14 (0 driven, 14 undriven)');
+    expect(many.every((entry) => wide.text.includes(`client/src/${entry.id}/View.vue`))).toBe(true);
+
+    const server = await neverPull(83, [checkRun('ci', 'completed', 'success')], [], true, {
+      map: CART_MAP,
+      changed: ['server/cart/total.ts'],
+    });
+    const clear = await server.session.call('mcp__hub__pr_proof', {});
+    expect(clear.error).toBe(false);
+    expect(clear.text).toContain('CLEAR: every touched feature was driven at this head.');
+    expect(clear.text).toContain('Touched feature-map entries: 0 (0 driven, 0 undriven)');
   });
 
   test('High: pr_merge in a never-ask project not merging at once when every check passed', async () => {

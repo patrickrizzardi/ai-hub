@@ -29,3 +29,16 @@ describe('isToolOn for ci_logs', () => {
     );
   });
 });
+
+describe('isToolOn for pr_proof', () => {
+  test.each([['mcp__hub__pr_read'], ['mcp__hub__pr_checks']])(
+    'Medium: is on for an agent without a coding tool whose list names %s',
+    (readTool) => {
+      expect(isToolOn('mcp__hub__pr_proof', [readTool], [], noHeldTools)).toBe(true);
+    },
+  );
+
+  test('stays off for an agent that names neither pull request read tool', () => {
+    expect(isToolOn('mcp__hub__pr_proof', ['mcp__hub__pr_list'], [], noHeldTools)).toBe(false);
+  });
+});

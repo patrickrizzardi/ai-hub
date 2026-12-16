@@ -709,6 +709,29 @@ describe('which hub tools an agent is served', () => {
     },
   );
 
+  // High tier (authorization: which tools an agent may use). Bug caught: an agent that reads pull
+  // requests (names pr_read or pr_checks, with no Edit, Write or Bash) served no pr_proof, so it
+  // scrapes the capped proof comment; or pr_proof given to an agent that reads no pull request.
+  test.each([['mcp__hub__pr_read'], ['mcp__hub__pr_checks']])(
+    'an agent naming %s without a coding tool is also served pr_proof, and one naming neither is not',
+    async (readTool) => {
+      const w = await setUp();
+      const [reader, other] = await Promise.all([
+        extraAgent(w, `PR reader ${readTool}`, ['Read', readTool]),
+        extraAgent(w, `Other reader ${readTool}`, ['Read', 'mcp__hub__pr_list']),
+      ]);
+      const servedFor = async (agentId: number): Promise<Array<string>> => {
+        const run = await startOwn(w.user, agentId, w.alpha, `pr reader ${agentId}`);
+        return (run.options.hubTools?.tools ?? []).map(
+          (tool: HubToolDefinition) => `mcp__hub__${tool.name}`,
+        );
+      };
+
+      expect(await servedFor(reader)).toContain('mcp__hub__pr_proof');
+      expect(await servedFor(other)).not.toContain('mcp__hub__pr_proof');
+    },
+  );
+
   // High tier (authorization: which tools an agent may use). Bug caught, one row each: hub tools
   // served from the agent's definition instead of its seat's lines, so a definition with no line
   // behind it still dispatches or asks and a seat whose lines grant a tool the definition does not
@@ -838,6 +861,7 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__pr_diff',
       'mcp__hub__pr_list',
       'mcp__hub__pr_merge',
+      'mcp__hub__pr_proof',
       'mcp__hub__pr_read',
       'mcp__hub__pr_update',
       'mcp__hub__wait_for_checks',

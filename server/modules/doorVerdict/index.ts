@@ -1,2 +1,3 @@
-export { frontEndProofRefusal } from './frontEndProofGate';
-export type { ProofGatedPull } from './frontEndProofGate';
+export { frontEndProofRefusal, proofHolds, readFrontEndProof } from './frontEndProofGate';
+export type { FrontEndProof, ProofGatedPull } from './frontEndProofGate';
+export type { ProofEntry } from './frontEndProof';
