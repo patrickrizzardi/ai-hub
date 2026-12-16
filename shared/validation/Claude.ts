@@ -417,7 +417,7 @@ export const holdsEditingTool = (tools: ReadonlyArray<string>): boolean =>
 export const isGitKitDefaultOn = (name: string, tools: ReadonlyArray<string>): boolean =>
   (codingAgentHubTools as ReadonlyArray<string>).includes(name) && holdsCodingTool(tools);
 
-export const ciReadHubTools = [
+const ciReadHubTools = [
   'mcp__hub__ci_runs',
   'mcp__hub__pr_checks',
 ] as const satisfies ReadonlyArray<HubToolName>;
