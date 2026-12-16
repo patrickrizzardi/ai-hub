@@ -16,6 +16,13 @@ describe('isToolOn for ci_logs', () => {
     expect(isToolOn('mcp__hub__ci_logs', ['mcp__hub__read_task'], [], noHeldTools)).toBe(false);
   });
 
+  test.each([['mcp__hub__watch_run'], ['mcp__hub__wait_for_run']])(
+    'Medium: an agent with ci_runs not given %s: is on for it',
+    (runTool) => {
+      expect(isToolOn(runTool, ['mcp__hub__ci_runs'], [], noHeldTools)).toBe(true);
+    },
+  );
+
   test('does not turn other tools on', () => {
     expect(isToolOn('mcp__hub__ci_rerun_failed', ['mcp__hub__ci_runs'], [], noHeldTools)).toBe(
       false,

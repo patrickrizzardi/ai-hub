@@ -136,6 +136,8 @@ import {
   prReadTool,
   prUpdateTool,
   waitForChecksTool,
+  waitForRunTool,
+  watchRunTool,
   workflowDispatchTool,
 } from './github';
 import {
@@ -312,6 +314,8 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__pr_checks: (ops) => asMember(prChecksTool(ops)),
   mcp__hub__ci_logs: (ops) => asMember(ciLogsTool(ops)),
   mcp__hub__wait_for_checks: (ops, limits) => asMember(waitForChecksTool(ops, limits.waitMs)),
+  mcp__hub__wait_for_run: (ops, limits) => asMember(waitForRunTool(ops, limits.waitMs)),
+  mcp__hub__watch_run: (ops) => asMember(watchRunTool(ops)),
   mcp__hub__ci_rerun_failed: (ops) => asMember(ciRerunFailedTool(ops)),
   mcp__hub__pr_list: (ops) => asMember(prListTool(ops)),
   mcp__hub__pr_diff: (ops) => asMember(prDiffTool(ops)),

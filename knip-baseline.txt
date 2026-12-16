@@ -484,7 +484,6 @@ exports server/modules/sessions/contextLimit.ts lastChecklistOf
 exports server/modules/sessions/handOffConversation.ts NO_CONVERSATION_TEXT
 exports server/modules/sessions/handover.ts TAKEN_BACK_REPLY
 exports server/modules/sessions/hubGitCi.ts isPending
-exports server/modules/sessions/hubGitContext.ts capped
 exports server/modules/sessions/hubGitContext.ts openPullsText
 exports server/modules/sessions/hubGitPulls.ts MAX_LISTED
 exports server/modules/sessions/hubGitPulls.ts UNKNOWN_RETRY_WAITS_MS

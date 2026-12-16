@@ -25,6 +25,7 @@ const FENCED = `Text that came from GitHub or a commit (titles, bodies, comments
 const SCRUBBED = `The owner's secret values are taken out of what you send to GitHub before it leaves the hub.`;
 const GATED = `A call that needs the owner's approval returns at once with "Submitted as git request N for the owner's approval" and has done nothing yet: the owner approves or rejects it in the Inbox, and the decision reaches you later as a <hub-message> in this session, with what was done. A call that needs none is done during the call and answers with its result, or the refusal when GitHub or the hub refuses it. An approval that fails (GitHub refuses it, or what it acts on changed since you asked, such as a new commit on your branch) is shown to the owner only: you are told nothing, and the request stays pending until the owner approves it again or rejects it. Asking again replaces your earlier request for the same thing.`;
 const APPROVAL_SWITCHES = `Whether a call waits is the owner's switch for its action, set per project in the project's git approvals; it waits only while the switch is on. A new project starts with these on: removing a worktree that holds unsaved work, merges into the base branch (git_merge, pr_merge) and starting workflow runs. It starts with these off: pushes after the first, opening pull requests and opening issues. git_attach_github always waits.`;
+const NAMED_RUN = `A run is named by runId, or by workflow together with branch: the run of that workflow on that branch in progress now, else the next one to start. Both forms, or neither, are refused.`;
 export const GATED_GIT_TOOLS = [
   'git_attach_github',
   'git_merge',
@@ -38,7 +39,7 @@ export const GATED_GIT_TOOLS = [
 
 export const gitBlock: ToolBlock = {
   id: 'gitTools',
-  version: 7,
+  version: 9,
   sections: [
     // which repository a local tool acts on
     {
@@ -94,6 +95,8 @@ export const gitBlock: ToolBlock = {
         'pr_checks',
         'ci_rerun_failed',
         'wait_for_checks',
+        'wait_for_run',
+        'watch_run',
         'ci_runs',
         'workflow_dispatch',
       ],
@@ -120,6 +123,7 @@ export const gitBlock: ToolBlock = {
         'pr_list',
         'pr_checks',
         'wait_for_checks',
+        'wait_for_run',
         'ci_logs',
         'issue_read',
       ],
@@ -127,7 +131,16 @@ export const gitBlock: ToolBlock = {
     },
     // a tool that works only on a project with a GitHub repository
     {
-      tools: ['ci_*', 'issue_*', 'pr_*', 'wait_for_checks', 'workflow_dispatch', 'git_push'],
+      tools: [
+        'ci_*',
+        'issue_*',
+        'pr_*',
+        'wait_for_checks',
+        'wait_for_run',
+        'watch_run',
+        'workflow_dispatch',
+        'git_push',
+      ],
       text: ON_GITHUB,
     },
     // a tool that asks GitHub
@@ -137,6 +150,8 @@ export const gitBlock: ToolBlock = {
         'issue_*',
         'pr_*',
         'wait_for_checks',
+        'wait_for_run',
+        'watch_run',
         'workflow_dispatch',
         'git_push',
         'worktree_create',
@@ -147,7 +162,15 @@ export const gitBlock: ToolBlock = {
     },
     // a tool that acts on the project's own GitHub repository
     {
-      tools: ['ci_*', 'issue_*', 'pr_*', 'wait_for_checks', 'workflow_dispatch'],
+      tools: [
+        'ci_*',
+        'issue_*',
+        'pr_*',
+        'wait_for_checks',
+        'wait_for_run',
+        'watch_run',
+        'workflow_dispatch',
+      ],
       text: OWN_REPO,
     },
     // a tool with a `branch` field
@@ -180,6 +203,8 @@ export const gitBlock: ToolBlock = {
         'issue_*',
         'pr_*',
         'wait_for_checks',
+        'wait_for_run',
+        'watch_run',
         'workflow_dispatch',
         'worktree_status',
         'git_status',
@@ -220,6 +245,7 @@ export const gitBlock: ToolBlock = {
       tools: ['git_merge', 'pr_merge'],
       text: `After the merge your worktree and its local branch are removed once everything in the worktree is merged and your session has no run going: a merge done in your own step, or approved while you run, waits for the run to end. A worktree that holds other work is kept and marked as needing the owner's attention.`,
     },
+    { tools: ['watch_run', 'wait_for_run'], text: NAMED_RUN },
     // a tool that adds a comment
     {
       tools: ['issue_comment', 'pr_comment'],

@@ -1,0 +1,1 @@
+export { loadRedactor } from './userRedactor';

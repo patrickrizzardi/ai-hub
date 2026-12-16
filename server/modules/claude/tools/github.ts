@@ -9,7 +9,7 @@ import { RUNS_SHOWN_DEFAULT, WORKFLOW_NAME } from './gitOps';
 /*
  * The GitHub tools: pull requests (pr_create, pr_read, pr_list, pr_diff, pr_comment, pr_update,
  * pr_merge), issues (issue_read, issue_list, issue_comment, issue_create) and CI (pr_checks, ci_logs,
- * wait_for_checks, ci_rerun_failed, ci_runs, workflow_dispatch). They reach GitHub's REST API from the hub with the owner's
+ * wait_for_checks, ci_rerun_failed, ci_runs, watch_run, wait_for_run, workflow_dispatch). They reach GitHub's REST API from the hub with the owner's
  * GitHub token (sessions/hubGit.ts, github/client.ts); the agent never holds the token. The
  * repository is always the session's project's own, and the pull request a tool acts on when none
  * is named is the one of the session's own worktree branch, or of the branch the `branch` field names
@@ -53,6 +53,11 @@ export const WORKFLOW_DISPATCH_DESCRIPTION = `Start a GitHub Actions workflow th
 
 export const waitForChecksDescription = (waitMs: number): string =>
   `Wait until every check of a pull request has finished, then show them as pr_checks does. The hub looks every 15 seconds (every 60 while the owner's token has fewer than 300 GitHub requests left this hour), so one call replaces polling. It answers that every check finished only once no check or workflow run on the head commit is pending, two looks in a row saw the same finished checks, and 30 seconds have passed since the hub last recorded a change to your worktree (a push among them; for a branch you hold no worktree on, since the wait began), so a late-registering job is not missed; when no check has registered by then, it says none did. A wait lasts at most ${Math.round(waitMs / 60_000)} minutes: checks still running or not started by then are shown as they are, and you can wait again. A pause or stop on your session (the owner's, a lead's, or Pause all), or a stop of your step, ends it early with the checks as they are; a wait begun while a pause or stop stands answers at once with one look, so wait again once you are resumed. Read-only.`;
+
+const WATCH_RUN_DESCRIPTION = `Watch one GitHub Actions run of the project's repository, such as the deploy a merge started or any run you did not start, and be told when it ends. It answers at once: carry on, or end your turn. When the run ends, success or failure, the hub sends you a hub message with its conclusion, address, commit and jobs, and for a run that failed the last 300 lines of the failing step of its first failed job. The hub keeps the watch, so the message comes also after a hub restart and after this run of yours has ended. A watch whose run has not started, or has not ended, 24 hours after the call ends with a message saying so. A run that has finished already is answered at once with its result, and not watched. A run you start with workflow_dispatch is watched for you already, and watching it too still gives one message.`;
+
+const waitForRunDescription = (waitMs: number): string =>
+  `Wait until one GitHub Actions run of the project's repository ends, then show how it ended, with its jobs, and for a failed run the log tail of its first failed job, cut as ci_logs cuts it. The hub looks every 15 seconds. A wait lasts at most ${Math.round(waitMs / 60_000)} minutes: a run still going by then, or not started, is shown as it stands, and you can wait again. A pause or stop of your session ends the wait early the same way. Read-only.`;
 
 export const CI_RERUN_FAILED_DESCRIPTION = `Ask GitHub to rerun the failed jobs of every finished GitHub Actions run on the head commit of a pull request. It asks for each run in turn; one GitHub refuses does not stop the others, and the answer names the runs GitHub took and, for each refused, why. It needs no approval. Follow the reruns with wait_for_checks. It cannot rerun other checks.`;
 
@@ -219,6 +224,18 @@ const ciRuns = {
 
 const WORKFLOW_INPUTS_MAX = 25;
 
+const runNaming = {
+  runId: z.number().int().positive().optional().describe("The run's id"),
+  workflow: z
+    .string()
+    .min(1)
+    .max(100)
+    .regex(WORKFLOW_NAME)
+    .optional()
+    .describe('With branch: the workflow file or id'),
+  branch: z.string().min(1).max(200).optional().describe('With workflow: the branch the run is on'),
+};
+
 const workflowDispatch = {
   workflow: z
     .string()
@@ -336,6 +353,24 @@ export const waitForChecksTool = (
     ownBranchOrNamed,
     async (input, extra) =>
       runGitTool('Wait refused')(async () => ops.git.waitForChecks(signalOf(extra), input)),
+    readOnly,
+  );
+
+export const watchRunTool = (ops: HubOps): ReturnType<typeof tool<typeof runNaming>> =>
+  tool('watch_run', WATCH_RUN_DESCRIPTION, runNaming, async (input) =>
+    runGitTool('Watch refused')(async () => ops.git.watchRun(input)),
+  );
+
+export const waitForRunTool = (
+  ops: HubOps,
+  waitMs: number,
+): ReturnType<typeof tool<typeof runNaming>> =>
+  tool(
+    'wait_for_run',
+    waitForRunDescription(waitMs),
+    runNaming,
+    async (input, extra) =>
+      runGitTool('Wait refused')(async () => ops.git.waitForRun(signalOf(extra), input)),
     readOnly,
   );
 

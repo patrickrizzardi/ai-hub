@@ -674,6 +674,12 @@ export const sshJobEndMessage = (end: SshJobEnd): string => {
   );
 };
 
+export const ciRunEndMessage = (report: string): string =>
+  hubBlock(
+    'A GitHub Actions run you watched has ended. This message is from the hub, not from the user.',
+    report,
+  );
+
 export interface ObserverFeedSession {
   sessionId: string;
   agentName: string;

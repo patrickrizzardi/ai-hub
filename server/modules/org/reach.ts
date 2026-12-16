@@ -3,7 +3,7 @@ import { sequelize } from '../../database/models';
 import {
   alwaysOnHubTools,
   codingAgentHubTools,
-  derivedCiLogsHubTool,
+  derivedCiHubTools,
   holdsCiReadTool,
   holdsCodingTool,
   libraryChangeHubTools,
@@ -347,7 +347,7 @@ const boardGrantsOf = async (userId: number, agentId: number): Promise<Array<Tas
  * there grants nothing. Every agent that exists has the always-on tools (alwaysOnHubTools:
  * share_image), whatever its tool list and lines say. An agent whose tool list holds Edit, Write or
  * Bash also has the git kit (codingAgentHubTools), and no other agent has it without ticking it.
- * An agent whose tool list names ci_runs or pr_checks also has ci_logs, so one that reads CI can read a job's log.
+ * An agent whose tool list names ci_runs or pr_checks also has ci_logs, watch_run and wait_for_run, so one that reads CI can read a job's log and follow a run.
  * An agent holding any library write or delete tool (libraryWriteHubTools) also has the tools that
  * list, read and withdraw its own change requests (libraryChangeHubTools), and no other agent does.
  * Its board settings grant the board tools they need (shared/validation/Board.ts boardHeldTools):
@@ -424,7 +424,7 @@ export const grantedHubTools = async (
   const granted = new Set<HubToolName>([
     ...(seatId === null ? [] : toolsGrantedByLines(lines, seatId)),
     ...attached,
-    ...(holdsCiReadTool(attached) ? [derivedCiLogsHubTool] : []),
+    ...(holdsCiReadTool(attached) ? derivedCiHubTools : []),
     ...(filesLibraryChanges ? libraryChangeHubTools : []),
     ...(exists ? alwaysOnHubTools : []),
     ...(codes ? codingAgentHubTools : []),

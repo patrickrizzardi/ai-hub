@@ -185,6 +185,30 @@ const failingPart = (log: string, startedAt: string | null): string => {
   return part.slice(-LOG_LINES).join('\n');
 };
 
+export const failingJobLog = async (
+  token: string,
+  slug: string,
+  jobId: number,
+  fence: Fence,
+): Promise<string> => {
+  const job = await githubApi.request<JobAnswer>(
+    token,
+    'GET',
+    `/repos/${slug}/actions/jobs/${jobId}`,
+  );
+  const failed = (job.steps ?? []).find((step) => step.conclusion === 'failure');
+  const log = await githubApi.jobLog(token, slug, jobId, LOG_BYTES);
+  const part = failingPart(log, failed?.started_at ?? null);
+  return [
+    `Job ${jobId} ${fence(job.name ?? '')}: ${job.conclusion ?? 'not finished'}. ${
+      failed === undefined
+        ? `No step failed, so this is the last ${LOG_LINES} lines of the whole log at most:`
+        : `Failing step ${fence(failed.name ?? '?')}; the log from its start on, the last ${LOG_LINES} lines at most:`
+    }`,
+    fence(part),
+  ].join('\n');
+};
+
 // The finished set a poll saw, to compare with the next.
 const finishedKey = ({ checks }: Snapshot): string =>
   checks
@@ -214,22 +238,7 @@ export const ciOps = (ctx: GitContext, limits: HubToolLimits): Pick<GitOps, CiOp
       guarded('mcp__hub__ci_logs', async (fence) => {
         const { slug } = await projectOf();
         const token = await gitTokenOf(userId);
-        const job = await githubApi.request<JobAnswer>(
-          token,
-          'GET',
-          `/repos/${slug}/actions/jobs/${jobId}`,
-        );
-        const failed = (job.steps ?? []).find((step) => step.conclusion === 'failure');
-        const log = await githubApi.jobLog(token, slug, jobId, LOG_BYTES);
-        const part = failingPart(log, failed?.started_at ?? null);
-        return [
-          `Job ${jobId} ${fence(job.name ?? '')}: ${job.conclusion ?? 'not finished'}. ${
-            failed === undefined
-              ? `No step failed, so this is the last ${LOG_LINES} lines of the whole log at most:`
-              : `Failing step ${fence(failed.name ?? '?')}; the log from its start on, the last ${LOG_LINES} lines at most:`
-          }`,
-          fence(part),
-        ].join('\n');
+        return failingJobLog(token, slug, jobId, fence);
       }),
 
     waitForChecks: async (signal, { branch, base }) =>

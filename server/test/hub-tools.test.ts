@@ -841,6 +841,8 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__pr_read',
       'mcp__hub__pr_update',
       'mcp__hub__wait_for_checks',
+      'mcp__hub__wait_for_run',
+      'mcp__hub__watch_run',
       'mcp__hub__workflow_dispatch',
       'mcp__hub__worktree_create',
       'mcp__hub__worktree_remove',

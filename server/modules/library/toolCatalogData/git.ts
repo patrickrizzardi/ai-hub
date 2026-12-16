@@ -213,11 +213,31 @@ export const GIT_TOOLS = {
     label: 'GitHub Wait For Checks',
     description:
       "Waits until a branch's pull request checks finish: the worktree's own, or any pushed branch's",
-    useFor: "use for blocking until a PR's checks finish",
+    useFor: 'use for blocking until PR checks finish',
     lookAlikes: [
       { notFor: 'a snapshot', instead: ['pr_checks'] },
       { notFor: 'agent runs', instead: ['wait_for_agents'] },
+      { notFor: 'a run', instead: ['wait_for_run'] },
     ],
+  },
+  mcp__hub__wait_for_run: {
+    category: 'git',
+    label: 'GitHub Wait For Run',
+    description:
+      "Waits until one Actions run of the project's repository ends, named by run id or by workflow and branch, and shows its conclusion and, on a failure, the failing step's log tail",
+    useFor: 'use for blocking until one Actions run ends',
+    lookAlikes: [
+      { notFor: "a pull request's checks", instead: ['wait_for_checks'] },
+      { notFor: 'being told later', instead: ['watch_run'] },
+    ],
+  },
+  mcp__hub__watch_run: {
+    category: 'git',
+    label: 'GitHub Watch Run',
+    description:
+      "Watches one Actions run of the project's repository, named by run id or by workflow and branch, and sends you a hub message when it ends, success or failure, even after a hub restart",
+    useFor: 'use for a message when a run ends',
+    lookAlikes: [{ notFor: 'blocking until it ends', instead: ['wait_for_run'] }],
   },
   mcp__hub__ci_rerun_failed: {
     category: 'git',
