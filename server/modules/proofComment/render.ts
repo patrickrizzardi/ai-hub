@@ -51,7 +51,7 @@ export const renderProofComment = (view: DoorVerdictView, pageUrl: string): stri
     ...waivedLines(view.waivedKinds),
     ...(view.ci === null ? [] : ['', ciLine(view.ci)]),
     '',
-    '_Dry run: the hub merges nothing on this. It edits this comment when the head changes._',
+    '_The hub holds the merge until every front-end path this pull request touches is driven at this head. It edits this comment when the head changes._',
   ].join('\n');
 };
 

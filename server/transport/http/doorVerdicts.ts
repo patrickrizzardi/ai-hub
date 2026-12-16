@@ -5,7 +5,7 @@ import type { AuthedContext } from '../hooks/auth';
 import { idParam } from './params';
 
 /*
- * The dry-run door verdict of a pull request (shared/validation/DoorVerdict.ts has the answers):
+ * The door verdict of a pull request (shared/validation/DoorVerdict.ts has the answers):
  * the signed-in user's own project only. Nothing here merges.
  */
 export const registerDoorVerdictRoutes = (api: RouteGroup): void => {

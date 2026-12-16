@@ -265,15 +265,14 @@ describe('the verdict', () => {
     ]);
   });
 
-  test('a changed file in no entry is noProof and names it', () => {
+  test('High: a server-only change held for proof because its file is in no feature-map entry', () => {
     const decision = decideVerdict(
-      facts({ files: [file('client/src/cart/Cart.vue'), file('docs/notes.txt')] }),
+      facts({ files: [file('client/src/cart/Cart.vue'), file('server/cart/total.ts')] }),
     );
-    expect(decision.verdict).toBe('noProof');
-    expect(decision.reasons[0]).toMatchObject({
-      kind: 'unmappedFile',
-      subjects: ['docs/notes.txt'],
-    });
+    expect(decision.reasons.map(({ kind }) => kind)).toEqual([]);
+    expect(decideVerdict(facts({ files: [file('server/cart/total.ts')] })).verdict).toBe(
+      'wouldAutoMerge',
+    );
   });
 
   test('High: a project mapping ui-proof with no feature map reaching wouldAutoMerge, or an unreadable map filed as a card item', () => {

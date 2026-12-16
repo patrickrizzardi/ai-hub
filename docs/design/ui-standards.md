@@ -267,7 +267,7 @@ Locked decisions for the hub's interface. A line lands here only after Patrick a
 
 - Approved design: Chief picked option B, "Screening room": hub artifact `d07e399c-aa2e-4f3f-9889-94c3b66fdc3f`, version 7, frame "B · PR proof: Screening room" (`62492755-67cf-4fe3-997d-d32f70792f41`), with the Notes frame (`6f940cc5-cbe9-4bb2-b2b2-fee514b6603c`). The States frame (`6cc6a5c2-cbb8-4de4-b4c0-c5dda3568aba`) draws the states in option A's parts; B shows the same content in its strip, player and rail.
 - Route: `/projects/:projectId/pulls/:number`, a full-width page. It opens from the project's Git tab and from a proof frame's "Open PR proof ›".
-- Nothing on the page merges: there is no merge button, and the verdict strip ends with "Dry run. This page merges nothing; Chief merges on GitHub."
+- Nothing on the page merges: there is no merge button, and the verdict strip ends with "The hub holds the merge until every front-end path is driven on this head."
 - Layout, one drive at a time:
   - Header row: back to the project's Git tab, PR number and title, branch → base, head SHA, pushed time, Open on GitHub.
   - Verdict strip, one line: verdict with its cause line (the door path pattern and the file that matched, or the label and who set it) | CI | coverage ("4 of 4 paths driven") | the dry-run line.

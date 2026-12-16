@@ -15,7 +15,7 @@ import { PrProofPage } from './PrProofPage';
  * The PR proof page through the real component tree, the network mocked at the HTTP boundary: the
  * verdict, the paths the PR touched and which drives visited them, the CI line, the video of a drive,
  * the older-head and no-drive states, and the first compute when the hub holds no verdict yet. The
- * page has no merge control: the verdict is a dry run. Tier: Medium (a user flow).
+ * page has no merge control: the hub merges, the page shows why it waits. Tier: Medium (a user flow).
  */
 
 const NEWEST_HEAD = '9f3c2a1b4d5e6f708192a3b4c5d6e7f801234567';
@@ -191,16 +191,18 @@ const Harness = ({
 
 // Bug: the verdict shows without why, an undriven path reads as covered, a drive that never
 // finished counts as proof, a passed CI lists every check by name, or the page grows a merge control.
-test('the newest head shows the dry-run verdict, the touched paths, the drive video and a collapsed CI', async () => {
+test('the newest head shows the door verdict, the touched paths, the drive video and a collapsed CI', async () => {
   const user = userEvent.setup({ delay: null });
   const hub = fakeHub([verdictOf({})]);
   render(<Harness transport={hub.transport} />);
 
-  const verdict = await screen.findByRole('region', { name: 'Dry-run verdict' });
+  const verdict = await screen.findByRole('region', { name: 'Merge verdict' });
   expect(within(verdict).getByText('Needs Chief')).toBeDefined();
   expect(within(verdict).getByText('One-way door: db/migrations/0042_streaks.sql')).toBeDefined();
   expect(within(verdict).getByText('1 of 2 paths driven')).toBeDefined();
-  expect(within(verdict).getByText(/This page merges nothing/)).toBeDefined();
+  expect(
+    within(verdict).getByText(/The hub holds the merge until every front-end path is driven/),
+  ).toBeDefined();
   expect(screen.queryByRole('button', { name: /merge/i })).toBeNull();
   expect(screen.getByRole('heading', { name: 'PR #42 · Streak freeze' })).toBeDefined();
   expect(screen.getByText('9f3c2a1')).toBeDefined();

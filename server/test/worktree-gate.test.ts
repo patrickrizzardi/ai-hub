@@ -1234,14 +1234,18 @@ describe("a 'never ask' project's pr_merge still checks CI before it merges", ()
     checks: Array<object>,
     required: Array<string>,
     manifest: boolean = false,
+    front: { map: string; changed: Array<string> } = { map: '[]', changed: [] },
   ): Promise<{ w: World; session: Caller }> => {
     const w = await shared('auto');
     const branch = `agent/never-${number}`;
     const { session, sha } = await withCommit(w, branch, {
       pushed: true,
-      ...(manifest ? { files: readyRepositoryFiles() } : {}),
+      ...(manifest ? { files: { ...readyRepositoryFiles(), 'feature-map.json': front.map } } : {}),
     });
     await openPull(w, session, { number, branch, sha });
+    api.route('GET', `/repos/${w.slug}/pulls/${number}/files`, {
+      body: front.changed.map((filename) => ({ filename, status: 'modified' })),
+    });
     api.route('GET', `/repos/${w.slug}/commits/${sha}/check-runs`, {
       body: { check_runs: checks },
     });
@@ -1320,6 +1324,21 @@ describe("a 'never ask' project's pr_merge still checks CI before it merges", ()
       true,
       1,
     ]);
+  });
+
+  test('High: pr_merge in a never-ask project merging a front-end change no drive reached', async () => {
+    const { w, session } = await neverPull(80, [checkRun('ci', 'completed', 'success')], [], true, {
+      map: JSON.stringify([
+        { id: 'cart', title: 'Cart', routes: ['/cart'], paths: ['client/src/cart/**'] },
+      ]),
+      changed: ['client/src/cart/Cart.vue'],
+    });
+    routeUnshownProtection(w);
+    const refused = await session.call('mcp__hub__pr_merge', { deleteBranch: false });
+    expect(refused.error).toBe(true);
+    expect(refused.text).toContain('undriven paths: client/src/cart/Cart.vue');
+    expect(refused.text).toContain('browser_start_drive');
+    expect(merges(w, 80)).toBe(0);
   });
 
   test('High: pr_merge in a never-ask project not merging at once when every check passed', async () => {
@@ -1444,8 +1463,13 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
     w: World,
     number: number,
     changed: Array<string>,
+    proof?: { manifest: string },
   ): Promise<HubPull & { session: Caller; path: string }> => {
-    const made = await pushedPull(w, number, { manifest: NO_UI_MANIFEST, changed });
+    const made = await pushedPull(w, number, {
+      manifest: proof?.manifest ?? NO_UI_MANIFEST,
+      ...(proof === undefined ? {} : { map: FEATURE_MAP }),
+      changed,
+    });
     const { recordSessionPull } = await import('../modules/sessionPulls/store');
     await recordSessionPull({
       userId: w.user,
@@ -1895,6 +1919,101 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
       await sweepOnce();
       expect([77, 78, 81].map((number) => mergesOf(w, number))).toEqual([0, 0, 0]);
       expect(await pendingFor(w)).toEqual([]);
+    });
+
+    const finishDriveOf = async (w: World, pull: HubPull, route: string): Promise<void> => {
+      const { appendRoute, finishDrive, insertOpenDrive } =
+        await import('../modules/browserDriver/driveLog');
+      const driveId = await insertOpenDrive({
+        userId: w.user,
+        sessionId: null,
+        projectId: w.project,
+        prNumber: pull.number,
+        prHeadSha: pull.sha,
+      });
+      await appendRoute(driveId, { route, at: new Date().toISOString() });
+      await finishDrive(driveId, { status: 'finished', endReason: 'done', artifactId: null });
+    };
+
+    const holdOf = async (w: World, pull: HubPull & { session: Caller }): Promise<string> => {
+      api.route('GET', `/repos/${w.slug}/pulls/${pull.number}`, {
+        body: {
+          number: pull.number,
+          state: mergesOf(w, pull.number) === 0 ? 'open' : 'closed',
+          merged: mergesOf(w, pull.number) > 0,
+          draft: false,
+          title: 'Work',
+          body: 'Work',
+          html_url: `https://github.com/${w.slug}/pull/${pull.number}`,
+          head: { ref: pull.branch, sha: pull.sha },
+          base: { ref: 'main' },
+          mergeable: true,
+          mergeable_state: 'clean',
+        },
+      });
+      api.route('GET', `/repos/${w.slug}/pulls/${pull.number}/reviews`, { body: [] });
+      api.route('GET', `/repos/${w.slug}/issues/${pull.number}/comments`, { body: [] });
+      return (await pull.session.call('mcp__hub__pr_read', { number: pull.number })).text;
+    };
+
+    test("High: a 'never ask' project merging a pull request whose front-end path no drive reached (PR #313 merged at 4 of 21 paths driven), a server-only one being held with it, or a drive finished after the pass not releasing it", async () => {
+      const w = await world('auto');
+      const frontEnd = await hubPull(w, 131, ['client/src/cart/Cart.vue'], {
+        manifest: READY_MANIFEST,
+      });
+      const serverOnly = await hubPull(w, 132, ['server/cart/total.ts'], {
+        manifest: READY_MANIFEST,
+      });
+      routeChecks(w, [READY_CHECK]);
+      routeOpen(w, [frontEnd, serverOnly]);
+      await sweepOnce();
+      expect([131, 132].map((number) => mergesOf(w, number))).toEqual([0, 1]);
+      const held = await holdOf(w, frontEnd);
+      expect(held).toContain('Auto-merge: the hub is holding this pull request');
+      expect(held).toContain('undriven paths: client/src/cart/Cart.vue');
+      expect(await pendingFor(w)).toEqual([]);
+
+      await finishDriveOf(w, frontEnd, '/cart');
+      routeOpen(w, [frontEnd]);
+      await sweepOnce();
+      expect(mergesOf(w, 131)).toBe(1);
+    });
+
+    test("High: a 'never ask' project holding a front-end change although its manifest waives ui-proof", async () => {
+      const w = await world('auto');
+      const waived = JSON.stringify({
+        categories: {
+          ...JSON.parse(READY_MANIFEST).categories,
+          'ui-proof': { waived: 'Chief, 2026-12-13: no proof gate for this project' },
+        },
+      });
+      const pull = await hubPull(w, 133, ['client/src/cart/Cart.vue'], { manifest: waived });
+      routeChecks(w, [READY_CHECK]);
+      routeOpen(w, [pull]);
+      await sweepOnce();
+      expect(mergesOf(w, 133)).toBe(1);
+    });
+
+    test('High: a gated project merging a front-end change no drive reached, holding a server-only change as an unmapped file, or not merging once a drive finishes after the verdict was judged', async () => {
+      const w = await world('gated');
+      const frontEnd = await hubPull(w, 134, ['client/src/cart/Cart.vue'], {
+        manifest: READY_MANIFEST,
+      });
+      const serverOnly = await hubPull(w, 135, ['server/cart/total.ts'], {
+        manifest: READY_MANIFEST,
+      });
+      routeChecks(w);
+      routeOpen(w, [frontEnd, serverOnly]);
+      await sweepOnce();
+      expect([134, 135].map((number) => mergesOf(w, number))).toEqual([0, 1]);
+      const held = await holdOf(w, frontEnd);
+      expect(held).toContain('Auto-merge: the hub is holding this pull request');
+      expect(held).toContain('undriven paths: client/src/cart/Cart.vue');
+
+      await finishDriveOf(w, frontEnd, '/cart');
+      routeOpen(w, [frontEnd]);
+      await sweepOnce();
+      expect(mergesOf(w, 134)).toBe(1);
     });
 
     test('High: the sweep asking the owner to merge a pull request with no proof, which waits for its author, and keeping its request from before', async () => {

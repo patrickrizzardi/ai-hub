@@ -2,7 +2,7 @@ import Project from '../../database/models/Project';
 import type { DoorVerdictView } from '../../../shared/validation/DoorVerdict';
 import { computeDoorVerdict } from '../doorVerdict/doorVerdict';
 import { DoorVerdictError } from '../doorVerdict/errors';
-import { refuseUnlessCiPassed } from './ciGate';
+import { refuseUnlessCiPassed, refuseUnlessProven } from './ciGate';
 import { holdOfPull } from './holds';
 
 export type AutoMergeDecision =
@@ -84,6 +84,15 @@ export const mergeGate = async (
       slug: project.slug,
       baseRef: pull.baseRef,
       headSha: pull.headSha,
+    });
+    await refuseUnlessProven({
+      userId,
+      projectId: project.id,
+      token,
+      slug: project.slug,
+      baseRef: pull.baseRef,
+      headSha: pull.headSha,
+      prNumber: pull.number,
     });
     return undefined;
   }

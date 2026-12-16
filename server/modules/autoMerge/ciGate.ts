@@ -1,4 +1,6 @@
 import { HubToolError } from '../claude/tools/contract';
+import { frontEndProofRefusal } from '../doorVerdict';
+import type { ProofGatedPull } from '../doorVerdict';
 import { checksNotPassed, checksNotReported } from '../doorVerdict/checkReports';
 import type { CiFacts, ManifestFacts, ProtectionFacts } from '../doorVerdict/decide';
 import { readBranchTip, readCi, readManifest } from '../doorVerdict/gather';
@@ -100,5 +102,10 @@ export const ciRefusalOf = async (pull: GatedPull): Promise<string | null> => {
 
 export const refuseUnlessCiPassed = async (pull: GatedPull): Promise<void> => {
   const refusal = await ciRefusalOf(pull);
+  if (refusal !== null) throw new HubToolError(refusal);
+};
+
+export const refuseUnlessProven = async (pull: ProofGatedPull): Promise<void> => {
+  const refusal = await frontEndProofRefusal(pull);
   if (refusal !== null) throw new HubToolError(refusal);
 };

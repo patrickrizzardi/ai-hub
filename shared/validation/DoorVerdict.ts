@@ -1,7 +1,7 @@
 import * as v from 'valibot';
 
 /*
- * The dry-run door verdict of a pull request at one head commit (server side in
+ * The door verdict of a pull request at one head commit (server side in
  * server/modules/doorVerdict/, stored in "prDoorVerdicts", migration 156). The hub computes it and
  * merges nothing, anywhere. Owner only: another user's or a missing project answers 404.
  *

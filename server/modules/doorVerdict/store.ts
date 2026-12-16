@@ -154,6 +154,7 @@ export interface StoredVerdictState {
   computedAt: Date;
   labels: Array<string>;
   ci: CiSummary | null;
+  waitsForDrive: boolean;
 }
 
 // The stored verdicts of some pull requests of one project, by pull request number, newest first.
@@ -164,7 +165,9 @@ export const verdictStatesByPull = async (
 ): Promise<Map<number, Array<StoredVerdictState>>> => {
   const rows = await sequelize.query<{ prNumber: number } & StoredVerdictState>(
     `SELECT "prNumber", "headSha", "computedAt", "inputs"->>'baseRef' AS "baseRef",
-            COALESCE("inputs"->'labels', '[]'::jsonb) AS "labels", "inputs"->'ci' AS "ci"
+            COALESCE("inputs"->'labels', '[]'::jsonb) AS "labels", "inputs"->'ci' AS "ci",
+            ("verdict" = 'noProof' AND "reasons" @> '[{"kind": "undrivenEntry"}]'::jsonb)
+              AS "waitsForDrive"
        FROM "prDoorVerdicts"
       WHERE "userId" = $1 AND "projectId" = $2 AND "prNumber" = ANY($3::int[])
       ORDER BY "computedAt" DESC`,
@@ -173,6 +176,31 @@ export const verdictStatesByPull = async (
   const byPull = new Map<number, Array<StoredVerdictState>>();
   for (const { prNumber, ...state } of rows) {
     byPull.set(prNumber, [...(byPull.get(prNumber) ?? []), state]);
+  }
+  return byPull;
+};
+
+export interface FinishedDriveEnd {
+  prHeadSha: string;
+  endedAt: Date;
+}
+
+export const lastFinishedDriveEnds = async (
+  userId: number,
+  projectId: number,
+  prNumbers: ReadonlyArray<number>,
+): Promise<Map<number, Array<FinishedDriveEnd>>> => {
+  const rows = await sequelize.query<{ prNumber: number } & FinishedDriveEnd>(
+    `SELECT "prNumber", "prHeadSha", max("endedAt") AS "endedAt"
+       FROM "browserDrives"
+      WHERE "userId" = $1 AND "projectId" = $2 AND "prNumber" = ANY($3::int[])
+        AND "status" = 'finished' AND "prHeadSha" IS NOT NULL
+      GROUP BY "prNumber", "prHeadSha"`,
+    { bind: [userId, projectId, [...prNumbers]], type: QueryTypes.SELECT },
+  );
+  const byPull = new Map<number, Array<FinishedDriveEnd>>();
+  for (const { prNumber, ...end } of rows) {
+    byPull.set(prNumber, [...(byPull.get(prNumber) ?? []), end]);
   }
   return byPull;
 };

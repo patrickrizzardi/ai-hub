@@ -4,12 +4,11 @@ import { checkDefinitionDoors } from './checkDefinitionDoors';
 import { doorsOfLabel, doorsOfPath, isDataPath } from './doors';
 import type { Door } from './doors';
 import type { BaseFilesFacts } from './baseFiles';
-import { entryDrivenBy, entryTouchedBy } from './featureMap';
+import { gatesOnFrontEndProof, undrivenEntryReasons } from './frontEndProof';
 import type { FeatureEntry } from './featureMap';
 import { mappedChecks, VERIFICATION_MANIFEST_PATH } from './manifest';
 import type { CategoryMapping } from './manifest';
 import { readinessOf } from './readiness';
-import { FEATURE_MAP_CATEGORY } from './verificationCategories';
 
 /*
  * The verdict of one pull request at one head commit, from facts already read (gather.ts): pure, so
@@ -81,8 +80,6 @@ export const changedPaths = (files: ReadonlyArray<ChangedFile>): Array<string> =
   files.flatMap((file) =>
     file.previousPath === null ? [file.path] : [file.path, file.previousPath],
   );
-
-const unique = (items: ReadonlyArray<string>): Array<string> => [...new Set(items)];
 
 const doorReasons = (
   { files, filesComplete, labels }: PullFacts,
@@ -189,34 +186,6 @@ const protectionReasons = (protection: ProtectionFacts, ci: CiFacts): Array<Door
       ];
 };
 
-const featureProofReasons = (
-  map: Extract<MapFacts, { kind: 'ok' }>,
-  facts: VerdictFacts,
-): Array<DoorReason> => {
-  const reasons: Array<DoorReason> = [];
-  const paths = changedPaths(facts.pull.files);
-  const unmapped = unique(
-    paths.filter((path) => !map.entries.some((entry) => entryTouchedBy(entry, path))),
-  );
-  if (unmapped.length > 0) {
-    reasons.push({
-      kind: 'unmappedFile',
-      text: `Changed files in no feature-map entry: ${unmapped.join(', ')}`,
-      subjects: unmapped,
-    });
-  }
-  for (const entry of map.entries) {
-    const touching = unique(paths.filter((path) => entryTouchedBy(entry, path)));
-    if (touching.length === 0 || entryDrivenBy(entry, facts.visitedRoutes)) continue;
-    reasons.push({
-      kind: 'undrivenEntry',
-      text: `Feature ${entry.id} (${entry.title}) was not driven at this commit; undriven paths: ${touching.join(', ')}`,
-      subjects: [entry.id, ...touching],
-    });
-  }
-  return reasons;
-};
-
 const proofReasons = (facts: VerdictFacts): Array<DoorReason> => {
   const reasons: Array<DoorReason> = [];
   const ci = ciReason(facts.ci);
@@ -227,8 +196,14 @@ const proofReasons = (facts: VerdictFacts): Array<DoorReason> => {
     ...mappedCheckReasons(mappings, facts.ci),
     ...protectionReasons(facts.protection, facts.ci),
   );
-  if (mappings[FEATURE_MAP_CATEGORY]?.kind === 'check' && facts.map.kind === 'ok') {
-    reasons.push(...featureProofReasons(facts.map, facts));
+  if (gatesOnFrontEndProof(mappings) && facts.map.kind === 'ok') {
+    reasons.push(
+      ...undrivenEntryReasons(
+        facts.map.entries,
+        changedPaths(facts.pull.files),
+        facts.visitedRoutes,
+      ),
+    );
   }
   return reasons;
 };
