@@ -146,9 +146,9 @@ export const runActivity = async (sessionIds: Array<string>): Promise<Map<string
              (array_agg("outcome" ORDER BY "id" DESC) FILTER (WHERE "endedAt" IS NOT NULL))[1]
                AS "lastOutcome",
              max("endedAt") AS "lastEndedAt"
-           FROM "runs" WHERE "sessionId" IN (:sessionIds)
+           FROM "runs" WHERE "sessionId" = ANY($1::uuid[])
            GROUP BY "sessionId"`,
-          { replacements: { sessionIds }, type: QueryTypes.SELECT },
+          { bind: [sessionIds], type: QueryTypes.SELECT },
         );
   const bySession = new Map(rows.map((row) => [row.sessionId, row]));
   return new Map(
