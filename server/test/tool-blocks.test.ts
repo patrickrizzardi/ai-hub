@@ -206,8 +206,8 @@ describe('the text hub tools share, sent once per block and only for tools the r
     },
     {
       held: hub('ci_logs'),
-      present: [NAMED_BRANCH_TEXT, OWN_REPO_TEXT, FENCED_TEXT, CUT_OFF_TEXT],
-      absent: [LOCAL_TEXT, SCRUBBED_TEXT, APPROVAL_TEXT],
+      present: [OWN_REPO_TEXT, FENCED_TEXT, CUT_OFF_TEXT],
+      absent: [LOCAL_TEXT, NAMED_BRANCH_TEXT, SCRUBBED_TEXT, APPROVAL_TEXT],
     },
     {
       held: hub('pr_comment'),

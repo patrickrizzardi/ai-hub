@@ -10763,7 +10763,7 @@
   },
   "server/modules/sessions/hubGitCi.ts": {
     "boundaries/module-boundaries": {
-      "count": 7
+      "count": 6
     },
     "local/no-prose-comments": {
       "count": 19
