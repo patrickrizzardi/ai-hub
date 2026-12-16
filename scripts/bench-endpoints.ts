@@ -508,7 +508,12 @@ const runDecisions = async (
   return summaries;
 };
 
-const LOAD_PAGE_PATHS = [...SHELL_PATHS, '/sessions?topLevel=true', '/sessions'];
+const WITHOUT = argumentOf('without', '')
+  .split(',')
+  .filter((path) => path !== '');
+const LOAD_PAGE_PATHS = [...SHELL_PATHS, '/sessions?topLevel=true', '/sessions'].filter(
+  (path) => !WITHOUT.includes(path),
+);
 
 const runLoadedDecisions = async (
   { baseUrl, cookie, userId }: { baseUrl: string; cookie: string; userId: number },
@@ -541,7 +546,7 @@ const runLoadedDecisions = async (
     await Promise.all(loaders);
     summaries.push(
       summarise(
-        `POST approve (SSH access) while ${concurrency} browsers keep reloading shell+sessions`,
+        `POST approve (SSH access) while ${concurrency} browsers keep reloading shell+sessions${WITHOUT.length === 0 ? '' : ` without ${WITHOUT.join(' ')}`}`,
         measures,
       ),
     );
@@ -572,7 +577,7 @@ const resealSecretsWithThisKey = async (): Promise<number> => {
 };
 
 const USAGE =
-  'bun scripts/bench-endpoints.ts [--reps 5] [--parallel 1,4,8] [--burn 12] [--only sequential,parallel,decide,loaded] [--json out.json] [--reseal-secrets]. Run it on a copy of the live database: the decide scenario writes.';
+  'bun scripts/bench-endpoints.ts [--reps 5] [--parallel 1,4,8] [--burn 12] [--only sequential,parallel,decide,loaded] [--json out.json] [--reseal-secrets] [--without /agents,/sessions] (loaded scenario: leave these paths out of the page traffic to see what each costs). Run it on a copy of the live database: the decide scenario writes.';
 if (process.argv.includes('--help')) {
   console.log(USAGE);
   process.exit(0);
