@@ -28,8 +28,10 @@ import { verdictIsStale } from './staleness';
  * computes, through refreshVerdict, only the verdicts staleness.ts calls stale. A project's rules-sync
  * pull requests show no verdict, so they get none. When GitHub refuses a user's token (rate limit
  * spent, or revoked) the pass leaves that user's remaining projects for the next pass. A problem
- * with a project is logged when it first appears or changes, not on every pass. Last, in a project
- * set to gated or never ask, the hub's own release of its waiting pull requests runs (autoMerge/releaseSweep.ts).
+ * with a project is logged when it first appears or changes, not on every pass, and so is a project
+ * left for the next pass. The hub's own release of waiting pull requests (autoMerge/releaseSweep.ts)
+ * runs first, project by project, for every project set to never ask, and last in a project's turn
+ * for one set to gated.
  *
  * Once a pull request's verdict at its current head is stored, the pass keeps the hub's proof
  * comment on it current (modules/proofComment/): posted the first time, edited in place after, and
@@ -111,6 +113,31 @@ const keepCommentCurrent = async (
   pass.problem ??= `its proof comment on pull request ${target.prNumber} was not written: ${result.error.message}`;
 };
 
+const SKIPPED_FOR_USER =
+  "an earlier project of the same owner met a GitHub refusal in this pass (rate limit, the hub's background budget, or a refused token), so it waits for the next pass";
+
+const releaseNeverAskProjects = async (rows: ReadonlyArray<Project>, now: Date): Promise<void> => {
+  const stoppedUsers = new Set<number>();
+  for (const row of rows) {
+    const project = repoProjectFrom(row);
+    if (project.github === null || project.gitApprovals.merge !== 'never') continue;
+    if (stoppedUsers.has(project.userId)) {
+      noteProblem(project.id, SKIPPED_FOR_USER);
+      continue;
+    }
+    try {
+      const token = await gitTokenOf(project.userId);
+      const pulls = await listOpenPulls(token, project.github.slug);
+      await asBackground('releaseSweep', async () =>
+        releaseWaitingPulls(asGithub(project), token, pulls, now),
+      );
+    } catch (error) {
+      if (stopsUser(error)) stoppedUsers.add(project.userId);
+      noteProblem(project.id, problemOf(error));
+    }
+  }
+};
+
 const sweepOnce = async (now: Date): Promise<SweepSummary> => {
   const summary: SweepSummary = { projects: 0, listed: 0, refreshed: 0, commented: 0 };
   const stoppedUsers = new Set<number>();
@@ -118,9 +145,14 @@ const sweepOnce = async (now: Date): Promise<SweepSummary> => {
   noteOriginProblem(origin.ok ? null : origin.problem);
   const comments: CommentPass = { origin, stopped: new Set(), written: 0, problem: null };
   const rows = await Project.findAll({ order: [['id', 'ASC']] });
+  await releaseNeverAskProjects(rows, now);
   for (const row of rows) {
     const project = repoProjectFrom(row);
-    if (project.github === null || stoppedUsers.has(project.userId)) continue;
+    if (project.github === null) continue;
+    if (stoppedUsers.has(project.userId)) {
+      noteProblem(project.id, SKIPPED_FOR_USER);
+      continue;
+    }
     const { slug } = project.github;
     summary.projects += 1;
     comments.problem = null;
@@ -154,9 +186,11 @@ const sweepOnce = async (now: Date): Promise<SweepSummary> => {
           headSha: pull.headSha,
         });
       }
-      await asBackground('releaseSweep', async () =>
-        releaseWaitingPulls(asGithub(project), token, pulls, now),
-      );
+      if (project.gitApprovals.merge !== 'never') {
+        await asBackground('releaseSweep', async () =>
+          releaseWaitingPulls(asGithub(project), token, pulls, now),
+        );
+      }
       await asBackground('ciWake', async () =>
         wakeOpenersOfRedPulls(asGithub(project), token, pulls),
       );

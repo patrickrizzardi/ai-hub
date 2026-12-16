@@ -3,6 +3,7 @@ import type { DoorVerdictView } from '../../../shared/validation/DoorVerdict';
 import { computeDoorVerdict } from '../doorVerdict/doorVerdict';
 import { DoorVerdictError } from '../doorVerdict/errors';
 import { refuseUnlessCiPassed } from './ciGate';
+import { holdOfPull } from './holds';
 
 export type AutoMergeDecision =
   { allowed: true; verdict: DoorVerdictView } | { allowed: false; why: string; hubMerges: boolean };
@@ -101,4 +102,17 @@ export const mergeGate = async (
         hubMerges: `Nothing was asked of the owner: ${decision.why}. The hub merges pull request #${pull.number} by itself once the project is ready and the pull request is out of draft and judged wouldAutoMerge; one that needs the owner is then filed for him. Take a draft out of draft with pr_update readyForReview when its work is done.`,
       }
     : { waitNote: `The hub's auto-merge gate did not apply: ${decision.why}.` };
+};
+
+export const heldNote = (
+  projectId: number,
+  pull: { number: number; headSha: string; state: string; merged: boolean },
+  fence: (untrusted: string) => string,
+): Array<string> => {
+  if (pull.state !== 'open' || pull.merged) return [];
+  const hold = holdOfPull(projectId, pull);
+  if (hold === null) return [];
+  return [
+    `Auto-merge: the hub is holding this pull request at its current head (as of its sweep at ${hold.recordedAt.toISOString()}): ${fence(hold.reason)}`,
+  ];
 };
