@@ -2096,6 +2096,74 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
       expect(await pendingFor(w)).toEqual([]);
     });
 
+    test("High: an agent reading a pull request the hub holds under 'never ask' (a check the manifest names skipped, or no hub session opened it) and not being told why, or a merged one still shown as held", async () => {
+      const w = await world('auto');
+      const skippedCheck = await hubPull(w, 111, [
+        'infra/ghcr/compose.yml',
+        '.github/workflows/ghcr.yml',
+      ]);
+      const strangerMade = await pushedPull(w, 112, {
+        manifest: NO_UI_MANIFEST,
+        changed: ['src/stranger.rs'],
+      });
+      const stranger = { number: 112, sha: strangerMade.sha, branch: strangerMade.branch };
+      const merged = await hubPull(w, 113, ['src/lib.rs']);
+      routeChecks(w, [READY_CHECK]);
+      routeOpen(w, [skippedCheck, stranger, merged]);
+      routeCiOutcome(w, skippedCheck.sha, 'skipped');
+      await sweepOnce();
+      const readOf = async (pull: HubPull & { session: Caller }): Promise<string> => {
+        api.route('GET', `/repos/${w.slug}/pulls/${pull.number}`, {
+          body: {
+            number: pull.number,
+            state: mergesOf(w, pull.number) === 0 ? 'open' : 'closed',
+            merged: mergesOf(w, pull.number) > 0,
+            draft: false,
+            title: 'Work',
+            body: 'Work',
+            html_url: `https://github.com/${w.slug}/pull/${pull.number}`,
+            head: { ref: pull.branch, sha: pull.sha },
+            base: { ref: 'main' },
+            mergeable: true,
+            mergeable_state: 'clean',
+          },
+        });
+        api.route('GET', `/repos/${w.slug}/pulls/${pull.number}/reviews`, { body: [] });
+        api.route('GET', `/repos/${w.slug}/issues/${pull.number}/comments`, { body: [] });
+        return (await pull.session.call('mcp__hub__pr_read', { number: pull.number })).text;
+      };
+
+      const skipped = await readOf(skippedCheck);
+      expect(skipped).toContain('Auto-merge: the hub is holding this pull request');
+      expect(skipped).toContain('verification.json names');
+      expect(mergesOf(w, 111)).toBe(0);
+
+      const unrecorded = await readOf({ ...stranger, session: strangerMade.session });
+      expect(unrecorded).toContain('no hub session opened it');
+
+      expect(mergesOf(w, 113)).toBe(1);
+      expect(await readOf(merged)).not.toContain('Auto-merge:');
+    });
+
+    test("High: a ready 'never ask' pull request left unmerged, and unlogged, because an earlier project of the same owner met a GitHub refusal in the pass", async () => {
+      const lower = await world('gated');
+      const w = await world('auto');
+      const ready = await hubPull(w, 121, ['infra/ghcr/compose.yml', '.github/workflows/ghcr.yml']);
+      routeChecks(w, [READY_CHECK]);
+      routeOpen(w, [ready]);
+      api.route('GET', `/repos/${lower.slug}/pulls`, {
+        status: 429,
+        body: { message: 'rate limit' },
+        headers: { 'x-ratelimit-remaining': '0' },
+      });
+      const warn = spyOn(console, 'warn');
+      warn.mockClear();
+      await sweepOnce();
+      const warnings = warn.mock.calls.map(([line]) => String(line));
+      expect(mergesOf(w, 121)).toBe(1);
+      expect(warnings.some((line) => line.includes(`skipped project ${lower.project}`))).toBe(true);
+    });
+
     test("High: a 'never ask' project's hub-opened pull requests not merging by themselves once checks pass, or a draft or one with a failing or pending check merging, or the owner being asked", async () => {
       const w = await world('auto');
       const green = await hubPull(w, 101, ['src/lib.rs']);

@@ -5,6 +5,8 @@ import { RollingCounter } from './rollingCounter';
 export const BACKGROUND_RESERVE_REMAINING = 2_000;
 export const BACKGROUND_HOURLY_CAP = 1_500;
 
+const RELEASE_CALLER = 'releaseSweep';
+
 interface RateWindow {
   remaining: number;
   limit: number;
@@ -45,7 +47,7 @@ export class GithubBudget {
       return `GitHub has ${window.remaining} requests left this hour and the hub keeps ${BACKGROUND_RESERVE_REMAINING} for the owner's tools and pages, so its background work waits until ${new Date(window.resetsAtMs).toISOString()}`;
     }
     const spent = this.backgroundSpent(token, now);
-    if (spent >= BACKGROUND_HOURLY_CAP) {
+    if (spent >= BACKGROUND_HOURLY_CAP && call.caller !== RELEASE_CALLER) {
       this.counts.add(`${call.caller}:refused`, 1, now);
       return `the hub's background work has used its ${BACKGROUND_HOURLY_CAP} GitHub requests for the last hour, so it waits for that to fall`;
     }

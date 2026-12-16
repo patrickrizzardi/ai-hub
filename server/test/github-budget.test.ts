@@ -130,6 +130,23 @@ describe('the background budget guard', () => {
     );
     expect(other.ok).toBe(true);
   });
+
+  test("High: a ready 'never ask' pull request starved by the verdict sweep's spend; the release sweep's calls must pass the hourly cap that refuses every other background caller", async () => {
+    const spender = freshToken();
+    await asBackground('verdictSweep', async () => {
+      for (let call = 0; call < BACKGROUND_HOURLY_CAP; call += 1) {
+        await api.request(spender, 'POST', '/spend', {});
+      }
+    });
+    const release = await asBackground('releaseSweep', async () =>
+      api.request<{ ok: boolean }>(spender, 'POST', '/spend', {}),
+    );
+    expect(release.ok).toBe(true);
+    const sweep = await asBackground('verdictSweep', async () =>
+      api.request(spender, 'POST', '/spend', {}).catch((error: unknown) => error),
+    );
+    expect(sweep).toBeInstanceOf(GithubError);
+  });
 });
 
 describe('the conditional request cache cap', () => {

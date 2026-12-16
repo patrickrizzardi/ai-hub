@@ -5,7 +5,7 @@ import type { HubToolLimits } from '../claude/tools/settings';
 import { repoGit } from '../git/repoGit';
 import { githubApi } from '../github/client';
 import { isBranchName } from '../../../shared/validation/Worktree';
-import { mergeGate } from '../autoMerge/autoMerge';
+import { heldNote, mergeGate } from '../autoMerge/autoMerge';
 import { notReadyNote } from '../autoMerge/notReadyNote';
 import { requestFields } from '../worktrees/gated';
 import { readPull, repoInfo } from '../worktrees/github';
@@ -50,6 +50,9 @@ interface Review {
   state?: string;
   body?: string | null;
 }
+
+const reviewLine = (review: Review, fence: Fence): string =>
+  `--- ${fence(review.user?.login ?? 'someone')}: ${review.state ?? '?'}${(review.body ?? '').trim() === '' ? '' : `\n${fence((review.body ?? '').trim())}`}`;
 
 interface IssueAnswer {
   number: number;
@@ -203,12 +206,10 @@ const pullIssueOps = (ctx: GitContext): Pick<GitOps, PullIssueOps> => {
         return [
           `Pull request ${pullLine(pull, fence)}`,
           `Mergeable: ${mergeableText(pull.mergeable)} (${pull.mergeableState})`,
+          ...heldNote(project.id, pull, fence),
           `Body:\n${pull.body.trim() === '' ? '(empty)' : fence(pull.body.trim())}`,
           `Reviews: ${reviews.length}`,
-          ...reviews.map(
-            (review) =>
-              `--- ${fence(review.user?.login ?? 'someone')}: ${review.state ?? '?'}${(review.body ?? '').trim() === '' ? '' : `\n${fence((review.body ?? '').trim())}`}`,
-          ),
+          ...reviews.map((review) => reviewLine(review, fence)),
           ...(await comments(token, project.slug, pull.number, fence)),
         ].join('\n');
       }),

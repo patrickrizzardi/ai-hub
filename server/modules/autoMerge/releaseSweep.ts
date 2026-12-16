@@ -17,6 +17,8 @@ import { requestFields, runGitAction } from '../worktrees/gated';
 import type { GitProject } from '../worktrees/project';
 import { liveWorktreeOnBranch } from '../worktrees/store';
 import { autoMergeDecision } from './autoMerge';
+import { replaceProjectHolds } from './holds';
+import type { AutoMergeHold } from './holds';
 import { ciRefusalOf } from './ciGate';
 import { withdrawForEndedPulls } from './endedPulls';
 import { pendingMergeRequests, rejectedMergeCommits, withdrawMergeRequests } from './mergeRequests';
@@ -32,7 +34,7 @@ const noteProblem = (key: string, problem: string | null): void => {
   }
 };
 
-const refusedHeads = new Map<string, string>();
+const refusedHeads = new Map<string, { headSha: string; reason: string }>();
 
 const refusedByGithub = (error: unknown): boolean =>
   error instanceof GithubError &&
@@ -45,7 +47,16 @@ interface Pass {
   project: GitProject;
   token: string;
   openedBy: Map<number, string>;
+  now: Date;
+  holds: Map<number, AutoMergeHold>;
 }
+
+const holdPull = (pass: Pass, pull: ListedPull, reason: string): void => {
+  pass.holds.set(pull.number, { headSha: pull.headSha, reason, recordedAt: pass.now });
+};
+
+const refusedReason = (error: GithubError): string =>
+  `GitHub refused the merge call at this head (${error.message}). The hub does not try this head again; push a new commit to make it try again.`;
 
 const requestOf = async (
   { project, token, openedBy }: Pass,
@@ -114,6 +125,7 @@ const mergeByHub = async (pass: Pass, pull: ListedPull): Promise<void> => {
     draft: pull.draft,
   });
   if (!decision.allowed) {
+    holdPull(pass, pull, decision.why);
     noteProblem(
       `${project.id}:${pull.number}`,
       `The hub did not merge pull request #${pull.number} of project ${project.id}: ${decision.why}`,
@@ -130,7 +142,9 @@ const mergeByHub = async (pass: Pass, pull: ListedPull): Promise<void> => {
   try {
     await runGitAction(project.userId, fields);
   } catch (error) {
-    if (refusedByGithub(error)) refusedHeads.set(key, pull.headSha);
+    if (error instanceof GithubError && refusedByGithub(error)) {
+      refusedHeads.set(key, { headSha: pull.headSha, reason: refusedReason(error) });
+    }
     throw error;
   }
   refusedHeads.delete(key);
@@ -154,7 +168,11 @@ const mergeByHub = async (pass: Pass, pull: ListedPull): Promise<void> => {
 const mergeNeverAsk = async (pass: Pass, pull: ListedPull): Promise<void> => {
   const { project, token } = pass;
   const key = `${project.id}:${pull.number}`;
-  if (refusedHeads.get(key) === pull.headSha) return;
+  const refused = refusedHeads.get(key);
+  if (refused?.headSha === pull.headSha) {
+    holdPull(pass, pull, refused.reason);
+    return;
+  }
   const refusal = await ciRefusalOf({
     userId: project.userId,
     projectId: project.id,
@@ -164,6 +182,7 @@ const mergeNeverAsk = async (pass: Pass, pull: ListedPull): Promise<void> => {
     headSha: pull.headSha,
   });
   if (refusal !== null) {
+    holdPull(pass, pull, refusal);
     noteProblem(
       key,
       `The hub did not merge pull request #${pull.number} of project ${project.id}: ${refusal}`,
@@ -179,7 +198,9 @@ const mergeNeverAsk = async (pass: Pass, pull: ListedPull): Promise<void> => {
   try {
     await runGitAction(project.userId, fields);
   } catch (error) {
-    if (refusedByGithub(error)) refusedHeads.set(key, pull.headSha);
+    if (error instanceof GithubError && refusedByGithub(error)) {
+      refusedHeads.set(key, { headSha: pull.headSha, reason: refusedReason(error) });
+    }
     throw error;
   }
   refusedHeads.delete(key);
@@ -293,6 +314,58 @@ const releaseNeverAsk = async (
     } catch (error) {
       if (stopsUser(error)) throw error;
       const problem = error instanceof Error ? error.message : String(error);
+      holdPull(pass, pull, `the hub could not release it: ${problem}`);
+      noteProblem(
+        `${project.id}:${pull.number}`,
+        `The hub could not release pull request #${pull.number} of project ${project.id}: ${problem}`,
+      );
+      if (!(error instanceof WorktreeError || error instanceof GithubError)) console.error(error);
+    }
+  }
+};
+
+const releaseGated = async (
+  pass: Pass,
+  pulls: ReadonlyArray<ListedPull>,
+  waiting: ReadonlyArray<ListedPull>,
+): Promise<void> => {
+  const { project, now } = pass;
+  if (waiting.length === 0) return;
+  let verdicts = await verdictsAtHead(project, waiting);
+  if (await rejudgeNotReady(project, waiting, verdicts)) {
+    verdicts = await verdictsAtHead(project, waiting);
+  }
+  const states = await verdictStatesByPull(
+    project.userId,
+    project.id,
+    waiting.map(({ number }) => number),
+  );
+  forgetClosedRefusals(project, pulls);
+  for (const pull of waiting) {
+    const verdict = verdicts.get(pull.number);
+    if (verdict === undefined) continue;
+    try {
+      if (verdict.verdict === 'notReady') {
+        await withdrawMovedOn(project, pull);
+        continue;
+      }
+      if (verdict.verdict === 'noProof') {
+        await withdrawWaiting(project, pull, verdict.verdict);
+        continue;
+      }
+      if (verdictIsStale(pull, states.get(pull.number) ?? [], now)) continue;
+      if (verdict.verdict === 'wouldAutoMerge') {
+        const refused = refusedHeads.get(`${project.id}:${pull.number}`);
+        if (refused?.headSha === pull.headSha) {
+          holdPull(pass, pull, refused.reason);
+          continue;
+        }
+        await mergeByHub(pass, pull);
+      } else await askOwner(pass, pull, { kind: verdict.verdict, reasons: verdict.reasons });
+    } catch (error) {
+      if (stopsUser(error)) throw error;
+      const problem = error instanceof Error ? error.message : String(error);
+      holdPull(pass, pull, `the hub could not release it: ${problem}`);
       noteProblem(
         `${project.id}:${pull.number}`,
         `The hub could not release pull request #${pull.number} of project ${project.id}: ${problem}`,
@@ -318,54 +391,29 @@ export const releaseWaitingPulls = async (
     if (!(error instanceof GithubError)) console.error(error);
   });
   const { merge } = project.gitApprovals;
-  if (merge !== 'gated' && merge !== 'never') return;
+  if (merge !== 'gated' && merge !== 'never') {
+    replaceProjectHolds(project.id, new Map());
+    return;
+  }
   const openedBy = await sessionsOfPulls(
     project.userId,
     project.id,
     pulls.map(({ number }) => number),
   );
+  const pass: Pass = { project, token, openedBy, now, holds: new Map() };
+  for (const pull of pulls) {
+    if (pull.draft || openedBy.has(pull.number)) continue;
+    holdPull(
+      pass,
+      pull,
+      'no hub session opened it (the hub records a pull request when pr_create opens it), so the hub never merges it by itself: it waits for someone to merge it by hand.',
+    );
+  }
   const waiting = pulls.filter((pull) => !pull.draft && openedBy.has(pull.number));
-  if (waiting.length === 0) return;
   if (merge === 'never') {
-    await releaseNeverAsk({ project, token, openedBy }, pulls, waiting);
-    return;
+    await releaseNeverAsk(pass, pulls, waiting);
+  } else {
+    await releaseGated(pass, pulls, waiting);
   }
-  let verdicts = await verdictsAtHead(project, waiting);
-  if (await rejudgeNotReady(project, waiting, verdicts)) {
-    verdicts = await verdictsAtHead(project, waiting);
-  }
-  const states = await verdictStatesByPull(
-    project.userId,
-    project.id,
-    waiting.map(({ number }) => number),
-  );
-  const pass: Pass = { project, token, openedBy };
-  forgetClosedRefusals(project, pulls);
-  for (const pull of waiting) {
-    const verdict = verdicts.get(pull.number);
-    if (verdict === undefined) continue;
-    try {
-      if (verdict.verdict === 'notReady') {
-        await withdrawMovedOn(project, pull);
-        continue;
-      }
-      if (verdict.verdict === 'noProof') {
-        await withdrawWaiting(project, pull, verdict.verdict);
-        continue;
-      }
-      if (verdictIsStale(pull, states.get(pull.number) ?? [], now)) continue;
-      if (verdict.verdict === 'wouldAutoMerge') {
-        if (refusedHeads.get(`${project.id}:${pull.number}`) === pull.headSha) continue;
-        await mergeByHub(pass, pull);
-      } else await askOwner(pass, pull, { kind: verdict.verdict, reasons: verdict.reasons });
-    } catch (error) {
-      if (stopsUser(error)) throw error;
-      const problem = error instanceof Error ? error.message : String(error);
-      noteProblem(
-        `${project.id}:${pull.number}`,
-        `The hub could not release pull request #${pull.number} of project ${project.id}: ${problem}`,
-      );
-      if (!(error instanceof WorktreeError || error instanceof GithubError)) console.error(error);
-    }
-  }
+  replaceProjectHolds(project.id, pass.holds);
 };
