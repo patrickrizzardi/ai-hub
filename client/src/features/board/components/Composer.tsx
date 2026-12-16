@@ -11,6 +11,7 @@ import { describeFailure } from '@/lib/failure';
 import type { Agent, Project } from '../../library/api/types';
 import { boardKeys } from '../api/cache';
 import { useCreateTask } from '../api/queries';
+import { checkBoardTitle } from '../logic/title';
 
 import { LabelledField, SelectField, TextField } from './Controls';
 
@@ -56,14 +57,15 @@ const useNewCard = ({
     if (sending.current) {
       return;
     }
-    if (title.trim() === '') {
-      setError('A card needs a title.');
+    const checked = checkBoardTitle(title);
+    if (!checked.valid) {
+      setError(checked.message);
       return;
     }
     sending.current = true;
     create
       .mutateAsync({
-        title: title.trim(),
+        title: checked.title,
         status,
         projectId: project === '' ? null : Number(project),
         ...(agentId === '' ? {} : { assignedAgentId: Number(agentId) }),
