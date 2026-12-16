@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { downloadWithRetry } from './download-with-retry.mjs';
 
 const TOOL_DIRECTORY = '.cache/bin';
 const RELEASES = 'https://github.com';
@@ -57,14 +58,9 @@ const listTrackedAndNewFiles = () =>
     .filter((file) => file !== '' && existsSync(file));
 
 const download = async (url, expectedSha256) => {
-  const response = await fetch(url);
-  if (!response.ok) {
-    return failWith(
-      `Cannot download ${url}: HTTP ${response.status}. Retry; if it keeps failing, the pinned release moved: fix the pin in tools/check-infra.mjs, do not skip this check.`,
-      2,
-    );
-  }
-  const bytes = Buffer.from(await response.arrayBuffer());
+  const downloaded = await downloadWithRetry(url);
+  if (!downloaded.ok) return failWith(downloaded.message, 2);
+  const { bytes } = downloaded;
   const actualSha256 = createHash('sha256').update(bytes).digest('hex');
   if (actualSha256 !== expectedSha256) {
     return failWith(
