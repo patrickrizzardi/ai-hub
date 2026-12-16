@@ -417,6 +417,19 @@ export const holdsEditingTool = (tools: ReadonlyArray<string>): boolean =>
 export const isGitKitDefaultOn = (name: string, tools: ReadonlyArray<string>): boolean =>
   (codingAgentHubTools as ReadonlyArray<string>).includes(name) && holdsCodingTool(tools);
 
+export const ciReadHubTools = [
+  'mcp__hub__ci_runs',
+  'mcp__hub__pr_checks',
+] as const satisfies ReadonlyArray<HubToolName>;
+
+export const derivedCiLogsHubTool = 'mcp__hub__ci_logs' as const satisfies HubToolName;
+
+export const holdsCiReadTool = (tools: ReadonlyArray<string>): boolean =>
+  tools.some((name) => (ciReadHubTools as ReadonlyArray<string>).includes(name));
+
+export const isCiLogsDerivedOn = (name: string, tools: ReadonlyArray<string>): boolean =>
+  name === derivedCiLogsHubTool && holdsCiReadTool(tools);
+
 export const READ_TOOL_NAME = 'Read';
 
 export const isAlwaysOnClaudeTool = (name: string): boolean => name === READ_TOOL_NAME;
