@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactElement, ReactNode } from 'react';
+import type { ComponentProps, MouseEvent, ReactElement, ReactNode } from 'react';
 import { Children, isValidElement } from 'react';
 import { Link, useInRouterContext } from 'react-router';
 import ReactMarkdown from 'react-markdown';
@@ -76,6 +76,25 @@ const MessageLink = ({
   );
 };
 
+const DOUBLE_CLICK = 2;
+
+const selectWholeSpanOnDoubleClick = (event: MouseEvent<HTMLElement>): void => {
+  if (event.detail !== DOUBLE_CLICK) {
+    return;
+  }
+  event.preventDefault();
+  window.getSelection()?.selectAllChildren(event.currentTarget);
+};
+
+const InlineCode = ({ children }: { children: ReactNode }): ReactElement => (
+  <code
+    onMouseDown={selectWholeSpanOnDoubleClick}
+    className="rounded-chip bg-surface-2 px-[5px] py-px font-mono text-[0.88em] text-acc-2"
+  >
+    {children}
+  </code>
+);
+
 const components: Components = {
   h1: ({ children }) => <h1 className={cx(headingText, 'mt-1 text-title')}>{children}</h1>,
   h2: ({ children }) => <h2 className={cx(headingText, 'mt-1 text-heading')}>{children}</h2>,
@@ -97,11 +116,7 @@ const components: Components = {
   // An image is a request to a server the agent chose, made the moment the page renders. It is
   // shown as its alt text instead.
   img: ({ alt }) => <span className="text-dim">{alt === undefined ? '' : `[image: ${alt}]`}</span>,
-  code: ({ children }) => (
-    <code className="rounded-chip bg-surface-2 px-[5px] py-px font-mono text-[0.88em] text-acc-2">
-      {children}
-    </code>
-  ),
+  code: ({ children }) => <InlineCode>{children}</InlineCode>,
   pre: Pre,
   table: ({ children }) => (
     <div className="overflow-x-auto">
