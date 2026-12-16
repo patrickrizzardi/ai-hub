@@ -10514,7 +10514,7 @@
   },
   "server/modules/sessions/allHold.ts": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 2
     }
   },
   "server/modules/sessions/backBrief.ts": {
@@ -11081,7 +11081,7 @@
       "count": 1
     },
     "local/no-prose-comments": {
-      "count": 32
+      "count": 28
     }
   },
   "server/modules/sessions/places.ts": {
@@ -11360,7 +11360,7 @@
       "count": 6
     },
     "local/no-prose-comments": {
-      "count": 76
+      "count": 73
     }
   },
   "server/modules/sessions/verifierQueue.ts": {

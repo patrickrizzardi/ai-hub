@@ -5,7 +5,7 @@ import type {
   ControlsSession,
 } from '../../../shared/validation/AgentControls';
 import Session from '../../database/models/Session';
-import { coveredByAllHold } from './allHold';
+import { pausedAll } from './allHold';
 import { reportReceiverOf } from './reports';
 import { holdOf, liveStateOf } from './runState';
 import { sessionsAtAndBelow } from './sessions';
@@ -98,9 +98,7 @@ export const controlsPreview = async (
   const shown = await Promise.all(
     rows.flatMap((row) =>
       // a session whose agent is gone has no agent to show; it cannot run
-      row.agentId === null
-        ? []
-        : [sessionOf(row, row.agentId, coveredByAllHold(row.id, userId), now)],
+      row.agentId === null ? [] : [sessionOf(row, row.agentId, pausedAll(userId), now)],
     ),
   );
   const sessions = shown.filter(

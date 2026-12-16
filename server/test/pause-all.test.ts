@@ -285,10 +285,12 @@ describe('Stop all and Pause all', () => {
     expect(turns.isPaused(own)).toBe(false);
   });
 
-  // Bug caught (Chief: "Pause all pauses chats that are already done"; Medium tier): Pause all
-  // holding and listing every session, so idle ones read "Held by Pause all" and a message to one
-  // never ran it. Only the session with a run open is held; the idle one is left alone.
-  test('Pause all holds only the running session; an idle one is not listed and a message to it runs', async () => {
+  // Bug caught (Chief, 2026-12-16: "i pasued all and the hub told me all was paused but ... an
+  // engineer CLEARLY still working"; High tier, it decides whether an agent may run): Pause all
+  // covered only the sessions with a run open when it was pressed, so a message to an idle session
+  // started a run under the hold. Every session is held; an idle one is listed only once a message
+  // waits for it (not "Held by Pause all" with nothing in it, Chief's earlier report).
+  test('High: Pause all holds an idle session too; its message waits and runs on Resume all', async () => {
     const running = await newSession();
     const idle = await newSession();
     const run = recorder(() => fakeTurn([{ id: crypto.randomUUID(), text: 'left over' }]));
@@ -305,8 +307,9 @@ describe('Stop all and Pause all', () => {
     expect(state.sessions.map((entry) => entry.sessionId)).not.toContain(idle);
     const idleRun = recorder();
     deliverTo(idle, 'hello idle', idleRun.start);
-    expect(idleRun.prompts).toEqual(['hello idle']);
-    expect(turns.heldCount(idle)).toBe(0);
+    expect(idleRun.prompts).toEqual([]);
+    expect(turns.runningTurn(idle)).toBeUndefined();
+    expect(turns.heldCount(idle)).toBe(1);
     toolCalls.noteToolResult(running, 'call-2');
     await becomes(() => turns.runningTurn(running) === undefined);
     const ended = await pauseAllModule.findPauseAll(userId);
@@ -316,20 +319,23 @@ describe('Stop all and Pause all', () => {
       waiting: 1,
       cut: false,
     });
-    expect(ended.sessions.map((entry) => entry.sessionId)).not.toContain(idle);
-    // a run that started for the idle session after the click is not one the hold is stopping; a
-    // second Pause all covers it and adds it to the bar's total (a stale toStop read "1 of 1")
+    expect(ended.sessions).toContainEqual({
+      sessionId: idle,
+      stopping: false,
+      waiting: 1,
+      cut: false,
+    });
     const second = await pauseAllModule.pauseAll(userId);
-    expect(second.toStop).toBe(ended.toStop + 1);
-    expect(second.running).toBe(ended.running + 1);
+    expect(second.toStop).toBe(ended.toStop);
+    expect(second.running).toBe(ended.running);
     await pauseAllModule.resumeAll(userId);
     expect(run.prompts).toHaveLength(2);
+    expect(idleRun.prompts).toEqual(['hello idle']);
+    expect(turns.heldCount(idle)).toBe(0);
   });
 
-  // Bug caught (Chief: make Stop all hold only the running chats like Pause all; Medium tier): Stop all
-  // holding and listing every session, so done chats read "Stopped" and a message to one never ran
-  // it. Only the session with a run open is stopped; the idle one is left alone, a later press adds it.
-  test('Stop all stops only the running session; an idle one is not listed and a message to it runs', async () => {
+  // Bug caught (same report; High tier): Stop all left an idle session free to start a run.
+  test('High: Stop all holds an idle session too; its message waits and runs on Resume all', async () => {
     const running = await newSession();
     const idle = await newSession();
     const run = recorder(() => fakeTurn([{ id: crypto.randomUUID(), text: 'left over' }]));
@@ -346,22 +352,18 @@ describe('Stop all and Pause all', () => {
     expect(turns.runningTurn(running)).toBeUndefined();
     const idleRun = recorder();
     deliverTo(idle, 'hello idle', idleRun.start);
-    expect(idleRun.prompts).toEqual(['hello idle']);
-    expect(turns.heldCount(idle)).toBe(0);
-    // a second Stop covers the run that started since and adds it to the bar's total
+    expect(idleRun.prompts).toEqual([]);
+    expect(turns.heldCount(idle)).toBe(1);
     const second = await pauseAllModule.stopAll(userId);
-    expect(second.toStop).toBe(state.toStop + 1);
+    expect(second.toStop).toBe(state.toStop);
     expect(second.sessions.map((entry) => entry.sessionId)).toEqual(
       expect.arrayContaining([running, idle]),
     );
-    // a Pause all on the same hold keeps it a Stop and covers what it covered
     const paused = await pauseAllModule.pauseAll(userId);
     expect(paused.kind).toBe('stop');
-    expect(paused.sessions.map((entry) => entry.sessionId)).toEqual(
-      expect.arrayContaining([running, idle]),
-    );
     await pauseAllModule.resumeAll(userId);
     expect(run.prompts).toHaveLength(2);
+    expect(idleRun.prompts).toEqual(['hello idle']);
     expect(turns.heldCount(idle)).toBe(0);
   });
 

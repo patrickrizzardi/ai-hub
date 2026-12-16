@@ -396,7 +396,6 @@ exports server/modules/images/store.ts ABANDONED_AFTER_MS
 exports server/modules/images/store.ts UPLOADS_PER_USER
 exports server/modules/library/agentLibrary.ts getsItem
 exports server/modules/library/agentLibrary.ts totalsOf
-exports server/modules/library/agentStatus.ts findAgentListView
 exports server/modules/library/bulkAgents.ts applyChanges
 exports server/modules/library/changeFiled.ts CardReturnedError
 exports server/modules/library/changeFold.ts rebaseOnto
