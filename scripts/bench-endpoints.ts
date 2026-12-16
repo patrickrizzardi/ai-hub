@@ -57,9 +57,16 @@ interface Probe {
   queryMs: number;
   statements: Map<string, number>;
   lagSamples: Array<{ at: number; lagMs: number }>;
+  poolWaitingMax: number;
 }
 
-const probe: Probe = { queries: 0, queryMs: 0, statements: new Map(), lagSamples: [] };
+const probe: Probe = {
+  queries: 0,
+  queryMs: 0,
+  statements: new Map(),
+  lagSamples: [],
+  poolWaitingMax: 0,
+};
 
 const normalise = (sql: string): string =>
   sql
@@ -92,6 +99,8 @@ const startLagSampler = (): void => {
   setInterval(() => {
     const now = performance.now();
     probe.lagSamples.push({ at: now, lagMs: Math.max(0, now - expected) });
+    const { pool } = sequelize.connectionManager as unknown as { pool: { waiting: number } };
+    probe.poolWaitingMax = Math.max(probe.poolWaitingMax, pool.waiting);
     expected = now + LAG_TICK_MS;
   }, LAG_TICK_MS);
 };
@@ -388,12 +397,15 @@ const REFETCH_AFTER_DECISION = [
   '/projects',
 ];
 
-const runDecisions = async (
-  baseUrl: string,
-  cookie: string,
-  userId: number,
-  reps: number,
-): Promise<Array<Summary>> => {
+interface DecisionFilers {
+  agentId: number;
+  fileRule: (tag: string) => Promise<number>;
+  fileAgentEdit: (tag: string) => Promise<number>;
+  openCardId: number;
+  fileSsh: (until: SshUntil) => (tag: string) => Promise<number>;
+}
+
+const decisionFilers = async (userId: number): Promise<DecisionFilers> => {
   const agent = await firstRow(
     `SELECT "id" FROM "agents" WHERE "userId" = ${userId} ORDER BY "id" LIMIT 1`,
   );
@@ -437,6 +449,16 @@ const runDecisions = async (
           fields: { agentId, until, level: 'admin', chatUntil: null },
         })
       ).entry.id;
+  return { agentId, fileRule, fileAgentEdit, openCardId, fileSsh };
+};
+
+const runDecisions = async (
+  baseUrl: string,
+  cookie: string,
+  userId: number,
+  reps: number,
+): Promise<Array<Summary>> => {
+  const { fileRule, fileAgentEdit, openCardId, fileSsh } = await decisionFilers(userId);
   const summaries: Array<Summary> = [];
   const decisions: Array<readonly [string, (tag: string) => Promise<number>]> = [
     ['approve a rule create', fileRule],
@@ -485,6 +507,48 @@ const runDecisions = async (
   return summaries;
 };
 
+const LOAD_PAGE_PATHS = [...SHELL_PATHS, '/sessions?topLevel=true', '/sessions'];
+
+const runLoadedDecisions = async (
+  { baseUrl, cookie, userId }: { baseUrl: string; cookie: string; userId: number },
+  concurrencies: Array<number>,
+  reps: number,
+): Promise<Array<Summary>> => {
+  const { fileSsh } = await decisionFilers(userId);
+  const fileHours = fileSsh({ kind: 'hours', hours: 1 });
+  const summaries: Array<Summary> = [];
+  for (const concurrency of concurrencies) {
+    const traffic = { loading: true };
+    const loaders = Array.from({ length: concurrency }, async () => {
+      while (traffic.loading) {
+        await Promise.all(LOAD_PAGE_PATHS.map(async (path) => fetchPath(baseUrl, cookie, path)));
+      }
+    });
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 1500);
+    });
+    const measures: Array<Measured> = [];
+    for (let rep = 0; rep < reps * 2; rep += 1) {
+      const id = await fileHours('loaded');
+      measures.push(
+        await measureOne('approve under load', async () =>
+          postDecision(baseUrl, cookie, id, 'approve'),
+        ),
+      );
+    }
+    traffic.loading = false;
+    await Promise.all(loaders);
+    summaries.push(
+      summarise(
+        `POST approve (SSH access) while ${concurrency} browsers keep reloading shell+sessions`,
+        measures,
+      ),
+    );
+  }
+  printSummaries('Inbox approve under page-load traffic', summaries);
+  return summaries;
+};
+
 const startBurners = (count: number): Array<ReturnType<typeof Bun.spawn>> =>
   Array.from({ length: count }, () =>
     Bun.spawn(['bun', '-e', 'while (true) { Math.sqrt(Math.random()) }'], {
@@ -507,7 +571,7 @@ const resealSecretsWithThisKey = async (): Promise<number> => {
 };
 
 const USAGE =
-  'bun scripts/bench-endpoints.ts [--reps 5] [--parallel 1,4,8] [--burn 12] [--only sequential,parallel,decide] [--json out.json] [--reseal-secrets]. Run it on a copy of the live database: the decide scenario writes.';
+  'bun scripts/bench-endpoints.ts [--reps 5] [--parallel 1,4,8] [--burn 12] [--only sequential,parallel,decide,loaded] [--json out.json] [--reseal-secrets]. Run it on a copy of the live database: the decide scenario writes.';
 if (process.argv.includes('--help')) {
   console.log(USAGE);
   process.exit(0);
@@ -547,10 +611,17 @@ if (only.has('parallel')) {
   );
 }
 if (only.has('decide')) report['decide'] = await runDecisions(baseUrl, cookie, userId, reps);
+if (only.has('loaded')) {
+  report['loaded'] = await runLoadedDecisions(
+    { baseUrl, cookie, userId },
+    concurrencies.filter((concurrency) => concurrency > 0),
+    reps,
+  );
+}
 for (const burner of burning) burner.kill();
 const lagOver = probe.lagSamples.filter(({ lagMs }) => lagMs >= LAG_REPORT_MS);
 console.log(
-  `\nevent-loop lag over the run: ${lagOver.length} ticks of ${probe.lagSamples.length} lagged ${LAG_REPORT_MS} ms or more, worst ${round(Math.max(0, ...probe.lagSamples.map(({ lagMs }) => lagMs)))} ms`,
+  `\nevent-loop lag over the run: ${lagOver.length} ticks of ${probe.lagSamples.length} lagged ${LAG_REPORT_MS} ms or more, worst ${round(Math.max(0, ...probe.lagSamples.map(({ lagMs }) => lagMs)))} ms; most queries waiting for a pooled connection at once: ${probe.poolWaitingMax}`,
 );
 const jsonPath = argumentOf('json', '');
 if (jsonPath !== '') await Bun.write(jsonPath, JSON.stringify(report, null, 1));
