@@ -5,7 +5,7 @@ import { forgetSender, noteSender, takeSender } from '../claude/sessionStore';
 import type { Turn, TurnResult } from '../claude/execute';
 import { promptOf, textOf } from '../claude/turnInput';
 import type { Message, TurnPrompt } from '../claude/turnInput';
-import { coveredByAllHold, endAllHold } from './allHold';
+import { endAllHold, pausedAll } from './allHold';
 import { heldDropped } from './heldDropped';
 import { sessionIdle, sessionRunning } from './liveAgents';
 import { isHeld, NO_HOLDS, placeHold, releaseHold } from './holdRules';
@@ -78,9 +78,8 @@ import { forgetToolCalls } from './toolCalls';
  * carry-on for a held session; a session that is not held starts it at once, restartResume.ts).
  *
  * The owner-wide hold (allHold.ts, pauseAll.ts) holds the same way, beside a session's own
- * pause, for the sessions it covers: the sessions that had a run open when a Pause all or Stop all
- * was pressed (every session of the user, for a hold restored after a restart). A covered session first reached under it
- * gets its hold then (holdOf); any other session is not held by it at all. resumeAllDeliveries
+ * pause, for every session of the user. A session first reached under it gets its hold then
+ * (holdOf), so an idle session's next run waits too. resumeAllDeliveries
  * hands over every hold that is not also a pause of the session's own.
  *
  * A session's own pause is one or two holds, each by whoever set it (holdRules.ts): the owner's, which
@@ -233,12 +232,6 @@ export const runningSessionIds = (userId: number): Array<string> => {
   for (const [sessionId, entry] of running) if (entry.userId === userId) ids.push(sessionId);
   return ids;
 };
-
-// The ids of the user's running sessions that the owner-wide hold covers (pauseAll.ts): those a
-// Pause all is still ending, as against a run that started after it for a session it does not cover.
-// O(running sessions) time.
-export const runningCoveredIds = (userId: number): Array<string> =>
-  runningSessionIds(userId).filter((sessionId) => coveredByAllHold(sessionId, userId));
 
 // From now on the session's messages are held on `by`'s account (see the header); nothing when they
 // already are.
@@ -630,7 +623,7 @@ export const releaseDeliveries = (sessionId: string, by: Release): Released => {
   const hold = holding.get(sessionId);
   if (hold === undefined) return { count: 0, started: false };
   hold.flags = releaseHold(hold.flags, by);
-  if (isHeld(hold.flags) || coveredByAllHold(sessionId, hold.userId)) {
+  if (isHeld(hold.flags) || pausedAll(hold.userId)) {
     countsChanged(hold.userId);
     return { count: 0, started: false };
   }
@@ -648,7 +641,7 @@ export const dropHeld = (sessionId: string, by: Release): number => {
   const hold = holding.get(sessionId);
   if (hold === undefined) return 0;
   hold.flags = releaseHold(hold.flags, by);
-  const stillHeld = isHeld(hold.flags) || coveredByAllHold(sessionId, hold.userId);
+  const stillHeld = isHeld(hold.flags) || pausedAll(hold.userId);
   const keepsMessages = by === 'killByAgent' && stillHeld;
   const dropped = keepsMessages ? 0 : hold.held.length;
   if (!keepsMessages) {

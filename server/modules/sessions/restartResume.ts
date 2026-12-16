@@ -4,7 +4,7 @@ import Session from '../../database/models/Session';
 import { HubToolError } from '../claude/tools/contract';
 import { hubSettings } from '../settings/hubSettings';
 import { seatCapsOf } from '../org/reach';
-import { coveredByAllHold } from './allHold';
+import { pausedAll } from './allHold';
 import { sendHubMessage } from './dispatch';
 import { receiverDispatcher } from './handover';
 import { liveEndStored } from './handedOff';
@@ -113,7 +113,7 @@ export const restoreCutDispatchers = async (): Promise<number> => {
 };
 
 const isHeldNow = (sessionId: string, userId: number): boolean =>
-  isHeld(holdFlagsOf(sessionId)) || coveredByAllHold(sessionId, userId);
+  isHeld(holdFlagsOf(sessionId)) || pausedAll(userId);
 
 export interface Resumed {
   started: number;

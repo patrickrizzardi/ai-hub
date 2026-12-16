@@ -1,7 +1,7 @@
 import type { UUID } from 'node:crypto';
 import { textOf } from '../claude/turnInput';
 import type { Message, TurnPrompt } from '../claude/turnInput';
-import { coveredByAllHold } from './allHold';
+import { pausedAll } from './allHold';
 import { holdingParty, isHeld, NO_HOLDS } from './holdRules';
 import type { HoldFlags } from './holdRules';
 import type { Owned, StartTurn } from './turns';
@@ -61,7 +61,7 @@ export const holding = new Map<string, Hold>();
 // holds it.
 export const holdOf = (sessionId: string, userId: number): Hold | undefined => {
   const existing = holding.get(sessionId);
-  if (existing !== undefined || !coveredByAllHold(sessionId, userId)) return existing;
+  if (existing !== undefined || !pausedAll(userId)) return existing;
   const made: Hold = { ...EMPTY_HOLD, held: [], userId, flags: NO_HOLDS };
   holding.set(sessionId, made);
   return made;
@@ -78,16 +78,13 @@ export const isPaused = (sessionId: string): boolean => {
 
 // Whether any hold stands on the session now: its own, or the owner-wide hold covering it.
 export const heldNow = (sessionId: string, userId: number): boolean =>
-  isPaused(sessionId) || coveredByAllHold(sessionId, userId);
+  isPaused(sessionId) || pausedAll(userId);
 
 // Whether the owner holds the session: his own hold on it, or the owner-wide hold when it covers it. A
 // hold only an agent set is not the owner's (holdRules.ts).
 export const heldByOwner = (sessionId: string): boolean => {
   const hold = holding.get(sessionId);
-  return (
-    hold !== undefined &&
-    holdingParty(hold.flags, coveredByAllHold(sessionId, hold.userId)) === 'owner'
-  );
+  return hold !== undefined && holdingParty(hold.flags, pausedAll(hold.userId)) === 'owner';
 };
 
 // The session's own holds as they stand (holdRules.ts); none for a session not paused on its own.
