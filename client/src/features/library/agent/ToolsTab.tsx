@@ -13,6 +13,7 @@ import {
   isAlwaysOnClaudeTool,
   isAttachedHubTool,
   isCiDerivedOn,
+  isProofDerivedOn,
   isGitKitDefaultOn,
 } from '@shared/validation/Claude';
 import type { Tool, ToolGroup } from '@shared/validation/ToolCatalog';
@@ -31,6 +32,7 @@ import {
   alwaysOnToolLockTip,
   attachedHubToolHint,
   ciDerivedLockTip,
+  proofDerivedLockTip,
   cleanupSessionLockTip,
   gitKitLockTip,
   grantLockTip,
@@ -164,7 +166,8 @@ export const ToolsTab = ({
     isGrantLockedHubTool(name) ||
     held.has(name) ||
     isGitKitDefaultOn(name, tools) ||
-    isCiDerivedOn(name, tools);
+    isCiDerivedOn(name, tools) ||
+    isProofDerivedOn(name, tools);
   const lockTipOf = (name: string): string => {
     if (isAlwaysOnClaudeTool(name)) {
       return alwaysOnToolLockTip;
@@ -174,6 +177,9 @@ export const ToolsTab = ({
     }
     if (isCiDerivedOn(name, tools) && !held.has(name)) {
       return ciDerivedLockTip;
+    }
+    if (isProofDerivedOn(name, tools) && !held.has(name)) {
+      return proofDerivedLockTip;
     }
     const by = held.get(name);
     return by === undefined || isGrantLockedHubTool(name)
