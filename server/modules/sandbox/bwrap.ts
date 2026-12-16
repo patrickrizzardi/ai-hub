@@ -57,6 +57,16 @@ export const bwrapBinary = (): string => {
   return bwrapPath;
 };
 
+export const AGENT_NICENESS = 10;
+
+let niceProgram: string | null = null;
+
+export const lowPriorityBwrap = (): { file: string; leading: Array<string> } => {
+  niceProgram ??= Bun.which('nice', { PATH: '/usr/bin:/bin' });
+  if (niceProgram === null) throw new Error('nice is not in /usr/bin or /bin');
+  return { file: niceProgram, leading: ['-n', String(AGENT_NICENESS), bwrapBinary()] };
+};
+
 // A sandbox loopback port the relay listens on, and the socket it forwards each connection to.
 export interface RelayListener {
   port: number;

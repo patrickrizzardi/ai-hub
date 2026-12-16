@@ -4,7 +4,7 @@ import type { ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createConnection } from 'node:net';
-import { hostname, networkInterfaces } from 'node:os';
+import { getPriority, hostname, networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import type { Writable } from 'node:stream';
 import { startHarness } from './harness';
@@ -309,5 +309,13 @@ describe("the egress's lifetime", () => {
       socket.on('connect', () => done('connected'));
     });
     expect(late).toBe('ENOENT');
+  });
+});
+
+describe("the agent sandbox's CPU priority", () => {
+  test('Medium: agent work at the hub’s own priority makes the hub queue for a core behind it', async () => {
+    const out = await runInside('cut -d" " -f19 /proc/self/stat > "$(pwd)/.out"');
+    const hubNiceness = getPriority();
+    expect(Number(out.trim())).toBe(Math.min(19, hubNiceness + sandbox.AGENT_NICENESS));
   });
 });
