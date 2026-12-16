@@ -110,7 +110,6 @@ const reachOfOne = (reaches: Map<number, DelegateReach>, agentId: number): Deleg
   return reach;
 };
 
-// One query for all the agents; each agent's reach is what delegateReach answers for it.
 export const delegateReaches = async (
   userId: number,
   agentIds: Array<number>,
@@ -276,7 +275,6 @@ const chainOf = (
   rows: Array<ChainRow>,
   partners: Array<ChainSeat & { seatId: number }>,
 ): ChainOfCommand => {
-  // a loop would bring a seat round again at a greater depth: keep each seat at its nearest
   const seen = new Set<number>();
   const chain = rows.filter((row) => {
     if (seen.has(row.agentId)) return false;
@@ -303,11 +301,6 @@ const chainOf = (
   };
 };
 
-/*
- * The seats above each of these callers' seats, following delegate lines upward through every
- * leader a seat has (the walk also holds up to a loop), in two queries however many callers there
- * are. Knowledge only: it grants nothing, and reach is still the direct lines above.
- */
 export const chainsOfCommand = async (
   userId: number,
   agentIds: Array<number>,
@@ -367,12 +360,6 @@ export const chainsOfCommand = async (
   );
 };
 
-export const chainOfCommand = async (userId: number, agentId: number): Promise<ChainOfCommand> => {
-  const chain = (await chainsOfCommand(userId, [agentId])).get(agentId);
-  if (chain === undefined) throw new Error(`No chain of command was read for agent ${agentId}`);
-  return chain;
-};
-
 interface AgentGrantRow {
   exists: boolean;
   attached: Array<HubToolName>;
@@ -383,9 +370,6 @@ interface AgentGrantRow {
   codes: boolean;
 }
 
-// Each agent's own stored row as grants read it: the attach-granted hub tools its tool list names,
-// its boardScope and its boardAdmin; no tools, 'reach' and no board admin for another user's agent
-// or one that does not exist, which `exists` says.
 const agentGrantRowsOf = async (
   userId: number,
   agentIds: Array<number>,
@@ -421,7 +405,6 @@ const agentGrantRowsOf = async (
   );
 };
 
-// The statuses each agent holds a boardGrants row on; none for another user's agent.
 const boardGrantsOf = async (
   userId: number,
   agentIds: Array<number>,
@@ -437,47 +420,11 @@ const boardGrantsOf = async (
   return statuses;
 };
 
-/*
- * The hub tools the agent is granted, in hubTools order, from three sources. Its seat's own direct
- * lines grant by the shared rule (shared/utils/orgChart.ts toolsGrantedByLines, which the Inbox's
- * account of an org change reads too): the tools of a dispatcher (dispatch_agent, list_agents,
- * wait_for_agents, agent_status, pause_agent, stop_agent, kill_agent, resume_agent, answer_agent) for a seat
- * with delegate lines out, ask_agent for one with a delegate line in, consult_agent for one with a
- * consult line at either end, and the union for a seat with several; none for no seat, or a seat
- * with no lines.
- * The agent's own tool list grants the attach-granted tools it names (attachedHubTools: view_org,
- * the library read and write tools and the board tools), seat or no seat; any other hub tool named
- * there grants nothing. Every agent that exists has the always-on tools (alwaysOnHubTools:
- * share_image), whatever its tool list and lines say. An agent whose tool list holds Edit, Write or
- * Bash also has the git kit (codingAgentHubTools), and no other agent has it without ticking it.
- * An agent whose tool list names ci_runs or pr_checks also has ci_logs, watch_run and wait_for_run, so one that reads CI can read a job's log and follow a run.
- * An agent whose tool list names pr_read or pr_checks also has pr_proof, so one that reads a pull request can read its front-end proof.
- * An agent holding any library write or delete tool (libraryWriteHubTools) also has the tools that
- * list, read and withdraw its own change requests (libraryChangeHubTools), and no other agent does.
- * Its board settings grant the board tools they need (shared/validation/Board.ts boardHeldTools):
- * read_board, read_task and move_task for an agent with any boardGrants row, read_board and
- * read_task for boardScope 'all', read_board, read_task and update_task for a board admin
- * (boardAdmin). A board setting only adds: a tool the tool list names stays
- * granted whatever the settings say.
- * The user's SSH access for the agent (hostAccess/sshAccess.ts) grants the ssh tool while it is live,
- * and nothing else does: the tool list cannot name it (Agent.ts AgentToolsSchema).
- * A session that receives at least one runbook (by a role, by hand or from its project) is also
- * granted read_runbook, so the runbook names in its prompt can be opened: this depends on the
- * session's project, which is why grantedHubTools takes it (null for an agent outside a session).
- * Its verifierLens grants submit_verdict (board/verify.ts), which only a session launched to verify
- * a card can use on that card. The read-only tools a verifier checks claims with (read_task, pr_checks,
- * ci_logs) are no per-agent grant: only the verifier session itself is served them
- * (sessions/hubGrant.ts verifierSessionGranted), so the lens widens none of the agent's other sessions.
- * Reach is still checked on every call (above, and the attach-granted tools' own check,
- * sessions/hubGrant.ts), so a grant fixed at a session's start never reaches past what the chart,
- * the agent's tool list and its board settings allow now.
- */
 interface SeatLines {
   seatId: number | null;
   lines: Array<{ fromSeatId: number; toSeatId: number; kind: OrgLineKind }>;
 }
 
-// Each agent's seat and every line at either end of it; no rows when it has no seat.
 const seatLinesOf = async (
   userId: number,
   agentIds: Array<number>,
@@ -556,8 +503,41 @@ const readFor = <Read>(reads: Map<number, Read>, agentId: number): Read => {
   return read;
 };
 
-// The hub tools each of these agents is granted, as grantedHubTools answers for one: the same
-// grants read in a fixed number of queries however many agents there are.
+/*
+ * The hub tools the agent is granted, in hubTools order, from three sources. Its seat's own direct
+ * lines grant by the shared rule (shared/utils/orgChart.ts toolsGrantedByLines, which the Inbox's
+ * account of an org change reads too): the tools of a dispatcher (dispatch_agent, list_agents,
+ * wait_for_agents, agent_status, pause_agent, stop_agent, kill_agent, resume_agent, answer_agent) for a seat
+ * with delegate lines out, ask_agent for one with a delegate line in, consult_agent for one with a
+ * consult line at either end, and the union for a seat with several; none for no seat, or a seat
+ * with no lines.
+ * The agent's own tool list grants the attach-granted tools it names (attachedHubTools: view_org,
+ * the library read and write tools and the board tools), seat or no seat; any other hub tool named
+ * there grants nothing. Every agent that exists has the always-on tools (alwaysOnHubTools:
+ * share_image), whatever its tool list and lines say. An agent whose tool list holds Edit, Write or
+ * Bash also has the git kit (codingAgentHubTools), and no other agent has it without ticking it.
+ * An agent whose tool list names ci_runs or pr_checks also has ci_logs, watch_run and wait_for_run, so one that reads CI can read a job's log and follow a run.
+ * An agent whose tool list names pr_read or pr_checks also has pr_proof, so one that reads a pull request can read its front-end proof.
+ * An agent holding any library write or delete tool (libraryWriteHubTools) also has the tools that
+ * list, read and withdraw its own change requests (libraryChangeHubTools), and no other agent does.
+ * Its board settings grant the board tools they need (shared/validation/Board.ts boardHeldTools):
+ * read_board, read_task and move_task for an agent with any boardGrants row, read_board and
+ * read_task for boardScope 'all', read_board, read_task and update_task for a board admin
+ * (boardAdmin). A board setting only adds: a tool the tool list names stays
+ * granted whatever the settings say.
+ * The user's SSH access for the agent (hostAccess/sshAccess.ts) grants the ssh tool while it is live,
+ * and nothing else does: the tool list cannot name it (Agent.ts AgentToolsSchema).
+ * A session that receives at least one runbook (by a role, by hand or from its project) is also
+ * granted read_runbook, so the runbook names in its prompt can be opened: this depends on the
+ * session's project, which is why grantedHubTools takes it (null for an agent outside a session).
+ * Its verifierLens grants submit_verdict (board/verify.ts), which only a session launched to verify
+ * a card can use on that card. The read-only tools a verifier checks claims with (read_task, pr_checks,
+ * ci_logs) are no per-agent grant: only the verifier session itself is served them
+ * (sessions/hubGrant.ts verifierSessionGranted), so the lens widens none of the agent's other sessions.
+ * Reach is still checked on every call (above, and the attach-granted tools' own check,
+ * sessions/hubGrant.ts), so a grant fixed at a session's start never reaches past what the chart,
+ * the agent's tool list and its board settings allow now.
+ */
 export const grantedHubToolsFor = async (
   userId: number,
   agentIds: Array<number>,

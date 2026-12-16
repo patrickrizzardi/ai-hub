@@ -7653,7 +7653,7 @@
       "count": 11
     },
     "local/no-prose-comments": {
-      "count": 56
+      "count": 51
     }
   },
   "server/modules/claude/context/contextConstants.ts": {
@@ -7692,7 +7692,7 @@
       "count": 2
     },
     "local/no-prose-comments": {
-      "count": 29
+      "count": 27
     }
   },
   "server/modules/claude/context/loadContext.ts": {
@@ -7700,7 +7700,7 @@
       "count": 4
     },
     "local/no-prose-comments": {
-      "count": 13
+      "count": 12
     }
   },
   "server/modules/claude/context/measureCooldown.ts": {
@@ -8942,7 +8942,7 @@
   },
   "server/modules/hostAccess/sshRequestAvailability.ts": {
     "local/no-prose-comments": {
-      "count": 9
+      "count": 8
     }
   },
   "server/modules/hostAccess/sshRequestSpec.ts": {
@@ -9452,7 +9452,7 @@
   },
   "server/modules/notes/audience.ts": {
     "local/no-prose-comments": {
-      "count": 4
+      "count": 3
     }
   },
   "server/modules/notes/budget.ts": {
@@ -9613,7 +9613,7 @@
       "count": 3
     },
     "local/no-prose-comments": {
-      "count": 41
+      "count": 34
     }
   },
   "server/modules/org/verifiers.ts": {

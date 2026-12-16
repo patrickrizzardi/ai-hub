@@ -9,7 +9,6 @@ import {
   delegatorReaches,
   observedReaches,
 } from '../../org/reach';
-import type { ChainOfCommand, DelegateReach } from '../../org/reach';
 import { wrapPart } from '../platformPrompt';
 import { measureFixed } from './contextConstants';
 import { PROMPT_TAGS } from '../promptTags';
@@ -50,13 +49,17 @@ import { escapePromptText } from '../../notes/promptText';
  * the breakdown's items and its `lineContext` list all follow from the registry.
  */
 
+type ReadPerAgent<Reader> = Reader extends (...args: never) => Promise<Map<number, infer PerAgent>>
+  ? PerAgent
+  : never;
+
 interface SeatReads {
   owner: { name: string } | null;
-  delegate: DelegateReach;
-  delegator: DelegateReach;
-  consult: DelegateReach;
-  observed: DelegateReach;
-  chain: ChainOfCommand;
+  delegate: ReadPerAgent<typeof delegateReaches>;
+  delegator: ReadPerAgent<typeof delegatorReaches>;
+  consult: ReadPerAgent<typeof consultReaches>;
+  observed: ReadPerAgent<typeof observedReaches>;
+  chain: ReadPerAgent<typeof chainsOfCommand>;
 }
 
 type ReadOf = <Kind extends keyof SeatReads>(kind: Kind) => SeatReads[Kind];
@@ -366,9 +369,6 @@ const observeBlock = (read: ReadOf): BlockText | null => {
   };
 };
 
-// Each block by its kind: the tag its text is wrapped in (wrapPart, platformPrompt.ts), the reads of
-// the chart it builds from and the function that builds it. The order of the keys is the order the
-// blocks are sent in.
 const BLOCKS: Record<
   string,
   {
@@ -392,15 +392,15 @@ const BLOCKS: Record<
 type AgentRef = Pick<AgentView, 'id' | 'userId'>;
 type BlockDraft = Omit<LineContextBlock, 'tokens'>;
 
-// The blocks each agent's seat gets now, in BLOCKS order, unmeasured, from one read of the chart
-// for all the agents of this user: a fixed number of queries however many agents are asked.
-export const lineContextBlocksFor = async (
+const lineContextBlocksFor = async (
   userId: number,
   agents: Array<Pick<AgentView, 'id'>>,
   only?: ReadonlyArray<string>,
 ): Promise<Map<number, Array<BlockDraft>>> => {
   const agentIds = agents.map(({ id }) => id);
-  const wanted = Object.entries(BLOCKS).filter(([kind]) => only === undefined || only.includes(kind));
+  const wanted = Object.entries(BLOCKS).filter(
+    ([kind]) => only === undefined || only.includes(kind),
+  );
   const kinds = [...new Set(wanted.flatMap(([, { needs }]) => needs))];
   const loaded = new Map(
     await Promise.all(
@@ -435,8 +435,6 @@ export const lineContextBlocks = async (
 ): Promise<Array<BlockDraft>> =>
   (await lineContextBlocksFor(agent.userId, [agent], only)).get(agent.id) ?? [];
 
-// buildLineContext for each of these agents of one user: their blocks read together and every
-// text measured in one call.
 export const buildLineContexts = async (
   userId: number,
   agents: Array<Pick<AgentView, 'id'>>,

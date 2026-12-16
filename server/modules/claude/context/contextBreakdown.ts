@@ -596,17 +596,12 @@ export const promptTotals = async (
   const pathOf = new Map(projects.map(({ id, workspacePath }) => [id, workspacePath]));
   const settings = await hubSettings();
 
-  // What the agents' lines in the chart give them: the granted hub tools and the line context
-  // blocks, as a session started now would get them, and their always-on notes outside any project,
-  // as the agent's own breakdown reads them. Each is read once for all the agents.
   const agentIds = agents.map((agent) => agent.id);
   const [grantedOf, lineContextOf, notesOf] = await Promise.all([
     grantedHubToolsFor(userId, agentIds, null),
     buildLineContexts(userId, agents),
     loadAudienceNotesFor(userId, agentIds, null),
   ]);
-  // one failed notes read fails the totals: a total with its notes left out would be shown as the
-  // agent's real up-front size
   if (!notesOf.ok) return notesOf;
   const seats = agents.map((agent) => {
     const granted = grantedOf.get(agent.id);

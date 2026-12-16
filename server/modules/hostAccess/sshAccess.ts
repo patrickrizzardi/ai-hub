@@ -31,7 +31,7 @@ import { findUntilTarget } from './sshUntilTarget';
  *
  * Every function that answers a request takes the signed-in user's id and answers a HostAccessResult
  * (errors.ts): another user's agent is 'notFound', as one that does not exist. effectiveAccess and
- * sshToolsFor are read by code that already throws on a database error (org/reach.ts, the ssh tool
+ * sshToolsForAgents are read by code that already throws on a database error (org/reach.ts, the ssh tool
  * op), and so throw rather than answer a value.
  */
 
@@ -321,12 +321,6 @@ const toolsOfAccess = (access: SshAccessView | null): Array<SshAccessHubToolName
  * The hub tools the agent's SSH access gives: ssh_probe at observe, ssh_probe, ssh and ssh_fetch at admin, none
  * without effective access. The tool op checks the level again on every call (hubSsh.ts).
  */
-export const sshToolsFor = async (
-  userId: number,
-  agentId: number,
-): Promise<Array<SshAccessHubToolName>> => toolsOfAccess(await effectiveAccess(userId, agentId));
-
-// What sshToolsFor answers for each of these agents, from one query.
 export const sshToolsForAgents = async (
   userId: number,
   agentIds: Array<number>,

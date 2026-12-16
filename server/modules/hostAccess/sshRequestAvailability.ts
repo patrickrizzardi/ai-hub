@@ -18,7 +18,7 @@ import type { HostAccessResult } from './errors';
  *    ask for access to.
  * One query answers it all, read again on every call of the tool and on every approval, so a switch
  * turned off stops the next call at once. Functions here that answer a request answer a
- * HostAccessResult; requestStanding and sshRequestToolsFor are read by code that already throws on a
+ * HostAccessResult; requestStanding and sshRequestToolsForAgents are read by code that already throws on a
  * database error (org/reach.ts, the tool's op) and so throw.
  */
 
@@ -38,8 +38,7 @@ interface StandingRow {
   hasServers: boolean;
 }
 
-// Each agent's standing, from one query over indexed lookups however many agents are asked.
-export const requestStandings = async (
+const requestStandings = async (
   userId: number,
   agentIds: Array<number>,
 ): Promise<Map<number, RequestStanding>> => {
@@ -93,16 +92,7 @@ export const requestRefusalText = (standing: RequestStanding): string | null => 
   return standing.unavailable === null ? null : unavailableText(standing.unavailable);
 };
 
-// The request tool, for an agent that may ask now; empty otherwise.
-export const sshRequestToolsFor = async (
-  userId: number,
-  agentId: number,
-): Promise<Array<SshRequestHubToolName>> =>
-  requestRefusalText(await requestStanding(userId, agentId)) === null
-    ? [...sshRequestHubTools]
-    : [];
-
-// What sshRequestToolsFor answers for each of these agents, from one query.
+// The request tool, for each agent that may ask now; empty otherwise.
 export const sshRequestToolsForAgents = async (
   userId: number,
   agentIds: Array<number>,

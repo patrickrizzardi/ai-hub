@@ -32,8 +32,6 @@ export interface AudienceScope {
   projectId: number | null;
 }
 
-// Bound as parameters, never spliced in. The casts type a null, which Postgres cannot infer. The
-// agent is named by `agentColumn`, a bound agent id or a column holding one.
 const audienceRule = (agentColumn: string): string => `
        n."userId" = $userId::bigint
        AND n."archivedAt" IS NULL
@@ -91,11 +89,6 @@ export const findAudienceNotes = async (
     return rows.map((row) => row.get({ plain: true }));
   });
 
-/*
- * findAudienceNotes for each of these agents, in two queries however many there are: the audience
- * rule above decides which note ids each agent sees, and each note is read once and shared by every
- * agent that sees it. An agent's notes are oldest first, as findAudienceNotes returns them.
- */
 export const findAudienceNotesForAgents = async (
   scope: { userId: number; agentIds: Array<number>; projectId: number | null },
   options: { now?: Date; trigger?: NoteTrigger } = {},

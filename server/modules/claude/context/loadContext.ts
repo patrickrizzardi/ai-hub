@@ -75,13 +75,6 @@ const groupByAgent = <Link extends { agentId: number }>(
   return grouped;
 };
 
-/*
- * Whether any runbook reaches a session of each of these agents in this project (null for none):
- * the test behind the automatic read_runbook grant (org/reach.ts grantedHubTools). It reads the
- * same rows loadContextRows does, through the same `reaching` rule, so the grant and the runbook
- * list cannot disagree. Three queries for the agents' links, one for the roles' runbooks, one for
- * the runbooks, none of their text, however many agents there are.
- */
 export const receivesRunbookFor = async (
   userId: number,
   agentIds: Array<number>,
@@ -131,8 +124,6 @@ export const loadAudienceNotes = async (
 ): Promise<NoteResult<Array<NoteAttributes>>> =>
   findAudienceNotes({ userId: agent.userId, agentId: agent.id, projectId }, { trigger: 'ALWAYS' });
 
-// loadAudienceNotes for each of these agents of one user, read in two queries however many there
-// are; the refusal of a failed read is one for all of them.
 export const loadAudienceNotesFor = async (
   userId: number,
   agentIds: Array<number>,

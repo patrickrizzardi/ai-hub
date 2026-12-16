@@ -430,7 +430,6 @@ export const effectiveRuleIds = async (
 
 type RunbookItems = Pick<AgentItems, 'roleIds' | 'runbookIds' | 'excludedRunbookIds'>;
 
-// What effectiveRunbookIds answers for each of these agents, from one read of the roles' links.
 export const effectiveRunbookIdsFor = async (
   userId: number,
   agents: Array<RunbookItems & { id: number }>,
@@ -459,10 +458,14 @@ export const effectiveRunbookIdsFor = async (
   );
 };
 
+const UNSAVED_AGENT_ID = 0;
+
 export const effectiveRunbookIds = async (
   agent: RunbookItems & { userId: number },
 ): Promise<Array<number>> => {
-  const ids = (await effectiveRunbookIdsFor(agent.userId, [{ ...agent, id: 0 }])).get(0);
+  const ids = (
+    await effectiveRunbookIdsFor(agent.userId, [{ ...agent, id: UNSAVED_AGENT_ID }])
+  ).get(UNSAVED_AGENT_ID);
   if (ids === undefined) throw new Error('No runbook ids were read');
   return ids;
 };
