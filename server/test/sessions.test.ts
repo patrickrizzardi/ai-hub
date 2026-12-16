@@ -2599,6 +2599,60 @@ describe("a session's state, runs and tree", () => {
     expect(tree.json.map((entry: SessionView) => entry.id)).toEqual([watched]);
   });
 
+  // Medium tier. Bug caught: the list reads fewer columns than a session's own view, so a column the
+  // view needs left out of the list (the brief flag, a hold, a hand-over, a title, a context
+  // size) shows on the list as a value the session's own view contradicts.
+  test('every list entry equals the session own view, the brief flag and holds included', async () => {
+    const u = await setUpUser();
+    const socket = await opened(h.connect(u.user));
+    let root: string;
+    try {
+      root = await startSession(socket, u.agentId, u.projectId);
+    } finally {
+      await socket.close();
+    }
+    const { default: Session } = await import('../database/models/Session');
+    const { accountId } = (await Session.findByPk(root)) ?? { accountId: 0 };
+    const make = async (fields: Record<string, unknown>): Promise<string> => {
+      const id = crypto.randomUUID();
+      await Session.create({ id, accountId, userId: u.user, ...fields });
+      return id;
+    };
+    const dispatched = await make({
+      parentSessionId: root,
+      originalBrief: 'do the thing',
+      title: 'Dispatched',
+      contextTokens: 1234,
+      contextWindow: 200000,
+    });
+    const held = await make({
+      paused: true,
+      ownerHold: true,
+      title: 'Held',
+      projectId: u.projectId,
+    });
+    const handedOver = await make({ parentSessionId: root, handedOver: true, mode: 'consult' });
+    const retired = await make({ retired: true, noProject: true });
+
+    const listed = await h.api(u.user, 'GET', '/api/v1/sessions');
+    const topLevel = await h.api(u.user, 'GET', '/api/v1/sessions?topLevel=true');
+    expect(listed.json).toHaveLength(5);
+    for (const id of [root, dispatched, held, handedOver, retired]) {
+      const own = await h.api(u.user, 'GET', `/api/v1/sessions/${id}`);
+      expect(listed.json.find((view: SessionView) => view.id === id)).toEqual(own.json);
+    }
+    expect(topLevel.json.map((view: SessionView) => view.id).toSorted()).toEqual(
+      [root, held, handedOver, retired].toSorted(),
+    );
+    for (const view of topLevel.json) {
+      expect(view).toEqual(listed.json.find((entry: SessionView) => entry.id === view.id));
+    }
+    const dispatchedView = listed.json.find((view: SessionView) => view.id === dispatched);
+    expect(dispatchedView.dispatched).toBe(true);
+    expect(listed.json.find((view: SessionView) => view.id === held).dispatched).toBe(false);
+    expect(listed.json.find((view: SessionView) => view.id === held).hold).not.toBeNull();
+  });
+
   // Medium tier (the list, children and tree reads, and the cost push). Bug caught: a dispatched
   // session or a hub-launched verifier session (parentless on purpose) listed among the top-level
   // ones, children out of order or missing, the tree missing a
