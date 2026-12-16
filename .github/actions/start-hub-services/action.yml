@@ -6,16 +6,17 @@ runs:
   steps:
     # Run directly, not as service containers: the server's log flags (fsync off, no checkpoint
     # lines) cannot be set on a service, and a service's log lands after the failing test's output.
+    # The official image from the public ECR mirror: Docker Hub throttles shared runner IPs (toomanyrequests).
     # Debian's Postgres, not alpine's: the tests sort names by the database's collation, and
     # alpine's musl sorts capitals first. These are the versions an agent's sandbox attaches.
     - shell: bash
       run: |
-        docker pull postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 &
+        docker pull public.ecr.aws/docker/library/postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 &
         docker pull ghcr.io/dragonflydb/dragonfly:v1.38.0@sha256:243bf004df5e137d9432c35367d7c86e6d2b5bcb6700be4b6397fcb9306b794b &
         wait
         docker run -d --name ci-postgres -p 5432:5432 \
           -e POSTGRES_USER=admin -e POSTGRES_PASSWORD=ci-test-postgres -e POSTGRES_DB=hub \
-          postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 \
+          public.ecr.aws/docker/library/postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 \
           -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c log_checkpoints=off
         docker run -d --name ci-dragonfly -p 6379:6379 --ulimit memlock=-1 \
           -e DFLY_requirepass=ci-test-dragonfly \
