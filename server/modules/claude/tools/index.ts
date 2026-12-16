@@ -365,8 +365,22 @@ export const hubToolsFor = (
 const notForUse = async (): Promise<never> =>
   Promise.reject(new HubToolError('This copy of the tool only describes it'));
 
+const measuredToolSets = new Map<string, HubToolSet>();
+
 // The same tools with handlers that refuse: what the context breakdown measures, never what runs.
-export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLimits): HubToolSet =>
+export const hubToolsToMeasure = (
+  granted: Array<HubToolName>,
+  limits: HubToolLimits,
+): HubToolSet => {
+  const key = JSON.stringify([granted, limits]);
+  const kept = measuredToolSets.get(key);
+  if (kept !== undefined) return kept;
+  const built = buildToolsToMeasure(granted, limits);
+  measuredToolSets.set(key, built);
+  return built;
+};
+
+const buildToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLimits): HubToolSet =>
   hubToolsFor(
     granted,
     {

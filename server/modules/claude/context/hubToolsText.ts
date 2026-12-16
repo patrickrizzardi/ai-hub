@@ -16,8 +16,18 @@ import type { HubToolLimits } from '../tools/settings';
  */
 
 const cache = new Map<string, string>();
+const byGrantedTools = new Map<string, string>();
 
 export const hubToolsText = (granted: Array<HubToolName>, limits: HubToolLimits): string => {
+  const grantedKey = JSON.stringify([granted, limits]);
+  const keptForGranted = byGrantedTools.get(grantedKey);
+  if (keptForGranted !== undefined) return keptForGranted;
+  const text = textOfDefinitions(granted, limits);
+  byGrantedTools.set(grantedKey, text);
+  return text;
+};
+
+const textOfDefinitions = (granted: Array<HubToolName>, limits: HubToolLimits): string => {
   const definitions = hubToolsToMeasure(granted, limits).tools;
   const key = JSON.stringify(definitions.map(({ name, description }) => [name, description]));
   const kept = cache.get(key);
