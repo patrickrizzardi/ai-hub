@@ -127,10 +127,11 @@ const releaseNeverAskProjects = async (rows: ReadonlyArray<Project>, now: Date):
     }
     try {
       const token = await gitTokenOf(project.userId);
-      const pulls = await listOpenPulls(token, project.github.slug);
-      await asBackground('releaseSweep', async () =>
-        releaseWaitingPulls(asGithub(project), token, pulls, now),
-      );
+      const { slug } = project.github;
+      await asBackground('releaseSweep', async () => {
+        const pulls = await listOpenPulls(token, slug);
+        await releaseWaitingPulls(asGithub(project), token, pulls, now);
+      });
     } catch (error) {
       if (stopsUser(error)) stoppedUsers.add(project.userId);
       noteProblem(project.id, problemOf(error));
