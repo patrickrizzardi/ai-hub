@@ -2,7 +2,12 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 
-import { agentUpdate, fakeInboxServer, InboxHarness } from './testServer';
+import {
+  agentUpdate,
+  fakeInboxServerWithSocketsHeldClosed,
+  InboxHarness,
+  runbookCreate,
+} from './testServer';
 import type { InboxServer } from './testServer';
 
 const realSetTimeout = globalThis.setTimeout;
@@ -63,11 +68,11 @@ const focusTheTab = async (): Promise<void> =>
 
 test('Medium: every navigation and tab focus re-ran the shell reads, and the shell loaded every decided request to count the pending ones: the shell reads each list once per load and the pending requests only; navigating and focusing read nothing more; a reconnect reads them again', async () => {
   const user = userEvent.setup({ delay: null });
-  const server = fakeInboxServer([agentUpdate()]);
+  const server = fakeInboxServerWithSocketsHeldClosed([agentUpdate()]);
   const { transport, reads } = countedTransport(server);
   render(<InboxHarness transport={transport} initialPath="/lessons" />);
-  expect(await screen.findByRole('link', { name: 'Inbox, 1 waiting' })).toBeDefined();
   await server.openSockets();
+  expect(await screen.findByRole('link', { name: 'Inbox, 1 waiting' })).toBeDefined();
 
   for (const path of shellReads) {
     expect([path, reads.get(path)]).toEqual([path, 1]);
@@ -95,4 +100,31 @@ test('Medium: every navigation and tab focus re-ran the shell reads, and the she
   for (const path of [...shellReads, '/library-changes?status=all']) {
     expect([path, reads.get(path)]).toEqual([path, 2]);
   }
+});
+
+test('Medium: a change committed between the page load and the socket opening left the shell stale until a reconnect: the first read waits for the open and holds it', async () => {
+  const server = fakeInboxServerWithSocketsHeldClosed([agentUpdate()]);
+  const { transport, reads } = countedTransport(server);
+  render(<InboxHarness transport={transport} initialPath="/lessons" />);
+  await screen.findByRole('navigation', { name: 'Sections' });
+  expect(reads.get('/library-changes?status=pending')).toBeUndefined();
+
+  server.changes.set(runbookCreate().id, runbookCreate());
+  await server.openSockets();
+
+  expect(await screen.findByRole('link', { name: 'Inbox, 2 waiting' })).toBeDefined();
+  for (const path of shellReads) {
+    expect([path, reads.get(path)]).toEqual([path, 1]);
+  }
+});
+
+test('Medium: with the socket refused, the shell lists never loaded and the page stayed empty: they are read when the attempt fails', async () => {
+  const server = fakeInboxServerWithSocketsHeldClosed([agentUpdate()]);
+  render(<InboxHarness transport={server.transport} initialPath="/lessons" />);
+  await screen.findByRole('navigation', { name: 'Sections' });
+  expect(screen.queryByRole('link', { name: 'Inbox, 1 waiting' })).toBeNull();
+
+  await server.failSocketAttempts();
+
+  expect(await screen.findByRole('link', { name: 'Inbox, 1 waiting' })).toBeDefined();
 });

@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { inBackground } from '@/lib/background';
 
 import { readRowUpdated } from '../../library/api/rowUpdated';
-import { useReconnectingSocket } from '../../library/api/useReconnectingSocket';
+import { useGatedSocket } from '../../library/api/useGatedSocket';
 import { libraryKeys } from '../../library/api/cache';
 import { applyLesson, lessonsKeys, onBoardPush } from '../../lessons/api/cache';
 import { applyCleanup, cleanupKeys } from '../../notes/api/cleanups';
@@ -28,7 +28,7 @@ import { applyPushedTask } from './waitingCache';
  */
 export const useInboxSocket = (): void => {
   const client = useQueryClient();
-  useReconnectingSocket({
+  useGatedSocket('inbox', {
     onFrame: (data) => {
       const message = readRowUpdated(data);
       if (message?.kind === 'libraryChange') {

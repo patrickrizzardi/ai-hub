@@ -17,8 +17,8 @@ import type {
 import type { ApiError } from '../features/library/api/http';
 import { useRequest } from '../features/library/api/http';
 import { readRowUpdated } from '../features/library/api/rowUpdated';
-import { useReconnectingSocket } from '../features/library/api/useReconnectingSocket';
-import { socketKeptQuery } from '@/lib/socketKept';
+import { useGatedSocket } from '../features/library/api/useGatedSocket';
+import { useSocketKeptQuery } from '@/lib/socketGate';
 
 /*
  * The top bar's plan meters: the Claude plan's 5-hour and weekly windows as the CLI last reported
@@ -38,10 +38,11 @@ export const planLimitsKey = ['planLimits'] as const;
 
 export const usePlanLimits = (): UseQueryResult<PlanLimitsAnswer, ApiError> => {
   const request = useRequest();
+  const kept = useSocketKeptQuery('planLimits');
   return useQuery({
     queryKey: planLimitsKey,
     queryFn: async () => request<PlanLimitsAnswer>('GET', '/plan-limits'),
-    ...socketKeptQuery,
+    ...kept,
   });
 };
 
@@ -62,7 +63,7 @@ const withReport = (
 
 export const usePlanLimitsSocket = (): void => {
   const client = useQueryClient();
-  useReconnectingSocket({
+  useGatedSocket('planLimits', {
     onFrame: (data) => {
       const message = readRowUpdated(data);
       if (message?.kind === 'planLimits') {

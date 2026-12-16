@@ -12,7 +12,6 @@ import type {
   LibraryChangeEntry,
   RunbookChangeFields,
 } from '@shared/validation/LibraryChange';
-import { act } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
@@ -20,7 +19,7 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { TooltipProvider } from '@/components/ui/Tooltip';
 import { AppShell } from '@/app/AppShell';
 
-import type { SocketLike, Transport } from '../library/api/http';
+import type { Transport } from '../library/api/http';
 import { SignedInAs } from '../auth/AuthGate';
 import { TransportProvider } from '../library/api/http';
 import { fakeServer } from '../library/testServer';
@@ -28,6 +27,8 @@ import { sessionEntry } from '../sessions/testServer';
 import { InboxPage } from './InboxPage';
 import { proposerSession } from './testCards';
 import type { RuleSyncFake } from './ruleSyncFake';
+import { fakeSocketHub } from './fakeSocketHub';
+import type { FakeSocketHub } from './fakeSocketHub';
 import { fakeRuleSync } from './ruleSyncFake';
 
 // the signed-in user the shell's avatar names
@@ -366,25 +367,6 @@ export const entryOfDetail = (detail: LibraryChangeDetail): LibraryChangeEntry =
   return entry;
 };
 
-export interface FakeSocket extends SocketLike {
-  readyState: number;
-}
-
-const fakeSocket = (): FakeSocket => ({
-  onopen: null,
-  onmessage: null,
-  onclose: null,
-  readyState: 1,
-  send: () => undefined,
-  close: () => undefined,
-});
-
-/** TanStack Query tells its observers on a zero-delay timer; one more such timer runs after it. */
-const settle = async (): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, 0);
-  });
-
 export interface Recorded {
   readonly method: string;
   readonly path: string;
@@ -419,9 +401,10 @@ export interface InboxServer {
   /** The lessons the hub holds, by id; GET /lessons lists them (the top bar counts the ones that need the owner; the Inbox shows none). */
   readonly lessons: Map<number, LessonView>;
   /** Delivers one server frame to every open socket, as the hub pushes to the user's sockets. */
-  readonly push: (frame: unknown) => Promise<void>;
-  readonly openSockets: () => Promise<void>;
-  readonly dropSockets: () => Promise<void>;
+  readonly push: FakeSocketHub['push'];
+  readonly openSockets: FakeSocketHub['openSockets'];
+  readonly dropSockets: FakeSocketHub['dropSockets'];
+  readonly failSocketAttempts: FakeSocketHub['failSocketAttempts'];
 }
 
 const json = (body: unknown, status = 200): Response =>
@@ -436,7 +419,39 @@ export const fakeInboxServer = (
   waiting: ReadonlyArray<TaskView> = [],
   initialLessons: ReadonlyArray<LessonView> = [],
   initialRuleCards: ReadonlyArray<UnimportableRuleCard> = [],
-): InboxServer => {
+): InboxServer =>
+  buildInboxServer({
+    initial,
+    waiting,
+    initialLessons,
+    initialRuleCards,
+    holdSocketsClosed: false,
+  });
+
+export const fakeInboxServerWithSocketsHeldClosed = (
+  initial: ReadonlyArray<LibraryChangeDetail>,
+): InboxServer =>
+  buildInboxServer({
+    initial,
+    waiting: [],
+    initialLessons: [],
+    initialRuleCards: [],
+    holdSocketsClosed: true,
+  });
+
+const buildInboxServer = ({
+  initial,
+  waiting,
+  initialLessons,
+  initialRuleCards,
+  holdSocketsClosed,
+}: {
+  readonly initial: ReadonlyArray<LibraryChangeDetail>;
+  readonly waiting: ReadonlyArray<TaskView>;
+  readonly initialLessons: ReadonlyArray<LessonView>;
+  readonly initialRuleCards: ReadonlyArray<UnimportableRuleCard>;
+  readonly holdSocketsClosed: boolean;
+}): InboxServer => {
   const library = fakeServer();
   const requests: Array<Recorded> = [];
   const changes = new Map(initial.map((detail) => [detail.id, detail]));
@@ -447,9 +462,7 @@ export const fakeInboxServer = (
   const refuse = new Map<number, string>();
   const clashOnApprove = new Map<number, LibraryChangeClash>();
   const refuseMove = new Map<number, string>();
-  const sockets: Array<FakeSocket> = [];
-  const openSocketSet = new Set<FakeSocket>();
-  const everOpened = new Set<FakeSocket>();
+  const socketHub = fakeSocketHub(holdSocketsClosed);
 
   /** POST /tasks/:id/move as server/modules/board/moves.ts answers it, for the owner moving a waiting card. */
   const move = (id: number, body: unknown): Response => {
@@ -642,11 +655,7 @@ export const fakeInboxServer = (
       await Promise.resolve();
       return answer(input, init) ?? library.transport.fetch(input, init);
     },
-    openSocket: () => {
-      const socket = fakeSocket();
-      sockets.push(socket);
-      return socket;
-    },
+    openSocket: socketHub.openSocket,
   };
   return {
     transport,
@@ -664,30 +673,10 @@ export const fakeInboxServer = (
       requests.filter((r) => r.method === 'GET' && r.path === '/board/waiting').length,
     refuse,
     clashOnApprove,
-    openSockets: async () =>
-      act(async () => {
-        for (const socket of sockets.filter((made) => !everOpened.has(made))) {
-          everOpened.add(socket);
-          openSocketSet.add(socket);
-          socket.onopen?.(new Event('open'));
-        }
-        await settle();
-      }),
-    dropSockets: async () =>
-      act(async () => {
-        for (const socket of sockets.filter((made) => openSocketSet.has(made))) {
-          openSocketSet.delete(socket);
-          socket.onclose?.({ code: 1006 } as CloseEvent);
-        }
-        await settle();
-      }),
-    push: async (frame) =>
-      act(async () => {
-        for (const socket of sockets) {
-          socket.onmessage?.({ data: JSON.stringify(frame) } as MessageEvent);
-        }
-        await settle();
-      }),
+    push: socketHub.push,
+    openSockets: socketHub.openSockets,
+    dropSockets: socketHub.dropSockets,
+    failSocketAttempts: socketHub.failSocketAttempts,
   };
 };
 

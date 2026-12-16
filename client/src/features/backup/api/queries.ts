@@ -6,7 +6,7 @@ import type { BackupPatch, BackupView } from '@shared/validation/Backup';
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
 import { backupKey, swapBackup } from './cache';
-import { socketKeptQuery } from '@/lib/socketKept';
+import { useSocketKeptQuery } from '@/lib/socketGate';
 
 /* Every backup read and write. Paths follow shared/validation/Backup.ts. */
 
@@ -19,10 +19,11 @@ export const isNotAdmin = (error: ApiError | null): boolean => error?.status ===
  */
 export const useBackup = (): UseQueryResult<BackupView, ApiError> => {
   const request = useRequest();
+  const kept = useSocketKeptQuery('backup');
   return useQuery({
     queryKey: backupKey,
     queryFn: async () => request('GET', '/backup'),
-    ...socketKeptQuery,
+    ...kept,
     retry: (failures, error) => !isNotAdmin(error) && failures < 1,
   });
 };

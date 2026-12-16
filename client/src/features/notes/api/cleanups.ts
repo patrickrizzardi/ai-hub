@@ -6,7 +6,7 @@ import { inBackground } from '@/lib/background';
 import { ApiError, useRequest } from '../../library/api/http';
 import { notesKeys } from './cache';
 import type { NoteCleanup } from './types';
-import { socketKeptQuery } from '@/lib/socketKept';
+import { useSocketKeptQuery } from '@/lib/socketGate';
 
 /*
  * The notes cleanups (plan #14, card #239): the proposals waiting on the owner and the decided ones
@@ -41,10 +41,11 @@ const startedKeyOf = (agentId: number, projectId: number | null): string =>
 /** The proposals waiting on the owner, newest first. */
 export const useOpenCleanups = (): UseQueryResult<Array<NoteCleanup>, ApiError> => {
   const request = useRequest();
+  const kept = useSocketKeptQuery('inbox');
   return useQuery({
     queryKey: cleanupKeys.open,
     queryFn: async () => request('GET', '/note-cleanups?status=open'),
-    ...socketKeptQuery,
+    ...kept,
   });
 };
 
