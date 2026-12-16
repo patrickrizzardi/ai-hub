@@ -3,7 +3,6 @@ import Project from '../../../database/models/Project';
 import type { AgentView } from '../../../../shared/validation/Agent';
 import { isHubTool, withAlwaysOnClaudeTools } from '../../../../shared/validation/Claude';
 import type { HubToolName } from '../../../../shared/validation/Claude';
-import type { NoteAttributes } from '../../../../shared/validation/Note';
 import type {
   ContextBreakdown,
   ContextItem,
@@ -21,7 +20,7 @@ import { INTERRUPT_NOTE_BLOCK } from '../../sessions/interruptNote';
 import { attachedItems, loadLibrary } from '../../library/agentLibrary';
 import { findRulesByIds } from '../../library/rules';
 import { findRunbooksByIds } from '../../library/runbooks';
-import { grantedHubTools } from '../../org/reach';
+import { grantedHubToolsFor } from '../../org/reach';
 import { projectsRoot } from '../../projects/workspace';
 import { hubSettings } from '../../settings/hubSettings';
 import { hubToolLimits } from '../tools/settings';
@@ -46,11 +45,11 @@ import {
 import type { MeasuredTexts } from './contextConstants';
 import { isGlobRule } from './globRules';
 import { hubToolsText } from './hubToolsText';
-import { buildLineContext } from './lineContext';
+import { buildLineContext, buildLineContexts } from './lineContext';
 import { effectiveProjectIds } from '../../projects/agentAccess';
 import { succeed } from '../../notes/errors';
 import type { NoteResult } from '../../notes/errors';
-import { loadAudienceNotes, loadContextRows } from './loadContext';
+import { loadAudienceNotesFor, loadContextRows } from './loadContext';
 import type { ContextPiece } from './piece';
 import { isRelevanceRule, RULES_BLOCK_JOINS, RULES_BLOCK_TEXTS } from './relevanceRules';
 
@@ -563,9 +562,10 @@ export const buildPromptText = async (
  * What every one of these agents sends before its first message (the breakdown's `upFrontTokens`
  * and `complete`), for the agent list. The same `assemble` as the agent's GET, fed from reads
  * made once for all of them: the library (who gets which rule and runbook is resolved in memory by
- * agentLibrary.ts), the rows those agents get, their projects' folders and the settings. What each agent's lines in
- * the chart give it (its granted hub tools and line context blocks, as a session started now would
- * get them) and its always-on notes is read for each agent in turn, as the GET reads it for one. The texts
+ * agentLibrary.ts), the rows those agents get, their projects' folders and the settings. What each
+ * agent's lines in the chart give it (its granted hub tools and line context blocks, as a session
+ * started now would get them) and its always-on notes are read once for all of them, in a fixed
+ * number of queries, and are what the agent's own GET reads for it. The texts
  * to measure are gathered across the agents and measured in one call, so a cold start boots the
  * meter once, not once per agent. `complete` is false while anything is unmeasured, and the total
  * is then a lower bound.
@@ -596,23 +596,22 @@ export const promptTotals = async (
   const pathOf = new Map(projects.map(({ id, workspacePath }) => [id, workspacePath]));
   const settings = await hubSettings();
 
-  // What the agents' lines in the chart give them, per agent: the granted hub tools and the line
-  // context blocks, as a session started now would get them.
-  const read = await Promise.all(
-    agents.map(async (agent) => ({
-      granted: await grantedHubTools(userId, agent.id, null),
-      lineContext: await buildLineContext(agent),
-      // outside any project, as the agent's own breakdown reads them
-      notes: await loadAudienceNotes(agent, null),
-    })),
-  );
-  // one agent's failed notes read fails the totals: a total with its notes left out would be
-  // shown as the agent's real up-front size
-  const seats: Array<Omit<(typeof read)[number], 'notes'> & { notes: Array<NoteAttributes> }> = [];
-  for (const { granted, lineContext, notes } of read) {
-    if (!notes.ok) return notes;
-    seats.push({ granted, lineContext, notes: notes.value });
-  }
+  const agentIds = agents.map((agent) => agent.id);
+  const [grantedOf, lineContextOf, notesOf] = await Promise.all([
+    grantedHubToolsFor(userId, agentIds, null),
+    buildLineContexts(userId, agents),
+    loadAudienceNotesFor(userId, agentIds, null),
+  ]);
+  if (!notesOf.ok) return notesOf;
+  const seats = agents.map((agent) => {
+    const granted = grantedOf.get(agent.id);
+    const lineContext = lineContextOf.get(agent.id);
+    const notes = notesOf.value.get(agent.id);
+    if (granted === undefined || lineContext === undefined || notes === undefined) {
+      throw new Error(`No seat read for agent ${agent.id}`);
+    }
+    return { granted, lineContext, notes };
+  });
 
   const prepared = attached.map(({ agent, ruleIds, runbookIds }, i) => {
     const seat = seats[i];

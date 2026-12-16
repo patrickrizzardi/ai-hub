@@ -23,15 +23,18 @@ const failedCountUsage = {
   ],
 };
 
+let usageDelayMs = 0;
+
 const countlessStartup = async (): Promise<unknown> => {
   started += 1;
   return {
     close: () => undefined,
     query: () => ({
       close: () => undefined,
-      getContextUsage: async () => ({
-        categories: [...failedCountUsage.categories, ...countedRows],
-      }),
+      getContextUsage: async () => {
+        if (usageDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, usageDelayMs));
+        return { categories: [...failedCountUsage.categories, ...countedRows] };
+      },
     }),
   };
 };
@@ -143,5 +146,62 @@ test('measuring resumes once the retry window has passed, and a working count is
     clock.mockRestore();
     error.mockRestore();
     countedRows = [];
+  }
+});
+
+// Bug caught: the agent list asks for every agent's breakdown at once, so concurrent cold
+// breakdowns that each started their own measurement of the same texts would boot the CLI
+// once per breakdown, not once per text. Medium tier.
+test('concurrent cold measurements of the same texts share one measurement, healthy or failing', async () => {
+  const { default: User } = await import('../database/models/User');
+  const { createAccount } = await import('../modules/secrets/accounts');
+  const { measureFixed } = await import('../modules/claude/context/contextConstants');
+  const error = spyOn(console, 'error').mockImplementation(() => undefined);
+  usageDelayMs = 25;
+  try {
+    const healthy = await User.create({
+      email: 'shared-healthy@test.local',
+      password: 'unused',
+      name: 'shared-healthy',
+    });
+    await createAccount(healthy.id, { name: 'Claude', token: 'sk-ant-oat01-fine' });
+    countedRows = [{ id: 'system_prompt', tokens: 10 }];
+    const startedBeforeAlone = started;
+    await measureFixed(['alone one', 'alone two', 'alone three'], healthy.id);
+    const startedByOneCall = started - startedBeforeAlone;
+    const startedBefore = started;
+    const texts = ['shared one', 'shared two', 'shared three'];
+    const results = await Promise.all(
+      Array.from({ length: 12 }, () => measureFixed(texts, healthy.id)),
+    );
+    expect(started - startedBefore).toBe(startedByOneCall);
+    expect(startedByOneCall).toBeGreaterThanOrEqual(texts.length + 1);
+    expect(results.map((result) => result.of('shared two'))).toEqual(
+      Array.from({ length: 12 }, () => 1),
+    );
+
+    const failing = await User.create({
+      email: 'shared-failing@test.local',
+      password: 'unused',
+      name: 'shared-failing',
+    });
+    await createAccount(failing.id, { name: 'Claude', token: 'sk-ant-oat01-refused' });
+    countedRows = [];
+    const failedTexts = ['failing one', 'failing two'];
+    const startedBeforeFailure = started;
+    const failed = await Promise.all(
+      Array.from({ length: 12 }, () => measureFixed(failedTexts, failing.id)),
+    );
+    const startedByFailure = started - startedBeforeFailure;
+    expect(startedByFailure).toBeGreaterThan(0);
+    expect(startedByFailure).toBeLessThanOrEqual(failedTexts.length + 2 + 1);
+    expect(failed.every((result) => result.of('failing one') === null)).toBe(true);
+    const startedAfterFailure = started;
+    await measureFixed(failedTexts, failing.id);
+    expect(started).toBe(startedAfterFailure);
+  } finally {
+    usageDelayMs = 0;
+    countedRows = [];
+    error.mockRestore();
   }
 });
