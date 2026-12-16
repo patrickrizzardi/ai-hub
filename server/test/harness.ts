@@ -599,6 +599,7 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
   const api: Harness['api'] = async (userId, method, path, body) => {
     const response = await fetch(`${baseUrl}${path}`, {
       method,
+      keepalive: false,
       headers: { 'x-test-user': String(userId), 'content-type': 'application/json' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
