@@ -36,10 +36,7 @@
       "client/src/app/{Providers.tsx,router.tsx}",
       "client/src/features/auth/routes.tsx",
       "client/src/main.tsx",
-      "client/src/styles/**",
-      "feature-map.json",
-      "markdown-baseline.txt",
-      "oxlint-suppressions.json"
+      "client/src/styles/**"
     ]
   },
   {
