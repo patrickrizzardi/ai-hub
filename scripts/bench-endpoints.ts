@@ -3,6 +3,8 @@ import { performance } from 'node:perf_hooks';
 import { QueryTypes } from 'sequelize';
 import type { SshUntil } from '../shared/validation/SshAccess';
 import { createSession } from '../server/modules/auth/sessions';
+import Secret from '../server/database/models/Secret';
+import { activeKeyring, seal } from '../server/modules/secrets/crypto';
 import { proposeChange } from '../server/modules/library/changePropose';
 import { sequelize } from '../server/database/models';
 import { createApp } from '../server/transport/app';
@@ -256,7 +258,7 @@ const buildPages = async (userId: number): Promise<Array<Page>> => {
         ...SHELL_PATHS,
         '/sessions?topLevel=true',
         `/sessions/${sessionId}`,
-        `/sessions/${sessionId}/messages`,
+        `/sessions/${sessionId}/messages?limit=1000`,
         `/sessions/${sessionId}/tree`,
         `/sessions/${sessionId}/handover-receivers`,
         `/sessions/${sessionId}/checklist`,
@@ -417,7 +419,7 @@ const runDecisions = async (
         kind: 'agent',
         targetId: agentId,
         reason: `bench ${tag}`,
-        fields: {},
+        fields: { description: `bench edit ${tag} ${Date.now()} ${Math.random()}` },
       })
     ).entry.id;
   const openCard = await firstRow(
@@ -491,8 +493,21 @@ const startBurners = (count: number): Array<ReturnType<typeof Bun.spawn>> =>
     }),
   );
 
+const GCM_TAG_BYTES = 16;
+
+const resealSecretsWithThisKey = async (): Promise<number> => {
+  const rows = await Secret.findAll();
+  for (const row of rows) {
+    const length = Math.max(1, row.ciphertext.length - GCM_TAG_BYTES);
+    const stand = Array.from({ length }, () => Math.random().toString(36)[2] ?? 'x').join('');
+    const sealed = seal(activeKeyring(), stand, { userId: row.userId, kind: row.kind, id: row.id });
+    await Secret.update(sealed, { where: { id: row.id }, silent: true });
+  }
+  return rows.length;
+};
+
 const USAGE =
-  'bun scripts/bench-endpoints.ts [--reps 5] [--parallel 1,4,8] [--burn 12] [--only sequential,parallel,decide] [--json out.json]. Run it on a copy of the live database: the decide scenario writes.';
+  'bun scripts/bench-endpoints.ts [--reps 5] [--parallel 1,4,8] [--burn 12] [--only sequential,parallel,decide] [--json out.json] [--reseal-secrets]. Run it on a copy of the live database: the decide scenario writes.';
 if (process.argv.includes('--help')) {
   console.log(USAGE);
   process.exit(0);
@@ -503,6 +518,9 @@ const reps = Number(argumentOf('reps', '5'));
 const concurrencies = argumentOf('parallel', '1,4,8').split(',').map(Number);
 const burners = Number(argumentOf('burn', '0'));
 
+if (process.argv.includes('--reseal-secrets')) {
+  console.log(`resealed ${await resealSecretsWithThisKey()} secrets with this process's key`);
+}
 const app = await createApp({ rateLimitKeyPrefix: `bench:${Date.now()}:` });
 await app.listen();
 const baseUrl = `http://127.0.0.1:${Bun.env['PORT'] ?? 3200}`;
