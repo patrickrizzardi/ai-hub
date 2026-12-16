@@ -1,5 +1,5 @@
 import Session from '../../database/models/Session';
-import { coveredByAllHold } from './allHold';
+import { pausedAll } from './allHold';
 import { deleteStoredHeld, flushed, loadStoredHeld } from './heldStore';
 import { restartCarryOn } from './holdInterrupt';
 import { isHeld } from './holdRules';
@@ -145,7 +145,7 @@ export const restoreHeld = async (): Promise<number> => {
     if (retired.has(sessionId)) continue;
     restoreHold(sessionId, userId, entries);
     restored += entries.length;
-    if (!isHeld(holdFlagsOf(sessionId)) && !coveredByAllHold(sessionId, userId)) {
+    if (!isHeld(holdFlagsOf(sessionId)) && !pausedAll(userId)) {
       orphaned.push(sessionId);
     }
   }

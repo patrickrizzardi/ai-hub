@@ -7,7 +7,7 @@ import { killAtToolBoundary, killForOwner } from './kill';
 import { pauseSession, resumeSession } from './pause';
 import { ownedSession, sessionsAtAndBelow } from './sessions';
 import { hasToolCall } from './toolCalls';
-import { coveredByAllHold } from './allHold';
+import { pausedAll } from './allHold';
 import { isPaused, runningTurn, unreadCount } from './turns';
 
 /*
@@ -117,7 +117,7 @@ const killBranch = async (
       (sessionId) =>
         runningTurn(sessionId) !== undefined ||
         isPaused(sessionId) ||
-        coveredByAllHold(sessionId, userId) ||
+        pausedAll(userId) ||
         unreadCount(sessionId) > 0,
     ),
   );
