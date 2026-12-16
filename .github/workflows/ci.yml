@@ -105,7 +105,13 @@ jobs:
           bun run test > test.log 2>&1
           suite_exit=$?
           grep -B40 -E '^\(fail\)' test.log
-          grep -E '^\(fail\)|^ *[0-9]+ (pass|fail)$|^Ran |^Suite time|^Dropped' test.log | sort -u
+          # a run can exit 1 with 0 failed tests: an error thrown outside any test, or a crashed worker
+          grep -A30 -E '^# Unhandled error' test.log
+          grep -E '^ *[0-9]+ (pass|fail|errors?)$|^\(fail\)|^Ran |^Suite time|^Dropped' test.log | sort -u
+          if [ "$suite_exit" -ne 0 ] && ! grep -qE '^\(fail\)|^# Unhandled error' test.log; then
+            echo "exit $suite_exit with no failed test and no unhandled error; the last 80 lines of the run:"
+            tail -n 80 test.log
+          fi
           exit "$suite_exit"
 
   infra-validators:
