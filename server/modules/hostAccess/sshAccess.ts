@@ -312,6 +312,11 @@ export const standingOf = async (
   };
 };
 
+const toolsOfAccess = (access: SshAccessView | null): Array<SshAccessHubToolName> => {
+  if (access === null) return [];
+  return access.level === 'admin' ? [...sshAdminHubTools] : [...sshObserveHubTools];
+};
+
 /*
  * The hub tools the agent's SSH access gives: ssh_probe at observe, ssh_probe, ssh and ssh_fetch at admin, none
  * without effective access. The tool op checks the level again on every call (hubSsh.ts).
@@ -319,10 +324,23 @@ export const standingOf = async (
 export const sshToolsFor = async (
   userId: number,
   agentId: number,
-): Promise<Array<SshAccessHubToolName>> => {
-  const access = await effectiveAccess(userId, agentId);
-  if (access === null) return [];
-  return access.level === 'admin' ? [...sshAdminHubTools] : [...sshObserveHubTools];
+): Promise<Array<SshAccessHubToolName>> => toolsOfAccess(await effectiveAccess(userId, agentId));
+
+// What sshToolsFor answers for each of these agents, from one query.
+export const sshToolsForAgents = async (
+  userId: number,
+  agentIds: Array<number>,
+): Promise<Map<number, Array<SshAccessHubToolName>>> => {
+  const rows = await sequelize.query<AccessRow>(
+    `SELECT DISTINCT ON ("agentId") ${COLUMNS} FROM "sshAccess"
+      WHERE "userId" = $1 AND "agentId" = ANY($2::bigint[]) AND ${LIVE}
+      ORDER BY "agentId", ("kind" = 'layer') DESC`,
+    { bind: [userId, agentIds], type: QueryTypes.SELECT },
+  );
+  const accessOf = new Map(rows.map((row) => [Number(row.agentId), viewOf(row)]));
+  return new Map(
+    agentIds.map((agentId) => [agentId, toolsOfAccess(accessOf.get(agentId) ?? null)]),
+  );
 };
 
 // One of the user's own access rows by id, live or ended (the layer an approved request wrote), or

@@ -428,17 +428,41 @@ export const effectiveRuleIds = async (
   );
 };
 
-export const effectiveRunbookIds = async (
-  agent: Pick<AgentItems, 'roleIds' | 'runbookIds' | 'excludedRunbookIds'> & { userId: number },
-): Promise<Array<number>> => {
-  if (agent.roleIds.length === 0) return agent.runbookIds;
-  const links = await RunbookRole.findAll({
-    attributes: ['runbookId'],
-    where: { userId: agent.userId, roleId: { [Op.in]: agent.roleIds } },
-  });
-  return effectiveIds(
-    agent.runbookIds,
-    links.map((link) => link.runbookId),
-    agent.excludedRunbookIds,
+type RunbookItems = Pick<AgentItems, 'roleIds' | 'runbookIds' | 'excludedRunbookIds'>;
+
+// What effectiveRunbookIds answers for each of these agents, from one read of the roles' links.
+export const effectiveRunbookIdsFor = async (
+  userId: number,
+  agents: Array<RunbookItems & { id: number }>,
+): Promise<Map<number, Array<number>>> => {
+  const roleIds = [...new Set(agents.flatMap((agent) => agent.roleIds))];
+  const links =
+    roleIds.length === 0
+      ? []
+      : await RunbookRole.findAll({
+          attributes: ['roleId', 'runbookId'],
+          where: { userId, roleId: { [Op.in]: roleIds } },
+        });
+  return new Map(
+    agents.map((agent) => [
+      agent.id,
+      agent.roleIds.length === 0
+        ? agent.runbookIds
+        : effectiveIds(
+            agent.runbookIds,
+            links
+              .filter((link) => agent.roleIds.includes(link.roleId))
+              .map((link) => link.runbookId),
+            agent.excludedRunbookIds,
+          ),
+    ]),
   );
+};
+
+export const effectiveRunbookIds = async (
+  agent: RunbookItems & { userId: number },
+): Promise<Array<number>> => {
+  const ids = (await effectiveRunbookIdsFor(agent.userId, [{ ...agent, id: 0 }])).get(0);
+  if (ids === undefined) throw new Error('No runbook ids were read');
+  return ids;
 };

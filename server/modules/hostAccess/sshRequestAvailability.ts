@@ -38,24 +38,41 @@ interface StandingRow {
   hasServers: boolean;
 }
 
-// O(1): one query over four indexed lookups.
+// Each agent's standing, from one query over indexed lookups however many agents are asked.
+export const requestStandings = async (
+  userId: number,
+  agentIds: Array<number>,
+): Promise<Map<number, RequestStanding>> => {
+  const rows = await sequelize.query<StandingRow & { agentId: number }>(
+    `SELECT "asked"."agentId",
+            EXISTS (SELECT 1 FROM "agents" WHERE "id" = "asked"."agentId" AND "userId" = $1) AS "agentExists",
+            (SELECT "createdAt" FROM "sshRequestOptOuts" WHERE "agentId" = "asked"."agentId" AND "userId" = $1) AS "optedOutAt",
+            COALESCE((SELECT "sshEnabled" FROM "serverSettings" WHERE "userId" = $1), false) AS "sshEnabled",
+            EXISTS (SELECT 1 FROM "servers" WHERE "userId" = $1) AS "hasServers"
+     FROM unnest($2::bigint[]) AS "asked"("agentId")`,
+    { bind: [userId, agentIds], type: QueryTypes.SELECT },
+  );
+  return new Map(
+    rows.map((row) => {
+      const optedOutAt = row.optedOutAt ?? null;
+      let unavailable: SshRequestUnavailableReason | null = null;
+      if (!row.sshEnabled) unavailable = 'sshSwitchOff';
+      else if (!row.hasServers) unavailable = 'noServers';
+      return [
+        row.agentId,
+        { agentExists: row.agentExists, optedOut: optedOutAt !== null, optedOutAt, unavailable },
+      ];
+    }),
+  );
+};
+
 export const requestStanding = async (
   userId: number,
   agentId: number,
 ): Promise<RequestStanding> => {
-  const [row] = await sequelize.query<StandingRow>(
-    `SELECT EXISTS (SELECT 1 FROM "agents" WHERE "id" = $2 AND "userId" = $1) AS "agentExists",
-            (SELECT "createdAt" FROM "sshRequestOptOuts" WHERE "agentId" = $2 AND "userId" = $1) AS "optedOutAt",
-            COALESCE((SELECT "sshEnabled" FROM "serverSettings" WHERE "userId" = $1), false) AS "sshEnabled",
-            EXISTS (SELECT 1 FROM "servers" WHERE "userId" = $1) AS "hasServers"`,
-    { bind: [userId, agentId], type: QueryTypes.SELECT },
-  );
-  if (row === undefined) throw new Error('The SSH request standing query returned no row');
-  const optedOutAt = row.optedOutAt ?? null;
-  let unavailable: SshRequestUnavailableReason | null = null;
-  if (!row.sshEnabled) unavailable = 'sshSwitchOff';
-  else if (!row.hasServers) unavailable = 'noServers';
-  return { agentExists: row.agentExists, optedOut: optedOutAt !== null, optedOutAt, unavailable };
+  const standing = (await requestStandings(userId, [agentId])).get(agentId);
+  if (standing === undefined) throw new Error('The SSH request standing query returned no row');
+  return standing;
 };
 
 // What an agent that may not ask is told, and what the owner reads when an approval is refused.
@@ -84,6 +101,21 @@ export const sshRequestToolsFor = async (
   requestRefusalText(await requestStanding(userId, agentId)) === null
     ? [...sshRequestHubTools]
     : [];
+
+// What sshRequestToolsFor answers for each of these agents, from one query.
+export const sshRequestToolsForAgents = async (
+  userId: number,
+  agentIds: Array<number>,
+): Promise<Map<number, Array<SshRequestHubToolName>>> => {
+  const standings = await requestStandings(userId, agentIds);
+  return new Map(
+    agentIds.map((agentId) => {
+      const standing = standings.get(agentId);
+      if (standing === undefined) throw new Error('The SSH request standing query returned no row');
+      return [agentId, requestRefusalText(standing) === null ? [...sshRequestHubTools] : []];
+    }),
+  );
+};
 
 const noSuchAgent = (): HostAccessError => new HostAccessError('No such agent', 'notFound');
 

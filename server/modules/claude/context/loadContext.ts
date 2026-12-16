@@ -8,8 +8,13 @@ import AgentRunbook from '../../../database/models/AgentRunbook';
 import AgentRunbookExclusion from '../../../database/models/AgentRunbookExclusion';
 import Runbook from '../../../database/models/Runbook';
 import type { NoteAttributes } from '../../../../shared/validation/Note';
-import { effectiveRuleIds, effectiveRunbookIds, reachesSession } from '../../library/agentLibrary';
-import { findAudienceNotes } from '../../notes/audience';
+import {
+  effectiveRuleIds,
+  effectiveRunbookIds,
+  effectiveRunbookIdsFor,
+  reachesSession,
+} from '../../library/agentLibrary';
+import { findAudienceNotes, findAudienceNotesForAgents } from '../../notes/audience';
 import { attempt, succeed, unwrapNote } from '../../notes/errors';
 import type { NoteResult } from '../../notes/errors';
 import { isRelevanceRule } from './relevanceRules';
@@ -62,36 +67,60 @@ const reaching = async <Row extends { id: number; projectId: number | null }>(
 const findRules = async (where: ReachWhere): Rows<Rule> => Rule.findAll({ where });
 const findRunbooks = async (where: ReachWhere): Rows<Runbook> => Runbook.findAll({ where });
 
+const groupByAgent = <Link extends { agentId: number }>(
+  links: Array<Link>,
+): Map<number, Array<Link>> => {
+  const grouped = new Map<number, Array<Link>>();
+  for (const link of links) grouped.set(link.agentId, [...(grouped.get(link.agentId) ?? []), link]);
+  return grouped;
+};
+
 /*
- * Whether any runbook reaches a session of this agent in this project (null for none): the test
- * behind the automatic read_runbook grant (org/reach.ts grantedHubTools). It reads the same rows
- * loadContextRows does, through the same `reaching`, so the grant and the runbook list cannot
- * disagree. Three queries for the agent's links, one for the runbooks, none of their text.
+ * Whether any runbook reaches a session of each of these agents in this project (null for none):
+ * the test behind the automatic read_runbook grant (org/reach.ts grantedHubTools). It reads the
+ * same rows loadContextRows does, through the same `reaching` rule, so the grant and the runbook
+ * list cannot disagree. Three queries for the agents' links, one for the roles' runbooks, one for
+ * the runbooks, none of their text, however many agents there are.
  */
-export const receivesRunbook = async (
+export const receivesRunbookFor = async (
   userId: number,
-  agentId: number,
+  agentIds: Array<number>,
   projectId: number | null,
-): Promise<boolean> => {
-  const linked = { where: { agentId } };
+): Promise<Map<number, boolean>> => {
+  const linked = { where: { agentId: agentIds } };
   const [roles, byHand, excluded] = await Promise.all([
     AgentRole.findAll(linked),
     AgentRunbook.findAll(linked),
     AgentRunbookExclusion.findAll(linked),
   ]);
-  const attachedIds = await effectiveRunbookIds({
+  const rolesOf = groupByAgent(roles);
+  const byHandOf = groupByAgent(byHand);
+  const excludedOf = groupByAgent(excluded);
+  const attachedIds = await effectiveRunbookIdsFor(
     userId,
-    roleIds: roles.map(({ roleId }) => roleId),
-    runbookIds: byHand.map(({ runbookId }) => runbookId),
-    excludedRunbookIds: excluded.map(({ runbookId }) => runbookId),
-  });
+    agentIds.map((agentId) => ({
+      id: agentId,
+      roleIds: (rolesOf.get(agentId) ?? []).map((link) => link.roleId),
+      runbookIds: (byHandOf.get(agentId) ?? []).map((link) => link.runbookId),
+      excludedRunbookIds: (excludedOf.get(agentId) ?? []).map((link) => link.runbookId),
+    })),
+  );
+  const everyAttachedId = [...new Set([...attachedIds.values()].flat())];
   const reached = await reaching(
     async (where) => Runbook.findAll({ where, attributes: ['id', 'projectId'] }),
     userId,
-    attachedIds,
+    everyAttachedId,
     projectId,
   );
-  return reached.length > 0;
+  return new Map(
+    agentIds.map((agentId) => {
+      const attached = new Set(attachedIds.get(agentId) ?? []);
+      return [
+        agentId,
+        reached.some((row) => reachesSession(row.projectId, attached.has(row.id), projectId)),
+      ];
+    }),
+  );
 };
 
 // The ALWAYS notes in the audience of one agent's session (notes/audience.ts), oldest first, or
@@ -101,6 +130,15 @@ export const loadAudienceNotes = async (
   projectId: number | null,
 ): Promise<NoteResult<Array<NoteAttributes>>> =>
   findAudienceNotes({ userId: agent.userId, agentId: agent.id, projectId }, { trigger: 'ALWAYS' });
+
+// loadAudienceNotes for each of these agents of one user, read in two queries however many there
+// are; the refusal of a failed read is one for all of them.
+export const loadAudienceNotesFor = async (
+  userId: number,
+  agentIds: Array<number>,
+  projectId: number | null,
+): Promise<NoteResult<Map<number, Array<NoteAttributes>>>> =>
+  findAudienceNotesForAgents({ userId, agentIds, projectId }, { trigger: 'ALWAYS' });
 
 // The RELEVANCE notes in the audience of one agent's session, for the relevance picker
 // (sessions/relevance.ts): the same audience as the always-on notes, so a note outside it is never
