@@ -24,6 +24,7 @@ describe('windowOf', () => {
     'queued',
     'backlog',
     'backlog',
+    'parked',
     'cancelled',
   ]);
 
@@ -37,10 +38,15 @@ describe('windowOf', () => {
     ]);
   });
 
-  test('Medium: hide done starts at the next open card, and the count keeps the done and leaves out the cancelled', () => {
-    const hidden = windowOf(twelve, { hideDone: true, expanded: false });
-    expect(idsOf(hidden.rows)).toEqual([6, 7, 8, 9, 10]);
-    expect(hidden).toMatchObject({ done: 5, counted: 11, listed: 7 });
-    expect(idsOf(windowOf(twelve, { hideDone: false, expanded: true }).rows)).toHaveLength(12);
+  test('Medium: hide done drops the done, parked and cancelled cards, and the count keeps the done and leaves out the parked and cancelled', () => {
+    const hidden = windowOf(twelve, { hideDone: true, expanded: true });
+    expect(idsOf(hidden.rows)).toEqual([6, 7, 8, 9, 10, 11]);
+    expect(hidden).toMatchObject({ done: 5, counted: 11, listed: 6 });
+    expect(idsOf(windowOf(twelve, { hideDone: true, expanded: false }).rows)).toEqual([
+      6, 7, 8, 9, 10,
+    ]);
+    const shown = windowOf(twelve, { hideDone: false, expanded: true });
+    expect(idsOf(shown.rows)).toHaveLength(13);
+    expect(shown).toMatchObject({ done: 5, counted: 11 });
   });
 });

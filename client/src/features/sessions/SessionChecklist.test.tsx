@@ -47,6 +47,8 @@ const cards = (): SessionChecklist => ({
     }),
     checklistItem(6, { title: 'Docs entry', status: 'backlog' }),
     checklistItem(7, { title: 'Verifier lens', status: 'backlog' }),
+    checklistItem(8, { title: 'Old mockup pass', status: 'parked' }),
+    checklistItem(9, { title: 'Dropped spike', status: 'cancelled' }),
   ],
 });
 
@@ -152,11 +154,30 @@ test('Medium: a card’s box flips when it moves, a ticked step refreshes its li
   expect(within(tray).queryByText('Building the fold toggle')).toBeNull();
   expect(within(tray).queryByText(/no update for/)).toBeNull();
 
-  await user.click(within(tray).getByRole('button', { name: 'Show all 7 ▾' }));
-  expect(within(tray).getAllByRole('listitem')).toHaveLength(7);
+  await user.click(within(tray).getByRole('button', { name: 'Show all 9 ▾' }));
+  expect(within(tray).getAllByRole('listitem')).toHaveLength(9);
   await user.click(within(tray).getByRole('switch', { name: 'Hide done' }));
   expect(within(tray).queryByText(/Design the panel/)).toBeNull();
   expect(within(tray).getByRole('button', { name: /Checklist 2 of 7/ })).toBeTruthy();
+});
+
+test('Medium: Hide done also hides parked and cancelled cards, and the count leaves them out either way', async () => {
+  const user = userEvent.setup();
+  const server = fakeSessionsServer({}, { checklists: { [rootId]: cards() } });
+  render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
+  await server.socket.open();
+  const tray = await screen.findByRole('region', { name: 'Checklist' });
+  await user.click(await within(tray).findByRole('button', { name: 'Show all 9 ▾' }));
+  expect(within(tray).getByText(/Old mockup pass/)).toBeTruthy();
+  expect(within(tray).getByText(/Dropped spike/)).toBeTruthy();
+  expect(within(tray).getByRole('button', { name: /Checklist 1 of 7/ })).toBeTruthy();
+
+  await user.click(within(tray).getByRole('switch', { name: 'Hide done' }));
+  expect(within(tray).queryByText(/Design the panel/)).toBeNull();
+  expect(within(tray).queryByText(/Old mockup pass/)).toBeNull();
+  expect(within(tray).queryByText(/Dropped spike/)).toBeNull();
+  expect(within(tray).getAllByRole('listitem')).toHaveLength(6);
+  expect(within(tray).getByRole('button', { name: /Checklist 1 of 7/ })).toBeTruthy();
 });
 
 test('Medium: a burst of ticked steps refetches the checklist once, after the burst, not once per tick', async () => {
