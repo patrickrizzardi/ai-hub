@@ -126,7 +126,10 @@ export const GIT_TOOLS = {
     label: 'GitHub PR Read',
     description: 'Reads a pull request with its reviews and comments',
     useFor: "use for a PR's state, reviews and comments",
-    lookAlikes: [{ notFor: 'its changed files', instead: ['pr_diff'] }],
+    lookAlikes: [
+      { notFor: 'its changed files', instead: ['pr_diff'] },
+      { notFor: 'its undriven front-end features', instead: ['pr_proof'] },
+    ],
   },
   mcp__hub__pr_comment: {
     category: 'git',
@@ -196,6 +199,14 @@ export const GIT_TOOLS = {
       { notFor: "one job's log", instead: ['ci_logs'] },
       { notFor: "other branches' runs", instead: ['ci_runs'] },
     ],
+  },
+  mcp__hub__pr_proof: {
+    category: 'git',
+    label: 'GitHub PR Proof',
+    description:
+      'Shows whether the merge gate holds a pull request on front-end proof, and every touched feature-map entry with its routes, files and the drives that proved it',
+    useFor: "use for a PR's undriven front-end features now",
+    lookAlikes: [{ notFor: 'whether it can merge', instead: ['pr_read'] }],
   },
   mcp__hub__ci_logs: {
     category: 'git',

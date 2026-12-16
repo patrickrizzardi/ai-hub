@@ -39,7 +39,7 @@ export const GATED_GIT_TOOLS = [
 
 export const gitBlock: ToolBlock = {
   id: 'gitTools',
-  version: 9,
+  version: 10,
   sections: [
     // which repository a local tool acts on
     {
@@ -93,6 +93,7 @@ export const gitBlock: ToolBlock = {
         'pr_create',
         'pr_update',
         'pr_checks',
+        'pr_proof',
         'ci_rerun_failed',
         'wait_for_checks',
         'wait_for_run',
@@ -122,6 +123,7 @@ export const gitBlock: ToolBlock = {
         'pr_read',
         'pr_list',
         'pr_checks',
+        'pr_proof',
         'wait_for_checks',
         'wait_for_run',
         'ci_logs',
@@ -175,7 +177,7 @@ export const gitBlock: ToolBlock = {
     },
     // a tool with a `branch` field
     {
-      tools: ['ci_rerun_failed', 'pr_checks', 'pr_update', 'wait_for_checks'],
+      tools: ['ci_rerun_failed', 'pr_checks', 'pr_proof', 'pr_update', 'wait_for_checks'],
       text: NAMED_BRANCH,
     },
     // a tool that acts on the pull request of a branch
@@ -185,6 +187,7 @@ export const gitBlock: ToolBlock = {
         'pr_checks',
         'pr_comment',
         'pr_merge',
+        'pr_proof',
         'pr_read',
         'pr_update',
         'wait_for_checks',

@@ -55,7 +55,7 @@ export const claudeTools = [
  * default branch in the hub's own repository, and a request to give such a project a GitHub
  * repository (worktree_create, worktree_status, worktree_remove,
  * git_status, git_diff, git_log, git_show, git_read, git_commit, git_push, git_sync, git_merge, git_attach_github,
- * pr_create, pr_read,
+ * pr_create, pr_read, pr_proof,
  * pr_comment, pr_update,
  * pr_merge, pr_list, pr_diff, issue_read, issue_list, issue_comment, issue_create, pr_checks, ci_logs,
  * ci_runs, wait_for_checks, ci_rerun_failed, workflow_dispatch; server/modules/worktrees/), and see and start the databases and
@@ -152,6 +152,7 @@ export const hubTools = [
   'mcp__hub__pr_diff',
   'mcp__hub__pr_list',
   'mcp__hub__pr_merge',
+  'mcp__hub__pr_proof',
   'mcp__hub__pr_read',
   'mcp__hub__pr_update',
   'mcp__hub__preview_schedule',
@@ -284,6 +285,7 @@ export const attachedHubTools = [
   'mcp__hub__pr_diff',
   'mcp__hub__pr_list',
   'mcp__hub__pr_merge',
+  'mcp__hub__pr_proof',
   'mcp__hub__pr_read',
   'mcp__hub__pr_update',
   'mcp__hub__preview_schedule',
@@ -403,6 +405,7 @@ export const codingAgentHubTools = [
   'mcp__hub__git_sync',
   'mcp__hub__issue_read',
   'mcp__hub__pr_checks',
+  'mcp__hub__pr_proof',
   'mcp__hub__pr_read',
   'mcp__hub__wait_for_checks',
   'mcp__hub__wait_for_run',
@@ -439,6 +442,21 @@ export const holdsCiReadTool = (tools: ReadonlyArray<string>): boolean =>
 
 export const isCiDerivedOn = (name: string, tools: ReadonlyArray<string>): boolean =>
   (derivedCiHubTools as ReadonlyArray<string>).includes(name) && holdsCiReadTool(tools);
+
+const prReadHubTools = [
+  'mcp__hub__pr_read',
+  'mcp__hub__pr_checks',
+] as const satisfies ReadonlyArray<HubToolName>;
+
+export const derivedProofHubTools = [
+  'mcp__hub__pr_proof',
+] as const satisfies ReadonlyArray<HubToolName>;
+
+export const holdsPrReadTool = (tools: ReadonlyArray<string>): boolean =>
+  tools.some((name) => (prReadHubTools as ReadonlyArray<string>).includes(name));
+
+export const isProofDerivedOn = (name: string, tools: ReadonlyArray<string>): boolean =>
+  (derivedProofHubTools as ReadonlyArray<string>).includes(name) && holdsPrReadTool(tools);
 
 export const READ_TOOL_NAME = 'Read';
 

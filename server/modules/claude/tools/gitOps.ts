@@ -79,6 +79,7 @@ export interface GitOps extends GitReadOps {
     reason?: string | undefined;
   }) => Promise<string>;
   checks: (input: { branch?: string | undefined; base?: string | undefined }) => Promise<string>;
+  prProof: (input: { branch?: string | undefined; base?: string | undefined }) => Promise<string>;
   ciLogs: (input: { jobId: number }) => Promise<string>;
   waitForChecks: (
     signal: AbortSignal | undefined,
@@ -142,6 +143,7 @@ export const gitOpNames = [
   'issueComment',
   'issueCreate',
   'checks',
+  'prProof',
   'ciLogs',
   'waitForChecks',
   'ciRerunFailed',

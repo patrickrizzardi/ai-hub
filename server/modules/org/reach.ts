@@ -4,7 +4,9 @@ import {
   alwaysOnHubTools,
   codingAgentHubTools,
   derivedCiHubTools,
+  derivedProofHubTools,
   holdsCiReadTool,
+  holdsPrReadTool,
   holdsCodingTool,
   libraryChangeHubTools,
   libraryWriteHubTools,
@@ -348,6 +350,7 @@ const boardGrantsOf = async (userId: number, agentId: number): Promise<Array<Tas
  * share_image), whatever its tool list and lines say. An agent whose tool list holds Edit, Write or
  * Bash also has the git kit (codingAgentHubTools), and no other agent has it without ticking it.
  * An agent whose tool list names ci_runs or pr_checks also has ci_logs, watch_run and wait_for_run, so one that reads CI can read a job's log and follow a run.
+ * An agent whose tool list names pr_read or pr_checks also has pr_proof, so one that reads a pull request can read its front-end proof.
  * An agent holding any library write or delete tool (libraryWriteHubTools) also has the tools that
  * list, read and withdraw its own change requests (libraryChangeHubTools), and no other agent does.
  * Its board settings grant the board tools they need (shared/validation/Board.ts boardHeldTools):
@@ -425,6 +428,7 @@ export const grantedHubTools = async (
     ...(seatId === null ? [] : toolsGrantedByLines(lines, seatId)),
     ...attached,
     ...(holdsCiReadTool(attached) ? derivedCiHubTools : []),
+    ...(holdsPrReadTool(attached) ? derivedProofHubTools : []),
     ...(filesLibraryChanges ? libraryChangeHubTools : []),
     ...(exists ? alwaysOnHubTools : []),
     ...(codes ? codingAgentHubTools : []),

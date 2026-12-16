@@ -1,7 +1,7 @@
 import type { DriveProof, TouchedEntry } from '../../../shared/validation/DoorVerdict';
 import { changedPaths } from './decide';
 import type { ChangedFile, MapFacts } from './decide';
-import { entryDrivenBy, entryTouchedBy } from './featureMap';
+import { entryProofs } from './frontEndProof';
 
 /*
  * The feature-map entries a pull request touches, for display: what the verdict shows beside the
@@ -14,25 +14,13 @@ export const touchedEntries = (
   drives: ReadonlyArray<DriveProof>,
 ): Array<TouchedEntry> => {
   if (map.kind !== 'ok') return [];
-  const paths = [...new Set(changedPaths(files))];
   const finished = drives.filter((drive) => drive.status === 'finished');
-  return map.entries.flatMap((entry) => {
-    const fileCount = paths.filter((path) => entryTouchedBy(entry, path)).length;
-    if (fileCount === 0) return [];
-    return [
-      {
-        id: entry.id,
-        title: entry.title,
-        fileCount,
-        drivenBy: finished
-          .filter((drive) =>
-            entryDrivenBy(
-              entry,
-              drive.routes.map(({ route }) => route),
-            ),
-          )
-          .map((drive) => drive.id),
-      },
-    ];
-  });
+  return entryProofs(map.entries, changedPaths(files), finished).map(
+    ({ id, title, files: touching, drivenBy }) => ({
+      id,
+      title,
+      fileCount: touching.length,
+      drivenBy,
+    }),
+  );
 };
