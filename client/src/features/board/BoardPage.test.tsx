@@ -115,6 +115,19 @@ test('the global board reads every project, and a card is created in Backlog and
   expect(server.sent('POST', '/tasks/4/move')).toEqual({ version: 1, to: 'queued' });
 });
 
+test('Medium: a card title over the shared 300-character limit is refused in the form, not sent to the hub as a 400', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = seeded();
+  render(<BoardHarness transport={server.transport} />);
+  await findColumn('Doing');
+  await user.click(screen.getByRole('button', { name: 'New card in Backlog' }));
+  await user.click(screen.getByRole('textbox', { name: 'Card title' }));
+  await user.paste('x'.repeat(301));
+  await user.keyboard('{Enter}');
+  expect((await screen.findByRole('alert')).textContent).toBe('A title is at most 300 characters.');
+  expect(server.sent('POST', '/tasks')).toBeUndefined();
+});
+
 // Bug: a dropped connection shows the browser's "Failed to fetch", or is worded "nothing was sent"
 // when the hub may have committed the card, and the composer invites a blind retry that duplicates
 // it; Enter pressed twice creates two cards. Tier: Medium (the composer's failure and
