@@ -18,6 +18,7 @@ import type { ApiError } from '../features/library/api/http';
 import { useRequest } from '../features/library/api/http';
 import { readRowUpdated } from '../features/library/api/rowUpdated';
 import { useReconnectingSocket } from '../features/library/api/useReconnectingSocket';
+import { socketKeptQuery } from '@/lib/socketKept';
 
 /*
  * The top bar's plan meters: the Claude plan's 5-hour and weekly windows as the CLI last reported
@@ -40,6 +41,7 @@ export const usePlanLimits = (): UseQueryResult<PlanLimitsAnswer, ApiError> => {
   return useQuery({
     queryKey: planLimitsKey,
     queryFn: async () => request<PlanLimitsAnswer>('GET', '/plan-limits'),
+    ...socketKeptQuery,
   });
 };
 
@@ -77,8 +79,10 @@ export const usePlanLimitsSocket = (): void => {
         }
       }
     },
-    onOpen: () => {
-      inBackground(client.invalidateQueries({ queryKey: planLimitsKey }));
+    onOpen: ({ reconnected }) => {
+      if (reconnected) {
+        inBackground(client.invalidateQueries({ queryKey: planLimitsKey }));
+      }
     },
   });
 };

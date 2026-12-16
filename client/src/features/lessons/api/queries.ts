@@ -11,6 +11,7 @@ import { inBackground } from '@/lib/background';
 import type { OwnerMove } from '../logic/review';
 import { needsYouCounts } from '../logic/review';
 import { applyLesson, lessonsKeys } from './cache';
+import { socketKeptQuery } from '@/lib/socketKept';
 
 /* The Lessons page's reads and its two writes. Paths follow server/transport/http/lessons.ts and board.ts. */
 
@@ -20,6 +21,7 @@ export const useAllLessons = (): UseQueryResult<Array<LessonView>, ApiError> => 
   return useQuery({
     queryKey: lessonsKeys.list,
     queryFn: async () => request('GET', '/lessons'),
+    ...socketKeptQuery,
   });
 };
 

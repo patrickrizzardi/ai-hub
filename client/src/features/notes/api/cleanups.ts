@@ -6,6 +6,7 @@ import { inBackground } from '@/lib/background';
 import { ApiError, useRequest } from '../../library/api/http';
 import { notesKeys } from './cache';
 import type { NoteCleanup } from './types';
+import { socketKeptQuery } from '@/lib/socketKept';
 
 /*
  * The notes cleanups (plan #14, card #239): the proposals waiting on the owner and the decided ones
@@ -43,6 +44,7 @@ export const useOpenCleanups = (): UseQueryResult<Array<NoteCleanup>, ApiError> 
   return useQuery({
     queryKey: cleanupKeys.open,
     queryFn: async () => request('GET', '/note-cleanups?status=open'),
+    ...socketKeptQuery,
   });
 };
 

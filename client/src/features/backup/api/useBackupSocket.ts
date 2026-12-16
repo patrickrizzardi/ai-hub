@@ -19,8 +19,10 @@ export const useBackupSocket = (): void => {
         swapBackup(client, message.row);
       }
     },
-    onOpen: () => {
-      inBackground(client.invalidateQueries({ queryKey: backupKey }));
+    onOpen: ({ reconnected }) => {
+      if (reconnected) {
+        inBackground(client.invalidateQueries({ queryKey: backupKey }));
+      }
     },
   });
 };

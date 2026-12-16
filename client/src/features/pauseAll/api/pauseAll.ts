@@ -8,6 +8,7 @@ import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
 import { readRowUpdated } from '../../library/api/rowUpdated';
 import { useReconnectingSocket } from '../../library/api/useReconnectingSocket';
+import { socketKeptQuery } from '@/lib/socketKept';
 
 /*
  * The owner-wide state (server/transport/http/pauseAll.ts): GET /pause-all reads it on page load and
@@ -24,6 +25,7 @@ export const usePauseAll = (): UseQueryResult<PauseAllState, ApiError> => {
   return useQuery({
     queryKey: pauseAllKey,
     queryFn: async () => request<PauseAllState>('GET', '/pause-all'),
+    ...socketKeptQuery,
   });
 };
 
@@ -37,8 +39,10 @@ export const usePauseAllSocket = (): void => {
         client.setQueryData<PauseAllState>(pauseAllKey, message.row);
       }
     },
-    onOpen: () => {
-      inBackground(client.invalidateQueries({ queryKey: pauseAllKey }));
+    onOpen: ({ reconnected }) => {
+      if (reconnected) {
+        inBackground(client.invalidateQueries({ queryKey: pauseAllKey }));
+      }
     },
   });
 };

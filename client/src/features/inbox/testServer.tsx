@@ -420,6 +420,8 @@ export interface InboxServer {
   readonly lessons: Map<number, LessonView>;
   /** Delivers one server frame to every open socket, as the hub pushes to the user's sockets. */
   readonly push: (frame: unknown) => Promise<void>;
+  readonly openSockets: () => Promise<void>;
+  readonly dropSockets: () => Promise<void>;
 }
 
 const json = (body: unknown, status = 200): Response =>
@@ -446,6 +448,8 @@ export const fakeInboxServer = (
   const clashOnApprove = new Map<number, LibraryChangeClash>();
   const refuseMove = new Map<number, string>();
   const sockets: Array<FakeSocket> = [];
+  const openSocketSet = new Set<FakeSocket>();
+  const everOpened = new Set<FakeSocket>();
 
   /** POST /tasks/:id/move as server/modules/board/moves.ts answers it, for the owner moving a waiting card. */
   const move = (id: number, body: unknown): Response => {
@@ -542,8 +546,12 @@ export const fakeInboxServer = (
   ): Response | undefined => {
     if (path === '/library-changes' && method === 'GET') {
       requests.push({ method, path: `${path}${search}`, body });
+      const status = new URLSearchParams(search).get('status') ?? 'pending';
       return json(
         [...changes.values()]
+          .filter((detail) =>
+            status === 'all' ? true : (detail.status === 'pending') === (status === 'pending'),
+          )
           .map(entryOfDetail)
           .sort((a, b) => Date.parse(b.revisedAt) - Date.parse(a.revisedAt) || b.id - a.id),
       );
@@ -583,6 +591,22 @@ export const fakeInboxServer = (
     const changeAnswer = answerChanges(path, method, url.search, body);
     if (changeAnswer !== undefined) {
       return changeAnswer;
+    }
+    if (path === '/pause-all' && method === 'GET') {
+      return json({
+        allPaused: false,
+        kind: null,
+        pausedAt: null,
+        toStop: 0,
+        running: 0,
+        held: 0,
+        sessions: [],
+        pausedOwn: 0,
+        ownPaused: [],
+      });
+    }
+    if (path === '/note-cleanups' && method === 'GET') {
+      return json([]);
     }
     if (path === '/board/waiting' && method === 'GET') {
       requests.push({ method, path, body });
@@ -640,6 +664,23 @@ export const fakeInboxServer = (
       requests.filter((r) => r.method === 'GET' && r.path === '/board/waiting').length,
     refuse,
     clashOnApprove,
+    openSockets: async () =>
+      act(async () => {
+        for (const socket of sockets.filter((made) => !everOpened.has(made))) {
+          everOpened.add(socket);
+          openSocketSet.add(socket);
+          socket.onopen?.(new Event('open'));
+        }
+        await settle();
+      }),
+    dropSockets: async () =>
+      act(async () => {
+        for (const socket of sockets.filter((made) => openSocketSet.has(made))) {
+          openSocketSet.delete(socket);
+          socket.onclose?.({ code: 1006 } as CloseEvent);
+        }
+        await settle();
+      }),
     push: async (frame) =>
       act(async () => {
         for (const socket of sockets) {
@@ -651,7 +692,13 @@ export const fakeInboxServer = (
 };
 
 /** The Inbox at /inbox inside the app shell, wired to `transport`, with retries off. */
-export const InboxHarness = ({ transport }: { readonly transport: Transport }): ReactElement => {
+export const InboxHarness = ({
+  transport,
+  initialPath = '/inbox',
+}: {
+  readonly transport: Transport;
+  readonly initialPath?: string;
+}): ReactElement => {
   const [client] = useState(
     () =>
       new QueryClient({
@@ -662,7 +709,7 @@ export const InboxHarness = ({ transport }: { readonly transport: Transport }): 
     <QueryClientProvider client={client}>
       <TooltipProvider>
         <TransportProvider transport={transport}>
-          <MemoryRouter initialEntries={['/inbox']}>
+          <MemoryRouter initialEntries={[initialPath]}>
             <Routes>
               <Route
                 element={
@@ -672,6 +719,7 @@ export const InboxHarness = ({ transport }: { readonly transport: Transport }): 
                 }
               >
                 <Route path="/inbox" element={<InboxPage />} />
+                <Route path="*" element={null} />
               </Route>
             </Routes>
           </MemoryRouter>

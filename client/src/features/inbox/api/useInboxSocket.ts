@@ -61,14 +61,16 @@ export const useInboxSocket = (): void => {
         inBackground(client.invalidateQueries({ queryKey: libraryKeys.agentDetails }));
       }
     },
-    onOpen: () => {
-      inBackground(client.invalidateQueries({ queryKey: inboxKeys.all }));
-      inBackground(client.invalidateQueries({ queryKey: cleanupKeys.all }));
-      refreshScheduler(client);
+    onOpen: ({ reconnected }) => {
       // the sessions held as running came from pushes an earlier socket may have missed, and no read
       // answers for them: forget them, as a reload does (the next Start answers for the hub)
       client.setQueryData(cleanupKeys.started, {});
-      inBackground(client.invalidateQueries({ queryKey: lessonsKeys.all }));
+      if (reconnected) {
+        inBackground(client.invalidateQueries({ queryKey: inboxKeys.all }));
+        inBackground(client.invalidateQueries({ queryKey: cleanupKeys.all }));
+        refreshScheduler(client);
+        inBackground(client.invalidateQueries({ queryKey: lessonsKeys.all }));
+      }
     },
   });
 };
