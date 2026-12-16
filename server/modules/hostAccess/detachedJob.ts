@@ -96,9 +96,11 @@ export const statusCommand = (jobId: string): string =>
   asShellCommand(
     [
       `job="${jobPath(jobId)}"`,
-      'if [ -e "$job/done" ] && [ -r "$job/code" ]; then echo "done $(cat "$job/code")"',
+      'finished() { [ -e "$job/done" ] && [ -r "$job/code" ]; }',
+      'if finished; then echo "done $(cat "$job/code")"',
       'elif [ ! -d "$job" ]; then echo missing',
-      'elif [ -r "$job/pid" ] && ! kill -0 "$(cat "$job/pid")" 2>/dev/null; then echo lost',
+      'elif [ -r "$job/pid" ] && ! kill -0 "$(cat "$job/pid")" 2>/dev/null; then',
+      '  if finished; then echo "done $(cat "$job/code")"; else echo lost; fi',
       'else echo running',
       'fi',
     ].join('\n'),
