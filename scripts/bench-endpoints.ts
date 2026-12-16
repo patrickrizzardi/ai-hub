@@ -7,6 +7,7 @@ import Secret from '../server/database/models/Secret';
 import { activeKeyring, seal } from '../server/modules/secrets/crypto';
 import { proposeChange } from '../server/modules/library/changePropose';
 import { sequelize } from '../server/database/models';
+import { noteMeasureFailure } from '../server/modules/claude/context/measureCooldown';
 import { createApp } from '../server/transport/app';
 
 const SHELL_PATHS = [
@@ -592,6 +593,11 @@ instrumentQueries();
 startLagSampler();
 const user = await firstRow(`SELECT "id" FROM "users" ORDER BY "id" LIMIT 1`);
 const userId = Number(user?.['id']);
+const keepTokenMeasuringPaused = (): void => {
+  noteMeasureFailure(userId);
+};
+keepTokenMeasuringPaused();
+setInterval(keepTokenMeasuringPaused, 5000);
 const cookie = `hub_session=${await createSession(userId)}`;
 const pages = await buildPages(userId);
 console.log(
