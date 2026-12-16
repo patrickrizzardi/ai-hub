@@ -12,7 +12,7 @@ import type { TaskStatus } from '@shared/validation/Board';
 import {
   isAlwaysOnClaudeTool,
   isAttachedHubTool,
-  isCiLogsDerivedOn,
+  isCiDerivedOn,
   isGitKitDefaultOn,
 } from '@shared/validation/Claude';
 import type { Tool, ToolGroup } from '@shared/validation/ToolCatalog';
@@ -30,7 +30,7 @@ import type { HeldTools } from '../logic/hubTools';
 import {
   alwaysOnToolLockTip,
   attachedHubToolHint,
-  ciLogsLockTip,
+  ciDerivedLockTip,
   cleanupSessionLockTip,
   gitKitLockTip,
   grantLockTip,
@@ -158,13 +158,13 @@ export const ToolsTab = ({
   // a line-granted hub tool is on when the lines grant it, any other tool when the list names it
   const isOn = (name: string): boolean => isToolOn(name, tools, granted, held);
   // a tool is locked when the org lines or a cleanup session grant it, a board setting holds it, or
-  // the git kit gives it to an agent holding Edit, Write or Bash, or the agent's CI tools give it ci_logs
+  // the git kit gives it to an agent holding Edit, Write or Bash, or the agent's CI tools give it ci_logs, watch_run and wait_for_run
   const isLocked = (name: string): boolean =>
     isAlwaysOnClaudeTool(name) ||
     isGrantLockedHubTool(name) ||
     held.has(name) ||
     isGitKitDefaultOn(name, tools) ||
-    isCiLogsDerivedOn(name, tools);
+    isCiDerivedOn(name, tools);
   const lockTipOf = (name: string): string => {
     if (isAlwaysOnClaudeTool(name)) {
       return alwaysOnToolLockTip;
@@ -172,8 +172,8 @@ export const ToolsTab = ({
     if (isGitKitDefaultOn(name, tools) && !isGrantLockedHubTool(name) && !held.has(name)) {
       return gitKitLockTip;
     }
-    if (isCiLogsDerivedOn(name, tools) && !held.has(name)) {
-      return ciLogsLockTip;
+    if (isCiDerivedOn(name, tools) && !held.has(name)) {
+      return ciDerivedLockTip;
     }
     const by = held.get(name);
     return by === undefined || isGrantLockedHubTool(name)

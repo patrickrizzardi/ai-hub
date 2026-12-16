@@ -5,6 +5,7 @@ import { pause } from '../github/pause';
 import { WorktreeError } from './errors';
 import type { GitActionDone } from './gated';
 import { remoteBranchTip } from './github';
+import { insertWatch } from '../../ciRunWatch/store';
 import { gitProjectOf, gitTokenOf } from './project';
 
 /*
@@ -26,6 +27,50 @@ interface WorkflowRunAnswer {
   html_url?: string;
   status?: string;
 }
+
+const FINISH_MESSAGE_NOTE = 'You will get a hub message when the run finishes.';
+
+interface DispatchedRun {
+  userId: number;
+  fields: GitChangeFields;
+  project: { id: number; slug: string };
+  dispatchedAt: number;
+  runId: number | null;
+}
+
+const watchDispatchedRun = async ({
+  userId,
+  fields,
+  project,
+  dispatchedAt,
+  runId,
+}: DispatchedRun): Promise<string> => {
+  const { sessionId, workflow, branch } = fields;
+  if (sessionId === undefined || sessionId === null || workflow === undefined || branch === null) {
+    return '';
+  }
+  try {
+    await insertWatch({
+      userId,
+      sessionId,
+      projectId: project.id,
+      repositorySlug: project.slug,
+      target:
+        runId === null
+          ? {
+              kind: 'workflowBranch',
+              workflow,
+              branch,
+              since: new Date(dispatchedAt),
+            }
+          : { kind: 'run', runId },
+    });
+    return ` ${FINISH_MESSAGE_NOTE}`;
+  } catch (error) {
+    console.error('Watching the dispatched run failed', error);
+    return '';
+  }
+};
 
 /*
  * Starts a workflow with a workflow_dispatch trigger on a branch (POST .../dispatches, which answers
@@ -76,21 +121,36 @@ export const workflowDispatchRun = async (
         .filter((run) => Date.parse(run.created_at ?? '') >= dispatchedAt - DISPATCH_CLOCK_SKEW_MS)
         .toSorted((first, second) => second.id - first.id);
       if (since !== undefined) {
+        const watched = await watchDispatchedRun({
+          userId,
+          fields,
+          project,
+          dispatchedAt,
+          runId: since.id,
+        });
         return {
           targetId: project.id,
-          text: `${started} The newest run of that workflow on that branch since the dispatch is run ${since.id} (${since.status ?? 'status unknown'})${since.html_url === undefined ? '' : `: ${since.html_url}`}. Another run started at the same moment would look the same here; read the branch's runs with ci_runs.`,
+          text: `${started} The newest run of that workflow on that branch since the dispatch is run ${since.id} (${since.status ?? 'status unknown'})${since.html_url === undefined ? '' : `: ${since.html_url}`}. Another run started at the same moment would look the same here; read the branch's runs with ci_runs.${watched}`,
         };
       }
     } catch (error) {
       if (!(error instanceof GithubError)) throw error;
+      const watched = await watchDispatchedRun({
+        userId,
+        fields,
+        project,
+        dispatchedAt,
+        runId: null,
+      });
       return {
         targetId: project.id,
-        text: `${started} Reading the run back failed (${error.message}); read the branch's runs with ci_runs.`,
+        text: `${started} Reading the run back failed (${error.message}); read the branch's runs with ci_runs.${watched}`,
       };
     }
   }
+  const watched = await watchDispatchedRun({ userId, fields, project, dispatchedAt, runId: null });
   return {
     targetId: project.id,
-    text: `${started} No run of it had registered on GitHub yet when this looked; read the branch's runs with ci_runs. If none appears, the workflow has no workflow_dispatch trigger on that branch.`,
+    text: `${started} No run of it had registered on GitHub yet when this looked; read the branch's runs with ci_runs. If none appears, the workflow has no workflow_dispatch trigger on that branch.${watched}`,
   };
 };

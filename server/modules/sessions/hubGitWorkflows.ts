@@ -41,14 +41,14 @@ interface JobsAnswer {
 const outcomeOf = (status: string | undefined, conclusion: string | null | undefined): string =>
   status === 'completed' ? (conclusion ?? 'no conclusion') : (status ?? 'unknown');
 
-const checkedBranch = (branch: string): string => {
+export const checkedBranch = (branch: string): string => {
   if (!isBranchName(branch)) {
     throw new HubToolError(`${JSON.stringify(branch)} is not a branch name.`);
   }
   return branch;
 };
 
-const checkedWorkflow = (workflow: string): string => {
+export const checkedWorkflow = (workflow: string): string => {
   if (!WORKFLOW_NAME.test(workflow)) {
     throw new HubToolError(
       `${JSON.stringify(workflow)} is not a workflow: name its file (such as deploy.yml) or its numeric id.`,

@@ -1,7 +1,7 @@
 import {
   hubToolGrantPath,
   isAlwaysOnClaudeTool,
-  isCiLogsDerivedOn,
+  isCiDerivedOn,
   isGitKitDefaultOn,
 } from '@shared/validation/Claude';
 import type { Tool, ToolGroup } from '@shared/validation/ToolCatalog';
@@ -32,8 +32,8 @@ export const attachedHubToolHint = 'Granted by attaching it here, whatever the o
 export const gitKitLockTip =
   'On by default for an agent that has Edit, Write or Bash, so it can work in a worktree and push its branch. Remove those tools to turn it off.';
 
-export const ciLogsLockTip =
-  'On for an agent that has ci_runs or pr_checks, so it can read why a CI job failed. Remove those tools to turn it off.';
+export const ciDerivedLockTip =
+  'On for an agent that has ci_runs or pr_checks, so it can read why a CI job failed and follow a run until it ends. Remove those tools to turn it off.';
 
 export const alwaysOnToolLockTip =
   'Always on: any agent that holds a tool needs Read to open a tool result saved to a file.';
@@ -52,7 +52,7 @@ export type HeldTools = ReadonlyMap<string, BoardToolReason>;
  * Whether an agent has the tool: a line-granted hub tool when the org lines grant it, a
  * cleanup-session one never (no setting grants it), any other (an attach-granted hub tool
  * included) when it is listed. A git kit tool is also on for an agent whose list holds Edit, Write
- * or Bash, and ci_logs for one whose list names ci_runs or pr_checks.
+ * or Bash, and ci_logs, watch_run and wait_for_run for one whose list names ci_runs or pr_checks.
  */
 export const isToolOn = (
   name: string,
@@ -66,7 +66,7 @@ export const isToolOn = (
     isAlwaysOnClaudeTool(name) ||
     held.has(name) ||
     isGitKitDefaultOn(name, tools) ||
-    isCiLogsDerivedOn(name, tools) ||
+    isCiDerivedOn(name, tools) ||
     (path === 'lines' ? granted : tools).includes(name)
   );
 };

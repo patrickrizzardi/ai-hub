@@ -199,7 +199,9 @@ export const hubTools = [
   'mcp__hub__view_org',
   'mcp__hub__wait_for_agents',
   'mcp__hub__wait_for_checks',
+  'mcp__hub__wait_for_run',
   'mcp__hub__watch',
+  'mcp__hub__watch_run',
   'mcp__hub__withdraw_library_change',
   'mcp__hub__workflow_dispatch',
   'mcp__hub__worktree_create',
@@ -313,7 +315,9 @@ export const attachedHubTools = [
   'mcp__hub__update_task',
   'mcp__hub__view_org',
   'mcp__hub__wait_for_checks',
+  'mcp__hub__wait_for_run',
   'mcp__hub__watch',
+  'mcp__hub__watch_run',
   'mcp__hub__workflow_dispatch',
   'mcp__hub__worktree_create',
   'mcp__hub__worktree_remove',
@@ -401,6 +405,8 @@ export const codingAgentHubTools = [
   'mcp__hub__pr_checks',
   'mcp__hub__pr_read',
   'mcp__hub__wait_for_checks',
+  'mcp__hub__wait_for_run',
+  'mcp__hub__watch_run',
   'mcp__hub__worktree_create',
   'mcp__hub__worktree_remove',
   'mcp__hub__worktree_status',
@@ -422,13 +428,17 @@ const ciReadHubTools = [
   'mcp__hub__pr_checks',
 ] as const satisfies ReadonlyArray<HubToolName>;
 
-export const derivedCiLogsHubTool = 'mcp__hub__ci_logs' as const satisfies HubToolName;
+export const derivedCiHubTools = [
+  'mcp__hub__ci_logs',
+  'mcp__hub__watch_run',
+  'mcp__hub__wait_for_run',
+] as const satisfies ReadonlyArray<HubToolName>;
 
 export const holdsCiReadTool = (tools: ReadonlyArray<string>): boolean =>
   tools.some((name) => (ciReadHubTools as ReadonlyArray<string>).includes(name));
 
-export const isCiLogsDerivedOn = (name: string, tools: ReadonlyArray<string>): boolean =>
-  name === derivedCiLogsHubTool && holdsCiReadTool(tools);
+export const isCiDerivedOn = (name: string, tools: ReadonlyArray<string>): boolean =>
+  (derivedCiHubTools as ReadonlyArray<string>).includes(name) && holdsCiReadTool(tools);
 
 export const READ_TOOL_NAME = 'Read';
 

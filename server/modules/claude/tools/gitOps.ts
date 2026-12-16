@@ -99,6 +99,19 @@ export interface GitOps extends GitReadOps {
     workflow?: string | undefined;
     limit?: number | undefined;
   }) => Promise<string>;
+  watchRun: (input: {
+    runId?: number | undefined;
+    workflow?: string | undefined;
+    branch?: string | undefined;
+  }) => Promise<string>;
+  waitForRun: (
+    signal: AbortSignal | undefined,
+    input: {
+      runId?: number | undefined;
+      workflow?: string | undefined;
+      branch?: string | undefined;
+    },
+  ) => Promise<string>;
   workflowDispatch: (input: {
     workflow: string;
     branch: string;
@@ -135,5 +148,7 @@ export const gitOpNames = [
   'prList',
   'prDiff',
   'ciRuns',
+  'watchRun',
+  'waitForRun',
   'workflowDispatch',
 ] as const satisfies ReadonlyArray<keyof GitOps>;
