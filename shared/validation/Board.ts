@@ -134,7 +134,13 @@ export type BoardScope = (typeof boardScopes)[number];
 const StatusSchema = v.picklist(taskStatuses);
 const IdSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
 const VersionSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
-const TitleSchema = v.pipe(v.string(), v.trim(), v.minLength(1, 'Required'), v.maxLength(300));
+const BOARD_TITLE_MAX = 300;
+export const BoardTitleSchema = v.pipe(
+  v.string(),
+  v.trim(),
+  v.minLength(1, 'A title is required.'),
+  v.maxLength(BOARD_TITLE_MAX, `A title is at most ${BOARD_TITLE_MAX} characters.`),
+);
 const NotesSchema = v.pipe(v.string(), v.maxLength(200_000));
 const ShortTextSchema = v.pipe(v.string(), v.trim(), v.minLength(1, 'Required'), v.maxLength(2000));
 const LinksSchema = v.pipe(v.array(ShortTextSchema), v.maxLength(100));
@@ -255,7 +261,7 @@ const VerifyLensesSchema = v.pipe(
 );
 
 export const TaskCreateSchema = v.strictObject({
-  title: TitleSchema,
+  title: BoardTitleSchema,
   notes: v.optional(NotesSchema),
   // backlog (the default) or queued
   status: v.optional(v.picklist(['backlog', 'queued'])),
@@ -274,7 +280,7 @@ export type TaskCreate = v.InferOutput<typeof TaskCreateSchema>;
 // The fields a PATCH may set; the body also carries the `version` the card was edited from.
 export const TaskFieldsSchema = v.partial(
   v.object({
-    title: TitleSchema,
+    title: BoardTitleSchema,
     notes: NotesSchema,
     projectId: v.nullable(IdSchema),
     planId: v.nullable(IdSchema),
@@ -509,7 +515,7 @@ export const PLAN_PROJECT_REQUIRED = 'Every plan belongs to a project: projectId
 const PlanProjectSchema = v.pipe(v.number(PLAN_PROJECT_REQUIRED), v.safeInteger(), v.minValue(1));
 export const BoardPlanCreateSchema = v.pipe(
   v.strictObject({
-    title: TitleSchema,
+    title: BoardTitleSchema,
     status: v.optional(StatusSchema),
     projectId: PlanProjectSchema,
     body: v.optional(NotesSchema),
@@ -530,7 +536,7 @@ export type BoardPlanCreate = v.InferOutput<typeof BoardPlanCreateSchema>;
 export const BoardPlanUpdateSchema = v.pipe(
   v.strictObject({
     version: VersionSchema,
-    title: v.optional(TitleSchema),
+    title: v.optional(BoardTitleSchema),
     status: v.optional(StatusSchema),
     projectId: v.optional(PlanProjectSchema),
     body: v.optional(NotesSchema),
