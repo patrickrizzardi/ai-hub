@@ -1,5 +1,5 @@
 import { QueryTypes } from 'sequelize';
-import { sequelize } from '../database/models';
+import { sequelize } from '../../database/models';
 
 export type RunTarget =
   | { kind: 'run'; runId: number }

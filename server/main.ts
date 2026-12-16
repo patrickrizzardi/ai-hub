@@ -28,7 +28,8 @@ import { restorePauses } from './modules/sessions/pause';
 import { restoreAllPauses } from './modules/sessions/pauseAll';
 import { reconcileRuns } from './modules/sessions/runLog';
 import { restoreCutDispatchers, resumeCutSessions } from './modules/sessions/restartResume';
-import { startRunWatchCollection } from './ciRunWatch/collector';
+import { startRunWatchCollection } from './modules/ciRunWatch';
+import { runWatchDeps } from './modules/sessions/runWatchDelivery';
 import { startDetachedCollection } from './modules/sessions/sshJobs';
 import { activeKeyring } from './modules/secrets/crypto';
 import { startHeavySlots } from './modules/heavyGate/slots';
@@ -174,7 +175,7 @@ closeServerConnectionsOnSignals();
 // and the results of the detached ssh runs the last hub process started, sent to their sessions as
 // they end, now and every few seconds (modules/sessions/sshJobs.ts)
 startDetachedCollection();
-startRunWatchCollection();
+startRunWatchCollection(runWatchDeps);
 // the bytes of chat images, a chunk going up and an image coming down, on a listener of their own
 // that the client's dev server forwards /api/v1/media to (modules/images/media.ts)
 await startMediaListener();

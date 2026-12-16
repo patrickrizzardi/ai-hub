@@ -1,14 +1,8 @@
-import { sendHubMessage } from '../modules/sessions/dispatch';
-import { liveEndStored } from '../modules/sessions/handedOff';
-import { boundary, capped } from '../modules/sessions/hubGitContext';
-import type { Fence } from '../modules/sessions/hubGitContext';
-import { ciRunEndMessage } from '../modules/sessions/hubMessage';
-import { loadRedactor } from '../modules/secrets/userRedactor';
-import { gitTokenOf } from '../modules/worktrees/project';
 import { isFinished, readRun } from './runRead';
 import { runReport } from './runReport';
 import { bindWatchToRun, deleteWatch, pendingWatches, purgeStaleWatches } from './store';
 import type { RunWatch } from './store';
+import type { RunWatchDeps } from './types';
 
 const COLLECT_INTERVAL_MS = 30_000;
 const GIVE_UP_AFTER_HOURS = 24;
@@ -22,19 +16,8 @@ const warnOnce = (watchId: number, problem: string): void => {
   console.warn(`Run watch ${watchId} could not be collected yet: ${problem}`);
 };
 
-const textForSession = async (
-  userId: number,
-  build: (fence: Fence) => string | Promise<string>,
-): Promise<string> => {
-  const redactor = await loadRedactor(userId);
-  const { fence, note } = boundary();
-  const text = await build(fence);
-  const outsideNote = note();
-  return capped(redactor.text(outsideNote === null ? text : `${outsideNote}\n${text}`));
-};
-const deliver = async (watch: RunWatch, text: string): Promise<void> => {
-  const liveSession = await liveEndStored(watch.sessionId);
-  await sendHubMessage(watch.userId, liveSession, ciRunEndMessage(text), null);
+const deliver = async (deps: RunWatchDeps, watch: RunWatch, text: string): Promise<void> => {
+  await deps.deliver(watch.userId, watch.sessionId, text);
   await deleteWatch(watch.id);
   lastWarning.delete(watch.id);
 };
@@ -44,12 +27,13 @@ const watchedName = (watch: RunWatch): string =>
     ? `run ${watch.target.runId}`
     : `the next run of ${watch.target.workflow} on ${watch.target.branch}`;
 
-const collectWatch = async (watch: RunWatch): Promise<boolean> => {
-  const token = await gitTokenOf(watch.userId);
+const collectWatch = async (deps: RunWatchDeps, watch: RunWatch): Promise<boolean> => {
+  const token = await deps.tokenOf(watch.userId);
   const lookup = await readRun(token, watch.repositorySlug, watch.target);
   const tooOld = Date.now() - watch.since.getTime() > GIVE_UP_AFTER_MS;
   if (lookup.kind === 'gone') {
     await deliver(
+      deps,
       watch,
       `GitHub no longer has ${watchedName(watch)} in ${watch.repositorySlug} (not found: it may have been deleted), so there is no result.`,
     );
@@ -58,6 +42,7 @@ const collectWatch = async (watch: RunWatch): Promise<boolean> => {
   if (lookup.kind === 'notStartedYet') {
     if (tooOld) {
       await deliver(
+        deps,
         watch,
         `${watchedName(watch)} in ${watch.repositorySlug} did not start in ${GIVE_UP_AFTER_HOURS} hours, so the hub stopped watching.`,
       );
@@ -72,8 +57,9 @@ const collectWatch = async (watch: RunWatch): Promise<boolean> => {
   if (!isFinished(lookup.run)) {
     if (tooOld) {
       await deliver(
+        deps,
         watch,
-        await textForSession(watch.userId, (fence) =>
+        await deps.textFor(watch.userId, (fence) =>
           [
             `Run ${lookup.run.runId} in ${watch.repositorySlug} was still ${fence(lookup.run.status)} after ${GIVE_UP_AFTER_HOURS} hours, so the hub stopped watching. ${fence(lookup.run.url)}`,
           ].join('\n'),
@@ -84,16 +70,17 @@ const collectWatch = async (watch: RunWatch): Promise<boolean> => {
     return false;
   }
   await deliver(
+    deps,
     watch,
-    await textForSession(watch.userId, async (fence) =>
-      runReport(token, watch.repositorySlug, lookup.run, fence),
+    await deps.textFor(watch.userId, async (fence) =>
+      runReport(deps, { token, slug: watch.repositorySlug }, lookup.run, fence),
     ),
   );
   return true;
 };
 
 let collecting = false;
-export const collectRunWatches = async (): Promise<number> => {
+export const collectRunWatches = async (deps: RunWatchDeps): Promise<number> => {
   if (collecting) return 0;
   collecting = true;
   let delivered = 0;
@@ -101,7 +88,7 @@ export const collectRunWatches = async (): Promise<number> => {
     await purgeStaleWatches();
     for (const watch of await pendingWatches()) {
       try {
-        if (await collectWatch(watch)) delivered += 1;
+        if (await collectWatch(deps, watch)) delivered += 1;
       } catch (error) {
         warnOnce(watch.id, error instanceof Error ? error.message : String(error));
       }
@@ -114,9 +101,9 @@ export const collectRunWatches = async (): Promise<number> => {
   return delivered;
 };
 
-export const startRunWatchCollection = (): void => {
+export const startRunWatchCollection = (deps: RunWatchDeps): void => {
   const pass = (): void => {
-    collectRunWatches().catch((error: unknown) => {
+    collectRunWatches(deps).catch((error: unknown) => {
       console.error('Collecting run watches failed', error);
     });
   };

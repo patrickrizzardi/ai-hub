@@ -5,7 +5,7 @@ import { pause } from '../github/pause';
 import { WorktreeError } from './errors';
 import type { GitActionDone } from './gated';
 import { remoteBranchTip } from './github';
-import { insertWatch } from '../../ciRunWatch/store';
+import { insertWatch } from '../ciRunWatch';
 import { gitProjectOf, gitTokenOf } from './project';
 
 /*

@@ -1,4 +1,4 @@
-import { GithubError, githubApi } from '../modules/github/client';
+import { GithubError, githubApi } from '../github';
 import type { RunTarget } from './store';
 
 export interface RunJob {

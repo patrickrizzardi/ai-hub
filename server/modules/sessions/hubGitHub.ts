@@ -15,7 +15,7 @@ import { gitTokenOf } from '../worktrees/project';
 import { pickPull, siblingOpenPull } from '../worktrees/pull';
 import { ciOps } from './hubGitCi';
 import { pullReadOps } from './hubGitPulls';
-import { runWatchOps } from '../../ciRunWatch/ops';
+import { runWatchGitOps } from './runWatchWiring';
 import { workflowOps } from './hubGitWorkflows';
 import { markReadyForReview, openForBranch } from './hubGitBranchPull';
 import { pullLine, short } from './hubGitContext';
@@ -418,5 +418,5 @@ export const githubOps = (
   ...ciOps(ctx, limits),
   ...pullReadOps(ctx),
   ...workflowOps(ctx),
-  ...runWatchOps(ctx, limits),
+  ...runWatchGitOps(ctx, limits, (message) => new HubToolError(message)),
 });

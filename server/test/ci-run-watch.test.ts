@@ -108,8 +108,9 @@ const caller = async (limits: HubToolLimits = WAIT_TEN_MINUTES): Promise<Caller>
 };
 
 const collect = async (): Promise<number> => {
-  const { collectRunWatches } = await import('../ciRunWatch/collector');
-  return collectRunWatches();
+  const { collectRunWatches } = await import('../modules/ciRunWatch/collector');
+  const { runWatchDeps } = await import('../modules/sessions/runWatchDelivery');
+  return collectRunWatches(runWatchDeps);
 };
 
 interface RunState {
@@ -249,9 +250,10 @@ describe('watch_run', () => {
     await session.call('mcp__hub__watch_run', { runId: 7004 });
     routeRun(7004, { status: 'completed', conclusion: 'success' });
     const restarted = (await import(
-      `../ciRunWatch/collector?restart=${crypto.randomUUID()}`
-    )) as typeof import('../ciRunWatch/collector');
-    await restarted.collectRunWatches();
+      `../modules/ciRunWatch/collector?restart=${crypto.randomUUID()}`
+    )) as typeof import('../modules/ciRunWatch/collector');
+    const { runWatchDeps } = await import('../modules/sessions/runWatchDelivery');
+    await restarted.collectRunWatches(runWatchDeps);
     expect(session.messages).toHaveLength(1);
     expect(hubMessage(session.messages)).toContain('Run 7004');
   });

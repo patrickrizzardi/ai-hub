@@ -1,45 +1,30 @@
-import { HubToolError } from '../modules/claude/tools/contract';
-import type { GitOps } from '../modules/claude/tools/contract';
-import type { HubToolLimits } from '../modules/claude/tools/settings';
+import { pause } from '../github';
 import { isFinished, readRun } from './runRead';
 import type { RunLookup } from './runRead';
 import { runReport } from './runReport';
 import { insertWatch } from './store';
 import type { RunTarget } from './store';
-import { pause } from '../modules/github/pause';
-import { gitTokenOf } from '../modules/worktrees/project';
-import { holdSignal } from '../modules/sessions/holdSignal';
-import type { GitContext } from '../modules/sessions/hubGitContext';
-import { checkedBranch, checkedWorkflow } from '../modules/sessions/hubGitWorkflows';
-import { markSessionWaiting } from '../modules/sessions/sessions';
+import type { RunNaming, RunReportDeps, RunWatchContext, RunWatchOps } from './types';
 
 const RUN_POLL_MS = 15_000;
 const POLL_RESERVE_MS = 20_000;
 
-type RunWatchOps = 'watchRun' | 'waitForRun';
-
-interface RunNaming {
-  runId?: number | undefined;
-  workflow?: string | undefined;
-  branch?: string | undefined;
-}
-
-const targetOf = ({ runId, workflow, branch }: RunNaming): RunTarget => {
+const targetOf = (context: RunWatchContext, { runId, workflow, branch }: RunNaming): RunTarget => {
   const byRun = runId !== undefined;
   const byWorkflow = workflow !== undefined || branch !== undefined;
   if (byRun === byWorkflow) {
-    throw new HubToolError(
+    throw context.refuse(
       'Name the run either by runId, or by workflow together with branch, not both and not neither. Nothing was done.',
     );
   }
   if (byRun) return { kind: 'run', runId };
   if (workflow === undefined || branch === undefined) {
-    throw new HubToolError('A workflow and a branch go together: give both. Nothing was done.');
+    throw context.refuse('A workflow and a branch go together: give both. Nothing was done.');
   }
   return {
     kind: 'workflowBranch',
-    workflow: checkedWorkflow(workflow),
-    branch: checkedBranch(branch),
+    workflow: context.checkedWorkflow(workflow),
+    branch: context.checkedBranch(branch),
     since: new Date(),
   };
 };
@@ -49,29 +34,31 @@ const namedTarget = (target: RunTarget): string =>
     ? `run ${target.runId}`
     : `the run of ${target.workflow} on ${target.branch}`;
 
-export const runWatchOps = (ctx: GitContext, limits: HubToolLimits): Pick<GitOps, RunWatchOps> => {
-  const { userId, sessionId, guarded, projectOf } = ctx;
+export const runWatchOps = (
+  deps: RunReportDeps,
+  context: RunWatchContext,
+  limits: { waitMs: number },
+): RunWatchOps => {
+  const { userId, sessionId, guarded, projectOf } = context;
 
   const refuseGone = (lookup: RunLookup, target: RunTarget, slug: string): void => {
     if (lookup.kind === 'gone') {
-      throw new HubToolError(
-        `${namedTarget(target)} is not in ${slug} on GitHub. Nothing was done.`,
-      );
+      throw context.refuse(`${namedTarget(target)} is not in ${slug} on GitHub. Nothing was done.`);
     }
   };
 
   return {
     watchRun: async (input) =>
       guarded('mcp__hub__watch_run', async (fence) => {
-        const target = targetOf(input);
+        const target = targetOf(context, input);
         const project = await projectOf();
-        const token = await gitTokenOf(userId);
+        const token = await deps.tokenOf(userId);
         const lookup = await readRun(token, project.slug, target);
         refuseGone(lookup, target, project.slug);
         if (lookup.kind === 'found' && isFinished(lookup.run)) {
           return [
             'It had already finished, so there is nothing to wait for and no watch was made:',
-            await runReport(token, project.slug, lookup.run, fence),
+            await runReport(deps, { token, slug: project.slug }, lookup.run, fence),
           ].join('\n');
         }
         const bound: RunTarget =
@@ -94,12 +81,12 @@ export const runWatchOps = (ctx: GitContext, limits: HubToolLimits): Pick<GitOps
 
     waitForRun: async (signal, input) =>
       guarded('mcp__hub__wait_for_run', async (fence) => {
-        const target = targetOf(input);
+        const target = targetOf(context, input);
         const project = await projectOf();
-        const token = await gitTokenOf(userId);
+        const token = await deps.tokenOf(userId);
         const deadline = Date.now() + limits.waitMs;
-        const resume = markSessionWaiting(userId, sessionId, 'checks');
-        const held = holdSignal(sessionId, userId);
+        const resume = context.markWaiting();
+        const held = context.holdSignal();
         const ending = AbortSignal.any([...(signal === undefined ? [] : [signal]), held.signal]);
         try {
           let last: string | null = null;
@@ -116,7 +103,12 @@ export const runWatchOps = (ctx: GitContext, limits: HubToolLimits): Pick<GitOps
             const lookup = await readRun(token, project.slug, target);
             refuseGone(lookup, target, project.slug);
             if (lookup.kind === 'found') {
-              const report = await runReport(token, project.slug, lookup.run, fence);
+              const report = await runReport(
+                deps,
+                { token, slug: project.slug },
+                lookup.run,
+                fence,
+              );
               if (isFinished(lookup.run)) return report;
               last = report;
             } else {
