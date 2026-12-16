@@ -47,7 +47,7 @@ export const VerdictStrip = ({
   const verdictBox = olderHeadSha === null ? look.box : 'bg-transparent border-line-strong';
   return (
     <section
-      aria-label="Dry-run verdict"
+      aria-label="Merge verdict"
       className={cx(
         'flex flex-wrap items-center gap-x-3.5 gap-y-2 border-b px-5 py-3 max-sm:px-3.5',
         verdictBox,
@@ -97,7 +97,7 @@ export const VerdictStrip = ({
       </span>
       <span className="ml-auto flex max-w-[300px] items-start gap-1.5 text-small leading-snug text-dim max-lg:ml-0 max-lg:max-w-none">
         <Icon name="lock" size={12} className="mt-px" />
-        Dry run. This page merges nothing; Chief merges on GitHub.
+        The hub holds the merge until every front-end path is driven on this head.
       </span>
     </section>
   );

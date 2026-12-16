@@ -24,7 +24,7 @@ const tabLines: Record<PullTab, string> = {
 };
 
 const proofLine =
-  'Each opens its proof: the drives, the paths they reached and the dry-run verdict. A rule sync from the hub opens its changed files on GitHub.';
+  'Each opens its proof: the drives, the paths they reached and the door verdict. A rule sync from the hub opens its changed files on GitHub.';
 
 const SECTION_ID = 'g-pulls';
 
@@ -98,7 +98,7 @@ export const ProjectPullList = ({ project }: { readonly project: Project }): Rea
         <PullNote>
           <span>
             <b>No pull requests yet.</b> When one of {project.name}’s agents opens a pull request,
-            it shows here with its dry-run verdict and its drives.
+            it shows here with its door verdict and its drives.
           </span>
         </PullNote>
       </>,

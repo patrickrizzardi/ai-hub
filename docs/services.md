@@ -551,7 +551,7 @@ tools it is true of): `git-tools` (`gitBlock.ts`), `ssh-tools` (`sshBlock.ts`), 
 
 The sections below cover what lets Chief review a pull request from its proof instead of its diff:
 an agent drives the real app in a recorded browser, the hub stores the recording as a proof
-artifact, and a dry-run verdict says whether the pull request would merge itself or needs Chief.
+artifact, and a door verdict says whether the pull request would merge itself or needs Chief.
 Nothing here merges anything. The pieces share this file's sandbox, hub-tool and volume machinery,
 so they are written up beside it.
 
@@ -742,22 +742,40 @@ opened rather than copied into the artifact. Agents make one with `artifact_crea
 
 ## The door verdict
 
-The door verdict is the hub's dry-run answer to "would this pull request merge itself?". It is
-computed per pull request per head commit, stored, and shown on the proof page. **It merges nothing,
-anywhere**: it reads GitHub with GET only and the hub's repository read-only
-(`doorVerdict/noMerge.test.ts` holds the module to that).
+The door verdict is the hub's answer to "would this pull request merge itself?". It is computed per
+pull request per head commit, stored, and shown on the proof page. The verdict module merges
+nothing: it reads GitHub with GET only and the hub's repository read-only
+(`doorVerdict/noMerge.test.ts` holds the module to that). The release sweep acts on it.
+
+### Front-end proof holds a merge
+
+A pull request that touches a front-end path is not merged, under "Never ask me" or the gated
+setting, until every such path was driven at its head. A _front-end path_ is a changed path (a
+rename's old path too) that matches `paths` of an entry in the base branch's `feature-map.json`; the
+entry is driven when a finished drive of that head visited one of its routes. A changed file in no
+entry is not front-end and never holds a merge; the proof page still lists it.
+
+- The gate applies only where `verification.json` maps `ui-proof` to a check. `waived`, `na` or no
+  manifest means no proof hold.
+- With `ui-proof` a check, a feature map that is missing or unreadable holds the merge.
+- Gated: the stored verdict is `noProof` with an `undrivenEntry` reason. "Never ask me": the sweep
+  reads the drives afresh at the head and holds with the same reasons.
+- `pr_read` shows the reason in its "Auto-merge: the hub is holding this pull request" line.
+- A drive that finishes later is picked up by the next sweep pass (every 2 minutes): a stored
+  `noProof` verdict that waits for a drive is recomputed once a finished drive at its head ended
+  after it was computed.
 
 ### The three verdicts
 
 | Verdict          | Meaning                                                                                                                                        |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `needsChief`     | A changed file or a label is a one-way door, or the list of changed files could not be read whole. Decided first: nothing else can override it |
-| `wouldAutoMerge` | CI is green and every changed file is in a feature-map entry whose routes a finished drive of this head visited                                |
+| `wouldAutoMerge` | CI is green and every feature-map entry a changed file touches has a route a finished drive of this head visited                               |
 | `noProof`        | Everything else. The reasons name what is missing                                                                                              |
 
 CI is green when at least one check passed, none failed or is pending, and no workflow run on the
 head is unfinished. Each reason has a kind (`door`, `diff`, `ci`, `map`, `undrivenEntry`,
-`unmappedFile`), text and the files, labels or entry ids it is about.
+`unmappedFile`, kept for rows stored before it stopped being a reason), text and the files, labels or entry ids it is about.
 
 **One-way doors** are defined only in `doorVerdict/doors.ts`: `migrations`, `money`, `auth`,
 `permissions`, `infra`, `deletions` and `explicit`. A door matches by path glob, by whole word of
@@ -795,13 +813,12 @@ yet). It is either a list of entries or `{ "entries": [...] }`:
 - `routes`: app route patterns, each starting with `/`. A `:param` segment matches any one
   non-empty segment. The query, hash and a trailing slash are ignored on both sides. An entry is
   _driven_ when a finished drive visited a matching route.
-- Every changed file must match some entry's `paths`; every touched entry must be driven. A file in
-  no entry is an `unmappedFile` reason and a touched entry no drive reached is an `undrivenEntry`
-  reason.
+- Every touched entry must be driven: a touched entry no drive reached is an `undrivenEntry`
+  reason. A changed file in no entry is not front-end and gives no reason.
 - A missing map, an unparsable one (not JSON, wrong shape, a duplicate id) or one the hub cannot read
   (the commit is not in the hub's repository, over the read cap) gives `noProof` with a `map` reason
-  naming the problem. This repository has no `feature-map.json`, so its own pull requests can only
-  be `needsChief` or `noProof`.
+  naming the problem. This repository's `feature-map.json` is generated by
+  `tools/generate-feature-map.mjs` (the `feature-map-fresh` check keeps it current).
 
 Which drives count: those of the same user and project with the pull request number and whose
 recorded head SHA is a prefix of the head commit, ended and with status `finished`. `failed` and

@@ -10,7 +10,7 @@ import { readChangedFiles, readCi, readPullRequest, readReadinessFacts } from '.
 import { CHANGED_FILES_KEPT, drivesAt, saveVerdict, storedVerdicts } from './store';
 
 /*
- * The dry-run door verdict of a pull request (shared/validation/DoorVerdict.ts has the contract),
+ * The door verdict of a pull request (shared/validation/DoorVerdict.ts has the contract),
  * computed on demand (and by the sweep, sweep.ts): read the pull request, then everything else at the head commit it named, then
  * read the pull request again, and store the verdict only when the head has not moved. Reads GitHub
  * with GET only and the hub's repository read-only; it merges nothing, and no path in this module

@@ -47,7 +47,7 @@ describe('the proof comment body, which quotes pull request text anyone can choo
 
   test('keeps the whole body after a reason that opens an HTML comment', () => {
     const body = renderProofComment(viewWith(['<!-- hides the rest']), 'https://hub.example');
-    expect(Bun.markdown.html(body)).toContain('Dry run: the hub merges nothing');
+    expect(Bun.markdown.html(body)).toContain('The hub holds the merge until every front-end path');
   });
 
   test('shows each waived kind with its reason, apart from the verdict reasons', () => {
