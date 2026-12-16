@@ -1,8 +1,8 @@
 import * as v from 'valibot';
 import { Op, QueryTypes, literal } from 'sequelize';
+import type { FindAttributeOptions } from 'sequelize';
 import { sequelize } from '../../database/models';
 import Session from '../../database/models/Session';
-import TaskVerification from '../../database/models/TaskVerification';
 import { SessionsQuerySchema } from '../../../shared/validation/Session';
 import type { SessionTreeEntry, SessionView } from '../../../shared/validation/Session';
 import { LibraryError } from '../library/errors';
@@ -92,7 +92,7 @@ const runningBelow = async (
 const baseView = (
   session: Session,
   activity: RunActivity,
-  { account, verifiesTaskId, hubVerifier, observes }: Omit<ViewReads, 'agentsRunning'>,
+  { account, verifiesTaskId, hubVerifier, observes, dispatched }: Omit<ViewReads, 'agentsRunning'>,
 ): Omit<SessionView, 'agentsRunning' | 'active'> => ({
   id: session.id,
   title: session.title,
@@ -115,7 +115,7 @@ const baseView = (
   handedTo: session.handedOver ? session.parentSessionId : null,
   // a verifier has no parent on purpose, so "no parent" does not mean the owner started it
   // the brief marks an agent's dispatch for good, though its parent link can be nulled
-  dispatched: session.originalBrief !== null,
+  dispatched,
   verifiesTaskId: verifiesTaskId ?? null,
   observes,
   hubVerifier,
@@ -136,15 +136,16 @@ interface ViewReads {
   verifiesTaskId: number | undefined;
   hubVerifier: SessionView['hubVerifier'];
   observes: string | null;
+  dispatched: boolean;
   agentsRunning: number;
 }
 
 const toView = (
   session: Session,
   activity: RunActivity,
-  { account, verifiesTaskId, hubVerifier, observes, agentsRunning }: ViewReads,
+  { account, verifiesTaskId, hubVerifier, observes, dispatched, agentsRunning }: ViewReads,
 ): SessionView => ({
-  ...baseView(session, activity, { account, verifiesTaskId, hubVerifier, observes }),
+  ...baseView(session, activity, { account, verifiesTaskId, hubVerifier, observes, dispatched }),
   agentsRunning,
   active: activity.state !== 'idle' || agentsRunning > 0,
 });
@@ -154,39 +155,89 @@ const toView = (
 const observedRootsOf = async (ids: ReadonlyArray<string>): Promise<Map<string, string>> => {
   if (ids.length === 0) return new Map();
   const rows = await sequelize.query<{ sessionId: string; rootSessionId: string }>(
-    `SELECT "sessionId", "rootSessionId" FROM "observerSessions" WHERE "sessionId" IN (:ids)`,
-    { replacements: { ids }, type: QueryTypes.SELECT },
+    `SELECT "sessionId", "rootSessionId" FROM "observerSessions" WHERE "sessionId" = ANY($1::uuid[])`,
+    { bind: [[...ids]], type: QueryTypes.SELECT },
   );
   return new Map(rows.map((row) => [row.sessionId, row.rootSessionId]));
 };
 
+const verificationsOf = async (
+  ids: ReadonlyArray<string>,
+): Promise<Array<{ sessionId: string; taskId: number; lens: string }>> =>
+  sequelize.query(
+    `SELECT "sessionId", "taskId"::int AS "taskId", "lens" FROM "taskVerifications" WHERE "sessionId" = ANY($1::uuid[])`,
+    { bind: [[...ids]], type: QueryTypes.SELECT },
+  );
+
 // The sessions of one answer are one user's: every read here is scoped to the caller.
-const viewsOf = async (sessions: Array<Session>): Promise<Array<SessionView>> => {
+const viewsOfRows = async (rows: Array<SessionRow>): Promise<Array<SessionView>> => {
+  const sessions = rows.map(({ session }) => session);
   const ids = sessions.map((session) => session.id);
   const userId = sessions[0]?.userId ?? null;
   const running = unclosedSessionIds();
   const [activity, accounts, verifications, below, watched] = await Promise.all([
     runActivity(ids),
     userId === null ? new Map<string, EffectiveAccount>() : effectiveAccounts(userId, ids),
-    TaskVerification.findAll({
-      attributes: ['sessionId', 'taskId', 'lens'],
-      where: { sessionId: ids },
-    }),
+    verificationsOf(ids),
     userId === null ? new Map<string, number>() : runningBelow(userId, running),
     observedRootsOf(ids),
   ]);
   const verifies = new Map(verifications.map((row) => [row.sessionId, row.taskId]));
   const hubVerifiers = new Map(verifications.map((row) => [row.sessionId, { lens: row.lens }]));
-  return sessions.map((session) =>
+  return rows.map(({ session, dispatched }) =>
     toView(session, activity.get(session.id) ?? NO_ACTIVITY, {
       account: accounts.get(session.id),
       verifiesTaskId: verifies.get(session.id),
       hubVerifier: hubVerifiers.get(session.id) ?? null,
       observes: watched.get(session.id) ?? null,
+      dispatched,
       agentsRunning: below.get(session.id) ?? 0,
     }),
   );
 };
+
+interface SessionRow {
+  session: Session;
+  dispatched: boolean;
+}
+
+const viewsOf = async (sessions: Array<Session>): Promise<Array<SessionView>> =>
+  viewsOfRows(sessions.map((session) => ({ session, dispatched: session.originalBrief !== null })));
+
+const DISPATCHED_FLAG = 'dispatched';
+
+const SESSION_VIEW_COLUMNS: FindAttributeOptions = [
+  'id',
+  'userId',
+  'title',
+  'agentId',
+  'projectId',
+  'noProject',
+  'retired',
+  'replacedBySessionId',
+  'parentSessionId',
+  'contextTokens',
+  'contextWindow',
+  'createdAt',
+  'updatedAt',
+  'paused',
+  'ownerHold',
+  'agentHold',
+  'pausedByAgentId',
+  'holdStopped',
+  'handedOver',
+  'mode',
+  'pinnedAccountId',
+  [literal('"originalBrief" IS NOT NULL'), DISPATCHED_FLAG],
+];
+
+const viewsOfListed = async (sessions: Array<Session>): Promise<Array<SessionView>> =>
+  viewsOfRows(
+    sessions.map((session) => ({
+      session,
+      dispatched: session.getDataValue(DISPATCHED_FLAG as never) === true,
+    })),
+  );
 
 // The row of a session the user owns, or notFound. The id is checked for shape first, because the
 // column is a uuid and anything else would reach Postgres as a cast error.
@@ -313,8 +364,9 @@ export const findAllSessions = async (
   input: unknown = {},
 ): Promise<Array<SessionView>> => {
   const { topLevel } = v.parse(SessionsQuerySchema, input);
-  return viewsOf(
+  return viewsOfListed(
     await Session.findAll({
+      attributes: SESSION_VIEW_COLUMNS,
       where:
         topLevel === 'true'
           ? {
