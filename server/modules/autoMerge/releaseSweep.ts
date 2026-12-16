@@ -8,8 +8,9 @@ import type { ListedPull } from '../pullList/githubPulls';
 import { moveSession, sendHubMessage } from '../sessions/dispatch';
 import { gitOutcome } from '../sessions/hubGit';
 import { sessionsOfPulls } from '../sessionPulls/store';
+import { frontEndProofRefusal } from '../doorVerdict';
 import { refreshVerdict } from '../doorVerdict/refresh';
-import { storedVerdicts, verdictStatesByPull } from '../doorVerdict/store';
+import { lastFinishedDriveEnds, storedVerdicts, verdictStatesByPull } from '../doorVerdict/store';
 import { verdictIsStale } from '../doorVerdict/staleness';
 import { WorktreeError } from '../worktrees/errors';
 import { readPull, repoInfo } from '../worktrees/github';
@@ -181,11 +182,22 @@ const mergeNeverAsk = async (pass: Pass, pull: ListedPull): Promise<void> => {
     baseRef: pull.baseRef,
     headSha: pull.headSha,
   });
-  if (refusal !== null) {
-    holdPull(pass, pull, refusal);
+  const unproven =
+    refusal ??
+    (await frontEndProofRefusal({
+      userId: project.userId,
+      projectId: project.id,
+      token,
+      slug: project.slug,
+      baseRef: pull.baseRef,
+      headSha: pull.headSha,
+      prNumber: pull.number,
+    }));
+  if (unproven !== null) {
+    holdPull(pass, pull, unproven);
     noteProblem(
       key,
-      `The hub did not merge pull request #${pull.number} of project ${project.id}: ${refusal}`,
+      `The hub did not merge pull request #${pull.number} of project ${project.id}: ${unproven}`,
     );
     return;
   }
@@ -193,7 +205,7 @@ const mergeNeverAsk = async (pass: Pass, pull: ListedPull): Promise<void> => {
     pass,
     pull,
     (base, how) =>
-      `The hub merges pull request #${pull.number} "${pull.headRef}" into ${base} by ${how}: the project's merge setting is 'never ask' and every check passed on ${shortSha(pull.headSha)}.`,
+      `The hub merges pull request #${pull.number} "${pull.headRef}" into ${base} by ${how}: the project's merge setting is 'never ask', every check passed and every front-end path it touches was driven on ${shortSha(pull.headSha)}.`,
   );
   try {
     await runGitAction(project.userId, fields);
@@ -340,6 +352,11 @@ const releaseGated = async (
     project.id,
     waiting.map(({ number }) => number),
   );
+  const driveEnds = await lastFinishedDriveEnds(
+    project.userId,
+    project.id,
+    waiting.map(({ number }) => number),
+  );
   forgetClosedRefusals(project, pulls);
   for (const pull of waiting) {
     const verdict = verdicts.get(pull.number);
@@ -350,10 +367,19 @@ const releaseGated = async (
         continue;
       }
       if (verdict.verdict === 'noProof') {
+        holdPull(
+          pass,
+          pull,
+          `its verdict is noProof: ${verdict.reasons.map((reason) => reason.text).join('; ')}`,
+        );
         await withdrawWaiting(project, pull, verdict.verdict);
         continue;
       }
-      if (verdictIsStale(pull, states.get(pull.number) ?? [], now)) continue;
+      if (
+        verdictIsStale(pull, states.get(pull.number) ?? [], now, driveEnds.get(pull.number) ?? [])
+      ) {
+        continue;
+      }
       if (verdict.verdict === 'wouldAutoMerge') {
         const refused = refusedHeads.get(`${project.id}:${pull.number}`);
         if (refused?.headSha === pull.headSha) {

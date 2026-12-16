@@ -1,5 +1,5 @@
 import type { ListedPull } from '../pullList/githubPulls';
-import type { StoredVerdictState } from './store';
+import type { FinishedDriveEnd, StoredVerdictState } from './store';
 
 /*
  * Whether the stored verdict of an open pull request still says what GitHub would now, decided from
@@ -13,7 +13,9 @@ import type { StoredVerdictState } from './store';
  *    check app or commit status has no workflow run) or failed (a re-run on the same head can pass), or, within
  *    CI_REGISTERING_WINDOW_MS of the read, no check had registered yet (a push's checks appear a
  *    few seconds after it; an older read with none is a repository without CI, left alone);
- *  - it carries no CI reading (a row stored before verdicts recorded one).
+ *  - it carries no CI reading (a row stored before verdicts recorded one);
+ *  - it waits for a drive (noProof naming an undriven entry) and a drive finished at this head
+ *    after it was computed.
  */
 
 export const CI_REGISTERING_WINDOW_MS = 15 * 60_000;
@@ -31,12 +33,21 @@ export const verdictIsStale = (
   pull: Pick<ListedPull, 'headSha' | 'baseRef' | 'labels'>,
   stored: ReadonlyArray<StoredVerdictState>,
   now: Date,
+  driveEnds: ReadonlyArray<FinishedDriveEnd>,
 ): boolean => {
   const current = stored.find((row) => row.headSha === pull.headSha);
   if (current === undefined) return true;
   if (current.baseRef !== pull.baseRef) return true;
   if (!sameLabels(current.labels, pull.labels)) return true;
   if (current.ci === null) return true;
+  if (
+    current.waitsForDrive &&
+    driveEnds.some(
+      (end) => pull.headSha.startsWith(end.prHeadSha) && end.endedAt > current.computedAt,
+    )
+  ) {
+    return true;
+  }
   if (current.ci.running > 0) return true;
   if (current.ci.checks.some((check) => check.verdict === 'pending' || check.verdict === 'fail')) {
     return true;

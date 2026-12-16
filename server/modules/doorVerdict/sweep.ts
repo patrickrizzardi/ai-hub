@@ -15,7 +15,7 @@ import { keepRequiredChecks } from '../requiredChecks/keep';
 import { asBackground } from '../github/callContext';
 import { DoorVerdictError } from './errors';
 import { refreshVerdict } from './refresh';
-import { verdictStatesByPull } from './store';
+import { lastFinishedDriveEnds, verdictStatesByPull } from './store';
 import { verdictIsStale } from './staleness';
 
 /*
@@ -171,9 +171,16 @@ const sweepOnce = async (now: Date): Promise<SweepSummary> => {
         project.id,
         pulls.map((pull) => pull.number),
       );
+      const driveEnds = await lastFinishedDriveEnds(
+        project.userId,
+        project.id,
+        pulls.map((pull) => pull.number),
+      );
       for (const pull of pulls) {
         if (isRulesSyncHead({ ref: pull.headRef, repoSlug: pull.headRepoSlug }, slug)) continue;
-        if (verdictIsStale(pull, stored.get(pull.number) ?? [], now)) {
+        if (
+          verdictIsStale(pull, stored.get(pull.number) ?? [], now, driveEnds.get(pull.number) ?? [])
+        ) {
           const result = await refreshVerdict(project.userId, project.id, pull.number);
           summary.refreshed += 1;
           if (!result.ok && stopsUser(result.error)) throw result.error;
