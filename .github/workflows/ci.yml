@@ -68,6 +68,7 @@ jobs:
           path: /home/runner/pw-browsers
           key: playwright-browsers-${{ runner.os }}-${{ hashFiles('bun.lock') }}
       - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/drop-microsoft-apt-source
       # The sandbox tests need bubblewrap, and the browser tests draw text with these fonts.
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends bubblewrap fonts-liberation fonts-dejavu-core
       # Ubuntu 24.04 refuses unprivileged user namespaces by default, which bubblewrap needs.

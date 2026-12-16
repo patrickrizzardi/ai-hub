@@ -11,6 +11,7 @@ import { isWaiting, statusLabels } from '@/lib/cards';
 import type { CardActions } from '../useCardActions';
 import type { CardIndex } from '../logic/model';
 import { cardNumber, groups, nextStep, openDependencies } from '../logic/model';
+import { checkBoardTitle } from '../logic/title';
 import type { BoardData } from './BoardContext';
 import { StatusDot, StatusPill, statusStyle } from './Atoms';
 import { BoardIcon } from './BoardIcon';
@@ -102,10 +103,16 @@ const Title = ({
   readonly actions: CardActions;
 }): ReactElement => {
   const [draft, setDraft] = useState(task.title);
+  const [invalid, setInvalid] = useState<string | null>(null);
   const editing = actions.edit?.key === 'title';
   const save = async (): Promise<void> => {
-    const title = draft.trim();
-    if (title === '' || title === task.title) {
+    const checked = checkBoardTitle(draft);
+    if (!checked.valid) {
+      setInvalid(checked.message);
+      return;
+    }
+    const { title } = checked;
+    if (title === task.title) {
       actions.closeEdit();
       return;
     }
@@ -120,6 +127,7 @@ const Title = ({
         title="Click to rename"
         onClick={() => {
           setDraft(task.title);
+          setInvalid(null);
           actions.openEdit('title');
         }}
         className="-mx-1.5 cursor-text rounded-control px-1.5 py-0.5 text-left text-[17px] leading-[1.3] font-semibold hover:bg-surface-2"
@@ -135,7 +143,10 @@ const Title = ({
           aria-label="Card title"
           value={draft}
           autoFocus
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={(event) => {
+            setDraft(event.target.value);
+            setInvalid(null);
+          }}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
               event.preventDefault();
@@ -153,6 +164,11 @@ const Title = ({
           Cancel
         </Button>
       </div>
+      {invalid === null ? null : (
+        <span role="alert" className="text-meta text-crit">
+          {invalid}
+        </span>
+      )}
       <Failure scope="title" task={task} data={data} actions={actions} now={task.title} />
     </div>
   );
