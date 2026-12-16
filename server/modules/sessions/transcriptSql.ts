@@ -40,6 +40,8 @@ const NUL_FREE_JSONB = String.raw`(CASE WHEN strpos("payload"::text, '\u0000') >
  * into jsonb once, with the entry's timestamp (the CLI's, else the row's createdAt). `where` narrows
  * the rows read before any payload is parsed; it is SQL written by the caller, never input.
  */
+export const TRANSCRIPT_TYPES_SQL = `('user', 'assistant', 'attachment')`;
+
 export const storedCte = (where = 'true'): string => `"stored" AS MATERIALIZED (
   SELECT "id", "type", "fromSessionId", "payload",
     COALESCE("payload"->>'timestamp',
@@ -47,7 +49,7 @@ export const storedCte = (where = 'true'): string => `"stored" AS MATERIALIZED (
   FROM (
     SELECT "id", "createdAt", "type", "fromSessionId", ${NUL_FREE_JSONB} AS "payload"
     FROM "sessionMessages"
-    WHERE "sessionId" = $1 AND "subpath" = '' AND "type" IN ('user', 'assistant', 'attachment')
+    WHERE "sessionId" = $1 AND "subpath" = '' AND "type" IN ${TRANSCRIPT_TYPES_SQL}
       AND ${where}
     OFFSET 0
   ) AS "parsed"
@@ -61,7 +63,7 @@ export const storedCte = (where = 'true'): string => `"stored" AS MATERIALIZED (
  * thinking or tool block of the same entry sort in the order the entry holds them. An image block
  * is left out here, before it is split, since its base64 can be megabytes.
  */
-export const ORDERED_BLOCKS_PATH =
+const ORDERED_BLOCKS_PATH =
   '$[*] ? (@.type == "tool_use" || @.type == "tool_result" || @.type == "thinking" || @.type == "text")';
 
 /*
@@ -114,7 +116,7 @@ export const UUID_PATTERN =
 
 const replyToolList = REPLY_TOOLS.map((name) => `'${name}'`).join(', ');
 
-export const ITEMS_CTES = `${storedCte()}, "entries" AS (
+export const itemsCte = (rowsWhere: string): string => `${storedCte(rowsWhere)}, "entries" AS (
   SELECT "id", "timestamp", "fromSessionId",
     "payload"->'origin' AS "origin", "payload"->'isCompactSummary' AS "isCompactSummary",
     CASE WHEN "type" = 'attachment' THEN 'user' ELSE "type" END AS "role",
@@ -154,13 +156,10 @@ export const ITEMS_CTES = `${storedCte()}, "entries" AS (
     ) IN ('[Request interrupted by user]', '[Request interrupted by user for tool use]'), false)
 ), ${BLOCKS_CTE}, "uses" AS (
   SELECT "id", "ord", "timestamp", "useId" AS "toolId", "name",
-    ${labelInput('$4')} AS "input",
+    ${labelInput('$2')} AS "input",
     "cwd"
   FROM "blocks"
   WHERE "type" = 'assistant' AND "kind" = 'tool_use'
-), "firstUses" AS (
-  SELECT DISTINCT ON ("toolId") "toolId", "timestamp", "name"
-  FROM "uses" ORDER BY "toolId", "id", "ord"
 ), "results" AS (
   SELECT "id", "ord", "timestamp", "resultFor" AS "toolId",
     "isError" = 'true'::jsonb AS "isError",
@@ -171,6 +170,19 @@ export const ITEMS_CTES = `${storedCte()}, "entries" AS (
     "meta"->>'${QUESTION_META}' AS "questionId"
   FROM "blocks"
   WHERE "type" = 'user' AND "kind" = 'tool_result'
+), "batchUses" AS (
+  SELECT DISTINCT ON ("toolId") "toolId", "timestamp", "name"
+  FROM "uses" WHERE "toolId" IS NOT NULL ORDER BY "toolId", "id", "ord"
+), "firstUses" AS (
+  SELECT DISTINCT ON ("toolId") "toolId", "timestamp", "name"
+  FROM (
+    SELECT "toolId", "startedAt" AS "timestamp", "name", 0 AS "rank"
+    FROM "sessionToolUses"
+    WHERE "sessionId" = $1 AND "toolId" IN (SELECT "toolId" FROM "results")
+    UNION ALL
+    SELECT "toolId", "timestamp", "name", 1 FROM "batchUses"
+  ) AS "candidates"
+  ORDER BY "toolId", "rank"
 ), "items" AS (
   SELECT "id", COALESCE("textOrd", 0)::bigint AS "ord", 0 AS "sub", 'message' AS "kind", "role", "midTurn", "texts", "timestamp",
     "fromSessionId", "origin", "isCompactSummary", NULL::text AS "toolId", NULL::text AS "name", NULL::jsonb AS "input",
@@ -196,7 +208,7 @@ export const ITEMS_CTES = `${storedCte()}, "entries" AS (
   SELECT "results"."id", "results"."ord", 0, 'toolResult', NULL, NULL, NULL, "results"."timestamp",
     NULL, NULL, NULL, "results"."toolId", NULL, NULL, NULL, "results"."isError",
     left("results"."output", CASE WHEN "firstUses"."name" IN (${replyToolList})
-      THEN ${REPLY_OUTPUT_MAX} ELSE ${TOOL_OUTPUT_MAX} END + $4::int + 1),
+      THEN ${REPLY_OUTPUT_MAX} ELSE ${TOOL_OUTPUT_MAX} END + $2::int + 1),
     "results"."childSessionId", "firstUses"."timestamp", "firstUses"."name", NULL, NULL,
     "results"."questionId", NULL
   FROM "results" LEFT JOIN "firstUses" ON "firstUses"."toolId" = "results"."toolId"

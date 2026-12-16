@@ -25,7 +25,8 @@ import { loadRedactor } from '../secrets/userRedactor';
 import { afterHubBlock, withoutHubMessage } from './hubMessage';
 import { withoutInterruptNote } from './interruptNote';
 import { ownedSession } from './sessions';
-import { ITEMS_CTES, UUID_PATTERN } from './transcriptSql';
+import { numberTranscript, ENTRY_NUMBERING_VERSION } from './transcriptNumbering';
+import { itemsCte, TRANSCRIPT_TYPES_SQL, UUID_PATTERN } from './transcriptSql';
 
 /*
  * What a session's conversation said and did, read from the transcript the SDK mirrors into sessionMessages
@@ -74,10 +75,14 @@ import { ITEMS_CTES, UUID_PATTERN } from './transcriptSql';
  * payload beside each: an image block is megabytes of base64, and copying it through the CTEs was
  * most of a page's time for a session with images; what is left is the parse, which no query can
  * skip (`git log --grep=jsonb_path_query_array`). The `index` is an
- * entry's place among the messages, thinking, tool blocks and shared images, counted in SQL too, so
- * a page is the rows after an index with no scan in the application. Entries are only ever
- * appended, so an index never moves while this numbering stands; a change to what is counted
- * renumbers every session (adding thinking did), which the client survives by checking the last
+ * entry's place among the messages, thinking, tool blocks and shared images. The number of entries
+ * each row yields is stored on the row (sessionMessages.entryCount, transcriptNumbering.ts), counted
+ * once by the read that first meets the row, so a page sums those counts, takes the rows its
+ * entries lie in and parses only those. A result's call may lie on an earlier page, so the calls'
+ * names and times are kept in sessionToolUses by the same count. Entries are only ever appended,
+ * so an index never moves while this numbering stands; a change to what is counted renumbers every
+ * session (adding thinking did) and needs ENTRY_NUMBERING_VERSION bumped, which makes every
+ * stored count read as not counted yet. The client survives a renumbering by checking the last
  * entry it holds against the server's (Transcript.ts).
  *
  * Files (files/, migration 151) ride on their message the same way, in `files`, from their own table.
@@ -116,12 +121,21 @@ import { ITEMS_CTES, UUID_PATTERN } from './transcriptSql';
  */
 
 const SQL = `
-WITH ${ITEMS_CTES}, "indexed" AS (
-  SELECT *, row_number() OVER (ORDER BY "id", "ord", "sub") - 1 AS "index" FROM "items"
+WITH "counted" AS (
+  SELECT "id", "entryCount"::bigint AS "size",
+    sum("entryCount") OVER (ORDER BY "id") - "entryCount" AS "start"
+  FROM "sessionMessages"
+  WHERE "sessionId" = $1 AND "subpath" = '' AND "type" IN ${TRANSCRIPT_TYPES_SQL}
+    AND "entryCountVersion" = $3 AND "entryCount" > 0
+), "pageRows" AS (
+  SELECT "id", "start" FROM "counted" WHERE "start" + "size" > $4 + 1 AND "start" <= $4 + $5
+), ${itemsCte('"id" IN (SELECT "id" FROM "pageRows")')}, "indexed" AS (
+  SELECT *, (SELECT min("start") FROM "pageRows") + row_number() OVER (ORDER BY "id", "ord", "sub") - 1 AS "index"
+  FROM "items"
 ), "page" AS (
-  SELECT * FROM "indexed" WHERE "index" > $2 ORDER BY "index" LIMIT $3
+  SELECT * FROM "indexed" WHERE "index" > $4 ORDER BY "index" LIMIT $5
 )
-SELECT (SELECT count(*) FROM "items") AS "total", "page".*
+SELECT (SELECT COALESCE(sum("size"), 0)::bigint FROM "counted") AS "total", "page".*
 FROM (SELECT 1) AS "one"
 LEFT JOIN "page" ON true
 ORDER BY "page"."index"`;
@@ -450,8 +464,9 @@ export const findTranscript = async (
   const { limit = TRANSCRIPT_DEFAULT_LIMIT, after } = v.parse(TranscriptQuerySchema, input);
   // first, since how much SQL hands over past a cut depends on the user's longest value
   const redactor = await loadRedactor(userId);
+  await numberTranscript(session.id, redactor.reach);
   const rows = await sequelize.query<Row>(SQL, {
-    bind: [session.id, after ?? -1, limit, redactor.reach],
+    bind: [session.id, redactor.reach, ENTRY_NUMBERING_VERSION, after ?? -1, limit],
     type: QueryTypes.SELECT,
   });
   const images = await pageImages(session.id, rows);
