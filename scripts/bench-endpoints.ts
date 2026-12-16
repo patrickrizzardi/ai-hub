@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import { QueryTypes } from 'sequelize';
+import type { SshUntil } from '../shared/validation/SshAccess';
 import { createSession } from '../server/modules/auth/sessions';
 import { proposeChange } from '../server/modules/library/changePropose';
 import { sequelize } from '../server/database/models';
@@ -419,11 +420,36 @@ const runDecisions = async (
         fields: {},
       })
     ).entry.id;
+  const openCard = await firstRow(
+    `SELECT "id" FROM "tasks" WHERE "userId" = ${userId} AND "status" NOT IN ('done', 'cancelled') ORDER BY "id" DESC LIMIT 1`,
+  );
+  const openCardId = Number(openCard?.['id']);
+  const fileSsh =
+    (until: SshUntil) =>
+    async (tag: string): Promise<number> =>
+      (
+        await proposeChange(proposer, {
+          kind: 'sshAccess',
+          targetId: null,
+          reason: `bench ${tag}`,
+          fields: { agentId, until, level: 'admin', chatUntil: null },
+        })
+      ).entry.id;
   const summaries: Array<Summary> = [];
-  for (const [name, file] of [
+  const decisions: Array<readonly [string, (tag: string) => Promise<number>]> = [
     ['approve a rule create', fileRule],
     ['approve an agent update', fileAgentEdit],
-  ] as const) {
+    ['approve SSH access for hours', fileSsh({ kind: 'hours', hours: 1 })],
+    ...(Number.isInteger(openCardId)
+      ? [
+          [
+            'approve SSH access until a card',
+            fileSsh({ kind: 'task', taskId: openCardId }),
+          ] as const,
+        ]
+      : []),
+  ];
+  for (const [name, file] of decisions) {
     const measures: Array<Measured> = [];
     for (let rep = 0; rep < reps; rep += 1) {
       const id = await file('approve');
