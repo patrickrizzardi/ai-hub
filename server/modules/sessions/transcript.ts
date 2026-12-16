@@ -9,29 +9,13 @@ import {
 import type { Sender, Transcript } from '../../../shared/validation/Transcript';
 import type { SessionFile } from '../../../shared/validation/SessionFile';
 import type { SessionImage } from '../../../shared/validation/SessionImage';
-import {
-  outputMaxFor,
-  REPLY_OUTPUT_MAX,
-  REPLY_TOOLS,
-  TOOL_OUTPUT_MAX,
-} from '../../../shared/validation/ToolEvent';
+import { outputMaxFor } from '../../../shared/validation/ToolEvent';
 import { withoutLibraryNote } from '../claude/context/libraryNote';
 import { withoutNotes } from '../claude/context/relevanceNotes';
 import { withoutRules } from '../claude/context/relevanceRules';
 import { isAttachmentBlock } from '../claude/turnInput';
 import { PROMPT_TAGS } from '../claude/promptTags';
-import {
-  ASK_USER_TOOL,
-  CHILD_SESSION_META,
-  DISPATCH_TOOL,
-  QUESTION_META,
-  SHARE_FILE_TOOL,
-  SHARE_IMAGE_TOOL,
-  SHARED_FILE_META,
-  SHARED_IMAGE_META,
-  durationBetween,
-  toolLabel,
-} from '../claude/toolEvents';
+import { ASK_USER_TOOL, DISPATCH_TOOL, durationBetween, toolLabel } from '../claude/toolEvents';
 import { FILE_COLUMNS, toFile } from '../files/store';
 import type { FileRow } from '../files/store';
 import { IMAGE_COLUMNS, toImage } from '../images/store';
@@ -41,7 +25,7 @@ import { loadRedactor } from '../secrets/userRedactor';
 import { afterHubBlock, withoutHubMessage } from './hubMessage';
 import { withoutInterruptNote } from './interruptNote';
 import { ownedSession } from './sessions';
-import { BLOCKS_CTE, labelInput, ORDERED_BLOCKS_PATH, storedCte } from './transcriptSql';
+import { ITEMS_CTES, UUID_PATTERN } from './transcriptSql';
 
 /*
  * What a session's conversation said and did, read from the transcript the SDK mirrors into sessionMessages
@@ -131,119 +115,8 @@ import { BLOCKS_CTE, labelInput, ORDERED_BLOCKS_PATH, storedCte } from './transc
  * makes the cut, so a value straddling it never shows in part and the reload matches the live view.
  */
 
-// A uuid's text, for a stored message id that must be one before it is cast. A constant.
-const UUID_PATTERN =
-  '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
-
-// The reply tools' names as an SQL list. They are constants, never input.
-const replyToolList = REPLY_TOOLS.map((name) => `'${name}'`).join(', ');
-
 const SQL = `
-WITH ${storedCte()}, "entries" AS (
-  SELECT "id", "timestamp", "fromSessionId",
-    "payload"->'origin' AS "origin", "payload"->'isCompactSummary' AS "isCompactSummary",
-    CASE WHEN "type" = 'attachment' THEN 'user' ELSE "type" END AS "role",
-    ("type" = 'attachment') AS "midTurn",
-    CASE WHEN "type" = 'attachment' THEN "payload"->'attachment'->>'source_uuid'
-      ELSE "payload"->>'uuid' END AS "messageUuid",
-    CASE
-      WHEN "type" = 'attachment' AND jsonb_typeof("payload"->'attachment'->'prompt') = 'array'
-        THEN jsonb_path_query_array("payload"->'attachment'->'prompt', '$[*] ? (@.type == "text").text')
-      WHEN "type" = 'attachment' THEN jsonb_build_array("payload"->'attachment'->'prompt')
-      WHEN jsonb_typeof("payload"->'message'->'content') = 'string'
-        THEN jsonb_build_array("payload"->'message'->'content')
-      ELSE jsonb_path_query_array("payload"->'message'->'content', '$[*] ? (@.type == "text").text')
-    END AS "texts",
-    -- where the entry's first text block stands among its ordered blocks (BLOCKS_CTE's ord), so the
-    -- message sorts among the entry's thinking and tool blocks in the order the entry holds them
-    CASE WHEN jsonb_typeof("payload"->'message'->'content') = 'array' THEN (
-      SELECT min("t"."position")
-      FROM jsonb_array_elements(jsonb_path_query_array("payload"->'message'->'content', '${ORDERED_BLOCKS_PATH}'))
-        WITH ORDINALITY AS "t"("block", "position")
-      WHERE "t"."block"->>'type' = 'text'
-    ) END AS "textOrd"
-  FROM "stored"
-  WHERE ("type" IN ('user', 'assistant')
-         OR ("type" = 'attachment'
-             AND "payload"->'attachment'->>'type' = 'queued_command'
-             AND "payload"->'attachment'->>'commandMode' = 'prompt'))
-    AND NOT COALESCE("type" = 'user' AND (
-      CASE jsonb_typeof("payload"->'message'->'content')
-        WHEN 'string' THEN "payload"->'message'->'content' #>> '{}'
-        WHEN 'array' THEN CASE
-          WHEN jsonb_array_length("payload"->'message'->'content') = 1
-            AND "payload"->'message'->'content'->0->>'type' = 'text'
-          THEN "payload"->'message'->'content'->0->>'text'
-        END
-      END
-    ) IN ('[Request interrupted by user]', '[Request interrupted by user for tool use]'), false)
-), ${BLOCKS_CTE}, "uses" AS (
-  SELECT "id", "ord", "timestamp", "useId" AS "toolId", "name",
-    ${labelInput('$4')} AS "input",
-    "cwd"
-  FROM "blocks"
-  WHERE "type" = 'assistant' AND "kind" = 'tool_use'
-), "firstUses" AS (
-  SELECT DISTINCT ON ("toolId") "toolId", "timestamp", "name"
-  FROM "uses" ORDER BY "toolId", "id", "ord"
-), "results" AS (
-  SELECT "id", "ord", "timestamp", "resultFor" AS "toolId",
-    "isError" = 'true'::jsonb AS "isError",
-    COALESCE("output", '') AS "output",
-    "meta"->>'${CHILD_SESSION_META}' AS "childSessionId",
-    "meta"->>'${SHARED_IMAGE_META}' AS "imageId",
-    "meta"->>'${SHARED_FILE_META}' AS "fileId",
-    "meta"->>'${QUESTION_META}' AS "questionId"
-  FROM "blocks"
-  WHERE "type" = 'user' AND "kind" = 'tool_result'
-), "items" AS (
-  SELECT "id", COALESCE("textOrd", 0)::bigint AS "ord", 0 AS "sub", 'message' AS "kind", "role", "midTurn", "texts", "timestamp",
-    "fromSessionId", "origin", "isCompactSummary", NULL::text AS "toolId", NULL::text AS "name", NULL::jsonb AS "input",
-    NULL::text AS "cwd", NULL::boolean AS "isError", NULL::text AS "output",
-    NULL::text AS "childSessionId", NULL::text AS "useTimestamp", NULL::text AS "useName",
-    "messageUuid", NULL::text AS "imageId", NULL::text AS "questionId", NULL::text AS "fileId"
-  FROM "entries"
-  WHERE EXISTS (
-    SELECT 1 FROM jsonb_array_elements("texts") AS "t"
-    WHERE jsonb_typeof("t") = 'string' AND trim("t" #>> '{}') <> ''
-  ) OR ("role" = 'user' AND "messageUuid" ~ '${UUID_PATTERN}' AND (EXISTS (
-    SELECT 1 FROM "sessionImages" AS "i"
-    WHERE "i"."sessionId" = $1 AND "i"."messageId" = "messageUuid"::uuid
-  ) OR EXISTS (
-    SELECT 1 FROM "sessionFiles" AS "f"
-    WHERE "f"."sessionId" = $1 AND "f"."messageId" = "messageUuid"::uuid
-  )))
-  UNION ALL
-  SELECT "id", "ord", 0, 'toolUse', NULL, NULL, NULL, "timestamp", NULL, NULL, NULL, "toolId", "name", "input",
-    "cwd", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
-  FROM "uses"
-  UNION ALL
-  SELECT "results"."id", "results"."ord", 0, 'toolResult', NULL, NULL, NULL, "results"."timestamp",
-    NULL, NULL, NULL, "results"."toolId", NULL, NULL, NULL, "results"."isError",
-    left("results"."output", CASE WHEN "firstUses"."name" IN (${replyToolList})
-      THEN ${REPLY_OUTPUT_MAX} ELSE ${TOOL_OUTPUT_MAX} END + $4::int + 1),
-    "results"."childSessionId", "firstUses"."timestamp", "firstUses"."name", NULL, NULL,
-    "results"."questionId", NULL
-  FROM "results" LEFT JOIN "firstUses" ON "firstUses"."toolId" = "results"."toolId"
-  UNION ALL
-  SELECT "results"."id", "results"."ord", 1, 'image', NULL, NULL, NULL, "results"."timestamp",
-    NULL, NULL, NULL, "results"."toolId", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-    "results"."imageId", NULL, NULL
-  FROM "results" JOIN "firstUses" ON "firstUses"."toolId" = "results"."toolId"
-  WHERE "results"."imageId" IS NOT NULL AND "firstUses"."name" = '${SHARE_IMAGE_TOOL}'
-  UNION ALL
-  SELECT "results"."id", "results"."ord", 1, 'file', NULL, NULL, NULL, "results"."timestamp",
-    NULL, NULL, NULL, "results"."toolId", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-    NULL, NULL, "results"."fileId"
-  FROM "results" JOIN "firstUses" ON "firstUses"."toolId" = "results"."toolId"
-  WHERE "results"."fileId" IS NOT NULL AND "firstUses"."name" = '${SHARE_FILE_TOOL}'
-  UNION ALL
-  SELECT "id", "ord", 0, 'thinking', NULL, NULL, jsonb_build_array("thinking"), "timestamp",
-    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
-  FROM "blocks"
-  WHERE "type" = 'assistant' AND "kind" = 'thinking'
-    AND trim(COALESCE("thinking", '')) <> ''
-), "indexed" AS (
+WITH ${ITEMS_CTES}, "indexed" AS (
   SELECT *, row_number() OVER (ORDER BY "id", "ord", "sub") - 1 AS "index" FROM "items"
 ), "page" AS (
   SELECT * FROM "indexed" WHERE "index" > $2 ORDER BY "index" LIMIT $3

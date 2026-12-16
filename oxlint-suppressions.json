@@ -11336,7 +11336,7 @@
       "count": 12
     },
     "local/no-prose-comments": {
-      "count": 38
+      "count": 36
     }
   },
   "server/modules/sessions/transcriptSql.ts": {
