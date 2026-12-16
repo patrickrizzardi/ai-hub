@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { SQL } from 'bun';
-import type { Socket, TCPSocketListener } from 'bun';
+import type { Socket } from 'bun';
 import { createHash, createHmac } from 'node:crypto';
 import { serverConfig, withAdmin } from '../database/admin';
 import { generatePassword, passwordLiteral } from '../modules/services/definition';
@@ -67,9 +67,10 @@ const loginWorks = async (grant: ProjectGrant, database: string): Promise<boolea
   }
 };
 
-// A TCP address in front of the compose Postgres that refuses every connection until
+// A TCP address in front of the compose Postgres that closes every connection at once until
 // `opensAfterMs` has passed (a published port whose server is not up behind it yet), then passes
-// them through; with null it never opens.
+// them through; with null it never opens. One listener holds the port throughout, so no other
+// process can take it between the gate's creation and its opening.
 const gateTo = async (
   target: { host: string; port: number },
   opensAfterMs: number | null,
@@ -78,55 +79,54 @@ const gateTo = async (
     upstream: Socket | null;
     queued: Array<Uint8Array>;
   }
-  const listen = (port: number): TCPSocketListener<Link> =>
-    Bun.listen<Link>({
-      hostname: '127.0.0.1',
-      port,
-      socket: {
-        open: async (client) => {
-          client.data = { upstream: null, queued: [] };
-          const link = client.data;
-          link.upstream = await Bun.connect({
-            hostname: target.host,
-            port: target.port,
-            socket: {
-              data: (_upstream, chunk) => {
-                client.write(chunk);
-              },
-              close: () => {
-                client.end();
-              },
+  let passing = false;
+  const listener = Bun.listen<Link | null>({
+    hostname: '127.0.0.1',
+    port: 0,
+    socket: {
+      open: async (client) => {
+        if (!passing) {
+          client.end();
+          return;
+        }
+        client.data = { upstream: null, queued: [] };
+        const link = client.data;
+        link.upstream = await Bun.connect({
+          hostname: target.host,
+          port: target.port,
+          socket: {
+            data: (_upstream, chunk) => {
+              client.write(chunk);
             },
-          });
-          for (const chunk of link.queued) link.upstream.write(chunk);
-        },
-        data: (client, chunk) => {
-          const link = client.data as Link | undefined;
-          if (link === undefined) return;
-          if (link.upstream === null) link.queued.push(chunk);
-          else link.upstream.write(chunk);
-        },
-        close: (client) => {
-          (client.data as Link | undefined)?.upstream?.end();
-        },
+            close: () => {
+              client.end();
+            },
+          },
+        });
+        for (const chunk of link.queued) link.upstream.write(chunk);
       },
-    });
-  // a free port, held by nothing until the gate opens
-  const reserved = listen(0);
-  const { port } = reserved;
-  reserved.stop(true);
-  let open: TCPSocketListener<Link> | null = null;
+      data: (client, chunk) => {
+        const link = client.data;
+        if (link === null || link === undefined) return;
+        if (link.upstream === null) link.queued.push(chunk);
+        else link.upstream.write(chunk);
+      },
+      close: (client) => {
+        client.data?.upstream?.end();
+      },
+    },
+  });
   const timer =
     opensAfterMs === null
       ? null
       : setTimeout(() => {
-          open = listen(port);
+          passing = true;
         }, opensAfterMs);
   return {
-    port,
+    port: listener.port,
     stop: () => {
       if (timer !== null) clearTimeout(timer);
-      (open as TCPSocketListener<Link> | null)?.stop(true);
+      listener.stop(true);
     },
   };
 };
@@ -214,7 +214,7 @@ describe('Postgres provisioning', () => {
           (thrown: unknown) => thrown as Error,
         );
       expect(error?.message).toMatch(
-        /^Postgres did not accept connections for 1\.\d s: Failed to connect$/,
+        /^Postgres did not accept connections for 1\.\d s: Connection closed before the connection was established$/,
       );
       expect(plainCause(error)).toBe('the hub lost its connection to the server');
       expect(Date.now() - began).toBeLessThan(2000);
