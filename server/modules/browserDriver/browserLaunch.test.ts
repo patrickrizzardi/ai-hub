@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { Browser, BrowserType } from 'playwright-core';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { RELAY_SCRIPT } from '../sandbox/egress';
@@ -133,6 +133,7 @@ describe('the relay of the browser launch', () => {
     const directory = mkdtempSync(join(tmpdir(), 'browser-stdio-'));
     const reach = join(directory, 'reach.sock');
     const app = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('app') });
+    const relayReady = join(directory, 'relay-ready');
     const relay = spawn(
       process.execPath,
       [
@@ -141,15 +142,25 @@ describe('the relay of the browser launch', () => {
         RELAY_SCRIPT,
         directory,
         `--reach=${reach}`,
-        `${app.port === undefined ? 0 : app.port + 1}=${join(directory, 'proxy.sock')}`,
+        `0=${join(directory, 'proxy.sock')}`,
         '--',
-        '/usr/bin/sleep',
-        '30',
+        '/bin/sh',
+        '-c',
+        'touch "$0"; exec /usr/bin/sleep 30',
+        relayReady,
       ],
       { stdio: BROWSER_STDIO },
     );
+    let relayExit: string | null = null;
+    relay.once('exit', (code, signal) => {
+      relayExit = `code ${String(code)}, signal ${String(signal)}`;
+    });
     try {
-      await Bun.sleep(1000);
+      while (!existsSync(relayReady)) {
+        if (relayExit !== null)
+          throw new Error(`the relay exited before it was ready: ${relayExit}`);
+        await Bun.sleep(20);
+      }
       const socket = await dialReach(reach, app.port ?? 0);
       socket.destroy();
     } finally {

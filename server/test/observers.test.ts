@@ -133,6 +133,14 @@ const observerRunWith = async (observerSessionId: string, needle: string): Promi
     runs.find((run) => run.sessionId === observerSessionId && run.prompt.includes(needle)),
   );
 
+// the look the lead's opening message starts, which reads the feed whenever it runs: the test waits
+// for it to finish, so no later word of the lead can be its read, or arrive inside its window
+const afterOpeningLook = async (world: World, rootSessionId: string): Promise<void> => {
+  const observerSessionId = await observerSessionOf(world, rootSessionId);
+  const opening = await observerRunWith(observerSessionId, 'GATE');
+  await until(() => (opening.finished ? true : undefined));
+};
+
 const observerOf = async (world: World, rootSessionId: string): Promise<Run> => {
   const observerSessionId = await observerSessionOf(world, rootSessionId);
   return until(() => runs.find((run) => run.sessionId === observerSessionId));
@@ -429,6 +437,7 @@ describe('the observer run and suggest', () => {
   test('replaces an observer session at 60,000 context tokens with one that remembers its suggestions [Medium] catches an observer session that grows without bound over a long tree, or a fresh one that forgets what was already suggested and repeats it, or loses its cursors and shows the whole tree again', async () => {
     const world = await worldOf();
     const lead = await startLead(world, 'obs4');
+    await afterOpeningLook(world, lead.sessionId);
     afterLookWindow();
     await sayAs(lead.sessionId, { text: 'ROLL_TEXT_ONE' });
     const firstSessionId = await observerSessionOf(world, lead.sessionId);
@@ -468,6 +477,7 @@ describe('the observer run and suggest', () => {
   test('looks mid-turn at most once per 3 minutes, and a turn that settles looks at once at everything since the last look [Medium] catches a look per stored message while a turn runs, or a settled turn whose words stored inside the window are never looked at', async () => {
     const world = await worldOf();
     const lead = await startLead(world, 'obs5');
+    await afterOpeningLook(world, lead.sessionId);
     afterLookWindow();
     await sayAs(lead.sessionId, { text: 'WINDOW_TEXT_ONE' });
     const observerSessionId = await observerSessionOf(world, lead.sessionId);

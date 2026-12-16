@@ -295,6 +295,31 @@ describe('ci_logs', () => {
     expect(text).toContain('echo token');
     expect(text).not.toContain(TEST_GITHUB_TOKEN);
   });
+
+  // Bug caught: ci_logs refusing a deploy job (a run on the default branch, with no pull request) or
+  // needing a worktree, so an agent sees a failed deploy and cannot read why. Tier: Medium.
+  test('reads a job that belongs to no pull request, from a session with no worktree', async () => {
+    const session = await caller();
+    const jobId = 600_777;
+    api.route('GET', `/repos/${SLUG}/actions/jobs/${jobId}`, {
+      body: {
+        id: jobId,
+        name: 'deploy',
+        head_sha: 'd'.repeat(40),
+        conclusion: 'failure',
+        steps: [{ name: 'Deploy', conclusion: 'failure', started_at: '2026-11-01T10:00:00Z' }],
+      },
+    });
+    api.route('GET', `/repos/${SLUG}/actions/jobs/${jobId}/logs`, {
+      status: 302,
+      headers: { location: `${api.url}/blob/${jobId}` },
+    });
+    api.route('GET', `/blob/${jobId}`, { body: '2026-11-01T10:00:05Z rsync failed: no space' });
+    const { text, error } = await session.call('mcp__hub__ci_logs', { jobId });
+    expect(error).toBe(false);
+    expect(text).toContain('Failing step Deploy');
+    expect(text).toContain('rsync failed: no space');
+  });
 });
 
 /*
