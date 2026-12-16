@@ -185,3 +185,14 @@ test('a PR or artifact link opens a new tab, another hub link moves inside the a
   fireEvent.click(screen.getByRole('link', { name: '/board' }));
   expect(screen.getByText('board page')).toBeTruthy();
 });
+
+test('a double-click on inline code selects the whole span and leaves other clicks alone', () => {
+  render(<Markdown source="Use `reviewline-ghcr-read` now, or `other-token`." />);
+  const span = screen.getByText('reviewline-ghcr-read');
+
+  expect(fireEvent.mouseDown(span, { detail: 1 })).toBe(true);
+  expect(window.getSelection()?.toString()).toBe('');
+
+  expect(fireEvent.mouseDown(span, { detail: 2 })).toBe(false);
+  expect(window.getSelection()?.toString()).toBe('reviewline-ghcr-read');
+});
