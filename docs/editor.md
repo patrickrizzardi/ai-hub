@@ -463,7 +463,7 @@ sections (`/projects/:id/editor`, `features/projects/ProjectsPage.tsx`). What it
 - the project's worktrees from `GET /api/v1/worktrees` (`logic/worktrees.ts`): the owner's own
   first, as "yours · <branch>", newest first; then the agents', each named after its session's
   agent and read as running (a run of its session is open, `state` running or waiting), waiting
-  (asking, or a back brief waiting) or finished, from `GET /api/v1/sessions`, running ones first.
+  (asking, or a back brief waiting) or finished, from `GET /api/v1/sessions?ids=…`, running ones first.
   The rows wait for the sessions and agents to load; the section opens the one picked on this
   visit, else the first, which is the owner's own when there is one. A running agent's worktree
   shows the amber band; nothing locks it.

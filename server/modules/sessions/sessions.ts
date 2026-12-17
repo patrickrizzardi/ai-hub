@@ -20,7 +20,7 @@ import { onUsageRecorded } from '../claude/usage';
 import { effectiveAccounts } from './account';
 import type { EffectiveAccount } from './account';
 import { isAsking } from './questions';
-import { idsWithAncestors, runningWindowIds } from './sessionWindows';
+import { idsWithAncestors, projectLeadIds, runningWindowIds } from './sessionWindows';
 import { onRunChange, unclosedSessionIds } from './runLog';
 import { holdOf, markWaiting, pauseOf, runActivity } from './runState';
 import { currentToolCall, onToolCallsChange } from './toolCalls';
@@ -388,7 +388,7 @@ export const findAllSessions = async (
 
 const whereOfSessionsQuery = async (
   userId: number,
-  { topLevel, ids, ancestors, running, sinceMinutes }: SessionsQuery,
+  { topLevel, roots, projectLeads, ids, ancestors, running, sinceMinutes }: SessionsQuery,
 ): Promise<{ where: WhereOptions; truncated: boolean }> => {
   if (ids !== undefined) {
     const wanted = [...new Set(ids)].filter((id) => UUID.test(id));
@@ -401,6 +401,18 @@ const whereOfSessionsQuery = async (
       sinceMinutes ?? SESSIONS_SINCE_MINUTES_DEFAULT,
     );
     return { where: { userId, id: { [Op.in]: listed } }, truncated };
+  }
+  if (projectLeads !== undefined) {
+    return {
+      where: { userId, id: { [Op.in]: await projectLeadIds(userId, projectLeads) } },
+      truncated: false,
+    };
+  }
+  if (roots === 'true') {
+    return {
+      truncated: false,
+      where: { userId, [Op.or]: [{ parentSessionId: null }, { handedOver: true }] },
+    };
   }
   if (topLevel === 'true') {
     return {

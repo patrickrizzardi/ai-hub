@@ -86,3 +86,25 @@ export const runningWindowIds = async (
   }
   return { ids: rows.slice(0, SESSIONS_RUNNING_ROWS_MAX).map((row) => row.id), truncated };
 };
+
+const PROJECT_LEADS_SQL = `
+WITH RECURSIVE "up" ("origin", "id", "parentSessionId", "projectId") AS (
+  SELECT "s"."id", "p"."id", "p"."parentSessionId", "p"."projectId"
+  FROM "sessions" AS "s" JOIN "sessions" AS "p" ON "p"."id" = "s"."parentSessionId" AND "p"."userId" = $1
+  WHERE "s"."userId" = $1 AND "s"."projectId" = $2
+  UNION
+  SELECT "up"."origin", "p"."id", "p"."parentSessionId", "p"."projectId"
+  FROM "up" JOIN "sessions" AS "p" ON "p"."id" = "up"."parentSessionId" AND "p"."userId" = $1
+)
+SELECT "s"."id" FROM "sessions" AS "s"
+WHERE "s"."userId" = $1 AND "s"."projectId" = $2
+  AND "s"."id" NOT IN (SELECT "sessionId" FROM "taskVerifications")
+  AND NOT EXISTS (SELECT 1 FROM "up" WHERE "up"."origin" = "s"."id" AND "up"."projectId" = $2)`;
+
+export const projectLeadIds = async (userId: number, projectId: number): Promise<Array<string>> => {
+  const rows = await sequelize.query<{ id: string }>(PROJECT_LEADS_SQL, {
+    bind: [userId, projectId],
+    type: QueryTypes.SELECT,
+  });
+  return rows.map((row) => row.id);
+};

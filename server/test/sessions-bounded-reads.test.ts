@@ -1,12 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { SessionView } from '../../shared/validation/Session';
+import { isProjectLead } from '../../shared/utils/sessionList';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 
 /*
- * GET /api/v1/sessions with ids, ancestors, limit and running (shared/validation/Session.ts
- * SessionsQuerySchema), through the real HTTP layer and a real database, each compared with the
- * unbounded list the client reads today. Run with the compose stack up: see harness.ts.
+ * GET /api/v1/sessions with ids, ancestors, limit, roots, projectLeads and running
+ * (shared/validation/Session.ts SessionsQuerySchema), through the real HTTP layer and a real
+ * database, each compared with the rows of an ids read of the same sessions. Run with the compose
+ * stack up: see harness.ts.
  */
 
 let h: Harness;
@@ -94,11 +96,14 @@ const read = async (world: World, query: string): Promise<Array<SessionView>> =>
 
 const idsOf = (views: Array<SessionView>): Array<string> => views.map((view) => view.id);
 
+const viewsByIdOf = async (world: World, ids: Array<string>): Promise<Map<string, SessionView>> =>
+  new Map((await read(world, `?ids=${ids.join(',')}`)).map((view) => [view.id, view]));
+
 describe('bounded session reads', () => {
-  // Medium tier (an endpoint, with the authorization negative). Bug caught: ids that answers rows
-  // that differ from the full list's, lets another user's session through, takes an unbounded id
+  // Medium tier (an endpoint, with the authorization negative). Bug caught: the whole list served again for a
+  // request with no mode; ids that answers rows that differ from the view's, lets another user's session through, takes an unbounded id
   // count, or an ancestors read that stops short of the top; limit that ignores topLevel's order.
-  test('ids, ancestors and limit answer the full list rows for just those sessions, bounded', async () => {
+  test('ids, ancestors and limit answer the same rows as an ids read, bounded, and a read with no mode is refused', async () => {
     const world = await newWorld();
     const stranger = await newWorld();
     const top = await seedSession(world, { updatedMinutesAgo: 30 });
@@ -114,7 +119,7 @@ describe('bounded session reads', () => {
     });
     const other = await seedSession(world, { updatedMinutesAgo: 5 });
     const foreign = await seedSession(stranger);
-    const everyView = new Map((await read(world, '')).map((view) => [view.id, view]));
+    const everyView = await viewsByIdOf(world, [top, middle, bottom, other]);
     const rowsOf = (...ids: Array<string>): Array<SessionView> =>
       ids.map((id) => everyView.get(id) as SessionView);
 
@@ -131,6 +136,11 @@ describe('bounded session reads', () => {
 
     const tooMany = Array.from({ length: 101 }, () => crypto.randomUUID()).join(',');
     const refusals = [
+      '',
+      '?topLevel=false',
+      '?topLevel=true&roots=true',
+      '?projectLeads=0',
+      `?projectLeads=${world.projectOne}&limit=5`,
       `?ids=${tooMany}`,
       `?ids=${bottom}&running=true`,
       `?ids=${bottom}&limit=5`,
@@ -215,7 +225,20 @@ describe('bounded session reads', () => {
     await seedRun(world, longFinished, { endedMinutesAgo: 120 });
     await seedRun(world, finishedSibling, { endedMinutesAgo: 600 });
 
-    const everyView = new Map((await read(world, '')).map((view) => [view.id, view]));
+    const everyView = await viewsByIdOf(world, [
+      chief,
+      lead,
+      working,
+      finishedSibling,
+      noProjectHelper,
+      otherProjectLead,
+      otherProjectChild,
+      ...chiefKids,
+      recentlyRan,
+      recentlyRanChild,
+      longFinished,
+      longFinishedChild,
+    ]);
     const running = await read(world, '?running=true');
 
     const inTheView = [
@@ -277,5 +300,60 @@ describe('bounded session reads', () => {
     expect(views).toHaveLength(3_000);
     expect(idsOf(views)).toContain(working);
     expect(idsOf(views)).toContain(lead);
+  });
+
+  test('High: the project tab loses a lead or lists a session below one: projectLeads is the lead rule over every session', async () => {
+    const world = await newWorld();
+    const stranger = await newWorld();
+    const chief = await seedSession(world, { noProject: true });
+    const lead = await seedSession(world, { parent: chief, projectId: world.projectOne });
+    const child = await seedSession(world, { parent: lead, projectId: world.projectOne });
+    const crossing = await seedSession(world, { parent: child, projectId: world.projectTwo });
+    const returning = await seedSession(world, { parent: crossing, projectId: world.projectOne });
+    const secondLead = await seedSession(world, { projectId: world.projectOne });
+    const retiredLead = await seedSession(world, { projectId: world.projectOne });
+    await Session.update({ retired: true }, { where: { id: retiredLead } });
+    const otherProject = await seedSession(world, { projectId: world.projectTwo });
+    const foreign = await seedSession(stranger, { projectId: stranger.projectOne });
+    const views = await viewsByIdOf(world, [
+      chief,
+      lead,
+      child,
+      crossing,
+      returning,
+      secondLead,
+      retiredLead,
+      otherProject,
+      foreign,
+    ]);
+    const expected = [...views.values()].filter((view) =>
+      isProjectLead(view, world.projectOne, (id) => views.get(id)),
+    );
+
+    const leads = await read(world, `?projectLeads=${world.projectOne}`);
+
+    expect(idsOf(leads).toSorted()).toEqual(idsOf(expected).toSorted());
+    expect(idsOf(leads).toSorted()).toEqual([lead, retiredLead, secondLead].toSorted());
+    expect(leads).toEqual(leads.toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
+    for (const view of leads) expect(view).toEqual(views.get(view.id) as SessionView);
+    expect(await read(stranger, `?projectLeads=${world.projectOne}`)).toEqual([]);
+  });
+
+  test('Medium: a picker list drops a verifier or an observer session it showed: roots is the parentless and handed-over sessions, newest first', async () => {
+    const world = await newWorld();
+    const top = await seedSession(world, { updatedMinutesAgo: 30 });
+    const child = await seedSession(world, { parent: top, updatedMinutesAgo: 20 });
+    const handedOver = await seedSession(world, { parent: child, updatedMinutesAgo: 10 });
+    await Session.update({ handedOver: true }, { where: { id: handedOver } });
+    const observer = await seedSession(world, { updatedMinutesAgo: 5 });
+    await Session.update({ mode: 'observe' }, { where: { id: observer } });
+    const views = await viewsByIdOf(world, [top, child, handedOver, observer]);
+    const expected = [...views.values()]
+      .filter((view) => view.parentSessionId === null || view.handedTo !== null)
+      .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+
+    expect(await read(world, '?roots=true')).toEqual(expected);
+    expect(idsOf(expected)).toEqual([observer, handedOver, top]);
+    expect(idsOf(await read(world, '?roots=true&limit=2'))).toEqual([observer, handedOver]);
   });
 });
