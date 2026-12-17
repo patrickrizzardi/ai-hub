@@ -13,7 +13,7 @@
     "rollback": "cd server; bun database/rollback.ts",
     "migrate:fresh": "bun rollback --all; bun migrate",
     "type-check": "cd server; tsc --noEmit -p tsconfig.json",
-    "lint": "oxlint . --config .oxlintrc.json --fix",
+    "lint": "bun tools/lint.mjs",
     "lint:check": "oxlint . --config .oxlintrc.json",
     "test": "bun server/test/run-suite.ts",
     "test:migrations": "bun server/test/run-migration-tests.ts",
