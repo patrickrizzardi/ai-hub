@@ -33,17 +33,22 @@ jobs:
           source .github/ci-postgres-image.env
           mirror="ghcr.io/${GITHUB_REPOSITORY,,}/postgres"
           echo "$GITHUB_TOKEN_FOR_GHCR" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          # The source registry throttles anonymous pulls too, so retry with a pause.
-          for attempt in 1 2 3 4 5; do
-            if docker buildx imagetools create --tag "$mirror:18" "$POSTGRES_SOURCE_IMAGE@$POSTGRES_IMAGE_DIGEST"; then
-              break
-            fi
-            if [ "$attempt" = 5 ]; then
-              echo "Could not copy $POSTGRES_SOURCE_IMAGE@$POSTGRES_IMAGE_DIGEST to $mirror after 5 attempts" >&2
-              exit 1
-            fi
-            sleep $((attempt * 30))
+          # Anonymous pulls from shared runner IPs are throttled (toomanyrequests), so try each
+          # source twice, then the next. The digest in the reference decides what is accepted.
+          copied=false
+          for source in $POSTGRES_SOURCE_IMAGES; do
+            for _ in 1 2; do
+              if docker buildx imagetools create --tag "$mirror:18" "$source@$POSTGRES_IMAGE_DIGEST"; then
+                copied=true
+                break 2
+              fi
+              sleep 20
+            done
           done
+          if [ "$copied" != true ]; then
+            echo "Could not copy the pinned image from any of: $POSTGRES_SOURCE_IMAGES" >&2
+            exit 1
+          fi
           copied_digest="sha256:$(docker buildx imagetools inspect --raw "$mirror@$POSTGRES_IMAGE_DIGEST" | sha256sum | cut -d' ' -f1)"
           if [ "$copied_digest" != "$POSTGRES_IMAGE_DIGEST" ]; then
             echo "The copy at $mirror has digest $copied_digest, not the pinned $POSTGRES_IMAGE_DIGEST" >&2
