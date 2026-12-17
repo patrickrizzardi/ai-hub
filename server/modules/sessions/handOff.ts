@@ -3,10 +3,12 @@ import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import Session from '../../database/models/Session';
 import type { SessionView } from '../../../shared/validation/Session';
+import { passableAttachmentsOf } from '../images';
 import { LibraryError } from '../library/errors';
 import { liveWorktreeOf } from '../worktrees/store';
 import { deliverHubMessage, sendHubMessage, dispatch, hubAttachOf } from './dispatch';
 import type { ChildPlace } from './childStart';
+import { carriedAttachmentsText } from './carriedAttachmentsText';
 import { conversationText } from './handOffConversation';
 import { moveHandovers, receiverDispatcher } from './handover';
 import type { HoldFlags } from './holdRules';
@@ -61,7 +63,9 @@ import { takeOverWorktree } from './worktreeHandoff';
  * questions are put in front of it. The first message is, in order: the worktree note (if any), the
  * original brief the chain was dispatched with (sessions.originalBrief, copied to each successor, so
  * a chain keeps the first one; replacementHandoff.ts originalBriefText), the conversation of the
- * chain's sessions (handOffConversation.ts, read before the transaction), then the handoff.
+ * chain's sessions (handOffConversation.ts, read before the transaction), the handoff, then the
+ * attachments the chain's sessions hold (images/passableAttachments.ts: the successor may pass them on, so
+ * it is told their ids).
  *
  * Refused, each naming its reason (a 409; a session that is not the user's is the same 404 as one
  * that does not exist): a retired session, a consult session, one already handed off or being handed
@@ -117,7 +121,7 @@ const transfer = async (
   old: Session,
   userId: number,
   handoff: Handoff,
-  conversation: string,
+  texts: { conversation: string; carriedAttachments: string | null },
 ): Promise<Made> => {
   const successorId = crypto.randomUUID();
   const ids = { userId, sessionId: successorId, projectId: old.projectId ?? 0 };
@@ -199,8 +203,9 @@ const transfer = async (
     // after the worktree's note: the original brief, the conversation, then the handoff
     const afterNote = [
       originalBriefText(old.originalBrief),
-      conversation,
+      texts.conversation,
       handoffText(handoff, PREDECESSOR_HANDOFF_HEADER),
+      ...(texts.carriedAttachments === null ? [] : [texts.carriedAttachments]),
     ].join('\n\n');
     return {
       successorId,
@@ -319,7 +324,8 @@ export const handOffSession = async (
     const conversation = await conversationText(userId, old, {
       briefIsShown: old.originalBrief !== null,
     });
-    const made = await transfer(old, userId, given, conversation);
+    const carriedAttachments = carriedAttachmentsText(await passableAttachmentsOf(userId, old.id));
+    const made = await transfer(old, userId, given, { conversation, carriedAttachments });
     made.publishWorktree();
     const asked = followInMemory(userId, old, made);
     publishSessionAndAbove(made.successorId);

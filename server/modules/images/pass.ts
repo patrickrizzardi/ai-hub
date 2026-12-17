@@ -3,6 +3,7 @@ import type { Transaction } from 'sequelize';
 import { sequelize } from '../../database/models';
 import { ATTACHMENTS_PER_MESSAGE } from '../../../shared/validation/SessionFile';
 import { LibraryError } from '../library/errors';
+import { handOffChainOf } from './handOffChain';
 import { isUuid } from './store';
 
 /*
@@ -18,7 +19,8 @@ import { isUuid } from './store';
  * and O(total bytes) database space: at most ATTACHMENTS_PER_MESSAGE copies of at most 20 MB each.
  *
  * What may be passed is decided in the copying statement itself, so no check can go stale: the
- * original must be in the sender's own session and the sender's user's, and a message carried it
+ * original must be in the sender's own session or one it was handed off from (images/handOffChain.ts,
+ * so the owner's uploads survive a hand-off) and the sender's user's, and a message carried it
  * (its messageId is set: the owner's upload that was sent, a file or image passed down or forwarded
  * to the sender, which a message carried), or it is an image or file the sender shared (source
  * `agent`). An upload still waiting in the owner's composer is never passed. Images and files copy
@@ -89,11 +91,12 @@ const idsOf = async (
 const copyIn = async (
   copy: Copy,
   pairs: ReadonlyArray<Pair>,
+  chain: Array<string>,
   transaction: Transaction,
 ): Promise<{ imageIds: Array<string>; fileIds: Array<string> }> => {
   const sources = pairs.map(({ from }) => from);
   const targets = pairs.map(({ to }) => to);
-  const { userId, fromSessionId, toSessionId, senderAgentName, kinds } = copy;
+  const { userId, toSessionId, senderAgentName, kinds } = copy;
   const imageIds =
     kinds === 'files'
       ? []
@@ -106,10 +109,10 @@ const copyIn = async (
                   NULL, "original"."data", "original"."id", "original"."sessionId"::text, $2
            FROM unnest($3::uuid[], $4::uuid[]) AS "pair"("source", "target")
            JOIN "sessionImages" AS "original" ON "original"."id" = "pair"."source"
-           WHERE "original"."sessionId" = $5 AND "original"."userId" = $6
+           WHERE "original"."sessionId" = ANY($5::uuid[]) AND "original"."userId" = $6
              AND ("original"."messageId" IS NOT NULL OR "original"."source" = 'agent')
            RETURNING "id"`,
-          [toSessionId, senderAgentName, sources, targets, fromSessionId, userId],
+          [toSessionId, senderAgentName, sources, targets, chain, userId],
           transaction,
         );
   const fileIds =
@@ -125,10 +128,10 @@ const copyIn = async (
                   "original"."sessionId"::text, $6
            FROM unnest($2::uuid[], $3::uuid[]) AS "pair"("source", "target")
            JOIN "sessionFiles" AS "original" ON "original"."id" = "pair"."source"
-           WHERE "original"."sessionId" = $4 AND "original"."userId" = $5
+           WHERE "original"."sessionId" = ANY($4::uuid[]) AND "original"."userId" = $5
              AND ("original"."messageId" IS NOT NULL OR "original"."source" = 'agent')
            RETURNING "id"`,
-          [toSessionId, sources, targets, fromSessionId, userId, senderAgentName],
+          [toSessionId, sources, targets, chain, userId, senderAgentName],
           transaction,
         );
   return { imageIds, fileIds };
@@ -153,7 +156,8 @@ export const copyAttachments = async (copy: Copy): Promise<AttachmentIds> => {
   if (unique.length === 0) return NO_ATTACHMENTS;
   const pairs = unique.map((from) => ({ from, to: crypto.randomUUID() }));
   const run = async (transaction: Transaction): Promise<AttachmentIds> => {
-    const made = await copyIn(copy, pairs, transaction);
+    const chain = await handOffChainOf(copy.userId, copy.fromSessionId);
+    const made = await copyIn(copy, pairs, chain, transaction);
     const copied = new Set([...made.imageIds, ...made.fileIds]);
     const missing = pairs.filter(({ to }) => !copied.has(to));
     if (missing.length > 0) {

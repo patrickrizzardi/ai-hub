@@ -947,3 +947,97 @@ describe('ask_agent and answer_agent attachmentIds', () => {
     expect(textOf(await asked)).toBe('ok');
   });
 });
+
+describe('attachments across a hand-off chain', () => {
+  // Lead (session A) holds the owner's image, PDF and text file, passed down by Root, and is handed
+  // off twice: A -> B -> C.
+  const handedOffTwice = async (tag: string) => {
+    const chain = await chainOf(h, tag);
+    const sent = await ownerSends(chain, tag);
+    const leadIds = await passDown(chain.root, chain.lead, [sent.image, sent.pdf, sent.notes]);
+    const { handOffSession } = await import('../modules/sessions/handOff');
+    const handoff = { state: 'files held', remaining: 'pass them on', traps: 'none' };
+    const first = await handOffSession(chain.user, chain.lead.sessionId, handoff);
+    const second = await handOffSession(chain.user, first.id, handoff);
+    const runOf = async (sessionId: string): Promise<Run> =>
+      until(() => runs.find((run) => run.sessionId === sessionId));
+    return { chain, leadIds, first: await runOf(first.id), last: await runOf(second.id) };
+  };
+
+  // High tier (data integrity: the owner's uploads must survive a hand-off). Bug caught: the ids a
+  // predecessor held refused with "not in your session" in its successor, or only in the first
+  // successor and not the second; the successor's first message not naming the ids it inherits, so
+  // it cannot know they exist. forward_image takes only what an agent shared or was forwarded
+  // (images/forward.ts), which the passed-down image is.
+  test('a chain of 3: the third session passes on the first one’s image and file by their ids, and the first successor is told them', async () => {
+    const { chain, leadIds, first, last } = await handedOffTwice('ho1');
+    const [leadImage = '', leadPdf = ''] = leadIds;
+
+    const told = first.taken.flatMap(textBlocksOf).join('\n');
+    expect(told).toContain('Attachments carried from your predecessors');
+    expect(told).toContain(`- shot.png (image, ${leadImage})`);
+    expect(told).toContain(`- brief.pdf (pdf, ${leadPdf})`);
+
+    const askerBefore = chain.asker.taken.length;
+    const passed = await toolsOf(last)('dispatch_agent', {
+      sessionId: chain.asker.sessionId,
+      text: 'from the third session',
+      attachmentIds: [leadImage, leadPdf],
+    });
+    expect(passed.isError).toBeUndefined();
+    expect(idsOf(await withIds(chain.asker, askerBefore))).toHaveLength(2);
+
+    const rootBefore = chain.root.taken.length;
+    const file = await toolsOf(last)('forward_file', { fileId: leadPdf, to: 'dispatcher' });
+    const image = await toolsOf(last)('forward_image', { imageId: leadImage, to: 'dispatcher' });
+    expect(file.isError).toBeUndefined();
+    expect(image.isError).toBeUndefined();
+    await until(() => (chain.root.taken.length >= rootBefore + 2 ? true : undefined));
+  });
+
+  // High tier (authorization: nothing leaves the chain or the user). Bug caught: the chain check
+  // granting an id to a session that merely shares a parent or child with the chain, to a session
+  // the chain dispatched, or to another user's session that knows the id.
+  test('the same ids stay refused in a dispatched agent’s session, in a sibling’s and in another user’s, copying nothing', async () => {
+    const { chain, leadIds } = await handedOffTwice('ho2');
+    const [leadImage = '', leadPdf = ''] = leadIds;
+    const other = await chainOf(h, 'ho2o');
+    const siblingId = dispatched(
+      await toolsOf(chain.root)('dispatch_agent', {
+        agentId: chain.agents.lead,
+        projectId: chain.project,
+        text: 'GATE ho2-sibling',
+      }),
+    );
+    const siblingRun = await until(() => runs.find((run) => run.sessionId === siblingId));
+    const before = await countsOf(chain.user);
+    const otherBefore = await countsOf(other.user);
+
+    for (const [what, run] of [
+      ['a dispatched agent', chain.asker],
+      ['a sibling', siblingRun],
+      ['another user', other.lead],
+    ] as const) {
+      const file = await toolsOf(run)('forward_file', { fileId: leadPdf, to: 'dispatcher' });
+      expect(file.isError, what).toBe(true);
+      expect(textOf(file), what).toContain('not in your session');
+      const image = await toolsOf(run)('forward_image', { imageId: leadImage, to: 'dispatcher' });
+      expect(image.isError, what).toBe(true);
+      expect(textOf(image), what).toContain('not in your session');
+    }
+    for (const [what, run, agentId, projectId] of [
+      ['a sibling', siblingRun, chain.agents.lead, chain.project],
+      ['another user', other.root, other.agents.lead, other.project],
+    ] as const) {
+      const passed = await toolsOf(run)('dispatch_agent', {
+        agentId,
+        projectId,
+        text: 'GATE ho2-refused',
+        attachmentIds: [leadImage, leadPdf],
+      });
+      expect(passed.isError, what).toBe(true);
+    }
+    expect(await countsOf(chain.user)).toEqual(before);
+    expect(await countsOf(other.user)).toEqual(otherBefore);
+  });
+});
