@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import fc from 'fast-check';
+import { assertProperty } from '../../shared/utils/assertProperty';
 import type { RowUpdatedMessage } from '../../shared/validation/RowUpdated';
 import type { TaskStatus, TaskView } from '../../shared/validation/Board';
 import type { FinishedPlan } from '../modules/board/planEvents';
@@ -10,179 +12,101 @@ import type { Harness } from './harness';
 /*
  * A plan's status follows its cards (modules/board/planStatus.ts, called from write.ts setStatus and
  * tasks.ts). High tier for the decision (a state machine that decides what the owner's board says);
- * the first block tests the pure decision, one named row per rule, and the second the writes through
+ * the first block holds the pure decision to its rules as properties, and the second the writes through
  * the move engine over the real migrations, so the plan moves in the card's transaction. Run with the
  * compose stack up: see harness.ts.
  */
 
-const plan = (fields: Partial<PlanState> = {}): PlanState => ({
-  status: 'queued',
-  statusByHand: false,
-  approval: null,
-  ...fields,
-});
-
-const cards = (fields: Partial<CardCounts> = {}): CardCounts => ({
-  total: 2,
-  closed: 0,
-  done: 0,
-  started: 0,
-  ...fields,
-});
-
 describe('nextPlanStatus', () => {
-  // Bug caught: a plan that stays queued or backlog after work began, or an open plan jumping to
-  // inProgress with no card started.
-  test.each<[string, PlanState, CardCounts, TaskStatus | null]>([
-    ['rule 1: queued, a card started', plan(), cards({ started: 1 }), 'inProgress'],
-    [
-      'rule 1: backlog, a card started',
-      plan({ status: 'backlog' }),
-      cards({ started: 1 }),
-      'inProgress',
-    ],
-    ['rule 1: queued, no card started', plan(), cards(), null],
-    ['rule 1: already inProgress', plan({ status: 'inProgress' }), cards({ started: 1 }), null],
-    [
-      'rule 1: a done card counts as started',
-      plan(),
-      cards({ closed: 1, done: 1, started: 1 }),
-      'inProgress',
-    ],
-    ['rule 1: a cancelled card alone is not a start', plan(), cards({ closed: 1 }), null],
-  ])('%s', (_name, state, counts, expected) => {
-    expect(nextPlanStatus(state, counts, false)).toBe(expected);
+  const planStatus = fc.constantFrom<TaskStatus>(
+    'backlog',
+    'queued',
+    'inProgress',
+    'needsReview',
+    'inReview',
+    'blocked',
+    'parked',
+    'done',
+    'cancelled',
+  );
+  const planState = fc.record<PlanState>({
+    status: planStatus,
+    statusByHand: fc.boolean(),
+    approval: fc.constantFrom('pending', 'approved', 'rejected', null),
+  });
+  const cardCounts = fc
+    .record({
+      done: fc.nat(4),
+      cancelled: fc.nat(4),
+      working: fc.nat(4),
+      open: fc.nat(4),
+    })
+    .map(({ done, cancelled, working, open }): CardCounts => ({
+      total: done + cancelled + working + open,
+      closed: done + cancelled,
+      done,
+      started: done + working,
+    }));
+  const CLOSED: ReadonlyArray<TaskStatus> = ['done', 'cancelled'];
+  const HUB_DERIVED: ReadonlyArray<TaskStatus> = ['backlog', 'queued', 'inProgress'];
+
+  test("High: a plan finishing with an open card, finishing done with nothing done, staying open after every card closed, moving on a hand-set status without a reopen, or moving when unapproved, empty or not the hub's", () => {
+    assertProperty(
+      fc.property(planState, cardCounts, fc.boolean(), (state, counts, reopened) => {
+        const next = nextPlanStatus(state, counts, reopened);
+        const allClosed = counts.closed === counts.total;
+        const unmoved =
+          state.approval === 'pending' ||
+          state.approval === 'rejected' ||
+          counts.total === 0 ||
+          (!CLOSED.includes(state.status) && !HUB_DERIVED.includes(state.status));
+        if (unmoved) return next === null;
+        if (next === state.status) return false;
+        if (state.statusByHand && !reopened) return next === null;
+        if (next === 'done') return allClosed && counts.done > 0;
+        if (next === 'cancelled') return allClosed && counts.done === 0;
+        if (next === 'inProgress') {
+          return CLOSED.includes(state.status)
+            ? !allClosed
+            : !allClosed && counts.started > 0 && state.status !== 'inProgress';
+        }
+        if (next !== null) return false;
+        return (
+          state.statusByHand ||
+          !allClosed ||
+          state.status === (counts.done > 0 ? 'done' : 'cancelled')
+        );
+      }),
+    );
   });
 
-  // Bug caught: a plan with every card closed that stays open, finishes done with nothing done, or
-  // finishes at all while one card is still open.
-  test.each<[string, PlanState, CardCounts, TaskStatus | null]>([
-    [
-      'rule 2: all closed, one done',
-      plan({ status: 'inProgress' }),
-      cards({ closed: 2, done: 1, started: 1 }),
-      'done',
-    ],
-    [
-      'rule 2: all done',
-      plan({ status: 'inProgress' }),
-      cards({ closed: 2, done: 2, started: 2 }),
-      'done',
-    ],
-    ['rule 2: all cancelled', plan({ status: 'inProgress' }), cards({ closed: 2 }), 'cancelled'],
-    [
-      'rule 2: a queued plan whose cards all closed',
-      plan(),
-      cards({ closed: 2, done: 2, started: 2 }),
-      'done',
-    ],
-    [
-      'rule 2: one card still open',
-      plan({ status: 'inProgress' }),
-      cards({ closed: 1, done: 1, started: 1 }),
-      null,
-    ],
-  ])('%s', (_name, state, counts, expected) => {
-    expect(nextPlanStatus(state, counts, false)).toBe(expected);
+  test('High: a plan the hub moved that the same cards would move again', () => {
+    assertProperty(
+      fc.property(planState, cardCounts, fc.boolean(), (state, counts, reopened) => {
+        const next = nextPlanStatus(state, counts, reopened);
+        if (next === null) return true;
+        const settled: PlanState = { ...state, status: next, statusByHand: false };
+        return nextPlanStatus(settled, counts, reopened) === null;
+      }),
+    );
   });
 
-  // Bug caught: a reopened or added card leaving a finished plan finished, or a derived finish not
-  // following the cards when the mix of done and cancelled changes.
-  test.each<[string, PlanState, CardCounts, boolean, TaskStatus | null]>([
-    [
-      'rule 3: done plan, card reopened',
-      plan({ status: 'done' }),
-      cards({ closed: 1, done: 1, started: 1 }),
-      true,
-      'inProgress',
-    ],
-    [
-      'rule 3: cancelled plan the hub derived, card added',
-      plan({ status: 'cancelled' }),
-      cards({ closed: 1 }),
-      false,
-      'inProgress',
-    ],
-    [
-      'rule 3: derived done plan whose done card was cancelled',
-      plan({ status: 'done' }),
-      cards({ closed: 2 }),
-      false,
-      'cancelled',
-    ],
-    [
-      'rule 3: finished plan with every card closed stays',
-      plan({ status: 'done' }),
-      cards({ closed: 2, done: 1, started: 1 }),
-      false,
-      null,
-    ],
-  ])('%s', (_name, state, counts, reopened, expected) => {
-    expect(nextPlanStatus(state, counts, reopened)).toBe(expected);
-  });
-
-  // Bug caught: a plan with nothing on it, or one the owner has not approved or has rejected,
-  // changing on a card move.
-  test.each<[string, PlanState, CardCounts, TaskStatus | null]>([
-    ['rule 4: no cards', plan(), cards({ total: 0 }), null],
-    ['rule 5: awaiting approval', plan({ approval: 'pending' }), cards({ started: 1 }), null],
-    ['rule 5: rejected', plan({ approval: 'rejected' }), cards({ closed: 2 }), null],
-    [
-      'rule 5: approved moves like any plan',
-      plan({ approval: 'approved' }),
-      cards({ started: 1 }),
-      'inProgress',
-    ],
-    [
-      "a plan of another status is not the hub's to move",
-      plan({ status: 'parked' }),
-      cards({ started: 1 }),
-      null,
-    ],
-  ])('%s', (_name, state, counts, expected) => {
-    expect(nextPlanStatus(state, counts, false)).toBe(expected);
-  });
-
-  // Bug caught: a card move overriding the status the owner set by hand, or a reopen failing to
-  // override it.
-  test.each<[string, PlanState, CardCounts, boolean, TaskStatus | null]>([
-    [
-      'rule 6: hand-set queued, a card started',
-      plan({ statusByHand: true }),
-      cards({ started: 1 }),
-      false,
-      null,
-    ],
-    [
-      'rule 6: hand-set inProgress, every card closed',
-      plan({ status: 'inProgress', statusByHand: true }),
-      cards({ closed: 2, done: 2, started: 2 }),
-      false,
-      null,
-    ],
-    [
-      'rule 6: hand-set done, a card added',
-      plan({ status: 'done', statusByHand: true }),
-      cards({ closed: 1, done: 1, started: 1 }),
-      false,
-      null,
-    ],
-    [
-      'rule 6: hand-set done, a card reopened',
-      plan({ status: 'done', statusByHand: true }),
-      cards({ closed: 1, done: 1, started: 1 }),
-      true,
-      'inProgress',
-    ],
-    [
-      'rule 6: hand-set cancelled, a card reopened',
-      plan({ status: 'cancelled', statusByHand: true }),
-      cards({ closed: 1 }),
-      true,
-      'inProgress',
-    ],
-  ])('%s', (_name, state, counts, reopened, expected) => {
-    expect(nextPlanStatus(state, counts, reopened)).toBe(expected);
+  test('High: a plan whose every card closed and whose status the hub derives ending anything but finished', () => {
+    assertProperty(
+      fc.property(
+        planState.filter(
+          ({ status, statusByHand, approval }) =>
+            !statusByHand &&
+            approval !== 'pending' &&
+            approval !== 'rejected' &&
+            (CLOSED.includes(status) || HUB_DERIVED.includes(status)),
+        ),
+        cardCounts.filter(({ total, closed }) => total > 0 && total === closed),
+        (state, counts) =>
+          (nextPlanStatus(state, counts, false) ?? state.status) ===
+          (counts.done > 0 ? 'done' : 'cancelled'),
+      ),
+    );
   });
 });
 

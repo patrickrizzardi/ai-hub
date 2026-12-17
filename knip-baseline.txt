@@ -1162,7 +1162,6 @@ types shared/planning/rapid.ts OverlapCall
 types shared/planning/sequences.ts PlanWrite
 types shared/planning/sequences.ts QuestionShows
 types shared/planning/strategic.ts CapPeriod
-types shared/utils/orgChart.ts ChartLine
 types shared/utils/orgChart.ts ChartSeat
 types shared/utils/orgEdits.ts ToolChange
 types shared/utils/threeWayMerge.ts TextHunk
