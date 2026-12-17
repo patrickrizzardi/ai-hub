@@ -41,6 +41,7 @@ interface CheckRun {
   status?: string;
   conclusion?: string | null;
   app?: { slug?: string };
+  check_suite?: { id?: number };
   html_url?: string;
 }
 
@@ -63,6 +64,8 @@ interface RunAnswer {
   conclusion?: string | null;
   status?: string;
   name?: string;
+  workflow_id?: number;
+  check_suite_id?: number;
 }
 
 export type CheckVerdict = 'pass' | 'fail' | 'pending' | 'skipped';
@@ -105,6 +108,27 @@ export interface Snapshot {
   remaining: number | null;
 }
 
+const latestPerCheck = (runs: Array<CheckRun>, workflows: Array<RunAnswer>): Array<CheckRun> => {
+  const workflowOfSuite = new Map<number, number>();
+  for (const workflow of workflows) {
+    if (workflow.check_suite_id !== undefined && workflow.workflow_id !== undefined) {
+      workflowOfSuite.set(workflow.check_suite_id, workflow.workflow_id);
+    }
+  }
+  const keyOf = (run: CheckRun): string => {
+    const workflowId =
+      run.check_suite?.id === undefined ? undefined : workflowOfSuite.get(run.check_suite.id);
+    return `${workflowId === undefined ? `app:${run.app?.slug ?? ''}` : `workflow:${workflowId}`}|${run.name ?? `check ${run.id}`}`;
+  };
+  const newest = new Map<string, CheckRun>();
+  for (const run of runs) {
+    const key = keyOf(run);
+    const held = newest.get(key);
+    if (held === undefined || run.id > held.id) newest.set(key, run);
+  }
+  return runs.filter((run) => newest.get(keyOf(run)) === run);
+};
+
 export const snapshotOf = async (token: string, slug: string, sha: string): Promise<Snapshot> => {
   const runs = await githubApi.list<CheckRun>(
     token,
@@ -122,7 +146,7 @@ export const snapshotOf = async (token: string, slug: string, sha: string): Prom
     (answer) => (answer as { workflow_runs?: Array<RunAnswer> } | null)?.workflow_runs ?? [],
   );
   const checks: Array<CheckEntry> = [
-    ...runs.items.map((run): CheckEntry => {
+    ...latestPerCheck(runs.items, workflows.items).map((run): CheckEntry => {
       const actions = run.app?.slug === 'github-actions';
       return {
         name: run.name ?? `check ${run.id}`,

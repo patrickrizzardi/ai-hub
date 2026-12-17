@@ -1422,6 +1422,41 @@ describe("a 'never ask' project's pr_merge still checks CI before it merges", ()
     expect(clear.text).toContain('Touched feature-map entries: 0 (0 driven, 0 undriven)');
   });
 
+  test.each([
+    [
+      'cancelled then passed',
+      184,
+      [
+        { ...checkRun('ci', 'completed', 'cancelled'), id: 1 },
+        { ...checkRun('ci', 'completed', 'success'), id: 2 },
+      ],
+      true,
+    ],
+    [
+      'passed then failed',
+      185,
+      [
+        { ...checkRun('ci', 'completed', 'success'), id: 1 },
+        { ...checkRun('ci', 'completed', 'failure'), id: 2 },
+      ],
+      false,
+    ],
+    [
+      'cancelled with no later run',
+      186,
+      [{ ...checkRun('ci', 'completed', 'cancelled'), id: 1 }],
+      false,
+    ],
+  ] as Array<[string, number, Array<object>, boolean]>)(
+    'High: pr_merge in a never-ask project judging a check by an older run of it on the same head (%s, PR #340 held by its cancelled run)',
+    async (_name, number, checks, merged) => {
+      const { w, session } = await neverPull(number, checks, ['ci']);
+      const answer = await session.call('mcp__hub__pr_merge', { deleteBranch: false });
+      expect(answer.error).toBe(!merged);
+      expect(merges(w, number)).toBe(merged ? 1 : 0);
+    },
+  );
+
   test('High: pr_merge in a never-ask project not merging at once when every check passed', async () => {
     const { w, session } = await neverPull(77, [checkRun('ci', 'completed', 'success')], ['ci']);
     const merged = await session.call('mcp__hub__pr_merge', { deleteBranch: false });
