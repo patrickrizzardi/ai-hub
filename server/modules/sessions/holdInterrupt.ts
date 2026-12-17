@@ -3,7 +3,7 @@ import { hubAttachOf } from './hubAttach';
 import type { Holder } from './holdRules';
 import { startInterrupted } from './startInterrupted';
 import { atToolBoundary } from './toolCalls';
-import { coveredByAllHold } from './allHold';
+import { pausedAll } from './allHold';
 import { holdSession, isPaused, runningStarter, runningTurn, stopTurn } from './turns';
 
 /*
@@ -117,7 +117,7 @@ export const pauseAtToolBoundary = (sessionId: string, userId: number, by: Holde
   atToolBoundary(
     sessionId,
     () => {
-      if (!isPaused(sessionId) && !coveredByAllHold(sessionId, userId)) return;
+      if (!isPaused(sessionId) && !pausedAll(userId)) return;
       interruptAndHold(sessionId, 'pause', by).catch((error: unknown) => {
         console.error(`Pausing session ${sessionId} at its tool boundary failed`, error);
       });

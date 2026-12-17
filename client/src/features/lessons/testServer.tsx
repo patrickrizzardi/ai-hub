@@ -319,6 +319,7 @@ export const fakeLessonsServer = (
           close: () => undefined,
         };
         sockets.push(socket);
+        queueMicrotask(() => socket.onopen?.(new Event('open')));
         return socket;
       },
     },

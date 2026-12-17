@@ -55,7 +55,7 @@ import type { Replaced } from './replacementHandoff';
 import { pauseOf } from './runState';
 import { markSessionWaiting, publishSessionUpdated, sessionsBelow } from './sessions';
 import { reservePlaces } from './places';
-import { coveredByAllHold } from './allHold';
+import { pausedAll } from './allHold';
 import { flushed } from './heldStore';
 import { busyFor, holdFlagsOf, isBusy, runningTurn, sendInto } from './turns';
 import { escapePromptText } from '../notes/promptText';
@@ -420,7 +420,7 @@ const resolveConsult = async (caller: OrgCaller, request: ConsultRequest): Promi
 // The holds a session just created stands under, each with who releases it; null when none holds it.
 const createdHeldOf = (sessionId: string, userId: number): CreatedHeld | null => {
   const { owner, agent } = holdFlagsOf(sessionId);
-  const ownerWide = coveredByAllHold(sessionId, userId);
+  const ownerWide = pausedAll(userId);
   return owner || agent || ownerWide ? { owner, agent, ownerWide } : null;
 };
 

@@ -16,7 +16,6 @@ const featureOf = (file) => {
 
 const MAP_FILE = 'feature-map.json';
 const SHELL_ID = 'app-shell';
-const BASELINE_FILES = ['oxlint-suppressions.json', 'markdown-baseline.txt'];
 const GIT_LIST_ARGUMENTS = ['ls-files', '--cached', '--others', '--exclude-standard', '-z'];
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const PARSED_FILE = /\.(?:[cm]?[jt]sx?|vue)$/;
@@ -218,11 +217,10 @@ const buildEntries = (features, sharedFiles) => {
   const shellCovered = withTests(new Set(shellFiles));
   for (const file of ownedByFeatures) shellCovered.delete(file);
   const allRoutes = [...new Set(coverage.flatMap(({ routes }) => routes))].sort();
-  const derivedFiles = [MAP_FILE, ...BASELINE_FILES.filter((file) => fileSet.has(file))];
   const toEntry = (id, routes, paths) => ({ id, title: humanize(id), routes, paths: paths.sort() });
   return [
     ...coverage.map(({ id, routes, covered }) => toEntry(id, routes, collapse(covered))),
-    toEntry(SHELL_ID, allRoutes, [...collapse(shellCovered), ...derivedFiles]),
+    toEntry(SHELL_ID, allRoutes, collapse(shellCovered)),
   ].sort((entryA, entryB) => (entryA.id < entryB.id ? -1 : 1));
 };
 

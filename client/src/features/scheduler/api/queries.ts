@@ -28,6 +28,7 @@ import { useRequest } from '../../library/api/http';
 import { applyJob, applyRun, dropJob } from './cache';
 import type { HistoryFilter } from './keys';
 import { schedulerKeys } from './keys';
+import { useSocketKeptQuery } from '@/lib/socketGate';
 
 /*
  * Every Scheduler read and write. Paths and shapes are docs/scheduler-api.md and
@@ -116,9 +117,11 @@ export const useScheduledInbox = (
   state: 'open' | 'read',
 ): UseQueryResult<Array<ScheduledRunDetail>, ApiError> => {
   const request = useRequest();
+  const kept = useSocketKeptQuery('inbox');
   return useQuery({
     queryKey: schedulerKeys.inboxOf(state),
     queryFn: async () => request('GET', `/scheduled-runs/inbox?state=${state}`),
+    ...kept,
   });
 };
 

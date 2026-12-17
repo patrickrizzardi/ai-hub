@@ -1,0 +1,57 @@
+name: mirror-postgres-image
+
+# Copies the pinned Postgres image into this repository's own ghcr package, so CI pulls it
+# authenticated with GITHUB_TOKEN instead of anonymously from a public registry that throttles
+# shared runner IPs (toomanyrequests). The copy keeps the digest, so the pin does not change.
+# Runs when the pin changes, or by hand (Actions > mirror-postgres-image > Run workflow).
+on:
+  push:
+    paths:
+      - .github/ci-postgres-image.env
+      - .github/workflows/mirror-postgres-image.yml
+  workflow_dispatch:
+
+concurrency:
+  group: mirror-postgres-image
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  mirror:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Copy the pinned image to ghcr and check the digest survived
+        env:
+          GITHUB_TOKEN_FOR_GHCR: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source .github/ci-postgres-image.env
+          mirror="ghcr.io/${GITHUB_REPOSITORY,,}/postgres"
+          echo "$GITHUB_TOKEN_FOR_GHCR" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          # Anonymous pulls from shared runner IPs are throttled (toomanyrequests), so try each
+          # source twice, then the next. The digest in the reference decides what is accepted.
+          copied=false
+          for source in $POSTGRES_SOURCE_IMAGES; do
+            for _ in 1 2; do
+              if docker buildx imagetools create --tag "$mirror:18" "$source@$POSTGRES_IMAGE_DIGEST"; then
+                copied=true
+                break 2
+              fi
+              sleep 20
+            done
+          done
+          if [ "$copied" != true ]; then
+            echo "Could not copy the pinned image from any of: $POSTGRES_SOURCE_IMAGES" >&2
+            exit 1
+          fi
+          copied_digest="sha256:$(docker buildx imagetools inspect --raw "$mirror@$POSTGRES_IMAGE_DIGEST" | sha256sum | cut -d' ' -f1)"
+          if [ "$copied_digest" != "$POSTGRES_IMAGE_DIGEST" ]; then
+            echo "The copy at $mirror has digest $copied_digest, not the pinned $POSTGRES_IMAGE_DIGEST" >&2
+            exit 1
+          fi
+          echo "$mirror@$POSTGRES_IMAGE_DIGEST is in place"

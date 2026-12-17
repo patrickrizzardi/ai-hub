@@ -1,4 +1,4 @@
-import { coveredByAllHold } from './allHold';
+import { pausedAll } from './allHold';
 import { holdingParty } from './holdRules';
 import { heldNow, holdFlagsOf } from './holdState';
 import { onSessionChange } from './holdWake';
@@ -21,7 +21,7 @@ export const cannotReport = (sessionId: string, userId: number): boolean =>
 // Who holds the session, as the answer says it: the owner (his own hold or Pause all) or a lead; null
 // when no hold stands.
 export const holderOf = (sessionId: string, userId: number): 'owner' | 'lead' | null => {
-  const party = holdingParty(holdFlagsOf(sessionId), coveredByAllHold(sessionId, userId));
+  const party = holdingParty(holdFlagsOf(sessionId), pausedAll(userId));
   if (party === null) return null;
   return party === 'owner' ? 'owner' : 'lead';
 };

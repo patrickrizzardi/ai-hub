@@ -31,7 +31,7 @@ import { findUntilTarget } from './sshUntilTarget';
  *
  * Every function that answers a request takes the signed-in user's id and answers a HostAccessResult
  * (errors.ts): another user's agent is 'notFound', as one that does not exist. effectiveAccess and
- * sshToolsFor are read by code that already throws on a database error (org/reach.ts, the ssh tool
+ * sshToolsForAgents are read by code that already throws on a database error (org/reach.ts, the ssh tool
  * op), and so throw rather than answer a value.
  */
 
@@ -312,17 +312,29 @@ export const standingOf = async (
   };
 };
 
+const toolsOfAccess = (access: SshAccessView | null): Array<SshAccessHubToolName> => {
+  if (access === null) return [];
+  return access.level === 'admin' ? [...sshAdminHubTools] : [...sshObserveHubTools];
+};
+
 /*
  * The hub tools the agent's SSH access gives: ssh_probe at observe, ssh_probe, ssh and ssh_fetch at admin, none
  * without effective access. The tool op checks the level again on every call (hubSsh.ts).
  */
-export const sshToolsFor = async (
+export const sshToolsForAgents = async (
   userId: number,
-  agentId: number,
-): Promise<Array<SshAccessHubToolName>> => {
-  const access = await effectiveAccess(userId, agentId);
-  if (access === null) return [];
-  return access.level === 'admin' ? [...sshAdminHubTools] : [...sshObserveHubTools];
+  agentIds: Array<number>,
+): Promise<Map<number, Array<SshAccessHubToolName>>> => {
+  const rows = await sequelize.query<AccessRow>(
+    `SELECT DISTINCT ON ("agentId") ${COLUMNS} FROM "sshAccess"
+      WHERE "userId" = $1 AND "agentId" = ANY($2::bigint[]) AND ${LIVE}
+      ORDER BY "agentId", ("kind" = 'layer') DESC`,
+    { bind: [userId, agentIds], type: QueryTypes.SELECT },
+  );
+  const accessOf = new Map(rows.map((row) => [Number(row.agentId), viewOf(row)]));
+  return new Map(
+    agentIds.map((agentId) => [agentId, toolsOfAccess(accessOf.get(agentId) ?? null)]),
+  );
 };
 
 // One of the user's own access rows by id, live or ended (the layer an approved request wrote), or

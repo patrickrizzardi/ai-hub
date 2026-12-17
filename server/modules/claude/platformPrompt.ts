@@ -145,10 +145,18 @@ export const SHELL_WAITING_NOTE = [
 
 // The blocks about the hub tools a run (or an agent) holds: the text they share (toolGroups/) and
 // the map of what each tool is for (toolGroups/toolMap.ts).
-export const toolPromptBlocks = (tools: ReadonlyArray<string>): Array<PromptPart> =>
-  [...toolBlocksFor(tools), ...toolMapBlockFor(tools)].map(({ id, version, body }) =>
+const toolPromptBlocksByTools = new Map<string, ReadonlyArray<PromptPart>>();
+
+export const toolPromptBlocks = (tools: ReadonlyArray<string>): Array<PromptPart> => {
+  const key = JSON.stringify(tools);
+  const kept = toolPromptBlocksByTools.get(key);
+  if (kept !== undefined) return [...kept];
+  const built = [...toolBlocksFor(tools), ...toolMapBlockFor(tools)].map(({ id, version, body }) =>
     hubBlock(id, version, body),
   );
+  toolPromptBlocksByTools.set(key, built);
+  return [...built];
+};
 
 /*
  * The hub's blocks for one launch: its toolchains (toolchains/prompt.ts), when its project picks

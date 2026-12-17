@@ -3,11 +3,11 @@ import { sequelize } from '../../../database/models';
 import type { AgentView } from '../../../../shared/validation/Agent';
 import type { LineContextBlock } from '../../../../shared/validation/ContextBreakdown';
 import {
-  chainOfCommand,
-  consultReach,
-  delegateReach,
-  delegatorReach,
-  observedReach,
+  chainsOfCommand,
+  consultReaches,
+  delegateReaches,
+  delegatorReaches,
+  observedReaches,
 } from '../../org/reach';
 import { wrapPart } from '../platformPrompt';
 import { measureFixed } from './contextConstants';
@@ -49,10 +49,51 @@ import { escapePromptText } from '../../notes/promptText';
  * the breakdown's items and its `lineContext` list all follow from the registry.
  */
 
-interface Seat {
-  userId: number;
-  agentId: number;
+type ReadPerAgent<Reader> = Reader extends (...args: never) => Promise<Map<number, infer PerAgent>>
+  ? PerAgent
+  : never;
+
+interface SeatReads {
+  owner: { name: string } | null;
+  delegate: ReadPerAgent<typeof delegateReaches>;
+  delegator: ReadPerAgent<typeof delegatorReaches>;
+  consult: ReadPerAgent<typeof consultReaches>;
+  observed: ReadPerAgent<typeof observedReaches>;
+  chain: ReadPerAgent<typeof chainsOfCommand>;
 }
+
+type ReadOf = <Kind extends keyof SeatReads>(kind: Kind) => SeatReads[Kind];
+
+type SeatReaders = {
+  [Kind in keyof SeatReads]: (
+    userId: number,
+    agentIds: Array<number>,
+  ) => Promise<Map<number, SeatReads[Kind]>>;
+};
+
+const ownerNamesOf = async (
+  userId: number,
+  agentIds: Array<number>,
+): Promise<Map<number, { name: string } | null>> => {
+  const rows = await sequelize.query<{ agentId: number; name: string }>(
+    `SELECT "s"."agentId", "u"."name" FROM "orgSeats" AS "s"
+     JOIN "orgOwnerLines" AS "o" ON "o"."seatId" = "s"."id" AND "o"."userId" = "s"."userId"
+     JOIN "users" AS "u" ON "u"."id" = "s"."userId"
+     WHERE "s"."agentId" IN (:agentIds) AND "s"."userId" = :userId`,
+    { replacements: { userId, agentIds }, type: QueryTypes.SELECT },
+  );
+  const nameOf = new Map(rows.map(({ agentId, name }) => [agentId, { name }]));
+  return new Map(agentIds.map((agentId) => [agentId, nameOf.get(agentId) ?? null]));
+};
+
+const SEAT_READERS: SeatReaders = {
+  owner: ownerNamesOf,
+  delegate: delegateReaches,
+  delegator: delegatorReaches,
+  consult: consultReaches,
+  observed: observedReaches,
+  chain: chainsOfCommand,
+};
 
 interface BlockText {
   title: string;
@@ -62,15 +103,9 @@ interface BlockText {
 // Who the seat reports to, when the owner has drawn a line to it (orgOwnerLines, migration 48). The
 // line changes only this text, never what the agent may do. The owner's name is the user's, made
 // safe for a prompt (ownerName.ts); a name that names nobody is written as "the owner".
-const ownerBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> => {
-  const [row] = await sequelize.query<{ name: string }>(
-    `SELECT "u"."name" FROM "orgSeats" AS "s"
-     JOIN "orgOwnerLines" AS "o" ON "o"."seatId" = "s"."id" AND "o"."userId" = "s"."userId"
-     JOIN "users" AS "u" ON "u"."id" = "s"."userId"
-     WHERE "s"."agentId" = :agentId AND "s"."userId" = :userId`,
-    { replacements: { userId, agentId }, type: QueryTypes.SELECT },
-  );
-  if (row === undefined) return null;
+const ownerBlock = (read: ReadOf): BlockText | null => {
+  const row = read('owner');
+  if (row === null) return null;
   const name = promptSafeOwnerName(row.name);
   const title = 'Who you report to';
   const opening =
@@ -102,8 +137,8 @@ const describedLine = ({
 
 // The agents the seat may dispatch, from the same read the dispatch tool's reach check uses
 // (org/reach.ts), so the text and what is allowed cannot differ.
-const delegateBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> => {
-  const { targets } = await delegateReach(userId, agentId);
+const delegateBlock = (read: ReadOf): BlockText | null => {
+  const { targets } = read('delegate');
   if (targets.length === 0) return null;
   const title = 'Agents you can dispatch';
   return {
@@ -128,8 +163,8 @@ const delegateBlock = async ({ userId, agentId }: Seat): Promise<BlockText | nul
 // seat's direct leaders (org/reach.ts). A seat with one direct leader is told that leader is its
 // dispatcher. A seat with several is told each may dispatch it and that whichever started this
 // session is the one ask_agent reaches; no direct leader is ever written as out of reach.
-const chainBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> => {
-  const { ancestors, ownerAtTop } = await chainOfCommand(userId, agentId);
+const chainBlock = (read: ReadOf): BlockText | null => {
+  const { ancestors, ownerAtTop } = read('chain');
   if (ancestors.length === 0) return null;
   const title = 'Your chain of command';
   const about = ({ description }: { description: string | null }): string =>
@@ -189,8 +224,8 @@ const chainBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> 
 };
 
 // The agents the seat may consult, from the same read consult_agent's reach check uses.
-const consultBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> => {
-  const { targets } = await consultReach(userId, agentId);
+const consultBlock = (read: ReadOf): BlockText | null => {
+  const { targets } = read('consult');
   if (targets.length === 0) return null;
   const title = 'Agents you can consult';
   return {
@@ -211,8 +246,8 @@ const consultBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null
 };
 
 // The agents that may dispatch the seat, whom it may ask when one of them dispatched it.
-const askBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> => {
-  const { targets } = await delegatorReach(userId, agentId);
+const askBlock = (read: ReadOf): BlockText | null => {
+  const { targets } = read('delegator');
   if (targets.length === 0) return null;
   const title = 'Agents you can ask';
   return {
@@ -230,8 +265,8 @@ const askBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> =>
 };
 
 // What the seat does when an agent it dispatched asks it a question.
-const answerBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> => {
-  const { targets } = await delegateReach(userId, agentId);
+const answerBlock = (read: ReadOf): BlockText | null => {
+  const { targets } = read('delegate');
   if (targets.length === 0) return null;
   const title = 'Questions from agents you dispatch';
   return {
@@ -247,8 +282,8 @@ const answerBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null>
 };
 
 // The agents the seat dispatches along a line whose back brief switch is on, and how to answer one.
-const approveBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> => {
-  const targets = (await delegateReach(userId, agentId)).targets.filter((line) => line.backBrief);
+const approveBlock = (read: ReadOf): BlockText | null => {
+  const targets = read('delegate').targets.filter((line) => line.backBrief);
   if (targets.length === 0) return null;
   const title = 'Back briefs from agents you dispatch';
   return {
@@ -272,8 +307,8 @@ const approveBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null
 };
 
 // The agents above the seat whose line to it asks for a back brief.
-const backBriefBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> => {
-  const targets = (await delegatorReach(userId, agentId)).targets.filter((line) => line.backBrief);
+const backBriefBlock = (read: ReadOf): BlockText | null => {
+  const targets = read('delegator').targets.filter((line) => line.backBrief);
   if (targets.length === 0) return null;
   const title = 'Your back brief';
   return {
@@ -294,10 +329,8 @@ const backBriefBlock = async ({ userId, agentId }: Seat): Promise<BlockText | nu
 };
 
 // The agents above the seat whose line to it asks for a closing checklist.
-const debriefBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> => {
-  const targets = (await delegatorReach(userId, agentId)).targets.filter(
-    (line) => line.closingChecklist,
-  );
+const debriefBlock = (read: ReadOf): BlockText | null => {
+  const targets = read('delegator').targets.filter((line) => line.closingChecklist);
   if (targets.length === 0) return null;
   const title = 'Your closing reply';
   return {
@@ -314,8 +347,8 @@ const debriefBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null
   };
 };
 
-const observeBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> => {
-  const { targets } = await observedReach(userId, agentId);
+const observeBlock = (read: ReadOf): BlockText | null => {
+  const { targets } = read('observed');
   if (targets.length === 0) return null;
   const title = 'Agents you observe';
   return {
@@ -336,51 +369,94 @@ const observeBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null
   };
 };
 
-// Each block by its kind: the tag its text is wrapped in (wrapPart, platformPrompt.ts) and the
-// function that builds it. The order of the keys is the order the blocks are sent in.
-const BLOCKS: Record<string, { tag: string; build: (seat: Seat) => Promise<BlockText | null> }> = {
-  owner: { tag: PROMPT_TAGS.reportsTo, build: ownerBlock },
-  chain: { tag: PROMPT_TAGS.chainOfCommand, build: chainBlock },
-  delegate: { tag: PROMPT_TAGS.canDispatch, build: delegateBlock },
-  approve: { tag: PROMPT_TAGS.backBriefsToApprove, build: approveBlock },
-  consult: { tag: PROMPT_TAGS.canConsult, build: consultBlock },
-  ask: { tag: PROMPT_TAGS.canAsk, build: askBlock },
-  backBrief: { tag: PROMPT_TAGS.yourBackBrief, build: backBriefBlock },
-  answer: { tag: PROMPT_TAGS.questionsFromAgents, build: answerBlock },
-  debrief: { tag: PROMPT_TAGS.closingReply, build: debriefBlock },
-  observe: { tag: PROMPT_TAGS.canObserve, build: observeBlock },
+const BLOCKS: Record<
+  string,
+  {
+    tag: string;
+    needs: ReadonlyArray<keyof SeatReads>;
+    build: (read: ReadOf) => BlockText | null;
+  }
+> = {
+  owner: { tag: PROMPT_TAGS.reportsTo, needs: ['owner'], build: ownerBlock },
+  chain: { tag: PROMPT_TAGS.chainOfCommand, needs: ['chain'], build: chainBlock },
+  delegate: { tag: PROMPT_TAGS.canDispatch, needs: ['delegate'], build: delegateBlock },
+  approve: { tag: PROMPT_TAGS.backBriefsToApprove, needs: ['delegate'], build: approveBlock },
+  consult: { tag: PROMPT_TAGS.canConsult, needs: ['consult'], build: consultBlock },
+  ask: { tag: PROMPT_TAGS.canAsk, needs: ['delegator'], build: askBlock },
+  backBrief: { tag: PROMPT_TAGS.yourBackBrief, needs: ['delegator'], build: backBriefBlock },
+  answer: { tag: PROMPT_TAGS.questionsFromAgents, needs: ['delegate'], build: answerBlock },
+  debrief: { tag: PROMPT_TAGS.closingReply, needs: ['delegator'], build: debriefBlock },
+  observe: { tag: PROMPT_TAGS.canObserve, needs: ['observed'], build: observeBlock },
+};
+
+type AgentRef = Pick<AgentView, 'id' | 'userId'>;
+type BlockDraft = Omit<LineContextBlock, 'tokens'>;
+
+const lineContextBlocksFor = async (
+  userId: number,
+  agents: Array<Pick<AgentView, 'id'>>,
+  only?: ReadonlyArray<string>,
+): Promise<Map<number, Array<BlockDraft>>> => {
+  const agentIds = agents.map(({ id }) => id);
+  const wanted = Object.entries(BLOCKS).filter(
+    ([kind]) => only === undefined || only.includes(kind),
+  );
+  const kinds = [...new Set(wanted.flatMap(([, { needs }]) => needs))];
+  const loaded = new Map(
+    await Promise.all(
+      kinds.map(async (kind) => [kind, await SEAT_READERS[kind](userId, agentIds)] as const),
+    ),
+  );
+  return new Map(
+    agentIds.map((agentId) => {
+      const read: ReadOf = (kind) => {
+        const reads = loaded.get(kind);
+        if (reads === undefined) throw new Error(`The ${kind} read was not loaded for its block`);
+        const value = reads.get(agentId);
+        if (value === undefined) throw new Error(`No ${kind} read for agent ${agentId}`);
+        return value as SeatReads[typeof kind];
+      };
+      return [
+        agentId,
+        wanted.flatMap(([kind, { build }]) => {
+          const block = build(read);
+          return block === null ? [] : [{ kind, ...block }];
+        }),
+      ];
+    }),
+  );
 };
 
 // The blocks the agent's seat gets now, in BLOCKS order, unmeasured: what buildLineContext stores,
 // and what view_org shows (sessions/hubOrg.ts), so the two cannot differ.
 export const lineContextBlocks = async (
-  agent: Pick<AgentView, 'id' | 'userId'>,
+  agent: AgentRef,
   only?: ReadonlyArray<string>,
-): Promise<Array<Omit<LineContextBlock, 'tokens'>>> => {
-  const seat = { userId: agent.userId, agentId: agent.id };
-  const built = await Promise.all(
-    Object.entries(BLOCKS)
-      .filter(([kind]) => only === undefined || only.includes(kind))
-      .map(async ([kind, { build }]) => {
-        const block = await build(seat);
-        return block === null ? [] : [{ kind, ...block }];
-      }),
+): Promise<Array<BlockDraft>> =>
+  (await lineContextBlocksFor(agent.userId, [agent], only)).get(agent.id) ?? [];
+
+export const buildLineContexts = async (
+  userId: number,
+  agents: Array<Pick<AgentView, 'id'>>,
+  only?: ReadonlyArray<string>,
+): Promise<Map<number, Array<LineContextBlock>>> => {
+  const drafts = await lineContextBlocksFor(userId, agents, only);
+  const texts = [...drafts.values()].flatMap((agentDrafts) => agentDrafts.map(({ text }) => text));
+  if (texts.length === 0) return new Map(agents.map(({ id }) => [id, []]));
+  const measured = await measureFixed(texts, userId);
+  return new Map(
+    [...drafts].map(([agentId, agentDrafts]) => [
+      agentId,
+      agentDrafts.map((draft) => ({ ...draft, tokens: measured.of(draft.text) })),
+    ]),
   );
-  return built.flat();
 };
 
 export const buildLineContext = async (
-  agent: Pick<AgentView, 'id' | 'userId'>,
+  agent: AgentRef,
   only?: ReadonlyArray<string>,
-): Promise<Array<LineContextBlock>> => {
-  const drafts = await lineContextBlocks(agent, only);
-  if (drafts.length === 0) return [];
-  const measured = await measureFixed(
-    drafts.map(({ text }) => text),
-    agent.userId,
-  );
-  return drafts.map((draft) => ({ ...draft, tokens: measured.of(draft.text) }));
-};
+): Promise<Array<LineContextBlock>> =>
+  (await buildLineContexts(agent.userId, [agent], only)).get(agent.id) ?? [];
 
 // A kind no longer registered in BLOCKS (a block removed after a session stored it) is still sent,
 // under its kind written as a tag, so a resumed session is never broken by a later release.
