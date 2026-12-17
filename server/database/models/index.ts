@@ -1,5 +1,6 @@
 import pg from 'pg';
 import { Sequelize } from 'sequelize';
+import { trackTableWrites } from '../tableWrites';
 
 // The pg driver returns BIGINT (int8, oid 20) as a string, and Sequelize's postgres dialect adds
 // no parser for it. Every id is BIGINT and the shared types say number, and SUM() over INTEGER
@@ -72,6 +73,8 @@ const initializeSequelize = (): Sequelize => {
       keepAliveInitialDelay: 240_000,
     },
   });
+
+  trackTableWrites(sequelize);
 
   sequelize
     .authenticate()
