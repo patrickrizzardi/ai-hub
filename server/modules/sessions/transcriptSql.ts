@@ -42,14 +42,27 @@ const NUL_FREE_JSONB = String.raw`(CASE WHEN strpos("payload"::text, '\u0000') >
  */
 export const TRANSCRIPT_TYPES_SQL = `('user', 'assistant', 'attachment')`;
 
-export const storedCte = (where = 'true'): string => `"stored" AS MATERIALIZED (
-  SELECT "id", "type", "fromSessionId", "payload",
+export const MESSAGE_TEXTS_SQL = `CASE
+    WHEN "type" = 'attachment' AND jsonb_typeof("payload"->'attachment'->'prompt') = 'array'
+      THEN jsonb_path_query_array("payload"->'attachment'->'prompt', '$[*] ? (@.type == "text").text')
+    WHEN "type" = 'attachment' THEN jsonb_build_array("payload"->'attachment'->'prompt')
+    WHEN jsonb_typeof("payload"->'message'->'content') = 'string'
+      THEN jsonb_build_array("payload"->'message'->'content')
+    WHEN jsonb_typeof("payload"->'message'->'content') = 'array'
+      THEN jsonb_path_query_array("payload"->'message'->'content', '$[*] ? (@.type == "text").text')
+  END`;
+
+export const storedCte = (
+  where = 'true',
+  sessionMatch = '"sessionId" = $1',
+): string => `"stored" AS MATERIALIZED (
+  SELECT "id", "sessionId", "type", "fromSessionId", "payload",
     COALESCE("payload"->>'timestamp',
       to_char("createdAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) AS "timestamp"
   FROM (
-    SELECT "id", "createdAt", "type", "fromSessionId", ${NUL_FREE_JSONB} AS "payload"
+    SELECT "id", "sessionId", "createdAt", "type", "fromSessionId", ${NUL_FREE_JSONB} AS "payload"
     FROM "sessionMessages"
-    WHERE "sessionId" = $1 AND "subpath" = '' AND "type" IN ${TRANSCRIPT_TYPES_SQL}
+    WHERE ${sessionMatch} AND "subpath" = '' AND "type" IN ${TRANSCRIPT_TYPES_SQL}
       AND ${where}
     OFFSET 0
   ) AS "parsed"

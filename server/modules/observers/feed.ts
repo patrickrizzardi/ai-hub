@@ -1,6 +1,6 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
-import { storedCte } from '../sessions/transcriptSql';
+import { MESSAGE_TEXTS_SQL, storedCte } from '../sessions/transcriptSql';
 import { answerTextOf, QUESTION_RESULTS_SQL } from './feedQuestions';
 import { isHandoffWrapper } from '../sessions/replacementHandoff';
 import { senderOf, typedByOwner, userWords } from '../sessions/transcript';
@@ -27,16 +27,6 @@ export interface SessionFeed {
   lastMessageId: number;
   lines: Array<FeedLine>;
 }
-
-export const MESSAGE_TEXTS_SQL = `CASE
-    WHEN "type" = 'attachment' AND jsonb_typeof("payload"->'attachment'->'prompt') = 'array'
-      THEN jsonb_path_query_array("payload"->'attachment'->'prompt', '$[*] ? (@.type == "text").text')
-    WHEN "type" = 'attachment' THEN jsonb_build_array("payload"->'attachment'->'prompt')
-    WHEN jsonb_typeof("payload"->'message'->'content') = 'string'
-      THEN jsonb_build_array("payload"->'message'->'content')
-    WHEN jsonb_typeof("payload"->'message'->'content') = 'array'
-      THEN jsonb_path_query_array("payload"->'message'->'content', '$[*] ? (@.type == "text").text')
-  END`;
 
 const ENTRIES_SQL = `
 WITH ${storedCte('"id" > $2 AND "id" <= $3')}

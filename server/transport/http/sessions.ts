@@ -18,6 +18,7 @@ import { findSessionContext } from '../../modules/sessions/sessionContext';
 import { findChecklist } from '../../modules/sessions/checklist/checklist';
 import { findSessionRuns } from '../../modules/sessions/runs';
 import { findTranscript } from '../../modules/sessions/transcript';
+import { findSuggestionTexts } from '../../modules/sessions/suggestionTexts';
 import { registerSessionPullRoutes } from './sessionPulls';
 import type { ContextBreakdown } from '../../../shared/validation/ContextBreakdown';
 import type {
@@ -29,6 +30,7 @@ import type { SessionChecklist } from '../../../shared/validation/SessionCheckli
 import type { SessionRequests } from '../../../shared/validation/SessionRequest';
 import type { SessionRuns } from '../../../shared/validation/Run';
 import type { Transcript } from '../../../shared/validation/Transcript';
+import type { SuggestionTexts } from '../../../shared/validation/SuggestionTexts';
 import type { AuthedContext } from '../hooks/auth';
 
 // /sessions: read only, but for the hand-over and the owner's edit (PATCH /sessions/:id renames or retires one). A session is created by its first message on the
@@ -84,6 +86,10 @@ export const registerSessionRoutes = (api: RouteGroup): void => {
 
   api.get('/sessions/:id/messages', async (ctx: AuthedContext): Promise<Transcript> =>
     findTranscript(ctx.state.userId, ctx.request.params?.['id'] ?? '', ctx.request.query),
+  );
+
+  api.get('/sessions/:id/suggestion-texts', async (ctx: AuthedContext): Promise<SuggestionTexts> =>
+    findSuggestionTexts(ctx.state.userId, ctx.request.params?.['id'] ?? '', ctx.request.query),
   );
 
   // the session's runs, newest first, in pages

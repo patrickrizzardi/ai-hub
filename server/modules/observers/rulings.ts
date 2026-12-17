@@ -3,8 +3,7 @@ import { sequelize } from '../../database/models';
 import { rulingLineText } from '../sessions/hubMessage';
 import type { RulingLine } from '../sessions/hubMessage';
 import { ownerTypedWords } from '../sessions/ownerWords';
-import { storedCte } from '../sessions/transcriptSql';
-import { MESSAGE_TEXTS_SQL } from './feed';
+import { MESSAGE_TEXTS_SQL, storedCte } from '../sessions/transcriptSql';
 import { answerTextOf, QUESTION_RESULTS_SQL } from './feedQuestions';
 
 export const RULINGS_TOTAL_CHARACTERS = 40_000;
