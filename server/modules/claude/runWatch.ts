@@ -131,8 +131,6 @@ export const createRunWatch = (settings: RunWatchSettings, actions: RunWatchActi
     const main = !('parent_tool_use_id' in message) || message.parent_tool_use_id === null;
     if (message.type === 'stream_event') {
       const { event } = message;
-      // a new main-loop model call starts only once every call of the step before has its result,
-      // so a call still marked open then (cut off before it ran) is not running
       if (event.type === 'message_start' && main) {
         for (const [id, call] of open) if (call.main) open.delete(id);
       } else if (event.type === 'content_block_start' && event.content_block.type === 'tool_use') {

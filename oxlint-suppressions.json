@@ -7819,11 +7819,6 @@
       "count": 6
     }
   },
-  "server/modules/claude/runWatch.ts": {
-    "local/no-prose-comments": {
-      "count": 2
-    }
-  },
   "server/modules/claude/sessionRow.ts": {
     "local/no-prose-comments": {
       "count": 4
