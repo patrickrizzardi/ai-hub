@@ -35,8 +35,11 @@ describe('neededByRoot', () => {
     ]);
   });
 
-  test('a repo with none of the files needs nothing', () => {
-    expect(neededByRoot(names('README.md', 'src'), null)).toEqual([]);
+  test.each([
+    ['a repo with none of the files', ['README.md', 'src']],
+    ['an .nvmrc with no package.json', ['.nvmrc']],
+  ])('%s needs nothing', (_what, files) => {
+    expect(neededByRoot(names(...files), null)).toEqual([]);
   });
 
   const nodeNeeded = [{ toolchain: 'node', file: 'package.json' }];
@@ -60,10 +63,6 @@ describe('neededByRoot', () => {
     ['a bun.lock repo with an .nvmrc', ['package.json', 'bun.lock', '.nvmrc'], '{}', nodeNeeded],
   ])('node need of %s', (_what, files, packageJson, expected) => {
     expect(neededByRoot(names(...files), packageJson)).toEqual(expected);
-  });
-
-  test('an .nvmrc with no package.json needs nothing', () => {
-    expect(neededByRoot(names('.nvmrc'), null)).toEqual([]);
   });
 });
 

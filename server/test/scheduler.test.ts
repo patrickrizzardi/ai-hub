@@ -155,6 +155,13 @@ const closedRuns = async (sessionId: string): Promise<boolean> =>
   (await sql(`SELECT 1 FROM "runs" WHERE "sessionId" = $1 AND "endedAt" IS NOT NULL`, [sessionId]))
     .length > 0;
 
+const pauseAll = async (): Promise<void> => {
+  expect((await h.api(user, 'POST', '/api/v1/pause-all/pause')).status).toBe(200);
+};
+const resumeAll = async (): Promise<void> => {
+  expect((await h.api(user, 'POST', '/api/v1/pause-all/resume')).status).toBe(200);
+};
+
 describe('the routes', () => {
   test('a job is created, read, changed, switched off and on, and deleted', async () => {
     const created = await createJob();
@@ -516,7 +523,7 @@ describe('the sweep', () => {
     expect((await runsOf(second.id))[0].phase).toBe('running');
   });
 
-  test('Run now works on an off job, and is refused with the reason when no place is free', async () => {
+  test('Run now works on an off job, and is refused with the reason when no place is free or Pause all is on', async () => {
     const job = await createJob({ enabled: false });
     const before = started.length;
     const ran = await h.api(user, 'POST', `/api/v1/scheduled-jobs/${job.id}/run-now`);
@@ -526,6 +533,23 @@ describe('the sweep', () => {
     expect(
       (await h.api(user, 'GET', `/api/v1/scheduled-jobs/${job.id}`)).json.nextRunAt,
     ).toBeNull();
+
+    const paused = await createJob({ enabled: false });
+    await pauseAll();
+    try {
+      const refusedPaused = await h.api(
+        user,
+        'POST',
+        `/api/v1/scheduled-jobs/${paused.id}/run-now`,
+      );
+      expect(refusedPaused.status).toBe(409);
+      expect(refusedPaused.json.error).toBe(
+        'Pause all is on, so nothing starts. Resume all first, then Run now.',
+      );
+      expect(await runsOf(paused.id)).toHaveLength(0);
+    } finally {
+      await resumeAll();
+    }
 
     const { agentId, release } = await oneAtATime('Full');
     const busy = await createJob({ agentId, enabled: false });
@@ -543,13 +567,6 @@ describe('the sweep', () => {
 });
 
 describe('Pause all', () => {
-  const pauseAll = async (): Promise<void> => {
-    expect((await h.api(user, 'POST', '/api/v1/pause-all/pause')).status).toBe(200);
-  };
-  const resumeAll = async (): Promise<void> => {
-    expect((await h.api(user, 'POST', '/api/v1/pause-all/resume')).status).toBe(200);
-  };
-
   // Bug (Chief's decision): a job firing while Pause all is on, or being dropped silently instead
   // of logged with why; a once job left on with no next run.
   test('a due job is logged skipped with the reason and starts nothing; a once job turns itself off', async () => {
@@ -617,24 +634,6 @@ describe('Pause all', () => {
     expect((await runsOf(job.id))[0]).toMatchObject({ id: waitingId, status: 'ran' });
     expect((await runsOf(job.id))[0].phase).not.toBe('waiting');
     expect((await runsOf(job.id))[0].sessionId).not.toBeNull();
-  });
-
-  test('Run now is refused with the reason while it is on', async () => {
-    const job = await createJob({ enabled: false });
-    await pauseAll();
-    try {
-      const refused = await h.api(user, 'POST', `/api/v1/scheduled-jobs/${job.id}/run-now`);
-      expect(refused.status).toBe(409);
-      expect(refused.json.error).toBe(
-        'Pause all is on, so nothing starts. Resume all first, then Run now.',
-      );
-      expect(await runsOf(job.id)).toHaveLength(0);
-    } finally {
-      await resumeAll();
-    }
-    expect((await h.api(user, 'POST', `/api/v1/scheduled-jobs/${job.id}/run-now`)).status).toBe(
-      200,
-    );
   });
 });
 

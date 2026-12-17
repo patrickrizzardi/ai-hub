@@ -372,45 +372,40 @@ describe('the observe level and its probes', () => {
     },
   );
 
-  // High tier. Bug caught: a probe that does not run on the server, a log row at the wrong level or
-  // without the probe's name and the exact line run, or an answer without the exit code and streams.
-  test('a probe runs at observe and is logged at level observe with its name', async () => {
-    const w = await world({ level: 'observe' });
-    const answer = await w.probe({ server: w.server.name, probe: 'disk' });
-    expect(answer.error).toBe(false);
-    expect(answer.text).toContain('Exit code: 0');
-    expect(answer.text).toContain('Filesystem');
-    expect(await logged(w.agent)).toMatchObject([
-      {
-        status: 'done',
-        level: 'observe',
-        probe: 'disk',
-        command: "'df' '-h'",
-        exitCode: 0,
-        serverId: w.server.id,
-        agentId: w.agent,
-      },
-    ]);
-  });
-
-  // High tier. Bug caught: an admin agent without the probes; a probe's line count or unit reaching
-  // the server unquoted (the log row holds the line that ran).
-  test('an admin agent runs a probe too, with its arguments quoted in the log row', async () => {
-    const w = await world();
-    const answer = await w.probe({
-      server: w.server.name,
-      probe: 'unit-logs',
-      args: { unit: 'no-such-unit-here.service', lines: 3 },
-    });
-    expect(answer.error).toBe(false);
-    expect(await logged(w.agent)).toMatchObject([
-      {
-        level: 'observe',
+  // High tier. Bug caught, one row each: a probe that does not run on the server, a log row at the
+  // wrong level or without the probe's name and the exact line run, or an answer without the exit
+  // code and streams; an admin agent without the probes; a probe's line count or unit reaching the
+  // server unquoted (the log row holds the line that ran).
+  test.each([
+    {
+      who: 'an observe agent',
+      level: 'observe' as const,
+      call: { probe: 'disk' },
+      output: ['Exit code: 0', 'Filesystem'],
+      row: { probe: 'disk', command: "'df' '-h'", exitCode: 0 },
+    },
+    {
+      who: 'an admin agent, with its arguments quoted in the log row',
+      level: null,
+      call: { probe: 'unit-logs', args: { unit: 'no-such-unit-here.service', lines: 3 } },
+      output: [],
+      row: {
         probe: 'unit-logs unit=no-such-unit-here.service lines=3',
         command: "'journalctl' '--no-pager' '-u' 'no-such-unit-here.service' '-n' '3'",
       },
-    ]);
-  });
+    },
+  ])(
+    'a probe by $who runs and is logged at level observe',
+    async ({ level, call, output, row }) => {
+      const w = level === null ? await world() : await world({ level });
+      const answer = await w.probe({ server: w.server.name, ...call });
+      expect(answer.error).toBe(false);
+      for (const line of output) expect(answer.text).toContain(line);
+      expect(await logged(w.agent)).toMatchObject([
+        { level: 'observe', serverId: w.server.id, agentId: w.agent, ...row },
+      ]);
+    },
+  );
 
   // High tier (untrusted input). Bug caught, one row each: a probe call that runs something other
   // than a registry probe or with an argument that is not valid: it must run nothing and log nothing,

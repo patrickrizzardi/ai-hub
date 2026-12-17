@@ -69,18 +69,15 @@ afterEach(() => {
 });
 
 describe('an open pull request not recorded on the worktree', () => {
-  // Bug caught: a worktree that picked up an existing GitHub branch starts at the pull request's
-  // head, and was told its branch had no pull request until it pushed a new commit.
-  test('is taken when the worktree started at its head', async () => {
+  // Bug caught, one row each: a worktree that picked up an existing GitHub branch starts at the pull
+  // request's head, and was told its branch had no pull request until it pushed a new commit; a row
+  // with no recorded starting commit (a create cut short) refusing an open pull request of its branch.
+  test.each([
+    ['the worktree started at its head', HEAD_OF_PULL],
+    ['the row has no starting commit', null],
+  ])('is taken when %s', async (_what, startSha) => {
     githubHolds([pullFixture()]);
-    expect(await pullNumberOf(rowOf({ startSha: HEAD_OF_PULL }))).toBe(30);
-  });
-
-  // Bug caught: a row with no recorded starting commit (a create cut short) refusing an open pull
-  // request of its branch.
-  test('is taken when the row has no starting commit', async () => {
-    githubHolds([pullFixture()]);
-    expect(await pullNumberOf(rowOf({ startSha: null }))).toBe(30);
+    expect(await pullNumberOf(rowOf({ startSha }))).toBe(30);
   });
 
   // Bug caught: a newer closed pull request of the same head branch (another base) hiding an older
