@@ -101,8 +101,11 @@ export type Request = <Body>(
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   body?: unknown,
-  /** `signal` aborts the request, which then rejects with the signal's reason. */
-  options?: { readonly signal?: AbortSignal },
+  /** `signal` aborts the request, which then rejects with the signal's reason; `onResponse` reads a successful answer's headers. */
+  options?: {
+    readonly signal?: AbortSignal;
+    readonly onResponse?: (response: Response) => void;
+  },
 ) => Promise<Body>;
 
 /**
@@ -116,7 +119,10 @@ export const makeRequest =
     method: string,
     path: string,
     body?: unknown,
-    options?: { readonly signal?: AbortSignal },
+    options?: {
+      readonly signal?: AbortSignal;
+      readonly onResponse?: (response: Response) => void;
+    },
   ): Promise<Body> => {
     const response = await transport
       .fetch(`${apiBase}${path}`, {
@@ -142,6 +148,7 @@ export const makeRequest =
       }
       throw await readError(response);
     }
+    options?.onResponse?.(response);
     if (response.status === 204) {
       return undefined as Body;
     }

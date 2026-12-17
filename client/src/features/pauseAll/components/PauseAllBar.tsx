@@ -16,7 +16,7 @@ import { KillDialog } from '../../agentControls/components/KillDialog';
 import { KillToast } from '../../agentControls/components/KillToast';
 import { StopDialog } from '../../agentControls/components/StopDialog';
 import { runningForMs } from '../../agentControls/logic/dialogModel';
-import { useAllSessions } from '../../sessions/api/queries';
+import { useSessionsByIds } from '../../sessions/api/boundedReads';
 import { usePauseAll } from '../api/pauseAll';
 import { barCountsOf, agentHoldSetters, pauseCountsOf, timeOfDay } from '../logic/pauseView';
 import { KillGlyph, PauseGlyph, PlayGlyph, StopGlyph } from './glyphs';
@@ -305,7 +305,7 @@ const HeldBar = ({
   readonly verbs: VerbHandlers;
   readonly failure: string | null;
 }): ReactElement => {
-  const sessions = useAllSessions().data ?? [];
+  const sessions = useSessionsByIds(state.ownPaused.map((entry) => entry.sessionId)).data ?? [];
   const names = useControlNames();
   const since = state.pausedAt === null ? null : timeOfDay(state.pausedAt);
   const { held } = pauseCountsOf(state);

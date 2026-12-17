@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 
-import { useAllSessions } from '@/features/sessions/api/queries';
+import { useSessionsByIds } from '@/features/sessions/api/boundedReads';
 import { inBackground } from '@/lib/background';
 
 import { useAgents } from '../library/api/queries';
@@ -8,7 +8,7 @@ import type { LiveWorkFeed } from './api/liveWork';
 import { useLiveWork } from './api/liveWork';
 import { useLiveWorktrees, useWorktreeChanges } from './api/queries';
 import type { WorktreeRow } from './logic/worktrees';
-import { commitTargetRow, worktreeRows } from './logic/worktrees';
+import { commitTargetRow, worktreeRows, worktreeSessionIds } from './logic/worktrees';
 
 export interface EditorWorktrees {
   /** Null while the worktrees load, or when they could not be. */
@@ -40,7 +40,9 @@ export const useEditorWorktrees = (
   live: boolean,
 ): EditorWorktrees => {
   const worktrees = useLiveWorktrees();
-  const sessions = useAllSessions();
+  const sessions = useSessionsByIds(
+    worktreeSessionIds((worktrees.data ?? []).filter((row) => row.projectId === projectId)),
+  );
   const agents = useAgents();
   // the rows wait for the sessions and the agents too: which worktree opens first depends on what
   // its agent is doing, and a pick made before that is known would open one and then another

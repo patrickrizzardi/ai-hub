@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { useAllSessions } from '../sessions/api/queries';
+import { useRootSessions, useSessionsByIds } from '../sessions/api/boundedReads';
 import type { SessionView } from '../sessions/api/types';
 import type { LiveStore } from '../sessions/logic/liveStore';
 import { createLiveStore } from '../sessions/logic/liveStore';
@@ -35,7 +35,13 @@ export const useSessionChat = (
 ): SessionChat => {
   const [picked, setPicked] = useState<string | null>(null);
   const [store] = useState(createLiveStore);
-  const every = useAllSessions().data ?? [];
+  const roots = useRootSessions().data ?? [];
+  const makers =
+    useSessionsByIds(createdBySessionId === null ? [] : [createdBySessionId]).data ?? [];
+  const every = [
+    ...makers.filter((maker) => !roots.some((root) => root.id === maker.id)),
+    ...roots,
+  ];
   const madeBy = every.find((session) => session.id === createdBySessionId)?.id ?? null;
   const newest = every
     .filter((session) => session.parentSessionId === null && !session.retired)

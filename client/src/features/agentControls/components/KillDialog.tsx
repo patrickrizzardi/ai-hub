@@ -67,13 +67,16 @@ const DropsNotice = ({
  * and keeps its output before the step and unread messages are dropped.
  */
 export const KillDialog = ({ scope, open, onOpenChange }: KillDialogProps): ReactElement => {
-  const names = useControlNames();
   const data = useControlsDialog(scope, 'kill');
   const phone = useMediaQuery('(max-width: 639px)');
   const cancel = useRef<HTMLButtonElement>(null);
   const killAll = useAllControl('kill');
   const killOne = useAgentControl('kill');
   const { rows, ticked, preview } = data;
+  const names = useControlNames([
+    ...rows.map((row) => row.session.sessionId),
+    ...(preview?.sessions.map((session) => session.sessionId) ?? []),
+  ]);
   const sessions = rows.map((row) => row.session);
   const totals = killTotals(sessions, ticked);
   const pending = killAll.isPending || killOne.isPending;

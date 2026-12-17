@@ -3,7 +3,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
-import { sessionKeys } from './api/cache';
+import { sessionKeys } from './api/keys';
 import type { SessionTreeEntry } from './api/types';
 import { inTranscript } from './contents/inTranscript';
 import {

@@ -12,7 +12,8 @@ import { applyLesson, lessonsKeys, onBoardPush } from '../../lessons/api/cache';
 import { applySuggestion, suggestionKeys } from '../../lessons/api/suggestionCache';
 import { applyCleanup, cleanupKeys } from '../../notes/api/cleanups';
 import { orgKeys } from '../../org/api/cache';
-import { sessionKeys, swapSession } from '../../sessions/api/cache';
+import { swapSession } from '../../sessions/api/cache';
+import { socketKeptSessionReads } from '../../sessions/api/keys';
 import { applyJob, applyRun, dropJob, refreshScheduler } from '../../scheduler/api/cache';
 import { applyPushedEntry, inboxKeys } from './cache';
 import { applyPushedTask } from './waitingCache';
@@ -90,8 +91,7 @@ export const useInboxSocket = (): void => {
         for (const queryKey of [
           libraryKeys.agents,
           libraryKeys.projects,
-          sessionKeys.list,
-          sessionKeys.every,
+          ...socketKeptSessionReads,
           suggestionKeys.list,
         ]) {
           inBackground(client.invalidateQueries({ queryKey }));

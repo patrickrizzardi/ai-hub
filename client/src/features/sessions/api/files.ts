@@ -5,7 +5,7 @@ import type { SessionFile, SessionFileList } from '@shared/validation/SessionFil
 
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
-import { sessionKeys } from './cache';
+import { sessionKeys } from './keys';
 
 /**
  * Every file a message of the session carried: messages oldest first, each message's files in the

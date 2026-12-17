@@ -11,7 +11,7 @@ import type {
 
 import type { Request } from '../../library/api/http';
 import { ApiError, useRequest } from '../../library/api/http';
-import { sessionKeys } from './cache';
+import { sessionKeys } from './keys';
 
 /**
  * Every question the session's agent asked you, oldest first: the cards in its conversation and

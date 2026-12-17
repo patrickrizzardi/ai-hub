@@ -6,7 +6,7 @@ import type { PlanReviewRow } from '@shared/validation/PlanReview';
 import * as v from 'valibot';
 
 import { ApiError, useRequest } from '../../library/api/http';
-import { sessionKeys } from '../../sessions/api/cache';
+import { sessionKeys } from '../../sessions/api/keys';
 import { inBackground } from '@/lib/background';
 import type { OwnerMove } from '../logic/review';
 import { needsYouCounts } from '../logic/review';
@@ -111,7 +111,7 @@ export const useSendLesson = (): UseMutationResult<LessonView, ApiError, LessonS
       }),
     onSuccess: (lesson) => {
       applyLesson(client, lesson);
-      inBackground(client.invalidateQueries({ queryKey: sessionKeys.every }));
+      inBackground(client.invalidateQueries({ queryKey: sessionKeys.roots }));
     },
     onError: (error) => {
       const current = lessonConflict(error);

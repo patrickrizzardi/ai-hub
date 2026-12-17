@@ -23,6 +23,7 @@ import type {
   TranscriptToolUse,
 } from './api/types';
 import { SessionsPage } from './SessionsPage';
+import { sessionsReadFake } from './sessionsReadFake';
 import { imageRoutes, questionRoute, rootId, stamp } from './testRoutes';
 
 export { rootId, sessionFile, sessionImage } from './testRoutes';
@@ -555,15 +556,20 @@ export const fakeSessionsServer = (
     return path === `/sessions/${held.id}/tree` ? json([held]) : undefined;
   };
 
-  /** GET /sessions: every session, or with topLevel no dispatched one but a handed-over one, as the hub lists them. */
-  const listRoute = (topLevel: boolean): Response =>
-    json(
-      topLevel && !topLevelAnswersEvery
-        ? [...tree.slice(0, 1), ...others].filter(
-            (entry) => entry.parentSessionId === null || entry.handedTo !== null,
-          )
-        : [...tree, receiver, ...others],
-    );
+  /** GET /sessions: with topLevel no dispatched session but a handed-over one, as the hub lists them; else the read asked for. */
+  const listRoute = (params: URLSearchParams): Response => {
+    const every = [...tree, receiver, ...others];
+    if (params.get('topLevel') === 'true') {
+      return json(
+        topLevelAnswersEvery
+          ? every
+          : [...tree.slice(0, 1), ...others].filter(
+              (entry) => entry.parentSessionId === null || entry.handedTo !== null,
+            ),
+      );
+    }
+    return json(sessionsReadFake(every, params));
+  };
 
   const transport: Transport = {
     openSocket: () => socket,
@@ -585,7 +591,7 @@ export const fakeSessionsServer = (
       }
       requests.push({ method, path });
       if (path === '/sessions') {
-        return listRoute(url.searchParams.get('topLevel') === 'true');
+        return listRoute(url.searchParams);
       }
       const other = otherRoute(path);
       if (other !== undefined) {

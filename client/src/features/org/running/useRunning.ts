@@ -2,7 +2,8 @@ import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 
 import type { Scene } from '@/components/canvas/routing';
 import { useAgents, useProjects } from '@/features/library/api/queries';
-import { useAllSessions, useSessionTrees } from '@/features/sessions/api/queries';
+import { useRunningWindow } from '@/features/sessions/api/boundedReads';
+import { useSessionTrees } from '@/features/sessions/api/queries';
 import type { FlowMessage, SessionTreeEntry, SessionView } from '@/features/sessions/api/types';
 import { useSessionSocket } from '@/features/sessions/api/useSessionSocket';
 import { createLiveStore } from '@/features/sessions/logic/liveStore';
@@ -59,6 +60,7 @@ export interface Running {
   readonly status: 'pending' | 'error' | 'ready';
   readonly failure: string | null;
   readonly retry: () => void;
+  readonly truncated: boolean;
   readonly trees: ReadonlyArray<ProjectTree>;
   readonly chiefs: ReadonlyArray<Chief>;
   readonly links: ReadonlyArray<Link>;
@@ -152,7 +154,7 @@ const reducedMotion = (): boolean =>
   globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /**
- * The Running view's data: every session over GET, kept live by the socket's pushed rows (one
+ * The Running view's data: the running window over GET, kept live by the socket's pushed rows (one
  * cache, shared with the Sessions page) and its `flow` messages, grouped into one tree per project
  * lead and laid out. A tree is shown while any of its sessions is working or ran in the last half
  * hour, and a session with no project above it is shown while any tree under it is, with the
@@ -161,7 +163,7 @@ const reducedMotion = (): boolean =>
  * session with no project that a tree's session started is a node of that tree.
  */
 export const useRunning = ({ followProject = null }: RunningOptions = {}): Running => {
-  const all = useAllSessions();
+  const all = useRunningWindow();
   const agents = useAgents();
   const projects = useProjects();
   const now = useNow();
@@ -190,7 +192,7 @@ export const useRunning = ({ followProject = null }: RunningOptions = {}): Runni
   }, []);
   const [live] = useState(createLiveStore);
 
-  const rows = all.data;
+  const rows = all.data?.rows;
   const byId = useMemo(
     () => new Map<string, SessionView>((rows ?? []).map((row) => [row.id, row])),
     [rows],
@@ -328,6 +330,7 @@ export const useRunning = ({ followProject = null }: RunningOptions = {}): Runni
     status,
     failure: all.error?.message ?? null,
     retry: () => inBackground(all.refetch()),
+    truncated: all.data?.truncated ?? false,
     trees,
     chiefs,
     links,

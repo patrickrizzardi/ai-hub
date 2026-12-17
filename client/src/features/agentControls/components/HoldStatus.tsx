@@ -63,7 +63,7 @@ export const HoldLockLine = ({
 }: {
   readonly session: SessionView;
 }): ReactElement | null => {
-  const names = useControlNames();
+  const names = useControlNames([session.id]);
   if (session.pause !== 'paused' || session.hold === null) return null;
   const line = holdLockLine(session.hold, names.leadLabelsAbove(session.id));
   return (

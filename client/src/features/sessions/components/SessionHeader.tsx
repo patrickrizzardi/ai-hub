@@ -28,8 +28,6 @@ interface SessionHeaderProps {
   readonly live: boolean;
   /** The agent the session is handed to, for the tag; "an agent" when its row is not known. */
   readonly handedToName: string;
-  /** Every session the page knows, which the hand-over dialog reads its receivers' ages from. */
-  readonly known: ReadonlyArray<SessionView>;
   /** Left of the title: the session's Contents menu, which the page hides while the outline shows. */
   readonly contents?: ReactNode;
   /** Among the header's buttons, before Rename: the session's Images button. */
@@ -86,7 +84,6 @@ export const SessionHeader = ({
   agentsRunning,
   live,
   handedToName,
-  known,
   contents,
   images,
   pulls,
@@ -174,7 +171,6 @@ export const SessionHeader = ({
           <HandoverControls
             session={session}
             handedToName={handedToName}
-            known={known}
             onTakeBack={() => takeBack.mutate(session.id)}
             takingBack={takeBack.isPending}
             held={handingOff}

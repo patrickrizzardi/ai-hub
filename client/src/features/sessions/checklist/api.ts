@@ -8,7 +8,7 @@ import { inBackground } from '@/lib/background';
 
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
-import { sessionKeys } from '../api/cache';
+import { sessionKeys } from '../api/keys';
 
 export const checklistKeys = {
   all: [...sessionKeys.all, 'checklist'] as const,

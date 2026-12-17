@@ -2,7 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 
 import { inBackground } from '@/lib/background';
 
-import { sessionKeys } from '../../sessions/api/cache';
+import { sessionKeys } from '../../sessions/api/keys';
 import type { ArtifactDetail, ArtifactMark, ArtifactRow } from './types';
 
 /*

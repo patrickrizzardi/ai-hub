@@ -19,8 +19,6 @@ interface HandoverControlsProps {
   readonly session: SessionView;
   /** The agent the session is handed to, for the tag. */
   readonly handedToName: string;
-  /** Every session the page knows, which the dialog reads its receivers' ages from. */
-  readonly known: ReadonlyArray<SessionView>;
   /** Take back was pressed; the header owns the request, so it can show a refusal. */
   readonly onTakeBack: () => void;
   readonly takingBack: boolean;
@@ -36,7 +34,6 @@ interface HandoverControlsProps {
 export const HandoverControls = ({
   session,
   handedToName,
-  known,
   onTakeBack,
   takingBack,
   held = false,
@@ -101,9 +98,7 @@ export const HandoverControls = ({
           Hand to…
         </Button>
       </Tooltip>
-      {open ? (
-        <HandoverDialog session={session} known={known} onClose={() => setOpen(false)} />
-      ) : null}
+      {open ? <HandoverDialog session={session} onClose={() => setOpen(false)} /> : null}
     </>
   );
 };

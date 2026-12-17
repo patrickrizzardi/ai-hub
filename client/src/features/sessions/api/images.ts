@@ -7,7 +7,7 @@ import type { SessionImage, SessionImageList } from '@shared/validation/SessionI
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
 import { withImage } from '../logic/viewer';
-import { sessionKeys } from './cache';
+import { sessionKeys } from './keys';
 
 /**
  * Every image of a session, oldest first: the gallery's and the viewer's source. Read on load and
