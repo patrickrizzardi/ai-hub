@@ -8,7 +8,7 @@ import { Tooltip } from '@/components/ui/Tooltip';
 import { inBackground } from '@/lib/background';
 import { describeFailure } from '@/lib/failure';
 
-import { useChanges } from '../../inbox/api/queries';
+import { usePendingChanges } from '../../inbox/api/queries';
 import { useRestoreRequest, useSetSshRequestSetting, useSshRequestSetting } from '../api/requests';
 
 const linkLook = 'text-acc underline decoration-acc-dash underline-offset-2';
@@ -37,7 +37,7 @@ export const CanAskSwitch = ({
   const setting = useSshRequestSetting(agentId);
   const change = useSetSshRequestSetting(agentId);
   const restore = useRestoreRequest();
-  const changes = useChanges();
+  const changes = usePendingChanges();
   // the requests the last switch-off withdrew, kept for its Undo
   const [withdrawn, setWithdrawn] = useState<ReadonlyArray<number>>([]);
   if (setting.data === undefined) {

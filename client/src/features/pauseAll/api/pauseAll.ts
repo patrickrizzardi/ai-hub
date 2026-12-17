@@ -7,7 +7,8 @@ import type { PauseAllState } from '@shared/validation/PauseAll';
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
 import { readRowUpdated } from '../../library/api/rowUpdated';
-import { useReconnectingSocket } from '../../library/api/useReconnectingSocket';
+import { useGatedSocket } from '../../library/api/useGatedSocket';
+import { useSocketKeptQuery } from '@/lib/socketGate';
 
 /*
  * The owner-wide state (server/transport/http/pauseAll.ts): GET /pause-all reads it on page load and
@@ -21,24 +22,28 @@ export const pauseAllKey = ['pauseAll'] as const;
 
 export const usePauseAll = (): UseQueryResult<PauseAllState, ApiError> => {
   const request = useRequest();
+  const kept = useSocketKeptQuery('pauseAll');
   return useQuery({
     queryKey: pauseAllKey,
     queryFn: async () => request<PauseAllState>('GET', '/pause-all'),
+    ...kept,
   });
 };
 
 /** Keeps the state live on every page (the app shell holds it). */
 export const usePauseAllSocket = (): void => {
   const client = useQueryClient();
-  useReconnectingSocket({
+  useGatedSocket('pauseAll', {
     onFrame: (data) => {
       const message = readRowUpdated(data);
       if (message?.kind === 'pauseAll') {
         client.setQueryData<PauseAllState>(pauseAllKey, message.row);
       }
     },
-    onOpen: () => {
-      inBackground(client.invalidateQueries({ queryKey: pauseAllKey }));
+    onOpen: ({ reconnected }) => {
+      if (reconnected) {
+        inBackground(client.invalidateQueries({ queryKey: pauseAllKey }));
+      }
     },
   });
 };

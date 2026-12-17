@@ -141,14 +141,18 @@ export const usageTransport = (
         await Promise.resolve();
         return own(input) ?? library.transport.fetch(input, init);
       },
-      openSocket: (): SocketLike => ({
-        onopen: null,
-        onmessage: null,
-        onclose: null,
-        readyState: 1,
-        send: () => undefined,
-        close: () => undefined,
-      }),
+      openSocket: (): SocketLike => {
+        const socket: SocketLike = {
+          onopen: null,
+          onmessage: null,
+          onclose: null,
+          readyState: 1,
+          send: () => undefined,
+          close: () => undefined,
+        };
+        queueMicrotask(() => socket.onopen?.(new Event('open')));
+        return socket;
+      },
     },
   };
 };
