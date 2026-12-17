@@ -5,6 +5,7 @@ import { basename, join } from 'node:path';
 import { GitError } from './errors';
 import { baseEnv, configEnv, isSha, run, scrub } from './git';
 import type { GitConfigEntry, GitResult, SpawnSpec } from './git';
+import { lowerBackgroundGit } from './priority';
 
 /*
  * How repoGit.ts runs one git (repoGit.ts says why each rule is there): the hardened environment
@@ -89,7 +90,10 @@ export interface Remote {
 // `runner`, a test's way to answer for git), which holds for every call made through that repoGit.
 export type Runner = (spec: SpawnSpec) => Promise<GitResult>;
 export const runnerScope = new AsyncLocalStorage<Runner>();
-export const spawnGit: Runner = async (spec) => (runnerScope.getStore() ?? run)(spec);
+export const spawnGit: Runner = async (spec) => {
+  const prefix = lowerBackgroundGit(spec.prefix);
+  return (runnerScope.getStore() ?? run)(prefix === undefined ? spec : { ...spec, prefix });
+};
 
 // Every method of `methods`, each call (and every git it runs) spawned by `runner`.
 export const withRunner = <T extends object>(methods: T, runner: Runner): T =>

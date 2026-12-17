@@ -1,3 +1,5 @@
+import { runGitUnderLock } from '../git';
+
 /*
  * One project's git work, one piece at a time: everything that writes the project's hub-owned
  * repository (a fetch, a worktree added or removed, a commit, a merge, a push) runs through
@@ -9,7 +11,7 @@
 const queues = new Map<string, Promise<void>>();
 
 const serialized = async <T>(key: string, work: () => Promise<T>): Promise<T> => {
-  const result = (queues.get(key) ?? Promise.resolve()).then(work);
+  const result = (queues.get(key) ?? Promise.resolve()).then(async () => runGitUnderLock(work));
   const settled = (): void => undefined;
   const tail: Promise<void> = result.then(settled, settled).then(() => {
     if (queues.get(key) === tail) queues.delete(key);

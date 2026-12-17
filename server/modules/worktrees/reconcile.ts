@@ -7,6 +7,7 @@ import Session from '../../database/models/Session';
 import Worktree from '../../database/models/Worktree';
 import { liveWorktreeStatuses } from '../../../shared/validation/Worktree';
 import type { WorktreeRemovalReason } from '../../../shared/validation/Worktree';
+import { runGitInBackground } from '../git';
 import { repoGit } from '../git/repoGit';
 import { asBackground } from '../github/callContext';
 import { GithubError } from '../github/client';
@@ -436,7 +437,7 @@ const reconcileAllOnce = async (): Promise<void> => {
 };
 
 export const reconcileAll = async (): Promise<void> =>
-  asBackground('worktreeReconcile', reconcileAllOnce);
+  runGitInBackground(async () => asBackground('worktreeReconcile', reconcileAllOnce));
 
 // The session's own live worktree, when a run of it has ended. Never rejects.
 export const reconcileSession = (userId: number, sessionId: string): void => {
@@ -445,7 +446,9 @@ export const reconcileSession = (userId: number, sessionId: string): void => {
       where: { userId, sessionId, status: { [Op.in]: LIVE } },
     });
     if (rows.length > 0) {
-      await asBackground('worktreeReconcile', async () => reconcileWorktrees(rows));
+      await runGitInBackground(async () =>
+        asBackground('worktreeReconcile', async () => reconcileWorktrees(rows)),
+      );
     }
   })().catch((error: unknown) => {
     console.error(`Reconciling the worktree of session ${sessionId} failed`, error);
