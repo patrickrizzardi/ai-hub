@@ -656,7 +656,8 @@ describe('the one door', () => {
     let pollsLeft = 3;
     const ended = await driveClock(clock, attempt, async () => --pollsLeft < 0);
     expect(ended).toBe(false);
-    expect((await instances.find(instance.id)).recovery).not.toBeNull();
+    const stillStarting = await instances.find(instance.id);
+    expect([stillStarting.state, stillStarting.recovery === null]).toEqual(['starting', false]);
     // the start ends only with the owner's Stop (no lease check), after which the queued ones run
     const stopped = instances.stop(instance.id).done;
     expect(((await attempt) as { code: string }).code).toBe('startStopped');

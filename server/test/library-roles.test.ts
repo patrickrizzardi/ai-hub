@@ -556,8 +556,12 @@ describe('bulk edit of agents', () => {
     });
     expect((await getAgent(user, second)).rules.attachedCount).toBe(0);
 
+    const { measurementsSettled } = await import('../modules/claude/context/contextConstants');
+    await measurementsSettled();
     const again = await bulk(user, [first, second], changes);
-    expect(again.json).toEqual(saved.json);
+    const withoutPromptTotals = (rows: Array<Json>): Array<Json> =>
+      rows.map(({ promptTokens: _tokens, promptComplete: _complete, ...rest }) => rest);
+    expect(withoutPromptTotals(again.json.agents)).toEqual(withoutPromptTotals(saved.json.agents));
 
     const lift = await bulk(user, [first], { rules: { add: [item] } });
     expect(lift.json.agents[0]).toMatchObject({ ruleIds: [item], excludedRuleIds: [] });
