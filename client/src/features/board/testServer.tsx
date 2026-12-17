@@ -305,6 +305,7 @@ export const fakeBoardServer = (initial: {
     openSocket: () => {
       const socket = fakeSocket();
       sockets.push(socket);
+      queueMicrotask(() => socket.onopen?.(new Event('open')));
       return socket;
     },
   };

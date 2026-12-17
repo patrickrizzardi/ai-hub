@@ -1901,7 +1901,7 @@
   },
   "client/src/features/inbox/testServer.tsx": {
     "local/no-prose-comments": {
-      "count": 34
+      "count": 33
     }
   },
   "client/src/features/lessons/HubSuggestions.test.tsx": {
@@ -11336,7 +11336,7 @@
       "count": 12
     },
     "local/no-prose-comments": {
-      "count": 38
+      "count": 36
     }
   },
   "server/modules/sessions/transcriptSql.ts": {

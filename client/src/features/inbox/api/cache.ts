@@ -8,6 +8,7 @@ export const inboxKeys = {
   all: ['inbox'] as const,
   /** Every library change request, pending and decided: the list and the top bar's badge. */
   list: ['inbox', 'list'] as const,
+  pending: ['inbox', 'pending'] as const,
   detail: (id: number) => ['inbox', 'detail', id] as const,
   /** Who a rule or runbook change reaches, before and after (GET /library-changes/:id/reach). */
   reach: (id: number) => ['inbox', 'reach', id] as const,
@@ -63,17 +64,24 @@ export const upsertEntry = (
   return [...rest, entry].sort(newestFirst);
 };
 
+const putEntry = (client: QueryClient, entry: LibraryChangeEntry): void => {
+  client.setQueryData<Array<LibraryChangeEntry>>(inboxKeys.list, (list) =>
+    entry.inChat ? list?.filter((held) => held.id !== entry.id) : upsertEntry(list, entry),
+  );
+  client.setQueryData<Array<LibraryChangeEntry>>(inboxKeys.pending, (list) =>
+    entry.inChat || entry.status !== 'pending'
+      ? list?.filter((held) => held.id !== entry.id)
+      : upsertEntry(list, entry),
+  );
+};
+
 /**
  * Swaps a request the user's own decision answered with into the list and its own detail, with no
  * refetch: the answer is the request whole.
  */
 export const swapChange = (client: QueryClient, detail: LibraryChangeDetail): void => {
   client.setQueryData<LibraryChangeDetail>(inboxKeys.detail(detail.id), detail);
-  client.setQueryData<Array<LibraryChangeEntry>>(inboxKeys.list, (list) =>
-    detail.inChat
-      ? list?.filter((held) => held.id !== detail.id)
-      : upsertEntry(list, entryOf(detail)),
-  );
+  putEntry(client, entryOf(detail));
 };
 
 /**
@@ -86,11 +94,11 @@ export const swapChange = (client: QueryClient, detail: LibraryChangeDetail): vo
 export const applyPushedEntry = (client: QueryClient, entry: LibraryChangeEntry): void => {
   // a request that waits only in its session's chat is not the Inbox's: it stays out of the list,
   // and one that moved to the Inbox from there comes in here when it is pushed again
-  client.setQueryData<Array<LibraryChangeEntry>>(inboxKeys.list, (list) =>
-    entry.inChat ? list?.filter((held) => held.id !== entry.id) : upsertEntry(list, entry),
-  );
-  if (client.isFetching({ queryKey: inboxKeys.list }) > 0) {
-    inBackground(client.invalidateQueries({ queryKey: inboxKeys.list }));
+  putEntry(client, entry);
+  for (const queryKey of [inboxKeys.list, inboxKeys.pending]) {
+    if (client.isFetching({ queryKey }) > 0) {
+      inBackground(client.invalidateQueries({ queryKey }));
+    }
   }
   inBackground(client.invalidateQueries({ queryKey: inboxKeys.detail(entry.id) }));
 };

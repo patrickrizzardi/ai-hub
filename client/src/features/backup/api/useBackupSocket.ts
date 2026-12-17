@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { inBackground } from '@/lib/background';
 
 import { readRowUpdated } from '../../library/api/rowUpdated';
-import { useReconnectingSocket } from '../../library/api/useReconnectingSocket';
+import { useGatedSocket } from '../../library/api/useGatedSocket';
 import { backupKey, swapBackup } from './cache';
 
 /**
@@ -12,15 +12,17 @@ import { backupKey, swapBackup } from './cache';
  */
 export const useBackupSocket = (): void => {
   const client = useQueryClient();
-  useReconnectingSocket({
+  useGatedSocket('backup', {
     onFrame: (data) => {
       const message = readRowUpdated(data);
       if (message?.kind === 'backup') {
         swapBackup(client, message.row);
       }
     },
-    onOpen: () => {
-      inBackground(client.invalidateQueries({ queryKey: backupKey }));
+    onOpen: ({ reconnected }) => {
+      if (reconnected) {
+        inBackground(client.invalidateQueries({ queryKey: backupKey }));
+      }
     },
   });
 };

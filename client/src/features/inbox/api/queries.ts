@@ -17,15 +17,28 @@ import type { Answered } from '../logic/waiting';
 import { applyPushedEntry, inboxKeys, swapChange } from './cache';
 import { readDetail, readEntries, readEntry, readReach } from './readChange';
 import { applyPushedTask, loadWaiting, recordDecision } from './waitingCache';
+import { useSocketKeptQuery } from '@/lib/socketGate';
 
 /* Every Inbox read and write. Paths follow server/transport/http/libraryChanges.ts. */
 
 /** Every library change request, newest first; the page splits it into waiting and decided. */
 export const useChanges = (): UseQueryResult<Array<LibraryChangeEntry>, ApiError> => {
   const request = useRequest();
+  const kept = useSocketKeptQuery('inbox');
   return useQuery({
     queryKey: inboxKeys.list,
     queryFn: async () => readEntries(await request('GET', '/library-changes?status=all')),
+    ...kept,
+  });
+};
+
+export const usePendingChanges = (): UseQueryResult<Array<LibraryChangeEntry>, ApiError> => {
+  const request = useRequest();
+  const kept = useSocketKeptQuery('inbox');
+  return useQuery({
+    queryKey: inboxKeys.pending,
+    queryFn: async () => readEntries(await request('GET', '/library-changes?status=pending')),
+    ...kept,
   });
 };
 
@@ -78,15 +91,12 @@ export const useStaleIds = (ids: ReadonlyArray<number>): ReadonlySet<number> => 
  * lists are read.
  */
 export const usePendingCount = (): number => {
-  const { data } = useChanges();
+  const { data } = usePendingChanges();
   const cards = useWaiting().data;
   const cleanups = useOpenCleanups().data;
   const scheduled = useScheduledInbox('open').data;
   return (
-    (data?.filter((entry) => entry.status === 'pending').length ?? 0) +
-    (cards?.length ?? 0) +
-    (cleanups?.length ?? 0) +
-    (scheduled?.length ?? 0)
+    (data?.length ?? 0) + (cards?.length ?? 0) + (cleanups?.length ?? 0) + (scheduled?.length ?? 0)
   );
 };
 
@@ -145,6 +155,7 @@ export const useDecideChange = (): UseMutationResult<LibraryChangeDetail, ApiErr
     onError: (_error, { id }) => {
       inBackground(client.invalidateQueries({ queryKey: inboxKeys.detail(id) }));
       inBackground(client.invalidateQueries({ queryKey: inboxKeys.list }));
+      inBackground(client.invalidateQueries({ queryKey: inboxKeys.pending }));
     },
   });
 };
@@ -165,10 +176,12 @@ export const useMarkOpened = (): UseMutationResult<LibraryChangeEntry, ApiError,
 export const useWaiting = (): UseQueryResult<Array<TaskView>, ApiError> => {
   const request = useRequest();
   const client = useQueryClient();
+  const kept = useSocketKeptQuery('inbox');
   return useQuery({
     queryKey: inboxKeys.waiting,
     queryFn: async () =>
       loadWaiting(client, async () => request<Array<TaskView>>('GET', '/board/waiting')),
+    ...kept,
   });
 };
 

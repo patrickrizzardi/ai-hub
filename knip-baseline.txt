@@ -996,7 +996,6 @@ types client/src/features/editor/useWorktreeActions.ts PendingRemoval
 types client/src/features/inbox/logic/changedFields.ts ListFieldChange
 types client/src/features/inbox/logic/changedFields.ts TextFieldChange
 types client/src/features/inbox/logic/lineDiff.ts LineOpType
-types client/src/features/inbox/testServer.tsx FakeSocket
 types client/src/features/inbox/testServer.tsx Recorded
 types client/src/features/lessons/components/PlanList.tsx PlanLessons
 types client/src/features/library/bulk/BulkList.tsx GroupChip
