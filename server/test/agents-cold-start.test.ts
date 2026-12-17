@@ -10,13 +10,15 @@ const gate = new Promise<void>((resolve) => {
 
 beforeAll(async () => {
   h = await startHarness({
-    measureTokens: async (texts) => {
-      await gate;
-      return texts.map((text) => text.length);
-    },
-    measureHubToolTokens: async () => {
-      await gate;
-      return 1;
+    tokenCounts: {
+      prompt: async (text) => {
+        await gate;
+        return text.length;
+      },
+      hubTools: async () => {
+        await gate;
+        return 1;
+      },
     },
   });
 });
@@ -35,6 +37,7 @@ interface Listed {
 // (about 20 s live) before answering at all.
 test('the first list answers with pending totals while measuring, and a push brings the measured ones', async () => {
   const userId = await h.newUser();
+  await h.newAccount(userId);
   const { default: Agent } = await import('../database/models/Agent');
   const agentId = await h.newAgent(userId, { name: 'Cold', tools: ['Read'] });
   await Agent.update({ definitionTokens: 50, toolsTokens: 60 }, { where: { id: agentId } });

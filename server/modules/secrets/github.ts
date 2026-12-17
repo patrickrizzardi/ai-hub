@@ -7,16 +7,15 @@ import type { SecretTestResult } from '../../../shared/validation/Secret';
  * the Authorization header only, redirects are refused so it is never sent to another address, and
  * nothing about the request or its answer is logged but the status.
  *
- * Only code that builds its own check can point it elsewhere: the hub's `githubCheck` is built with
- * GitHub's address, and the test harness swaps the export for one pointed at a local fake GitHub,
- * as it does for git (harness.ts).
+ * The hub's `githubCheck` is built with GitHub's address; the test harness moves the fetch to that
+ * address to a local fake GitHub (test/routeGithubOrigins.ts).
  */
 
 const TIMEOUT_MS = 10_000;
 
 export type GithubCheck = (token: string) => Promise<SecretTestResult>;
 
-export const createGithubCheck =
+const createGithubCheck =
   (apiBase = 'https://api.github.com'): GithubCheck =>
   async (token) => {
     try {

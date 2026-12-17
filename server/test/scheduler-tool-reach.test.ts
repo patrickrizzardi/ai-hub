@@ -46,9 +46,6 @@ const REFUSED_REACH = 'not you or an agent your delegate lines reach';
 beforeAll(async () => {
   h = await startHarness({
     runner: stubRunner,
-    measureTokens: async (texts) => Promise.resolve(texts.map((text) => text.length)),
-    measureToolTokens: async (tools) => Promise.resolve(tools.length),
-    measureHubToolTokens: async () => Promise.resolve(1),
   });
   [user, stranger] = await Promise.all([h.newUser(), h.newUser()]);
   await Promise.all([h.newAccount(user), h.newAccount(stranger)]);

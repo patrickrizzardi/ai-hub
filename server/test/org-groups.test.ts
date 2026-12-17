@@ -11,7 +11,7 @@ import type { Harness } from './harness';
 let h: Harness;
 
 beforeAll(async () => {
-  h = await startHarness({ measureTokens: async (texts) => texts.map((text) => text.length) });
+  h = await startHarness();
 });
 
 afterAll(async () => {

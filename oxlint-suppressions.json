@@ -11964,7 +11964,7 @@
   },
   "server/test/harness.ts": {
     "local/no-prose-comments": {
-      "count": 68
+      "count": 65
     }
   },
   "server/test/nativeSshd.ts": {

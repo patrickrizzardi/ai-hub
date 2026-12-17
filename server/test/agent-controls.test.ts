@@ -165,9 +165,6 @@ beforeAll(async () => {
   ({ hasToolCall: hasToolCallNow } = await import('../modules/sessions/toolCalls'));
   h = await startHarness({
     runner: stubRunner,
-    measureTokens: async (texts) => Promise.resolve(texts.map((text) => text.length)),
-    measureToolTokens: async (tools) => Promise.resolve(tools.length),
-    measureHubToolTokens: async () => Promise.resolve(1),
   });
 });
 

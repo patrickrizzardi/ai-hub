@@ -11,6 +11,7 @@ import { startFakeGithub } from './fakeGithub';
 import type { FakeGithub } from './fakeGithub';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { GITHUB_API_ORIGIN } from './routeGithubOrigins';
 
 const SLUG = 'octo/shop';
 const OPEN_PATH = `/repos/${SLUG}/pulls?state=open&sort=updated&direction=desc&per_page=100`;
@@ -245,7 +246,7 @@ describe('the pull request list of a project', () => {
 
   test('Blocker: an open pull request older than the newest 300 updated left out of the list: lists it, and every other page of open ones', async () => {
     const link = (path: string, next: number) => ({
-      link: `<${api.url}${path}&page=${next}>; rel="next"`,
+      link: `<${GITHUB_API_ORIGIN}${path}&page=${next}>; rel="next"`,
     });
     const openPage = (first: number, next: number | null) => ({
       body: Array.from({ length: 100 }, (_, index) => pullAnswer({ number: first + index })),
@@ -272,7 +273,9 @@ describe('the pull request list of a project', () => {
       headers:
         next === null
           ? {}
-          : { link: `<${api.url}/repos/${SLUG}/pulls?state=closed&page=${next}>; rel="next"` },
+          : {
+              link: `<${GITHUB_API_ORIGIN}/repos/${SLUG}/pulls?state=closed&page=${next}>; rel="next"`,
+            },
     });
     api.route('GET', OPEN_PATH, { body: [] });
     api.route('GET', CLOSED_PATH, page(201, 2));
@@ -294,8 +297,8 @@ describe('the pull request list of a project', () => {
       headers: withLast
         ? {
             link: [
-              `<${api.url}/repos/${SLUG}/pulls?state=closed&page=2>; rel="next"`,
-              `<${api.url}/repos/${SLUG}/pulls?state=closed&page=9>; rel="last"`,
+              `<${GITHUB_API_ORIGIN}/repos/${SLUG}/pulls?state=closed&page=2>; rel="next"`,
+              `<${GITHUB_API_ORIGIN}/repos/${SLUG}/pulls?state=closed&page=9>; rel="last"`,
             ].join(', '),
           }
         : {},

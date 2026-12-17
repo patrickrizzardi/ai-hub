@@ -11,6 +11,7 @@ import type { FakeGithub, GitHost } from './fakeGithub';
 import { everyGitApproval, startHarness, TEST_GITHUB_TOKEN } from './harness';
 import type { Harness } from './harness';
 import { mainTipOf, routeRequiredChecks } from './readyProject';
+import { GITHUB_API_ORIGIN, GITHUB_LOG_STORAGE_ORIGIN } from './routeGithubOrigins';
 
 /*
  * The worktree and GitHub tools end to end (sessions/hubGit*.ts, modules/worktrees/): each tool
@@ -626,7 +627,7 @@ describe('the pull request', () => {
     });
     api.route('GET', `/repos/${SLUG}/actions/jobs/11/logs`, {
       status: 302,
-      headers: { location: `${api.url}/blob/${REPO}/11` },
+      headers: { location: `${GITHUB_LOG_STORAGE_ORIGIN}/blob/${REPO}/11` },
     });
     api.route('GET', `/blob/${REPO}/11`, {
       body: '2026-11-01T10:00:05Z installing\n2026-11-01T10:01:02Z FAIL cart.test.ts\n',
@@ -1094,7 +1095,7 @@ describe('what the review round fixed', () => {
     api.route('GET', `/repos/${SLUG}/issues/7/comments?per_page=100`, {
       body: Array.from({ length: 100 }, (_, n) => comment(n + 1)),
       headers: {
-        link: `<${api.url}/repos/${SLUG}/issues/7/comments?per_page=100&page=2>; rel="next"`,
+        link: `<${GITHUB_API_ORIGIN}/repos/${SLUG}/issues/7/comments?per_page=100&page=2>; rel="next"`,
       },
     });
     api.route('GET', `/repos/${SLUG}/issues/7/comments?per_page=100&page=2`, {
@@ -1146,7 +1147,7 @@ describe('what the review round fixed', () => {
     api.route('GET', `/repos/${SLUG}/commits/${sha}/check-runs?per_page=100`, {
       body: { check_runs: [run(61, 'success')] },
       headers: {
-        link: `<${api.url}/repos/${SLUG}/commits/${sha}/check-runs?per_page=100&page=2>; rel="next"`,
+        link: `<${GITHUB_API_ORIGIN}/repos/${SLUG}/commits/${sha}/check-runs?per_page=100&page=2>; rel="next"`,
       },
     });
     api.route('GET', `/repos/${SLUG}/commits/${sha}/check-runs?per_page=100&page=2`, {
@@ -1166,7 +1167,7 @@ describe('what the review round fixed', () => {
     });
     api.route('GET', `/repos/${SLUG}/actions/jobs/62/logs`, {
       status: 302,
-      headers: { location: `${api.url}/blob/62` },
+      headers: { location: `${GITHUB_LOG_STORAGE_ORIGIN}/blob/62` },
     });
     api.route('GET', '/blob/62', {
       body: `${'x'.repeat(100)}\n`.repeat(30_000) + 'the very end\n',
