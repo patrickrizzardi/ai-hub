@@ -637,8 +637,8 @@ describe('the text hub tools share, sent once per block and only for tools the r
     expect(text === '' || text.startsWith('<agent-tools>\n')).toBe(true);
   });
 
-  // Medium tier. Bug caught: a tool's own text and the shared block both carrying a moved
-  // sentence (the same words paid for twice), or the owner-markdown paragraph left in a tool or
+  // Medium tier. Bug caught: a tool's own text and a shared block (the hub's, or the board's for a board tool)
+  // both carrying a moved sentence (the same words paid for twice), or the owner-markdown paragraph left in a tool or
   // field description after the system prompt's writing block gave it to every agent.
   test('no tool or field description repeats text a block says', () => {
     const { tools } = hubToolsToMeasure([...hubTools], { toolTimeoutMs: 600_000, waitMs: 597_000 });
@@ -711,6 +711,24 @@ describe('the text hub tools share, sent once per block and only for tools the r
       DELETE_TEXT,
       CHANGES_TEXT,
     ];
+    const movedBoardText = [
+      SIGHT_TEXT,
+      ADMIN_EDITS_TEXT,
+      ADMIN_MOVES_TEXT,
+      NOT_FOUND_TEXT,
+      HELD_PLAN_TEXT,
+      STEPS_TEXT,
+      GATE_TEXT,
+      VERIFIERS_TEXT,
+      'Card not found',
+      'board admin',
+      "awaits the owner's approval",
+    ];
+    const boardNames = new Set(
+      boardBlock.sections
+        .flatMap(({ tools: names }) => names)
+        .filter((name) => !name.endsWith('*')),
+    );
     const texts = tools.flatMap(({ name, description, inputSchema }) => [
       [name, description] as const,
       [
@@ -724,7 +742,9 @@ describe('the text hub tools share, sent once per block and only for tools the r
       ] as const,
     ]);
     const repeats = texts.flatMap(([name, text]) =>
-      moved.filter((sentence) => text.includes(sentence)).map((sentence) => `${name}: ${sentence}`),
+      [...moved, ...(boardNames.has(name) ? movedBoardText : [])]
+        .filter((sentence) => text.includes(sentence))
+        .map((sentence) => `${name}: ${sentence}`),
     );
     expect(repeats).toEqual([]);
     // the owner-markdown pointer sits in the field that takes the text, not again in its tool's
@@ -956,44 +976,6 @@ describe('the board tools share their text once, sent only for the tools a run h
     for (const sentence of present) expect(text).toContain(sentence);
     for (const sentence of absent) expect(text).not.toContain(sentence);
     expect(text === '' || text.startsWith('<board-tools>\n')).toBe(true);
-  });
-
-  // Medium tier. Bug caught: a board tool's own text and the shared block both carrying a moved
-  // sentence (the same words paid for twice).
-  test('no board tool or field description repeats text the block says', () => {
-    const { tools } = hubToolsToMeasure([...hubTools], { toolTimeoutMs: 600_000, waitMs: 597_000 });
-    const moved = [
-      SIGHT_TEXT,
-      ADMIN_EDITS_TEXT,
-      ADMIN_MOVES_TEXT,
-      NOT_FOUND_TEXT,
-      HELD_PLAN_TEXT,
-      STEPS_TEXT,
-      GATE_TEXT,
-      VERIFIERS_TEXT,
-      'Card not found',
-      'board admin',
-      "awaits the owner's approval",
-    ];
-    const boardNames = new Set(
-      boardBlock.sections
-        .flatMap(({ tools: names }) => names)
-        .filter((name) => !name.endsWith('*')),
-    );
-    const repeats = tools
-      .filter(({ name }) => boardNames.has(name))
-      .flatMap(({ name, description, inputSchema }) => {
-        const schema = JSON.stringify(
-          z.toJSONSchema(z.object(inputSchema as z.ZodRawShape), {
-            target: 'draft-7',
-            io: 'input',
-          }),
-        );
-        return moved
-          .filter((sentence) => description.includes(sentence) || schema.includes(sentence))
-          .map((sentence) => `${name}: ${sentence}`);
-      });
-    expect(repeats).toEqual([]);
   });
 });
 

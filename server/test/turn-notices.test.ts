@@ -1588,8 +1588,11 @@ describe("a turn's services", () => {
   // database dropping the turn's first message and what was sent into it meanwhile (the model never
   // received either, and neither is in the transcript), leaving their senders noted for good, or
   // starting the next turn with the hub's "your step was interrupted" note for a step the model
-  // never saw.
-  test('an interrupt before its agent starts carries the first message and what was sent meanwhile', async () => {
+  // never saw. Second, textless interrupt of a turn still waiting (one started by the first
+  // interrupt): taken for a bare stop because nothing was sent meanwhile, so its first message is
+  // dropped; or the ids that opening carried for the turn before it left off the next turn, so
+  // their senders are never told the messages were delivered.
+  test('an interrupt before its agent starts, with text or without, carries the first message, what was sent meanwhile and the ids it carried', async () => {
     const turns = await import('../modules/sessions/turns');
     const { startInterrupted } = await import('../modules/sessions/startInterrupted');
     const { takeSender } = await import('../modules/claude/sessionStore');
@@ -1598,20 +1601,33 @@ describe("a turn's services", () => {
     const owned = { sessionId: id, userId, agentId: 0 };
     const events: Array<SessionEvent> = [];
     const next: Array<{ prompt: unknown; carried: Array<string> }> = [];
-    let first: Turn | null = null;
+    const openings: Array<string> = [];
+    let openingId = '';
+    // the first two turns run (each waits for the database); the third is only recorded
     const start: StartTurn = (prompt, resume, carried, ids) => {
-      if (first !== null) {
+      openings.push(ids.openingId);
+      if (openings.length > 2) {
         next.push({ prompt, carried });
-        return { send: () => null, cancel: () => undefined, done: first.done };
+        return { send: () => null, cancel: () => undefined, done: new Promise(() => undefined) };
       }
-      first = run(prompt, { userId, id, resume }, options, {
+      return run(prompt, { userId, id, resume }, options, {
         emit: (event) => events.push(event),
         carried,
         ...ids,
       });
-      return first;
     };
-    let openingId = '';
+    const interrupt = async (text: string | null): Promise<'started' | 'stopped'> => {
+      const stopped = await turns.stopTurn(id);
+      if (stopped === null) throw new Error('no turn was running');
+      return startInterrupted(stopped, {
+        ...owned,
+        text,
+        start,
+        emit: (event) => events.push(event),
+        onSent: undefined,
+        from: null,
+      });
+    };
     try {
       turns.deliver(
         { ...owned, from: 'session-a', onSent: (sent) => (openingId = sent) },
@@ -1621,20 +1637,16 @@ describe("a turn's services", () => {
       );
       await cold.polling;
       const during = turns.sendInto(id, 'use the fixtures', 'session-b') ?? '';
-      const stopped = await turns.stopTurn(id);
-      if (stopped === null) throw new Error('no turn was running');
-      startInterrupted(stopped, {
-        ...owned,
-        text: 'only the unit tests',
-        start,
-        emit: (event) => events.push(event),
-        onSent: undefined,
-        from: null,
-      });
+      expect(await interrupt('only the unit tests')).toBe('started');
+      // the second turn has taken its lease and waits on the same start
+      while (holders().length === 0) await Bun.sleep(1);
+      expect(await interrupt(null)).toBe('started');
+      const [first = '', second = ''] = openings;
+      expect(first).toBe(openingId);
       expect(next).toEqual([
         {
           prompt: ['run the tests', 'use the fixtures', 'only the unit tests'],
-          carried: [openingId, during],
+          carried: [first, during, second],
         },
       ]);
       expect([
@@ -1643,62 +1655,6 @@ describe("a turn's services", () => {
         takeSender(during),
         holders(),
       ]).toEqual([false, null, null, []]);
-    } finally {
-      await cold.finish();
-    }
-  });
-
-  // High tier (no message lost). Bug caught: an interrupt with no text of a turn still waiting for
-  // its database (a second one, started by an earlier interrupt) taken for a bare stop because
-  // nothing was sent meanwhile, so its first message, which the model never received, is dropped;
-  // or the ids that opening carried for the turn before it (whose messages it holds) left off the
-  // next turn, so their senders are never told the messages were delivered.
-  test('a textless interrupt before its agent starts brings back the opening, with the ids it carried', async () => {
-    const turns = await import('../modules/sessions/turns');
-    const { startInterrupted } = await import('../modules/sessions/startInterrupted');
-    const cold = await coldStart();
-    const id = await shopSession();
-    const owned = { sessionId: id, userId, agentId: 0 };
-    const next: Array<{ prompt: unknown; carried: Array<string> }> = [];
-    const openings: Array<string> = [];
-    let current: Turn | null = null;
-    // the first two turns run (each waits for the database); the third is only recorded
-    const start: StartTurn = (prompt, resume, carried, ids) => {
-      openings.push(ids.openingId);
-      if (openings.length > 2) {
-        next.push({ prompt, carried });
-        return { send: () => null, cancel: () => undefined, done: new Promise(() => undefined) };
-      }
-      current = run(prompt, { userId, id, resume }, options, {
-        emit: () => undefined,
-        carried,
-        ...ids,
-      });
-      return current;
-    };
-    const interrupt = async (text: string | null): Promise<'started' | 'stopped'> => {
-      const stopped = await turns.stopTurn(id);
-      if (stopped === null) throw new Error('no turn was running');
-      return startInterrupted(stopped, {
-        ...owned,
-        text,
-        start,
-        emit: () => undefined,
-        onSent: undefined,
-        from: null,
-      });
-    };
-    try {
-      turns.deliver({ ...owned, from: 'session-a' }, 'run the tests', start, true);
-      await cold.polling;
-      expect(await interrupt('only the unit tests')).toBe('started');
-      // the second turn has taken its lease and waits on the same start
-      while (holders().length === 0) await Bun.sleep(1);
-      expect(await interrupt(null)).toBe('started');
-      const [first = '', second = ''] = openings;
-      expect(next).toEqual([
-        { prompt: ['run the tests', 'only the unit tests'], carried: [first, second] },
-      ]);
     } finally {
       await cold.finish();
     }

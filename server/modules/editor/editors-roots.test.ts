@@ -198,8 +198,9 @@ test.each<[string, (rigged: Rig) => Promise<unknown>, string]>([
 });
 
 // bug caught: an unlock outliving its editor, so a reopened editor hands an agent's worktree to the
-// owner's terminal without the owner asking again (fail-safe: every stop locks everything)
-test('after a stop a reopened editor has every agent worktree locked', async () => {
+// owner's terminal without the owner asking again (fail-safe: every stop locks everything); and, on
+// the failed path, a failed restart keeping the unlock, so opening the editor again binds rw unasked
+test('a reopened editor, after a stop or after a failed launch, has every agent worktree locked', async () => {
   const subject = await opened();
   await subject.editors.unlock(OWNER_USER, PROJECT, agentRoot.worktreeId);
   await settle();
@@ -208,11 +209,7 @@ test('after a stop a reopened editor has every agent worktree locked', async () 
   await subject.editors.open(OWNER_USER, PROJECT);
   await settle();
   expect(accessByWorktree(subject.launches[2]?.roots ?? [])[agentRoot.worktreeId]).toBe('ro');
-});
 
-// bug caught: a failed restart keeping the unlock, so opening the editor again binds rw unasked
-test('a failed editor opened again has every agent worktree locked', async () => {
-  const subject = await opened();
   subject.live.push(lateRoot);
   await subject.editors.worktreeAdded(PROJECT, lateRoot);
   await subject.editors.unlock(OWNER_USER, PROJECT, agentRoot.worktreeId);
