@@ -645,6 +645,36 @@ describe('the stall watchdog', () => {
     }
   });
 
+  test('Medium: a tool call cut off before it ran stays open until the next model call starts, then stops holding off the stall', async () => {
+    await only({ stallSeconds: 600 });
+    const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      jest.useFakeTimers();
+      const started = await startRun();
+      const { fake } = started;
+      fake.feed({
+        type: 'stream_event',
+        parent_tool_use_id: null,
+        event: {
+          type: 'content_block_start',
+          content_block: { type: 'tool_use', id: 'cut', name: 'Bash' },
+        },
+      });
+      await fake.idle();
+      jest.advanceTimersByTime(3600 * SECOND);
+      expect(fake.interrupts).toBe(0);
+      fake.feed(...step(10, 0, 0));
+      await fake.idle();
+      jest.advanceTimersByTime(599 * SECOND);
+      expect(fake.interrupts).toBe(0);
+      jest.advanceTimersByTime(1 * SECOND);
+      expect(fake.interrupts).toBe(1);
+      expect((await started.turn.done).stalled).toBe(true);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   // Medium tier. Bug caught: a stalled agent that ignores the interrupt (a frozen process) left
   // running, ended twice (an error and a turnEnd, or two errors), or reported to its dispatcher or
   // recorded in the runs table as a plain failure because the kill leaves no result.

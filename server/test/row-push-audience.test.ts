@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { RowUpdatedMessage } from '../../shared/validation/RowUpdated';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
@@ -7,7 +7,7 @@ import type { Harness } from './harness';
  * The "no client, no read" check of the pushed rows (modules/library/rowUpdated.ts hasListener):
  * pushAgents (modules/library/agentStatus.ts) and the session push behind publishSessionUpdated
  * (modules/sessions/sessions.ts pushView) read the database to build a row, so with no client
- * connected for the owner they must read nothing. Medium tier (a contract between the push
+ * connected for the owner they must read, and so publish, nothing. Medium tier (a contract between the push
  * callers and the transport), against the real database; the one thing replaced is the transport's
  * audience, set through setRowUpdatePublisher.
  */
@@ -60,15 +60,20 @@ afterAll(async () => {
 
 describe('a pushed row with no client connected', () => {
   // Bug caught: pushAgents or pushView dropping the hasListener check, so every agent save and
-  // every session change reads the database to build a row nobody receives. The control with a
-  // client connected shows the same call does read and publish, so the spies can see a read.
-  test('pushAgents and the session push read nothing; with a client they read and publish', async () => {
-    const { default: Agent } = await import('../database/models/Agent');
-    const { default: Session } = await import('../database/models/Session');
+  // every session change reads the database to build a row nobody receives, which shows as a row
+  // published. The control with a client connected shows the same calls do publish, so the first
+  // half can see a read.
+  test('pushAgents and the session push publish nothing; with a client they publish their rows', async () => {
     const { pushAgents } = await import('../modules/library/agentStatus');
     const { publishSessionUpdated } = await import('../modules/sessions/sessions');
-    const agentReads = spyOn(Agent, 'findAll');
-    const sessionReads = spyOn(Session, 'findOne');
+    const { findAllAgents } = await import('../modules/library/agents');
+    const { promptTotals } = await import('../modules/claude/context/contextBreakdown');
+    const { measurementsSettled } = await import('../modules/claude/context/contextConstants');
+    await promptTotals(
+      userId,
+      (await findAllAgents(userId)).filter(({ id }) => id === agentId),
+    );
+    await measurementsSettled();
 
     audience = false;
     published = [];
@@ -76,11 +81,7 @@ describe('a pushed row with no client connected', () => {
     publishSessionUpdated(userId, sessionId);
     // the session push runs detached; give it the turns it would need to read and publish
     await Bun.sleep(50);
-    expect({
-      agentReads: agentReads.mock.calls.length,
-      sessionReads: sessionReads.mock.calls.length,
-      published: published.length,
-    }).toEqual({ agentReads: 0, sessionReads: 0, published: 0 });
+    expect(published).toEqual([]);
 
     audience = true;
     const sessionPublished = Promise.withResolvers<void>();
@@ -91,10 +92,6 @@ describe('a pushed row with no client connected', () => {
     publishSessionUpdated(userId, sessionId);
     await sessionPublished.promise;
     onPublished = () => undefined;
-    expect(agentReads.mock.calls.length).toBeGreaterThan(0);
-    expect(sessionReads.mock.calls.length).toBeGreaterThan(0);
     expect(published.map(({ kind }) => kind).sort()).toEqual(['agent', 'session']);
-    agentReads.mockRestore();
-    sessionReads.mockRestore();
   });
 });

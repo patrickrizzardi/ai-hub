@@ -6,17 +6,15 @@ import { mock } from 'bun:test';
 import type { Sequelize } from 'sequelize';
 import * as v from 'valibot';
 import type { startTurn } from '../modules/claude/execute';
-import type {
-  measureHubToolTokens,
-  measureToolTokens,
-  measureTokens,
-} from '../modules/claude/tokenMeter';
 import type { RulePicker } from '../modules/relevance/picker';
 import type { SessionTitleModel } from '../modules/sessions/sessionTitleModel';
 import type { GitApprovals } from '../../shared/validation/Project';
 import { dropScratchOnThrowawayServer, isScratchName } from './template-database';
 import { seedAgentLibrary, seedRole, seedRule, seedRunbook } from './seeds';
+import { useTokenCountCli } from './fakeTokenCountCli';
+import type { TokenCounters } from './fakeTokenCountCli';
 import { replaceModelSeams } from './modelSeams';
+import { routeGithubOrigins } from './routeGithubOrigins';
 import { standInForSignIn } from './signInStandIn';
 import { settleHubWork } from './settleHubWork';
 
@@ -38,7 +36,8 @@ import { settleHubWork } from './settleHubWork';
  *  - a scratch PROJECTS_ROOT, and a fixture directory standing in for github.com;
  *  - two things replaced, both ours and both seams a test cannot reach any other way: who is
  *    signed in, unless the file asks for the real sign-in, and where the hub's git
- *    (modules/git/repoGit.ts) finds github.com (see below).
+ *    (modules/git/repoGit.ts) finds github.com (see below); beyond them, the network boundary only:
+ *    the Claude CLI the token meter boots and the addresses of GitHub.
  *
  * Run it where Postgres and Dragonfly are: `bun run test` (run-suite.ts) in a hub sandbox, or
  * `docker compose run --rm server bun run test` in the compose stack; the connection comes from
@@ -73,14 +72,14 @@ import { settleHubWork } from './settleHubWork';
  * (the timeout, the record, the appended text, the usage row) stays the real code. `titleModel` does
  * the same for the Haiku call that names a session (sessionTitleModel.ts).
  *
- * The token seam: the measureTokens the token counts are taken with (modules/claude/tokenMeter.ts)
- * is always replaced. The real one boots a CLI process per measurement and asks Anthropic's
- * token-count endpoint, which a test cannot reach, and saving an agent or rule starts it in the
- * background. The stand-in counts one token per character (a tool list counts its length, the hub's
- * tools one), or is the function a test gives as `measureTokens`; everything that decides what text
- * is measured and where its count is stored stays the real code. `measureHubToolTokens` replaces
- * the measurement of the hub's own tools the same way, and `measureToolTokens` that of an agent's
- * built-in tool schemas.
+ * The token seam, at the SDK boundary: the token meter (modules/claude/tokenMeter.ts) is the real one,
+ * and the CLI it boots (the SDK's `startup`) is a stand-in answering getContextUsage the way the
+ * real CLI does, from counters (fakeTokenCountCli.ts). The real CLI boots a process per measurement
+ * and asks Anthropic's token-count endpoint, which a test cannot reach, and saving an agent or rule
+ * starts a measurement in the background. The counters give one token per character (a tool list
+ * counts its length, the hub's tools one), or are the `tokenCounts` a test gives. The meter reads
+ * the user's default account token like a real one, so a user whose text is measured needs an
+ * account (`newAccount`); a user with none gets the meter's own rejection and an unmeasured count.
  *
  * Websockets: WS_ALLOWED_ORIGINS is set to TEST_ORIGIN, and `connect` opens /api/v1/ws as a user
  * with that Origin unless told otherwise; `upgradeStatus` asks for the same upgrade and returns the
@@ -90,16 +89,22 @@ import { settleHubWork } from './settleHubWork';
  * connection to it, with no app (the migration chain test, server/migration-tests/chain.migration.ts,
  * does not use it: it applies the migrations itself, on purpose).
  *
- * The GitHub API seam: the token Test (modules/secrets/github.ts) and the REST client the git
- * tools use (modules/github/client.ts) are built against `githubApi`, a local server a test starts
- * as its fake GitHub, so the requests the hub sends and how it reads the answers are production's.
- * Without one they point at a closed port, so no test ever reaches GitHub.
+ * The GitHub API seam, at the network boundary: the token Test (modules/secrets/github.ts) and the
+ * REST client the git tools use (modules/github/client.ts) are the real ones, asking api.github.com;
+ * the harness moves every fetch to api.github.com, and to the log storage a job's log redirects to
+ * (GITHUB_LOG_STORAGE_ORIGIN), to `githubApi`, a local server a test starts as its fake GitHub
+ * (routeGithubOrigins.ts), so the requests the hub sends and how it reads the answers are
+ * production's. Without one they go to a closed port, so no test ever reaches GitHub.
  *
- * The git seam: the `repoGit` every hub git runs on (modules/git/repoGit.ts: a project's clone, the
- * worktree tools, the conversion) is built from the same createRepoGit with github.com moved to
- * `gitRemote`, a local git server a test starts (http), or else to the fixture directory (file),
- * where fixtureRepo makes <owner>/<repo>.git; everything else about it, the hardening included, is
- * production's. WORKTREES_ROOT is a scratch directory of the run (worktreeRoot).
+ * The git seam: the one part of the hub that is still wrapped. The `repoGit` every hub git runs on
+ * (modules/git/repoGit.ts: a project's clone, the worktree tools, the conversion) is built from the
+ * same createRepoGit with github.com moved to `gitRemote`, a local git server a test starts (http),
+ * or else to the fixture directory (file), where fixtureRepo makes <owner>/<repo>.git; everything
+ * else about it, the hardening included, is production's. It stays wrapped because git is spawned
+ * with https the only transport it allows and github.com the only remote it builds, and no
+ * environment variable or setting reaches either (repoGit.ts), so no network-boundary fake can stand
+ * in for github.com without TLS trust for it. WORKTREES_ROOT is a scratch directory of the run
+ * (worktreeRoot).
  *
  * The secrets key: SECRETS_ENCRYPTION_KEY is set to TEST_SECRETS_KEY, made fresh for each file, so
  * the store seals and opens with a real key that no other run shares (startScratchDatabase sets it
@@ -348,12 +353,8 @@ export const upgradeStatus = async (
 export interface HarnessOptions {
   // replaces startTurn for every dispatch
   runner?: typeof startTurn;
-  // replaces the token meter's measureTokens
-  measureTokens?: typeof measureTokens;
-  // replaces the token meter's measureHubToolTokens
-  measureHubToolTokens?: typeof measureHubToolTokens;
-  // replaces the token meter's measureToolTokens
-  measureToolTokens?: typeof measureToolTokens;
+  // the counters the stand-in token-count CLI answers with (fakeTokenCountCli.ts); left out, one token per character
+  tokenCounts?: TokenCounters;
   // replaces the relevance picker
   picker?: RulePicker;
   titleModel?: SessionTitleModel; // replaces the session namer's Haiku call
@@ -483,7 +484,10 @@ export const startScratchDatabase = async (): Promise<ScratchDatabase> => {
 };
 
 // The agent and picker seams the caller asked for, and the token and git seams always (see the header).
-const replaceSeams = async (options: HarnessOptions, fixtureRoot: string): Promise<void> => {
+const replaceSeams = async (
+  options: HarnessOptions,
+  fixtureRoot: string,
+): Promise<{ restoreFetch: () => void }> => {
   await closeImageRegistries();
   if (options.runner !== undefined) {
     const { runner } = options;
@@ -493,36 +497,11 @@ const replaceSeams = async (options: HarnessOptions, fixtureRoot: string): Promi
 
   await replaceModelSeams(options);
 
-  // always replaced: saving an agent or rule starts the real meter in the background, and each of
-  // its measurements boots a CLI process, which costs a second of CPU and reaches no network here
-  const realMeter = await import('../modules/claude/tokenMeter');
-  const countCharacters: typeof realMeter.measureTokens = async (texts) =>
-    Promise.resolve(texts.map((text) => text.length));
-  const countTools: typeof realMeter.measureToolTokens = async (tools) =>
-    Promise.resolve(tools.length);
-  const countHubTools: typeof realMeter.measureHubToolTokens = async () => Promise.resolve(1);
-  await mock.module('../modules/claude/tokenMeter', () => ({
-    ...realMeter,
-    measureTokens: options.measureTokens ?? countCharacters,
-    measureHubToolTokens: options.measureHubToolTokens ?? countHubTools,
-    measureToolTokens: options.measureToolTokens ?? countTools,
-  }));
+  // saving an agent or rule starts the real meter in the background, and each of its measurements
+  // boots a CLI process, which costs a second of CPU and reaches no network here
+  await useTokenCountCli(options.tokenCounts);
 
-  const realGithub = await import('../modules/secrets/github');
-  await mock.module('../modules/secrets/github', () => ({
-    ...realGithub,
-    githubCheck: realGithub.createGithubCheck(options.githubApi ?? CLOSED_URL),
-  }));
-
-  const realClient = await import('../modules/github/client');
-  await mock.module('../modules/github/client', () => ({
-    ...realClient,
-    // the fake GitHub serves its job logs itself, so its own origin is a log host here
-    githubApi: realClient.createGithubApi(
-      options.githubApi ?? CLOSED_URL,
-      options.githubApi === undefined ? [] : [new URL(options.githubApi).origin],
-    ),
-  }));
+  const restoreFetch = routeGithubOrigins(options.githubApi ?? CLOSED_URL);
 
   const realRepoGit = await import('../modules/git/repoGit');
   await mock.module('../modules/git/repoGit', () => ({
@@ -533,6 +512,7 @@ const replaceSeams = async (options: HarnessOptions, fixtureRoot: string): Promi
         : { remoteBase: options.gitRemote, allowProtocol: 'http' },
     ),
   }));
+  return { restoreFetch };
 };
 
 // The run's scratch directory and the roots inside it (see the header).
@@ -571,7 +551,7 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
 
   if (options.realAuth !== true) await standInForSignIn();
 
-  await replaceSeams(options, fixtureRoot);
+  const { restoreFetch } = await replaceSeams(options, fixtureRoot);
 
   const { sequelize } = await import('../database/models');
   assertScratch(sequelize);
@@ -712,6 +692,7 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
 
   const stop: Harness['stop'] = async () => {
     await settleHubWork();
+    restoreFetch();
     await app.close();
     await sequelize.close();
     await dropScratchOnThrowawayServer();

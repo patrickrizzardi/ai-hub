@@ -20,20 +20,6 @@ import { readRowUpdated } from '../features/library/api/rowUpdated';
 import { useGatedSocket } from '../features/library/api/useGatedSocket';
 import { useSocketKeptQuery } from '@/lib/socketGate';
 
-/*
- * The top bar's plan meters: the Claude plan's 5-hour and weekly windows as the CLI last reported
- * them (GET /api/v1/plan-limits, server/modules/claude/planLimits.ts). A run reports them on every
- * request, so they move while agents work and hold still otherwise. The meters show the newest
- * report among the user's accounts, as they always have, and name the account it came from; each
- * account's own figures are in the meters' tooltip. A change arrives as a `planLimits` rowUpdated
- * naming its account on this hook's own socket, so the meters stay current on every page, and
- * every reopen after a gap re-reads them over GET.
- */
-
-/**
- * The meters' cache key. An account write (a rename, a new default, a new account) changes names the
- * answer carries, so the Secrets writes and pushes read it again through this key.
- */
 export const planLimitsKey = ['planLimits'] as const;
 
 export const usePlanLimits = (): UseQueryResult<PlanLimitsAnswer, ApiError> => {
@@ -46,7 +32,6 @@ export const usePlanLimits = (): UseQueryResult<PlanLimitsAnswer, ApiError> => {
   });
 };
 
-/** A pushed report: the newest figures, and that account's own. */
 const withReport = (
   answer: PlanLimitsAnswer | undefined,
   row: PlanLimits,
@@ -73,8 +58,6 @@ export const usePlanLimitsSocket = (): void => {
         client.setQueryData<PlanLimitsAnswer>(planLimitsKey, (answer) =>
           withReport(answer, message.row, message.accountId),
         );
-        // the first report of an account the meters have not heard of (one just added) has no
-        // entry to land in: the answer is read again, which lists it by name
         if (known === false) {
           inBackground(client.invalidateQueries({ queryKey: planLimitsKey }));
         }
@@ -93,7 +76,6 @@ const meterWidth = 'w-[150px] @max-[1560px]:w-[116px]';
 const resetLine = (window: PlanWindow, now: number): string =>
   window.resetsAt === null ? '' : `resets in ${formatUntil(Date.parse(window.resetsAt) - now)}`;
 
-/** The account whose report the meters show: the one holding the newest figures. */
 export const reportingAccount = (answer: PlanLimitsAnswer): AccountPlanLimits | null =>
   answer.limits === null
     ? null
@@ -104,7 +86,6 @@ export const reportingAccount = (answer: PlanLimitsAnswer): AccountPlanLimits | 
 const windowText = (window: PlanWindow | null): string =>
   window === null ? 'no limit' : `${window.percent}%`;
 
-/** "Claude · Work: 5-hour 38%, weekly 61%", for each account but the one shown. */
 const otherAccounts = (
   answer: PlanLimitsAnswer,
   shown: AccountPlanLimits | null,
@@ -150,7 +131,6 @@ const PlanMeter = ({
   </Tooltip>
 );
 
-/** The tooltip: what the meter measures, whose figures they are, and every other account's. */
 const meterTip = (
   what: string,
   shown: AccountPlanLimits | null,
@@ -172,10 +152,6 @@ const meterTip = (
   </span>
 );
 
-/**
- * The 5-hour and weekly meters, or nothing until a run has reported the plan's windows. With more
- * than one account, a small label names whose figures they are.
- */
 export const PlanMeters = (): ReactElement | null => {
   const answer = usePlanLimits();
   const now = useNow();

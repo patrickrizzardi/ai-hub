@@ -25,7 +25,8 @@ const DropZone = ({
   const [over, setOver] = useState(false);
   return (
     <div
-      data-drop={status}
+      role="group"
+      aria-label={`Move to ${statusLabels[status]}`}
       style={statusStyle(status)}
       onDragOver={(event) => {
         event.preventDefault();

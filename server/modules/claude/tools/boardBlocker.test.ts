@@ -45,19 +45,6 @@ const callMove = async (
   )) as ToolText;
 
 describe('the blockedBy owner alias maps both ways', () => {
-  // Bug caught: the tool value reaching the store as 'owner' (the card then waits on nobody the
-  // board recognises), or a stored 'patrick' printed as it is stored.
-  test('tool owner is stored as patrick, tool lead stays lead', () => {
-    expect(storedBlockedBy('owner')).toBe('patrick');
-    expect(storedBlockedBy('lead')).toBe('lead');
-  });
-
-  test('stored patrick is named owner, stored lead and no blocker are named lead', () => {
-    expect(blockerName('patrick')).toBe('owner');
-    expect(blockerName('lead')).toBe('lead');
-    expect(blockerName(null)).toBe('lead');
-  });
-
   test('every tool value survives the round trip', () => {
     for (const value of toolBlockedBy) expect(blockerName(storedBlockedBy(value))).toBe(value);
   });

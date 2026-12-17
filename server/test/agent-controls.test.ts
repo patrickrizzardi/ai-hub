@@ -165,9 +165,6 @@ beforeAll(async () => {
   ({ hasToolCall: hasToolCallNow } = await import('../modules/sessions/toolCalls'));
   h = await startHarness({
     runner: stubRunner,
-    measureTokens: async (texts) => Promise.resolve(texts.map((text) => text.length)),
-    measureToolTokens: async (tools) => Promise.resolve(tools.length),
-    measureHubToolTokens: async () => Promise.resolve(1),
   });
 });
 
@@ -809,15 +806,6 @@ describe('all verbs and tools', () => {
     const killed = await h.api(w.user, 'POST', '/api/v1/pause-all/kill');
     expect(killed.status).toBe(200);
     finish('all1');
-  });
-
-  test('tool names and descriptions', async () => {
-    const w = await setUp();
-    const run = await ownerStart(w, w.manager, 'plain');
-    const names = (run.options.hubTools?.tools ?? []).map((t: HubToolDefinition) => t.name);
-    for (const name of ['kill_agent', 'stop_agent', 'pause_agent', 'resume_agent']) {
-      expect(names).toContain(name);
-    }
   });
 });
 

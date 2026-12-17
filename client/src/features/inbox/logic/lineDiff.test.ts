@@ -1,5 +1,9 @@
 import { expect, test } from 'bun:test';
 
+import fc from 'fast-check';
+
+import { assertProperty } from '@shared/utils/assertProperty';
+
 import type { LineOp } from './lineDiff';
 import { countChanges, diffLines, inlineRows, MAX_TABLE_CELLS, sideRows } from './lineDiff';
 
@@ -7,34 +11,55 @@ import { countChanges, diffLines, inlineRows, MAX_TABLE_CELLS, sideRows } from '
 const shape = (ops: ReadonlyArray<LineOp>): Array<string> =>
   ops.map((op) => `${{ same: '=', del: '-', add: '+' }[op.type]} ${op.text}`);
 
-// Bug: the diff the owner approves from shows a line as kept that was changed, drops a line, or
-// numbers a line wrong, so the owner approves text that differs from what was shown. Tier: High
-// (pure function behind an approval decision).
-test.each<[string, string, string, Array<string>]>([
-  ['both empty', '', '', []],
-  ['identical', 'a\nb', 'a\nb', ['= a', '= b']],
-  ['all added', '', 'a\nb', ['+ a', '+ b']],
-  ['all removed', 'a\nb', '', ['- a', '- b']],
-  ['a change in the middle', 'a\nb\nc', 'a\nx\nc', ['= a', '- b', '+ x', '= c']],
-  ['a line inserted between two kept', 'a\nc', 'a\nb\nc', ['= a', '+ b', '= c']],
-  ['a blank line kept as a line', 'a\n\nb', 'a\n\nB', ['= a', '= ', '- b', '+ B']],
-  ['repeated lines match in order', 'x\nx\nx', 'x\nx', ['= x', '= x', '- x']],
-])('diffLines: %s', (_name, before, after, expected) => {
-  expect(shape(diffLines(before, after))).toEqual(expected);
-});
+const lineText = fc
+  .array(fc.constantFrom('a', 'b', 'c', '', 'x y'), { maxLength: 12 })
+  .map((lines) => lines.join('\n'));
 
-// Bug: line numbers restart or skip across a change, so a note or a reading of "line 12" points
-// at the wrong line. Tier: High (pure function).
-test('every op carries the number of its line in the old and the new text', () => {
-  const ops = diffLines('a\nb\nc', 'a\nx\ny\nc');
-  expect(ops.map((op) => [op.oldNo, op.newNo])).toEqual([
-    [1, 1],
-    [2, null],
-    [null, 2],
-    [null, 3],
-    [3, 4],
-  ]);
-  expect(countChanges(ops)).toEqual({ added: 2, removed: 1 });
+const linesOf = (text: string): Array<string> => (text === '' ? [] : text.split('\n'));
+
+const longestCommonSubsequence = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): number => {
+  const table = Array.from({ length: a.length + 1 }, () =>
+    Array.from({ length: b.length + 1 }, () => 0),
+  );
+  for (let i = a.length - 1; i >= 0; i -= 1) {
+    for (let j = b.length - 1; j >= 0; j -= 1) {
+      const row = table[i] ?? [];
+      row[j] =
+        a[i] === b[j]
+          ? (table[i + 1]?.[j + 1] ?? 0) + 1
+          : Math.max(table[i + 1]?.[j] ?? 0, row[j + 1] ?? 0);
+    }
+  }
+  return table[0]?.[0] ?? 0;
+};
+
+// Bug: the diff the owner approves from shows a line as kept that was changed, drops a line, adds one
+// that was not there, numbers a line wrong, or is longer than the smallest diff, so the owner approves
+// text that differs from what was shown. Tier: High (pure function behind an approval decision).
+test('High: a line diff that does not turn the old text into the new, numbers a line wrong, or is not the smallest', () => {
+  assertProperty(
+    fc.property(lineText, lineText, (before, after) => {
+      const ops = diffLines(before, after);
+      const rebuiltBefore = ops.filter((op) => op.type !== 'add').map((op) => op.text);
+      const rebuiltAfter = ops.filter((op) => op.type !== 'del').map((op) => op.text);
+      const oldNumbers = ops.flatMap((op) => (op.oldNo === null ? [] : [op.oldNo]));
+      const newNumbers = ops.flatMap((op) => (op.newNo === null ? [] : [op.newNo]));
+      const counts = countChanges(ops);
+      const oldLines = linesOf(before);
+      const newLines = linesOf(after);
+      const shared = longestCommonSubsequence(oldLines, newLines);
+      return (
+        rebuiltBefore.join('\n') === before &&
+        rebuiltAfter.join('\n') === after &&
+        ops.every((op) => (op.type === 'add') === (op.oldNo === null)) &&
+        ops.every((op) => (op.type === 'del') === (op.newNo === null)) &&
+        oldNumbers.every((number, index) => number === index + 1) &&
+        newNumbers.every((number, index) => number === index + 1) &&
+        counts.removed === oldLines.length - shared &&
+        counts.added === newLines.length - shared
+      );
+    }),
+  );
 });
 
 // Bug: the side by side layout pairs a removed line with an unrelated added one, or loses the

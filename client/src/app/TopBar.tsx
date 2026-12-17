@@ -20,7 +20,6 @@ export interface NavSection {
   readonly icon: IconName;
 }
 
-/** The hub's sections, left to right in the top bar. A section appears here when its page does. */
 export const navSections: ReadonlyArray<NavSection> = [
   { to: '/hub', label: 'Hub', icon: 'hub' },
   { to: '/board', label: 'Board', icon: 'board' },
@@ -37,11 +36,6 @@ export const navSections: ReadonlyArray<NavSection> = [
   { to: '/settings', label: 'Settings', icon: 'settings' },
 ];
 
-/**
- * The avatar's menu (docs/mockups/account.html, states 1 and 2): who is signed in as plain text,
- * then Account settings and Sign out. Sign out keeps the menu open while it waits, so its row can
- * say so; a sign-out that lands unmounts the shell, menu and all.
- */
 const AccountMenu = ({ account }: { readonly account: AccountMenuState }): ReactElement => {
   const navigate = useNavigate();
   return (
@@ -75,23 +69,14 @@ const AccountMenu = ({ account }: { readonly account: AccountMenuState }): React
 };
 
 interface TopBarProps {
-  /** The always-on meters (context fill, the 5-hour window, weekly use), as Meter elements. */
   readonly meters?: ReactNode;
-  /** How many items wait in a section, by its `to`: shown as a count beside its name. */
   readonly counts?: Readonly<Record<string, number>>;
-  /** How many messages Pause all holds, by section `to`: a ‖ count beside its name. */
   readonly held?: Readonly<Record<string, number>>;
   readonly chatOpen?: boolean;
-  /** The signed-in user: the avatar shows their initials and opens the account menu. */
   readonly account?: AccountMenuState;
   readonly onChatClick?: () => void;
 }
 
-/**
- * The bar across the top: logo mark, sections left-aligned, the meters, a chat icon and the
- * avatar, which opens the account menu. No search, alerts or theme buttons. The nav item for the current page gets the raised
- * fill and a cyan bottom edge.
- */
 export const TopBar = ({
   meters,
   counts = {},

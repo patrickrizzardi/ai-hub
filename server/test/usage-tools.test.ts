@@ -568,35 +568,36 @@ describe('a NUL in a stored message', () => {
     messages.flatMap((m) => (m.type === 'toolResult' ? [(m as { output?: unknown }).output] : []));
 
   /*
-   * Bug caught: a tool that printed a NUL made the session's transcript and its tool-call capture
-   * fail with "unsupported Unicode escape sequence" (4 of 554 real sessions).
+   * Bug caught, one row each: a tool that printed a NUL made the session's transcript and its
+   * tool-call capture fail with "unsupported Unicode escape sequence" (4 of 554 real sessions); the
+   * NUL cleanup eating the text backslash-u0000, or a backslash pair before a NUL; the same failure
+   * through a thinking block.
    */
-  test('a tool result holding a NUL loads with the NUL gone', async () => {
-    const { captured, messages } = await readBack('cat bin', `ab${NUL}cd${NUL}${NUL}e`);
-    expect(captured).toBe(1);
-    expect(outputs(messages)).toEqual(['abcde']);
-  });
+  test.each<{ input: string; shown: string; blocks: Array<Record<string, unknown>> }>([
+    { input: `ab${NUL}cd${NUL}${NUL}e`, shown: 'abcde', blocks: [] },
+    { input: `path\\u0000 and \\${NUL}x`, shown: 'path\\u0000 and \\x', blocks: [] },
+    {
+      input: 'ok',
+      shown: 'ok',
+      blocks: [{ type: 'thinking', thinking: `plan${NUL} it`, signature: 's' }],
+    },
+  ])(
+    'a NUL in a tool result or thinking block loads with the NUL gone: $shown',
+    async ({ input, shown, blocks }) => {
+      const { captured, messages } = await readBack('cat bin', input, blocks);
+      expect(captured).toBe(1);
+      expect(outputs(messages)).toEqual([shown]);
+      if (blocks.length > 0) {
+        expect(messages.filter((m) => m.type === 'thinking')).toMatchObject([{ text: 'plan it' }]);
+      }
+    },
+  );
 
   // Bug caught: the same failure through a call's command, which the label and the capture read.
   test('a command holding a NUL gives its label and its captured row', async () => {
     const { captured, labels } = await readBack(`echo a${NUL}b`, 'ok');
     expect(captured).toBe(1);
     expect(labels).toEqual(['echo ab']);
-  });
-
-  // Bug caught: the NUL cleanup eating the text backslash-u0000, or a backslash pair before a NUL.
-  test('a literal backslash-u0000 stays as written, and a NUL after a backslash goes', async () => {
-    const literal = `path\\u0000 and \\${NUL}x`;
-    const { messages } = await readBack('ls', literal);
-    expect(outputs(messages)).toEqual(['path\\u0000 and \\x']);
-  });
-
-  // Bug caught: the same failure through a thinking block.
-  test('a NUL in a thinking block loads', async () => {
-    const { messages } = await readBack('ls', 'ok', [
-      { type: 'thinking', thinking: `plan${NUL} it`, signature: 's' },
-    ]);
-    expect(messages.filter((m) => m.type === 'thinking')).toMatchObject([{ text: 'plan it' }]);
   });
 
   // Bug caught: one bad message failing the whole session; the good ones must load unchanged.

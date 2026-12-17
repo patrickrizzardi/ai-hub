@@ -561,34 +561,33 @@ describe("an 'ask' project's gated tools wait for the owner", () => {
     await shared('ask');
   });
 
-  // Bug caught: a gated action reaching GitHub (or the disk) before the owner approves it, an
-  // approval that does not run it, or a retried approval that runs it a second time. Tier: High.
-  test.each(GATED)('%s: nothing until approved, then exactly once', async (_name, gated) => {
-    const w = await shared('ask');
-    const { session, input, path } = await gated.ask(w);
-    const before = gated.writes(w, path);
-    const asked = await session.call(gated.tool, input);
-    const id = requestOf(asked.text);
-    expect(gated.writes(w, path) - before).toBe(0);
-    // the owner decides once the agent's run has ended: a removal is refused while it runs
-    await endRun(session.sessionId);
-    expect(await approve(w, id)).toBe(200);
-    expect(gated.writes(w, path) - before).toBe(1);
-    // a second approval is refused, and running the request again (an approval whose first
-    // attempt landed but failed after) finds it done instead of writing again
-    expect(await approve(w, id)).toBe(409);
-    const { runGitAction } = await import('../modules/worktrees/gated');
-    const { GitChangeFieldsSchema } = await import('../../shared/validation/LibraryChange');
-    const v = await import('valibot');
-    const fields = v.parse(GitChangeFieldsSchema, (await detailOf(w, id)).proposed);
-    await runGitAction(w.user, fields);
-    expect(gated.writes(w, path) - before).toBe(1);
-  });
+  test.each(GATED)(
+    'High: a gated action reaching GitHub or the disk before approval, an approval that does not run it, or a retried approval that runs it twice: %s, nothing until approved, then exactly once',
+    async (_name, gated) => {
+      const w = await shared('ask');
+      const { session, input, path } = await gated.ask(w);
+      const before = gated.writes(w, path);
+      const asked = await session.call(gated.tool, input);
+      const id = requestOf(asked.text);
+      expect(gated.writes(w, path) - before).toBe(0);
+      // the owner decides once the agent's run has ended: a removal is refused while it runs
+      await endRun(session.sessionId);
+      expect(await approve(w, id)).toBe(200);
+      expect(gated.writes(w, path) - before).toBe(1);
+      // a second approval is refused, and running the request again (an approval whose first
+      // attempt landed but failed after) finds it done instead of writing again
+      expect(await approve(w, id)).toBe(409);
+      const { runGitAction } = await import('../modules/worktrees/gated');
+      const { GitChangeFieldsSchema } = await import('../../shared/validation/LibraryChange');
+      const v = await import('valibot');
+      const fields = v.parse(GitChangeFieldsSchema, (await detailOf(w, id)).proposed);
+      await runGitAction(w.user, fields);
+      expect(gated.writes(w, path) - before).toBe(1);
+    },
+  );
 
-  // Bug caught: an approval pushing or merging a commit the owner never saw, because the branch
-  // or the pull request moved on after the request. Tier: High.
   test.each([['git_push'], ['pr_merge']])(
-    '%s approved after its commit moved on is refused and stays pending',
+    'High: an approval pushing or merging a commit the owner never saw, because the branch or the pull request moved on: %s approved after its commit moved on is refused and stays pending',
     async (which) => {
       const w = await shared('ask');
       const merge = which === 'pr_merge';
@@ -621,9 +620,7 @@ describe("an 'ask' project's gated tools wait for the owner", () => {
     },
   );
 
-  // Bug caught: a GitHub refusal at approval time losing the request (decided, or its error
-  // dropped) instead of leaving it pending for a retry that then succeeds. Tier: High.
-  test('a failed apply stays pending with its error, and a retry then succeeds', async () => {
+  test('High: a GitHub refusal at approval time losing the request (decided, or its error dropped) instead of leaving it pending for a retry: a failed apply stays pending with its error, and a retry then succeeds', async () => {
     const w = await shared('ask');
     const { session } = await withCommit(w, 'agent/fail', { pushed: true });
     api.route('POST', `/repos/${w.slug}/pulls`, {
@@ -651,38 +648,37 @@ describe("an 'ask' project's gated tools wait for the owner", () => {
     expect(openers.map((opener) => opener.sessionId)).toEqual([session.sessionId]);
   });
 
-  // Bug caught: a push approved, or made at once under 'auto', after its branch became the
-  // repository's default or a protected one on GitHub. Tier: High.
   test.each([
     ['protected', 'protected on GitHub'],
     ['default', "the repository's default branch"],
-  ])('a push to a branch that became %s is refused at approval and at once', async (how, why) => {
-    const w = await shared('ask');
-    const branch = `agent/became-${how}`;
-    const { session } = await withCommit(w, branch);
-    const pushed = pushesTo(w);
-    const id = requestOf((await session.call('mcp__hub__git_push')).text);
-    if (how === 'protected') {
-      api.route('GET', `/repos/${w.slug}/branches/${branch}`, { body: { protected: true } });
-    } else {
-      api.route('GET', `/repos/${w.slug}`, { body: { default_branch: branch } });
-    }
-    try {
-      expect(await approve(w, id)).toBe(409);
-      expect((await detailOf(w, id)).applyError).toContain(why);
-      await w.mode('auto');
-      const now = await session.call('mcp__hub__git_push');
-      expect([now.error, now.text.includes(why), pushesTo(w) - pushed]).toEqual([true, true, 0]);
-    } finally {
-      api.route('GET', `/repos/${w.slug}`, {
-        body: { default_branch: 'main', allow_squash_merge: true },
-      });
-    }
-  });
+  ])(
+    'High: a push approved, or made at once under auto mode, after its branch became the repository default or a protected one on GitHub: a push to a branch that became %s is refused at approval and at once',
+    async (how, why) => {
+      const w = await shared('ask');
+      const branch = `agent/became-${how}`;
+      const { session } = await withCommit(w, branch);
+      const pushed = pushesTo(w);
+      const id = requestOf((await session.call('mcp__hub__git_push')).text);
+      if (how === 'protected') {
+        api.route('GET', `/repos/${w.slug}/branches/${branch}`, { body: { protected: true } });
+      } else {
+        api.route('GET', `/repos/${w.slug}`, { body: { default_branch: branch } });
+      }
+      try {
+        expect(await approve(w, id)).toBe(409);
+        expect((await detailOf(w, id)).applyError).toContain(why);
+        await w.mode('auto');
+        const now = await session.call('mcp__hub__git_push');
+        expect([now.error, now.text.includes(why), pushesTo(w) - pushed]).toEqual([true, true, 0]);
+      } finally {
+        api.route('GET', `/repos/${w.slug}`, {
+          body: { default_branch: 'main', allow_squash_merge: true },
+        });
+      }
+    },
+  );
 
-  // Bug caught: pr_merge merging a pull request the worktree's recorded number points at although
-  // that pull request is another branch's. Tier: High.
-  test("pr_merge refuses a recorded pull request that is not its branch's", async () => {
+  test("High: pr_merge merging a pull request the worktree's recorded number points at, although that pull request is another branch's: pr_merge refuses a recorded pull request that is not its branch's", async () => {
     const w = await shared('auto');
     const { session, sha } = await withCommit(w, 'agent/mine', { pushed: true });
     await openPull(w, session, { number: 8, branch: 'someone-else', sha });
@@ -691,11 +687,7 @@ describe("an 'ask' project's gated tools wait for the owner", () => {
     expect(apiCount('PUT', `/repos/${w.slug}/pulls/8/merge`)).toBe(0);
   });
 
-  // Bug caught: a hub tool through which an agent decides on its own requests, bypassing the
-  // owner's Inbox route: any module a tool handler can load importing the decision functions
-  // (library/changes.ts approveChange and rejectChange, sessions/changeDecisions.ts approveAndTell
-  // and rejectAndTell), which only the owner's HTTP route may call. Tier: High.
-  test("no module a tool handler can load reaches the owner's decision functions", async () => {
+  test("High: a hub tool through which an agent decides on its own requests, bypassing the owner's Inbox route, by any module a tool handler can load importing the decision functions: no module a tool handler can load reaches the owner's decision functions", async () => {
     const { existsSync, readFileSync } = await import('node:fs');
     const { dirname, relative, resolve } = await import('node:path');
     const server = resolve(import.meta.dir, '..');
@@ -737,12 +729,10 @@ describe("an 'ask' project's gated tools wait for the owner", () => {
     expect(naming).toEqual(['modules/library/changes.ts']);
   });
 
-  // Bug caught: a proposal saying it replaced an earlier request that the owner decided while the
-  // proposal's transaction ran, so the agent believes a decided request is gone. Tier: High.
-  test('a request decided while a new one is proposed is not reported replaced', async () => {
+  test('High: a proposal saying it replaced an earlier request that the owner decided while the proposal transaction ran, so the agent believes a decided request is gone: a request decided while a new one is proposed is not reported replaced', async () => {
     const w = await shared('ask');
     const session = await w.session();
-    const { proposeChange, rejectChange } = await import('../modules/library/changes');
+    const { proposeChange } = await import('../modules/library/changes');
     const { default: LibraryChange } = await import('../database/models/LibraryChange');
     const proposer = { userId: w.user, agentId: w.agent, sessionId: session.sessionId };
     // a git request is one of the kinds that replace the agent's earlier one (a rule folds into the
@@ -772,15 +762,22 @@ describe("an 'ask' project's gated tools wait for the owner", () => {
       reason: 'first',
       fields: request('one'),
     });
-    // the owner rejects the first request on another connection after the second proposal read
-    // it as its predecessor and before that proposal replaces it
-    const create = LibraryChange.create.bind(LibraryChange);
-    const racing = spyOn(LibraryChange, 'create').mockImplementationOnce((async (
-      ...args: Parameters<typeof create>
-    ) => {
-      await rejectChange(w.user, first.entry.id, {});
-      return create(...args);
-    }) as typeof LibraryChange.create);
+    // the owner rejects the first request after the second proposal read it as its predecessor and
+    // before that proposal replaces it: the database rejects it as the second request is inserted
+    const { sequelize } = await import('../database/models');
+    const trigger = `rejectFirstOnSecond${first.entry.id}`;
+    await sequelize.query(
+      `CREATE FUNCTION "${trigger}"() RETURNS trigger LANGUAGE plpgsql AS $$
+       BEGIN
+         UPDATE "libraryChanges" SET "status" = 'rejected', "decidedAt" = now()
+           WHERE "id" = ${first.entry.id} AND "status" = 'pending';
+         RETURN NEW;
+       END $$`,
+    );
+    await sequelize.query(
+      `CREATE TRIGGER "${trigger}" BEFORE INSERT ON "libraryChanges"
+         FOR EACH ROW WHEN (NEW."reason" = 'second') EXECUTE FUNCTION "${trigger}"()`,
+    );
     try {
       const second = await proposeChange(proposer, {
         kind: 'git',
@@ -790,7 +787,8 @@ describe("an 'ask' project's gated tools wait for the owner", () => {
       });
       expect(second.replaced).toEqual([]);
     } finally {
-      racing.mockRestore();
+      await sequelize.query(`DROP TRIGGER "${trigger}" ON "libraryChanges"`);
+      await sequelize.query(`DROP FUNCTION "${trigger}"()`);
     }
     const decided = await LibraryChange.findByPk(first.entry.id);
     expect([decided?.status, decided?.replacedById]).toEqual(['rejected', null]);
@@ -804,9 +802,7 @@ describe('unpushed work is never thrown away by itself', () => {
     await shared('ask');
   });
 
-  // Bug caught: a merged pull request removing a worktree whose branch holds a commit that was
-  // never pushed. Tier: High.
-  test('the reconcile pass holds a merged worktree with an unpushed commit', async () => {
+  test('High: a merged pull request removing a worktree whose branch holds a commit that was never pushed: the reconcile pass holds a merged worktree with an unpushed commit', async () => {
     const w = await shared('ask');
     const { session, path } = await withCommit(w, 'agent/held');
     const row = await rowOf(session.sessionId);
@@ -831,9 +827,7 @@ describe('unpushed work is never thrown away by itself', () => {
     ]);
   });
 
-  // Bug caught: worktree_remove deleting a worktree whose only unsaved work is a committed but
-  // unpushed commit, without asking the owner. Tier: High.
-  test('worktree_remove of a worktree with an unpushed commit asks the owner', async () => {
+  test('High: worktree_remove deleting a worktree whose only unsaved work is a committed but unpushed commit, without asking the owner: worktree_remove of a worktree with an unpushed commit asks the owner', async () => {
     const w = await shared('ask');
     const { session, path } = await withCommit(w, 'agent/unpushed');
     const id = requestOf((await session.call('mcp__hub__worktree_remove')).text);
@@ -845,9 +839,7 @@ describe('unpushed work is never thrown away by itself', () => {
     ]).toEqual([true, true, 'string']);
   });
 
-  // Bug caught: pr_merge's clean-up removing the worktree although a commit made after the pull
-  // request's head is in it and nowhere else. Tier: High.
-  test('pr_merge keeps a worktree holding a commit the pull request lacks', async () => {
+  test("High: pr_merge's clean-up removing the worktree although a commit made after the pull request's head is in it and nowhere else: pr_merge keeps a worktree holding a commit the pull request lacks", async () => {
     const w = await shared('auto');
     const { session, path, sha } = await withCommit(w, 'agent/after', { pushed: true });
     await openPull(w, session, { number: 12, branch: 'agent/after', sha });
@@ -866,9 +858,7 @@ describe('unpushed work is never thrown away by itself', () => {
     ]);
   });
 
-  // Bug caught: the reconcile pass finishing a crash-cut removal while the session's run is still
-  // working in the folder. Tier: High.
-  test('a cut-short removal is not finished while its session has a run going', async () => {
+  test("High: the reconcile pass finishing a crash-cut removal while the session's run is still working in the folder: a cut-short removal is not finished while its session has a run going", async () => {
     const w = await shared('ask');
     const session = await w.session();
     await session.call('mcp__hub__worktree_create', { branch: 'agent/busy' });
@@ -885,9 +875,7 @@ describe('unpushed work is never thrown away by itself', () => {
     expect([row.removedAt, existsSync(row.path)]).toEqual([null, true]);
   });
 
-  // Bug caught: a removal judging the worktree before it holds the project's lock, so a change
-  // written while it waited for the lock is deleted. Tier: High.
-  test('removeWorktree judges the worktree again once it holds the lock', async () => {
+  test('High: a removal judging the worktree before it holds the project lock, so a change written while it waited for the lock is deleted: removeWorktree judges the worktree again once it holds the lock', async () => {
     const w = await shared('ask');
     const session = await w.session();
     await session.call('mcp__hub__worktree_create', { branch: 'agent/lock' });
@@ -917,10 +905,8 @@ describe('whose rows a request may name, and how a worktree is made', () => {
     await shared('ask');
   });
 
-  // Bug caught: one user's git request naming another user's project or worktree accepted into
-  // the Inbox, where approving it would act with the first user's token. Tier: High.
   test.each([['project'], ['worktree']])(
-    "another user's %s in a git request is refused",
+    "High: one user's git request naming another user's %s accepted into the Inbox, where approving it would act with the first user's token: another user's %s in a git request is refused",
     async (which) => {
       const theirs = await shared('ask');
       const { session: theirSession } = await withCommit(theirs, `agent/theirs-${which}`);
@@ -953,8 +939,7 @@ describe('whose rows a request may name, and how a worktree is made', () => {
     },
   );
 
-  // Bug caught: the approve route deciding another user's request. Tier: High.
-  test("another user cannot approve a user's git request", async () => {
+  test("High: the approve route deciding another user's request: another user cannot approve a user's git request", async () => {
     const w = await shared('ask');
     const { session } = await withCommit(w, 'agent/approve');
     const pushed = pushesTo(w);
@@ -966,10 +951,7 @@ describe('whose rows a request may name, and how a worktree is made', () => {
     expect([(await detailOf(w, id)).status, pushesTo(w) - pushed]).toEqual(['pending', 0]);
   });
 
-  // Bug caught: a branch another session's live worktree holds, or a second worktree for one
-  // session made by two calls at once, answered with the database's raw constraint error, or
-  // made at all. Tier: High.
-  test('a branch already held, or a second worktree at once, gets a plain refusal', async () => {
+  test("High: a branch another session's live worktree holds, or a second worktree for one session made by two calls at once, answered with the database's raw constraint error or made at all: a branch already held, or a second worktree at once, gets a plain refusal", async () => {
     const w = await shared('ask');
     const first = await w.session();
     await first.call('mcp__hub__worktree_create', { branch: 'agent/held-branch' });
@@ -986,9 +968,7 @@ describe('whose rows a request may name, and how a worktree is made', () => {
     expect(answers[1]?.text).not.toMatch(/constraint|unique|Validation error/i);
   });
 
-  // Bug caught: a worktree on a branch already on GitHub recorded as never pushed, so its
-  // removal and its pull request are judged against nothing. Tier: High.
-  test('a worktree on a branch GitHub already has records its tip as pushed', async () => {
+  test('High: a worktree on a branch already on GitHub recorded as never pushed, so its removal and its pull request are judged against nothing: a worktree on a branch GitHub already has records its tip as pushed', async () => {
     const w = await shared('ask');
     const bare = join(host.root, OWNER, `${w.name}.git`);
     await git(bare, ['branch', 'agent/existing', 'main']);
@@ -999,18 +979,20 @@ describe('whose rows a request may name, and how a worktree is made', () => {
     expect((await rowOf(session.sessionId)).pushedSha).toBe(tip);
   });
 
-  // Bug caught: a create whose git failed part way leaving its folder, its local branch or a
-  // live row behind. Tier: High.
-  test('a create that fails part way cleans up and closes its row', async () => {
+  test('High: a create whose git failed part way leaving its folder, its local branch or a live row behind: a create that fails part way cleans up and closes its row', async () => {
     const w = await shared('ask');
     const { repoGit } = await import('../modules/git/repoGit');
-    const real = repoGit.addWorktree.bind(repoGit);
-    const failing = spyOn(repoGit, 'addWorktree').mockImplementationOnce(
-      async (repoDir, path, branch, start) => {
-        await real(repoDir, path, branch, start);
-        throw new Error('the disk filled up');
-      },
-    );
+    const { refuseUpdates } = await import('./refuseWrites');
+    // a branch GitHub has: the create records its tip on the row after git has made the worktree,
+    // and the database refuses that write
+    const bare = join(host.root, OWNER, `${w.name}.git`);
+    await git(bare, ['branch', 'agent/broken', 'main']);
+    const allowWrites = await refuseUpdates({
+      name: `refuseTipOf${w.project}`,
+      table: 'worktrees',
+      when: `OLD."pushedSha" IS DISTINCT FROM NEW."pushedSha"`,
+      message: 'the disk filled up',
+    });
     const session = await w.session();
     // the unexpected error is logged on purpose
     const quiet = spyOn(console, 'error').mockImplementation(() => undefined);
@@ -1018,8 +1000,8 @@ describe('whose rows a request may name, and how a worktree is made', () => {
       const made = await session.call('mcp__hub__worktree_create', { branch: 'agent/broken' });
       expect(made.error).toBe(true);
     } finally {
-      failing.mockRestore();
       quiet.mockRestore();
+      await allowWrites();
     }
     const row = await rowOf(session.sessionId);
     const { repoPath } = await import('../modules/worktrees/paths');
@@ -1038,8 +1020,6 @@ describe("the direct GitHub tools stay in the session's own project", () => {
     await shared('ask');
   });
 
-  // Bug caught: a tool sending a request to a repository, issue or pull request the agent named
-  // through an argument the tool does not declare. Tier: High (remote writes).
   test.each([
     [
       'the reads',
@@ -1070,7 +1050,7 @@ describe("the direct GitHub tools stay in the session's own project", () => {
       ['PATCH /pulls/17', 'PUT /pulls/17/merge', 'POST /issues/17/comments', 'POST /issues'],
     ],
   ] as Array<[string, number, Array<[Tool, Record<string, unknown>]>, Array<string>]>)(
-    'arguments naming another repository are ignored by %s',
+    'High: a tool sending a request to a repository, issue or pull request the agent named through an argument the tool does not declare (remote writes): arguments naming another repository are ignored by %s',
     async (which, number, calls, writes) => {
       const w = await shared('auto');
       const branch = `agent/own-${which.replace('the ', '')}`;
@@ -1138,9 +1118,7 @@ describe("the direct GitHub tools stay in the session's own project", () => {
     },
   );
 
-  // Bug caught: a git tool unticked on the agent still working for a run that was served it.
-  // Tier: High.
-  test('a git tool taken off the agent refuses its next call', async () => {
+  test('High: a git tool unticked on the agent still working for a run that was served it: a git tool taken off the agent refuses its next call', async () => {
     const w = await shared('ask');
     const session = await w.session();
     await session.call('mcp__hub__worktree_create', { branch: 'agent/revoked' });
@@ -1163,9 +1141,7 @@ describe("the direct GitHub tools stay in the session's own project", () => {
     }
   });
 
-  // Bug caught: issue_list stopping at GitHub's first page when pull requests fill it, so it
-  // shows fewer issues than asked for while more exist. Tier: Medium.
-  test('issue_list pages past pull requests until it has the issues asked for', async () => {
+  test("Medium: issue_list stopping at GitHub's first page when pull requests fill it, so it shows fewer issues than asked for while more exist: issue_list pages past pull requests until it has the issues asked for", async () => {
     // a project of its own: the pages it routes would answer the other tests' issue lists
     const w = await world('ask');
     const session = await w.session();
@@ -1188,9 +1164,7 @@ describe("the direct GitHub tools stay in the session's own project", () => {
     expect(listed.text).not.toContain('#121 ');
   });
 
-  // Bug caught: a label with a comma sent to GitHub, whose filter splits it into two labels and
-  // lists the wrong issues. Tier: Medium.
-  test('issue_list refuses a label with a comma without asking GitHub', async () => {
+  test('Medium: a label with a comma sent to GitHub, whose filter splits it into two labels and lists the wrong issues: issue_list refuses a label with a comma without asking GitHub', async () => {
     const w = await shared('ask');
     const session = await w.session();
     const before = api.requests.length;
@@ -1202,9 +1176,7 @@ describe("the direct GitHub tools stay in the session's own project", () => {
     ]);
   });
 
-  // Bug caught: a session the owner stopped right after it made its worktree restarted by the
-  // hub's move into the worktree. Tier: Medium.
-  test('the move after worktree_create does not restart a session that was stopped', async () => {
+  test('Medium: a session the owner stopped right after it made its worktree restarted by the hub move into the worktree: the move after worktree_create does not restart a session that was stopped', async () => {
     const w = await shared('ask');
     const session = await w.session();
     const { runningTurn } = await import('../modules/sessions/turns');
@@ -1325,21 +1297,6 @@ describe("a 'never ask' project's pr_merge still checks CI before it merges", ()
       true,
       1,
     ]);
-  });
-
-  test('High: pr_merge in a never-ask project merging a front-end change no drive reached', async () => {
-    const { w, session } = await neverPull(80, [checkRun('ci', 'completed', 'success')], [], true, {
-      map: JSON.stringify([
-        { id: 'cart', title: 'Cart', routes: ['/cart'], paths: ['client/src/cart/**'] },
-      ]),
-      changed: ['client/src/cart/Cart.vue'],
-    });
-    routeUnshownProtection(w);
-    const refused = await session.call('mcp__hub__pr_merge', { deleteBranch: false });
-    expect(refused.error).toBe(true);
-    expect(refused.text).toContain('undriven paths: client/src/cart/Cart.vue');
-    expect(refused.text).toContain('browser_start_drive');
-    expect(merges(w, 80)).toBe(0);
   });
 
   const finishDrive = async (w: World, number: number, sha: string, route: string) => {
@@ -1624,19 +1581,6 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
     expect(await approve(w, id)).toBe(200);
     expect(mergesOf(w, 62)).toBe(1);
     expect((await verdictOf(w, 62)).verdict).toBe('needsChief');
-  });
-
-  test('High: a change to a mapped UI feature merging with no finished drive of its head', async () => {
-    const w = await shared('gated');
-    const { session } = await pushedPull(w, 63, {
-      manifest: READY_MANIFEST,
-      map: FEATURE_MAP,
-      changed: ['client/src/cart/Cart.vue'],
-    });
-    const asked = await session.call('mcp__hub__pr_merge', { deleteBranch: false });
-    requestOf(asked.text);
-    expect(mergesOf(w, 63)).toBe(0);
-    expect((await verdictOf(w, 63)).verdict).toBe('noProof');
   });
 
   test('High: the gate acting on a verdict of one head after the pull request moved to another, merging code nobody judged', async () => {
@@ -2072,7 +2016,7 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
       return (await pull.session.call('mcp__hub__pr_read', { number: pull.number })).text;
     };
 
-    test("High: a 'never ask' project merging a pull request whose front-end path no drive reached (PR #313 merged at 4 of 21 paths driven), a server-only one being held with it, or a drive finished after the pass not releasing it", async () => {
+    test("High: a 'never ask' project merging a pull request whose front-end path no drive reached (PR #313 merged at 4 of 21 paths driven), by pr_merge or by the sweep, a server-only one being held with it, or a drive finished after the pass not releasing it", async () => {
       const w = await world('auto');
       const frontEnd = await hubPull(w, 131, ['client/src/cart/Cart.vue'], {
         manifest: READY_MANIFEST,
@@ -2082,6 +2026,11 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
       });
       routeChecks(w, [READY_CHECK]);
       routeOpen(w, [frontEnd, serverOnly]);
+      const refused = await frontEnd.session.call('mcp__hub__pr_merge', { deleteBranch: false });
+      expect(refused.error).toBe(true);
+      expect(refused.text).toContain('undriven paths: client/src/cart/Cart.vue');
+      expect(refused.text).toContain('browser_start_drive');
+      expect(mergesOf(w, 131)).toBe(0);
       await sweepOnce();
       expect([131, 132].map((number) => mergesOf(w, number))).toEqual([0, 1]);
       const held = await holdOf(w, frontEnd);
@@ -2110,7 +2059,7 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
       expect(mergesOf(w, 133)).toBe(1);
     });
 
-    test('High: a gated project merging a front-end change no drive reached, holding a server-only change as an unmapped file, or not merging once a drive finishes after the verdict was judged', async () => {
+    test('High: a gated project merging a front-end change no drive reached, by pr_merge or by the sweep, holding a server-only change as an unmapped file, or not merging once a drive finishes after the verdict was judged', async () => {
       const w = await world('gated');
       const frontEnd = await hubPull(w, 134, ['client/src/cart/Cart.vue'], {
         manifest: READY_MANIFEST,
@@ -2120,6 +2069,9 @@ describe("a 'gated' project's pr_merge: the hub's gate decides who approves", ()
       });
       routeChecks(w);
       routeOpen(w, [frontEnd, serverOnly]);
+      await frontEnd.session.call('mcp__hub__pr_merge', { deleteBranch: false });
+      expect(mergesOf(w, 134)).toBe(0);
+      expect((await verdictOf(w, 134)).verdict).toBe('noProof');
       await sweepOnce();
       expect([134, 135].map((number) => mergesOf(w, number))).toEqual([0, 1]);
       const held = await holdOf(w, frontEnd);

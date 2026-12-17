@@ -141,9 +141,9 @@ test('a right-button drag pans the canvas and keeps the selection, and the brows
   const hub = fakeHub('unused');
   render(<Harness transport={hub.transport} />);
   const planner = await screen.findByRole('button', { name: 'planner seat' });
-  const layer = planner.closest('[style*="translate"]');
-  expect(layer).not.toBeNull();
-  const before = (layer as HTMLElement).style.transform;
+  const layer = screen.getByRole('group', { name: 'Canvas contents' });
+  expect(layer.contains(planner)).toBe(true);
+  const before = layer.style.transform;
 
   drawBox({ x: 0, y: 160 }, { x: 600, y: 500 });
   await screen.findByRole('heading', { name: /seats selected/ });
@@ -152,7 +152,7 @@ test('a right-button drag pans the canvas and keeps the selection, and the brows
 
   rightDrag({ x: 700, y: 600 }, { x: 560, y: 520 });
 
-  expect((layer as HTMLElement).style.transform).not.toBe(before);
+  expect(layer.style.transform).not.toBe(before);
   expect(screen.getByRole('heading', { name: /seats selected/ })).toBeDefined();
   const canvas = screen.getByRole('application', { name: /Org chart canvas/ });
   // fireEvent answers false when the handler called preventDefault

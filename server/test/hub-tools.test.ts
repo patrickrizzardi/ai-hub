@@ -197,7 +197,6 @@ const stubRunner: typeof startTurn = (
 };
 
 const measuredHubTools: Array<Array<string>> = [];
-const conversationCounts: Array<number> = [];
 const countFailure = { message: null as string | null };
 
 let h: Harness;
@@ -205,18 +204,17 @@ let h: Harness;
 beforeAll(async () => {
   h = await startHarness({
     runner: stubRunner,
-    measureTokens: async (texts) => {
-      if (texts.some((text) => text.startsWith('The conversation of the sessions of your chain'))) {
-        conversationCounts.push(texts.length);
-        if (countFailure.message !== null) throw new Error(countFailure.message);
-      }
-      return Promise.resolve(texts.map((text) => text.length));
-    },
-    // the built-in tool schemas belong to the CLI, which a test does not boot
-    measureToolTokens: async (tools) => Promise.resolve(tools.length),
-    measureHubToolTokens: async (tools) => {
-      measuredHubTools.push(tools.map((tool) => tool.description));
-      return Promise.resolve(777);
+    tokenCounts: {
+      prompt: (text) => {
+        if (text.startsWith('The conversation of the sessions of your chain')) {
+          if (countFailure.message !== null) throw new Error(countFailure.message);
+        }
+        return text.length;
+      },
+      hubTools: (descriptions) => {
+        measuredHubTools.push(descriptions);
+        return 777;
+      },
     },
   });
 });
@@ -264,6 +262,17 @@ const until = async <T>(find: () => T | undefined): Promise<T> => {
   for (;;) {
     const found = find();
     if (found !== undefined) return found;
+    await Bun.sleep(2);
+  }
+};
+
+// The dispatcher's session view says "waiting" once its wait has registered on every session it
+// waits on (waitRun.ts), which is when releasing the children can no longer beat the wait to the
+// result.
+const untilWaiting = async (userId: number, sessionId: string): Promise<void> => {
+  for (;;) {
+    const view = await h.api(userId, 'GET', `/api/v1/sessions/${sessionId}`);
+    if (view.json.state === 'waiting') return;
     await Bun.sleep(2);
   }
 };
@@ -3669,7 +3678,8 @@ describe('a replacement dispatch taking over the worktree of the session it repl
     });
     // the test meter counts a character as a token: two 30,000-token messages are over the budget
     const big = (mark: string): string => `${mark} ${'x'.repeat(30_000)}`;
-    conversationCounts.length = 0;
+    const tokenMeter = await import('../modules/claude/tokenMeter');
+    const meterCalls = spyOn(tokenMeter, 'measureTokens');
     const { sessionStore } = await import('../modules/claude/sessionStore');
     await sessionStore.append({ projectKey: 'unused', sessionId: old }, [
       textMessage('user', 1, 'GATE ho-cap-old', oldRun.openingId),
@@ -3704,7 +3714,11 @@ describe('a replacement dispatch taking over the worktree of the session it repl
     const carriedConversation = carried.slice(0, carried.indexOf(DISPATCHER_HANDOFF_HEADER));
     expect(carriedConversation.trim().length).toBeLessThanOrEqual(45_000);
     expect(carriedConversation.trim().length + big('MARK-A').length).toBeGreaterThan(45_000);
-    expect(conversationCounts.length).toBeLessThanOrEqual(3);
+    const roundsMeasuringConversation = meterCalls.mock.calls.filter(([texts]) =>
+      texts.some((text) => text.startsWith('The conversation of the sessions of your chain')),
+    );
+    meterCalls.mockRestore();
+    expect(roundsMeasuringConversation.length).toBeLessThanOrEqual(3);
     expect(carried).toBe(
       [
         `${CONVERSATION_HEADER}\n${leftOutText(2)}\nSession ${old}:\n\nAgent:\n${big('MARK-B')}\n\nOwner:\nMARK-C small\n\nAgent:\nMARK-D small`,
@@ -4088,11 +4102,8 @@ describe('getting the results back', () => {
 
     // released only once the wait is registered on both, or the results would go out as hub
     // messages before the wait asked for them
-    const reports = await import('../modules/sessions/reports');
-    const registered = spyOn(reports, 'awaitReport');
     const waiting = call('wait_for_agents', { sessionIds: [one, two] });
-    await until(() => (registered.mock.calls.length === 2 ? true : undefined));
-    registered.mockRestore();
+    await untilWaiting(w.user, manager.sessionId);
     const stateOf = async (sessionId: string): Promise<string> =>
       (await h.api(w.user, 'GET', `/api/v1/sessions/${sessionId}`)).json.state as string;
     expect(await stateOf(manager.sessionId)).toBe('waiting');
@@ -4136,11 +4147,8 @@ describe('getting the results back', () => {
     const two = dispatched(
       await call('dispatch_agent', { agentId: w.worker, projectId: w.beta, text: 'GATE all-2' }),
     );
-    const reports = await import('../modules/sessions/reports');
-    const registered = spyOn(reports, 'awaitReport');
     const waiting = call('wait_for_agents', {});
-    await until(() => (registered.mock.calls.length === 2 ? true : undefined));
-    registered.mockRestore();
+    await untilWaiting(w.user, manager.sessionId);
     release('all-2');
     release('all-1');
     const answer = textOf(await waiting);
@@ -4360,11 +4368,8 @@ describe('getting the results back', () => {
     );
     expect(textOf(await call('agent_status', { sessionIds: [workerId] }))).toContain('running');
 
-    const reports = await import('../modules/sessions/reports');
-    const observing = spyOn(reports, 'observeReport');
     const waiting = call('wait_for_agents', { sessionIds: [workerId] });
-    await until(() => (observing.mock.calls.length === 1 ? true : undefined));
-    observing.mockRestore();
+    await untilWaiting(w.user, manager.sessionId);
     release('scC-w');
     const answer = textOf(await waiting);
     expect(answer).toContain(`Session ${workerId}: finished.`);

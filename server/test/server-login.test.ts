@@ -121,6 +121,50 @@ const rootAnswer = async (uid: string): Promise<{ restore: () => void }> => {
   return { restore: () => spy.mockRestore() };
 };
 
+const LOGIN_TIMEOUT_MS = 20_000;
+// the limit is set as the time left to a deadline, a few milliseconds under the whole
+const isLoginLimit = (ms: number | undefined): boolean =>
+  ms !== undefined && ms > LOGIN_TIMEOUT_MS - 1_000 && ms <= LOGIN_TIMEOUT_MS;
+// ssh-keyscan asks once for each of the three key types the hub reads
+const HOST_KEY_FETCH_CONNECTIONS = 3;
+
+// A listener that passes its first `connections` connections on to the sshd at `target` and then
+// stops listening, so every later connection is refused as it is by a server that went away.
+const answeringOnly = (connections: number, target: number): { port: number } => {
+  let accepted = 0;
+  const listener = Bun.listen<{ onward: Promise<Awaited<ReturnType<typeof Bun.connect>>> }>({
+    hostname: '127.0.0.1',
+    port: 0,
+    socket: {
+      open: (socket) => {
+        accepted += 1;
+        if (accepted === connections) void listener.stop(false);
+        socket.data = {
+          onward: Bun.connect({
+            hostname: '127.0.0.1',
+            port: target,
+            socket: {
+              data: (_onward, bytes) => {
+                socket.write(bytes);
+              },
+              close: () => {
+                socket.end();
+              },
+            },
+          }),
+        };
+      },
+      data: (socket, bytes) => {
+        void socket.data.onward.then((onward) => onward.write(bytes));
+      },
+      close: (socket) => {
+        void socket.data.onward.then((onward) => onward.end());
+      },
+    },
+  });
+  return { port: listener.port };
+};
+
 const failedWith = (connection: ServerConnection | null, kind: string): void => {
   expect(connection).toMatchObject({ ok: false, kind });
 };
@@ -282,49 +326,51 @@ describe('A login that fails', () => {
   // High tier. Bug caught: an unreachable server reported as a refusal (or thrown), a Confirm and
   // connect that undoes the pin, or drops the key, when its login fails.
   test('is named unreachable, and a failed Confirm and connect keeps the pin', async () => {
+    // the sshd answers the host key fetch and then stops accepting connections, so the login after
+    // the pin finds nothing listening
+    const fingerprint = fingerprintOf(Buffer.from(fixtures.hostKey.split(' ')[1] ?? '', 'base64'));
     const server = await addServer({ hostKey: false });
     await setKey(server);
-    // the host key fetch is the real one; only the login after the pin is made to fail
-    const fingerprint = fingerprintOf(Buffer.from(fixtures.hostKey.split(' ')[1] ?? '', 'base64'));
-    const { serverConnector } = await import('../modules/hostAccess/serverConnector');
-    const connector = serverConnector();
-    const failing = spyOn(connector, 'run').mockImplementation(async () => ({
-      ok: false,
-      error: { kind: 'unreachable', detail: 'ssh: connect to host: Connection refused' },
-    }));
-    try {
-      const confirmed = await h.api(
-        server.user,
-        'POST',
-        `${api}/servers/${server.id}/host-key/confirm`,
-        { fingerprint },
-      );
-      expect(confirmed.status, failureOf(confirmed)).toBe(200);
-      const answer = v.parse(ServerHostKeyConfirmViewSchema, confirmed.json);
-      failedWith(answer.connection, 'unreachable');
-      expect(answer).toMatchObject({ hostKey: fixtures.hostKey, hasKey: true, loginUid: null });
-      expect(answer.hostKeyConfirmedAt).not.toBeNull();
-    } finally {
-      failing.mockRestore();
-    }
+    const answering = answeringOnly(HOST_KEY_FETCH_CONNECTIONS, fixtures.target().port);
+    const { default: Server } = await import('../database/models/Server');
+    await Server.update({ port: answering.port }, { where: { id: server.id } });
+    const confirmed = await h.api(
+      server.user,
+      'POST',
+      `${api}/servers/${server.id}/host-key/confirm`,
+      { fingerprint },
+    );
+    expect(confirmed.status, failureOf(confirmed)).toBe(200);
+    const answer = v.parse(ServerHostKeyConfirmViewSchema, confirmed.json);
+    failedWith(answer.connection, 'unreachable');
+    expect(answer).toMatchObject({ hostKey: fixtures.hostKey, hasKey: true, loginUid: null });
+    expect(answer.hostKeyConfirmedAt).not.toBeNull();
     expect(await stored(server)).toMatchObject({ hostKey: fixtures.hostKey, loginUid: null });
   });
 
   // High tier. Bug caught: a timeout of the login that is thrown or named another way; and a
   // switched-off SSH that fails the whole key save (the key must stay, the reason be shown).
   test('is named timeout, and a switched-off SSH is named notConfigured, each keeping the key', async () => {
-    const server = await addServer();
-    const { serverConnector } = await import('../modules/hostAccess/serverConnector');
-    const slow = spyOn(serverConnector(), 'run').mockImplementation(async () => ({
-      ok: false,
-      error: { kind: 'timeout' },
-    }));
+    // a server that accepts the connection and never speaks; the login's own 20 seconds run out at
+    // once instead of being waited for
+    const silent = Bun.listen({
+      hostname: '127.0.0.1',
+      port: 0,
+      socket: { open: () => undefined, data: () => undefined },
+    });
+    const server = await addServer({ port: silent.port });
+    const realSetTimeout = globalThis.setTimeout;
+    const quickLogin = spyOn(globalThis, 'setTimeout').mockImplementation(((
+      handler: () => void,
+      ms?: number,
+    ) => realSetTimeout(handler, isLoginLimit(ms) ? 0 : ms)) as unknown as typeof setTimeout);
     try {
       const answer = await setKey(server);
       failedWith(answer.connection, 'timeout');
       expect(answer.hasKey).toBe(true);
     } finally {
-      slow.mockRestore();
+      quickLogin.mockRestore();
+      void silent.stop(true);
     }
     const off = await addServer({ sshEnabled: false });
     const answer = await setKey(off);

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { bashColumns, bashGroup, isTestCommand, testKey } from '../modules/usageStats/toolClass';
+import { bashGroup, isTestCommand, testKey } from '../modules/usageStats/toolClass';
 
 /*
  * What kind of Bash call a tool call is (modules/usageStats/toolClass.ts), the definitions the
@@ -85,15 +85,5 @@ describe('a test key', () => {
     ['cargo test --features=a.b', 'cargo test'],
   ])('%p is %p', (command, want) => {
     expect(testKey(command)).toBe(want);
-  });
-
-  // Bug caught: a non-Bash call given a group, or a Bash call that runs no tests given a test key.
-  test('only a Bash call has a group, and only a test run a key', () => {
-    expect(bashColumns('Read', 'Read bun test')).toEqual({ bashGroup: null, testKey: null });
-    expect(bashColumns('Bash', 'git status')).toEqual({ bashGroup: 'git status', testKey: null });
-    expect(bashColumns('Bash', 'bun test a.ts')).toEqual({
-      bashGroup: 'bun test',
-      testKey: 'bun test',
-    });
   });
 });

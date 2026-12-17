@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
 import type { Restart } from './restart';
-import { busyKind, gaveUp, RESTART_GIVE_UP_MS, restartTitle, stillRestarting } from './restart';
+import { busyKind, gaveUp, RESTART_GIVE_UP_MS, stillRestarting } from './restart';
 
 const restart = (overrides: Partial<Restart> = {}): Restart => ({
   id: 1,
@@ -48,12 +48,4 @@ test('a strip is busy for its own unlock or lock, and for an attach only while i
   expect(busyKind(attach, 9, false)).toBe('attach');
   expect(busyKind(attach, 4, false)).toBe('attach');
   expect(busyKind(attach, 4, true)).toBeNull();
-});
-
-test('the restarting note names what it restarts for', () => {
-  expect(restartTitle('unlock', 'FE')).toBe('Restarting VS Code to unlock FE');
-  expect(restartTitle('lock', 'FE')).toBe('Restarting VS Code to lock FE');
-  expect(restartTitle('attach', 'Doc Writer’s worktree')).toBe(
-    'Restarting VS Code to add Doc Writer’s worktree',
-  );
 });

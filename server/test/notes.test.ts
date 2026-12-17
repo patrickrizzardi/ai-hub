@@ -15,7 +15,7 @@ let h: Harness;
 
 beforeAll(async () => {
   // the count seam: a count is the text's length, so a test can tell what was measured
-  h = await startHarness({ measureTokens: async (texts) => texts.map((text) => text.length) });
+  h = await startHarness();
 });
 
 afterAll(async () => {
@@ -85,6 +85,7 @@ const world = async (): Promise<{
   // the seeds share no state, so they are made together: one request's wait is not added to the
   // next's, which keeps a test inside the suite's 1 second limit when the machine is loaded
   const [user, other] = await Promise.all([h.newUser(), h.newUser()]);
+  await Promise.all([h.newAccount(user), h.newAccount(other)]);
   const [roleA, roleB, p1, p2] = await Promise.all([
     h.newRole(user, 'A'),
     h.newRole(user, 'B'),

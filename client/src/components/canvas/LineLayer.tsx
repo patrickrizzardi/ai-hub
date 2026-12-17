@@ -25,6 +25,7 @@ export interface DrawnPath {
   readonly tone?: 'traced' | 'dimmed' | 'finished';
   /** The line draws itself in once, from its start to its head, as it first appears. */
   readonly drawIn?: boolean;
+  readonly label?: string;
 }
 
 interface LineLayerProps {
@@ -177,7 +178,7 @@ const dashOf = (line: DrawnPath): string => {
 export const LineLayer = ({ paths, onSelect }: LineLayerProps): ReactElement => (
   <svg
     className="pointer-events-none absolute top-0 left-0 h-px w-px overflow-visible"
-    aria-hidden="true"
+    aria-hidden={paths.some((line) => line.label !== undefined) ? undefined : 'true'}
   >
     <defs>
       <Head id="org-head-delegate" kind="delegate" bad={false} />
@@ -207,7 +208,7 @@ export const LineLayer = ({ paths, onSelect }: LineLayerProps): ReactElement => 
       return (
         <g
           key={line.id}
-          data-line={line.id}
+          {...(line.label === undefined ? {} : { role: 'img', 'aria-label': line.label })}
           className={cx(
             'group/line',
             line.tone === undefined || line.tone === 'traced' ? '' : fades[line.tone],

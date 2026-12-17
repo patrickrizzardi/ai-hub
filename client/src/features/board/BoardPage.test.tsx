@@ -57,16 +57,13 @@ const findColumn = async (name: string): Promise<HTMLElement> => {
   await screen.findAllByRole('region', { name });
   return column(name);
 };
-const dragTo = (card: Element | null, status: string): void => {
+const dragTo = (card: HTMLElement, statusLabel: string): void => {
   const dataTransfer = { setData: (): void => undefined, effectAllowed: '' };
-  if (card === null) {
-    throw new Error('There is no card to drag');
-  }
   fireEvent.dragStart(card, { dataTransfer });
   // the targets exist only while a card is in hand
-  const zone = document.querySelector(`[data-drop="${status}"]`);
-  if (zone === null) {
-    throw new Error(`No drop target for ${status}`);
+  const [zone] = screen.getAllByRole('group', { name: `Move to ${statusLabel}` });
+  if (zone === undefined) {
+    throw new Error(`No drop target for ${statusLabel}`);
   }
   fireEvent.drop(zone, { dataTransfer });
 };
@@ -110,7 +107,7 @@ test('the global board reads every project, and a card is created in Backlog and
   expect(await within(panel).findByRole('button', { name: 'Write the docs' })).toBeDefined();
 
   // drag: onto Queued, one target per status while a card is in hand
-  dragTo(within(column('Backlog')).getByText('Write the docs').closest('[data-card]'), 'queued');
+  dragTo(within(column('Backlog')).getByRole('button', { name: /Write the docs/ }), 'Queued');
   expect(await within(column('Queued')).findByText('Write the docs')).toBeDefined();
   expect(server.sent('POST', '/tasks/4/move')).toEqual({ version: 1, to: 'queued' });
 });
@@ -411,14 +408,15 @@ test('a drag refused as stale leaves the card where the hub holds it, and says t
 
   // the agent sent the card to review; the page has not heard
   server.agentWrites(1, { status: 'needsReview' });
-  dragTo(within(column('Doing')).getByText('Board schema').closest('[data-card]'), 'queued');
+  dragTo(within(column('Doing')).getByRole('button', { name: /Board schema/ }), 'Queued');
 
   const refusal = await screen.findByText(/The move did not happen/);
   expect(refusal.closest('[role="alert"]')?.textContent).toContain('Needs review now');
   await waitFor(() => expect(within(column('Review')).queryByText('Board schema')).not.toBeNull());
   // REST routes names it as a dependency, so count cards, not titles: it is in no other column
-  expect(column('Queued').querySelectorAll('[data-card]')).toHaveLength(1);
-  expect(column('Doing').querySelectorAll('[data-card]')).toHaveLength(0);
+  expect(within(column('Queued')).getByRole('button', { name: /^#2 REST routes/ })).toBeDefined();
+  expect(within(column('Queued')).queryByRole('button', { name: /^#1 Board schema/ })).toBeNull();
+  expect(within(column('Doing')).queryByRole('button', { name: /Board schema/ })).toBeNull();
 });
 
 // Bug: a failed save shows its message at the top of the panel, off-screen, and as the browser's

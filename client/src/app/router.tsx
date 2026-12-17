@@ -39,10 +39,8 @@ export const router = createBrowserRouter(
       { path: 'inbox', element: <InboxPage /> },
       { path: 'lessons', element: <LessonsPage /> },
       { path: 'notes', element: <NotesPage /> },
-      // the Budget and How notes work tabs; the open note is ?note=ID
       { path: 'notes/:section', element: <NotesPage /> },
       { path: 'artifacts', element: <ArtifactsPage /> },
-      // boards are gone: a migrated board kept its id as the artifact's
       { path: 'artifacts/boards', element: <Navigate to="/artifacts" replace /> },
       { path: 'artifacts/boards/:artifactId', element: <BoardLinkRedirect /> },
       { path: 'artifacts/:artifactId', element: <ArtifactViewerPage /> },
@@ -51,7 +49,6 @@ export const router = createBrowserRouter(
       { path: 'org', element: <OrgPage /> },
       { path: 'projects', element: <ProjectsPage /> },
       { path: 'projects/:projectId', element: <ProjectsPage /> },
-      // a project's Library and Credentials sections; Overview is the project's own address
       { path: 'projects/:projectId/pulls/:number', element: <PrProofPage /> },
       { path: 'projects/:projectId/:section', element: <ProjectsPage /> },
       { path: 'usage', element: <UsagePage /> },
@@ -69,7 +66,6 @@ export const router = createBrowserRouter(
           { path: 'account', element: <AccountPage /> },
         ],
       },
-      // the atom showcase exists only under `vite dev`; a production build leaves it out
       ...(import.meta.env.DEV ? [{ path: 'dev/ui', element: <ShowcasePage /> }] : []),
       {
         path: '*',

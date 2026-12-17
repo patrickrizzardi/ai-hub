@@ -20,13 +20,6 @@ import { useToolchainsSocket } from '../features/toolchains/api/useToolchainsSoc
 import { PlanMeters, usePlanLimitsSocket } from './planLimits';
 import { TopBar } from './TopBar';
 
-/**
- * The frame every page sits in, for a signed-in user only (features/auth/AuthGate.tsx): the top bar, with the plan meters, the Inbox's count of what waits
- * and the Lessons count of lessons that need you, over one work area. It holds the sockets that keep those live, and the ones that keep the
- * secrets and accounts, the services, the toolchains, the MCP servers and the backup's last run live on every page that shows them. The 1px gap between
- * them is the hairline; the hub admin's backup banner takes a row under the top bar while a run is going, or has ended or failed; the Pause all status bar runs along the bottom; the page behind shows through it. `@container` lets the bar tighten as the window
- * narrows (meter detail lines go first, then nav icons).
- */
 export const AppShell = (): ReactElement => {
   usePlanLimitsSocket();
   useInboxSocket();
@@ -38,12 +31,10 @@ export const AppShell = (): ReactElement => {
   useMcpServersSocket();
   usePauseAllSocket();
   useBackupSocket();
-  // the hub admin's backup banner: a row between the top bar and the page while a run is going, or has just ended or failed
   const backupBanner = useBackupBanner();
   const { data: pauseAll } = usePauseAll();
   const account = useAccountMenu();
   const waiting = usePendingCount();
-  // the lessons to decide, and the approved ones not yet sent to an agent
   const lessons = useNeedsYouCount();
   return (
     <div

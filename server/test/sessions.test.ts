@@ -198,20 +198,21 @@ const fakePicker: RulePicker = {
   },
 };
 
-// Every text the token meter was asked to measure. The stand-in count is the text's length: any
-// function of the text does, since what is checked is which text a stored count belongs to.
+// Every text the stand-in CLI was asked to count, but the meter's one-character probe. The count is
+// the text's length, which the prefix the meter subtracts is measured against.
 const measured: Array<string> = [];
+const METER_PROBE = 'a';
 const fakeCount = (text: string): number => text.length;
 // While set, a measurement says it has its texts, then waits to be released, so a test can change
 // the row in the middle of it.
 let meterPause: { arrived: () => void; release: Promise<void> } | null = null;
-const fakeMeasureTokens = async (texts: Array<string>): Promise<Array<number>> => {
-  measured.push(...texts);
+const fakeCountPrompt = async (text: string): Promise<number> => {
+  if (text !== METER_PROBE) measured.push(text);
   if (meterPause !== null) {
     meterPause.arrived();
     await meterPause.release;
   }
-  return texts.map(fakeCount);
+  return fakeCount(text);
 };
 
 let h: Harness;
@@ -219,7 +220,7 @@ let h: Harness;
 beforeAll(async () => {
   h = await startHarness({
     runner: stubRunner,
-    measureTokens: fakeMeasureTokens,
+    tokenCounts: { prompt: fakeCountPrompt },
     picker: fakePicker,
   });
 });

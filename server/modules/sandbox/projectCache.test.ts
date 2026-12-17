@@ -1,11 +1,31 @@
-import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import { EventEmitter } from 'node:events';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { prepareProjectCache, projectCacheMounts } from './projectCache';
-import * as evictModule from './projectCacheEvict';
-import { removeProjectCaches } from '../toolchains/launch';
+import * as realConfig from './projectCacheConfig';
+
+// a cap a few kilobytes of files pass, and no wait between two trims of one project's cache, so the
+// real trim can be seen on disk; imported after the override because the trim reads the cap once
+await mock.module('./projectCacheConfig', () => ({
+  ...realConfig,
+  PROJECT_CACHE_CAP_BYTES: 1024,
+  PROJECT_CACHE_EVICT_TO_BYTES: 512,
+  PROJECT_CACHE_SCAN_INTERVAL_MS: 0,
+}));
+const { prepareProjectCache, projectCacheMounts } = await import('./projectCache');
+const { removeProjectCaches } = await import('../toolchains/launch');
 
 const previous = Bun.env['TOOLCHAINS_ROOT'];
 let root = '';
@@ -268,28 +288,46 @@ test('a sandbox that never started does not hold the publish back', async () => 
   expect(await readFile(join(sharedDotCache(21), 'prettier'), 'utf8')).toBe('{"v":1}');
 });
 
+const backdate = async (path: string): Promise<void> => {
+  const longAgo = new Date(Date.now() - 3 * 60 * 60_000);
+  await utimes(path, longAgo, longAgo);
+};
+
+const plantStale = async (projectId: number, name: string): Promise<string> => {
+  await mkdir(sharedDotCache(projectId), { recursive: true });
+  const path = join(sharedDotCache(projectId), name);
+  await writeFile(path, 'x'.repeat(8192));
+  await backdate(path);
+  return path;
+};
+
+const exists = async (path: string): Promise<boolean> =>
+  stat(path).then(
+    () => true,
+    () => false,
+  );
+
 test("High: a project's cache is trimmed only while none of its launches is live, and a launch stays live until its sandbox exited", async () => {
-  const trims = spyOn(evictModule, 'evictProjectCache').mockResolvedValue([]);
-  try {
-    const first = await launchOf(22);
-    const sandbox = new FakeSandbox();
-    first.attach(sandbox);
-    expect(trims).toHaveBeenCalledTimes(1);
-    const second = await launchOf(22);
-    expect(trims).toHaveBeenCalledTimes(1);
-    await second.release();
-    const released = first.release();
-    const whileSandboxRuns = await launchOf(22);
-    expect(trims).toHaveBeenCalledTimes(1);
-    await whileSandboxRuns.release();
-    sandbox.emit('exit', 0);
-    await released;
-    const afterExit = await launchOf(22);
-    expect(trims).toHaveBeenCalledTimes(2);
-    await afterExit.release();
-    await launchOf(23).then(async (other) => other.release());
-    expect(trims).toHaveBeenCalledTimes(3);
-  } finally {
-    trims.mockRestore();
-  }
+  const staleBeforeFirst = await plantStale(22, 'before-first');
+  const first = await launchOf(22);
+  const sandbox = new FakeSandbox();
+  first.attach(sandbox);
+  expect(await exists(staleBeforeFirst)).toBe(false);
+  const staleWhileLive = await plantStale(22, 'while-live');
+  const second = await launchOf(22);
+  expect(await exists(staleWhileLive)).toBe(true);
+  await second.release();
+  const released = first.release();
+  const whileSandboxRuns = await launchOf(22);
+  expect(await exists(staleWhileLive)).toBe(true);
+  await whileSandboxRuns.release();
+  sandbox.emit('exit', 0);
+  await released;
+  await backdate(staleWhileLive);
+  const afterExit = await launchOf(22);
+  expect(await exists(staleWhileLive)).toBe(false);
+  await afterExit.release();
+  const staleOfOtherProject = await plantStale(23, 'other-project');
+  await launchOf(23).then(async (other) => other.release());
+  expect(await exists(staleOfOtherProject)).toBe(false);
 });

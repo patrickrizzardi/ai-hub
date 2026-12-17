@@ -117,10 +117,12 @@ let archivist = 0;
 
 beforeAll(async () => {
   h = await startHarness({
-    measureTokens: async (texts) => {
-      if (meterFails) throw new Error('meter down');
-      if (meterDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, meterDelayMs));
-      return Promise.resolve(texts.map((text) => text.length));
+    tokenCounts: {
+      prompt: async (text) => {
+        if (meterFails) throw new Error('meter down');
+        if (meterDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, meterDelayMs));
+        return text.length;
+      },
     },
   });
   await Promise.all([

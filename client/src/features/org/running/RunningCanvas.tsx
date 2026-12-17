@@ -68,6 +68,9 @@ const lineOf = (
   return null;
 };
 
+const nameOf = (sessions: ReadonlyMap<string, RunningSession>, id: string): string =>
+  sessions.get(id)?.agentName ?? 'unknown session';
+
 /*
  * Each message in flight, a chevron that travels its line once from sender to receiver. It takes
  * its line's colour; a failure, a back brief and a debrief keep red, amber and green. It removes
@@ -96,10 +99,8 @@ const Chevrons = ({
       return (
         <i
           key={flow.key}
-          aria-hidden="true"
-          data-flow={found.sessionId}
-          data-flow-what={flow.what}
-          data-flow-direction={found.up ? 'up' : 'down'}
+          role="img"
+          aria-label={`${flow.what}, ${nameOf(running.sessions, flow.from)} to ${nameOf(running.sessions, flow.to)}`}
           onAnimationEnd={() => onEnd(flow.key)}
           style={{ offsetPath: `path('${pathData(pts, 6)}')` }}
           className={cx(
@@ -263,9 +264,14 @@ export const RunningCanvas = ({
     } else if (target !== undefined && isFinished(target.state)) {
       tone = 'finished';
     }
+    const dispatcherId = target?.parentId ?? null;
+    const dispatcherName = dispatcherId === null ? undefined : nameOf(sessions, dispatcherId);
     return {
       id: line.id,
       kind: line.kind,
+      ...(target === undefined || dispatcherName === undefined
+        ? {}
+        : { label: `${dispatcherName} to ${target.agentName}` }),
       pts: line.pts,
       inert: true,
       ...(tone === undefined ? {} : { tone }),

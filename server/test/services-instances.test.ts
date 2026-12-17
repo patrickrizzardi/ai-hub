@@ -12,6 +12,8 @@ import { SQL } from 'bun';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import fc from 'fast-check';
+import { assertProperty } from '../../shared/utils/assertProperty';
 import type { ServiceState } from '../../shared/validation/Services';
 import { serviceStates, startFailureCause } from '../../shared/validation/Services';
 import { serverConfig, withAdmin } from '../database/admin';
@@ -229,43 +231,61 @@ afterAll(async () => {
 });
 
 describe('the state machine', () => {
-  // High tier (state machine). Bug caught: a transition the lifecycle was not written for let
-  // through (a stop that lands as running, a start over a running container, a failure written over
-  // a healthy start, a failed instance's failure cleared before it has stopped) or a legitimate one
-  // refused (a retried stop of one stuck stopping, the hooks of a restarted container run again).
-  const allowed: Record<InstanceEvent, Partial<Record<ServiceState, ServiceState>>> = {
-    start: { stopped: 'starting', failed: 'starting' },
-    restarted: { running: 'starting' },
-    healthy: { starting: 'running' },
-    startFailed: { starting: 'failed' },
-    stop: { running: 'stopping', starting: 'stopping', stopping: 'stopping' },
-    stopped: { stopping: 'stopped', failed: 'stopped' },
-    adopt: {
-      stopped: 'running',
-      starting: 'running',
-      running: 'running',
-      stopping: 'running',
-      failed: 'running',
-    },
-    lost: {
-      stopped: 'stopped',
-      starting: 'stopped',
-      running: 'stopped',
-      stopping: 'stopped',
-      failed: 'failed',
-    },
-    unreachable: { starting: 'failed', running: 'failed', stopping: 'failed' },
-  };
-  const cases = Object.entries(allowed).flatMap(([event, to]) =>
-    serviceStates.map((from) => [event, from, to[from] ?? null] as const),
+  const events = fc.constantFrom<InstanceEvent>(
+    'start',
+    'restarted',
+    'healthy',
+    'startFailed',
+    'stop',
+    'stopped',
+    'adopt',
+    'lost',
+    'unreachable',
   );
-  test.each(cases)('%s from %s -> %p', (event, from, to) => {
+  const states = fc.constantFrom<ServiceState>(...serviceStates);
+
+  test('High: an instance walked through any events landing running without a health check or adoption, starting over a live container, stopping a settled one, failing without a reason, or stopped before its container did, or refusing a retried stop, a restarted container’s hooks, an adoption or a start from a settled state', () => {
     const { nextState, InvalidTransition } = modules.state;
-    if (to === null) {
-      expect(() => nextState(from, event as InstanceEvent)).toThrow(InvalidTransition);
-    } else {
-      expect(nextState(from, event as InstanceEvent)).toBe(to);
-    }
+    const legalArrivals: Record<
+      ServiceState,
+      (from: ServiceState, event: InstanceEvent) => boolean
+    > = {
+      running: (_from, event) => event === 'healthy' || event === 'adopt',
+      starting: (from, event) =>
+        (event === 'start' && (from === 'stopped' || from === 'failed')) ||
+        (event === 'restarted' && from === 'running'),
+      stopping: (from, event) =>
+        event === 'stop' && (from === 'running' || from === 'starting' || from === 'stopping'),
+      failed: (from, event) =>
+        (event === 'startFailed' && from === 'starting') ||
+        (event === 'unreachable' && from !== 'stopped' && from !== 'failed') ||
+        (event === 'lost' && from === 'failed'),
+      stopped: (from, event) =>
+        (event === 'stopped' && (from === 'stopping' || from === 'failed')) ||
+        (event === 'lost' && from !== 'failed'),
+    };
+    assertProperty(
+      fc.property(states, fc.array(events, { maxLength: 30 }), (first, walk) => {
+        let state = first;
+        for (const event of walk) {
+          const mustBeAccepted =
+            event === 'adopt' ||
+            (event === 'stop' && state === 'stopping') ||
+            (event === 'restarted' && state === 'running') ||
+            (event === 'start' && (state === 'stopped' || state === 'failed'));
+          let landed: ServiceState;
+          try {
+            landed = nextState(state, event);
+          } catch (error) {
+            if (mustBeAccepted || !(error instanceof InvalidTransition)) return false;
+            continue;
+          }
+          if (!legalArrivals[landed](state, event)) return false;
+          state = landed;
+        }
+        return true;
+      }),
+    );
   });
 });
 

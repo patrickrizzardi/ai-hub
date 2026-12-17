@@ -374,7 +374,6 @@ exports server/modules/editor/signIn.ts ENDED_KEEP_MS
 exports server/modules/editor/signIn.ts MAX_SESSIONS
 exports server/modules/git/repoGitRun.ts OPERATION_FAILED
 exports server/modules/git/repoGitRun.ts REMOTE_TIMEOUT_MS
-exports server/modules/git/repoGitRun.ts WORKTREE_READ_CAP
 exports server/modules/github/etagCache.ts MAX_CACHED_CHARACTERS
 exports server/modules/github/usageLog.ts USAGE_LOG_EVERY_MS
 exports server/modules/heavyGate/shims.ts HEAVY_RUN_COMMAND
@@ -1162,7 +1161,6 @@ types shared/planning/rapid.ts OverlapCall
 types shared/planning/sequences.ts PlanWrite
 types shared/planning/sequences.ts QuestionShows
 types shared/planning/strategic.ts CapPeriod
-types shared/utils/orgChart.ts ChartLine
 types shared/utils/orgChart.ts ChartSeat
 types shared/utils/orgEdits.ts ToolChange
 types shared/utils/threeWayMerge.ts TextHunk

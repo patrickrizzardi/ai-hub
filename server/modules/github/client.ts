@@ -12,9 +12,8 @@
  * and GitHub's own reason for a request it would not take (405, 409, 422). Nothing about the
  * request or its answer is logged but the status and the path; the token never is.
  *
- * Only code that builds its own client can point it elsewhere: the hub's `githubApi` is built with
- * GitHub's address, and the test harness swaps the export for one pointed at a local fake GitHub
- * (harness.ts), as it does for the token check (secrets/github.ts).
+ * The hub's `githubApi` is built with GitHub's address; the test harness moves the fetches to that
+ * address, and to GitHub's log storage, to a local fake GitHub (test/routeGithubOrigins.ts).
  */
 
 import { GithubBudget } from './budget';
@@ -54,10 +53,10 @@ export class GithubError extends Error {
   }
 }
 
-export type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
 // One page of a list: the items, whether more pages follow, and the requests left this hour.
-export interface Page<T> {
+interface Page<T> {
   items: Array<T>;
   more: boolean;
   remaining: number | null;

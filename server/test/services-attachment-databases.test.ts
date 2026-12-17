@@ -813,11 +813,15 @@ describe('a failed edit takes back only what it made', () => {
       databases: ['shop', 'shop_b'],
     });
     const server = w.servers.at(view.instance.port);
-    const spy =
+    const { refuseUpdates } = await import('./refuseWrites');
+    const allowWrites =
       how === 'marker'
-        ? spyOn(m.Attachment, 'update').mockImplementationOnce(async () =>
-            Promise.reject(new Error('the hub lost its database')),
-          )
+        ? await refuseUpdates({
+            name: `refuseMarkerOf${view.id}`,
+            table: 'serviceAttachments',
+            when: `OLD."id" = ${view.id} AND OLD."failure" IS NULL AND NEW."failure" IS NOT NULL`,
+            message: 'the hub lost its database',
+          })
         : null;
     if (how === 'provision') w.servers.failCreate.add('shop_d');
     try {
@@ -837,7 +841,7 @@ describe('a failed edit takes back only what it made', () => {
         ['shop', 'shop_b'],
       ]);
     } finally {
-      spy?.mockRestore();
+      await allowWrites?.();
     }
   });
 });
