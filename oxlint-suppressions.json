@@ -7528,9 +7528,6 @@
   "server/modules/board/verify.ts": {
     "boundaries/module-boundaries": {
       "count": 3
-    },
-    "local/no-prose-comments": {
-      "count": 16
     }
   },
   "server/modules/board/views.ts": {
@@ -12520,11 +12517,6 @@
   "shared/validation/Backup.ts": {
     "local/no-prose-comments": {
       "count": 9
-    }
-  },
-  "shared/validation/Board.ts": {
-    "local/no-prose-comments": {
-      "count": 67
     }
   },
   "shared/validation/BoardTools.ts": {
