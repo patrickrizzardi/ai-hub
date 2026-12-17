@@ -6,9 +6,6 @@ import { Kbd } from '@/components/ui/Kbd';
 import { menuSurface } from '@/components/ui/Menu';
 import { Tooltip } from '@/components/ui/Tooltip';
 
-/* The edge buttons of a canvas: zoom at the bottom left, shortcuts at the top right. */
-
-// a flat, square-cornered 30px button, so the group reads as one bar
 const cell = 'h-[30px]! min-w-[30px]! rounded-none! px-[9px]! text-ui!';
 
 interface ZoomControlsProps {
@@ -136,10 +133,6 @@ const zoom: ShortcutGroup = {
   ],
 };
 
-/**
- * The "?" button and the list of shortcuts it opens: the canvas's own, then the page's extras. On a
- * canvas where a drag on empty space selects (`dragPans` off) the row saying it pans is left out.
- */
 export const ShortcutsPopover = ({
   extra,
   dragPans,
@@ -175,7 +168,6 @@ export const ShortcutsPopover = ({
             ? moveAround
             : {
                 ...moveAround,
-                // a canvas whose plain drag selects pans with the right or middle button instead
                 rows: moveAround.rows.map((row) =>
                   row.label === 'Pan'
                     ? { ...row, keys: 'Right-button or middle-button drag' }
