@@ -24,7 +24,7 @@ afterEach(() => {
   rmSync(work, { recursive: true, force: true });
 });
 
-const holdScript = `echo "$HUB_HEAVY_CORES" > "$1"; while [ ! -e "$2" ]; do sleep 0.05; done`;
+const holdScript = `echo "$HUB_HEAVY_CORES" > "$1.staging" && mv "$1.staging" "$1"; while [ ! -e "$2" ]; do sleep 0.05; done`;
 
 const runGated = (
   command: ReadonlyArray<string>,
