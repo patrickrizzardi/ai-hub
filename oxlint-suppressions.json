@@ -4136,7 +4136,7 @@
   },
   "client/src/features/sessions/logic/suggestions.ts": {
     "local/no-prose-comments": {
-      "count": 6
+      "count": 5
     }
   },
   "client/src/features/sessions/logic/tools.ts": {

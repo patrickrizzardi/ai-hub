@@ -7,6 +7,7 @@ import type { ObserverView, SessionTreeEntry, TranscriptEntry } from './api/type
 import { AgentPane } from './components/AgentPane';
 import { HandOffProvider } from './handOffState';
 import { createLiveStore } from './logic/liveStore';
+import type { SessionsServer } from './testServer';
 import { fakeSessionsServer, HubHarness, rootId, sessionEntry } from './testServer';
 
 beforeEach(() => window.localStorage.clear());
@@ -87,14 +88,17 @@ const observerTranscripts: Record<string, ReadonlyArray<TranscriptEntry>> = {
   ],
 };
 
-const Pane = (): ReturnType<typeof HubHarness> => {
+const server = (): SessionsServer =>
+  fakeSessionsServer(observerTranscripts, {
+    others: [sessionEntry(observerSession, { agentId: 9, title: 'Watch the release' })],
+  });
+
+const Pane = ({
+  transport,
+}: {
+  readonly transport: SessionsServer['transport'];
+}): ReturnType<typeof HubHarness> => {
   const [selectedId, setSelectedId] = useState(rootId);
-  const [transport] = useState(
-    () =>
-      fakeSessionsServer(observerTranscripts, {
-        others: [sessionEntry(observerSession, { agentId: 9, title: 'Watch the release' })],
-      }).transport,
-  );
   const entries = tree();
   const [root] = entries;
   if (root === undefined) {
@@ -130,7 +134,7 @@ const marked = (): Array<string | null> =>
 // is mocked at the injected fetch, as the page's other flow tests do).
 test('the strip names who the observer watches, hovering or selecting it marks those sessions in the tree, and leaving clears the marks', async () => {
   const user = userEvent.setup();
-  render(<Pane />);
+  render(<Pane transport={server().transport} />);
 
   const strip = screen.getByRole('listbox', { name: 'Observers of this tree' });
   const line = within(strip).getByRole('option', { name: /Security Reviewer/ });
@@ -156,7 +160,7 @@ test('the strip names who the observer watches, hovering or selecting it marks t
 // or Enter does not open the observer, so an observer cannot be reached without a mouse. Tier: Medium.
 test('the arrow keys highlight an observer and mark who it watches, and Enter opens it', async () => {
   const user = userEvent.setup();
-  render(<Pane />);
+  render(<Pane transport={server().transport} />);
 
   const strip = screen.getByRole('listbox', { name: 'Observers of this tree' });
   const line = within(strip).getByRole('option', { name: /Security Reviewer/ });
@@ -176,7 +180,7 @@ test('the arrow keys highlight an observer and mark who it watches, and Enter op
 // the agent and card it went to, so Chief cannot read what the observer told whom. Tier: Medium.
 test('opening an observer shows its suggestion with who it went to, their card and the words sent', async () => {
   const user = userEvent.setup();
-  render(<Pane />);
+  render(<Pane transport={server().transport} />);
 
   const strip = screen.getByRole('listbox', { name: 'Observers of this tree' });
   await user.click(within(strip).getByRole('option', { name: /Security Reviewer/ }));
@@ -185,4 +189,20 @@ test('opening an observer shows its suggestion with who it went to, their card a
   const header = await screen.findByText(/Suggested to/);
   expect(header.textContent).toBe('Suggested to recon · card #2239');
   expect(await screen.findByText(suggestionWords)).toBeDefined();
+});
+
+test('Medium: opening an observer reads one full transcript per suggested session instead of one suggestion-texts request', async () => {
+  const user = userEvent.setup();
+  const hub = server();
+  render(<Pane transport={hub.transport} />);
+
+  const strip = screen.getByRole('listbox', { name: 'Observers of this tree' });
+  await user.click(within(strip).getByRole('option', { name: /Security Reviewer/ }));
+  expect(await screen.findByText(suggestionWords)).toBeDefined();
+
+  const paths = hub.requests.map((request) => request.path);
+  expect(
+    paths.filter((path) => path === `/sessions/${observerSession}/suggestion-texts`),
+  ).toHaveLength(1);
+  expect(paths).not.toContain(`/sessions/${secondRecon}/messages`);
 });

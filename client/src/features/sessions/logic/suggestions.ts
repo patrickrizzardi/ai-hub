@@ -1,4 +1,3 @@
-import type { TranscriptEntry } from '../api/types';
 import type { ToolCall } from './tools';
 
 /** The observer's suggest tool, as the transcript names it. */
@@ -13,27 +12,6 @@ export const suggestTarget = (
   const match = call.result?.ok === true ? sentPattern.exec(call.result.output.trim()) : null;
   const [, sessionId, agentName] = match ?? [];
   return sessionId === undefined || agentName === undefined ? null : { sessionId, agentName };
-};
-
-/**
- * The suggestion a hub message carries, when `entry` is one an observer session sent: the hub's
- * wrapping is already cut off the text, so the first line is the hub's "A suggestion from the
- * observer …" sentence and the rest is the observer's words.
- */
-export const suggestionText = (
-  entry: TranscriptEntry,
-  observerSessionId: string,
-): string | null => {
-  if (
-    entry.type !== 'message' ||
-    entry.role !== 'user' ||
-    entry.from?.kind !== 'session' ||
-    entry.from.sessionId !== observerSessionId
-  ) {
-    return null;
-  }
-  const [, ...words] = entry.text.split('\n');
-  return words.join('\n').trim();
 };
 
 export interface SuggestionInfo {
