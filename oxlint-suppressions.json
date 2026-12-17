@@ -1939,11 +1939,6 @@
       "count": 6
     }
   },
-  "client/src/features/lessons/api/useSuggestionsSocket.ts": {
-    "local/no-prose-comments": {
-      "count": 1
-    }
-  },
   "client/src/features/lessons/components/AllLessons.tsx": {
     "local/no-prose-comments": {
       "count": 1
@@ -2157,11 +2152,6 @@
   "client/src/features/library/api/useLibrarySocket.test.tsx": {
     "local/no-prose-comments": {
       "count": 6
-    }
-  },
-  "client/src/features/library/api/useLibrarySocket.ts": {
-    "local/no-prose-comments": {
-      "count": 1
     }
   },
   "client/src/features/library/api/useReconnectingSocket.ts": {

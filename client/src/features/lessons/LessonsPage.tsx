@@ -11,7 +11,6 @@ import { cx } from '@/lib/cx';
 import { useProjects } from '../library/api/queries';
 import { useAllLessons, usePlanReviews } from './api/queries';
 import { useSuggestions } from './api/suggestionQueries';
-import { useSuggestionsSocket } from './api/useSuggestionsSocket';
 import { HubSuggestions } from './components/HubSuggestions';
 import type { SetParams } from './components/LessonsTab';
 import { LessonsTab } from './components/LessonsTab';
@@ -101,7 +100,6 @@ const PAGE_TABS = ['lessons', 'suggestions'] as const;
  */
 export const LessonsPage = (): ReactElement => {
   const [params, setParams] = useSearchParams();
-  useSuggestionsSocket();
   const suggestions = useSuggestions().data;
   const lessonsQuery = useAllLessons();
   const plansQuery = usePlanReviews();

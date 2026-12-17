@@ -35,9 +35,11 @@ export const useNeedsYouCount = (): number => needsYouCounts(useAllLessons().dat
 /** The plans the page reviews: finished, asked, answered, or linked from a lesson. */
 export const usePlanReviews = (): UseQueryResult<Array<PlanReviewRow>, ApiError> => {
   const request = useRequest();
+  const kept = useSocketKeptQuery('inbox');
   return useQuery({
     queryKey: lessonsKeys.plans,
     queryFn: async () => request('GET', '/board/reviews'),
+    ...kept,
   });
 };
 
