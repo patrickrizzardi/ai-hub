@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test';
+import fc from 'fast-check';
 
+import { assertProperty } from './assertProperty';
 import { cronProblem, nextDue } from './schedule';
 import type { Schedule } from './schedule';
 
@@ -24,87 +26,7 @@ interface Case {
 }
 
 const cases: Array<Case> = [
-  // once
-  {
-    name: 'once: the instant, when it is ahead',
-    schedule: { kind: 'once', at: '2026-12-01T09:00:00.000Z' },
-    zone: 'UTC',
-    after: '2026-11-30T09:00:00.000Z',
-    expected: '2026-12-01T09:00:00.000Z',
-  },
-  {
-    name: 'once: null at the instant itself (strictly after)',
-    schedule: { kind: 'once', at: '2026-12-01T09:00:00.000Z' },
-    zone: 'UTC',
-    after: '2026-12-01T09:00:00.000Z',
-    expected: null,
-  },
-  // hourly
-  {
-    name: 'hourly: the next :15 in the same hour',
-    schedule: { kind: 'hourly', minute: 15 },
-    zone: 'UTC',
-    after: '2026-11-30T10:10:00.000Z',
-    expected: '2026-11-30T10:15:00.000Z',
-  },
-  {
-    name: 'hourly: at the minute itself goes to the next hour',
-    schedule: { kind: 'hourly', minute: 15 },
-    zone: 'UTC',
-    after: '2026-11-30T10:15:00.000Z',
-    expected: '2026-11-30T11:15:00.000Z',
-  },
-  {
-    name: 'hourly: minute 0 rolls over midnight',
-    schedule: { kind: 'hourly', minute: 0 },
-    zone: 'UTC',
-    after: '2026-11-30T23:30:00.000Z',
-    expected: '2026-12-01T00:00:00.000Z',
-  },
-  {
-    name: 'hourly: a half-hour zone (Kolkata, +5:30) reads the minute by its own clock',
-    schedule: { kind: 'hourly', minute: 15 },
-    zone: 'Asia/Kolkata',
-    after: '2026-11-30T10:10:00.000Z',
-    expected: '2026-11-30T10:45:00.000Z',
-  },
-  // every N hours
-  {
-    name: 'everyNHours: before the start, the start',
-    schedule: { kind: 'everyNHours', hours: 4, startAt: '2026-11-30T10:00:00.000Z' },
-    zone: 'UTC',
-    after: '2026-11-30T08:00:00.000Z',
-    expected: '2026-11-30T10:00:00.000Z',
-  },
-  {
-    name: 'everyNHours: at a slot goes to the next slot',
-    schedule: { kind: 'everyNHours', hours: 4, startAt: '2026-11-30T10:00:00.000Z' },
-    zone: 'UTC',
-    after: '2026-11-30T14:00:00.000Z',
-    expected: '2026-11-30T18:00:00.000Z',
-  },
-  {
-    name: 'everyNHours: many slots later, still on the grid (no drift)',
-    schedule: { kind: 'everyNHours', hours: 5, startAt: '2026-11-30T10:00:00.000Z' },
-    zone: 'America/New_York',
-    after: '2027-03-20T01:00:00.000Z',
-    expected: '2027-03-20T05:00:00.000Z',
-  },
   // daily, DST
-  {
-    name: 'daily: later today',
-    schedule: { kind: 'daily', time: '09:00' },
-    zone: 'Europe/London',
-    after: '2026-11-30T08:00:00.000Z',
-    expected: '2026-11-30T09:00:00.000Z',
-  },
-  {
-    name: 'daily: summer offset (London +1 in July)',
-    schedule: { kind: 'daily', time: '09:00' },
-    zone: 'Europe/London',
-    after: '2026-07-01T00:00:00.000Z',
-    expected: '2026-07-01T08:00:00.000Z',
-  },
   {
     name: 'daily: a time the clock skips runs once, after the gap (02:30 on 8 March, New York)',
     schedule: { kind: 'daily', time: '02:30' },
@@ -125,71 +47,6 @@ const cases: Array<Case> = [
     zone: 'America/New_York',
     after: '2026-11-01T05:40:00.000Z',
     expected: '2026-11-02T06:30:00.000Z',
-  },
-  // weekly
-  {
-    name: 'weekly: at the due instant, next Monday',
-    schedule: { kind: 'weekly', time: '09:00', weekdays: [1] },
-    zone: 'UTC',
-    after: '2026-11-30T09:00:00.000Z',
-    expected: '2026-12-07T09:00:00.000Z',
-  },
-  {
-    name: 'weekly: the nearest chosen day (Sunday 0 and Wednesday 3, from Monday)',
-    schedule: { kind: 'weekly', time: '09:00', weekdays: [0, 3] },
-    zone: 'UTC',
-    after: '2026-11-30T10:00:00.000Z',
-    expected: '2026-12-02T09:00:00.000Z',
-  },
-  {
-    name: 'weekly: the weekday is the zone’s, not UTC’s (Tokyo Tuesday 08:00 is Monday 23:00 UTC)',
-    schedule: { kind: 'weekly', time: '08:00', weekdays: [2] },
-    zone: 'Asia/Tokyo',
-    after: '2026-11-30T00:00:00.000Z',
-    expected: '2026-11-30T23:00:00.000Z',
-  },
-  // monthly
-  {
-    name: 'monthly: day 15',
-    schedule: { kind: 'monthly', time: '09:00', dayOfMonth: 15 },
-    zone: 'UTC',
-    after: '2026-11-30T09:00:00.000Z',
-    expected: '2026-12-15T09:00:00.000Z',
-  },
-  {
-    name: 'monthly: the 31st in a 30-day month runs on the 30th',
-    schedule: { kind: 'monthly', time: '09:00', dayOfMonth: 31 },
-    zone: 'UTC',
-    after: '2026-04-01T00:00:00.000Z',
-    expected: '2026-04-30T09:00:00.000Z',
-  },
-  {
-    name: 'monthly: the 30th in February runs on the 28th',
-    schedule: { kind: 'monthly', time: '09:00', dayOfMonth: 30 },
-    zone: 'UTC',
-    after: '2026-02-01T00:00:00.000Z',
-    expected: '2026-02-28T09:00:00.000Z',
-  },
-  {
-    name: 'monthly: the 29th in a leap February stays the 29th',
-    schedule: { kind: 'monthly', time: '09:00', dayOfMonth: 29 },
-    zone: 'UTC',
-    after: '2028-02-01T00:00:00.000Z',
-    expected: '2028-02-29T09:00:00.000Z',
-  },
-  {
-    name: 'monthly: last day, from the last day after the time, goes to next month’s last day',
-    schedule: { kind: 'monthly', time: '09:00', dayOfMonth: 'last' },
-    zone: 'UTC',
-    after: '2026-11-30T09:00:00.000Z',
-    expected: '2026-12-31T09:00:00.000Z',
-  },
-  {
-    name: 'monthly: across the year end',
-    schedule: { kind: 'monthly', time: '09:00', dayOfMonth: 1 },
-    zone: 'UTC',
-    after: '2026-12-15T00:00:00.000Z',
-    expected: '2027-01-01T09:00:00.000Z',
   },
   // cron
   {
@@ -219,23 +76,151 @@ test.each(cases)('$name', ({ schedule, zone, after, expected }) => {
   expect(next(schedule, zone, after)).toBe(expected);
 });
 
-// Bug: a preview or the sweep walking forward from a due time landing on the same time again, which
-// would run a job twice in a row. Each answer is strictly after its input, for every kind.
-test.each<Schedule>([
-  { kind: 'hourly', minute: 0 },
-  { kind: 'everyNHours', hours: 1, startAt: '2026-11-30T00:00:00.000Z' },
-  { kind: 'daily', time: '00:00' },
-  { kind: 'weekly', time: '00:00', weekdays: [0, 1, 2, 3, 4, 5, 6] },
-  { kind: 'monthly', time: '00:00', dayOfMonth: 'last' },
-  { kind: 'cron', expression: '* * * * *' },
-])('%j steps strictly forward, through a daylight saving change', (schedule) => {
-  let after = new Date('2026-03-07T00:00:00.000Z');
-  for (let step = 0; step < 6; step += 1) {
-    const found = nextDue(schedule, 'America/New_York', after);
-    expect(found).not.toBeNull();
-    expect(found?.getTime()).toBeGreaterThan(after.getTime());
-    after = found ?? after;
+const zoneNames = [
+  'UTC',
+  'America/New_York',
+  'Europe/London',
+  'Asia/Kolkata',
+  'Asia/Tokyo',
+  'Australia/Lord_Howe',
+  'Pacific/Auckland',
+] as const;
+const zone = fc.constantFrom(...zoneNames);
+
+const FIRST_INSTANT = Date.UTC(2025, 0, 1);
+const LAST_INSTANT = Date.UTC(2029, 0, 1);
+const DAY_MS = 24 * 3_600_000;
+const instant = fc.oneof(
+  fc.integer({ min: FIRST_INSTANT, max: LAST_INSTANT }),
+  fc.integer({ min: Date.UTC(2026, 2, 7), max: Date.UTC(2026, 2, 9) }),
+  fc.integer({ min: Date.UTC(2026, 9, 31), max: Date.UTC(2026, 10, 2) }),
+  fc.integer({ min: Date.UTC(2026, 3, 4) - DAY_MS, max: Date.UTC(2026, 3, 6) }),
+);
+
+const time = fc
+  .tuple(fc.integer({ min: 0, max: 23 }), fc.integer({ min: 0, max: 59 }))
+  .map(([hour, minute]) => `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`);
+
+const schedules = fc.oneof<Array<fc.Arbitrary<Schedule>>>(
+  fc.integer({ min: 0, max: 59 }).map((minute) => ({ kind: 'hourly', minute })),
+  fc
+    .tuple(fc.integer({ min: 1, max: 48 }), fc.integer({ min: FIRST_INSTANT, max: LAST_INSTANT }))
+    .map(([hours, startAt]) => ({
+      kind: 'everyNHours',
+      hours,
+      startAt: new Date(startAt).toISOString(),
+    })),
+  time.map((at) => ({ kind: 'daily', time: at })),
+  fc
+    .tuple(time, fc.uniqueArray(fc.integer({ min: 0, max: 6 }), { minLength: 1 }))
+    .map(([at, weekdays]) => ({ kind: 'weekly', time: at, weekdays })),
+  fc
+    .tuple(time, fc.oneof(fc.integer({ min: 1, max: 31 }), fc.constant('last' as const)))
+    .map(([at, dayOfMonth]) => ({ kind: 'monthly', time: at, dayOfMonth })),
+  fc
+    .tuple(fc.integer({ min: 0, max: 59 }), fc.integer({ min: 0, max: 23 }))
+    .map(([minute, hour]) => ({ kind: 'cron', expression: `${minute} ${hour} * * *` })),
+  fc.integer({ min: FIRST_INSTANT, max: LAST_INSTANT }).map((at) => ({
+    kind: 'once',
+    at: new Date(at).toISOString(),
+  })),
+);
+
+interface Wall {
+  year: number;
+  month: number;
+  day: number;
+  weekday: number;
+  minuteOfDay: number;
+  minute: number;
+}
+
+const wallOf = (instantMs: number, timeZone: string): Wall => {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: 'numeric',
+  }).formatToParts(new Date(instantMs));
+  const read = (type: Intl.DateTimeFormatPartTypes): number =>
+    Number(parts.find((part) => part.type === type)?.value);
+  const [year, month, day] = [read('year'), read('month'), read('day')];
+  return {
+    year,
+    month,
+    day,
+    weekday: new Date(Date.UTC(year, month - 1, day)).getUTCDay(),
+    minuteOfDay: read('hour') * 60 + read('minute'),
+    minute: read('minute'),
+  };
+};
+
+const minuteOfDayOf = (clock: string): number => {
+  const [hour, minute] = clock.split(':').map(Number);
+  return (hour ?? 0) * 60 + (minute ?? 0);
+};
+
+const HOUR_MS = 3_600_000;
+
+const matchesSchedule = (schedule: Schedule, found: number, timeZone: string): boolean => {
+  const wall = wallOf(found, timeZone);
+  const sameOrAfterSkippedGap = (wanted: number): boolean =>
+    wall.minuteOfDay >= wanted && wall.minuteOfDay - wanted <= 60;
+  switch (schedule.kind) {
+    case 'once':
+      return found === Date.parse(schedule.at);
+    case 'hourly':
+      return wall.minute === schedule.minute;
+    case 'everyNHours':
+      return (
+        found >= Date.parse(schedule.startAt) &&
+        (found - Date.parse(schedule.startAt)) % (schedule.hours * HOUR_MS) === 0
+      );
+    case 'daily':
+      return sameOrAfterSkippedGap(minuteOfDayOf(schedule.time));
+    case 'weekly':
+      return (
+        schedule.weekdays.includes(wall.weekday) &&
+        sameOrAfterSkippedGap(minuteOfDayOf(schedule.time))
+      );
+    case 'monthly': {
+      const lastDay = new Date(Date.UTC(wall.year, wall.month, 0)).getUTCDate();
+      const wantedDay =
+        schedule.dayOfMonth === 'last' ? lastDay : Math.min(schedule.dayOfMonth, lastDay);
+      return wall.day === wantedDay && sameOrAfterSkippedGap(minuteOfDayOf(schedule.time));
+    }
+    case 'cron': {
+      const [minute, hour] = schedule.expression.split(' ').map(Number);
+      return sameOrAfterSkippedGap((hour ?? 0) * 60 + (minute ?? 0));
+    }
+    default:
+      return false;
   }
+};
+
+// Bug: a preview or the sweep walking forward from a due time landing on the same time again (a job
+// run twice in a row), a due time that is not the schedule's own in the job's zone (a weekday read in
+// UTC, a day the month lacks, an every-N-hours job drifting through a daylight saving change), or a
+// due time skipped over because the answer is later than the first one. Tier: High (a wrong time
+// runs an agent at the wrong moment, or never).
+test('High: a next due time not after now, not on the schedule in the job’s zone, or later than the first one', () => {
+  assertProperty(
+    fc.property(schedules, zone, instant, (schedule, timeZone, after) => {
+      const found = nextDue(schedule, timeZone, new Date(after));
+      if (found === null) return schedule.kind === 'once' && Date.parse(schedule.at) <= after;
+      const foundMs = found.getTime();
+      if (foundMs <= after || !matchesSchedule(schedule, foundMs, timeZone)) return false;
+      const justBefore = nextDue(schedule, timeZone, new Date(foundMs - 1));
+      const thereafter = nextDue(schedule, timeZone, found);
+      return (
+        justBefore?.getTime() === foundMs &&
+        (thereafter === null ? schedule.kind === 'once' : thereafter.getTime() > foundMs)
+      );
+    }),
+  );
 });
 
 // Bug: a cron expression the picker accepts and the server then refuses (or the reverse).

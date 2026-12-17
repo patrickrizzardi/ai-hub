@@ -1,5 +1,8 @@
 import { expect, test } from 'bun:test';
 
+import fc from 'fast-check';
+
+import { assertProperty } from '@shared/utils/assertProperty';
 import type { SessionFile } from '@shared/validation/SessionFile';
 import type { SessionImage } from '@shared/validation/SessionImage';
 import { UPLOAD_CHUNK_BYTES } from '@shared/validation/SessionImage';
@@ -13,65 +16,110 @@ const uploading: UploadPhase = { kind: 'uploading', uploadId: 'u1', received: 10
 const failed: UploadPhase = { kind: 'failed', uploadId: 'u1', received: 1024, message: 'x' };
 const done: UploadPhase = { kind: 'done', image };
 
+const received = fc.nat(10_000_000);
+const text = fc.constantFrom('x', 'This image could not be read.');
+const phases = fc.oneof<Array<fc.Arbitrary<UploadPhase>>>(
+  fc.constant({ kind: 'queued' }),
+  fc.record({
+    kind: fc.constant('uploading' as const),
+    uploadId: fc.constantFrom('u1', 'u2', null),
+    received,
+  }),
+  fc.constantFrom<UploadPhase>(done, { kind: 'done', file }),
+  fc.record({
+    kind: fc.constant('failed' as const),
+    uploadId: fc.constantFrom('u1', 'u2', null),
+    received,
+    message: text,
+  }),
+  fc.record({ kind: fc.constant('refused' as const), reason: text }),
+);
+const events = fc.oneof<Array<fc.Arbitrary<UploadEvent>>>(
+  fc.record({
+    type: fc.constant('started' as const),
+    uploadId: fc.constantFrom('u1', 'u2'),
+    received,
+  }),
+  fc.record({ type: fc.constant('chunk' as const), received }),
+  fc.record({ type: fc.constant('synced' as const), received }),
+  fc.constantFrom<UploadEvent>({ type: 'finished', image }, { type: 'finished', file }),
+  fc.record({ type: fc.constant('broke' as const), message: text }),
+  fc.record({ type: fc.constant('refused' as const), reason: text }),
+  fc.constant({ type: 'retry' }),
+);
+
 // Bug: a late answer moves an image backwards (a finished one becomes refused or uploading again), a retry
-// restarts from byte 0 instead of the server's offset, or a 409's offset is ignored. Tier: High (state machine).
-test.each<{ name: string; from: UploadPhase; event: UploadEvent; to: UploadPhase }>([
-  {
-    name: 'a started upload sends from the offset the server gave',
-    from: { kind: 'queued' },
-    event: { type: 'started', uploadId: 'u1', received: 0 },
-    to: { kind: 'uploading', uploadId: 'u1', received: 0 },
-  },
-  {
-    name: 'a 409 moves the offset to the server’s',
-    from: uploading,
-    event: { type: 'synced', received: 512 },
-    to: { ...uploading, received: 512 },
-  },
-  {
-    name: 'a broken upload keeps where it got to',
-    from: uploading,
-    event: { type: 'broke', message: 'x' },
-    to: failed,
-  },
-  {
-    name: 'a retry resumes from that point, not from 0',
-    from: failed,
-    event: { type: 'retry' },
-    to: uploading,
-  },
-  {
-    name: 'a finished image stays finished on a late refusal',
-    from: done,
-    event: { type: 'refused', reason: 'no' },
-    to: done,
-  },
-  {
-    name: 'a failed upload ignores a late chunk',
-    from: failed,
-    event: { type: 'chunk', received: 4096 },
-    to: failed,
-  },
-  {
-    name: 'an upload the server refuses mid-way is refused, not left uploading',
-    from: uploading,
-    event: { type: 'refused', reason: 'This image could not be read.' },
-    to: { kind: 'refused', reason: 'This image could not be read.' },
-  },
-  {
-    name: 'an upload refused before it started is refused',
-    from: { kind: 'queued' },
-    event: { type: 'refused', reason: 'no' },
-    to: { kind: 'refused', reason: 'no' },
-  },
-  {
-    name: 'an upload that never started fails with nothing to resume',
-    from: { kind: 'queued' },
-    event: { type: 'broke', message: 'x' },
-    to: { kind: 'failed', uploadId: null, received: 0, message: 'x' },
-  },
-])('$name', ({ from, event, to }) => {
-  expect(uploadStep(from, event)).toEqual(to);
+// restarts from byte 0 instead of the server's offset, a 409's offset is ignored, or a broken upload loses
+// where it got to. Tier: High (state machine).
+test('High: an upload moved backwards by a late answer, restarted from byte 0 on retry, losing its offset on a break, or finished without a finish', () => {
+  assertProperty(
+    fc.property(phases, events, (phase, event) => {
+      const after = uploadStep(phase, event);
+      if (phase.kind === 'done') return after === phase;
+      if (phase.kind === 'refused') {
+        return event.type === 'refused' ? after.kind === 'refused' : after === phase;
+      }
+      if (after.kind === 'done' && event.type !== 'finished') return false;
+      if (event.type === 'refused') return after.kind === 'refused';
+      if (event.type === 'finished') {
+        return phase.kind === 'failed' ? after === phase : after.kind === 'done';
+      }
+      switch (phase.kind) {
+        case 'queued':
+          if (event.type === 'started') {
+            return (
+              after.kind === 'uploading' &&
+              after.uploadId === event.uploadId &&
+              after.received === event.received
+            );
+          }
+          if (event.type === 'broke') {
+            return (
+              after.kind === 'failed' &&
+              after.uploadId === null &&
+              after.received === 0 &&
+              after.message === event.message
+            );
+          }
+          return after === phase;
+        case 'uploading':
+          if (event.type === 'started') {
+            return (
+              after.kind === 'uploading' &&
+              after.uploadId === event.uploadId &&
+              after.received === event.received
+            );
+          }
+          if (event.type === 'chunk' || event.type === 'synced') {
+            return (
+              after.kind === 'uploading' &&
+              after.uploadId === phase.uploadId &&
+              after.received === event.received
+            );
+          }
+          if (event.type === 'broke') {
+            return (
+              after.kind === 'failed' &&
+              after.uploadId === phase.uploadId &&
+              after.received === phase.received &&
+              after.message === event.message
+            );
+          }
+          return after === phase;
+        case 'failed':
+          if (event.type === 'retry') {
+            return (
+              after.kind === 'uploading' &&
+              after.uploadId === phase.uploadId &&
+              after.received === phase.received
+            );
+          }
+          return after === phase;
+        default:
+          return false;
+      }
+    }),
+  );
 });
 
 // Bug: the last chunk runs past the file, an empty tail sends a zero-byte chunk, or a finished upload asks

@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import fc from 'fast-check';
+import { assertProperty } from '../../../shared/utils/assertProperty';
 import { decideVerdict } from './decide';
 import type { ChangedFile, ManifestFacts, VerdictFacts } from './decide';
 import { VERIFICATION_CATEGORIES } from './verificationCategories';
@@ -618,49 +620,68 @@ describe('the verdict', () => {
     expect(decision.reasons[0]?.kind).toBe('diff');
   });
 
-  // Bug caught (High): a door that slips through when it sits among many ordinary files, or when
-  // only its label gives it away; every generated pull request holding one is needsChief.
-  test('property: any pull request holding a door path or door label is needsChief', () => {
-    let seed = 20_261_208;
-    const next = (limit: number): number => {
-      seed = (seed * 1_664_525 + 1_013_904_223) % 4_294_967_296;
-      return seed % limit;
-    };
-    const ordinary = [
-      'client/src/cart/Cart.vue',
-      'client/src/settings/Page.vue',
-      'docs/a.md',
-      'src/util/list.ts',
-      'README.md',
-    ];
-    const doorPaths = [
-      'server/database/migrations/1-a.ts',
-      'src/payments/pay.ts',
-      'src/auth/login.ts',
-      'Dockerfile',
-      'src/rolePolicy.ts',
-    ];
-    const doorLabels = ['migration', 'money', 'auth', 'infra', 'permissions', 'one-way-door'];
-    for (let round = 0; round < 500; round += 1) {
-      const files = Array.from({ length: next(12) }, () =>
-        file(ordinary[next(ordinary.length)] ?? ''),
-      );
-      const labels: Array<string> = [];
-      if (next(2) === 0)
-        files.splice(next(files.length + 1), 0, file(doorPaths[next(doorPaths.length)] ?? ''));
-      else labels.push(doorLabels[next(doorLabels.length)] ?? '');
-      const decision = decideVerdict({
-        pull: { files, filesComplete: true, conflicted: false, labels },
-        ci: next(2) === 0 ? green : { checks: [], running: next(2) },
-        map: { kind: 'ok', entries: [cart, settings] },
-        manifest: readyManifest,
-        protection: { kind: 'ok', required: ['ci'] },
-        baseFiles: readyHeadFiles,
-        baseRef: 'main',
-        visitedRoutes: next(2) === 0 ? ['/cart', '/settings'] : [],
-      });
-      expect(decision.verdict).toBe('needsChief');
-    }
+  test('High: a door that slips through among many ordinary files or by label alone, with any CI or drive state', () => {
+    const ordinaryFile = fc
+      .constantFrom(
+        'client/src/cart/Cart.vue',
+        'client/src/settings/Page.vue',
+        'docs/a.md',
+        'src/util/list.ts',
+        'README.md',
+      )
+      .map((path) => file(path));
+    const doorFile = fc
+      .constantFrom(
+        'server/database/migrations/1-a.ts',
+        'src/payments/pay.ts',
+        'src/auth/login.ts',
+        'Dockerfile',
+        'src/rolePolicy.ts',
+      )
+      .map((path) => file(path));
+    const doorLabel = fc.constantFrom(
+      'migration',
+      'money',
+      'auth',
+      'infra',
+      'permissions',
+      'one-way-door',
+    );
+    const pullWithDoor = fc.oneof(
+      fc
+        .tuple(fc.array(ordinaryFile, { maxLength: 11 }), doorFile, fc.nat(11))
+        .map(([ordinary, door, at]) => ({
+          files: ordinary.toSpliced(Math.min(at, ordinary.length), 0, door),
+          labels: [] as Array<string>,
+        })),
+      fc
+        .tuple(fc.array(ordinaryFile, { maxLength: 11 }), doorLabel)
+        .map(([files, label]) => ({ files, labels: [label] })),
+    );
+    const ciState = fc.oneof(
+      fc.constant(green),
+      fc.constantFrom(0, 1).map((running) => ({ checks: [], running })),
+    );
+    assertProperty(
+      fc.property(
+        pullWithDoor,
+        ciState,
+        fc.constantFrom(['/cart', '/settings'], []),
+        ({ files, labels }, ci, visitedRoutes) => {
+          const decision = decideVerdict({
+            pull: { files, filesComplete: true, conflicted: false, labels },
+            ci,
+            map: { kind: 'ok', entries: [cart, settings] },
+            manifest: readyManifest,
+            protection: { kind: 'ok', required: ['ci'] },
+            baseFiles: readyHeadFiles,
+            baseRef: 'main',
+            visitedRoutes,
+          });
+          return decision.verdict === 'needsChief';
+        },
+      ),
+    );
   });
 });
 

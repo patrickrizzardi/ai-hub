@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'bun:test';
+import fc from 'fast-check';
+import { assertProperty } from '../../../shared/utils/assertProperty';
 import { holdingParty, isHeld, NO_HOLDS, placeHold, releaseHold } from './holdRules';
+import type { HoldFlags, Holder, Release } from './holdRules';
 
 /*
  * Who may hold and who may release a session (holdRules.ts). High tier: they decide whether an agent
@@ -9,41 +12,54 @@ import { holdingParty, isHeld, NO_HOLDS, placeHold, releaseHold } from './holdRu
 
 const both = { owner: true, agent: true };
 
-describe('placeHold', () => {
-  test('sets only the setter’s hold and leaves the other standing', () => {
-    expect(placeHold(NO_HOLDS, 'agent')).toEqual({ owner: false, agent: true });
-    expect(placeHold({ owner: false, agent: true }, 'owner')).toEqual(both);
+const sameFlags = (first: HoldFlags, second: HoldFlags): boolean =>
+  first.owner === second.owner && first.agent === second.agent;
+
+const holdFlags = fc.record({ owner: fc.boolean(), agent: fc.boolean() });
+const holder = fc.constantFrom<Holder>('owner', 'agent');
+const release = fc.constantFrom<Release>(
+  'agent',
+  'owner',
+  'ownerWide',
+  'killByOwner',
+  'killByAgent',
+);
+
+const RELEASED_BY: Record<Release, ReadonlyArray<Holder>> = {
+  agent: ['agent'],
+  killByAgent: ['agent'],
+  ownerWide: ['owner'],
+  owner: ['owner', 'agent'],
+  killByOwner: ['owner', 'agent'],
+};
+
+describe('placeHold and releaseHold', () => {
+  test('High: placing a hold that clears the other party’s hold or does not stand, or is not idempotent', () => {
+    assertProperty(
+      fc.property(holdFlags, holder, (flags, by) => {
+        const placed = placeHold(flags, by);
+        const other: Holder = by === 'owner' ? 'agent' : 'owner';
+        return (
+          placed[by] && placed[other] === flags[other] && sameFlags(placeHold(placed, by), placed)
+        );
+      }),
+    );
   });
 
-  test('setting a hold that stands changes nothing', () => {
-    expect(placeHold(both, 'owner')).toEqual(both);
-  });
-});
-
-describe('releaseHold', () => {
-  test('an agent’s release leaves the owner’s hold standing', () => {
-    expect(releaseHold(both, 'agent')).toEqual({ owner: true, agent: false });
-  });
-
-  test('the owner’s per-agent Resume clears both holds', () => {
-    expect(releaseHold(both, 'owner')).toEqual(NO_HOLDS);
-  });
-
-  test('Resume all clears the owner’s hold only', () => {
-    expect(releaseHold(both, 'ownerWide')).toEqual({ owner: false, agent: true });
-  });
-
-  test('a Kill by the owner clears both, a Kill by an agent clears the agent’s only', () => {
-    expect(releaseHold(both, 'killByOwner')).toEqual(NO_HOLDS);
-    expect(releaseHold(both, 'killByAgent')).toEqual({ owner: true, agent: false });
-  });
-
-  test('releasing a hold that is not there changes nothing', () => {
-    expect(releaseHold(NO_HOLDS, 'owner')).toEqual(NO_HOLDS);
-    expect(releaseHold({ owner: true, agent: false }, 'agent')).toEqual({
-      owner: true,
-      agent: false,
-    });
+  test('High: a release that changes a hold it may not release, sets a hold, or releases an agent’s resume past the owner’s hold', () => {
+    assertProperty(
+      fc.property(holdFlags, release, (flags, by) => {
+        const left = releaseHold(flags, by);
+        const mayRelease = RELEASED_BY[by];
+        const keepsOthers = (['owner', 'agent'] as const).every((party) =>
+          mayRelease.includes(party) ? !left[party] : left[party] === flags[party],
+        );
+        const idempotent = sameFlags(releaseHold(left, by), left);
+        const ownerStillHolds =
+          by === 'agent' || by === 'killByAgent' ? left.owner === flags.owner : true;
+        return keepsOthers && idempotent && ownerStillHolds;
+      }),
+    );
   });
 });
 

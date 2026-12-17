@@ -1,5 +1,9 @@
 import { expect, test } from 'bun:test';
 
+import fc from 'fast-check';
+
+import { assertProperty } from '@shared/utils/assertProperty';
+
 import { wordDiff } from './wordDiff';
 
 /** A side as text, its changed runs in brackets: "You [now] review". */
@@ -20,7 +24,6 @@ const long = Array.from({ length: 400 }, (_, index) => `w${index}`).join(' ');
 // a table the size of a page instead of falling back to no marks. Tier: High (pure function behind
 // what the owner reads before approving).
 const rows: Array<[string, string, string, [string, string] | null]> = [
-  ['identical lines', 'Report findings only.', 'Report findings only.', null],
   [
     'one word changed',
     'Report each finding with the file.',
@@ -49,7 +52,6 @@ const rows: Array<[string, string, string, [string, string] | null]> = [
     'Do not rewrite the doc!',
     ['Do not rewrite the doc[.]', 'Do not rewrite the doc[!]'],
   ],
-  ['an empty side', '', 'Report findings only.', null],
   [
     'an unrelated replacement',
     "Search the web when a claim depends on a library's behaviour.",
@@ -59,6 +61,45 @@ const rows: Array<[string, string, string, [string, string] | null]> = [
   // the two share all but one word, so only the cap can leave it unmarked
   ['a line past the cap', long, `${long} more`, null],
 ];
+
+const lineText = fc
+  .array(fc.constantFrom('alpha', 'Beta', 'gamma', 'qa', 'QA', '.', ',', '!', "'s", ' ', '  '), {
+    maxLength: 12,
+  })
+  .map((tokens) => tokens.join(''));
+
+const noSpace = (text: string): string => text.replace(/\s+/g, '');
+const keptText = (segments: ReadonlyArray<{ text: string; changed: boolean }>): string =>
+  noSpace(
+    segments
+      .filter((segment) => !segment.changed)
+      .map(({ text }) => text)
+      .join(''),
+  );
+
+// Bug: a word diff that loses or invents text on either side, marks as kept a word that differs between
+// the two lines, leaves empty or unmerged runs, or marks an identical or blank pair. Tier: High.
+test('High: a word diff that changes either line’s text, keeps a word the other side lacks, or marks an identical or blank pair', () => {
+  assertProperty(
+    fc.property(lineText, lineText, (before, after) => {
+      const words = wordDiff(before, after);
+      if (before === after || before.trim() === '' || after.trim() === '') return words === null;
+      if (words === null) return true;
+      const runsAlternate = (segments: ReadonlyArray<{ text: string; changed: boolean }>) =>
+        segments.every(
+          (segment, index) =>
+            segment.text !== '' && segment.changed !== segments[index - 1]?.changed,
+        );
+      return (
+        words.before.map(({ text }) => text).join('') === before &&
+        words.after.map(({ text }) => text).join('') === after &&
+        keptText(words.before) === keptText(words.after) &&
+        runsAlternate(words.before) &&
+        runsAlternate(words.after)
+      );
+    }),
+  );
+});
 
 test.each(rows)('%s', (_what, before, after, expected) => {
   expect(sides(before, after)).toEqual(expected);

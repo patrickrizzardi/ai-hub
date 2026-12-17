@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
+import fc from 'fast-check';
+import { assertProperty } from './assertProperty';
 import { lineRefusal } from './orgChart';
-import type { Chart, LineCandidate, LineRefusalReason } from './orgChart';
+import type { Chart, ChartLine, LineCandidate, LineRefusalReason } from './orgChart';
 
 /*
  * The org chart's line rules (orgChart.ts), High tier (authorization: a delegate line is what lets
@@ -64,17 +66,6 @@ const cases: Array<[string, LineCandidate, number | undefined, LineRefusalReason
     undefined,
     null,
   ],
-  [
-    'a line from a seat not in the chart (or another user’s) drawn',
-    delegate(99, LEAD),
-    undefined,
-    'unknownSeat',
-  ],
-  ['a line to a seat not in the chart drawn', delegate(CHIEF, 99), undefined, 'unknownSeat'],
-  ['a delegate line to itself drawn', delegate(LEAD, LEAD), undefined, 'self'],
-  ['a consult line to itself drawn', consult(LEAD, LEAD), undefined, 'self'],
-  ['the same delegate line drawn twice', delegate(CHIEF, LEAD), undefined, 'duplicate'],
-  ['the same consult line drawn twice', consult(TESTER, CHIEF), undefined, 'duplicate'],
   ['a consult line refused for its reverse existing', consult(CHIEF, TESTER), undefined, null],
   ['a consult line held to the direction rule', consult(SIXTH, CHIEF), undefined, null],
   [
@@ -84,7 +75,6 @@ const cases: Array<[string, LineCandidate, number | undefined, LineRefusalReason
     null,
   ],
   ['a consult line held to the level rule', consult(LONER, WORKER), undefined, null],
-  ['an observe line to itself drawn', observe(LEAD, LEAD), undefined, 'self'],
   ['an observe line held to the direction rule', observe(SIXTH, CHIEF), undefined, null],
   ['an observe line held to the level rule', observe(LONER, WORKER), undefined, null],
   [
@@ -163,6 +153,127 @@ describe('which lines the org chart allows', () => {
     for (const line of [delegate(CHIEF, LONER), delegate(LONER, CHIEF), delegate(LONER, LEAD)]) {
       expect(() => lineRefusal(looped, line)).not.toThrow();
     }
+  });
+});
+
+const seatIds = [CHIEF, LEAD, WORKER, TESTER, LONER, SIXTH];
+const UNKNOWN_SEAT = 99;
+
+const lineAttempts = fc.array(
+  fc.record({
+    fromSeatId: fc.constantFrom(...seatIds, UNKNOWN_SEAT),
+    toSeatId: fc.constantFrom(...seatIds, UNKNOWN_SEAT),
+    kind: fc.constantFrom<LineCandidate['kind']>(
+      'delegate',
+      'delegate',
+      'delegate',
+      'consult',
+      'observe',
+    ),
+    changingPick: fc.option(fc.nat(), { nil: undefined }),
+  }),
+  { maxLength: 40 },
+);
+
+const reaches = (lines: ReadonlyArray<ChartLine>, from: number, goal: number): boolean => {
+  const seen = new Set<number>();
+  const stack = [from];
+  for (const seat of stack) {
+    for (const line of lines) {
+      if (line.kind !== 'delegate' || line.fromSeatId !== seat || seen.has(line.toSeatId)) continue;
+      if (line.toSeatId === goal) return true;
+      seen.add(line.toSeatId);
+      stack.push(line.toSeatId);
+    }
+  }
+  return false;
+};
+
+const levelsOf = (lines: ReadonlyArray<ChartLine>): Map<number, number> => {
+  const levels = new Map<number, number>(seatIds.map((seat) => [seat, 1]));
+  for (let pass = 0; pass < seatIds.length; pass += 1) {
+    for (const line of lines) {
+      if (line.kind !== 'delegate') continue;
+      levels.set(
+        line.toSeatId,
+        Math.max(levels.get(line.toSeatId) ?? 1, (levels.get(line.fromSeatId) ?? 1) + 1),
+      );
+    }
+  }
+  return levels;
+};
+
+describe('which lines the org chart allows, for any sequence of lines drawn and changed', () => {
+  // Bug caught (High: a delegate line is what lets one agent dispatch another): a line accepted that
+  // closes a loop of delegate lines, a line accepted that names no seat, itself or a line already
+  // drawn, a loop refused as anything but a refusal, or an accepted line moving a seat down a level.
+  test('High: an accepted line that closes a loop, repeats a line, names no seat, or moves a seat down a level, and a refused line that was legal', () => {
+    assertProperty(
+      fc.property(lineAttempts, (attempts) => {
+        const seats = seatIds.map((id) => ({ id, name: `Seat ${id}` }));
+        let lines: Array<ChartLine> = [];
+        let nextId = 1;
+        for (const attempt of attempts) {
+          const { changingPick, ...candidate } = attempt;
+          const changing =
+            changingPick === undefined || lines.length === 0
+              ? undefined
+              : lines[changingPick % lines.length]?.id;
+          const others = lines.filter((existing) => existing.id !== changing);
+          const refusal = lineRefusal({ seats, lines }, candidate, changing);
+          const unknown =
+            candidate.fromSeatId === UNKNOWN_SEAT || candidate.toSeatId === UNKNOWN_SEAT;
+          const repeats = others.some(
+            (existing) =>
+              existing.fromSeatId === candidate.fromSeatId &&
+              existing.toSeatId === candidate.toSeatId &&
+              existing.kind === candidate.kind,
+          );
+          if (unknown) {
+            if (refusal?.reason !== 'unknownSeat') return false;
+            continue;
+          }
+          if (candidate.fromSeatId === candidate.toSeatId) {
+            if (refusal?.reason !== 'self') return false;
+            continue;
+          }
+          if (repeats) {
+            if (refusal?.reason !== 'duplicate') return false;
+            continue;
+          }
+          const closesLoop =
+            candidate.kind === 'delegate' &&
+            reaches(others, candidate.toSeatId, candidate.fromSeatId);
+          if (closesLoop) {
+            if (refusal === null) return false;
+            continue;
+          }
+          if (refusal !== null) {
+            if (candidate.kind !== 'delegate') return false;
+            continue;
+          }
+          const before = levelsOf(others);
+          lines = [...others, { id: nextId, ...candidate }];
+          nextId += 1;
+          if (seatIds.some((seat) => reaches(lines, seat, seat))) return false;
+          const after = levelsOf(lines);
+          const loneTarget = !others.some(
+            (existing) =>
+              existing.kind === 'delegate' &&
+              (existing.fromSeatId === candidate.toSeatId ||
+                existing.toSeatId === candidate.toSeatId),
+          );
+          const levelExempt =
+            candidate.kind !== 'delegate' ||
+            loneTarget ||
+            (before.get(candidate.fromSeatId) === 1 && before.get(candidate.toSeatId) === 1);
+          if (!levelExempt && seatIds.some((seat) => after.get(seat) !== before.get(seat))) {
+            return false;
+          }
+        }
+        return true;
+      }),
+    );
   });
 });
 
