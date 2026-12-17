@@ -125,7 +125,9 @@ const listAgents = async (
 
 const queriesOfListing = async (userId: number): Promise<number> => {
   const { sequelize } = await import('../database/models');
+  const { clearPromptTotalsCache } = await import('../modules/claude/context/promptTotalsCache');
   await listAgents(userId);
+  clearPromptTotalsCache();
   const spy = spyOn(sequelize, 'query');
   try {
     await listAgents(userId);
