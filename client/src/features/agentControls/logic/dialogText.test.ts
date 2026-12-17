@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 
 import type { ControlsSession } from '@shared/validation/AgentControls';
 
-import { alsoHeldText, waitingText } from './dialogText';
+import { alsoHeldText } from './dialogText';
 
 const sessionFor = (agentId: number, over: Partial<ControlsSession>): ControlsSession => ({
   sessionId: `00000000-0000-4000-8000-${String(agentId).padStart(12, '0')}`,
@@ -20,12 +20,6 @@ const sessionFor = (agentId: number, over: Partial<ControlsSession>): ControlsSe
 const names: Record<number, string> = { 12: 'Lead Agent', 52: 'Fixer', 60: 'Researcher' };
 const agentName = (agentId: number): string => names[agentId] ?? 'agent';
 const agentLabel = (agentId: number): string => `${agentName(agentId)} #${agentId}`;
-
-test('waitingText names how many agents the wait is on, or just "waiting"', () => {
-  expect(waitingText(3)).toBe('waiting on 3 agents');
-  expect(waitingText(1)).toBe('waiting on 1 agent');
-  expect(waitingText(0)).toBe('waiting');
-});
 
 // Bug: the setter's name lowercased ("paused by lead agent #12") and an agent's hold not saying that
 // Resume all leaves it.

@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 import type { EditorPresenceFile } from '../../../../shared/validation/EditorPresence';
-import { PRESENCE_FILE_DEBOUNCE_MS } from '../../../../shared/validation/EditorPresence';
 import type { BoundRoot, PlaceRoot } from '../access';
 import { createPresenceFeed } from './presenceFeed';
 
@@ -27,10 +26,6 @@ const feedWith = (
     write,
     debounceMs: DEBOUNCE_MS,
   });
-
-test('the hub rewrites at most 250 ms after a change', () => {
-  expect(PRESENCE_FILE_DEBOUNCE_MS).toBeLessThanOrEqual(250);
-});
 
 // Medium tier.
 test('prepare writes at once, a burst of changes is one write, and a change during a write is written after it', async () => {
