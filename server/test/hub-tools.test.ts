@@ -266,6 +266,17 @@ const until = async <T>(find: () => T | undefined): Promise<T> => {
   }
 };
 
+// The dispatcher's session view says "waiting" once its wait has registered on every session it
+// waits on (waitRun.ts), which is when releasing the children can no longer beat the wait to the
+// result.
+const untilWaiting = async (userId: number, sessionId: string): Promise<void> => {
+  for (;;) {
+    const view = await h.api(userId, 'GET', `/api/v1/sessions/${sessionId}`);
+    if (view.json.state === 'waiting') return;
+    await Bun.sleep(2);
+  }
+};
+
 interface World {
   user: number;
   alpha: number;
@@ -4091,11 +4102,8 @@ describe('getting the results back', () => {
 
     // released only once the wait is registered on both, or the results would go out as hub
     // messages before the wait asked for them
-    const reports = await import('../modules/sessions/reports');
-    const registered = spyOn(reports, 'awaitReport');
     const waiting = call('wait_for_agents', { sessionIds: [one, two] });
-    await until(() => (registered.mock.calls.length === 2 ? true : undefined));
-    registered.mockRestore();
+    await untilWaiting(w.user, manager.sessionId);
     const stateOf = async (sessionId: string): Promise<string> =>
       (await h.api(w.user, 'GET', `/api/v1/sessions/${sessionId}`)).json.state as string;
     expect(await stateOf(manager.sessionId)).toBe('waiting');
@@ -4139,11 +4147,8 @@ describe('getting the results back', () => {
     const two = dispatched(
       await call('dispatch_agent', { agentId: w.worker, projectId: w.beta, text: 'GATE all-2' }),
     );
-    const reports = await import('../modules/sessions/reports');
-    const registered = spyOn(reports, 'awaitReport');
     const waiting = call('wait_for_agents', {});
-    await until(() => (registered.mock.calls.length === 2 ? true : undefined));
-    registered.mockRestore();
+    await untilWaiting(w.user, manager.sessionId);
     release('all-2');
     release('all-1');
     const answer = textOf(await waiting);
@@ -4363,11 +4368,8 @@ describe('getting the results back', () => {
     );
     expect(textOf(await call('agent_status', { sessionIds: [workerId] }))).toContain('running');
 
-    const reports = await import('../modules/sessions/reports');
-    const observing = spyOn(reports, 'observeReport');
     const waiting = call('wait_for_agents', { sessionIds: [workerId] });
-    await until(() => (observing.mock.calls.length === 1 ? true : undefined));
-    observing.mockRestore();
+    await untilWaiting(w.user, manager.sessionId);
     release('scC-w');
     const answer = textOf(await waiting);
     expect(answer).toContain(`Session ${workerId}: finished.`);

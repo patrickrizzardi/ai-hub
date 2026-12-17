@@ -1,14 +1,25 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import type { Mock } from 'bun:test';
-import { githubApi } from '../github/client';
+import { afterAll, beforeEach, describe, expect, mock, test } from 'bun:test';
 import type Worktree from '../../database/models/Worktree';
-import { pullOfWorktree } from './pull';
+import { startFakeGithub } from '../../test/fakeGithub';
+import * as realClient from '../github/client';
 
 /*
  * Which pull request GitHub finds for a branch is this worktree's (pull.ts). High tier: it guards
  * a branch name that is reused, and a wrong answer removes a live worktree as merged or tells an
- * agent its branch has no pull request. GitHub's list answer is stubbed at the API client.
+ * agent its branch has no pull request. The real GitHub client reads a fake GitHub over HTTP, the
+ * way the harness points it (test/harness.ts).
  */
+
+const github = startFakeGithub();
+await mock.module('../github/client', () => ({
+  ...realClient,
+  githubApi: realClient.createGithubApi(github.url),
+}));
+const { pullOfWorktree } = await import('./pull');
+
+afterAll(async () => {
+  await github.stop();
+});
 
 const WORKTREE_MADE = new Date('2026-06-01T00:00:00Z');
 const BEFORE_WORKTREE = '2026-01-01T00:00:00Z';
@@ -44,29 +55,26 @@ const pullFixture = (overrides: Partial<PullFixture> = {}): PullFixture => ({
   ...overrides,
 });
 
-let requestSpy: Mock<typeof githubApi.request>;
+let slug = '';
+let repositories = 0;
+
+// each test asks about a repository of its own, so no answer of an earlier test is read
+beforeEach(() => {
+  repositories += 1;
+  slug = `owner/repo-${repositories}`;
+});
 
 // GitHub answers the branch's pull request list, and a recorded one by number
 const githubHolds = (listed: Array<PullFixture>, byNumber: Array<PullFixture> = []): void => {
-  requestSpy.mockImplementation((async (_token: string, _method: string, path: string) => {
-    const numbered = /\/pulls\/(\d+)$/.exec(path);
-    if (numbered === null) return listed;
-    const found = byNumber.find((pull) => pull.number === Number(numbered[1]));
-    if (found === undefined) throw new Error(`no stand-in pull request for ${path}`);
-    return found;
-  }) as typeof githubApi.request);
+  const head = encodeURIComponent(`owner:${BRANCH}`);
+  github.route('GET', `/repos/${slug}/pulls?state=all&per_page=100&head=${head}`, { body: listed });
+  for (const pull of byNumber) {
+    github.route('GET', `/repos/${slug}/pulls/${pull.number}`, { body: pull });
+  }
 };
 
 const pullNumberOf = async (row: RowFields): Promise<number | null> =>
-  (await pullOfWorktree('token', 'owner/repo', row))?.number ?? null;
-
-beforeEach(() => {
-  requestSpy = spyOn(githubApi, 'request');
-});
-
-afterEach(() => {
-  requestSpy.mockRestore();
-});
+  (await pullOfWorktree('token', slug, row))?.number ?? null;
 
 describe('an open pull request not recorded on the worktree', () => {
   // Bug caught, one row each: a worktree that picked up an existing GitHub branch starts at the pull

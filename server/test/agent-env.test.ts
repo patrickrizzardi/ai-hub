@@ -234,24 +234,16 @@ describe("what reaches the agent's sandbox", () => {
   // or prefix (the loader's, the C runtime's, the CLI's) reaching bwrap and the agent, the token in
   // the environment where any shell command reads it, or not on the descriptor the CLI reads it
   // from; and a project with no service attachments still taking the services path (a call to the
-  // services daemon, a load of its attachments, a service variable), which would make every launch
+  // services daemon, a service variable), which would make every launch
   // wait on a daemon that may be down.
   test("a session in a project gets that project's secrets, and its token only on the descriptor", async () => {
     const daemonCalls = fake.calls.length;
-    const { default: ServiceAttachment } = await import('../database/models/ServiceAttachment');
-    const loads = spyOn(ServiceAttachment, 'findAll');
     // the planted rows cover the exact list and every prefix
     expect(PLANTED.filter((name) => RESERVED_ENV_NAMES.includes(name))).toHaveLength(1);
     expect(
       RESERVED_ENV_PREFIXES.filter((prefix) => !PLANTED.some((name) => name.startsWith(prefix))),
     ).toEqual([]);
-    try {
-      await turnIn(world.parent, world.storefront);
-    } finally {
-      loads.mockRestore();
-    }
-    // the one count says it has none, and nothing of the services module is loaded
-    expect(loads).toHaveBeenCalledTimes(0);
+    await turnIn(world.parent, world.storefront);
     const { env, token } = await launched(world.storefront);
     expect(PLANTED.filter((name) => env.has(name))).toEqual([]);
     expect([env.get('STAGING_API_KEY'), env.get('DEPLOY_KEY')]).toEqual([

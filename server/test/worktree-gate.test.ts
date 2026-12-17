@@ -732,7 +732,7 @@ describe("an 'ask' project's gated tools wait for the owner", () => {
   test('High: a proposal saying it replaced an earlier request that the owner decided while the proposal transaction ran, so the agent believes a decided request is gone: a request decided while a new one is proposed is not reported replaced', async () => {
     const w = await shared('ask');
     const session = await w.session();
-    const { proposeChange, rejectChange } = await import('../modules/library/changes');
+    const { proposeChange } = await import('../modules/library/changes');
     const { default: LibraryChange } = await import('../database/models/LibraryChange');
     const proposer = { userId: w.user, agentId: w.agent, sessionId: session.sessionId };
     // a git request is one of the kinds that replace the agent's earlier one (a rule folds into the
@@ -762,15 +762,22 @@ describe("an 'ask' project's gated tools wait for the owner", () => {
       reason: 'first',
       fields: request('one'),
     });
-    // the owner rejects the first request on another connection after the second proposal read
-    // it as its predecessor and before that proposal replaces it
-    const create = LibraryChange.create.bind(LibraryChange);
-    const racing = spyOn(LibraryChange, 'create').mockImplementationOnce((async (
-      ...args: Parameters<typeof create>
-    ) => {
-      await rejectChange(w.user, first.entry.id, {});
-      return create(...args);
-    }) as typeof LibraryChange.create);
+    // the owner rejects the first request after the second proposal read it as its predecessor and
+    // before that proposal replaces it: the database rejects it as the second request is inserted
+    const { sequelize } = await import('../database/models');
+    const trigger = `rejectFirstOnSecond${first.entry.id}`;
+    await sequelize.query(
+      `CREATE FUNCTION "${trigger}"() RETURNS trigger LANGUAGE plpgsql AS $$
+       BEGIN
+         UPDATE "libraryChanges" SET "status" = 'rejected', "decidedAt" = now()
+           WHERE "id" = ${first.entry.id} AND "status" = 'pending';
+         RETURN NEW;
+       END $$`,
+    );
+    await sequelize.query(
+      `CREATE TRIGGER "${trigger}" BEFORE INSERT ON "libraryChanges"
+         FOR EACH ROW WHEN (NEW."reason" = 'second') EXECUTE FUNCTION "${trigger}"()`,
+    );
     try {
       const second = await proposeChange(proposer, {
         kind: 'git',
@@ -780,7 +787,8 @@ describe("an 'ask' project's gated tools wait for the owner", () => {
       });
       expect(second.replaced).toEqual([]);
     } finally {
-      racing.mockRestore();
+      await sequelize.query(`DROP TRIGGER "${trigger}" ON "libraryChanges"`);
+      await sequelize.query(`DROP FUNCTION "${trigger}"()`);
     }
     const decided = await LibraryChange.findByPk(first.entry.id);
     expect([decided?.status, decided?.replacedById]).toEqual(['rejected', null]);
@@ -974,13 +982,17 @@ describe('whose rows a request may name, and how a worktree is made', () => {
   test('High: a create whose git failed part way leaving its folder, its local branch or a live row behind: a create that fails part way cleans up and closes its row', async () => {
     const w = await shared('ask');
     const { repoGit } = await import('../modules/git/repoGit');
-    const real = repoGit.addWorktree.bind(repoGit);
-    const failing = spyOn(repoGit, 'addWorktree').mockImplementationOnce(
-      async (repoDir, path, branch, start) => {
-        await real(repoDir, path, branch, start);
-        throw new Error('the disk filled up');
-      },
-    );
+    const { refuseUpdates } = await import('./refuseWrites');
+    // a branch GitHub has: the create records its tip on the row after git has made the worktree,
+    // and the database refuses that write
+    const bare = join(host.root, OWNER, `${w.name}.git`);
+    await git(bare, ['branch', 'agent/broken', 'main']);
+    const allowWrites = await refuseUpdates({
+      name: `refuseTipOf${w.project}`,
+      table: 'worktrees',
+      when: `OLD."pushedSha" IS DISTINCT FROM NEW."pushedSha"`,
+      message: 'the disk filled up',
+    });
     const session = await w.session();
     // the unexpected error is logged on purpose
     const quiet = spyOn(console, 'error').mockImplementation(() => undefined);
@@ -988,8 +1000,8 @@ describe('whose rows a request may name, and how a worktree is made', () => {
       const made = await session.call('mcp__hub__worktree_create', { branch: 'agent/broken' });
       expect(made.error).toBe(true);
     } finally {
-      failing.mockRestore();
       quiet.mockRestore();
+      await allowWrites();
     }
     const row = await rowOf(session.sessionId);
     const { repoPath } = await import('../modules/worktrees/paths');
