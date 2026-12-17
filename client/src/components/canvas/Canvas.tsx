@@ -333,6 +333,8 @@ export const Canvas = ({
         )}
       >
         <div
+          role="group"
+          aria-label="Canvas contents"
           className="absolute top-0 left-0 size-0 origin-top-left"
           style={{
             transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})`,
