@@ -346,3 +346,33 @@ test('High: a delete that cascades into a table the total reads reaches the next
   await card.destroy();
   await expectRecomputed(world, before);
 });
+
+// Bug caught: a card finishing ends its SSH grants in a database trigger, a write no query names,
+// and the cached total kept the tools the grant no longer gives.
+test('High: a card finishing that ends an SSH grant by trigger reaches the next read', async () => {
+  const { default: Server } = await import('../database/models/Server');
+  const { default: ServerSettings } = await import('../database/models/ServerSettings');
+  const { default: SshAccess } = await import('../database/models/SshAccess');
+  const { default: Task } = await import('../database/models/Task');
+  const world = await buildWorld();
+  await Server.create({
+    userId: world.userId,
+    name: 'box',
+    host: 'box.example.com',
+    port: 22,
+    sshUser: 'ops',
+  });
+  await ServerSettings.create({ userId: world.userId, sshEnabled: true });
+  const card = await Task.create({ userId: world.userId, title: 'card', status: 'inProgress' });
+  await SshAccess.create({
+    userId: world.userId,
+    agentId: world.agentId,
+    kind: 'base',
+    level: 'admin',
+    until: 'task',
+    taskId: card.id,
+  });
+  const before = await warm(world);
+  await Task.update({ status: 'done' }, { where: { id: card.id } });
+  await expectRecomputed(world, before);
+});
