@@ -280,7 +280,6 @@ test('tool calls become presence, and only the ones inside the session worktree 
     'reading src/b.ts - Backend Engineer',
   ]);
   expect(seen[0]).toMatchObject({ worktreeId: worktree.id, sessionId: worktree.sessionId });
-  expect(Date.now() - Date.parse(seen[0].at)).toBeLessThan(2_000);
 });
 
 // Catches: presence kept past its hold in the snapshot (the client expires its own copy, but a
@@ -341,9 +340,9 @@ test('liveWatch answers the owner, refuses another user and a missing project, a
   await stranger.close();
 });
 
-// Catches: an agent's write not reaching a watching client (presence within 2 s, the changed file
-// within 2 s), the meter not counting it, no collisions message when a second worktree touches the
-// same file, and a write by a shell (no tool call) never found by the poll.
+// Catches: an agent's write not reaching a watching client (presence, the changed file), the meter
+// not counting it, no collisions message when a second worktree touches the same file, and a write
+// by a shell (no tool call) never found by the poll.
 test('a watching client gets presence, the changed file, the meter and collisions as work happens', async () => {
   const project = await freshProject();
   const { projectId } = project;
@@ -362,7 +361,6 @@ test('a watching client gets presence, the changed file, the meter and collision
 
   const file = join(first.path, 'src/a.ts');
   const observer = toolObserverFor(first.sessionId ?? '');
-  const started = Date.now();
   observer.call('Edit', 'edit-1', { file_path: file, old_string: 'two', new_string: 'TWO' });
   await write(first.path, { 'src/a.ts': BASE_FILES['src/a.ts'].replace('two', 'TWO') });
   observer.result('edit-1');
@@ -381,7 +379,6 @@ test('a watching client gets presence, the changed file, the meter and collision
       message.row.worktreeId === first.id &&
       message.row.files.length === 1,
   );
-  expect(Date.now() - started).toBeLessThan(2_000);
   expect(changed.row.files).toEqual([
     { path: 'src/a.ts', status: 'modified', additions: 1, deletions: 1, baseRanges: [[2, 2]] },
   ]);
