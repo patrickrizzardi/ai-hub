@@ -1,6 +1,10 @@
 import Agent from '../../database/models/Agent';
 import type { AgentListView, AgentView } from '../../../shared/validation/Agent';
-import { cachedPromptTotals } from '../claude/context/promptTotalsCache';
+import {
+  cachedPromptTotals,
+  measurementsInFlight,
+  measurementsSettled,
+} from '../claude/context/promptTotalsCache';
 import { unwrapNote } from '../notes/errors';
 import { isAgentLive, onLiveChange } from '../sessions/liveAgents';
 import { findAgent, viewsOf } from './agents';
@@ -14,7 +18,10 @@ import { hasListener, publishRowUpdated } from './rowUpdated';
  * rowUpdated push goes through withStatus.
  *
  * The prompt totals are the context breakdown's own (contextBreakdown.ts, promptTotals), fed from
- * reads made once for all the agents, so the list's figure and the agent's GET never differ.
+ * reads made once for all the agents, so the list's figure and the agent's GET never differ. A
+ * row never waits for a token measurement: what is not measured yet is started and the row says
+ * promptComplete false; when the measurements in flight have settled, the rows still pending are
+ * pushed again (pushWhenMeasured).
  *
  * A row's status changes with no save: an agent goes live or idle, and a count lands. Both are
  * pushed as a rowUpdated message to the owner (pushAgents; the live flip through watchLiveAgents,
@@ -35,8 +42,32 @@ export const withStatus = async (
   views: Array<AgentView>,
 ): Promise<Array<AgentListView>> => {
   // a failed notes read is thrown as the database's own error, which the route's onError logs
-  const totals = unwrapNote(await cachedPromptTotals(userId, views));
-  return views.map((view) => ({ ...view, ...statusOf(view.id, totals.get(view.id)) }));
+  const totals = unwrapNote(await cachedPromptTotals(userId, views, Date.now(), 'background'));
+  const listed = views.map((view) => ({ ...view, ...statusOf(view.id, totals.get(view.id)) }));
+  const pending = listed.filter(({ promptComplete }) => !promptComplete).map(({ id }) => id);
+  if (pending.length > 0 && measurementsInFlight()) pushWhenMeasured(userId, pending);
+  return listed;
+};
+
+const awaitingMeasurement = new Map<number, Set<number>>();
+
+const pushWhenMeasured = (userId: number, agentIds: Array<number>): void => {
+  const waiting = awaitingMeasurement.get(userId);
+  if (waiting !== undefined) {
+    for (const id of agentIds) waiting.add(id);
+    return;
+  }
+  const ids = new Set(agentIds);
+  awaitingMeasurement.set(userId, ids);
+  measurementsSettled()
+    .then(async () => {
+      awaitingMeasurement.delete(userId);
+      await pushAgents(userId, [...ids]);
+    })
+    .catch((error: unknown) => {
+      awaitingMeasurement.delete(userId);
+      console.error('Pushing the measured prompt totals failed', error);
+    });
 };
 
 export const findAgentListView = async (userId: number, id: number): Promise<AgentListView> => {
