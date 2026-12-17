@@ -42,7 +42,7 @@ import {
   TOOL_PLACEHOLDER_TOKENS,
   wrapperProbe,
 } from './contextConstants';
-import type { MeasuredTexts } from './contextConstants';
+import type { MeasuredTexts, MeasureMode } from './contextConstants';
 import { isGlobRule } from './globRules';
 import { hubToolsText } from './hubToolsText';
 import { buildLineContext, buildLineContexts } from './lineContext';
@@ -568,11 +568,13 @@ export const buildPromptText = async (
  * number of queries, and are what the agent's own GET reads for it. The texts
  * to measure are gathered across the agents and measured in one call, so a cold start boots the
  * meter once, not once per agent. `complete` is false while anything is unmeasured, and the total
- * is then a lower bound.
+ * is then a lower bound. With mode 'background' the texts and tool sets not measured yet are started
+ * and left unmeasured in the answer, which returns without waiting for them.
  */
 export const promptTotals = async (
   userId: number,
   agents: Array<AgentView>,
+  mode: MeasureMode = 'wait',
 ): Promise<NoteResult<Map<number, { tokens: number; complete: boolean }>>> => {
   if (agents.length === 0) return succeed(new Map());
   const library = await loadLibrary(userId);
@@ -639,10 +641,11 @@ export const promptTotals = async (
     measureFixed(
       prepared.flatMap(({ composed }) => composed.texts),
       userId,
+      mode,
     ),
     Promise.all(
       prepared.map(async ({ granted }) =>
-        measureHubTools(granted, hubToolLimits(settings), userId),
+        measureHubTools(granted, hubToolLimits(settings), userId, mode),
       ),
     ),
   ]);

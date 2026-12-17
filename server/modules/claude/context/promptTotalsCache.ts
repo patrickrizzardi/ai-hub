@@ -11,6 +11,9 @@ import {
 } from '../../../database/tableWrites';
 import type { TableCatalog } from '../../../database/tableWrites';
 import { promptTotals } from './contextBreakdown';
+import type { MeasureMode } from './contextConstants';
+
+export { measurementsInFlight, measurementsSettled } from './contextConstants';
 
 type TotalsAnswer = Awaited<ReturnType<typeof promptTotals>>;
 
@@ -119,6 +122,7 @@ export const cachedPromptTotals = async (
   userId: number,
   agents: Array<AgentView>,
   now: number = Date.now(),
+  mode: MeasureMode = 'wait',
 ): Promise<TotalsAnswer> => {
   const totals = new Map<number, PromptTotal>();
   const missing: Array<{ agent: AgentView; agentFingerprint: string }> = [];
@@ -142,6 +146,7 @@ export const cachedPromptTotals = async (
     promptTotals(
       userId,
       missing.map(({ agent }) => agent),
+      mode,
     ),
   );
   if (!computed.value.ok) return computed.value;
