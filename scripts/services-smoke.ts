@@ -565,6 +565,7 @@ const adminVariables = async (hub: RuntimeEnv): Promise<void> => {
       port: Number(need('DB_PORT')),
       username,
       password,
+      database: need('DB_NAME'),
       max: 1,
       tls: { rejectUnauthorized: false },
     });
