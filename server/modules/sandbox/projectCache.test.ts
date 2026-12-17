@@ -288,12 +288,16 @@ test('a sandbox that never started does not hold the publish back', async () => 
   expect(await readFile(join(sharedDotCache(21), 'prettier'), 'utf8')).toBe('{"v":1}');
 });
 
+const backdate = async (path: string): Promise<void> => {
+  const longAgo = new Date(Date.now() - 3 * 60 * 60_000);
+  await utimes(path, longAgo, longAgo);
+};
+
 const plantStale = async (projectId: number, name: string): Promise<string> => {
   await mkdir(sharedDotCache(projectId), { recursive: true });
   const path = join(sharedDotCache(projectId), name);
   await writeFile(path, 'x'.repeat(8192));
-  const longAgo = new Date(Date.now() - 3 * 60 * 60_000);
-  await utimes(path, longAgo, longAgo);
+  await backdate(path);
   return path;
 };
 
@@ -319,6 +323,7 @@ test("High: a project's cache is trimmed only while none of its launches is live
   await whileSandboxRuns.release();
   sandbox.emit('exit', 0);
   await released;
+  await backdate(staleWhileLive);
   const afterExit = await launchOf(22);
   expect(await exists(staleWhileLive)).toBe(false);
   await afterExit.release();
