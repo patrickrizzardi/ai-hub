@@ -33,7 +33,6 @@ export interface SettledRound {
   branch: string;
 }
 
-// What sessions/verifiers.ts launches after a round's commit.
 export interface VerificationRound {
   userId: number;
   taskId: number;
@@ -49,7 +48,6 @@ interface Verifier {
   lens: string;
 }
 
-// The allowed list for a card: its plan's own, else the org's, else none.
 export const allowedVerifierIds = async (
   userId: number,
   planId: number | null,
@@ -69,7 +67,6 @@ export const allowedVerifierIds = async (
   return (await OrgSettings.findByPk(userId, { transaction }))?.verifierAgentIds ?? [];
 };
 
-// The allowed agents that carry a lens, by name: what planning's O12 offers.
 export const allowedVerifiers = async (
   userId: number,
   planId: number | null,
@@ -99,7 +96,6 @@ const verifiersOf = async (write: Write, task: Task): Promise<Array<Verifier>> =
   return allowed.filter((verifier) => lenses.includes(verifier.lens));
 };
 
-// The branch of the worker's live worktree in the card's project, when it had one.
 const workerBranch = async (
   write: Write,
   task: Task,
@@ -115,7 +111,6 @@ const workerBranch = async (
         })
       )?.branch ?? null);
 
-// The verifier's first message: the card and the claims, nothing of the worker's run.
 export const framingOf = (
   task: Task,
   claims: ReadonlyArray<Claim>,
@@ -131,11 +126,6 @@ export const framingOf = (
     `When you are done, call submit_verdict once with taskId ${task.id}: verdict "pass" when every claim holds, "fail" when any does not, with findings saying what you found (for a fail, what is wrong and where). Ending without a verdict leaves the decision to the worker's leader.`,
   ].join('\n\n');
 
-/*
- * Inside the finishing move (moves.ts performMove), once its claims are checked: the card's
- * verifiers, and the note the move's history line gains, or null when it has none and the move goes
- * on as asked.
- */
 export const verifiersForFinish = async (
   write: Write,
   task: Task,
@@ -175,7 +165,6 @@ const finishersLeadOf = async (
         })
       )?.parentSessionId ?? workerSessionId);
 
-// Writes the round's rows after the move to needsReview; the launch goes out after the commit.
 export const startRound = async (
   write: Write,
   task: Task,
@@ -235,7 +224,6 @@ const verdictLine = (row: TaskVerification, names: Map<number, string>): string 
   return `- ${who}: ${row.verdict}${row.findings.length === 0 ? '' : `\n${row.findings.map((finding) => `  - ${finding}`).join('\n')}`}`;
 };
 
-// The start of the history line of an escalation; the after action review counts the cards carrying it.
 export const ESCALATED_NOTE = 'Escalated to the';
 
 const leaderRule = (limit: number): string =>
@@ -246,7 +234,6 @@ const noteSettled = (write: Write, rows: ReadonlyArray<TaskVerification>): void 
   if (branch !== null) write.settled.push({ userId: write.userId, branch });
 };
 
-// Settles the card's latest round once every row has an answer (see the header).
 const settleRound = async (write: Write, task: Task, round: number): Promise<void> => {
   const latest: number | null = await TaskVerification.max('round', {
     where: { userId: write.userId, taskId: task.id },
@@ -303,7 +290,6 @@ const outcomeOf = (task: Task, before: number): VerdictOutcome => {
   return task.status === 'done' ? 'done' : 'blocked';
 };
 
-// submit_verdict: the verdict of the verifier session launched for this card.
 export const submitVerdict = async (
   userId: number,
   sessionId: string,
@@ -338,8 +324,6 @@ export const submitVerdict = async (
 const notVerifier = (taskId: number): string =>
   `Only a verifier session the hub launched for card #${taskId} may submit a verdict on it`;
 
-// The verifier session settled, or could not start, with no verdict in: recorded as 'none' and the
-// round settled. Nothing for a session that is no verifier or already answered.
 export const endedWithoutVerdict = async (sessionId: string, why: string | null): Promise<void> => {
   const open = await TaskVerification.findOne({ where: { sessionId, verdict: null } });
   if (open === null) return;
@@ -359,8 +343,6 @@ export const endedWithoutVerdict = async (sessionId: string, why: string | null)
   });
 };
 
-// The session that dispatched the caller, when that session's agent leads the caller's; null at
-// the top of the chain (a session the owner started, or a dispatcher that does not lead it).
 const leadSessionOf = async (
   userId: number,
   { agentId, sessionId }: { agentId: number; sessionId: string },
@@ -380,10 +362,6 @@ const leadSessionOf = async (
   return targets.some((target) => target.agentId === agentId) ? above.id : null;
 };
 
-/*
- * move_task with escalate: a leader hands a card blocked on it to its own lead (see the header).
- * The caller must lead the card's assignee and the card must be blocked, blockedBy lead.
- */
 export const escalateTask = async (
   userId: number,
   actor: Extract<MoveActor, { kind: 'agent' }>,
@@ -427,7 +405,6 @@ export const escalateTask = async (
       await applySideEffects(write, locked, 'blocked', gate);
       return viewOfTask(userId, locked, write.transaction);
     },
-    // the lead watches the card before the escalation is told, so its watch wakes it
     async (escalated) => {
       if (lead !== null) await applyDefaultWatch(userId, lead, [escalated]);
     },
