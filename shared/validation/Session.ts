@@ -363,7 +363,9 @@ export type SessionAccountBody = v.InferOutput<typeof SessionAccountBodySchema>;
  *    a run that ended in the last `sinceMinutes` (1 to 1440, default 30), each with its ancestors,
  *    the project trees of the leads among them (a lead and the same-project and no-project
  *    sessions below it), and one no-project child of each no-project session among them, which
- *    makes it a chief. More than 3,000 rows answers 400; narrow `sinceMinutes`.
+ *    makes it a chief. More than 3,000 rows answers the 3,000 that matter most (the running
+ *    sessions and their ancestors first, then the newest of the trees) with the header
+ *    X-Sessions-Truncated: true, and the server logs a warning; the body stays an array.
  */
 const SESSIONS_IDS_MAX = 100;
 const SESSIONS_LIMIT_MAX = 200;

@@ -370,42 +370,51 @@ const VERIFIER_SESSION_IDS = `(SELECT "sessionId" FROM "taskVerifications")`;
 export const findAllSessions = async (
   userId: number,
   input: unknown = {},
-): Promise<Array<SessionView>> => {
+): Promise<{ sessions: Array<SessionView>; truncated: boolean }> => {
   const query = v.parse(SessionsQuerySchema, input);
-  const where = await whereOfSessionsQuery(userId, query);
-  return viewsOfListed(
-    await Session.findAll({
-      attributes: SESSION_VIEW_COLUMNS,
-      where,
-      order: [['updatedAt', 'DESC']],
-      ...(query.limit === undefined ? {} : { limit: query.limit }),
-    }),
-  );
+  const { where, truncated } = await whereOfSessionsQuery(userId, query);
+  return {
+    truncated,
+    sessions: await viewsOfListed(
+      await Session.findAll({
+        attributes: SESSION_VIEW_COLUMNS,
+        where,
+        order: [['updatedAt', 'DESC']],
+        ...(query.limit === undefined ? {} : { limit: query.limit }),
+      }),
+    ),
+  };
 };
 
 const whereOfSessionsQuery = async (
   userId: number,
   { topLevel, ids, ancestors, running, sinceMinutes }: SessionsQuery,
-): Promise<WhereOptions> => {
+): Promise<{ where: WhereOptions; truncated: boolean }> => {
   if (ids !== undefined) {
     const wanted = [...new Set(ids)].filter((id) => UUID.test(id));
     const listed = ancestors === 'true' ? await idsWithAncestors(userId, wanted) : wanted;
-    return { userId, id: { [Op.in]: listed } };
+    return { where: { userId, id: { [Op.in]: listed } }, truncated: false };
   }
   if (running === 'true') {
-    const listed = await runningWindowIds(userId, sinceMinutes ?? SESSIONS_SINCE_MINUTES_DEFAULT);
-    return { userId, id: { [Op.in]: listed } };
+    const { ids: listed, truncated } = await runningWindowIds(
+      userId,
+      sinceMinutes ?? SESSIONS_SINCE_MINUTES_DEFAULT,
+    );
+    return { where: { userId, id: { [Op.in]: listed } }, truncated };
   }
   if (topLevel === 'true') {
     return {
-      userId,
-      [Op.or]: [{ parentSessionId: null }, { handedOver: true }],
-      originalBrief: null,
-      id: { [Op.notIn]: literal(VERIFIER_SESSION_IDS) },
-      mode: { [Op.ne]: 'observe' },
+      truncated: false,
+      where: {
+        userId,
+        [Op.or]: [{ parentSessionId: null }, { handedOver: true }],
+        originalBrief: null,
+        id: { [Op.notIn]: literal(VERIFIER_SESSION_IDS) },
+        mode: { [Op.ne]: 'observe' },
+      },
     };
   }
-  return { userId };
+  return { where: { userId }, truncated: false };
 };
 
 export const findSession = async (userId: number, id: string): Promise<SessionView> => {

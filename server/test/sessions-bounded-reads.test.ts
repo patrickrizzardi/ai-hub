@@ -245,11 +245,18 @@ describe('bounded session reads', () => {
   });
 
   // High tier (data integrity). Bug caught: a running window with no bound, which rebuilds the
-  // unbounded list when a lead's tree grows; it must answer a 400 naming sinceMinutes past 3,000 rows.
-  test('running refuses a window of more than 3,000 sessions', async () => {
+  // unbounded list when a lead's tree grows; or one that answers a 400 past it, which breaks the
+  // Running view when the most is happening; or one that cuts the running session and its lead
+  // before the newest idle children.
+  test('running past 3,000 sessions answers 3,000, the running one and its lead first, with the truncated header', async () => {
     const world = await newWorld();
-    const lead = await seedSession(world, { projectId: world.projectOne });
-    await seedRun(world, lead, { endedMinutesAgo: null });
+    const lead = await seedSession(world, { projectId: world.projectOne, updatedMinutesAgo: 600 });
+    const working = await seedSession(world, {
+      parent: lead,
+      projectId: world.projectOne,
+      updatedMinutesAgo: 600,
+    });
+    await seedRun(world, working, { endedMinutesAgo: null });
     await Session.bulkCreate(
       Array.from({ length: 3_000 }, () => ({
         id: crypto.randomUUID(),
@@ -261,8 +268,14 @@ describe('bounded session reads', () => {
       })),
     );
 
-    const response = await h.api(world.user, 'GET', '/api/v1/sessions?running=true');
-    expect(response.status).toBe(400);
-    expect(JSON.stringify(response.json)).toContain('sinceMinutes');
+    const response = await fetch(`${h.baseUrl}/api/v1/sessions?running=true`, {
+      headers: { 'x-test-user': String(world.user) },
+    });
+    const views = (await response.json()) as Array<SessionView>;
+    expect(response.status).toBe(200);
+    expect(response.headers.get('X-Sessions-Truncated')).toBe('true');
+    expect(views).toHaveLength(3_000);
+    expect(idsOf(views)).toContain(working);
+    expect(idsOf(views)).toContain(lead);
   });
 });

@@ -1,4 +1,3 @@
-import * as v from 'valibot';
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import { SESSIONS_RUNNING_ROWS_MAX } from '../../../shared/validation/Session';
@@ -58,36 +57,32 @@ WITH RECURSIVE "seed" ("id") AS (
   WHERE "up"."noProject" AND "child"."noProject" AND "child"."userId" = $1
   ORDER BY "child"."parentSessionId", "child"."createdAt" DESC, "child"."id"
 )
-SELECT "id" FROM "up" UNION SELECT "id" FROM "tree" UNION SELECT "id" FROM "chiefKid"
+SELECT "members"."id" FROM (
+  SELECT "id", min("rank") AS "rank" FROM (
+    SELECT "id", 0 AS "rank" FROM "up"
+    UNION ALL SELECT "id", 1 FROM "tree"
+    UNION ALL SELECT "id", 1 FROM "chiefKid"
+  ) AS "every" GROUP BY "id"
+) AS "members" JOIN "sessions" AS "s" ON "s"."id" = "members"."id"
+ORDER BY "members"."rank", "s"."updatedAt" DESC, "members"."id"
 LIMIT ${SESSIONS_RUNNING_ROWS_MAX + 1}`;
-
-const RUNNING_WINDOW_TOO_LARGE = `The running window holds more than ${SESSIONS_RUNNING_ROWS_MAX} sessions; send a smaller sinceMinutes`;
 
 export const runningWindowIds = async (
   userId: number,
   sinceMinutes: number,
   now: Date = new Date(),
-): Promise<Array<string>> => {
+): Promise<{ ids: Array<string>; truncated: boolean }> => {
   const cutoff = new Date(now.getTime() - sinceMinutes * 60_000);
   const live = [...new Set([...unclosedSessionIds(), ...askingSessionIds()])];
   const rows = await sequelize.query<{ id: string }>(RUNNING_WINDOW_SQL, {
     bind: [userId, live, cutoff],
     type: QueryTypes.SELECT,
   });
-  if (rows.length > SESSIONS_RUNNING_ROWS_MAX) {
-    throw new v.ValiError([
-      {
-        kind: 'validation',
-        type: 'custom',
-        input: sinceMinutes,
-        expected: null,
-        received: String(sinceMinutes),
-        message: RUNNING_WINDOW_TOO_LARGE,
-        path: [
-          { type: 'object', origin: 'value', input: {}, key: 'sinceMinutes', value: sinceMinutes },
-        ],
-      },
-    ]);
+  const truncated = rows.length > SESSIONS_RUNNING_ROWS_MAX;
+  if (truncated) {
+    console.warn(
+      `The running window of user ${userId} holds more than ${SESSIONS_RUNNING_ROWS_MAX} sessions (sinceMinutes ${sinceMinutes}); answering the ${SESSIONS_RUNNING_ROWS_MAX} that matter most: the running sessions and their ancestors first, then the newest of the trees`,
+    );
   }
-  return rows.map((row) => row.id);
+  return { ids: rows.slice(0, SESSIONS_RUNNING_ROWS_MAX).map((row) => row.id), truncated };
 };
