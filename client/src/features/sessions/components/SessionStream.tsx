@@ -228,6 +228,8 @@ export const SessionStream = ({
   return (
     <div
       ref={scroller}
+      role="region"
+      aria-label="Conversation transcript"
       onScroll={onScroll}
       // the window holds the view in place itself; the browser's own adjustment would add to it.
       // relative: the `sr-only` labels of the rows are absolute, and with no positioned scroller

@@ -113,7 +113,6 @@ export const SessionNode = ({
       tabIndex={onSelect === undefined ? -1 : 0}
       aria-pressed={onSelect === undefined ? undefined : selected}
       aria-label={`${name}, ${stateInfo[state].label}${lead ? ', project lead' : ''}${noProject ? ', no project' : ''}`}
-      data-session={id}
       data-state={state}
       onPointerDown={(event: PointerEvent<HTMLDivElement>) => event.stopPropagation()}
       onClick={select}
