@@ -60,6 +60,10 @@ export const isAsking = (sessionId: string): boolean => {
   return false;
 };
 
+export const askingSessionIds = (): Array<string> => [
+  ...new Set([...questions.values()].map((entry) => entry.question.askerId)),
+];
+
 const close = (id: string): void => {
   questions.delete(id);
   for (const [sendId, questionId] of sends) if (questionId === id) sends.delete(sendId);
