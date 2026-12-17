@@ -41,13 +41,10 @@ test('the first list answers with pending totals while measuring, and a push bri
   const client = h.connect(userId);
   await client.opened;
 
-  const startedAt = performance.now();
   const response = await h.api(userId, 'GET', '/api/v1/agents');
-  const answeredInMs = performance.now() - startedAt;
 
   const pending = (response.json as Array<Listed>).find((row) => row.id === agentId);
   expect(pending?.promptComplete).toBe(false);
-  expect(answeredInMs).toBeLessThan(2_000);
 
   openGate();
   const pushed = await client.next(

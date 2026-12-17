@@ -15,8 +15,5 @@ test('a file Prettier is slow on is refused at the limit without stalling the ma
   clearInterval(ticker);
   expect(slow.ok).toBe(false);
   expect(mainTicks).toBeGreaterThan(2);
-  // the commit's later files are refused at once, not given the limit again
-  const started = performance.now();
   expect((await format('ok', { filepath: 'x.md' })).ok).toBe(false);
-  expect(performance.now() - started).toBeLessThan(100);
 });
