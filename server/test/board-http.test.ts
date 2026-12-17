@@ -206,11 +206,7 @@ const leadBlocksOnPatrick = async (user: number): Promise<{ agentId: number; nam
 
 beforeAll(async () => {
   // an agent's GET measures its prompt; the real meter boots the CLI, which a test does not
-  h = await startHarness({
-    measureTokens: async (texts) => Promise.resolve(texts.map((text) => text.length)),
-    measureToolTokens: async (tools) => Promise.resolve(tools.length),
-    measureHubToolTokens: async () => Promise.resolve(1),
-  });
+  h = await startHarness({});
   const { default: Project } = await import('../database/models/Project');
   const [boardUser, waitingUser, other, owner, stranger] = await Promise.all([
     h.newUser(),

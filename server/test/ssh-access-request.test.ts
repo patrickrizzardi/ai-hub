@@ -95,9 +95,6 @@ const api = '/api/v1';
 beforeAll(async () => {
   h = await startHarness({
     runner: stubRunner,
-    measureTokens: async (texts) => Promise.resolve(texts.map((text) => text.length)),
-    measureToolTokens: async (tools) => Promise.resolve(tools.length),
-    measureHubToolTokens: async () => Promise.resolve(1),
   });
   shared = await newOwner();
 });

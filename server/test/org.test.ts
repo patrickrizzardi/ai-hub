@@ -13,7 +13,7 @@ let h: Harness;
 
 beforeAll(async () => {
   // a token count stand-in: the real meter boots the CLI on the first agent created, over a second
-  h = await startHarness({ measureTokens: async (texts) => texts.map((text) => text.length) });
+  h = await startHarness();
   await seedWorlds();
 });
 

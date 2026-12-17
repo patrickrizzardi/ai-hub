@@ -9,6 +9,7 @@ import { startFakeGithub } from './fakeGithub';
 import type { FakeGithub } from './fakeGithub';
 import { everyGitApproval, startHarness } from './harness';
 import type { Harness } from './harness';
+import { GITHUB_LOG_STORAGE_ORIGIN } from './routeGithubOrigins';
 
 const TOOLS = [
   'mcp__hub__watch_run',
@@ -159,7 +160,7 @@ const routeFailingLog = (jobId: number): void => {
   const deploy = Array.from({ length: 400 }, (_, n) => `2026-11-01T10:01:05Z deploy line ${n + 1}`);
   api.route('GET', `/repos/${SLUG}/actions/jobs/${jobId}/logs`, {
     status: 302,
-    headers: { location: `${api.url}/blob/${jobId}` },
+    headers: { location: `${GITHUB_LOG_STORAGE_ORIGIN}/blob/${jobId}` },
   });
   api.route('GET', `/blob/${jobId}`, { body: [...checkout, ...deploy].join('\n') });
 };

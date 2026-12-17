@@ -11,7 +11,7 @@ import type { Harness } from './harness';
 let h: Harness;
 
 beforeAll(async () => {
-  h = await startHarness({ measureTokens: async (texts) => texts.map((text) => text.length) });
+  h = await startHarness();
 });
 
 afterAll(async () => {
@@ -32,6 +32,7 @@ const buildWorld = async (): Promise<World> => {
   const { default: Rule } = await import('../database/models/Rules');
   const { default: Runbook } = await import('../database/models/Runbook');
   const userId = await h.newUser();
+  await h.newAccount(userId);
   const roleId = await h.newRole(userId, 'builders');
   const ruleId = await h.newRule(userId, {
     name: 'always rule',
@@ -70,7 +71,13 @@ const readTotal = async (userId: number, agentId: number, fresh = false): Promis
   const { cachedPromptTotals } = await import('../modules/claude/context/promptTotalsCache');
   const { promptTotals } = await import('../modules/claude/context/contextBreakdown');
   const { sequelize } = await import('../database/models');
+  const { measurementsSettled } = await import('../modules/claude/context/contextConstants');
   const agents = (await findAllAgents(userId)).filter(({ id }) => id === agentId);
+  // a total that measures a text reads the user's account and secret, and the secret read writes the
+  // table it read, so such a total is stale at once: the texts are measured before the read that is
+  // counted, as a second read of a real agent finds them
+  await promptTotals(userId, agents);
+  await measurementsSettled();
   const spy = spyOn(sequelize, 'query');
   try {
     const answer = fresh

@@ -31,9 +31,6 @@ let bossOptions: Awaited<ReturnType<typeof runOptionsOf>>;
 beforeAll(async () => {
   h = await startHarness({
     runner: stubRunner,
-    measureTokens: async (texts) => Promise.resolve(texts.map((text) => text.length)),
-    measureToolTokens: async (tools) => Promise.resolve(tools.length),
-    measureHubToolTokens: async () => Promise.resolve(1),
   });
   user = await h.newUser();
   await h.newAccount(user);

@@ -6,6 +6,7 @@ import { startFakeGithub } from './fakeGithub';
 import type { FakeGithub } from './fakeGithub';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
+import { GITHUB_API_ORIGIN } from './routeGithubOrigins';
 
 const SLUG = 'octo/shop';
 const OPEN_PATH = `/repos/${SLUG}/pulls?state=open&sort=updated&direction=desc&per_page=100`;
@@ -175,7 +176,7 @@ describe('the pull requests a session tree opened', () => {
     const page = (number: number) => ({
       body: [githubPull(number)],
       headers: {
-        link: `<${api.url}/repos/${SLUG}/pulls?page=${number + 1}>; rel="next"`,
+        link: `<${GITHUB_API_ORIGIN}/repos/${SLUG}/pulls?page=${number + 1}>; rel="next"`,
       },
     });
     api.route('GET', OPEN_PATH, page(1));

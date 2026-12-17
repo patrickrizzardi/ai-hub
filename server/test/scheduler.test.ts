@@ -83,9 +83,6 @@ let strangerAgent = 0;
 beforeAll(async () => {
   h = await startHarness({
     runner: stubRunner,
-    measureTokens: async (texts) => Promise.resolve(texts.map((text) => text.length)),
-    measureToolTokens: async (tools) => Promise.resolve(tools.length),
-    measureHubToolTokens: async () => Promise.resolve(1),
   });
   [user, stranger] = await Promise.all([h.newUser(), h.newUser()]);
   const [accountId] = await Promise.all([h.newAccount(user), h.newAccount(stranger)]);

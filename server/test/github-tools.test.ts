@@ -12,6 +12,7 @@ import { git, startFakeGithub, startGitHost } from './fakeGithub';
 import type { FakeGithub, GitHost } from './fakeGithub';
 import { everyGitApproval, startHarness, TEST_GITHUB_TOKEN } from './harness';
 import type { Harness } from './harness';
+import { GITHUB_API_ORIGIN, GITHUB_LOG_STORAGE_ORIGIN } from './routeGithubOrigins';
 
 /*
  * The CI tools and the token's way out of the remote tools, end to end (sessions/hubGitCi.ts,
@@ -279,7 +280,7 @@ describe('ci_logs', () => {
     const run = Array.from({ length: 400 }, (_, n) => `2026-11-01T10:01:05Z run line ${n + 1}`);
     api.route('GET', `/repos/${SLUG}/actions/jobs/${jobId}/logs`, {
       status: 302,
-      headers: { location: `${api.url}/blob/${jobId}` },
+      headers: { location: `${GITHUB_LOG_STORAGE_ORIGIN}/blob/${jobId}` },
     });
     api.route('GET', `/blob/${jobId}`, {
       body: [...install, ...run, `2026-11-01T10:01:09Z echo token ${TEST_GITHUB_TOKEN}`].join('\n'),
@@ -312,7 +313,7 @@ describe('ci_logs', () => {
     });
     api.route('GET', `/repos/${SLUG}/actions/jobs/${jobId}/logs`, {
       status: 302,
-      headers: { location: `${api.url}/blob/${jobId}` },
+      headers: { location: `${GITHUB_LOG_STORAGE_ORIGIN}/blob/${jobId}` },
     });
     api.route('GET', `/blob/${jobId}`, { body: '2026-11-01T10:00:05Z rsync failed: no space' });
     const { text, error } = await session.call('mcp__hub__ci_logs', { jobId });
@@ -687,7 +688,7 @@ describe('round two: GitHub answers read right', () => {
     });
     api.route('GET', `/repos/${SLUG}/actions/jobs/${jobId}/logs`, {
       status: 302,
-      headers: { location: `${api.url}/blob/${jobId}` },
+      headers: { location: `${GITHUB_LOG_STORAGE_ORIGIN}/blob/${jobId}` },
     });
     api.route('GET', `/blob/${jobId}`, {
       body: '2026-11-01T10:00:59.9Z before\n2026-11-01T10:01:00.5Z first failing line\n',
@@ -992,7 +993,7 @@ describe('workflow_dispatch', () => {
       `/repos/${SLUG}/actions/workflows/deploy.yml/runs?event=workflow_dispatch&branch=main&per_page=10`,
       () => ({
         // GitHub says older runs follow on a page 2: the newest run is on page 1, so it is not read
-        headers: { link: `<${api.url}${olderRunsPath}>; rel="next"` },
+        headers: { link: `<${GITHUB_API_ORIGIN}${olderRunsPath}>; rel="next"` },
         body: {
           workflow_runs: [
             {

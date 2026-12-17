@@ -197,7 +197,6 @@ const stubRunner: typeof startTurn = (
 };
 
 const measuredHubTools: Array<Array<string>> = [];
-const conversationCounts: Array<number> = [];
 const countFailure = { message: null as string | null };
 
 let h: Harness;
@@ -205,18 +204,17 @@ let h: Harness;
 beforeAll(async () => {
   h = await startHarness({
     runner: stubRunner,
-    measureTokens: async (texts) => {
-      if (texts.some((text) => text.startsWith('The conversation of the sessions of your chain'))) {
-        conversationCounts.push(texts.length);
-        if (countFailure.message !== null) throw new Error(countFailure.message);
-      }
-      return Promise.resolve(texts.map((text) => text.length));
-    },
-    // the built-in tool schemas belong to the CLI, which a test does not boot
-    measureToolTokens: async (tools) => Promise.resolve(tools.length),
-    measureHubToolTokens: async (tools) => {
-      measuredHubTools.push(tools.map((tool) => tool.description));
-      return Promise.resolve(777);
+    tokenCounts: {
+      prompt: (text) => {
+        if (text.startsWith('The conversation of the sessions of your chain')) {
+          if (countFailure.message !== null) throw new Error(countFailure.message);
+        }
+        return text.length;
+      },
+      hubTools: (descriptions) => {
+        measuredHubTools.push(descriptions);
+        return 777;
+      },
     },
   });
 });
@@ -3669,7 +3667,8 @@ describe('a replacement dispatch taking over the worktree of the session it repl
     });
     // the test meter counts a character as a token: two 30,000-token messages are over the budget
     const big = (mark: string): string => `${mark} ${'x'.repeat(30_000)}`;
-    conversationCounts.length = 0;
+    const tokenMeter = await import('../modules/claude/tokenMeter');
+    const meterCalls = spyOn(tokenMeter, 'measureTokens');
     const { sessionStore } = await import('../modules/claude/sessionStore');
     await sessionStore.append({ projectKey: 'unused', sessionId: old }, [
       textMessage('user', 1, 'GATE ho-cap-old', oldRun.openingId),
@@ -3704,7 +3703,11 @@ describe('a replacement dispatch taking over the worktree of the session it repl
     const carriedConversation = carried.slice(0, carried.indexOf(DISPATCHER_HANDOFF_HEADER));
     expect(carriedConversation.trim().length).toBeLessThanOrEqual(45_000);
     expect(carriedConversation.trim().length + big('MARK-A').length).toBeGreaterThan(45_000);
-    expect(conversationCounts.length).toBeLessThanOrEqual(3);
+    const roundsMeasuringConversation = meterCalls.mock.calls.filter(([texts]) =>
+      texts.some((text) => text.startsWith('The conversation of the sessions of your chain')),
+    );
+    meterCalls.mockRestore();
+    expect(roundsMeasuringConversation.length).toBeLessThanOrEqual(3);
     expect(carried).toBe(
       [
         `${CONVERSATION_HEADER}\n${leftOutText(2)}\nSession ${old}:\n\nAgent:\n${big('MARK-B')}\n\nOwner:\nMARK-C small\n\nAgent:\nMARK-D small`,

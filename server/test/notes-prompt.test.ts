@@ -76,7 +76,6 @@ beforeAll(async () => {
   h = await startHarness({
     runner: stubRunner,
     picker: pickNothing,
-    measureTokens: async (texts) => texts.map((text) => text.length),
   });
 });
 

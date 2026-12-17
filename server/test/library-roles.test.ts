@@ -13,7 +13,7 @@ let h: Harness;
 
 beforeAll(async () => {
   // the count seam: a count is the text's length, so a test can tell what was measured
-  h = await startHarness({ measureTokens: async (texts) => texts.map((text) => text.length) });
+  h = await startHarness();
 });
 
 afterAll(async () => {
@@ -84,8 +84,7 @@ const setTokens = async (
   );
 };
 
-// First in the file on purpose: measureMissing measures every row the database holds, and an agent
-// with an SDK tool in its list is measured by a real token-count call this suite has no seam for.
+// First in the file on purpose: measureMissing measures every row the database holds.
 describe('the "row updated" push', () => {
   // High tier (data integrity: what a client believes about a row). Bug caught: a count that lands
   // after a save never reaching the open client, a push sent to one connection only, or to another
@@ -93,6 +92,7 @@ describe('the "row updated" push', () => {
   // total left stale when the count of a rule it gets lands.
   test("a measured count reaches every connection of the owner once, and nobody else's", async () => {
     const owner = await h.newUser();
+    await h.newAccount(owner);
     const stranger = await h.newUser();
     const [one, two, other] = [h.connect(owner), h.connect(owner), h.connect(stranger)];
     await Promise.all([one.opened, two.opened, other.opened]);
@@ -111,9 +111,16 @@ describe('the "row updated" push', () => {
     const isRule = (message: Json): boolean =>
       message.type === 'rowUpdated' && message.kind === 'rule';
     const isAgent = (message: Json): boolean =>
-      message.type === 'rowUpdated' && message.kind === 'agent' && message.row.id === worker;
+      message.type === 'rowUpdated' &&
+      message.kind === 'agent' &&
+      message.row.id === worker &&
+      message.row.definitionTokens !== null;
+    // the meter's own reads of the owner's secret push rows too, with the total as it was
     const isGetter = (message: Json): boolean =>
-      message.type === 'rowUpdated' && message.kind === 'agent' && message.row.id === getter;
+      message.type === 'rowUpdated' &&
+      message.kind === 'agent' &&
+      message.row.id === getter &&
+      message.row.promptTokens !== totalBefore;
     for (const client of [one, two]) {
       const rulePush = await client.next(isRule);
       expect(rulePush.row.id).toBe(saved);
@@ -343,6 +350,7 @@ describe('the rules and runbooks an agent gets', () => {
   // GET's: a list that totals the prompt another way than the breakdown does, or per agent.
   test("the agent's detail groups every item by why it is there, and totals each once", async () => {
     const user = await h.newUser();
+    await h.newAccount(user);
     const [qa, dev, ops] = [
       await role(user, 'qa'),
       await role(user, 'Dev'),
