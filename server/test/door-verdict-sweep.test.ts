@@ -144,10 +144,7 @@ const { sweepVerdicts } = await import('../modules/doorVerdict/sweep');
 const { refreshVerdict } = await import('../modules/doorVerdict/refresh');
 
 describe('the verdict sweep', () => {
-  // Bug caught: a pull request nobody opens never gets a verdict; a push never replaces one; a
-  // current pull request is read again every pass and spends the token's hourly requests; a rules
-  // sync pull request, which shows no verdict, is computed for nothing.
-  test('Medium: a pull request nobody opens gets a verdict, a push or a label change a new one, and a current one is not read again', async () => {
+  test('Medium: a pull request nobody opens never gets a verdict; a push never replaces one; a current pull request is read again every pass and spends the hourly requests; a rules sync pull request is computed for nothing; a pull request nobody opens gets a verdict, a push or a label change a new one, and a current one is not read again', async () => {
     const first = await commit('v1');
     const second = await commit('v2');
     open(
@@ -219,8 +216,6 @@ describe('the verdict sweep', () => {
     expect(stored.json[0]).toMatchObject({ headSha: sha, baseRef: 'release' });
   });
 
-  // Bug caught: a verdict taken while CI ran stays "CI pending" for good, or a pass keeps reading
-  // a pull request whose CI has settled.
   test('Medium: a verdict taken while CI ran is read again until CI settles, then left alone', async () => {
     const sha = await commit('v3');
     open({ number: 65, sha, unfinishedRuns: 1 });
@@ -235,8 +230,6 @@ describe('the verdict sweep', () => {
     expect(pullReads(65)).toBe(settled);
   });
 
-  // Bug caught: a check still pending (a check app has no workflow run) leaves its verdict "CI has
-  // not finished" for good once the check completes.
   test('Medium: a verdict taken with a pending check is read again until the check completes', async () => {
     const sha = await commit('v5');
     open({ number: 70, sha, pendingChecks: 1 });
@@ -251,9 +244,7 @@ describe('the verdict sweep', () => {
     expect(pullReads(70)).toBe(settled);
   });
 
-  // Bug caught: a head read before its checks registered stays checkless for good, or a repository
-  // that has no CI is read again every pass for ever.
-  test('Medium: a head read before its checks registered is read again only within the registering window', async () => {
+  test('Medium: a head read before its checks registered stays checkless for good; a repository with no CI is read again every pass for ever; a head read before its checks registered is read again only within the registering window', async () => {
     const sha = await commit('v4');
     open({ number: 66, sha, checks: 0 });
     const start = new Date();
@@ -266,9 +257,6 @@ describe('the verdict sweep', () => {
     expect(pullReads(66)).toBe(afterWindow);
   });
 
-  // Bug caught: a spent rate limit (or a refused token) throws out of the pass and stops the
-  // timer chain for good, or the pass goes on spending the token's requests on every other pull
-  // request after GitHub said no.
   test('Medium: a rate-limited pass ends quietly, spends no more requests, and the next pass carries on', async () => {
     const sha = await commit('v5');
     open({ number: 67, sha }, { number: 68, sha });
@@ -290,9 +278,6 @@ describe('the verdict sweep', () => {
 });
 
 describe('refreshing one verdict', () => {
-  // Bug caught: a burst of asks (a push and a label change, a sweep and a person) computes the same
-  // pull request in parallel, spending the requests on the same answer, or one made after the
-  // running read passed the head is lost.
   test('Medium: asks made while a verdict is computed run it once more, however many', async () => {
     const sha = await commit('v6');
     open({ number: 69, sha });

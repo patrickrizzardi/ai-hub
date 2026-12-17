@@ -161,10 +161,7 @@ const insertDrive = async (fields: {
 };
 
 describe('the door verdict of a pull request', () => {
-  // Exit lines 2 and 3. Bug caught (High): proof carried from one head to the next, a drive that is
-  // not finished or not of this pull request counted, a later push overwriting the earlier head's
-  // stored verdict.
-  test('is keyed by head SHA: a new push needs its own drive, and the old head keeps its verdict', async () => {
+  test("High: proof carried to a new head; a drive not finished or not of this pull request counted; a later push overwriting the earlier head's stored verdict; is keyed by head SHA: a new push needs its own drive, and the old head keeps its verdict", async () => {
     const first = await commit({
       'feature-map.json': MAP,
       ...readyRepositoryFiles(),
@@ -225,9 +222,7 @@ describe('the door verdict of a pull request', () => {
     );
   });
 
-  // Bug caught (High): an abandoned or failed drive counted as proof because the view now lists
-  // it; and the touched entries missing from a verdict that is needsChief.
-  test('lists abandoned and failed drives marked by status, and they cover nothing', async () => {
+  test('High: an abandoned or failed drive counted as proof; touched entries missing from a needsChief verdict; lists abandoned and failed drives marked by status, and they cover nothing', async () => {
     const sha = await commit({ 'client/src/cart/Cart.vue': 'v7' });
     routePull({ number: 48, sha, files: [{ filename: 'client/src/cart/Cart.vue' }] });
     const abandoned = await insertDrive({
@@ -392,8 +387,6 @@ describe('the door verdict of a pull request', () => {
     },
   );
 
-  // Bug caught (High): a pull request branched before the manifest landed read as "missing
-  // manifest" for good, so no pull request of a project's first weeks could auto-merge.
   test('High: a head that predates the manifest on the base tip, with the named checks green on the head, read as not ready', async () => {
     const predating = await commit({
       'feature-map.json': MAP,
@@ -415,8 +408,6 @@ describe('the door verdict of a pull request', () => {
     expect((await verdictOf(54)).json.verdict).toBe('needsChief');
   });
 
-  // Bug caught (High): a pull request branched before feature-map.json landed read notReady for good
-  // and never auto-merged, though the base tip has the map.
   test('High: a head that predates feature-map.json on the base tip, with its touched paths driven, read as notReady', async () => {
     const { default: Project } = await import('../database/models/Project');
     const other = await h.newHubProject(world.user, 'Late map');
@@ -572,8 +563,7 @@ describe('the door verdict of a pull request', () => {
     },
   );
 
-  // Bug caught: a verdict stored for a head the pull request has already left.
-  test('refuses and stores nothing when the head moves while it is read', async () => {
+  test('High: a verdict stored for a head the pull request has already left; refuses and stores nothing when the head moves while it is read', async () => {
     const sha = await commit({ 'client/src/cart/Cart.vue': 'v5' });
     const moved = await commit({ 'client/src/cart/Cart.vue': 'v6' });
     routePull({ number: 47, sha, files: [{ filename: 'client/src/cart/Cart.vue' }] });
@@ -624,8 +614,7 @@ describe('the door verdict of a pull request', () => {
     }
   });
 
-  // Bug caught (High): one user reading or making verdicts through another's project.
-  test("another user's project answers 404 on both endpoints", async () => {
+  test("High: one user reading or making verdicts through another user's project answers 404 on both endpoints", async () => {
     for (const path of ['door-verdict', 'door-verdicts']) {
       const answer = await h.api(
         world.stranger,

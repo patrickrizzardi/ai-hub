@@ -71,7 +71,6 @@ const facts = (
 });
 
 describe('one-way doors by path', () => {
-  // Bug caught (High: a one-way change that reaches auto-merge): a door path no pattern names.
   test.each([
     ['server/database/migrations/157-x.ts', 'migrations'],
     ['db/migrate/20260101_add.rb', 'migrations'],
@@ -122,11 +121,13 @@ describe('one-way doors by path', () => {
     ['.claude/rules', 'rules'],
     ['marketing', 'marketing'],
     ['.circleci', 'infra'],
-  ])('%s is a %s door', (path, door) => {
-    expect(doorsOfPath(path)).toContain(door);
-  });
+  ])(
+    'High: a one-way change reaching auto-merge when a door path no pattern names: %s is a %s door',
+    (path, door) => {
+      expect(doorsOfPath(path)).toContain(door);
+    },
+  );
 
-  // Bug caught: a door word matched inside another word, sending every PR to Chief.
   test.each([
     'authors.md',
     'client/src/cart/Cart.vue',
@@ -142,9 +143,12 @@ describe('one-way doors by path', () => {
     'crates/ynz-runtime/src/release.rs',
     'crates/ynz-runtime/src/publish_queue.rs',
     'src/publish/Publisher.ts',
-  ])('%s is no door', (path) => {
-    expect(doorsOfPath(path)).toEqual([]);
-  });
+  ])(
+    'High: a door word matched inside another word, sending every PR to Chief: %s is no door',
+    (path) => {
+      expect(doorsOfPath(path)).toEqual([]);
+    },
+  );
 
   test.each([
     ['migration', 'migrations'],
@@ -166,8 +170,6 @@ describe('one-way doors by path', () => {
 });
 
 describe('deletions', () => {
-  // Bug caught: lost data (a deleted seed, fixture, backup or data file) read as an undoable change;
-  // and the opposite, an ordinary deleted source file sending a PR to Chief.
   test.each([
     ['db/seeds/users.csv', true],
     ['server/test/fixtures/big.json', true],
@@ -175,9 +177,12 @@ describe('deletions', () => {
     ['data/store.sqlite', true],
     ['client/src/cart/Cart.vue', false],
     ['README.md', false],
-  ])('deleting %s loses data: %p', (path, lost) => {
-    expect(isDataPath(path)).toBe(lost);
-  });
+  ])(
+    'High: lost data (a deleted seed, fixture, backup or data file) read as an undoable change; an ordinary deleted source file sending a PR to Chief; deleting %s loses data: %p',
+    (path, lost) => {
+      expect(isDataPath(path)).toBe(lost);
+    },
+  );
 
   test('a removed data file, and a rename away from one, are the deletions door; a removed source file is not', () => {
     const removedData = decideVerdict(facts({ files: [file('db/seeds/users.csv', 'removed')] }));
@@ -214,9 +219,7 @@ describe('deletions', () => {
 });
 
 describe('the verdict', () => {
-  // Exit line 2. Bug caught (High): "would auto-merge" without green CI and a drive of every touched
-  // entry at this head.
-  test('would auto-merge only when CI is green and every touched entry was driven', () => {
+  test('High: would auto-merge without green CI or a drive of every touched entry at this head', () => {
     expect(decideVerdict(facts())).toEqual({ verdict: 'wouldAutoMerge', reasons: [], missing: [] });
   });
 
@@ -618,9 +621,7 @@ describe('the verdict', () => {
     expect(decision.reasons[0]?.kind).toBe('diff');
   });
 
-  // Bug caught (High): a door that slips through when it sits among many ordinary files, or when
-  // only its label gives it away; every generated pull request holding one is needsChief.
-  test('property: any pull request holding a door path or door label is needsChief', () => {
+  test('High: a door slipping through among many ordinary files or on its label alone (property: any pull request holding a door path or door label is needsChief)', () => {
     let seed = 20_261_208;
     const next = (limit: number): number => {
       seed = (seed * 1_664_525 + 1_013_904_223) % 4_294_967_296;
