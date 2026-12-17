@@ -28,6 +28,8 @@ import { addImage } from './images';
 import { swapQuestion } from './questions';
 import type { FlowMessage, SessionEvent, Transcript } from './types';
 
+const shellKeptLists: ReadonlySet<unknown> = new Set([sessionKeys.list[1], sessionKeys.every[1]]);
+
 /** Every session event type; a frame with another `type` is not a session event. */
 const eventTypes: ReadonlySet<string> = new Set([
   'thinking',
@@ -309,7 +311,7 @@ export const useSessionSocket = ({
           assertNever(frame);
       }
     },
-    onOpen: () => {
+    onOpen: ({ reconnected }) => {
       subscribed.current.clear();
       const lost = pendingStart.current;
       if (lost !== null) {
@@ -320,7 +322,14 @@ export const useSessionSocket = ({
         );
       }
       store?.dispatch({ type: 'reset' });
-      inBackground(client.invalidateQueries({ queryKey: sessionKeys.all }));
+      inBackground(
+        client.invalidateQueries({
+          queryKey: sessionKeys.all,
+          ...(reconnected
+            ? {}
+            : { predicate: ({ queryKey }): boolean => !shellKeptLists.has(queryKey[1]) }),
+        }),
+      );
       subscribeAll();
     },
   });

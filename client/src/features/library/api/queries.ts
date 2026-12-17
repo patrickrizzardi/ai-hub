@@ -5,6 +5,7 @@ import type { GitApprovals } from '@shared/validation/Project';
 import type { WorktreeView } from '@shared/validation/Worktree';
 
 import { orgKeys } from '../../org/api/cache';
+import { useSocketKeptQuery } from '@/lib/socketGate';
 
 import {
   applyBulkSaved,
@@ -50,7 +51,12 @@ const itemPath = { rule: 'rules', runbook: 'runbooks' } as const;
 
 export const useAgents = (): UseQueryResult<Array<Agent>, ApiError> => {
   const request = useRequest();
-  return useQuery({ queryKey: libraryKeys.agents, queryFn: async () => request('GET', '/agents') });
+  const kept = useSocketKeptQuery('inbox');
+  return useQuery({
+    queryKey: libraryKeys.agents,
+    queryFn: async () => request('GET', '/agents'),
+    ...kept,
+  });
 };
 
 export const useAgent = (id: number | null): UseQueryResult<AgentDetailView, ApiError> => {
@@ -121,9 +127,11 @@ export const useTools = (): UseQueryResult<Tools, ApiError> => {
 
 export const useProjects = (): UseQueryResult<Array<Project>, ApiError> => {
   const request = useRequest();
+  const kept = useSocketKeptQuery('inbox');
   return useQuery({
     queryKey: libraryKeys.projects,
     queryFn: async () => request('GET', '/projects'),
+    ...kept,
   });
 };
 

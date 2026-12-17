@@ -58,6 +58,7 @@ export const useMe = (): UseQueryResult<AuthUser | null, ApiError | Error> => {
       }
     },
     retry: false,
+    staleTime: Number.POSITIVE_INFINITY,
   });
 };
 

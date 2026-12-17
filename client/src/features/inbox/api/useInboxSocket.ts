@@ -1,16 +1,33 @@
+import type { QueryClient } from '@tanstack/react-query';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { inBackground } from '@/lib/background';
 
+import type { RowUpdated } from '../../library/api/types';
 import { readRowUpdated } from '../../library/api/rowUpdated';
 import { useGatedSocket } from '../../library/api/useGatedSocket';
-import { libraryKeys } from '../../library/api/cache';
+import { applyRowUpdated, libraryKeys } from '../../library/api/cache';
+import { meKey } from '../../auth/api/session';
 import { applyLesson, lessonsKeys, onBoardPush } from '../../lessons/api/cache';
+import { applySuggestion, suggestionKeys } from '../../lessons/api/suggestionCache';
 import { applyCleanup, cleanupKeys } from '../../notes/api/cleanups';
 import { orgKeys } from '../../org/api/cache';
+import { sessionKeys, swapSession } from '../../sessions/api/cache';
 import { applyJob, applyRun, dropJob, refreshScheduler } from '../../scheduler/api/cache';
 import { applyPushedEntry, inboxKeys } from './cache';
 import { applyPushedTask } from './waitingCache';
+
+const applyPageListPush = (client: QueryClient, message: RowUpdated): void => {
+  if (message.kind === 'hubSuggestion') {
+    applySuggestion(client, message.row);
+  }
+  if (message.kind === 'session') {
+    swapSession(client, message.row);
+  }
+  if (message.kind === 'agent' || message.kind === 'project') {
+    inBackground(applyRowUpdated(client, message));
+  }
+};
 
 /**
  * Keeps the Inbox live on every page, since the top bar's badge shows on all of them: a
@@ -19,7 +36,7 @@ import { applyPushedTask } from './waitingCache';
  * the cleanup between the open and decided lists, a `scheduledJob` or `scheduledRun` rowUpdated (a job's
  * next run moved, a run settled or marked read) goes into the Scheduler's cache and the Inbox's lists, a `lesson` rowUpdated (one recorded or reviewed) goes into the Lessons page's
  * list, a `task` rowUpdated adds the card to the waiting cards or takes it off as it
- * enters or leaves blocked on the owner, and every open that follows a gap re-reads the Inbox over
+ * enters or leaves blocked on the owner, an `agent`, `project`, `session` or `hubSuggestion` rowUpdated goes into the page-level lists (agents, projects, sessions, hub suggestions), which are read once the socket is open and never again on focus or remount, and every open that follows a gap re-reads the Inbox over
  * GET, so a push missed while the socket was down never leaves it stale. The Lessons page rides the
  * same socket: lessons reach its list through applyLesson (and the count on the top bar), and a plan's row or a card of a plan
  * reads its plans' review state again (features/lessons/api/cache.ts onBoardPush). The `orgChart` an approved
@@ -49,6 +66,9 @@ export const useInboxSocket = (): void => {
       if (message?.kind === 'scheduledRun') {
         applyRun(client, message.row);
       }
+      if (message !== null) {
+        applyPageListPush(client, message);
+      }
       if (message?.kind === 'task') {
         applyPushedTask(client, message.row);
         onBoardPush(client, { kind: 'task', row: message.row });
@@ -66,6 +86,16 @@ export const useInboxSocket = (): void => {
       // answers for them: forget them, as a reload does (the next Start answers for the hub)
       client.setQueryData(cleanupKeys.started, {});
       if (reconnected) {
+        inBackground(client.invalidateQueries({ queryKey: meKey }));
+        for (const queryKey of [
+          libraryKeys.agents,
+          libraryKeys.projects,
+          sessionKeys.list,
+          sessionKeys.every,
+          suggestionKeys.list,
+        ]) {
+          inBackground(client.invalidateQueries({ queryKey }));
+        }
         inBackground(client.invalidateQueries({ queryKey: inboxKeys.all }));
         inBackground(client.invalidateQueries({ queryKey: cleanupKeys.all }));
         refreshScheduler(client);

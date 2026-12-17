@@ -63,11 +63,21 @@ const mountSocket = (): { sockets: Array<SocketLike>; invalidated: Array<unknown
   return { sockets, invalidated };
 };
 
-// Bug: a change that committed between a fresh page's first read and its socket's first open was never pushed to that page, and a first open skipped the re-read, so the row stayed stale until its next change or a reload. Every open, the first included, re-reads. Tier: Medium (live sync of every library row).
-test('every socket open re-reads the library: the first, and one after a failed attempt', () => {
+// Bug: a change that committed between a fresh page's first read and its socket's first open was never pushed to that page, so a first open that skipped the re-read left the row stale until its next change. Every open re-reads, except the agents and projects lists, which the app shell reads once its own socket is open (a second read of them on every Library, Notes, Artifacts and Projects load was the double read). Tier: Medium (live sync of every library row).
+test('a first open re-reads the library but not the lists the shell keeps; a reconnect re-reads them too', () => {
+  const kept = [libraryKeys.agents, libraryKeys.projects];
+  const others = [libraryKeys.rules, libraryKeys.roles, libraryKeys.agent(3)];
+  const readsAgain = (filters: unknown, queryKey: ReadonlyArray<unknown>): boolean => {
+    const { predicate } = filters as { predicate?: (query: { queryKey: unknown }) => boolean };
+    return predicate === undefined || predicate({ queryKey });
+  };
+
   const first = mountSocket();
   first.sockets[0]?.onopen?.(new Event('open'));
-  expect(first.invalidated).toEqual([{ queryKey: libraryKeys.all }]);
+  expect(first.invalidated).toHaveLength(1);
+  expect(first.invalidated[0]).toMatchObject({ queryKey: libraryKeys.all });
+  expect(kept.map((key) => readsAgain(first.invalidated[0], key))).toEqual([false, false]);
+  expect(others.map((key) => readsAgain(first.invalidated[0], key))).toEqual([true, true, true]);
   cleanup();
 
   const flaky = mountSocket();

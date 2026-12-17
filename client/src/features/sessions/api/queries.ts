@@ -3,6 +3,7 @@ import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/rea
 
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
+import { useSocketKeptQuery } from '@/lib/socketGate';
 import { sessionKeys, swapSessionView } from './cache';
 import type {
   HandoverReceivers,
@@ -17,18 +18,22 @@ import type {
 /** The sessions the user started, no agent's dispatch and no verifier session among them: the left list. */
 export const useSessions = (): UseQueryResult<Array<SessionView>, ApiError> => {
   const request = useRequest();
+  const kept = useSocketKeptQuery('inbox');
   return useQuery({
     queryKey: sessionKeys.list,
     queryFn: async () => request('GET', '/sessions?topLevel=true'),
+    ...kept,
   });
 };
 
 /** Every session, dispatched ones too: the Running view builds its trees from these rows. */
 export const useAllSessions = (): UseQueryResult<Array<SessionView>, ApiError> => {
   const request = useRequest();
+  const kept = useSocketKeptQuery('inbox');
   return useQuery({
     queryKey: sessionKeys.every,
     queryFn: async () => request('GET', '/sessions'),
+    ...kept,
   });
 };
 

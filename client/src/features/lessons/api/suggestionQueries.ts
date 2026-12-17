@@ -5,16 +5,19 @@ import type { HubSuggestionView } from '@shared/validation/HubSuggestion';
 import * as v from 'valibot';
 
 import { ApiError, useRequest } from '../../library/api/http';
+import { useSocketKeptQuery } from '@/lib/socketGate';
 import { applySuggestion, suggestionKeys } from './suggestionCache';
 
 /* The Hub suggestions tab's read and its two writes. Paths follow server/transport/http/hubSuggestions.ts. */
 
-/** Every suggestion, newest first; pushes keep it current (useSuggestionsSocket). */
+/** Every suggestion, newest first; pushes keep it current (useInboxSocket). */
 export const useSuggestions = (): UseQueryResult<Array<HubSuggestionView>, ApiError> => {
   const request = useRequest();
+  const kept = useSocketKeptQuery('inbox');
   return useQuery({
     queryKey: suggestionKeys.list,
     queryFn: async () => request('GET', '/hub-suggestions'),
+    ...kept,
   });
 };
 
