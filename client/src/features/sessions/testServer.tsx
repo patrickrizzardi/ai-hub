@@ -304,6 +304,30 @@ const defaultEntries: Record<string, ReadonlyArray<TranscriptEntry>> = {
   ],
 };
 
+const suggestionTextsOf = (
+  url: URL,
+  transcripts: Readonly<Record<string, ReadonlyArray<TranscriptEntry>>>,
+): Record<string, Array<string>> | undefined => {
+  const observerId = /^\/api\/v1\/sessions\/([^/]+)\/suggestion-texts$/.exec(url.pathname)?.[1];
+  if (observerId === undefined) {
+    return undefined;
+  }
+  const targets = (url.searchParams.get('targets') ?? '').split(',').filter((id) => id !== '');
+  const texts = Object.fromEntries(
+    targets.map((targetId) => [
+      targetId,
+      (transcripts[targetId] ?? []).flatMap((entry) =>
+        entry.type === 'message' &&
+        entry.from?.kind === 'session' &&
+        entry.from.sessionId === observerId
+          ? [entry.text.split('\n').slice(1).join('\n').trim()]
+          : [],
+      ),
+    ]),
+  );
+  return texts;
+};
+
 /** The hub with one top-level session that has dispatched one agent, both running. */
 export const fakeSessionsServer = (
   /** Entries a session's transcript holds instead of its default words. */
@@ -599,6 +623,10 @@ export const fakeSessionsServer = (
       const created = started.get(startedOne?.[1] ?? '');
       if (created !== undefined) {
         return json(startedOne?.[2] === undefined ? created : [created]);
+      }
+      const suggestionTexts = suggestionTextsOf(url, transcripts);
+      if (suggestionTexts !== undefined) {
+        return json({ texts: suggestionTexts });
       }
       const page = transcriptPage(url);
       if (page !== undefined) {

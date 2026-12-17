@@ -1,12 +1,15 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { QueryClient } from '@tanstack/react-query';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { useState } from 'react';
 
+import { sessionKeys } from './api/cache';
 import type { ObserverView, SessionTreeEntry, TranscriptEntry } from './api/types';
 import { AgentPane } from './components/AgentPane';
 import { HandOffProvider } from './handOffState';
 import { createLiveStore } from './logic/liveStore';
+import type { SessionsServer } from './testServer';
 import { fakeSessionsServer, HubHarness, rootId, sessionEntry } from './testServer';
 
 beforeEach(() => window.localStorage.clear());
@@ -87,21 +90,30 @@ const observerTranscripts: Record<string, ReadonlyArray<TranscriptEntry>> = {
   ],
 };
 
-const Pane = (): ReturnType<typeof HubHarness> => {
+const server = (transcripts = observerTranscripts): SessionsServer =>
+  fakeSessionsServer(transcripts, {
+    others: [sessionEntry(observerSession, { agentId: 9, title: 'Watch the release' })],
+  });
+
+const Pane = ({
+  transport,
+  client,
+}: {
+  readonly transport: SessionsServer['transport'];
+  readonly client?: QueryClient;
+}): ReturnType<typeof HubHarness> => {
   const [selectedId, setSelectedId] = useState(rootId);
-  const [transport] = useState(
-    () =>
-      fakeSessionsServer(observerTranscripts, {
-        others: [sessionEntry(observerSession, { agentId: 9, title: 'Watch the release' })],
-      }).transport,
-  );
   const entries = tree();
   const [root] = entries;
   if (root === undefined) {
     throw new Error('the test tree has no root');
   }
   return (
-    <HubHarness transport={transport} entry={`/sessions?id=${rootId}`}>
+    <HubHarness
+      transport={transport}
+      entry={`/sessions?id=${rootId}`}
+      {...(client === undefined ? {} : { client })}
+    >
       <HandOffProvider>
         <AgentPane
           root={root}
@@ -130,7 +142,7 @@ const marked = (): Array<string | null> =>
 // is mocked at the injected fetch, as the page's other flow tests do).
 test('the strip names who the observer watches, hovering or selecting it marks those sessions in the tree, and leaving clears the marks', async () => {
   const user = userEvent.setup();
-  render(<Pane />);
+  render(<Pane transport={server().transport} />);
 
   const strip = screen.getByRole('listbox', { name: 'Observers of this tree' });
   const line = within(strip).getByRole('option', { name: /Security Reviewer/ });
@@ -156,7 +168,7 @@ test('the strip names who the observer watches, hovering or selecting it marks t
 // or Enter does not open the observer, so an observer cannot be reached without a mouse. Tier: Medium.
 test('the arrow keys highlight an observer and mark who it watches, and Enter opens it', async () => {
   const user = userEvent.setup();
-  render(<Pane />);
+  render(<Pane transport={server().transport} />);
 
   const strip = screen.getByRole('listbox', { name: 'Observers of this tree' });
   const line = within(strip).getByRole('option', { name: /Security Reviewer/ });
@@ -176,7 +188,7 @@ test('the arrow keys highlight an observer and mark who it watches, and Enter op
 // the agent and card it went to, so Chief cannot read what the observer told whom. Tier: Medium.
 test('opening an observer shows its suggestion with who it went to, their card and the words sent', async () => {
   const user = userEvent.setup();
-  render(<Pane />);
+  render(<Pane transport={server().transport} />);
 
   const strip = screen.getByRole('listbox', { name: 'Observers of this tree' });
   await user.click(within(strip).getByRole('option', { name: /Security Reviewer/ }));
@@ -185,4 +197,93 @@ test('opening an observer shows its suggestion with who it went to, their card a
   const header = await screen.findByText(/Suggested to/);
   expect(header.textContent).toBe('Suggested to recon · card #2239');
   expect(await screen.findByText(suggestionWords)).toBeDefined();
+});
+
+test('Medium: opening an observer reads one full transcript per suggested session instead of one suggestion-texts request', async () => {
+  const user = userEvent.setup();
+  const hub = server();
+  render(<Pane transport={hub.transport} />);
+
+  const strip = screen.getByRole('listbox', { name: 'Observers of this tree' });
+  await user.click(within(strip).getByRole('option', { name: /Security Reviewer/ }));
+  expect(await screen.findByText(suggestionWords)).toBeDefined();
+
+  const paths = hub.requests.map((request) => request.path);
+  expect(
+    paths.filter((path) => path === `/sessions/${observerSession}/suggestion-texts`),
+  ).toHaveLength(1);
+  expect(paths).not.toContain(`/sessions/${secondRecon}/messages`);
+});
+
+test('Medium: a new suggestion target blanks the texts already shown while its request is out', async () => {
+  const user = userEvent.setup();
+  const thirdRecon = '44444444-4444-4444-8444-444444444444';
+  const newWords = 'Rotate the token before the release.';
+  const transcripts: Record<string, ReadonlyArray<TranscriptEntry>> = { ...observerTranscripts };
+  const hub = server(transcripts);
+  let holdTextsRequests = false;
+  let heldTextsRequests = 0;
+  let release = (): void => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const transport: SessionsServer['transport'] = {
+    ...hub.transport,
+    fetch: async (input, init) => {
+      if (holdTextsRequests && input.includes('/suggestion-texts')) {
+        heldTextsRequests += 1;
+        await gate;
+      }
+      return hub.transport.fetch(input, init);
+    },
+  };
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<Pane transport={transport} client={client} />);
+  const strip = screen.getByRole('listbox', { name: 'Observers of this tree' });
+  await user.click(within(strip).getByRole('option', { name: /Security Reviewer/ }));
+  expect(await screen.findByText(suggestionWords)).toBeDefined();
+
+  holdTextsRequests = true;
+  transcripts[observerSession] = [
+    ...(observerTranscripts[observerSession] ?? []),
+    {
+      type: 'toolUse',
+      index: 2,
+      id: 'suggest-2',
+      name: 'mcp__hub__suggest',
+      label: 'suggest',
+      startedAt: '2026-12-12T10:05:00Z',
+    },
+    {
+      type: 'toolResult',
+      index: 3,
+      id: 'suggest-2',
+      ok: true,
+      output: `Suggestion sent to session ${thirdRecon} (recon).`,
+      durationMs: 5,
+    },
+  ];
+  transcripts[thirdRecon] = [
+    {
+      type: 'message',
+      index: 0,
+      role: 'user',
+      text: `A suggestion from the observer Security Reviewer\n${newWords}`,
+      timestamp: '2026-12-12T10:05:01Z',
+      midTurn: false,
+      rulesAdded: false,
+      interrupted: false,
+      fromHub: false,
+      from: { kind: 'session', sessionId: observerSession },
+    },
+  ];
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: sessionKeys.transcript(observerSession) });
+  });
+  await waitFor(() => expect(heldTextsRequests).toBe(1));
+  expect(screen.getByText(suggestionWords)).toBeDefined();
+
+  release();
+  expect(await screen.findByText(newWords)).toBeDefined();
+  expect(screen.getByText(suggestionWords)).toBeDefined();
 });
