@@ -392,8 +392,6 @@ describe('the door verdict of a pull request', () => {
     },
   );
 
-  // Bug caught (High): a pull request branched before the manifest landed read as "missing
-  // manifest" for good, so no pull request of a project's first weeks could auto-merge.
   test('High: a head that predates the manifest on the base tip, with the named checks green on the head, read as not ready', async () => {
     const predating = await commit({
       'feature-map.json': MAP,
@@ -415,8 +413,6 @@ describe('the door verdict of a pull request', () => {
     expect((await verdictOf(54)).json.verdict).toBe('needsChief');
   });
 
-  // Bug caught (High): a pull request branched before feature-map.json landed read notReady for good
-  // and never auto-merged, though the base tip has the map.
   test('High: a head that predates feature-map.json on the base tip, with its touched paths driven, read as notReady', async () => {
     const { default: Project } = await import('../database/models/Project');
     const other = await h.newHubProject(world.user, 'Late map');
@@ -624,8 +620,7 @@ describe('the door verdict of a pull request', () => {
     }
   });
 
-  // Bug caught (High): one user reading or making verdicts through another's project.
-  test("another user's project answers 404 on both endpoints", async () => {
+  test("High: one user reading or making verdicts through another user's project answers 404 on both endpoints", async () => {
     for (const path of ['door-verdict', 'door-verdicts']) {
       const answer = await h.api(
         world.stranger,
