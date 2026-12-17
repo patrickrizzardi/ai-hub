@@ -256,6 +256,12 @@ const buildPages = async (userId: number): Promise<Array<Page>> => {
     `SELECT "id" FROM "libraryChanges" WHERE "userId" = ${userId} ORDER BY "id" DESC LIMIT 1`,
   );
   const sessionId = idOf(session) ?? '';
+  const newestIds = (
+    await sequelize.query<{ id: string }>(
+      `SELECT "id" FROM "sessions" WHERE "userId" = ${userId} ORDER BY "updatedAt" DESC LIMIT 20`,
+      { type: QueryTypes.SELECT },
+    )
+  ).map(({ id }) => id);
   const projectId = idOf(project);
   const changeId = idOf(change);
   return [
@@ -263,6 +269,16 @@ const buildPages = async (userId: number): Promise<Array<Page>> => {
     {
       name: 'sessions list',
       paths: [...SHELL_PATHS, '/sessions?topLevel=true', '/sessions'],
+    },
+    {
+      name: 'sessions bounded reads',
+      paths: [
+        ...SHELL_PATHS,
+        '/sessions?running=true',
+        '/sessions?limit=50',
+        `/sessions?ids=${newestIds.join(',')}`,
+        `/sessions?ids=${newestIds.slice(0, 3).join(',')}&ancestors=true`,
+      ],
     },
     {
       name: 'session view',

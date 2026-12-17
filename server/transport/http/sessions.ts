@@ -54,10 +54,14 @@ import type { AuthedContext } from '../hooks/auth';
 // below it with no pin of its own) to one of the user's Claude accounts, or with null takes the pin
 // off, answering the session's view (modules/sessions/sessionAccount.ts,
 // shared/validation/Session.ts SessionAccountBodySchema).
+const SESSIONS_TRUNCATED_HEADER = 'X-Sessions-Truncated';
+
 export const registerSessionRoutes = (api: RouteGroup): void => {
-  api.get('/sessions', async (ctx: AuthedContext): Promise<Array<SessionView>> =>
-    findAllSessions(ctx.state.userId, ctx.request.query),
-  );
+  api.get('/sessions', async (ctx: AuthedContext): Promise<Array<SessionView>> => {
+    const { sessions, truncated } = await findAllSessions(ctx.state.userId, ctx.request.query);
+    if (truncated) ctx.response.addHeaders({ [SESSIONS_TRUNCATED_HEADER]: 'true' });
+    return sessions;
+  });
 
   api.get('/sessions/:id', async (ctx: AuthedContext): Promise<SessionView> =>
     findSession(ctx.state.userId, ctx.request.params?.['id'] ?? ''),

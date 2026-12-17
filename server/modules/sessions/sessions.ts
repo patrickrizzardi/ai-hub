@@ -1,10 +1,17 @@
 import * as v from 'valibot';
 import { Op, QueryTypes, literal } from 'sequelize';
-import type { FindAttributeOptions } from 'sequelize';
+import type { FindAttributeOptions, WhereOptions } from 'sequelize';
 import { sequelize } from '../../database/models';
 import Session from '../../database/models/Session';
-import { SessionsQuerySchema } from '../../../shared/validation/Session';
-import type { SessionTreeEntry, SessionView } from '../../../shared/validation/Session';
+import {
+  SESSIONS_SINCE_MINUTES_DEFAULT,
+  SessionsQuerySchema,
+} from '../../../shared/validation/Session';
+import type {
+  SessionTreeEntry,
+  SessionView,
+  SessionsQuery,
+} from '../../../shared/validation/Session';
 import { LibraryError } from '../library/errors';
 import { carrierOfRoot, rootsOfObserverSessions, treeExtrasOf } from '../observers/panel';
 import type { TreeExtras } from '../observers/panel';
@@ -13,6 +20,7 @@ import { onUsageRecorded } from '../claude/usage';
 import { effectiveAccounts } from './account';
 import type { EffectiveAccount } from './account';
 import { isAsking } from './questions';
+import { idsWithAncestors, runningWindowIds } from './sessionWindows';
 import { onRunChange, unclosedSessionIds } from './runLog';
 import { holdOf, markWaiting, pauseOf, runActivity } from './runState';
 import { currentToolCall, onToolCallsChange } from './toolCalls';
@@ -362,24 +370,51 @@ const VERIFIER_SESSION_IDS = `(SELECT "sessionId" FROM "taskVerifications")`;
 export const findAllSessions = async (
   userId: number,
   input: unknown = {},
-): Promise<Array<SessionView>> => {
-  const { topLevel } = v.parse(SessionsQuerySchema, input);
-  return viewsOfListed(
-    await Session.findAll({
-      attributes: SESSION_VIEW_COLUMNS,
-      where:
-        topLevel === 'true'
-          ? {
-              userId,
-              [Op.or]: [{ parentSessionId: null }, { handedOver: true }],
-              originalBrief: null,
-              id: { [Op.notIn]: literal(VERIFIER_SESSION_IDS) },
-              mode: { [Op.ne]: 'observe' },
-            }
-          : { userId },
-      order: [['updatedAt', 'DESC']],
-    }),
-  );
+): Promise<{ sessions: Array<SessionView>; truncated: boolean }> => {
+  const query = v.parse(SessionsQuerySchema, input);
+  const { where, truncated } = await whereOfSessionsQuery(userId, query);
+  return {
+    truncated,
+    sessions: await viewsOfListed(
+      await Session.findAll({
+        attributes: SESSION_VIEW_COLUMNS,
+        where,
+        order: [['updatedAt', 'DESC']],
+        ...(query.limit === undefined ? {} : { limit: query.limit }),
+      }),
+    ),
+  };
+};
+
+const whereOfSessionsQuery = async (
+  userId: number,
+  { topLevel, ids, ancestors, running, sinceMinutes }: SessionsQuery,
+): Promise<{ where: WhereOptions; truncated: boolean }> => {
+  if (ids !== undefined) {
+    const wanted = [...new Set(ids)].filter((id) => UUID.test(id));
+    const listed = ancestors === 'true' ? await idsWithAncestors(userId, wanted) : wanted;
+    return { where: { userId, id: { [Op.in]: listed } }, truncated: false };
+  }
+  if (running === 'true') {
+    const { ids: listed, truncated } = await runningWindowIds(
+      userId,
+      sinceMinutes ?? SESSIONS_SINCE_MINUTES_DEFAULT,
+    );
+    return { where: { userId, id: { [Op.in]: listed } }, truncated };
+  }
+  if (topLevel === 'true') {
+    return {
+      truncated: false,
+      where: {
+        userId,
+        [Op.or]: [{ parentSessionId: null }, { handedOver: true }],
+        originalBrief: null,
+        id: { [Op.notIn]: literal(VERIFIER_SESSION_IDS) },
+        mode: { [Op.ne]: 'observe' },
+      },
+    };
+  }
+  return { where: { userId }, truncated: false };
 };
 
 export const findSession = async (userId: number, id: string): Promise<SessionView> => {

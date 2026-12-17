@@ -347,15 +347,88 @@ export const SessionAccountBodySchema = v.strictObject({
 export type SessionAccountBody = v.InferOutput<typeof SessionAccountBodySchema>;
 
 /*
- * GET /api/v1/sessions?topLevel=true: only the sessions the owner started: those with no parent,
- * and those the owner handed over (handedTo set), which stay in the owner's own list. A verifier
- * session (verifiesTaskId set) has a parent now, but the hub started it, so it is left out, and so is an
- * observer session (observes set), which the lists draw under the session it watches. Absent
- * or false lists every session.
+ * GET /api/v1/sessions. No query lists every session, newest activity first (until the client has
+ * moved off it). Three bounded reads, each its own mode, so a mix is a 400:
+ *
+ *  - ?topLevel=true: only the sessions the owner started: those with no parent, and those the
+ *    owner handed over (handedTo set), which stay in the owner's own list. A verifier session
+ *    (verifiesTaskId set) has a parent now, but the hub started it, so it is left out, and so is an
+ *    observer session (observes set), which the lists draw under the session it watches. Absent or
+ *    false lists every session. Combines with `limit`.
+ *  - ?limit=N: the N newest by updatedAt, 1 to 200, with or without topLevel.
+ *  - ?ids=a,b,c: those sessions' views, at most 100 ids; an id that is not the caller's or not a
+ *    uuid is left out, as a missing one. With ancestors=true, every session above them (the parent
+ *    links, up to the top) comes too.
+ *  - ?running=true: what the Running view draws: the sessions with a run open, a question open, or
+ *    a run that ended in the last `sinceMinutes` (1 to 1440, default 30), each with its ancestors,
+ *    the project trees of the leads among them (a lead and the same-project and no-project
+ *    sessions below it), and one no-project child of each no-project session among them, which
+ *    makes it a chief. More than 3,000 rows answers the 3,000 that matter most (the running
+ *    sessions and their ancestors first, then the newest of the trees) with the header
+ *    X-Sessions-Truncated: true, and the server logs a warning; the body stays an array.
  */
-export const SessionsQuerySchema = v.object({
-  topLevel: v.optional(v.picklist(['true', 'false'], 'topLevel must be true or false')),
-});
+const SESSIONS_IDS_MAX = 100;
+const SESSIONS_LIMIT_MAX = 200;
+export const SESSIONS_RUNNING_ROWS_MAX = 3_000;
+export const SESSIONS_SINCE_MINUTES_DEFAULT = 30;
+const SESSIONS_SINCE_MINUTES_MAX = 1_440;
+
+const sinceMinutesMessage = `sinceMinutes must be a whole number from 1 to ${SESSIONS_SINCE_MINUTES_MAX}`;
+const limitMessage = `limit must be a whole number from 1 to ${SESSIONS_LIMIT_MAX}`;
+
+const IdsSchema = v.optional(
+  v.pipe(
+    v.string(),
+    v.transform((text) => text.split(',').filter((id) => id !== '')),
+    v.maxLength(SESSIONS_IDS_MAX, `ids holds at most ${SESSIONS_IDS_MAX} ids per call`),
+  ),
+);
+
+export const SessionsQuerySchema = v.pipe(
+  v.object({
+    topLevel: v.optional(v.picklist(['true', 'false'], 'topLevel must be true or false')),
+    ids: IdsSchema,
+    ancestors: v.optional(v.picklist(['true', 'false'], 'ancestors must be true or false')),
+    running: v.optional(v.picklist(['true', 'false'], 'running must be true or false')),
+    sinceMinutes: v.optional(
+      v.pipe(
+        v.string(),
+        v.regex(/^\d+$/, sinceMinutesMessage),
+        v.transform(Number),
+        v.minValue(1, sinceMinutesMessage),
+        v.maxValue(SESSIONS_SINCE_MINUTES_MAX, sinceMinutesMessage),
+      ),
+    ),
+    limit: v.optional(
+      v.pipe(
+        v.string(),
+        v.regex(/^\d+$/, limitMessage),
+        v.transform(Number),
+        v.minValue(1, limitMessage),
+        v.maxValue(SESSIONS_LIMIT_MAX, limitMessage),
+      ),
+    ),
+  }),
+  v.check(
+    (query) =>
+      [
+        query.ids !== undefined,
+        query.running === 'true',
+        query.topLevel === 'true' || query.limit !== undefined,
+      ].filter(Boolean).length <= 1,
+    'ids, running and topLevel/limit are separate reads: send one of them',
+  ),
+  v.check(
+    (query) => query.ancestors === undefined || query.ids !== undefined,
+    'ancestors goes with ids',
+  ),
+  v.check(
+    (query) => query.sinceMinutes === undefined || query.running === 'true',
+    'sinceMinutes goes with running=true',
+  ),
+);
+
+export type SessionsQuery = v.InferOutput<typeof SessionsQuerySchema>;
 
 /*
  * One observer of a session tree (the Agents panel's observer strip): the seat that watches the tree
