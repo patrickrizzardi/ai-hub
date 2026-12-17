@@ -374,7 +374,6 @@ exports server/modules/editor/signIn.ts ENDED_KEEP_MS
 exports server/modules/editor/signIn.ts MAX_SESSIONS
 exports server/modules/git/repoGitRun.ts OPERATION_FAILED
 exports server/modules/git/repoGitRun.ts REMOTE_TIMEOUT_MS
-exports server/modules/git/repoGitRun.ts WORKTREE_READ_CAP
 exports server/modules/github/etagCache.ts MAX_CACHED_CHARACTERS
 exports server/modules/github/usageLog.ts USAGE_LOG_EVERY_MS
 exports server/modules/heavyGate/shims.ts HEAVY_RUN_COMMAND

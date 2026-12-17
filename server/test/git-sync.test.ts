@@ -419,24 +419,18 @@ describe('what a create or a removal may delete', () => {
     const branch = `agent/left-${tests}`;
     await git(repoDir, ['--git-dir', repoDir, 'branch', branch, 'refs/remotes/origin/main']);
     const tip = await repoGit.tipOf(repoDir, `refs/heads/${branch}`);
-    const { GitError } = await import('../modules/git/errors');
-    const real = repoGit.tipOf.bind(repoGit);
-    let failed = false;
-    const reading = spyOn(repoGit, 'tipOf').mockImplementation(async (dir, ref) => {
-      if (!failed && ref === `refs/heads/${branch}`) {
-        failed = true;
-        throw new GitError('git could not do that in your worktree', 'worktreeFailed');
-      }
-      return real(dir, ref);
-    });
+    // the branch names a tree: git says the ref is not a commit, which is not "there is none"
+    const refFile = join(repoDir, 'refs', 'heads', branch);
+    const tree = await git(repoDir, ['--git-dir', repoDir, 'rev-parse', `${tip}^{tree}`]);
+    await writeFile(refFile, `${tree}\n`);
     const s = await session();
     const quiet = spyOn(console, 'error').mockImplementation(() => undefined);
     try {
       const answer = await s.call('mcp__hub__worktree_create', { branch });
-      expect([answer.error, failed]).toEqual([true, true]);
+      expect(answer.error).toBe(true);
     } finally {
-      reading.mockRestore();
       quiet.mockRestore();
+      await writeFile(refFile, `${tip}\n`);
     }
     const { default: Worktree } = await import('../database/models/Worktree');
     const row = await Worktree.findOne({ where: { sessionId: s.sessionId } });
@@ -449,34 +443,26 @@ describe('what a create or a removal may delete', () => {
   // (destructive cleanup).
   test('a status past its cap refuses the removal instead of reading it as clean', async () => {
     const { s, path } = await worktree();
-    const { createRepoGit, repoGit } = await import('../modules/git/repoGit');
-    const { run } = await import('../modules/git/git');
-    // git's answer to status passed the hub's cap; every other git runs for real
-    const overflowing = createRepoGit({
-      runner: async (spec) =>
-        spec.args[0] === 'status'
-          ? {
-              ok: false,
-              exitCode: 0,
-              timedOut: false,
-              stdout: Buffer.alloc(0),
-              overflowed: true,
-              stderr: '',
-            }
-          : run(spec),
-    });
-    const status = spyOn(repoGit, 'status').mockImplementation(async (repoDir, at) =>
-      overflowing.status(repoDir, at),
-    );
-    try {
-      const removed = await s.call('mcp__hub__worktree_remove');
-      expect([removed.error, removed.text.includes('more changes than the hub reads')]).toEqual([
-        true,
-        true,
-      ]);
-    } finally {
-      status.mockRestore();
+    const { WORKTREE_READ_CAP } = await import('../modules/git/repoGitRun');
+    // untracked files with long names, in folders with long names, so that git's answer to status
+    // is longer than the hub reads
+    const folder = join(path, 'a'.repeat(250), 'b'.repeat(250), 'c'.repeat(250));
+    await mkdir(folder, { recursive: true });
+    const entryBytes = 2 + folder.length - path.length + 1 + 250 + 1;
+    const files = Math.ceil(WORKTREE_READ_CAP / entryBytes) + 100;
+    const batch = 500;
+    for (let from = 0; from < files; from += batch) {
+      await Promise.all(
+        Array.from({ length: Math.min(batch, files - from) }, async (_unused, offset) =>
+          writeFile(join(folder, `${String(from + offset).padStart(250, 'f')}`), ''),
+        ),
+      );
     }
+    const removed = await s.call('mcp__hub__worktree_remove');
+    expect([removed.error, removed.text.includes('more changes than the hub reads')]).toEqual([
+      true,
+      true,
+    ]);
     expect(existsSync(path)).toBe(true);
   });
 });

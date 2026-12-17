@@ -499,14 +499,21 @@ describe('a broken attachment', () => {
     const view = await w.attachments.attach(user, shop, { service: 'mysql', databases: ['shop'] });
     w.servers.failFor.add(`hub_p${shop}`);
     const quiet = spyOn(console, 'error').mockImplementation(() => undefined);
-    const update = spyOn(m.Attachment, 'update').mockRejectedValue(new Error('connection lost'));
+    const { refuseUpdates } = await import('./refuseWrites');
+    const allowWrites = await refuseUpdates({
+      name: `refuseFailureOf${view.id}`,
+      table: 'serviceAttachments',
+      when: `OLD."id" = ${view.id} AND NEW."failure" IS DISTINCT FROM OLD."failure"`,
+      message: 'connection lost',
+    });
     try {
       await w.instances.stop(view.instance.id).done;
       expect((await w.instances.ensureRunning(view.instance.id)).state).toBe('running');
     } finally {
-      update.mockRestore();
+      await allowWrites();
       quiet.mockRestore();
     }
+    expect((await m.Attachment.findByPk(view.id))?.failure).toBeNull();
   });
 });
 
