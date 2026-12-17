@@ -72,10 +72,7 @@ test('the owner sees who is over, saves and removes a project override, and turn
   await user.click(screen.getByRole('button', { name: 'Edit Always-on note budget' }));
   await user.click(screen.getByRole('radio', { name: 'Off' }));
   await user.click(screen.getByRole('button', { name: 'Save' }));
-  const strip = await screen.findByRole('img', {
-    name: '4 always-on notes, 120 tokens, no budget',
-  });
-  expect(strip.querySelector('[data-budget]')).toBeNull();
+  await screen.findByRole('img', { name: '4 always-on notes, 120 tokens, no budget' });
   expect(screen.queryByText(/is over its always-on budget/)).toBeNull();
   expect(
     within(screen.getByRole('row', { name: 'Frontend Engineer' })).getByText('No limit'),

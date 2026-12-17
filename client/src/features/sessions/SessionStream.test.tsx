@@ -28,7 +28,9 @@ import {
 const rowHeight = 40;
 const viewHeight = 800;
 
-const isScroller = (element: Element): boolean => element.classList.contains('overflow-auto');
+const isScroller = (element: Element): boolean =>
+  element.getAttribute('role') === 'region' &&
+  element.getAttribute('aria-label') === 'Conversation transcript';
 const holdsRows = (element: Element | null): boolean =>
   [...(element?.children ?? [])].some((child) => child.hasAttribute('data-row-key'));
 const isListed = (element: Element): boolean => holdsRows(element.parentElement);
@@ -36,7 +38,14 @@ const heightOf = (element: Element): number =>
   element instanceof HTMLElement && element.dataset['rowKey'] !== undefined
     ? rowHeight
     : Number.parseFloat((element as HTMLElement).style.height) || 0;
-const scrollerOf = (element: Element): HTMLElement | null => element.closest('.overflow-auto');
+const scrollerOf = (element: Element): HTMLElement | null => {
+  for (let ancestor = element.parentElement; ancestor !== null; ancestor = ancestor.parentElement) {
+    if (isScroller(ancestor)) {
+      return ancestor;
+    }
+  }
+  return null;
+};
 const listHeight = (list: Element): number =>
   [...list.children].reduce((total, child) => total + heightOf(child), 0);
 
@@ -231,10 +240,8 @@ const openLongChat = async (): Promise<OpenChat> => {
       />
     </HubHarness>,
   );
-  const scroller = (await screen.findByText(lastFile)).closest<HTMLElement>('.overflow-auto');
-  if (scroller === null) {
-    throw new Error('the chat has no scroller');
-  }
+  await screen.findByText(lastFile);
+  const scroller = screen.getByRole('region', { name: 'Conversation transcript' });
   return {
     scroller,
     subscribers: counted.subscribers,
