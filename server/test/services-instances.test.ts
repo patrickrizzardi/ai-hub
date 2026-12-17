@@ -596,7 +596,8 @@ describe('the one door', () => {
     const wipeRefused = errorOf(instances.wipe(instance.id).done);
     const removeRefused = errorOf(instances.remove(instance.id, async () => Promise.resolve()));
     await Bun.sleep(30);
-    expect((await instances.find(instance.id)).recovery).not.toBeNull();
+    const stillStarting = await instances.find(instance.id);
+    expect([stillStarting.state, stillStarting.recovery === null]).toEqual(['starting', false]);
     // the start ends only with the owner's Stop (no lease check), after which the queued ones run
     const stopped = instances.stop(instance.id).done;
     expect(((await attempt) as { code: string }).code).toBe('startStopped');
