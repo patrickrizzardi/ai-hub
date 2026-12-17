@@ -347,18 +347,24 @@ export const SessionAccountBodySchema = v.strictObject({
 export type SessionAccountBody = v.InferOutput<typeof SessionAccountBodySchema>;
 
 /*
- * GET /api/v1/sessions. No query lists every session, newest activity first (until the client has
- * moved off it). Three bounded reads, each its own mode, so a mix is a 400:
+ * GET /api/v1/sessions. No query is a 400: the whole list is not served. Each read is its own mode,
+ * so a mix is a 400 too:
  *
  *  - ?topLevel=true: only the sessions the owner started: those with no parent, and those the
  *    owner handed over (handedTo set), which stay in the owner's own list. A verifier session
  *    (verifiesTaskId set) has a parent now, but the hub started it, so it is left out, and so is an
- *    observer session (observes set), which the lists draw under the session it watches. Absent or
- *    false lists every session. Combines with `limit`.
- *  - ?limit=N: the N newest by updatedAt, 1 to 200, with or without topLevel.
+ *    observer session (observes set), which the lists draw under the session it watches. Combines
+ *    with `limit`.
+ *  - ?roots=true: the sessions with no parent and those the owner handed over, a verifier or an
+ *    observer session among them (the picker lists of the artifact viewer and of Send lesson).
+ *    Combines with `limit`.
+ *  - ?limit=N: the N newest by updatedAt, 1 to 200, with or without topLevel or roots.
  *  - ?ids=a,b,c: those sessions' views, at most 100 ids; an id that is not the caller's or not a
  *    uuid is left out, as a missing one. With ancestors=true, every session above them (the parent
  *    links, up to the top) comes too.
+ *  - ?projectLeads=N: the project's leads, newest activity first: every session in project N, a
+ *    verifier session left out, with no session of project N anywhere above it (isProjectLead in
+ *    shared/utils/sessionList.ts), retired ones included.
  *  - ?running=true: what the Running view draws: the sessions with a run open, a question open, or
  *    a run that ended in the last `sinceMinutes` (1 to 1440, default 30), each with its ancestors,
  *    the project trees of the leads among them (a lead and the same-project and no-project
@@ -374,6 +380,7 @@ export const SESSIONS_SINCE_MINUTES_DEFAULT = 30;
 const SESSIONS_SINCE_MINUTES_MAX = 1_440;
 
 const sinceMinutesMessage = `sinceMinutes must be a whole number from 1 to ${SESSIONS_SINCE_MINUTES_MAX}`;
+const projectLeadsMessage = 'projectLeads must be a project id';
 const limitMessage = `limit must be a whole number from 1 to ${SESSIONS_LIMIT_MAX}`;
 
 const IdsSchema = v.optional(
@@ -387,6 +394,16 @@ const IdsSchema = v.optional(
 export const SessionsQuerySchema = v.pipe(
   v.object({
     topLevel: v.optional(v.picklist(['true', 'false'], 'topLevel must be true or false')),
+    roots: v.optional(v.picklist(['true', 'false'], 'roots must be true or false')),
+    projectLeads: v.optional(
+      v.pipe(
+        v.string(),
+        v.regex(/^\d+$/, projectLeadsMessage),
+        v.transform(Number),
+        v.safeInteger(projectLeadsMessage),
+        v.minValue(1, projectLeadsMessage),
+      ),
+    ),
     ids: IdsSchema,
     ancestors: v.optional(v.picklist(['true', 'false'], 'ancestors must be true or false')),
     running: v.optional(v.picklist(['true', 'false'], 'running must be true or false')),
@@ -414,9 +431,14 @@ export const SessionsQuerySchema = v.pipe(
       [
         query.ids !== undefined,
         query.running === 'true',
-        query.topLevel === 'true' || query.limit !== undefined,
-      ].filter(Boolean).length <= 1,
-    'ids, running and topLevel/limit are separate reads: send one of them',
+        query.projectLeads !== undefined,
+        query.topLevel === 'true' || query.roots === 'true' || query.limit !== undefined,
+      ].filter(Boolean).length === 1,
+    'send exactly one read: ids, running=true, projectLeads, or topLevel=true, roots=true or limit',
+  ),
+  v.check(
+    (query) => query.topLevel !== 'true' || query.roots !== 'true',
+    'topLevel and roots are separate reads: send one of them',
   ),
   v.check(
     (query) => query.ancestors === undefined || query.ids !== undefined,

@@ -507,7 +507,7 @@ describe('what needs a session', () => {
       json: { error: 'Not signed in' },
       setCookie: [],
     });
-    expect((await send('GET', '/sessions', { cookie })).status).toBe(200);
+    expect((await send('GET', '/sessions?topLevel=true', { cookie })).status).toBe(200);
   });
 
   // Bug caught: the websocket upgrade not reading the session the hook found (every browser

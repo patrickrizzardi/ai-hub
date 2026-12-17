@@ -43,8 +43,6 @@ interface ConversationProps {
   readonly projectName: string;
   /** The agent this session is handed to, for the header's tag. */
   readonly handedToName: string;
-  /** Every session the page knows, for the hand-over dialog. */
-  readonly known: ReadonlyArray<SessionView>;
   readonly selectedAgentId: string;
   readonly onSelectAgent: (id: string) => void;
   /** Set on the switch to a successor: the session it replaced, which the notice links back to. */
@@ -90,7 +88,6 @@ export const Conversation = ({
   agentName,
   projectName,
   handedToName,
-  known,
   selectedAgentId,
   onSelectAgent,
   handedOffFrom,
@@ -191,7 +188,6 @@ export const Conversation = ({
             agentsRunning={below}
             live={session.state !== 'idle' || live.open}
             handedToName={handedToName}
-            known={known}
             contextText={contextText}
             openToolName={openToolName}
             {...(contents === null ? {} : { contents: <ContentsMenu model={contents} /> })}

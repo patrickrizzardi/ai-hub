@@ -10,6 +10,7 @@ import { TransportProvider } from '../library/api/http';
 import type { DoorVerdict } from './api/queries';
 import { pullListKeys } from './api/pullListQueries';
 import { PrProofPage } from './PrProofPage';
+import { sessionsReadFake } from '../sessions/sessionsReadFake';
 
 /*
  * The PR proof page through the real component tree, the network mocked at the HTTP boundary: the
@@ -139,8 +140,11 @@ const fakeHub = (
         if (path === '/projects') {
           return json([{ id: 7, name: 'orchard', githubUrl: 'https://github.com/acme/orchard' }]);
         }
-        if (['/agents', '/sessions'].includes(path)) {
+        if (path === '/agents') {
           return json([]);
+        }
+        if (path.startsWith('/sessions?')) {
+          return json(sessionsReadFake([], new URLSearchParams(path.slice('/sessions?'.length))));
         }
         return json({ error: `No fake route for ${path}` }, 404);
       },

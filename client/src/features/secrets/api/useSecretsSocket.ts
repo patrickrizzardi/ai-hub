@@ -6,7 +6,8 @@ import { planLimitsKey } from '../../../app/planLimits';
 import { libraryKeys } from '../../library/api/cache';
 import { readRowUpdated } from '../../library/api/rowUpdated';
 import { useReconnectingSocket } from '../../library/api/useReconnectingSocket';
-import { sessionKeys, swapSession } from '../../sessions/api/cache';
+import { swapSession } from '../../sessions/api/cache';
+import { sessionKeys } from '../../sessions/api/keys';
 import { secretKeys, swapAccount, swapProjectAccount, swapSecret } from './cache';
 
 /**
@@ -39,7 +40,7 @@ export const useSecretsSocket = (): void => {
     onOpen: () => {
       inBackground(client.invalidateQueries({ queryKey: secretKeys.all }));
       inBackground(client.invalidateQueries({ queryKey: libraryKeys.projects }));
-      inBackground(client.invalidateQueries({ queryKey: sessionKeys.every }));
+      inBackground(client.invalidateQueries({ queryKey: sessionKeys.running }));
     },
   });
 };

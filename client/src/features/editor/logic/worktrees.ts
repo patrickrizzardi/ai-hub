@@ -84,6 +84,9 @@ const agentRow = (
   return { worktree, mine: false, who, ...stateOf(session) };
 };
 
+export const worktreeSessionIds = (worktrees: ReadonlyArray<WorktreeView>): Array<string> =>
+  worktrees.flatMap((worktree) => (worktree.sessionId === null ? [] : [worktree.sessionId]));
+
 /** What the rows are read against: the agents' sessions and their names. */
 export interface RowContext {
   readonly sessions: ReadonlyArray<SessionView>;

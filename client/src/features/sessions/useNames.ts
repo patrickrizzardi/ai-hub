@@ -1,23 +1,29 @@
 import { useAgents, useProjects } from '../library/api/queries';
 import { dispatcherOf } from '../org/running/sessionTrees';
-import { useAllSessions } from './api/queries';
+import { useSessionsByIds } from './api/boundedReads';
 import type { SessionView } from './api/types';
 
-/** Agent and project names for a session row; a loading or deleted one reads as a plain word. */
-export const useNames = (): {
+/**
+ * Agent and project names for the session rows given; a loading or deleted one reads as a plain
+ * word. The sessions above the rows are read by id, which is where a hand-over's receiver and a
+ * dispatcher are found.
+ */
+export const useNames = (
+  rows: ReadonlyArray<SessionView> = [],
+): {
   agentName: (session: SessionView) => string;
   projectName: (session: SessionView) => string;
   /** The agent a handed-over session is with: the receiver's agent, else "an agent"; null if not handed over. */
   handedToName: (session: SessionView) => string | null;
-  /** The agent that dispatched a session, when that session is among `known` and is not handed over; else null. */
+  /** The agent that dispatched a session, when that session is read and is not handed over; else null. */
   dispatchedByName: (session: SessionView) => string | null;
-  /** Every session the user has, which the receiver of a hand-over is found in. */
-  known: ReadonlyArray<SessionView>;
 } => {
   const agents = useAgents();
   const projects = useProjects();
-  const every = useAllSessions();
-  const known = every.data ?? [];
+  const known =
+    useSessionsByIds(
+      rows.flatMap((row) => (row.parentSessionId === null ? [] : [row.parentSessionId])),
+    ).data ?? [];
   const knownById = new Map(known.map((candidate) => [candidate.id, candidate]));
   const agentNameOf = (session: SessionView): string => {
     if (session.agentId === null) {
@@ -26,7 +32,6 @@ export const useNames = (): {
     return agents.data?.find((agent) => agent.id === session.agentId)?.name ?? 'agent';
   };
   return {
-    known,
     handedToName: (session) => {
       if (session.handedTo === null) {
         return null;

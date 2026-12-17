@@ -12,7 +12,8 @@ import type { Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
 import { usePlanReviews } from '../lessons/api/queries';
 import { useSuggestions } from '../lessons/api/suggestionQueries';
-import { useAllSessions, useSessions } from '../sessions/api/queries';
+import { useRunningWindow } from '../sessions/api/boundedReads';
+import { useSessions } from '../sessions/api/queries';
 import { sessionEntry } from '../sessions/testServer';
 import { fakeSocketHub } from './fakeSocketHub';
 import { useInboxSocket } from './api/useInboxSocket';
@@ -41,7 +42,7 @@ const projectPaths = {
   '/agents': library.agents,
   '/projects': library.projects,
   '/sessions?topLevel=true': [],
-  '/sessions': [],
+  '/sessions?running=true&sinceMinutes=30': [],
   '/hub-suggestions': [],
   '/board/reviews': [],
   '/auth/me': { user: { id: 1, name: 'Grace Hopper', email: 'grace@example.com' } },
@@ -75,13 +76,13 @@ const PageLists = (): ReactElement => {
   const agents = useAgents().data;
   const projects = useProjects().data;
   const sessions = useSessions().data;
-  const everySession = useAllSessions().data;
+  const runningSessions = useRunningWindow().data;
   const suggestions = useSuggestions().data;
   const plans = usePlanReviews().data;
   const me = useMe().data;
   return (
     <p aria-label="Page lists">
-      {[agents, projects, sessions, everySession, suggestions, plans, me].every(
+      {[agents, projects, sessions, runningSessions, suggestions, plans, me].every(
         (list) => list !== undefined,
       )
         ? `loaded: ${agents?.map((agent) => agent.name).join(', ')}; ${sessions?.length ?? 0} sessions`

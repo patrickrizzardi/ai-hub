@@ -3,32 +3,15 @@ import type { QueryClient } from '@tanstack/react-query';
 import { inBackground } from '@/lib/background';
 
 import { isOwnerStarted } from '../logic/ownerStarted';
+import { swapInBoundedReads } from './boundedCache';
+import { sessionKeys } from './keys';
 import type { SessionTreeEntry, SessionView } from './types';
-
-/** Every key the Sessions page caches under; one place, so a swap and a fetch never disagree. */
-export const sessionKeys = {
-  all: ['sessions'] as const,
-  list: ['sessions', 'list'] as const,
-  /** Every session the user has, dispatched ones included: the org chart's Running view reads it. */
-  every: ['sessions', 'every'] as const,
-  session: (id: string) => ['sessions', 'one', id] as const,
-  tree: (id: string) => ['sessions', 'tree', id] as const,
-  trees: ['sessions', 'tree'] as const,
-  transcript: (id: string) => ['sessions', 'transcript', id] as const,
-  /** A session's images, the gallery's source (api/images.ts). */
-  images: (id: string) => ['sessions', 'images', id] as const,
-  /** A session's files (PDFs, text, Office documents) its messages carried (api/files.ts). */
-  files: (id: string) => ['sessions', 'files', id] as const,
-  /** The questions a session's agent asked you (api/questions.ts). */
-  questions: (id: string) => ['sessions', 'questions', id] as const,
-  handoverReceivers: (id: string) => ['sessions', 'handover-receivers', id] as const,
-};
 
 /**
  * Puts a pushed session row (rowUpdated, kind session) into every cache that shows it, in place of
  * what is there and with no refetch: the top-level list when it is one the owner started (never a
- * verifier session, which has no parent but is the hub's), the list
- * of every session, its own entry, and each cached tree that holds it. A session new to a tree (a dispatch just made) is
+ * verifier session, which has no parent but is the hub's), the bounded reads that hold it or would
+ * (boundedCache.ts), its own entry, and each cached tree that holds it. A session new to a tree (a dispatch just made) is
  * added to the tree of the session that dispatched it, after the rows already there, which is
  * the order a dispatch creates them in (GET /sessions/:id/tree lists the rest by creation).
  */
@@ -45,14 +28,7 @@ export const swapSession = (client: QueryClient, entry: SessionTreeEntry): void 
         : [...list, entry];
     });
   }
-  client.setQueryData<Array<SessionView>>(sessionKeys.every, (list) => {
-    if (list === undefined) {
-      return undefined;
-    }
-    return list.some((row) => row.id === entry.id)
-      ? list.map((row) => (row.id === entry.id ? entry : row))
-      : [...list, entry];
-  });
+  swapInBoundedReads(client, entry);
   client.setQueryData<SessionView>(sessionKeys.session(entry.id), (held) =>
     held === undefined ? undefined : entry,
   );
@@ -136,9 +112,9 @@ export const swapSessionView = (client: QueryClient, view: SessionView): void =>
     .flatMap(([, tree]) => tree ?? [])
     .find((row) => row.id === view.id);
   if (held === undefined) {
+    swapInBoundedReads(client, view);
     const keys: Array<ReadonlyArray<unknown>> = [
       sessionKeys.list,
-      sessionKeys.every,
       sessionKeys.session(view.id),
       sessionKeys.tree(view.id),
     ];

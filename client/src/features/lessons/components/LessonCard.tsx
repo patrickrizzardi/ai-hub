@@ -16,7 +16,7 @@ import { archivedReason, lessonReviewer, lessonWriter, targetWord } from '../log
 import type { Agent } from '../../library/api/types';
 import { shortDate } from '../../plan/logic/labels';
 import { Tag } from '../../plan/components/Atoms';
-import { useAllSessions } from '../../sessions/api/queries';
+import { useSessionsByIds } from '../../sessions/api/boundedReads';
 import type { OwnerMove } from '../logic/review';
 import { lessonStateOf, ownerMovesOf } from '../logic/review';
 import { dayTime, LessonPill } from './Atoms';
@@ -79,11 +79,11 @@ const SentLine = ({
   readonly lesson: LessonView;
   readonly agents: ReadonlyArray<Agent> | undefined;
 }): ReactElement | null => {
-  const sessions = useAllSessions().data;
+  const id = lesson.dispatchedSessionId;
+  const sessions = useSessionsByIds(id === null ? [] : [id]).data;
   if (lesson.dispatchedAt === null) {
     return null;
   }
-  const id = lesson.dispatchedSessionId;
   const session = id === null ? undefined : sessions?.find((one) => one.id === id);
   const agent =
     session === undefined

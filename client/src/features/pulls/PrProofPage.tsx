@@ -2,7 +2,7 @@ import type { ReactElement } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 
 import { useAgents, useProjects } from '../library/api/queries';
-import { useAllSessions } from '../sessions/api/queries';
+import { useSessionsByIds } from '../sessions/api/boundedReads';
 import { ProofBody } from './components/ProofBody';
 import { NoSuchAddress, ProofLoadFailed, ProofLoading } from './components/ProofStates';
 import { usePrProof } from './usePrProof';
@@ -21,10 +21,14 @@ const PrProof = ({ projectId, prNumber }: PrProofProps): ReactElement => {
   const [search] = useSearchParams();
   const projects = useProjects();
   const agents = useAgents();
-  const sessions = useAllSessions();
   const project = projects.data?.find((row) => row.id === projectId);
   const projectName = project?.name ?? null;
   const proof = usePrProof(projectId, prNumber, search.get('head'));
+  const sessions = useSessionsByIds(
+    (proof.shown?.view.drives ?? []).flatMap((entry) =>
+      entry.drive.sessionId === null ? [] : [entry.drive.sessionId],
+    ),
+  );
 
   if (proof.shown === null) {
     return proof.failure === null ? (

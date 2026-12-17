@@ -9,7 +9,8 @@ import { Spinner } from '@/components/ui/Spinner';
 import { projectLeads } from '../org/running/sessionTrees';
 import { useAgents, useProjects } from '../library/api/queries';
 import { sortedBy } from '../library/logic/libraryLists';
-import { useAllSessions, useSessions } from './api/queries';
+import { useProjectLeads } from './api/boundedReads';
+import { useSessions } from './api/queries';
 import type { SessionView } from './api/types';
 import { AgentPane } from './components/AgentPane';
 import { Conversation } from './components/Conversation';
@@ -30,13 +31,13 @@ import { useSessionActions } from './useSessionActions';
 import { useStickyDefault } from './useStickyDefault';
 
 /**
- * The sessions the list is built from: the ones the owner started, or, on a project's tab, every
- * session, since the project's leads are mostly dispatched ones that the top-level list leaves out.
+ * The sessions the list is built from: the ones the owner started, or, on a project's tab, the
+ * project's leads, since they are mostly dispatched ones that the top-level list leaves out.
  */
 const useListedSessions = (projectId: number | undefined): ReturnType<typeof useSessions> => {
   const topLevel = useSessions();
-  const every = useAllSessions();
-  return projectId === undefined ? topLevel : every;
+  const leads = useProjectLeads(projectId);
+  return projectId === undefined ? topLevel : leads;
 };
 
 /** What an open session works in, as the start panel's project choice: No project, its project, or neither. */
@@ -152,7 +153,7 @@ export const SessionsPage = ({ projectId, talk, onTalked }: SessionsPageProps): 
   const sessions = useListedSessions(projectId);
   const agents = useAgents();
   const projectList = useProjects();
-  const names = useNames();
+  const names = useNames(sessions.data);
   const [store] = useState(createLiveStore);
   const [pickedAgent, setPickedAgent] = useState<{ root: string; id: string } | null>(null);
   // a draft is the start panel and its list row; it holds the project of the session left behind
@@ -253,7 +254,6 @@ export const SessionsPage = ({ projectId, talk, onTalked }: SessionsPageProps): 
         agentName={names.agentName}
         projectName={names.projectName(session)}
         handedToName={names.handedToName(session) ?? 'an agent'}
-        known={names.known}
         selectedAgentId={selectedAgentId}
         onSelectAgent={pick}
         handedOffFrom={handOff.handedOffFrom}

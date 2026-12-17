@@ -512,13 +512,13 @@ describe('which account a turn runs on', () => {
   ] as const)('is %s', async (_case, session, account, source) => {
     const id = w.sessions[session] ?? '';
     const expected = w[account];
-    const listed = (await h.api(w.user, 'GET', `${api}/sessions`)).json as Array<{
+    const listed = (await h.api(w.user, 'GET', `${api}/sessions?ids=${id}`)).json as Array<{
       id: string;
       accountId: number;
       accountName: string;
       accountSource: string;
     }>;
-    const row = listed.find((one) => one.id === id);
+    const [row] = listed;
     expect([row?.accountId, row?.accountSource]).toEqual([expected, source]);
     expect(await accountForTurn(w.user, id)).toEqual({
       accountId: expected,

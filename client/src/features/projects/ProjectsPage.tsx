@@ -11,7 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
 import { useOrg } from '@/features/org/api/queries';
 import type { Running } from '@/features/org/running/useRunning';
 import { useRunning } from '@/features/org/running/useRunning';
-import { useAllSessions } from '@/features/sessions/api/queries';
+import { useProjectLeads } from '@/features/sessions/api/boundedReads';
 import { SessionsPage } from '@/features/sessions/SessionsPage';
 import { inBackground } from '@/lib/background';
 import { useMediaQuery } from '@/lib/useMediaQuery';
@@ -46,6 +46,7 @@ import { useProjectAttach } from './createProject';
 import { NewProjectDialog } from './NewProjectDialog';
 import type { ProjectActivity } from './projectActivity';
 import { activityByProject, quietProject } from './projectActivity';
+import { useActivityRows } from './useActivityRows';
 import { ProjectHeader } from './ProjectHeader';
 import { newestLead } from './leadSession';
 import type { RailControls } from './ProjectRail';
@@ -305,7 +306,7 @@ const ProjectWorkspace = ({
   // Talk to lead pressed and not yet carried out: the Sessions tab takes the message box once it
   // shows; `start` when the project has no lead to talk to, so a new session is drafted first
   const [talk, setTalk] = useState<{ readonly start: boolean } | null>(null);
-  const sessions = useAllSessions();
+  const leads = useProjectLeads(project.id);
   // the project whose Editor has been shown on this visit: its frame stays mounted from then on
   const [editorSeen, setEditorSeen] = useState<number | null>(null);
   const overviewTab = useRef<HTMLButtonElement>(null);
@@ -361,9 +362,8 @@ const ProjectWorkspace = ({
           onOpenEditor={editing ? null : () => go('editor')}
           onTalkToLead={() => {
             // the project's newest lead, else the start panel for this project
-            const lead =
-              sessions.data === undefined ? undefined : newestLead(sessions.data, project.id);
-            setTalk({ start: sessions.data !== undefined && lead === undefined });
+            const lead = leads.data === undefined ? undefined : newestLead(leads.data, project.id);
+            setTalk({ start: leads.data !== undefined && lead === undefined });
             inBackground(
               Promise.resolve(
                 navigate(
@@ -529,10 +529,10 @@ export const ProjectsPage = (): ReactElement => {
   // the worktree picked in each project's Editor on this visit
   const [editorPicks, setEditorPicks] = useState<ReadonlyMap<number, number>>(new Map());
 
-  const everySession = useAllSessions().data;
+  const activityRows = useActivityRows();
   const activity = useMemo(
-    () => activityByProject(running.sessions, everySession ?? []),
-    [running.sessions, everySession],
+    () => activityByProject(running.sessions, activityRows ?? []),
+    [running.sessions, activityRows],
   );
   const activityOf = (id: number): ProjectActivity => activity.get(id) ?? quietProject;
 

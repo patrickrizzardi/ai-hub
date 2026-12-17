@@ -601,7 +601,7 @@
   },
   "client/src/features/artifacts/ArtifactViewerPage.tsx": {
     "local/no-prose-comments": {
-      "count": 3
+      "count": 2
     }
   },
   "client/src/features/artifacts/ArtifactsPage.tsx": {
@@ -3801,7 +3801,7 @@
   },
   "client/src/features/sessions/api/cache.ts": {
     "local/no-prose-comments": {
-      "count": 11
+      "count": 6
     }
   },
   "client/src/features/sessions/api/files.ts": {
@@ -3816,7 +3816,7 @@
   },
   "client/src/features/sessions/api/queries.ts": {
     "local/no-prose-comments": {
-      "count": 17
+      "count": 16
     }
   },
   "client/src/features/sessions/api/questions.ts": {
@@ -3866,7 +3866,7 @@
   },
   "client/src/features/sessions/components/Conversation.tsx": {
     "local/no-prose-comments": {
-      "count": 11
+      "count": 10
     }
   },
   "client/src/features/sessions/components/FileList.tsx": {
@@ -3881,12 +3881,12 @@
   },
   "client/src/features/sessions/components/HandoverControls.tsx": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 7
     }
   },
   "client/src/features/sessions/components/HandoverDialog.tsx": {
     "local/no-prose-comments": {
-      "count": 8
+      "count": 7
     }
   },
   "client/src/features/sessions/components/HeaderCountButton.tsx": {
@@ -3946,7 +3946,7 @@
   },
   "client/src/features/sessions/components/SessionHeader.tsx": {
     "local/no-prose-comments": {
-      "count": 15
+      "count": 14
     }
   },
   "client/src/features/sessions/components/SessionList.tsx": {
@@ -4181,7 +4181,7 @@
   },
   "client/src/features/sessions/useNames.ts": {
     "local/no-prose-comments": {
-      "count": 5
+      "count": 4
     }
   },
   "client/src/features/sessions/useObserverPanel.ts": {
