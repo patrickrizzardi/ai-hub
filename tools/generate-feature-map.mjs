@@ -17,7 +17,6 @@ const featureOf = (file) => {
 const MAP_FILE = 'feature-map.json';
 const SHELL_ID = 'app-shell';
 const GIT_LIST_ARGUMENTS = ['ls-files', '--cached', '--others', '--exclude-standard', '-z'];
-const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const PARSED_FILE = /\.(?:[cm]?[jt]sx?|vue)$/;
 const IMPORT = /\b(?:from\s*|import\s*(\()?\s*)(['"])([^'"]+)\2/g;
 const PARAM_SEGMENT = /^:([A-Za-z0-9_]+)(\([^)]*\))?([?*+]?)$/;
@@ -47,7 +46,6 @@ const readAliases = () => {
 const files = listFiles();
 const fileSet = new Set(files);
 const aliases = readAliases();
-const isProduction = (file) => !TEST_FILE.test(file);
 
 const baseOf = (specifier, fromFile) => {
   const alias = aliases.find(([prefix]) => specifier.startsWith(prefix));
@@ -90,14 +88,6 @@ const reach = (seeds) => {
   return reached;
 };
 
-const stemOf = (file) => `${path.posix.dirname(file)}/${path.posix.basename(file).split('.')[0]}`;
-
-const withTests = (covered) => {
-  const stems = new Set([...covered].filter(isProduction).map(stemOf));
-  const tests = files.filter((file) => !isProduction(file) && stems.has(stemOf(file)));
-  return new Set([...covered, ...tests]);
-};
-
 const ancestorDirectories = (file) => {
   const segments = path.posix.dirname(file).split('/');
   return segments
@@ -106,7 +96,7 @@ const ancestorDirectories = (file) => {
 };
 
 const byDirectory = new Map();
-for (const file of files.filter(isProduction)) {
+for (const file of files) {
   for (const directory of ancestorDirectories(file)) {
     if (!byDirectory.has(directory)) byDirectory.set(directory, []);
     byDirectory.get(directory).push(file);
@@ -197,25 +187,32 @@ const groupByFeature = (leaves) => {
 const buildEntries = (features, sharedFiles) => {
   if (features.size === 0) return [];
   const isShared = new Set(sharedFiles);
-  const coverage = [...features].map(([id, { routes, ownedDirs, seeds }]) => {
-    const owned = files.filter((file) =>
-      [...ownedDirs].some((directory) => file.startsWith(`${directory}/`)),
-    );
-    const reached = [...reach([...seeds]), ...owned].filter((file) => !isShared.has(file));
-    const covered = withTests(new Set(reached));
-    return { id, routes: [...routes].sort(), covered };
-  });
   const entryFiles = ENTRY_FILES.filter((file) => fileSet.has(file));
   if (entryFiles.length === 0) {
     throw new Error(
       `None of ${ENTRY_FILES.join(', ')} exists. Fix ENTRY_FILES in tools/generate-feature-map.mjs.`,
     );
   }
-  const ownedByFeatures = new Set(coverage.flatMap(({ covered }) => [...covered]));
   const shellSeeds = [...entryFiles, ...sharedFiles];
-  const shellFiles = [...reach(shellSeeds)].filter((file) => !ownedByFeatures.has(file));
-  const shellCovered = withTests(new Set(shellFiles));
-  for (const file of ownedByFeatures) shellCovered.delete(file);
+  const featureReaches = [...features].map(([, { seeds }]) => reach([...seeds]));
+  const shellReach = reach(shellSeeds);
+  const isReachedByApp = new Set([
+    ...featureReaches.flatMap((reached) => [...reached]),
+    ...shellReach,
+  ]);
+  const coverage = [...features].map(([id, { routes, ownedDirs }], position) => {
+    const owned = files.filter(
+      (file) =>
+        isReachedByApp.has(file) &&
+        [...ownedDirs].some((directory) => file.startsWith(`${directory}/`)),
+    );
+    const covered = new Set(
+      [...featureReaches[position], ...owned].filter((file) => !isShared.has(file)),
+    );
+    return { id, routes: [...routes].sort(), covered };
+  });
+  const ownedByFeatures = new Set(coverage.flatMap(({ covered }) => [...covered]));
+  const shellCovered = new Set([...shellReach].filter((file) => !ownedByFeatures.has(file)));
   const allRoutes = [...new Set(coverage.flatMap(({ routes }) => routes))].sort();
   const toEntry = (id, routes, paths) => ({ id, title: humanize(id), routes, paths: paths.sort() });
   return [
@@ -232,11 +229,9 @@ const linesOnlyIn = (side, other) => {
 
 const run = async () => {
   const { leaves, sharedFiles } = await readRoutes({
-    files,
     fileSet,
     resolveImport,
     joinRoutePath,
-    isProduction,
   });
   const entries = buildEntries(groupByFeature(leaves), sharedFiles);
   const mapPath = path.resolve(MAP_FILE);
