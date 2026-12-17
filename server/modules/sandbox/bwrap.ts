@@ -57,7 +57,7 @@ export const bwrapBinary = (): string => {
   return bwrapPath;
 };
 
-export const AGENT_NICENESS = 10;
+export const AGENT_NICENESS = 19;
 
 let niceProgram: string | null = null;
 
