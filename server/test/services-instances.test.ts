@@ -27,6 +27,7 @@ import type { AdminTarget, ServiceDefinition } from '../modules/services/definit
 import type { Clock, Instances, StartHook } from '../modules/services/instances';
 import type { InstanceEvent } from '../modules/services/state';
 import { fakeClock } from './fakeClock';
+import type { FakeClock } from './fakeClock';
 import { daemonTime, startFakeDaemon } from './fakeDaemon';
 import type { FakeDaemon } from './fakeDaemon';
 import { startScratchDatabase } from './harness';
@@ -121,6 +122,46 @@ const onlyContainer = (): NonNullable<ReturnType<FakeDaemon['containers']['get']
   const [container] = [...fake.containers.values()];
   if (container === undefined) throw new Error('no container');
   return container;
+};
+
+// The health poll's sleep, in ms: what `make` gives the module as pollMs.
+const POLL_MS = 5;
+
+// Moves the fake clock one health poll at a time, as the start's wait reaches each, until `until`
+// holds or `attempt` (a promise that never rejects) settles, so a start that times a wait on that
+// clock runs through its windows with no real waiting. Answers whether `attempt` settled.
+const driveClock = async (
+  clock: FakeClock,
+  attempt: Promise<unknown>,
+  until: () => Promise<boolean>,
+): Promise<boolean> => {
+  let ended = false;
+  const ending = attempt.then(
+    () => undefined,
+    () => undefined,
+  );
+  void ending.then(() => {
+    ended = true;
+  });
+  while (!ended && !(await until())) {
+    await Promise.race([clock.whenSet(POLL_MS), ending]);
+    clock.advance(POLL_MS);
+  }
+  return ended;
+};
+
+const driveToEnd = async (clock: FakeClock, attempt: Promise<unknown>): Promise<void> => {
+  await driveClock(clock, attempt, async () => Promise.resolve(false));
+};
+
+const driveToRecovery = async (
+  clock: FakeClock,
+  attempt: Promise<unknown>,
+  instances: Instances,
+  id: number,
+): Promise<Awaited<ReturnType<Instances['find']>>> => {
+  await driveClock(clock, attempt, async () => (await instances.find(id)).recovery != null);
+  return instances.find(id);
 };
 
 // What `read` answers once `done` holds for it, waiting on the work a timer began (a lease ending,
@@ -392,10 +433,13 @@ describe('the one door', () => {
   // daemon's 200 progress stream taken as a success; a progress stream cut short mid-line failing
   // with a bare JSON SyntaxError, or taken as a success.
   test('a start times out, and a failed or broken-off pull fails the start', async () => {
-    const instances = make({ startTimeoutMs: 30, startingCapMs: 60 });
+    const clock = fakeClock();
+    const instances = make({ clock, startTimeoutMs: 30, startingCapMs: 60 });
     fake.behaviour.health = 'never';
     const instance = await instances.findOrCreate(postgres18());
-    const timedOut = await errorOf(instances.ensureRunning(instance.id));
+    const timing = errorOf(instances.ensureRunning(instance.id));
+    await driveToEnd(clock, timing);
+    const timedOut = await timing;
     expect((timedOut as Error).message).toBe(
       'Postgres 18 did not start: It was still starting after 0.06 s, the longest the hub waits',
     );
@@ -427,7 +471,13 @@ describe('the one door', () => {
     const pushed: Array<unknown> = [];
     setRowUpdatePublisher((_user, message) => pushed.push(message));
     try {
-      const instances = make({ startTimeoutMs: 30, startingCapMs: 5000, recoveryReportMs: 5 });
+      const clock = fakeClock();
+      const instances = make({
+        clock,
+        startTimeoutMs: 30,
+        startingCapMs: 5000,
+        recoveryReportMs: 5,
+      });
       fake.behaviour.health = 'never';
       const probe =
         '2026-11-12 23:01:38.785 UTC [2749] FATAL:  the database system is not yet accepting connections';
@@ -438,10 +488,7 @@ describe('the one door', () => {
       ];
       const instance = await instances.findOrCreate(postgres18());
       const done = instances.ensureRunning(instance.id);
-      const recovering = await eventually(
-        async () => instances.find(instance.id),
-        (view) => view.recovery != null,
-      );
+      const recovering = await driveToRecovery(clock, errorOf(done), instances, instance.id);
       expect(recovering.state).toBe('starting');
       expect(recovering.recovery?.logLines).toEqual([
         '2026-11-12 23:01:38.961 UTC [32] LOG:  redo in progress, elapsed time: 90.00 s, current LSN: 0/F3ED00B0 for [secret: Postgres admin password]',
@@ -450,6 +497,7 @@ describe('the one door', () => {
       expect(Number.isNaN(Date.parse(recovering.recovery?.since ?? ''))).toBe(false);
       expect(fake.calls.some((call) => call.endsWith('/stop'))).toBe(false);
       onlyContainer().health = 'healthy';
+      await driveToEnd(clock, errorOf(done));
       const running = await done;
       expect([running.state, running.recovery, starts()]).toEqual(['running', null, 1]);
       expect(onlyContainer().status).toBe('running');
@@ -481,7 +529,8 @@ describe('the one door', () => {
   // must each fail the start and be stopped; the failure keeps the recovery's log lines without
   // the probe noise.
   test('a container that is still starting at the cap, exits, or turns unhealthy fails the start and is stopped', async () => {
-    const instances = make({ startTimeoutMs: 20, startingCapMs: 150, recoveryReportMs: 5 });
+    const clock = fakeClock();
+    const instances = make({ clock, startTimeoutMs: 20, startingCapMs: 150, recoveryReportMs: 5 });
     fake.behaviour.health = 'never';
     const probe = '2026-11-12 23:01:38.785 UTC [2749] FATAL:  the database system is starting up';
     // an earlier failed statement: its error names a constraint, and the lines after it carry what
@@ -495,7 +544,9 @@ describe('the one door', () => {
       'LOG:  redo in progress',
     ];
     const instance = await instances.findOrCreate(postgres18());
-    const capped = await errorOf(instances.ensureRunning(instance.id));
+    const capping = errorOf(instances.ensureRunning(instance.id));
+    await driveToEnd(clock, capping);
+    const capped = await capping;
     expect((capped as Error).message).toBe(
       'Postgres 18 did not start: It was still starting after 0.15 s, the longest the hub waits',
     );
@@ -514,11 +565,9 @@ describe('the one door', () => {
       [() => (onlyContainer().health = 'unhealthy'), 'Its health check failed', 'other'],
     ] as const) {
       const attempt = errorOf(instances.ensureRunning(instance.id));
-      await eventually(
-        async () => instances.find(instance.id),
-        (view) => view.recovery != null,
-      );
+      await driveToRecovery(clock, attempt, instances, instance.id);
       change();
+      await driveToEnd(clock, attempt);
       expect(((await attempt) as Error).message).toBe(`Postgres 18 did not start: ${reason}`);
       expect(onlyContainer().status).toBe('exited');
       expect(startFailureCause((await instances.find(instance.id)).failure ?? '')).toBe(cause);
@@ -530,17 +579,20 @@ describe('the one door', () => {
   // visible for minutes; or the stop that cut the start short marked the instance failed, wiped
   // its volume, or left the container running; or the start's callers were left waiting.
   test('a stop while a start shows a recovery ends the start at once and stops the instance, its data kept', async () => {
-    const instances = make({ startTimeoutMs: 20, startingCapMs: 60_000, recoveryReportMs: 5 });
+    const clock = fakeClock();
+    const instances = make({
+      clock,
+      startTimeoutMs: 20,
+      startingCapMs: 60_000,
+      recoveryReportMs: 5,
+    });
     fake.behaviour.health = 'never';
     fake.behaviour.logs = ['LOG:  redo in progress'];
     const instance = await instances.findOrCreate(volumeBacked());
     const attempt = errorOf(instances.ensureRunning(instance.id));
     // a second caller that joins the start gets its ending too
     const joined = errorOf(instances.ensureRunning(instance.id));
-    await eventually(
-      async () => instances.find(instance.id),
-      (view) => view.recovery != null,
-    );
+    await driveToRecovery(clock, attempt, instances, instance.id);
     const stopped = await instances.stop(instance.id).done;
     expect([stopped.state, stopped.failure, stopped.recovery]).toEqual(['stopped', null, null]);
     // a stopped start is not a failed one (services_start's cooldown reads the code)
@@ -559,16 +611,19 @@ describe('the one door', () => {
   // a recovering instance queued behind the start's lock for up to the 10 minute cap (here a minute,
   // so the test times out).
   test('a wipe or removal while a start shows a recovery ends the start at once and deletes the data', async () => {
-    const instances = make({ startTimeoutMs: 20, startingCapMs: 60_000, recoveryReportMs: 5 });
+    const clock = fakeClock();
+    const instances = make({
+      clock,
+      startTimeoutMs: 20,
+      startingCapMs: 60_000,
+      recoveryReportMs: 5,
+    });
     fake.behaviour.health = 'never';
     const wiped = await instances.findOrCreate(volumeBacked());
     const removed = await instances.findOrCreate(volumeBacked());
     const attempts = [wiped, removed].map(async ({ id }) => errorOf(instances.ensureRunning(id)));
-    for (const { id } of [wiped, removed]) {
-      await eventually(
-        async () => instances.find(id),
-        (view) => view.recovery != null,
-      );
+    for (const [index, { id }] of [wiped, removed].entries()) {
+      await driveToRecovery(clock, attempts[index] as Promise<unknown>, instances, id);
     }
     const view = await instances.wipe(wiped.id).done;
     await instances.remove(removed.id, async () => Promise.resolve());
@@ -583,19 +638,24 @@ describe('the one door', () => {
   // refuses still ending the start of the session that holds it, so a refused owner click kills the
   // agent's start with "stopped while it was starting".
   test('a wipe or removal a lease refuses leaves the recovering start running', async () => {
-    const instances = make({ startTimeoutMs: 20, startingCapMs: 60_000, recoveryReportMs: 5 });
+    const clock = fakeClock();
+    const instances = make({
+      clock,
+      startTimeoutMs: 20,
+      startingCapMs: 60_000,
+      recoveryReportMs: 5,
+    });
     fake.behaviour.health = 'never';
     const instance = await instances.findOrCreate(postgres18());
     const lease = instances.acquireLease(instance.id, 'session-a');
     const attempt = errorOf(instances.ensureRunning(instance.id));
-    await eventually(
-      async () => instances.find(instance.id),
-      (view) => view.recovery != null,
-    );
+    await driveToRecovery(clock, attempt, instances, instance.id);
     // both queue behind the start's lock, which they must not end: the lease refuses them
     const wipeRefused = errorOf(instances.wipe(instance.id).done);
     const removeRefused = errorOf(instances.remove(instance.id, async () => Promise.resolve()));
-    await Bun.sleep(30);
+    let pollsLeft = 3;
+    const ended = await driveClock(clock, attempt, async () => --pollsLeft < 0);
+    expect(ended).toBe(false);
     const stillStarting = await instances.find(instance.id);
     expect([stillStarting.state, stillStarting.recovery === null]).toEqual(['starting', false]);
     // the start ends only with the owner's Stop (no lease check), after which the queued ones run
