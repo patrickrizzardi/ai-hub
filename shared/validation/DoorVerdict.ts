@@ -48,9 +48,9 @@ import * as v from 'valibot';
  *                   whole, or whether the project is ready could not be read
  *   wouldAutoMerge  the project is ready, CI is green (at least one check, none failed or pending),
  *                   every check the manifest maps passed, and, when the manifest maps `ui-proof`,
- *                   every changed file is in a feature-map entry (`feature-map.json` at the
- *                   repository root, read at the head SHA) whose routes a finished drive of that
- *                   head visited
+ *                   every feature-map entry (`feature-map.json` at the repository root, read at
+ *                   the head SHA) that a changed file touches has its routes visited by a finished
+ *                   drive of that head (files no entry maps are not checked and hold no pull request)
  *   noProof         everything else; the reasons name what is missing. A pull request GitHub
  *                   reports as conflicting with its base (mergeable false, state dirty, read with
  *                   the pull request the verdict already reads) is noProof with a `conflict`
