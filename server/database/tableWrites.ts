@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { QueryTypes } from 'sequelize';
 import type { QueryOptions, Sequelize } from 'sequelize';
+import { tablesWrittenByTriggersOn } from './triggerWrites';
 
 interface ReadTracker {
   tablesRead: Set<string>;
@@ -118,17 +119,12 @@ const tablesWrittenBy = (sql: string, tables: Set<string>): TableWrite => {
   return { tables: quotedTablesIn(sql, tables), deletes: true };
 };
 
-const TABLES_WRITTEN_BY_TRIGGER: Record<string, Array<string>> = {
-  tasks: ['sshAccess'],
-  boardPlans: ['sshAccess'],
-};
-
 const recordWrite = ({ tables, deletes }: TableWrite): void => {
   writeSequence += 1;
   for (const table of tables) {
     lastWriteSequence.set(table, writeSequence);
     if (deletes) lastDeleteSequence.set(table, writeSequence);
-    for (const triggered of TABLES_WRITTEN_BY_TRIGGER[table] ?? []) {
+    for (const triggered of tablesWrittenByTriggersOn(table)) {
       lastWriteSequence.set(triggered, writeSequence);
     }
   }
