@@ -13,6 +13,7 @@ import { TransportProvider } from '../library/api/http';
 import type { Transport } from '../library/api/http';
 import type { Wire } from '../library/api/types';
 import { ArtifactViewerPage } from './ArtifactViewerPage';
+import { sessionsReadFake } from '../sessions/sessionsReadFake';
 
 /*
  * The viewer's proof frames through the real component tree, with the network mocked at the HTTP
@@ -99,8 +100,11 @@ const fakeHub = (detail: Detail, newestVerdictHead: string | null = null): Hub =
         if (path === '/projects/7/pulls/42/door-verdicts') {
           return json(newestVerdictHead === null ? [] : [{ headSha: newestVerdictHead }]);
         }
-        if (['/artifacts', '/agents', '/projects', '/sessions'].includes(path)) {
+        if (['/artifacts', '/agents', '/projects'].includes(path)) {
           return json([]);
+        }
+        if (path.startsWith('/sessions?')) {
+          return json(sessionsReadFake([], new URLSearchParams(path.slice('/sessions?'.length))));
         }
         return json({ error: `No fake route for ${path}` }, 404);
       },

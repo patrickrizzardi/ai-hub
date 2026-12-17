@@ -15,7 +15,7 @@ import { useProjects } from '../library/api/queries';
 import type { Project } from '../library/api/types';
 import { useServiceVariables } from '../services/api/attachments';
 import { useAllAttachments } from '../services/api/queries';
-import { useAllSessions } from '../sessions/api/queries';
+import { useRunningWindow } from '../sessions/api/boundedReads';
 import { useAccounts, useSecrets } from './api/queries';
 import { HubZone } from './components/HubZone';
 import { ProjectSecretsTable, ServiceVariablesFailed } from './components/ProjectSecrets';
@@ -91,7 +91,7 @@ const Page = ({
   readonly accounts: ReadonlyArray<AccountView>;
   readonly projects: ReadonlyArray<Project>;
 }): ReactElement => {
-  const sessions = useAllSessions();
+  const sessions = useRunningWindow();
   const variables = useServiceVariables();
   const attachments = useAllAttachments();
   const [dialog, setDialog] = useState<OpenDialog>(null);
@@ -193,7 +193,7 @@ const Page = ({
         projects={projects}
         secrets={secrets}
         accounts={accounts}
-        sessions={sessions.data ?? (sessions.isError ? 'failed' : 'loading')}
+        sessions={sessions.data?.rows ?? (sessions.isError ? 'failed' : 'loading')}
       />
     </div>
   );

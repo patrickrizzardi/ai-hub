@@ -617,7 +617,7 @@ describe("one user's session, reached by another", () => {
     const missing = await h.api(b.user, 'GET', `/api/v1/sessions/${crypto.randomUUID()}`);
     expect(theirs.status).toBe(404);
     expect(theirs.json).toEqual(missing.json);
-    const list = await h.api(b.user, 'GET', '/api/v1/sessions');
+    const list = await h.api(b.user, 'GET', '/api/v1/sessions?limit=200');
     expect(list.status).toBe(200);
     expect(list.json).toEqual([]);
     expect((await h.api(b.user, 'GET', '/api/v1/sessions?topLevel=true')).json).toEqual([]);
@@ -2588,7 +2588,7 @@ describe("a session's state, runs and tree", () => {
 
     const top = await h.api(u.user, 'GET', '/api/v1/sessions?topLevel=true');
     expect(top.json.map((view: SessionView) => view.id)).toEqual([watched]);
-    const every = await h.api(u.user, 'GET', '/api/v1/sessions');
+    const every = await h.api(u.user, 'GET', '/api/v1/sessions?limit=200');
     const viewOf = (id: string): SessionView | undefined =>
       every.json.find((view: SessionView) => view.id === id);
     expect(viewOf(observer)?.observes).toBe(watched);
@@ -2634,7 +2634,7 @@ describe("a session's state, runs and tree", () => {
     const handedOver = await make({ parentSessionId: root, handedOver: true, mode: 'consult' });
     const retired = await make({ retired: true, noProject: true });
 
-    const listed = await h.api(u.user, 'GET', '/api/v1/sessions');
+    const listed = await h.api(u.user, 'GET', '/api/v1/sessions?limit=200');
     const topLevel = await h.api(u.user, 'GET', '/api/v1/sessions?topLevel=true');
     expect(listed.json).toHaveLength(5);
     for (const id of [root, dispatched, held, handedOver, retired]) {
@@ -2730,7 +2730,7 @@ describe("a session's state, runs and tree", () => {
       response.json.map((view) => view.id);
     const top = await h.api(u.user, 'GET', '/api/v1/sessions?topLevel=true');
     expect(ids(top).toSorted()).toEqual([root, otherTop].toSorted());
-    const every = await h.api(u.user, 'GET', '/api/v1/sessions');
+    const every = await h.api(u.user, 'GET', '/api/v1/sessions?limit=200');
     expect(ids(every)).toHaveLength(6);
     expect(every.json.find((view: SessionView) => view.id === verifier)?.verifiesTaskId).toBe(
       taskId,

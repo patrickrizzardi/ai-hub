@@ -29,7 +29,7 @@ export const DockChat = ({
   const { session, entries, failure, follow } = useOpenSession(sessionId);
   const actions = useSessionActions({ store, follow, entries, draftId: null });
   const agents = useAgents();
-  const names = useNames();
+  const names = useNames(session === undefined ? [] : [session]);
   if (session === undefined) {
     return failure === null ? (
       <Spinner className="m-auto" label="Loading the chat" />
@@ -53,7 +53,6 @@ export const DockChat = ({
       agentName={names.agentName}
       projectName={names.projectName(session)}
       handedToName={names.handedToName(session) ?? 'an agent'}
-      known={names.known}
       selectedAgentId={sessionId}
       onSelectAgent={onSelectAgent}
       handedOffFrom={null}

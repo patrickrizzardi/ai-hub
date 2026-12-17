@@ -22,13 +22,16 @@ import { readRowUpdated } from '../../library/api/rowUpdated';
 import { applyChecklistStep, applyChecklistTask } from '../checklist/api';
 import { oldestAwaiting } from '../logic/live';
 import type { LiveStore } from '../logic/liveStore';
-import { sessionKeys, swapSession } from './cache';
+import { swapSession } from './cache';
+import { sessionKeys, socketKeptSessionReads } from './keys';
 import { addFile } from './files';
 import { addImage } from './images';
 import { swapQuestion } from './questions';
 import type { FlowMessage, SessionEvent, Transcript } from './types';
 
-const shellKeptLists: ReadonlySet<unknown> = new Set([sessionKeys.list[1], sessionKeys.every[1]]);
+const shellKeptLists: ReadonlySet<unknown> = new Set(
+  socketKeptSessionReads.map((queryKey) => queryKey[1]),
+);
 
 /** Every session event type; a frame with another `type` is not a session event. */
 const eventTypes: ReadonlySet<string> = new Set([

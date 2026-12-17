@@ -24,6 +24,7 @@ import type {
 import type { ArtifactRow } from '../artifacts/api/types';
 import type { OrgGroup, OrgSeat } from '../org/api/types';
 import type { SessionsServer } from '../sessions/testServer';
+import { sessionsReadFake } from '../sessions/sessionsReadFake';
 import type { SocketLike, Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
 import type { Project } from '../library/api/types';
@@ -336,9 +337,6 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
   const editorAnswer = fakeEditor(seed);
   const orgFake = fakeOrg(library, seed.org);
   const answer = (method: string, path: string, body: unknown): Response | undefined => {
-    if (method === 'GET' && path === '/sessions') {
-      return json([]);
-    }
     const editing = editorAnswer(method, path, body);
     if (editing !== undefined) {
       return editing;
@@ -426,6 +424,9 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
     if (held !== undefined) {
       requests.push({ method, path, body });
       return held;
+    }
+    if (method === 'GET' && path === '/sessions') {
+      return json(sessionsReadFake([], url.searchParams));
     }
     const mine =
       planRoutes(plans, planEdits, { method, path, body }) ??

@@ -14,6 +14,7 @@ import { Tooltip } from '@/components/ui/Tooltip';
 import { useNow } from '@/lib/clock';
 
 import type { ApiError } from '../../library/api/http';
+import { useSessionsByIds } from '../api/boundedReads';
 import { useHandOver, useHandoverReceivers } from '../api/queries';
 import type { HandoverReceiver, HandoverReceivers, SessionView } from '../api/types';
 import { clockOf } from '../logic/present';
@@ -82,15 +83,16 @@ const blockedReason = ({ receivers, receiver, note, sending }: Blocking): string
 const ReceiverChoice = ({
   receivers,
   chosen,
-  known,
   onPick,
 }: {
   readonly receivers: UseQueryResult<HandoverReceivers, ApiError>;
   readonly chosen: HandoverReceiver | undefined;
-  readonly known: ReadonlyArray<SessionView>;
   readonly onPick: (sessionId: string) => void;
 }): ReactElement => {
   const now = useNow();
+  const known = useSessionsByIds(
+    receivers.data?.receivers.map((receiver) => receiver.sessionId) ?? [],
+  ).data;
   if (receivers.error !== null) {
     return (
       <InlineNotice tone="warn" boxed>
@@ -113,7 +115,7 @@ const ReceiverChoice = ({
       segments={receivers.data.receivers.map((candidate) =>
         receiverSegment(
           candidate,
-          known.find((row) => row.id === candidate.sessionId),
+          known?.find((row) => row.id === candidate.sessionId),
           now,
         ),
       )}
@@ -124,8 +126,6 @@ const ReceiverChoice = ({
 interface HandoverDialogProps {
   /** The session being handed over. */
   readonly session: SessionView;
-  /** Every session the page knows, so a receiver's row can say how long it has been in its state. */
-  readonly known: ReadonlyArray<SessionView>;
   readonly onClose: () => void;
 }
 
@@ -135,7 +135,7 @@ interface HandoverDialogProps {
  * a fresh list of receivers. A refusal shows its reason under the buttons and leaves the choice
  * and the note as they were; a hand-over that lands closes it.
  */
-export const HandoverDialog = ({ session, known, onClose }: HandoverDialogProps): ReactElement => {
+export const HandoverDialog = ({ session, onClose }: HandoverDialogProps): ReactElement => {
   const receivers = useHandoverReceivers(session.id);
   const handOver = useHandOver();
   const [picked, setPicked] = useState<string | null>(null);
@@ -205,7 +205,7 @@ export const HandoverDialog = ({ session, known, onClose }: HandoverDialogProps)
             Receiver
           </span>
         </Tooltip>
-        <ReceiverChoice receivers={receivers} chosen={receiver} known={known} onPick={setPicked} />
+        <ReceiverChoice receivers={receivers} chosen={receiver} onPick={setPicked} />
       </div>
       <Field
         label={`Note to ${receiver?.agentName ?? 'the agent'}`}

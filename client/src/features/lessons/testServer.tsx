@@ -7,6 +7,7 @@ import { OWNER_MOVES } from '@shared/validation/Lesson';
 import type { OrgChartView } from '@shared/validation/Org';
 import type { PlanReviewRow } from '@shared/validation/PlanReview';
 import type { SessionView } from '@shared/validation/Session';
+import { sessionsReadFake } from '../sessions/sessionsReadFake';
 import { act } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { useState } from 'react';
@@ -290,7 +291,7 @@ export const fakeLessonsServer = (
       return json(world.org ?? emptyChart);
     }
     if (path === '/sessions') {
-      return json(sessions);
+      return json(sessionsReadFake(sessions, url.searchParams));
     }
     // the shell's other reads: nothing waits in the Inbox
     if (path === '/library-changes' || path === '/board/waiting') {

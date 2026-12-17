@@ -4,7 +4,7 @@ import { expect, test } from 'bun:test';
 import type { SessionFile } from '@shared/validation/SessionFile';
 
 import { rootId, sessionFile } from '../testRoutes';
-import { sessionKeys } from './cache';
+import { sessionKeys } from './keys';
 import { addFile } from './files';
 
 const fileId = (nth: number): string => `88888888-8888-4888-8888-${String(nth).padStart(12, '0')}`;

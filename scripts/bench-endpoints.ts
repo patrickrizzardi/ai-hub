@@ -268,7 +268,7 @@ const buildPages = async (userId: number): Promise<Array<Page>> => {
     { name: 'app shell only (every page)', paths: SHELL_PATHS },
     {
       name: 'sessions list',
-      paths: [...SHELL_PATHS, '/sessions?topLevel=true', '/sessions'],
+      paths: [...SHELL_PATHS, '/sessions?topLevel=true'],
     },
     {
       name: 'sessions bounded reads',
@@ -321,7 +321,7 @@ const buildPages = async (userId: number): Promise<Array<Page>> => {
       paths: [
         ...SHELL_PATHS,
         '/accounts',
-        '/sessions',
+        '/sessions?running=true',
         '/note-cleanups?status=decided',
         '/scheduled-runs/inbox?state=read',
         '/rule-sync/unimportable',
@@ -531,7 +531,7 @@ const runDecisions = async (
 const WITHOUT = argumentOf('without', '')
   .split(',')
   .filter((path) => path !== '');
-const LOAD_PAGE_PATHS = [...SHELL_PATHS, '/sessions?topLevel=true', '/sessions'].filter(
+const LOAD_PAGE_PATHS = [...SHELL_PATHS, '/sessions?topLevel=true'].filter(
   (path) => !WITHOUT.includes(path),
 );
 

@@ -13,6 +13,7 @@ import { TransportProvider } from '../library/api/http';
 import type { Transport } from '../library/api/http';
 import type { Wire } from '../library/api/types';
 import { ArtifactViewerPage } from './ArtifactViewerPage';
+import { sessionsReadFake } from '../sessions/sessionsReadFake';
 
 /*
  * The viewer's one user flow through the real component tree, with the network mocked at the HTTP
@@ -116,11 +117,11 @@ const fakeHub = (): { readonly transport: Transport; readonly posted: Array<Post
         if (method === 'GET' && path === `/artifacts/${ARTIFACT_ID}`) {
           return json(detail);
         }
-        if (
-          method === 'GET' &&
-          ['/artifacts', '/agents', '/projects', '/sessions'].includes(path)
-        ) {
+        if (method === 'GET' && ['/artifacts', '/agents', '/projects'].includes(path)) {
           return json([]);
+        }
+        if (method === 'GET' && path.startsWith('/sessions?')) {
+          return json(sessionsReadFake([], new URLSearchParams(path.slice('/sessions?'.length))));
         }
         return json({ error: `No fake route for ${method} ${path}` }, 404);
       },

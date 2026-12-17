@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { useRootSessions } from '../sessions/api/boundedReads';
 import { Link, Navigate, useParams } from 'react-router';
 
 import { Button } from '@/components/ui/Button';
@@ -6,7 +7,6 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Icon } from '@/components/ui/Icon';
 import { Spinner } from '@/components/ui/Spinner';
 
-import { useAllSessions } from '../sessions/api/queries';
 import { ArtifactViewer } from './ArtifactViewer';
 import { useArtifact, useArtifacts } from './api/queries';
 import { useLibrarySocket } from '../library/api/useLibrarySocket';
@@ -36,8 +36,7 @@ export const ArtifactViewerPage = (): ReactElement => {
   const { artifactId = '' } = useParams();
   const artifact = useArtifact(artifactId);
   const known = useArtifacts().data?.find((row) => row.id === artifactId);
-  // warms the session list the chat's picker reads, while the artifact itself loads
-  useAllSessions();
+  useRootSessions();
 
   if (artifact.isPending) {
     return (

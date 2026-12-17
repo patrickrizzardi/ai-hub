@@ -16,7 +16,7 @@ import { describeFailure } from '@/lib/failure';
 import { useAgents, useProjects } from '../../library/api/queries';
 import type { Agent, Project } from '../../library/api/types';
 import { useOrg } from '../../org/api/queries';
-import { useAllSessions } from '../../sessions/api/queries';
+import { useRootSessions } from '../../sessions/api/boundedReads';
 import type { SessionView } from '../../sessions/api/types';
 import type { ProjectChoice } from '../../sessions/logic/startSession';
 import {
@@ -496,7 +496,7 @@ const useDestinations = (): {
   const agents = useAgents().data;
   const projects = useProjects().data ?? [];
   const chart = useOrg().data;
-  const sessions = useAllSessions().data;
+  const sessions = useRootSessions().data;
   const tops = topAgents(chart, agents);
   const recent = recentSessions(sessions);
   const attached = (agents ?? []).some((agent) => agent.projectIds.length > 0);

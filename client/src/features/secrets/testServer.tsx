@@ -23,6 +23,7 @@ import { fakeServer, makeLibrary } from '../library/testServer';
 import type { AttachmentsSeed } from '../services/attachmentsHub';
 import { attachmentsHub } from '../services/attachmentsHub';
 import type { SessionView } from '../sessions/api/types';
+import { sessionsReadFake } from '../sessions/sessionsReadFake';
 import { SettingsLayout } from '../settings/SettingsLayout';
 import { useSecretsSocket } from './api/useSecretsSocket';
 import { SecretsPage } from './SecretsPage';
@@ -499,7 +500,9 @@ export const secretsHub = (
         secretRoute(method, url, body) ??
         projectRoute(library, method, path, body) ??
         services.route(method, url, body) ??
-        (method === 'GET' && path === '/sessions' ? json(sessions) : undefined);
+        (method === 'GET' && path === '/sessions'
+          ? json(sessionsReadFake(sessions, url.searchParams))
+          : undefined);
       if (answer !== undefined) {
         requests.push({ method, path, body });
       }

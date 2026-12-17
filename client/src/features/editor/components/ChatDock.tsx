@@ -9,7 +9,7 @@ import { cx } from '@/lib/cx';
 import { clampSplit } from '@/lib/splitter';
 
 import { newestLead } from '../../projects/leadSession';
-import { useAllSessions } from '../../sessions/api/queries';
+import { useProjectLeads, useSessionsByIds } from '../../sessions/api/boundedReads';
 import { HandOffProvider } from '../../sessions/handOffState';
 import { createLiveStore } from '../../sessions/logic/liveStore';
 import { useNames } from '../../sessions/useNames';
@@ -18,6 +18,7 @@ import type { DockTab } from '../logic/dock';
 import { DOCK_LIMITS, DOCK_RAIL, dockDefaultWidth, dockTabs } from '../logic/dock';
 import type { Lane } from '../logic/lanes';
 import type { WorktreeRow } from '../logic/worktrees';
+import { worktreeSessionIds } from '../logic/worktrees';
 import { DockChat } from './DockChat';
 import { LaneBadge } from './LaneBadge';
 import { PinnedQuestion } from './PinnedQuestion';
@@ -182,7 +183,8 @@ export const ChatDock = ({
   readonly wide: boolean;
   readonly onOpenSessions: () => void;
 }): ReactElement => {
-  const sessions = useAllSessions();
+  const leads = useProjectLeads(projectId);
+  const worktreeSessions = useSessionsByIds(worktreeSessionIds(rows.map((row) => row.worktree)));
   const names = useNames();
   const [store] = useState(createLiveStore);
   const [width, setWidth] = useState<number | null>(null);
@@ -191,9 +193,14 @@ export const ChatDock = ({
   const [animating, setAnimating] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
 
-  const known = sessions.data ?? [];
-  const main = newestLead(known, projectId);
-  const tabs = dockTabs({ main, rows, lanes, sessions: known, agentName: names.agentName });
+  const main = newestLead(leads.data ?? [], projectId);
+  const tabs = dockTabs({
+    main,
+    rows,
+    lanes,
+    sessions: worktreeSessions.data ?? [],
+    agentName: names.agentName,
+  });
   const [firstTab] = tabs;
   const active = tabs.find((tab) => tab.sessionId === picked) ?? firstTab;
   const questions = useOpenQuestions(tabs.map((tab) => tab.sessionId));

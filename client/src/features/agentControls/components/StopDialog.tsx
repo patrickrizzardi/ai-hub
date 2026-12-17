@@ -42,7 +42,6 @@ interface StopDialogProps {
  * now; "Pause instead" is the way out that loses nothing. Esc and Cancel close with nothing done.
  */
 export const StopDialog = ({ scope, open, onOpenChange }: StopDialogProps): ReactElement => {
-  const names = useControlNames();
   const data = useControlsDialog(scope, 'stop');
   const phone = useMediaQuery('(max-width: 639px)');
   const primary = useRef<HTMLButtonElement>(null);
@@ -51,6 +50,10 @@ export const StopDialog = ({ scope, open, onOpenChange }: StopDialogProps): Reac
   const pauseAll = useAllControl('pause');
   const pauseOne = useAgentControl('pause');
   const { rows, ticked, preview } = data;
+  const names = useControlNames([
+    ...rows.map((row) => row.session.sessionId),
+    ...(preview?.sessions.map((session) => session.sessionId) ?? []),
+  ]);
   const counts = stopCounts(rows, ticked);
   const mutations = [stopAll, stopOne, pauseAll, pauseOne];
   const pending = mutations.some((mutation) => mutation.isPending);

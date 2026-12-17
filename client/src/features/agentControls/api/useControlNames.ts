@@ -1,7 +1,7 @@
 import type { ControlsSession } from '@shared/validation/AgentControls';
 
 import { useAgents } from '../../library/api/queries';
-import { useAllSessions } from '../../sessions/api/queries';
+import { useSessionsByIds } from '../../sessions/api/boundedReads';
 import type { AgentLabel } from '../logic/holds';
 
 export interface ControlNames {
@@ -17,10 +17,13 @@ export interface ControlNames {
   readonly leadLabelsAbove: (sessionId: string) => Array<string>;
 }
 
-/** Names for the dialogs and hold lines, read from the Library's agents and the sessions list. */
-export const useControlNames = (): ControlNames => {
+/**
+ * Names for the dialogs and hold lines, read from the Library's agents and, for the task and lead
+ * lines, the sessions given and every session above them.
+ */
+export const useControlNames = (sessionIds: ReadonlyArray<string> = []): ControlNames => {
   const agents = useAgents().data ?? [];
-  const sessions = useAllSessions().data ?? [];
+  const sessions = useSessionsByIds(sessionIds, { withAncestors: true }).data ?? [];
   const agentName = (agentId: number): string =>
     agents.find((agent) => agent.id === agentId)?.name ?? 'agent';
   return {
