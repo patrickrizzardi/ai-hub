@@ -6,17 +6,24 @@ runs:
   steps:
     # Run directly, not as service containers: the server's log flags (fsync off, no checkpoint
     # lines) cannot be set on a service, and a service's log lands after the failing test's output.
-    # The official image from the public ECR mirror: Docker Hub throttles shared runner IPs (toomanyrequests).
+    # The official image from this repository's own ghcr package, pulled authenticated: public registries
+    # throttle anonymous pulls from shared runner IPs (toomanyrequests). The package is filled from the pin in
+    # .github/ci-postgres-image.env by the mirror-postgres-image workflow.
     # Debian's Postgres, not alpine's: the tests sort names by the database's collation, and
     # alpine's musl sorts capitals first. These are the versions an agent's sandbox attaches.
     - shell: bash
+      env:
+        GHCR_TOKEN: ${{ github.token }}
       run: |
-        docker pull public.ecr.aws/docker/library/postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 &
+        source .github/ci-postgres-image.env
+        postgres_image="ghcr.io/${GITHUB_REPOSITORY,,}/postgres@$POSTGRES_IMAGE_DIGEST"
+        echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        docker pull "$postgres_image" &
         docker pull ghcr.io/dragonflydb/dragonfly:v1.38.0@sha256:243bf004df5e137d9432c35367d7c86e6d2b5bcb6700be4b6397fcb9306b794b &
         wait
         docker run -d --name ci-postgres -p 5432:5432 \
           -e POSTGRES_USER=admin -e POSTGRES_PASSWORD=ci-test-postgres -e POSTGRES_DB=hub \
-          public.ecr.aws/docker/library/postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 \
+          "$postgres_image" \
           -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c log_checkpoints=off
         docker run -d --name ci-dragonfly -p 6379:6379 --ulimit memlock=-1 \
           -e DFLY_requirepass=ci-test-dragonfly \
