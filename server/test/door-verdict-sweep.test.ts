@@ -144,10 +144,7 @@ const { sweepVerdicts } = await import('../modules/doorVerdict/sweep');
 const { refreshVerdict } = await import('../modules/doorVerdict/refresh');
 
 describe('the verdict sweep', () => {
-  // Bug caught: a pull request nobody opens never gets a verdict; a push never replaces one; a
-  // current pull request is read again every pass and spends the token's hourly requests; a rules
-  // sync pull request, which shows no verdict, is computed for nothing.
-  test('Medium: a pull request nobody opens gets a verdict, a push or a label change a new one, and a current one is not read again', async () => {
+  test('Medium: a pull request nobody opens never gets a verdict; a push never replaces one; a current pull request is read again every pass and spends the hourly requests; a rules sync pull request is computed for nothing; a pull request nobody opens gets a verdict, a push or a label change a new one, and a current one is not read again', async () => {
     const first = await commit('v1');
     const second = await commit('v2');
     open(
@@ -247,9 +244,7 @@ describe('the verdict sweep', () => {
     expect(pullReads(70)).toBe(settled);
   });
 
-  // Bug caught: a head read before its checks registered stays checkless for good, or a repository
-  // that has no CI is read again every pass for ever.
-  test('Medium: a head read before its checks registered is read again only within the registering window', async () => {
+  test('Medium: a head read before its checks registered stays checkless for good; a repository with no CI is read again every pass for ever; a head read before its checks registered is read again only within the registering window', async () => {
     const sha = await commit('v4');
     open({ number: 66, sha, checks: 0 });
     const start = new Date();

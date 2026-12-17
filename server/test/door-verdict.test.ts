@@ -161,10 +161,7 @@ const insertDrive = async (fields: {
 };
 
 describe('the door verdict of a pull request', () => {
-  // Exit lines 2 and 3. Bug caught (High): proof carried from one head to the next, a drive that is
-  // not finished or not of this pull request counted, a later push overwriting the earlier head's
-  // stored verdict.
-  test('is keyed by head SHA: a new push needs its own drive, and the old head keeps its verdict', async () => {
+  test("High: proof carried to a new head; a drive not finished or not of this pull request counted; a later push overwriting the earlier head's stored verdict; is keyed by head SHA: a new push needs its own drive, and the old head keeps its verdict", async () => {
     const first = await commit({
       'feature-map.json': MAP,
       ...readyRepositoryFiles(),
@@ -225,9 +222,7 @@ describe('the door verdict of a pull request', () => {
     );
   });
 
-  // Bug caught (High): an abandoned or failed drive counted as proof because the view now lists
-  // it; and the touched entries missing from a verdict that is needsChief.
-  test('lists abandoned and failed drives marked by status, and they cover nothing', async () => {
+  test('High: an abandoned or failed drive counted as proof; touched entries missing from a needsChief verdict; lists abandoned and failed drives marked by status, and they cover nothing', async () => {
     const sha = await commit({ 'client/src/cart/Cart.vue': 'v7' });
     routePull({ number: 48, sha, files: [{ filename: 'client/src/cart/Cart.vue' }] });
     const abandoned = await insertDrive({
@@ -568,8 +563,7 @@ describe('the door verdict of a pull request', () => {
     },
   );
 
-  // Bug caught: a verdict stored for a head the pull request has already left.
-  test('refuses and stores nothing when the head moves while it is read', async () => {
+  test('High: a verdict stored for a head the pull request has already left; refuses and stores nothing when the head moves while it is read', async () => {
     const sha = await commit({ 'client/src/cart/Cart.vue': 'v5' });
     const moved = await commit({ 'client/src/cart/Cart.vue': 'v6' });
     routePull({ number: 47, sha, files: [{ filename: 'client/src/cart/Cart.vue' }] });

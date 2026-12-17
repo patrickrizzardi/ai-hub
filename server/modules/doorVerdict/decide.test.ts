@@ -128,7 +128,6 @@ describe('one-way doors by path', () => {
     },
   );
 
-  // Bug caught: a door word matched inside another word, sending every PR to Chief.
   test.each([
     'authors.md',
     'client/src/cart/Cart.vue',
@@ -144,9 +143,12 @@ describe('one-way doors by path', () => {
     'crates/ynz-runtime/src/release.rs',
     'crates/ynz-runtime/src/publish_queue.rs',
     'src/publish/Publisher.ts',
-  ])('%s is no door', (path) => {
-    expect(doorsOfPath(path)).toEqual([]);
-  });
+  ])(
+    'High: a door word matched inside another word, sending every PR to Chief: %s is no door',
+    (path) => {
+      expect(doorsOfPath(path)).toEqual([]);
+    },
+  );
 
   test.each([
     ['migration', 'migrations'],
@@ -168,8 +170,6 @@ describe('one-way doors by path', () => {
 });
 
 describe('deletions', () => {
-  // Bug caught: lost data (a deleted seed, fixture, backup or data file) read as an undoable change;
-  // and the opposite, an ordinary deleted source file sending a PR to Chief.
   test.each([
     ['db/seeds/users.csv', true],
     ['server/test/fixtures/big.json', true],
@@ -177,9 +177,12 @@ describe('deletions', () => {
     ['data/store.sqlite', true],
     ['client/src/cart/Cart.vue', false],
     ['README.md', false],
-  ])('deleting %s loses data: %p', (path, lost) => {
-    expect(isDataPath(path)).toBe(lost);
-  });
+  ])(
+    'High: lost data (a deleted seed, fixture, backup or data file) read as an undoable change; an ordinary deleted source file sending a PR to Chief; deleting %s loses data: %p',
+    (path, lost) => {
+      expect(isDataPath(path)).toBe(lost);
+    },
+  );
 
   test('a removed data file, and a rename away from one, are the deletions door; a removed source file is not', () => {
     const removedData = decideVerdict(facts({ files: [file('db/seeds/users.csv', 'removed')] }));
