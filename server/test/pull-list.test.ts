@@ -1,8 +1,9 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
 import { QueryTypes } from 'sequelize';
 import * as v from 'valibot';
 import { sequelize } from '../database/models';
 import { saveVerdict } from '../modules/doorVerdict/store';
+import { forgetListedPulls, LIST_MEMO_MS } from '../modules/pullList/githubPulls';
 import { rulesSyncBody } from '../modules/rulesSync/syncPullRequest';
 import { ProjectPullsSchema } from '../../shared/validation/PullList';
 import type { ProjectPulls } from '../../shared/validation/PullList';
@@ -46,6 +47,10 @@ beforeAll(async () => {
     agentId: null,
     projectId: world.project,
   });
+});
+
+beforeEach(() => {
+  forgetListedPulls();
 });
 
 afterAll(async () => {
@@ -281,6 +286,55 @@ describe('the pull request list of a project', () => {
     expect(view.pulls.map((row) => row.number)).toEqual([201, 202, 203]);
     expect(view.closedTruncated).toBe(true);
     expect(api.requests.length - requestsBefore).toBe(4);
+  });
+
+  test('Medium: closed pages read one after another, or a repeat load asking GitHub again inside the memo: reads the pages after the first at once and answers a repeat from the hub', async () => {
+    const closedPage = (number: number, withLast: boolean) => ({
+      body: [pullAnswer({ number, state: 'closed', closed: '2026-12-01T00:00:00Z' })],
+      headers: withLast
+        ? {
+            link: [
+              `<${api.url}/repos/${SLUG}/pulls?state=closed&page=2>; rel="next"`,
+              `<${api.url}/repos/${SLUG}/pulls?state=closed&page=9>; rel="last"`,
+            ].join(', '),
+          }
+        : {},
+    });
+    let arrived = 0;
+    let bothArrived = (): void => undefined;
+    const barrier = new Promise<void>((resolve) => {
+      bothArrived = resolve;
+    });
+    const secondOrThird = (number: number) => async () => {
+      arrived += 1;
+      if (arrived === 2) bothArrived();
+      await barrier;
+      return closedPage(number, false);
+    };
+    api.route('GET', OPEN_PATH, { body: [] });
+    api.route('GET', CLOSED_PATH, closedPage(301, true));
+    api.route('GET', `/repos/${SLUG}/pulls?state=closed&page=2`, secondOrThird(302));
+    api.route('GET', `/repos/${SLUG}/pulls?state=closed&page=3`, secondOrThird(303));
+    const requestsBefore = api.requests.length;
+
+    const first = v.parse(ProjectPullsSchema, (await readPulls()).json);
+    const askedFirst = api.requests.length - requestsBefore;
+    const repeat = v.parse(ProjectPullsSchema, (await readPulls()).json);
+
+    expect(first.pulls.map((row) => row.number)).toEqual([301, 302, 303]);
+    expect(first.closedTruncated).toBe(true);
+    expect(askedFirst).toBe(4);
+    expect(repeat).toEqual(first);
+    expect(api.requests.length - requestsBefore).toBe(askedFirst);
+
+    const startedAt = Date.now();
+    setSystemTime(startedAt + LIST_MEMO_MS + 1);
+    try {
+      await readPulls();
+    } finally {
+      setSystemTime();
+    }
+    expect(api.requests.length - requestsBefore).toBeGreaterThan(askedFirst);
   });
 
   test("Medium: one project's GitHub failure failing the whole page: answers 200 with the project failed and GitHub's words", async () => {

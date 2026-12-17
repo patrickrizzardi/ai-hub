@@ -77,6 +77,12 @@ export interface GithubApi {
     itemsOf?: (answer: unknown) => Array<T>,
     maxPages?: number,
   ) => Promise<Page<T>>;
+  listParallel: <T>(
+    token: string,
+    path: string,
+    itemsOf?: (answer: unknown) => Array<T>,
+    maxPages?: number,
+  ) => Promise<Page<T>>;
   // a job's log as text, the last `cap` bytes of it when it is longer
   jobLog: (token: string, slug: string, jobId: number, cap: number) => Promise<string>;
   usage: () => UsageSnapshot;
@@ -231,6 +237,23 @@ const isLogHost = (url: string, extra: ReadonlyArray<string>): boolean => {
 const nextOf = (link: string | null): string | null =>
   /<([^>]+)>;\s*rel="next"/.exec(link ?? '')?.[1] ?? null;
 
+const lastPageOf = (link: string | null): number | null => {
+  const address = /<([^>]+)>;\s*rel="last"/.exec(link ?? '')?.[1];
+  if (address === undefined) return null;
+  try {
+    const number = Number(new URL(address).searchParams.get('page'));
+    return Number.isInteger(number) && number >= 1 ? number : null;
+  } catch {
+    return null;
+  }
+};
+
+const pageAddress = (nextAddress: string, number: number): string => {
+  const address = new URL(nextAddress);
+  address.searchParams.set('page', String(number));
+  return address.toString();
+};
+
 // One request with the timeout, a network failure turned into the refusal the agent reads.
 const reach = async (path: string, url: string, init: RequestInit): Promise<Response> => {
   try {
@@ -253,6 +276,12 @@ const parseJson = (text: string): unknown => {
 // A body as JSON, or null when it is empty or not JSON.
 const jsonOf = async (response: Response): Promise<unknown> =>
   parseJson(await response.text().catch(() => ''));
+
+interface ListRead<T> {
+  items: Array<T>;
+  link: string | null;
+  remaining: number | null;
+}
 
 interface Exchange {
   response: Response;
@@ -340,35 +369,94 @@ export const createGithubApi = (
     throw refusalOf(response.status, response.headers, parsed);
   };
 
+  const readListPage = async <T>(
+    token: string,
+    path: string,
+    url: string,
+    itemsOf: (answer: unknown) => Array<T>,
+  ): Promise<ListRead<T>> => {
+    // a next link is GitHub's own address for the same list; no other is followed
+    if (!url.startsWith(apiBase)) return { items: [], link: null, remaining: null };
+    const { response, parsed, link, fromCache } = await exchange(token, path, url, {
+      method: 'GET',
+      headers: headersOf(token),
+      redirect: 'error',
+    });
+    if (!response.ok && !fromCache) {
+      console.warn(`GitHub GET ${path}: answered ${response.status}`);
+      throw refusalOf(response.status, response.headers, parsed);
+    }
+    const left = Number(response.headers.get('x-ratelimit-remaining'));
+    return {
+      items: itemsOf(parsed),
+      link,
+      remaining:
+        response.headers.has('x-ratelimit-remaining') && Number.isFinite(left) ? left : null,
+    };
+  };
+
+  const answerItems = <T>(answer: unknown): Array<T> =>
+    Array.isArray(answer) ? (answer as Array<T>) : [];
+
+  const followFrom = async <T>(
+    where: { token: string; path: string; pageLimit: number },
+    itemsOf: (answer: unknown) => Array<T>,
+    first: ListRead<T>,
+  ): Promise<Page<T>> => {
+    const { token, path, pageLimit } = where;
+    const items: Array<T> = [...first.items];
+    let { remaining } = first;
+    let url = nextOf(first.link);
+    for (let page = 1; url !== null && page < pageLimit; page += 1) {
+      const read = await readListPage(token, path, url, itemsOf);
+      items.push(...read.items);
+      remaining = read.remaining ?? remaining;
+      url = nextOf(read.link);
+    }
+    return { items, more: url !== null, remaining };
+  };
+
   const list: GithubApi['list'] = async <T>(
     token: string,
     path: string,
-    itemsOf: (answer: unknown) => Array<T> = (answer) =>
-      Array.isArray(answer) ? (answer as Array<T>) : [],
+    itemsOf: (answer: unknown) => Array<T> = answerItems,
     maxPages: number = MAX_PAGES,
   ): Promise<Page<T>> => {
-    const items: Array<T> = [];
-    let url: string | null = `${apiBase}${path}`;
-    let remaining: number | null = null;
-    for (let page = 0; url !== null && page < Math.min(maxPages, MAX_PAGES); page += 1) {
-      // a next link is GitHub's own address for the same list; no other is followed
-      if (!url.startsWith(apiBase)) break;
-      const { response, parsed, link, fromCache } = await exchange(token, path, url, {
-        method: 'GET',
-        headers: headersOf(token),
-        redirect: 'error',
-      });
-      if (!response.ok && !fromCache) {
-        console.warn(`GitHub GET ${path}: answered ${response.status}`);
-        throw refusalOf(response.status, response.headers, parsed);
-      }
-      items.push(...itemsOf(parsed));
-      const left = Number(response.headers.get('x-ratelimit-remaining'));
-      remaining =
-        response.headers.has('x-ratelimit-remaining') && Number.isFinite(left) ? left : remaining;
-      url = nextOf(link);
+    const pageLimit = Math.min(maxPages, MAX_PAGES);
+    if (pageLimit < 1) return { items: [], more: false, remaining: null };
+    const first = await readListPage(token, path, `${apiBase}${path}`, itemsOf);
+    return followFrom({ token, path, pageLimit }, itemsOf, first);
+  };
+
+  const listParallel: GithubApi['listParallel'] = async <T>(
+    token: string,
+    path: string,
+    itemsOf: (answer: unknown) => Array<T> = answerItems,
+    maxPages: number = MAX_PAGES,
+  ): Promise<Page<T>> => {
+    const pageLimit = Math.min(maxPages, MAX_PAGES);
+    if (pageLimit < 1) return { items: [], more: false, remaining: null };
+    const first = await readListPage(token, path, `${apiBase}${path}`, itemsOf);
+    const secondAddress = nextOf(first.link);
+    const lastPage = lastPageOf(first.link);
+    if (secondAddress === null || lastPage === null) {
+      return followFrom({ token, path, pageLimit }, itemsOf, first);
     }
-    return { items, more: url !== null, remaining };
+    const wanted = Math.min(lastPage, pageLimit);
+    const later = await Promise.all(
+      Array.from({ length: wanted - 1 }, async (_, offset) =>
+        readListPage(token, path, pageAddress(secondAddress, offset + 2), itemsOf),
+      ),
+    );
+    return {
+      items: [...first.items, ...later.flatMap((read) => read.items)],
+      more: lastPage > wanted,
+      remaining: later.reduce<number | null>(
+        (lowest, read) =>
+          read.remaining === null ? lowest : Math.min(lowest ?? read.remaining, read.remaining),
+        first.remaining,
+      ),
+    };
   };
 
   const jobLog: GithubApi['jobLog'] = async (token, slug, jobId, cap) => {
@@ -411,7 +499,7 @@ export const createGithubApi = (
     }
   };
 
-  return { request, list, jobLog, usage: () => budget.usage() };
+  return { request, list, listParallel, jobLog, usage: () => budget.usage() };
 };
 
 export const githubApi: GithubApi = createGithubApi();

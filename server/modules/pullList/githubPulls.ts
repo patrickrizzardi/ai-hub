@@ -2,6 +2,7 @@ import { GithubError, githubApi } from '../github/client';
 
 export const LIST_PAGE_SIZE = 100;
 export const LIST_MAX_PAGES = 3;
+export const LIST_MEMO_MS = 45_000;
 
 interface ListedPullAnswer {
   number: number;
@@ -80,7 +81,7 @@ export const listClosedPulls = async (
   token: string,
   slug: string,
 ): Promise<{ pulls: Array<ListedPull>; truncated: boolean }> => {
-  const page = await githubApi.list<ListedPullAnswer>(
+  const page = await githubApi.listParallel<ListedPullAnswer>(
     token,
     listPath(slug, 'closed'),
     undefined,
@@ -89,13 +90,37 @@ export const listClosedPulls = async (
   return { pulls: page.items.map(listedPullOf), truncated: page.more };
 };
 
-export const listPulls = async (
-  token: string,
-  slug: string,
-): Promise<{ pulls: Array<ListedPull>; closedTruncated: boolean }> => {
+interface ListedPulls {
+  pulls: Array<ListedPull>;
+  closedTruncated: boolean;
+}
+
+const memo = new Map<string, { expiresAt: number; listed: Promise<ListedPulls> }>();
+
+export const forgetListedPulls = (): void => {
+  memo.clear();
+};
+
+const readListedPulls = async (token: string, slug: string): Promise<ListedPulls> => {
   const [open, closed] = await Promise.all([
     listOpenPulls(token, slug),
     listClosedPulls(token, slug),
   ]);
   return { pulls: [...open, ...closed.pulls], closedTruncated: closed.truncated };
+};
+
+export const listPulls = async (token: string, slug: string): Promise<ListedPulls> => {
+  const now = Date.now();
+  for (const [key, entry] of memo) {
+    if (entry.expiresAt <= now) memo.delete(key);
+  }
+  const key = `${token}\n${slug}`;
+  const memoized = memo.get(key);
+  if (memoized !== undefined) return memoized.listed;
+  const listed = readListedPulls(token, slug);
+  memo.set(key, { expiresAt: now + LIST_MEMO_MS, listed });
+  listed.catch(() => {
+    if (memo.get(key)?.listed === listed) memo.delete(key);
+  });
+  return listed;
 };
