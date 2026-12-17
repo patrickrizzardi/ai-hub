@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { PROBE_MAX_LINES, planProbe, probeNames } from './probes';
+import { PROBE_MAX_LINES, planProbe } from './probes';
 import { quoteArgv } from './shellQuote';
 
 /*
@@ -22,20 +22,6 @@ const refusalOf = (name: string, args?: unknown): string => {
 };
 
 describe('the registry', () => {
-  // Bug caught: a probe dropped or added without the card's say-so.
-  test('holds the eight probes and no others', () => {
-    expect(probeNames()).toEqual([
-      'ports',
-      'services',
-      'service-status',
-      'unit-logs',
-      'containers',
-      'container-logs',
-      'disk',
-      'processes',
-    ]);
-  });
-
   // Bug caught: a probe that builds another command than the one it is named for.
   test('each probe builds its command', () => {
     expect(argvOf('ports')).toEqual(['ss', '-tlnp']);

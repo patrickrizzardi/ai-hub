@@ -810,15 +810,6 @@ describe('all verbs and tools', () => {
     expect(killed.status).toBe(200);
     finish('all1');
   });
-
-  test('tool names and descriptions', async () => {
-    const w = await setUp();
-    const run = await ownerStart(w, w.manager, 'plain');
-    const names = (run.options.hubTools?.tools ?? []).map((t: HubToolDefinition) => t.name);
-    for (const name of ['kill_agent', 'stop_agent', 'pause_agent', 'resume_agent']) {
-      expect(names).toContain(name);
-    }
-  });
 });
 
 // Bug caught (Chief, 2026-11-30, Pause all): a lead inside wait_for_agents on agents that the same

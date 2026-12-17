@@ -170,7 +170,7 @@ const probeList: ReadonlyArray<Probe> = [
 
 const probesByName = new Map(probeList.map((probe) => [probe.name, probe]));
 
-export const probeNames = (): Array<string> => probeList.map((probe) => probe.name);
+const probeNames = (): Array<string> => probeList.map((probe) => probe.name);
 
 // The registry as the tool's description lists it, one line per probe.
 export const probeCatalogText = (): string =>

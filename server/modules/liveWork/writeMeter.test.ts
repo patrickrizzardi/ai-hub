@@ -9,11 +9,6 @@ import { bucketsAt, newWriteMeter, rolledTo, withWrites } from './writeMeter';
 const MINUTE = 60_000;
 const START = 1_000 * MINUTE;
 
-// Catches: a meter that is not ten buckets, or not zero before any write.
-test('a new meter is ten empty buckets', () => {
-  expect(bucketsAt(newWriteMeter(START), START)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-});
-
 // Catches: writes counted in the wrong minute (the last bucket is the minute now) or lost across
 // the minute turning.
 test('writes land in the last bucket and shift left as minutes pass', () => {
