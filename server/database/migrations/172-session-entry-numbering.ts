@@ -9,12 +9,6 @@ export const up = async (transaction: Transaction): Promise<void> => {
     { transaction },
   );
   await sequelize.query(
-    `CREATE INDEX "sessionMessages_transcriptNumbering" ON "sessionMessages" ("sessionId", "id")
-       INCLUDE ("entryCount", "entryCountVersion")
-       WHERE "subpath" = '' AND "type" IN ('user', 'assistant', 'attachment')`,
-    { transaction },
-  );
-  await sequelize.query(
     `CREATE TABLE "sessionToolUses" (
        "sessionId" UUID NOT NULL REFERENCES "sessions" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
        "toolId" TEXT NOT NULL,
@@ -28,7 +22,6 @@ export const up = async (transaction: Transaction): Promise<void> => {
 
 export const down = async (transaction: Transaction): Promise<void> => {
   await sequelize.query(`DROP TABLE "sessionToolUses"`, { transaction });
-  await sequelize.query(`DROP INDEX "sessionMessages_transcriptNumbering"`, { transaction });
   await sequelize.query(
     `ALTER TABLE "sessionMessages" DROP COLUMN "entryCount", DROP COLUMN "entryCountVersion"`,
     { transaction },
