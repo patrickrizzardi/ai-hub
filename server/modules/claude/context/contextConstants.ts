@@ -81,6 +81,28 @@ export const HOOK_INJECTION_TOKENS = 16;
 export const SAMPLE_WORKSPACE_ID = 'ff6a0425-bcb7-4a9c-899f-017b0f279b68';
 
 const cache = new Map<string, Promise<number>>();
+const settledCounts = new Map<string, number>();
+const inFlight = new Set<Promise<void>>();
+
+export type MeasureMode = 'wait' | 'background';
+
+const trackInFlight = (measurement: Promise<unknown>): void => {
+  const tracked: Promise<void> = measurement
+    .then(
+      () => undefined,
+      () => undefined,
+    )
+    .then(() => {
+      inFlight.delete(tracked);
+    });
+  inFlight.add(tracked);
+};
+
+export const measurementsInFlight = (): boolean => inFlight.size > 0;
+
+export const measurementsSettled = async (): Promise<void> => {
+  while (inFlight.size > 0) await Promise.all([...inFlight]);
+};
 
 // Measures the texts not measured yet, all in one call on the user's token, and keeps each count.
 // A count is the same whoever asks, so one user's measurement serves every later breakdown. While
@@ -103,6 +125,7 @@ const measureNew = (texts: Array<string>, userId: number): void => {
       return n;
     });
     cache.set(text, count);
+    trackInFlight(count.then((n) => settledCounts.set(text, n)));
     // not kept, so a later breakdown measures it again
     count.catch(() => cache.delete(text));
   });
@@ -115,6 +138,34 @@ const JOINED = `${ONE}\n\n${ONE}`;
 
 const hubToolCache = new Map<string, Promise<number>>();
 
+const hubToolSettled = new Map<string, number>();
+
+// Only a measurement started here says anything about the user's token: a kept count answers
+// without a CLI, so it must not end a pause another measurement's failure started.
+const startHubToolMeasurement = async (
+  key: string,
+  definitions: ReturnType<typeof hubToolsToMeasure>['tools'],
+  userId: number,
+): Promise<number | null> => {
+  const running = measureHubToolTokens(definitions, userId);
+  hubToolCache.set(key, running);
+  const outcome = running.then(
+    (tokens) => {
+      hubToolSettled.set(key, tokens);
+      noteMeasureSuccess(userId);
+      return tokens;
+    },
+    (error: unknown) => {
+      noteMeasureFailure(userId);
+      if (hubToolCache.get(key) === running) hubToolCache.delete(key);
+      console.error('Measuring the hub tools failed', error);
+      return null;
+    },
+  );
+  trackInFlight(outcome);
+  return outcome;
+};
+
 /*
  * What these granted hub tools cost as the CLI is sent them (schemas and descriptions),
  * under these limits (the wait tool's description names the wait's length),
@@ -125,28 +176,23 @@ export const measureHubTools = async (
   granted: Array<HubToolName>,
   limits: HubToolLimits,
   userId: number,
+  mode: MeasureMode = 'wait',
 ): Promise<number | null> => {
   const definitions = hubToolsToMeasure(granted, limits).tools;
   if (definitions.length === 0) return 0;
   const key = JSON.stringify(definitions.map(({ name, description }) => [name, description]));
-  let count = hubToolCache.get(key);
-  // Only a measurement this call ran says anything about the user's token: a kept count answers
-  // without a CLI, so it must not end a pause another measurement's failure started.
-  let ranMeasurement = false;
-  if (count === undefined) {
+  const settled = hubToolSettled.get(key);
+  if (settled !== undefined) return settled;
+  const kept = hubToolCache.get(key);
+  if (kept === undefined) {
     if (measuringPaused(userId)) return null;
-    count = measureHubToolTokens(definitions, userId);
-    hubToolCache.set(key, count);
-    ranMeasurement = true;
+    const started = startHubToolMeasurement(key, definitions, userId);
+    return mode === 'wait' ? started : null;
   }
+  if (mode === 'background') return null;
   try {
-    const tokens = await count;
-    if (ranMeasurement) noteMeasureSuccess(userId);
-    return tokens;
-  } catch (error) {
-    noteMeasureFailure(userId);
-    if (hubToolCache.get(key) === count) hubToolCache.delete(key);
-    console.error('Measuring the hub tools failed', error);
+    return await kept;
+  } catch {
     return null;
   }
 };
@@ -171,12 +217,17 @@ export interface MeasuredTexts {
 export const measureFixed = async (
   texts: Array<string>,
   userId: number,
+  mode: MeasureMode = 'wait',
 ): Promise<MeasuredTexts> => {
   const all = [...texts, ONE, JOINED];
   measureNew(all, userId);
   const counts = new Map<string, number | null>();
   await Promise.all(
     all.map(async (text) => {
+      if (mode === 'background') {
+        counts.set(text, settledCounts.get(text) ?? null);
+        return;
+      }
       try {
         counts.set(text, (await cache.get(text)) ?? null);
       } catch {

@@ -2,6 +2,7 @@ import { tmpdir } from 'node:os';
 import { startup } from '@anthropic-ai/claude-agent-sdk';
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
 import { defaultAccountToken } from '../sessions/account';
+import { withMeasurementSlot } from './measurementSlots';
 import { defaultSettings, withToken } from './settings';
 import { hubServer } from './tools';
 import type { HubToolDefinition } from './tools';
@@ -21,6 +22,9 @@ import { createTurnInput } from './turnInput';
  * (tools/) are measured the same way, served as in a real run, from the row the CLI reports for MCP
  * tools.
  *
+ * At most MAX_CONCURRENT_MEASUREMENT_CLIS of these CLIs run at once (measurementSlots.ts), however
+ * many texts, tool sets or callers ask: a cold start asks for hundreds and each boot costs a process.
+ *
  * Counts were identical across haiku, sonnet, opus and fable, so one model measures for all.
  *
  * The count endpoint needs a Claude token. A measurement is made on behalf of the user whose text
@@ -38,7 +42,7 @@ const PROBE = 'a';
 
 type ContextRow = 'system_prompt' | 'system_tools' | 'mcp_tools';
 
-const rowTokens = async (
+const rowTokensInSlot = async (
   session: Pick<Options, 'systemPrompt' | 'tools' | 'mcpServers'>,
   rowId: ContextRow,
   token: string,
@@ -73,6 +77,12 @@ const rowTokens = async (
     query.close();
   }
 };
+
+const rowTokens = async (
+  session: Pick<Options, 'systemPrompt' | 'tools' | 'mcpServers'>,
+  rowId: ContextRow,
+  token: string,
+): Promise<number> => withMeasurementSlot(async () => rowTokensInSlot(session, rowId, token));
 
 const promptTokens = async (systemPrompt: string, token: string): Promise<number> =>
   rowTokens({ systemPrompt, tools: [] }, 'system_prompt', token);

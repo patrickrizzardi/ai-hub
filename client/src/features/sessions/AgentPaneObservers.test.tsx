@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { useState } from 'react';
 
-import { sessionKeys } from './api/cache';
+import { sessionKeys } from './api/keys';
 import type { ObserverView, SessionTreeEntry, TranscriptEntry } from './api/types';
 import { AgentPane } from './components/AgentPane';
 import { HandOffProvider } from './handOffState';
