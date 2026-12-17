@@ -58,10 +58,14 @@ const rowsOf = async (
   return rows;
 };
 
-type Startup = (input: { options: MeteredSession }) => Promise<unknown>;
+type Startup = (input: {
+  options: MeteredSession & { spawnClaudeCodeProcess?: unknown };
+}) => Promise<unknown>;
 
-const fakeTokenCountStartup =
-  (counters: TokenCounters = {}): Startup =>
+type StartupInForce = typeof sdk.startup;
+
+const standInForMeter =
+  (counters: TokenCounters): Startup =>
   async ({ options }) =>
     Promise.resolve({
       close: (): undefined => undefined,
@@ -77,9 +81,28 @@ const fakeTokenCountStartup =
       }),
     });
 
+const delegates = new WeakMap<object, StartupInForce>();
+
+const fakeTokenCountStartup = (
+  counters: TokenCounters,
+  delegate: StartupInForce,
+): StartupInForce => {
+  const meter = standInForMeter(counters);
+  const startup = (async (input: Parameters<StartupInForce>[0]) =>
+    input?.options?.spawnClaudeCodeProcess === undefined
+      ? meter({ options: input?.options ?? {} })
+      : delegate(input)) as StartupInForce;
+  delegates.set(startup, delegate);
+  return startup;
+};
+
+const startupBelowTheStandIn = (current: StartupInForce): StartupInForce =>
+  delegates.get(current) ?? current;
+
 export const useTokenCountCli = async (counters: TokenCounters = {}): Promise<void> => {
+  const delegate = startupBelowTheStandIn(sdk.startup);
   await mock.module('@anthropic-ai/claude-agent-sdk', () => ({
     ...sdk,
-    startup: fakeTokenCountStartup(counters),
+    startup: fakeTokenCountStartup(counters, delegate),
   }));
 };

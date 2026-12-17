@@ -66,6 +66,14 @@ describe('a pushed row with no client connected', () => {
   test('pushAgents and the session push publish nothing; with a client they publish their rows', async () => {
     const { pushAgents } = await import('../modules/library/agentStatus');
     const { publishSessionUpdated } = await import('../modules/sessions/sessions');
+    const { findAllAgents } = await import('../modules/library/agents');
+    const { promptTotals } = await import('../modules/claude/context/contextBreakdown');
+    const { measurementsSettled } = await import('../modules/claude/context/contextConstants');
+    await promptTotals(
+      userId,
+      (await findAllAgents(userId)).filter(({ id }) => id === agentId),
+    );
+    await measurementsSettled();
 
     audience = false;
     published = [];
