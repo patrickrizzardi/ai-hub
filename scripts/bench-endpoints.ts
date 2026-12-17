@@ -9,6 +9,7 @@ import { proposeChange } from '../server/modules/library/changePropose';
 import { sequelize } from '../server/database/models';
 import { noteMeasureFailure } from '../server/modules/claude/context/measureCooldown';
 import { findAgentListView } from '../server/modules/library/agentStatus';
+import { AGENT_NICENESS } from '../server/modules/sandbox/bwrap';
 import { createApp } from '../server/transport/app';
 
 const SHELL_PATHS = [
@@ -576,12 +577,17 @@ const runAgentPushes = async (userId: number, reps: number): Promise<Array<Summa
   return summaries;
 };
 
-const startBurners = (count: number): Array<ReturnType<typeof Bun.spawn>> =>
+const startBurners = (count: number, agentPriority: boolean): Array<ReturnType<typeof Bun.spawn>> =>
   Array.from({ length: count }, () =>
-    Bun.spawn(['bun', '-e', 'while (true) { Math.sqrt(Math.random()) }'], {
-      stdout: 'ignore',
-      stderr: 'ignore',
-    }),
+    Bun.spawn(
+      [
+        ...(agentPriority ? ['nice', '-n', String(AGENT_NICENESS)] : []),
+        'bun',
+        '-e',
+        'while (true) { Math.sqrt(Math.random()) }',
+      ],
+      { stdout: 'ignore', stderr: 'ignore' },
+    ),
   );
 
 const GCM_TAG_BYTES = 16;
@@ -598,7 +604,7 @@ const resealSecretsWithThisKey = async (): Promise<number> => {
 };
 
 const USAGE =
-  'bun scripts/bench-endpoints.ts [--reps 5] [--parallel 1,4,8] [--burn 12] [--only sequential,parallel,decide,loaded,push] [--json out.json] [--reseal-secrets] [--without /agents,/sessions] (loaded scenario: leave these paths out of the page traffic to see what each costs). Run it on a copy of the live database: the decide scenario writes.';
+  'bun scripts/bench-endpoints.ts [--reps 5] [--parallel 1,4,8] [--burn 12 [--burn-at-agent-priority]] [--only sequential,parallel,decide,loaded,push] [--json out.json] [--reseal-secrets] [--without /agents,/sessions] (loaded scenario: leave these paths out of the page traffic to see what each costs). Run it on a copy of the live database: the decide scenario writes.';
 if (process.argv.includes('--help')) {
   console.log(USAGE);
   process.exit(0);
@@ -608,6 +614,7 @@ const only = new Set(argumentOf('only', 'sequential,parallel,decide').split(',')
 const reps = Number(argumentOf('reps', '5'));
 const concurrencies = argumentOf('parallel', '1,4,8').split(',').map(Number);
 const burners = Number(argumentOf('burn', '0'));
+const burnersAtAgentPriority = process.argv.includes('--burn-at-agent-priority');
 
 if (process.argv.includes('--reseal-secrets')) {
   console.log(`resealed ${await resealSecretsWithThisKey()} secrets with this process's key`);
@@ -627,10 +634,10 @@ setInterval(keepTokenMeasuringPaused, 5000);
 const cookie = `hub_session=${await createSession(userId)}`;
 const pages = await buildPages(userId);
 console.log(
-  `database ${Bun.env['POSTGRES_DB']}, user ${userId}, ${reps} reps, ${burners} CPU burners, ${new Date().toISOString()}`,
+  `database ${Bun.env['POSTGRES_DB']}, user ${userId}, ${reps} reps, ${burners} CPU burners${burnersAtAgentPriority ? ` at nice ${AGENT_NICENESS} (agent priority)` : ' at the hub priority'}, ${new Date().toISOString()}`,
 );
 const report: Record<string, Array<Summary>> = {};
-const burning = startBurners(burners);
+const burning = startBurners(burners, burnersAtAgentPriority);
 if (only.has('sequential')) {
   report['sequential'] = await runSequential(baseUrl, cookie, pages, reps);
 }

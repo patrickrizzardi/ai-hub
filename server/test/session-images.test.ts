@@ -1070,6 +1070,7 @@ describe("the run's resume directory in its scratch record", () => {
     const resumeDirs = [1, 2].map((n) =>
       join(tmpdir(), `claude-resume-${crypto.randomUUID()}-${n}`),
     );
+    await Promise.all(resumeDirs.map(async (dir) => mkdir(dir, { recursive: true })));
     const error = spyOn(console, 'error').mockImplementation(() => undefined);
     const running: Array<{ finish: () => Promise<void> }> = [];
     const launch = (resumeDir: string | undefined): { finish: () => Promise<void> } => {
@@ -1116,6 +1117,7 @@ describe("the run's resume directory in its scratch record", () => {
     } finally {
       await Promise.all(running.map((run) => run.finish()));
       error.mockRestore();
+      await Promise.all(resumeDirs.map(async (dir) => rm(dir, { recursive: true, force: true })));
     }
   });
 });

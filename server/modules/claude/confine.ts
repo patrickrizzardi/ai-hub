@@ -10,6 +10,7 @@ import { HARDENED } from '../git/repoGitRun';
 import { isScratchPath, isWorkspacePath } from '../projects/workspace';
 import {
   bwrapBinary,
+  lowPriorityBwrap,
   dropScratch,
   newScratch,
   REACH_SOCKET_INSIDE,
@@ -312,9 +313,11 @@ export const confinedSpawn =
       ...heavyBinds(),
     ];
     // by its absolute path: childEnv's PATH holds agent-writable folders (bwrap.ts bwrapBinary)
+    const lowPriority = lowPriorityBwrap();
     const child = spawn(
-      bwrapBinary(),
+      lowPriority.file,
       [
+        ...lowPriority.leading,
         ...sandboxArgs({
           cwd,
           cwdAt,

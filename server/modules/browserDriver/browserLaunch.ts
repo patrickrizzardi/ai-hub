@@ -5,8 +5,8 @@ import { dirname, join } from 'node:path';
 import type { Socket } from 'node:net';
 import { Writable } from 'node:stream';
 import {
-  bwrapBinary,
   dropScratch,
+  lowPriorityBwrap,
   newScratch,
   REACH_SOCKET_INSIDE,
   REACH_SOCKET_NAME,
@@ -162,9 +162,13 @@ export const launchConfinedBrowser =
     let proxy: DriveProxy | null = null;
     try {
       proxy = await startDriveProxy(dial, { kind: 'socket', path: proxySocket });
+      const lowPriority = lowPriorityBwrap();
       const child = spawn(
-        bwrapBinary(),
-        confinedBrowserArgv({ kit, scratch, socketsDirectory, emptyDirectory, proxySocket }),
+        lowPriority.file,
+        [
+          ...lowPriority.leading,
+          ...confinedBrowserArgv({ kit, scratch, socketsDirectory, emptyDirectory, proxySocket }),
+        ],
         {
           env: {
             PATH: '/usr/bin:/bin',
