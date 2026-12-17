@@ -255,6 +255,19 @@ const runEndpoints = async (): Promise<void> => {
     rowsOf(`SELECT "id" FROM "projects" WHERE "userId" = ${boot.userId} ORDER BY "id" LIMIT 1`),
   );
   const projectId = project?.['id'];
+  const only = argumentOf('paths', '');
+  if (only !== '') {
+    for (const path of only.split(',')) {
+      await fetchPath(boot, path);
+      const measures: Array<Measured> = [];
+      for (let rep = 0; rep < reps; rep += 1) {
+        measures.push(await measureOne(async () => fetchPath(boot, path)));
+      }
+      console.log(HEADER);
+      console.log(line(path, measures));
+    }
+    process.exit(0);
+  }
   const picked = await pickSessions(boot.userId);
   const big = picked.filter(({ rows }) => rows >= 1000);
   const counted = big.filter(({ counted: done }) => done).slice(0, 3);
@@ -293,6 +306,75 @@ const runEndpoints = async (): Promise<void> => {
     console.log(line(`first open ${id.slice(0, 8)} (${rows} rows)`, [first]));
     console.log(line(`second open ${id.slice(0, 8)}`, [second]));
   }
+  const largest = await rowsOf(
+    `SELECT "sessionId" AS id, count(*)::int AS rows FROM "sessionMessages" GROUP BY 1 ORDER BY 2 DESC LIMIT 3`,
+  );
+  console.log(`\n== now-counted sessions and the three largest, each request alone, ${reps} reps\n${HEADER}`);
+  const everyone = [
+    ...uncounted.map(({ id, rows }) => ({ id, rows })),
+    ...largest.map((row) => ({ id: String(row['id']), rows: Number(row['rows']) })),
+  ];
+  for (const { id, rows } of everyone) {
+    const label = `${id.slice(0, 8)} (${rows} rows)`;
+    const first = await measureOne(async () =>
+      fetchPath(boot, `/sessions/${id}/messages?limit=1000`),
+    );
+    console.log(line(`messages first call ${label}`, [first]));
+    await alone(`/sessions/${id}/messages?limit=1000`);
+    await alone(`/sessions/${id}/messages?limit=1000&after=1000`);
+    await alone(`/sessions/${id}/tree`);
+  }
+  process.exit(0);
+};
+
+const runAppend = async (): Promise<void> => {
+  instrumentQueries();
+  startLagSampler();
+  const { sessionStore } = await import('../server/modules/claude/sessionStore');
+  const [target] = await rowsOf(`SELECT "id" FROM "sessions" ORDER BY "updatedAt" DESC LIMIT 1`);
+  const sessionId = String(target?.['id']);
+  const sample = await rowsOf(
+    `SELECT "type", "payload" FROM "sessionMessages" WHERE "id" > (SELECT max("id") - 400000 FROM "sessionMessages")
+      ORDER BY random() LIMIT 400`,
+  );
+  const entries = sample.map((row) => ({
+    ...(row['payload'] as Record<string, unknown>),
+    type: String(row['type']),
+    uuid: crypto.randomUUID(),
+  }));
+  const sizes = entries.map((entry) => JSON.stringify(entry).length);
+  console.log(
+    `sampled ${entries.length} recent rows: mean ${round(mean(sizes) / 1024)} KiB, p95 ${round(percentile(sizes, 0.95) / 1024)} KiB, max ${round(Math.max(...sizes) / 1024)} KiB`,
+  );
+  const timed = async (label: string, run: () => Promise<void>, units: number): Promise<void> => {
+    const cpuBefore = process.cpuUsage();
+    const queryMsBefore = probe.queryMs;
+    const started = performance.now();
+    await run();
+    const cpu = process.cpuUsage(cpuBefore);
+    console.log(
+      `${label}: ${round((cpu.user + cpu.system) / 1000 / units)} ms CPU, ${round((performance.now() - started) / units)} ms wall, ${round((probe.queryMs - queryMsBefore) / units)} ms sql per unit (${units} units)`,
+    );
+  };
+  await timed(
+    'JSON.stringify of a stored entry (one publish to the socket channel, before per-client sends)',
+    async () => {
+      for (let pass = 0; pass < 20; pass += 1) for (const entry of entries) JSON.stringify(entry);
+    },
+    entries.length * 20,
+  );
+  await timed(
+    'sessionStore.append, one entry per call (what the SDK does with eager flush)',
+    async () => {
+      for (const entry of entries) {
+        await sessionStore.append(
+          { projectKey: 'spike', sessionId },
+          [{ ...entry, uuid: crypto.randomUUID() }] as never,
+        );
+      }
+    },
+    entries.length,
+  );
   process.exit(0);
 };
 
@@ -470,6 +552,7 @@ if (phase === 'endpoints') await runEndpoints();
 else if (phase === 'browsers') await runBrowsers();
 else if (phase === 'worker') await runWorker();
 else if (phase === 'rates') await runRates();
+else if (phase === 'append') await runAppend();
 else {
   console.error(`unknown phase ${phase}`);
   process.exit(1);
