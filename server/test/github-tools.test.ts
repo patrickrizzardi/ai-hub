@@ -349,8 +349,14 @@ const fastClock = (file = 'hubGitCi'): { pauses: Array<number>; restore: () => v
 };
 
 interface Poll {
-  runs?: Array<{ name: string; status: string; conclusion: string | null }>;
-  workflows?: Array<{ status: string }>;
+  runs?: Array<{
+    name: string;
+    status: string;
+    conclusion: string | null;
+    id?: number;
+    check_suite?: { id: number };
+  }>;
+  workflows?: Array<{ status: string; workflow_id?: number; check_suite_id?: number }>;
   remaining?: number;
 }
 
@@ -415,6 +421,43 @@ describe('wait_for_checks', () => {
     expect(text).toContain('Actions job: late');
     expect(rounds()).toBe(6);
     expect(clock.pauses).toEqual([15_000, 15_000, 15_000, 15_000, 15_000]);
+  });
+
+  // Bug caught: a job name listed twice for one head (a cancelled run and its newer rerun), or a
+  // same-named job of a different workflow dropped as if it were a rerun. Tier: High (the verdict
+  // a merge is decided on).
+  test('lists each job once by its newest run in its workflow, and keeps same-named jobs of other workflows', async () => {
+    const { session, sha } = await withPull();
+    const run = (
+      id: number,
+      suite: number,
+      conclusion: string,
+    ): NonNullable<Poll['runs']>[number] => ({
+      id,
+      name: 'test',
+      status: 'completed',
+      conclusion,
+      check_suite: { id: suite },
+    });
+    routeChecks(sha, [
+      {
+        runs: [run(1, 10, 'cancelled'), run(2, 11, 'success'), run(3, 20, 'failure')],
+        workflows: [
+          { status: 'completed', workflow_id: 100, check_suite_id: 10 },
+          { status: 'completed', workflow_id: 100, check_suite_id: 11 },
+          { status: 'completed', workflow_id: 200, check_suite_id: 20 },
+        ],
+      },
+    ]);
+    const clock = fastClock();
+    let text = '';
+    try {
+      text = (await session.call('mcp__hub__wait_for_checks')).text;
+    } finally {
+      clock.restore();
+    }
+    expect(text).toContain('1 passed, 1 failed');
+    expect(text).not.toContain('cancelled');
   });
 
   // Bug caught: a commit no CI runs on waited on until the timeout, reported as "every check
