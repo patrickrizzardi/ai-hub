@@ -22,6 +22,8 @@ export const useSuggestionTexts = (
     queryFn: async (): Promise<SuggestionTexts> =>
       request('GET', `/sessions/${observerSessionId}/suggestion-texts?targets=${targets}`),
     enabled: targetIds.length > 0,
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[2] === observerSessionId ? previous : undefined,
     refetchOnWindowFocus: false,
   });
   return useMemo(
