@@ -129,7 +129,7 @@ WITH "counted" AS (
     AND "entryCountVersion" = $3 AND "entryCount" > 0
 ), "pageRows" AS (
   SELECT "id", "start" FROM "counted" WHERE "start" + "size" > $4 + 1 AND "start" <= $4 + $5
-), ${itemsCte('"id" IN (SELECT "id" FROM "pageRows")')}, "indexed" AS (
+), ${itemsCte('"id" IN (SELECT "id" FROM "pageRows")', 'stored')}, "indexed" AS (
   SELECT *, (SELECT min("start") FROM "pageRows") + row_number() OVER (ORDER BY "id", "ord", "sub") - 1 AS "index"
   FROM "items"
 ), "page" AS (

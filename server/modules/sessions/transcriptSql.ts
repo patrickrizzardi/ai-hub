@@ -116,7 +116,32 @@ export const UUID_PATTERN =
 
 const replyToolList = REPLY_TOOLS.map((name) => `'${name}'`).join(', ');
 
-export const itemsCte = (rowsWhere: string): string => `${storedCte(rowsWhere)}, "entries" AS (
+export type FirstUseSource = 'stored' | 'storedAndBatch';
+
+const firstUsesCte = (source: FirstUseSource): string =>
+  source === 'stored'
+    ? `"firstUses" AS NOT MATERIALIZED (
+  SELECT "toolId", "startedAt" AS "timestamp", "name" FROM "sessionToolUses" WHERE "sessionId" = $1
+)`
+    : `"batchUses" AS (
+  SELECT DISTINCT ON ("toolId") "toolId", "timestamp", "name"
+  FROM "uses" WHERE "toolId" IS NOT NULL ORDER BY "toolId", "id", "ord"
+), "firstUses" AS (
+  SELECT DISTINCT ON ("toolId") "toolId", "timestamp", "name"
+  FROM (
+    SELECT "toolId", "startedAt" AS "timestamp", "name", 0 AS "rank"
+    FROM "sessionToolUses"
+    WHERE "sessionId" = $1 AND "toolId" IN (SELECT "toolId" FROM "results")
+    UNION ALL
+    SELECT "toolId", "timestamp", "name", 1 FROM "batchUses"
+  ) AS "candidates"
+  ORDER BY "toolId", "rank"
+)`;
+
+export const itemsCte = (
+  rowsWhere: string,
+  source: FirstUseSource,
+): string => `${storedCte(rowsWhere)}, "entries" AS (
   SELECT "id", "timestamp", "fromSessionId",
     "payload"->'origin' AS "origin", "payload"->'isCompactSummary' AS "isCompactSummary",
     CASE WHEN "type" = 'attachment' THEN 'user' ELSE "type" END AS "role",
@@ -170,20 +195,7 @@ export const itemsCte = (rowsWhere: string): string => `${storedCte(rowsWhere)},
     "meta"->>'${QUESTION_META}' AS "questionId"
   FROM "blocks"
   WHERE "type" = 'user' AND "kind" = 'tool_result'
-), "batchUses" AS (
-  SELECT DISTINCT ON ("toolId") "toolId", "timestamp", "name"
-  FROM "uses" WHERE "toolId" IS NOT NULL ORDER BY "toolId", "id", "ord"
-), "firstUses" AS (
-  SELECT DISTINCT ON ("toolId") "toolId", "timestamp", "name"
-  FROM (
-    SELECT "toolId", "startedAt" AS "timestamp", "name", 0 AS "rank"
-    FROM "sessionToolUses"
-    WHERE "sessionId" = $1 AND "toolId" IN (SELECT "toolId" FROM "results")
-    UNION ALL
-    SELECT "toolId", "timestamp", "name", 1 FROM "batchUses"
-  ) AS "candidates"
-  ORDER BY "toolId", "rank"
-), "items" AS (
+), ${firstUsesCte(source)}, "items" AS (
   SELECT "id", COALESCE("textOrd", 0)::bigint AS "ord", 0 AS "sub", 'message' AS "kind", "role", "midTurn", "texts", "timestamp",
     "fromSessionId", "origin", "isCompactSummary", NULL::text AS "toolId", NULL::text AS "name", NULL::jsonb AS "input",
     NULL::text AS "cwd", NULL::boolean AS "isError", NULL::text AS "output",

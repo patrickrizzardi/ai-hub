@@ -20,7 +20,7 @@ const HAS_STALE_SQL = `SELECT EXISTS (
 ) AS "stale"`;
 
 const COUNT_SQL = `
-WITH ${itemsCte(uncountedBy('$3'))}, "newUses" AS (
+WITH ${itemsCte(uncountedBy('$3'), 'storedAndBatch')}, "newUses" AS (
   INSERT INTO "sessionToolUses" ("sessionId", "toolId", "name", "startedAt")
   SELECT $1, "toolId", "name", "timestamp" FROM "batchUses"
   ON CONFLICT DO NOTHING
