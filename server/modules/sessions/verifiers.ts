@@ -193,7 +193,9 @@ export const watchVerifiers = (): void => {
   onCountsChange((userId) => {
     requestVerifierStarts(userId).catch(failed('Starting the waiting verifiers failed'));
   });
-  setInterval(() => void sweep(), SWEEP_INTERVAL_MS).unref();
+  setInterval(() => {
+    sweep().catch(failed('Sweeping the waiting verifiers failed'));
+  }, SWEEP_INTERVAL_MS).unref();
   sweep().catch(failed('Starting the waiting verifiers at boot failed'));
   onSettled(async (sessionId) => {
     if (heldCount(sessionId) > 0) return;
