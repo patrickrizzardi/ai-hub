@@ -29,6 +29,14 @@ export const OTHER_TOOLS = {
     useFor: 'use for starting stopped or failed services',
     lookAlikes: [{ notFor: 'a look', instead: ['services_status'] }],
   },
+  mcp__hub__api_drive: {
+    category: 'browser',
+    label: 'API Drive',
+    description:
+      "Sends HTTP requests to the app in the session's sandbox and records them as a one-screen scoreboard proof, each with the status the agent expected",
+    useFor: "use for proving a backend change with recorded requests to the sandbox's own app",
+    lookAlikes: [{ notFor: 'recording a web page', instead: ['browser_navigate'] }],
+  },
   mcp__hub__browser_start_drive: {
     category: 'browser',
     label: 'Browser Start Drive',
@@ -43,7 +51,10 @@ export const OTHER_TOOLS = {
     description:
       "Opens a URL of the app in the sandbox in the drive's browser and waits for it to settle",
     useFor: "use for opening a page of the sandbox's app in the recorded browser",
-    lookAlikes: [{ notFor: 'recording a pull request', instead: ['browser_start_drive'] }],
+    lookAlikes: [
+      { notFor: 'recording a pull request', instead: ['browser_start_drive'] },
+      { notFor: 'proving a backend change with requests', instead: ['api_drive'] },
+    ],
   },
   mcp__hub__browser_snapshot: {
     category: 'browser',

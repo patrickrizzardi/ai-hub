@@ -84,6 +84,7 @@ export const hubTools = [
   'mcp__hub__accept_task',
   'mcp__hub__agent_status',
   'mcp__hub__answer_agent',
+  'mcp__hub__api_drive',
   'mcp__hub__archive_plan',
   'mcp__hub__artifact_create',
   'mcp__hub__artifact_read',
@@ -233,6 +234,7 @@ export const isHubTool = (name: string): name is HubToolName =>
  */
 export const attachedHubTools = [
   'mcp__hub__accept_task',
+  'mcp__hub__api_drive',
   'mcp__hub__archive_plan',
   'mcp__hub__ask_user_question',
   'mcp__hub__browser_click',

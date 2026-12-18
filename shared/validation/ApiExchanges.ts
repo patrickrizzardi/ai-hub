@@ -52,3 +52,17 @@ export const ApiExchangesSchema = v.object({
   exchanges: v.array(ExchangeSchema),
 });
 export type ApiExchanges = v.InferOutput<typeof ApiExchangesSchema>;
+
+const WORD = { pass: 'PASS', fail: 'FAIL', error: 'ERROR' } as const;
+
+export const scoreboardText = (data: ApiExchanges): string => {
+  const { passed, total } = data.summary;
+  const lines = data.exchanges.map((exchange) => {
+    const got =
+      exchange.status === null
+        ? `no answer (${exchange.error ?? 'unknown'})`
+        : `got ${exchange.status}`;
+    return `${exchange.index + 1}. ${WORD[exchange.outcome]}  ${exchange.caption}: ${exchange.request.method} ${exchange.request.path}, expected ${exchange.expectedStatus}, ${got}`;
+  });
+  return [`API drive: ${passed} of ${total} passed.`, ...lines].join('\n');
+};
