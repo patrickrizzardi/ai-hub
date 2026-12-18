@@ -98,7 +98,7 @@ const Row = ({ exchange }: { readonly exchange: RecordedExchange }): ReactElemen
         aria-controls={detailId}
         onClick={() => setOpen((held) => !held)}
         className={cx(
-          'grid w-full cursor-pointer grid-cols-[16px_minmax(0,1fr)_64px_64px_24px] items-center gap-3 border-0 border-l-[3px] bg-transparent py-2 pr-3 pl-3 text-left text-ui text-fg hover:bg-hover max-sm:grid-cols-[16px_minmax(0,1fr)_48px_56px_24px]',
+          'grid w-full cursor-pointer grid-cols-[16px_minmax(0,1fr)_72px_88px_24px] items-center gap-3 border-0 border-l-[3px] bg-transparent py-2 pr-3 pl-3 text-left text-ui text-fg hover:bg-hover max-sm:grid-cols-[16px_minmax(0,1fr)_64px_64px_24px]',
           failed ? 'border-l-crit' : 'border-l-transparent',
         )}
       >
@@ -108,7 +108,7 @@ const Row = ({ exchange }: { readonly exchange: RecordedExchange }): ReactElemen
           className={cx('text-dim transition-transform', open && 'rotate-90')}
         />
         <span
-          className={cx('min-w-0 truncate', failed && 'font-semibold')}
+          className={cx('min-w-0 sm:truncate', failed && 'font-semibold')}
           title={exchange.caption}
         >
           {exchange.caption}
@@ -118,7 +118,10 @@ const Row = ({ exchange }: { readonly exchange: RecordedExchange }): ReactElemen
           {exchange.expectedStatus}
         </span>
         <span
-          className={cx('font-mono text-label', failed ? 'font-semibold text-crit' : 'text-prose')}
+          className={cx(
+            'font-mono text-label whitespace-nowrap',
+            failed ? 'font-semibold text-crit' : 'text-prose',
+          )}
         >
           <span className="sr-only">Got </span>
           {gotWords(exchange)}
@@ -188,7 +191,7 @@ export const ApiExchangesPane = ({ frame }: { readonly frame: ArtifactFrame }): 
         <div className="overflow-hidden rounded-control bg-surface ring-1 ring-line-strong">
           <div
             aria-hidden="true"
-            className="grid grid-cols-[16px_minmax(0,1fr)_64px_64px_24px] gap-3 border-b border-line py-1.5 pr-3 pl-[15px] text-micro font-semibold tracking-wide text-dim uppercase max-sm:grid-cols-[16px_minmax(0,1fr)_48px_56px_24px]"
+            className="grid grid-cols-[16px_minmax(0,1fr)_72px_88px_24px] gap-3 border-b border-line py-1.5 pr-3 pl-[15px] text-micro font-semibold tracking-wide text-dim uppercase max-sm:grid-cols-[16px_minmax(0,1fr)_64px_64px_24px]"
           >
             <span />
             <span>Call</span>
