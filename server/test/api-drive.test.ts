@@ -318,6 +318,11 @@ describe('the api_drive tool of an agent that holds it', () => {
       secret: LOGIN_TOKEN,
     },
     {
+      name: 'a query token with a malformed percent escape (the call still records)',
+      requestFields: { path: '/echo?access_token=tok-100%zz-9f8e7d6c' },
+      secret: 'tok-100%zz-9f8e7d6c',
+    },
+    {
       name: 'an Authorization value the app echoes in a field not named like a secret',
       requestFields: { headers: { Authorization: AUTHORIZATION } },
       secret: AUTHORIZATION_SECRET,

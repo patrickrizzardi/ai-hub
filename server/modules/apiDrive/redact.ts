@@ -32,6 +32,14 @@ const QUERY_SENSITIVE_PAIR = new RegExp(
   'gi',
 );
 
+const decodedQueryValue = (value: string): string => {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+};
+
 export interface Scrubber {
   path: (path: string) => string;
   headers: (headers: ReadonlyArray<readonly [string, string]>) => Array<[string, string]>;
@@ -87,7 +95,7 @@ export const createScrubber = (owner: Redactor): Scrubber => {
     path: (path) =>
       text(
         path.replaceAll(QUERY_SENSITIVE_PAIR, (_pair, name: string, value: string) => {
-          collect(decodeURIComponent(value));
+          collect(decodedQueryValue(value));
           return `${name}${REDACTED}`;
         }),
       ),
