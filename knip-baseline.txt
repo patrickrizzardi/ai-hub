@@ -628,7 +628,6 @@ exports shared/validation/Artifact.ts MARK_SELECTOR_MAX
 exports shared/validation/Artifact.ts MARK_SNIPPET_MAX
 exports shared/validation/Artifact.ts MarkShapeSchema
 exports shared/validation/Artifact.ts frameKinds
-exports shared/validation/Artifact.ts hubFrameKinds
 exports shared/validation/Artifact.ts markShapeTypes
 exports shared/validation/Artifact.ts textFrameKinds
 exports shared/validation/Auth.ts AuthResponseSchema
