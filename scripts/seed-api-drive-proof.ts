@@ -161,7 +161,7 @@ const stored = await recordProof({
   title: 'API drive (seeded fixture)',
   frames: [
     {
-      label: 'API drive: 6 requests',
+      label: `API drive: ${recorded.exchanges.length} requests`,
       kind: 'api-exchanges',
       mime: 'application/json',
       data: new TextEncoder().encode(JSON.stringify(v.parse(ApiExchangesSchema, recorded))),
