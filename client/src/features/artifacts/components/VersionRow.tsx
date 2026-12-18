@@ -9,7 +9,12 @@ import { letterOf, splitLabels } from '../logic/versions';
 
 export type ViewMode = 'tabs' | 'side';
 
-const KIND_TAB_ICON = { video: 'play', screenshot: 'image', repo: 'repo' } as const;
+const KIND_TAB_ICON = {
+  video: 'play',
+  screenshot: 'image',
+  'api-exchanges': 'list',
+  repo: 'repo',
+} as const;
 
 /** The count of marks still to go to the agent, in the pen's pink, on a tab or a column header. */
 export const UnsentCount = ({ count }: { readonly count: number }): ReactElement | null =>
@@ -168,7 +173,10 @@ export const VersionRow = ({
                     : 'border-transparent bg-transparent text-dim hover:bg-hover hover:text-fg',
                 )}
               >
-                {frame.kind === 'video' || frame.kind === 'screenshot' || frame.kind === 'repo' ? (
+                {frame.kind === 'video' ||
+                frame.kind === 'screenshot' ||
+                frame.kind === 'api-exchanges' ||
+                frame.kind === 'repo' ? (
                   <Icon name={KIND_TAB_ICON[frame.kind]} size={13} className="flex-none" />
                 ) : null}
                 <VersionName name={names[index] ?? frame.label} />
