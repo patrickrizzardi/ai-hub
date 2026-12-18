@@ -789,6 +789,7 @@ describe('which hub tools an agent is served', () => {
     ];
     const attached = [
       'mcp__hub__accept_task',
+      'mcp__hub__api_drive',
       'mcp__hub__archive_plan',
       'mcp__hub__ask_user_question',
       'mcp__hub__browser_click',

@@ -1,8 +1,25 @@
 import { REDACTED } from '../../../shared/validation/ApiExchanges';
 import type { Redactor } from '../secrets';
 
-const SECRET_NAME_WORDS =
-  'authori[sz]ation|authentication|cookie|token|secret|passw|api[-_ ]?key|private[-_ ]?key|access[-_ ]?key|session|csrf|xsrf|credential|signature';
+const SECRET_NAME_WORDS = [
+  'authorization',
+  'authorisation',
+  'authentication',
+  'cookie',
+  'token',
+  'secret',
+  'password',
+  'passwd',
+  'passphrase',
+  'api[-_ ]?key',
+  'private[-_ ]?key',
+  'access[-_ ]?key',
+  'session',
+  'csrf',
+  'xsrf',
+  'credential',
+  'signature',
+].join('|');
 const SENSITIVE_NAME = new RegExp(SECRET_NAME_WORDS, 'i');
 const MIN_ECHOED_SECRET = 8;
 const QUOTED_SENSITIVE_PAIR = new RegExp(

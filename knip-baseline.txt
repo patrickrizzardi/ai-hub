@@ -171,7 +171,6 @@ exports client/src/features/usage/usageTestKit.tsx owner
 exports client/src/lib/diffLines.ts classifyDiffLine
 exports client/src/lib/sort.ts parseQuantity
 exports server/database/rehearsal-guards.ts isLeftover
-exports server/modules/artifacts/artifacts.ts viewOfArtifact
 exports server/modules/artifacts/errors.ts invalidInput
 exports server/modules/artifacts/format.ts formatMark
 exports server/modules/artifacts/format.ts shapePlace
@@ -203,7 +202,6 @@ exports server/modules/board/verifyLenses.ts startRoundForStuckCard
 exports server/modules/board/write.ts publishTasks
 exports server/modules/browserDriver/browserLaunch.ts launchConfinedBrowser
 exports server/modules/browserDriver/kit.ts foldersOfKit
-exports server/modules/browserDriver/reach.ts reachOfSession
 exports server/modules/ciWake/ciWake.ts failedChecksOfFinishedRun
 exports server/modules/ciWake/ciWake.ts redCiMessage
 exports server/modules/claude/cacheMiss.ts cacheLifetimeMs
@@ -1034,7 +1032,6 @@ types client/src/features/usage/logic/machineHistory.ts ReadoutLine
 types client/src/features/usage/logic/machineHistory.ts SeriesLook
 types client/src/features/usage/logic/machineHistory.ts StackGroup
 types server/migration-tests/db.ts Direction
-types server/modules/artifacts/artifacts.ts FrameName
 types server/modules/artifacts/proof/cleanup.ts PullRequestRef
 types server/modules/artifacts/proof/cleanup.ts PullState
 types server/modules/artifacts/proof/view.ts DriveRoute

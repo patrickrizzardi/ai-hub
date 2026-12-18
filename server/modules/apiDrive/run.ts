@@ -163,6 +163,7 @@ const recordedAll = (
   scale: number,
 ): ApiExchanges => {
   const scrubber = createScrubber(redactor);
+  for (const [index, one] of sent.entries()) recordedExchange(index, one, scrubber, scale);
   const exchanges = sent.map((one, index) => recordedExchange(index, one, scrubber, scale));
   const passed = exchanges.filter(({ outcome }) => outcome === 'pass').length;
   return {
