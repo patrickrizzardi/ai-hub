@@ -14,7 +14,7 @@ export const formatClock = (seconds: number): string => {
 
 export type RepoRender = 'markdown' | 'html' | 'text';
 
-export type PageKind = RepoRender | 'screenshot' | 'video' | 'repoProblem';
+export type PageKind = RepoRender | 'screenshot' | 'video' | 'api-exchanges' | 'repoProblem';
 
 export const READ_FAILED_PROBLEM = 'Git could not read the file; try again later';
 const MISSING_PATH_PROBLEM = 'Nothing at path';

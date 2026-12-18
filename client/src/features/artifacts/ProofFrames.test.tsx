@@ -7,6 +7,7 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 
 import { TooltipProvider } from '@/components/ui/Tooltip';
 
+import type { ApiExchanges } from '@shared/validation/ApiExchanges';
 import type { ArtifactDetailView } from '@shared/validation/Artifact';
 
 import { TransportProvider } from '../library/api/http';
@@ -82,7 +83,11 @@ interface Hub {
   readonly artifactReads: () => number;
 }
 
-const fakeHub = (detail: Detail, newestVerdictHead: string | null = null): Hub => {
+const fakeHub = (
+  detail: Detail,
+  newestVerdictHead: string | null = null,
+  proofMedia: Readonly<Record<string, unknown>> = {},
+): Hub => {
   let reads = 0;
   const json = (body: unknown, status = 200): Response =>
     new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -96,6 +101,9 @@ const fakeHub = (detail: Detail, newestVerdictHead: string | null = null): Hub =
         if (path === `/artifacts/${ARTIFACT_ID}`) {
           reads += 1;
           return json(detail);
+        }
+        if (path.startsWith('/media/proof/') && path.slice('/media/proof/'.length) in proofMedia) {
+          return json(proofMedia[path.slice('/media/proof/'.length)]);
         }
         if (path === '/projects/7/pulls/42/door-verdicts') {
           return json(newestVerdictHead === null ? [] : [{ headSha: newestVerdictHead }]);
@@ -355,4 +363,114 @@ test('a recording that exists but fails to play is not reported as deleted', asy
       expect(screen.queryByText('This video no longer exists')).toBeNull();
     },
   );
+});
+
+const recordedBody = (
+  text: string,
+): { text: string; bytes: number; truncated: false; binary: false } => ({
+  text,
+  bytes: text.length,
+  truncated: false,
+  binary: false,
+});
+
+const HOSTILE_BODY = '<img src=x onerror="document.title=1"><script>document.title=2</script>';
+
+const exchangesRecording: ApiExchanges = {
+  version: 1,
+  port: 4100,
+  recordedAt: '2026-12-08T10:30:00.000Z',
+  summary: { total: 3, passed: 1, failed: 2 },
+  exchanges: [
+    {
+      index: 0,
+      caption: 'Read the streak',
+      expectedStatus: 200,
+      outcome: 'pass',
+      status: 200,
+      error: null,
+      durationMs: 12,
+      request: { method: 'GET', path: '/api/streak', headers: [], body: null },
+      response: {
+        status: 200,
+        statusText: 'OK',
+        headers: [['content-type', 'application/json']],
+        body: recordedBody('{"days":3}'),
+      },
+    },
+    {
+      index: 1,
+      caption: 'Reset someone else’s streak',
+      expectedStatus: 403,
+      outcome: 'fail',
+      status: 500,
+      error: null,
+      durationMs: 30,
+      request: {
+        method: 'POST',
+        path: '/api/streak/reset',
+        headers: [['authorization', '[redacted]']],
+        body: recordedBody('{"user":2}'),
+      },
+      response: {
+        status: 500,
+        statusText: 'Internal Server Error',
+        headers: [],
+        body: recordedBody(HOSTILE_BODY),
+      },
+    },
+    {
+      index: 2,
+      caption: 'Read while the server is down',
+      expectedStatus: 200,
+      outcome: 'error',
+      status: null,
+      error: 'connection refused',
+      durationMs: 5,
+      request: { method: 'GET', path: '/api/streak', headers: [], body: null },
+      response: null,
+    },
+  ],
+};
+
+test('an api-exchanges frame is a scoreboard whose rows open to the call, and a body shows as text', async () => {
+  const user = userEvent.setup({ delay: null });
+  const hub = fakeHub(
+    detailOf(
+      [
+        {
+          id: frameId(0),
+          label: 'API drive of the streak routes',
+          kind: 'api-exchanges',
+          content: 'exchanges-1',
+          repo: null,
+          width: 1280,
+          position: 0,
+        },
+      ],
+      { kinds: ['api-exchanges'] },
+    ),
+    null,
+    { 'exchanges-1': exchangesRecording },
+  );
+  render(<Harness transport={hub.transport} />);
+
+  expect(await screen.findByRole('heading', { name: '1 of 3 passed' })).toBeDefined();
+  const listed = within(screen.getByRole('list', { name: 'API calls' })).getAllByRole('listitem');
+  expect(listed).toHaveLength(3);
+  const rows = listed as [HTMLElement, HTMLElement, HTMLElement];
+  expect(within(rows[0]).getByText('Passed')).toBeDefined();
+  expect(within(rows[1]).getByText('Failed')).toBeDefined();
+  expect(within(rows[2]).getByText('Failed')).toBeDefined();
+  expect(within(rows[2]).getByText('no answer')).toBeDefined();
+  expect(screen.queryByText('Request')).toBeNull();
+
+  await user.click(within(rows[1]).getByRole('button'));
+  expect(screen.getByText('POST /api/streak/reset')).toBeDefined();
+  expect(screen.getByText('[redacted]')).toBeDefined();
+  expect(screen.getByText(HOSTILE_BODY)).toBeDefined();
+  expect(document.querySelector('script, img[src="x"]')).toBeNull();
+
+  await user.click(within(rows[2]).getByRole('button'));
+  expect(screen.getByText('No answer: connection refused')).toBeDefined();
 });
