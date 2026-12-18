@@ -183,7 +183,7 @@ describe('no agent path', () => {
     const [videoFrame, shotFrame] = proof.frames.map((frame) => frame.id);
     const media = proof.media.map((entry) => entry.id);
 
-    for (const kind of ['video', 'screenshot']) {
+    for (const kind of ['video', 'screenshot', 'api-exchanges']) {
       const created = await callTool(sessionId, 'artifact_create', {
         title: 'Faked',
         frames: [{ label: 'Fake', kind, content: media[0] }],
@@ -194,6 +194,7 @@ describe('no agent path', () => {
 
     const attempts: Array<Record<string, unknown>> = [
       { add: [{ label: 'Fake', kind: 'video', content: media[0] }] },
+      { add: [{ label: 'Fake', kind: 'api-exchanges', content: media[0] }] },
       { update: [{ frame: videoFrame, content: 'replaced' }] },
       { update: [{ frame: shotFrame, label: 'Renamed' }] },
       { update: [{ frame: videoFrame, edits: [{ oldText: media[0], newText: 'x' }] }] },
