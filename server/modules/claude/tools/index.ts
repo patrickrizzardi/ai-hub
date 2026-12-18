@@ -7,6 +7,7 @@ import type {
 import type { HubToolName } from '../../../../shared/validation/Claude';
 import { readAarPackTool, submitAarTool } from './aar';
 import { agentStatusTool } from './agentStatus';
+import { apiDriveTool } from './apiDrive';
 import { artifactCreateTool, artifactReadTool, artifactUpdateTool } from './artifacts';
 import {
   browserClickTool,
@@ -198,6 +199,7 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__artifact_create: (ops) => asMember(artifactCreateTool(ops)),
   mcp__hub__artifact_read: (ops) => asMember(artifactReadTool(ops)),
   mcp__hub__artifact_update: (ops) => asMember(artifactUpdateTool(ops)),
+  mcp__hub__api_drive: (ops) => asMember(apiDriveTool(ops)),
   mcp__hub__browser_click: (ops) => asMember(browserClickTool(ops)),
   mcp__hub__browser_end_drive: (ops) => asMember(browserEndDriveTool(ops)),
   mcp__hub__browser_navigate: (ops) => asMember(browserNavigateTool(ops)),
@@ -476,6 +478,7 @@ const buildToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLimits)
         screenshot: notForUse,
         endDrive: notForUse,
       },
+      apiDrive: notForUse,
       ssh: notForUse,
       sshFetch: notForUse,
       sshProbe: notForUse,

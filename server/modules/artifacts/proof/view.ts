@@ -1,7 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../../database/models';
+import { ApiExchangesSchema, scoreboardText } from '../../../../shared/validation/ApiExchanges';
+import type { ApiExchanges } from '../../../../shared/validation/ApiExchanges';
 import type { ArtifactFrameView } from '../../../../shared/validation/Artifact';
+import * as v from 'valibot';
 import { MAX_SCREENSHOT_RETURNED_BYTES } from '../../browserDriver/limits';
 import { isMediaId, mediaPath } from './paths';
 import { proofMediaOf } from './read';
@@ -34,6 +37,28 @@ export interface ProofFramesForAgent {
 
 const megabytes = (bytes: number): string => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 
+const parsedExchanges = (text: string): ApiExchanges | null => {
+  try {
+    const parsed = v.safeParse(ApiExchangesSchema, JSON.parse(text) as unknown);
+    return parsed.success ? parsed.output : null;
+  } catch {
+    return null;
+  }
+};
+
+const apiExchangesText = async (userId: number, mediaId: string): Promise<string> => {
+  const media = isMediaId(mediaId) ? await proofMediaOf(userId, mediaId.toLowerCase()) : null;
+  if (media === null) {
+    return '(an API drive the hub recorded, NOT shown: its recording is no longer stored)';
+  }
+  const bytes = await readFile(mediaPath(mediaId)).catch(() => null);
+  const parsed = bytes === null ? null : parsedExchanges(bytes.toString('utf8'));
+  if (parsed === null) {
+    return '(an API drive the hub recorded, NOT shown: its file could not be read)';
+  }
+  return `(an API drive the hub recorded)\n${scoreboardText(parsed)}`;
+};
+
 const IMAGE_SHOWN_TEXT = '(a screenshot the hub recorded; shown as an image below this line)';
 
 /*
@@ -55,6 +80,10 @@ export const proofFramesForAgent = async (
         frame.id,
         '(a video the hub recorded; an agent cannot view video. Use the screenshots of the same recording and the routes visited)',
       );
+      continue;
+    }
+    if (frame.kind === 'api-exchanges') {
+      result.textByFrameId.set(frame.id, await apiExchangesText(userId, frame.content));
       continue;
     }
     if (frame.kind !== 'screenshot') continue;

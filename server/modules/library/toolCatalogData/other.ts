@@ -29,6 +29,14 @@ export const OTHER_TOOLS = {
     useFor: 'use for starting stopped or failed services',
     lookAlikes: [{ notFor: 'a look', instead: ['services_status'] }],
   },
+  mcp__hub__api_drive: {
+    category: 'browser',
+    label: 'API Drive',
+    description:
+      "Sends HTTP requests to the app in the session's sandbox and records them as a one-screen scoreboard proof, each with the status the agent expected",
+    useFor: "use for proving a backend change with recorded requests to the sandbox's app",
+    lookAlikes: [],
+  },
   mcp__hub__browser_start_drive: {
     category: 'browser',
     label: 'Browser Start Drive',

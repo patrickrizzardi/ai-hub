@@ -10,6 +10,7 @@ const kindChips = {
   html: { icon: 'html', words: 'HTML' },
   markdown: { icon: 'markdown', words: 'Markdown' },
   video: { icon: 'play', words: 'Video' },
+  'api-exchanges': { icon: 'list', words: 'API calls' },
   screenshot: { icon: 'image', words: 'Screenshot' },
   repo: { icon: 'repo', words: 'Repo' },
 } as const;

@@ -38,7 +38,7 @@ import { TEXT_EDIT_CALL_MAX, TextEditSchema } from './TextEdit';
  * chat message that carries `artifactId` (Socket.ts) takes the artifact's unsent marks, listed
  * grouped by frame label.
  *
- * Proof artifacts (migration 153, modules/artifacts/proof/): a frame of kind `video` or `screenshot`
+ * Proof artifacts (migration 153, modules/artifacts/proof/): a frame of kind `video`, `screenshot` or `api-exchanges`
  * is written only by the hub's recordProof, never by an agent tool or a route; its `content` is the
  * id of its media file, served by GET /api/v1/media/proof/:mediaId on the media listener (owner
  * only, Range supported). The detail's `proof` carries the session, the time recorded and the PR
@@ -58,7 +58,7 @@ export const repoFrameKind = 'repo';
 export const artifactKinds = [...textFrameKinds, repoFrameKind] as const;
 export type ArtifactKind = (typeof artifactKinds)[number];
 
-export const hubFrameKinds = ['video', 'screenshot'] as const;
+export const hubFrameKinds = ['video', 'screenshot', 'api-exchanges'] as const;
 export type HubFrameKind = (typeof hubFrameKinds)[number];
 
 export const frameKinds = [...artifactKinds, ...hubFrameKinds] as const;
@@ -69,6 +69,7 @@ export const isHubFrameKind = (kind: FrameKind): kind is HubFrameKind =>
 
 export const PROOF_VIDEO_MAX_BYTES = 50 * 1024 * 1024;
 export const PROOF_SCREENSHOT_MAX_BYTES = 10 * 1024 * 1024;
+export const PROOF_API_EXCHANGES_MAX_BYTES = 4 * 1024 * 1024;
 export const PROOF_RETENTION_DAYS = 30;
 
 export const markShapeTypes = ['circle', 'arrow', 'freehand', 'pin'] as const;
