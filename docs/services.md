@@ -558,6 +558,7 @@ so they are written up beside it.
 | Piece              | Where it lives                                                                     | What an operator sets up                                                                       |
 | ------------------ | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | Browser driver     | `server/modules/browserDriver/`, tools in `server/modules/claude/tools/browser.ts` | Attach the browser tools to an agent; the hub downloads the Playwright kit itself on first use |
+| API drive          | `server/modules/apiDrive/`, tool in `server/modules/claude/tools/apiDrive.ts`      | Attach `api_drive` to an agent; nothing else                                                   |
 | Proof frames       | `server/modules/artifacts/proof/`, tables from migration 153                       | The `proof_data` volume, mounted at `/proof-data`                                              |
 | Repo-linked frames | `server/modules/artifacts/repoFrames.ts`, columns from migration 154               | Nothing                                                                                        |
 | Door verdict       | `server/modules/doorVerdict/`, table from migration 156                            | The owner's GitHub token; a `feature-map.json` in each project's repository                    |
@@ -663,9 +664,76 @@ then the screenshots as "1. label", "2. label", in order. With a pull request it
 `Proof: PR #<n>`, otherwise `Browser drive`. A drive that recorded neither video nor screenshot
 stores nothing and says so.
 
+## The API drive
+
+The API drive is the backend counterpart of the browser driver: an agent sends HTTP requests to the
+app it booted in its own sandbox and the hub records each exchange as a proof artifact that shows as
+a one-screen scoreboard. The agent writes the status each request must be answered with before it
+sees an answer; the hub marks the line `pass` when the answered status equals it, `fail` when it
+differs and `error` when nothing answered. Nothing the agent writes after the call changes a mark.
+
+### The tool
+
+One hub tool, `api_drive`, in the catalog's Browser group, granted by attaching it on the agent's
+Tools tab (`attachedHubTools`); each call checks the grant again (`sessions/hubApiDrive.ts`).
+
+| Input                 | Meaning                                                                                       |
+| --------------------- | --------------------------------------------------------------------------------------------- |
+| `port`                | The port the app listens on inside the sandbox                                                |
+| `requests`            | 1 to 50, run in order: `caption`, `method`, `path`, `headers`, `body`, `expectedStatus`       |
+| `prNumber`, `headSha` | Optional; link the proof to a pull request of the session's project like a browser drive does |
+| `title`               | Optional; `API drive`, or `Proof: PR #<n>` with a pull request                                |
+
+The answer is the scoreboard as text (one line per request) and the proof artifact's id.
+A request outside the limits, a header the hub sets itself (`Host`, `Connection`, `Content-Length`,
+`Transfer-Encoding`, `Upgrade` and similar), a `path` that is not one `/` followed by printable
+ASCII, a first request that cannot connect, a session with no live run and a second call while one
+runs are refused with a message and store nothing. A later request that gets no answer is an
+`error` line that counts as a fail.
+
+### What it can reach
+
+The hub dials `127.0.0.1:<port>` in the agent's sandbox through the agent's reach socket, the path
+the browser driver uses (`browserDriver/reach.ts`); the destination is that socket, never anything in
+the request. The input takes a path, never a URL or host, `Host` is set by the hub, and a redirect
+is recorded, not followed. The tool therefore cannot reach the hub's network or any other host.
+The hub speaks HTTP/1.1 over the socket itself (`apiDrive/rawHttp.ts`) because Bun's `node:http`
+ignores a custom connection.
+
+### Limits and redaction
+
+Constants in `apiDrive/limits.ts`; none is an environment variable.
+
+| Limit                          | Value                                                                          |
+| ------------------------------ | ------------------------------------------------------------------------------ |
+| Requests per call              | 50; one call at a time per session                                             |
+| Caption / path / header values | 150 / 2,000 / 500 characters; at most 20 headers                               |
+| Request body                   | 100 KB                                                                         |
+| Response read                  | 1 MB, then the body is flagged cut; a head over 16 KB is an error              |
+| Recorded body                  | 16,384 characters of a request, 32,768 of a response                           |
+| One request / the whole call   | 15 seconds / 120 seconds; the rest are recorded as not run                     |
+| Stored record                  | 4 MiB; over that the recorded bodies are cut smaller, not the requests re-sent |
+
+Before anything is stored or returned, header values and JSON fields whose name looks secret
+(`authorization`, `cookie`, `token`, `password`, `api key` and the like) and query values with such
+a name become `[redacted]`. A secret value sent in such a place and echoed anywhere in any later or
+earlier answer is masked too, and every string passes the owner's saved secret values
+(`secrets/userRedactor.ts`). A secret in free text that is neither a JSON field nor echoed is not
+recognised.
+
+### What is stored
+
+One proof artifact (`recordProof`) with one frame of kind `api-exchanges`: JSON of the shape
+`ApiExchangesSchema` in `shared/validation/ApiExchanges.ts` (port, summary counts, and per request
+the caption, expected and answered status, outcome, duration, the request and the response with
+headers and bodies). The frame is hub-only like `video` and `screenshot`: no agent tool can create,
+change or remove it, and `artifact_read` shows an agent the scoreboard text. Its pull request and
+head SHA linkage and retention are those of the browser driver's proofs. The client renders the
+scoreboard, one line per request that opens to the full exchange.
+
 ## Proof artifacts and their frames
 
-A proof artifact is an ordinary artifact whose frames are of kind `video` or `screenshot`. Only the
+A proof artifact is an ordinary artifact whose frames are of kind `video`, `screenshot` or `api-exchanges`. Only the
 hub writes them (`recordProof`, from the drive's end): no agent tool or route can create, change or
 remove one, and `artifact_update` refuses a video or screenshot frame. A frame's `content` is the id
 of its media file.
@@ -676,10 +744,11 @@ with the reason, so a reader reports it unchecked. A video cannot be shown to a 
 so, and the answer carries the route log of the browser drive that recorded the artifact
 (`browserDrives.routes`). Media is read only through the caller's own user.
 
-| Frame kind   | Types accepted                          | Largest |
-| ------------ | --------------------------------------- | ------- |
-| `video`      | `video/mp4`, `video/webm`               | 50 MB   |
-| `screenshot` | `image/png`, `image/jpeg`, `image/webp` | 10 MB   |
+| Frame kind      | Types accepted                          | Largest |
+| --------------- | --------------------------------------- | ------- |
+| `video`         | `video/mp4`, `video/webm`               | 50 MB   |
+| `screenshot`    | `image/png`, `image/jpeg`, `image/webp` | 10 MB   |
+| `api-exchanges` | `application/json`                      | 4 MiB   |
 
 An artifact holds at most 50 frames and a frame cannot be empty. The artifact's detail carries a
 `proof` object (session, time recorded, pull request number, head SHA, and when the pull request

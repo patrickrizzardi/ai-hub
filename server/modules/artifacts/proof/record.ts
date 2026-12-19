@@ -7,6 +7,8 @@ import Session from '../../../database/models/Session';
 import {
   ArtifactFrameLabelSchema,
   ArtifactTitleSchema,
+  hubFrameKinds,
+  PROOF_API_EXCHANGES_MAX_BYTES,
   PROOF_SCREENSHOT_MAX_BYTES,
   PROOF_VIDEO_MAX_BYTES,
 } from '../../../../shared/validation/Artifact';
@@ -28,6 +30,11 @@ const MEDIA_RULES = {
     capText: '10 MB',
     mimes: ['image/png', 'image/jpeg', 'image/webp'],
   },
+  'api-exchanges': {
+    capBytes: PROOF_API_EXCHANGES_MAX_BYTES,
+    capText: '4 MB',
+    mimes: ['application/json'],
+  },
 } as const satisfies Record<
   HubFrameKind,
   { capBytes: number; capText: string; mimes: ReadonlyArray<string> }
@@ -36,7 +43,7 @@ const MEDIA_RULES = {
 const ProofFrameSchema = v.pipe(
   v.object({
     label: ArtifactFrameLabelSchema,
-    kind: v.picklist(['video', 'screenshot']),
+    kind: v.picklist(hubFrameKinds),
     mime: v.string(),
     data: v.instance(Uint8Array),
   }),

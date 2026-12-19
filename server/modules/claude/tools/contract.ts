@@ -24,6 +24,7 @@ import type { SshOps } from './sshOps';
 import type { ToolchainOps } from './toolchainOps';
 import type { ExecutionOps } from './executionOps';
 import type { ArtifactOps } from './artifactOps';
+import type { ApiDriveOps } from './apiDriveOps';
 import type { BrowserOps } from './browserOps';
 import type { LibraryChangeOps } from './libraryChangeOps';
 import type { NoteCleanupOps, NoteOps } from './noteOps';
@@ -434,6 +435,7 @@ export interface HubOps
     NoteCleanupOps,
     ArtifactOps,
     BrowserOps,
+    ApiDriveOps,
     LibraryChangeOps {
   // starts the run and answers once the message is handed over, with the session it went to
   dispatch: (request: DispatchRequest) => Promise<{ sessionId: string; held: CreatedHeld | null }>;
@@ -666,6 +668,7 @@ export type OpsMadeElsewhere =
   | keyof NoteOps
   | keyof ArtifactOps
   | keyof BrowserOps
+  | keyof ApiDriveOps
   | keyof LibraryChangeOps
   | keyof NoteCleanupOps;
 

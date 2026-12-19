@@ -7,6 +7,7 @@ import { useElementSize } from '@/lib/useElementSize';
 import type { ArtifactDetail, ArtifactFrame } from '../api/types';
 import { COLUMN_MIN_WIDTH, fitScale } from '../logic/versions';
 import type { HeadStanding } from '../logic/proofFrames';
+import { ApiExchangesPane } from './ApiExchangesPane';
 import { FramePane } from './FramePane';
 import type { Reveal } from './FramePane';
 import { ProofMetaStrip } from './ProofMetaStrip';
@@ -47,14 +48,20 @@ const paneOf = (
   frame: ArtifactFrame,
   { box, scale }: PanePlace,
   reading?: MediaReading,
-): ReactElement =>
-  frame.kind === 'video' ? (
-    <VideoPane
-      key={frame.id}
-      frame={frame}
-      {...(reading === undefined ? {} : { onDuration: reading.onDuration })}
-    />
-  ) : (
+): ReactElement => {
+  if (frame.kind === 'api-exchanges') {
+    return <ApiExchangesPane key={frame.id} frame={frame} />;
+  }
+  if (frame.kind === 'video') {
+    return (
+      <VideoPane
+        key={frame.id}
+        frame={frame}
+        {...(reading === undefined ? {} : { onDuration: reading.onDuration })}
+      />
+    );
+  }
+  return (
     <FramePane
       key={frame.id}
       artifact={shared.artifact}
@@ -75,6 +82,7 @@ const paneOf = (
       {...(reading === undefined ? {} : { onImageSize: reading.onImageSize })}
     />
   );
+};
 
 interface TabsStageProps {
   readonly shared: PaneProps;
