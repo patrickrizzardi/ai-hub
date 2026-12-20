@@ -28,7 +28,7 @@ export const useEndTracking = (
 ): EndTracking => {
   const [end, setEnd] = useState<EndState>({ atEnd: true, unseen: 0 });
   const latestKeys = useRef(countKeys);
-  const seen = useRef<ReadonlySet<string>>(new Set());
+  const seen = useRef<ReadonlySet<string> | null>(null);
   const jumping = useRef<number | null>(null);
 
   useLayoutEffect((): void => {
@@ -41,10 +41,12 @@ export const useEndTracking = (
       return;
     }
     const atEnd = element.scrollHeight - element.scrollTop - element.clientHeight < pinThreshold;
-    if (atEnd) {
+    if (atEnd || (seen.current === null && latestKeys.current.length > 0)) {
       seen.current = new Set(latestKeys.current);
     }
-    const unseen = atEnd ? 0 : latestKeys.current.filter((key) => !seen.current.has(key)).length;
+    const held = seen.current;
+    const unseen =
+      atEnd || held === null ? 0 : latestKeys.current.filter((key) => !held.has(key)).length;
     setEnd((before) =>
       before.atEnd === atEnd && before.unseen === unseen ? before : { atEnd, unseen },
     );
