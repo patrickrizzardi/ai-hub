@@ -411,7 +411,7 @@ const messageDelivered = (
     at,
     id: event.id,
     ...(from === undefined ? {} : { from }),
-    ...(s.open ? { midTurn: true as const } : {}),
+    ...(s.open && event.startsTurn !== true ? { midTurn: true as const } : {}),
   }));
 };
 

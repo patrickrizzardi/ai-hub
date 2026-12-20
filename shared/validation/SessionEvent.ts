@@ -36,7 +36,11 @@ import type { Sender } from './Transcript';
  *                   id). `text` and `from` are the message's words and sender as a reloaded
  *                   transcript gives them (Transcript.ts), so a page that did not send it can show
  *                   it at once: set for a message that is one text (every message but one that
- *                   carries others, such as an interrupt's or a resume's), absent otherwise
+ *                   carries others, such as an interrupt's or a resume's), absent otherwise.
+ *                   `startsTurn` is true when the CLI began the message as a turn of its own after
+ *                   the run's result (a message pushed in the turn's last moments, claude/execute.ts
+ *                   readStream), which a reloaded transcript stores as a message that starts a
+ *                   turn; absent for one taken into the running turn at a tool boundary
  * rulesInjected     the hub appended relevance-triggered rules to the user's message before handing
  *                   it to the agent (sessions/relevance.ts), each by id and name, so a UI can show
  *                   them apart from what the user typed. `delivery` says whether the message
@@ -146,7 +150,7 @@ export type SessionEventBody =
     }
   | { type: 'context'; used: number; max: number; percent: number }
   | { type: 'cost'; turnUsd: number; totalUsd: number }
-  | { type: 'messageDelivered'; id: string; text?: string; from?: Sender }
+  | { type: 'messageDelivered'; id: string; text?: string; from?: Sender; startsTurn?: true }
   | {
       type: 'rulesInjected';
       rules: Array<{ id: number; name: string }>;

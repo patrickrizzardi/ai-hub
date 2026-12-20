@@ -264,6 +264,9 @@ describe('a hub message sent into a turn in its last moments', () => {
     expect(ended.undelivered).toEqual([]);
     expect(wakeId).not.toBe('');
     expect(deliveredIds(lead.events)).toContain(wakeId);
+    expect(
+      lead.events.find((event) => event.type === 'messageDelivered' && event.id === wakeId),
+    ).toMatchObject({ startsTurn: true });
     expect(answers(lead.events)).toEqual(['final answer to Chief']);
     expect(lead.events.at(-1)).toMatchObject({ type: 'turnEnd', undelivered: [] });
     await (worker.turns[0] as Turn).done;
