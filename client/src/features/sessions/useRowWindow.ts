@@ -253,13 +253,14 @@ export const useRowWindow = ({
       if (moved) {
         if (viewportResized && pinned.current && scroller.current !== null) {
           scroller.current.scrollTop = scroller.current.scrollHeight;
+          noteAnchor();
         } else {
           holdAnchor();
         }
         refresh();
       }
     },
-    [holdAnchor, refresh],
+    [holdAnchor, noteAnchor, refresh],
   );
 
   const observe = useCallback(
