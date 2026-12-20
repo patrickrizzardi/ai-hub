@@ -15,7 +15,13 @@ const call = (over: Partial<ToolCall> = {}): ToolCall => ({
   ...over,
 });
 
-const part = (part: Part): Row => ({ kind: 'part', key: part.key, lead: 'part', part });
+const part = (part: Part): Row => ({
+  kind: 'part',
+  key: part.key,
+  lead: 'part',
+  ownerTurn: true,
+  part,
+});
 
 // Bug: the chat re-renders every mounted row on each streamed word because the assembly rebuilds every
 // part (same content, new object) and the skip test compares objects; or the opposite, a row that did change

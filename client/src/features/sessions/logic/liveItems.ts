@@ -30,6 +30,7 @@ export type LiveItem =
       id?: string;
       /** Who sent it, for a message this page did not send (another agent, the hub); absent for yours. */
       from?: Sender;
+      midTurn?: true;
       /** The turn ended in an error, which stores nothing: the message never reached the agent. */
       undelivered?: boolean;
       anchor?: number;

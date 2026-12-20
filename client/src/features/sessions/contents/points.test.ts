@@ -59,11 +59,18 @@ const userRow = (key: string, who: string, text: string, sentAt?: number): Row =
     who,
     whoTip: '',
     undelivered: false,
+    midTurn: false,
     sentAt,
   };
-  return { kind: 'user', key, lead: 'entry', entry };
+  return { kind: 'user', key, lead: 'entry', ownerTurn: true, entry };
 };
-const partRow = (part: Part): Row => ({ kind: 'part', key: part.key, lead: 'part', part });
+const partRow = (part: Part): Row => ({
+  kind: 'part',
+  key: part.key,
+  lead: 'part',
+  ownerTurn: true,
+  part,
+});
 
 // Bug: the contents lists another agent's or the hub's message as if you wrote it, lists headings from
 // thinking or tool output, or files a heading under the wrong turn.

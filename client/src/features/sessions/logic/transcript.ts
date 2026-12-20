@@ -71,6 +71,7 @@ export type Entry =
       who: string;
       whoTip: string;
       undelivered: boolean;
+      midTurn: boolean;
       /** When the server stored it, in ms; absent for a message only the live stream has. */
       sentAt?: number | undefined;
     }
@@ -261,6 +262,7 @@ const liveAtoms = (
                   : sessionFiles.filter((file) => file.messageId === item.id)),
               ...senderOf({ from: item.from, interrupted: false }, senderName),
               undelivered: item.undelivered === true,
+              ...(item.midTurn === true ? { midTurn: true } : {}),
             },
           },
         ];
@@ -706,6 +708,7 @@ export const assembleTranscript = ({
         who: atom.body.who,
         whoTip: atom.body.whoTip,
         undelivered: atom.body.undelivered,
+        midTurn: atom.body.midTurn === true,
         sentAt: atom.ms ?? undefined,
       });
       continue;

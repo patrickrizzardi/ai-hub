@@ -20,6 +20,7 @@ interface EventRowProps {
   readonly tip?: string;
   /** What unfolds under the row. */
   readonly children?: ReactNode;
+  readonly lineClassName?: string;
 }
 
 /**
@@ -35,13 +36,17 @@ export const EventRow = ({
   onOpenChange,
   tip,
   children,
+  lineClassName,
 }: EventRowProps): ReactElement => {
   const line = (
     <button
       type="button"
       aria-expanded={open}
       onClick={() => onOpenChange(!open)}
-      className="flex w-full min-w-0 items-center gap-2.5 rounded-control border-0 bg-transparent px-2 py-1.5 text-left text-ui hover:bg-surface-2"
+      className={cx(
+        'flex w-full min-w-0 items-center gap-2.5 rounded-control border-0 bg-transparent px-2 py-1.5 text-left text-ui hover:bg-surface-2',
+        lineClassName,
+      )}
     >
       <span className="grid size-4 flex-none place-items-center text-faint">{icon}</span>
       <span className="flex-none font-semibold">{name}</span>
