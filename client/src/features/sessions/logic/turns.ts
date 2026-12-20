@@ -56,7 +56,7 @@ const stateOf = (parts: ReadonlyArray<Part>, running: boolean): TurnState => {
   if (parts.some((part) => part.kind === 'notice' && part.tone === 'warn')) {
     return 'failed';
   }
-  return parts.some((part) => part.kind === 'cut' && part.cut === 'stopped') ? 'stopped' : 'done';
+  return parts.some((part) => part.kind === 'cut') ? 'stopped' : 'done';
 };
 
 export const summaryOf = (segment: Segment, running: boolean): TurnSummary => {
