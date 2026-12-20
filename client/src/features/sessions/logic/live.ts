@@ -5,6 +5,7 @@ import { assertNever } from '@/lib/assertNever';
 
 import type { SessionEvent } from '../api/types';
 import type { CutState, LiveContext, LiveItem, QueuedItem } from './liveItems';
+import { deliveredMessageKey } from './messageKey';
 import type { ToolOutcome } from './tools';
 import { parseStart } from './tools';
 
@@ -385,9 +386,9 @@ const messageDelivered = (
   if (held !== undefined) {
     return withItem(
       { ...running(s, at), queued: s.queued.filter((item) => item !== held) },
-      (key, turn) => ({
+      (_key, turn) => ({
         kind: 'user',
-        key,
+        key: deliveredMessageKey(event.id),
         turn,
         text: held.text,
         ...(held.images === undefined ? {} : { images: held.images }),
@@ -402,9 +403,9 @@ const messageDelivered = (
   if (text === undefined || shown) {
     return running(s, at);
   }
-  return withItem(running(s, at), (key, turn) => ({
+  return withItem(running(s, at), (_key, turn) => ({
     kind: 'user',
-    key,
+    key: deliveredMessageKey(event.id),
     turn,
     text,
     at,

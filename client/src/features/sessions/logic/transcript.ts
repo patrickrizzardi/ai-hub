@@ -9,6 +9,7 @@ import type { CutState, LiveSession } from './live';
 import type { ToolCall } from './tools';
 import type { Block } from './storedCopies';
 import { joinedSet } from './joinedSet';
+import { deliveredMessageKey, withUniqueKeys } from './messageKey';
 import { storedCopyCount, storedCopyCountFromStart } from './storedCopies';
 import { dispatchTool, isOpen, mergedToolCalls, questionTool } from './tools';
 
@@ -219,7 +220,7 @@ const storedAtom = (
   }
   return {
     ...base,
-    ...(entry.id === undefined ? {} : { id: entry.id }),
+    ...(entry.id === undefined ? {} : { id: entry.id, key: deliveredMessageKey(entry.id) }),
     body: {
       kind: 'user',
       text: entry.text,
@@ -671,7 +672,9 @@ export const assembleTranscript = ({
   // each call is shown once, merged from what the transcript and the live stream both know
   const calls = mergedToolCalls(messages, live);
   const held = new Set(messages.flatMap((entry) => (entry.type === 'toolUse' ? [entry.id] : [])));
-  const stored = messages.flatMap((message) => storedAtom(message, calls, senderName) ?? []);
+  const stored = withUniqueKeys(
+    messages.flatMap((message) => storedAtom(message, calls, senderName) ?? []),
+  );
   const fresh = liveAtoms(live, senderName, forwards, sessionFiles).flatMap((atom): Array<Atom> => {
     if (atom.body.kind !== 'tool') {
       return [atom];

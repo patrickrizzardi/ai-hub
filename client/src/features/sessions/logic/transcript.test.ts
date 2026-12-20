@@ -8,6 +8,7 @@ import type { LiveAction, LiveSession } from './live';
 import { emptyLive, liveReducer } from './live';
 import { sessionFile } from '../testRoutes';
 import type { Entry } from './transcript';
+import { flattenEntries } from './rows';
 import { assembleTranscript } from './transcript';
 
 const message = (
@@ -751,4 +752,50 @@ test('files shared one after another are one list, and only an agent file joins 
   expect(parts.map((part) => part.kind === 'files' && part.files.map(({ id }) => id))).toEqual([
     [first.id, second.id],
   ]);
+});
+
+// Bug: a hub-started turn's row changes key when its message moves from the live stream to the stored transcript (a stop settles it), so the row remounts, its open state is lost, and the jump arrow counts a "new" row that was already there. Tier: Medium (the key is what the stream's row identity, fold state and new-count stand on).
+test('a hub message keeps its row key from the live stream to the stored transcript', () => {
+  const messageId = '22222222-2222-4222-8222-222222222222';
+  const delivered = liveReducer(
+    {},
+    {
+      type: 'event',
+      at: 1_000,
+      event: {
+        type: 'messageDelivered',
+        id: messageId,
+        text: 'CI finished on PR 4',
+        from: { kind: 'hub' },
+        sessionId: 's1',
+      } as SessionEvent,
+    },
+  )['s1'] as LiveSession;
+  const turnKeys = (messages: Array<TranscriptMessage>, live: LiveSession): Array<string> =>
+    flattenEntries(
+      assembleTranscript({
+        messages,
+        live,
+        children: [],
+        questions: [],
+        active: false,
+        senderName,
+      }),
+      { compact: false, openTurns: new Set(), active: false },
+    ).map((row) => row.key);
+
+  const whileRunning = turnKeys([message(0, 'user', 'Start', '2026-10-30T12:00:00Z')], delivered);
+  const afterStop = turnKeys(
+    [
+      message(0, 'user', 'Start', '2026-10-30T12:00:00Z'),
+      message(1, 'user', 'CI finished on PR 4', '2026-10-30T12:01:00Z', {
+        fromHub: true,
+        from: { kind: 'hub' },
+        id: messageId,
+      }),
+    ],
+    emptyLive,
+  );
+  expect(whileRunning).toHaveLength(2);
+  expect(afterStop).toEqual(whileRunning);
 });
