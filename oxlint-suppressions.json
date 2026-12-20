@@ -4161,7 +4161,7 @@
   },
   "client/src/features/sessions/useRowWindow.ts": {
     "local/no-prose-comments": {
-      "count": 28
+      "count": 27
     }
   },
   "client/src/features/sessions/useSessionActions.ts": {

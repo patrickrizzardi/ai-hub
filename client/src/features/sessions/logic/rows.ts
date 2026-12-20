@@ -6,6 +6,8 @@ import { assertNever } from '@/lib/assertNever';
 import { setHeight } from './imageLayout';
 import type { Entry, Part } from './transcript';
 import type { ToolCall } from './tools';
+import type { TurnSummary } from './turns';
+import { segmentsOf, summaryOf } from './turns';
 
 /*
  * The chat as the stream draws it: one flat list of rows. A turn of the agent can hold hundreds of
@@ -19,15 +21,46 @@ export type Lead = 'first' | 'entry' | 'part';
 export type UserEntry = Extract<Entry, { kind: 'user' }>;
 
 export type Row =
-  | { readonly kind: 'user'; readonly key: string; readonly lead: Lead; readonly entry: UserEntry }
+  | {
+      readonly kind: 'user';
+      readonly key: string;
+      readonly lead: Lead;
+      readonly ownerTurn: boolean;
+      readonly entry: UserEntry;
+    }
   /** The agent's name over its turn; the narrow pane has none. */
-  | { readonly kind: 'head'; readonly key: string; readonly lead: Lead }
-  | { readonly kind: 'part'; readonly key: string; readonly lead: Lead; readonly part: Part };
+  | {
+      readonly kind: 'head';
+      readonly key: string;
+      readonly lead: Lead;
+      readonly ownerTurn: boolean;
+    }
+  | {
+      readonly kind: 'part';
+      readonly key: string;
+      readonly lead: Lead;
+      readonly ownerTurn: boolean;
+      readonly part: Part;
+    }
+  | {
+      readonly kind: 'turn';
+      readonly key: string;
+      readonly lead: Lead;
+      readonly ownerTurn: false;
+      readonly turn: TurnSummary;
+      readonly open: boolean;
+    };
+
+export interface FlattenOptions {
+  readonly compact: boolean;
+  readonly openTurns: ReadonlySet<string>;
+  readonly active: boolean;
+}
 
 /** The rows of the entries, top to bottom. The narrow pane (`compact`) draws a turn as its parts only. */
 export const flattenEntries = (
   entries: ReadonlyArray<Entry>,
-  compact: boolean,
+  { compact, openTurns, active }: FlattenOptions,
 ): ReadonlyArray<Row> => {
   const rows: Array<Row> = [];
   const lead = (first: boolean): Lead => {
@@ -36,25 +69,72 @@ export const flattenEntries = (
     }
     return first ? 'entry' : 'part';
   };
-  for (const entry of entries) {
-    if (entry.kind === 'user') {
-      rows.push({ kind: 'user', key: entry.key, lead: lead(true), entry });
-      continue;
-    }
-    if (!compact) {
-      rows.push({ kind: 'head', key: `${entry.key}/head`, lead: lead(true) });
-    }
-    entry.parts.forEach((part, position) => {
-      rows.push({
-        kind: 'part',
-        key: part.key,
-        lead: lead(compact && position === 0),
-        part,
+  const pushEntries = (group: ReadonlyArray<Entry>, ownerTurn: boolean): void => {
+    for (const entry of group) {
+      if (entry.kind === 'user') {
+        rows.push({ kind: 'user', key: entry.key, lead: lead(true), ownerTurn, entry });
+        continue;
+      }
+      if (!compact) {
+        rows.push({ kind: 'head', key: `${entry.key}/head`, lead: lead(true), ownerTurn });
+      }
+      entry.parts.forEach((part, position) => {
+        rows.push({
+          kind: 'part',
+          key: part.key,
+          lead: lead(compact && position === 0),
+          ownerTurn,
+          part,
+        });
       });
-    });
+    }
+  };
+  if (compact) {
+    pushEntries(entries, true);
+    return rows;
   }
+  const segments = segmentsOf(entries);
+  segments.forEach((segment, position) => {
+    if (segment.kind === 'owner') {
+      pushEntries(segment.entries, true);
+      return;
+    }
+    const [starter] = segment.entries;
+    const key = `${starter?.key ?? `segment-${position}`}/turn`;
+    const open = openTurns.has(key);
+    const running = active && position === segments.length - 1;
+    rows.push({
+      kind: 'turn',
+      key,
+      lead: lead(true),
+      ownerTurn: false,
+      turn: summaryOf(segment, running),
+      open,
+    });
+    if (open) {
+      pushEntries(segment.entries, false);
+      return;
+    }
+    for (const entry of segment.entries) {
+      if (entry.kind !== 'agent') {
+        continue;
+      }
+      for (const part of entry.parts) {
+        if (part.kind === 'question') {
+          rows.push({ kind: 'part', key: part.key, lead: lead(false), ownerTurn: false, part });
+        }
+      }
+    }
+  });
   return rows;
 };
+
+export const countsAsNew = (row: Row): boolean =>
+  row.kind === 'turn' ||
+  (row.kind === 'user' && row.ownerTurn) ||
+  (row.kind === 'part' && row.part.kind === 'question');
+
+export const endIsOwners = (rows: ReadonlyArray<Row>): boolean => rows.at(-1)?.ownerTurn ?? true;
 
 const sameCall = (a: ToolCall, b: ToolCall): boolean => {
   if (a === b) {
@@ -163,8 +243,11 @@ export const sameRow = (a: Row, b: Row): boolean => {
   if (a === b) {
     return true;
   }
-  if (a.key !== b.key || a.kind !== b.kind || a.lead !== b.lead) {
+  if (a.key !== b.key || a.kind !== b.kind || a.lead !== b.lead || a.ownerTurn !== b.ownerTurn) {
     return false;
+  }
+  if (a.kind === 'turn' && b.kind === 'turn') {
+    return a.open === b.open && JSON.stringify(a.turn) === JSON.stringify(b.turn);
   }
   if (a.kind === 'user' && b.kind === 'user') {
     return (
@@ -174,6 +257,7 @@ export const sameRow = (a: Row, b: Row): boolean => {
       a.entry.who === b.entry.who &&
       a.entry.whoTip === b.entry.whoTip &&
       a.entry.undelivered === b.entry.undelivered &&
+      a.entry.midTurn === b.entry.midTurn &&
       a.entry.sentAt === b.entry.sentAt
     );
   }
@@ -224,6 +308,9 @@ export const estimateRow = (row: Row, compact: boolean): number => {
   if (row.kind === 'user') {
     return gap + estimateUser(row.entry, compact);
   }
+  if (row.kind === 'turn') {
+    return gap + 32;
+  }
   const { part } = row;
   switch (part.kind) {
     case 'interim':
@@ -235,7 +322,7 @@ export const estimateRow = (row: Row, compact: boolean): number => {
     case 'notice':
       return gap + 40;
     case 'dispatch':
-      return gap + 76;
+      return gap + (compact ? 76 : 32);
     case 'tool':
       return gap + 28;
     case 'thinking':

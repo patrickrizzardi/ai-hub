@@ -3,9 +3,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 
 import type { RowRange } from './logic/window';
 import { heightBetween, sameRange, windowRange } from './logic/window';
-
-/** Within this many pixels of the end, the view counts as at the end and follows new content. */
-const pinThreshold = 80;
+import { pinThreshold, useEndTracking } from './useEndTracking';
+import type { EndTracking } from './useEndTracking';
 
 /** The view's height until the scroller has been measured. */
 const defaultViewport = 800;
@@ -20,6 +19,9 @@ interface RowWindowInput {
   readonly estimate: (index: number) => number;
   /** Whatever is drawn below the rows: when it changes there is new content at the end to follow. */
   readonly foot: unknown;
+  readonly followsEnd: boolean;
+  readonly sent: ReadonlyArray<string>;
+  readonly countKeys: ReadonlyArray<string>;
 }
 
 export interface RowWindow {
@@ -40,6 +42,8 @@ export interface RowWindow {
    * flashes it; false when no row has that key.
    */
   readonly reveal: (key: string) => boolean;
+  readonly end: EndTracking['end'];
+  readonly jumpToEnd: () => void;
 }
 
 /** How long a revealed row's flash lasts. */
@@ -77,9 +81,17 @@ const clamp = (range: RowRange, count: number): RowRange => {
  * places. The view stays put while that happens: the first row in view is remembered with its
  * distance from the top edge, and any layout change above it (an estimate becoming a measurement, a
  * row above resizing) is cancelled out by moving the scroll position the same amount. At the end of
- * the chat the view follows new content; scrolled up it is left alone.
+ * the chat the view follows new content of the owner's own turn; scrolled up, or at the end of
+ * another's, it is left alone.
  */
-export const useRowWindow = ({ keys, estimate, foot }: RowWindowInput): RowWindow => {
+export const useRowWindow = ({
+  keys,
+  estimate,
+  foot,
+  followsEnd,
+  sent,
+  countKeys,
+}: RowWindowInput): RowWindow => {
   const scroller = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const measured = useRef(new Map<string, number>());
@@ -93,6 +105,10 @@ export const useRowWindow = ({ keys, estimate, foot }: RowWindowInput): RowWindo
   // new content is being followed until the window it needs is in the page and still
   const settling = useRef(true);
   const committed = useRef<RowRange>({ start: 0, end: 0 });
+  const followable = useRef(followsEnd);
+  const landing = useRef(true);
+  const sentBefore = useRef<ReadonlySet<string> | null>(null);
+  const { end, reportEnd, jumpToEnd } = useEndTracking(scroller, pinned, countKeys);
 
   const sizes = sizesOf(keys, estimate, measured.current, guessed.current);
   const [range, setRange] = useState<RowRange>(() =>
@@ -101,6 +117,11 @@ export const useRowWindow = ({ keys, estimate, foot }: RowWindowInput): RowWindo
       Math.max(0, heightBetween(sizes, 0, sizes.length) - defaultViewport),
       defaultViewport,
     ),
+  );
+
+  const following = useCallback(
+    (): boolean => pinned.current && (followable.current || landing.current),
+    [],
   );
 
   /** Where the view is, in the terms `windowRange` takes: every row's height, and the view's top edge and height. */
@@ -120,7 +141,7 @@ export const useRowWindow = ({ keys, estimate, foot }: RowWindowInput): RowWindo
       guessed.current,
     );
     const viewport = element.clientHeight > 0 ? element.clientHeight : defaultViewport;
-    if (pinned.current) {
+    if (following()) {
       return {
         heights,
         top: Math.max(0, heightBetween(heights, 0, heights.length) - viewport),
@@ -130,7 +151,7 @@ export const useRowWindow = ({ keys, estimate, foot }: RowWindowInput): RowWindo
     const listTop = list.current?.getBoundingClientRect().top ?? 0;
     const above = listTop - element.getBoundingClientRect().top + element.scrollTop;
     return { heights, top: element.scrollTop - above, viewport };
-  }, []);
+  }, [following]);
 
   /**
    * Reads the height of every row in the page now, so a window worked out right after a render
@@ -152,6 +173,9 @@ export const useRowWindow = ({ keys, estimate, foot }: RowWindowInput): RowWindo
     const next = windowRange(view.heights, view.top, view.viewport, committed.current);
     if (sameRange(next, committed.current)) {
       settling.current = false;
+      if (latest.current.keys.length > 0) {
+        landing.current = false;
+      }
     } else {
       setRange(next);
     }
@@ -198,19 +222,21 @@ export const useRowWindow = ({ keys, estimate, foot }: RowWindowInput): RowWindo
     if (element === null) {
       return;
     }
-    if (pinned.current) {
+    if (following()) {
       element.scrollTop = element.scrollHeight;
     } else {
       holdAnchor();
     }
-  }, [holdAnchor]);
+  }, [holdAnchor, following]);
 
   const onResize = useCallback(
     (resized: ReadonlyArray<ResizeObserverEntry>): void => {
       let moved = false;
+      let viewportResized = false;
       for (const { target } of resized) {
         if (target === scroller.current) {
           moved = true;
+          viewportResized = true;
           continue;
         }
         const key = (target as HTMLElement).dataset['rowKey'];
@@ -225,11 +251,16 @@ export const useRowWindow = ({ keys, estimate, foot }: RowWindowInput): RowWindo
         }
       }
       if (moved) {
-        holdAnchor();
+        if (viewportResized && pinned.current && scroller.current !== null) {
+          scroller.current.scrollTop = scroller.current.scrollHeight;
+          noteAnchor();
+        } else {
+          holdAnchor();
+        }
         refresh();
       }
     },
-    [holdAnchor, refresh],
+    [holdAnchor, noteAnchor, refresh],
   );
 
   const observe = useCallback(
@@ -265,8 +296,9 @@ export const useRowWindow = ({ keys, estimate, foot }: RowWindowInput): RowWindo
         element.scrollHeight - element.scrollTop - element.clientHeight < pinThreshold;
       noteAnchor();
       refresh();
+      reportEnd();
     },
-    [noteAnchor, refresh],
+    [noteAnchor, refresh, reportEnd],
   );
 
   // the pane resizing changes how many rows the view needs
@@ -291,13 +323,24 @@ export const useRowWindow = ({ keys, estimate, foot }: RowWindowInput): RowWindo
 
   // new content at the end is followed while the window settles; scrolled up, the view holds its place
   useLayoutEffect((): void => {
+    latest.current = { keys, estimate };
+    followable.current = followsEnd;
+    const fresh =
+      sentBefore.current === null ? [] : sent.filter((key) => !sentBefore.current?.has(key));
+    sentBefore.current = new Set(sent);
+    if (fresh.length > 0) {
+      pinned.current = true;
+      followable.current = true;
+      settling.current = true;
+    }
     if (followed.current.keys !== keys || followed.current.foot !== foot) {
       followed.current = { keys, foot };
       settling.current = true;
     }
-    if (settling.current || !pinned.current) {
+    if (settling.current || !following()) {
       follow();
     }
+    reportEnd();
   });
   // the rows that changed, or the window that was drawn, can move the window
   useLayoutEffect((): void => {
@@ -355,6 +398,8 @@ export const useRowWindow = ({ keys, estimate, foot }: RowWindowInput): RowWindo
 
   const shown = clamp(range, keys.length);
   return {
+    end,
+    jumpToEnd,
     reveal,
     scroller,
     list,

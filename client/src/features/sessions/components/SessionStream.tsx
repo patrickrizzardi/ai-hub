@@ -1,5 +1,12 @@
 import type { ReactElement, RefObject } from 'react';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 
 import type { SessionImage } from '@shared/validation/SessionImage';
 
@@ -25,8 +32,9 @@ import { createOpenRows } from '../logic/openRows';
 import type { ToolCall } from '../logic/tools';
 import { hasStoppableStep, openTool, toolCalls } from '../logic/tools';
 import { assembleTranscript } from '../logic/transcript';
-import { estimateRow, flattenEntries } from '../logic/rows';
+import { countsAsNew, endIsOwners, estimateRow, flattenEntries } from '../logic/rows';
 import { useRowWindow } from '../useRowWindow';
+import { JumpToEnd } from './JumpToEnd';
 import { MessageAttachments } from './MessageAttachments';
 import { OpenRowsContext, StreamRow } from './StreamRow';
 
@@ -178,8 +186,30 @@ export const SessionStream = ({
   );
   const name = agentName(session);
 
-  const rows = useMemo(() => flattenEntries(entries, compact), [entries, compact]);
+  const [turnFolds] = useState(createOpenRows);
+  const openTurns = useSyncExternalStore(turnFolds.subscribe, turnFolds.snapshot);
+  const onToggleTurn = useCallback(
+    (key: string, open: boolean) => turnFolds.setOpen(key, open),
+    [turnFolds],
+  );
+  const rows = useMemo(
+    () => flattenEntries(entries, { compact, openTurns, active }),
+    [entries, compact, openTurns, active],
+  );
   const keys = useMemo(() => rows.map((row) => row.key), [rows]);
+  const countKeys = useMemo(
+    () => (compact ? [] : rows.filter(countsAsNew).map((row) => row.key)),
+    [rows, compact],
+  );
+  const sent = useMemo(
+    () => [
+      ...rows.flatMap((row) =>
+        row.kind === 'user' && row.ownerTurn && row.entry.sentAt === undefined ? [row.key] : [],
+      ),
+      ...live.queued.map((item) => item.key),
+    ],
+    [rows, live.queued],
+  );
   const estimate = useCallback(
     (index: number) => {
       const row = rows[index];
@@ -187,11 +217,15 @@ export const SessionStream = ({
     },
     [rows, compact],
   );
-  const { scroller, list, onScroll, measure, range, before, after, reveal } = useRowWindow({
-    keys,
-    estimate,
-    foot: live.queued,
-  });
+  const { scroller, list, onScroll, measure, range, before, after, reveal, end, jumpToEnd } =
+    useRowWindow({
+      keys,
+      estimate,
+      foot: live.queued,
+      followsEnd: compact || live.queued.length > 0 || endIsOwners(rows),
+      sent,
+      countKeys,
+    });
   useContentsModel({ rows, scroller, reveal, onContents });
   useLayoutEffect(() => {
     if (jumpRef === undefined) {
@@ -226,84 +260,90 @@ export const SessionStream = ({
 
   const queuedLead = compact ? 'pt-0.5' : 'pt-3.5';
   return (
-    <div
-      ref={scroller}
-      role="region"
-      aria-label="Conversation transcript"
-      onScroll={onScroll}
-      // the window holds the view in place itself; the browser's own adjustment would add to it.
-      // relative: the `sr-only` labels of the rows are absolute, and with no positioned scroller
-      // their containing block is a wrapper outside it, so a long chat stretched the page's own
-      // scroll range by the distance to its last row (the page then scrolled past the shell)
-      className="relative min-h-0 flex-1 overflow-auto [overflow-anchor:none]"
-    >
+    <div className="relative flex min-h-0 flex-1 flex-col">
       <div
-        className={cx(
-          'mx-auto grid w-full max-w-[820px] grid-cols-[minmax(0,1fr)] content-start',
-          // a phone's chat keeps the mockup's 12px gutters
-          compact ? 'px-3 pt-2 pb-4' : 'px-6 pt-5 pb-7 max-sm:px-3',
-        )}
+        ref={scroller}
+        role="region"
+        aria-label="Conversation transcript"
+        onScroll={onScroll}
+        // the window holds the view in place itself; the browser's own adjustment would add to it.
+        // relative: the `sr-only` labels of the rows are absolute, and with no positioned scroller
+        // their containing block is a wrapper outside it, so a long chat stretched the page's own
+        // scroll range by the distance to its last row (the page then scrolled past the shell)
+        className="relative min-h-0 flex-1 overflow-auto [overflow-anchor:none]"
       >
-        {transcript.isPending ? (
-          <Spinner className="m-auto" label="Loading the conversation" />
-        ) : null}
-        {transcript.isError ? (
-          <InlineNotice tone="warn" boxed>
-            The conversation could not be loaded: {transcript.error.message}
-          </InlineNotice>
-        ) : null}
-        <OpenRowsContext value={openRows}>
-          <div ref={list} className="grid min-w-0 grid-cols-[minmax(0,1fr)]">
-            <div aria-hidden="true" style={{ height: before }} />
-            {rows.slice(range.start, range.end).map((row) => {
-              const dispatch =
-                row.kind === 'part' && row.part.kind === 'dispatch' ? row.part : null;
-              const child =
-                dispatch === null ? undefined : tree.find((entry) => entry.id === dispatch.childId);
-              return (
-                <StreamRow
-                  key={row.key}
-                  row={row}
-                  compact={compact}
-                  active={active}
-                  name={name}
-                  store={store}
-                  child={child}
-                  childName={child === undefined ? '' : agentName(child)}
-                  tree={child === undefined ? undefined : tree}
-                  selected={child !== undefined && selectedAgentId === child.id}
-                  onSelectAgent={select}
-                  measure={measure}
-                  onRender={onRowRender}
-                />
-              );
-            })}
-            <div aria-hidden="true" style={{ height: after }} />
-          </div>
-        </OpenRowsContext>
-        {live.queued.map((item, position) => (
-          <div
-            key={item.key}
-            className={cx(
-              'grid min-w-0 grid-cols-[minmax(0,1fr)]',
-              rows.length === 0 && position === 0 ? '' : queuedLead,
-            )}
-          >
-            <Queued
-              item={item}
-              session={session}
-              live={live}
-              agent={name}
-              compact={compact}
-              tool={stepTool}
-              onForceSend={onForceSend}
-            />
-          </div>
-        ))}
-        {transcript.isSuccess && rows.length === 0 && live.queued.length === 0 ? (
-          <p className="m-0 text-ui text-dim">No messages yet.</p>
-        ) : null}
+        <div
+          className={cx(
+            'mx-auto grid w-full max-w-[820px] grid-cols-[minmax(0,1fr)] content-start',
+            // a phone's chat keeps the mockup's 12px gutters
+            compact ? 'px-3 pt-2 pb-4' : 'px-6 pt-5 pb-7 max-sm:px-3',
+          )}
+        >
+          {transcript.isPending ? (
+            <Spinner className="m-auto" label="Loading the conversation" />
+          ) : null}
+          {transcript.isError ? (
+            <InlineNotice tone="warn" boxed>
+              The conversation could not be loaded: {transcript.error.message}
+            </InlineNotice>
+          ) : null}
+          <OpenRowsContext value={openRows}>
+            <div ref={list} className="grid min-w-0 grid-cols-[minmax(0,1fr)]">
+              <div aria-hidden="true" style={{ height: before }} />
+              {rows.slice(range.start, range.end).map((row) => {
+                const dispatch =
+                  row.kind === 'part' && row.part.kind === 'dispatch' ? row.part : null;
+                const child =
+                  dispatch === null
+                    ? undefined
+                    : tree.find((entry) => entry.id === dispatch.childId);
+                return (
+                  <StreamRow
+                    key={row.key}
+                    row={row}
+                    compact={compact}
+                    active={active}
+                    name={name}
+                    store={store}
+                    child={child}
+                    childName={child === undefined ? '' : agentName(child)}
+                    tree={child === undefined ? undefined : tree}
+                    selected={child !== undefined && selectedAgentId === child.id}
+                    onSelectAgent={select}
+                    onToggleTurn={onToggleTurn}
+                    measure={measure}
+                    onRender={onRowRender}
+                  />
+                );
+              })}
+              <div aria-hidden="true" style={{ height: after }} />
+            </div>
+          </OpenRowsContext>
+          {live.queued.map((item, position) => (
+            <div
+              key={item.key}
+              className={cx(
+                'grid min-w-0 grid-cols-[minmax(0,1fr)]',
+                rows.length === 0 && position === 0 ? '' : queuedLead,
+              )}
+            >
+              <Queued
+                item={item}
+                session={session}
+                live={live}
+                agent={name}
+                compact={compact}
+                tool={stepTool}
+                onForceSend={onForceSend}
+              />
+            </div>
+          ))}
+          {transcript.isSuccess && rows.length === 0 && live.queued.length === 0 ? (
+            <p className="m-0 text-ui text-dim">No messages yet.</p>
+          ) : null}
+        </div>
       </div>
+      {compact ? null : <JumpToEnd shown={!end.atEnd} unseen={end.unseen} onJump={jumpToEnd} />}
     </div>
   );
 };

@@ -273,7 +273,7 @@ test('a tool call runs, a message waiting on it can be forced, and its result en
 });
 
 // Bug: a dispatch result leaves a plain row or a second card instead of the child's card, or a dispatch announced twice shows twice. Tier: Medium (the dispatch card of the session stream).
-test('a dispatch is one row from the moment the model begins writing it, then the child card', async () => {
+test('a dispatch is one row from the moment the model begins writing it, then the child card as a line that opens to the card', async () => {
   const server = fakeSessionsServer();
   render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
   await screen.findByRole('textbox', { name: 'Message planner' });
@@ -285,11 +285,11 @@ test('a dispatch is one row from the moment the model begins writing it, then th
   expect(screen.queryByRole('button', { name: /Dispatched/ })).toBeNull();
   await pushCall(server, childId, { id: 'c1', name: 'Read', label: 'Read shared/x.ts' });
   await pushResult(server, { id: 'd1', output: '', childSessionId: childId });
-  const card = await screen.findByRole('button', { name: /Dispatched/ });
-  expect(card.textContent).toContain('recon');
-  expect(card.textContent).toContain('▸ Read shared/x.ts');
-  expect(card.textContent).toContain('1 steps');
+  const line = await screen.findByRole('button', { name: /Dispatched/ });
+  expect(line.textContent).toMatch(/recon.*1 steps/);
   expect(screen.getAllByRole('button', { name: /Dispatched/ })).toHaveLength(1);
+  await userEvent.click(line);
+  expect(screen.getByRole('button', { name: /▸ Read shared\/x\.ts/ })).toBeDefined();
   expect(screen.queryByRole('button', { name: /dispatch_agent agent 2/ })).toBeNull();
 });
 

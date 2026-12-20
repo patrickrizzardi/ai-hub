@@ -53,3 +53,8 @@ export const formatUsdMicros = (micros: number): string => {
 /** A tool call's time as the stream shows it: "0.1s", "3.2s", then minutes and seconds from a minute. */
 export const formatCallTime = (ms: number): string =>
   ms < 60_000 ? `${(Math.max(0, ms) / 1_000).toFixed(1)}s` : formatElapsed(ms);
+
+export const formatClockTime = (ms: number): string => {
+  const date = new Date(ms);
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+};

@@ -41,7 +41,9 @@ import type { ToolCall } from '../logic/tools';
 import { isOpen, isReplyTool, openTool, replySections, toolCalls, toolWords } from '../logic/tools';
 import type { Part } from '../logic/transcript';
 import { isFromOwner } from '../logic/transcript';
+import { DispatchLine } from './DispatchLine';
 import { MessageAttachments } from './MessageAttachments';
+import { TurnRow } from './TurnRow';
 import { AgentFiles } from './FileList';
 import { AgentImages } from './ImageSet';
 import { SuggestionBlock, useObserverSuggestions } from './SuggestionBlock';
@@ -61,6 +63,8 @@ const useRowOpen = (key: string): readonly [boolean, (open: boolean) => void] =>
 
 /** A dispatch card for one session below this one, kept current by its pushed row. */
 const CardFor = ({
+  rowKey,
+  compact,
   child,
   tree,
   store,
@@ -68,6 +72,8 @@ const CardFor = ({
   selected,
   onSelect,
 }: {
+  readonly rowKey: string;
+  readonly compact: boolean;
   readonly child: SessionTreeEntry;
   readonly tree: ReadonlyArray<SessionTreeEntry>;
   readonly store: LiveStore;
@@ -88,20 +94,41 @@ const CardFor = ({
     (other) => other.parentSessionId === child.id && other.state !== 'idle',
   ).length;
   const tool = openTool(calls, child.state === 'running');
-  return (
+  const [open, setOpen] = useRowOpen(rowKey);
+  const task = child.title ?? 'Untitled session';
+  const status = agentStatus(child);
+  const elapsed = clockOf(child, now);
+  const cost = formatUsdMicros(child.subtreeCostMicros);
+  const card = (
     <DispatchCard
       agent={name}
-      task={child.title ?? 'Untitled session'}
-      status={agentStatus(child)}
+      task={task}
+      status={status}
       step={tool === null ? stepLine(child, now, live, runningChildren) : `▸ ${tool.label}`}
       steps={calls.length}
-      elapsed={clockOf(child, now)}
+      elapsed={elapsed}
       {...(below > 0 ? { subAgents: below } : {})}
-      cost={formatUsdMicros(child.subtreeCostMicros)}
+      cost={cost}
       {...contextProp(contextOf(child, live))}
       selected={selected}
       onSelect={onSelect}
     />
+  );
+  return compact ? (
+    card
+  ) : (
+    <DispatchLine
+      agent={name}
+      task={task}
+      status={status}
+      steps={calls.length}
+      elapsed={elapsed}
+      cost={cost}
+      open={open}
+      onOpenChange={setOpen}
+    >
+      {card}
+    </DispatchLine>
   );
 };
 
@@ -311,6 +338,7 @@ export interface StreamRowProps {
   readonly tree: ReadonlyArray<SessionTreeEntry> | undefined;
   readonly selected: boolean;
   readonly onSelectAgent: (id: string) => void;
+  readonly onToggleTurn: (key: string, open: boolean) => void;
   /** Reports the row's element to the window, which measures it. */
   readonly measure: RefCallback<HTMLDivElement>;
   /** Told each time this row renders; for profiling and tests. */
@@ -415,6 +443,8 @@ const partBody = (
       }
       return (
         <CardFor
+          rowKey={row.key}
+          compact={compact}
           child={child}
           tree={tree}
           store={store}
@@ -431,6 +461,15 @@ const partBody = (
 
 const bodyOf = (props: StreamRowProps): ReactElement => {
   const { row, compact, name } = props;
+  if (row.kind === 'turn') {
+    return (
+      <TurnRow
+        turn={row.turn}
+        open={row.open}
+        onOpenChange={(open) => props.onToggleTurn(row.key, open)}
+      />
+    );
+  }
   if (row.kind === 'head') {
     return <AgentName name={name} />;
   }

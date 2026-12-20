@@ -5,24 +5,28 @@
  */
 export interface OpenRows {
   readonly isOpen: (key: string) => boolean;
+  readonly snapshot: () => ReadonlySet<string>;
   readonly setOpen: (key: string, open: boolean) => void;
   readonly subscribe: (listener: () => void) => () => void;
 }
 
 export const createOpenRows = (): OpenRows => {
-  const open = new Set<string>();
+  let open: ReadonlySet<string> = new Set<string>();
   const listeners = new Set<() => void>();
   return {
     isOpen: (key) => open.has(key),
+    snapshot: () => open,
     setOpen: (key, next) => {
       if (open.has(key) === next) {
         return;
       }
+      const changed = new Set(open);
       if (next) {
-        open.add(key);
+        changed.add(key);
       } else {
-        open.delete(key);
+        changed.delete(key);
       }
+      open = changed;
       listeners.forEach((notify) => notify());
     },
     subscribe: (listener) => {

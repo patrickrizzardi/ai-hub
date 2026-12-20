@@ -321,3 +321,101 @@ test('a streamed word renders only the row that holds it, follows the end, and l
   expect(mounted()).toBeLessThanOrEqual(maxMountedRows);
   expect(scroller.scrollTop).toBe(scroller.scrollHeight);
 });
+
+const chiefChat = (): Array<TranscriptEntry> => [
+  stored(0, 'user', 'Pause all your engineers'),
+  ...Array.from({ length: 60 }, (_, n) => stored(n + 1, 'assistant', `Chief narration ${n}`)),
+];
+
+const openChiefChat = async (): Promise<{ scroller: HTMLElement; store: LiveStore }> => {
+  const store = createLiveStore();
+  const server = fakeSessionsServer({ [rootId]: chiefChat() }, { pageLimit: 1_000 });
+  render(
+    <HubHarness transport={server.transport} entry="/">
+      <SessionStream
+        session={sessionEntry(rootId, { state: 'idle', active: false })}
+        tree={[sessionEntry(rootId)]}
+        store={store}
+        agentName={() => 'planner'}
+        selectedAgentId=""
+        onSelectAgent={() => undefined}
+        onForceSend={() => undefined}
+      />
+    </HubHarness>,
+  );
+  await screen.findByText('Chief narration 59');
+  return { scroller: screen.getByRole('region', { name: 'Conversation transcript' }), store };
+};
+
+const hubTurnArrives = (store: LiveStore, id: string, card: string, reply: string): void => {
+  act(() => {
+    store.dispatch({
+      type: 'event',
+      event: {
+        type: 'turnEnd',
+        sessionId: rootId,
+        resultUuid: 'r',
+        isError: false,
+        cancelled: false,
+        terminalReason: null,
+        undelivered: [],
+        durationMs: 1,
+        inputTokens: 1,
+        outputTokens: 1,
+      },
+      at: Date.now(),
+    });
+    store.dispatch({
+      type: 'event',
+      event: {
+        type: 'messageDelivered',
+        sessionId: rootId,
+        id,
+        text: `A task board card you watch changed: ${card}`,
+        from: { kind: 'hub' },
+      },
+      at: Date.now(),
+    });
+    store.dispatch({
+      type: 'event',
+      event: { type: 'answer', sessionId: rootId, block: 1, text: reply },
+      at: Date.now(),
+    });
+  });
+};
+
+test('Medium: a hub turn that scrolls Chief away from his reading, or arrives with no arrow: it is one row, leaves the view where it was, and the arrow counts it and jumps to it', async () => {
+  const { scroller, store } = await openChiefChat();
+  stub(window, 'matchMedia', {
+    value: (): object => ({ matches: true }),
+  });
+  await scrollTo(scroller, scroller.scrollHeight - viewHeight);
+  const heldAt = scroller.scrollTop;
+
+  hubTurnArrives(store, 'h1', '#3340', 'The tracking has started.');
+
+  const arrow = await screen.findByRole('button', { name: 'Jump to latest, 1 new' });
+  expect(scroller.scrollTop).toBe(heldAt);
+  expect(scroller.scrollHeight - viewHeight - scroller.scrollTop).toBe(rowHeight);
+
+  hubTurnArrives(store, 'h2', '#3341', 'Moved to needs review.');
+  await screen.findByRole('button', { name: 'Jump to latest, 2 new' });
+  expect(scroller.scrollTop).toBe(heldAt);
+
+  fireEvent.click(arrow);
+  expect(scroller.scrollTop).toBe(scroller.scrollHeight);
+  await act(async (): Promise<void> => {
+    fireEvent.scroll(scroller);
+    await Promise.resolve();
+  });
+  expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull();
+
+  const turn = await screen.findByRole('button', { name: /Hub.*The tracking has started\./ });
+  expect(turn.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.getAllByText('The tracking has started.')).toHaveLength(1);
+  fireEvent.click(turn);
+  expect(turn.getAttribute('aria-expanded')).toBe('true');
+  expect(
+    screen.getByRole('button', { name: /Hub.*A task board card you watch changed: #3340/ }),
+  ).toBeDefined();
+});
