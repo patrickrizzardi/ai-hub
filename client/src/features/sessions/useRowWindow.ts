@@ -232,9 +232,11 @@ export const useRowWindow = ({
   const onResize = useCallback(
     (resized: ReadonlyArray<ResizeObserverEntry>): void => {
       let moved = false;
+      let viewportResized = false;
       for (const { target } of resized) {
         if (target === scroller.current) {
           moved = true;
+          viewportResized = true;
           continue;
         }
         const key = (target as HTMLElement).dataset['rowKey'];
@@ -249,7 +251,11 @@ export const useRowWindow = ({
         }
       }
       if (moved) {
-        holdAnchor();
+        if (viewportResized && pinned.current && scroller.current !== null) {
+          scroller.current.scrollTop = scroller.current.scrollHeight;
+        } else {
+          holdAnchor();
+        }
         refresh();
       }
     },
