@@ -9,7 +9,8 @@ import type { CutState, LiveSession } from './live';
 import type { ToolCall } from './tools';
 import type { Block } from './storedCopies';
 import { joinedSet } from './joinedSet';
-import { deliveredMessageKey, withUniqueKeys } from './messageKey';
+import { deliveredMessageKey, withStableKeys, withUniqueKeys } from './messageKey';
+import { identityOf } from './rowIdentity';
 import { storedCopyCount, storedCopyCountFromStart } from './storedCopies';
 import { dispatchTool, isOpen, mergedToolCalls, questionTool } from './tools';
 
@@ -700,7 +701,7 @@ export const assembleTranscript = ({
 
   const entries: Array<Entry> = [];
   const linked = new Set<string>();
-  for (const atom of atoms) {
+  for (const atom of withStableKeys(atoms, identityOf)) {
     if (atom.body.kind === 'user') {
       entries.push({
         kind: 'user',
