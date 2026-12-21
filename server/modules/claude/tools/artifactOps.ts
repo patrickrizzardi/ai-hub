@@ -67,6 +67,14 @@ export interface ArtifactWritten {
   version: number;
   link: string;
   frames: Array<{ id: string; label: string }>;
+  shares: Array<ArtifactShareNote>;
+}
+
+interface ArtifactShareNote {
+  access: 'public' | 'email';
+  url: string;
+  pinnedVersion: number | null;
+  publishError: string | null;
 }
 
 export interface ArtifactReadAnswer {

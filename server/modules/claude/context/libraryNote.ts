@@ -7,7 +7,7 @@ import type { RuleAttributes } from '../../../../shared/validation/Rule';
 import type { RunbookAttributes } from '../../../../shared/validation/Runbook';
 import type { LibraryItem } from '../../../../shared/validation/Session';
 import { escapePromptText, renderPromptNoteHeader } from '../../notes/promptText';
-import { PROMPT_TAGS } from '../promptTags';
+import { PROMPT_TAGS } from '../../../../shared/utils/promptTags';
 import { lineBlockBody } from './lineBlockBody';
 import { compareNotes } from './noteIndex';
 

@@ -196,7 +196,7 @@ nothing and does not confirm; the owner restores. Without the grant the call is 
 
 ## Where notes reach the agent
 
-Tags are the hub's own names for trusted blocks. `server/modules/claude/promptTags.ts:8-36`
+Tags are the hub's own names for trusted blocks. `shared/utils/promptTags.ts:8-36`
 
 ### 1. Always-on headers: the system prompt, last
 
@@ -298,7 +298,7 @@ passes through one module. `server/modules/notes/promptText.ts:4-14`
   Visible lookalikes (fullwidth `＜`) are not matched. The stored note is never
   changed; only what is sent. `promptText.ts:28-66`
 - **Tag list**: every tag in `PROMPT_TAGS`, so a tag added there is neutralised in bodies at once.
-  `server/modules/claude/promptTags.ts:1-7,40`
+  `shared/utils/promptTags.ts:1-7,40`
 - **Picker index** and **library-update titles**: escaped and single-line. `server/modules/relevance/haikuPicker.ts:113-126`;
   `server/modules/claude/context/libraryNote.ts:107-110`
 - **Tool results** (`read_note`, `list_notes`, `read_archived_notes`, and the title in the answers of

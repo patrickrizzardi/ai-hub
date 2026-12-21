@@ -47,6 +47,8 @@ import { NEW_FRAME_LAYOUT, framesAt, frameStatesAt, summariesAtLatest } from './
 import type { FrameState, FrameSummary, StoredFrame } from './frames';
 import { readRepoLink } from './repoFrames';
 import type { RepoLink } from './repoFrames';
+import { republishAfterSave } from './share/shares';
+import type { ShareNote } from './share/shares';
 
 /*
  * A user's artifacts (shared/validation/Artifact.ts): create, update (a new version), read and
@@ -120,6 +122,7 @@ export interface ArtifactWritten {
   artifact: ArtifactView;
   version: number;
   frames: Array<FrameName>;
+  shares: Array<ShareNote>;
 }
 
 const nameOf = (frame: Pick<FrameState, 'id' | 'label'>): FrameName => ({
@@ -279,6 +282,7 @@ export const insertArtifact = async (
     artifact: viewOfArtifact(artifact, summaries.get(artifact.id) ?? { frameCount: 0, kinds: [] }),
     version: 1,
     frames: placed.map(nameOf),
+    shares: [],
   };
 };
 
@@ -599,11 +603,16 @@ export const updateArtifact = async (
         artifact: viewOfArtifact(saved, summaries.get(saved.id) ?? { frameCount: 0, kinds: [] }),
         version,
         frames: [...state.values()].toSorted((a, b) => a.position - b.position).map(nameOf),
+        shares: [],
       };
     }),
   );
-  if (result.ok) publishArtifact(result.value.artifact);
-  return result;
+  if (!result.ok) return result;
+  publishArtifact(result.value.artifact);
+  return {
+    ok: true,
+    value: { ...result.value, shares: await republishAfterSave(actor.userId, id) },
+  };
 };
 
 // The views of artifact rows, each with its frame count and kinds read in one query.

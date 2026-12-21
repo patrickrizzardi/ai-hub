@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { NOTE_BODY_MAX } from '../../../shared/validation/Note';
-import { PROMPT_TAG_NAMES } from '../claude/promptTags';
+import { PROMPT_TAG_NAMES } from '../../../shared/utils/promptTags';
 import { neutralizePromptTags, renderPromptNoteFull } from './promptText';
 
 /*

@@ -384,7 +384,7 @@ const hubTurnArrives = (store: LiveStore, id: string, card: string, reply: strin
   });
 };
 
-test('Medium: a hub turn that scrolls Chief away from his reading, or arrives with no arrow: it is one row, leaves the view where it was, and the arrow counts it and jumps to it', async () => {
+test('Medium: a hub turn that scrolls Chief away from his reading, or arrives with no arrow: its folded starter row and the open reply land past the view without moving it, and the arrow counts the turn and jumps to it', async () => {
   const { scroller, store } = await openChiefChat();
   stub(window, 'matchMedia', {
     value: (): object => ({ matches: true }),
@@ -396,7 +396,10 @@ test('Medium: a hub turn that scrolls Chief away from his reading, or arrives wi
 
   const arrow = await screen.findByRole('button', { name: 'Jump to latest, 1 new' });
   expect(scroller.scrollTop).toBe(heldAt);
-  expect(scroller.scrollHeight - viewHeight - scroller.scrollTop).toBe(rowHeight);
+  const startedRowReplyNameAndReply = 3;
+  expect(scroller.scrollHeight - viewHeight - scroller.scrollTop).toBe(
+    startedRowReplyNameAndReply * rowHeight,
+  );
 
   hubTurnArrives(store, 'h2', '#3341', 'Moved to needs review.');
   await screen.findByRole('button', { name: 'Jump to latest, 2 new' });
@@ -410,14 +413,17 @@ test('Medium: a hub turn that scrolls Chief away from his reading, or arrives wi
   });
   expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull();
 
-  const turn = await screen.findByRole('button', { name: /Hub.*The tracking has started\./ });
+  const turn = await screen.findByRole('button', {
+    name: /Hub.*A task board card you watch changed: #3340/,
+  });
   expect(turn.getAttribute('aria-expanded')).toBe('false');
   expect(screen.getAllByText('The tracking has started.')).toHaveLength(1);
   fireEvent.click(turn);
   expect(turn.getAttribute('aria-expanded')).toBe('true');
+  expect(screen.getAllByText('The tracking has started.')).toHaveLength(1);
   expect(
-    screen.getByRole('button', { name: /Hub.*A task board card you watch changed: #3340/ }),
-  ).toBeDefined();
+    screen.getAllByRole('button', { name: /Hub.*A task board card you watch changed: #3340/ }),
+  ).toHaveLength(2);
 });
 
 const clampScrollLikeABrowser = (scroller: HTMLElement): (() => void) => {

@@ -1,4 +1,4 @@
-import { PROMPT_TAGS } from '../claude/promptTags';
+import { PROMPT_TAGS } from '../../../shared/utils/promptTags';
 import { hubAttachOf } from './hubAttach';
 import type { Holder } from './holdRules';
 import { startInterrupted } from './startInterrupted';

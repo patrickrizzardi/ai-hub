@@ -1,0 +1,105 @@
+import { Marked } from 'marked';
+import { ARTIFACT_CSP, STATIC_PAGE_CSP } from '../../../../shared/validation/ArtifactCsp';
+import { repoRenderOf } from '../../../../shared/validation/RepoRender';
+import { isHubFrameKind } from '../../../../shared/validation/Artifact';
+import type { SnapshotFrame } from '../../../../hub-share/snapshot';
+import { ArtifactError } from '../errors';
+import type { StoredFrame } from '../frames';
+import { readRepoLink } from '../repoFrames';
+
+const escapeHtml = (text: string): string =>
+  text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+
+const policyMeta = (policy: string): string =>
+  `<meta http-equiv="Content-Security-Policy" content="${policy}">`;
+
+const bakePolicyIntoHtml = (html: string): string => {
+  const doctype = /^\s*<!doctype[^>]*>/iu.exec(html);
+  const end = doctype === null ? 0 : doctype[0].length;
+  return html.slice(0, end) + policyMeta(ARTIFACT_CSP) + html.slice(end);
+};
+
+const SAFE_HREF = /^(https?:|mailto:|#|\/|\.)/iu;
+
+const markdown = new Marked({
+  gfm: true,
+  renderer: {
+    html: ({ text }): string => escapeHtml(text),
+  },
+  walkTokens: (token): void => {
+    if ((token.type === 'link' || token.type === 'image') && !SAFE_HREF.test(token.href)) {
+      token.href = '';
+    }
+  },
+});
+
+const PAGE_STYLE = `body{font:16px/1.55 system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;color:#1a1a1a}pre{white-space:pre-wrap;overflow-wrap:anywhere}pre code,code{font-family:ui-monospace,monospace}table{border-collapse:collapse}td,th{border:1px solid #bbb;padding:.25rem .5rem}img{max-width:100%}`;
+
+const staticPage = (title: string, body: string): string =>
+  `<!doctype html><html><head><meta charset="utf-8">${policyMeta(STATIC_PAGE_CSP)}<meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title><style>${PAGE_STYLE}</style></head><body>${body}</body></html>`;
+
+const markdownPage = (title: string, source: string): string =>
+  staticPage(title, markdown.parse(source, { async: false }));
+
+const textPage = (title: string, source: string): string =>
+  staticPage(title, `<pre>${escapeHtml(source)}</pre>`);
+
+const frozenHtml = (label: string, html: string): SnapshotFrame => ({
+  label,
+  contentSecurityPolicy: ARTIFACT_CSP,
+  html: bakePolicyIntoHtml(html),
+});
+
+const frozenStatic = (label: string, html: string): SnapshotFrame => ({
+  label,
+  contentSecurityPolicy: STATIC_PAGE_CSP,
+  html,
+});
+
+const freezeFrame = async (userId: number, frame: StoredFrame): Promise<SnapshotFrame | null> => {
+  if (isHubFrameKind(frame.kind)) return null;
+  if (frame.kind === 'html') return frozenHtml(frame.label, frame.content);
+  if (frame.kind === 'markdown') {
+    return frozenStatic(frame.label, markdownPage(frame.label, frame.content));
+  }
+  if (frame.repoLink === null) {
+    throw new ArtifactError(`Frame ${JSON.stringify(frame.label)} has no repo link`, 'failed');
+  }
+  const file = await readRepoLink(userId, frame.repoLink);
+  if (file.repo.problem !== null) {
+    throw new ArtifactError(
+      `Frame ${JSON.stringify(frame.label)} cannot be shared: ${file.repo.problem}`,
+      'invalid',
+      { issues: [{ path: `frames.${frame.id}`, message: file.repo.problem }] },
+    );
+  }
+  const render = repoRenderOf(frame.repoLink.path);
+  if (render === 'html') return frozenHtml(frame.label, file.content);
+  return frozenStatic(
+    frame.label,
+    render === 'markdown'
+      ? markdownPage(frame.label, file.content)
+      : textPage(frame.label, file.content),
+  );
+};
+
+export const freezeFrames = async (
+  userId: number,
+  frames: ReadonlyArray<StoredFrame>,
+): Promise<Array<SnapshotFrame>> => {
+  const frozen = await Promise.all(frames.map(async (frame) => freezeFrame(userId, frame)));
+  const pages = frozen.filter((page): page is SnapshotFrame => page !== null);
+  if (pages.length === 0) {
+    throw new ArtifactError(
+      'Nothing to share: this version has only recordings, which a share leaves out',
+      'invalid',
+      { issues: [{ path: 'frames', message: 'No page frame at this version' }] },
+    );
+  }
+  return pages;
+};

@@ -34,7 +34,7 @@ import { OWNER_KIT, OWNER_NOT, OWNER_PROPERTIES } from '../../../shared/ownerTex
  * session starts with, never by what this text says.
  */
 
-import { PROMPT_TAGS } from './promptTags';
+import { PROMPT_TAGS } from '../../../shared/utils/promptTags';
 import { toolBlocksFor } from './toolGroups/toolBlocks';
 import { toolMapBlockFor } from './toolGroups/toolMap';
 

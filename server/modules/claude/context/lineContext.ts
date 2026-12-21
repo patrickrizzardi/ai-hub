@@ -11,7 +11,7 @@ import {
 } from '../../org/reach';
 import { wrapPart } from '../platformPrompt';
 import { measureFixed } from './contextConstants';
-import { PROMPT_TAGS } from '../promptTags';
+import { PROMPT_TAGS } from '../../../../shared/utils/promptTags';
 import { lineBlockBody } from './lineBlockBody';
 import { promptSafeOwnerName } from './ownerName';
 import type { ContextPiece } from './piece';

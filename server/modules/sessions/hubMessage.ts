@@ -1,7 +1,7 @@
 import type { Decision } from '../../../shared/validation/Board';
 import type { SshUntil } from '../../../shared/validation/SshAccess';
 import { escapePromptText } from '../notes/promptText';
-import { PROMPT_TAGS } from '../claude/promptTags';
+import { PROMPT_TAGS } from '../../../shared/utils/promptTags';
 import { questionText, reportText } from '../claude/tools/agentReportText';
 import { endSentence } from '../claude/tools/contract';
 import type { AgentReport, AskedQuestion, SshAnswer } from '../claude/tools/contract';

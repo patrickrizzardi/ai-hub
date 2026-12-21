@@ -110,11 +110,12 @@ RUN apt-get update \
 # git worktrees and the hub-owned repositories live (WORKTREES_ROOT, modules/worktrees/paths.ts),
 # the toolchains cache (TOOLCHAINS_ROOT, modules/toolchains/paths.ts), and what the Editor keeps
 # per project (EDITOR_DATA_ROOT, modules/editor/paths.ts), and the proof recordings (PROOF_DATA_ROOT,
-# modules/artifacts/proof/paths.ts). Created here and owned by bun so the projects_data,
-# worktrees_data, toolchains_data, editor_data and proof_data volumes mounted over them in
+# modules/artifacts/proof/paths.ts), and the frozen pages of shared artifacts (SHARE_DATA_ROOT,
+# modules/artifacts/share/snapshotFiles.ts). Created here and owned by bun so the projects_data,
+# worktrees_data, toolchains_data, editor_data, proof_data and share_data volumes mounted over them in
 # compose.yml start writable; a volume mounted over a folder the image lacks starts root-owned.
-RUN mkdir /workspaces /worktrees /toolchains /editor-data /proof-data \
-  && chown bun:bun /workspaces /worktrees /toolchains /editor-data /proof-data
+RUN mkdir /workspaces /worktrees /toolchains /editor-data /proof-data /share-data \
+  && chown bun:bun /workspaces /worktrees /toolchains /editor-data /proof-data /share-data
 
 # The Editor's VS Code server (docs/editor.md), which the hub starts inside a project's sandbox and
 # binds read-only from here (OPENVSCODE_ROOT, modules/editor/paths.ts). The release publishes no

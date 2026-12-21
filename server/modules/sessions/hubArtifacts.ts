@@ -90,6 +90,7 @@ const writtenOf = (written: ModuleWritten): ArtifactWritten => ({
   version: written.version,
   link: artifactLink(written.artifact.id),
   frames: written.frames,
+  shares: written.shares,
 });
 
 export const artifactOps = (caller: Caller): ArtifactOps => ({
