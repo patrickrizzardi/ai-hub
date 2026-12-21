@@ -38,6 +38,7 @@ const detail: Detail = {
   updatedAt: '2026-12-21T14:00:00.000Z',
   version: 3,
   proof: null,
+  chat: { sessionId: null, ended: true },
   frames: [
     {
       id: FRAME_ID,

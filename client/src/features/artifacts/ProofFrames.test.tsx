@@ -72,6 +72,7 @@ const detailOf = (frames: Array<Frame>, overrides: Partial<Detail> = {}): Detail
   updatedAt: '2026-12-08T10:00:00.000Z',
   version: 1,
   proof: null,
+  chat: { sessionId: null, ended: true },
   frames,
   versions: [{ version: 1, createdAt: '2026-12-08T10:00:00.000Z', sessionId: null, agentId: null }],
   marks: [],

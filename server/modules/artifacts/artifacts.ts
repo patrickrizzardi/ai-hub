@@ -41,6 +41,7 @@ import {
 } from './errors';
 import type { ArtifactResult } from './errors';
 import { applyFrameEdits } from './edits';
+import { chatOf } from './chat';
 import { proofOf } from './proof/read';
 import { NEW_FRAME_LAYOUT, framesAt, frameStatesAt, summariesAtLatest } from './frames';
 import type { FrameState, FrameSummary, StoredFrame } from './frames';
@@ -676,7 +677,7 @@ const detailOf = async (
     throw invalidField('version', `This artifact has versions 1 to ${artifact.latestVersion}`);
   }
   const inTransaction = transaction === undefined ? {} : { transaction };
-  const [frames, versions, marks, summaries, proof] = await Promise.all([
+  const [frames, versions, marks, summaries, proof, chat] = await Promise.all([
     framesAt(artifact.id, version, transaction).then(async (stored) =>
       Promise.all(stored.map(async (frame) => viewOfFrame(artifact.userId, frame))),
     ),
@@ -696,9 +697,11 @@ const detailOf = async (
     }),
     summariesAtLatest([artifact.id], transaction),
     proofOf(artifact.id, transaction),
+    chatOf(artifact),
   ]);
   return {
     ...viewOfArtifact(artifact, summaries.get(artifact.id) ?? { frameCount: 0, kinds: [] }),
+    chat: { sessionId: chat.sessionId, ended: chat.ended },
     version,
     frames,
     versions: versions.map((row) => ({

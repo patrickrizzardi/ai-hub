@@ -8,6 +8,7 @@ export interface ArtifactRow {
   projectId: number | null;
   title: string;
   createdBySessionId: string | null;
+  chatSessionId: string | null;
   createdByAgentId: number | null;
   latestVersion: number;
   archivedAt: Date | null;
@@ -24,6 +25,7 @@ export default class Artifact
   declare readonly projectId: number | null;
   declare readonly title: string;
   declare readonly createdBySessionId: string | null;
+  declare readonly chatSessionId: string | null;
   declare readonly createdByAgentId: number | null;
   declare readonly latestVersion: number;
   declare readonly archivedAt: Date | null;
@@ -40,6 +42,7 @@ Artifact.init(
     projectId: { type: DataTypes.BIGINT, allowNull: true },
     title: { type: DataTypes.TEXT, allowNull: false },
     createdBySessionId: { type: DataTypes.UUID, allowNull: true },
+    chatSessionId: { type: DataTypes.UUID, allowNull: true },
     createdByAgentId: { type: DataTypes.BIGINT, allowNull: true },
     latestVersion: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
     archivedAt: { type: DataTypes.DATE, allowNull: true },
