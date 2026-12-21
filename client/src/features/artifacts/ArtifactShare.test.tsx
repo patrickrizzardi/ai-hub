@@ -1,0 +1,242 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
+import type { ReactElement } from 'react';
+import { MemoryRouter, Route, Routes } from 'react-router';
+
+import { TooltipProvider } from '@/components/ui/Tooltip';
+
+import type { ArtifactDetailView } from '@shared/validation/Artifact';
+
+import { TransportProvider } from '../library/api/http';
+import type { Transport } from '../library/api/http';
+import type { Wire } from '../library/api/types';
+import { sessionsReadFake } from '../sessions/sessionsReadFake';
+import { ArtifactViewerPage } from './ArtifactViewerPage';
+import type { ArtifactShare } from './share/api';
+
+const ARTIFACT_ID = '0b0f1d6e-1111-4a11-8a11-000000000001';
+const FRAME_ID = '0b0f1d6e-2222-4a22-8a22-00000000000a';
+const SHARE_ID = '0b0f1d6e-3333-4a33-8a33-000000000001';
+const LINK_ID = 'Kq7vT2mXo9bR4cLw8eYpZa';
+
+type Detail = Wire<ArtifactDetailView>;
+
+const detail: Detail = {
+  id: ARTIFACT_ID,
+  userId: 1,
+  projectId: null,
+  title: 'Pause all / Resume all',
+  createdBySessionId: null,
+  createdByAgentId: null,
+  latestVersion: 3,
+  frameCount: 1,
+  kinds: ['html'],
+  archivedAt: null,
+  createdAt: '2026-12-18T14:00:00.000Z',
+  updatedAt: '2026-12-21T14:00:00.000Z',
+  version: 3,
+  proof: null,
+  frames: [
+    {
+      id: FRAME_ID,
+      label: 'Page',
+      kind: 'html',
+      content: '<p>page</p>',
+      repo: null,
+      width: 1440,
+      position: 0,
+    },
+  ],
+  versions: [3, 2, 1].map((version) => ({
+    version,
+    createdAt: `2026-12-1${7 + version}T14:02:00.000Z`,
+    sessionId: null,
+    agentId: null,
+  })),
+  marks: [],
+};
+
+interface Sent {
+  readonly method: string;
+  readonly path: string;
+  readonly body: Record<string, unknown> | null;
+}
+
+const json = (body: unknown, status = 200): Response =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+const SHARE_BASE = `/artifacts/${ARTIFACT_ID}/shares`;
+
+const createdShare = (body: Record<string, unknown> | null): ArtifactShare => ({
+  id: SHARE_ID,
+  artifactId: ARTIFACT_ID,
+  linkId: LINK_ID,
+  url: `https://share.redact.digital/s/${LINK_ID}`,
+  access: body?.['access'] === 'email' ? 'email' : 'public',
+  emails: (body?.['emails'] as Array<string> | undefined) ?? [],
+  pinnedVersion: (body?.['version'] as number | undefined) ?? null,
+  publishedVersion: 3,
+  lastPublishError: null,
+  expiresAt: body?.['expiresAt'] as string | null,
+  revokedAt: null,
+  status: 'active',
+  createdAt: '2026-12-21T15:00:00.000Z',
+  updatedAt: '2026-12-21T15:00:00.000Z',
+});
+
+interface ShareStore {
+  shares: Array<ArtifactShare>;
+}
+
+const shareAnswer = (
+  store: ShareStore,
+  method: string,
+  path: string,
+  body: Record<string, unknown> | null,
+): Response | null => {
+  if (method === 'GET' && path === SHARE_BASE) return json(store.shares);
+  if (method === 'POST' && path === SHARE_BASE) {
+    const created = createdShare(body);
+    store.shares = [created];
+    return json(created, 201);
+  }
+  if (method === 'PATCH' && path === `${SHARE_BASE}/${SHARE_ID}`) {
+    store.shares = store.shares.map((share) => ({
+      ...share,
+      pinnedVersion: (body?.['version'] as number | null | undefined) ?? share.pinnedVersion,
+    }));
+    return json(store.shares[0]);
+  }
+  if (method === 'DELETE' && path === `${SHARE_BASE}/${SHARE_ID}`) {
+    store.shares = store.shares.map((share) => ({
+      ...share,
+      status: 'revoked',
+      revokedAt: '2026-12-21T15:10:00.000Z',
+    }));
+    return json(store.shares[0]);
+  }
+  return null;
+};
+
+const otherAnswer = (method: string, path: string): Response => {
+  if (method === 'GET' && path === `/artifacts/${ARTIFACT_ID}`) return json(detail);
+  if (method === 'GET' && ['/artifacts', '/agents', '/projects'].includes(path)) return json([]);
+  if (method === 'GET' && path.startsWith('/sessions?')) {
+    return json(sessionsReadFake([], new URLSearchParams(path.slice('/sessions?'.length))));
+  }
+  return json({ error: `No fake route for ${method} ${path}` }, 404);
+};
+
+const fakeHub = (): { readonly transport: Transport; readonly sent: Array<Sent> } => {
+  const sent: Array<Sent> = [];
+  const store: ShareStore = { shares: [] };
+  return {
+    sent,
+    transport: {
+      openSocket: null,
+      fetch: async (input, init) => {
+        const path = input.replace(/^\/api\/v1/, '');
+        const method = init?.method ?? 'GET';
+        const body =
+          typeof init?.body === 'string'
+            ? (JSON.parse(init.body) as Record<string, unknown>)
+            : null;
+        if (path.startsWith(SHARE_BASE)) sent.push({ method, path, body });
+        return Promise.resolve(shareAnswer(store, method, path, body) ?? otherAnswer(method, path));
+      },
+    },
+  };
+};
+
+beforeAll(() => {
+  Object.defineProperty(globalThis, 'matchMedia', {
+    configurable: true,
+    value: (query: string) => ({
+      matches: query.includes('min-width: 1024px'),
+      media: query,
+      addEventListener: (): void => undefined,
+      removeEventListener: (): void => undefined,
+    }),
+  });
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: async (): Promise<void> => Promise.resolve() },
+  });
+});
+
+afterAll(() => {
+  Reflect.deleteProperty(globalThis, 'matchMedia');
+});
+
+afterEach(cleanup);
+
+const Harness = ({ transport }: { readonly transport: Transport }): ReactElement => (
+  <QueryClientProvider
+    client={
+      new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      })
+    }
+  >
+    <TransportProvider transport={transport}>
+      <TooltipProvider>
+        <MemoryRouter initialEntries={[`/artifacts/${ARTIFACT_ID}`]}>
+          <Routes>
+            <Route path="/artifacts/:artifactId" element={<ArtifactViewerPage />} />
+          </Routes>
+        </MemoryRouter>
+      </TooltipProvider>
+    </TransportProvider>
+  </QueryClientProvider>
+);
+
+test('Share tab: create a public link, see the band, pin a version, copy and revoke', async () => {
+  const hub = fakeHub();
+  const user = userEvent.setup();
+  render(<Harness transport={hub.transport} />);
+
+  await user.click(await screen.findByRole('tab', { name: /Share/ }));
+  expect(await screen.findByText('Not shared')).toBeDefined();
+  expect(screen.queryByText(/Anyone with the link can open/)).toBeNull();
+
+  await user.click(screen.getByRole('button', { name: 'Create link' }));
+  expect(await screen.findAllByText('Choose who can open it.')).toHaveLength(2);
+  expect(hub.sent.filter((request) => request.method === 'POST')).toHaveLength(0);
+
+  await user.click(screen.getByRole('radio', { name: /Anyone with the link/ }));
+  await user.click(screen.getByRole('button', { name: 'Create link' }));
+
+  const link = await screen.findByText(`https://share.redact.digital/s/${LINK_ID}`);
+  expect(link).toBeDefined();
+  const created = hub.sent.find((request) => request.method === 'POST');
+  expect(created?.body).toMatchObject({ access: 'public' });
+  expect(created?.body).not.toHaveProperty('version');
+  expect(typeof created?.body?.['expiresAt']).toBe('string');
+
+  const band = await screen.findByText(/Anyone with the link can open latest \(v3\)/);
+  expect(band.closest('[role=status]')?.textContent).toContain('Public');
+  await user.click(screen.getByRole('tab', { name: /Chat/ }));
+  expect(screen.getByText(/Anyone with the link can open latest/)).toBeDefined();
+  await user.click(screen.getByRole('tab', { name: /Share/ }));
+
+  await user.click(screen.getByRole('button', { name: 'Copy link' }));
+  expect(await screen.findByRole('button', { name: 'Copied' })).toBeDefined();
+
+  await user.click(screen.getByRole('radio', { name: /Pin to one version/ }));
+  await user.click(screen.getByRole('button', { name: 'Save changes' }));
+  expect(await screen.findByText(/Saved \d\d:\d\d/)).toBeDefined();
+  const patched = hub.sent.find((request) => request.method === 'PATCH');
+  expect(patched?.body).toEqual({ version: 3 });
+  expect(await screen.findByText(/Anyone with the link can open v3/)).toBeDefined();
+
+  await user.click(screen.getByRole('button', { name: 'Revoke link…' }));
+  const dialog = await screen.findByRole('alertdialog');
+  expect(within(dialog).getByText(/A revoked link can’t be turned back on/)).toBeDefined();
+  await user.click(within(dialog).getByRole('button', { name: 'Revoke link' }));
+
+  expect(await screen.findByText(/Link revoked\./)).toBeDefined();
+  expect(screen.queryByText(/Anyone with the link can open/)).toBeNull();
+  expect(hub.sent.some((request) => request.method === 'DELETE')).toBe(true);
+});
