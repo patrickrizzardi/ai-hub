@@ -3941,7 +3941,7 @@
   },
   "client/src/features/sessions/components/StreamRow.tsx": {
     "local/no-prose-comments": {
-      "count": 22
+      "count": 20
     }
   },
   "client/src/features/sessions/components/SuggestionBlock.tsx": {
@@ -7756,11 +7756,6 @@
       "count": 19
     }
   },
-  "server/modules/claude/promptTags.ts": {
-    "local/no-prose-comments": {
-      "count": 35
-    }
-  },
   "server/modules/claude/requestLog.ts": {
     "local/no-prose-comments": {
       "count": 10
@@ -9476,9 +9471,6 @@
     }
   },
   "server/modules/notes/promptText.ts": {
-    "boundaries/module-boundaries": {
-      "count": 1
-    },
     "local/no-prose-comments": {
       "count": 56
     }
@@ -10612,9 +10604,6 @@
     }
   },
   "server/modules/sessions/holdInterrupt.ts": {
-    "boundaries/module-boundaries": {
-      "count": 1
-    },
     "local/no-prose-comments": {
       "count": 10
     }
@@ -10814,7 +10803,7 @@
   },
   "server/modules/sessions/hubMessage.ts": {
     "boundaries/module-boundaries": {
-      "count": 6
+      "count": 5
     },
     "local/no-prose-comments": {
       "count": 55
@@ -10930,9 +10919,6 @@
     }
   },
   "server/modules/sessions/interruptNote.ts": {
-    "boundaries/module-boundaries": {
-      "count": 1
-    },
     "local/no-prose-comments": {
       "count": 5
     }
@@ -11280,7 +11266,7 @@
   },
   "server/modules/sessions/transcript.ts": {
     "boundaries/module-boundaries": {
-      "count": 12
+      "count": 11
     },
     "local/no-prose-comments": {
       "count": 36

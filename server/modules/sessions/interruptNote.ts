@@ -1,4 +1,4 @@
-import { PROMPT_TAGS } from '../claude/promptTags';
+import { PROMPT_TAGS } from '../../../shared/utils/promptTags';
 
 /*
  * The note the hub puts in front of a message sent with `interrupt` when that message stopped a

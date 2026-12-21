@@ -75,7 +75,7 @@ test.each([
 
 const options = { compact: false, openTurns: new Set<string>(), active: false };
 
-test('Medium: a question hidden inside a collapsed hub turn, or a hub turn spread over the chat as many rows: a collapsed turn is one row and keeps its question; opened, it lists its rows', () => {
+test('Medium: the lead’s reply folded into a hub-started turn row, or a hub turn spread over the chat as many rows: a collapsed turn is its row plus its question and text replies, never its tools, and only the row and the question count as new; opened, it lists all its rows', () => {
   const entries = [
     owner('q'),
     reply('mine', 'final'),
@@ -86,7 +86,15 @@ test('Medium: a question hidden inside a collapsed hub turn, or a hub turn sprea
     rows.map((row) => row.key);
 
   const folded = flattenEntries(entries, options);
-  expect(keys(folded)).toEqual(['q', 'mine/head', 'mine-0', 'h/turn', 'turn-1']);
+  expect(keys(folded)).toEqual([
+    'q',
+    'mine/head',
+    'mine-0',
+    'h/turn',
+    'turn/head',
+    'turn-1',
+    'turn-2',
+  ]);
   expect(folded.filter(countsAsNew).map((row) => row.key)).toEqual(['q', 'h/turn', 'turn-1']);
   expect(endIsOwners(folded)).toBe(false);
 
