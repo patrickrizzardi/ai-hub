@@ -1,6 +1,6 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
-import type { MarkShape } from '../../../shared/validation/Artifact';
+import type { MarkShape, MarkSource } from '../../../shared/validation/Artifact';
 
 export interface ArtifactMarkRow {
   id: number;
@@ -16,6 +16,10 @@ export interface ArtifactMarkRow {
   createdAt: Date;
   sentAt: Date | null;
   sentSessionId: string | null;
+  source: MarkSource;
+  authorEmail: string | null;
+  shareId: string | null;
+  submissionId: string | null;
 }
 
 export default class ArtifactMark
@@ -35,6 +39,10 @@ export default class ArtifactMark
   declare readonly createdAt: Date;
   declare readonly sentAt: Date | null;
   declare readonly sentSessionId: string | null;
+  declare readonly source: MarkSource;
+  declare readonly authorEmail: string | null;
+  declare readonly shareId: string | null;
+  declare readonly submissionId: string | null;
 }
 
 ArtifactMark.init(
@@ -52,6 +60,10 @@ ArtifactMark.init(
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     sentAt: { type: DataTypes.DATE, allowNull: true },
     sentSessionId: { type: DataTypes.UUID, allowNull: true },
+    source: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'owner' },
+    authorEmail: { type: DataTypes.TEXT, allowNull: true },
+    shareId: { type: DataTypes.UUID, allowNull: true },
+    submissionId: { type: DataTypes.TEXT, allowNull: true },
   },
   // a mark is written once and only ever marked sent, so no updatedAt
   { modelName: 'ArtifactMark', tableName: 'artifactMarks', timestamps: false, sequelize },

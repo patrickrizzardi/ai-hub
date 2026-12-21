@@ -202,6 +202,9 @@ export const MarkShapeSchema = v.object({
   points: v.pipe(v.array(PointSchema), v.minLength(1), v.maxLength(MARK_POINTS_MAX)),
 });
 
+export const markSources = ['owner', 'external'] as const;
+export type MarkSource = (typeof markSources)[number];
+
 export type MarkShape = v.InferOutput<typeof MarkShapeSchema>;
 
 // What a mark's snippet is cut to rather than refused: the client sends the element's text as it is.
@@ -239,6 +242,8 @@ export const ArtifactMarkSchema = v.object({
   // null until the owner's next message to a session took the mark
   sentAt: v.nullable(v.date()),
   sentSessionId: v.nullable(v.string()),
+  source: v.picklist(markSources),
+  authorEmail: v.nullable(v.string()),
 });
 
 export type ArtifactMarkView = v.InferOutput<typeof ArtifactMarkSchema>;
