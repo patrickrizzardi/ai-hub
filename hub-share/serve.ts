@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { AccessVerifier } from './access';
 import { LINK_ID_PATTERN, parseSnapshot, snapshotFileName } from './snapshot';
 import type { ShareSnapshot } from './snapshot';
+import { DEAD_LINK_POLICY, VIEWER_POLICY, deadLinkPage, viewerPage } from './viewer';
 
 export interface ServeOptions {
   dataDirectory: string;
@@ -11,22 +12,13 @@ export interface ServeOptions {
 }
 
 const PATH_PATTERN =
-  /^\/(?<prefix>[se])\/(?<linkId>[A-Za-z0-9_-]{22})(?:\/(?<frame>[0-9]{1,3}))?\/?$/u;
+  /^\/(?<prefix>[se])\/(?<linkId>[A-Za-z0-9_-]{22})(?:\/(?<frame>[0-9]{1,3})(?<raw>\/frame)?)?\/?$/u;
 const ACCESS_JWT_HEADER = 'cf-access-jwt-assertion';
-const INDEX_POLICY = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'";
 const PREFIX_ACCESS = { s: 'public', e: 'email' } as const;
 
-const htmlEscape = (text: string): string =>
-  text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-
-const securityHeaders = (policy: string): Record<string, string> => ({
+const securityHeaders = (policy: string, sandboxed: boolean): Record<string, string> => ({
   'Content-Type': 'text/html; charset=utf-8',
-  'Content-Security-Policy': `${policy}; sandbox allow-scripts`,
+  'Content-Security-Policy': sandboxed ? `${policy}; sandbox allow-scripts` : policy,
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
   'Cache-Control': 'no-store',
@@ -43,17 +35,8 @@ const refusal = (status: number, text: string): Response =>
     },
   });
 
-const notFound = (): Response => refusal(404, 'Not found');
-
-const indexPage = (snapshot: ShareSnapshot, prefix: string): string => {
-  const items = snapshot.frames
-    .map(
-      (frame, position) =>
-        `<li><a href="/${prefix}/${snapshot.linkId}/${position + 1}">${htmlEscape(frame.label)}</a></li>`,
-    )
-    .join('');
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${htmlEscape(snapshot.title)}</title></head><body><h1>${htmlEscape(snapshot.title)}</h1><ul>${items}</ul></body></html>`;
-};
+const notFound = (): Response =>
+  new Response(deadLinkPage(), { status: 404, headers: securityHeaders(DEAD_LINK_POLICY, false) });
 
 const readSnapshotFile = async (
   dataDirectory: string,
@@ -72,13 +55,15 @@ interface Route {
   prefix: 's' | 'e';
   linkId: string;
   frame: string | undefined;
+  raw: boolean;
 }
 
 const routeOf = (request: Request): Route | null => {
-  const { prefix, linkId, frame } = PATH_PATTERN.exec(new URL(request.url).pathname)?.groups ?? {};
+  const { prefix, linkId, frame, raw } =
+    PATH_PATTERN.exec(new URL(request.url).pathname)?.groups ?? {};
   if (prefix !== 's' && prefix !== 'e') return null;
   if (linkId === undefined || !LINK_ID_PATTERN.test(linkId)) return null;
-  return { prefix, linkId, frame };
+  return { prefix, linkId, frame, raw: raw !== undefined };
 };
 
 const emailRefusal = async (
@@ -100,17 +85,17 @@ const emailRefusal = async (
 };
 
 const pageResponse = (request: Request, snapshot: ShareSnapshot, route: Route): Response => {
-  const { frames } = snapshot;
-  const only = frames.length === 1 ? frames[0] : undefined;
-  if (route.frame === undefined && only === undefined) {
-    return new Response(indexPage(snapshot, route.prefix), {
-      headers: securityHeaders(INDEX_POLICY),
+  const frameNumber = route.frame === undefined ? 1 : Number(route.frame);
+  const chosen = snapshot.frames[frameNumber - 1];
+  if (chosen === undefined) return notFound();
+  const head = request.method === 'HEAD';
+  if (route.raw) {
+    return new Response(head ? null : chosen.html, {
+      headers: securityHeaders(chosen.contentSecurityPolicy, true),
     });
   }
-  const chosen = route.frame === undefined ? only : frames[Number(route.frame) - 1];
-  if (chosen === undefined) return notFound();
-  return new Response(request.method === 'HEAD' ? null : chosen.html, {
-    headers: securityHeaders(chosen.contentSecurityPolicy),
+  return new Response(head ? null : viewerPage(snapshot, route.prefix, frameNumber), {
+    headers: securityHeaders(VIEWER_POLICY, false),
   });
 };
 
