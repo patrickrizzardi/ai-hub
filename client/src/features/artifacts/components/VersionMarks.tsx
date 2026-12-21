@@ -42,6 +42,11 @@ export const UnsentStrip = ({
   const withUnsent = groups
     .map((group) => ({ ...group, marks: group.marks.filter((mark) => mark.sentAt === null) }))
     .filter((group) => group.marks.length > 0);
+  const lanes = withUnsent.flatMap((group) =>
+    [group.marks.filter((mark) => !isOutside(mark)), group.marks.filter(isOutside)]
+      .filter((marks) => marks.length > 0)
+      .map((marks) => ({ frame: group.frame, marks })),
+  );
   const count = withUnsent.reduce((total, group) => total + group.marks.length, 0);
   const outside = withUnsent.reduce(
     (total, group) => total + group.marks.filter(isOutside).length,
@@ -52,11 +57,11 @@ export const UnsentStrip = ({
       <b className="font-medium">
         {count} {count === 1 ? 'mark' : 'marks'} will be attached
       </b>
-      {withUnsent.map((group) => {
+      {lanes.map((group) => {
         const name = shortName(group.frame, names[group.frame.id] ?? group.frame.label);
         return (
           <span
-            key={group.frame.id}
+            key={`${group.frame.id}-${group.marks.every(isOutside) ? 'outside' : 'owner'}`}
             title={group.frame.label}
             className={cx(
               'inline-flex max-w-full items-center gap-1 rounded-chip py-0.5 pr-1 pl-[7px] text-small text-fg ring-1 ring-inset',

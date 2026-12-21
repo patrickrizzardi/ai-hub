@@ -1,3 +1,4 @@
+import { makeElement } from './dom';
 import { fitScale } from './geometry';
 import type { LayerContext } from './types';
 
@@ -23,6 +24,12 @@ export const isDrawing = (context: LayerContext): boolean =>
   context.state.tool !== 'interact' &&
   frameDrawable(context);
 
+const showScale = (stage: HTMLElement, scale: number): void => {
+  const chip = stage.querySelector('.pct') ?? makeElement('span', 'pct', null, stage);
+  chip.textContent = `${Math.round(scale * 100)}%`;
+  chip.toggleAttribute('hidden', scale === 1);
+};
+
 export const applyLayout = (context: LayerContext): void => {
   const { stage, framesBox, ink } = context.elements;
   document.body.classList.toggle('marks-on', context.state.marksOn);
@@ -32,9 +39,11 @@ export const applyLayout = (context: LayerContext): void => {
       frame.removeAttribute('style');
     }
     ink.replaceChildren();
+    stage.querySelector('.pct')?.remove();
     return;
   }
   const scale = layoutScale(context);
+  showScale(stage, scale);
   const wide = window.matchMedia('(min-width: 1024px)').matches;
   stage.style.height = wide ? '' : `${Math.round(context.limits.nativeHeight * scale)}px`;
   const boxHeight = wide ? stage.clientHeight : context.limits.nativeHeight * scale;

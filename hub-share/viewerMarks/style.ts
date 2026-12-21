@@ -19,6 +19,8 @@ export const MARKS_STYLE = `
 .view{flex:1;min-height:0;display:flex}
 .stage{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden;background:var(--bg)}
 .stage .frames{position:absolute;inset:0}
+.pct{position:absolute;top:8px;right:8px;z-index:2;padding:3px 7px;border-radius:3px;background:#171a1e;color:#e6e8ea;font:600 11px 'Geist Mono',ui-monospace,monospace;pointer-events:none}
+.pct[hidden]{display:none}
 .ink{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1}
 .ink.pen{pointer-events:auto;cursor:crosshair;touch-action:none}
 .ink .badge{pointer-events:auto;cursor:pointer}
