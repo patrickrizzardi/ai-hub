@@ -89,6 +89,21 @@ import { sayFor, words } from './turnWords';
  */
 // Turns an interrupt has stopped: their undelivered messages are the interrupt's, not deliver's.
 const stopped = new WeakSet<Turn>();
+
+const stoppedAfterCancel = new WeakSet<Turn>();
+const cancelAsked = new WeakSet<Turn>();
+
+const noteCancels = (turn: Turn): Turn => {
+  const cancel = turn.cancel;
+  turn.cancel = () => {
+    cancelAsked.add(turn);
+    cancel();
+  };
+  return turn;
+};
+
+const interruptCarriesLeftovers = (turn: Turn, result: TurnResult): boolean =>
+  stopped.has(turn) && !(stoppedAfterCancel.has(turn) && result.cancelled);
 // A session, the user it belongs to and its agent: who a turn is counted against (runningCount) and
 // which agent it makes live (liveAgents.ts).
 export interface Owned {
@@ -251,7 +266,7 @@ export const register = (
   const sole = soleMessage(prompt);
   if (sole !== null && carried.length === 0) sayFor(said, openingId, textOf(sole), from);
   onSent?.(openingId);
-  const turn = start(prompt, resume, carried, { runId, openingId });
+  const turn = noteCancels(start(prompt, resume, carried, { runId, openingId }));
   running.set(sessionId, { turn, userId, agentId, noted, said, start });
   countsChanged(userId);
   noteOpening(sessionId, {
@@ -285,7 +300,7 @@ export const register = (
   turn.done.then(
     (result) => {
       settle();
-      if (!stopped.has(turn)) {
+      if (!interruptCarriesLeftovers(turn, result)) {
         // a turn stopped before its spawn is always cancelled: its first message goes with it
         if (result.unopened !== undefined) takeSender(result.unopened.id);
         for (const message of result.undelivered) {
@@ -337,6 +352,7 @@ export interface StoppedTurn {
   // its first message, when the stop came before its agent was spawned (claude/stopBeforeSpawn.ts):
   // the model never saw the turn, so nothing of it was cut short
   unopened: TurnResult['unopened'];
+  leftoversDropped: boolean;
 }
 
 /*
@@ -349,11 +365,17 @@ export interface StoppedTurn {
 export const stopTurn = (sessionId: string): Promise<StoppedTurn> | null => {
   const turn = running.get(sessionId)?.turn;
   if (turn === undefined) return null;
+  if (!stopped.has(turn) && cancelAsked.has(turn)) stoppedAfterCancel.add(turn);
   stopped.add(turn);
   turn.cancel();
   return turn.done.then(
-    ({ cancelled, undelivered, unopened }) => ({ cancelled, undelivered, unopened }),
-    () => ({ cancelled: false, undelivered: [], unopened: undefined }),
+    ({ cancelled, undelivered, unopened }) => ({
+      cancelled,
+      undelivered,
+      unopened,
+      leftoversDropped: stoppedAfterCancel.has(turn) && cancelled,
+    }),
+    () => ({ cancelled: false, undelivered: [], unopened: undefined, leftoversDropped: false }),
   );
 };
 
