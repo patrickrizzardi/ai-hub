@@ -202,7 +202,7 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
       <ViewerHeader
         artifact={artifact}
         project={names.projectName(artifact.projectId)}
-        agent={names.agentName(artifact.createdByAgentId)}
+        agent={names.agentsLoading ? null : names.agentName(artifact.createdByAgentId)}
         live={live}
         shared={shareEntry.share?.status === 'active' ? shareEntry.share.access : null}
         onShare={shareEntry.inPanel ? null : shareEntry.open}

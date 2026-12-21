@@ -20,7 +20,7 @@ const whenText = (iso: string): string => {
 interface ViewerHeaderProps {
   readonly artifact: ArtifactDetail;
   readonly project: string | null;
-  readonly agent: string;
+  readonly agent: string | null;
   /** The agent pushed a new version a moment ago. */
   readonly live: boolean;
   readonly shared: 'public' | 'email' | null;
@@ -94,7 +94,8 @@ export const ViewerHeader = ({
     <span className="flex-1" />
     {artifact.proof === null ? (
       <span className="text-small whitespace-nowrap text-dim max-sm:hidden">
-        Made by {agent} · updated {whenText(artifact.updatedAt)}
+        {agent === null ? 'Loading the agent…' : `Made by ${agent}`} · updated{' '}
+        {whenText(artifact.updatedAt)}
       </span>
     ) : (
       <>
