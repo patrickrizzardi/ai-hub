@@ -183,7 +183,6 @@ const noteFields = {
   roleIds: v.optional(IdListSchema, []),
 };
 
-// The projects a note applies to; the module checks they are the user's own.
 const NoteProjectIdsSchema = IdListSchema;
 
 // POST /api/v1/notes: the owner makes a note for one of their agents. Left out, a note is global

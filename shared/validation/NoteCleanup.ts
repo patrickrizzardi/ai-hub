@@ -93,7 +93,6 @@ export type NoteCleanupNarrow = v.InferOutput<typeof NarrowChangeSchema>;
 export const NoteCleanupNoteSchema = v.object({
   id: v.number(),
   agentId: v.number(),
-  // empty: a global note
   projectIds: v.array(v.number()),
   title: v.string(),
   readWhen: v.string(),

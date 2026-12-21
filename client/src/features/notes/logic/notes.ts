@@ -75,11 +75,6 @@ export const audienceOf = (note: Note, agents: ReadonlyArray<Agent>): Array<Agen
         a.name.localeCompare(b.name),
     );
 
-/**
- * True when a note with these projects loads in a session of `projectId` (null: a session with no
- * project): a note naming no project is global and loads everywhere, any other loads only where its
- * set holds the project, as the hub's audience rule decides it.
- */
 export const appliesInProject = (
   note: Pick<Note, 'projectIds'>,
   projectId: number | null,

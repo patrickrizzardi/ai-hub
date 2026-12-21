@@ -110,11 +110,6 @@ export const orRefuse = <T>(result: NoteResult<T>): T => {
   throw new HubToolError(error.message);
 };
 
-/*
- * The projects a note may name: each must be one the agent may use (agentProjectIds), so a note
- * cannot be scoped to, or hide itself in, a project the agent has no access to. The refusal names
- * the ids it may use.
- */
 const reachableProjectsOf = async (
   caller: Caller,
   appliesTo: AppliesTo,
@@ -571,6 +566,7 @@ const updatedFields = async (
     input.edits,
     input.expiresAt,
     input.appliesTo,
+    input.projectIds,
     input.whoElseActs,
     input.mustNeverBeMissed,
   ];

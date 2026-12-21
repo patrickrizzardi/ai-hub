@@ -22,7 +22,6 @@ const refuse = <T>(message: string): NoteResult<T> => fail(new NoteError(message
 export const neededByAnswers = ['people', 'agents'] as const;
 export const howLongTrueAnswers = ['lasting', 'short-lived'] as const;
 export const appliesToAnswers = ['this-project', 'any-project', 'these-projects'] as const;
-// A notes cleanup proposal answers one project or none; a set of projects is the author's to write.
 export const cleanupAppliesToAnswers = ['this-project', 'any-project'] as const;
 export const whoElseActsAnswers = ['only-me', 'agents-sharing-my-role', 'every-agent'] as const;
 

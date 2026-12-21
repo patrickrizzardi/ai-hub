@@ -1,23 +1,6 @@
 import type { Transaction } from 'sequelize';
 import { sequelize } from '../models';
 
-/*
- * A note's projects as a set (server/modules/notes/, shared/validation/Note.ts). `noteProjects`
- * holds one row per project a note applies to: no row is a global note, one row is a note of one
- * project (what `notes.projectId` held), several rows are a note of several projects. The column
- * is moved into the table and dropped, so the set is the only place a note's projects live.
- *
- * Every key carries userId like noteRoles (migration 97), so a note can only name its own user's
- * projects, and deleting a note removes its links. Deleting a project removes its links and, by
- * the trigger `projects_delete_their_notes`, the notes that applied to no other project: a note
- * of one project is deleted with it as before (migration 97), never left to read as a global one.
- * A note of several projects stays, with the projects it has left.
- *
- * Down: `notes.projectId` comes back holding the note's project when it has one, and the lowest
- * project id of the set when it has several, so a rollback narrows a note and never widens it to
- * every project. The other projects of a set are lost, which the step declares.
- */
-
 const run = async (transaction: Transaction, sql: string): Promise<void> => {
   await sequelize.query(sql, { transaction });
 };
@@ -36,7 +19,6 @@ export const up = async (transaction: Transaction): Promise<void> => {
          REFERENCES "projects" ("id", "userId") ON DELETE CASCADE ON UPDATE CASCADE
      )`,
   );
-  // serves "the notes of this project" and the cascade from projects
   await run(
     transaction,
     `CREATE INDEX "noteProjects_projectId_idx" ON "noteProjects" ("projectId")`,

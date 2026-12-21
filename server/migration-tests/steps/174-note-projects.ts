@@ -3,16 +3,6 @@ import type { Queries } from '../db';
 import { newAgent, newProject, newUser } from '../seeds';
 import type { Step } from '../step';
 
-/*
- * Migration 174 (a note's projects move from notes.projectId into the noteProjects set), over a
- * global note, a note of one project and a note of another user's project from before it. High
- * tier (migration; data integrity, and access to data: a note that lost its project here would
- * read as a global one and reach every project's sessions). The one-project note must keep its
- * project, the global one must stay global, a project's delete must take the notes that applied
- * to it alone and keep a set's other notes, and the down must narrow a set to its lowest project
- * and never widen a note to global.
- */
-
 const fixture = {
   user: 0,
   other: 0,
@@ -26,12 +16,16 @@ const fixture = {
   setNote: 0,
 };
 
+interface NewNote {
+  agentId: number;
+  userId: number;
+  title: string;
+  projectId: number | null;
+}
+
 const insertNote = async (
   q: Queries,
-  agentId: number,
-  userId: number,
-  title: string,
-  projectId: number | null,
+  { agentId, userId, title, projectId }: NewNote,
 ): Promise<number> =>
   q.id(
     `INSERT INTO "notes" ("userId", "agentId", "projectId", "title", "readWhen", "body", "trigger")
@@ -79,20 +73,26 @@ const step: Step = {
     fixture.firstProject = await newProject(db, fixture.user, 'First');
     fixture.secondProject = await newProject(db, fixture.user, 'Second');
     fixture.otherProject = await newProject(db, fixture.other, 'Theirs');
-    fixture.globalNote = await insertNote(db, fixture.agent, fixture.user, 'Global', null);
-    fixture.oneProjectNote = await insertNote(
-      db,
-      fixture.agent,
-      fixture.user,
-      'One project',
-      fixture.firstProject,
-    );
-    await insertNote(db, fixture.otherAgent, fixture.other, 'Theirs', fixture.otherProject);
+    fixture.globalNote = await insertNote(db, {
+      agentId: fixture.agent,
+      userId: fixture.user,
+      title: 'Global',
+      projectId: null,
+    });
+    fixture.oneProjectNote = await insertNote(db, {
+      agentId: fixture.agent,
+      userId: fixture.user,
+      title: 'One project',
+      projectId: fixture.firstProject,
+    });
+    await insertNote(db, {
+      agentId: fixture.otherAgent,
+      userId: fixture.other,
+      title: 'Theirs',
+      projectId: fixture.otherProject,
+    });
   },
 
-  // Bug caught: a one-project note that loses its project and reads as global, a global note that
-  // gains one, a link to another user's project, and a project delete that leaves its own notes
-  // behind as global ones or takes a note of several projects whose other project is still there.
   afterUp: async (db) => {
     expect(await projectsOfNote(db, fixture.oneProjectNote)).toEqual([fixture.firstProject]);
     expect(await projectsOfNote(db, fixture.globalNote)).toEqual([]);
@@ -129,9 +129,6 @@ const step: Step = {
     await link(db, fixture.setNote, fixture.firstProject);
   },
 
-  // Bug caught: a rollback that widens a set note to global (it would reach every project), picks
-  // a project the set did not name, or loses a one-project note's project; the table, trigger or
-  // function left behind.
   afterDown: async (db) => {
     const projectOf = async (id: number): Promise<number | null> => {
       const [row] = await db.rows(`SELECT "projectId"::int AS "id" FROM "notes" WHERE "id" = $1`, [

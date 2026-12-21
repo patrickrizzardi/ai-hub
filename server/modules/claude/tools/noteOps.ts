@@ -70,7 +70,6 @@ export interface NoteCreateInput {
   howLongTrue: HowLongTrue;
   expiresAt?: string | undefined;
   appliesTo: AppliesTo;
-  // the projects of appliesTo "these-projects"; left out with the other answers
   projectIds?: Array<number> | undefined;
   whoElseActs: WhoElseActs;
   role?: string | undefined;

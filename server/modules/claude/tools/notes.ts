@@ -41,11 +41,18 @@ export const READ_ARCHIVED_NOTES_DESCRIPTION = `Read your own archived notes of 
 
 const noteId = z.number().int().positive();
 
-const projectIdsInput = z
+const createProjectIdsInput = z
   .array(z.number().int().positive())
   .optional()
   .describe(
     'With appliesTo "these-projects": the projects the note applies to, each one you can use; the note is then seen only in sessions of those projects, so a session in another project can no longer list or change it. Left out with the other answers',
+  );
+
+const updateProjectIdsInput = z
+  .array(z.number().int().positive())
+  .optional()
+  .describe(
+    'With appliesTo "these-projects": the new set of projects, replacing the old one. Refused without appliesTo',
   );
 
 const createInput = {
@@ -63,7 +70,7 @@ const createInput = {
       'When a short-lived note stops being true: an ISO time in the future, such as 2026-11-02T09:00:00Z. Refused with "lasting" or a time already past',
     ),
   appliesTo: z.enum(appliesToAnswers),
-  projectIds: projectIdsInput,
+  projectIds: createProjectIdsInput,
   whoElseActs: z.enum(whoElseActsAnswers),
   role: z.string().optional(),
   mustNeverBeMissed: z.boolean(),
@@ -94,7 +101,7 @@ const updateInput = {
       'An ISO time in the future sets the expiry (a time already past is refused); null clears it so the note lasts',
     ),
   appliesTo: z.enum(appliesToAnswers).optional(),
-  projectIds: projectIdsInput,
+  projectIds: updateProjectIdsInput,
   whoElseActs: z.enum(whoElseActsAnswers).optional(),
   role: z.string().optional(),
   mustNeverBeMissed: z.boolean().optional(),

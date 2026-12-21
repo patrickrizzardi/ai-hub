@@ -53,8 +53,7 @@ const options = (transaction: Transaction | undefined): { transaction?: Transact
 
 const idsOf = (rows: ReadonlyArray<{ id: number }>): Array<number> => rows.map((row) => row.id);
 
-// The notes with the ids of their roles and projects, the shape the API returns. Two queries for
-// the whole list.
+// The notes with their role and project ids, as the API returns them; two queries for the list.
 export const viewsOfNotes = async (
   rows: ReadonlyArray<Note>,
   transaction?: Transaction,
@@ -148,7 +147,6 @@ const replaceRoles = async (
   );
 };
 
-// Replaces the note's projects with these (already owned) ones; none makes it a global note.
 const replaceProjects = async (
   userId: number,
   noteId: number,
