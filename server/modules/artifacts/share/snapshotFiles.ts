@@ -3,6 +3,7 @@ import { chmod, mkdir, rename, unlink, writeFile, readFile } from 'node:fs/promi
 import { isAbsolute, join, resolve } from 'node:path';
 import { LINK_ID_PATTERN, parseSnapshot, snapshotFileName } from '../../../../hub-share/snapshot';
 import type { ShareSnapshot } from '../../../../hub-share/snapshot';
+import { ArtifactError } from '../errors';
 
 const shareDataRoot = (): string => {
   const root = resolve(Bun.env['SHARE_DATA_ROOT'] ?? '/share-data');
@@ -22,7 +23,21 @@ const snapshotPath = (linkId: string): string => {
 const FILE_MODE = 0o644;
 const FOLDER_MODE = 0o755;
 
-export const writeSnapshot = async (snapshot: ShareSnapshot): Promise<void> => {
+export class ShareWriteError extends ArtifactError {}
+
+const writeFailureReason = (error: unknown): string => {
+  const code = (error as NodeJS.ErrnoException).code ?? '';
+  if (code === 'ENOSPC') return 'the disk holding the share folder is full';
+  if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') {
+    return 'the hub is not allowed to write to the share folder';
+  }
+  if (code === 'ENOENT' || code === 'ENOTDIR') {
+    return 'the share folder is missing or is not a folder';
+  }
+  return `an unexpected error (${code === '' ? 'no error code' : code}); see the hub log`;
+};
+
+const writeSnapshotFile = async (snapshot: ShareSnapshot): Promise<void> => {
   const target = snapshotPath(snapshot.linkId);
   const temporary = join(shareDataRoot(), `.tmp-${randomBytes(8).toString('hex')}`);
   await mkdir(shareDataRoot(), { recursive: true, mode: FOLDER_MODE });
@@ -33,6 +48,18 @@ export const writeSnapshot = async (snapshot: ShareSnapshot): Promise<void> => {
   } catch (error) {
     await unlink(temporary).catch(() => undefined);
     throw error;
+  }
+};
+
+export const writeSnapshot = async (snapshot: ShareSnapshot): Promise<void> => {
+  try {
+    await writeSnapshotFile(snapshot);
+  } catch (error) {
+    throw new ShareWriteError(
+      `The share file could not be written: ${writeFailureReason(error)}`,
+      'failed',
+      { cause: error },
+    );
   }
 };
 

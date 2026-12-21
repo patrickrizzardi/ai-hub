@@ -310,26 +310,155 @@ describe('High: another user, bad input and unreadable frames', () => {
   });
 });
 
+const FILE_NOT_WRITTEN = 'The share file could not be written: ';
+const FOLDER_UNUSABLE = `${FILE_NOT_WRITTEN}the share folder is missing or is not a folder`;
+
+const withShareRoot = async <T>(root: string, work: () => Promise<T>): Promise<T> => {
+  const working = Bun.env['SHARE_DATA_ROOT'];
+  Bun.env['SHARE_DATA_ROOT'] = root;
+  try {
+    return await work();
+  } finally {
+    Bun.env['SHARE_DATA_ROOT'] = working;
+  }
+};
+
+const addRepoFrame = async (id: string, label: string, path: string): Promise<void> => {
+  const { updateArtifact } = await import('../modules/artifacts/artifacts');
+  const saved = await updateArtifact({ userId: world.owner, sessionId: null, agentId: null }, id, {
+    add: [{ label, kind: 'repo', repo: { projectId: world.project, path } }] as never,
+  });
+  if (!saved.ok) throw saved.error;
+};
+
+const removeRepoFile = async (path: string): Promise<void> => {
+  const { runGit } = await import('./harness');
+  const { mkdtemp: temporary } = await import('node:fs/promises');
+  const work = await temporary(join(tmpdir(), 'rm-'));
+  await rm(work, { recursive: true });
+  await runGit(world.repo, ['worktree', 'add', '--quiet', work, 'main']);
+  await runGit(work, ['rm', '--quiet', path]);
+  await runGit(work, ['commit', '--quiet', '-m', `remove ${path}`]);
+  await runGit(world.repo, ['worktree', 'remove', '--force', work]);
+};
+
+const onlyShare = async (id: string): Promise<Record<string, unknown>> =>
+  (await h.api(owner(), 'GET', shares(id))).json[0];
+
 describe('Medium: a save is never lost to a failed republish', () => {
   test('the save succeeds, the share records why, and a retry publishes', async () => {
     const id = await makeArtifact();
     const created = await h.api(owner(), 'POST', shares(id), { access: 'public' });
-    const working = Bun.env['SHARE_DATA_ROOT'];
-    Bun.env['SHARE_DATA_ROOT'] = '/dev/null/share';
-    try {
-      await save(id, '<!doctype html><h1>Page three</h1>');
-    } finally {
-      Bun.env['SHARE_DATA_ROOT'] = working;
-    }
-    const failed = (await h.api(owner(), 'GET', shares(id))).json[0];
-    expect(failed).toMatchObject({ publishedVersion: 1 });
-    expect(failed.lastPublishError).toContain('share file');
+    await withShareRoot('/dev/null/share', async () =>
+      save(id, '<!doctype html><h1>Page three</h1>'),
+    );
+    const failed = await onlyShare(id);
+    expect(failed).toMatchObject({ publishedVersion: 1, lastPublishError: FOLDER_UNUSABLE });
     expect(await (await fetchShare(`${created.json.url}/1/frame`)).text()).toContain('Page one');
 
     const retried = await h.api(owner(), 'POST', `${shares(id)}/${created.json.id}/republish`);
     expect(retried.status).toBe(200);
     expect(retried.json).toMatchObject({ publishedVersion: 2, lastPublishError: null });
     expect(await (await fetchShare(`${created.json.url}/1/frame`)).text()).toContain('Page three');
+  });
+
+  test('a failed Publish again records the reason, and a good one clears it', async () => {
+    const id = await makeArtifact();
+    const created = await h.api(owner(), 'POST', shares(id), { access: 'public' });
+    await save(id, '<!doctype html><h1>Page three</h1>');
+    const republish = `${shares(id)}/${created.json.id}/republish`;
+    const refused = await withShareRoot('/dev/null/share', async () =>
+      h.api(owner(), 'POST', republish),
+    );
+    expect(refused.status).toBe(500);
+    expect(await onlyShare(id)).toMatchObject({ lastPublishError: FOLDER_UNUSABLE });
+    expect((await h.api(owner(), 'POST', republish)).json).toMatchObject({
+      lastPublishError: null,
+    });
+  });
+});
+
+describe('Medium: a version that cannot be published says why, naming the frame', () => {
+  const frameCases: Array<{
+    name: string;
+    label: string;
+    path: string;
+    reason: RegExp;
+    breakFile: () => Promise<void>;
+  }> = [
+    {
+      name: 'a repo file that no longer exists',
+      label: 'Gone',
+      path: 'docs/gone.md',
+      breakFile: async () => removeRepoFile('docs/gone.md'),
+      reason:
+        /^Frame "Gone" cannot be shared: Nothing at path "docs\/gone\.md" at the project's default branch \(commit [0-9a-f]+\)$/u,
+    },
+    {
+      name: 'a binary repo file',
+      label: 'Blob',
+      path: 'docs/blob.bin',
+      breakFile: async () =>
+        commitToBranch(world.repo, 'main', { 'docs/blob.bin': 'GIF89a\u0000binary' }),
+      reason:
+        /^Frame "Blob" cannot be shared: "docs\/blob\.bin" at the project's default branch \(commit [0-9a-f]+\) is a binary file$/u,
+    },
+    {
+      name: 'an over-size repo file',
+      label: 'Huge',
+      path: 'docs/huge.txt',
+      breakFile: async () =>
+        commitToBranch(world.repo, 'main', { 'docs/huge.txt': 'x'.repeat(2 * 1024 * 1024 + 1) }),
+      reason:
+        /^Frame "Huge" cannot be shared: "docs\/huge\.txt" at the project's default branch \(commit [0-9a-f]+\) is over the 2 MB read cap, so it is not shown$/u,
+    },
+  ];
+
+  test.each(frameCases)('$name is recorded on the share a save could not publish', async (one) => {
+    await commitToBranch(world.repo, 'main', { [one.path]: 'readable at first' });
+    const id = await makeArtifact();
+    await h.api(owner(), 'POST', shares(id), { access: 'public' });
+    await addRepoFrame(id, one.label, one.path);
+    await one.breakFile();
+    await save(id, '<!doctype html><h1>Page three</h1>');
+    const failed = await onlyShare(id);
+    expect(failed).toMatchObject({ publishedVersion: 2 });
+    expect(String(failed['lastPublishError'])).toMatch(one.reason);
+  });
+
+  test('a version with only recordings says there is nothing to share', async () => {
+    const { freezeFrames } = await import('../modules/artifacts/share/freeze');
+    const outcome = await freezeFrames(owner(), [
+      { kind: 'video' },
+      { kind: 'screenshot' },
+    ] as never).then(
+      () => null,
+      (error: Error) => error.message,
+    );
+    expect(outcome).toBe(
+      'Nothing to share: this version has only recordings, which a share leaves out',
+    );
+  });
+
+  test('a catch-up that fails records why and leaves the link on its old version', async () => {
+    const id = await makeArtifact();
+    const created = await h.api(owner(), 'POST', shares(id), { access: 'public' });
+    const { default: ArtifactShare } = await import('../database/models/ArtifactShare');
+    await ArtifactShare.update(
+      { expiresAt: new Date(Date.now() - 1000) },
+      { where: { id: created.json.id } },
+    );
+    await commitToBranch(world.repo, 'main', { 'docs/catchup.md': '# there for now' });
+    await addRepoFrame(id, 'Gone', 'docs/catchup.md');
+    await removeRepoFile('docs/catchup.md');
+    const extended = await h.api(owner(), 'PATCH', `${shares(id)}/${created.json.id}`, {
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+    });
+    expect(extended.status).toBe(200);
+    expect(extended.json).toMatchObject({ publishedVersion: 1, status: 'active' });
+    expect(extended.json.lastPublishError).toStartWith(
+      'Frame "Gone" cannot be shared: Nothing at path',
+    );
   });
 });
 
