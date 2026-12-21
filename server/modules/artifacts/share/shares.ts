@@ -228,26 +228,45 @@ export const updateShare = async (
         expiresAt: expiresAt === undefined ? share.expiresAt : expiresAt,
         pinnedVersion: pinnedVersionAfter(artifact, share.pinnedVersion, patch.version),
       };
-      const refreeze = patch.version !== undefined;
-      const published = refreeze ? null : await readSnapshot(share.linkId);
+      const followsButBehind =
+        next.pinnedVersion === null && share.publishedVersion !== artifact.latestVersion;
       const version = next.pinnedVersion ?? artifact.latestVersion;
-      if (published === null) {
-        await publish(
+      const publishNow = async (): Promise<void> =>
+        publish(
           { artifact, linkId: share.linkId, version, access: share.access, ...next },
           transaction,
         );
-      } else {
-        await writeSnapshot({
-          ...published,
-          emails: next.emails,
-          expiresAt: next.expiresAt === null ? null : next.expiresAt.toISOString(),
-        });
+      let republished = false;
+      if (patch.version !== undefined) {
+        await publishNow();
+        republished = true;
+      } else if (followsButBehind) {
+        republished = await publishNow().then(
+          () => true,
+          (error: unknown) => {
+            console.error(`Catching share ${share.id} up to the artifact failed`, error);
+            return false;
+          },
+        );
+      }
+      if (!republished) {
+        const published = await readSnapshot(share.linkId);
+        if (published === null) {
+          await publishNow();
+          republished = true;
+        } else {
+          await writeSnapshot({
+            ...published,
+            emails: next.emails,
+            expiresAt: next.expiresAt === null ? null : next.expiresAt.toISOString(),
+          });
+        }
       }
       return share.update(
         {
           ...next,
-          publishedVersion: published === null ? version : share.publishedVersion,
-          lastPublishError: published === null ? null : share.lastPublishError,
+          publishedVersion: republished ? version : share.publishedVersion,
+          lastPublishError: republished ? null : share.lastPublishError,
         },
         { transaction },
       );

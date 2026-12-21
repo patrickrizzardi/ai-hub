@@ -327,6 +327,25 @@ describe('Medium: a save is never lost to a failed republish', () => {
   });
 });
 
+describe('Medium: a following share that missed saves catches up when it is changed', () => {
+  test('extending an expired following share serves the latest version, not the one it expired at', async () => {
+    const id = await makeArtifact();
+    const created = await h.api(owner(), 'POST', shares(id), { access: 'public' });
+    const { default: ArtifactShare } = await import('../database/models/ArtifactShare');
+    await ArtifactShare.update(
+      { expiresAt: new Date(Date.now() - 1000) },
+      { where: { id: created.json.id } },
+    );
+    await save(id, '<!doctype html><h1>Page missed</h1>');
+    const extended = await h.api(owner(), 'PATCH', `${shares(id)}/${created.json.id}`, {
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+    });
+    expect(extended.status).toBe(200);
+    expect(extended.json).toMatchObject({ publishedVersion: 2, status: 'active' });
+    expect(await (await fetchShare(`${created.json.url}/1`)).text()).toContain('Page missed');
+  });
+});
+
 describe('Medium: the agent that saves is told the artifact is public', () => {
   test('artifact_update names the public link, and says nothing when there is no share', async () => {
     const { default: Session } = await import('../database/models/Session');
