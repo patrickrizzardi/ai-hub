@@ -2,6 +2,7 @@ import type { ArtifactMark } from '../api/types';
 import type { DrawnMark } from '../components/MarkOverlay';
 import type { EarlierMarks } from '../components/MarkToolbar';
 import type { Draft } from '../useMarkDraft';
+import { initialsOfEmail, isOutside } from './marks';
 
 /** One frame's marks to draw: all, or only the current version's when earlier ones are hidden. */
 export const markShapes = (
@@ -22,6 +23,7 @@ export const markShapes = (
       number: mark.number,
       shape: mark.shape,
       earlierTag: mark.version < version ? `v${mark.version}` : null,
+      outsideTag: isOutside(mark) ? initialsOfEmail(mark.authorEmail ?? '') : null,
       selected: mark.id === selectedId,
       draft: false,
     }));
@@ -31,6 +33,7 @@ export const markShapes = (
       number: drawing.nextNumber,
       shape: drawing.draft.shape,
       earlierTag: null,
+      outsideTag: null,
       selected: false,
       draft: true,
     });

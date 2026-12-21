@@ -328,6 +328,13 @@ const paths = {
       <path d="M5 19.5A1.5 1.5 0 0 1 6.5 18H18" />
     </>
   ),
+  userPlus: (
+    <>
+      <circle cx="9" cy="8" r="3.5" />
+      <path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6" />
+      <path d="M19 8v6M16 11h6" />
+    </>
+  ),
   commit: (
     <>
       <circle cx="12" cy="12" r="3.5" />

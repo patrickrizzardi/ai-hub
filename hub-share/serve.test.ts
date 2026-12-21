@@ -16,6 +16,7 @@ import { createShareHandler } from './serve';
 import type { ShareSnapshot } from './snapshot';
 import { createHash } from 'node:crypto';
 import { VIEWER_SCRIPT, splitLabels } from './viewer';
+import { FRAME_REPORTER_SCRIPT, MARK_LAYER_SCRIPT } from './viewerScripts';
 
 const PUBLIC_ID = 'PPPPPPPPPPPPPPPPPPPPPP';
 const EMAIL_ID = 'EEEEEEEEEEEEEEEEEEEEEE';
@@ -299,5 +300,191 @@ describe('Medium: switching tabs in the viewer without a reload', () => {
     expect(click(window, 1, { ctrlKey: true })).toBe(true);
     expect(click(window, 1, { button: 1 })).toBe(true);
     expect(shown(window)).toEqual([`/s/${MANY_ID}/1/frame`]);
+  });
+});
+
+describe('High: the viewer page with marks on', () => {
+  const BAKED_META = `<meta http-equiv="Content-Security-Policy" content="${POLICY}">`;
+  const SCRIPTED_HTML = `<!doctype html>${BAKED_META}<p>scripted page</p>`;
+  const marksSnapshot = (
+    linkId: string,
+    setting: 'hidden' | 'read' | 'write',
+    html = SCRIPTED_HTML,
+  ): ShareSnapshot =>
+    snapshot({
+      linkId,
+      access: 'email',
+      emails: ['ann@example.co'],
+      marks: { setting, items: [] },
+      frames: [{ frameId: 'frame-1', label: 'Page', contentSecurityPolicy: POLICY, html }],
+    });
+  const READ_ID = 'RRRRRRRRRRRRRRRRRRRRRR';
+  const WRITE_ID = 'WWWWWWWWWWWWWWWWWWWWWW';
+  const OFF_ID = 'OOOOOOOOOOOOOOOOOOOOOO';
+  const PLAIN_ID = 'LLLLLLLLLLLLLLLLLLLLLL';
+
+  beforeAll(async () => {
+    await save(marksSnapshot(READ_ID, 'read'));
+    await save(marksSnapshot(WRITE_ID, 'write'));
+    await save(marksSnapshot(OFF_ID, 'hidden'));
+    await save(marksSnapshot(PLAIN_ID, 'read', '<p>no baked policy</p>'));
+  });
+
+  test('a page with marks allows its two scripts by hash and its own origin for posting, and a hidden one allows neither', async () => {
+    const read = await get(`/e/${READ_ID}`, accessHeader('ann@example.co'));
+    const policy = read.headers.get('content-security-policy') ?? '';
+    const hash = createHash('sha256').update(MARK_LAYER_SCRIPT).digest('base64');
+    expect(policy).toContain(`'sha256-${hash}'`);
+    expect(policy).toContain("connect-src 'self'");
+    expect(policy).not.toContain('unsafe-inline; ');
+    const scripts = (await read.text()).match(/<script>(.*?)<\/script>/gsu) ?? [];
+    expect(scripts).toEqual([`<script>${MARK_LAYER_SCRIPT}</script>`]);
+
+    const hidden = await get(`/e/${OFF_ID}`, accessHeader('ann@example.co'));
+    expect(hidden.headers.get('content-security-policy')).not.toContain('connect-src');
+    const hiddenText = await hidden.text();
+    expect(hiddenText).not.toContain('data-marks');
+    expect(hiddenText).not.toContain('<script');
+  });
+
+  test('the page carries the setting and version, and the viewer email only for add', async () => {
+    const read = await (await get(`/e/${READ_ID}`, accessHeader('ann@example.co'))).text();
+    expect(read).toContain('data-marks="read" data-version="1"');
+    expect(read).not.toContain('data-email');
+    const write = await (await get(`/e/${WRITE_ID}`, accessHeader('Ann@Example.co'))).text();
+    expect(write).toContain('data-marks="write"');
+    expect(write).toContain('data-email="ann@example.co"');
+  });
+
+  test('the frame reporter is added to a scripted frame only when marks are on, and never to a frame with no baked policy', async () => {
+    const scripted = await (
+      await get(`/e/${READ_ID}/1/frame`, accessHeader('ann@example.co'))
+    ).text();
+    expect(scripted).toContain(`${BAKED_META}<script>${FRAME_REPORTER_SCRIPT}</script>`);
+    const off = await (await get(`/e/${OFF_ID}/1/frame`, accessHeader('ann@example.co'))).text();
+    expect(off).toBe(SCRIPTED_HTML);
+    const plain = await (
+      await get(`/e/${PLAIN_ID}/1/frame`, accessHeader('ann@example.co'))
+    ).text();
+    expect(plain).toBe('<p>no baked policy</p>');
+    const shell = await (await get(`/e/${READ_ID}`, accessHeader('ann@example.co'))).text();
+    expect(shell).toContain('data-scripted="1"');
+    const plainShell = await (await get(`/e/${PLAIN_ID}`, accessHeader('ann@example.co'))).text();
+    expect(plainShell).not.toContain('data-scripted');
+  });
+});
+
+describe('Medium: a signed-in viewer draws and comments on an email share that allows adding', () => {
+  const DRAW_ID = 'DDDDDDDDDDDDDDDDDDDDDD';
+  const SCRIPTED = `<!doctype html><meta http-equiv="Content-Security-Policy" content="${POLICY}"><p>page</p>`;
+  interface Sent {
+    readonly method: string;
+    readonly body: Record<string, unknown> | null;
+  }
+  interface DrawNode {
+    textContent: string;
+    value: string;
+    setAttribute: (name: string, value: string) => void;
+    dispatchEvent: (event: unknown) => boolean;
+    click: () => void;
+  }
+  interface DrawWindow {
+    document: {
+      body: DrawNode & { innerHTML: string };
+      querySelector: (selector: string) => DrawNode | null;
+      querySelectorAll: (selector: string) => ArrayLike<DrawNode>;
+      dispatchEvent: (event: unknown) => boolean;
+    };
+    history: { pushState: (...args: Array<unknown>) => void };
+    KeyboardEvent: new (type: string, init: object) => unknown;
+    PointerEvent: new (type: string, init: object) => unknown;
+    fetch: unknown;
+    eval: (code: string) => unknown;
+    happyDOM: { waitUntilComplete: () => Promise<void> };
+  }
+  const outsideMark = {
+    source: 'external',
+    email: 'dana.kowalski@northwind-legal.com',
+    number: null,
+    frame: 1,
+    shape: {
+      type: 'circle',
+      points: [
+        { x: 10, y: 10 },
+        { x: 90, y: 60 },
+      ],
+    },
+    comment: 'Too tight',
+  };
+
+  beforeAll(async () => {
+    await save(
+      snapshot({
+        linkId: DRAW_ID,
+        access: 'email',
+        emails: ['ann@example.co'],
+        marks: { setting: 'write', items: [] },
+        frames: [
+          { frameId: 'frame-1', label: 'Page', contentSecurityPolicy: POLICY, html: SCRIPTED },
+        ],
+      }),
+    );
+  });
+
+  const settle = async (window: DrawWindow): Promise<void> => {
+    await window.happyDOM.waitUntilComplete();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  };
+
+  test('a pin saved with a comment is posted as the server reads it, and another viewer mark lists with their email', async () => {
+    const html = await (await get(`/e/${DRAW_ID}`, accessHeader('ann@example.co'))).text();
+    const window = (globalThis as unknown as { window: DrawWindow }).window;
+    const sent: Array<Sent> = [];
+    window.fetch = async (_address: string, init?: { method?: string; body?: string }) => {
+      const method = init?.method ?? 'GET';
+      sent.push({ method, body: init?.body === undefined ? null : JSON.parse(init.body) });
+      return method === 'POST'
+        ? new Response('{}', { status: 201 })
+        : new Response(JSON.stringify({ setting: 'write', marks: [outsideMark] }), {
+            status: 200,
+          });
+    };
+    window.history.pushState(null, '', `/e/${DRAW_ID}`);
+    window.document.body.innerHTML = html.slice(html.indexOf('<body'), html.indexOf('</body>'));
+    const bodyTag = /<body([^>]*)>/u.exec(html)?.[1] ?? '';
+    for (const [, name, value] of bodyTag.matchAll(/([\w-]+)="([^"]*)"/gu)) {
+      window.document.body.setAttribute(name ?? '', value ?? '');
+    }
+    window.eval(/<script>(.*?)<\/script>/su.exec(html)?.[1] ?? '');
+    await settle(window);
+
+    expect(window.document.body.textContent).toContain('dana.kowalski@northwind-legal.com');
+
+    window.document.dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, key: 'c' }));
+    const ink = window.document.querySelector('svg.ink');
+    for (const type of ['pointerdown', 'pointerup']) {
+      ink?.dispatchEvent(
+        new window.PointerEvent(type, { bubbles: true, button: 0, clientX: 30, clientY: 40 }),
+      );
+    }
+    await settle(window);
+
+    const field = window.document.querySelector('textarea');
+    expect(field).not.toBeNull();
+    if (field !== null) {
+      field.value = 'Move this up';
+    }
+    Array.from(window.document.querySelectorAll('button'))
+      .find((button) => button.textContent === 'Save mark')
+      ?.click();
+    await settle(window);
+
+    const posted = sent.find((request) => request.method === 'POST');
+    expect(posted?.body).toMatchObject({
+      frame: 1,
+      shape: { type: 'pin' },
+      comment: 'Move this up',
+    });
+    expect(sent.filter((request) => request.method === 'GET').length).toBeGreaterThanOrEqual(2);
   });
 });

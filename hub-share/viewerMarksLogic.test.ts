@@ -1,0 +1,122 @@
+import { describe, expect, test } from 'bun:test';
+import { anchorOf, fitScale, initialsOf, shapeFromDrag, thinPoints } from './viewerMarks/geometry';
+import { parseListed } from './viewerMarks/listParse';
+
+const circle = {
+  type: 'circle',
+  points: [
+    { x: 1, y: 2 },
+    { x: 30, y: 40 },
+  ],
+};
+const listed = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+  source: 'external',
+  email: 'dana.kowalski@northwind-legal.com',
+  number: null,
+  frame: 1,
+  shape: circle,
+  comment: 'Too tight',
+  ...overrides,
+});
+
+describe('High: the shape a drag makes on a shared page', () => {
+  test('a drag under 8 px makes no circle or arrow, and a click makes a pin', () => {
+    const tiny = [
+      { x: 0, y: 0 },
+      { x: 5, y: 5 },
+    ];
+    expect(shapeFromDrag('circle', tiny)).toBeNull();
+    expect(shapeFromDrag('arrow', tiny)).toBeNull();
+    expect(shapeFromDrag('pin', [{ x: 3, y: 4 }])).toEqual({
+      type: 'pin',
+      points: [{ x: 3, y: 4 }],
+    });
+    expect(
+      shapeFromDrag('circle', [
+        { x: 0, y: 0 },
+        { x: 20, y: 30 },
+      ])?.type,
+    ).toBe('circle');
+  });
+
+  test('a freehand stroke needs 3 points and a spread of 8 px', () => {
+    expect(
+      shapeFromDrag('freehand', [
+        { x: 0, y: 0 },
+        { x: 20, y: 0 },
+      ]),
+    ).toBeNull();
+    expect(
+      shapeFromDrag('freehand', [
+        { x: 0, y: 0 },
+        { x: 4, y: 0 },
+        { x: 9, y: 1 },
+      ])?.points,
+    ).toHaveLength(3);
+  });
+
+  test('thinning keeps the ends and at most the limit', () => {
+    const stroke = Array.from({ length: 100 }, (_unused, order) => ({ x: order, y: 0 }));
+    const kept = thinPoints(stroke, 10);
+    expect(kept).toHaveLength(10);
+    expect(kept[0]).toEqual({ x: 0, y: 0 });
+    expect(kept[9]).toEqual({ x: 99, y: 0 });
+    expect(thinPoints(stroke.slice(0, 4), 10)).toHaveLength(4);
+  });
+
+  test('a page wider than its box is scaled down to fit, and never up', () => {
+    expect(fitScale(720, 1440)).toBe(0.5);
+    expect(fitScale(2000, 1440)).toBe(1);
+    expect(fitScale(0, 1440)).toBe(1);
+  });
+
+  test('the anchor of an arrow is its head, and the initials follow the hub', () => {
+    expect(
+      anchorOf({
+        type: 'arrow',
+        points: [
+          { x: 0, y: 0 },
+          { x: 9, y: 9 },
+        ],
+      }),
+    ).toEqual({
+      x: 9,
+      y: 9,
+    });
+    expect(initialsOf('dana.kowalski@northwind-legal.com')).toBe('DK');
+    expect(initialsOf('sam@vpm.solutions')).toBe('SA');
+  });
+});
+
+describe('High: what the viewer accepts from the marks list', () => {
+  test('takes a good list, with the author email of an outside mark', () => {
+    const parsed = parseListed({ setting: 'write', marks: [listed()] }, 2);
+    expect(parsed?.setting).toBe('write');
+    expect(parsed?.marks[0]).toMatchObject({
+      source: 'external',
+      email: 'dana.kowalski@northwind-legal.com',
+    });
+  });
+
+  test('refuses a list with one bad mark, a frame outside the share, an unknown source or shape, or no setting', () => {
+    expect(parseListed({ setting: 'read', marks: [listed(), listed({ frame: 3 })] }, 2)).toBeNull();
+    expect(parseListed({ setting: 'read', marks: [listed({ source: 'admin' })] }, 2)).toBeNull();
+    expect(
+      parseListed(
+        { setting: 'read', marks: [listed({ shape: { type: 'star', points: [{ x: 1, y: 1 }] } })] },
+        2,
+      ),
+    ).toBeNull();
+    expect(
+      parseListed(
+        {
+          setting: 'read',
+          marks: [listed({ shape: { type: 'pin', points: [{ x: 'a', y: 1 }] } })],
+        },
+        2,
+      ),
+    ).toBeNull();
+    expect(parseListed({ setting: 'hidden', marks: [] }, 2)).toBeNull();
+    expect(parseListed({ marks: [] }, 2)).toBeNull();
+  });
+});

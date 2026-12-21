@@ -88,8 +88,34 @@ interface Posted {
   readonly body: Record<string, unknown>;
 }
 
-const fakeHub = (): { readonly transport: Transport; readonly posted: Array<Posted> } => {
+const outsideMark = (): Detail['marks'][number] => ({
+  id: 2,
+  artifactId: ARTIFACT_ID,
+  frameId: FRAME_A,
+  number: 2,
+  version: 1,
+  shape: {
+    type: 'circle',
+    points: [
+      { x: 40, y: 50 },
+      { x: 140, y: 110 },
+    ],
+  },
+  comment: '<b>Does the 30 minutes</b> change per project?',
+  elementSelector: null,
+  elementSnippet: null,
+  createdAt: '2026-11-24T01:09:00.000Z',
+  sentAt: null,
+  sentSessionId: null,
+  source: 'external',
+  authorEmail: 'dana.kowalski@northwind-legal.com',
+});
+
+const fakeHub = (
+  withOutside = false,
+): { readonly transport: Transport; readonly posted: Array<Posted> } => {
   const detail = startDetail();
+  if (withOutside) detail.marks.push(outsideMark());
   const posted: Array<Posted> = [];
   const json = (body: unknown, status = 200): Response =>
     new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -298,4 +324,33 @@ test('versions open as tabs, a mark saves on its own version, and Side by side m
   await user.click(screen.getByRole('button', { name: 'Tabs' }));
   const tabCBack = await screen.findByRole('tab', { name: /Status bar/ });
   expect(tabCBack.getAttribute('aria-selected')).toBe('true');
+});
+
+test('outside marks: the tab counts them, the row is tagged Outside with the full email and the comment as text, the toolbar counts them', async () => {
+  const user = userEvent.setup({ delay: null });
+  render(<Harness transport={fakeHub(true).transport} />);
+
+  const marksTab = await screen.findByRole('tab', { name: /^Marks/ });
+  expect(marksTab.textContent).toContain('1 out');
+  expect(
+    screen.getByRole('toolbar', { name: 'Markup tools' }).parentElement?.textContent,
+  ).toContain('1 outside');
+
+  await user.click(marksTab);
+  expect(screen.getByText(/Outside: people you shared the link with/)).toBeDefined();
+  const row = screen.getByText(/change per project\?/).closest('button');
+  expect(row?.textContent).toContain('Outside');
+  expect(row?.textContent).toContain('dana.kowalski@northwind-legal.com');
+  expect(row?.textContent).toContain('<b>Does the 30 minutes</b>');
+  expect(row?.querySelector('b')).toBeNull();
+  expect(screen.getByRole('status').textContent).toContain('1 outside');
+});
+
+test('no outside marks: no out count, no legend', async () => {
+  const user = userEvent.setup({ delay: null });
+  render(<Harness transport={fakeHub().transport} />);
+  const marksTab = await screen.findByRole('tab', { name: /^Marks/ });
+  expect(marksTab.textContent).not.toContain('out');
+  await user.click(marksTab);
+  expect(screen.queryByText(/Outside: people you shared the link with/)).toBeNull();
 });

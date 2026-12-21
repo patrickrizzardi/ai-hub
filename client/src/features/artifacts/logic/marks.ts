@@ -127,3 +127,16 @@ export const badgeOf = (shape: MarkShape): Point => {
 /** The marks still to go to an agent, oldest first. */
 export const unsentOf = (marks: ReadonlyArray<ArtifactMark>): Array<ArtifactMark> =>
   marks.filter((mark) => mark.sentAt === null);
+
+export const isOutside = (mark: ArtifactMark): boolean => mark.source === 'external';
+
+export const outsideCountOf = (marks: ReadonlyArray<ArtifactMark>): number =>
+  marks.filter(isOutside).length;
+
+export const initialsOfEmail = (email: string): string => {
+  const words = (email.split('@')[0] ?? '').split(/[._+-]+/u).filter((word) => word !== '');
+  const first = words[0] ?? '';
+  const second = words[1] ?? '';
+  const letters = second === '' ? first.slice(0, 2) : first.slice(0, 1) + second.slice(0, 1);
+  return letters.toUpperCase();
+};

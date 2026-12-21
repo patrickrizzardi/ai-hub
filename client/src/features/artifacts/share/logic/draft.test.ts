@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'bun:test';
 
 import type { ArtifactShare } from '../api';
-import { createBodyOf, draftIssues, patchBodyOf, startDraft } from './draft';
+import {
+  accessChoice,
+  createBodyOf,
+  draftIssues,
+  marksChoice,
+  patchBodyOf,
+  startDraft,
+} from './draft';
 import { expiresAtOf, toLocalInput } from './expiry';
 
 const NOW = Date.parse('2026-12-21T12:00:00.000Z');
@@ -113,5 +120,39 @@ describe('High: expiry choices', () => {
     expect(expiresAtOf('30d', '', NOW)).toBe(new Date(NOW + 30 * DAY_MS).toISOString());
     expect(expiresAtOf('never', '', NOW)).toBeNull();
     expect(expiresAtOf('date', 'not a date', NOW)).toBeUndefined();
+  });
+});
+
+describe('High: the marks setting', () => {
+  it('starts Hidden on a new share and sends marks only when they are not hidden', () => {
+    const fresh = { ...startDraft(null, 5), access: 'email' as const, emails: ['a@b.co'] };
+    expect(fresh.marks).toBe('hidden');
+    expect(createBodyOf(fresh, NOW)).not.toHaveProperty('marks');
+    expect(createBodyOf({ ...fresh, ...marksChoice('write') }, NOW)).toMatchObject({
+      marks: 'write',
+    });
+  });
+
+  it('steps add down to see, with a flag, when the link is made public, and not otherwise', () => {
+    const adding = { ...startDraft(null, 5), access: 'email' as const, ...marksChoice('write') };
+    const stepped = { ...adding, ...accessChoice(adding, 'public') };
+    expect(stepped).toMatchObject({ access: 'public', marks: 'read', marksSteppedDown: true });
+    expect(accessChoice({ ...adding, marks: 'read' }, 'public')).toEqual({
+      access: 'public',
+      marksSteppedDown: false,
+    });
+    expect({ ...stepped, ...accessChoice(stepped, 'email') }).toMatchObject({
+      access: 'email',
+      marks: 'read',
+      marksSteppedDown: false,
+    });
+  });
+
+  it('patches only a changed marks setting', () => {
+    const share = savedShare({ access: 'email', emails: ['a@b.co'], marks: 'read' });
+    expect(patchBodyOf(startDraft(share, 5), share, NOW)).toBeNull();
+    expect(patchBodyOf({ ...startDraft(share, 5), ...marksChoice('write') }, share, NOW)).toEqual({
+      marks: 'write',
+    });
   });
 });

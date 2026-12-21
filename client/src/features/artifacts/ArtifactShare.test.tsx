@@ -80,7 +80,7 @@ const createdShare = (body: Record<string, unknown> | null): ArtifactShare => ({
   publishedVersion: 3,
   lastPublishError: null,
   lastIntakeError: null,
-  marks: 'hidden',
+  marks: (body?.['marks'] as ArtifactShare['marks'] | undefined) ?? 'hidden',
   expiresAt: body?.['expiresAt'] as string | null,
   revokedAt: null,
   status: 'active',
@@ -108,6 +108,7 @@ const shareAnswer = (
     store.shares = store.shares.map((share) => ({
       ...share,
       pinnedVersion: (body?.['version'] as number | null | undefined) ?? share.pinnedVersion,
+      marks: (body?.['marks'] as ArtifactShare['marks'] | undefined) ?? share.marks,
     }));
     return json(store.shares[0]);
   }
@@ -241,4 +242,41 @@ test('Share tab: create a public link, see the band, pin a version, copy and rev
   expect(await screen.findByText(/Link revoked\./)).toBeDefined();
   expect(screen.queryByText(/Anyone with the link can open/)).toBeNull();
   expect(hub.sent.some((request) => request.method === 'DELETE')).toBe(true);
+});
+
+test('Share tab: marks setting. Add is off on a public link, steps down with a notice, and saves on an email share', async () => {
+  const hub = fakeHub();
+  const user = userEvent.setup();
+  render(<Harness transport={hub.transport} />);
+
+  await user.click(await screen.findByRole('tab', { name: /Share/ }));
+  await user.click(await screen.findByRole('radio', { name: /Only these emails/ }));
+  await user.click(screen.getByRole('radio', { name: /Viewers add them/ }));
+  await user.click(screen.getByRole('radio', { name: /Anyone with the link/ }));
+
+  expect(screen.getByRole('radio', { name: /Viewers see them/ })).toHaveProperty('checked', true);
+  expect(screen.getByRole('radio', { name: /Viewers add them/ })).toHaveProperty('disabled', true);
+  expect(screen.getByText('Marks change to Viewers see them.')).toBeDefined();
+  expect(screen.getByText(/Needs a verified email/)).toBeDefined();
+
+  await user.click(screen.getByRole('radio', { name: /Only these emails/ }));
+  await user.click(screen.getByRole('radio', { name: /Viewers add them/ }));
+  await user.type(
+    screen.getByRole('textbox', { name: 'Email addresses' }),
+    'dana@northwind-legal.com{Enter}',
+  );
+  await user.click(screen.getByRole('button', { name: 'Create link' }));
+
+  expect(await screen.findByText(`https://share.redact.digital/s/${LINK_ID}`)).toBeDefined();
+  const created = hub.sent.find((request) => request.method === 'POST');
+  expect(created?.body).toMatchObject({ access: 'email', marks: 'write' });
+  expect(screen.getByRole('group', { name: 'Share link' }).textContent).toContain('Viewers add');
+
+  await user.click(screen.getByRole('radio', { name: /^Hidden/ }));
+  expect(screen.getByText(/Viewers stop seeing and adding marks when you save/)).toBeDefined();
+  await user.click(screen.getByRole('button', { name: 'Save changes' }));
+  expect(await screen.findByText(/Saved \d\d:\d\d/)).toBeDefined();
+  const patched = hub.sent.find((request) => request.method === 'PATCH');
+  expect(patched?.body).toEqual({ marks: 'hidden' });
+  expect(screen.getByRole('group', { name: 'Share link' }).textContent).toContain('Hidden');
 });

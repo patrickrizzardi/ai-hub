@@ -8,7 +8,8 @@ import type { ArtifactShare } from './api';
 import { FIELD_IDS } from './fieldIds';
 import type { ShareIssue } from './logic/draft';
 import { clockTime } from './logic/expiry';
-import { AccessSection, ExpirySection, MarksSection, VersionSection } from './ShareFormSections';
+import { AccessSection, ExpirySection, VersionSection } from './ShareFormSections';
+import { MarksSection } from './ShareMarksSection';
 import { ShareNotice } from './ShareNotice';
 import type { ShareFormState } from './useShareForm';
 import { useShareForm } from './useShareForm';
@@ -17,6 +18,7 @@ export interface ShareArtifact {
   readonly id: string;
   readonly title: string;
   readonly latestVersion: number;
+  readonly outsideMarks: number;
   readonly versions: ReadonlyArray<{ readonly version: number; readonly createdAt: string }>;
 }
 
@@ -139,7 +141,12 @@ export const ShareForm = ({ artifact, share, savedAt, onSaved }: ShareFormProps)
         versions={artifact.versions}
       />
       <ExpirySection {...sectionProps} now={form.now} />
-      <MarksSection />
+      <MarksSection
+        draft={form.draft}
+        change={form.change}
+        savedMarks={share?.marks ?? null}
+        outsideMarks={artifact.outsideMarks}
+      />
       <FormFooter form={form} creating={creating} savedAt={savedAt} />
     </form>
   );

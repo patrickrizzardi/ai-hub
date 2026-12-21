@@ -19,6 +19,7 @@ export type SideTab = 'chat' | 'marks' | 'share';
 interface ChatSideProps {
   readonly source: MarkSource;
   readonly totalMarks: number;
+  readonly outsideMarks: number;
   readonly unsentMarks: number;
   /** The Marks tab's body. */
   readonly marksPanel: ReactNode;
@@ -112,6 +113,7 @@ const Transcript = ({
 export const ChatSide = ({
   source,
   totalMarks,
+  outsideMarks,
   unsentMarks,
   marksPanel,
   strip,
@@ -182,6 +184,11 @@ export const ChatSide = ({
           {entry.id === 'marks' ? (
             <>
               <em className="font-mono text-small text-dim not-italic">{totalMarks}</em>
+              {outsideMarks > 0 ? (
+                <span className="rounded-chip px-[5px] py-px font-mono text-small text-mark-ext ring-1 ring-mark-ext-edge ring-inset">
+                  {outsideMarks} out
+                </span>
+              ) : null}
               {unsentMarks > 0 ? (
                 <span className="text-small text-mark">{unsentMarks} not sent</span>
               ) : null}
