@@ -106,6 +106,9 @@ const answers = (extra: Record<string, unknown> = {}): Record<string, unknown> =
   ...extra,
 });
 
+const ascending = (...ids: Array<number>): Array<number> =>
+  ids.toSorted((first, second) => first - second);
+
 const idOf = (text: string): number => Number(/note (\d+)/.exec(text)?.[1]);
 
 let single = 0;
@@ -229,7 +232,7 @@ describe('create_note answers', () => {
         who: reach,
         project: projectOne,
         input: { appliesTo: 'these-projects', projectIds: [projectTwo, projectOne, projectTwo] },
-        expected: { projectIds: [projectOne, projectTwo] },
+        expected: { projectIds: ascending(projectOne, projectTwo) },
       },
       {
         who: reach,
@@ -438,7 +441,7 @@ describe('notes of a set of projects', () => {
     );
     expect(made.error).toBe(false);
     const id = idOf(made.text);
-    expect(made.text).toContain(`projects ${projectOne}, ${projectTwo}`);
+    expect(made.text).toContain(`projects ${ascending(projectOne, projectTwo).join(', ')}`);
     expect((await inSet.call('read_note', { noteId: id })).error).toBe(false);
     expect((await outsideSet.call('read_note', { noteId: id })).error).toBe(true);
 
@@ -513,7 +516,7 @@ describe('notes of a set of projects', () => {
         'create',
         answers({ appliesTo: 'these-projects', projectIds: [projectOne, projectTwo + 9_999_999] }),
         new RegExp(
-          `cannot use project ${projectTwo + 9_999_999}.*can use: ${projectOne}, ${projectTwo}`,
+          `cannot use project ${projectTwo + 9_999_999}.*can use: ${ascending(projectOne, projectTwo).join(', ')}`,
         ),
       ],
       [

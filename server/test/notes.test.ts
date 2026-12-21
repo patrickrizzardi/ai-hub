@@ -768,7 +768,7 @@ describe('notes of a set of projects over REST', () => {
     const pair = await createNote(w.user, w.viewer, { projectIds: [w.p2, w.p1, w.p1] });
     const onlyLone = await createNote(w.user, w.viewer, { projectIds: [lone] });
     const withSpare = await createNote(w.user, w.viewer, { projectIds: [w.p1, spare] });
-    expect(pair.projectIds).toEqual([w.p1, w.p2]);
+    expect(pair.projectIds).toEqual([w.p1, w.p2].toSorted((first, second) => first - second));
     expect(pair).not.toHaveProperty('projectId');
 
     const widened = await h.api(w.user, 'PUT', `/api/v1/notes/${global.id}`, {
