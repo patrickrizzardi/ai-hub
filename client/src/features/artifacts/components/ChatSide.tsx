@@ -14,7 +14,7 @@ import type { MarkSource, SessionActions } from '../../sessions/useSessionAction
 import type { SessionView } from '../../sessions/api/types';
 import { SessionPicker } from './SessionPicker';
 
-export type SideTab = 'chat' | 'marks';
+export type SideTab = 'chat' | 'marks' | 'share';
 
 interface ChatSideProps {
   readonly source: MarkSource;
@@ -37,6 +37,7 @@ interface ChatSideProps {
   readonly projectName: (session: SessionView) => string;
   readonly draft: string;
   readonly onDraftChange: (draft: string) => void;
+  readonly share: { readonly tag: ReactNode; readonly panel: ReactNode } | null;
 }
 
 const waitingBody = (sessionId: string | null, failure: string | null): ReactElement | string => {
@@ -127,6 +128,7 @@ export const ChatSide = ({
   projectName,
   draft,
   onDraftChange,
+  share,
 }: ChatSideProps): ReactElement => {
   const { session } = open;
   const live = useLiveSession(store, sessionId);
@@ -152,7 +154,53 @@ export const ChatSide = ({
   const tabs: ReadonlyArray<{ id: SideTab; label: string }> = [
     { id: 'chat', label: 'Chat' },
     { id: 'marks', label: 'Marks' },
+    ...(share === null ? [] : [{ id: 'share' as const, label: 'Share' }]),
   ];
+
+  const tablist = (
+    <div
+      role="tablist"
+      aria-label="Chat, marks and sharing"
+      className="flex border-b border-line px-2"
+    >
+      {tabs.map((entry) => (
+        <button
+          key={entry.id}
+          type="button"
+          role="tab"
+          aria-selected={tab === entry.id}
+          onClick={() => onTab(entry.id)}
+          className={cx(
+            'inline-flex cursor-pointer items-center gap-1.5 border-0 px-3 py-2.5 text-ui font-medium',
+            tab === entry.id
+              ? 'bg-hover text-fg shadow-[inset_0_-2px_0_var(--color-acc)]'
+              : 'bg-transparent text-dim hover:text-fg',
+          )}
+        >
+          {entry.id === 'chat' ? <Icon name="chat" size={13} /> : null}
+          {entry.label}
+          {entry.id === 'marks' ? (
+            <>
+              <em className="font-mono text-small text-dim not-italic">{totalMarks}</em>
+              {unsentMarks > 0 ? (
+                <span className="text-small text-mark">{unsentMarks} not sent</span>
+              ) : null}
+            </>
+          ) : null}
+          {entry.id === 'share' ? share?.tag : null}
+        </button>
+      ))}
+    </div>
+  );
+
+  if (tab === 'share' && share !== null) {
+    return (
+      <>
+        {tablist}
+        {share.panel}
+      </>
+    );
+  }
 
   return (
     <>
@@ -164,34 +212,7 @@ export const ChatSide = ({
         agentName={agentName}
         projectName={projectName}
       />
-      <div role="tablist" aria-label="Chat and marks" className="flex border-b border-line px-2">
-        {tabs.map((entry) => (
-          <button
-            key={entry.id}
-            type="button"
-            role="tab"
-            aria-selected={tab === entry.id}
-            onClick={() => onTab(entry.id)}
-            className={cx(
-              'inline-flex cursor-pointer items-center gap-1.5 border-0 px-3 py-2.5 text-ui font-medium',
-              tab === entry.id
-                ? 'bg-hover text-fg shadow-[inset_0_-2px_0_var(--color-acc)]'
-                : 'bg-transparent text-dim hover:text-fg',
-            )}
-          >
-            {entry.id === 'chat' ? <Icon name="chat" size={13} /> : null}
-            {entry.label}
-            {entry.id === 'marks' ? (
-              <>
-                <em className="font-mono text-small text-dim not-italic">{totalMarks}</em>
-                {unsentMarks > 0 ? (
-                  <span className="text-small text-mark">{unsentMarks} not sent</span>
-                ) : null}
-              </>
-            ) : null}
-          </button>
-        ))}
-      </div>
+      {tablist}
       {tab === 'marks' ? (
         marksPanel
       ) : (

@@ -25,6 +25,11 @@ import { splitLabels } from './logic/versions';
 import { useLiveCue } from './useLiveCue';
 import { useProofFacts } from './useProofFacts';
 import { useSessionChat } from './useSessionChat';
+import { currentShareOf, useArtifactShares } from './share/api';
+import { PublicBand } from './share/PublicBand';
+import { ShareScreen } from './share/ShareScreen';
+import { ShareTab } from './share/ShareTab';
+import { ShareTag } from './share/ShareTag';
 import { useToolKeys } from './useToolKeys';
 
 interface ArtifactViewerProps {
@@ -58,6 +63,7 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
   const [reveal, setReveal] = useState<Reveal | null>(null);
   const [tab, setTab] = useState<SideTab>('chat');
   const [sheet, setSheet] = useState(false);
+  const [shareScreen, setShareScreen] = useState(false);
   const [text, setText] = useState('');
   const [drafting, setDrafting] = useState<string | null>(null);
   const discards = useRef(new Map<string, () => void>());
@@ -67,6 +73,30 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
   const activeFrame = frames.find((frame) => frame.id === pickedId) ?? frames[0];
   const view: ViewMode = narrow || frames.length < 2 ? 'tabs' : wantedView;
   const sideBySide = view === 'side';
+  const sharesQuery = useArtifactShares(artifact.id);
+  const share = currentShareOf(sharesQuery.data);
+  const shareInPanel = wide && !sideBySide;
+  const openShare = (): void => {
+    if (shareInPanel) {
+      setTab('share');
+    } else if (wide) {
+      setWantedView('tabs');
+      setTab('share');
+    } else {
+      setShareScreen(true);
+    }
+  };
+  const shareBody = (
+    <ShareTab
+      artifact={{
+        id: artifact.id,
+        title: artifact.title,
+        latestVersion: artifact.latestVersion,
+        versions: artifact.versions,
+      }}
+      shares={sharesQuery}
+    />
+  );
 
   const chat = useSessionChat(artifact.createdBySessionId, () =>
     inBackground(client.invalidateQueries({ queryKey: artifactKeys.detail(artifact.id) })),
@@ -165,6 +195,7 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
       }
       draft={text}
       onDraftChange={setText}
+      share={wide ? { tag: <ShareTag share={share} />, panel: shareBody } : null}
     />
   );
 
@@ -192,7 +223,12 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
         project={names.projectName(artifact.projectId)}
         agent={names.agentName(artifact.createdByAgentId)}
         live={live}
+        shared={share?.status === 'active' ? share.access : null}
+        onShare={shareInPanel ? null : openShare}
       />
+      {share?.status === 'active' && share.access === 'public' ? (
+        <PublicBand share={share} latestVersion={artifact.latestVersion} onManage={openShare} />
+      ) : null}
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col bg-region">
           <MarkToolbar
@@ -255,6 +291,9 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
           </aside>
         ) : null}
       </div>
+      {shareScreen && !wide ? (
+        <ShareScreen onBack={() => setShareScreen(false)}>{shareBody}</ShareScreen>
+      ) : null}
       {wide ? null : (
         <PhoneChat
           open={sheet}

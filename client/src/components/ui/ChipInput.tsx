@@ -13,6 +13,9 @@ interface ChipInputProps {
   readonly id?: string;
   readonly 'aria-label'?: string;
   readonly className?: string;
+  readonly isInvalid?: (value: string) => boolean;
+  readonly plain?: boolean;
+  readonly 'aria-describedby'?: string;
 }
 
 /**
@@ -25,6 +28,8 @@ export const ChipInput = ({
   onValuesChange,
   placeholder,
   className,
+  isInvalid,
+  plain = false,
   ...rest
 }: ChipInputProps): ReactElement => {
   const [draft, setDraft] = useState('');
@@ -54,9 +59,15 @@ export const ChipInput = ({
       {values.map((value) => (
         <span
           key={value}
-          className="inline-flex items-center gap-1.5 rounded-chip bg-surface-2 px-[9px] py-[5px] font-mono text-small leading-none font-medium text-acc-2"
+          className={cx(
+            'inline-flex items-center gap-1.5 rounded-chip text-small leading-none font-medium',
+            plain
+              ? 'max-w-full bg-surface-3 py-[3px] pr-1 pl-[7px] text-fg'
+              : 'bg-surface-2 px-[9px] py-[5px] font-mono text-acc-2',
+            isInvalid?.(value) === true && 'bg-crit-soft text-fg ring-1 ring-crit-edge ring-inset',
+          )}
         >
-          {value}
+          <span className="[overflow-wrap:anywhere]">{value}</span>
           <button
             type="button"
             aria-label={`Remove ${value}`}

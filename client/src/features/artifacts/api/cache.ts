@@ -20,6 +20,7 @@ export const artifactKeys = {
   /** One project's artifacts, the Projects page's Artifacts tab (GET /artifacts?projectId=). */
   ofProject: (projectId: number) => ['library', 'artifacts', 'project', projectId] as const,
   detail: (id: string) => ['library', 'artifacts', 'detail', id] as const,
+  shares: (id: string) => ['library', 'artifacts', 'shares', id] as const,
 };
 
 /**
@@ -79,6 +80,7 @@ export const swapArtifact = (client: QueryClient, row: ArtifactRow): void => {
     }
   }
   inBackground(client.invalidateQueries({ queryKey: artifactKeys.detail(row.id) }));
+  inBackground(client.invalidateQueries({ queryKey: artifactKeys.shares(row.id) }));
 };
 
 /** A mark the hub saved, laid into the open artifact's marks (a mark already held is replaced). */
