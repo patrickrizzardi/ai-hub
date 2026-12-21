@@ -584,6 +584,42 @@ describe('the sweep', () => {
     });
   });
 
+  test("High: a removed worktree's old folder swept leaves no stale git registration, and its branch can be taken again", async () => {
+    const { reconcileAll } = await import('../modules/worktrees/reconcile');
+    const { createWorktree } = await import('../modules/worktrees/lifecycle');
+    const { gitProjectOf } = await import('../modules/worktrees/project');
+    const { repoPath } = await import('../modules/worktrees/paths');
+    const { repoGit } = await import('../modules/git/repoGit');
+    const branch = `swept/${crypto.randomUUID().slice(0, 8)}`;
+    const { row } = await worktreeOn(branch);
+    await row.update({ status: 'removed', removedAt: new Date(), removalReason: 'removed' });
+    await utimes(row.path, old, old);
+    await reconcileAll();
+    expect(existsSync(row.path)).toBe(false);
+    expect(await git(repoPath(world.project), ['worktree', 'list', '--porcelain'])).not.toContain(
+      'prunable',
+    );
+    const { default: Session } = await import('../database/models/Session');
+    const sessionId = crypto.randomUUID();
+    await Session.create({
+      id: sessionId,
+      accountId: world.account,
+      userId: world.user,
+      agentId: world.agent,
+      projectId: world.project,
+    });
+    const again = await createWorktree({
+      userId: world.user,
+      sessionId,
+      project: await gitProjectOf(world.user, world.project),
+      branch,
+      base: undefined,
+    });
+    expect(await repoGit.status(repoPath(world.project), again.path)).toMatchObject({
+      entries: [],
+    });
+  });
+
   // Bug caught: the sweep judging an old folder's row and deleting the folder while git work of
   // its project is still in flight under the project's lock, so a folder that work leaves named by
   // a live row is deleted under it. Tier: High.

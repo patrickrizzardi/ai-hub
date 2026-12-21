@@ -162,6 +162,7 @@ export interface RepoGit extends HubRepoGit {
     branch: string,
     options?: { keepBranch?: boolean },
   ) => Promise<void>;
+  pruneWorktrees: (repoDir: string) => Promise<void>;
   status: (repoDir: string, path: string) => Promise<WorktreeState>;
   diff: (
     repoDir: string,
@@ -282,6 +283,7 @@ const countNotIn = async (repoDir: string, tip: string, refs: Array<string>): Pr
 };
 
 const pruneWorktrees = async (repoDir: string): Promise<void> => {
+  if (!(await hasPath(join(repoDir, 'HEAD')))) return;
   const pruned = await bare(repoDir, ['worktree', 'prune'], { writes: true });
   if (!pruned.ok) fail(`worktree prune in ${repoDir}`, pruned);
 };
@@ -687,6 +689,7 @@ export const createRepoGit = (options: RepoGitOptions = {}): RepoGit => {
     addWorktree: async (repoDir, path, branch, startRef) =>
       addWorktree(repoDir, { path, branch, startRef }),
     dropWorktree,
+    pruneWorktrees,
     status,
     diff,
     log,
