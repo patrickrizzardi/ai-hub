@@ -114,6 +114,7 @@ const turnOptions = async (
     mcpServerIds: ids,
   });
   return buildRunOptions(await findAgent(userId, id), '/workspaces/unused', 'mcp', {
+    sessionId: crypto.randomUUID(),
     hubTools: null,
     lineContext: [],
     mode,

@@ -5,6 +5,7 @@ import { PROOF_API_EXCHANGES_MAX_BYTES } from '../../../shared/validation/Artifa
 import { recordProof } from '../artifacts';
 import { driveOk, driveRefused, messageOf } from '../browserDriver';
 import type { DialApp, DriveResult } from '../browserDriver';
+import { discardUnclaimedSetup } from '../proofSetup';
 import type { Redactor } from '../secrets';
 import type { ApiDriveInput, ApiDriveRequest } from './input';
 import {
@@ -242,6 +243,9 @@ export const runApiDrive = async ({
   try {
     const sent = await sendAll(input, dial);
     if (!sent.ok) return sent;
+    await discardUnclaimedSetup(owner.sessionId).catch((error: unknown) => {
+      console.error(`Session ${owner.sessionId}: discarding its proof setup phases failed`, error);
+    });
     return driveOk(await store(owner, input, fittingRecord(input.port, sent.value, redactor)));
   } finally {
     sessionsRunning.delete(owner.sessionId);

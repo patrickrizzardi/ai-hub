@@ -1,6 +1,7 @@
 import { HubToolError } from '../claude/tools/contract';
 import type { HubCaller, HubOps } from '../claude/tools/contract';
 import type { HubToolLimits } from '../claude/tools/settings';
+import { recordSetupCall } from '../proofSetup';
 import { ServicesError } from '../services/errors';
 import { serviceProjectTools } from '../services/services';
 import type { Target } from '../services/projectTools';
@@ -60,10 +61,14 @@ export const servicesOps = (
       start: async ({ service, signal }) => {
         await stillGranted(caller, 'mcp__hub__services_start');
         const target = await targetOf();
+        const startedAt = new Date();
+        let isError = true;
         try {
-          return await shown(async () =>
+          const answer = await shown(async () =>
             serviceProjectTools().start(target, { service, signal, waitMs: limits.waitMs }),
           );
+          isError = false;
+          return answer;
         } catch (error) {
           if (signal?.aborted === true) {
             throw new HubToolError(
@@ -71,6 +76,17 @@ export const servicesOps = (
             );
           }
           throw error;
+        } finally {
+          await recordSetupCall({
+            sessionId,
+            phase: 'services_start',
+            toolUseId: `hub:services_start:${crypto.randomUUID()}`,
+            startedAt,
+            durationMs: Date.now() - startedAt.getTime(),
+            isError,
+          }).catch((error: unknown) => {
+            console.error(`Session ${sessionId}: recording the services_start call failed`, error);
+          });
         }
       },
     },
