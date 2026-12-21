@@ -13,12 +13,14 @@ import {
   toolchainDecisionMessage,
 } from './hubMessage';
 import { gitOutcome } from './hubGit';
+import { isBusy } from './turns';
 
 /*
  * The owner's decision on a library change request (library/changes.ts), and the hub message that
  * tells the proposing sessions the outcome (hubMessage.ts libraryDecisionMessage), an approval with
- * the item's id so a create's new id reaches the agent: every session that wrote to the card (a card
- * several agents wrote to is told to each). The message goes
+ * the item's id so a create's new id reaches the agent: a rejection goes to every session that wrote
+ * to the card, an applied change only to those running (and to a create's proposer, which needs the
+ * id: libraryDecisionWaking). The message goes
  * the way a wake-up or a take-back does (dispatch.ts sendHubMessage): into the session's running
  * run, else starting one, held while it is paused. It is sent after the decision is stored and
  * never waited on, so a session that cannot take it fails nothing; a session deleted since (its
@@ -68,6 +70,22 @@ const tellGit = async (
   else await sendHubMessage(userId, sessionId, text, null);
 };
 
+const libraryDecisionWaking = (
+  change: Pick<LibraryChangeDetail, 'authors' | 'proposerSessionId' | 'status' | 'operation'>,
+  busy: (sessionId: string) => boolean,
+): Array<string> => {
+  const sessions = new Set(
+    [...change.authors.map(({ sessionId }) => sessionId), change.proposerSessionId].flatMap(
+      (sessionId) => (sessionId === null ? [] : [sessionId]),
+    ),
+  );
+  if (change.status !== 'approved') return [...sessions];
+  return [...sessions].filter(
+    (sessionId) =>
+      busy(sessionId) || (change.operation === 'create' && sessionId === change.proposerSessionId),
+  );
+};
+
 const tell = (userId: number, change: LibraryChangeDetail): void => {
   if (change.kind === 'sshAccess') {
     // logged and told in its own way: a call waiting in the chat is woken, any other agent is sent
@@ -110,12 +128,8 @@ const tell = (userId: number, change: LibraryChangeDetail): void => {
     deleted: change.operation === 'delete',
     note: change.decisionNote,
   });
-  const sessions = new Set(
-    [...change.authors.map(({ sessionId }) => sessionId), change.proposerSessionId].flatMap(
-      (sessionId) => (sessionId === null ? [] : [sessionId]),
-    ),
-  );
-  for (const sessionId of sessions) {
+  const woken = libraryDecisionWaking(change, isBusy);
+  for (const sessionId of woken) {
     sendHubMessage(userId, sessionId, text, null).catch((error: unknown) => {
       console.error(`Telling session ${sessionId} of change ${change.id} failed`, error);
     });
