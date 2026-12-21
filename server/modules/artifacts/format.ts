@@ -1,5 +1,5 @@
 import type { ArtifactMarkView, MarkShape } from '../../../shared/validation/Artifact';
-import { escapePromptText } from '../notes/promptText';
+import { escapePromptText } from '../notes';
 import type { FrameNames } from './frames';
 
 /*

@@ -61,6 +61,8 @@ export const ArtifactSharePatchSchema = v.pipe(
   ),
 );
 
+export type ArtifactSharePatch = v.InferOutput<typeof ArtifactSharePatchSchema>;
+
 export interface ArtifactShareView {
   id: string;
   artifactId: string;

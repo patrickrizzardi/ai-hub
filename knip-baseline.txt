@@ -173,7 +173,6 @@ exports server/database/rehearsal-guards.ts isLeftover
 exports server/modules/artifacts/errors.ts invalidInput
 exports server/modules/artifacts/format.ts formatMark
 exports server/modules/artifacts/format.ts shapePlace
-exports server/modules/artifacts/marks.ts listMarks
 exports server/modules/artifacts/proof/cleanup.ts readPullStateFromGithub
 exports server/modules/artifacts/proof/files.ts TEMP_FILE_GRACE_MS
 exports server/modules/artifacts/proof/paths.ts proofDataRoot
@@ -619,10 +618,6 @@ exports shared/validation/Artifact.ts ArtifactMarkSchema
 exports shared/validation/Artifact.ts ArtifactProofSchema
 exports shared/validation/Artifact.ts ArtifactVersionEntrySchema
 exports shared/validation/Artifact.ts FrameKindSchema
-exports shared/validation/Artifact.ts MARK_COMMENT_MAX
-exports shared/validation/Artifact.ts MARK_POINTS_MAX
-exports shared/validation/Artifact.ts MARK_SELECTOR_MAX
-exports shared/validation/Artifact.ts MARK_SNIPPET_MAX
 exports shared/validation/Artifact.ts MarkShapeSchema
 exports shared/validation/Artifact.ts frameKinds
 exports shared/validation/Artifact.ts markShapeTypes

@@ -8,6 +8,7 @@ import {
   ArtifactSharePatchSchema,
 } from '../../../../shared/validation/ArtifactShare';
 import type {
+  ArtifactSharePatch,
   ArtifactShareView,
   ShareMarksSetting,
 } from '../../../../shared/validation/ArtifactShare';
@@ -216,6 +217,53 @@ export const listShares = async (
     return rows.map(viewOfShare);
   });
 
+type SharePatch = ArtifactSharePatch;
+
+const checkPatchFits = (share: ArtifactShare, patch: SharePatch): void => {
+  if (share.revokedAt !== null) {
+    throw new ArtifactError('This share was revoked; make a new one', 'conflict');
+  }
+  if (patch.emails !== undefined && share.access === 'public') {
+    throw invalidField('emails', 'A public share has no emails');
+  }
+  if (patch.emails?.length === 0) {
+    throw invalidField('emails', 'An email share needs at least one email');
+  }
+  if (patch.marks === 'write' && share.access === 'public') {
+    throw invalidField('marks', 'Only an email share can take marks and comments from viewers');
+  }
+};
+
+interface SettingsRewrite {
+  share: ArtifactShare;
+  artifact: Artifact;
+  patch: SharePatch;
+  next: { emails: Array<string>; marks: ShareMarksSetting; expiresAt: Date | null };
+  publishNow: () => Promise<void>;
+}
+
+const rewriteSettings = async (rewrite: SettingsRewrite): Promise<boolean> => {
+  const { share, artifact, patch, next, publishNow } = rewrite;
+  const published = await readSnapshot(share.linkId);
+  if (
+    published === null ||
+    (patch.marks !== undefined && published.frames.some((frame) => frame.frameId === null))
+  ) {
+    await publishNow();
+    return true;
+  }
+  await writeSnapshot({
+    ...published,
+    emails: next.emails,
+    expiresAt: next.expiresAt === null ? null : next.expiresAt.toISOString(),
+    marks:
+      patch.marks === undefined
+        ? published.marks
+        : await freezeMarks(artifact.id, published.artifactVersion, next.marks, published.frames),
+  });
+  return false;
+};
+
 export const updateShare = async (
   userId: number,
   artifactId: string,
@@ -225,23 +273,15 @@ export const updateShare = async (
   const parsed = parseInput(ArtifactSharePatchSchema, input);
   if (!parsed.ok) return parsed;
   const patch = parsed.value;
+  if (patch.emails !== undefined && SHARE_ID.test(shareId)) {
+    await takeInOutsideMarks({ shareId, userId });
+  }
   const result = await attempt(async () => {
     const expiresAt = checkedExpiry(patch.expiresAt);
     return sequelize.transaction(async (transaction) => {
       const artifact = await lockedArtifact(userId, artifactId, transaction);
       const share = await lockedShare(userId, artifactId, shareId, transaction);
-      if (share.revokedAt !== null) {
-        throw new ArtifactError('This share was revoked; make a new one', 'conflict');
-      }
-      if (patch.emails !== undefined && share.access === 'public') {
-        throw invalidField('emails', 'A public share has no emails');
-      }
-      if (patch.emails?.length === 0) {
-        throw invalidField('emails', 'An email share needs at least one email');
-      }
-      if (patch.marks === 'write' && share.access === 'public') {
-        throw invalidField('marks', 'Only an email share can take marks and comments from viewers');
-      }
+      checkPatchFits(share, patch);
       const next = {
         emails: patch.emails ?? share.emails,
         marks: patch.marks ?? share.marks,
@@ -272,29 +312,7 @@ export const updateShare = async (
         republished = catchUpFailure === null;
       }
       if (!republished) {
-        const published = await readSnapshot(share.linkId);
-        if (published === null) {
-          await publishNow();
-          republished = true;
-        } else if (patch.marks !== undefined && published.frames.some((f) => f.frameId === null)) {
-          await publishNow();
-          republished = true;
-        } else {
-          await writeSnapshot({
-            ...published,
-            emails: next.emails,
-            expiresAt: next.expiresAt === null ? null : next.expiresAt.toISOString(),
-            marks:
-              patch.marks === undefined
-                ? published.marks
-                : await freezeMarks(
-                    artifact.id,
-                    published.artifactVersion,
-                    next.marks,
-                    published.frames,
-                  ),
-          });
-        }
+        republished = await rewriteSettings({ share, artifact, patch, next, publishNow });
       }
       return share.update(
         {

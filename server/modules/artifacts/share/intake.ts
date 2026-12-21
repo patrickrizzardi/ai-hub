@@ -7,7 +7,7 @@ import ArtifactShare from '../../../database/models/ArtifactShare';
 import { createOutsideMark } from '../marks';
 import { LINK_ID_PATTERN } from '../../../../hub-share/snapshot';
 
-export const INTAKE_EVERY_MS = 15_000;
+const INTAKE_EVERY_MS = 15_000;
 
 const inboxRoot = (): string => {
   const root = resolve(Bun.env['SHARE_INBOX_ROOT'] ?? '/share-inbox');
@@ -21,8 +21,9 @@ const skipped = new Set<string>();
 
 const errorCodeText = (error: unknown): string => {
   const code = (error as NodeJS.ErrnoException).code ?? '';
-  if (code === 'EACCES' || code === 'EPERM')
+  if (code === 'EACCES' || code === 'EPERM') {
     return 'the hub is not allowed to read the inbox folder';
+  }
   if (code === 'ENOTDIR') return 'the inbox is not a folder';
   return `an unexpected error (${code === '' ? 'no error code' : code}); see the hub log`;
 };
@@ -150,7 +151,8 @@ const intakeNow = async (scope: IntakeScope): Promise<Array<string>> => {
     if (!LINK_ID_PATTERN.test(share.linkId)) continue;
     await intakeOne(share);
     const fresh = await ArtifactShare.findByPk(share.id, { attributes: ['lastIntakeError'] });
-    if (fresh?.lastIntakeError != null) problems.push(fresh.lastIntakeError);
+    const problem = fresh?.lastIntakeError ?? null;
+    if (problem !== null) problems.push(problem);
   }
   return problems;
 };
@@ -168,6 +170,6 @@ export const takeInOutsideMarks = async (scope: IntakeScope = {}): Promise<Array
 
 export const startOutsideMarkIntake = (): void => {
   setInterval(() => {
-    void takeInOutsideMarks();
+    takeInOutsideMarks().catch(() => undefined);
   }, INTAKE_EVERY_MS).unref();
 };

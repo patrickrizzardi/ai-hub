@@ -7,7 +7,7 @@ import { ArtifactMarkInputSchema } from '../../../shared/validation/Artifact';
 import type { ArtifactMarkView, MarkShape } from '../../../shared/validation/Artifact';
 import { frameExistsAt, frameNamesOf } from './frames';
 import type { FrameNames } from './frames';
-import { viewOfMark } from './artifacts';
+import { viewOfMark } from './markView';
 import {
   ArtifactError,
   attempt,

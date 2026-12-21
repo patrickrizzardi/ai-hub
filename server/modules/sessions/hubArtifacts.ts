@@ -7,7 +7,7 @@ import { createArtifact, getArtifact, updateArtifact } from '../artifacts/artifa
 import type { ArtifactActor, ArtifactWritten as ModuleWritten } from '../artifacts/artifacts';
 import type { ArtifactError, ArtifactResult } from '../artifacts/errors';
 import { artifactIdOf, artifactLink, formatMarks } from '../artifacts/format';
-import { takeInOutsideMarks } from '../artifacts/share/intake';
+import { takeInOutsideMarks } from '../artifacts';
 import { frameNamesOf } from '../artifacts/frames';
 import { HubToolError } from '../claude/tools/contract';
 import type { ArtifactOps, ArtifactWritten } from '../claude/tools/artifactOps';

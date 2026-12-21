@@ -202,7 +202,7 @@ export const MarkShapeSchema = v.object({
   points: v.pipe(v.array(PointSchema), v.minLength(1), v.maxLength(MARK_POINTS_MAX)),
 });
 
-export const markSources = ['owner', 'external'] as const;
+const markSources = ['owner', 'external'] as const;
 export type MarkSource = (typeof markSources)[number];
 
 export type MarkShape = v.InferOutput<typeof MarkShapeSchema>;
