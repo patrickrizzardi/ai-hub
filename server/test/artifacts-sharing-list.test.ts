@@ -3,13 +3,6 @@ import { randomBytes } from 'node:crypto';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 
-/*
- * GET /artifacts carries each artifact's sharing (modules/artifacts/sharing.ts). Medium tier.
- * Bug caught: a revoked or expired share still listed as shared, an email share counting the same
- * person twice, or public not winning over email, so the Artifacts list's Sharing column and filter
- * show the wrong exposure.
- */
-
 let h: Harness;
 const api = '/api/v1';
 
@@ -22,7 +15,7 @@ afterAll(async () => {
 });
 
 describe('the artifact list sharing', () => {
-  test('Medium: lists public, email with its people, and not shared from active shares only', async () => {
+  test('Medium: a revoked or expired share still listed as shared, an email share counting a person twice, or public not winning over email', async () => {
     const [{ createArtifact }, { default: ArtifactShare }] = await Promise.all([
       import('../modules/artifacts/artifacts'),
       import('../database/models/ArtifactShare'),

@@ -10,11 +10,6 @@ export interface SharingSummary {
 
 export const NOT_SHARED: SharingSummary = { sharing: 'none', sharedWith: 0 };
 
-/*
- * How each artifact is shared right now (id -> summary), from its active shares only: not revoked
- * and not past their expiry. A public share wins over an email one; for email, `sharedWith` counts
- * the distinct people across the artifact's active email shares. One query for all of them.
- */
 export const sharingOfArtifacts = async (
   artifactIds: ReadonlyArray<string>,
   transaction?: Transaction,

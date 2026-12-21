@@ -1,5 +1,5 @@
 import { Op } from 'sequelize';
-import type { Transaction, WhereOptions } from 'sequelize';
+import type { Transaction } from 'sequelize';
 import * as v from 'valibot';
 import { sequelize } from '../../database/models';
 import Artifact from '../../database/models/Artifact';
@@ -14,7 +14,6 @@ import {
   ArtifactContentSchema,
   ArtifactEditListSchema,
   ArtifactFrameLabelSchema,
-  ArtifactListQuerySchema,
   ArtifactReadQuerySchema,
   ArtifactTitleSchema,
   RepoLinkInputSchema,
@@ -630,70 +629,6 @@ export const updateArtifact = async (
     ok: true,
     value: { ...result.value, shares: await republishAfterSave(actor.userId, id) },
   };
-};
-
-// The views of artifact rows: their frame counts and kinds in one query, their sharing in another.
-const viewsOf = async (rows: Array<Artifact>): Promise<Array<ArtifactView>> => {
-  const ids = rows.map((row) => row.id);
-  const [summaries, sharings] = await Promise.all([
-    summariesAtLatest(ids),
-    sharingOfArtifacts(ids),
-  ]);
-  return rows.map((row) =>
-    viewOfArtifact(
-      row,
-      summaries.get(row.id) ?? { frameCount: 0, kinds: [] },
-      sharings.get(row.id) ?? NOT_SHARED,
-    ),
-  );
-};
-
-const NEWEST_EDIT_FIRST: Array<[string, string]> = [
-  ['updatedAt', 'DESC'],
-  ['id', 'ASC'],
-];
-
-/*
- * The artifacts of the user that are not archived, newest edit first, without content. projectId (a
- * number, or null for none) narrows to that project; left out, every artifact.
- */
-export const listArtifacts = async (
-  userId: number,
-  query: unknown,
-): Promise<ArtifactResult<Array<ArtifactView>>> => {
-  const parsed = parseInput(ArtifactListQuerySchema, query ?? {});
-  if (!parsed.ok) return parsed;
-  const { projectId } = parsed.value;
-  const where: WhereOptions<ArtifactRow> = {
-    userId,
-    archivedAt: { [Op.is]: null },
-    ...(projectId === undefined ? {} : { projectId }),
-  };
-  return attempt(async () => viewsOf(await Artifact.findAll({ where, order: NEWEST_EDIT_FIRST })));
-};
-
-/*
- * The artifacts of the user that are not archived and were made by one of `sessionIds`, in the
- * shape and order of listArtifacts. The caller passes the sessions it resolved as the user's own;
- * the user filter still applies to every row.
- */
-export const listArtifactsMadeBy = async (
-  userId: number,
-  sessionIds: ReadonlyArray<string>,
-): Promise<ArtifactResult<Array<ArtifactView>>> => {
-  if (sessionIds.length === 0) return { ok: true, value: [] };
-  return attempt(async () =>
-    viewsOf(
-      await Artifact.findAll({
-        where: {
-          userId,
-          archivedAt: { [Op.is]: null },
-          createdBySessionId: { [Op.in]: [...sessionIds] },
-        },
-        order: NEWEST_EDIT_FIRST,
-      }),
-    ),
-  );
 };
 
 const viewOfFrame = async (userId: number, stored: StoredFrame): Promise<ArtifactFrameView> => {
