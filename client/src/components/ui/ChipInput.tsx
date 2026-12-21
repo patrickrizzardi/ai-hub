@@ -13,6 +13,9 @@ interface ChipInputProps {
   readonly id?: string;
   readonly 'aria-label'?: string;
   readonly className?: string;
+  readonly isInvalid?: (value: string) => boolean;
+  readonly plain?: boolean;
+  readonly 'aria-describedby'?: string;
 }
 
 /**
@@ -20,11 +23,18 @@ interface ChipInputProps {
  * chip's cross removes it, and Backspace in an empty box removes the last one. A value already in
  * the list is not added twice. Values are code-like, so they set in the mono face.
  */
+const chipFill = (plain: boolean, invalid: boolean): string => {
+  if (invalid) return 'bg-crit-soft ring-1 ring-crit-edge ring-inset';
+  return plain ? 'bg-surface-3' : 'bg-surface-2';
+};
+
 export const ChipInput = ({
   values,
   onValuesChange,
   placeholder,
   className,
+  isInvalid,
+  plain = false,
   ...rest
 }: ChipInputProps): ReactElement => {
   const [draft, setDraft] = useState('');
@@ -54,9 +64,15 @@ export const ChipInput = ({
       {values.map((value) => (
         <span
           key={value}
-          className="inline-flex items-center gap-1.5 rounded-chip bg-surface-2 px-[9px] py-[5px] font-mono text-small leading-none font-medium text-acc-2"
+          className={cx(
+            'inline-flex items-center gap-1.5 rounded-chip text-small leading-none font-medium',
+            plain
+              ? 'max-w-full py-[3px] pr-1 pl-[7px] text-fg'
+              : 'px-[9px] py-[5px] font-mono text-acc-2',
+            chipFill(plain, isInvalid?.(value) === true),
+          )}
         >
-          {value}
+          <span className="[overflow-wrap:anywhere]">{value}</span>
           <button
             type="button"
             aria-label={`Remove ${value}`}

@@ -13,7 +13,7 @@ const postgres = async (): Promise<HTMLElement> =>
 // though the service still runs, or nothing says which projects hold it), or a typed tag naming
 // another image is sent to the hub, or an added version lands after the old default so new
 // attachments keep the older one. Tier: Medium (the catalog card's flow, with its two refusals).
-test('the switch shows the refusal naming the projects, and Add version refuses another image then adds the newest first', async () => {
+test('the switch shows the refusal naming the projects, Add version refuses another image then adds the newest first, and the last version has no Remove', async () => {
   const user = userEvent.setup({ delay: null });
   const server = fakeServicesServer();
   render(<ServicesHarness transport={server.transport} />);
@@ -51,6 +51,12 @@ test('the switch shows the refusal naming the projects, and Add version refuses 
   });
   expect(await within(card).findByRole('button', { name: 'Remove 18' })).toBeDefined();
   expect(screen.queryByRole('dialog')).toBeNull();
+
+  await user.click(within(card).getByRole('button', { name: 'Remove 18' }));
+  await waitFor(() => expect(within(card).queryByRole('button', { name: 'Remove 18' })).toBeNull());
+  await user.click(within(card).getByRole('button', { name: 'Remove 17' }));
+  await waitFor(() => expect(within(card).queryByRole('button', { name: 'Remove 17' })).toBeNull());
+  expect(within(card).queryByRole('button', { name: 'Remove 16' })).toBeNull();
 });
 
 // Bug: Wipe data is offered on an instance two sessions are using (losing their data mid-turn) or

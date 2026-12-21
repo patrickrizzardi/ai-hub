@@ -6,6 +6,7 @@ import { ItemId } from '@/components/ui/ItemId';
 import { cx } from '@/lib/cx';
 
 import type { ArtifactDetail } from '../api/types';
+import { Button } from '@/components/ui/Button';
 import { KindChip } from './Atoms';
 
 /** Today's time, else the day: "14:27" or "20 Nov". */
@@ -22,6 +23,8 @@ interface ViewerHeaderProps {
   readonly agent: string;
   /** The agent pushed a new version a moment ago. */
   readonly live: boolean;
+  readonly shared: 'public' | 'email' | null;
+  readonly onShare: (() => void) | null;
 }
 
 /**
@@ -34,6 +37,8 @@ export const ViewerHeader = ({
   project,
   agent,
   live,
+  shared,
+  onShare,
 }: ViewerHeaderProps): ReactElement => (
   <div className="flex h-12 flex-none items-center gap-2.5 border-b border-line-solid bg-rail pr-3.5 pl-2.5 max-sm:gap-1.5 max-sm:pr-2 max-sm:pl-1">
     <Link
@@ -112,6 +117,17 @@ export const ViewerHeader = ({
           </Link>
         ) : null}
       </>
+    )}
+    {onShare === null ? null : (
+      <Button
+        variant={shared === 'public' ? 'warn-outline' : 'secondary'}
+        size="sm"
+        onClick={onShare}
+        className="flex-none max-sm:min-h-11"
+      >
+        <Icon name={shared === 'email' ? 'users' : 'globe'} size={13} />
+        Share
+      </Button>
     )}
     {artifact.kinds.includes('html') ? (
       <span

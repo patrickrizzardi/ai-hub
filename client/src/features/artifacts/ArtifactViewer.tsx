@@ -25,6 +25,7 @@ import { splitLabels } from './logic/versions';
 import { useLiveCue } from './useLiveCue';
 import { useProofFacts } from './useProofFacts';
 import { useSessionChat } from './useSessionChat';
+import { useShareEntry } from './share/useShareEntry';
 import { useToolKeys } from './useToolKeys';
 
 interface ArtifactViewerProps {
@@ -67,6 +68,13 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
   const activeFrame = frames.find((frame) => frame.id === pickedId) ?? frames[0];
   const view: ViewMode = narrow || frames.length < 2 ? 'tabs' : wantedView;
   const sideBySide = view === 'side';
+  const shareEntry = useShareEntry({
+    artifact,
+    wide,
+    view,
+    onTab: setTab,
+    onView: setWantedView,
+  });
 
   const chat = useSessionChat(artifact.createdBySessionId, () =>
     inBackground(client.invalidateQueries({ queryKey: artifactKeys.detail(artifact.id) })),
@@ -165,6 +173,7 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
       }
       draft={text}
       onDraftChange={setText}
+      share={shareEntry.side}
     />
   );
 
@@ -192,7 +201,10 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
         project={names.projectName(artifact.projectId)}
         agent={names.agentName(artifact.createdByAgentId)}
         live={live}
+        shared={shareEntry.share?.status === 'active' ? shareEntry.share.access : null}
+        onShare={shareEntry.inPanel ? null : shareEntry.open}
       />
+      {shareEntry.band}
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col bg-region">
           <MarkToolbar
@@ -255,6 +267,7 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
           </aside>
         ) : null}
       </div>
+      {shareEntry.screen}
       {wide ? null : (
         <PhoneChat
           open={sheet}

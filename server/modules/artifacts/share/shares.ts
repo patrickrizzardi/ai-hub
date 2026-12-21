@@ -20,7 +20,13 @@ import {
 import type { ArtifactResult } from '../errors';
 import { framesAt } from '../frames';
 import { freezeFrames } from './freeze';
-import { newLinkId, readSnapshot, removeSnapshot, writeSnapshot } from './snapshotFiles';
+import {
+  newLinkId,
+  readSnapshot,
+  removeSnapshot,
+  ShareWriteError,
+  writeSnapshot,
+} from './snapshotFiles';
 
 const PATH_BY_ACCESS = { public: 's', email: 'e' } as const;
 
@@ -237,17 +243,19 @@ export const updateShare = async (
           transaction,
         );
       let republished = false;
+      let catchUpFailure: string | null = null;
       if (patch.version !== undefined) {
         await publishNow();
         republished = true;
       } else if (followsButBehind) {
-        republished = await publishNow().then(
-          () => true,
+        catchUpFailure = await publishNow().then(
+          () => null,
           (error: unknown) => {
             console.error(`Catching share ${share.id} up to the artifact failed`, error);
-            return false;
+            return failureText(error);
           },
         );
+        republished = catchUpFailure === null;
       }
       if (!republished) {
         const published = await readSnapshot(share.linkId);
@@ -266,7 +274,7 @@ export const updateShare = async (
         {
           ...next,
           publishedVersion: republished ? version : share.publishedVersion,
-          lastPublishError: republished ? null : share.lastPublishError,
+          lastPublishError: republished ? null : (catchUpFailure ?? share.lastPublishError),
         },
         { transaction },
       );
@@ -327,7 +335,9 @@ const republishOne = async (
   });
 
 const failureText = (error: unknown): string =>
-  error instanceof ArtifactError ? error.message : 'The hub could not write the share file';
+  error instanceof ArtifactError
+    ? error.message
+    : 'The hub could not publish this version: an unexpected error; see the hub log';
 
 const recordFailure = async (shareId: string, error: unknown): Promise<void> => {
   console.error(`Republishing share ${shareId} failed`, error);
@@ -341,7 +351,9 @@ export const republishShare = async (
 ): Promise<ArtifactResult<ArtifactShareView>> => {
   const result = await attempt(async () => republishOne(userId, artifactId, shareId));
   if (!result.ok) {
-    if (result.error.kind === 'invalid') await recordFailure(shareId, result.error);
+    if (result.error.kind === 'invalid' || result.error instanceof ShareWriteError) {
+      await recordFailure(shareId, result.error);
+    }
     return result;
   }
   return { ok: true, value: viewOfShare(result.value) };
