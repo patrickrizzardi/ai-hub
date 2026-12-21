@@ -63,7 +63,7 @@ services:
     working_dir: /app
     # Memory: the whole stack stays under 50 GB because every service below carries a cap and the
     # defaults sum to 50 GB (server 30, client-build 3, postgres 4, dragonfly 2, client 2, caddy
-    # 0.5, services-host 8, hub-share 0.25, cloudflared 0.25). Raising one means lowering another. The hub and every agent session run
+    # 0.5, services-host 8, hub-share 0.25, cloudflared 0.25, hub-tunnel 0.25). Raising one means lowering another. The hub and every agent session run
     # in this container, so it holds the large share. memswap_limit equals mem_limit, so swap never
     # stretches a cap; the kernel kills the biggest process in a container that reaches it.
     mem_limit: '${HUB_SERVER_MEMORY:-30g}'
@@ -431,11 +431,41 @@ services:
     memswap_limit: '${HUB_CLOUDFLARED_MEMORY:-256m}'
     pids_limit: 128
 
+  # The tunnel that carries hub.redact.digital to `caddy` for access from outside the LAN
+  # (docs/lan.md, "Reaching the hub from outside"), off unless asked for: it starts only with the
+  # `hub-tunnel` profile (`docker compose --profile hub-tunnel up -d hub-tunnel`), and
+  # CLOUDFLARE_HUB_TUNNEL_TOKEN must be set then (compose refuses without it). It is a tunnel of
+  # its own, apart from `cloudflared` above, so `hub-share` stays cut off from the hub. The
+  # hostname-to-service mapping (hub.redact.digital -> https://caddy:8443, origin server name
+  # hub.redact.digital) is set in the Cloudflare dashboard, so there is no config file here. The
+  # token shows in `docker inspect`: it can only run this tunnel. It joins `edge`, where the hub
+  # resolves its name to tell its requests from a LAN client's; a route to server:3200 or :3300
+  # added in the dashboard would bypass `caddy`, so add none.
+  hub-tunnel:
+    profiles: ['hub-tunnel']
+    image: cloudflare/cloudflared:2026.12.2
+    restart: unless-stopped
+    command: ['tunnel', '--no-autoupdate', 'run']
+    environment:
+      TUNNEL_TOKEN: '${CLOUDFLARE_HUB_TUNNEL_TOKEN:?set CLOUDFLARE_HUB_TUNNEL_TOKEN in the root .env}'
+    user: '65532:65532'
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - edge
+    # share of the stack's 50 GB (see `server`)
+    mem_limit: '${HUB_TUNNEL_MEMORY:-256m}'
+    memswap_limit: '${HUB_TUNNEL_MEMORY:-256m}'
+    pids_limit: 128
+
 networks:
   default:
   # the hub and the services daemon only. Not internal: the daemon pulls its images through it.
   services:
-  # the hub and `caddy` only, so the LAN front door reaches nothing but the hub. Not internal: Caddy
+  # the hub, `caddy` and `hub-tunnel` (when on): `caddy` reaches nothing but the hub. Not internal: Caddy
   # publishes its port on it and asks Cloudflare and Let's Encrypt for certificates through it.
   edge:
   # `hub-share` and `cloudflared` only: the hub is not on it, so a share host cannot reach the hub.
