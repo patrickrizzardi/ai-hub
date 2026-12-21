@@ -96,9 +96,9 @@ const InlineCode = ({ children }: { children: ReactNode }): ReactElement => (
 );
 
 const components: Components = {
-  h1: ({ children }) => <h1 className={cx(headingText, 'mt-1 text-title')}>{children}</h1>,
-  h2: ({ children }) => <h2 className={cx(headingText, 'mt-1 text-heading')}>{children}</h2>,
-  h3: ({ children }) => <h3 className={cx(headingText, 'mt-1 text-heading')}>{children}</h3>,
+  h1: ({ children }) => <h1 className={headingText}>{children}</h1>,
+  h2: ({ children }) => <h2 className={headingText}>{children}</h2>,
+  h3: ({ children }) => <h3 className={headingText}>{children}</h3>,
   h4: ({ children }) => <h4 className={cx(headingText, 'text-prose')}>{children}</h4>,
   h5: ({ children }) => <h5 className={cx(headingText, 'text-prose')}>{children}</h5>,
   h6: ({ children }) => <h6 className={cx(headingText, 'text-prose')}>{children}</h6>,
@@ -144,37 +144,64 @@ const components: Components = {
 // Inline: a paragraph is just its text, so the source sits in a line of other text.
 const inlineComponents: Components = { ...components, p: ({ children }) => <>{children} </> };
 
+const compactHeadings =
+  '[&_h1]:mt-1 [&_h1]:text-title [&_h2]:mt-1 [&_h2]:text-heading [&_h3]:mt-1 [&_h3]:text-heading';
+
+const LINE_CAP = '[&>:is(p,ul,ol,blockquote,h1,h2,h3,h4,h5,h6)]:max-w-[34em]';
+
+const sectionHeadings =
+  '[&_:is(h1,h2,h3)]:-mb-1 [&_:is(h1,h2,h3)]:mt-3 [&>:is(h1,h2,h3):first-child]:mt-0 [&_h1]:text-title [&_h1]:leading-[1.25] [&_h2]:text-title [&_h2]:leading-[1.25] [&_h3]:leading-[1.3]';
+
 const blockLook = {
-  answer: 'gap-2.5 text-prose',
-  bubble: 'gap-1.5 text-body leading-normal',
-  narration:
-    'gap-2 text-body leading-[1.6] text-(--color-prose) [&_ol]:gap-[3px] [&_strong]:font-semibold [&_strong]:text-fg [&_ul]:gap-[3px]',
+  answer: `gap-2.5 text-prose ${compactHeadings}`,
+  chat: `gap-3 text-[clamp(15px,14px+0.25cqi,16px)] leading-[1.6] text-prose ${LINE_CAP} ${sectionHeadings}`,
+  bubble: `gap-1.5 text-body leading-normal ${compactHeadings}`,
+  narration: `gap-2 text-body leading-[1.6] text-(--color-prose) ${LINE_CAP} ${compactHeadings} [&_ol]:gap-[3px] [&_strong]:font-semibold [&_strong]:text-fg [&_ul]:gap-[3px]`,
 } as const;
 
 interface MarkdownProps {
   readonly source: string;
   /**
-   * `answer` is a final answer's full typography; `bubble` the tighter text in a message bubble;
+   * `answer` is the full typography of a document-like text; `chat` an agent's final answer in the session chat, at a reading size, a line cap and section spacing; `bubble` the tighter text in a message bubble;
    * `narration` the agent's text between tool calls, a step below the answer; `inline` a short phrase set inside a line of other text (an option label), with no block
    * wrapper or spacing of its own.
    */
-  readonly size?: 'answer' | 'bubble' | 'narration' | 'inline';
+  readonly size?: 'answer' | 'chat' | 'bubble' | 'narration' | 'inline';
 }
 
-export const Markdown = ({ source, size = 'answer' }: MarkdownProps): ReactElement =>
-  size === 'inline' ? (
-    <span>
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm, htmlAsCode, hubPathLinks]}
-        components={inlineComponents}
-      >
-        {separateSectionTags(source)}
-      </ReactMarkdown>
-    </span>
-  ) : (
-    <div className={cx('grid min-w-0 grid-cols-[minmax(0,1fr)]', blockLook[size])}>
-      <ReactMarkdown remarkPlugins={[remarkGfm, htmlAsCode, hubPathLinks]} components={components}>
-        {separateSectionTags(source)}
-      </ReactMarkdown>
-    </div>
-  );
+const MarkdownBlock = ({
+  source,
+  size,
+}: {
+  readonly source: string;
+  readonly size: Exclude<NonNullable<MarkdownProps['size']>, 'inline'>;
+}): ReactElement => (
+  <div className={cx('grid min-w-0 grid-cols-[minmax(0,1fr)]', blockLook[size])}>
+    <ReactMarkdown remarkPlugins={[remarkGfm, htmlAsCode, hubPathLinks]} components={components}>
+      {separateSectionTags(source)}
+    </ReactMarkdown>
+  </div>
+);
+
+export const Markdown = ({ source, size = 'answer' }: MarkdownProps): ReactElement => {
+  if (size === 'inline') {
+    return (
+      <span>
+        <ReactMarkdown
+          remarkPlugins={[remarkGfm, htmlAsCode, hubPathLinks]}
+          components={inlineComponents}
+        >
+          {separateSectionTags(source)}
+        </ReactMarkdown>
+      </span>
+    );
+  }
+  if (size === 'chat') {
+    return (
+      <div className="@container min-w-0">
+        <MarkdownBlock source={source} size={size} />
+      </div>
+    );
+  }
+  return <MarkdownBlock source={source} size={size} />;
+};

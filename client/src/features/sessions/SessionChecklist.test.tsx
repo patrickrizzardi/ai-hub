@@ -213,3 +213,22 @@ test('Medium: a burst of ticked steps refetches the checklist once, after the bu
   });
   expect(checklistReads()).toBe(2);
 });
+
+test('Medium: an empty checklist is one line, with no panel, and its explanation shows on focus', async () => {
+  const user = userEvent.setup();
+  const server = fakeSessionsServer({}, {});
+  render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
+  await server.socket.open();
+
+  const tray = await screen.findByRole('region', { name: 'Checklist' });
+  expect(await within(tray).findByText('nothing yet')).toBeTruthy();
+  expect(within(tray).queryByRole('button')).toBeNull();
+  expect(within(tray).queryByText('Nothing handed down yet.')).toBeNull();
+
+  await user.tab();
+  for (let stops = 0; stops < 40 && !tray.contains(document.activeElement); stops += 1) {
+    await user.tab();
+  }
+  expect(tray.contains(document.activeElement)).toBe(true);
+  await expectTooltipText(/Nothing handed down yet\. Cards this session files or leads/);
+});
