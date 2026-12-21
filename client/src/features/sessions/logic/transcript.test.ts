@@ -10,6 +10,7 @@ import { sessionFile } from '../testRoutes';
 import type { Entry } from './transcript';
 import { flattenEntries } from './rows';
 import { assembleTranscript } from './transcript';
+import { segmentsOf, summaryOf } from './turns';
 
 const message = (
   index: number,
@@ -754,6 +755,26 @@ test('files shared one after another are one list, and only an agent file joins 
   ]);
 });
 
+const openRowKeys = (
+  messages: Array<TranscriptMessage | TranscriptEntry>,
+  live: LiveSession,
+): Array<string> =>
+  flattenEntries(
+    assembleTranscript({
+      messages: messages as Array<TranscriptEntry>,
+      live,
+      children: [],
+      questions: [],
+      active: false,
+      senderName,
+    }),
+    {
+      compact: false,
+      openTurns: new Set(['message-33333333-3333-4333-8333-333333333333/turn']),
+      active: false,
+    },
+  ).map((row) => row.key);
+
 // Bug: a hub-started turn's row changes key when its message moves from the live stream to the stored transcript (a stop settles it), so the row remounts, its open state is lost, and the jump arrow counts a "new" row that was already there. Tier: Medium (the key is what the stream's row identity, fold state and new-count stand on).
 test('a hub message keeps its row key from the live stream to the stored transcript', () => {
   const messageId = '22222222-2222-4222-8222-222222222222';
@@ -798,4 +819,144 @@ test('a hub message keeps its row key from the live stream to the stored transcr
   );
   expect(whileRunning).toHaveLength(2);
   expect(afterStop).toEqual(whileRunning);
+});
+
+// Bug: the parts and head of an open hub turn change keys when their blocks move from the live stream to the stored transcript (a stop settles it), so every inner row of the open turn remounts. Tier: Medium (the key is the stream's row identity).
+test('the rows inside an open hub turn keep their keys from the live stream to the stored transcript', () => {
+  const messageId = '33333333-3333-4333-8333-333333333333';
+  const live = liveAfter(
+    streamed(
+      {
+        type: 'messageDelivered',
+        id: messageId,
+        text: 'CI finished on PR 4',
+        from: { kind: 'hub' },
+      },
+      1_000,
+    ),
+    streamed({ type: 'thinking', block: 0, text: 'Plan it.' }, 1_500),
+    streamed({ type: 'answer', block: 1, text: 'Looking at the run' }, 2_000),
+    streamed(
+      {
+        type: 'toolUse',
+        id: 'u1',
+        name: 'Bash',
+        label: 'Bash step',
+        startedAt: '2026-10-30T12:01:10Z',
+      },
+      3_000,
+    ),
+    streamed({ type: 'toolResult', id: 'u1', ok: true, output: 'ok', durationMs: 5 }, 4_000),
+    streamed({ type: 'answer', block: 2, text: 'All green' }, 5_000),
+  );
+  const opener = message(0, 'user', 'Start', '2026-10-30T12:00:00Z');
+  const whileRunning = openRowKeys([opener], live);
+  const afterStop = openRowKeys(
+    [
+      opener,
+      message(1, 'user', 'CI finished on PR 4', '2026-10-30T12:01:00Z', {
+        fromHub: true,
+        from: { kind: 'hub' },
+        id: messageId,
+      }),
+      thought(2, 'Plan it.'),
+      message(3, 'assistant', 'Looking at the run', '2026-10-30T12:01:05Z'),
+      call(4, 'u1'),
+      outcome(5, 'u1'),
+      message(6, 'assistant', 'All green', '2026-10-30T12:01:20Z'),
+    ],
+    emptyLive,
+  );
+  expect(whileRunning).toHaveLength(8);
+  expect(afterStop).toEqual(whileRunning);
+});
+
+// Bug: a hub message the CLI began as a turn of its own after the run's result (a message pushed in the turn's last moments) folds into the running turn live but is stored as a turn start, so a reload splits it into its own hub turn. Tier: Medium (the grouping a hub turn's collapsed row stands on).
+test.each([
+  { name: 'taken in at a tool boundary', startsTurn: false, kinds: ['owner'] as Array<string> },
+  {
+    name: 'begun as its own turn after the result',
+    startsTurn: true,
+    kinds: ['owner', 'hub'] as Array<string>,
+  },
+])('a hub message groups the same live and after a reload: $name', ({ startsTurn, kinds }) => {
+  const messageId = '44444444-4444-4444-8444-444444444444';
+  const live = liveAfter(
+    streamed({ type: 'answer', block: 0, text: 'Working on it' }, 1_000),
+    streamed(
+      {
+        type: 'messageDelivered',
+        id: messageId,
+        text: 'CI finished on PR 4',
+        from: { kind: 'hub' },
+        ...(startsTurn ? { startsTurn: true } : {}),
+      },
+      2_000,
+    ),
+  );
+  const segmentKinds = (messages: Array<TranscriptEntry>, from: LiveSession): Array<string> =>
+    segmentsOf(
+      assembleTranscript({
+        messages,
+        live: from,
+        children: [],
+        questions: [],
+        active: true,
+        senderName,
+      }),
+    ).map((segment) => segment.kind);
+  const stored = [
+    message(0, 'user', 'Start', '2026-10-30T12:00:00Z'),
+    message(1, 'assistant', 'Working on it', '2026-10-30T12:00:05Z'),
+    message(2, 'user', 'CI finished on PR 4', '2026-10-30T12:01:00Z', {
+      fromHub: true,
+      from: { kind: 'hub' },
+      id: messageId,
+      midTurn: !startsTurn,
+    }),
+  ];
+  expect(segmentKinds([stored[0] as TranscriptEntry], live)).toEqual(kinds);
+  expect(segmentKinds(stored, emptyLive)).toEqual(kinds);
+});
+
+// Bug: a hub turn stopped with the Stop button reads as done: the stop's turnInterrupted turns the cut answer from stopped to discarded, which the collapsed row did not count as a stop. Tier: Medium (the state a collapsed turn row shows).
+test('a hub turn stopped with the Stop button reads as stopped in its collapsed row', () => {
+  const live = liveAfter(
+    streamed(
+      {
+        type: 'messageDelivered',
+        id: '55555555-5555-4555-8555-555555555555',
+        text: 'CI finished on PR 4',
+        from: { kind: 'hub' },
+      },
+      1_000,
+    ),
+    streamed({ type: 'answer', block: 0, text: 'Looking at the run' }, 2_000),
+    streamed(
+      {
+        type: 'turnEnd',
+        resultUuid: 'r',
+        isError: false,
+        cancelled: true,
+        terminalReason: null,
+        undelivered: [],
+        durationMs: 5_000,
+        inputTokens: 10,
+        outputTokens: 20,
+      },
+      3_000,
+    ),
+    streamed({ type: 'turnInterrupted' }, 3_100),
+  );
+  const entries = assembleTranscript({
+    messages: [],
+    live,
+    children: [],
+    questions: [],
+    active: false,
+    senderName,
+  });
+  const [segment] = segmentsOf(entries);
+  expect(segment?.kind).toBe('hub');
+  expect(segment === undefined ? undefined : summaryOf(segment, false).state).toBe('stopped');
 });

@@ -33,3 +33,6 @@ export const createDrainReply = (
     },
   };
 };
+
+export const startsTurn = (afterResult: boolean): { startsTurn?: true } =>
+  afterResult ? { startsTurn: true } : {};

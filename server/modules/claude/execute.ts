@@ -17,7 +17,7 @@ import { claimSession, markContextNudged } from './sessionRow';
 import { sessionStore } from './sessionStore';
 import { spawnCli } from './spawnCli';
 import { createBlockStream } from './blockStream';
-import { createDrainReply } from './drainReply';
+import { createDrainReply, startsTurn } from './drainReply';
 import { trackMainFrame } from './mainFrame';
 import type { DrainReply } from './drainReply';
 import type { BlockStream, TurnBlock } from './blockStream';
@@ -296,7 +296,7 @@ export interface TurnRun {
  * result and no further (readStream), so a message the CLI starts after the stop is never reported
  * by the turn that was stopped.
  */
-const trackDelivery = (c: CommandLifecycle, run: TurnRun): void => {
+const trackDelivery = (c: CommandLifecycle, run: TurnRun, afterResult: boolean): void => {
   if (c.state !== 'started') return;
   const nudge = run.hubSent.get(c.command_uuid);
   if (nudge !== undefined) {
@@ -307,7 +307,7 @@ const trackDelivery = (c: CommandLifecycle, run: TurnRun): void => {
     return;
   }
   if (run.pending.delete(c.command_uuid)) {
-    run.emit({ type: 'messageDelivered', id: c.command_uuid });
+    run.emit({ type: 'messageDelivered', id: c.command_uuid, ...startsTurn(afterResult) });
   } else if (run.opening?.id === c.command_uuid) {
     for (const id of run.opening.carried) run.emit({ type: 'messageDelivered', id });
     run.emit({ type: 'messageDelivered', id: run.opening.id });
@@ -419,7 +419,7 @@ const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> =>
     for await (const m of response) {
       run.watch.note(m);
       if (isCommandLifecycle(m)) {
-        trackDelivery(m, run);
+        trackDelivery(m, run, draining);
         continue;
       }
       if (m.type === 'result') {
