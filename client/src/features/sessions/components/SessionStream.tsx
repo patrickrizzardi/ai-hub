@@ -212,7 +212,6 @@ export const SessionStream = ({
     useRowWindow({
       keys,
       estimate,
-      foot: live.queued,
       countKeys,
     });
   useContentsModel({ rows, scroller, reveal, onContents });

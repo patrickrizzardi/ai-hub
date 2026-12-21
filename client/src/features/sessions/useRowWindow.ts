@@ -18,8 +18,6 @@ interface RowWindowInput {
   readonly keys: ReadonlyArray<string>;
   /** What row `index` is likely to take before it has been drawn. */
   readonly estimate: (index: number) => number;
-  /** Whatever is drawn below the rows: when it changes there is new content at the end to follow. */
-  readonly foot: unknown;
   readonly countKeys: ReadonlyArray<string>;
 }
 
@@ -63,7 +61,7 @@ const clamp = (range: RowRange, count: number): RowRange => {
  * follows all new content from the page load until the reader scrolls up; reaching the end again,
  * by hand or with `jumpToEnd`, resumes it. Nothing else changes it, sending a message included.
  */
-export const useRowWindow = ({ keys, estimate, foot, countKeys }: RowWindowInput): RowWindow => {
+export const useRowWindow = ({ keys, estimate, countKeys }: RowWindowInput): RowWindow => {
   const scroller = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const measured = useRef(new Map<string, number>());
@@ -72,9 +70,6 @@ export const useRowWindow = ({ keys, estimate, foot, countKeys }: RowWindowInput
   const observer = useRef<ResizeObserver | null>(null);
   const pinned = useRef(true);
   const latest = useRef({ keys, estimate });
-  const followed = useRef({ keys, foot });
-  // new content is being followed until the window it needs is in the page and still
-  const settling = useRef(true);
   const committed = useRef<RowRange>({ start: 0, end: 0 });
   const { end, reportEnd, jumpToEnd } = useEndTracking(scroller, pinned, countKeys);
 
@@ -136,9 +131,7 @@ export const useRowWindow = ({ keys, estimate, foot, countKeys }: RowWindowInput
       return;
     }
     const next = windowRange(view.heights, view.top, view.viewport, committed.current);
-    if (sameRange(next, committed.current)) {
-      settling.current = false;
-    } else {
+    if (!sameRange(next, committed.current)) {
       setRange(next);
     }
   }, [measureDrawn, viewNow]);
@@ -266,16 +259,9 @@ export const useRowWindow = ({ keys, estimate, foot, countKeys }: RowWindowInput
     [],
   );
 
-  // new content at the end is followed while the window settles; scrolled up, the view holds its place
   useLayoutEffect((): void => {
     latest.current = { keys, estimate };
-    if (followed.current.keys !== keys || followed.current.foot !== foot) {
-      followed.current = { keys, foot };
-      settling.current = true;
-    }
-    if (settling.current || !following()) {
-      follow();
-    }
+    follow();
     trackExtent();
     reportEnd();
   });
