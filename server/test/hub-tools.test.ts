@@ -393,6 +393,16 @@ const flowsOn = async (
   return received();
 };
 
+const workRunPreToolUse = (entries: Array<{ matcher?: string | undefined }> | undefined) => ({
+  idleGuard: entries?.[0],
+  matchers: entries?.map((entry) => entry.matcher),
+});
+
+const WORK_RUN_PRE_TOOL_USE = {
+  idleGuard: bashIdleHooks().PreToolUse?.[0],
+  matchers: ['Bash', 'Bash'],
+};
+
 const dispatched = (result: ToolText): string => {
   const match = /^sessionId: (\S+)$/.exec(textOf(result));
   if (match?.[1] === undefined) throw new Error(`not dispatched: ${textOf(result)}`);
@@ -4679,17 +4689,18 @@ describe('the back brief', () => {
     await call('dispatch_agent', { sessionId: child, text: '', approve: true });
     const approved = await until(() => runsOf(child)[2]);
     expect(approved.prompt).toStartWith('<hub-message>\nApproved. Start the work.');
-    // a work run has no mode restriction: its only PreToolUse hook is the Bash idle guard
-    expect(approved.options.hooks?.PreToolUse).toEqual(bashIdleHooks().PreToolUse);
+    // a work run has no mode restriction: its PreToolUse hooks are the Bash idle guard and the
+    // proof setup marker reader, both on Bash
+    expect(workRunPreToolUse(approved.options.hooks?.PreToolUse)).toEqual(WORK_RUN_PRE_TOOL_USE);
     expect(await reported(3)).toStartWith(
       '<hub-message>\nAn agent you dispatched has finished its work.',
     );
     // stored: a later message is read from the row, runs unrestricted and is no addendum
     await call('dispatch_agent', { sessionId: child, text: 'And the fence.' });
     const later = await until(() => runsOf(child)[3]);
-    expect([later.prompt, later.options.hooks?.PreToolUse]).toEqual([
+    expect([later.prompt, workRunPreToolUse(later.options.hooks?.PreToolUse)]).toEqual([
       'And the fence.',
-      bashIdleHooks().PreToolUse,
+      WORK_RUN_PRE_TOOL_USE,
     ]);
     expect(
       textOf(await call('dispatch_agent', { sessionId: child, text: '', approve: true })),
@@ -4702,9 +4713,9 @@ describe('the back brief', () => {
       await call('dispatch_agent', { agentId: w.worker, projectId: w.alpha, text: 'Mow it.' }),
     );
     const plainRun = await until(() => runsOf(plain)[0]);
-    expect([plainRun.prompt, plainRun.options.hooks?.PreToolUse]).toEqual([
+    expect([plainRun.prompt, workRunPreToolUse(plainRun.options.hooks?.PreToolUse)]).toEqual([
       'Mow it.',
-      bashIdleHooks().PreToolUse,
+      WORK_RUN_PRE_TOOL_USE,
     ]);
     await reported(5);
     release('brief-m');
