@@ -171,6 +171,17 @@ describe('publish, follow, pin, revoke, expire', () => {
     const stillPinned = await (await fetchShare(`${pinned.json.url}/1/frame`)).text();
     expect(stillPinned).toContain('Page one');
     expect(stillPinned).not.toContain('Page two');
+    expect(await (await fetchShare(following.json.url)).text()).toContain(
+      'can open latest (v2), no sign-in',
+    );
+    expect(await (await fetchShare(pinned.json.url)).text()).toContain('can open v1, no sign-in');
+    const unpinned = await h.api(owner(), 'PATCH', `${shares(id)}/${pinned.json.id}`, {
+      version: null,
+    });
+    expect(unpinned.status).toBe(200);
+    expect(await (await fetchShare(pinned.json.url)).text()).toContain(
+      'can open latest (v2), no sign-in',
+    );
 
     const past = await h.api(owner(), 'PATCH', `${shares(id)}/${following.json.id}`, {
       expiresAt: new Date(Date.now() - 60_000).toISOString(),

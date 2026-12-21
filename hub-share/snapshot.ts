@@ -1,5 +1,7 @@
 type ShareAccess = 'public' | 'email';
 
+type ShareVersionMode = 'latest' | 'pinned';
+
 export type ShareMarksSetting = 'hidden' | 'read' | 'write';
 
 const MARK_SHAPE_TYPES = ['circle', 'arrow', 'freehand', 'pin'] as const;
@@ -42,6 +44,7 @@ export interface ShareSnapshot {
   expiresAt: string | null;
   title: string;
   artifactVersion: number;
+  versionMode: ShareVersionMode | null;
   frames: Array<SnapshotFrame>;
   marks: SnapshotMarks;
 }
@@ -103,6 +106,11 @@ const marksOf = (value: unknown): SnapshotMarks | null => {
   return { setting: value['setting'], items: value['items'] };
 };
 
+const versionModeOf = (value: unknown): ShareVersionMode | null | undefined => {
+  if (value === undefined || value === null) return null;
+  return value === 'latest' || value === 'pinned' ? value : undefined;
+};
+
 export const parseSnapshot = (text: string): ShareSnapshot | null => {
   let value: unknown = null;
   try {
@@ -123,9 +131,12 @@ export const parseSnapshot = (text: string): ShareSnapshot | null => {
   ) {
     return null;
   }
+  const versionMode = versionModeOf(value['versionMode']);
   const frames = value['frames'].map(frameOf);
   const marks = marksOf(value['marks']);
-  if (marks === null || frames.some((frame) => frame === null)) return null;
+  if (marks === null || versionMode === undefined || frames.some((frame) => frame === null)) {
+    return null;
+  }
   return {
     format: 1,
     linkId: value['linkId'],
@@ -134,6 +145,7 @@ export const parseSnapshot = (text: string): ShareSnapshot | null => {
     expiresAt: value['expiresAt'],
     title: value['title'],
     artifactVersion: value['artifactVersion'],
+    versionMode,
     frames: frames as Array<SnapshotFrame>,
     marks,
   };

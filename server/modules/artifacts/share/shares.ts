@@ -137,10 +137,11 @@ interface PublishInput {
   emails: Array<string>;
   marks: ShareMarksSetting;
   expiresAt: Date | null;
+  pinned: boolean;
 }
 
 const publish = async (input: PublishInput, transaction: Transaction): Promise<void> => {
-  const { artifact, linkId, version, access, emails, marks, expiresAt } = input;
+  const { artifact, linkId, version, access, emails, marks, expiresAt, pinned } = input;
   const stored = await framesAt(artifact.id, version, transaction);
   const frames = await freezeFrames(artifact.userId, stored);
   const snapshot: ShareSnapshot = {
@@ -151,6 +152,7 @@ const publish = async (input: PublishInput, transaction: Transaction): Promise<v
     expiresAt: expiresAt === null ? null : expiresAt.toISOString(),
     title: artifact.title,
     artifactVersion: version,
+    versionMode: pinned ? 'pinned' : 'latest',
     frames,
     marks: await freezeMarks(artifact.id, version, marks, frames),
   };
@@ -172,7 +174,19 @@ export const createShare = async (
     return sequelize.transaction(async (transaction) => {
       const artifact = await lockedArtifact(userId, artifactId, transaction);
       const version = checkedVersion(artifact, pinned ?? artifact.latestVersion);
-      await publish({ artifact, linkId, version, access, emails, marks, expiresAt }, transaction);
+      await publish(
+        {
+          artifact,
+          linkId,
+          version,
+          access,
+          emails,
+          marks,
+          expiresAt,
+          pinned: pinned !== undefined,
+        },
+        transaction,
+      );
       return ArtifactShare.create(
         {
           linkId,
@@ -293,7 +307,14 @@ export const updateShare = async (
       const version = next.pinnedVersion ?? artifact.latestVersion;
       const publishNow = async (): Promise<void> =>
         publish(
-          { artifact, linkId: share.linkId, version, access: share.access, ...next },
+          {
+            artifact,
+            linkId: share.linkId,
+            version,
+            access: share.access,
+            ...next,
+            pinned: next.pinnedVersion !== null,
+          },
           transaction,
         );
       let republished = false;
@@ -371,6 +392,7 @@ const republishOne = async (
         emails: share.emails,
         marks: share.marks,
         expiresAt: share.expiresAt,
+        pinned: false,
       },
       transaction,
     );
