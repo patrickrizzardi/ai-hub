@@ -47,6 +47,7 @@ export interface ShareSnapshot {
   versionMode: ShareVersionMode | null;
   frames: Array<SnapshotFrame>;
   marks: SnapshotMarks;
+  publishedAt?: string | null;
 }
 
 export const LINK_ID_PATTERN = /^[A-Za-z0-9_-]{22}$/u;
@@ -148,6 +149,7 @@ export const parseSnapshot = (text: string): ShareSnapshot | null => {
     versionMode,
     frames: frames as Array<SnapshotFrame>,
     marks,
+    publishedAt: typeof value['publishedAt'] === 'string' ? value['publishedAt'] : null,
   };
 };
 

@@ -193,6 +193,80 @@ describe('High: the marks setting of a share', () => {
   });
 });
 
+describe('Medium: Publish any time, and how far behind a link is', () => {
+  const saveFrame = async (artifactId: string, content: string): Promise<void> => {
+    const { getArtifact, updateArtifact } = await import('../modules/artifacts/artifacts');
+    const detail = await getArtifact(owner, artifactId, {});
+    if (!detail.ok) throw detail.error;
+    const saved = await updateArtifact(
+      { userId: owner, sessionId: null, agentId: null },
+      artifactId,
+      {
+        update: [{ frame: detail.value.frames[0]?.id ?? '', content }],
+      },
+    );
+    if (!saved.ok) throw saved.error;
+  };
+
+  const linkOf = async (artifactId: string, shareId: string) => {
+    const listed = await h.api(owner, 'GET', shares(artifactId));
+    return listed.json.find((share: { id: string }) => share.id === shareId).link;
+  };
+
+  test('a mark drawn after publishing is missing from the link until Publish, on a following share and on a pinned one', async () => {
+    const id = await makeArtifact();
+    await ownerMark(id, 'First');
+    const following = await h.api(owner, 'POST', shares(id), { access: 'public', marks: 'read' });
+    const pinned = await h.api(owner, 'POST', shares(id), {
+      access: 'public',
+      marks: 'read',
+      version: 1,
+    });
+    const hidden = await h.api(owner, 'POST', shares(id), { access: 'public' });
+    expect(await linkOf(id, following.json.id)).toMatchObject({
+      predatesMarks: false,
+      missingMarks: [],
+    });
+
+    await ownerMark(id, 'Second');
+    expect(await linkOf(id, following.json.id)).toMatchObject({ missingMarks: [2] });
+    expect(await linkOf(id, pinned.json.id)).toMatchObject({ missingMarks: [2] });
+    expect(await linkOf(id, hidden.json.id)).toMatchObject({ missingMarks: [] });
+
+    await saveFrame(id, '<!doctype html><h1>Page two</h1>');
+    const pagesBefore = await (
+      await serve(new Request(`https://share.test${pathOf(pinned.json.url)}/1/frame`))
+    ).text();
+    const republished = await h.api(owner, 'POST', `${shares(id)}/${pinned.json.id}/republish`);
+    expect(republished.status).toBe(200);
+    expect(republished.json).toMatchObject({ pinnedVersion: 1, publishedVersion: 1 });
+    expect(republished.json.link).toMatchObject({ missingMarks: [] });
+    expect(republished.json.link.publishedAt).not.toBeNull();
+    const pagesAfter = await (
+      await serve(new Request(`https://share.test${pathOf(pinned.json.url)}/1/frame`))
+    ).text();
+    expect(pagesAfter).toBe(pagesBefore);
+    expect(pagesAfter).toContain('Page one');
+    const shown = (await (
+      await serve(new Request(`https://share.test${pathOf(pinned.json.url)}/marks`))
+    ).json()) as { marks: Array<{ comment: string }> };
+    expect(shown.marks.map((mark) => mark.comment)).toEqual(['First', 'Second']);
+  });
+
+  test('a link made before marks existed reports it, and one Publish clears it', async () => {
+    const id = await makeArtifact();
+    const created = await h.api(owner, 'POST', shares(id), { access: 'public', marks: 'read' });
+    const file = join(dataDirectory, `${created.json.linkId}.json`);
+    const snapshot = JSON.parse(await readFile(file, 'utf8'));
+    snapshot.frames = snapshot.frames.map((frame: object) => ({ ...frame, frameId: null }));
+    await writeFile(file, JSON.stringify(snapshot));
+    expect(await linkOf(id, created.json.id)).toMatchObject({ predatesMarks: true });
+
+    const republished = await h.api(owner, 'POST', `${shares(id)}/${created.json.id}/republish`);
+    expect(republished.json.link).toMatchObject({ predatesMarks: false, missingMarks: [] });
+  });
+});
+
 describe('High: an outside mark reaches the hub, and an agent reads it only as EXTERNAL', () => {
   test('a viewer writes it, the hub takes it in once, as the verified email', async () => {
     const id = await makeArtifact();
