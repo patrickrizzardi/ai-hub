@@ -373,3 +373,118 @@ describe('High: the viewer page with marks on', () => {
     expect(plainShell).not.toContain('data-scripted');
   });
 });
+
+describe('Medium: a signed-in viewer draws and comments on an email share that allows adding', () => {
+  const DRAW_ID = 'DDDDDDDDDDDDDDDDDDDDDD';
+  const SCRIPTED = `<!doctype html><meta http-equiv="Content-Security-Policy" content="${POLICY}"><p>page</p>`;
+  interface Sent {
+    readonly method: string;
+    readonly body: Record<string, unknown> | null;
+  }
+  interface DrawNode {
+    textContent: string;
+    value: string;
+    setAttribute: (name: string, value: string) => void;
+    dispatchEvent: (event: unknown) => boolean;
+    click: () => void;
+  }
+  interface DrawWindow {
+    document: {
+      body: DrawNode & { innerHTML: string };
+      querySelector: (selector: string) => DrawNode | null;
+      querySelectorAll: (selector: string) => ArrayLike<DrawNode>;
+      dispatchEvent: (event: unknown) => boolean;
+    };
+    history: { pushState: (...args: Array<unknown>) => void };
+    KeyboardEvent: new (type: string, init: object) => unknown;
+    PointerEvent: new (type: string, init: object) => unknown;
+    fetch: unknown;
+    eval: (code: string) => unknown;
+    happyDOM: { waitUntilComplete: () => Promise<void> };
+  }
+  const outsideMark = {
+    source: 'external',
+    email: 'dana.kowalski@northwind-legal.com',
+    number: null,
+    frame: 1,
+    shape: {
+      type: 'circle',
+      points: [
+        { x: 10, y: 10 },
+        { x: 90, y: 60 },
+      ],
+    },
+    comment: 'Too tight',
+  };
+
+  beforeAll(async () => {
+    await save(
+      snapshot({
+        linkId: DRAW_ID,
+        access: 'email',
+        emails: ['ann@example.co'],
+        marks: { setting: 'write', items: [] },
+        frames: [
+          { frameId: 'frame-1', label: 'Page', contentSecurityPolicy: POLICY, html: SCRIPTED },
+        ],
+      }),
+    );
+  });
+
+  const settle = async (window: DrawWindow): Promise<void> => {
+    await window.happyDOM.waitUntilComplete();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  };
+
+  test('a pin saved with a comment is posted as the server reads it, and another viewer mark lists with their email', async () => {
+    const html = await (await get(`/e/${DRAW_ID}`, accessHeader('ann@example.co'))).text();
+    const window = (globalThis as unknown as { window: DrawWindow }).window;
+    const sent: Array<Sent> = [];
+    window.fetch = async (_address: string, init?: { method?: string; body?: string }) => {
+      const method = init?.method ?? 'GET';
+      sent.push({ method, body: init?.body === undefined ? null : JSON.parse(init.body) });
+      return method === 'POST'
+        ? new Response('{}', { status: 201 })
+        : new Response(JSON.stringify({ setting: 'write', marks: [outsideMark] }), {
+            status: 200,
+          });
+    };
+    window.history.pushState(null, '', `/e/${DRAW_ID}`);
+    window.document.body.innerHTML = html.slice(html.indexOf('<body'), html.indexOf('</body>'));
+    const bodyTag = /<body([^>]*)>/u.exec(html)?.[1] ?? '';
+    for (const [, name, value] of bodyTag.matchAll(/([\w-]+)="([^"]*)"/gu)) {
+      window.document.body.setAttribute(name ?? '', value ?? '');
+    }
+    window.eval(/<script>(.*?)<\/script>/su.exec(html)?.[1] ?? '');
+    await settle(window);
+
+    expect(window.document.body.textContent).toContain('dana.kowalski@northwind-legal.com');
+
+    window.document.dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, key: 'c' }));
+    const ink = window.document.querySelector('svg.ink');
+    for (const type of ['pointerdown', 'pointerup']) {
+      ink?.dispatchEvent(
+        new window.PointerEvent(type, { bubbles: true, button: 0, clientX: 30, clientY: 40 }),
+      );
+    }
+    await settle(window);
+
+    const field = window.document.querySelector('textarea');
+    expect(field).not.toBeNull();
+    if (field !== null) {
+      field.value = 'Move this up';
+    }
+    Array.from(window.document.querySelectorAll('button'))
+      .find((button) => button.textContent === 'Save mark')
+      ?.click();
+    await settle(window);
+
+    const posted = sent.find((request) => request.method === 'POST');
+    expect(posted?.body).toMatchObject({
+      frame: 1,
+      shape: { type: 'pin' },
+      comment: 'Move this up',
+    });
+    expect(sent.filter((request) => request.method === 'GET').length).toBeGreaterThanOrEqual(2);
+  });
+});
