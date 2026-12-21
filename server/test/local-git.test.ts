@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { HubToolName } from '../../shared/validation/Claude';
 import type { startTurn } from '../modules/claude/execute';
@@ -333,6 +333,27 @@ describe('git_sync with a base in a project with no GitHub repository', () => {
     ]);
     const named = await session.call('mcp__hub__git_sync', { base: 'main' });
     expect([named.error, named.text.includes('base changed')]).toEqual([false, false]);
+  });
+});
+
+describe('a branch whose worktree folder is gone in a project with no GitHub repository', () => {
+  test('High: a stale registration does not refuse the branch to a new session', async () => {
+    const { session, path } = await committed('agent/stale-hub', 'two\n');
+    await endRun(session.sessionId);
+    await rm(path, { recursive: true, force: true });
+    const { default: Worktree } = await import('../database/models/Worktree');
+    await Worktree.update(
+      { status: 'removed', removedAt: new Date(), removalReason: 'removed' },
+      { where: { sessionId: session.sessionId } },
+    );
+    expect(
+      await git(world.repo, ['--git-dir', world.repo, 'worktree', 'list', '--porcelain']),
+    ).toContain('prunable');
+    const next = await caller();
+    const made = await next.call('mcp__hub__worktree_create', { branch: 'agent/stale-hub' });
+    expect([made.error, made.text]).toEqual([false, expect.stringContaining('agent/stale-hub')]);
+    expect((await next.call('mcp__hub__git_sync')).error).toBe(false);
+    await endRun(next.sessionId);
   });
 });
 

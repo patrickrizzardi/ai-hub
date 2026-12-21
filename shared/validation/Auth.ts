@@ -67,7 +67,6 @@ export const SignupSchema = v.config(
   ),
   { abortPipeEarly: true },
 );
-export type Signup = v.InferOutput<typeof SignupSchema>;
 
 // POST /api/v1/auth/login. The password is only required: whether it is right is the server's
 // answer, the same 401 for a wrong one as for an unknown email.
@@ -118,4 +117,5 @@ export type AuthResponse = v.InferOutput<typeof AuthResponseSchema>;
 export const WRONG_CREDENTIALS = 'Email or password is wrong.';
 export const EMAIL_TAKEN = 'That email already has an account.';
 export const TOO_MANY_ATTEMPTS = 'Too many attempts. Try again in a minute.';
+export const SIGN_UP_CLOSED = 'Sign-up is closed.';
 export const WRONG_CURRENT_PASSWORD = 'Current password is wrong.';

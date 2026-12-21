@@ -21,6 +21,7 @@ export interface AnchorHold {
   readonly holdAnchor: () => void;
   readonly trackExtent: () => void;
   readonly readerScrolled: (element: HTMLElement) => void;
+  readonly readerScrolledUnseen: () => boolean;
 }
 
 export const useAnchorHold = ({
@@ -133,17 +134,34 @@ export const useAnchorHold = ({
       const ours = ownTops.current.some(
         ({ top, at }) => top === element.scrollTop && now - at < ownScrollWindowMs,
       );
+      const topBefore = extent.current.top;
       extent.current = { height: element.scrollHeight, top: element.scrollTop };
       if (ours) {
         return;
       }
       viewDisplaced.current = false;
-      pinned.current =
-        element.scrollHeight - element.scrollTop - element.clientHeight < pinThreshold;
+      if (element.scrollHeight - element.scrollTop - element.clientHeight < pinThreshold) {
+        pinned.current = true;
+      } else if (element.scrollTop < topBefore) {
+        pinned.current = false;
+      }
       noteAnchor();
     },
     [pinned, noteAnchor],
   );
 
-  return { noteAnchor, holdAnchor, trackExtent, readerScrolled };
+  const readerScrolledUnseen = useCallback((): boolean => {
+    const element = scroller.current;
+    if (element === null) {
+      return false;
+    }
+    const gap = element.scrollHeight - element.scrollTop - element.clientHeight;
+    if (gap < pinThreshold || element.scrollTop >= extent.current.top) {
+      return false;
+    }
+    readerScrolled(element);
+    return true;
+  }, [scroller, readerScrolled]);
+
+  return { noteAnchor, holdAnchor, trackExtent, readerScrolled, readerScrolledUnseen };
 };

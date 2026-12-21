@@ -3,7 +3,7 @@ import { classifyRunError } from '../claude/runError';
 import type { RunFailure } from '../claude/runError';
 import { forgetSender, noteSender, takeSender } from '../claude/sessionStore';
 import type { Turn, TurnResult } from '../claude/execute';
-import { promptOf, textOf } from '../claude/turnInput';
+import { promptOf, textOf, uuidOf } from '../claude/turnInput';
 import type { Message, TurnPrompt } from '../claude/turnInput';
 import { endAllHold, pausedAll } from './allHold';
 import { heldDropped } from './heldDropped';
@@ -414,7 +414,7 @@ const register = (
     return;
   }
   const runId = crypto.randomUUID();
-  const openingId = crypto.randomUUID();
+  const openingId = kept === undefined ? crypto.randomUUID() : uuidOf(kept);
   const noted = new Set<string>();
   noteFor(noted, openingId, from);
   // kept before the turn starts, which may report its first message delivered at once

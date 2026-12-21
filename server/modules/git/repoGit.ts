@@ -162,6 +162,7 @@ export interface RepoGit extends HubRepoGit {
     branch: string,
     options?: { keepBranch?: boolean },
   ) => Promise<void>;
+  pruneWorktrees: (repoDir: string) => Promise<void>;
   status: (repoDir: string, path: string) => Promise<WorktreeState>;
   diff: (
     repoDir: string,
@@ -281,10 +282,17 @@ const countNotIn = async (repoDir: string, tip: string, refs: Array<string>): Pr
   return Number.isSafeInteger(count) ? count : 0;
 };
 
+const pruneWorktrees = async (repoDir: string): Promise<void> => {
+  if (!(await hasPath(join(repoDir, 'HEAD')))) return;
+  const pruned = await bare(repoDir, ['worktree', 'prune'], { writes: true });
+  if (!pruned.ok) fail(`worktree prune in ${repoDir}`, pruned);
+};
+
 const addWorktree = async (
   repoDir: string,
   { path, branch, startRef }: { path: string; branch: string; startRef: string | null },
 ): Promise<void> => {
+  await pruneWorktrees(repoDir);
   const result = await bare(
     repoDir,
     startRef === null
@@ -317,8 +325,7 @@ const dropWorktree = async (
 ): Promise<void> => {
   await removeTree(path);
   if (!(await hasPath(join(repoDir, 'HEAD')))) return;
-  const pruned = await bare(repoDir, ['worktree', 'prune'], { writes: true });
-  if (!pruned.ok) fail(`worktree prune in ${repoDir}`, pruned);
+  await pruneWorktrees(repoDir);
   // a metadata folder prune left (its gitdir file gone) is removed by hand
   await rm(worktreeGitDir(repoDir, path), { recursive: true, force: true });
   if (keepBranch || (await tipOf(repoDir, `refs/heads/${branch}`)) === null) return;
@@ -682,6 +689,7 @@ export const createRepoGit = (options: RepoGitOptions = {}): RepoGit => {
     addWorktree: async (repoDir, path, branch, startRef) =>
       addWorktree(repoDir, { path, branch, startRef }),
     dropWorktree,
+    pruneWorktrees,
     status,
     diff,
     log,

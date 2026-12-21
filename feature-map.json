@@ -29,7 +29,6 @@
       "/settings/services",
       "/settings/toolchains",
       "/signin",
-      "/signup",
       "/usage"
     ],
     "paths": [
@@ -102,7 +101,7 @@
   {
     "id": "auth",
     "title": "Auth",
-    "routes": ["/settings/account", "/signin", "/signup"],
+    "routes": ["/settings/account", "/signin"],
     "paths": [
       "client/src/app/{AppShell.tsx,TopBar.tsx,planLimits.tsx}",
       "client/src/components/ui/{Avatar.tsx,Badge.tsx,Banner.tsx,Button.tsx,Checkbox.tsx,EmptyState.tsx,Field.tsx,Icon.tsx,IconButton.tsx,KeyValueList.tsx,LogoMark.tsx,Menu.tsx,Meter.tsx,Spinner.tsx,StatusDot.tsx,TextInput.tsx,Tooltip.tsx}",
@@ -113,7 +112,7 @@
       "client/src/features/auth/api/**",
       "client/src/features/auth/components/**",
       "client/src/features/auth/logic/{passwordChange.ts,refusal.ts}",
-      "client/src/features/auth/{AccountPage.tsx,AuthGate.tsx,CreateAccountPage.tsx,SignInPage.tsx,useAccountMenu.ts}",
+      "client/src/features/auth/{AccountPage.tsx,AuthGate.tsx,SignInPage.tsx,useAccountMenu.ts}",
       "client/src/features/backup/api/**",
       "client/src/features/backup/banner/{BackupBanner.tsx,dismissedFailure.ts,useBackupBanner.ts}",
       "client/src/features/backup/components/LastRun.tsx",

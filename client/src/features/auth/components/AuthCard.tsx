@@ -6,9 +6,8 @@ import { Button } from '@/components/ui/Button';
 import { LogoMark } from '@/components/ui/LogoMark';
 
 /*
- * The sign-in and sign-up card (docs/mockups/login.html): the mark and title, the fields, a red
- * banner for a refusal that names no field, the full-width button, and a footer linking the other
- * page. Native validation is off; the hub's messages are the ones shown. While the hub has not
+ * The sign-in card (docs/mockups/login.html): the mark and title, the fields, a red banner for a
+ * refusal that names no field, and the full-width button. Native validation is off; the hub's messages are the ones shown. While the hub has not
  * answered, the fields are held (a disabled fieldset) and the button says what is happening. The
  * banner can take focus (tabIndex -1), so a refusal that names no field has somewhere for the cursor
  * to go when the fieldset comes back, instead of the page's body.
@@ -28,8 +27,6 @@ interface AuthCardProps {
   readonly onSubmit: () => void;
   /** The fields, each an AuthField. */
   readonly children: ReactNode;
-  /** The footer line, with its link to the other page. */
-  readonly foot: ReactNode;
 }
 
 export const AuthCard = ({
@@ -42,7 +39,6 @@ export const AuthCard = ({
   bannerRef,
   onSubmit,
   children,
-  foot,
 }: AuthCardProps): ReactElement => {
   const titleId = useId();
   const submit = (event: FormEvent): void => {
@@ -78,9 +74,6 @@ export const AuthCard = ({
             {busy ? busyLabel : submitLabel}
           </Button>
         </form>
-        <p className="m-0 border-t border-line px-5 py-3.5 text-ui leading-normal text-dim">
-          {foot}
-        </p>
       </section>
     </main>
   );

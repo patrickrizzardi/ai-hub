@@ -148,22 +148,23 @@ export const refusalOf = (status: number, headers: Headers, body: unknown): Gith
       (headers.get('x-ratelimit-remaining') === '0' || headers.has('retry-after')));
   if (limited) {
     return new GithubError(
-      `GitHub's rate limit for the owner's token is used up until ${resetText(headers)}. Try again after that; nothing was done.`,
+      `GitHub's rate limit for the owner's token is used up until ${resetText(headers)} (HTTP ${status}). Try again after that; nothing was done.`,
       'rateLimited',
       status,
     );
   }
   if (status === 401) {
     return new GithubError(
-      "GitHub refused the owner's token: it is expired, revoked or wrong. The owner has to replace it in Settings › Secrets; nothing was done.",
+      `GitHub refused the owner's token (HTTP ${status}): it is expired, revoked or wrong${reason === '' ? '' : ` (GitHub says: ${reason})`}. The owner has to replace it in Settings › Secrets; nothing was done.`,
       'auth',
       status,
+      reason,
     );
   }
   if (status === 403) {
     const needs = permissionsText(headers.get('x-accepted-github-permissions'));
     return new GithubError(
-      `The owner's GitHub token is not allowed to do this${needs === null ? '' : `: it needs ${needs}`}${reason === '' ? '' : ` (GitHub says: ${reason})`}. The owner has to give the token that permission on GitHub; nothing was done.`,
+      `The owner's GitHub token is not allowed to do this (HTTP ${status})${needs === null ? '' : `: it needs ${needs}`}${reason === '' ? '' : ` (GitHub says: ${reason})`}. The owner has to give the token that permission on GitHub; nothing was done.`,
       'permission',
       status,
       reason,
@@ -171,13 +172,14 @@ export const refusalOf = (status: number, headers: Headers, body: unknown): Gith
   }
   if (status === 404) {
     return new GithubError(
-      "GitHub has no such thing in this repository, or the owner's token cannot see it.",
+      `GitHub has no such thing in this repository, or the owner's token cannot see it (HTTP ${status})${reason === '' ? '' : ` (GitHub says: ${reason})`}.`,
       'notFound',
       status,
+      reason,
     );
   }
   return new GithubError(
-    `GitHub refused it${reason === '' ? '' : `: ${reason}`}.`,
+    `GitHub refused it (HTTP ${status})${reason === '' ? ' and gave no message' : `: ${reason}`}.`,
     'refused',
     status,
     reason,

@@ -522,8 +522,8 @@ export const fakeSessionsServer = (
     const after = Number(url.searchParams.get('after') ?? -1);
     const limit = Math.min(Number(url.searchParams.get('limit') ?? pageLimit), pageLimit);
     return json({
-      messages: entries.filter((entry) => entry.index > after).slice(0, limit),
-      total: entries.length,
+      messages: entries.filter((entry) => entry.index > after && entry.index <= after + limit),
+      total: (entries.at(-1)?.index ?? -1) + 1,
     });
   };
 

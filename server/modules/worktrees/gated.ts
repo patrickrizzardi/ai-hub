@@ -410,13 +410,17 @@ const issueCreate = async (userId: number, fields: GitChangeFields): Promise<Git
   return { targetId: created.number, text: `Opened issue #${created.number}: ${url}` };
 };
 
-const worktreeRemove = async (userId: number, fields: GitChangeFields): Promise<GitActionDone> => {
+const worktreeRemove = async (
+  userId: number,
+  fields: GitChangeFields,
+  { callerSessionId }: GitRunOptions,
+): Promise<GitActionDone> => {
   const row = await rowOf(userId, fields);
   if (row.removedAt === null) {
     // pinned to what the owner saw: exactly the work the request fingerprinted, no run going
     await removeWorktree(row, 'removed', {
       approved: fields.lossToken ?? null,
-      notWhileRunning: true,
+      notWhileRunning: row.sessionId === null || row.sessionId !== callerSessionId,
     });
   }
   return {
@@ -558,9 +562,13 @@ const attachGithubRun = async (userId: number, fields: GitChangeFields): Promise
   return { targetId: project.id, text };
 };
 
+export interface GitRunOptions {
+  callerSessionId?: string | undefined;
+}
+
 const RUNNERS: Record<
   GitAction,
-  (userId: number, fields: GitChangeFields) => Promise<GitActionDone>
+  (userId: number, fields: GitChangeFields, options: GitRunOptions) => Promise<GitActionDone>
 > = {
   push,
   prCreate,
@@ -575,7 +583,8 @@ const RUNNERS: Record<
 export const runGitAction = async (
   userId: number,
   fields: GitChangeFields,
-): Promise<GitActionDone> => RUNNERS[fields.action](userId, fields);
+  options: GitRunOptions = {},
+): Promise<GitActionDone> => RUNNERS[fields.action](userId, fields, options);
 
 // The actions that take a session out of its worktree when they succeed.
 export const leavesWorktree = (fields: GitChangeFields): boolean =>

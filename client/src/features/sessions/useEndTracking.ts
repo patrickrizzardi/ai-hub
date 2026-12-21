@@ -40,7 +40,9 @@ export const useEndTracking = (
     if (element === null) {
       return;
     }
-    const atEnd = element.scrollHeight - element.scrollTop - element.clientHeight < pinThreshold;
+    const atEnd =
+      pinned.current &&
+      element.scrollHeight - element.scrollTop - element.clientHeight < pinThreshold;
     if (atEnd || (seen.current === null && latestKeys.current.length > 0)) {
       seen.current = new Set(latestKeys.current);
     }
