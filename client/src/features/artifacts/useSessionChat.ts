@@ -31,18 +31,20 @@ const recency = (session: SessionView): number =>
  */
 export const useSessionChat = (
   createdBySessionId: string | null,
+  chatSessionId: string | null,
   onAnswered: () => void,
 ): SessionChat => {
   const [picked, setPicked] = useState<string | null>(null);
   const [store] = useState(createLiveStore);
   const roots = useRootSessions().data ?? [];
-  const makers =
-    useSessionsByIds(createdBySessionId === null ? [] : [createdBySessionId]).data ?? [];
+  const wanted = [createdBySessionId, chatSessionId].filter((id) => id !== null);
+  const makers = useSessionsByIds(wanted).data ?? [];
   const every = [
     ...makers.filter((maker) => !roots.some((root) => root.id === maker.id)),
     ...roots,
   ];
-  const madeBy = every.find((session) => session.id === createdBySessionId)?.id ?? null;
+  const madeBy =
+    every.find((session) => session.id === (chatSessionId ?? createdBySessionId))?.id ?? null;
   const newest = every
     .filter((session) => session.parentSessionId === null && !session.retired)
     .sort((a, b) => recency(b) - recency(a))[0]?.id;
@@ -55,5 +57,8 @@ export const useSessionChat = (
     draftId: null,
     onAnswered,
   });
-  return { sessions: every, madeBy, sessionId, pick: setPicked, open, store, actions };
+  const pick = (id: string): void => {
+    setPicked(id === madeBy ? null : id);
+  };
+  return { sessions: every, madeBy, sessionId, pick, open, store, actions };
 };

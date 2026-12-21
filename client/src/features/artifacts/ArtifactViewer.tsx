@@ -77,7 +77,7 @@ export const ArtifactViewer = ({ artifact }: ArtifactViewerProps): ReactElement 
     onView: setWantedView,
   });
 
-  const chat = useSessionChat(artifact.createdBySessionId, () =>
+  const chat = useSessionChat(artifact.createdBySessionId, artifact.chat.sessionId, () =>
     inBackground(client.invalidateQueries({ queryKey: artifactKeys.detail(artifact.id) })),
   );
 
