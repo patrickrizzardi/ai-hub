@@ -45,6 +45,7 @@ const mount = (): {
 test("Medium: a closing Stop dialog neither ends the Pause all bar's watch nor leaves its own running: each scope has its own key and ends with its last hook", async () => {
   const { frames, wrapper } = mount();
   const bar = renderHook(() => useControlsWatch({ kind: 'all' }), { wrapper });
+  await waitFor(() => expect(frames.some((frame) => frame['scopeKey'] === 'all')).toBe(true));
   const dialogOfAll = renderHook(() => useControlsWatch({ kind: 'all' }), { wrapper });
   const dialogOfAgent = renderHook(() => useControlsWatch({ kind: 'agent', sessionId }), {
     wrapper,

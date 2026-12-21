@@ -93,6 +93,7 @@ test('hooks of one page share one socket, a late hook is told it is open, and th
   const third = poolFor(page.opener).subscribe(late, undefined);
   expect(page.sockets).toHaveLength(1);
   expect(early.opens).toEqual([false]);
+  await Promise.resolve();
   expect(late.opens).toEqual([false]);
 
   first.unsubscribe();

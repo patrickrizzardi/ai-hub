@@ -30,6 +30,7 @@ interface Entry {
   readonly subscriber: PoolSubscriber;
   dropped: boolean;
   hasSent: boolean;
+  notified: boolean;
 }
 
 const socketUrl = (): string => {
@@ -81,18 +82,18 @@ export class SocketPool {
   }
 
   subscribe(subscriber: PoolSubscriber, onSessionLost: (() => void) | undefined): PoolSubscription {
-    const entry: Entry = { subscriber, dropped: false, hasSent: false };
+    const entry: Entry = { subscriber, dropped: false, hasSent: false, notified: false };
     this.onSessionLost = onSessionLost;
     this.entries.add(entry);
-    if (!this.running) {
+    if (this.running) {
+      queueMicrotask(() => {
+        this.catchUp(entry);
+      });
+    } else {
       this.running = true;
       window.addEventListener('online', this.onBrowserReturn);
       document.addEventListener('visibilitychange', this.onBrowserReturn);
       this.connect();
-    } else if (this.current?.open === true) {
-      subscriber.onOpen({ reconnected: false });
-    } else if (this.waiting !== null) {
-      subscriber.onDrop?.(this.waiting);
     }
     return {
       send: (frame) => this.send(entry, frame),
@@ -103,6 +104,19 @@ export class SocketPool {
         this.unsubscribe(entry);
       },
     };
+  }
+
+  private catchUp(entry: Entry): void {
+    if (!this.entries.has(entry) || entry.notified) {
+      return;
+    }
+    if (this.current?.open === true) {
+      entry.notified = true;
+      entry.subscriber.onOpen({ reconnected: false });
+    } else if (this.waiting !== null) {
+      entry.notified = true;
+      entry.subscriber.onDrop?.(this.waiting);
+    }
   }
 
   private unsubscribe(entry: Entry): void {
@@ -195,6 +209,7 @@ export class SocketPool {
       this.openedAt = Date.now();
       for (const entry of [...this.entries]) {
         const reconnected = entry.dropped;
+        entry.notified = true;
         entry.subscriber.onOpen({ reconnected });
       }
     };
@@ -234,6 +249,7 @@ export class SocketPool {
       this.connect();
     }, wait);
     for (const entry of [...this.entries]) {
+      entry.notified = true;
       entry.subscriber.onDrop?.(retry);
     }
     this.delay = Math.min(this.delay * 2, retryCap);
