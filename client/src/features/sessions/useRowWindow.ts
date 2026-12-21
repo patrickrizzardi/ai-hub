@@ -2,7 +2,8 @@ import type { RefCallback, RefObject, UIEvent } from 'react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import type { RowRange } from './logic/window';
-import { heightBetween, sameRange, windowRange } from './logic/window';
+import { heightBetween, sameRange, sizesOf, windowRange } from './logic/window';
+import { useAnchorHold } from './useAnchorHold';
 import { pinThreshold, useEndTracking } from './useEndTracking';
 import type { EndTracking } from './useEndTracking';
 
@@ -49,26 +50,6 @@ export interface RowWindow {
 /** How long a revealed row's flash lasts. */
 const flashMs = 1_400;
 
-/**
- * Every row's height: as measured when it has been drawn, else as estimated. An estimate is kept
- * for the row's key, since a row nobody has drawn does not change and estimating reads its text.
- */
-const sizesOf = (
-  keys: ReadonlyArray<string>,
-  estimate: (index: number) => number,
-  measured: ReadonlyMap<string, number>,
-  guessed: Map<string, number>,
-): Array<number> =>
-  keys.map((key, index) => {
-    const known = measured.get(key) ?? guessed.get(key);
-    if (known !== undefined) {
-      return known;
-    }
-    const guess = estimate(index);
-    guessed.set(key, guess);
-    return guess;
-  });
-
 const clamp = (range: RowRange, count: number): RowRange => {
   const end = Math.min(range.end, count);
   return { start: Math.min(range.start, end), end };
@@ -99,7 +80,6 @@ export const useRowWindow = ({
   const elements = useRef(new Map<string, HTMLElement>());
   const observer = useRef<ResizeObserver | null>(null);
   const pinned = useRef(true);
-  const anchor = useRef<{ readonly key: string; readonly offset: number } | null>(null);
   const latest = useRef({ keys, estimate });
   const followed = useRef({ keys, foot });
   // new content is being followed until the window it needs is in the page and still
@@ -181,41 +161,7 @@ export const useRowWindow = ({
     }
   }, [measureDrawn, viewNow]);
 
-  /** Remembers the first row in view and how far below the top edge it sits. */
-  const noteAnchor = useCallback((): void => {
-    const element = scroller.current;
-    anchor.current = null;
-    if (element === null || list.current === null) {
-      return;
-    }
-    const { top } = element.getBoundingClientRect();
-    for (const row of list.current.children) {
-      const key = (row as HTMLElement).dataset['rowKey'];
-      if (key === undefined) {
-        continue;
-      }
-      const rect = row.getBoundingClientRect();
-      if (rect.bottom > top) {
-        anchor.current = { key, offset: rect.top - top };
-        return;
-      }
-    }
-  }, []);
-
-  /** Moves the scroll position back so the remembered row is where it was. */
-  const holdAnchor = useCallback((): void => {
-    const element = scroller.current;
-    const held = anchor.current;
-    const row = held === null ? undefined : elements.current.get(held.key);
-    if (element === null || held === null || row === undefined) {
-      return;
-    }
-    const shift =
-      row.getBoundingClientRect().top - element.getBoundingClientRect().top - held.offset;
-    if (Math.abs(shift) >= 1) {
-      element.scrollTop += shift;
-    }
-  }, []);
+  const { noteAnchor, holdAnchor } = useAnchorHold({ scroller, list, elements });
 
   const follow = useCallback((): void => {
     const element = scroller.current;
