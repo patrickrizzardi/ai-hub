@@ -28,15 +28,20 @@ export const currentShareOf = (
   shares?.find((share) => share.status === 'expired') ??
   null;
 
+const laidShare = (
+  held: ReadonlyArray<ArtifactShare> | undefined,
+  share: ArtifactShare,
+): Array<ArtifactShare> | undefined => {
+  if (held === undefined) return undefined;
+  if (!held.some((item) => item.id === share.id)) return [share, ...held];
+  return held.map((item) => (item.id === share.id ? share : item));
+};
+
 const useSwapShare = (artifactId: string): ((share: ArtifactShare) => void) => {
   const client = useQueryClient();
   return (share) =>
     client.setQueryData<Array<ArtifactShare>>(artifactKeys.shares(artifactId), (held) =>
-      held === undefined
-        ? undefined
-        : held.some((item) => item.id === share.id)
-          ? held.map((item) => (item.id === share.id ? share : item))
-          : [share, ...held],
+      laidShare(held, share),
     );
 };
 

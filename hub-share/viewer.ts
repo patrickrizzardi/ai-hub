@@ -7,7 +7,7 @@ export const DEAD_LINK_POLICY = "default-src 'none'; style-src 'unsafe-inline'; 
 const LABEL_SEPARATOR = ' — ';
 const LETTER_LABEL = /^([A-Z]):\s*(.*)$/u;
 
-export const htmlEscape = (text: string): string =>
+const htmlEscape = (text: string): string =>
   text
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')

@@ -10,6 +10,13 @@ import { dayStamp, stubStamp } from './logic/expiry';
 
 const COPIED_MS = 1200;
 
+const copyWords = { idle: 'Copy link', copied: 'Copied', failed: 'Not copied' } as const;
+
+const expiresText = (expiresAt: Date | null, expired: boolean): string => {
+  if (expiresAt === null) return 'Never';
+  return expired ? `Expired ${dayStamp(expiresAt)}` : stubStamp(expiresAt);
+};
+
 const Stub = ({
   label,
   value,
@@ -75,7 +82,7 @@ export const SharePass = ({ share }: { readonly share: ArtifactShare }): ReactEl
             className={cx(state === 'copied' && 'bg-ok-soft! text-ok! ring-ok-edge!')}
           >
             <Icon name={state === 'copied' ? 'check' : 'copy'} size={13} />
-            {state === 'copied' ? 'Copied' : state === 'failed' ? 'Not copied' : 'Copy link'}
+            {copyWords[state]}
           </Button>
           <span role="status" className="sr-only">
             {state === 'copied' ? 'Link copied' : ''}
@@ -100,17 +107,7 @@ export const SharePass = ({ share }: { readonly share: ArtifactShare }): ReactEl
           label="Version"
           value={share.pinnedVersion === null ? 'Latest' : `v${share.pinnedVersion} pinned`}
         />
-        <Stub
-          label="Expires"
-          value={
-            expired && expiresAt !== null
-              ? `Expired ${dayStamp(expiresAt)}`
-              : expiresAt === null
-                ? 'Never'
-                : stubStamp(expiresAt)
-          }
-          warn={expired}
-        />
+        <Stub label="Expires" value={expiresText(expiresAt, expired)} warn={expired} />
         <Stub label="Marks" value="Hidden" />
       </div>
     </div>

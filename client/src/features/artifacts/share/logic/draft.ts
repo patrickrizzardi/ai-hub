@@ -2,7 +2,7 @@ import type { ArtifactShare } from '../api';
 import type { ExpiryChoice } from './expiry';
 import { expiresAtOf, toLocalInput } from './expiry';
 
-export type ShareAccess = ArtifactShare['access'];
+type ShareAccess = ArtifactShare['access'];
 
 export interface ShareDraft {
   readonly access: ShareAccess | null;
@@ -40,13 +40,18 @@ const cleanEmails = (emails: ReadonlyArray<string>): Array<string> => [
   ...new Set(emails.map((email) => email.trim().toLowerCase())),
 ];
 
+const startOf = (share: ArtifactShare | null): Pick<ShareDraft, 'expiry' | 'expiryDate'> => {
+  if (share === null) return { expiry: '7d', expiryDate: '' };
+  if (share.expiresAt === null) return { expiry: 'never', expiryDate: '' };
+  return { expiry: 'date', expiryDate: toLocalInput(share.expiresAt) };
+};
+
 export const startDraft = (share: ArtifactShare | null, latestVersion: number): ShareDraft => ({
   access: share?.access ?? null,
   emails: share?.emails ?? [],
-  pinned: share?.pinnedVersion != null,
+  pinned: share !== null && share.pinnedVersion !== null,
   pinnedVersion: share?.pinnedVersion ?? latestVersion,
-  expiry: share === null ? '7d' : share.expiresAt === null ? 'never' : 'date',
-  expiryDate: share?.expiresAt == null ? '' : toLocalInput(share.expiresAt),
+  ...startOf(share),
 });
 
 export const draftIssues = (draft: ShareDraft, now: number): Array<ShareIssue> => {

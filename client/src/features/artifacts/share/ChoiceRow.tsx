@@ -16,6 +16,12 @@ interface ChoiceRowProps {
   readonly children?: ReactNode;
 }
 
+const rowLook = (checked: boolean, warn: boolean, later: boolean): string => {
+  if (later) return 'border-dashed border-line-strong bg-transparent';
+  if (!checked) return 'border-line-strong bg-surface';
+  return warn ? 'border-warn-edge bg-warn-wash' : 'border-acc-edge bg-acc-soft';
+};
+
 export const ChoiceRow = ({
   name,
   value,
@@ -32,13 +38,7 @@ export const ChoiceRow = ({
   <div
     className={cx(
       'rounded-control border has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-acc',
-      later
-        ? 'border-dashed border-line-strong bg-transparent'
-        : checked
-          ? warn
-            ? 'border-warn-edge bg-warn-wash'
-            : 'border-acc-edge bg-acc-soft'
-          : 'border-line-strong bg-surface',
+      rowLook(checked, warn, later),
     )}
   >
     <label
