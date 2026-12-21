@@ -134,6 +134,8 @@ export const createShareHandler =
         nowMs,
       });
     }
-    if (route.marks) return marksOfSnapshot(snapshot, request.method === 'HEAD');
+    if (route.marks) {
+      return marksOfSnapshot(snapshot, options.inboxDirectory ?? null, request.method === 'HEAD');
+    }
     return pageResponse(request, snapshot, route);
   };

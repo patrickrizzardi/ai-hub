@@ -244,12 +244,99 @@ describe("Medium: what a viewer reads of Chief's marks", () => {
     expect(email.headers.get('content-type')).toContain('application/json');
     expect(await email.json()).toEqual({
       setting: 'read',
-      marks: [{ number: 1, frame: 1, shape: PIN, comment: 'Chief says <b>fix</b>' }],
+      marks: [
+        {
+          source: 'owner',
+          email: null,
+          number: 1,
+          frame: 1,
+          shape: PIN,
+          comment: 'Chief says <b>fix</b>',
+        },
+      ],
     });
     expect((await asked(PUBLIC_READ_ID, 's', {})).status).toBe(200);
     expect((await asked(WRITE_ID, 'e', token('ann@example.co'))).status).toBe(200);
     expect((await asked(HIDDEN_ID, 'e', token('ann@example.co'))).status).toBe(404);
     expect((await asked(READ_ID, 'e', {})).status).toBe(401);
+  });
+});
+
+describe('High: what a viewer sees of other viewers marks', () => {
+  const submission = (
+    linkId: string,
+    email: string,
+    overrides: Partial<Parameters<typeof storeSubmission>[1]> = {},
+  ): Parameters<typeof storeSubmission>[1] => ({
+    format: 1,
+    linkId,
+    email,
+    frameId: FRAME_ID,
+    version: 3,
+    shape: PIN,
+    comment: `From ${email}`,
+    elementSelector: null,
+    elementSnippet: null,
+    createdAt: new Date().toISOString(),
+    ...overrides,
+  });
+
+  const commentsOf = async (response: Response): Promise<Array<string>> =>
+    ((await response.json()) as { marks: Array<{ comment: string }> }).marks.map(
+      (entry) => entry.comment,
+    );
+
+  test('read and write shares show an on-list viewer mark with its email; off-list, old-version and unknown-frame marks, and a public share, show none', async () => {
+    for (const linkId of [READ_ID, WRITE_ID]) {
+      await storeSubmission(inboxDirectory, submission(linkId, 'ann@example.co'));
+      await storeSubmission(inboxDirectory, submission(linkId, 'mallory@example.co'));
+      await storeSubmission(
+        inboxDirectory,
+        submission(linkId, 'ann@example.co', { version: 2, comment: 'old version' }),
+      );
+      await storeSubmission(
+        inboxDirectory,
+        submission(linkId, 'ann@example.co', {
+          frameId: '22222222-2222-4222-8222-222222222222',
+          comment: 'other frame',
+        }),
+      );
+      const response = await handler(
+        new Request(`http://${HOST}/e/${linkId}/marks`, { headers: token('ann@example.co') }),
+      );
+      const body = (await response.json()) as { marks: Array<Record<string, unknown>> };
+      expect(body.marks.map((entry) => entry['source'])).toEqual(['owner', 'external']);
+      expect(body.marks[1]).toMatchObject({
+        email: 'ann@example.co',
+        frame: 1,
+        number: null,
+        comment: 'From ann@example.co',
+      });
+    }
+    await storeSubmission(inboxDirectory, submission(PUBLIC_READ_ID, 'ann@example.co'));
+    const publicResponse = await handler(new Request(`http://${HOST}/s/${PUBLIC_READ_ID}/marks`));
+    expect(await commentsOf(publicResponse)).toEqual(['Chief says <b>fix</b>']);
+  });
+
+  test('newest comes last, bad files are skipped, and an unreadable inbox answers 503', async () => {
+    const earlier = new Date(Date.now() - 60_000).toISOString();
+    await storeSubmission(
+      inboxDirectory,
+      submission(READ_ID, 'ann@example.co', { comment: 'newer' }),
+    );
+    await storeSubmission(
+      inboxDirectory,
+      submission(READ_ID, 'ann@example.co', { comment: 'older', createdAt: earlier }),
+    );
+    await writeFile(join(inboxDirectory, READ_ID, `${'0'.repeat(16)}-${'A'.repeat(22)}.json`), '{');
+    const ask = async (): Promise<Response> =>
+      handler(
+        new Request(`http://${HOST}/e/${READ_ID}/marks`, { headers: token('ann@example.co') }),
+      );
+    expect(await commentsOf(await ask())).toEqual(['Chief says <b>fix</b>', 'older', 'newer']);
+    await rm(join(inboxDirectory, READ_ID), { recursive: true });
+    await writeFile(join(inboxDirectory, READ_ID), 'not a folder');
+    expect((await ask()).status).toBe(503);
   });
 });
 

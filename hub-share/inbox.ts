@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, readdir, rename, rm, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { LINK_ID_PATTERN, isMarkShape } from './snapshot';
 import type { MarkShape } from './snapshot';
@@ -10,6 +10,7 @@ export const OUTSIDE_SELECTOR_MAX = 1000;
 export const OUTSIDE_SNIPPET_MAX = 200;
 export const SUBMISSIONS_PER_EMAIL_MAX = 200;
 export const SUBMISSIONS_PER_LINK_MAX = 500;
+const SUBMISSIONS_READ_MAX = 500;
 
 export interface Submission {
   format: 1;
@@ -25,10 +26,10 @@ export interface Submission {
   createdAt: string;
 }
 
-export const SUBMISSION_ID_PATTERN = /^[0-9a-f]{16}-[A-Za-z0-9_-]{22}$/u;
+const SUBMISSION_ID_PATTERN = /^[0-9a-f]{16}-[A-Za-z0-9_-]{22}$/u;
 const SUBMISSION_FILE = /^(?<id>[0-9a-f]{16}-[A-Za-z0-9_-]{22})\.json$/u;
 
-export const submissionFileName = (id: string): string => `${id}.json`;
+const submissionFileName = (id: string): string => `${id}.json`;
 
 export const submissionIdOf = (fileName: string): string | null =>
   SUBMISSION_FILE.exec(fileName)?.groups?.['id'] ?? null;
@@ -194,4 +195,32 @@ export const sweepInbox = async (
     removed += 1;
   }
   return removed;
+};
+
+export const readSubmissions = async (
+  inboxDirectory: string,
+  linkId: string,
+): Promise<Array<Submission>> => {
+  const folder = join(inboxDirectory, linkId);
+  const names = (await submissionNames(folder)).slice(0, SUBMISSIONS_READ_MAX);
+  const read = await Promise.all(
+    names.map(async (name) => {
+      try {
+        const parsed = parseSubmission(await readFile(join(folder, name), 'utf8'));
+        return parsed.ok &&
+          parsed.value.linkId === linkId &&
+          name === submissionFileName(parsed.value.id)
+          ? [parsed.value]
+          : [];
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+        throw error;
+      }
+    }),
+  );
+  const submissions: Array<Submission> = [];
+  for (const found of read) submissions.push(...found);
+  return submissions.sort(
+    (first, second) => Date.parse(first.createdAt) - Date.parse(second.createdAt),
+  );
 };

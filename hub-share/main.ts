@@ -30,8 +30,10 @@ const sweep = async (): Promise<void> => {
   }
 };
 
-setInterval(() => void sweep(), SWEEP_EVERY_MS).unref();
-void sweep();
+setInterval(() => {
+  sweep().catch(() => undefined);
+}, SWEEP_EVERY_MS).unref();
+sweep().catch(() => undefined);
 
 Bun.serve({
   port: config.port,

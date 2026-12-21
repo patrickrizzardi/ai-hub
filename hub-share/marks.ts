@@ -1,9 +1,10 @@
-import { parseSubmittedMark, storeSubmission } from './inbox';
+import { parseSubmittedMark, readSubmissions, storeSubmission } from './inbox';
+import type { Submission } from './inbox';
 import type { ShareSnapshot } from './snapshot';
 
 export const MARK_BODY_MAX_BYTES = 48 * 1024;
 export const WRITES_PER_WINDOW_MAX = 10;
-export const WRITE_WINDOW_MS = 60_000;
+const WRITE_WINDOW_MS = 60_000;
 
 const jsonHeaders = {
   'Content-Type': 'application/json; charset=utf-8',
@@ -13,24 +14,67 @@ const jsonHeaders = {
   'X-Robots-Tag': 'noindex, nofollow',
 };
 
-export const jsonResponse = (status: number, body: unknown, head = false): Response =>
+const jsonResponse = (status: number, body: unknown, head = false): Response =>
   new Response(head ? null : JSON.stringify(body), { status, headers: jsonHeaders });
 
 const refused = (status: number, message: string): Response =>
   jsonResponse(status, { error: message });
 
-export const marksOfSnapshot = (snapshot: ShareSnapshot, head: boolean): Response => {
+export const marksOfSnapshot = async (
+  snapshot: ShareSnapshot,
+  inboxDirectory: string | null,
+  head: boolean,
+): Promise<Response> => {
   if (snapshot.marks.setting === 'hidden') return refused(404, 'This share shows no marks');
   const numberOfFrame = new Map(
     snapshot.frames.map((frame, position) => [frame.frameId, position + 1] as const),
   );
-  const marks = snapshot.marks.items.flatMap((mark) => {
+  const ownerMarks = snapshot.marks.items.flatMap((mark) => {
     const frame = numberOfFrame.get(mark.frameId);
     return frame === undefined
       ? []
-      : [{ number: mark.number, frame, shape: mark.shape, comment: mark.comment }];
+      : [
+          {
+            source: 'owner' as const,
+            email: null,
+            number: mark.number,
+            frame,
+            shape: mark.shape,
+            comment: mark.comment,
+          },
+        ];
   });
-  return jsonResponse(200, { setting: snapshot.marks.setting, marks }, head);
+  let submissions: Array<Submission> = [];
+  if (snapshot.access === 'email' && inboxDirectory !== null) {
+    try {
+      submissions = await readSubmissions(inboxDirectory, snapshot.linkId);
+    } catch (error) {
+      console.error(`Reading the marks of share ${snapshot.linkId} failed`, error);
+      return refused(503, 'The marks could not be read');
+    }
+  }
+  const viewerMarks = submissions.flatMap((submission) => {
+    const frame = numberOfFrame.get(submission.frameId);
+    return frame === undefined ||
+      submission.version !== snapshot.artifactVersion ||
+      !snapshot.emails.includes(submission.email)
+      ? []
+      : [
+          {
+            source: 'external' as const,
+            email: submission.email,
+            number: null,
+            frame,
+            shape: submission.shape,
+            comment: submission.comment,
+          },
+        ];
+  });
+  return jsonResponse(
+    200,
+    { setting: snapshot.marks.setting, marks: [...ownerMarks, ...viewerMarks] },
+    head,
+  );
 };
 
 const writeTimes = new Map<string, Array<number>>();
@@ -53,12 +97,13 @@ const readBodyText = async (request: Request): Promise<string | 'too-large'> => 
   const declared = Number(request.headers.get('content-length') ?? '0');
   if (declared > MARK_BODY_MAX_BYTES) return 'too-large';
   if (request.body === null) return '';
-  const reader = request.body.getReader();
+  const reader = request.body.getReader() as ReadableStreamDefaultReader<Uint8Array>;
   const chunks: Array<Uint8Array> = [];
   let total = 0;
   for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    const { value } = chunk;
     total += value.byteLength;
     if (total > MARK_BODY_MAX_BYTES) {
       await reader.cancel();
@@ -107,8 +152,9 @@ export const writeMark = async (write: MarkWrite): Promise<Response> => {
   if (!parsed.ok) return refused(400, parsed.reason);
   const frame = snapshot.frames[parsed.value.frame - 1];
   if (frame === undefined) return refused(404, 'No such frame');
-  if (frame.frameId === null)
+  if (frame.frameId === null) {
     return refused(409, 'This share must be republished before it takes marks');
+  }
   if (!underRateLimit(`${snapshot.linkId}|${verifiedEmail}`, nowMs)) {
     return refused(429, 'Too many marks in a minute; wait and try again');
   }

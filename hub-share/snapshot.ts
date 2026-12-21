@@ -2,8 +2,8 @@ type ShareAccess = 'public' | 'email';
 
 export type ShareMarksSetting = 'hidden' | 'read' | 'write';
 
-export const MARK_SHAPE_TYPES = ['circle', 'arrow', 'freehand', 'pin'] as const;
-export type MarkShapeType = (typeof MARK_SHAPE_TYPES)[number];
+const MARK_SHAPE_TYPES = ['circle', 'arrow', 'freehand', 'pin'] as const;
+type MarkShapeType = (typeof MARK_SHAPE_TYPES)[number];
 
 export interface MarkPoint {
   x: number;
@@ -15,7 +15,7 @@ export interface MarkShape {
   points: Array<MarkPoint>;
 }
 
-export interface SnapshotMark {
+interface SnapshotMark {
   frameId: string;
   number: number;
   shape: MarkShape;
@@ -78,7 +78,7 @@ const isSnapshotMark = (value: unknown): value is SnapshotMark =>
 
 const frameOf = (value: unknown): SnapshotFrame | null => {
   if (!isRecord(value) || !isFrameText(value)) return null;
-  const frameId = value['frameId'];
+  const { frameId } = value;
   if (frameId !== undefined && frameId !== null && typeof frameId !== 'string') return null;
   return {
     frameId: frameId ?? null,
