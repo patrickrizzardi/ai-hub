@@ -62,4 +62,4 @@ The agent's `artifact_update` reply lists each active share (public or email, fo
 | `SHARE_ACCESS_TEAM_DOMAIN`, `SHARE_ACCESS_AUDIENCE` | `hub-share` (as `ACCESS_TEAM_DOMAIN`, `ACCESS_AUDIENCE`) | the Cloudflare Access team domain and the application's audience tag; unset, email shares answer 503 |
 | `CLOUDFLARE_TUNNEL_TOKEN`                           | `cloudflared`                                            | the tunnel's token                                                                                   |
 
-Deploying: migration 175 (`artifactShares`) must run before the hub starts, and the hub image is rebuilt so `/share-data` exists and belongs to `bun`.
+Deploying: migration 175 (`artifactShares`) must run before the hub starts, and the hub image is rebuilt so `/share-data` exists and belongs to `bun` (uid 1000). `hub-share/Dockerfile` makes `/share-data` owned by uid 1000 too, so the `share_data` volume belongs to uid 1000 whichever container mounts it first; a volume created before this change keeps its old owner (`docker compose down` and `docker volume rm` of an empty `share_data`, or `chown 1000:1000` on it).
