@@ -19,9 +19,11 @@ import { fakeSocketHub } from './fakeSocketHub';
 import { useInboxSocket } from './api/useInboxSocket';
 
 const realSetTimeout = globalThis.setTimeout;
+const realRandom = Math.random;
 let retries: Array<() => void> = [];
 
 beforeEach(() => {
+  Math.random = (): number => 0.5;
   retries = [];
   globalThis.setTimeout = ((callback: () => void, delay?: number, ...rest: Array<unknown>) => {
     if (delay === 1_000) {
@@ -33,6 +35,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  Math.random = realRandom;
   globalThis.setTimeout = realSetTimeout;
   cleanup();
 });
