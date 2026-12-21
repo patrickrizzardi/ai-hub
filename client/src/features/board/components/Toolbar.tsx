@@ -102,7 +102,7 @@ export const AgentFilter = ({
   </div>
 );
 
-/** The amber strip over the board while cards wait on Patrick: how many, the first's ask, and a way in. */
+/** The amber strip over the board while cards wait on the owner: how many, the first's ask, and a way in. */
 export const AttentionBanner = ({
   tasks,
   selectedId,

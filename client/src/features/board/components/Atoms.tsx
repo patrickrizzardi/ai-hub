@@ -36,7 +36,7 @@ export const StatusPill = ({ status }: { readonly status: TaskStatus }): ReactEl
   </span>
 );
 
-/** An agent as a round mark with its initials and its name; Patrick's mark is amber. */
+/** An agent as a round mark with its initials and its name; the owner's mark is amber. */
 export const AgentMark = ({
   name,
   patrick = false,
