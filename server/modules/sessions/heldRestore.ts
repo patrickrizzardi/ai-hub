@@ -9,9 +9,9 @@ import {
   giveStarter,
   holdAheadAfterRestart,
   holdFlagsOf,
-  releaseDeliveries,
   restoreHold,
 } from './turns';
+import { releaseDeliveries } from './heldHandOver';
 import { holdsWithoutStarter } from './holdState';
 import type { NextStart } from './holdState';
 

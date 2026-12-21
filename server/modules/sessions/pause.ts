@@ -15,15 +15,9 @@ import { reservePlaces } from './places';
 import { swallowReports } from './swallowReports';
 import type { HubContext } from './hubOps';
 import { ownedSession, publishSessionUpdated } from './sessions';
-import {
-  dropHeld,
-  heldByOwner,
-  heldCount,
-  holdDeliveries,
-  releaseDeliveries,
-  runningTurn,
-} from './turns';
-import type { Released } from './turns';
+import { dropHeld, heldByOwner, heldCount, holdDeliveries, runningTurn } from './turns';
+import { releaseDeliveries } from './heldHandOver';
+import type { Released } from './heldHandOver';
 import { ensureHeldStarter } from './heldRestore';
 
 /*

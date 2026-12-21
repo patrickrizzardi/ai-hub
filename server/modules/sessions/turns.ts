@@ -5,18 +5,18 @@ import { forgetSender, noteSender, takeSender } from '../claude/sessionStore';
 import type { Turn, TurnResult } from '../claude/execute';
 import { promptOf, textOf, uuidOf } from '../claude/turnInput';
 import type { Message, TurnPrompt } from '../claude/turnInput';
-import { endAllHold, pausedAll } from './allHold';
-import { heldDropped } from './heldDropped';
+import { keep } from './heldKeep';
 import { sessionIdle, sessionRunning } from './liveAgents';
-import { isHeld, NO_HOLDS, placeHold, releaseHold } from './holdRules';
-import type { Holder, Release } from './holdRules';
-import { EMPTY_HOLD, heldCount, holdOf, holding } from './holdState';
-import { forgetAllHeld, forgetHeld, persistHeld } from './heldStore';
-import type { Held, Hold, NextStart } from './holdState';
+import { holdOf } from './holdState';
+import type { Held } from './holdState';
 import { forgetOpening, noteOpening } from './openingMessage';
 import { openRun } from './runLog';
-import { sessionChanged } from './holdWake';
+import { markBusy, settleIfIdle, settlingNow } from './sessionBusy';
 import { forgetToolCalls } from './toolCalls';
+import { countsChanged } from './turnCounts';
+import { running } from './turnRegistry';
+import type { Running } from './turnRegistry';
+import { sayFor, words } from './turnWords';
 
 /*
  * The turns running in this process, by session id: at most one per session. A message for a
@@ -87,30 +87,8 @@ import { forgetToolCalls } from './toolCalls';
  * takes who releases and hands nothing over while any other hold stands, the owner-wide one included,
  * so a lead's message, dispatch or resume_agent never starts a session the owner holds.
  */
-
-interface Running {
-  turn: Turn;
-  userId: number;
-  agentId: number;
-  // the ids of the turn's messages a sender was noted for
-  noted: Set<string>;
-  // the ids of the turn's messages whose words are kept for their delivery (takeWords)
-  said: Set<string>;
-  // what started it, which starts the next turn of the session when its messages were held
-  start: StartTurn;
-}
-
-const running = new Map<string, Running>();
-
 // Turns an interrupt has stopped: their undelivered messages are the interrupt's, not deliver's.
 const stopped = new WeakSet<Turn>();
-
-// Hand-overs in progress per session (holdSession).
-const holds = new Map<string, number>();
-
-// When each busy session's current stretch of work began; cleared when it settles.
-const busySince = new Map<string, number>();
-
 // A session, the user it belongs to and its agent: who a turn is counted against (runningCount) and
 // which agent it makes live (liveAgents.ts).
 export interface Owned {
@@ -132,32 +110,10 @@ export interface TurnEnded {
 }
 
 type EndListener = (ended: TurnEnded) => void;
-type SettleListener = (sessionId: string, busyMs: number) => void | Promise<void>;
-
-const settling = new Set<Promise<void>>();
 
 const endListeners = new Set<EndListener>();
-const settleListeners = new Set<SettleListener>();
-
 export const onTurnEnd = (listener: EndListener): void => {
   endListeners.add(listener);
-};
-
-export const onSettled = (listener: SettleListener): void => {
-  settleListeners.add(listener);
-};
-
-// The user whose count of running turns or held messages just changed (pauseAll.ts pushes it).
-type CountListener = (userId: number) => void;
-
-const countListeners = new Set<CountListener>();
-
-export const onCountsChange = (listener: CountListener): void => {
-  countListeners.add(listener);
-};
-
-const countsChanged = (userId: number): void => {
-  for (const listener of countListeners) listener(userId);
 };
 
 // Starts a turn of the session with this first message: resume false only for a session's very
@@ -189,16 +145,6 @@ export interface Delivery extends Owned {
   ahead?: boolean | undefined;
 }
 
-const keep = (hold: Hold, message: Held, next: NextStart, ahead = false): string => {
-  if (ahead) hold.held.unshift(message);
-  else hold.held.push(message);
-  // false once any held message would have started the session's first turn (restored ones too)
-  hold.next = { ...next, resume: !hold.held.some((held) => held.startsFirstTurn) };
-  persistHeld({ sessionId: next.owner.sessionId, userId: hold.userId }, message, ahead);
-  countsChanged(hold.userId);
-  return message.id;
-};
-
 // What the pause code and the bar ask of the holds (holdState.ts).
 export {
   heldByOwner,
@@ -212,107 +158,10 @@ export {
 } from './holdState';
 export type { OwnPaused } from './holdState';
 
-export const runningTurn = (sessionId: string): Turn | undefined => running.get(sessionId)?.turn;
-
-// Messages sent to the session that its agent has not read: those held for a hold, and those pushed
-// into its open run that the model has not started on (what Kill would drop).
-export const unreadCount = (sessionId: string): number =>
-  heldCount(sessionId) + (running.get(sessionId)?.turn.pending?.() ?? 0);
-
-// How many of the user's sessions have a turn running in this process.
-export const runningCount = (userId: number): number => {
-  let count = 0;
-  for (const entry of running.values()) if (entry.userId === userId) count += 1;
-  return count;
-};
-
-// The ids of the user's sessions that have a turn running in this process (a seat's cap, hubOps.ts).
-export const runningSessionIds = (userId: number): Array<string> => {
-  const ids: Array<string> = [];
-  for (const [sessionId, entry] of running) if (entry.userId === userId) ids.push(sessionId);
-  return ids;
-};
-
-// From now on the session's messages are held on `by`'s account (see the header); nothing when they
-// already are.
-export const holdDeliveries = (sessionId: string, userId: number, by: Holder): void => {
-  const hold = holding.get(sessionId);
-  if (hold === undefined) {
-    holding.set(sessionId, {
-      ...EMPTY_HOLD,
-      held: [],
-      userId,
-      flags: placeHold(NO_HOLDS, by),
-    });
-  } else {
-    hold.flags = placeHold(hold.flags, by);
-  }
-  sessionChanged(sessionId);
-  countsChanged(userId);
-};
-
-// The running turn's starter and owner, which the interrupt of a pause-all needs to hold what the
-// stopped turn left (pauseAll.ts); undefined when no turn runs.
-export const runningStarter = (
-  sessionId: string,
-): { start: StartTurn; owner: Owned } | undefined => {
-  const entry = running.get(sessionId);
-  if (entry === undefined) return undefined;
-  const { start, userId, agentId } = entry;
-  return { start, owner: { sessionId, userId, agentId } };
-};
-
 export const stopTurnsInFlight = (): Array<Promise<unknown>> => [
-  ...settling,
+  ...settlingNow(),
   ...[...running.keys()].map(async (sessionId) => stopTurn(sessionId)),
 ];
-
-export const isBusy = (sessionId: string): boolean =>
-  running.has(sessionId) || holds.has(sessionId);
-
-// How long the session has been busy without a pause; null when it is not busy.
-export const busyFor = (sessionId: string): number | null => {
-  const since = busySince.get(sessionId);
-  return since === undefined ? null : Date.now() - since;
-};
-
-const markBusy = (sessionId: string): void => {
-  if (!busySince.has(sessionId)) busySince.set(sessionId, Date.now());
-};
-
-const settleIfIdle = (sessionId: string): void => {
-  if (isBusy(sessionId)) return;
-  const since = busySince.get(sessionId);
-  busySince.delete(sessionId);
-  const busyMs = since === undefined ? 0 : Date.now() - since;
-  for (const listener of settleListeners) {
-    const listening: Promise<void> = (async () => listener(sessionId, busyMs))()
-      .catch((error: unknown) => console.error('A settle listener failed', error))
-      .finally(() => settling.delete(listening));
-    settling.add(listening);
-  }
-  // after the listeners, so a report they handed to a wait is already its own (waitStalled.ts)
-  sessionChanged(sessionId);
-};
-
-/*
- * Marks a message for the session as being handed over; the returned function ends that, once.
- * Taken before the hand-over's first await, so a session that is about to get a turn is never seen
- * settled in between.
- */
-export const holdSession = (sessionId: string): (() => void) => {
-  holds.set(sessionId, (holds.get(sessionId) ?? 0) + 1);
-  markBusy(sessionId);
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    const left = (holds.get(sessionId) ?? 1) - 1;
-    if (left === 0) holds.delete(sessionId);
-    else holds.set(sessionId, left);
-    settleIfIdle(sessionId);
-  };
-};
 
 // The first message of a turn, how the turn is resumed, and the ids it carries (StartTurn).
 interface Opening {
@@ -332,26 +181,6 @@ const noteFor = (noted: Set<string>, id: string, from: string | null): void => {
   if (from === null) return;
   noteSender(id, from);
   noted.add(id);
-};
-
-/*
- * The text and sender of each message a turn was given as one text, by the id it has in the turn,
- * kept until the model takes it (takeWords) or the turn ends: what its messageDelivered carries, so
- * a page that did not send it shows it as it is delivered (dispatch.ts). A turn's first message
- * that carries others (an interrupt's, a resume's) is several blocks and is not kept.
- */
-const words = new Map<string, { text: string; from: string | null }>();
-
-const sayFor = (said: Set<string>, id: string, text: string, from: string | null): void => {
-  words.set(id, { text, from });
-  said.add(id);
-};
-
-// The words kept for the message with this id, taken: each message is delivered once.
-export const takeWords = (id: string): { text: string; from: string | null } | undefined => {
-  const kept = words.get(id);
-  words.delete(id);
-  return kept;
 };
 
 /*
@@ -396,7 +225,7 @@ export const holdNudge = (sessionId: string, text: string): boolean => {
   return true;
 };
 
-const register = (
+export const register = (
   { sessionId, userId, agentId, onSent, from = null, id: kept, ahead }: Delivery,
   start: StartTurn,
   { prompt, resume, carried }: Opening,
@@ -548,15 +377,9 @@ export const startAfterStop = (
   register(delivery, start, { prompt, resume: true, carried });
 };
 
-// What releaseDeliveries handed over: how many held messages, and whether they started a turn.
-export interface Released {
-  count: number;
-  started: boolean;
-}
-
 // Sends a held text into the running turn under its id, noted like any message sent into it; false
 // when it is a message for a new turn or the turn refused it (it has ended).
-const sendHeld = (entry: Running, message: Held): boolean => {
+export const sendHeld = (entry: Running, message: Held): boolean => {
   if (!('text' in message)) return false;
   const id = entry.turn.send(message.text, message.id);
   if (id === null) return false;
@@ -565,178 +388,22 @@ const sendHeld = (entry: Running, message: Held): boolean => {
   return true;
 };
 
-const handOver = (sessionId: string, hold: Hold): Released => {
-  if (hold.next === null && hold.held.length > 0) {
-    // heldRestore.ts gives a restored hold its starter before anything releases it
-    throw new Error(`Session ${sessionId} holds restored messages with no way to start their turn`);
-  }
-  holding.delete(sessionId);
-  countsChanged(hold.userId);
-  const count = hold.held.length;
-  if (hold.next === null || count === 0) return { count, started: false };
-  const entry = running.get(sessionId);
-  const left: Array<Held> = [];
-  for (const message of hold.held) {
-    if (entry === undefined || left.length > 0 || !sendHeld(entry, message)) left.push(message);
-  }
-  const handed = hold.held.map(({ id }) => id);
-  const last = left.at(-1);
-  if (last === undefined) {
-    forgetHeld(sessionId, handed);
-    return { count, started: false };
-  }
-  // only a turn that refused a text has ended; one that never saw the first leftover may still run
-  if (entry !== undefined && left[0] !== undefined && !('text' in left[0])) {
-    throw new Error(`Session ${sessionId} holds a message for a new turn while its turn runs`);
-  }
-  const blocks = left.flatMap((message) => {
-    if ('text' in message) return [message.text];
-    return typeof message.prompt === 'string' ? [message.prompt] : message.prompt;
-  });
-  const [only] = blocks;
-  const { start, owner, resume } = hold.next;
-  register({ ...owner, from: last.from }, start, {
-    prompt: blocks.length === 1 && typeof only === 'string' ? only : blocks,
-    resume,
-    carried: left.flatMap((message) =>
-      'text' in message ? [message.id] : [...message.carried, message.id],
-    ),
-  });
-  // after the hand-over, so a start that throws leaves the messages stored for the next start
-  forgetHeld(sessionId, handed);
-  return { count, started: true };
-};
-
-/*
- * Releases the session's own hold `by` (holdRules.ts) and, when nothing holds it any more, hands
- * over what it held, in order, each message under the id its sender was told (see the header): into
- * the running turn while one is open, else as one new turn. While another hold stands (the owner's
- * hold on the session, or the owner-wide hold covering it) the session stays held and hands over
- * nothing (count 0), so an agent's resume_agent never reaches past the owner's hold;
- * resumeAllDeliveries ends the owner-wide one.
- * A session resumed before its turn ended held only what sendInto and holdNudge took
- * while that turn ran, each one text, since nothing can start a turn while it holds; whatever the
- * turn refuses because it ended meanwhile starts the new turn instead, behind what it took.
- * Synchronous from the lookup to the registration, like deliver.
- */
-export const releaseDeliveries = (sessionId: string, by: Release): Released => {
-  const hold = holding.get(sessionId);
-  if (hold === undefined) return { count: 0, started: false };
-  hold.flags = releaseHold(hold.flags, by);
-  if (isHeld(hold.flags) || pausedAll(hold.userId)) {
-    countsChanged(hold.userId);
-    return { count: 0, started: false };
-  }
-  return handOver(sessionId, hold);
-};
-
-/*
- * Kill's side of a hold: releases the session's own hold `by` like releaseDeliveries, and drops the
- * messages it held instead of handing them over; how many were dropped. An agent's kill (killByAgent)
- * drops them only when no hold stands after it: while the owner's hold or the owner-wide hold still
- * holds the session they stay for the owner's Resume (kill_agent says so); the owner's kill drops them
- * whatever stands. An idle session that lost them is announced (heldDropped.ts).
- */
-export const dropHeld = (sessionId: string, by: Release): number => {
-  const hold = holding.get(sessionId);
-  if (hold === undefined) return 0;
-  hold.flags = releaseHold(hold.flags, by);
-  const stillHeld = isHeld(hold.flags) || pausedAll(hold.userId);
-  const keepsMessages = by === 'killByAgent' && stillHeld;
-  const dropped = keepsMessages ? 0 : hold.held.length;
-  if (!keepsMessages) {
-    hold.held = [];
-    hold.next = null;
-    forgetAllHeld(sessionId);
-  }
-  if (!stillHeld) holding.delete(sessionId);
-  countsChanged(hold.userId);
-  if (!keepsMessages && !isBusy(sessionId)) heldDropped(sessionId);
-  return dropped;
-};
-
-/*
- * Holds a message ahead of what the session holds, for a run a restart cut (heldRestore.ts): the
- * same hold register makes for an interrupt's follow-up, stored like any, with no starter yet (it
- * is given at release). False, holding nothing, when nothing holds the session.
- */
-export const holdAheadAfterRestart = (
-  sessionId: string,
-  userId: number,
-  blocks: Array<string>,
-): boolean => {
-  const hold = holdOf(sessionId, userId);
-  if (hold === undefined) return false;
-  const entry: Held = {
-    id: crypto.randomUUID(),
-    prompt: blocks,
-    carried: [],
-    from: null,
-    startsFirstTurn: false,
-  };
-  hold.held.unshift(entry);
-  persistHeld({ sessionId, userId }, entry, true);
-  countsChanged(userId);
-  return true;
-};
-
-/*
- * What heldRestore.ts does with the holds a restart brought back (their messages come from the
- * database, their pause flags from the session rows, restorePauses): puts a session's stored
- * messages into its hold, which stays whatever holds it, with no starter yet.
- */
-export const restoreHold = (
-  sessionId: string,
-  userId: number,
-  stored: ReadonlyArray<Held>,
-): void => {
-  const flags = holding.get(sessionId)?.flags ?? NO_HOLDS;
-  holding.set(sessionId, { held: [...stored], next: null, userId, flags });
-  countsChanged(userId);
-};
-
-// Gives a restored hold the starter of the turn that will deliver it (see handOver).
-export const giveStarter = (sessionId: string, next: Omit<NextStart, 'resume'>): void => {
-  const hold = holding.get(sessionId);
-  if (hold === undefined) return;
-  hold.next = { ...next, resume: !hold.held.some((held) => held.startsFirstTurn) };
-};
-
-// Forgets a restored hold in memory whose messages cannot be delivered (its agent or project is
-// gone); its stored messages stay, so nothing is lost, and a restart tries again.
-export const forgetRestoredHold = (sessionId: string): void => {
-  const hold = holding.get(sessionId);
-  if (hold === undefined) return;
-  holding.delete(sessionId);
-  countsChanged(hold.userId);
-};
-
-/*
- * Ends the user's owner-wide hold and the owner's own holds on their sessions (Resume all), and hands
- * over, in the order each was first held, what every session it freed held (see releaseDeliveries); a
- * session an agent holds stays held. O(held sessions) time.
- */
-export const resumeAllDeliveries = (userId: number): Array<{ sessionId: string } & Released> => {
-  endAllHold(userId);
-  const released: Array<{ sessionId: string } & Released> = [];
-  for (const [sessionId, hold] of [...holding]) {
-    if (hold.userId !== userId) continue;
-    hold.flags = releaseHold(hold.flags, 'ownerWide');
-    if (isHeld(hold.flags)) continue;
-    released.push({ sessionId, ...handOver(sessionId, hold) });
-  }
-  return released;
-};
-
-/*
- * Ends the user's owner-wide hold and drops everything their sessions held (Kill all); how many
- * messages were dropped. Every hold on their sessions ends with it, an agent's included.
- */
-export const dropAllHeld = (userId: number): number => {
-  endAllHold(userId);
-  let dropped = 0;
-  for (const [sessionId, hold] of [...holding]) {
-    if (hold.userId === userId) dropped += dropHeld(sessionId, 'killByOwner');
-  }
-  return dropped;
-};
+export { onCountsChange } from './turnCounts';
+export {
+  runningCount,
+  runningSessionIds,
+  runningStarter,
+  runningTurn,
+  unreadCount,
+} from './turnRegistry';
+export { busyFor, holdSession, isBusy, onSettled } from './sessionBusy';
+export { takeWords } from './turnWords';
+export {
+  dropAllHeld,
+  dropHeld,
+  forgetRestoredHold,
+  giveStarter,
+  holdAheadAfterRestart,
+  holdDeliveries,
+  restoreHold,
+} from './heldOps';
