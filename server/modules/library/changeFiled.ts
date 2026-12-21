@@ -13,6 +13,11 @@ import { publishRowUpdated } from './rowUpdated';
  * (Proposed, publishFiled), or the refusal when the card was sent back to its authors.
  */
 
+export interface TextNote {
+  how: 'editsOnPending' | 'wholeTextOverEdit';
+  field: string;
+}
+
 /*
  * The new request, or the card the proposal was folded into (foldedInto, with the names of every
  * agent that wrote to it), and the earlier request of the same job's it replaced, if any, with the
@@ -20,6 +25,7 @@ import { publishRowUpdated } from './rowUpdated';
  */
 export interface Proposed {
   entry: LibraryChangeEntry;
+  textNote: TextNote | null;
   replaced: Array<number>;
   replacedAuthors: Array<string>;
   foldedInto: number | null;
@@ -49,6 +55,7 @@ export type Filed =
       told?: CardReplacedNotice;
       // the agents other than the proposer whose text on the replaced request is gone
       replacedAuthors?: Array<string>;
+      textNote?: TextNote;
     }
   | { returned: number; text: string };
 
@@ -69,6 +76,7 @@ export const publishFiled = async (userId: number, filed: Filed): Promise<Propos
     entry,
     replaced: filed.replaced,
     replacedAuthors: filed.replacedAuthors ?? [],
+    textNote: filed.textNote ?? null,
     foldedInto: filed.foldedInto,
     authors,
   };

@@ -14,7 +14,7 @@ import type {
 } from '../../../shared/validation/LibraryChange';
 import { issuesText } from '../validation/issueText';
 import type { AuthorEntry, StoredAuthor } from './changeAuthors';
-import { agentNames, specs, unchangedSince } from './changeKinds';
+import { agentNames, conflict, specs, unchangedSince } from './changeKinds';
 import { LibraryError } from './errors';
 
 /*
@@ -374,6 +374,45 @@ const proposedBy = (entry: AuthorEntry, into: LibraryChangeFields): LibraryChang
       set.has(field) ? Reflect.get(entry.proposed, field) : Reflect.get(into, field),
     ]),
   ) as unknown as LibraryChangeFields;
+};
+
+export interface OwnContribution {
+  id: number;
+  proposed: LibraryChangeFields;
+}
+
+export const ownContribution = async (
+  context: {
+    userId: number;
+    kind: LibraryChangeKind;
+    targetId: number | null;
+    transaction: Transaction;
+  },
+  {
+    card,
+    authors,
+    sameJob,
+  }: {
+    card: { id: number; proposed: LibraryChangeFields };
+    authors: ReadonlyArray<StoredAuthor>;
+    sameJob: ReadonlySet<number>;
+  },
+  base: LibraryChangeFields,
+): Promise<OwnContribution> => {
+  const latest = [...sameJob].toSorted((first, second) => first - second).at(-1);
+  const entry = latest === undefined ? null : (authors[latest]?.entry ?? null);
+  if (entry === null || entry.base === null) return { id: card.id, proposed: card.proposed };
+  const rebased = await rebaseOnto(
+    { ...context, operation: 'update' },
+    { base: entry.base, proposed: entry.proposed },
+    base,
+  );
+  if (rebased.clash !== null) {
+    throw conflict(
+      `Your waiting change ${card.id} no longer applies to the ${context.kind} as it is now, so edits cannot go on top of it: ${rebased.clash}\nNothing was filed. Give the whole text instead.`,
+    );
+  }
+  return { id: card.id, proposed: rebased.proposed };
 };
 
 export type Rebuilt = { proposed: LibraryChangeFields } | { cardClash: string };
