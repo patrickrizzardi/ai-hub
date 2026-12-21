@@ -1,6 +1,6 @@
 import type { ArtifactShare } from '../api';
 import type { ExpiryChoice } from './expiry';
-import { expiresAtOf, toLocalInput } from './expiry';
+import { expiresAtOf, relativeChoiceOf, toLocalInput } from './expiry';
 
 type ShareAccess = ArtifactShare['access'];
 
@@ -43,7 +43,8 @@ const cleanEmails = (emails: ReadonlyArray<string>): Array<string> => [
 const startOf = (share: ArtifactShare | null): Pick<ShareDraft, 'expiry' | 'expiryDate'> => {
   if (share === null) return { expiry: '7d', expiryDate: '' };
   if (share.expiresAt === null) return { expiry: 'never', expiryDate: '' };
-  return { expiry: 'date', expiryDate: toLocalInput(share.expiresAt) };
+  const relative = relativeChoiceOf(share.createdAt, share.expiresAt);
+  return { expiry: relative ?? 'date', expiryDate: toLocalInput(share.expiresAt) };
 };
 
 export const startDraft = (share: ArtifactShare | null, latestVersion: number): ShareDraft => ({
@@ -98,18 +99,15 @@ export const patchBodyOf = (
   now: number,
 ): SharePatchBody | null => {
   const emails = cleanEmails(draft.emails);
-  const keptDate =
-    draft.expiry === 'date' &&
-    share.expiresAt !== null &&
-    draft.expiryDate === toLocalInput(share.expiresAt);
-  const keptNever = draft.expiry === 'never' && share.expiresAt === null;
+  const start = startOf(share);
+  const keptExpiry =
+    draft.expiry === start.expiry &&
+    (draft.expiry !== 'date' || draft.expiryDate === start.expiryDate);
   const version = draft.pinned ? draft.pinnedVersion : null;
   const body: SharePatchBody = {
     ...(share.access === 'email' && !sameList(emails, cleanEmails(share.emails)) ? { emails } : {}),
     ...(version === share.pinnedVersion ? {} : { version }),
-    ...(keptDate || keptNever
-      ? {}
-      : { expiresAt: expiresAtOf(draft.expiry, draft.expiryDate, now) ?? null }),
+    ...(keptExpiry ? {} : { expiresAt: expiresAtOf(draft.expiry, draft.expiryDate, now) ?? null }),
   };
   return Object.keys(body).length === 0 ? null : body;
 };

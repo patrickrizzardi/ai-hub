@@ -47,3 +47,13 @@ export const expiresAtOf = (
   }
   return new Date(now + daysOf[choice] * DAY_MS).toISOString();
 };
+
+const INFER_TOLERANCE_MS = 60_000;
+
+export const relativeChoiceOf = (createdAt: string, expiresAt: string): ExpiryChoice | null => {
+  const span = Date.parse(expiresAt) - Date.parse(createdAt);
+  const match = (['1d', '7d', '30d'] as const).find(
+    (choice) => Math.abs(span - daysOf[choice] * DAY_MS) <= INFER_TOLERANCE_MS,
+  );
+  return match ?? null;
+};

@@ -23,6 +23,11 @@ interface ChipInputProps {
  * chip's cross removes it, and Backspace in an empty box removes the last one. A value already in
  * the list is not added twice. Values are code-like, so they set in the mono face.
  */
+const chipFill = (plain: boolean, invalid: boolean): string => {
+  if (invalid) return 'bg-crit-soft ring-1 ring-crit-edge ring-inset';
+  return plain ? 'bg-surface-3' : 'bg-surface-2';
+};
+
 export const ChipInput = ({
   values,
   onValuesChange,
@@ -62,9 +67,9 @@ export const ChipInput = ({
           className={cx(
             'inline-flex items-center gap-1.5 rounded-chip text-small leading-none font-medium',
             plain
-              ? 'max-w-full bg-surface-3 py-[3px] pr-1 pl-[7px] text-fg'
-              : 'bg-surface-2 px-[9px] py-[5px] font-mono text-acc-2',
-            isInvalid?.(value) === true && 'bg-crit-soft text-fg ring-1 ring-crit-edge ring-inset',
+              ? 'max-w-full py-[3px] pr-1 pl-[7px] text-fg'
+              : 'px-[9px] py-[5px] font-mono text-acc-2',
+            chipFill(plain, isInvalid?.(value) === true),
           )}
         >
           <span className="[overflow-wrap:anywhere]">{value}</span>

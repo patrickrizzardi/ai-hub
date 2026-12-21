@@ -1,6 +1,6 @@
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Spinner';
@@ -67,6 +67,11 @@ export const ShareTab = ({ artifact, shares }: ShareTabProps): ReactElement => {
   const [revoking, setRevoking] = useState(false);
   const [revokedAt, setRevokedAt] = useState<Date | null>(null);
   const share = currentShareOf(shares.data);
+  const scroller = useRef<HTMLDivElement>(null);
+  const shareId = share?.id ?? null;
+  useEffect(() => {
+    if (scroller.current !== null) scroller.current.scrollTop = 0;
+  }, [shareId, revokedAt]);
 
   if (shares.isPending) {
     return (
@@ -95,7 +100,10 @@ export const ShareTab = ({ artifact, shares }: ShareTabProps): ReactElement => {
 
   const expired = share?.status === 'expired';
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-3.5 max-sm:overflow-visible">
+    <div
+      ref={scroller}
+      className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-3.5 max-sm:overflow-visible"
+    >
       {share === null ? (
         <>
           <NotShared />

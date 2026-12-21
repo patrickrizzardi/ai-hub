@@ -76,6 +76,16 @@ describe('High: what a share form may send', () => {
     expect(patchBodyOf(startDraft(share, 5), share, NOW)).toBeNull();
   });
 
+  it('reads a saved expiry that is 7 days after creation as the 7 days choice, and sends nothing for it', () => {
+    const createdAt = new Date(NOW).toISOString();
+    const share = savedShare({ createdAt, expiresAt: new Date(NOW + 7 * DAY_MS).toISOString() });
+    expect(startDraft(share, 5).expiry).toBe('7d');
+    expect(patchBodyOf(startDraft(share, 5), share, NOW + 3600_000)).toBeNull();
+    expect(patchBodyOf({ ...startDraft(share, 5), expiry: '30d' }, share, NOW)).toEqual({
+      expiresAt: new Date(NOW + 30 * DAY_MS).toISOString(),
+    });
+  });
+
   it('sends only what changed: a pin, a cleared expiry, new emails on an email share', () => {
     const share = savedShare();
     expect(
