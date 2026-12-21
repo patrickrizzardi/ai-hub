@@ -303,6 +303,31 @@ const videoDetail = (mediaId: string): Detail =>
     { kinds: ['video'] },
   );
 
+test('Medium: viewer re-picks 1.5x on every proof video — it opens at the last chosen speed, 1x when none or unusable', async () => {
+  window.localStorage.clear();
+  const opened = async (): Promise<HTMLVideoElement> => {
+    const hub = fakeHub(videoDetail('media-1'));
+    render(<Harness transport={hub.transport} />);
+    const video = await screen.findByLabelText('Drive of the streak page');
+    return video as HTMLVideoElement;
+  };
+
+  const first = await opened();
+  expect(first.playbackRate).toBe(1);
+  first.playbackRate = 1.5;
+  fireEvent(first, new Event('ratechange'));
+  cleanup();
+
+  const second = await opened();
+  expect(second.playbackRate).toBe(1.5);
+  cleanup();
+
+  window.localStorage.setItem('hub.proof.playbackRate', 'fast');
+  const third = await opened();
+  expect(third.playbackRate).toBe(1);
+  window.localStorage.clear();
+});
+
 const withMediaProbeAnswer = async (
   answer: (init: RequestInit | undefined) => Response,
   run: () => Promise<void>,
