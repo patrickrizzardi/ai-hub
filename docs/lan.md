@@ -134,6 +134,84 @@ remove `EDITOR_DOMAIN` from `.env` and run `docker compose up -d server`. Settin
 back to 127.0.0.1 (or removing it) keeps Caddy on this machine's loopback the next time the
 profile starts it.
 
+## Reaching the hub from outside
+
+A second Cloudflare tunnel, with its own connector `hub-tunnel`, carries `hub.redact.digital` to
+`caddy`, behind a Cloudflare Access app that admits the owner's email only. The editors
+(`*.edit.redact.digital`) stay LAN-only: names two levels deep need Cloudflare's Advanced
+Certificate Manager, which the free plan lacks. The connector is not `cloudflared` of the artifact
+share (docs/artifact-sharing.md), which stays on the `share` network with no path to the hub.
+
+`hub-tunnel` runs only with the `hub-tunnel` compose profile, as a non-root user with a read-only
+filesystem, no capability and `no-new-privileges`. It joins `edge`, beside `caddy` and the hub, and
+dials Cloudflare out through that network's route. Its token is `CLOUDFLARE_HUB_TUNNEL_TOKEN` in
+`.env`; compose refuses to start the profile without it.
+
+The origin is `https://caddy:8443` with the origin server name `hub.redact.digital`: Caddy answers
+that name on its Let's Encrypt certificate, verification stays on, and the Host header stays the
+public name, which the session cookie and the Origin check depend on. Websockets pass through
+unchanged.
+
+**Client addresses.** Behind the tunnel the hub's socket peer is `caddy`, and the last
+`X-Forwarded-For` entry Caddy wrote is the connector's address; the client is in the
+`CF-Connecting-IP` header, which Cloudflare sets and Caddy passes through. The hub reads
+`CF-Connecting-IP` only when the peer is `caddy` and that last entry is an address of the
+`hub-tunnel` service. A LAN client's own `CF-Connecting-IP` is ignored, because Caddy writes the
+client's own address as the last entry.
+
+**Do not add a route to `server:3200` or `server:3300`.** The connector shares `edge` with the
+hub's ports, so such a route would skip Caddy.
+
+### Setting it up
+
+Do these in order, so that the hub is never public without Access in front of it and the home
+network never loses it.
+
+1. **Local DNS first.** On the Ubiquiti gateway, a local record `hub.redact.digital` → `10.1.4.4`,
+   and the laptop uses the gateway for DNS. Without it the home network would follow the public
+   name through Cloudflare and Access once step 5 is done.
+2. **Deploy the code**: the hub change that closes sign-up and reads the tunnel's client address,
+   and this compose change.
+3. **Create the tunnel and start the connector.** In the Cloudflare dashboard, Zero Trust, then
+   Networking › Tunnels (or Networks › Connectors) › Create a tunnel › Cloudflared, named `hub`.
+   Copy the token it shows. The wizard will not go on without a live connector, so start it first:
+
+   ```sh
+   echo 'CLOUDFLARE_HUB_TUNNEL_TOKEN=<the token>' >> .env
+   docker compose --profile hub-tunnel up -d hub-tunnel
+   docker compose logs hub-tunnel | grep -i 'registered tunnel connection'
+   ```
+
+   The tunnel shows Healthy in the dashboard. Add no route yet.
+
+4. **Create the Access app before any route exists.** Access controls › Applications › Add an
+   application › Self-hosted. Application domain `hub.redact.digital`, no path. Session duration
+   2 weeks. Policy: action Allow, include Emails, your address and no one else, and no other
+   policy. Save it, then open the app's Additional settings and copy the AUD tag, which the hub
+   needs only if it verifies the Access token.
+5. **Add the route.** The `hub` A record (`10.1.4.4`) must go first: Cloudflare will not make the
+   route while it exists. In the zone's DNS page delete the A record `hub`; keep `*.edit`. Then on
+   the tunnel's own page (Networking › Tunnels › `hub` › Published application routes, from the
+   tunnel's page because the wizard won't go on without a connector) add: hostname
+   `hub.redact.digital`, service type `HTTPS`, URL `https://caddy:8443` (the scheme is required),
+   and under Additional application settings › TLS, Origin Server Name `hub.redact.digital`. Leave
+   No TLS Verify off and HTTP Host Header empty. Cloudflare creates the proxied CNAME `hub` itself.
+6. **Check from outside.** Between steps 5 and 6 the name can answer the old way for a few minutes:
+   DNS caches hold the old A record, so a device may still reach `10.1.4.4` or fail. Test from a
+   phone off Wi-Fi: `https://hub.redact.digital` must show the Cloudflare Access sign-in, then the
+   hub's own sign-in after your email's code, and live sessions must update without a reload. On
+   the home network the same name goes to `10.1.4.4` through the gateway's record, with no Access
+   page.
+
+### Rolling back the tunnel
+
+```sh
+docker compose stop hub-tunnel
+```
+
+Then, in the dashboard, delete the route and the `hub` CNAME and add the A record `hub` →
+`10.1.4.4` again (DNS only, grey cloud). The Access app can stay: with no route it guards nothing.
+
 ## Rehearsing without a token
 
 `CADDY_TLS=internal` makes Caddy sign its certificates with its own local CA instead of asking Let's
