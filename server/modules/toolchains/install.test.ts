@@ -241,6 +241,29 @@ const refusal = async (work: Promise<unknown>): Promise<ToolchainsError> => {
   return error;
 };
 
+const STALL_LIMITS: UnpackLimits = { ...UNPACK_LIMITS, ms: 200 };
+
+// Runs `work` with a stand-in `tool` first on PATH that never finishes, except for the arguments
+// `passFirstArg` names, which go to the real one.
+const withStalledTool = async (
+  tool: string,
+  passFirstArg: string | null,
+  work: () => Promise<void>,
+): Promise<void> => {
+  const real = Bun.which(tool) ?? `/usr/bin/${tool}`;
+  const bin = mkdtempSync(join(root, 'stall-'));
+  const passThrough =
+    passFirstArg === null ? '' : `if [ "$1" = "${passFirstArg}" ]; then exec ${real} "$@"; fi\n`;
+  writeFileSync(join(bin, tool), `#!/bin/sh\n${passThrough}exec sleep 600\n`, { mode: 0o755 });
+  const path = process.env['PATH'];
+  process.env['PATH'] = `${bin}:${path ?? ''}`;
+  try {
+    await work();
+  } finally {
+    process.env['PATH'] = path;
+  }
+};
+
 describe('a good install', () => {
   /*
    * Bug caught, one per row (High): a vendor's checksum format or archive layout misread (the
@@ -583,15 +606,11 @@ describe('a hostile archive', () => {
 /*
  * Bug caught, one per row (High): an unpack that runs past its time or its byte cap left running,
  * so a gzip bomb fills the shared volume or a stalled tar holds the install's lock for good, or
- * stopped with tar still writing into a staging folder that is being deleted. Each row lowers one
- * limit, so neither waits nor writes much: 1 MiB of zeros gzips to about a kilobyte.
+ * stopped with tar still writing into a staging folder that is being deleted. The stall is a
+ * stand-in tar that never finishes (the tests below); the byte cap's row lowers its limit, so it
+ * writes little: 1 MiB of zeros gzips to about a kilobyte.
  */
 test.each<[string, UnpackLimits, string]>([
-  [
-    'an unpack that runs past its time',
-    { ...UNPACK_LIMITS, ms: 1 },
-    'took longer than 0.001 s to unpack; tar was stopped',
-  ],
   [
     'an unpack past its byte cap',
     { ...UNPACK_LIMITS, floorBytes: 0 },
@@ -605,6 +624,20 @@ test.each<[string, UnpackLimits, string]>([
   expect(error.message).toContain(says);
   expect(existsSync(installPath(root, 'node', '1.2.3'))).toBe(false);
   expect(stagingEntries()).toEqual([]);
+});
+
+test('a tar that never finishes is killed at the unpack time limit and leaves nothing', async () => {
+  serveNode('1.2.3', nodeArchive('1.2.3', { 'lib/zeros': '\0'.repeat(1024) }));
+  await withStalledTool('tar', null, async () => {
+    const error = await refusal(
+      createInstaller({ root, unpackLimits: STALL_LIMITS }).install(nodeOf(), '1.2.3'),
+    );
+
+    expect(error.code).toBe('archiveRefused');
+    expect(error.message).toContain('took longer than 0.2 s to unpack; tar was stopped');
+    expect(existsSync(installPath(root, 'node', '1.2.3'))).toBe(false);
+    expect(stagingEntries()).toEqual([]);
+  });
 });
 
 describe('a hostile release of several archives', () => {
@@ -1173,12 +1206,6 @@ describe('a Blender .tar.xz', () => {
       'bytes, 10 times its download; tar was stopped',
     ],
     [
-      'an unpack that runs past its time',
-      () => blenderArchive(),
-      { ...UNPACK_LIMITS, ms: 1 },
-      'took longer than 0.001 s to unpack; tar was stopped',
-    ],
-    [
       'a hard link',
       () => blenderArchive({ 'lib/twin': { hardLink: 'blender' } }),
       null,
@@ -1198,6 +1225,21 @@ describe('a Blender .tar.xz', () => {
     expect(error.message).toContain(says);
     expect(existsSync(installPath(root, 'blender', '5.2.3'))).toBe(false);
     expect(stagingEntries()).toEqual([]);
+  });
+
+  test('a tar that never finishes is killed at the unpack time limit, xz with it', async () => {
+    const archive = blenderArchive();
+    vendor.routes.set(BLENDER_PATH, () => new Response(archive));
+    await withStalledTool('tar', null, async () => {
+      const error = await refusal(
+        createInstaller({ root, unpackLimits: STALL_LIMITS }).install(blenderOf(archive), '5.2.3'),
+      );
+
+      expect(error.code).toBe('archiveRefused');
+      expect(error.message).toContain('took longer than 0.2 s to unpack; tar was stopped');
+      expect(existsSync(installPath(root, 'blender', '5.2.3'))).toBe(false);
+      expect(stagingEntries()).toEqual([]);
+    });
   });
 });
 
@@ -1468,13 +1510,6 @@ describe('an Inkscape AppImage', () => {
       'unsquashfs failed',
     ],
     ['a bomb', bombFiles, {}, { ...UNPACK_LIMITS, floorBytes: 0 }, 'unpacks to more than'],
-    [
-      'an unpack that runs past its time',
-      { AppRun: 'x' },
-      {},
-      { ...UNPACK_LIMITS, ms: 1 },
-      'took longer than 0.001 s to unpack; unsquashfs was stopped',
-    ],
   ])('%s refuses and leaves nothing', async (_name, entries, options, unpackLimits, says) => {
     const error = await refusal(
       createInstaller({ root, ...(unpackLimits === null ? {} : { unpackLimits }) }).install(
@@ -1488,6 +1523,22 @@ describe('an Inkscape AppImage', () => {
     expect(error.message).not.toContain(root);
     expect(existsSync(installPath(root, 'inkscape', '9.9.9'))).toBe(false);
     expect(stagingEntries()).toEqual([]);
+  });
+
+  test('an unsquashfs that never finishes is killed at the unpack time limit', async () => {
+    await withStalledTool('unsquashfs', '-ll', async () => {
+      const error = await refusal(
+        createInstaller({ root, unpackLimits: STALL_LIMITS }).install(
+          inkscapeOf(appImage({ AppRun: 'x' })),
+          '9.9.9',
+        ),
+      );
+
+      expect(error.code).toBe('archiveRefused');
+      expect(error.message).toContain('took longer than 0.2 s to unpack; unsquashfs was stopped');
+      expect(existsSync(installPath(root, 'inkscape', '9.9.9'))).toBe(false);
+      expect(stagingEntries()).toEqual([]);
+    });
   });
 
   // Bug caught (High): a setuid bit in a squashfs reaching an install. unsquashfs, run as the
